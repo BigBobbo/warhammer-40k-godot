@@ -27,9 +27,10 @@ import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
-import type { PromptOption } from '@w40k/ui-kit';
+import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
+import { BoardKeys } from './key-bindings.ts';
 import type { BoardLayer, BoardTheme } from './svg.ts';
-import { baseView, boardView } from './view.ts';
+import { baseView, boardView, borderColor } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, footprintPx, formationPositions } from './setup.ts';
 import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
@@ -60,6 +61,9 @@ import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
 import { fightDragAdjust } from './fight-drag.ts';
+import { HOVER_DWELL_MS, HOVER_DWELL_TOLERANCE_PX, hoverCardAt, tokenHoverCard } from './token-hover.ts';
+import type { TokenHoverCard } from './token-hover.ts';
+import { ensureUnitColors, setUnitColor, setUnitLabel, storedUnitColor, unitLabel, unitPalette } from './unit-visuals.ts';
 import type { FightDragAdjust } from './fight-drag.ts';
 import * as DD from './deploy-draft.ts';
 import { specialWeaponModels } from './token-markers.ts';
@@ -98,6 +102,11 @@ const SVGNS = 'http://www.w3.org/2000/svg';
 const GAME_LOG_LINES = 40;
 
 export interface BoardUIOptions {
+  /**
+   * Row 75: the key bindings (KeybindingManager: ui-kit HotkeyBinding, by action id), all of them or only the changed
+   * ones; Godot's defaults for the rest. A Settings screen that rebinds calls BoardUI.setBindings.
+   */
+  bindings?: readonly HotkeyBinding[];
   board: HTMLElement;
   panel: HTMLElement;
   /** LiveSession, or any BoardSession (e.g. a networked adapter: pending, no undo). */
@@ -110,6 +119,8 @@ export interface BoardUIOptions {
   scatter?: boolean;
   /** The map's look (renderBoardSvg's `theme`, BoardTheme): none = today's output (C1: the calc's boards draw with calcTheme). */
   theme?: BoardTheme;
+  /** PlayerTurnBorder: the screen-edge frame in the active player's colour (default true; false for a host that draws its own). */
+  turnBorder?: boolean;
   /**
    * Called with an action-list button's action before the board runs it: true = the host handled it (e.g. Y5's
    * DISEMBARK_UNIT -> the ui-kit disembark dialog: transport warnings, Combat Disembark), and the board does nothing.
@@ -170,6 +181,8 @@ export interface BoardUIOptions {
   aiData?: () => Promise<AiData>;
 }
 
+/** ToastManager.ERROR_DURATION (5 s). */
+const ERROR_TOAST_MS = 5000;
 type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft' | 'scout';
 
 /** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
@@ -190,6 +203,24 @@ export interface BoardMoveSpec {
   objective?: string;
   validate(draft: BoardDraft): { valid: boolean; errors: string[] };
   action(draft: BoardDraft): Dict;
+}
+
+/**
+ * CommandController._begin_board_pick (gap sweep row 93): a mission prompt's "Pick on board" (Condemn, A Tempting Target,
+ * Beacon, Guard, …): the host hides its dialog and arms the board; a click on an eligible unit / objective calls onPick
+ * (single: the pick ends; multi: the banner shows onPick's status until Done); any other click shows wrongMsg; Cancel
+ * (or Esc) ends it. onEnd(cancelled) lets the host re-show its dialog (`reshow`).
+ */
+export interface BoardPickSpec {
+  kind: 'unit' | 'objective';
+  prompt: string;
+  /** The ids that may be picked (none: any unit / objective). */
+  eligible?: readonly string[];
+  multi?: boolean;
+  wrongMsg?: string;
+  /** Called with the picked id; a multi pick's return value is shown after the prompt. */
+  onPick(id: string): string | void;
+  onEnd?(cancelled: boolean): void;
 }
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
@@ -324,13 +355,14 @@ export class BoardUI {
    * the last placed model back to where it stands (one model per press, _moved_model_order.pop_back(), also after a Snap). Each placement must pass the per-model checks (preview chargeModelDrop: distance, overlap, terrain, board);
    * the whole formation (coherency, every target engaged, 11.04) is judged at Confirm, as in Godot.
    */
-  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; order: string[] } | null = null;
+  /** The staged charge: per model its end and the waypoints before it (`via`: gap sweep row 47, a placed model picked up again continues its move). */
+  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; via: { [k: string]: { x: number; y: number }[] }; order: string[] } | null = null;
   /** Touch long-press (the touch twin of Shift-drag): a finger held still on a model before dragging moves that model only. */
   #holdTimer: ReturnType<typeof setTimeout> | null = null;
   /** How long a finger must rest on a model before its drag is a single-model drag (ms). */
   static readonly HOLD_MS = 450;
   #drag: Drag | null = null;
-  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string }; objective?: string } | null = null;
+  #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string }; objective?: string; additive?: boolean } | null = null;
   #raf = 0;
   #buttons: Dict[] = [];
   /** History lengths before each user step (one Undo = one step). */
@@ -343,7 +375,7 @@ export class BoardUI {
   #fxSnap: FxSnapshot | null = null;
   #fxTimer: ReturnType<typeof setTimeout> | null = null;
   // board parity #5 (shooting-aids.ts): the activation's chip letters and the shooting line's transient effect
-  #chipLetters = new TargetChipLetters();
+  #targetChipBadges = new TargetChipLetters();
   /** board parity #7: the charge arrows on show (ChargeArrowVisual: held 4 s, faded over 1 s) and what drew them. */
   #chargeFx: ChargeArrowEffect | null = null;
   #chargeKey = '';
@@ -354,6 +386,28 @@ export class BoardUI {
   gridOn = false;
   /** The last refused board click's reason (rows 29 / 34), for tests. */
   clickWarning = '';
+  /** CommandController board pick (row 93): the armed pick, null when none. */
+  boardPick: BoardPickSpec | null = null;
+  #bpEl: HTMLElement | null = null;
+  /** LeftRosterStrip (row 83, B): open or not. */
+  rosterStripOn = false;
+  #rsEl: HTMLElement | null = null;
+  /** Main._show_unit_context_menu (row 68): the unit the open right-click menu is for ('' when closed). */
+  contextMenuUnit = '';
+  #cmEl: HTMLElement | null = null;
+  /** Row 75: the key bindings every board key goes through (Godot's defaults + BoardUIOptions.bindings). */
+  #keys = new BoardKeys();
+  /** Row 68: the open Change Color popup / Change Label dialog (UnitColorPickerPopup / Main._show_unit_label_dialog). */
+  #visEl: HTMLElement | null = null;
+  /** The last right-click was the tape's or the deploy lift's (Main._handle_right_click order): no menu for it. */
+  #rightTaken = false;
+  /** PlayerTurnBorder (row 89): the player whose colour the screen edge shows, and its element. */
+  turnBorderPlayer = 0;
+  #tbEl: HTMLElement | null = null;
+  /** Main._show_token_hover (row 67): the stats card on screen, null when none. */
+  tokenHoverShown: TokenHoverCard | null = null;
+  #thEl: HTMLElement | null = null;
+  #thPending: { unit: string; model: string; x: number; y: number; timer: ReturnType<typeof setTimeout> } | null = null;
   /** The last pile-in / consolidate drag adjustment (locked models, the cap clamp, the snap): for the hint and tests. */
   fightDrag: FightDragAdjust | null = null;
   /** SettingsService.show_unit_labels (N): the unit name plates under the models. */
@@ -423,6 +477,7 @@ export class BoardUI {
   #visionHash = -1;
 
   constructor(opts: BoardUIOptions) {
+    this.#keys = new BoardKeys(opts.bindings ?? []);
     this.opts = opts;
     this.#layers = opts.layers ?? [];
     // TouchInputAdapter: the board owns its touches (no browser pinch / scroll over it); two fingers pan and pinch-zoom
@@ -441,7 +496,10 @@ export class BoardUI {
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
-    opts.board.addEventListener('pointerleave', () => this.#hideForecast());
+    opts.board.addEventListener('pointerleave', () => {
+      this.#hideForecast();
+      this.#resetTokenHover();
+    });
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     // ThreatOverlay._notification / Main: focus lost while a key is held -> the held views stand down
@@ -455,7 +513,8 @@ export class BoardUI {
       if (this.#shootKeyDown(e)) return;
       if (this.#deployKeyDown(e)) return;
       if (this.#viewKeyDown(e)) return;
-      if (e.key === 'Escape' && this.#drag) this.cancelDrag();
+      if (e.key === 'Escape' && this.boardPick) this.endBoardPick(true);
+      else if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#ghostGrab && this.#move) {
         // a picked-up ghost model goes back where it was placed
@@ -469,17 +528,19 @@ export class BoardUI {
       }
       // MovementController: Escape clears the multi-selection, select_all (Ctrl+A) selects the whole unit
       else if (e.key === 'Escape' && this.group.size > 0) this.clearGroup();
-      else if ((e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey) && !this.#drag && this.#groupable() !== '' && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+      else if (this.#keys.is(e, 'select_all') && !this.#drag && this.#groupable() !== '' && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
         e.preventDefault();
         this.selectAllModels();
       }
       // MovementController toggle_take_to_skies (default J)
-      else if ((e.key === 'j' || e.key === 'J') && !this.#drag && this.session.phase === F.Phase.MOVEMENT && this.selected) {
+      else if (this.#keys.is(e, 'toggle_take_to_skies') && !this.#drag && this.session.phase === F.Phase.MOVEMENT && this.selected) {
         const u = F.actingUnit(this.state, this.selected);
         if (this.canFly(u) && !F.activeMove(this.state, u)?.mode_locked) this.setTakeToSkies(u, !this.takesToSkies(u));
       }
     });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
+    // Main._handle_right_click -> _show_unit_context_menu (gap sweep row 68)
+    opts.board.addEventListener('contextmenu', (e) => this.#contextMenu(e));
     // the K card: the pointer over an option previews it on the board (AISuggestionBreakdownPanel meta_hover_started / _ended)
     opts.panel.addEventListener('mouseover', (e) => {
       const o = (e.target as Element).closest?.('[data-ai-opt]');
@@ -1204,8 +1265,11 @@ export class BoardUI {
     if (DD.placedCount(d) < d.positions.length) return { valid: false, reason: 'place every model first', failedAt: -1 };
     const st = DD.coherencyStatus(this.state, d);
     if (!DD.draftCoherent(st)) {
+      // DeploymentController.confirm: nothing is sent; _show_toast(_coherency_failure_message(), RED) -> ToastManager.show_error
       this.error = DD.coherencyFailureMessage(st);
+      console.warn(`[board] ${this.error}`);
       this.render();
+      this.#toast(this.error, 'error', ERROR_TOAST_MS);
       return { valid: false, reason: this.error, failedAt: 0 };
     }
     const unit = d.unitId;
@@ -1264,14 +1328,13 @@ export class BoardUI {
       this.cancelDeployLift();
       return true;
     }
-    const k = e.key.toLowerCase();
-    if (k === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+    if (this.#keys.is(e, 'undo_deployment')) {
       if (this.undoDeployModel()) e.preventDefault();
       return true;
     }
     if (e.ctrlKey || e.metaKey) return false;
-    if (k === 'q' || k === 'e') {
-      this.rotateDeployGhost(k === 'q' ? -DD.ROTATE_STEP : DD.ROTATE_STEP);
+    if (this.#keys.is(e, 'rotate_left') || this.#keys.is(e, 'rotate_right')) {
+      this.rotateDeployGhost(this.#keys.is(e, 'rotate_left') ? -DD.ROTATE_STEP : DD.ROTATE_STEP);
       return true;
     }
     return false;
@@ -1826,7 +1889,19 @@ export class BoardUI {
   // ------------------------------------------------------------------ board clicks
 
   /** A click on a unit (also the e2e path). */
-  clickUnit(clicked: string): void {
+  /**
+   * ChargeController._try_click_select_target / the ELIGIBLE TARGETS list (gap sweep row 35): Ctrl / Cmd / Shift + click
+   * adds or removes a target, a plain click picks that one alone. A touch has no modifier key, so a tap stays additive
+   * (web deviation, .llm/web-deviations-fragments/z2-touch-charge-targets.md).
+   */
+  additivePick(e: Event): boolean {
+    const m = e as MouseEvent & { pointerType?: string };
+    // a touch tap, or any tap on a touch-first device (the touch toolbar's own test: pointer: coarse)
+    return !!(m.ctrlKey || m.metaKey || m.shiftKey) || m.pointerType === 'touch' || this.#touchToolbarOn();
+  }
+
+  /** A click on a unit (board token or panel row); `additive`: a charge-target pick adds instead of replacing (row 35). */
+  clickUnit(clicked: string, additive = false): void {
     const st = this.state;
     const phase = this.session.phase;
     // a stratagem / ka'tah / ability window waits: a tap on one of its units answers it (windowTap)
@@ -1879,8 +1954,14 @@ export class BoardUI {
     // CHARGE: toggle a target of the selected unit (an attached character is charged through its bodyguard)
     if (phase === F.Phase.CHARGE && this.selected && this.#canDeclare(this.selected) && this.#targets().includes(F.actingUnit(st, clicked))) {
       const t = F.actingUnit(st, clicked);
-      if (this.chosen.has(t)) this.chosen.delete(t);
-      else this.chosen.add(t);
+      if (additive) {
+        if (this.chosen.has(t)) this.chosen.delete(t);
+        else this.chosen.add(t);
+      } else {
+        // a plain click: that target alone (ItemList.select(idx, true) clears the others)
+        this.chosen.clear();
+        this.chosen.add(t);
+      }
       this.render();
       return;
     }
@@ -2075,7 +2156,7 @@ export class BoardUI {
       this.render();
       return v;
     }
-    if (kind === 'charge') return this.#stageChargeDrag(unitId, dx, dy, only);
+    if (kind === 'charge' || kind === 'hi') return this.#stageChargeDrag(unitId, dx, dy, only);
     const v = this.#trial(kind, unitId, dx, dy, only);
     let dispatched = false;
     let out = v;
@@ -2163,6 +2244,14 @@ export class BoardUI {
     const members = [...this.group];
     if (!unitId || members.length === 0) return { valid: false, reason: 'no models selected', failedAt: -1 };
     const all = new Set(members);
+    // a charge / Heroic Intervention group (row 45): the picked models are staged together, nothing is sent
+    const kind = this.#dragKind(unitId);
+    if (kind === 'charge' || kind === 'hi') {
+      const out = this.dragUnit(unitId, dx, dy, all);
+      this.groupNote = out.valid ? '' : `No model in the group can be placed there (${out.reason})`;
+      this.render();
+      return out;
+    }
     const whole = this.#trial('move', unitId, dx, dy, all);
     const part = whole.valid ? all : this.#placeable(unitId, dx, dy, members);
     const out = this.dragUnit(unitId, dx, dy, part.size ? part : all);
@@ -2302,6 +2391,7 @@ export class BoardUI {
 
   /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
   snapToContact(unitId: string): Verdict {
+    if (this.#hiFor(unitId)) return this.#snapHeroicIntervention(unitId);
     // ChargeController._on_auto_path_charge snaps models_to_move: only the models not placed yet (a drag or an earlier
     // snap placed the others; _stage_auto_path_placement erased them). Placed models stay; the rest snap around them.
     const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
@@ -2369,6 +2459,31 @@ export class BoardUI {
     return { valid: true, reason: '', failedAt: -1 };
   }
 
+  /** Snap to Contact for a Heroic Intervention (ChargeController _on_auto_path_charge with is_hi_move): stage, then Confirm. */
+  #snapHeroicIntervention(unitId: string): Verdict {
+    const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const work = structuredClone(this.#chargeCheckState(unitId)) as Dict;
+    for (const { key, src, m } of this.#chargeRows(unitId)) {
+      const e = staged?.ends[key];
+      const wm = e ? ((work.units[src].models ?? []) as Dict[]).find((x) => String(x.id) === String(m.id)) : null;
+      if (wm && e) wm.position = { x: e.x, y: e.y };
+    }
+    const r = F.snapToContact(this.session.ctx, work, unitId);
+    const ends = { ...(staged?.ends ?? {}) };
+    let added = 0;
+    for (const [k, path] of Object.entries((r.actions?.[0]?.payload?.per_model_paths ?? {}) as Dict)) {
+      if (k in ends) continue;
+      const last = (path as unknown[])[(path as unknown[]).length - 1] as unknown;
+      ends[k] = Array.isArray(last) ? { x: Number(last[0]), y: Number(last[1]) } : { x: Number((last as Dict).x), y: Number((last as Dict).y) };
+      added++;
+    }
+    if (added > 0) this.#setStage(unitId, ends);
+    const v = added > 0 ? this.session.trial([this.#chargeApply(unitId, ends)]) : null;
+    this.chargeNote = added === 0 ? 'No model can move toward the Heroic Intervention targets' : `Snapped ${added} model(s)${v && !v.valid ? ` — not legal yet (${v.reason})` : ''} — Confirm Charge Moves to make the Heroic Intervention`;
+    this.render();
+    return { valid: added > 0, reason: added > 0 ? '' : this.chargeNote, failedAt: -1 };
+  }
+
   // ------------------------------------------------------------------ staged charge move (ChargeController)
 
   /** The live Charge / Used / Left readout next to the grabbed model of a charge drag (row 43). */
@@ -2406,19 +2521,68 @@ export class BoardUI {
     return out;
   }
 
+  /**
+   * ChargeController per_model_paths (row 47): where the model stands, the waypoints of its earlier hops, the spot it
+   * was placed at when it is moved on from there, then `e`.
+   */
+  #chargePath(unitId: string, key: string, origin: { x: number; y: number }, e: { x: number; y: number }): Array<{ x: number; y: number }> {
+    const st = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const pts = [origin, ...(st?.via[key] ?? [])];
+    const placed = st?.ends[key];
+    if (placed && (placed.x !== e.x || placed.y !== e.y)) pts.push(placed);
+    pts.push(e);
+    return pts;
+  }
+
+  /** The inches a model has already moved along its staged path (each hop with its terrain penalty). */
+  #chargeSpent(unitId: string, key: string, origin: { x: number; y: number }): number {
+    const st = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const placed = st?.ends[key];
+    if (!placed) return 0;
+    const pts = [origin, ...(st?.via[key] ?? []), placed];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) total += chargeHopInches(this.state, unitId, pts[i - 1], pts[i]);
+    return total;
+  }
+
+  /** The Heroic Intervention move of `unitId` when that unit is the one counter-charging (row 48), else null. */
+  #hiFor(unitId: string): { unitId: string; player: number; mode: string; distance: number; targets: string[] } | null {
+    const hi = F.heroicInterventionMove(this.state);
+    return hi && hi.unitId === unitId ? hi : null;
+  }
+
+  /**
+   * The state the per-model charge checks read: for a Heroic Intervention (ChargeController is_hi_move) the counter-charge
+   * as the unit's pending charge (its distance and targets), so chargeModelDrop / the snap measure it like a charge.
+   */
+  #chargeCheckState(unitId: string, base: Dict = this.state): Dict {
+    const hi = this.#hiFor(unitId);
+    if (!hi) return base;
+    const work = structuredClone(base) as Dict;
+    work.phase_state = work.phase_state ?? {};
+    work.phase_state.charge = work.phase_state.charge ?? {};
+    work.phase_state.charge.pending_charges = { ...(work.phase_state.charge.pending_charges ?? {}), [unitId]: { distance: hi.distance, targets: [...hi.targets], declared_targets: [...hi.targets] } };
+    // the HI is the defender's move: the checks measure it for its player, not the player whose Charge phase it is
+    work.meta = { ...(work.meta ?? {}), active_player: hi.player };
+    return work;
+  }
+
   /** APPLY_CHARGE_MOVE for staged end points (paths from where each model stands), with the inferred targets. */
   #chargeApply(unitId: string, ends: { [k: string]: { x: number; y: number } }): Dict {
     const paths: Dict = {};
     for (const { key, m } of this.#chargeRows(unitId)) {
       const e = ends[key];
-      if (e) paths[key] = [[Number(m.position.x), Number(m.position.y)], [e.x, e.y]];
+      if (e) paths[key] = this.#chargePath(unitId, key, { x: Number(m.position.x), y: Number(m.position.y) }, e).map((q) => [q.x, q.y]);
     }
+    // ChargeController (is_hi_move): the same staged tools, confirmed as APPLY_HEROIC_INTERVENTION_MOVE
+    const hi = this.#hiFor(unitId);
+    if (hi) return { type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: unitId, player: hi.player, payload: { per_model_paths: paths } };
     return withInferredTargets(this.state, { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } });
   }
 
   /** The per-model check of a placement (staged models where they are placed), '' when every moved model passes. */
   #stageProblem(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): string {
-    const work = structuredClone(this.state) as Dict;
+    const work = structuredClone(this.#chargeCheckState(unitId)) as Dict;
     const rows = this.#chargeRows(unitId);
     for (const { key, src, m } of rows) {
       const e = ends[key];
@@ -2430,7 +2594,7 @@ export class BoardUI {
       const row = rows.find((r) => r.key === key);
       const e = ends[key];
       if (!row || !e) continue;
-      const chk = chargeModelDrop(this.session.ctx, work as never, unitId, key, [{ x: Number(row.m.position.x), y: Number(row.m.position.y) }, e]);
+      const chk = chargeModelDrop(this.session.ctx, work as never, unitId, key, this.#chargePath(unitId, key, { x: Number(row.m.position.x), y: Number(row.m.position.y) }, e));
       if (!chk.ok) return chk.errors.map((x) => x.detail).join(', ');
     }
     return '';
@@ -2460,18 +2624,28 @@ export class BoardUI {
   /** Stage a whole APPLY_CHARGE_MOVE (Snap to Contact, the fallbacks): its end points replace the staged ones. */
   #stageApplyAction(unitId: string, apply: Dict): number {
     const ends: { [k: string]: { x: number; y: number } } = {};
+    const via: { [k: string]: Array<{ x: number; y: number }> } = {};
+    const pt = (e: unknown): { x: number; y: number } => (Array.isArray(e) ? { x: Number(e[0]), y: Number(e[1]) } : { x: Number((e as Dict).x), y: Number((e as Dict).y) });
     for (const [k, path] of Object.entries((apply.payload?.per_model_paths ?? {}) as Dict)) {
-      const e = (path as unknown[])[(path as unknown[]).length - 1] as unknown;
-      const p = Array.isArray(e) ? { x: Number(e[0]), y: Number(e[1]) } : { x: Number((e as Dict).x), y: Number((e as Dict).y) };
-      ends[k] = p;
+      const pts = (path as unknown[]).map(pt);
+      ends[k] = pts[pts.length - 1];
+      via[k] = pts.slice(1, -1);
     }
-    this.#setStage(unitId, ends);
+    this.#setStage(unitId, ends, via);
     return Object.keys(ends).length;
   }
 
-  #setStage(unitId: string, ends: { [k: string]: { x: number; y: number } }): void {
+  /** `replaceVia`: the waypoints of models placed whole (Snap); a model dragged on from its placed spot keeps that spot as a waypoint. */
+  #setStage(unitId: string, ends: { [k: string]: { x: number; y: number } }, replaceVia: { [k: string]: Array<{ x: number; y: number }> } = {}): void {
+    // a placement (drop, Snap, a fallback) supersedes an earlier refused drop: its red ghost would hide the staged models
+    this.last = null;
     const cur = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
     const prev = cur?.ends ?? {};
+    const via: { [k: string]: Array<{ x: number; y: number }> } = { ...(cur?.via ?? {}) };
+    for (const k of Object.keys(ends)) {
+      if (k in replaceVia) via[k] = replaceVia[k];
+      else if (prev[k] && (prev[k].x !== ends[k].x || prev[k].y !== ends[k].y)) via[k] = [...(via[k] ?? []), prev[k]];
+    }
     const from: { [k: string]: { x: number; y: number } } = {};
     for (const { key, m } of this.#chargeRows(unitId)) from[key] = { x: Number(m.position.x), y: Number(m.position.y) };
     // ChargeController._moved_model_order: each model placed (or placed again) goes to the end, one key per model
@@ -2481,7 +2655,7 @@ export class BoardUI {
       order = order.filter((x) => x !== k);
       order.push(k);
     }
-    this.#chargeStage = { unitId, from, ends, order };
+    this.#chargeStage = { unitId, from, ends, via, order };
   }
 
   /** The staged charge of the selected (or any) unit, for the panel and tests: the APPLY it would send, its verdict. */
@@ -2515,8 +2689,12 @@ export class BoardUI {
     if (!s) return;
     const key = s.order.pop();
     const ends = { ...s.ends };
-    if (key !== undefined) delete ends[key];
-    this.#chargeStage = Object.keys(ends).length ? { ...s, ends, order: s.order } : null;
+    const via = { ...s.via };
+    if (key !== undefined) {
+      delete ends[key];
+      delete via[key];
+    }
+    this.#chargeStage = Object.keys(ends).length ? { ...s, ends, via, order: s.order } : null;
     this.chargeNote = '';
     this.render();
   }
@@ -2534,7 +2712,8 @@ export class BoardUI {
     for (const { key, m } of this.#chargeRows(s.unitId)) {
       const e = at[key];
       if (!e) continue;
-      parts.push(`<line x1="${m.position.x}" y1="${m.position.y}" x2="${e.x}" y2="${e.y}" stroke="${colour}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
+      const path = this.#chargePath(s.unitId, key, { x: Number(m.position.x), y: Number(m.position.y) }, e);
+      parts.push(`<polyline class="charge-path" data-key="${esc(key)}" data-hops="${path.length - 1}" points="${path.map((q) => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="${colour}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
       parts.push(`<g class="ghost-model" data-key="${esc(key)}" transform="translate(${e.x} ${e.y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.5" stroke="${colour}" stroke-width="3"`)}</g>`);
     }
     const g = document.createElementNS(SVGNS, 'g');
@@ -2843,11 +3022,15 @@ export class BoardUI {
     const total = Math.trunc(Number(roll?.total ?? 0));
     let text = '';
     let tone = 'step';
-    if (moving) text = `Success! Rolled ${total}" - Drag models toward targets (Shift-drag moves one model, max ${total}" each)`;
+    // the HI counter-charge (_on_charge_path_tools_enabled): live Godot settles on the same step as a charge move
+    const hi = this.#hiFor(unitId);
+    if (hi && this.#dragKind(unitId) === 'hi') text = `Rolled ${hi.distance}": drag models into engagement range, or click 'Snap to Contact' (max ${hi.distance}" each)`;
+    // live Godot after a successful roll: the label settles on "Use UI to move models…" and the top bar names the step
+    else if (moving) text = `Rolled ${total}": drag models into engagement range, or click 'Snap to Contact' (max ${total}" each)`;
     else if (this.#unitActions(unitId).some((a) => a.type === 'CHARGE_ROLL')) text = "Click 'Roll 2D6' for charge distance";
     else if (this.#canDeclare(unitId)) {
       const n = this.chosen.size;
-      text = n === 0 ? 'Step 2: Click a target — a row below or the enemy on the board (click more to add them for a multi-charge)' : n > 1 ? `Step 3: Click 'Declare Charge' to charge ALL ${n} selected targets` : "Step 3: Click 'Declare Charge' to proceed";
+      text = n === 0 ? `Step 2: Click a target — a row below or the enemy on the board (${this.#touchToolbarOn() ? 'tap more to add them' : 'Ctrl+Click adds more'} for a multi-charge)` : n > 1 ? `Step 3: Click 'Declare Charge' to charge ALL ${n} selected targets` : "Step 3: Click 'Declare Charge' to proceed";
     } else if (roll && roll.charge_failed === true) {
       const d = Number(roll.min_distance ?? 0);
       tone = 'bad';
@@ -2855,6 +3038,19 @@ export class BoardUI {
     } else if (st.units?.[unitId]?.flags?.charged_this_turn === true) text = 'Charge complete! Select another unit to charge or end phase.';
     if (text === '') return '';
     return `<div id="charge-step" class="hint" data-tone="${tone}"${tone === 'bad' ? ' style="color:#f25a5a"' : ''}>${esc(text)}</div>`;
+  }
+
+  #chargeRolledTargetsHtml(unitId: string): string {
+    const pend = ((this.state.phase_state?.charge?.pending_charges ?? {}) as Dict)[unitId] as Dict | undefined;
+    if (!pend || pend.distance === undefined) return '';
+    const near = chargeTargetsWithin12(unitId, this.state);
+    const declared = ((pend.declared_targets ?? pend.targets ?? []) as unknown[]).map(String);
+    const keep = new Set(((pend.selectable_targets ?? []) as unknown[]).map(String));
+    const rows = Object.keys(near).map((t) => {
+      const beyond = !keep.has(t);
+      return `<span class="charge-row${declared.includes(t) ? ' on' : ''}" data-target="${esc(t)}" data-beyond="${beyond}">${esc(String(near[t].name ?? this.#name(t)))} (${Number(near[t].distance).toFixed(1)}")${beyond ? '  — beyond roll' : ''}</span>`;
+    });
+    return rows.length ? `<div id="charge-rolled-targets" class="hint"><b>Targets</b> (locked): ${rows.join(' · ')}</div>` : '';
   }
 
   #isEnemyOf(unitId: string, other: string): boolean {
@@ -2936,8 +3132,7 @@ export class BoardUI {
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
     if (kind === 'scout') return F.scoutMoveActions(st, unitId, dx, dy, !F.activeScoutMove(st, unitId), only);
-    if (kind === 'charge') return [this.#chargeApply(unitId, this.#stageEnds(unitId, dx, dy, only))];
-    if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
+    if (kind === 'charge' || kind === 'hi') return [this.#chargeApply(unitId, this.#stageEnds(unitId, dx, dy, only))];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
   }
@@ -3125,6 +3320,7 @@ export class BoardUI {
   }
 
   #pointerDown(e: PointerEvent): void {
+    this.#resetTokenHover();
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
@@ -3137,8 +3333,10 @@ export class BoardUI {
     }
     // the armed measuring tape owns board clicks (Main: MeasuringTapeManager.handle_measure_click); right-click cancels
     if (this.tape.measureModeActive) {
-      if (e.button === 2) this.tape.cancelOrExit();
-      else this.tape.click(p);
+      if (e.button === 2) {
+        this.tape.cancelOrExit();
+        this.#rightTaken = true;
+      } else this.tape.click(p);
       this.#down = null;
       e.preventDefault();
       this.render();
@@ -3149,8 +3347,21 @@ export class BoardUI {
     const dd = this.deployDraft;
     if (dd && this.#lift && e.button === 2) {
       this.cancelDeployLift();
+      this.#rightTaken = true;
       this.#down = null;
       e.preventDefault();
+      return;
+    }
+    // an armed board pick (row 93) owns the left click: no drag, the unit / objective under it is the pick
+    if (this.boardPick) {
+      const ug = (e.target as Element).closest('g.unit') as SVGGElement | null;
+      this.#down = { unitId: ug?.getAttribute('data-unit') ?? '', x: p.x, y: p.y, objective: (e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '' };
+      e.preventDefault();
+      return;
+    }
+    // a right / middle mouse press picks and drags nothing: a right-click opens the unit's menu (contextmenu, row 68)
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      this.#down = null;
       return;
     }
     if (dd && !this.#lift && (e.shiftKey || e.pointerType === 'touch')) {
@@ -3159,6 +3370,20 @@ export class BoardUI {
         this.#placeAt = { x: p.x, y: p.y, verdict: null };
         this.liftDeployModel(i);
         this.#down = null;
+        e.preventDefault();
+        return;
+      }
+    }
+    // ChargeController (row 47): a placed model is picked up where it now stands and continues its move
+    const cs = this.#chargeStage;
+    if (cs && e.isPrimary && !this.#move && (this.#dragKind(cs.unitId) === 'charge' || this.#dragKind(cs.unitId) === 'hi')) {
+      for (const { key, src, m } of this.#chargeRows(cs.unitId)) {
+        const at = cs.ends[key];
+        if (!at || Math.hypot(at.x - p.x, at.y - p.y) > footprintPx(m)) continue;
+        this.#down = null;
+        this.selected = cs.unitId;
+        this.#drag = { unitId: cs.unitId, kind: this.#dragKind(cs.unitId) ?? 'charge', only: new Set([`${src}/${String(m.id)}`]), x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group: false, chargeKey: key, chargeSnap: null };
+        this.opts.board.setPointerCapture?.(e.pointerId);
         e.preventDefault();
         return;
       }
@@ -3205,7 +3430,7 @@ export class BoardUI {
       e.preventDefault();
       return;
     }
-    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? ((e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '' };
+    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? ((e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '', additive: this.additivePick(e) };
     if (clicked === '') {
       // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
       if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
@@ -3239,7 +3464,7 @@ export class BoardUI {
       return;
     }
     // Ctrl/Cmd-click a model: toggle it in the multi-selection (no drag)
-    if (kind === 'move' && mg && (e.ctrlKey || e.metaKey)) {
+    if ((kind === 'move' || kind === 'charge') && mg && (e.ctrlKey || e.metaKey)) {
       this.#down.toggle = { unit: acting, key };
       e.preventDefault();
       return;
@@ -3247,7 +3472,7 @@ export class BoardUI {
     const picked = !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
     const group = kind === 'move' && picked;
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
-    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft' || kind === 'charge') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     // touch: no Shift. A finger held on a model before it moves picks that model alone (AI2 tutorial gap 14: a phone
     // pile-in / move of one model); moving sooner drags the whole unit as before
@@ -3266,7 +3491,7 @@ export class BoardUI {
       }, BoardUI.HOLD_MS);
     }
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
-    if (kind === 'charge') {
+    if (kind === 'charge' || kind === 'hi') {
       const mid = mg?.getAttribute('data-model') ?? '';
       const rows = this.#chargeRows(acting);
       const row = rows.find((r) => r.src === clicked && String(r.m.id) === mid) ?? rows[0];
@@ -3338,6 +3563,419 @@ export class BoardUI {
     this.#hfEl.style.top = `${at.y}px`;
   }
 
+  /**
+   * Main._check_token_hover: a mouse resting HOVER_DWELL_MS (within 4 px) on a token, with no button down, no drag and no
+   * shooting forecast card up, shows that unit's stats card at the cursor (_show_token_hover); moving off hides it.
+   */
+  #tokenHoverMove(e: PointerEvent): void {
+    if ((e.pointerType !== 'mouse' && e.pointerType !== '') || e.buttons !== 0 || this.#drag) {
+      this.#resetTokenHover();
+      return;
+    }
+    const mg = (e.target as Element).closest?.('g.model') as SVGGElement | null;
+    const unit = mg?.closest('g.unit')?.getAttribute('data-unit') ?? '';
+    const model = mg?.getAttribute('data-model') ?? '';
+    if (unit === '' || mg?.classList.contains('dead')) {
+      this.#resetTokenHover();
+      return;
+    }
+    if (this.tokenHoverShown && this.tokenHoverShown.unitId === unit && this.tokenHoverShown.modelId === model) {
+      this.#placeTokenHover(e.clientX, e.clientY);
+      return;
+    }
+    const p = this.#thPending;
+    if (p && p.unit === unit && p.model === model && Math.hypot(e.clientX - p.x, e.clientY - p.y) <= HOVER_DWELL_TOLERANCE_PX) return;
+    this.#resetTokenHover();
+    const x = e.clientX;
+    const y = e.clientY;
+    this.#thPending = { unit, model, x, y, timer: setTimeout(() => {
+      this.#thPending = null;
+      if (this.#drag || this.hoverForecastShown) return;
+      this.showTokenHover(unit, model, x, y);
+    }, HOVER_DWELL_MS) };
+  }
+
+  /** Show the stats card of `unitId` (the hovered `modelId`) at client point (x, y): the dwell's end, or tests. */
+  showTokenHover(unitId: string, modelId: string, x: number, y: number): TokenHoverCard | null {
+    const card = tokenHoverCard(this.state, unitId, modelId, (this.session.ctx?.data as Dict | undefined)?.loadout);
+    if (!card) return null;
+    const doc = this.opts.board.ownerDocument;
+    if (!this.#thEl || !this.#thEl.isConnected) {
+      this.#thEl = doc.createElement('div');
+      this.#thEl.id = 'token-hover';
+      this.#thEl.setAttribute('style', 'position:fixed;z-index:55;max-width:340px;padding:8px 10px;border-radius:6px;background:rgba(18,18,24,0.94);border:1px solid #5a4a30;color:#ddd;font:13px/1.45 sans-serif;pointer-events:none');
+      doc.body.appendChild(this.#thEl);
+    }
+    this.#thEl.innerHTML = card.html;
+    this.#thEl.dataset.unit = unitId;
+    this.#thEl.dataset.model = modelId;
+    this.tokenHoverShown = card;
+    this.#placeTokenHover(x, y);
+    console.info(`[board] token hover card: ${unitId}${modelId ? `/${modelId}` : ''}`);
+    return card;
+  }
+
+  #placeTokenHover(x: number, y: number): void {
+    const el = this.#thEl;
+    if (!el) return;
+    const win = el.ownerDocument.defaultView;
+    const at = hoverCardAt({ x, y }, { w: el.offsetWidth, h: el.offsetHeight }, { w: win?.innerWidth ?? 1280, h: win?.innerHeight ?? 800 });
+    el.style.left = `${at.x}px`;
+    el.style.top = `${at.y}px`;
+  }
+
+  /** Main._reset_token_hover: no card, no dwell running. */
+  #resetTokenHover(): void {
+    if (this.#thPending) clearTimeout(this.#thPending.timer);
+    this.#thPending = null;
+    if (this.#thEl) this.#thEl.remove();
+    this.#thEl = null;
+    this.tokenHoverShown = null;
+  }
+
+  /**
+   * PlayerTurnBorder (Main._setup_player_turn_border, P2-44): a 6 px screen-edge frame in the active player's faction
+   * border colour at 0.65 alpha; on a turn swap it flashes (18 px, 0.95 alpha) for 0.6 s (flash_turn_swap). Off with
+   * BoardUIOptions.turnBorder: false.
+   */
+  #turnBorder(): void {
+    if (this.opts.turnBorder === false || this.session.free) return;
+    const player = Number(((this.state.meta ?? {}) as Dict).active_player ?? 0);
+    if (!(player > 0)) return;
+    const doc = this.opts.board.ownerDocument;
+    const [r, g, b] = borderColor(this.state, player).map((c) => Math.round(c * 255));
+    if (!this.#tbEl || !this.#tbEl.isConnected) {
+      this.#tbEl = doc.createElement('div');
+      this.#tbEl.id = 'turn-border';
+      this.#tbEl.setAttribute('aria-hidden', 'true');
+      this.#tbEl.setAttribute('style', 'position:fixed;inset:0;z-index:40;pointer-events:none');
+      doc.body.appendChild(this.#tbEl);
+      if (!doc.getElementById('turn-border-style')) {
+        const st = doc.createElement('style');
+        st.id = 'turn-border-style';
+        // flash_turn_swap: 30% of 0.6 s out to the peak (ease-out), 15% held, 55% back (ease-in-out)
+        st.textContent = '@keyframes w40k-turn-flash { 0% { box-shadow: inset 0 0 0 6px var(--tb-steady); } 30% { box-shadow: inset 0 0 0 18px var(--tb-peak); } 45% { box-shadow: inset 0 0 0 18px var(--tb-peak); } 100% { box-shadow: inset 0 0 0 6px var(--tb-steady); } } #turn-border { box-shadow: inset 0 0 0 6px var(--tb-steady); } #turn-border[data-flash="1"] { animation: w40k-turn-flash 0.6s ease-in-out 1; }';
+        doc.head.appendChild(st);
+      }
+    }
+    const el = this.#tbEl;
+    el.style.setProperty('--tb-steady', `rgba(${r},${g},${b},0.65)`);
+    el.style.setProperty('--tb-peak', `rgba(${r},${g},${b},0.95)`);
+    el.dataset.player = String(player);
+    el.dataset.color = `rgb(${r},${g},${b})`;
+    if (this.turnBorderPlayer !== 0 && player !== this.turnBorderPlayer) {
+      // restart the flash (Main._on_active_player_changed -> flash_turn_swap)
+      el.dataset.flash = '0';
+      void el.offsetWidth;
+      el.dataset.flash = '1';
+      console.info(`[board] turn border: flash for Player ${player}`);
+    }
+    this.turnBorderPlayer = player;
+  }
+
+  /**
+   * Main._show_unit_context_menu: a right-click on a token opens a menu at the cursor: "Unit Stats" (the datasheet card,
+   * UnitStatsCardPopup) and, on a transport, "Embarked Units" with a row per passenger ("  Name  (alive/total)") that
+   * opens its stats. Godot's "Change Color" / "Change Label" (letter-style token colour / letter, GameState.unit_visuals)
+   * are not offered: the web tokens draw neither a per-squad palette colour nor a letter (board-visual-parity rows).
+   * A right-click that the tape or a lifted deploy model takes (pointerdown button 2) opens no menu.
+   */
+  #contextMenu(e: MouseEvent): void {
+    const g = (e.target as Element).closest?.('g.unit') as SVGGElement | null;
+    const uid = g?.getAttribute('data-unit') ?? '';
+    const taken = this.#rightTaken;
+    this.#rightTaken = false;
+    if (taken) e.preventDefault();
+    if (uid === '' || !this.state.units?.[uid] || taken || this.tape.measureModeActive || this.#lift) {
+      this.closeContextMenu();
+      return;
+    }
+    e.preventDefault();
+    this.openContextMenu(uid, e.clientX, e.clientY);
+  }
+
+  /** Open the right-click menu of `unitId` at client (x, y) (also for tests). */
+  openContextMenu(unitId: string, x: number, y: number): void {
+    this.#resetTokenHover();
+    const st = this.state;
+    const doc = this.opts.board.ownerDocument;
+    this.closeContextMenu();
+    const t = st.units?.[unitId] as Dict | undefined;
+    const ids = ((t?.transport_data?.embarked_units ?? []) as unknown[]).map(String).filter((id) => st.units?.[id]);
+    // Main._show_unit_context_menu (letter style, the default): Change Color / Change Label / Unit Stats
+    const rows = [`<button data-ctx="color" data-unit="${esc(unitId)}">Change Color</button>`, `<button data-ctx="label" data-unit="${esc(unitId)}">Change Label</button>`, `<button data-ctx="stats" data-unit="${esc(unitId)}">Unit Stats</button>`];
+    if (ids.length) {
+      rows.push('<div class="ctx-sep">Embarked Units</div>');
+      for (const id of ids) {
+        const ms = (st.units[id].models ?? []) as Dict[];
+        rows.push(`<button data-ctx="embarked" data-unit="${esc(id)}">  ${esc(this.#name(id))}  (${ms.filter((m) => m.alive !== false).length}/${ms.length})</button>`);
+      }
+    }
+    const el = doc.createElement('div');
+    el.id = 'unit-context-menu';
+    el.setAttribute('role', 'menu');
+    el.dataset.unit = unitId;
+    el.setAttribute('style', `position:fixed;left:${x}px;top:${y}px;z-index:60;display:flex;flex-direction:column;min-width:150px;padding:4px;background:#1f1d24;border:1px solid #5a4a30;border-radius:4px;font:13px sans-serif`);
+    el.innerHTML = rows.join('');
+    for (const b of el.querySelectorAll<HTMLElement>('button')) b.setAttribute('style', 'all:unset;cursor:pointer;padding:4px 8px;color:#ddd;white-space:pre');
+    for (const sep of el.querySelectorAll<HTMLElement>('.ctx-sep')) sep.setAttribute('style', 'padding:4px 8px 2px;color:#d49761;font-size:11px;border-top:1px solid #444;margin-top:2px');
+    el.addEventListener('click', (ev) => {
+      const b = (ev.target as Element).closest('button[data-ctx]') as HTMLElement | null;
+      if (!b) return;
+      // _on_unit_context_menu_pressed: Change Color -> the palette popup, Change Label -> the label dialog (at the cursor)
+      if (b.dataset.ctx === 'color' || b.dataset.ctx === 'label') {
+        const uid = String(b.dataset.unit);
+        this.closeContextMenu();
+        if (b.dataset.ctx === 'color') this.openColorPicker(uid, x, y);
+        else this.openLabelDialog(uid, x, y);
+        return;
+      }
+      // Unit Stats / an embarked row -> _show_unit_stats_card_popup
+      this.datasheetUnit = String(b.dataset.unit);
+      console.info(`[board] context menu: ${b.dataset.ctx} -> stats of ${this.datasheetUnit}`);
+      this.closeContextMenu();
+      this.render();
+    });
+    doc.body.appendChild(el);
+    this.#cmEl = el;
+    this.contextMenuUnit = unitId;
+    // a click elsewhere or Esc closes it (PopupMenu)
+    const off = (ev: Event): void => {
+      if (ev instanceof KeyboardEvent && ev.key !== 'Escape') return;
+      if (!(ev instanceof KeyboardEvent) && el.contains(ev.target as Node)) return;
+      doc.removeEventListener('pointerdown', off, true);
+      doc.removeEventListener('keydown', off, true);
+      this.closeContextMenu();
+    };
+    doc.addEventListener('pointerdown', off, true);
+    doc.addEventListener('keydown', off, true);
+    console.info(`[board] context menu for ${unitId} (${ids.length} embarked)`);
+  }
+
+  /** Row 75: rebind the board's keys (KeybindingManager.set_binding; Godot's defaults for actions not given). */
+  setBindings(bindings: readonly HotkeyBinding[]): void {
+    this.#keys = new BoardKeys(bindings);
+    console.info(`[board] key bindings: ${bindings.length} given`);
+  }
+
+  closeContextMenu(): void {
+    if (this.#cmEl) this.#cmEl.remove();
+    this.#cmEl = null;
+    this.contextMenuUnit = '';
+  }
+
+  /**
+   * Row 68, UnitColorPickerPopup: "Choose Color", the owner's faction palette as swatches (4 a row, the current one
+   * outlined white); a swatch sets the squad's colour (GameState.set_unit_color) and closes; Esc or a click outside closes.
+   */
+  openColorPicker(unitId: string, x: number, y: number): void {
+    const st = this.state;
+    if (!st.units?.[unitId]) return;
+    this.closeUnitVisualsDialog();
+    const doc = this.opts.board.ownerDocument;
+    const cur = storedUnitColor(st, unitId);
+    const el = doc.createElement('div');
+    el.id = 'unit-color-picker';
+    el.dataset.unit = unitId;
+    el.setAttribute('style', `position:fixed;left:${x}px;top:${y}px;z-index:61;padding:8px;background:rgba(20,20,26,0.95);border:2px solid #c9a24a;border-radius:6px;font:13px sans-serif`);
+    const sw = unitPalette(st, unitId).map((c) => `<button class="swatch" data-color="${esc(c)}"${c === cur ? ' data-current="1"' : ''} title="#${esc(c)}" style="all:unset;cursor:pointer;width:28px;height:28px;border-radius:4px;background:#${esc(c)};box-sizing:border-box;${c === cur ? 'border:2px solid #fff' : ''}"></button>`);
+    el.innerHTML = `<div style="text-align:center;color:#c9a24a;font-size:15px;margin-bottom:6px">Choose Color</div><div style="display:grid;grid-template-columns:repeat(4,28px);gap:4px">${sw.join('')}</div>`;
+    el.addEventListener('click', (ev) => {
+      const b = (ev.target as Element).closest('button.swatch') as HTMLElement | null;
+      if (!b) return;
+      setUnitColor(this.state, unitId, String(b.dataset.color));
+      console.info(`[board] Set unit ${unitId} color to ${b.dataset.color}`);
+      this.closeUnitVisualsDialog();
+      this.render();
+    });
+    this.#mountUnitVisualsDialog(el, true);
+  }
+
+  /**
+   * Row 68, Main._show_unit_label_dialog: "Custom Label", a field (max 6 characters, empty = the automatic letter) with
+   * OK / Cancel; OK sets it (GameState.set_unit_label) and redraws the squad's letters.
+   */
+  openLabelDialog(unitId: string, x: number, y: number): void {
+    const st = this.state;
+    if (!st.units?.[unitId]) return;
+    this.closeUnitVisualsDialog();
+    const doc = this.opts.board.ownerDocument;
+    const el = doc.createElement('div');
+    el.id = 'unit-label-dialog';
+    el.dataset.unit = unitId;
+    el.setAttribute('style', `position:fixed;left:${x}px;top:${y}px;z-index:61;padding:12px;background:rgba(20,20,26,0.95);border:2px solid #cca64d;border-radius:6px;font:13px sans-serif;display:flex;flex-direction:column;gap:8px`);
+    el.innerHTML = `<div style="text-align:center;color:#cca64d;font-size:18px">Custom Label</div><input id="unit-label-input" maxlength="6" placeholder="Enter label (leave empty for auto)" value="${esc(unitLabel(st, unitId))}" style="min-width:200px;height:30px;box-sizing:border-box"><div style="display:flex;justify-content:center;gap:8px"><button data-lbl="ok" style="min-width:60px;min-height:28px">OK</button><button data-lbl="cancel" style="min-width:60px;min-height:28px">Cancel</button></div>`;
+    const input = el.querySelector('input') as HTMLInputElement;
+    const ok = (): void => {
+      setUnitLabel(this.state, unitId, input.value);
+      console.info(`[board] Set unit ${unitId} label to '${input.value.slice(0, 6)}'`);
+      this.closeUnitVisualsDialog();
+      this.render();
+    };
+    el.addEventListener('click', (ev) => {
+      const b = (ev.target as Element).closest('button[data-lbl]') as HTMLElement | null;
+      if (!b) return;
+      if (b.dataset.lbl === 'ok') ok();
+      else this.closeUnitVisualsDialog();
+    });
+    input.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') ok();
+      else if (ev.key === 'Escape') this.closeUnitVisualsDialog();
+    });
+    this.#mountUnitVisualsDialog(el, false);
+    input.focus();
+    input.select();
+  }
+
+  closeUnitVisualsDialog(): void {
+    if (this.#visEl) this.#visEl.remove();
+    this.#visEl = null;
+  }
+
+  #mountUnitVisualsDialog(el: HTMLElement, closeOutside: boolean): void {
+    const doc = this.opts.board.ownerDocument;
+    doc.body.appendChild(el);
+    this.#visEl = el;
+    // UnitColorPickerPopup._input: Esc or a press outside closes it (the label dialog closes with its buttons / Esc)
+    const off = (ev: Event): void => {
+      if (this.#visEl !== el) {
+        doc.removeEventListener('pointerdown', off, true);
+        doc.removeEventListener('keydown', off, true);
+        return;
+      }
+      if (ev instanceof KeyboardEvent && ev.key !== 'Escape') return;
+      if (!(ev instanceof KeyboardEvent) && (!closeOutside || el.contains(ev.target as Node))) return;
+      doc.removeEventListener('pointerdown', off, true);
+      doc.removeEventListener('keydown', off, true);
+      this.closeUnitVisualsDialog();
+    };
+    doc.addEventListener('pointerdown', off, true);
+    doc.addEventListener('keydown', off, true);
+  }
+
+  /** Arm the board for a mission prompt's pick (CommandController._begin_board_pick). */
+  beginBoardPick(spec: BoardPickSpec): void {
+    this.endBoardPick(false);
+    this.boardPick = spec;
+    this.#boardPickBanner(spec.prompt);
+    console.info(`[board] board-pick armed (kind=${spec.kind}, multi=${!!spec.multi})`);
+  }
+
+  /** CommandController._end_board_pick: disarm, drop the banner, tell the host (cancelled: Cancel / Esc). */
+  endBoardPick(cancelled = true): void {
+    const spec = this.boardPick;
+    this.boardPick = null;
+    this.#bpEl?.remove();
+    this.#bpEl = null;
+    if (spec) spec.onEnd?.(cancelled);
+  }
+
+  #boardPickBanner(text: string): void {
+    const doc = this.opts.board.ownerDocument;
+    const spec = this.boardPick;
+    if (!spec) return;
+    if (!this.#bpEl || !this.#bpEl.isConnected) {
+      const el = doc.createElement('div');
+      el.id = 'board-pick-banner';
+      el.setAttribute('role', 'status');
+      el.setAttribute('style', 'position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:61;display:flex;gap:12px;align-items:center;padding:8px 14px;background:rgba(20,18,14,0.95);border:1px solid #d4a64a;border-radius:6px;font:600 14px sans-serif');
+      el.addEventListener('click', (e) => {
+        const b = (e.target as Element).closest('button[data-bp]') as HTMLElement | null;
+        if (b) this.endBoardPick(b.dataset.bp === 'cancel');
+      });
+      doc.body.appendChild(el);
+      this.#bpEl = el;
+    }
+    this.#bpEl.innerHTML = `<span id="board-pick-text" style="color:#d4a64a">${esc(text)}</span>${spec.multi ? '<button data-bp="done">Done</button>' : ''}<button data-bp="cancel">Cancel</button>`;
+  }
+
+  /** The armed pick's click (CommandController._unhandled_input): a unit or objective id ('' = empty board). */
+  #boardPickClick(unitId: string, objectiveId: string): void {
+    const spec = this.boardPick;
+    if (!spec) return;
+    const hit = spec.kind === 'objective' ? objectiveId : unitId;
+    const ok = hit !== '' && (!spec.eligible || spec.eligible.length === 0 || spec.eligible.includes(hit));
+    if (!ok) {
+      this.#boardPickBanner(spec.wrongMsg ?? "That isn't a valid target — click again, or Cancel.");
+      return;
+    }
+    const status = spec.onPick(hit);
+    console.info(`[board] board-pick: ${hit}`);
+    if (spec.multi) this.#boardPickBanner(spec.prompt + (status ? `  —  ${status}` : ''));
+    else this.endBoardPick(false);
+  }
+
+  /** LeftRosterStrip.toggle_visible (B, KeybindingManager toggle_roster_strip). */
+  toggleRosterStrip(on = !this.rosterStripOn): void {
+    this.rosterStripOn = on;
+    console.info(`[board] roster strip ${on ? 'shown' : 'hidden'} (B)`);
+    this.#rosterStrip();
+  }
+
+  /**
+   * T09 _t09_unit_has_acted = the phase's has_unit_acted_this_phase: Movement / Shooting the active player's unit with
+   * flags.moved / has_shot; Charge units_that_charged / completed_charges or charged_this_turn; Fight units_that_fought
+   * or has_fought; other phases never.
+   */
+  #actedThisPhase(id: string, u: Dict): boolean {
+    const f = (u.flags ?? {}) as Dict;
+    const ps = (this.state.phase_state ?? {}) as Dict;
+    const mine = Number(u.owner) === Number(this.state.meta?.active_player);
+    const has = (list: unknown): boolean => Array.isArray(list) && list.map(String).includes(id);
+    switch (this.session.phase) {
+      case F.Phase.MOVEMENT:
+        return mine && !!f.moved;
+      case F.Phase.SHOOTING:
+        return mine && !!f.has_shot;
+      case F.Phase.CHARGE:
+        return has(ps.charge?.units_that_charged) || has(ps.charge?.completed_charges) || !!f.charged_this_turn;
+      case F.Phase.FIGHT:
+        return has(ps.fight?.units_that_fought) || !!f.has_fought;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * LeftRosterStrip (Main.gd:17793): a strip down the left edge (80 px from the top, 200 px short of the bottom) with a
+   * card per unit, "Name (models)", dimmed once the unit has acted this phase (T09); a click frames the unit
+   * (fit_view_to_selection), a double-click opens its datasheet (DatasheetModal.open_for). Godot's T38 filters
+   * (all / can act / engaged / below half) have no on-screen control, so none here either.
+   */
+  #rosterStrip(): void {
+    const doc = this.opts.board.ownerDocument;
+    if (!this.rosterStripOn) {
+      this.#rsEl?.remove();
+      this.#rsEl = null;
+      return;
+    }
+    if (!this.#rsEl || !this.#rsEl.isConnected) {
+      const el = doc.createElement('div');
+      el.id = 'roster-strip';
+      el.setAttribute('style', 'position:fixed;left:0;top:80px;bottom:120px;width:240px;overflow-y:auto;z-index:45;display:flex;flex-direction:column;gap:4px;padding:4px;background:rgba(15,14,18,0.7)');
+      el.addEventListener('click', (e) => {
+        const b = (e.target as Element).closest('[data-unit]') as HTMLElement | null;
+        if (b) this.fitSelection(String(b.dataset.unit));
+      });
+      el.addEventListener('dblclick', (e) => {
+        const b = (e.target as Element).closest('[data-unit]') as HTMLElement | null;
+        if (!b) return;
+        this.datasheetUnit = String(b.dataset.unit);
+        this.render();
+      });
+      doc.body.appendChild(el);
+      this.#rsEl = el;
+    }
+    const units = Object.entries((this.state.units ?? {}) as Dict);
+    this.#rsEl.innerHTML = units
+      .map(([id, u]) => {
+        const acted = this.#actedThisPhase(id, u as Dict);
+        return `<button class="rs-card" data-unit="${esc(id)}" data-exhausted="${acted}" style="all:unset;cursor:pointer;padding:3px 6px;font:16px sans-serif;color:#eee;${acted ? 'opacity:0.45;background:rgba(40,40,40,0.6)' : ''}">${esc(String((u as Dict).meta?.name ?? id))} (${((u as Dict).models ?? []).length})</button>`;
+      })
+      .join('');
+  }
+
   /** HoverForecast.hide_forecast (ShootingController._clear_hover_forecast). */
   #hideForecast(): void {
     if (this.#hfEl) this.#hfEl.remove();
@@ -3347,6 +3985,7 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    this.#tokenHoverMove(e);
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
     this.#hoverUnit = hover;
@@ -3481,8 +4120,8 @@ export class BoardUI {
     this.#endHold();
     d.moved = true;
     this.#measure(d);
-    if (d.kind === 'charge') this.#chargeReadout(d);
-    if (d.kind === 'charge' && this.#chargeStage?.unitId === d.unitId) {
+    if (d.kind === 'charge' || d.kind === 'hi') this.#chargeReadout(d);
+    if ((d.kind === 'charge' || d.kind === 'hi') && this.#chargeStage?.unitId === d.unitId) {
       this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
       return;
     }
@@ -3582,6 +4221,10 @@ export class BoardUI {
       return;
     }
     if (!down) return;
+    if (this.boardPick) {
+      this.#boardPickClick(down.unitId, down.objective ?? '');
+      return;
+    }
     if (this.placing && p && this.deployDraft) {
       const x = Math.round(p.x * 100) / 100;
       const y = Math.round(p.y * 100) / 100;
@@ -3602,7 +4245,7 @@ export class BoardUI {
       this.render();
       return;
     }
-    this.clickUnit(down.unitId);
+    this.clickUnit(down.unitId, down.additive ?? false);
   }
 
   // ------------------------------------------------------------------ panel
@@ -3739,7 +4382,7 @@ export class BoardUI {
       if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(this.#withSkies(a), 'ADVANCE');
       else this.run(this.#withSkies(a));
     } else if (ui === 'shoot-target') this.clickUnit(String(t.dataset.target));
-    else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
+    else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target), this.additivePick(e));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
     else if (ui !== undefined && ui.startsWith('aad-') && this.#aad) {
@@ -3798,7 +4441,11 @@ export class BoardUI {
       this.#specialKey = specialKey;
       this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
     }
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() });
+    this.#turnBorder();
+    if (this.rosterStripOn) this.#rosterStrip();
+    // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
+    ensureUnitColors(this.state);
+    board.innerHTML = renderBoardSvg(this.state, { unitVisuals: true, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() });
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -3831,7 +4478,7 @@ export class BoardUI {
     else if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     // a staged charge whose unit can no longer make its charge move (made, skipped, phase over) is dropped
-    if (this.#chargeStage && !this.#unitActions(this.#chargeStage.unitId).some((a) => a.type === 'APPLY_CHARGE_MOVE')) this.#chargeStage = null;
+    if (this.#chargeStage && !this.#unitActions(this.#chargeStage.unitId).some((a) => a.type === 'APPLY_CHARGE_MOVE') && !this.#hiFor(this.#chargeStage.unitId)) this.#chargeStage = null;
     this.#chargeStageGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
     board.dataset.placing = this.placing;
@@ -3850,38 +4497,35 @@ export class BoardUI {
   #toolKeyDown(e: KeyboardEvent): boolean {
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
-    const k = e.key.toLowerCase();
     // KeybindingManager camera_pan_* (W/A/S/D + arrows, Main._process: held, 800 px/s / zoom). Not consumed: in Godot A also
     // toggles the aura rings and S / D keep their other uses, so the key goes on to them as there.
-    const pan = !e.ctrlKey && !e.metaKey && !e.altKey ? BoardUI.PAN_KEYS[k] : undefined;
+    const pan = !e.ctrlKey && !e.metaKey && !e.altKey ? this.#keys.pan(e) : undefined;
     if (pan) {
       this.#panKeys.add(pan);
       this.#panLoop();
-      if (k.startsWith('arrow')) e.preventDefault();
+      if (e.key.startsWith('Arrow')) e.preventDefault();
     }
     // Main fit_view_board (F) / fit_view_selection (Shift+F)
-    if (k === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
-      if (e.shiftKey) {
-        if (this.fitSelection()) return true;
-      } else {
-        this.fitBoard();
-        this.#cameraEvent('fit');
-        return true;
-      }
+    if (!e.repeat && this.#keys.is(e, 'fit_view_selection')) {
+      if (this.fitSelection()) return true;
+    } else if (!e.repeat && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'fit_view_board')) {
+      this.fitBoard();
+      this.#cameraEvent('fit');
+      return true;
     }
-    if (this.#toggleKeyDown(e, plain, k)) return true;
+    if (this.#toggleKeyDown(e, plain)) return true;
     // KeybindingManager zoom_in '=' / zoom_out '-' (ui-kit hotkeys.ts; Godot's cursor_focused_zoom): zoom about the
     // pointer when it rests on the board, else the frame's centre (Shift+= is '+' on most layouts)
-    if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-')) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (this.#keys.is(e, 'zoom_in') || this.#keys.is(e, 'zoom_out'))) {
       const f = this.#frame();
       const lp = this.#lastPointer;
       const on = f && lp && lp.cx >= f.r.left && lp.cx <= f.r.right && lp.cy >= f.r.top && lp.cy <= f.r.bottom;
-      this.zoomAt(e.key === '-' ? 1 / 1.25 : 1.25, on ? lp.cx : undefined, on ? lp.cy : undefined);
+      this.zoomAt(this.#keys.is(e, 'zoom_out') ? 1 / 1.25 : 1.25, on ? lp.cx : undefined, on ? lp.cy : undefined);
       e.preventDefault();
       return true;
     }
     // Main T39: I opens the datasheet of the selected (else hovered) unit, again closes it; ESC closes it
-    if (plain && !e.repeat && k === 'i') {
+    if (plain && !e.repeat && this.#keys.is(e, 'datasheet_modal')) {
       if (this.datasheetUnit !== '') this.datasheetUnit = '';
       else this.datasheetUnit = (this.selected && this.state.units?.[this.selected] ? this.selected : '') || this.#hoverUnit;
       this.render();
@@ -3898,7 +4542,7 @@ export class BoardUI {
       return true;
     }
     // Main: los_vision_map (Shift+L) toggles the vision map panel; closing it drops the shading
-    if (k === 'l' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (this.#keys.is(e, 'los_vision_map')) {
       if (!e.repeat) this.toggleVisionPanel();
       return true;
     }
@@ -3906,22 +4550,22 @@ export class BoardUI {
       this.closeSuggestion();
       return true;
     }
-    if (plain && !e.repeat && k === 'k' && this.opts.aiData) {
+    if (plain && !e.repeat && this.#keys.is(e, 'ai_suggestion') && this.opts.aiData) {
       void this.suggest();
       return true;
     }
-    if (!plain || e.repeat) return plain && (k === 'l' || k === 't');
-    if (k === 't') {
+    if (!plain || e.repeat) return plain && (this.#keys.is(e, 'los_debug') || this.#keys.is(e, 'measuring_tape'));
+    if (this.#keys.is(e, 'measuring_tape')) {
       this.tape.toggleMeasureMode();
       this.render();
       return true;
     }
-    if (k === 'y') {
+    if (this.#keys.is(e, 'clear_measurements')) {
       this.tape.clearAll();
       this.render();
       return true;
     }
-    if (k === 'l') {
+    if (this.#keys.is(e, 'los_debug')) {
       this.setLosOverview(true);
       return true;
     }
@@ -3946,8 +4590,7 @@ export class BoardUI {
       b.click();
       return true;
     };
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    if ((k === ' ' || k === 'Enter') && !e.shiftKey) {
+    if (this.#keys.is(e, 'shoot_confirm_targets') && !e.shiftKey) {
       if (t === 'BUTTON') return false;
       if (press('#shoot-stage-continue') || press('button[data-action-type="CONFIRM_TARGETS"]')) {
         e.preventDefault();
@@ -3955,12 +4598,12 @@ export class BoardUI {
       }
       return false;
     }
-    if (k === 'n' && !e.shiftKey) {
+    if (this.#keys.is(e, 'shoot_skip_unit') && !e.shiftKey) {
       const shooter = F.activeShooter(this.state);
       return shooter !== '' && press(`button[data-action-type="SKIP_UNIT"][data-unit="${CSS.escape(shooter)}"]`);
     }
-    if (k === 'e' && !e.shiftKey) return press('button[data-action-type="END_SHOOTING"]');
-    if (k === 'Tab') {
+    if (this.#keys.is(e, 'shoot_end_phase') && !e.shiftKey) return press('button[data-action-type="END_SHOOTING"]');
+    if (this.#keys.is(e, 'shoot_cycle_eligible_unit')) {
       // (a plain Tab is a tap-or-hold, #toggleKeyDown; Shift+Tab cycles back at once)
       if (!this.#cycleShooter(e.shiftKey)) return false;
       e.preventDefault();
@@ -4038,11 +4681,11 @@ export class BoardUI {
   }
 
   #toolKeyUp(e: KeyboardEvent): void {
-    const pk = BoardUI.PAN_KEYS[e.key.toLowerCase()];
+    const pk = this.#keys.pan(e);
     if (pk) this.#panKeys.delete(pk);
-    if (e.key.toLowerCase() === 'l' && this.losHeld) this.setLosOverview(false);
+    if (this.#keys.is(e, 'los_debug') && this.losHeld) this.setLosOverview(false);
     // ThreatOverlay.handle_key_event key-up: the bound keycode alone decides (a Shift pressed meanwhile must not strand it)
-    if (e.key === 'Tab') {
+    if (this.#keys.is(e, 'threat_overlay') || this.#keys.is(e, 'shoot_cycle_eligible_unit')) {
       if (this.#tabTap) {
         clearTimeout(this.#tabTap.timer);
         this.#tabTap = null;
@@ -4050,7 +4693,7 @@ export class BoardUI {
       } else if (this.threatHeld) this.setThreat(false);
     }
     // LineOfSightManager.end_los_calculation
-    if (e.key.toLowerCase() === 'x' && this.probeHeld) this.setProbe(false);
+    if (this.#keys.is(e, 'los_check') && this.probeHeld) this.setProbe(false);
   }
 
   /**
@@ -4058,8 +4701,8 @@ export class BoardUI {
    * Tab threat_overlay held (ThreatOverlay.handle_key_event; in the Shooting phase ShootingController hands the press
    * to begin_tap_or_hold: a tap < 0.2 s cycles the shooter on the key-up, a hold shows the view), X los_check held.
    */
-  #toggleKeyDown(e: KeyboardEvent, plain: boolean, k: string): boolean {
-    if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  #toggleKeyDown(e: KeyboardEvent, plain: boolean): boolean {
+    if (this.#keys.is(e, 'threat_overlay') && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault(); // repeats too: Tab must not walk the focus ring while held
       if (e.repeat || this.threatHeld || this.#tabTap) return true;
       if (this.session.phase === F.Phase.SHOOTING) {
@@ -4072,16 +4715,16 @@ export class BoardUI {
       } else this.setThreat(true);
       return true;
     }
-    if (!plain || e.repeat) return plain && (k === 'x' || k === 'a' || k === 'g');
-    if (k === 'a') {
+    if (!plain || e.repeat) return plain && (this.#keys.is(e, 'los_check') || this.#keys.is(e, 'toggle_aura_rings') || this.#keys.is(e, 'toggle_grid_overlay'));
+    if (this.#keys.is(e, 'toggle_aura_rings')) {
       this.setAuraRings(!this.auraOn);
       return true;
     }
-    if (k === 'g') {
+    if (this.#keys.is(e, 'toggle_grid_overlay')) {
       this.setGrid(!this.gridOn);
       return true;
     }
-    if (k === 'x') {
+    if (this.#keys.is(e, 'los_check')) {
       this.setProbe(true);
       return true;
     }
@@ -4145,7 +4788,7 @@ export class BoardUI {
   }
 
   /** ToastManager.show_toast: a short message over the board, gone after 2 s. */
-  #toast(text: string, tone: 'info' | 'warn' = 'info'): void {
+  #toast(text: string, tone: 'info' | 'warn' | 'error' = 'info', ms = 2000): void {
     const doc = this.opts.board.ownerDocument;
     if (!this.#toastEl || !this.#toastEl.isConnected) {
       this.#toastEl = doc.createElement('div');
@@ -4156,13 +4799,15 @@ export class BoardUI {
     }
     this.#toastEl.textContent = text;
     this.#toastEl.dataset.tone = tone;
-    this.#toastEl.style.color = tone === 'warn' ? '#ffb4a8' : '#c8c8ff';
-    this.#toastEl.style.border = tone === 'warn' ? '1px solid #e05040' : 'none';
+    // ToastManager.show_error: Color(1.0, 0.3, 0.3)
+    this.#toastEl.style.color = tone === 'error' ? 'rgb(255,77,77)' : tone === 'warn' ? '#ffb4a8' : '#c8c8ff';
+    this.#toastEl.style.border = tone === 'error' || tone === 'warn' ? '1px solid #e05040' : 'none';
+    this.#toastEl.style.maxWidth = '90vw';
     this.#toastEl.hidden = false;
     if (this.#toastTimer) clearTimeout(this.#toastTimer);
     this.#toastTimer = setTimeout(() => {
       if (this.#toastEl) this.#toastEl.hidden = true;
-    }, 2000);
+    }, ms);
   }
 
   /**
@@ -4172,13 +4817,16 @@ export class BoardUI {
   #viewKeyDown(e: KeyboardEvent): boolean {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return false;
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
-    const k = e.key.toLowerCase();
-    if (k === 'n') {
+    if (this.#keys.is(e, 'toggle_unit_labels')) {
       this.setUnitLabels(!this.unitLabelsOn);
       return true;
     }
-    if (k === 'z') {
+    if (this.#keys.is(e, 'toggle_deploy_zones')) {
       this.toggleDeploymentZones();
+      return true;
+    }
+    if (this.#keys.is(e, 'toggle_roster_strip')) {
+      this.toggleRosterStrip();
       return true;
     }
     return false;
@@ -4568,7 +5216,7 @@ export class BoardUI {
     }
     // board parity #5: range circles / distance labels / target chips under the tokens, the hover LoS line and the
     // shooting line (_on_shooting_begun, a 4.4 s effect) above them
-    const aids = shootingAids(this.session.ctx, this.state, { seat: this.session.seat || 0, hover: this.#hoverUnit, letters: this.#chipLetters });
+    const aids = shootingAids(this.session.ctx, this.state, { seat: this.session.seat || 0, hover: this.#hoverUnit, letters: this.#targetChipBadges });
     const under = shootingAidsUnderSvg(aids);
     if (under) {
       const uh = document.createElementNS(SVGNS, 'g');
@@ -4822,7 +5470,8 @@ export class BoardUI {
   #chargeDragAdjust(d: Drag): void {
     const st = this.state;
     const unitId = d.unitId;
-    const pend = st.phase_state?.charge?.pending_charges?.[unitId] as Dict | undefined;
+    const hiMv = this.#hiFor(unitId);
+    const pend = (hiMv ? { distance: hiMv.distance, targets: hiMv.targets } : st.phase_state?.charge?.pending_charges?.[unitId]) as Dict | undefined;
     const roll = Number(pend?.distance ?? 0);
     if (!(roll > 0)) return;
     const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
@@ -4830,7 +5479,7 @@ export class BoardUI {
     const legs = moving.map(({ key, m }) => {
       const origin = { x: Number(m.position.x), y: Number(m.position.y) };
       const cur = staged?.ends[key] ?? origin;
-      const spent = staged?.ends[key] ? chargeHopInches(st, unitId, origin, cur) : 0;
+      const spent = this.#chargeSpent(unitId, key, origin);
       return { key, m, cur, budget: roll - spent };
     });
     const fits = (dx: number, dy: number): boolean => legs.every((l) => chargeHopInches(st, unitId, l.cur, { x: l.cur.x + dx, y: l.cur.y + dy }) <= l.budget + 0.005);
@@ -4885,15 +5534,21 @@ export class BoardUI {
     if (grab) {
       const origin = { x: Number(grab.m.position.x), y: Number(grab.m.position.y) };
       const end = { x: grab.cur.x + at.dx, y: grab.cur.y + at.dy };
-      const used = chargeHopInches(st, unitId, origin, end);
-      const straight = Math.hypot(end.x - origin.x, end.y - origin.y) / 40;
+      // the hops already made plus this one (row 47), each with its terrain penalty
+      const path = this.#chargePath(unitId, grab.key, origin, end);
+      let used = 0;
+      let straight = 0;
+      for (let i = 1; i < path.length; i++) {
+        used += chargeHopInches(st, unitId, path[i - 1], path[i]);
+        straight += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y) / 40;
+      }
       d.chargeInfo = { at: end, roll, used, terrain: Math.max(0, used - straight) };
     }
   }
 
   /** Measure the grabbed model at the pointer; clamps the drag (d.dx / d.dy) to what it can still reach. */
   #measure(d: Drag): void {
-    if (d.kind === 'charge') {
+    if (d.kind === 'charge' || d.kind === 'hi') {
       this.#chargeDragAdjust(d);
       return;
     }
@@ -5408,7 +6063,7 @@ export class BoardUI {
     const hiMove = F.heroicInterventionMove(st);
     if (hiMove) {
       const mine = !s.seat || s.seat === hiMove.player;
-      out.push(`<div id="hi-move" data-unit="${esc(hiMove.unitId)}" data-player="${hiMove.player}" data-mode="${esc(hiMove.mode)}" data-distance="${hiMove.distance}" data-mine="${mine}"><b>Heroic Intervention${hiMove.mode === 'into_the_fray' ? ' (Into the Fray)' : hiMove.mode === 'leap_to_defend' ? ' (Leap to Defend)' : ''} — Player ${hiMove.player}</b> <span class="hint">${mine ? `${esc(this.#name(hiMove.unitId))}: move up to ${hiMove.distance}" into engagement range of ${hiMove.targets.map((t) => esc(this.#name(t))).join(', ')} — drag the unit (the move is applied on the drop).` : `Waiting for Player ${hiMove.player}'s Heroic Intervention move.`}</span>${mine ? ` <button data-ui="select" data-unit="${esc(hiMove.unitId)}">Select ${esc(this.#name(hiMove.unitId))}</button>` : ''}</div>`);
+      out.push(`<div id="hi-move" data-unit="${esc(hiMove.unitId)}" data-player="${hiMove.player}" data-mode="${esc(hiMove.mode)}" data-distance="${hiMove.distance}" data-mine="${mine}"><b>Heroic Intervention${hiMove.mode === 'into_the_fray' ? ' (Into the Fray)' : hiMove.mode === 'leap_to_defend' ? ' (Leap to Defend)' : ''} — Player ${hiMove.player}</b> <span class="hint">${mine ? `${esc(this.#name(hiMove.unitId))}: move up to ${hiMove.distance}" into engagement range of ${hiMove.targets.map((t) => esc(this.#name(t))).join(', ')} — place the models (drag, or Snap to Contact), then Confirm Charge Moves.` : `Waiting for Player ${hiMove.player}'s Heroic Intervention move.`}</span>${mine ? ` <button data-ui="select" data-unit="${esc(hiMove.unitId)}">Select ${esc(this.#name(hiMove.unitId))}</button>` : ''}</div>`);
     }
 
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
@@ -5475,8 +6130,11 @@ export class BoardUI {
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: the step line (ChargeController charge_info_label, gap sweep row 36)
       if (av.phase === F.Phase.CHARGE && this.selected) out.push(this.#chargeStepHtml(this.selected, kind === 'charge'));
+      // CHARGE: after the roll the target rows stay, locked, and the ones the 11e roll dropped read "— beyond roll"
+      // (ChargeController._mark_beyond_roll_targets, gap sweep row 38)
+      if (av.phase === F.Phase.CHARGE && kind === 'charge') out.push(this.#chargeRolledTargetsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
-      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ' data-pulse="1" style="animation:w40k-confirm-pulse 1.1s ease-in-out infinite"' : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
+      if (kind === 'charge' || kind === 'hi' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' || kind === 'hi' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ' data-pulse="1" style="animation:w40k-confirm-pulse 1.1s ease-in-out infinite"' : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
         out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${((): string => { const near = chargeTargetsWithin12(this.selected, st); return targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}${near[t] ? ` (${Number(near[t].distance).toFixed(1)}")` : ''}</button>`).join(' '); })() || '<span class="na">none in range</span>'}`);
@@ -5603,7 +6261,7 @@ export class BoardUI {
     // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
     const ri = F.rapidIngressPending(st);
     if (ri && (!s.seat || s.seat === ri.player)) {
-      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
+      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
     }
 
     // phase-level actions + what the last result asks for
@@ -5684,6 +6342,8 @@ function secondaryOf(o: PromptOption): string {
 /** The drag kinds a model selection applies to: MOVEMENT moves; FIGHT pile-in / consolidation moves. */
 function groupKind(phase: number, kind: DragKind | null | undefined): boolean {
   if (phase === F.Phase.MOVEMENT) return kind === 'move';
+  // ChargeController multi-select (gap sweep row 45): Shift-box, Ctrl+click, Ctrl+A, Esc, then a group drag (staged per model)
+  if (phase === F.Phase.CHARGE) return kind === 'charge';
   if (phase === F.Phase.FIGHT) return kind === 'PILE_IN' || kind === 'CONSOLIDATE';
   return false;
 }

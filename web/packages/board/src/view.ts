@@ -29,6 +29,7 @@ type Dict = { [key: string]: any };
 
 export { PX_PER_INCH } from './markup.ts';
 import { PX_PER_INCH } from './markup.ts';
+import { letterLabel, unitColorMap } from './unit-visuals.ts';
 
 /** TokenDrawUtils.draw_status_tick's flag order (TokenDrawUtils.gd:172-183). */
 function statusTickOf(f: Dict): UnitView['statusTick'] {
@@ -60,8 +61,8 @@ function actedThisPhase(state: Dict, id: string, u: Dict): boolean {
   }
 }
 
-/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228). */
-function borderColor(state: Dict, player: number): [number, number, number] {
+/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228), 0..1 RGB. */
+export function borderColor(state: Dict, player: number): [number, number, number] {
   const name = String((isDict(state.factions) && isDict(state.factions[String(player)]) ? state.factions[String(player)].name : '') ?? '').toLowerCase();
   if (name.includes('custode')) return [0.85, 0.7, 0.2];
   if (name.includes('space marine') || name.includes('astartes')) return [0.15, 0.25, 0.55];
@@ -135,6 +136,10 @@ export interface UnitView {
   katahReadied: boolean;
   /** parity #9: TokenVisual._draw_unit_name_label (null: no name or no model with wounds left) */
   plate: NamePlate | null;
+  /** Row 68: the squad's token colour (GameState.unit_visuals[id].color, auto-assigned from the faction palette), rrggbb */
+  color: string;
+  /** Row 68: TokenVisual._get_letter_label, the letter under each base but the name plate's (custom label or auto) */
+  letter: string;
   models: ModelView[];
 }
 
@@ -301,6 +306,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
   }
 
   const units: UnitView[] = [];
+  const unitColors = unitColorMap(state);
   const offBoard: BoardView['offBoard'] = [];
   const all = isDict(state.units) ? state.units : {};
   for (const id of Object.keys(all)) {
@@ -347,7 +353,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), color: unitColors[id] ?? '', letter: letterLabel(state, id), models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};

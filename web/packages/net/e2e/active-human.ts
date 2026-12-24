@@ -195,13 +195,13 @@ export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
 }
 
 /** Click the first enabled visible element matching `sel` (false: none). */
-async function clickSel(page: Page, sel: string): Promise<boolean> {
+async function clickSel(page: Page, sel: string, modifiers: Array<'Control' | 'Shift'> = []): Promise<boolean> {
   const loc = page.locator(sel).filter({ visible: true });
   const n = await loc.count();
   for (let i = 0; i < n; i++) {
     const b = loc.nth(i);
     if (await b.isDisabled().catch(() => true)) continue;
-    const ok = await b.click({ timeout: 2000 }).then(() => true, () => false);
+    const ok = await b.click({ timeout: 2000, modifiers }).then(() => true, () => false);
     if (ok) return true;
   }
   return false;
@@ -391,7 +391,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'DECLARE_CHARGE') {
     if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
     const targets = ((a.payload?.target_unit_ids ?? []) as unknown[]).map(String);
-    for (const t of targets) if (!(await clickSel(page, `#charge-targets button[data-ui="charge-target"][data-target="${t}"]:not(.on)`))) {
+    // Z2 row 35 (Godot ChargeController): a plain click picks one target alone; Ctrl+click adds the others
+    for (const [i, t] of targets.entries()) if (!(await clickSel(page, `#charge-targets button[data-ui="charge-target"][data-target="${t}"]:not(.on)`, i > 0 ? ['Control'] : []))) {
       const on = await page.locator(`#charge-targets button[data-target="${t}"].on`).count();
       if (!on) return { done: false, what: type, gap: `charge-target: ${t} is not offered as a charge target of ${unit}` };
     }
@@ -412,7 +413,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (c) dest.set(k, c);
     }
     const sh = meanShift(state, unit, dest);
-    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0 && (type !== 'APPLY_CHARGE_MOVE' || (await clickSel(page, '#confirm-charge')))) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge (+ confirm)' : 'heroic-intervention'}-drag ${unit}` };
+    // the HI counter-charge is staged too (Z2 row 48): a drop places the models, Confirm Charge Moves sends the move
+    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0 && (await clickSel(page, '#confirm-charge'))) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge' : 'heroic-intervention'}-drag (+ confirm) ${unit}` };
     return { done: false, what: type, gap: `${type === 'APPLY_CHARGE_MOVE' ? 'charge-move: neither Snap to Contact nor a drag' : 'hi-move: no drag'} set ${unit}'s move` };
   }
   if (type === 'PILE_IN' || type === 'CONSOLIDATE') {

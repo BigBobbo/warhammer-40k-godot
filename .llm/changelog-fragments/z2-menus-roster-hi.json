@@ -1,0 +1,11 @@
+{
+  "summary": "Right-click menu (unit colour, label, stats), roster strip (B), charge multi-select, and the full charge tools for Heroic Intervention",
+  "changes": [
+    "Right-click a unit for a menu: Change Color picks the squad's colour from its army's palette, Change Label sets the letter under its models (up to 6 characters, empty for automatic), Unit Stats opens its datasheet; on a transport, the units embarked in it are listed and open their own stats.",
+    "Every squad now gets its own colour ring and a letter under its models, as in the desktop game, and they are kept in your saves.",
+    "B shows a roster strip down the left: click a unit to frame it, double-click for its datasheet; units that already acted this phase are dimmed.",
+    "During a charge move, Ctrl+click picks several models (Ctrl+A all, Esc clears) and dragging one moves them together.",
+    "A Heroic Intervention move now works like a charge move: place the models (drag or Snap to Contact), undo a model, then Confirm Charge Moves.",
+    "Mission prompts can ask you to pick a unit or objective on the board: a banner says what to pick, a wrong click says so, Esc or Cancel stops."
+  ]
+}
