@@ -342,6 +342,29 @@ try {
       say(`last result data: ${JSON.stringify((room.lastResult() as unknown as { result?: Dict }).result ?? null).slice(0, 800)}`);
       say(`fight locals: ${JSON.stringify(Object.fromEntries(Object.entries((room.state.phase_state?.fight ?? {}) as Dict).filter(([k]) => /awaiting|staged|active_fighter|counter|selecting/.test(k)))).slice(0, 1200)}`);
       dumpRoom(`stall-${ROOT}-seq${seq}`, 3);
+      // the AI page's side of the stall (AI4): its replica's state and seq, this seat's open room decisions as its client
+      // holds them, the AI ring (40 lines) and the seat / driver status
+      const aiPage = await pages[A].evaluate(() => {
+        const ai = (window as unknown as { __seat: { ai: Record<string, unknown> & { ring: string[]; replica: { seq?: number; state?: unknown; client?: { decisions?: Map<string, unknown> }; inFlight?: unknown; mismatches?: unknown[]; resyncs?: number }; driver: { state: unknown; available(): Array<{ type: string }>; deferred?: unknown[]; mem?: { driver?: unknown } } } } }).__seat.ai;
+        const r = ai.replica;
+        return JSON.stringify({
+          replicaSeq: r.seq ?? null,
+          replicaState: r.state ?? null,
+          decisions: r.client?.decisions ? [...r.client.decisions.values()] : null,
+          inFlight: r.inFlight ?? null,
+          resyncs: r.resyncs ?? null,
+          mismatches: r.mismatches ?? null,
+          ring: ai.ring.slice(-40),
+          driverAvailable: ai.driver.available().map((a) => a.type),
+          driverDeferred: ai.driver.deferred ?? null,
+          driverMem: ai.driver.mem?.driver ?? null,
+          lastOutcome: ai.lastOutcome ?? null,
+          pendingRederive: ai.pendingRederive ?? null,
+        });
+      }).catch((e: unknown) => JSON.stringify({ error: String(e) }));
+      const aiFile = join(out, `ai-page-stall-${ROOT}-seq${seq}.json.gz`);
+      writeFileSync(aiFile, gzipSync(aiPage));
+      say(`AI page dump: ${aiFile}`);
       failures.push(`stalled at seq ${seq} (phase ${room.state.meta.phase}, R${room.state.meta.battle_round}, active P${room.state.meta.active_player}, waiting on P${room.waitingOn()}, decisions ${JSON.stringify(room.openDecisions().map((d) => [d.kind, d.player]))})`);
       break;
     }

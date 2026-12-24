@@ -42,3 +42,13 @@ Charge, rebuilt from seq 0, hashes match; `phase_state.charge` empty: no pending
 U_BATTLEWAGON_B -> U_ALLARUS_CUSTODIANS_A. The runner's tap: board (1260, 1930) = screen (414, 627) hit `circle in
 g[data-unit=U_BATTLEWAGON_B]`; selected after: "U_DEFFKOPTAS_B" (the unit set up by clicks earlier, in Movement, before
 #103). Phone: screen (275, 414), same hit and selection.
+
+## g70 --human 2 counter_offensive stall (for AI4)
+
+Z2 40a59d6ac + Y1 runner 831f1769f (active-human.ts) + the AI-page stall dump of human-game.ts (this commit), `--bundle
+replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz --root g70 --active --human 2` desktop, faithful;
+reproduced twice (seq 371, then 375). The room waits on P1 (AI seat) for counter_offensive (d370.1, USE / DECLINE_COUNTER_OFFENSIVE).
+- `z2board-ai-page-stall-g70-seq375.json.gz` — the AI page: replica seq 375 (in sync, 0 resyncs, nothing in flight),
+  client.decisions = [counter_offensive for P1], driver.available() = [CONTINUE_TO_WOUNDS], deferred [], the ring (40),
+  driver memory, the replica's state.
+- `z2board-stall-g70-seq375.json.gz` — the room's state (rebuilt) and its last results.
