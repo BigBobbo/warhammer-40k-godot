@@ -94,7 +94,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -107,6 +107,11 @@ try {
   if (!ONLY || ONLY === 'melee') {
     if (which !== 'phone') { process.stdout.write('--- melee dialog desktop\n'); await melee(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- melee dialog phone (390x844)\n'); await melee(phone, '-phone', true); }
+  }
+  // --only=disembark: the disembark placement (fit, ghost drag, Escape) alone
+  if (!ONLY || ONLY === 'disembark') {
+    if (which !== 'phone') { process.stdout.write('--- disembark desktop\n'); await disembark(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- disembark phone (390x844)\n'); await disembark(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -127,6 +132,113 @@ try {
  * The windowed scenarios click /root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton then ConfirmButton:
  * here #AttackAssignmentDialog #AllToTargetButton / #ConfirmButton.
  */
+/**
+ * Disembark placement (parity gaps 7 + 11, AI2 tutorial T3; Godot DisembarkController): save grenade_dupes, P1's
+ * Kommandos in a Battlewagon, Movement phase. The host's 'disembark' board move (ui-kit disembarkPlacementRequest:
+ * CONFIRM_DISEMBARK payload.positions in model order) is started here as the kit does. A click 2" off the hull places
+ * the squad wholly within 3" (the plain 2x5 grid there is refused); a placed ghost model drags alone (red when out of
+ * range, green back in); Escape cancels the placement through onMoveCancel (DisembarkController.gd:444); the host's
+ * Confirm disembarks the unit.
+ */
+async function disembark(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  page.on('console', (m) => {
+    if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
+  });
+  const U = 'U_KOMMANDOS_A';
+  const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
+    page.evaluate((q: { x: number; y: number }) => {
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, { x, y });
+  const tapAt = async (x: number, y: number): Promise<void> => {
+    const s = await toScreen(x, y);
+    if (PHONE) await page.touchscreen.tap(s.x, s.y);
+    else {
+      await page.mouse.move(s.x, s.y);
+      await page.mouse.down();
+      await page.mouse.up();
+    }
+  };
+  const dragFrom = async (a: { x: number; y: number }, b: { x: number; y: number }, during?: () => Promise<void>): Promise<void> => {
+    const s0 = await toScreen(a.x, a.y);
+    const s1 = await toScreen(b.x, b.y);
+    await page.mouse.move(s0.x, s0.y);
+    await page.mouse.down();
+    await page.mouse.move((s0.x + s1.x) / 2, (s0.y + s1.y) / 2, { steps: 3 });
+    await page.mouse.move(s1.x, s1.y, { steps: 3 });
+    if (during) await during();
+    await page.mouse.up();
+  };
+  await page.goto(`${url}?save=grenade_dupes&phase=7&seed=1&auto=0`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  // setup, not under test (the Disembark button and its prompt are ui-kit's): DISEMBARK_UNIT, then the host's board move
+  const hull = await page.evaluate((u: string) => {
+    const b = (window as any).__board;
+    const { ui, session, F } = b;
+    for (let i = 0; i < 6; i++) {
+      const w = F.pendingWindow(session.state);
+      if (!w) break;
+      ui.run(F.declineWindowAction(w));
+    }
+    ui.run({ type: 'DISEMBARK_UNIT', actor_unit_id: u });
+    const action = (d: any) => ({ type: 'CONFIRM_DISEMBARK', player: 1, actor_unit_id: u, payload: { positions: session.state.units[u].models.map((_m: any, i: number) => d[String(i)] ?? null).filter((p: any) => p !== null) } });
+    (window as any).__spec = { kind: 'disembark', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action };
+    (window as any).__cancelled = [];
+    ui.opts.onMoveCancel = (spec: any) => (window as any).__cancelled.push(spec.unitId);
+    ui.beginMove((window as any).__spec);
+    const t = session.state.units[session.state.units[u].embarked_in].models[0];
+    document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+    return { x: t.position.x, y: t.position.y, hw: (t.base_dimensions.width * 40) / 25.4 / 2 };
+  }, U);
+  check((await page.locator('#board').getAttribute('data-move')) === 'disembark', 'disembark: the board move is on (data-move="disembark")');
+  check((await page.locator('#board svg g.disembark-range').count()) === 1, 'disembark: the 3" range outline is drawn round the Battlewagon');
+  // the click: 2" past the hull's long side, where the 2x5 grid is refused (its far row reaches past 3")
+  const click = { x: hull.x, y: hull.y + hull.hw + 80 };
+  await tapAt(click.x, click.y);
+  const r = await page.evaluate(() => {
+    const { ui } = (window as any).__board;
+    const d = ui.draft() ?? {};
+    return { n: Object.keys(d).length, v: (window as any).__spec.validate(d), ghost: document.querySelector('#board svg g.ghost.draft')?.getAttribute('data-valid') ?? '' };
+  });
+  check(r.n === 10 && r.v.valid && r.ghost === 'true', `disembark: one click 2" off the hull places all 10 Kommandos wholly within 3" (green; ${r.n} drafted, ${r.v.valid ? 'valid' : r.v.errors.join(', ')})`);
+  await page.screenshot({ path: join(out, `board-p5-disembark-fit${SFX}.png`), fullPage: true });
+  // a placed ghost model drags alone: out past 3" (red), then back (green)
+  const g0 = await page.evaluate(() => (window as any).__board.ui.draft()['0']);
+  const far = { x: g0.x, y: g0.y + 200 };
+  let redDuring = '';
+  await dragFrom(g0, far, async () => {
+    redDuring = (await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) ?? '';
+  });
+  const after = await page.evaluate(() => { const d = (window as any).__board.ui.draft(); return { p0: d['0'], p1: d['1'], v: (window as any).__spec.validate(d) }; });
+  check(redDuring === 'false' && Math.abs(after.p0.y - far.y) < 2 && !after.v.valid, `disembark: a placed ghost model drags alone (red while past 3"; dropped at ${Math.round(after.p0.x)},${Math.round(after.p0.y)}: ${after.v.valid ? 'valid?!' : after.v.errors[0]})`);
+  await page.screenshot({ path: join(out, `board-p5-disembark-drag-red${SFX}.png`), fullPage: true });
+  await dragFrom(far, g0);
+  const back = await page.evaluate(() => { const d = (window as any).__board.ui.draft(); return { p0: d['0'], v: (window as any).__spec.validate(d), ghost: document.querySelector('#board svg g.ghost.draft')?.getAttribute('data-valid') ?? '' }; });
+  check(back.v.valid && back.ghost === 'true' && Math.hypot(back.p0.x - g0.x, back.p0.y - g0.y) < 2, 'disembark: dragged back into range, the placement is green again');
+  // Escape cancels the placement (DisembarkController.gd:444): the host is told, the move ends, the unit stays embarked
+  if (!PHONE) {
+    await page.keyboard.press('Escape');
+    const c = await page.evaluate((u: string) => ({ cancelled: (window as any).__cancelled, move: document.querySelector('#board')?.getAttribute('data-move') ?? '', emb: (window as any).__board.session.state.units[u].embarked_in }), U);
+    check(JSON.stringify(c.cancelled) === JSON.stringify([U]) && c.move === '' && !!c.emb, `disembark: Escape cancels the placement (onMoveCancel ${JSON.stringify(c.cancelled)}, move ended, still embarked in ${c.emb})`);
+    await page.evaluate(() => (window as any).__board.ui.beginMove((window as any).__spec));
+    await tapAt(click.x, click.y);
+  }
+  // the host's Confirm: CONFIRM_DISEMBARK with the drafted positions
+  const ok = await page.evaluate((u: string) => {
+    const { ui, session } = (window as any).__board;
+    const done = ui.run((window as any).__spec.action(ui.draft()));
+    ui.beginMove(null);
+    return { done, emb: session.state.units[u].embarked_in ?? null, onTable: session.state.units[u].models.filter((m: any) => m.position).length };
+  }, U);
+  check(!!ok.done && ok.emb === null && ok.onTable === 10, `disembark: Confirm disembarks the unit (${ok.onTable} models on the table)`);
+  await page.screenshot({ path: join(out, `board-p5-disembark-done${SFX}.png`), fullPage: true });
+  await ctx.close();
+}
+
 async function melee(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();

@@ -92,6 +92,8 @@ const SAVE_URLS = {
   ...(import.meta.glob('../../../../40k/tests/saves/asym_orks_vs_custodes_postdeploy.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   // a Battlewagon carrying Kommandos (Godot scenario transport_deploy_shows_embarked_units: &undeploy=U_BATTLEWAGON_G)
   ...(import.meta.glob('../../../../40k/tests/saves/audit_374_kunnin.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // Kommandos / Lootas embarked in Battlewagons (P1): the disembark placement fit + ghost drag (parity gap 7, AI2 T3)
+  ...(import.meta.glob('../../../../40k/tests/saves/grenade_dupes.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   // a battle-shocked Contemptor-Achillus Dreadnought (Godot scenario battleshock_marker_hover_explains)
   ...(import.meta.glob('../../../../40k/tests/saves/audit_383_battleshock_shoot.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
 };

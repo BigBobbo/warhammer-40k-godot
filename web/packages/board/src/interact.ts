@@ -30,7 +30,7 @@ import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w
 import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
-import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
+import { arrivalPositions, deployAction, deploymentExtras, footprintPx, formationPositions } from './setup.ts';
 import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
@@ -59,6 +59,7 @@ import { specialWeaponModels } from './token-markers.ts';
 import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
 import { infiltratorExclusion, infiltratorLineSvg, infiltratorsDistanceInches } from './infiltrator-line.ts';
 import { disembarkRangePoints, disembarkRangeSvg } from './disembark-range.ts';
+import { disembarkFitPositions } from './disembark-fit.ts';
 import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
@@ -111,6 +112,13 @@ export interface BoardUIOptions {
   hud?: boolean;
   /** beginMove: every change of the draft (null when the move ends) — the host forwards it to hud.setDraft. */
   onDraft?: (draft: BoardDraft | null) => void;
+  /**
+   * Board -> host: the player cancelled a placed move (Escape during a disembark / reserves set-up:
+   * DisembarkController.gd:444 _cancel_disembark). The host closes its prompt (and, for a READIED BRAWLERS
+   * assault disembark, sends SKIP_ASSAULT_DISEMBARK as MovementController._on_disembark_canceled does).
+   * Without it Escape leaves the move alone (the host's prompt would be left without a board).
+   */
+  onMoveCancel?: (spec: BoardMoveSpec) => void;
   /**
    * Show the board's own prompts: stratagem window, decision_required, result
    * follow-ups (default true). false when the host shows them elsewhere
@@ -275,6 +283,8 @@ export class BoardUI {
   #box: { x0: number; y0: number; x1: number; y1: number } | null = null;
   /** A reactive move's press on the board (ShootingController._ork11e_handle_move_input): from one of its models = drag, elsewhere = click. */
   #rdrag: { x0: number; y0: number; onUnit: boolean; dx: number; dy: number; moved: boolean; info: Dict | null } | null = null;
+  /** A placed move's (disembark / reinforcement) ghost model picked up after the click placement: its draft key and grab offset. */
+  #ghostGrab: { key: string; ox: number; oy: number } | null = null;
   #drag: Drag | null = null;
   #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string }; objective?: string } | null = null;
   #raf = 0;
@@ -391,6 +401,12 @@ export class BoardUI {
       if (this.#deployKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
+      else if (e.key === 'Escape' && this.#ghostGrab && this.#move) {
+        // a picked-up ghost model goes back where it was placed
+        this.#ghostGrab = null;
+        this.#move.live = null;
+        this.render();
+      } else if (e.key === 'Escape' && this.#move && placedKind(this.#move.spec.kind) && this.opts.onMoveCancel) this.cancelMove();
       else if (e.key === 'Escape' && this.#rdrag) {
         this.#rdrag = null;
         this.render();
@@ -866,6 +882,19 @@ export class BoardUI {
     this.opts.onDraft?.(spec ? {} : null);
   }
 
+  /**
+   * Cancel the host-requested placed move (DisembarkController.cancel_placement: Escape, or the host's unit
+   * switch): the host is told (onMoveCancel) and the move ends. False when there is none to cancel.
+   */
+  cancelMove(): boolean {
+    const m = this.#move;
+    if (!m || !placedKind(m.spec.kind)) return false;
+    this.#ghostGrab = null;
+    this.beginMove(null);
+    this.opts.onMoveCancel?.(m.spec);
+    return true;
+  }
+
   /** The current draft of a host-requested move (null when none). */
   draft(): BoardDraft | null {
     return this.#move ? { ...this.#move.draft } : null;
@@ -893,6 +922,28 @@ export class BoardUI {
     return m.spec.validate(m.draft);
   }
 
+  /** The placed draft's model under board point `p` (a placed move: disembark / reinforcement), or ''. */
+  #placedDraftKeyAt(p: { x: number; y: number }): string {
+    const m = this.#move;
+    if (!m || !placedKind(m.spec.kind)) return '';
+    for (const [k, q] of Object.entries(m.draft)) {
+      const model = this.state.units?.[m.spec.unitId]?.models?.[Number(k)];
+      if (model && Math.hypot(q.x - p.x, q.y - p.y) <= footprintPx(model)) return k;
+    }
+    return '';
+  }
+
+  /** Move one placed ghost model (draft key `key`) to (x, y): the per-model fix after the click placement (gap 7). */
+  draftModel(key: string, x: number, y: number): { valid: boolean; errors: string[] } {
+    const m = this.#move;
+    if (!m || !(key in m.draft)) return { valid: false, errors: ['no such drafted model'] };
+    m.draft = { ...m.draft, [key]: { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 } };
+    m.live = null;
+    this.render();
+    this.opts.onDraft?.({ ...m.draft });
+    return m.spec.validate(m.draft);
+  }
+
   #draftWith(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
     const m = this.#move!;
     const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
@@ -905,7 +956,8 @@ export class BoardUI {
   #placeDraft(x: number, y: number): BoardDraft {
     const m = this.#move!;
     // a reserves set-up: the arrival formation (along the edge for Strategic Reserves), as the board's own reserves placement
-    const pos = m.spec.kind === 'reinforcement' ? arrivalPositions(this.state, m.spec.unitId, x, y) : formationPositions(this.state, m.spec.unitId, x, y);
+    // a disembark: the click formation fitted wholly within range of the hull (parity gap 7, disembark-fit.ts)
+    const pos = m.spec.kind === 'reinforcement' ? arrivalPositions(this.state, m.spec.unitId, x, y) : disembarkFitPositions(this.state, m.spec.unitId, x, y, m.spec.maxInches ?? 3);
     return Object.fromEntries(pos.map((p, i) => [String(i), p]));
   }
 
@@ -2720,6 +2772,18 @@ export class BoardUI {
         return;
       }
     }
+    // a placed move (disembark / reserves set-up): grabbing a placed ghost model drags that model alone (gap 7)
+    if (this.#move && placedKind(this.#move.spec.kind) && e.button !== 2) {
+      const k = this.#placedDraftKeyAt(p);
+      if (k !== '') {
+        const q = this.#move.draft[k]!;
+        this.#ghostGrab = { key: k, ox: p.x - q.x, oy: p.y - q.y };
+        this.#down = null;
+        this.opts.board.setPointerCapture?.(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+    }
     // a reactive move owns the board (ShootingController._ork11e_handle_move_input): drag its unit, or click where its centre goes
     const rm = this.reactiveMove();
     if (rm) {
@@ -2913,6 +2977,20 @@ export class BoardUI {
     if (!d && this.#move && placedKind(this.#move.spec.kind)) {
       const p = this.#point(e);
       if (!p) return;
+      const gg = this.#ghostGrab;
+      if (gg) {
+        this.#move.live = { ...this.#move.draft, [gg.key]: { x: p.x - gg.ox, y: p.y - gg.oy } };
+        this.#draftGhost();
+        return;
+      }
+      // over a placed ghost model: show the placement (it can be picked up), not a new formation
+      if (this.#placedDraftKeyAt(p) !== '') {
+        if (this.#move.live) {
+          this.#move.live = null;
+          this.#draftGhost();
+        }
+        return;
+      }
       this.#move.live = this.#placeDraft(p.x, p.y);
       this.#draftGhost();
       return;
@@ -2985,6 +3063,13 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    const gg = this.#ghostGrab;
+    if (gg) {
+      this.#ghostGrab = null;
+      const p = this.#point(e);
+      if (p && this.#move) this.draftModel(gg.key, p.x - gg.ox, p.y - gg.oy);
+      return;
+    }
     const pd = this.#panDrag;
     this.#panDrag = null;
     if (pd?.moved) {

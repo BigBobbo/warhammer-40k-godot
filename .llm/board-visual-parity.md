@@ -128,6 +128,15 @@ Without them, 93 were refused (e.g. a led unit: 14 Boyz + Warboss + Painboss, au
 the Godot snap breaks coherency and the characters riding the AI formation end apart).
 Only a formation the phase accepts is ever run.
 
+**Web deviation — disembark placement (Z2, AI2 tutorial gaps 7 + 11).** Godot's DisembarkController
+places one model per click (right-click undoes, Escape cancels). The web keeps its one-click squad
+placement, but `src/disembark-fit.ts` fits it: the legal slots of the 2x5 click grid stay, the others
+move to the nearest legal ring spot round the hull (wholly within 3", clear of bases, out of
+Engagement Range, 2" of a placed mate first). A placed ghost model can then be dragged alone (red
+past range). Escape (or the host's `cancelMove()`, for a unit switch) ends the placement and calls
+`onMoveCancel(spec)`: the host closes its prompt and, for READIED BRAWLERS, sends
+SKIP_ASSAULT_DISEMBARK, as MovementController._on_disembark_canceled does.
+
 ## G. Fight / engagement
 
 | # | Visual | Freq | Web | Notes |
