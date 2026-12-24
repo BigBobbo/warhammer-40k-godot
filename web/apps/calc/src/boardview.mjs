@@ -5690,14 +5690,130 @@ function planMoveModel(g, x, y) {
  * The planner as a BoardUI PlannerSession drives it (callbacks; inches): the units on the board, select, move a
  * unit / one base (live), end a move (move type, saved for undo, redrawn), undo / redo, and each unit's reach.
  */
+// ---- One board P2: the calc's own board tools as BoardUI host gestures (Z2's PlannerHooks.pointer; ev in inches).
+// The same rules as the calc's board (wireBoard): the ruler, base to base, the sight pick and the Scout ghost. A
+// gesture's state changes as the pointer moves; the board is redrawn when it ends (a redraw in the middle would drop
+// the board's pointer capture).
+let uiGesture = null;
+/** The Scout ghost under (x, y) inches: its unit's token key, the ghost and the base hit; null when none. */
+function scoutGhostAt(x, y) {
+  if (curIndex() !== 0) return null;
+  const raw = stepTokens();
+  for (const t of placed()) {
+    const sc = raw[t.tk]?.scout;
+    if (!sc) continue;
+    for (const m of t.models) {
+      const h = halfBase(m.fp);
+      if (Math.hypot(sc.x + m.dx - x, sc.y + m.dy - y) <= Math.max(h.hx, h.hy) + 0.1) return { tk: t.tk, sc };
+    }
+  }
+  return null;
+}
+function boardUiPointer(ev) {
+  const b = boardState();
+  const p = { x: ev.x, y: ev.y };
+  if (ev.phase === 'down') {
+    uiGesture = null;
+    console.log(`[board-ui] pointer down at ${p.x.toFixed(2)},${p.y.toFixed(2)} (unit ${ev.unitTk ?? '-'}, model ${ev.modelIndex ?? '-'}, mode ${b.mode})`);
+    if (b.mode === 'sight' && ev.unitTk) {
+      const t = placed().find(x => x.tk === ev.unitTk);
+      if (t) {
+        let i = 0, best = Infinity;
+        t.models.forEach((m, j) => { const d = Math.hypot(t.x + m.dx - p.x, t.y + m.dy - p.y); if (d < best) { best = d; i = j; } });
+        uiGesture = { kind: 'sight', tk: t.tk, i, start: p };
+        return true;
+      }
+    }
+    if (b.mode === 'meas') {
+      const m = (b.meas ??= {});
+      // a handle under the pointer is dragged; else one end is put down (a, then b, then a again)
+      const near = (q) => q && Math.hypot(q.x - p.x, q.y - p.y) <= (q.mm ?? 32) / 25.4 / 2 + 0.3;
+      let k = near(m.b) ? 'b' : near(m.a) ? 'a' : null;
+      if (!k) {
+        if (!m.a || (m.a && m.b)) { m.a = { x: p.x, y: p.y, mm: m.a?.mm ?? 32 }; if (m.b) m.b = null; k = 'a'; }
+        else { m.b = { x: p.x, y: p.y, mm: m.a.mm }; k = 'b'; }
+      }
+      uiGesture = { kind: 'meas', k, dx: p.x - m[k].x, dy: p.y - m[k].y };
+      return true;
+    }
+    if (b.mode === 'ruler') {
+      uiGesture = { kind: 'ruler', start: p };
+      b.ruler = { x1: p.x, y1: p.y, x2: p.x, y2: p.y };
+      return true;
+    }
+    // the Scout ghost (a unit's token over it wins, as on the calc's board)
+    const g = !ev.unitTk && scoutGhostAt(p.x, p.y);
+    if (g) {
+      uiGesture = { kind: 'scout', tk: g.tk, obj: g.sc, from: { ...g.sc }, dx: p.x - g.sc.x, dy: p.y - g.sc.y, start: p, moved: false };
+      return true;
+    }
+    return false;
+  }
+  if (!uiGesture) return false;
+  const g = uiGesture;
+  if (ev.phase === 'move') {
+    if (g.kind === 'ruler') b.ruler = { x1: g.start.x, y1: g.start.y, x2: p.x, y2: p.y };
+    else if (g.kind === 'meas') Object.assign(b.meas[g.k], { x: Math.max(0, Math.min(BOARD.w, p.x - g.dx)), y: Math.max(0, Math.min(BOARD.h, p.y - g.dy)) });
+    else if (g.kind === 'scout') {
+      if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > 0.2) g.moved = true;
+      planMoveUnit(g.tk, p.x - g.dx, p.y - g.dy, g.obj);
+    }
+    return true;
+  }
+  if (ev.phase === 'up') {
+    uiGesture = null;
+    if (g.kind === 'sight') {
+      if (Math.hypot(p.x - g.start.x, p.y - g.start.y) <= 0.6) {
+        const same = b.sight?.tk === g.tk && b.sight?.i === g.i;
+        b.sight = same ? null : { tk: g.tk, i: g.i };
+        console.log(`[board] sight: ${same ? `let go of model ${g.i + 1} of ${g.tk}` : `model ${g.i + 1} of ${g.tk}`}`);
+        const ih = document.getElementById('board-sight-info-host'); if (ih) ih.innerHTML = sightInfoHtml();
+      }
+    } else if (g.kind === 'meas') {
+      const i = measInfo(b.meas);
+      if (i) console.log(`[board] base to base: ${i.edge.toFixed(2)}" (centre ${i.centre.toFixed(2)}")`);
+      const mh = document.getElementById('board-meas-host');
+      if (mh) mh.innerHTML = `<div style="margin-bottom:8px">${measPanel()}</div>`;
+    } else if (g.kind === 'ruler') {
+      console.log(`[board] ruler: ${Math.hypot(b.ruler.x2 - b.ruler.x1, b.ruler.y2 - b.ruler.y1).toFixed(1)}"`);
+    } else if (g.kind === 'scout') {
+      if (g.moved) { scoutToTurn1(g.tk, g.from, g.obj); console.log(`[board] scout move ${g.tk} -> ${g.obj.x.toFixed(1)},${g.obj.y.toFixed(1)}`); persistBoard(); }
+      else { b.sel = g.tk; b.sel2 = null; }
+    }
+    refreshBoard();
+    return true;
+  }
+  return true;
+}
+
 export function plannerHooks() {
   let grip = null;
   return {
     board: { w: BOARD.w, h: BOARD.h },
     units: () => placed().map(t => ({ tk: t.tk, side: t.side, x: t.x, y: t.y, rot: t.rot, models: t.models.map(m => ({ dx: m.dx, dy: m.dy, rot: m.rot ?? 0, fp: { ...m.fp }, label: m.label })) })),
     selected: () => boardState().sel ?? null,
-    // a tap on a unit, as on the map: selects it (a second tap lets go; with a unit of the other army selected, picks the target)
-    tapUnit: (tk) => { selectToken(tk); refreshBoard(); },
+    // (one board P2, Z2's hooks 57b5287f6) the target the gap / odds are worked out for; models mode
+    target: () => boardState().sel2 ?? null,
+    modelsOf: () => boardState().modelsOf ?? null,
+    // a tap on a unit, as on the map: selects it (a second tap lets go; with a unit of the other army selected, picks
+    // the target); a double-tap moves its models one by one (again: as a block), as the calc's own board
+    tapUnit: (tk) => {
+      const b = boardState();
+      if (doubleTap(tk)) {
+        b.sel = tk; b.sel2 = null;
+        b.modelsOf = b.modelsOf === tk ? null : tk;
+        console.log(`[board] models mode ${b.modelsOf ? 'on' : 'off'}: ${tk} (double-tap)`);
+      } else {
+        selectToken(tk);
+        if (b.modelsOf && b.modelsOf !== b.sel) b.modelsOf = null;
+      }
+      refreshBoard();
+    },
+    // the calc's own tools on the board: 📏 ruler, 📐 base to base, 👁 sight pick, the Scout ghost (boardUiPointer)
+    pointer: (ev) => boardUiPointer(ev),
+    // the calc's token keys on the board's markup (its e2e and its own lookups find them as on the calc's board)
+    unitAttrs: (tk) => `data-tok="${tk}"`,
+    modelAttrs: (tk, i) => `data-tok-model="${tk}:${i}"`,
     moveUnit: (tk, x, y) => (stepTokens()[tk] ? planMoveUnit(tk, x, y) : null),
     endMove: (tk) => { planMovedUnit(tk); persistBoard(); refreshBoard(); },
     moveModel: (tk, i, x, y) => {

@@ -144,7 +144,7 @@ async function run(browser, dev, tag) {
         // (another unit may cover the ghost's centre)
         const vx = u0.x - sc0.x, vy = u0.y - sc0.y, n = Math.hypot(vx, vy) || 1;
         await inView([[sc0.x, sc0.y]]);
-        const grab = await page.evaluate((tk) => {
+        let grab = await page.evaluate((tk) => {
           for (const el of document.querySelectorAll(`[data-scout="${tk}"] *`)) {
             const r = el.getBoundingClientRect(); if (!r.width) continue;
             const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -152,6 +152,13 @@ async function run(browser, dev, tag) {
           }
           return null;
         }, u.tk);
+        // (the BoardUI path draws the ghost in a layer that takes no pointer hits: a ghost base with no unit over it)
+        if (!grab) {
+          for (const m of u.models) {
+            const q = await G.toScreen(page, sc0.x + m.dx, sc0.y + m.dy);
+            if (await page.evaluate(([cx, cy]) => { const el = document.elementFromPoint(cx, cy); return !!el && !el.closest('[data-tok], g.unit, button, a'); }, [q.x, q.y])) { grab = q; break; }
+          }
+        }
         if (grab) {
           const o = await G.toScreen(page, 0, 0), e = await G.toScreen(page, vx / n, vy / n);
           await page.mouse.move(grab.x, grab.y); await page.mouse.down();
