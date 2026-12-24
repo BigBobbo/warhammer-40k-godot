@@ -25,6 +25,8 @@
 // Every GAP gets a stable id (gapId: G1..G12 as in .llm/phase7-test-hook.md §4, HELD-* for a phase held by another
 // gap, GX-<slug> for a new one); page errors and refused offers too. OUT/gaps.json holds {viewport: {id: count}}.
 // --strict: exit 1 on any GAP, page error or refused offer (a standing gate: re-run as each fix lands).
+// Every GAP also writes <viewport>_t<turn>_<id>_<n>_state.json next to its screenshot: the room's state, RNG
+// snapshot, seq and the scenario seed / rules profile, so the gap can be replayed as a fixture (see gap()).
 // --baseline: print the ids new / fixed / changed against an earlier gaps.json (the per-checkpoint diff).
 // --turns: player turns (default 8 = four battle rounds; the game may end sooner).
 // --skip-flows: the earlier round check (End every phase but Movement; --turns 2 by default then).
@@ -59,6 +61,8 @@ const SCENARIO = 'app_turn_orks_custodes';
 // --rules-profile fixed: the fixture plays the build's fixed Godot defects (FIXED_DEFECT_IDS; what a new game in
 // the app is stamped with); faithful (default): the Godot save as recorded (every copied defect)
 const RULES_PROFILE = arg('rules-profile', 'faithful');
+/** The scenario's RulesEngine test seed (app-turn.scenario.json rng_seed; the test host's default 1). */
+const SCENARIO_SEED = Number((JSON.parse(readFileSync(new URL('./app-turn.scenario.json', import.meta.url), 'utf8')) as { rng_seed?: number }).rng_seed ?? 1);
 const SCENARIO_JSON = ((): string => {
   const text = readFileSync(new URL('./app-turn.scenario.json', import.meta.url), 'utf8');
   if (RULES_PROFILE === 'faithful') return text;
@@ -104,6 +108,8 @@ interface Gap {
   workaround: string;
   visible_buttons: string[];
   screenshot: string;
+  /** The state dump at the gap (state, RNG, scenario seed): a fixture for the fix. */
+  state_dump?: string;
 }
 interface Control {
   i: number;
@@ -348,6 +354,29 @@ async function play(vp: string): Promise<Dict> {
       };
       g.id = gapId(g);
       g.screenshot = await screenshot(`GAP_${g.id}`);
+      // every gap becomes a fixture (Z2's G5 dump, generalised): the room's state, its RNG and the scenario seed at the
+      // gap. Replay offline: liveSessionFromRecipe(tables, { entry: dump.state, testModeSeed: dump.scenario_seed,
+      // rngCounter: dump.rng?.counter ?? 0, windowCursor: 0, seats: 'human', prologue: 'none' }) ('none': 'reenter'
+      // resets a pending step such as a charge); board/test/charge-sliver.test.ts is a template.
+      try {
+        const dump = await page.evaluate(() => {
+          const g = (globalThis as unknown as { __game: Dict }).__game;
+          const room = g.play?.local?.room ?? g.play?.hosted?.room;
+          let rng: unknown = null;
+          try {
+            rng = room?.ctx?.seeds?.snapshot?.() ?? null;
+          } catch {
+            rng = null;
+          }
+          return JSON.stringify({ state: g.getState(), rng, seq: Number(room?.currentSeq ?? -1) }, (_k, v) => (typeof v === 'bigint' ? v.toString() : v));
+        });
+        const file = join(out, `${vp}_t${turn}_${g.id}_${String(report.gaps.length + 1).padStart(3, '0')}_state.json`);
+        const d = JSON.parse(dump) as Dict;
+        writeFileSync(file, JSON.stringify({ gap: { id: g.id, turn, player, phase: phaseName, waiting_on: waitingOnWhat }, scenario: SCENARIO, scenario_seed: SCENARIO_SEED, rules_profile: RULES_PROFILE, ...d }));
+        g.state_dump = file;
+      } catch (e) {
+        log(`  (state dump failed: ${e instanceof Error ? e.message : String(e)})`);
+      }
       report.gaps.push(g);
       log(`  GAP ${g.id} [${phaseName}] ${waitingOnWhat} -> ${workaround}`);
     };
