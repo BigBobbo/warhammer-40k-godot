@@ -60,8 +60,8 @@ function actedThisPhase(state: Dict, id: string, u: Dict): boolean {
   }
 }
 
-/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228). */
-function borderColor(state: Dict, player: number): [number, number, number] {
+/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228), 0..1 RGB. */
+export function borderColor(state: Dict, player: number): [number, number, number] {
   const name = String((isDict(state.factions) && isDict(state.factions[String(player)]) ? state.factions[String(player)].name : '') ?? '').toLowerCase();
   if (name.includes('custode')) return [0.85, 0.7, 0.2];
   if (name.includes('space marine') || name.includes('astartes')) return [0.15, 0.25, 0.55];
