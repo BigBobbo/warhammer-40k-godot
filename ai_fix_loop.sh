@@ -9,7 +9,12 @@ set -euo pipefail
 
 MAX_ITERATIONS=50
 ITERATION=0
-PROJECT_DIR="/Users/robertocallaghan/Documents/claude/godotv2"
+# The repo root (this script's directory; was hard-coded to the macOS checkout).
+PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+# Phase 7: AI_LOOP_RUNNER=node (default) plays the matches on the Node runner
+# (tools/ai_lab/loop_match.ts on web/tools/ai-lab): the prompt gets ai_loop_node_runner.md
+# in front. AI_LOOP_RUNNER=godot keeps the Godot launch (frozen until Phase 8).
+AI_LOOP_RUNNER="${AI_LOOP_RUNNER:-node}"
 PROMPT_FILE="$PROJECT_DIR/ai_fix_loop_prompt.md"
 LOOP_LOG="$PROJECT_DIR/ai_fix_loop_log.txt"
 STATUS_FILE="$PROJECT_DIR/ai_loop_status.txt"
@@ -179,6 +184,11 @@ if [ ! -f "$PROMPT_FILE" ]; then
     exit 1
 fi
 PROMPT=$(cat "$PROMPT_FILE")
+if [ "$AI_LOOP_RUNNER" = "node" ]; then
+    PROMPT="$(cat "$PROJECT_DIR/ai_loop_node_runner.md")
+
+$PROMPT"
+fi
 
 # ── Main Loop ─────────────────────────────────────────────────────────
 while [ $ITERATION -lt $MAX_ITERATIONS ]; do

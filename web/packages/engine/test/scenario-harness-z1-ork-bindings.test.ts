@@ -12,6 +12,7 @@ import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
 import { readFixtureInfo } from './support/scenarios/harness.ts';
 import { runConverted } from './support/scenarios/run.ts';
 import { getActiveMissions } from '../src/missions/secondary/index.ts';
+import { applyChanges } from '../src/core/diff.ts';
 import { Interpreter, parseScript } from './support/scenarios/gdscript.ts';
 
 type Dict = { [k: string]: any };
@@ -170,7 +171,10 @@ test('Ork11eReactiveMovePanel: no move waiting -> not shown; a waiting move: Con
   // Set-up (not a played flow): GRAB IT!'s follow-up as ShootingPhase._ork11e_begin_reactive_move leaves it for a human P1.
   const fg = (r.state.units as Dict).U_FLASH_GITZ_A.models as Dict[];
   const origin = Object.fromEntries(fg.map((m, i) => [`U_FLASH_GITZ_A:${i}`, { x: Number(m.position.x), y: Number(m.position.y) }]));
-  ((r.state.phase_state as Dict).shooting as Dict)._ork11e_followup = { player: 1, unit_id: 'U_FLASH_GITZ_A', kind: 'normal', source: "GRAB IT!", origin, max_inches: 6, end_condition: 'within_objective_range' };
+  // Written through the state applier (not a direct write on the stored state: under W40K_OWNED_FREEZE=1
+  // the stored phase_state.shooting dict is deep-frozen and a direct assignment throws).
+  const setUp = applyChanges(r.state as Dict, [{ op: 'set', path: 'phase_state.shooting._ork11e_followup', value: { player: 1, unit_id: 'U_FLASH_GITZ_A', kind: 'normal', source: "GRAB IT!", origin, max_inches: 6, end_condition: 'within_objective_range' } }]);
+  assert.deepEqual(setUp.issues, [], 'set-up applied');
   const before = JSON.stringify(fg.map((m) => m.position));
   // Not moved, so not legal (it must end within range of an objective): Confirm is disabled, the click does nothing.
   assert.equal(r.step({ act: 'reactive_move_panel', node: `${P}ConfirmButton` }).status, 'pass');

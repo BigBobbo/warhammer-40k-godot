@@ -1,0 +1,76 @@
+{
+ "phase7_proof": {
+  "E": {
+   "n": 4,
+   "mean": 1.75,
+   "sd": 3.5,
+   "se": 1.75,
+   "ci95": [
+    -1.68,
+    5.18
+   ]
+  },
+  "primary_E": 1.25,
+  "secondary_E": 0.5,
+  "wins": 4,
+  "losses": 4,
+  "per_card": {
+   "no_prisoners": {
+    "cand": 15,
+    "base": 22
+   },
+   "engage_on_all_fronts": {
+    "cand": 8,
+    "base": 11
+   },
+   "cleanse": {
+    "cand": 10,
+    "base": 10
+   },
+   "overwhelming_force": {
+    "cand": 22,
+    "base": 22
+   },
+   "defend_stronghold": {
+    "cand": 22,
+    "base": 22
+   },
+   "assassination": {
+    "cand": 15,
+    "base": 15
+   },
+   "a_tempting_target": {
+    "cand": 10,
+    "base": 10
+   },
+   "display_of_might": {
+    "cand": 2,
+    "base": 2
+   },
+   "plunder": {
+    "cand": 10,
+    "base": 10
+   },
+   "beacon": {
+    "cand": 18,
+    "base": 18
+   },
+   "burden_of_trust": {
+    "cand": 26,
+    "base": 25
+   },
+   "centre_ground": {
+    "cand": 18,
+    "base": 15
+   },
+   "forward_position": {
+    "cand": 25,
+    "base": 20
+   },
+   "secure_no_mans_land": {
+    "cand": 20,
+    "base": 15
+   }
+  }
+ }
+}
