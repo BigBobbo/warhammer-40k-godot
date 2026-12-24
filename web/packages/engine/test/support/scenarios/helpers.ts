@@ -23,6 +23,7 @@ import { ork11eAbMods } from '../../../src/attack/faction.ts';
 import type { EngineContext, State } from '../../../src/core/index.ts';
 import { getFactionStratagemsForPlayer, loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
 import { createAttackEnv } from '../../../src/attack/env.ts';
+import { CloseQuartersShooting } from '../../../src/rules/shootingtypes/close-quarters.ts';
 import { getEligibleTargets } from '../../../src/rules/targeting.ts';
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
@@ -38,6 +39,8 @@ import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
 import { groupWithinObjectiveRange, modelToUnitInches } from '../../../src/rules/reactive-move.ts';
 import type { MoveEnv } from '../../../src/rules/movetypes/common.ts';
 import type { HookEnv } from '../../../src/codex/hooks.ts';
+import { unitIsHidden as smUnitIsHidden } from '../../../src/codex/space_marines/codex-a-combat.ts';
+import { noteStateWrite } from '../../../src/core/epoch.ts';
 import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
 import { chargeRollModifier as custodesChargeRollModifier } from '../../../src/codex/custodes/stratagems/other.ts';
 import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus, singleRerollAvailable as custodesSingleRerollAvailable } from '../../../src/codex/custodes/stratagems/shooting.ts';
@@ -54,7 +57,7 @@ import { snaredObjectives as smSnaredObjectives } from '../../../src/codex/space
 import * as SwCodex from '../../../src/codex/space_wolves/codex.ts';
 import { chargeRerollSource as swChargeRerollSource } from '../../../src/codex/space_wolves/detachments.ts';
 import { applyListBuild as swEnhApplyListBuild } from '../../../src/data/army/listbuild/sw-enhancements.ts';
-import { activeDoctrines as astActiveDoctrines, groupInRangeOfAnyObjective as astGroupInRangeOfAnyObjective, isEngaged as astIsEngaged, objectiveSecuredBy as astObjectiveSecuredBy } from '../../../src/codex/astartes/common.ts';
+import { activeDoctrines as astActiveDoctrines, doctrineActive as astDoctrineActive, groupInObjectiveRange as astGroupInObjectiveRange, groupInRangeOfAnyObjective as astGroupInRangeOfAnyObjective, isEngaged as astIsEngaged, objectiveById as astObjectiveById, objectiveSecuredBy as astObjectiveSecuredBy } from '../../../src/codex/astartes/common.ts';
 import { curseSource as swCurseSource, doctrineAvailable as swDoctrineAvailable } from '../../../src/codex/astartes/doctrines.ts';
 import { objectiveController as custodesObjectiveController, objectiveSecuredBy as custodesObjectiveSecuredBy } from '../../../src/codex/custodes/stratagems/common.ts';
 import { ConsolidationMove } from '../../../src/rules/movetypes/fight-moves.ts';
@@ -599,6 +602,9 @@ function swCommonHost(run: HelperRun): HostObject {
     group_in_range_of_any_objective: (uid: string) => astGroupInRangeOfAnyObjective(run.state as Dict, String(uid)),
     objective_secured_by: (obj: string) => astObjectiveSecuredBy(run.state as Dict, String(obj)),
     active_doctrines: (u: Dict) => astActiveDoctrines(run.state as Dict, u ?? {}),
+    objective_by_id: (id: string) => astObjectiveById(run.state as Dict, String(id)),
+    group_in_objective_range: (uid: string, obj: Dict, includeDead = false) => astGroupInObjectiveRange(run.state as Dict, String(uid), obj ?? {}, includeDead === true),
+    doctrine_active_id: (uid: string, doctrine: string) => astDoctrineActive(run.state as Dict, ((run.state.units as Dict)[String(uid)] ?? {}) as Dict, String(doctrine)),
   });
 }
 
@@ -617,8 +623,18 @@ const SM_SW_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   'res://scripts/codex/space_marines/SMCodex11e.gd': { methods: new Set(['validate', 'modify_ap', 'apply_hit_bits', 'apply_wound_bits', 'ignores_bs_worsening', 'attack_grants', 'ignores_move_penalties', 'fod_roll']), make: smCodex11eHost },
   'res://scripts/codex/space_marines/SMCodexB.gd': { methods: new Set(['fod_roll', 'embark_blocked']), make: smCodexBHost },
   'res://scripts/codex/space_wolves/SWCodex11e.gd': { methods: new Set(['validate', 'apply_hit_bits', 'apply_wound_bits']), make: swCodex11eHost },
-  'res://scripts/codex/space_wolves/SWCommon.gd': { methods: new Set(['is_engaged', 'group_in_range_of_any_objective', 'objective_secured_by', 'active_doctrines']), make: swCommonHost },
+  'res://scripts/codex/space_wolves/SWCommon.gd': { methods: new Set(['is_engaged', 'group_in_range_of_any_objective', 'objective_secured_by', 'active_doctrines', 'objective_by_id', 'doctrine_active_id', 'group_in_objective_range']), make: swCommonHost },
   'res://scripts/codex/space_marines/SMDetachmentsB.gd': { methods: new Set(['walking_fortress_applies', 'full_range_rapid_fire', 'free_advance_reroll_source', 'battle_shock_reroll_source', 'window_offers']), make: smDetachmentsBHost },
+  // (Z5) CloseQuartersShooting.gd .new().weapon_allowed(weapon_profile, unit, board) (src/rules/shootingtypes/close-quarters.ts;
+  // POINT-BLANK BRUTALITY's granted [CLOSE-QUARTERS] through the codex hook).
+  'res://scripts/rules/shootingtypes/CloseQuartersShooting.gd': {
+    methods: new Set(['new']),
+    make: (run) => hostOf('CloseQuartersShooting.gd', {
+      new: () => hostOf('CloseQuartersShooting', {
+        weapon_allowed: (w: Dict, u: Dict, board: Dict) => CloseQuartersShooting.weaponAllowed(w ?? {}, u ?? {}, board ?? run.state, createAttackEnv(run.ctx, run.state, run.ctx.data.loadout as LoadoutContext).targeting),
+      }),
+    }),
+  },
   // SMAbilitiesC.group_has(unit_id, slug) / SMCodexACommand.snared_objectives(player)
   'res://scripts/codex/space_marines/SMAbilitiesC.gd': { methods: new Set(['group_has']), make: (run) => hostOf('SMAbilitiesC.gd', { group_has: (uid: string, slug: string) => smCGroupHas(envOf(run), String(uid), String(slug)) }) },
   'res://scripts/codex/space_marines/SMCodexACommand.gd': { methods: new Set(['snared_objectives']), make: (run) => hostOf('SMCodexACommand.gd', { snared_objectives: (player: number) => smSnaredObjectives(run.state as Dict, Math.trunc(Number(player))) }) },
@@ -684,6 +700,37 @@ function sm11eCharge(run: HelperRun): (player: number, uid: string, target: stri
   };
 }
 
+/**
+ * (Z5) sm11e_m3a_scen.gd ruin_under(uid): a tall ruin over the unit's model-position box padded 2" each side (px), as
+ * the board's only terrain (TerrainManager.terrain_features = [...] + terrain_loaded), then
+ * SMCodexACombat.unit_is_hidden(uid) (src/codex/space_marines/codex-a-combat.ts unitIsHidden).
+ */
+/** (Z5) sm11e_m3a_scen.gd _pos(m): the model's position as a Vector2 ({x, y} px; Vector2.ZERO when unplaced). */
+const sm11ePos = (m: Dict): { x: number; y: number } => {
+  const p = (m?.position ?? null) as Dict | null;
+  if (p === null) throw new UnsupportedScript('sm11e_m3a_scen.gd _pos(m) of an unplaced model (null in Godot)');
+  return { x: Number(p.x ?? 0), y: Number(p.y ?? 0) };
+};
+
+function sm11eRuinUnder(run: HelperRun): Fn {
+  return (uid: string): boolean => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const m of (((run.state.units as Dict)[uid] as Dict).models ?? []) as Dict[]) {
+      const p = (m.position ?? { x: 0, y: 0 }) as Dict;
+      const x = Number(p.x ?? 0), y = Number(p.y ?? 0);
+      minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+    const cx = (minX + maxX) / 2.0, cy = (minY + maxY) / 2.0;
+    const w = maxX - minX + 4.0 * PX, h = maxY - minY + 4.0 * PX;
+    const polygon = [{ x: cx - w / 2, y: cy - h / 2 }, { x: cx + w / 2, y: cy - h / 2 }, { x: cx + w / 2, y: cy + h / 2 }, { x: cx - w / 2, y: cy + h / 2 }];
+    const board = (run.state.board ?? (run.state.board = {})) as Dict;
+    board.terrain_features = [{ id: 'sm11e_scen_ruin', type: 'ruins', polygon, height_category: 'tall' }];
+    board.terrain = structuredClone(board.terrain_features);
+    noteStateWrite(run.state, 'board');
+    return smUnitIsHidden(envOf(run), uid);
+  };
+}
+
 /** sm11e_m3b_scen.gd mods(attacker, target, melee): RulesEngine.ork11e_ab_mods(unit(a), unit(t), {}, melee, state) (src/attack/faction.ts). */
 function sm11eMods(run: HelperRun): (a: string, t: string, melee: boolean) => Dict {
   const units = (): Dict => run.state.units as Dict;
@@ -692,7 +739,7 @@ function sm11eMods(run: HelperRun): (a: string, t: string, melee: boolean) => Di
 
 const BASE_ENGINE = ['phase', 'refresh', 'unit', 'keywords', 'flag', 'alive', 'wounds', 'window_id', 'decider', 'offered', 'sid', 'dice', 'ledger_names', 'ledger_has', 'charge_roll', 'tag_prompts', 'frame'];
 // Methods that write the game state: a script calling one is never dropped as a UI read.
-const MUTATING: ReadonlySet<string> = new Set(['setup', 'refresh', 'place', 'to_reserves', 'shift', 'move_to', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'decline_until_window', 'settle', 'to_consolidation']);
+const MUTATING: ReadonlySet<string> = new Set(['ruin_under', 'setup', 'refresh', 'place', 'to_reserves', 'shift', 'move_to', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'decline_until_window', 'settle', 'to_consolidation']);
 // Camera / Game Log / dialog / log-file reads: no game effect.
 const UI_READS = ['log_count', 'error_lines', 'dialog_by_script', 'show_dice_tab', 'close_popups'];
 
@@ -700,8 +747,8 @@ const spec = (make: (run: HelperRun) => HostObject, engine: string[]): HelperSpe
 
 export const HELPERS: { readonly [file: string]: HelperSpec } = {
   'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx', 'main']),
-  'sm11e_m3a_scen.gd': spec(withExtras(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), (run) => ({ codex: () => smCodex11eHost(run), common: () => swCommonHost(run) })), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation', 'codex', 'common']),
-  'sm11e_m3b_scen.gd': spec(withExtras(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), (run) => ({ codex: () => smCodexBHost(run), common: () => swCommonHost(run), mods: sm11eMods(run), charge: sm11eCharge(run) })), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window', 'codex', 'common', 'mods', 'charge']),
+  'sm11e_m3a_scen.gd': spec(withExtras(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), (run) => ({ codex: () => smCodex11eHost(run), common: () => swCommonHost(run), ruin_under: sm11eRuinUnder(run), _pos: sm11ePos })), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation', 'codex', 'common', 'ruin_under', '_pos']),
+  'sm11e_m3b_scen.gd': spec(withExtras(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), (run) => ({ codex: () => smCodexBHost(run), common: () => swCommonHost(run), mods: sm11eMods(run), charge: sm11eCharge(run), gs: () => ({ state: run.state }) })), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window', 'codex', 'common', 'mods', 'charge', 'gs']),
   'sw11e_s3_scen.gd': spec(withExtras(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), (run) => ({ codex: () => swCodex11eHost(run), common: () => swCommonHost(run) })), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'codex', 'common']),
   'sm11e_m2b_scen.gd': spec(withExtras(sm11eM2b, (run) => ({ det: () => smDetachmentsBHost(run) })), ['setup', 'move_to', 'shoot', 'det']),
 };

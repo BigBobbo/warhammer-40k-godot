@@ -13,6 +13,8 @@
 
 import { ork11eAbMods, ork11eGlowinDakkaApBonus } from '../../../src/attack/faction.ts';
 import { isAssaultDisembarkPending, ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
+import { attackIgnoresCover } from '../../../src/rules/modifier-stack.ts';
+import { fromWeapon } from '../../../src/weapons/ability-registry.ts';
 import { bumpStateEpoch, enterPipeline, exitPipeline, noteStateWrite } from '../../../src/core/epoch.ts';
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
 import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
@@ -30,7 +32,7 @@ import { lines as ledgerLines, KIND_HIT as LEDGER_KIND_HIT, KIND_WOUND as LEDGER
 import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
 import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/offers.ts';
-import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/window-header.ts';
+import { reactiveHeaderText, unitDisplayName as windowUnitName, windowHeaderText } from '../../../src/stratagems/window-header.ts';
 import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
 import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
 import { fireOverwatchOfferTargets11e, getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
@@ -62,6 +64,7 @@ import { registerCodexModules } from '../../../src/codex/register.ts';
 import { nodeEngineData } from '../../../src/replay/node-data.ts';
 import { engineRegistry } from '../../../src/replay/registry.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
+import type { LoadoutContext } from '../../../src/data/loadout/stamping.ts';
 import { liveStratagemRules } from '../../../src/stratagems/live-rules.ts';
 import { canUseStratagem } from '../../../src/stratagems/validate.ts';
 import { useStratagem } from '../../../src/stratagems/use.ts';
@@ -75,7 +78,8 @@ import { scoutReserveUnitsForPlayer, scoutUnitsForPlayer, unitHasInfiltrators, u
 import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
 import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
 import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/phases/command/battle-shock.ts';
-import { doctrineAvailable as swDoctrineAvailable, selectionOpen as swSelectionOpen, showCommandUi as swShowCommandUi } from '../../../src/codex/astartes/doctrines.ts';
+import { doctrineAvailable as swDoctrineAvailable, doctrineExtraSource as swDoctrineExtraSource, doctrineLimit as swDoctrineLimit, hasCodexDiscipline as swHasCodexDiscipline, selectionOpen as swSelectionOpen, showCommandUi as swShowCommandUi, timesUsed as swTimesUsed } from '../../../src/codex/astartes/doctrines.ts';
+import { DOCTRINE_LABELS as SW_DOCTRINE_LABELS } from '../../../src/codex/astartes/common.ts';
 import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive as swHowlingActive, howlingOnslaughtAvailable as swHowlingAvailable } from '../../../src/codex/space_wolves/detachments.ts';
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
 import { canVoluntarilyDiscard, createActiveMission, drawMissionsToHandTx, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized, missionById, playerSecondaryState, SmmWork, voluntaryDiscardTx } from '../../../src/missions/secondary/index.ts';
@@ -83,9 +87,11 @@ import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
 import { checkObjectiveControl, newControlWork } from '../../../src/missions/control.ts';
-import { modelOc } from '../../../src/missions/oc.ts';
+import { modelOc, unitOcInRange } from '../../../src/missions/oc.ts';
 import { getEffectMinusDamage, getEffectWorsenAp, hasEffectPrecisionMelee } from '../../../src/effects/query.ts';
-import { getUnitFnp } from '../../../src/damage/fnp.ts';
+import { getUnitFnp, getUnitFnpVs } from '../../../src/damage/fnp.ts';
+import { applyMortalWounds } from '../../../src/damage/mortal-wounds.ts';
+import type { DiceRng } from '../../../src/rules/dice.ts';
 import { getModelEffectiveInvuln } from '../../../src/rules/model-stats.ts';
 import { stateTerrainPieces } from '../../../src/missions/util.ts';
 import { embarkUnit, getDisembarkGroup, isPositionWithinDisembarkRange } from '../../../src/rules/transports.ts';
@@ -103,7 +109,12 @@ import type { V } from '../../../src/compat/f32.ts';
 import { modelDistancePxState, pxModelFromState } from '../../../src/rules/state-geometry.ts';
 import { checkUnitCoherency, modelOutsideBoard, modelOverlapsAnyWall, modelsOverlapPx, shapeWhollyInPolygon, terrainFeatures, zonePolyPx } from '../../../src/phases/setup/placement.ts';
 import { canMoveThrough11e } from '../../../src/geometry/terrain.ts';
-import { deploymentZoneForPlayer } from '../../../src/phases/base.ts';
+import { deploymentZoneForPlayer, unitsForPlayer } from '../../../src/phases/base.ts';
+import { firstRoundIngressUnits as orkFirstRoundIngressUnits } from '../../../src/codex/orks/enhancements.ts';
+import { canIngressFirstRound as cusCanIngressFirstRound } from '../../../src/codex/custodes/detachments.ts';
+import { strFloat } from '../../../src/compat/format.ts';
+import { canIngressFirstRound as smDetBCanIngressFirstRound } from '../../../src/codex/space_marines/detachments-b.ts';
+import { formationCandidates as smFormationCandidates, formationChoices as smFormationChoices } from '../../../src/codex/space_marines/abilities-c.ts';
 import { UnitStatus } from '../../../src/state/schema.ts';
 import { pmOverlapsPolygonPx } from '../../../src/geometry/polygon.ts';
 import { enemyModelPositions, omniScramblerPositions } from '../../../src/phases/movement/reserves.ts';
@@ -130,7 +141,7 @@ import { createTargetingMemo, hasLosToTargetUnit } from '../../../src/rules/visi
 import type { TargetingDeps } from '../../../src/rules/targeting.ts';
 import { createAttackEnv, profileOf } from '../../../src/attack/env.ts';
 import { resolveMeleeAssignmentHits, resolveMeleeAttacks } from '../../../src/attack/melee.ts';
-import { resolveShoot } from '../../../src/attack/ranged.ts';
+import { resolveShoot, terrainDeps } from '../../../src/attack/ranged.ts';
 import { prepareSaveResolution } from '../../../src/attack/save-data.ts';
 import { precisionEligibleGroups11e } from '../../../src/damage/allocation-11e.ts';
 import { allocationAutoMode, finalizeAllocation, pickCasualties, rerollSave, startAllocation } from '../../../src/damage/allocate-saves.ts';
@@ -409,6 +420,11 @@ function transportManagerHost(run: ScenarioRun): HostObject {
         applyStateChanges(run.state, embarkUnit({ ctx: run.ctx, state: run.state }, String(a[0]), String(a[1])).diffs as never);
         return null;
       }
+      // (Z5) is_position_within_disembark_range(pos, model, transport, range = 3.0) (src/rules/transports.ts).
+      if (n === 'is_position_within_disembark_range') {
+        const p = (a[0] ?? {}) as Dict;
+        return { ...isPositionWithinDisembarkRange({ x: Number(p.x), y: Number(p.y) }, (a[1] ?? {}) as Dict, (a[2] ?? {}) as Dict, a[3] === undefined ? 3.0 : Number(a[3])) };
+      }
       throw new UnsupportedScript(`TransportManager.${n}()`);
     },
   };
@@ -421,6 +437,18 @@ function transportManagerHost(run: ScenarioRun): HostObject {
  * engine effect), and can_move_through_11e(keywords, from, to, extra, model) is TerrainManager.gd's 13.06 check
  * (src/geometry/terrain.ts canMoveThrough11e) over those features.
  */
+/** (Z5) ModifierStack.attack_ignores_cover(attacker_unit, weapon_profile, opts = {}) (src/rules/modifier-stack.ts). */
+function modifierStackHost(): HostObject {
+  return {
+    __host: 'ModifierStack',
+    getMember: (n: string) => { throw new UnsupportedScript(`ModifierStack.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      if (n === 'attack_ignores_cover') return attackIgnoresCover((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, { fromWeapon }, (a[2] ?? {}) as Dict);
+      throw new UnsupportedScript(`ModifierStack.${n}()`);
+    },
+  };
+}
+
 function terrainManagerHost(run: ScenarioRun): HostObject {
   const board = (): Dict => (run.state.board ?? (run.state.board = {})) as Dict;
   const features = (): Dict[] => (board().terrain_features ?? board().terrain ?? []) as Dict[];
@@ -491,6 +519,8 @@ function terrainManagerHost(run: ScenarioRun): HostObject {
         noteStateWrite(run.state, 'board');
         return null;
       }
+      // (Z5) unit_has_cover_11e(unit, attacker_model = {}): the attack paths' cover read (src/attack/ranged.ts terrainDeps).
+      if (n === 'unit_has_cover_11e') return terrainDeps(createAttackEnv(run.ctx, run.state, loadoutOf(run.ctx)), run.state).unitHasCover11e((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict);
       throw new UnsupportedScript(`TerrainManager.${n}()`);
     },
   };
@@ -534,6 +564,7 @@ function resourceLoaderHost(load: (p: unknown) => HostObject): HostObject {
 const PHASE_MEMBER_DECLARED_IN: Readonly<Record<string, readonly number[]>> = {
   awaiting_reactive_stratagem: [Phase.SHOOTING], // ShootingPhase.gd
   heroic_intervention_unit_id: [Phase.CHARGE], // ChargePhase.gd
+  sm11e_fight_move: [Phase.FIGHT], // FightPhase.gd:59 (Z5)
 };
 
 /** ConsolidateDialog's ModeOption item text (_MODE_LABELS, else String.capitalize) + " Consolidation". */
@@ -563,10 +594,12 @@ export class ScenarioRun {
   };
   /** Record one dispatch's Game Log lines (GameEventLog._on_action_taken + add_player_entry). */
   logDispatch(r: DispatchResult): void {
+    this.noteFightSelection(r.events as readonly unknown[]);
     this.gameEventLog.push(...godotLogLines(this.state as Dict, r as never, { unitHasDeepStrike: (u) => unitHasDeepStrike(this.ctx, this.state, u) }));
   }
   /** The Game Log lines of a run with no action (phase entry, end of frame, a transition). */
   logEvents(events: readonly unknown[]): void {
+    this.noteFightSelection(events);
     this.gameEventLog.push(...godotLogLines(this.state as Dict, { success: true, events }));
   }
   readonly state: State;
@@ -718,6 +751,13 @@ export class ScenarioRun {
         const d = (e.data ?? {}) as Dict;
         if (!this.ctx.seats.isAi(Number(d.player ?? 0)) && !this.ctx.seats.networked) this.disembark = { unitId: String(d.unit_id ?? ''), placing: null };
       }
+      // (Z5) MovementPhase._process_disembark_unit_after_windows -> call_deferred _show_disembark_dialog (MovementPhase.gd:8713-
+      // 8729): the phase's own DisembarkDialog (unnamed: a script finds it by its script), confirm -> the phase's
+      // DisembarkController, cancel -> a log line only. Human seat, not networked, as the controller's dialog.
+      if (e.type === 'phase_signal' && e.name === 'disembark_dialog_requested') {
+        const d = (e.data ?? {}) as Dict;
+        if (!this.ctx.seats.isAi(Number(d.player ?? 0)) && !this.ctx.seats.networked) this.disembark = { unitId: String(d.unit_id ?? ''), phaseDialog: true, placing: null };
+      }
     }
     if (this.scenario.martial_katah) return;
     if (!events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.COMMAND)) return;
@@ -744,11 +784,29 @@ export class ScenarioRun {
    * offers and, when nothing else is offered, declines the window for the player
    * (call_deferred: before the next step). Windows of AI seats are AIPlayer's.
    */
+  /** (Z5) Main.auto_decline_overwatch.button_pressed: ON by default (Main.tscn), flipped by skip_overwatch_toggle. */
+  private skipOverwatch = true;
+
+  /**
+   * (Z5) A click on Main's "Skip Overwatch" CheckButton: visible only in the Movement phase at 11e (Main.gd:13225-13232,
+   * the one FIRE OVERWATCH timing, 15.08), where the click flips button_pressed; a hidden toggle is not clicked
+   * (click_if_visible passes, click_node fails as ScenarioRunner does on a hidden node).
+   */
+  private skipOverwatchToggle(optional: boolean): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT) return optional ? { status: 'pass' } : { status: 'fail', error: 'AutoDeclineOverwatch not visible (shown in the Movement phase only)' };
+    this.skipOverwatch = !this.skipOverwatch;
+    this.ctx.logger.info(`[scenario harness] Skip Overwatch toggled ${this.skipOverwatch ? 'ON' : 'OFF'}`);
+    // a window already open stays as it is; the toggle acts on the next window_opened
+    return { status: 'pass' };
+  }
+
   private mainWindowPolicy(): void {
     for (let guard = 0; guard < 8 && hasPendingStratagemWindow(this.state); guard++) {
       const w = getPendingStratagemWindow(this.state);
       const player = Number(w.player);
       if (this.ctx.seats.isAi(player)) return;
+      // (Z5) the toggle turned OFF (a real click on it): the window's dialog shows every offer.
+      if (!this.skipOverwatch) return;
       const offers = (w.offers ?? []) as Dict[];
       if (offers.length === 0 || offers.some((o) => String(o.stratagem_id ?? '') !== 'fire_overwatch_11e')) return;
       this.ctx.logger.info(`[scenario harness] Skip Overwatch (default ON): FIRE OVERWATCH-only window ${w.window_id} declined for Player ${player}`);
@@ -845,6 +903,7 @@ export class ScenarioRun {
    * hides Done: its Confirm / re-roll / pick clicks are not emulated, so that case is unsupported, not a silent no-op.
    */
   private savesDone(optional: boolean): StepOutcome {
+    this.movementSnapSavesOverlay();
     const phase = Number(this.state.meta.phase);
     const ps = (this.state.phase_state ?? {}) as Dict;
     const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : null) as Dict[] | null | undefined;
@@ -923,7 +982,15 @@ export class ScenarioRun {
     };
   }
 
+  /** (Z5) The Movement phase's FIRE OVERWATCH snap-shot saves wait (MovementPhase pending_save_data): the overlay is not emulated there. */
+  private movementSnapSavesOverlay(): void {
+    const ps = (this.state.phase_state ?? {}) as Dict;
+    const pending = Number(this.state.meta.phase) === Phase.MOVEMENT ? (ps.movement?.pending_save_data as unknown[] | undefined) : undefined;
+    if (Array.isArray(pending) && pending.length > 0) throw new UnsupportedScript('AllocationGroupOverlay over the Movement phase\'s FIRE OVERWATCH snap-shot saves (MovementPhase pending_save_data): not emulated');
+  }
+
   private savesOverlayStep(act: string, node: string, optional: boolean): StepOutcome {
+    this.movementSnapSavesOverlay();
     const o = this.savesOverlayNow();
     const hidden = (what: string): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `AllocationGroupOverlay ${what} not shown (${node})` });
     if (o === null) return hidden('overlay');
@@ -1429,6 +1496,29 @@ export class ScenarioRun {
    * {doctrine_key, player} / SKIP_COMBAT_DOCTRINE {player} (command_action_requested). A real click on a disabled button
    * does nothing (ScenarioRunner's click still passes); emit_pressed fires the handler regardless.
    */
+  /**
+   * (Z5) SW11eDoctrine_<d> read (SWArmyRules11e._build_doctrine_box :400-418): "no button" when the block is not built,
+   * else the button's text ("<LABEL>", "  (used)" at its limit, "  (<extra source>)" after one use) and disabled
+   * (not selection_open or not doctrine_available).
+   */
+  private swDoctrineRead(s: ScenarioStep): StepOutcome {
+    const d = String(s.doctrine);
+    const player = Number(this.state.meta.active_player);
+    const env = { ctx: this.ctx, state: this.state as Dict };
+    const shown = Number(this.state.meta.phase) === Phase.COMMAND && swShowCommandUi(this.state as Dict, player);
+    if (!shown) {
+      if (!s.guarded) throw new UnsupportedScript(`SW11eDoctrine_${d}: no node (Combat Doctrines block not built; a null node in Godot)`);
+      return this.mappedOutcome(s, { status: 'pass' }, 'no button');
+    }
+    const usedN = swTimesUsed(this.state as Dict, player, d);
+    const can = swSelectionOpen(env, player) && swDoctrineAvailable(env, player, d);
+    let extra = swDoctrineExtraSource(env, player, d);
+    if (extra === '' || usedN >= 2) extra = swHasCodexDiscipline(this.state as Dict, player) ? 'Codex Discipline' : extra;
+    const text = `${String(SW_DOCTRINE_LABELS[d]).toUpperCase()}${usedN >= swDoctrineLimit(env, player, d) ? '  (used)' : usedN >= 1 ? `  (${extra})` : ''}`;
+    const want = ((s.contains ?? []) as string[]);
+    return this.mappedOutcome(s, { status: 'pass' }, want.every((w) => text.includes(w)) && (s.want_disabled === undefined ? true : s.want_disabled === !can));
+  }
+
   private swDoctrineButton(s: ScenarioStep): StepOutcome {
     const optional = !!s.optional;
     const d = String(s.node ?? '').split('_').pop()!;
@@ -2116,6 +2206,13 @@ export class ScenarioRun {
       this.chargeSelectTarget(tid, !!s.ctrl || !!s.shift);
       return { status: 'pass' };
     }
+    if (ph === Phase.COMMAND) {
+      // (Z5) CommandController._unhandled_input (CommandController.gd:2719-2745): a board click is consumed only while a
+      // "Pick on board" is armed (_board_pick, armed by a dialog's Pick-on-board button, which no emulated step presses);
+      // otherwise nothing in the Command phase acts on it (Main has no Command-phase click handler): no game effect.
+      this.ctx.logger.info(`[scenario harness] click_unit ${uid} in the Command phase: no board pick armed — no game effect`);
+      return { status: 'pass' };
+    }
     return not(`a click in phase ${ph}`);
   }
 
@@ -2247,6 +2344,13 @@ export class ScenarioRun {
         const want = (s.targets ?? []) as string[];
         const same = targets.length === want.length && targets.every((t, i) => t === want[i]);
         return this.mappedOutcome(s, { status: 'pass' }, Math.trunc(Number(pc.distance)) === Number(s.distance) && same && c.awaitingMovement);
+      }
+      case 'unit_pick_id': {
+        // (Z5) the row whose metadata is the unit (the last match, as the script's loop keeps it); -1: _on_unit_selected ignores it
+        const at = this.chargeUnitRows().lastIndexOf(String(s.unit_id));
+        if (at < 0) return this.mappedOutcome(s, { status: 'pass' }, -1);
+        const o = this.chargePanel({ ...s, op: 'unit_row', index: at, equals: undefined, expect_min: undefined } as ScenarioStep);
+        return o.status === 'pass' ? this.mappedOutcome(s, o, at) : o;
       }
       case 'unit_row':
       case 'unit_call': {
@@ -3212,13 +3316,14 @@ export class ScenarioRun {
    * Opened here only by the READIED BRAWLERS follow-up's ork11e_assault_disembark_requested for a human seat (applyKatah);
    * selecting an embarked unit stays unsupported (clickUnit). `placing`: DisembarkController.start_disembark's slots.
    */
-  private disembark: { unitId: string; placing: null | { transportId: string; groupIds: string[]; slots: Array<{ unitId: string; modelIdx: number }>; positions: Array<V | null>; range: number; mode: string; combat: boolean } } | null = null;
+  private disembark: { unitId: string; phaseDialog?: boolean; placing: null | { transportId: string; groupIds: string[]; slots: Array<{ unitId: string; modelIdx: number }>; positions: Array<V | null>; range: number; mode: string; combat: boolean } } | null = null;
 
   /** The dialog is up: opened, not yet answered, and the follow-up still waits on that unit (its phase is current). */
   private disembarkDialogShown(): boolean {
     const d = this.disembark;
     if (d === null || d.placing !== null) return false;
-    if (Number(this.state.meta.phase) !== Phase.MOVEMENT || !isAssaultDisembarkPending(this.state, d.unitId)) {
+    const still = d.phaseDialog === true ? ((this.state.units ?? {}) as Dict)[d.unitId]?.embarked_in != null : isAssaultDisembarkPending(this.state, d.unitId);
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT || !still) {
       this.disembark = null;
       return false;
     }
@@ -3233,6 +3338,11 @@ export class ScenarioRun {
     if (!shown) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node ?? s.button_text ?? '/root/DisembarkDialog')} (no DisembarkDialog is up)` };
     const d = this.disembark!;
     if (act === 'disembark_dialog_window') throw new UnsupportedScript('a click on the DisembarkDialog window itself (only its buttons are modelled)');
+    if (act === 'disembark_dialog_cancel' && d.phaseDialog === true) {
+      // (Z5) MovementPhase._on_disembark_canceled: a log line, nothing dispatched.
+      this.disembark = null;
+      return { status: 'pass' };
+    }
     if (act === 'disembark_dialog_cancel') {
       // DisembarkDialog._on_cancel_pressed -> disembark_canceled -> MovementController._on_disembark_canceled: the
       // selection clears and a pending READIED BRAWLERS unit declines its assault disembark (SKIP_ASSAULT_DISEMBARK).
@@ -3587,7 +3697,7 @@ export class ScenarioRun {
   }
 
   /** A Use click whose offer has a secondary pick (StratagemTargetDialog / StratagemChoiceDialog open). */
-  private pendingSecondary: { action: Dict; options: string[] } | null = null;
+  private pendingSecondary: { action: Dict; options: string[]; kind?: string } | null = null;
 
   /** The window dialog's action (Main._dispatch_window_action), as the Decline mapping dispatches it. */
   /**
@@ -3648,7 +3758,7 @@ export class ScenarioRun {
         const sec = t.secondary;
         const options = sec && typeof sec === 'object' ? ((sec.options ?? []) as Dict[]).map((x) => String(x.id ?? '')) : [];
         if (options.length > 0) {
-          this.pendingSecondary = { action, options };
+          this.pendingSecondary = { action, options, kind: String((sec as Dict).kind ?? 'unit') };
           return { status: 'pass' };
         }
         return this.windowDispatch(action, `StratagemDialog ${button}`);
@@ -3684,7 +3794,7 @@ export class ScenarioRun {
     const sec = target?.secondary;
     const options = sec && typeof sec === 'object' ? ((sec.options ?? []) as Dict[]).map((x) => String(x.id ?? '')) : [];
     if (options.length > 0) {
-      this.pendingSecondary = { action, options };
+      this.pendingSecondary = { action, options, kind: String((sec as Dict).kind ?? 'unit') };
       return { status: 'pass' };
     }
     return this.windowDispatch(action, `reactive StratagemDialog ${button}`);
@@ -3885,6 +3995,286 @@ export class ScenarioRun {
     }
     const next = this.ui.stratagemPanel!.next(p.options[0].action);
     return next === null ? { status: 'fail', error: `click_node ${node}: Confirm leads nowhere` } : this.sPanelApply(next, 'ReviveSetupDialog Confirm');
+  }
+
+  /**
+   * (Z5) The window-mode StratagemDialog's Use buttons (StratagemDialog._create_offer_card :533-640) for the pending window of
+   * a human seat (Main._on_stratagem_window_opened: Skip Overwatch ON drops FIRE OVERWATCH; nothing left = no dialog):
+   * Card_<sid>/Buttons/Use_<sid>_<uid|none> (no plain use when require_variant) and Use_<sid>_<uid|none>_<variant>, with
+   * their texts. null when no window dialog is up.
+   */
+  private windowDialogButtons(): Array<{ card: string; name: string; text: string }> | null {
+    if (!hasPendingStratagemWindow(this.state) || this.ctx.seats.networked) return null;
+    const w = getPendingStratagemWindow(this.state) as Dict;
+    if (this.ctx.seats.isAi(Number(w.player))) return null;
+    let offers = (w.offers ?? []) as Dict[];
+    if (this.skipOverwatch) offers = offers.filter((o) => String(o.stratagem_id ?? '') !== 'fire_overwatch_11e');
+    if (offers.length === 0) return null;
+    const out: Array<{ card: string; name: string; text: string }> = [];
+    // StratagemDialog.variant_display_label: a leading "+N CP:" is dropped.
+    const vLabel = (l: string): string => { const o = l.replace(/^\s*\+\s*\d+\s*CP\s*:\s*/, '').trim(); return o !== '' ? o : l; };
+    for (const o of offers) {
+      const sid = String(o.stratagem_id ?? 'unknown');
+      const safe = validateNodeName(sid);
+      const card = `Card_${safe}`;
+      const isKatah = String(o.kind ?? '') === 'katah';
+      const isRule = !!o.rule;
+      const isAbility = !!o.is_ability;
+      const cp = Math.trunc(Number(o.cp_cost ?? 1));
+      for (const t of (o.targets ?? []) as Dict[]) {
+        const uid = String(t.unit_id ?? '');
+        const uidPart = uid !== '' ? uid : 'none';
+        const label = String(t.label ?? (uid !== '' ? windowUnitName(this.state, uid) : 'Use'));
+        const variants = ((t.variants ?? []) as Dict[]);
+        const variantOnly = !!t.require_variant && variants.length > 0;
+        const hasUpgrade = !variantOnly && variants.length > 0;
+        if (!variantOnly) out.push({ card, name: `Use_${safe}_${uidPart}`, text: `${uid !== '' ? `Use on ${label}` : 'Use'}${hasUpgrade ? ` (${cp} CP)` : ''}` });
+        for (const v of variants) {
+          const vid = String(v.id ?? '');
+          if (vid === '') continue;
+          const vCost = Math.trunc(Number(v.cp_cost ?? o.cp_cost ?? 1));
+          const vText = vLabel(String(v.label ?? vid));
+          const text = isKatah ? vText : hasUpgrade ? (uid !== '' ? `Upgrade on ${label} (${vCost} CP): ${vText}` : `Upgrade (${vCost} CP): ${vText}`) : isAbility || isRule ? vText : `${vText} (${vCost} CP)`;
+          out.push({ card, name: `Use_${safe}_${uidPart}_${validateNodeName(vid)}`, text });
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * (Z5) Reads of the open stratagem dialogs: a Use button's text (get_node(...).text[.contains(x)]), the Use button names
+   * (find_children("Use_*")), and whether a secondary pick dialog (StratagemTargetDialog Pick_ / StratagemChoiceDialog
+   * Choice_, window or S panel) has a row (get_node_or_null(...) == null).
+   */
+  private windowDialogRead(s: ScenarioStep): StepOutcome {
+    const op = String(s.op);
+    if (op === 'pick_exists') {
+      const child = String(s.child);
+      const dialog = String(s.dialog);
+      const id = child.replace(/^(Pick|Choice)_/, '');
+      const prefix = dialog === 'StratagemTargetDialog' ? 'Pick_' : 'Choice_';
+      let exists = false;
+      const ps = this.pendingSecondary;
+      if (ps !== null && (String(ps.kind ?? 'unit') === 'unit') === (dialog === 'StratagemTargetDialog')) exists = ps.options.some((o) => `${prefix}${validateNodeName(o)}` === child);
+      const sp = this.sPanelPrompt;
+      if (!exists && sp !== null && sp.dialog === dialog) exists = sp.options.some((o) => `${prefix}${validateNodeName(o.id.replace(/^(pick|choice):/, ''))}` === child && child.startsWith(prefix) && id !== '');
+      return this.mappedOutcome(s, { status: 'pass' }, s.negate ? exists : !exists);
+    }
+    const buttons = this.windowDialogButtons();
+    if (buttons === null) throw new UnsupportedScript('StratagemDialog read with no window dialog up (a null node in Godot)');
+    if (op === 'use_text') {
+      const b = buttons.find((x) => x.card === String(s.card) && x.name === String(s.button));
+      if (b === undefined) throw new UnsupportedScript(`StratagemDialog ${String(s.card)}/Buttons/${String(s.button)}: no such button (a null node in Godot)`);
+      return this.mappedOutcome(s, { status: 'pass' }, s.contains !== undefined ? b.text.includes(String(s.contains)) : b.text);
+    }
+    if (op === 'use_names') {
+      const names = buttons.map((b) => b.name);
+      return this.mappedOutcome(s, { status: 'pass' }, names.includes(String(s.has)) && names.length === Number(s.size));
+    }
+    throw new Error(`windowDialogRead: ${op}`);
+  }
+
+  /**
+   * (Z5) Is the unit's board token missing or hidden? Main._recreate_unit_visuals (Main.gd:11504-11545; Main redraws on every
+   * state change) makes a token per alive, placed model of a unit that is not embarked and is DEPLOYED or later but not
+   * IN_RESERVES; ScenarioRunner._find_unit_token finds any of them. A `main._recreate_unit_visuals()` first stamps loadouts.
+   */
+  private tokenHidden(s: ScenarioStep): StepOutcome {
+    if (s.redraw) applyTokenLoadoutStamping(this.state, this.ctx.data.loadout as LoadoutContext | undefined);
+    const u = (this.state.units ?? {})[String(s.unit_id)] as Dict | undefined;
+    const status = Math.trunc(Number(u?.status ?? 0));
+    const IN_RESERVES = UNIT_STATUS_NAMES.indexOf('IN_RESERVES');
+    const DEPLOYED = UNIT_STATUS_NAMES.indexOf('DEPLOYED');
+    const shown = u !== undefined && (u.embarked_in === null || u.embarked_in === undefined) && status >= DEPLOYED && status !== IN_RESERVES
+      && ((u.models ?? []) as Dict[]).some((m) => m.position !== null && m.position !== undefined && m.alive !== false);
+    return this.mappedOutcome(s, { status: 'pass' }, !shown);
+  }
+
+  /** (Z5) The last FightPhase.fight_selection_required data (FightController._on_fight_selection_required builds the panel). */
+  private fightSelectionData: Dict | null = null;
+  /** (Z5) The last command_reroll_opportunity data ({unit_id, player, roll_context}; the controllers' CommandRerollDialog.setup). */
+  private rerollOffer: Dict | null = null;
+  private noteFightSelection(events: readonly unknown[] | undefined): void {
+    for (const e of (events ?? []) as Dict[]) {
+      if (e?.type !== 'decision_required') continue;
+      if (e.kind === 'fight_selection') this.fightSelectionData = (e.data ?? {}) as Dict;
+      if (e.kind === 'command_reroll' || e.kind === 'ability_reroll') this.rerollOffer = { ...((e.data ?? {}) as Dict), __kind: e.kind, __player: e.player };
+    }
+  }
+
+  /**
+   * (Z5) CommandRerollDialog HeaderLabel (CommandRerollDialog.gd:78): "<FREE ABILITY> — FREE RE-ROLL" or "COMMAND RE-ROLL",
+   * for the dialogs MovementController (advance) and ChargeController (charge: ability / command re-roll) show for a human
+   * seat, not networked. Other phases' dialogs are not modelled.
+   */
+  private rerollHeaderRead(s: ScenarioStep): StepOutcome {
+    const ph = Number(this.state.meta.phase);
+    if (ph !== Phase.MOVEMENT && ph !== Phase.CHARGE) throw new UnsupportedScript(`CommandRerollDialog header in phase ${ph} is not modelled`);
+    const o = this.rerollOffer;
+    const on = (n: string): boolean => {
+      try { return this.phaseProperty(n) === true; } catch (e) { if (e instanceof UnsupportedScript) return false; throw e; }
+    };
+    const kind = String(o?.__kind ?? '');
+    // MovementController._on_command_reroll_opportunity (free_ability_name from the roll context); ChargeController's
+    // _on_ability_reroll_opportunity (the ability's name, free) / _on_command_reroll_opportunity (no free name).
+    const waiting = kind === 'ability_reroll' ? on('awaiting_ability_reroll') : on('_awaiting_reroll_decision') || on('awaiting_reroll_decision');
+    const player = Number(o?.player ?? o?.__player ?? 0);
+    if (o === null || !waiting || this.ctx.seats.isAi(player) || this.ctx.seats.networked) throw new UnsupportedScript('CommandRerollDialog not shown (a null node in Godot)');
+    const rc = (o.roll_context ?? {}) as Dict;
+    const free = ph === Phase.MOVEMENT ? String(rc.free_ability_name ?? '') : kind === 'ability_reroll' ? String(rc.ability_name ?? '') : '';
+    const text = free !== '' ? `${free.toUpperCase()} — FREE RE-ROLL` : 'COMMAND RE-ROLL';
+    const want = ((s.contains ?? []) as string[]);
+    return this.mappedOutcome(s, { status: 'pass' }, want.length > 0 ? want.every((w) => text.includes(w)) : text);
+  }
+
+
+  /**
+   * (Z5) FightSelectionPanel/UnitList/Fight_<uid> unusable (null, hidden or disabled)? The panel's rows
+   * (FightController._add_selection_subphase_units :1941-2014) from the last fight_selection_required data: one button per
+   * unit of fights_first_units / remaining_units / fights_last_units, disabled when it fought, is not in eligible_units, or
+   * (networked) is the other seat's pick.
+   */
+  private fightSelectionRead(s: ScenarioStep): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.FIGHT) throw new UnsupportedScript('FightSelectionPanel outside the Fight phase');
+    const d = this.fightSelectionData;
+    if (d === null) throw new UnsupportedScript('FightSelectionPanel: no fight_selection_required seen this run');
+    const uid = String(s.unit_id);
+    const listed = ['fights_first_units', 'remaining_units', 'fights_last_units'].some((k) => Object.values((d[k] ?? {}) as Dict).some((l) => ((l ?? []) as unknown[]).map(String).includes(uid)));
+    const fought = ((d.units_that_fought ?? []) as unknown[]).map(String).includes(uid);
+    const eligible = Object.prototype.hasOwnProperty.call((d.eligible_units ?? {}) as Dict, uid);
+    const enabled = listed && !fought && eligible && !this.ctx.seats.networked;
+    return this.mappedOutcome(s, { status: 'pass' }, !enabled);
+  }
+
+  /**
+   * (Z5) Main.unit_list's rows after refresh_unit_list() in the Movement phase (Main._refresh_unit_list_inner MOVEMENT
+   * branch, Main.gd:8772-8875; the list is hidden there, the rows are still built): the REINFORCEMENTS section (round 1:
+   * only the first-round ingress units: Orks Impulsive Recon, Custodes Lightning Descent, SM Corporeum Reliquary), then
+   * the deployed units with attached characters, wound summary and [MOVED]. The T-104 filter is empty (no rows hidden).
+   */
+  private mainUnitListMovement(): string[] {
+    const st = this.state as Dict;
+    const units = (st.units ?? {}) as Dict;
+    const active = Number(st.meta.active_player);
+    const round = Math.trunc(Number(st.meta.battle_round ?? 1));
+    const IN_RESERVES = UNIT_STATUS_NAMES.indexOf('IN_RESERVES');
+    const DEPLOYED = UNIT_STATUS_NAMES.indexOf('DEPLOYED');
+    const nameOf = (u: Dict, id: string): string => String(((u.meta ?? {}) as Dict).name ?? id);
+    const rows: string[] = [];
+    const reserves = Object.keys(units).filter((id) => Number((units[id] as Dict).owner) === active && Math.trunc(Number((units[id] as Dict).status)) === IN_RESERVES);
+    let independent: string[] = [];
+    const attachedIn: { [bg: string]: string[] } = {};
+    for (const rid of reserves) {
+      const ru = units[rid] as Dict;
+      const at = ru.attached_to;
+      if (at !== null && at !== undefined && at !== '') (attachedIn[String(at)] ??= []).push(nameOf(ru, rid));
+      else independent.push(rid);
+    }
+    if (round < 2) {
+      const o5 = orkFirstRoundIngressUnits(st, independent);
+      independent = independent.filter((rid) => o5.includes(rid) || cusCanIngressFirstRound(st, (units[rid] ?? {}) as Dict) || smDetBCanIngressFirstRound(st, (units[rid] ?? {}) as Dict));
+    }
+    if (independent.length > 0) {
+      rows.push('--- REINFORCEMENTS (Reserves) ---');
+      for (const rid of independent) {
+        const ru = units[rid] as Dict;
+        const tag = String(ru.reserve_type ?? 'strategic_reserves') === 'deep_strike' ? '[DS]' : '[SR]';
+        const suffix = attachedIn[rid] ? ` + ${attachedIn[rid].join(', ')}` : '';
+        rows.push(`${tag} ${nameOf(ru, rid)}${suffix} (${((ru.models ?? []) as unknown[]).length} models) - DEPLOY`);
+      }
+      rows.push('--- DEPLOYED UNITS ---');
+    } else if (reserves.length > 0 && round < 2) {
+      rows.push(`(${reserves.length} units in reserves - arrive Turn 2+)`);
+    }
+    for (const [uid, u] of unitsForPlayer(this.state, active)) {
+      const status = Math.trunc(Number(u.status ?? 0));
+      if (status === IN_RESERVES) continue;
+      if (u.attached_to !== null && u.attached_to !== undefined) continue;
+      if (status < DEPLOYED) continue;
+      let models = ((u.models ?? []) as unknown[]).length;
+      const chars: string[] = [];
+      for (const cid of (((u.attachment_data ?? {}) as Dict).attached_characters ?? []) as unknown[]) {
+        const cu = (units[String(cid)] ?? {}) as Dict;
+        if (Object.keys(cu).length === 0) continue;
+        chars.push(nameOf(cu, String(cid)));
+        models += ((cu.models ?? []) as unknown[]).length;
+      }
+      // Main._get_unit_wound_summary
+      let max = 0, cur = 0;
+      for (const m of (u.models ?? []) as Dict[]) { const mw = Number(m.max_wounds ?? m.wounds ?? 1); max += mw; cur += Number(m.wounds ?? mw); }
+      const wounds = ((u.models ?? []) as unknown[]).length === 0 || cur >= max ? '' : ` [${cur}/${max}W]`;
+      rows.push(`${nameOf(u, uid)}${chars.length > 0 ? ` + ${chars.join(', ')}` : ''} (${models} models)${wounds}${((u.flags ?? {}) as Dict).moved ? ' [MOVED]' : ''}`);
+    }
+    return rows;
+  }
+
+  /** (Z5) Main.refresh_unit_list() + unit_list item texts joined " | ", checked with contains / not contains. */
+  private mainUnitListRead(s: ScenarioStep): StepOutcome {
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT) throw new UnsupportedScript('Main.unit_list rows outside the Movement phase are not modelled');
+    const joined = this.mainUnitListMovement().join(' | ');
+    const ok = ((s.has ?? []) as string[]).every((w) => joined.includes(w)) && ((s.lacks ?? []) as string[]).every((w) => !joined.includes(w));
+    return this.mappedOutcome(s, { status: 'pass' }, ok);
+  }
+
+  /** (Z5) The FormationsDialog SM grant pickers' selected rows (OptionButton.selected), by "<holder>_<slug>"; reset on rebuild. */
+  private formationPicks = new Map<string, number>();
+
+  /**
+   * (Z5) FormationsDialog's CODEX: SPACE MARINES section (FormationsDeclarationDialog._build_sm11e_grant_section :229-262):
+   * shown in the Formations phase for the declaring seat (Main._setup_formations_phase: the active player, single
+   * player / hot-seat), one row per SMAbilitiesC.formation_choices holder x slug: SM11EGrantPick_<hid>_<slug> (the
+   * formation_candidates; an OptionButton selects its first item when filled) and SM11EGrantApply_<hid>_<slug>.
+   */
+  private formationGrantRows(): Array<{ key: string; hid: string; slug: string; candidates: string[] }> | null {
+    if (Number(this.state.meta.phase) !== Phase.FORMATIONS || this.ctx.seats.networked) return null;
+    const player = Number(this.state.meta.active_player);
+    if (this.ctx.seats.isAi(player)) return null;
+    const env = { ctx: this.ctx, state: this.state as Dict };
+    const rows: Array<{ key: string; hid: string; slug: string; candidates: string[] }> = [];
+    const choices = smFormationChoices(env, player);
+    for (const hid of Object.keys(choices)) for (const slug of (choices[hid] ?? []) as string[]) rows.push({ key: `${hid}_${slug}`, hid, slug, candidates: smFormationCandidates(env, hid, slug) });
+    return rows;
+  }
+
+  private formationGrantStep(s: ScenarioStep): StepOutcome {
+    const rows = this.formationGrantRows();
+    if (rows === null) throw new UnsupportedScript('FormationsDialog not shown (not the Formations phase of a local human seat)');
+    const op = String(s.op);
+    const sel = (r: { key: string; candidates: string[] }): number => this.formationPicks.get(r.key) ?? (r.candidates.length > 0 ? 0 : -1);
+    if (op === 'exists') {
+      const names = new Set<string>(rows.length > 0 ? ['SM11EGrantHeader'] : []);
+      for (const r of rows) for (const p of ['SM11EGrantRow_', 'SM11EGrantPick_', 'SM11EGrantApply_']) names.add(`${p}${r.key}`);
+      const ok = ((s.clauses ?? []) as Array<{ name: string; present: boolean }>).every((c) => names.has(c.name) === c.present);
+      return this.mappedOutcome(s, { status: 'pass' }, ok);
+    }
+    if (op === 'pick' || op === 'names') {
+      const r = rows.find((x) => x.key === String(s.key));
+      if (r === undefined) throw new UnsupportedScript(`FormationsDialog SM11EGrantPick_${String(s.key)}: no such row (a null node in Godot)`);
+      if (op === 'names') {
+        const ok = ((s.has ?? []) as string[]).every((u) => r.candidates.includes(u)) && ((s.lacks ?? []) as string[]).every((u) => !r.candidates.includes(u));
+        return this.mappedOutcome(s, { status: 'pass' }, ok);
+      }
+      const at = r.candidates.lastIndexOf(String(s.unit_id));
+      if (at >= 0) this.formationPicks.set(r.key, at);
+      const cur = sel(r);
+      if (cur < 0) throw new UnsupportedScript('OptionButton.get_item_metadata(-1) (an empty picker)');
+      return this.mappedOutcome(s, { status: 'pass' }, r.candidates[cur]);
+    }
+    if (op === 'apply_first') {
+      // ScenarioRunner._find_visible_button_by_text("Apply"): the first row's Apply (the dialog's only "Apply" buttons).
+      const r = rows[0];
+      if (r === undefined) throw new UnsupportedScript('click_node "Apply": no SM grant row is shown');
+      const i = sel(r);
+      // _on_sm11e_grant_pressed: an empty picker does nothing; else SM11E_FORMATION_GRANT, then the form rebuilds.
+      if (i < 0) return { status: 'pass' };
+      const player = Number(this.state.meta.active_player);
+      const o = this.windowDispatch({ type: 'SM11E_FORMATION_GRANT', holder_id: r.hid, slug: r.slug, unit_id: r.candidates[i], player }, `FormationsDialog SM11EGrantApply_${r.key}`);
+      this.formationPicks.clear();
+      // a refused grant is a push_warning in Godot, not a failed click
+      return o.status === 'fail' ? { status: 'pass' } : o;
+    }
+    throw new Error(`formationGrantStep: ${op}`);
   }
 
   /** StratagemTargetDialog Pick_<id> / StratagemChoiceDialog Choice_<id>: the Use click's secondary pick. */
@@ -4347,6 +4737,9 @@ export class ScenarioRun {
     if (phase === Phase.SCORING && Object.prototype.hasOwnProperty.call(SCORING_DEFAULT, name)) return structuredClone((SCORING_DEFAULT as unknown as Dict)[name]);
     // FightPhase.PileInStep11e / ConsolidationStep11e (FightPhase.gd:137, :150): the same ints as phase_state.fight.
     if (phase === Phase.FIGHT && (name === 'PileInStep11e' || name === 'ConsolidationStep11e')) return { NOT_STARTED: 0, ACTIVE: 1, DONE: 2 };
+    // (Z5) FightPhase.sm11e_fight_move (FightPhase.gd:59, default {}): phase_state.fight.sm11e_fight_move once a WIND-SWIFT
+    // EVASION move starts (src/codex/space_marines/codex-a-movement.ts), {} before.
+    if (phase === Phase.FIGHT && name === 'sm11e_fight_move') return {};
     // ShootingPhase._SAVE_LOCKED_ACTIONS (ShootingPhase.gd:523): the engine's SAVE_LOCKED_ACTIONS.
     if (phase === Phase.SHOOTING && name === '_SAVE_LOCKED_ACTIONS') return [...SAVE_LOCKED_ACTIONS];
     const b = windowBase(this.state) as Dict;
@@ -4817,6 +5210,20 @@ export class ScenarioRun {
         // (Z5) RulesEngine.get_unit_fnp(unit) (:16699, src/damage/fnp.ts), _get_model_effective_invuln(model, unit, default)
         // (:7659, src/rules/model-stats.ts), has_effect_precision_melee(unit) (:9628 -> EffectPrimitivesData, src/effects/query.ts).
         if (n === 'get_unit_fnp') return getUnitFnp((a[0] ?? {}) as Dict, { ctx: run.ctx, state: run.state as Dict });
+        // (Z5) RulesEngine.make_rng() (a fresh RNG; the engine's convention is ctx.seeds.make(), src/codex/space_wolves/
+        // abilities-cards.ts) and apply_mortal_wounds(target_id, n, board, rng) on that board (src/damage/mortal-wounds.ts).
+        if (n === 'make_rng') {
+          const rng = run.ctx.seeds.make();
+          return { __host: 'RandomNumberGenerator', __rng: rng, getMember: (m: string) => { throw new UnsupportedScript(`RandomNumberGenerator.${m}`); }, callMethod: (m: string) => { throw new UnsupportedScript(`RandomNumberGenerator.${m}()`); } } as HostObject;
+        }
+        if (n === 'apply_mortal_wounds') {
+          const board = (a[2] ?? run.state) as Dict;
+          const rng = a[3] === null || a[3] === undefined ? null : ((a[3] as Dict).__rng as DiceRng | undefined) ?? null;
+          if (a[3] !== null && a[3] !== undefined && rng === null) throw new UnsupportedScript('RulesEngine.apply_mortal_wounds with a non-make_rng RNG');
+          return applyMortalWounds({ ctx: run.ctx, state: board }, String(a[0]), Math.trunc(Number(a[1])), board, rng) as unknown as Dict;
+        }
+        // (Z5) RulesEngine.get_unit_fnp_vs(unit, is_psychic, is_mortal) (src/damage/fnp.ts getUnitFnpVs).
+        if (n === 'get_unit_fnp_vs') return getUnitFnpVs((a[0] ?? {}) as Dict, a[1] === true, a[2] === true, { ctx: run.ctx, state: run.state as Dict });
         // (Z5) RulesEngine.eligible_to_charge(unit_id, board) (:12057, src/rules/charge.ts) over the phases' move environment.
         if (n === 'eligible_to_charge') return eligibleToCharge(fightMoveEnv(run.ctx, run.state), String(a[0]), (a[1] ?? run.state) as Dict);
         if (n === '_get_model_effective_invuln') return getModelEffectiveInvuln((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, Math.trunc(Number(a[2] ?? 0)));
@@ -4885,6 +5292,8 @@ export class ScenarioRun {
         if (n === 'stratagems') return structuredClone(stratagemRegistry(run.ctx, run.state).stratagems);
         // StratagemManager.active_effects (Y5): state.stratagem_manager.active_effects (registry.ts activeEffects).
         if (n === 'active_effects') return structuredClone(activeEffects(run.state));
+        // (Z5) StratagemManager._usage_history ({"1": [], "2": []}, StratagemManager.gd:190): state.stratagem_manager.usage_history.
+        if (n === '_usage_history') return structuredClone({ 1: [], 2: [], ...((((run.state as Dict).stratagem_manager ?? {}) as Dict).usage_history ?? {}) as Dict });
         throw new UnsupportedScript(`StratagemManager.${n}`);
       },
       callMethod: (n, a) => {
@@ -5062,6 +5471,13 @@ export class ScenarioRun {
           initializeDispositions11e(run.ctx, run.state, new Tx(run.state), String(a[0] ?? ''), String(a[1] ?? ''));
           return null;
         }
+        // (Z5) _unit_oc_in_range(unit_id, unit, objective, host_areas, units) (MM:753, src/missions/oc.ts unitOcInRange; the
+        // host areas a script passes are [] in every scenario: a non-empty one is not modelled) and the has_method guard.
+        if (n === '_unit_oc_in_range') {
+          if (((a[3] ?? []) as unknown[]).length > 0) throw new UnsupportedScript('MissionManager._unit_oc_in_range with host areas');
+          return unitOcInRange(String(a[0]), (a[1] ?? {}) as Dict, (a[2] ?? {}) as Dict, [], (a[4] ?? {}) as Dict, run.ctx, run.state as Dict);
+        }
+        if (n === 'has_method') return String(a[0]) === '_unit_oc_in_range' || String(a[0]) === 'model_oc';
         throw new UnsupportedScript(`MissionManager.${n}()`);
       },
     };
@@ -5246,7 +5662,7 @@ export class ScenarioRun {
         throw new UnsupportedScript(`StateSerializer.${n}()`);
       },
     };
-    return { StateSerializer: stateSerializer, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost(), TerrainManager: terrainManagerHost(run), HandoffManager: handoffManagerHost() };
+    return { StateSerializer: stateSerializer, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost(), TerrainManager: terrainManagerHost(run), HandoffManager: handoffManagerHost(), ModifierStack: modifierStackHost() };
   }
 
   /** Run one step. */
@@ -5390,6 +5806,27 @@ export class ScenarioRun {
           return this.rollCallButton(s);
         case 'sw_doctrine_button':
           return this.swDoctrineButton(s);
+        case 'scout_read': {
+          // (Z5) GameState.unit_has_scout + get_scout_distance (src/phases/setup/queries.ts), str(float) as Godot prints it.
+          const uid = String(s.unit_id);
+          return this.mappedOutcome(s, { status: 'pass' }, `${unitHasScout(this.ctx, this.state, uid) ? 'true' : 'false'},${strFloat(setupQueries.scoutDistance(this.ctx, this.state, uid))}`);
+        }
+        case 'formations_grant':
+          return this.formationGrantStep(s);
+        case 'main_unit_list_read':
+          return this.mainUnitListRead(s);
+        case 'sw_doctrine_read':
+          return this.swDoctrineRead(s);
+        case 'reroll_header':
+          return this.rerollHeaderRead(s);
+        case 'fight_selection_read':
+          return this.fightSelectionRead(s);
+        case 'token_hidden':
+          return this.tokenHidden(s);
+        case 'window_dialog_read':
+          return this.windowDialogRead(s);
+        case 'skip_overwatch_toggle':
+          return this.skipOverwatchToggle(!!s.optional);
         case 'key_shoot_skip': {
           // ShootingController._unhandled_input shoot_skip_unit (ShootingController.gd:5345, _keyboard_skip_unit): SKIP_UNIT for
           // the active shooter, then the unit list refreshes (auto-select). Outside the Shooting phase N is Main's
@@ -5448,6 +5885,12 @@ export class ScenarioRun {
           return this.declineTankShock(!!s.optional);
         case 'decline_dont_offer_again':
           return this.declineDialog({ ...s, dont_offer_again: true });
+        case 'disembark_dialog_script': {
+          // (Z5) the DisembarkDialog found at /root or by its script (H.dialog_by_script) and its OK pressed: "NO DIALOG" / "ok".
+          if (!this.disembarkDialogShown()) return this.mappedOutcome(s, { status: 'pass' }, 'NO DIALOG');
+          const o = this.disembarkDialogStep({ ...s, act: 'disembark_dialog_ok' } as ScenarioStep);
+          return o.status === 'pass' ? this.mappedOutcome(s, o, 'ok') : o;
+        }
         case 'disembark_dialog_cancel':
         case 'disembark_dialog_ok':
         case 'disembark_dialog_window':

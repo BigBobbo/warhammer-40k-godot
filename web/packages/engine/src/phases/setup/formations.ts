@@ -22,6 +22,7 @@
 // through ctx.services (default: src/rules/attachments.ts), reached only when two
 // characters share a bodyguard.
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
@@ -528,6 +529,8 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       if (!ctx.codex.has('formation_diffs')) return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._process_sm11e_formation_grant (SMAbilitiesC.formation_diffs)');
       const res = (ctx.codex.firstOf('formation_diffs', ['SMAbilitiesC'], { ctx, state }, String(action.holder_id ?? ''), String(action.slug ?? ''), String(action.unit_id ?? '')) ?? {}) as Dict;
       ctx.logger.info(`[${String(state.meta?.phase ?? Phase.FORMATIONS)}][INFO] ${String(res.log ?? '')}`); // log_phase_message
+      // (Z5) GameEventLog.add_player_entry(action.player ?? current player, res.log) (FormationsPhase.gd:607-609).
+      gameLog(ctx, player, String(res.log ?? ''));
       return createResult(true, (res.diffs ?? []) as Change[]);
     }
     case 'CONFIRM_FORMATIONS': {

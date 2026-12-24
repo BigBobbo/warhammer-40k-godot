@@ -32,7 +32,7 @@ export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration'
 export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
-  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc', 'on_turn_start_11e', 'initialize_dispositions_11e', '_setup_objectives_for_deployment', 'score_primary_eot_11e']),
+  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc', 'on_turn_start_11e', 'initialize_dispositions_11e', '_setup_objectives_for_deployment', 'score_primary_eot_11e', '_unit_oc_in_range', 'has_method']),
   // (Z5) EffectPrimitivesData (EffectPrimitives.gd's class_name): the effect queries (src/effects/query.ts).
   EffectPrimitivesData: new Set(['get_effect_minus_damage', 'get_effect_worsen_ap']),
   // (Z5) InputDeviceManager: the keyboard-and-mouse mode the harness plays (harness.ts inputDeviceManagerHost).
@@ -52,16 +52,23 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation', 'set_ai_speed_preset', 'ai_players']),
   // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
   Engine: new Set(['set_meta', 'get_meta', 'has_meta']),
-  TransportManager: new Set(['embark_unit']),
+  TransportManager: new Set(['embark_unit', 'is_position_within_disembark_range']),
   // (Z1) TerrainManager: a scenario's own terrain piece (terrain_features.append + terrain_loaded.emit) and the 13.06
   // traversal check (harness.ts terrainManagerHost).
   // (AI3) load_terrain_layout(name): a scenario's layout swap (harness.ts terrainManagerHost).
-  TerrainManager: new Set(['terrain_features', 'terrain_loaded', 'can_move_through_11e', 'load_terrain_layout']),
+  TerrainManager: new Set(['terrain_features', 'terrain_loaded', 'can_move_through_11e', 'load_terrain_layout', 'unit_has_cover_11e']),
   // (AI3) HandoffManager: no handoff screen in a scenario run (harness.ts handoffManagerHost).
   HandoffManager: new Set(['_visible', '_on_ready_pressed', 'handoff_enabled']),
+  // (Z5) ModifierStack (class_name, static): attack_ignores_cover (harness.ts modifierStackHost).
+  ModifierStack: new Set(['attack_ignores_cover']),
 };
-const partlyBoundOk = (name: string, src: string): boolean =>
-  Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
+const partlyBoundOk = (name: string, src: string): boolean => {
+  if (!Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name)) return false;
+  // (Z5) `var tm = TerrainManager` then tm.<member>: the alias's uses stand for the global's (sm11e_det_shadow_masters).
+  const alias = new RegExp(`^var (\\w+) = ${name}$`, 'm').exec(src)?.[1];
+  const body = alias === undefined ? src : src.replace(new RegExp(`^var ${alias} = ${name}$`, 'm'), '').replace(new RegExp(`\\b${alias}\\b`, 'g'), name);
+  return [...body.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
+};
 const NEUTRAL = new Set(['wait_seconds', 'wait_frames', 'wait_for_tweens', 'screenshot']);
 const ENGINE_ACTS = new Set(['dispatch_action', 'expect_state', 'expect_cp', 'expect_action_result', 'expect_phase', 'expect_phase_property']);
 const UI_READ_ACTS = new Set(['expect_node_visible', 'expect_node_property', 'expect_token_visible', 'hover_unit', 'hover_board_at', 'hover_node', 'pixel_diff']);
@@ -106,6 +113,9 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/CommandRerollDialog/Content/ButtonRow/UseRerollButton') return 'use_reroll';
   // Main.phase_action_button (Main._on_phase_action_pressed) and the phase-end dialogs it raises.
   if (node === '/root/Main/PhaseActionButton') return 'phase_action';
+  // (Z5) Main's HUD "Skip Overwatch" CheckButton (Main.tscn: button_pressed = true): toggles Main._on_stratagem_window_opened's
+  // FIRE OVERWATCH drop (harness.ts skipOverwatchToggle / mainWindowPolicy).
+  if (node === '/root/Main/HUD_Bottom/HBoxContainer/AutoDeclineOverwatch') return 'skip_overwatch_toggle';
   if (node === '/root/EndFightConfirmationDialog/Content/Actions/ConfirmEndFight') return 'confirm_end_fight';
   if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
   // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
@@ -513,6 +523,67 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     if (pick) return { what: `ConsolidateDialog ModeOption pick ${pick[1]}`, map: 'consolidate_mode_pick', args: { index: Number(pick[1]) } };
   }
   if (src === SHOOT_ALL_CONFIRM_NAME) return { what: 'name the Shoot All Remaining ConfirmationDialog OK button', map: 'shoot_all_confirm_name' };
+  // (Z5) The open stratagem dialogs' reads (harness.ts windowDialogRead): a window Use button's text, the Use button names,
+  // a secondary pick row's absence.
+  {
+    const body = src.replace(HELPER_PREAMBLE, '').replace(/^var H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\n/, '').trim();
+    const ut = /^return main\.get_tree\(\)\.root\.get_node\("StratagemDialog\/Content\/StratScroll\/StratList\/(Card_[^/"]+)\/Buttons\/(Use_[^/"]+)"\)\.text(?:\.contains\("([^"\\]*)"\))?$/.exec(body);
+    if (ut) return { what: `StratagemDialog ${ut[1]}/${ut[2]}.text`, map: 'window_dialog_read', args: { op: 'use_text', card: ut[1], button: ut[2], ...(ut[3] !== undefined ? { contains: ut[3] } : {}) } };
+    const un = /^var dlg = tree\.root\.get_node\("StratagemDialog"\)\nvar ids = \[\]\nfor n in dlg\.find_children\("Use_\*", "", true, false\):\n\tids\.append\(str\(n\.name\)\)\n(?:print\([^\n]*\)\n)?return ids\.has\("(Use_[^"]+)"\) and ids\.size\(\) == (\d+)$/.exec(body);
+    if (un) return { what: 'StratagemDialog Use_* button names', map: 'window_dialog_read', args: { op: 'use_names', has: un[1], size: Number(un[2]) } };
+    const pk = /^return main\.get_tree\(\)\.root\.get_node_or_null\("(StratagemTargetDialog|StratagemChoiceDialog)\/Content\/((?:Pick|Choice)_[^/"]+)"\) (==|!=) null$/.exec(body);
+    if (pk) return { what: `${pk[1]} ${pk[2]} ${pk[3] === '==' ? 'absent' : 'present'}`, map: 'window_dialog_read', args: { op: 'pick_exists', dialog: pk[1], child: pk[2], negate: pk[3] === '!=' } };
+  }
+  // (Z5) ScenarioRunner._find_unit_token(uid) hidden (null / not visible in tree), after an optional board redraw (harness.ts
+  // tokenHidden: Main._recreate_unit_visuals's token rule).
+  {
+    const body = src.replace(HELPER_PREAMBLE, '').trim();
+    const tk = /^(main\._recreate_unit_visuals\(\)\n)?var t = ScenarioRunner\._find_unit_token\("([A-Za-z0-9_\-]+)"\)\nreturn t == null or not t\.is_visible_in_tree\(\)$/.exec(body);
+    if (tk) return { what: `ScenarioRunner._find_unit_token(${tk[2]}) hidden`, map: 'token_hidden', args: { unit_id: tk[2], redraw: tk[1] !== undefined } };
+  }
+  // (Z5) FightSelectionPanel Fight_<uid> unusable (harness.ts fightSelectionRead).
+  {
+    const fs = /^var n = main\.get_tree\(\)\.root\.get_node_or_null\("Main\/HUD_Right\/VBoxContainer\/FightScrollContainer\/FightPanel\/FightSelectionPanel\/UnitList\/Fight_([A-Za-z0-9_\-]+)"\)\nreturn n == null or not n\.is_visible_in_tree\(\) or n\.disabled$/.exec(src.replace(HELPER_PREAMBLE, '').trim());
+    if (fs) return { what: `FightSelectionPanel Fight_${fs[1]} unusable`, map: 'fight_selection_read', args: { unit_id: fs[1] } };
+  }
+  // (Z5) CommandRerollDialog HeaderLabel text (harness.ts rerollHeaderRead), read whole or as t.contains(...) and ...
+  {
+    const rh = /^(?:var H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\n)?var t: String = tree\.root\.get_node\("CommandRerollDialog"\)\.find_child\("HeaderLabel", true, false\)\.text\n(?:print\([^\n]*\)\n)?return (t|t\.contains\("[^"\\]*"\)(?: and t\.contains\("[^"\\]*"\))*)$/.exec(src.trim());
+    if (rh) return { what: 'CommandRerollDialog HeaderLabel', map: 'reroll_header', args: { contains: [...rh[1].matchAll(/t\.contains\("([^"\\]*)"\)/g)].map((m) => m[1]) } };
+  }
+  // (Z5) SW11eDoctrine_<d> text / disabled read, with the panel scroll and a print (harness.ts swDoctrineRead).
+  {
+    const sd = /^(?:var H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\n)?var b = tree\.root\.(get_node_or_null|get_node)\("Main\/HUD_Right\/VBoxContainer\/CommandScrollContainer\/CommandPanel\/FactionAbilitiesSection\/SW11eDoctrinesBox\/SW11eDoctrine_(assault|devastator|tactical)"\)\n(if b == null:\n\treturn "no button"\n)?(?:tree\.root\.get_node\("Main\/HUD_Right\/VBoxContainer\/CommandScrollContainer"\)\.ensure_control_visible\(b\)\n)?(?:print\([^\n]*\)\n)?return ((?:b\.text\.contains\("[^"\\]*"\)(?: and )?)+)( and (?:not )?b\.disabled)?$/.exec(src.trim());
+    if (sd && (sd[1] === 'get_node') === (sd[3] === undefined)) return { what: `SW11eDoctrine_${sd[2]} text/disabled`, map: 'sw_doctrine_read', args: { doctrine: sd[2], guarded: sd[3] !== undefined, contains: [...sd[4].matchAll(/b\.text\.contains\("([^"\\]*)"\)/g)].map((m) => m[1]), ...(sd[5] !== undefined ? { want_disabled: !sd[5].includes('not') } : {}) } };
+  }
+  // (Z5) Main.refresh_unit_list() then unit_list's item texts joined, checked with contains (harness.ts mainUnitListRead).
+  {
+    const ul = /^(?:var H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+_scen\.gd"\)\n)?var m = tree\.root\.get_node\("Main"\)\nif m\.has_method\("refresh_unit_list"\):\n\tm\.refresh_unit_list\(\)\nvar ul = m\.unit_list\nvar items = \[\]\nfor i in range\(ul\.get_item_count\(\)\):\n\titems\.append\(ul\.get_item_text\(i\)\)\n(?:print\([^\n]*\)\n)?var s = " \| "\.join\(items\)\nreturn ((?:(?:not )?s\.contains\("[^"\\]*"\)(?: and )?)+)$/.exec(src.trim());
+    if (ul) return { what: 'Main.unit_list rows (refresh_unit_list)', map: 'main_unit_list_read', args: { has: [...ul[1].matchAll(/(?<!not )s\.contains\("([^"\\]*)"\)/g)].map((x) => x[1]), lacks: [...ul[1].matchAll(/not s\.contains\("([^"\\]*)"\)/g)].map((x) => x[1]) } };
+  }
+  // (Z5) DisembarkDialog OK pressed from a script (at /root, else H.dialog_by_script("DisembarkDialog.gd")): harness.ts
+  // disembark_dialog_script.
+  if (src.replace(HELPER_PREAMBLE, '').trim() === 'var d = tree.root.get_node_or_null("DisembarkDialog")\nif d == null:\n\td = H.dialog_by_script("DisembarkDialog.gd")\nif d == null:\n\treturn "NO DIALOG"\nd.get_ok_button().emit_signal("pressed")\nreturn "ok"' && HELPER_PREAMBLE.test(src)) return { what: 'DisembarkDialog OK (script)', map: 'disembark_dialog_script' };
+  // (Z5) FormationsDialog SM grant section (harness.ts formationGrantStep): node presence, a picker's selection, its rows.
+  {
+    const t = src.trim();
+    const FD = 'tree\\.root\\.get_node\\("Main\\/FormationsDialog"\\)\\.find_child\\("(SM11EGrant[A-Za-z0-9_]+)", true, false\\) (==|!=) null';
+    if (new RegExp(`^${FD}(?: and ${FD})*$`).test(t)) {
+      const clauses = [...t.matchAll(new RegExp(FD, 'g'))].map((m) => ({ name: m[1], present: m[2] === '!=' }));
+      return { what: 'FormationsDialog SM grant nodes', map: 'formations_grant', args: { op: 'exists', clauses } };
+    }
+    const OPT = 'var opt = tree\\.root\\.get_node\\("Main\\/FormationsDialog"\\)\\.find_child\\("SM11EGrantPick_([A-Za-z0-9_]+)", true, false\\)\\n';
+    const pick = new RegExp(`^${OPT}for i in range\\(opt\\.item_count\\):\\n\\tif str\\(opt\\.get_item_metadata\\(i\\)\\) == "([A-Za-z0-9_\\-]+)":\\n\\t\\topt\\.select\\(i\\)\\nreturn str\\(opt\\.get_item_metadata\\(opt\\.selected\\)\\)$`).exec(t);
+    if (pick) return { what: `FormationsDialog SM11EGrantPick_${pick[1]} select ${pick[2]}`, map: 'formations_grant', args: { op: 'pick', key: pick[1], unit_id: pick[2] } };
+    const names = new RegExp(`^${OPT}var names: Array = \\[\\]\\nfor i in range\\(opt\\.item_count\\):\\n\\tnames\\.append\\(str\\(opt\\.get_item_metadata\\(i\\)\\)\\)\\nreturn ((?:(?:not )?"[A-Za-z0-9_\\-]+" in names(?: and )?)+)$`).exec(t);
+    if (names) return { what: `FormationsDialog SM11EGrantPick_${names[1]} rows`, map: 'formations_grant', args: { op: 'names', key: names[1], has: [...names[2].matchAll(/(?<!not )"([^"]+)" in names/g)].map((m) => m[1]), lacks: [...names[2].matchAll(/not "([^"]+)" in names/g)].map((m) => m[1]) } };
+  }
+  // (Z5) "%s,%s" % [str(GameState.unit_has_scout(u)), str(GameState.get_scout_distance(u))]: the float prints as Godot's
+  // str(float) ("6.0"), which the interpreter's JS number form cannot (harness.ts scout_read).
+  {
+    const sr = /^"%s,%s" % \[str\(GameState\.unit_has_scout\("([A-Za-z0-9_\-]+)"\)\), str\(GameState\.get_scout_distance\("\1"\)\)\]$/.exec(src.trim());
+    if (sr) return { what: `GameState.unit_has_scout / get_scout_distance(${sr[1]})`, map: 'scout_read', args: { unit_id: sr[1] } };
+  }
   const wur = WINDOW_USE_RENAME.exec(src);
   if (wur) return { what: `rename StratagemDialog Use_${wur[1]}_<window unit> to ${wur[2]}`, map: 'window_use_rename', args: { sid: wur[1], alias: wur[2] } };
   const asr = AUTO_SHOOT_READS[src.trim()];
@@ -530,7 +601,8 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   if (src === GAME_LOG_DICE_TAB) return { what: 'GameLogPanel: show the Dice Log tab', map: 'game_log_tab', args: { tab: 'dice', returns: true } };
   const sg = suggestionRead(src);
   if (sg) return { what: `AI suggestion card read (${String(sg.read)})`, map: 'suggest_read', args: sg };
-  const fd = fightDockScript(src.replace(HELPER_PREAMBLE, ''));
+  // (Z5) a bare `var main = tree.current_scene` header line (no helper load) as well
+  const fd = fightDockScript(src.replace(HELPER_PREAMBLE, '').replace(/^var main = tree\.current_scene\n/, ''));
   if (fd) return { what: `FightResolutionDock ${String(fd.op)}`, map: 'fight_dock', args: fd };
   const dk = DOCK_SCRIPTS[src.replace(HELPER_PREAMBLE, '')];
   if (dk) return { what: `ShootingResolutionDock ${String(dk.op)}`, map: 'shooting_dock', args: dk };
@@ -543,11 +615,14 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   {
     const t = src.replace(/\s+$/, '');
     const CC = 'var cc = tree\\.root\\.get_node\\("Main"\\)\\.charge_controller\\n';
-    const list = new RegExp(`^${CC}(?:if cc\\.has_method\\("_refresh_unit_list"\\):\\n\\tcc\\._refresh_unit_list\\(\\)\\n)?var out = \\[\\]\\nfor i in range\\(cc\\.(unit_selector|target_list)\\.get_item_count\\(\\)\\):\\n\\tout\\.append\\(str\\(cc\\.\\1\\.get_item_metadata\\(i\\)\\)\\)\\n(?:print\\([^\\n]*\\)\\n)?return (?:",".join\\(out\\)|out\\.find\\("([^"]+)"\\)( >= 0)?)$`).exec(t);
+    const list = new RegExp(`^(?:var H = load\\("res://tests/helpers/[a-z0-9_]+_scen\\.gd"\\)\\nH\\.frame\\([^\\n]*\\)\\n)?${CC}(?:if cc\\.has_method\\("_refresh_unit_list"\\):\\n\\tcc\\._refresh_unit_list\\(\\)\\n)?var out = \\[\\]\\nfor i in range\\(cc\\.(unit_selector|target_list)\\.get_item_count\\(\\)\\):\\n\\tout\\.append\\(str\\(cc\\.\\1\\.get_item_metadata\\(i\\)\\)\\)\\n(?:print\\([^\\n]*\\)\\n)?return (?:",".join\\(out\\)|out\\.find\\("([^"]+)"\\)( >= 0)?)$`).exec(t);
     // the rows joined, or out.find("<id>") (its row index, -1) / out.find("<id>") >= 0
     if (list) return { what: `ChargeController.${list[1]} rows`, map: 'charge_panel', args: { op: list[1] === 'unit_selector' ? 'read_units' : 'read_targets', ...(list[2] !== undefined ? { find: list[2], bool: list[3] !== undefined } : {}) } };
     if (new RegExp(`^${CC}var out = \\[\\]\\nfor i in cc\\.target_list\\.get_selected_items\\(\\):\\n\\tout\\.append\\(str\\(cc\\.target_list\\.get_item_metadata\\(i\\)\\)\\)\\n(?:print\\([^\\n]*\\)\\n)?return ",".join\\(out\\)$`).test(t)) return { what: 'ChargeController.target_list selected rows', map: 'charge_panel', args: { op: 'read_selected' } };
     if (new RegExp(`^${CC}(?:var r = cc\\.unit_selector\\.get_item_rect\\(\\d+\\)\\ncc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\.value = maxf\\(0\\.0, r\\.position\\.y - 4\\.0\\)|var sb = cc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\nsb\\.value = \\d+(?:\\.\\d+)?)\\nreturn true$`).test(t)) return { what: 'ChargeController.unit_selector scroll', map: 'charge_panel', args: { op: 'scroll', returns: true } };
+    // (Z5) A unit_selector row picked by its unit id (select + item_selected.emit: ChargeController._on_unit_selected).
+    const sel = new RegExp(`^${CC}var idx = -1\\nfor i in range\\(cc\\.unit_selector\\.get_item_count\\(\\)\\):\\n\\tif str\\(cc\\.unit_selector\\.get_item_metadata\\(i\\)\\) == "([A-Za-z0-9_\\-]+)":\\n\\t\\tidx = i\\ncc\\.unit_selector\\.select\\(idx\\)\\ncc\\.unit_selector\\.item_selected\\.emit\\(idx\\)\\nreturn idx$`).exec(t);
+    if (sel) return { what: `ChargeController.unit_selector pick ${sel[1]}`, map: 'charge_panel', args: { op: 'unit_pick_id', unit_id: sel[1] } };
     // One unit_selector row's metadata (its unit id) by index (AI3).
     const meta = /^str\(main\.charge_controller\.unit_selector\.get_item_metadata\((\d+)\)\)$/.exec(t);
     if (meta) return { what: `ChargeController.unit_selector row ${meta[1]} metadata`, map: 'charge_panel', args: { op: 'read_unit_meta', index: Number(meta[1]) } };
@@ -557,7 +632,10 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     if (pend) return { what: `ChargePhase.pending_charges[${pend[1]}] + ChargeController.awaiting_movement`, map: 'charge_panel', args: { op: 'pending_check', unit_id: pend[1], distance: Number(pend[2]), targets: [...pend[3].matchAll(/"([^"]+)"/g)].map((m) => m[1]) } };
     // (Z1) the Roll Charge button usable: always visible in the Charge phase, enabled = awaiting_roll (ChargeController._update_button_states :1386)
     if (t === 'main.charge_controller.roll_button.visible and not main.charge_controller.roll_button.disabled') return { what: 'ChargeController.roll_button usable', map: 'charge_panel', args: { op: 'read_can_roll' } };
-    if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
+    // (Z5) the ChargeUnitSelector scrolled to its end (the panel's scroll bar; nothing in the game).
+    if (t === 'var ul = tree.root.get_node("Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector")\nul.get_v_scroll_bar().value = ul.get_v_scroll_bar().max_value\nreturn true') return { what: 'ChargeUnitSelector scroll', map: 'charge_panel', args: { op: 'scroll', returns: true } };
+    const ta = t.replace(/^var main = tree\.current_scene\nreturn /, '');
+    if (ta === 'main.charge_controller.active_unit_id' || ta === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
     // (AI3) the controller's script surface, by either node path: set() of its plain vars (active_unit_id,
     // selected_targets, charge_distance; dragging_model only matters mid-drag), _on_unit_selected(i) (out of range does
     // nothing), unit_selector.select(i) (ItemList.select emits nothing), target_list.select(i) + _on_target_selected(i)
@@ -719,6 +797,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (s.act === 'click_node' && !s.node && ['Roll to Hit ▶', 'Roll to Wound ▶', 'Continue to Saving Throws ▶', 'Next Weapon ▶', 'Complete Shooting'].includes(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_primary_text', { text: s.button_text });
   // (Z5) click_node {button_text: "Decline"}: the one visible dialog whose Decline button reads so (harness.ts declineText).
   if (s.act === 'click_node' && !s.node && s.button_text === 'Decline') return r('mapped', 'click_node "Decline"', 'decline_text');
+  // (Z5) click_node {button_text: "Apply"}: FormationsDialog's first SM grant row Apply (harness.ts formationGrantStep; any
+  // other "Apply" is unsupported at run time).
+  if (s.act === 'click_node' && !s.node && s.button_text === 'Apply') return r('mapped', 'click_node "Apply"', 'formations_grant', { op: 'apply_first' });
   if (s.act === 'click_if_visible' || s.act === 'click_node') {
     const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
     if (m) return r('mapped', String(s.node), m);
