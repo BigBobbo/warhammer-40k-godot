@@ -610,6 +610,19 @@ try {
     const label = covered ? String(await btn.textContent()) : '';
     await shot(q, 'phone-hotseat-handoff');
     check(covered && onScreen && (await q.locator('#handoff').isVisible()), `phone hot-seat: the board is covered for the other player, its button on screen ("${label}", ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}x${Math.round(box.height)}` : 'no box'} in ${vp?.width}x${vp?.height})`);
+    // the cover takes every tap: the screen's corners and centre, the board's centre and the top bar land on it (the shade
+    // alone is a box-shadow, which taps go through)
+    const taps = covered ? await q.evaluate(() => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const bh = document.getElementById('board-host')!.getBoundingClientRect();
+      const pts: Array<[string, number, number]> = [['top-left', 8, 8], ['top-right', w - 8, 8], ['bottom-left', 8, h - 8], ['bottom-right', w - 8, h - 8], ['centre', w / 2, h / 2], ['board', bh.left + bh.width / 2, bh.top + bh.height / 2], ['topbar', 40, 20]];
+      return pts.map(([at, x, y]) => {
+        const el = document.elementFromPoint(x, y);
+        return { at, on: el === null ? 'none' : el.closest('#overlay') ? 'cover' : el.closest('#board-host') ? 'BOARD' : el.closest('#topbar') ? 'TOPBAR' : 'other' };
+      });
+    }) : [];
+    check(covered && taps.every((t) => t.on === 'cover'), `phone hot-seat: every tap lands on the cover, none on the board or top bar (${taps.map((t) => `${t.at} ${t.on}`).join(', ')})`);
     if (covered) {
       const before = await strip(q, 'seat');
       await btn.tap();
