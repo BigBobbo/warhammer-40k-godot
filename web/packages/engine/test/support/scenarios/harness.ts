@@ -903,11 +903,9 @@ export class ScenarioRun {
    * hides Done: its Confirm / re-roll / pick clicks are not emulated, so that case is unsupported, not a silent no-op.
    */
   private savesDone(optional: boolean): StepOutcome {
-    this.movementSnapSavesOverlay();
     const phase = Number(this.state.meta.phase);
-    const ps = (this.state.phase_state ?? {}) as Dict;
-    const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : null) as Dict[] | null | undefined;
-    if (!Array.isArray(pending) || pending.length === 0) return optional ? { status: 'pass' } : { status: 'fail', error: 'AllocationGroupOverlay not shown (no saves pending)' };
+    const pending = this.pendingSaves();
+    if (pending === null) return optional ? { status: 'pass' } : { status: 'fail', error: 'AllocationGroupOverlay not shown (no saves pending)' };
     const defender = Number((this.state.units as Dict)?.[String(pending[0].target_unit_id ?? '')]?.owner ?? 0);
     if (!allocationAutoMode({ ctx: this.ctx, state: this.state } as never, defender)) return this.savesManualDone(optional);
     const payload: Dict = phase === Phase.FIGHT ? { allocations: pending.map(() => ({})) } : {};
@@ -960,9 +958,8 @@ export class ScenarioRun {
   /** The overlay the phase's pending saves show now (a new batch: a fresh overlay at its ORDER step); null = none / auto mode. */
   private savesOverlayNow(): NonNullable<ScenarioRun['savesOverlay']> | null {
     const phase = Number(this.state.meta.phase);
-    const ps = (this.state.phase_state ?? {}) as Dict;
-    const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : null) as Dict[] | null | undefined;
-    if (!Array.isArray(pending) || pending.length === 0) return (this.savesOverlay = null);
+    const pending = this.pendingSaves();
+    if (pending === null) return (this.savesOverlay = null);
     const targetId = String(pending[0].target_unit_id ?? '');
     const defender = Number((this.state.units as Dict)?.[targetId]?.owner ?? 0);
     if (allocationAutoMode({ ctx: this.ctx, state: this.state } as never, defender)) return (this.savesOverlay = null);
@@ -982,15 +979,21 @@ export class ScenarioRun {
     };
   }
 
-  /** (Z5) The Movement phase's FIRE OVERWATCH snap-shot saves wait (MovementPhase pending_save_data): the overlay is not emulated there. */
-  private movementSnapSavesOverlay(): void {
+  /**
+   * The saves the AllocationGroupOverlay is up for: ShootingPhase pending_save_data, FightPhase pending_melee_save_data,
+   * and (Y4) MovementPhase pending_save_data -- the 11e FIRE OVERWATCH snap shot's batch at the end of the Movement
+   * phase (05.03: the defender allocates; MovementPhase._process_snap_apply_saves takes the overlay's APPLY_SAVES, the
+   * engine's ALLOCATE_SAVES = phases/movement/end.ts processSnapAllocateSaves, the same allocate-saves.ts session with
+   * the save Command Re-roll offered as the Shooting phase offers it).
+   */
+  private pendingSaves(): Dict[] | null {
+    const phase = Number(this.state.meta.phase);
     const ps = (this.state.phase_state ?? {}) as Dict;
-    const pending = Number(this.state.meta.phase) === Phase.MOVEMENT ? (ps.movement?.pending_save_data as unknown[] | undefined) : undefined;
-    if (Array.isArray(pending) && pending.length > 0) throw new UnsupportedScript('AllocationGroupOverlay over the Movement phase\'s FIRE OVERWATCH snap-shot saves (MovementPhase pending_save_data): not emulated');
+    const pending = (phase === Phase.SHOOTING ? ps.shooting?.pending_save_data : phase === Phase.FIGHT ? ps.fight?.pending_melee_save_data : phase === Phase.MOVEMENT ? ps.movement?.pending_save_data : null) as Dict[] | null | undefined;
+    return Array.isArray(pending) && pending.length > 0 ? pending : null;
   }
 
   private savesOverlayStep(act: string, node: string, optional: boolean): StepOutcome {
-    this.movementSnapSavesOverlay();
     const o = this.savesOverlayNow();
     const hidden = (what: string): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `AllocationGroupOverlay ${what} not shown (${node})` });
     if (o === null) return hidden('overlay');
@@ -1020,10 +1023,10 @@ export class ScenarioRun {
         if (o.step !== 'order') return hidden('ConfirmButton');
         // _pending_window_decider: a stratagem window waits first (the click only shows the error line)
         if (hasPendingStratagemWindow(this.state)) return { status: 'pass' };
-        const ps = (this.state.phase_state ?? {}) as Dict;
-        const sd = (o.phase === Phase.SHOOTING ? ps.shooting.pending_save_data : ps.fight.pending_melee_save_data)[0] as Dict;
+        const sd = this.pendingSaves()![0];
         o.board = structuredClone(this.state) as Dict;
-        const commandRerollAvailable = o.phase === Phase.SHOOTING && isCommandRerollAvailable(this.ctx, this.state as never, o.defender, o.targetId).available;
+        // the save Command Re-roll: offered by the Shooting phase and the Movement snap shot (processSnapAllocateSaves), not the Fight
+        const commandRerollAvailable = (o.phase === Phase.SHOOTING || o.phase === Phase.MOVEMENT) && isCommandRerollAvailable(this.ctx, this.state as never, o.defender, o.targetId).available;
         const st = startAllocation(env(), structuredClone(sd) as never, o.defender, {}, o.board, this.overlaySeedRng(o) as never, { commandRerollAvailable });
         if (st.session === null) return { status: 'fail', error: `AllocationGroupOverlay Confirm: ${st.errors.join('; ')}` };
         o.session = st.session;

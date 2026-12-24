@@ -237,9 +237,14 @@ function windowUseLines(state: Dict, events: readonly unknown[]): string[] {
 }
 
 /** The Game Log lines of one engine dispatch, in Godot's order: the player entries its run wrote, then the action's line. */
-export function godotLogLines(state: Dict, result: { success: boolean; action?: unknown; events?: readonly unknown[] }, env: GodotLogEnv = {}): string[] {
+export function godotLogLines(state: Dict, result: { success: boolean; action?: unknown; events?: readonly unknown[]; result?: unknown }, env: GodotLogEnv = {}): string[] {
   if (!result.success) return [];
   const out: string[] = [];
+  // (Y4) MovementPhase's FIRE OVERWATCH lines (GameEventLog.add_overwatch_entry: ">>> FIRE OVERWATCH <<<", the snap
+  // shot's rolls and "Result: N failed save(s) …", MovementPhase._log_overwatch_results_to_game_log): the engine returns
+  // them as the result's fire_overwatch_log_lines (phases/movement/end.ts snapGameLog / logOverwatchResultsToGameLog).
+  const pr = isDict(result.result) ? result.result : {};
+  if (Array.isArray(pr.fire_overwatch_log_lines)) for (const l of pr.fire_overwatch_log_lines) out.push(str(l));
   for (const e of result.events ?? []) {
     if (!isDict(e)) continue;
     if (e.type === 'game_log') out.push(`P${Math.trunc(Number(e.player ?? 0))}: ${str(e.text)}`);
