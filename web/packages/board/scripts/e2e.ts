@@ -2373,8 +2373,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await pickAt('#board svg g.unit[data-unit="U_WAZDAKKA_GUTSMEK_A"] g.model');
     const s2 = await st();
     check(JSON.stringify(s2.picked) === '["U_WAZDAKKA_GUTSMEK_A"]' && JSON.stringify(s2.ended) === '[false]' && (await page.locator('#board-pick-banner').count()) === 0, `row 93: a click on the eligible unit picks it and ends the pick (${JSON.stringify(s2)})`);
-    // an objective whose marker is the topmost thing at its centre once scrolled to (on the phone an edge marker can sit
-    // under the panel)
+    // armed first (every objective eligible), so the pick banner is already up; then an objective whose marker is the
+    // topmost thing at its centre once scrolled to (an edge marker can sit under the phone's panel or the banner, e.g.
+    // with the view turned 270°: C1)
+    const allObj: string[] = await page.evaluate(() => [...new Set([...document.querySelectorAll('#board svg circle.objective[data-objective]')].map((c) => c.getAttribute('data-objective') ?? ''))].filter((x) => x !== ''));
+    await arm('objective', allObj, true);
     const obj = await page.evaluate(() => {
       // nearest the board centre first (the phone's banners / sheets sit at the edges)
       const svg = document.querySelector('#board svg') as SVGSVGElement;
@@ -2389,7 +2392,6 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       }
       return '';
     });
-    await arm('objective', [obj], true);
     const hitAt = await page.evaluate((o: string) => { const g = document.querySelector(`#board svg circle.objective[data-objective="${o}"]`)!; g.scrollIntoView({ block: 'center', inline: 'center' }); const r = g.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return `${h?.tagName}${h?.id ? '#' + h.id : ''}.${h?.getAttribute('class') ?? ''}`; }, obj);
     await pickAt(`#board svg circle.objective[data-objective="${obj}"]`);
     const s3 = await st();
