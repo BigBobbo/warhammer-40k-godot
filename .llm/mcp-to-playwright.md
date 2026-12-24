@@ -108,3 +108,36 @@ The app installs `__game` itself: `src/main.ts` calls `installAppTestHost(app)` 
 ## The board
 
 `@w40k/board`'s demo can do the same with one `installGameTestApi` call over its session. Then run `--url <page>`; the page must install `__game` and load `?scenario=<id>`. The engine-only host stays for engine-level runs.
+
+## The Playwright MCP server for agents (`.mcp.json` → `w40k-game`)
+
+The repo root's `.mcp.json` registers a project MCP server, `w40k-game`
+(`node web/tools/mcp/playwright-game.ts`). An agent that opens this project gets the Playwright
+MCP tools on the web game app with the test hook on, which replaces the Godot MCP bridge for the
+browser game:
+
+1. It builds `web/apps/game` with `VITE_W40K_TEST_HOOK=1` (window.__game is installed) into
+   `web/.build/mcp-game`. `SKIP_BUILD=1` reuses the last build.
+2. It previews the build at `http://127.0.0.1:5181/game/` (`W40K_MCP_GAME_PORT`) with the
+   game-test mounts: `/scenarios/<id>.json`, `/fixtures/<save>.w40ksave` and `/engine-data/*`. So
+   `?scenario=<id>` loads a ported scenario from `web/packages/game-test/scenarios`. The URL is
+   written to `web/.build/mcp-game-url.txt`.
+3. It runs `@playwright/mcp` (pinned, fetched by npx on first use) on stdio: headless Chromium (the
+   container's `/opt/pw-browsers/chromium`, or `PLAYWRIGHT_CHROMIUM_EXECUTABLE`) with an in-memory
+   profile.
+
+Agent recipe (MCP tools):
+- `browser_navigate` → `<url>?scenario=<id>` (or the bare URL for the menu).
+- `browser_evaluate` → `async () => window.__game.dispatch({...})`, `window.__game.phase()`,
+  `window.__game.getPath('units.U_X')`, `window.__game.availableActions()`,
+  `window.__game.selectUnit(id)`, `window.__game.waitForIdle()`, `window.__game.errors(mark)`.
+- `browser_take_screenshot` with an absolute `filename` under `web/.build/mcp-output/`.
+  A relative name lands in the server's working directory (the repo root).
+- `browser_click` / `browser_snapshot` for real clicks on the page.
+- `browser_console_messages` for console errors.
+
+`node web/tools/mcp/smoke.ts [scenario-id]` is an MCP client that drives a ported scenario
+end to end through these tools only. It handles `dispatch_action`, `expect_action_result`,
+`expect_state`, `select_unit`, `screenshot` and `verify_delivery`. It must print `ALL PASS`.
+Verified 2026-12-24 in the Linux container on `movement_lock_mode`: 17/17 steps, `verify_delivery`
+PASS, 4 screenshots.
