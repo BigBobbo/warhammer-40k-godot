@@ -86,6 +86,7 @@ import { canVoluntarilyDiscard, createActiveMission, drawMissionsToHandTx, getAc
 import { isGameComplete } from '../../../src/core/queries.ts';
 import { applyBootMissionManager, initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
+import { pendingGuardChoice } from '../../../src/missions/secondary/interactions.ts';
 import { checkObjectiveControl, newControlWork } from '../../../src/missions/control.ts';
 import { modelOc, unitOcInRange } from '../../../src/missions/oc.ts';
 import { getEffectMinusDamage, getEffectWorsenAp, hasEffectPrecisionMelee } from '../../../src/effects/query.ts';
@@ -1459,6 +1460,82 @@ export class ScenarioRun {
     const shown = Number(this.state.meta.phase) === Phase.CHARGE && L?.awaiting_tank_shock === true && !this.ctx.seats.isAi(player);
     if (!shown) return optional ? { status: 'pass' } : { status: 'fail', error: 'TankShockDialog not shown (no Tank Shock decision waits)' };
     return this.windowDispatch({ type: 'DECLINE_TANK_SHOCK', actor_unit_id: '' }, 'Tank Shock Decline');
+  }
+
+  /**
+   * (AI3) CoherencyRemovalDialog (ScoringController._on_coherency_removal_required, 11e 03.03): while the Scoring phase
+   * awaits the removals (_awaiting_coherency_removal), one Row_<uid> per _coherency_removal_pending entry (the phase's
+   * human units) with a Remove_<uid>_<model> button per offender. A press sends REMOVE_MODEL_FOR_COHERENCY {unit_id,
+   * model_id} (scoring_action_requested -> NetworkIntegration.route_action's player), then _recheck_coherency_removal
+   * (call_deferred): the dialog again while removals remain, else END_TURN re-dispatched. Not modelled: networked play.
+   */
+  private coherencyRemoval(node: string, optional: boolean): StepOutcome {
+    if (this.ctx.seats.networked) throw new UnsupportedScript('CoherencyRemovalDialog in networked play');
+    const pendingNow = (): Dict[] => {
+      const L = ((this.state.phase_state ?? {}) as Dict).scoring as Dict | undefined;
+      return Number(this.state.meta.phase) === Phase.SCORING && L?._awaiting_coherency_removal === true ? ((L._coherency_removal_pending ?? []) as Dict[]) : [];
+    };
+    const m = /\/Content\/Row_([^/]+)\/Remove_([^/]+)$/.exec(node);
+    const entry = m === null ? undefined : pendingNow().find((e) => String(e.unit_id) === m[1] && m[2].startsWith(`${m[1]}_`));
+    const mid = entry === undefined ? '' : m![2].slice(m![1].length + 1);
+    if (entry === undefined || !((entry.offenders ?? []) as unknown[]).map(String).includes(mid)) return optional ? { status: 'pass' } : { status: 'fail', error: `no node ${node} (CoherencyRemovalDialog not shown / no such offender)` };
+    const o = this.windowDispatch({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: m![1], model_id: mid, player: this.routedPlayer() }, 'Coherency removal');
+    if (o.status !== 'pass') return o;
+    // _recheck_coherency_removal: coherency restored -> END_TURN for the active player (the scoring_action_requested route)
+    if (pendingNow().length === 0 && Number(this.state.meta.phase) === Phase.SCORING) {
+      this.ctx.logger.info('[scenario harness] 03.03 coherency restored — re-dispatching END_TURN');
+      return this.windowDispatch({ type: 'END_TURN', player: this.routedPlayer() }, 'END_TURN (coherency restored)');
+    }
+    return o;
+  }
+
+  /**
+   * (AI3) GuardSelectionDialog (CommandController._check_pending_guard_prompt, 11e Burden of Trust): in the Command
+   * phase, for a human active player with SMM.get_pending_guard_choice non-empty (objectives to guard). Actions/
+   * KeepAutoGuards -> DISMISS_GUARDS {player} (the auto-picked guards stay). Not modelled: ConfirmGuards (the per-row
+   * pickers), PickBoard_<obj> (the board pick), the review dialog's ordering (its Done is a no-op here), networked play.
+   */
+  private guardSelectionDialog(node: string, optional: boolean): StepOutcome {
+    if (this.ctx.seats.networked) throw new UnsupportedScript('GuardSelectionDialog in networked play');
+    const player = Number(this.state.meta.active_player);
+    const pend = Number(this.state.meta.phase) === Phase.COMMAND && !this.ctx.seats.isAi(player) ? pendingGuardChoice(this.state as Dict, player) : {};
+    const open = ((pend.objectives ?? []) as unknown[]).length > 0;
+    if (!open) return optional ? { status: 'pass' } : { status: 'fail', error: `no node ${node} (GuardSelectionDialog not shown)` };
+    if (!node.endsWith('/Content/Actions/KeepAutoGuards')) throw new UnsupportedScript(`GuardSelectionDialog ${node.split('/').pop()} (the pickers / board pick are not emulated)`);
+    return this.windowDispatch({ type: 'DISMISS_GUARDS', player }, 'GuardSelectionDialog Keep');
+  }
+
+  /**
+   * (AI3) CardActionDialog (ScoringController._on_card_action_choice_required, 11e primary card actions): while the
+   * Scoring phase awaits the choice (_awaiting_card_action) for a human player (_card_action_pending.player). Single
+   * mode: Pick_<target> -> RESOLVE_CARD_ACTION {targets: [target], player}; Actions/SkipCardAction -> SKIP_CARD_ACTION
+   * {player}; then _recheck_card_action (call_deferred): the dialog again while the phase still awaits, else END_TURN
+   * re-dispatched. Not modelled: the multi-pick mode (Check_<target> / ConfirmCardAction), networked play.
+   */
+  private cardActionDialog(node: string, optional: boolean): StepOutcome {
+    if (this.ctx.seats.networked) throw new UnsupportedScript('CardActionDialog in networked play');
+    const L = ((this.state.phase_state ?? {}) as Dict).scoring as Dict | undefined;
+    const pend = (L?._card_action_pending ?? {}) as Dict;
+    const player = Number(pend.player ?? this.state.meta.active_player);
+    const open = Number(this.state.meta.phase) === Phase.SCORING && L?._awaiting_card_action === true && Object.keys(pend).length > 0 && !this.ctx.seats.isAi(player);
+    const hidden = (): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `no node ${node} (CardActionDialog not shown / no such target)` });
+    if (!open) return hidden();
+    if (String(pend.mode ?? 'single') === 'multi') throw new UnsupportedScript('CardActionDialog multi-pick mode (Check_<target> / ConfirmCardAction)');
+    const pick = /\/Content\/Pick_([^/]+)$/.exec(node);
+    let action: Dict;
+    if (pick !== null) {
+      const tid = ((pend.targets ?? []) as Dict[]).map((t) => String(t.id ?? '')).find((t) => t === pick[1]);
+      if (tid === undefined) return hidden();
+      action = { type: 'RESOLVE_CARD_ACTION', targets: [tid], player };
+    } else action = { type: 'SKIP_CARD_ACTION', player };
+    const o = this.windowDispatch(action, `CardActionDialog ${String(action.type)}`);
+    if (o.status !== 'pass') return o;
+    const after = ((this.state.phase_state ?? {}) as Dict).scoring as Dict | undefined;
+    if (Number(this.state.meta.phase) === Phase.SCORING && after?._awaiting_card_action !== true) {
+      this.ctx.logger.info('[scenario harness] card action resolved — re-dispatching END_TURN');
+      return this.windowDispatch({ type: 'END_TURN', player: this.routedPlayer() }, 'END_TURN (card action resolved)');
+    }
+    return o;
   }
 
   /**
@@ -5953,6 +6030,12 @@ export class ScenarioRun {
           return this.mappedOutcome(s, { status: 'pass' }, Number(this.state.meta.phase) === Phase.COMMAND ? true : 'NO_CONTROLLER');
         case 'decline_heroic_intervention':
           return this.declineHeroicIntervention(!!s.optional);
+        case 'guard_selection_dialog':
+          return this.guardSelectionDialog(String(s.node ?? ''), !!s.optional);
+        case 'card_action_dialog':
+          return this.cardActionDialog(String(s.node ?? ''), !!s.optional);
+        case 'coherency_removal':
+          return this.coherencyRemoval(String(s.node ?? ''), !!s.optional);
         case 'rapid_ingress_dialog':
           return this.rapidIngressDialog(String(s.node ?? ''), !!s.optional);
         case 'use_heroic_intervention':

@@ -185,6 +185,13 @@ export function windowDialogClick(node: string): string | null {
   if (/^\/root\/Main\/RollOffDialog\/Content\/ButtonBar\/(RollButton|RerollButton|DeployFirstButton|DeploySecondButton|ContinueButton)$/.test(node)) return 'roll_off_dialog';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
+  // (AI3) GuardSelectionDialog (CommandController._show_guard_dialog): KeepAutoGuards -> DISMISS_GUARDS (its pickers /
+  // ConfirmGuards / PickBoard_<obj> are run-time cuts).
+  if (/^\/root\/GuardSelectionDialog\/Content\/(Actions\/(KeepAutoGuards|ConfirmGuards)|ObjectiveScroll\/ObjectiveRows\/Row_[^/]+\/PickBoard_[^/]+)$/.test(node)) return 'guard_selection_dialog';
+  // (AI3) CardActionDialog (ScoringController._show_card_action_dialog): Pick_<target> / SkipCardAction.
+  if (/^\/root\/CardActionDialog\/Content\/(Pick_[^/]+|Actions\/SkipCardAction)$/.test(node)) return 'card_action_dialog';
+  // (AI3) CoherencyRemovalDialog (ScoringController._show_coherency_removal_dialog): Remove_<uid>_<model> -> REMOVE_MODEL_FOR_COHERENCY.
+  if (/^\/root\/CoherencyRemovalDialog\/Content\/Row_[^/]+\/Remove_[^/]+$/.test(node)) return 'coherency_removal';
   // (AI3) RapidIngressDialog (MovementController._on_rapid_ingress_opportunity): Use_<uid> / Decline.
   if (/^\/root\/RapidIngressDialog\/Content\/(UnitScroll\/UnitList\/Row_[^/]+\/Use_[^/]+|Buttons\/DeclineButton)$/.test(node)) return 'rapid_ingress_dialog';
   // (AI3) its 11e per-unit Leap to Defend / Into the Fray buttons: USE_HEROIC_INTERVENTION {unit_id, player, mode}.

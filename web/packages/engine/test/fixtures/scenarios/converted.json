@@ -41742,9 +41742,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 15,
+  "asserts": 7,
   "dropped": [
    {
     "index": 11,
@@ -41835,13 +41835,32 @@
     "equals": true,
     "comment": "every auto-picked guard is a real unit the drawing player owns",
     "_i": 10
+   },
+   {
+    "act": "guard_selection_dialog",
+    "_i": 17,
+    "node": "/root/GuardSelectionDialog/Content/Actions/KeepAutoGuards"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"].get(\"guards_prompt_pending\", true)",
+    "equals": false,
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "return SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"].get(\"guards\", {}).size() > 0",
+    "equals": true,
+    "comment": "Keep Auto Picks now actually keeps something",
+    "_i": 20
    }
-  ],
-  "cut": {
-   "index": 17,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "handoff_pass_the_device",
@@ -43646,9 +43665,9 @@
    "edition": 11
   },
   "phase": 11,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 16,
+  "asserts": 9,
   "dropped": [
    {
     "index": 9,
@@ -43741,13 +43760,30 @@
     "path": "success",
     "equals": false,
     "_i": 16
+   },
+   {
+    "act": "coherency_removal",
+    "_i": 17,
+    "node": "/root/CoherencyRemovalDialog/Content/Row_U_BOYZ_K/Remove_U_BOYZ_K_m1"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][0][\"alive\"]",
+    "equals": false,
+    "_i": 19
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 20
    }
-  ],
-  "cut": {
-   "index": 17,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "iss042c_coherency_ai_turn_no_hijack_11e",
@@ -43763,8 +43799,8 @@
   },
   "phase": 11,
   "status": "needs_ai",
-  "keptSteps": 14,
-  "asserts": 9,
+  "keptSteps": 18,
+  "asserts": 11,
   "dropped": [
    {
     "index": 8,
@@ -43857,13 +43893,30 @@
     "path": "meta.active_player",
     "equals": 2,
     "_i": 16
+   },
+   {
+    "act": "coherency_removal",
+    "_i": 19,
+    "node": "/root/CoherencyRemovalDialog/Content/Row_U_CUSTODIAN_GUARD_B/Remove_U_CUSTODIAN_GUARD_B_m1"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CUSTODIAN_GUARD_B\")[\"models\"][0][\"alive\"]",
+    "equals": false,
+    "_i": 21
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 22
    }
   ],
-  "cut": {
-   "index": 19,
-   "act": "click_node",
-   "why": "click_node"
-  },
   "reason": "AIPlayer plays seat(s)  during the steps"
  },
  {
@@ -46012,9 +46065,9 @@
    "edition": 11
   },
   "phase": 11,
-  "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 20,
+  "asserts": 5,
   "dropped": [
    {
     "index": 6,
@@ -46050,6 +46103,16 @@
     "index": 21,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
    }
   ],
   "steps": [
@@ -46139,13 +46202,30 @@
     "path": "success",
     "equals": false,
     "_i": 24
+   },
+   {
+    "act": "card_action_dialog",
+    "_i": 25,
+    "node": "/root/CardActionDialog/Content/Pick_obj_nml_2"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "expect_state",
+    "path": "players.2.primary_vp",
+    "equals": 3,
+    "_i": 29
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 30
    }
-  ],
-  "cut": {
-   "index": 25,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "iss064e_decoy_prompt_11e",
@@ -46424,9 +46504,9 @@
    "edition": 11
   },
   "phase": 11,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 14,
+  "asserts": 4,
   "dropped": [
    {
     "index": 5,
@@ -46442,6 +46522,11 @@
     "index": 12,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
    }
   ],
   "steps": [
@@ -46498,13 +46583,30 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 10
+   },
+   {
+    "act": "card_action_dialog",
+    "_i": 14,
+    "node": "/root/CardActionDialog/Content/Actions/SkipCardAction"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "int(GameState.state.players[\"2\"].get(\"primary_vp\", 0))",
+    "equals": 0,
+    "_i": 17
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 18
    }
-  ],
-  "cut": {
-   "index": 14,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "iss064h_card_action_visibility_11e",
@@ -46520,8 +46622,8 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 1,
+  "keptSteps": 13,
+  "asserts": 2,
   "dropped": [
    {
     "index": 4,
@@ -46532,6 +46634,26 @@
     "index": 10,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -46582,12 +46704,33 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 9
+   },
+   {
+    "act": "card_action_dialog",
+    "_i": 11,
+    "node": "/root/CardActionDialog/Content/Pick_obj_nml_2"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 12
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 1,
+    "_i": 13
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 16
    }
   ],
   "cut": {
-   "index": 11,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 21,
+   "act": "execute_script",
+   "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
  },
  {
@@ -47431,9 +47574,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 17,
+  "asserts": 7,
   "dropped": [
    {
     "index": 12,
@@ -47464,6 +47607,11 @@
     "index": 17,
     "act": "execute_script",
     "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches SecondaryMissionManager)"
    }
   ],
   "steps": [
@@ -47531,13 +47679,35 @@
     "script": "SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"].get(\"guards_prompt_pending\", false)",
     "equals": true,
     "_i": 11
+   },
+   {
+    "act": "guard_selection_dialog",
+    "_i": 19,
+    "node": "/root/GuardSelectionDialog/Content/Actions/KeepAutoGuards"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"].get(\"guards_prompt_pending\", true)",
+    "equals": false,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "str(SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"][\"guards\"].get(\"obj_center\", \"\"))",
+    "equals": "U_WARBOSS_B",
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 23
    }
-  ],
-  "cut": {
-   "index": 19,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "iss066_pile_in_consolidate_11e",
@@ -50460,7 +50630,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 10,
+  "keptSteps": 16,
   "asserts": 3,
   "dropped": [
    {
@@ -50487,6 +50657,36 @@
     "index": 14,
     "act": "execute_script",
     "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 23,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 28,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -50542,10 +50742,42 @@
     "path": "meta.phase",
     "equals": 6,
     "_i": 9
+   },
+   {
+    "act": "guard_selection_dialog",
+    "_i": 15,
+    "node": "/root/GuardSelectionDialog/Content/ObjectiveScroll/ObjectiveRows/Row_obj_center/PickBoard_obj_center"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 16
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 20,
+    "unit_id": "U_STRIKE_FORCE_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 21
+   },
+   {
+    "act": "guard_selection_dialog",
+    "_i": 26,
+    "node": "/root/GuardSelectionDialog/Content/ObjectiveScroll/ObjectiveRows/Row_obj_nml_1/PickBoard_obj_nml_1"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 27
    }
   ],
   "cut": {
-   "index": 15,
+   "index": 29,
    "act": "click_node",
    "why": "click_node"
   }
