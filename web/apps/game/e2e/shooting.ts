@@ -197,7 +197,7 @@ async function actingPage(on: Online): Promise<Page | null> {
   return j >= 0 ? on.pages[j] : null;
 }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -506,8 +506,77 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       continue;
     }
     // FIGHT flow: pile-ins ended, a fighter picked, the AttackAssignmentDialog (All to target, Fight!), its dice / saves
+    if (opts.flow === 'fight' && opts.fightPanel) {
+      // tutorial gaps #2 / #3: Godot's FightController panel sections — the fighter-selection panel (Fight_<uid>) and the
+      // FightResolutionDock (Roll to Wound ▶ / Continue to Saving Throws ▶, Fast Roll ⏩, the complete summary + Done ✔)
+      const done = page.locator('#fight-stage[data-stage="complete"]');
+      if ((await done.count()) > 0 && (await done.isVisible())) {
+        const txt = String(await done.locator('#fight-stage-status').textContent());
+        check(/^Melee attacks resolved — \d+ enemy models? destroyed\.$/.test(txt) && (await done.locator('#fight-stage-queue li[data-glyph="✔"]').count()) > 0, `${id}: the dock's complete summary ("${txt}"), every weapon row ✔`);
+        await shot('fight-dock-complete');
+        await page.locator('#fight-stage-done').click();
+        await page.waitForTimeout(250);
+        check((await page.locator('#fight-stage').count()) === 0, `${id}: Done ✔ dismisses the dock`);
+        run.dialogs.set('fight-dock:complete', 1);
+        continue;
+      }
+      const sel = page.locator('#fight-select[data-mine="true"]');
+      if ((await sel.count()) > 0 && (await sel.isVisible()) && !run.dialogs.has('fight-select:picked')) {
+        const info = await sel.evaluate((el: HTMLElement) => ({ turn: el.querySelector('#fight-select-turn')?.textContent ?? '', sub: el.querySelector('#fight-select-subphase')?.textContent ?? '', heads: [...el.querySelectorAll('.fight-sub-head')].map((h) => h.textContent ?? ''), current: el.querySelector('.fight-sub.current')?.getAttribute('data-subphase') ?? '', picks: [...el.querySelectorAll('button[data-action-type="SELECT_FIGHTER"]:not([disabled])')].map((b) => (b as HTMLElement).dataset.unit ?? ''), instr: el.querySelector('#fight-select-instructions')?.textContent ?? '' }));
+        check(/^PLAYER [12]'S TURN TO SELECT$/.test(info.turn) && /^Current: \w+ Subphase$/.test(info.sub) && info.heads[0] === '=== FIGHTS_FIRST ===' && info.heads[1] === '=== REMAINING_COMBATS ===' && info.picks.length > 0 && info.instr !== '', `${id}: the fighter-selection panel — "${info.turn}", "${info.sub}", sections ${info.heads.join(' ')} (current ${info.current}), ${info.picks.length} pickable, "${info.instr}"`);
+        const fighter = (opts.shooters ?? []).find((u: string) => info.picks.includes(u)) ?? info.picks[0];
+        await shot('fight-select-panel');
+        await sel.locator(`#Fight_${fighter}`).click();
+        await page.waitForTimeout(400);
+        const now = await page.evaluate(() => String((window as any).__game.play.mounted.ui.session.state.phase_state?.fight?.active_fighter_id ?? ''));
+        check(now === fighter, `${id}: Fight_${fighter} on the panel selects it to fight (active fighter ${now})`);
+        run.dialogs.set('fight-select:picked', 1);
+        continue;
+      }
+      const dock = page.locator('#fight-stage[data-mine="true"]');
+      if ((await dock.count()) > 0 && (await dock.isVisible())) {
+        const d = await dock.evaluate((el: HTMLElement) => ({ stage: el.dataset.stage ?? '', header: el.querySelector('#fight-stage-header')?.textContent ?? '', status: el.querySelector('#fight-stage-status')?.textContent ?? '', primary: el.querySelector('#fight-stage-continue')?.textContent ?? '', primaryOn: !(el.querySelector('#fight-stage-continue') as HTMLButtonElement | null)?.disabled, fast: !!el.querySelector('#fight-stage-fast'), rows: el.querySelectorAll('#fight-stage-queue li').length, cur: el.querySelectorAll('#fight-stage-queue li[data-glyph="▶"]').length }));
+        if (d.stage === 'hits' || d.stage === 'wounds') {
+          const want = d.stage === 'hits' ? 'Roll to Wound ▶' : 'Continue to Saving Throws ▶';
+          if (!run.dialogs.has(`fight-dock:${d.stage}`)) {
+            // the Command Re-roll chips show exactly when the engine offers USE_FIGHT_REROLL (FightPhase._fight_reroll_available)
+            const rr = await page.evaluate(() => ({ offered: ((window as any).__game.play.mounted.ui.available().actions as any[]).some((a) => a.type === 'USE_FIGHT_REROLL'), chips: document.querySelectorAll('#fight-stage-reroll button[data-action-type="USE_FIGHT_REROLL"]').length, cp: (window as any).__game.play.mounted.ui.session.state.players }));
+            check(rr.offered === rr.chips > 0, `${id}: the ${d.stage} pause's Command Re-roll chips follow the engine's offer (offered ${rr.offered}, ${rr.chips} chip(s))`);
+            check(/^MELEE RESOLUTION — .+ vs .+$/.test(d.header) && d.primary === want && d.primaryOn && d.fast && d.rows > 0 && d.cur === 1 && (d.stage === 'hits' ? / — hit roll \d\+: \d+ hit\(s\)\./.test(d.status) : /^Wound roll \d\+ — \d+ wound\(s\) caused; .+ will make saves\./.test(d.status)), `${id}: the fight dock at its ${d.stage} pause — "${d.header}", "${d.status}", primary "${d.primary}", Fast Roll, ${d.rows} queue row(s)`);
+            await shot(`fight-dock-${d.stage}`);
+          }
+          run.dialogs.set(`fight-dock:${d.stage}`, (run.dialogs.get(`fight-dock:${d.stage}`) ?? 0) + 1);
+          const h0 = v.history;
+          // the first pause steps with the primary button; a later one hands the rest to Fast Roll ⏩
+          if (!run.dialogs.has('fight-dock:stepped')) {
+            run.dialogs.set('fight-dock:stepped', 1);
+            await dock.locator('#fight-stage-continue').click();
+          } else if (!run.dialogs.has('fight-dock:fast')) {
+            run.dialogs.set('fight-dock:fast', 1);
+            await dock.locator('#fight-stage-fast').click();
+            await page.waitForTimeout(800);
+            // the dock answers the hit / wound pauses itself; the defender's saves still stop it (05.03: theirs to roll)
+            const after = await page.evaluate(() => { const f = (window as any).__game.play.mounted.ui.session.state.phase_state?.fight ?? {}; return { stage: String(f.staged_fight_state?.stage ?? ''), saves: f.awaiting_melee_saves === true }; });
+            check(after.stage !== 'hits_pending' && after.stage !== 'wounds_pending', `${id}: Fast Roll ⏩ answers the activation's hit / wound pauses itself (left at: ${after.stage || (after.saves ? 'the defender\'s saves' : 'done')})`);
+            await shot('fight-dock-fast');
+          } else {
+            // after Fast Roll a later pause must answer itself (the dock's _fast_finishing): give it a moment first
+            await page.waitForTimeout(1000);
+            const still = await page.evaluate(() => { const el = document.querySelector('#fight-stage') as HTMLElement | null; return el ? { stage: el.dataset.stage ?? '', fast: el.dataset.fast ?? '' } : null; });
+            if (still && (still.stage === 'hits' || still.stage === 'wounds')) {
+              check(still.fast !== 'true', `${id}: a later ${still.stage} pause ${still.fast === 'true' ? 'of the Fast Roll activation stopped (it must answer itself)' : 'is another activation\'s (Fast Roll is per activation): stepped by hand'}`);
+              await dock.locator('#fight-stage-continue').click().catch(() => undefined);
+            }
+          }
+          await page.waitForTimeout(350);
+          if ((await view(page))?.history === h0) await page.waitForTimeout(400);
+          continue;
+        }
+      }
+    }
     if (opts.flow === 'fight') {
       const fv = await page.evaluate(() => { const st = (window as any).__game.play.mounted.ui.session.state; const f = st.phase_state?.fight ?? {}; return { fighter: String(f.active_fighter_id ?? ''), fought: (f.units_that_fought ?? []).length, dialog: !!document.querySelector('#AttackAssignmentDialog'), select: [...document.querySelectorAll('#board-host button[data-action-type="SELECT_FIGHTER"]')].map((b) => String((b as HTMLElement).dataset.unit)) }; });
+      if (opts.fightPanel && fv.fought > 0 && !fv.fighter && (await page.locator('#fight-stage[data-stage="complete"]').count()) > 0) continue;
       if (fv.fought > 0 && !fv.fighter) { await shot('fight-resolved'); check(true, `${id}: the fight resolved through the dialog (${fv.fought} unit(s) fought)`); break; }
       for (const t of ['END_PILE_IN', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'ROLL_DICE']) {
         if (v.buttons.includes(t)) { await shot(`fight-${t}`); await page.locator(`#board-host button[data-action-type="${t}"]`).first().click(); await page.waitForTimeout(300); break; }
@@ -769,7 +838,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);
@@ -791,6 +860,8 @@ try {
           const cont = from < 0 || to < 0 ? -1 : hist.slice(from, to).filter((h: { type: string }) => h.type === 'CONTINUE_SEQUENCE').length;
           check(cont === n - 1, `${id}: ${u}'s ${n} weapons all resolved before Complete Shooting (${cont} of ${n - 1} CONTINUE_SEQUENCE accepted${from < 0 ? '; no RESOLVE_WEAPON_SEQUENCE' : to < 0 ? '; no COMPLETE_SHOOTING_FOR_UNIT' : ''})`);
         }
+        // expect_dialogs [key]: each dialog / panel step the scenario must have reached (run.dialogs keys)
+        for (const k of (sc.expect_dialogs ?? []) as string[]) check(r.dialogs.has(k), `${id}: reached ${k}`);
         // expect_fought [unit]: the unit's attacks were sent from the AttackAssignmentDialog (a BATCH_FIGHT_ACTIONS with
         // its ASSIGN_ATTACKS) and resolved (a ROLL_DICE after it)
         const fhist = await page.evaluate(() => ((window as any).__game.play.mounted.ui.session.history ?? []).map((h: any) => { const a = h.action ?? h; return { type: String(a.type ?? ''), subs: ((a.sub_actions ?? a.payload?.sub_actions ?? []) as any[]).map((x) => ({ type: String(x.type ?? ''), unit: String(x.unit_id ?? x.actor_unit_id ?? ''), weapon: String(x.weapon_id ?? x.payload?.weapon_id ?? '') })) }; }));

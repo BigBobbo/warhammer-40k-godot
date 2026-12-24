@@ -33,7 +33,7 @@ import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/e
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
 import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
-import { isSuperHeavyWalker } from '@w40k/engine/rules';
+import { isSuperHeavyWalker, ledger as ModifierLedger } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/engine/weapons';
@@ -497,6 +497,204 @@ export function shootingHiddenActions(state: Dict, paused: boolean): Set<string>
 }
 
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
+
+// ------------------------------------------------------------------ FIGHT: fighter selection + resolution dock
+
+/** One row of Godot's fighter-selection panel (FightController._add_selection_subphase_units): a Fight_<uid> button. */
+export interface FightSelectionUnit {
+  id: string;
+  /** eligible_units[id].name (19.03: an attached unit's combined label), else the display name; " (Fought)" appended */
+  label: string;
+  fought: boolean;
+  eligible: boolean;
+  /** SELECT_FIGHTER for the unit's owner, when it can be picked now (eligible, not fought, in the selecting seat's hands) */
+  action: Dict | null;
+  current: boolean;
+}
+
+/** Godot's FightSelectionPanel (FightController._build_fight_selection_panel / _populate_fight_selection_panel). */
+export interface FightSelectionView {
+  selectingPlayer: number;
+  /** "PLAYER 1'S TURN TO SELECT" */
+  turnText: string;
+  /** "Current: REMAINING_COMBATS Subphase" */
+  subphaseText: string;
+  sections: Array<{ name: string; current: boolean; players: Array<{ player: string; units: FightSelectionUnit[] }> }>;
+  /** _selection_instructions_text */
+  instructions: string;
+  /** p.74 Pass (Unable to Fight): END_FIGHT {player, pass: true}; null when the phase does not offer it */
+  pass: Dict | null;
+}
+
+const unitDisplayName = (state: Dict, id: string): string => String(state.units?.[id]?.meta?.display_name ?? state.units?.[id]?.meta?.name ?? id);
+
+/**
+ * The fighter-selection panel while the phase asks for a pick (FightController._on_fight_selection_required: the
+ * phase's fight_selection data, FightPhase._pending_fight_selection_data), or null. Shown only while SELECT_FIGHTER is
+ * offered (the data stays in the phase state after the pick; the next pick re-emits it). `offered`: the phase's
+ * available actions (the board's list).
+ */
+export function fightSelectionView(state: Dict, offered: readonly Dict[]): FightSelectionView | null {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  const L = state.phase_state?.fight ?? {};
+  const data = (L._pending_fight_selection_data ?? {}) as Dict;
+  if (Object.keys(data).length === 0 || String(L.active_fighter_id ?? '') !== '') return null;
+  const selectable = new Map<string, Dict>();
+  for (const a of offered) if (a.type === 'SELECT_FIGHTER') selectable.set(String(a.unit_id ?? a.actor_unit_id ?? ''), a);
+  if (selectable.size === 0) return null;
+  const selecting = Number(data.selecting_player ?? 0);
+  const current = String(data.current_subphase ?? '');
+  const fought = new Set(((data.units_that_fought ?? []) as unknown[]).map(String));
+  const eligible = (data.eligible_units ?? {}) as Dict;
+  const section = (name: string, byPlayer: Dict | undefined): FightSelectionView['sections'][number] => ({
+    name,
+    current: name === current,
+    players: ['1', '2']
+      .map((p) => ({
+        player: p,
+        units: ((byPlayer?.[p] ?? []) as unknown[]).map(String).map((id): FightSelectionUnit => {
+          const name0 = String(eligible[id]?.name ?? '') || unitDisplayName(state, id);
+          const has = fought.has(id);
+          const ok = Object.prototype.hasOwnProperty.call(eligible, id);
+          const a = !has && ok ? selectable.get(id) ?? null : null;
+          return { id, label: `${name0}${has ? ' (Fought)' : ''}`, fought: has, eligible: ok, action: a, current: name === current };
+        }),
+      }))
+      .filter((g) => g.units.length > 0),
+  });
+  const sections = [section('FIGHTS_FIRST', data.fights_first_units as Dict), section('REMAINING_COMBATS', data.remaining_units as Dict)];
+  if (data.fights_last_units !== undefined) sections.push(section('FIGHTS_LAST', data.fights_last_units as Dict));
+  // _selection_instructions_text
+  const other = selecting === 1 ? 2 : 1;
+  const unfought = (src: Dict | undefined): boolean => ((src?.[String(other)] ?? []) as unknown[]).some((u) => !fought.has(String(u)));
+  const curSrc = (current === 'REMAINING_COMBATS' ? data.remaining_units : current === 'FIGHTS_LAST' && data.fights_last_units !== undefined ? data.fights_last_units : data.fights_first_units) as Dict | undefined;
+  const instructions = unfought(curSrc)
+    ? `Select a unit to activate. After this unit fights, Player ${other} will select.`
+    : current === 'FIGHTS_FIRST' && unfought(data.remaining_units as Dict)
+      ? `Player ${other} has no Fights First units. Select your Fights First units in turn — Player ${other} will then select in Remaining Combats.`
+      : `Player ${other} has no eligible units. Select all remaining units in turn.`;
+  const pass = data.can_pass === true ? offered.find((a) => a.type === 'END_FIGHT' && Number(a.player ?? selecting) === selecting) ?? { type: 'END_FIGHT', player: selecting, pass: true } : null;
+  return { selectingPlayer: selecting, turnText: `PLAYER ${selecting}'S TURN TO SELECT`, subphaseText: `Current: ${current || '?'} Subphase`, sections, instructions, pass: pass ? { ...pass, player: selecting, pass: true } : null };
+}
+
+/** A FightResolutionDock queue row (ResolutionDockBase._rebuild_queue: ✔ done, ▶ current, • pending). */
+export interface FightDockRow {
+  label: string;
+  glyph: '✔' | '▶' | '•';
+}
+
+/** The staged melee pause (Godot FightResolutionDock at fight_stage_paused), as the board shows it. */
+export interface FightStagePause {
+  /** 'hits' / 'wounds': a staged pause; 'saves': the defender is making saving throws (on_saves_pending) */
+  stage: 'hits' | 'wounds' | 'saves';
+  fighterId: string;
+  /** the fighter's owner: the seat that answers (a spectated AI swing: the defender reveals) */
+  player: number;
+  /** ENEMY SWING BACK: an AI attacker's melee revealed to the human defender (FightResolutionDock.spectating) */
+  spectating: boolean;
+  /** "MELEE RESOLUTION — Boyz vs Custodian Guard" / "ENEMY MELEE — …" */
+  header: string;
+  status: string;
+  /** CONTINUE_TO_WOUNDS / CONTINUE_TO_SAVES with the dock's label; null at the saves step */
+  primary: { action: Dict; label: string } | null;
+  rerollLabel: string;
+  chips: ShootingStageChip[];
+  /** MODIFIERS — HIT / WOUND ROLL (the ModifierLedger lines) */
+  modifierHeader: string;
+  modifiers: string[];
+  rows: FightDockRow[];
+  progress: string;
+}
+
+/**
+ * The fighter's staged melee pause from the state (FightPhase.staged_fight_state: the fight_stage_paused info Godot
+ * builds from hit_context / wound_context), or null. Wording as ResolutionDockBase / FightResolutionDock: the status
+ * line, _stage_primary_text (spectating: "Show Wound Roll ▶" / "Show Saving Throws ▶"), the re-roll chips
+ * (_chip_rolls: the modified rolls), the queue rows (_assignment_label "2× Choppa → Custodian Guard").
+ */
+export function fightStagePause(ctx: EngineContext, state: Dict): FightStagePause | null {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  const L = state.phase_state?.fight ?? {};
+  const st = (L.staged_fight_state ?? {}) as Dict;
+  const stageRaw = String(st.stage ?? '');
+  // CONTINUE_TO_SAVES with interactive saves: stage saves_pending while the defender allocates (on_saves_pending)
+  const saves = stageRaw === 'saves_pending' || (stageRaw === '' && L.awaiting_melee_saves === true && Array.isArray(st.assignments) && st.assignments.length > 0);
+  if (stageRaw !== 'hits_pending' && stageRaw !== 'wounds_pending' && !saves) return null;
+  const stage: FightStagePause['stage'] = saves ? 'saves' : stageRaw === 'hits_pending' ? 'hits' : 'wounds';
+  const fighterId = String(L.active_fighter_id ?? '');
+  const owner = Number(state.units?.[fighterId]?.owner ?? state.meta?.active_player ?? 0);
+  const spectating = ctx.seats.isAi(owner);
+  const assignments = (st.assignments ?? []) as Dict[];
+  const idx = Number(st.current_index ?? 0);
+  const targetIds = [...new Set(assignments.map((a) => String(a.target ?? '')).filter((t) => t !== ''))];
+  const fname = unitDisplayName(state, fighterId);
+  const lead = spectating ? 'ENEMY MELEE' : 'MELEE RESOLUTION';
+  const header = targetIds.length ? `${lead} — ${fname} vs ${targetIds.map((t) => unitDisplayName(state, t)).join(', ')}` : `${lead} — ${fname}`;
+  const weaponName = (a: Dict | undefined): string => {
+    const wid = String(a?.weapon ?? '');
+    return String((wid ? (getWeaponProfile(wid, state) as Dict).name : '') || wid || 'Weapon');
+  };
+  const rows: FightDockRow[] = assignments.map((a, i) => {
+    const n = ((a.models ?? []) as unknown[]).length;
+    return { label: `${n > 1 ? `${n}× ` : ''}${weaponName(a)} → ${unitDisplayName(state, String(a.target ?? ''))}`, glyph: i < idx ? '✔' : i === idx ? '▶' : '•' };
+  });
+  const cur = assignments[idx];
+  const targetName = String(state.units?.[String(cur?.target ?? '')]?.meta?.name ?? 'the target');
+  const progress = `Weapon ${idx + 1} of ${assignments.length}`;
+  if (stage === 'saves') {
+    return { stage, fighterId, player: owner, spectating, header, status: `${targetName} is making saving throws.`, primary: null, rerollLabel: '', chips: [], modifierHeader: '', modifiers: [], rows, progress };
+  }
+  const hc = (st.hit_context ?? {}) as Dict;
+  const wc = (st.wound_context ?? {}) as Dict;
+  const c = stage === 'hits' ? hc : wc;
+  const evals = ((stage === 'hits' ? hc.hit_evals : wc.wound_evals) ?? []) as Dict[];
+  const rerolledAt = (i: number): boolean => evals[i] !== null && typeof evals[i] === 'object' && evals[i].rerolled === true && Number(evals[i].reroll_to ?? 0) > 0;
+  const raw = ((stage === 'hits' ? hc.hit_rolls : wc.wound_rolls) ?? []) as number[];
+  const modified = (stage === 'hits' ? hc.modified_rolls ?? [] : []) as number[];
+  // FightResolutionDock._chip_rolls: the modified rolls when hit modifiers applied, else the raw rolls with re-rolled faces
+  const faces = modified.length > 0 ? modified.map(Number) : raw.map((v, i) => (rerolledAt(i) ? Number(evals[i].reroll_to) : Number(v)));
+  const summary = evals.map((e, i) => (rerolledAt(i) ? `${Number(e.reroll_from ?? e.raw ?? 0)}→${Number(e.reroll_to)}` : '')).filter(Boolean).join(', ');
+  const thr = stage === 'hits' ? `${String(hc.ws ?? hc.bs ?? 4)}+` : `${String(wc.wound_threshold ?? 4)}+`;
+  const sdl = (st.save_data_list ?? []) as Dict[];
+  const wounds = stage === 'wounds' ? (sdl.length > 0 ? Number(sdl[0].wounds_to_save ?? st.wound_result?.wounds_caused ?? 0) : Number(st.wound_result?.wounds_caused ?? 0)) : 0;
+  let status = stage === 'hits'
+    ? `${weaponName(cur)} — hit roll ${thr}: ${Number(hc.hits ?? 0)} hit(s).`
+    : `Wound roll ${thr} — ${wounds} wound(s) caused; ${targetName} will make saves.`;
+  if (summary) status += ` Re-rolled: ${summary}.`;
+  // FightPhase._fight_reroll_available (never on an AI attacker's dice) + the pause's own gate (no torrent, dice to re-roll)
+  const reroll = !spectating && isCommandRerollAvailable(ctx, state as never, owner, fighterId).available && (stage === 'hits' ? hc.is_torrent !== true && raw.length > 0 : evals.length > 0);
+  const tn = Number(thr.replace('+', '')) || 0;
+  const chips: ShootingStageChip[] = reroll
+    ? faces.map((v, i) => ({
+        index: i,
+        value: v,
+        rerolled: rerolledAt(i),
+        pass: tn > 0 ? v >= tn : null,
+        action: rerolledAt(i) ? null : { type: 'USE_FIGHT_REROLL', payload: { stage, die_index: i } },
+        title: rerolledAt(i) ? `Already re-rolled (${Number(evals[i].reroll_from ?? evals[i].raw ?? 0)}→${v}) — a dice can never be re-rolled more than once` : `Re-roll this ${v} with Command Re-roll (1 CP)`,
+      }))
+    : [];
+  const primaryLabel = spectating ? (stage === 'hits' ? 'Show Wound Roll ▶' : 'Show Saving Throws ▶') : stage === 'hits' ? 'Roll to Wound ▶' : 'Continue to Saving Throws ▶';
+  const modifiers = ModifierLedger.lines(c.modifier_ledger ?? [], stage === 'hits' ? 'hit' : 'wound').map((l) => `✦ ${l.text}`);
+  return {
+    stage,
+    fighterId,
+    player: owner,
+    spectating,
+    header,
+    status,
+    primary: { action: { type: stage === 'hits' ? 'CONTINUE_TO_WOUNDS' : 'CONTINUE_TO_SAVES' }, label: primaryLabel },
+    rerollLabel: reroll ? `Command Re-roll (1 CP) — click a ${stage === 'hits' ? 'hit' : 'wound'} die to re-roll it:` : '',
+    chips,
+    modifierHeader: modifiers.length ? `MODIFIERS — ${stage === 'hits' ? 'HIT' : 'WOUND'} ROLL` : '',
+    modifiers,
+    rows,
+    progress,
+  };
+}
+
+/** While the fight dock is up it owns the staged steps (Godot: the dock's primary button and chips, no other control). */
+export const FIGHT_DOCK_HIDES = new Set(['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL']);
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
 export interface SavesBatchPreview {

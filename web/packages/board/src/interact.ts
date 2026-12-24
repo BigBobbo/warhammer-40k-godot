@@ -703,6 +703,67 @@ export class BoardUI {
   }
 
   /** _dispatch_next_auto_shoot: the next SHOOT once no window / follow-up / save waits and the phase offers shooters again. */
+  /**
+   * FightResolutionDock memory: Fast Roll (the dock answers every later staged pause of this activation itself,
+   * _fast_finishing) and the terminal `complete` summary ("Melee attacks resolved — N enemy models destroyed.", Done ✔)
+   * after the activation ended engine-side (staged_fight_state cleared; the casualties from its attacks_resolved).
+   */
+  #fightFast = '';
+  #fightDock: { fighterId: string; header: string; rows: F.FightDockRow[]; spectating: boolean; player: number } | null = null;
+  #fightDone: { header: string; rows: F.FightDockRow[]; casualties: number; player: number } | null = null;
+  #fightPumping = false;
+  /** the history length Fast Roll last continued at (one attempt per step) */
+  #fightFastAt = -1;
+
+  /** _on_fast_pressed / _pause_should_stop with _fast_finishing: auto-continue the fighter's staged pauses. */
+  #pumpFightFast(): void {
+    if (this.#fightFast === '' || this.#fightPumping || this.session.pending) return;
+    const p = this.session.phase === F.Phase.FIGHT ? F.fightStagePause(this.session.ctx, this.state) : null;
+    if (p === null || p.fighterId !== this.#fightFast) {
+      // the activation ended (or another fighter's): fast rolling stops; the saves step keeps it on
+      if (p === null && !(this.state.phase_state?.fight?.awaiting_melee_saves === true)) this.#fightFast = '';
+      return;
+    }
+    if (p.primary === null || F.pendingWindow(this.state)) return;
+    // only the seat that continues (the fighter's owner; an AI swing: the defender), and once per step: a refused
+    // continue must not be retried in a loop (a microtask loop would hang the page)
+    const seat = this.session.seat;
+    if (seat && seat !== p.player && !p.spectating) return;
+    const at = this.session.history.length;
+    if (this.#fightFastAt === at) return;
+    this.#fightFastAt = at;
+    this.#fightPumping = true;
+    try {
+      // deferred: a render is in progress (the next one re-enters here for the following pause)
+      queueMicrotask(() => {
+        this.#fightPumping = false;
+        const q = F.fightStagePause(this.session.ctx, this.state);
+        if (q && q.primary && q.fighterId === this.#fightFast && this.session.validate(q.primary.action).valid) this.run(q.primary.action);
+      });
+    } catch (err) {
+      this.#fightPumping = false;
+      throw err;
+    }
+  }
+
+  /** Track the dock across renders: remember it while a pause shows, turn it into the `complete` summary when the activation ends. */
+  #trackFightDock(p: F.FightStagePause | null): void {
+    if (p !== null) {
+      this.#fightDone = null;
+      this.#fightDock = { fighterId: p.fighterId, header: p.header, rows: p.rows, spectating: p.spectating, player: p.player };
+      return;
+    }
+    const d = this.#fightDock;
+    if (d === null) return;
+    const L = this.state.phase_state?.fight ?? {};
+    if (this.session.phase === F.Phase.FIGHT && L.awaiting_melee_saves === true) return;
+    this.#fightDock = null;
+    // FightPhase._staged_fight_finish: attacks_resolved per assignment carries the activation's casualties
+    const ev = ((this.session.lastEvents ?? []) as Dict[]).find((e) => e?.type === 'attacks_resolved' && e.melee === true && String(e.unitId ?? '') === d.fighterId);
+    if (ev === undefined) return;
+    this.#fightDone = { header: d.header, rows: d.rows.map((r) => ({ ...r, glyph: '✔' as const })), casualties: Number((ev.result as Dict | undefined)?.casualties ?? 0), player: d.player };
+  }
+
   #pumpShootAll(): void {
     if (this.#pumping || this.#shootQueue.length === 0 || this.session.pending) return;
     this.#pumping = true;
@@ -2124,6 +2185,17 @@ export class BoardUI {
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
+    else if (ui === 'fight-fast') {
+      // FightResolutionDock._on_fast_pressed: this and every later staged pause of the activation auto-continue
+      const p = F.fightStagePause(this.session.ctx, this.state);
+      if (!p || !p.primary) return;
+      this.#fightFast = p.fighterId;
+      this.run(p.primary.action);
+    } else if (ui === 'fight-done') {
+      // the `complete` pause's Done ✔: the activation already ended engine-side, Done dismisses the summary
+      this.#fightDone = null;
+      this.render();
+    }
     else if (ui !== undefined && ui.startsWith('aad-') && this.#aad) {
       if (ui === 'aad-breakdown') {
         this.#aad.breakdown = !this.#aad.breakdown;
@@ -2161,6 +2233,7 @@ export class BoardUI {
     if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
     this.#runAutoActions();
     this.#pumpShootAll();
+    this.#pumpFightFast();
     this.#av = null;
     // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
     if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
@@ -2847,6 +2920,81 @@ export class BoardUI {
     return out.join('');
   }
 
+  /**
+   * Godot's FightSelectionPanel (FightController._populate_fight_selection_panel): the whose-turn banner, the current
+   * subphase, the units by subphase (FIGHTS_FIRST / REMAINING_COMBATS / FIGHTS_LAST, the current one highlighted) and
+   * player, a Fight_<uid> button each (disabled: fought, not eligible, or not this seat's pick), the instructions, and
+   * p.74's Pass (Unable to Fight).
+   */
+  #fightSelectHtml(v: F.FightSelectionView): string {
+    const s = this.session;
+    const mine = !s.seat || s.seat === v.selectingPlayer;
+    // _create_selection_turn_style: the banner in the selecting player's colour (blue P1, red P2); the current subphase's header green, the others grey
+    const banner = v.selectingPlayer === 1 ? '#2f5fb3' : '#b33a3a';
+    const out: string[] = [`<div id="fight-select" data-player="${v.selectingPlayer}" data-mine="${mine}" style="margin:4px 0;padding:4px 0;border-bottom:1px solid #6b5a2e"><div id="fight-select-turn" class="turn p${v.selectingPlayer}" style="background:${banner};color:#fff;text-align:center;padding:4px 6px;border-radius:4px"><b>${esc(v.turnText)}</b></div><div id="fight-select-subphase">${esc(v.subphaseText)}</div><div id="fight-select-units">`];
+    for (const sec of v.sections) {
+      out.push(`<div class="fight-sub${sec.current ? ' current' : ''}" data-subphase="${esc(sec.name)}"><div class="fight-sub-head" style="color:${sec.current ? '#5fd35f' : '#8a8a8a'}">=== ${esc(sec.name)} ===</div>`);
+      for (const g of sec.players) {
+        out.push(`<div class="fight-sub-player" data-player="${esc(g.player)}">Player ${esc(g.player)}:`);
+        for (const u of g.units) {
+          const a = mine ? u.action : null;
+          const title = u.fought ? 'Already fought this phase' : !u.eligible ? 'Not eligible to fight now' : !mine ? `Player ${v.selectingPlayer} is selecting` : `Select ${u.label} to fight`;
+          out.push(a
+            ? `<button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="SELECT_FIGHTER" data-unit="${esc(u.id)}" id="Fight_${esc(u.id)}" class="fight-pick${sec.current ? ' current' : ''}" title="${esc(title)}"${sec.current ? ' style="border-color:#5fd35f"' : ''}>${esc(u.label)}</button>`
+            : `<button id="Fight_${esc(u.id)}" data-unit="${esc(u.id)}" class="fight-pick${u.fought ? ' fought' : ''}" title="${esc(title)}" disabled${u.fought ? ' style="opacity:.55"' : ''}>${esc(u.label)}</button>`);
+        }
+        out.push('</div>');
+      }
+      out.push('</div>');
+    }
+    out.push(`</div><div id="fight-select-instructions" class="hint">${esc(v.instructions)}</div>`);
+    if (v.pass && mine) out.push(`<button data-ui="act" data-idx="${this.#buttons.push(v.pass) - 1}" data-action-type="END_FIGHT" id="fight-select-pass" title="All of your eligible units are more than 5&quot; from every enemy unit — pass the selection to your opponent (core rules p.74)">Pass (Unable to Fight)</button>`);
+    out.push('</div>');
+    return out.join('');
+  }
+
+  /**
+   * Godot's FightResolutionDock (ResolutionDockBase): the header naming fighter and defenders, the weapon queue
+   * (✔ / ▶ / •), the status line, MODIFIERS, the Command Re-roll chips, ONE primary button ("Roll to Wound ▶" ->
+   * "Continue to Saving Throws ▶"; spectating an AI swing: "Show Wound Roll ▶" / "Show Saving Throws ▶"), Fast Roll ⏩,
+   * the saves step ("Resolving saves…") and the `complete` summary with Done ✔.
+   */
+  #fightStageHtml(p: F.FightStagePause | null): string {
+    const s = this.session;
+    if (p === null) {
+      const d = this.#fightDone;
+      if (d === null) return '';
+      const cas = `${d.casualties} enemy ${d.casualties === 1 ? 'model' : 'models'}`;
+      return `<div id="fight-stage" data-stage="complete" data-player="${d.player}"><b id="fight-stage-header">${esc(d.header)}</b><ol id="fight-stage-queue">${d.rows.map((r) => `<li data-glyph="✔">✔ ${esc(r.label)}</li>`).join('')}</ol><div id="fight-stage-status">Melee attacks resolved — ${esc(cas)} destroyed.</div><div id="fight-stage-buttons"><button data-ui="fight-done" id="fight-stage-done">Done ✔</button></div></div>`;
+    }
+    // the fighter's owner continues; spectating an AI swing, the human defender reveals (seatActions: either may)
+    const mine = !s.seat || s.seat === p.player || (p.spectating && s.seat !== p.player);
+    const ok = (a: Dict): boolean => mine && s.validate(a).valid;
+    const out: string[] = [`<div id="fight-stage" data-stage="${p.stage}" data-player="${p.player}" data-fighter="${esc(p.fighterId)}" data-mine="${mine}" data-spectating="${p.spectating}" data-reroll="${p.chips.length > 0}" data-fast="${this.#fightFast === p.fighterId}" style="margin:4px 0;padding:6px;border:1px solid #6b5a2e;border-radius:6px"><b id="fight-stage-header" style="color:#e8c477">${esc(p.header)}</b> <small>${esc(p.progress)}</small>`];
+    out.push(`<ol id="fight-stage-queue">${p.rows.map((r) => `<li data-glyph="${r.glyph}"${r.glyph === '▶' ? ' class="current"' : ''}>${r.glyph} ${esc(r.label)}</li>`).join('')}</ol>`);
+    const fast = this.#fightFast === p.fighterId && p.stage !== 'saves';
+    out.push(`<div id="fight-stage-status">${esc(fast ? 'Fast rolling…' : p.status)}</div>`);
+    if (p.modifiers.length && !fast) out.push(`<div id="fight-stage-modifiers"><small>${esc(p.modifierHeader)}</small>${p.modifiers.map((m) => `<div class="mod">${esc(m)}</div>`).join('')}</div>`);
+    if (p.chips.length && !fast) {
+      out.push(`<div id="fight-stage-reroll"><span class="hint" id="fight-stage-reroll-label">${esc(p.rerollLabel)}</span> `);
+      for (const c of p.chips) {
+        const cls = `die${c.pass === true ? ' pass' : c.pass === false ? ' fail' : ''}${c.rerolled ? ' rerolled' : ''}`;
+        if (c.action === null) out.push(`<button class="${cls}" data-die="${c.index}" data-rerolled="true" title="${esc(c.title)}" disabled>${c.value}↻</button>`);
+        else out.push(`<button data-ui="act" data-idx="${this.#buttons.push(c.action) - 1}" data-action-type="USE_FIGHT_REROLL" data-die="${c.index}" class="${cls}" title="${esc(c.title)}"${ok(c.action) ? '' : ' disabled'}>${c.value}</button>`);
+      }
+      out.push('</div>');
+    }
+    if (p.primary === null) out.push('<div id="fight-stage-buttons"><button id="fight-stage-continue" disabled>Resolving saves…</button></div>');
+    else if (fast) out.push('<div id="fight-stage-buttons"><button id="fight-stage-continue" disabled>Fast rolling…</button></div>');
+    else {
+      const a = p.primary.action;
+      out.push(`<div id="fight-stage-buttons"><button data-ui="act" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}" id="fight-stage-continue"${ok(a) ? '' : ' disabled'}>${esc(p.primary.label)}</button> <button data-ui="fight-fast" id="fight-stage-fast" title="Resolve the rest of this activation with no more pauses"${ok(a) ? '' : ' disabled'}>Fast Roll ⏩</button></div>`);
+    }
+    if (!mine && p.primary !== null) out.push(`<div class="hint">Waiting for Player ${p.player} to continue.</div>`);
+    out.push('</div>');
+    return out.join('');
+  }
+
   /** The active shooter gives up shooting for an action: Perform Action (secondary mission), Start Action (11e, 16.01), Burn Objective. */
   #shootingActionsHtml(shooter: string): string {
     let b: F.ShootingActionButtons;
@@ -2921,7 +3069,18 @@ export class BoardUI {
     const wo = w ? this.windowOptions() : null;
     // SHOOTING staged hit / wound pause (non-networked sequential_staged): the resolution dock owns the shot
     const stagePause = !w && av.phase === F.Phase.SHOOTING ? this.#stagePause() : null;
-    const shootHidden = F.shootingHiddenActions(st, stagePause !== null);
+    // a copy: the shooting set may be a shared constant (STAGED_PAUSE_HIDES), and the fight dock adds to it
+    const shootHidden = new Set(F.shootingHiddenActions(st, stagePause !== null));
+    // FIGHT: the fighter-selection panel and the resolution dock (FightController's right panel sections)
+    let fightPause: F.FightStagePause | null = null;
+    try {
+      fightPause = av.phase === F.Phase.FIGHT ? F.fightStagePause(s.ctx, st) : null;
+    } catch (err) {
+      console.warn('[board] fight stage pause query failed', err);
+    }
+    this.#trackFightDock(fightPause);
+    if (fightPause !== null) for (const t of F.FIGHT_DOCK_HIDES) shootHidden.add(t);
+    const fightSel = !w && av.phase === F.Phase.FIGHT ? F.fightSelectionView(st, av.actions as Dict[]) : null;
     if (w && prompts && wo) {
       out.push(`<div id="window" data-window="${esc(w.windowId)}" data-player="${w.player}"${this.windowPick ? ` data-pick="${esc(this.windowPick)}"` : ''}><b>${esc(wo.title)}</b> <small>${esc(w.windowId)}</small>`);
       if (this.windowPick) out.push(`<div class="hint" id="window-pick">For ${esc(this.#name(this.windowPick))} — <button data-ui="window-all" id="window-all">All cards</button></div>`);
@@ -3021,6 +3180,11 @@ export class BoardUI {
     const manual = w || !prompts ? '' : this.#manualSavesHtml(av);
     if (manual) out.push(manual);
     if (stagePause && prompts) out.push(this.#shootStageHtml(stagePause));
+    if (fightSel) out.push(this.#fightSelectHtml(fightSel));
+    if (av.phase === F.Phase.FIGHT || this.#fightDone !== null) {
+      const fd = this.#fightStageHtml(fightPause);
+      if (fd) out.push(fd);
+    }
     // FIGHT: the melee attack assignment dialog (Godot AttackAssignmentDialog, FightController._on_attack_assignment_required)
     const aad = w ? null : this.#attackDialog();
     if (aad) out.push(attackDialogHtml(aad.model, { mine: !s.seat || s.seat === aad.player, breakdownOpen: aad.breakdown }));

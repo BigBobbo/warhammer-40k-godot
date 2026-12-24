@@ -1,0 +1,8 @@
+{
+  "summary": "Fight phase: pick the next fighter from a list, and step through melee in a resolution panel",
+  "changes": [
+    "New: the fighter-selection list in the Fight phase — whose turn it is to select, the Fights First / Remaining Combats / Fights Last sections with the current one highlighted, a button per unit (units that already fought are greyed out), and Pass (Unable to Fight) when allowed",
+    "New: the melee resolution panel — the weapons in order (▶ current, ✔ done), the hit and wound rolls with their result, Roll to Wound / Continue to Saving Throws, Command Re-roll dice to tap, and Fast Roll to resolve the rest of the activation without pauses",
+    "When the activation ends, the panel shows how many enemy models were destroyed; Done closes it"
+  ]
+}
