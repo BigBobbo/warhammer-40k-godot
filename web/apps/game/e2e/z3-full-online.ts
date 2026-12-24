@@ -632,9 +632,25 @@ async function gameHalf(): Promise<void> {
           const k = `${s.round}:${s.history}:${kind}`;
           const n = (promptRepeats.get(k) ?? 0) + 1;
           promptRepeats.set(k, n);
+          // the prompt's own "Skip (No Movement)" / "Confirm (No Models Move)" (Y5's board-stay footer) when it has one;
+          // else the unit panel's button, in the Controls tab (a phone shows one HUD tab at a time: open it first, as a
+          // player would; a click on the hidden tab only times out while the turn timer runs, Y6's SEED 24 root cause)
+          const stay = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) [data-uk-submit="board-stay"]:not([disabled])').first();
+          if ((await stay.count()) && n <= 3) {
+            const h0 = s.history;
+            await stay.click({ timeout: 5000 }).catch(() => undefined);
+            await page.waitForTimeout(250);
+            note(`R${s.round} P${s.active} "${s.prompt.title}": pressed the prompt's "${String((await stay.textContent().catch(() => '')) ?? '').trim()}" -> ${(await info(page)).history > h0 ? 'accepted' : 'no action'}`);
+            continue;
+          }
           if ((await b.count()) && n <= 3) {
             const h0 = s.history;
-            await b.click().catch(() => undefined);
+            if (!(await b.isVisible().catch(() => false))) {
+              const tab = page.locator('[data-uk-hud-tab="controls"]:visible');
+              if (await tab.count()) await tab.first().click({ force: true }).catch(() => undefined);
+            }
+            await b.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
+            await b.click({ timeout: 5000 }).catch(() => undefined);
             await page.waitForTimeout(250);
             const r = await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { h: ui.session.history.length, rej: ui.session.lastRejection ?? null }; });
             note(`R${s.round} P${s.active} "${s.prompt.title}": pressed the panel's ${kind} (no model moved) -> ${r.h > h0 ? 'accepted' : `refused ${JSON.stringify(r.rej).slice(0, 200)}`}`);
