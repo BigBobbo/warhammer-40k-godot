@@ -736,11 +736,11 @@ export class BoardUI {
     return `<div id="shoot-all"><button data-ui="shoot-all" id="shoot-all-remaining" title="Auto-shoot all remaining eligible units at their nearest targets">Shoot All Remaining</button>${this.#shootAllNote ? ` <span class="hint">${esc(this.#shootAllNote)}</span>` : ''}</div>`;
   }
 
-  /** The controller's own actions (ShootingController auto-select / single-weapon auto-start), for the local human seat. */
   /** The automatic action the room last refused, keyed by the history length it was sent at (see #runAutoActions). */
   #autoRefused = '';
   #autoSent = '';
 
+  /** The controller's own actions (ShootingController auto-select / single-weapon auto-start), for the local human seat. */
   #runAutoActions(): void {
     if (this.opts.autoActions === false || this.#autoBusy || this.#drag || this.placing || this.session.pending) return;
     const s = this.session;
