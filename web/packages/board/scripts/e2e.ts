@@ -385,12 +385,10 @@ async function pilePivots(device: object, SFX: string, PHONE: boolean): Promise<
   const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
   const a = await scr(m0.x, m0.y);
   const b = await scr(m0.x, m0.y - 100);
-  await page.keyboard.down('Shift');
   await page.mouse.move(a.x, a.y);
   await page.mouse.down();
   await page.mouse.move(b.x, b.y, { steps: 8 });
   await page.mouse.up();
-  await page.keyboard.up('Shift');
   const ghost = () => page.evaluate(([u, k, sel]: [string, string, string]) => {
     const g = document.querySelector(`${sel} g.ghost.draft g.ghost-model[data-key="${k}"]`);
     const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(g?.getAttribute('transform') ?? '');
@@ -473,19 +471,21 @@ async function longPress(device: object, SFX: string): Promise<void> {
     ms.filter((m) => d && d[m.k] && Math.hypot(d[m.k].x - m.x, d[m.k].y - m.y) > 2).map((m) => m.k);
   const b0 = await begin();
   check(b0.models.length >= 2, `long-press: the pile-in unit ${b0.u} has ${b0.models.length} free models (locked in base contact: ${JSON.stringify(b0.locked)})`);
-  // a long-press on the second free model, then a short drag: only it is drafted
+  // a pile-in move drags the ONE model pressed (FightController._start_model_drag_pile_in): a quick drag of the second
+  // free model drafts it alone; a long-press (the touch twin of the Shift modifier, web-only: .llm/web-deviations.md)
+  // then a drag moves the whole unit
   const m1 = b0.models[1];
-  const held = await fingerDrag(m1, { x: 30, y: 0 }, 700);
+  const quick = await fingerDrag(m1, { x: 30, y: 0 }, 0);
   const d1 = await page.evaluate(() => (window as any).__board.ui.draft());
   const mv1 = moved(d1, b0.models);
-  check(held !== '' && JSON.stringify(mv1) === JSON.stringify([m1.k]), `long-press: holding model ${m1.k} then dragging moves it alone (held ${held}; moved ${JSON.stringify(mv1)})`);
+  check(quick === '' && JSON.stringify(mv1) === JSON.stringify([m1.k]), `pile-in: a drag (no hold) of model ${m1.k} moves it alone, as Godot's per-model drag (moved ${JSON.stringify(mv1)})`);
   await page.screenshot({ path: join(out, `board-55-longpress-one${SFX}.png`), fullPage: true });
-  // no hold: the whole unit moves
   const b1 = await begin();
-  const quick = await fingerDrag(b1.models[0], { x: 30, y: 0 }, 0);
+  const held = await fingerDrag(b1.models[0], { x: 30, y: 0 }, 700);
   const d2 = await page.evaluate(() => (window as any).__board.ui.draft());
   const mv2 = moved(d2, b1.models);
-  check(quick === '' && mv2.length === b1.models.length && b1.locked.every((k) => !(d2 && d2[k])), `long-press: a drag without the hold moves the whole unit (${mv2.length}/${b1.models.length} free models drafted; locked ${JSON.stringify(b1.locked)} stay)`);
+  check(held !== '' && mv2.length === b1.models.length && b1.locked.every((k) => !(d2 && d2[k])), `pile-in: a long-press then a drag moves the whole unit (held ${held}; ${mv2.length}/${b1.models.length} free models drafted; locked ${JSON.stringify(b1.locked)} stay)`);
+  await page.screenshot({ path: join(out, `board-55-longpress-unit${SFX}.png`), fullPage: true });
   await ctx.close();
 }
 
@@ -1030,15 +1030,18 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       },
       [unit, dx, dy],
     );
-  const drag = async (unit: string, dx: number, dy: number, during?: () => Promise<void>): Promise<void> => {
+  /** `shift`: hold Shift (one model in most moves; the whole unit in a pile-in / consolidate move, where a plain drag is one model). */
+  const drag = async (unit: string, dx: number, dy: number, during?: () => Promise<void>, shift = false): Promise<void> => {
     const a = await screenOf(unit);
     const b = await screenOf(unit, dx, dy);
+    if (shift) await page.keyboard.down('Shift');
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 12 });
     await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
     if (during) await during();
     await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
   };
 
   // select -> highlight + available actions (MOVEMENT has none in the engine yet unless the handler carries them)
@@ -1683,13 +1686,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const a = await toScr(from.x, from.y);
     const b = await toScr(dest.x, dest.y);
     await page.mouse.move(a.x, a.y);
-    await page.keyboard.down('Shift');
     await page.mouse.down();
-    await page.keyboard.up('Shift');
     await page.mouse.move(b.x, b.y, { steps: 8 });
     await page.mouse.up();
     const fd = await page.evaluate(() => ({ ...(document.getElementById('fight-draft') as HTMLElement | null)?.dataset }));
-    check(fd.moved === '1' && fd.valid === 'true', `Shift-drag of the attached Blade Champion's model: drafted (${JSON.stringify(fd)})`);
+    check(fd.moved === '1' && fd.valid === 'true', `a drag of the attached Blade Champion's model (one model, as Godot): drafted (${JSON.stringify(fd)})`);
     await page.screenshot({ path: join(out, `board-draft-attached-character${SFX}.png`), fullPage: true });
     if (fd.valid === 'true') await page.locator('#fight-draft-confirm').click();
     const r = await page.evaluate(([, c]: string[]) => { const s = (window as any).__board.session; const h = s.history; const x = h[h.length - 1].action; return { type: x.type, keys: Object.keys(x.movements ?? x.payload?.movements ?? {}), pos: s.state.units[c].models[0].position, hash: s.hash }; }, [GU, BC]);
@@ -2635,7 +2636,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // Per-model fight draft (Y1: an AI pile-in that moves 2+ models by DIFFERENT amounts): cf_g01 #317 PILE_IN
   // U_CUSTODIAN_GUARD_C moves its three models by three different vectors. "Move models one by one", then each model
-  // Shift-dragged to its recorded end point (the draft adds up), then Confirm: one PILE_IN with every model's own move.
+  // dragged to its recorded end point (a plain drag moves the one model pressed, as Godot) (the draft adds up), then Confirm: one PILE_IN with every model's own move.
   if (!PHONE) {
     await page.goto(`${url}?live=317&warm=1`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -2654,15 +2655,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         const b = new DOMPoint(tx, ty).matrixTransform(svg.getScreenCTM()!);
         return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } };
       }, [U, m.k, m.to.x, m.to.y]);
-      await page.keyboard.down('Shift');
-      await page.mouse.move(pts.a.x, pts.a.y);
+        await page.mouse.move(pts.a.x, pts.a.y);
       await page.mouse.down();
       await page.mouse.move(pts.b.x, pts.b.y, { steps: 8 });
       await page.mouse.up();
-      await page.keyboard.up('Shift');
-    }
+      }
     const fd = await page.evaluate(() => { const e = document.querySelector('#fight-draft'); return { moved: Number(e?.getAttribute('data-moved') ?? 0), valid: e?.getAttribute('data-valid') === 'true' }; });
-    check(fd.moved === moves.length && fd.valid, `each model Shift-dragged into the draft: ${fd.moved} placed, the engine accepts the whole move`);
+    check(fd.moved === moves.length && fd.valid, `each model dragged into the draft: ${fd.moved} placed, the engine accepts the whole move`);
     await page.screenshot({ path: join(out, `board-fight-draft${SFX}.png`), fullPage: true });
     const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
     await page.locator('#fight-draft-confirm').click();
@@ -2675,7 +2674,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // Z2 gap row 59: pile-in pivots in the fight draft (FightController _rotate_pile_in_model_by_angle /
   // _start_model_rotation_pile_in .. _end_model_rotation_pile_in, _enforce_effective_cap_after_pivot) — sm11e_m3a_active
-  // FIGHT: Outrider Squad A (oval bikes). Bike m2 Shift-dragged 2.5" toward the enemy, then E E: the turn costs 2" of the 3"
+  // FIGHT: Outrider Squad A (oval bikes). Bike m2 dragged 2.5" toward the enemy, then E E: the turn costs 2" of the 3"
   // cap, so the bike is pulled back to 1"; a right-drag on it turns it 45° more; Confirm sends PILE_IN with `rotations`
   {
     await page.goto(`${url}?save=sm11e_m3a_active&phase=10&seed=1&auto=0`);
@@ -2694,12 +2693,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
     const a = await scr(m0.x, m0.y);
     const b = await scr(m0.x, m0.y - 100);
-    await page.keyboard.down('Shift');
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 8 });
     await page.mouse.up();
-    await page.keyboard.up('Shift');
     const draftAt = () => page.evaluate(([u, k]: [string, string]) => { const g = document.querySelector(`#board svg g.ghost.draft g.ghost-model[data-key="${k}"]`); const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(g?.getAttribute('transform') ?? ''); const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { d: t ? Math.hypot(Number(t[1]) - m.position.x, Number(t[2]) - m.position.y) / 40 : -1, rot: g?.getAttribute('data-rot') ?? '', fd: { ...(document.getElementById('fight-draft') as HTMLElement | null)?.dataset } }; }, [FU, K] as [string, string]);
     const d1 = await draftAt();
     check(d1.d > 1.5 && d1.fd.moved === '1', `bike m2 drafted ${d1.d.toFixed(2)}" toward the enemy (${m0.base} base)`);
@@ -5361,10 +5358,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(unit !== '' && (await page.locator('#board').getAttribute('data-move')) === 'pile_in', `beginMove: the board drafts a pile-in for ${unit}`);
     const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
     // Z2 gap sweep rows 60 / 61 (FightController._update_model_drag_pile_in / _detect_locked_base_contact_models): a 10"
-    // drag of the unit is held at the 3" cap while dragging (Godot no longer previews an over-range spot), and the model
+    // Shift-drag of the unit (in a pile-in move a plain drag is ONE model, as Godot; Shift = the whole unit) is held at the 3" cap while dragging (Godot no longer previews an over-range spot), and the model
     // already in base contact stays where it is
     const lockInfo = await page.evaluate((u: string) => [...document.querySelectorAll('#board svg g.b2b')].length + ':' + String((window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false).length), unit);
-    await drag(unit, 0, -400);
+    await drag(unit, 0, -400, undefined, true);
     const far = await page.evaluate((u: string) => {
       const { ui, session } = (window as any).__board;
       const models = session.state.units[u].models;
@@ -5386,11 +5383,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, unit);
     await drag(unit, away[0], away[1], async () => {
       check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'false', 'draft away from the enemy: red (engine validate)');
-    });
+    }, true);
     const r1 = (await page.locator('#board svg g.ghost.draft text.ghost-reason').getAttribute('data-reason')) ?? '';
     check(r1.length > 5, `draft refused with the engine reason ("${r1.slice(0, 70)}")`);
     await page.screenshot({ path: join(out, `board-55-draft-illegal${SFX}.png`), fullPage: true });
-    // row 60: a Shift-drag of the free model to 0.4" short of its closest enemy snaps it into base contact (0.6" zone)
+    // row 60: a drag (one model in a pile-in move) of the free model to 0.4" short of its closest enemy snaps it into base contact (0.6" zone)
     await page.evaluate(() => (window as any).__board.ui.loadMoveDraft({}));
     // edge gap (board px) between a circular model at `p` and an enemy base (circle, or an oval sampled on its rim)
     const sn = await page.evaluate(([u, locked]: [string, string[]]) => {
@@ -5441,12 +5438,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     if (sn && Math.abs(sn.left - 0.4) < 0.02) {
       const a = await page.evaluate((q: any) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.from);
       const b = await page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.at);
-      await page.keyboard.down('Shift');
       await page.mouse.move(a.x, a.y);
       await page.mouse.down();
       await page.mouse.move(b.x, b.y, { steps: 10 });
       await page.mouse.up();
-      await page.keyboard.up('Shift');
       const res = await page.evaluate(([u, k, eid]: string[]) => {
         const { ui, session } = (window as any).__board;
         const st = session.state;
@@ -5455,7 +5450,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         return { snapped: ui.fightDrag?.snapped ?? '', p, keys: Object.keys(ui.draft()), e: e ? e.position : null };
       }, [unit, String(sn.i), String(sn.enemy)]);
       const moved = res.p ? Math.hypot(res.p.x - sn.at.x, res.p.y - sn.at.y) / 40 : -1;
-      check(res.snapped !== '' && res.keys.length === 1 && moved > 0.3 && moved < 0.5, `row 60: the Shift-dragged model ${sn.i}, dropped 0.4" short, snaps into base contact with ${res.snapped} (pulled ${moved.toFixed(2)}" further${sn.oval ? ', oval base' : ''})`);
+      check(res.snapped !== '' && res.keys.length === 1 && moved > 0.3 && moved < 0.5, `row 60: the dragged model ${sn.i}, dropped 0.4" short, snaps into base contact with ${res.snapped} (pulled ${moved.toFixed(2)}" further${sn.oval ? ', oval base' : ''})`);
       await page.screenshot({ path: join(out, `board-55-draft-snap${SFX}.png`), fullPage: true });
     }
     // a legal draft (search from the original positions)
@@ -5464,7 +5459,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate((u: string) => { const { ui, session } = (window as any).__board; const action = (window as any).__spec.action; ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action }); }, unit);
     check(dd !== null, `a legal pile-in delta (${JSON.stringify(dd)})`);
     if (dd) {
-      await drag(unit, dd[0], dd[1]);
+      await drag(unit, dd[0], dd[1], undefined, true);
       check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'true', 'legal draft: green');
       const n = await page.evaluate(() => (window as any).__drafts.filter((d: any) => d && Object.keys(d).length > 0).length);
       check(n >= 1, `onDraft reported the draft (${n}x)`);

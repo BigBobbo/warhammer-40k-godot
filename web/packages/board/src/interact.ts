@@ -3863,26 +3863,32 @@ export class BoardUI {
     const picked = !!mg && !e.shiftKey && this.groupUnit === acting && this.group.has(key);
     const group = kind === 'move' && picked;
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
-    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
+    // a pile-in / consolidate move (PileInDialog / ConsolidateDialog, the board's own draft): FightController drags the ONE
+    // model pressed (_start_model_drag_pile_in -> _model_id_at_pos); Shift-drag moves the whole unit (web-only extra,
+    // .llm/web-deviations.md). Elsewhere a plain drag moves the unit and Shift-drag one model.
+    const perModel = kind === 'draft' && this.#fightMove() && !!mg;
+    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : perModel ? (e.shiftKey ? null : new Set([key])) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     if (kind === 'draft' && this.#fightMove() && mg) this.#fightLast = fightDraftKeyOf(this.state, acting, clicked, mg.getAttribute('data-model') ?? '') || this.#fightLast;
     this.#dragTurn.clear();
     this.#dragLegs = [];
     this.#dragLegState = null;
     // touch: no Shift. A finger held on a model before it moves picks that model alone (AI2 tutorial gap 14: a phone
-    // pile-in / move of one model); moving sooner drags the whole unit as before
+    // move of one model); moving sooner drags the whole unit as before. In a pile-in / consolidate move it is the other
+    // way round (a plain drag is one model): the long-press takes the whole unit.
     this.#endHold();
-    if (e.pointerType === 'touch' && mg && only === null) {
+    const holdToUnit = perModel && !picked && !e.shiftKey;
+    if (e.pointerType === 'touch' && mg && (only === null || holdToUnit)) {
       const drag = this.#drag;
       const held = mg as SVGGElement;
       this.#holdTimer = setTimeout(() => {
         this.#holdTimer = null;
         if (this.#drag !== drag || drag.moved) return;
-        drag.only = new Set([key]);
+        drag.only = holdToUnit ? null : new Set([key]);
         held.setAttribute('data-held', 'true');
         held.style.filter = 'drop-shadow(0 0 5px #ffd24a) drop-shadow(0 0 2px #ffd24a)';
         this.opts.board.dataset.held = key;
-        console.info(`[board] long-press: ${key} picked alone`);
+        console.info(holdToUnit ? `[board] long-press: the whole unit of ${key} (pile-in / consolidate)` : `[board] long-press: ${key} picked alone`);
       }, BoardUI.HOLD_MS);
     }
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
@@ -6413,6 +6419,7 @@ export class BoardUI {
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
       if (kind && this.session.free) out.push(`<div class="hint" id="drag-hint" data-kind="free">Drag the unit (Shift-drag: one model): free placement (the planner keeps it on the table and clear of other bases).</div>`);
+      else if (kind === 'draft' && this.#fightMove()) out.push(`<div class="hint" id="drag-hint" data-kind="draft">Drag a model to move it (Shift-drag, or on a touch screen long-press then drag: the whole unit); Q / E or right-drag turns a vehicle — ${this.#move?.spec.kind === 'consolidate' ? 'consolidate' : 'pile in'}, then confirm it in the panel (validated live by the engine).</div>`);
       else if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag, or on a touch screen long-press then drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'} (validated live by the engine).</div>`);
       // MovementController's per-unit move buttons (Undo Model / Reset Unit / End This Unit's Move): the drop only stages
       const um = kind === 'move' && !this.session.free ? this.#unitMoveHtml(F.actingUnit(st, this.selected)) : '';
@@ -6510,7 +6517,7 @@ export class BoardUI {
           const moved = Object.keys(fm.draft).length;
           const verb = fm.spec.kind === 'pile_in' ? 'Pile In' : 'Consolidate';
           const n = this.groupUnit === fu ? this.group.size : 0;
-          out.push(`<div id="fight-draft" data-unit="${esc(fu)}" data-kind="${fm.spec.kind}" data-moved="${moved}" data-turned="${turnedN}" data-valid="${v.valid}" data-count="${n}" data-armed="${this.boxArmed}"><b>${verb}: ${esc(this.#name(fu))}</b> <span class="hint">${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again' : 'drag models one by one (or Shift-drag one; or Pick models, then drag a picked one); each drag adds to the move'}</span>`
+          out.push(`<div id="fight-draft" data-unit="${esc(fu)}" data-kind="${fm.spec.kind}" data-moved="${moved}" data-turned="${turnedN}" data-valid="${v.valid}" data-count="${n}" data-armed="${this.boxArmed}"><b>${verb}: ${esc(this.#name(fu))}</b> <span class="hint">${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again' : 'drag models one by one (Shift-drag: the whole unit; or Pick models, then drag a picked one); each drag adds to the move'}</span>`
             + `<div class="draft-status">${moved ? `${moved} model(s) placed` : 'no model moved yet'}${turnedN ? ` · ${turnedN} turned (Q / E or right-drag; pivot cost 2" off the cap)` : ''}${(moved || turnedN) && !v.valid ? ` — <span class="bad">${esc(v.errors.join('; '))}</span>` : ''}</div>`
             + `<button data-ui="fight-draft-confirm" id="fight-draft-confirm"${v.valid && (moved || turnedN) ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="fight-draft-reset" id="fight-draft-reset"${moved || turnedN ? '' : ' disabled'}>Reset</button> <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="fight-draft-cancel" id="fight-draft-cancel">Cancel</button></div>`);
         } else if (fk === 'PILE_IN' || fk === 'CONSOLIDATE') {

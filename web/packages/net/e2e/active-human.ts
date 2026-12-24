@@ -482,13 +482,12 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
           await press(page, await screenAt(page, from.x, from.y));
           await clickSel(page, '#pick-models');
         }
-        // a plain drag to the AI's point (Shift on desktop: that model only); the draft panel judges it (data-moved / data-valid)
+        // a plain drag to the AI's point: in the fight draft it moves the one model pressed (FightController's per-model
+        // drag; Shift would move the whole unit); the draft panel judges it (data-moved / data-valid)
         const p0 = await screenAt(page, from.x, from.y);
         const p1 = await screenAt(page, from.x + v.dx, from.y + v.dy);
         await page.mouse.move(p0.x, p0.y);
-        if (!onTouch) await page.keyboard.down('Shift');
         await page.mouse.down();
-        if (!onTouch) await page.keyboard.up('Shift');
         await page.mouse.move(p1.x, p1.y, { steps: 8 });
         await page.mouse.up();
         await page.waitForTimeout(200);

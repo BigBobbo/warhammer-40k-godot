@@ -500,8 +500,9 @@ const unitName = (st: Obj, uid: string): string => String(st.units?.[uid]?.meta?
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
- * A pile-in / consolidation through its prompt: "<kind>: <unit>" (a board move), a drag of the unit toward the
- * nearest enemy (the draft validated live by the engine), then "Confirm move".
+ * A pile-in / consolidation through its prompt: "<kind>: <unit>" (a board move), a drag of one uncovered model toward
+ * the nearest enemy (a plain drag moves the ONE model pressed, as Godot's FightController; Shift would move the whole
+ * unit), the draft validated live by the engine, then "Confirm move".
  */
 async function boardMove(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string, label: string, objective = false): Promise<{ ok: boolean; detail: string; covered?: boolean }> {
   const page = r.page;
