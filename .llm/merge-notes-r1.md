@@ -9,3 +9,10 @@ When R1's replay recorder (web/apps/game src/core/replay.ts, play.ts startRecord
   screen awaits `saveReplay()` before `close()`), and null it on the old screen so close() does not save it again.
 - Test: replays e2e or run.ts continue block: after Continue, the Replays list has ONE row for the room, its last
   step hash = the continued room's hash (no restart at seq 0, no gap entry).
+
+## R1-8 (save/load: a unit destroyed without damage stays destroyed) — apply right after the post-train epic-bell merge
+Coordinator, 2026-12-24: R1 applies it (the train does not). `git am .llm/patches/r1-8-dead-stay-dead-on-epic-bell-778a2940b.patch`
+(commit 7b54de829 on epic-bell 778a2940b: defects.ts R1-8 in GODOT_DEFECT_IDS + FIXED_DEFECT_IDS, serializer.ts
+validateUnitData, test/save-dead-reserves-r1-8.test.ts, defect-fix-plan §5 + §E, godot-defects-copied R1-8, fragment).
+Then delete the patch file, re-run the gates (engine / net / board / ai / apps/game suites, tsc -b, lint, test:tools)
+and send the coordinator the SHA. AI4 stands down on its destroyRemainingReserves switch (one fix).
