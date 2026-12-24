@@ -39,7 +39,11 @@ function mount(req: Req, res: Res, next: () => void): void {
   else if ((m = /\/fixtures\/([^/]+)\.w40ksave$/.exec(url))) {
     file = fixtureFile(m[1]);
     type = 'application/octet-stream';
-  } else if ((m = /\/scenarios\/([\w.-]+)\.json$/.exec(url))) file = join(SCENARIO_DIR, `${m[1]}.json`);
+  } else if ((m = /\/scenarios\/([\w.-]+)\.json$/.exec(url))) {
+    // the Playwright twins' scenarios (Z5, twins/derive.ts) live in scenarios/twins/ so e2e.ts does not play them as ports
+    file = join(SCENARIO_DIR, `${m[1]}.json`);
+    if (!existsSync(file) && m[1].startsWith('twin_')) file = join(SCENARIO_DIR, 'twins', `${m[1]}.json`);
+  }
   else return next();
   if (file === null || !existsSync(file)) {
     res.statusCode = 404;

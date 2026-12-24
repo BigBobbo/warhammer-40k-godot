@@ -1,0 +1,511 @@
+{
+  "id": "twin_secondary_score_or_hold_11e",
+  "twin_of": "40k/tests/scenarios/sp/secondary_score_or_hold_11e.json",
+  "description": "Twin of 40k/tests/scenarios/sp/secondary_score_or_hold_11e.json in the web game app: at the end of its turn the active player meets Display of Might; the Scoring prompt OFFERS Score 2 VP / Hold (nothing scored yet), the player clicks Hold, ends the turn (no VP, card kept), and at the end of the opponent's turn the held card pays 5 VP.",
+  "fixture": "audit_374_kunnin",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "TEST SETUP = Godot step 1 re-done by twins/derive.ts (its own check reproduced: \"own_more_in_nml=true opp_nml=0\"); the player path is twins/run.ts",
+  "test_setup": {
+    "writes": [
+      {
+        "path": "meta.game_config.player2_type",
+        "value": "HUMAN"
+      },
+      {
+        "path": "meta.game_config.player1_type",
+        "value": "HUMAN"
+      },
+      {
+        "path": "secondary_missions.player_state.2",
+        "value": {
+          "mode": "tactical",
+          "deck": [
+            "overwhelming_force",
+            "behind_enemy_lines",
+            "defend_stronghold",
+            "cleanse",
+            "bring_it_down",
+            "a_grievous_blow",
+            "centre_ground",
+            "engage_on_all_fronts",
+            "display_of_might",
+            "outflank",
+            "no_prisoners",
+            "secure_no_mans_land",
+            "forward_position",
+            "beacon",
+            "burden_of_trust",
+            "assassination",
+            "a_tempting_target",
+            "plunder"
+          ],
+          "active": [
+            {
+              "id": "display_of_might",
+              "name": "Display of Might",
+              "number": 4,
+              "category": "Battlefield Supremacy",
+              "scoring": {
+                "when": "end_of_either_turn",
+                "conditions": [
+                  {
+                    "check": "more_units_wholly_in_no_mans_land_than_opponent",
+                    "params": {
+                      "exclude": [
+                        "Battle-shocked",
+                        "Aircraft"
+                      ]
+                    },
+                    "vp": 2,
+                    "timing": "your_turn"
+                  },
+                  {
+                    "check": "more_units_wholly_in_no_mans_land_than_opponent",
+                    "params": {
+                      "exclude": [
+                        "Battle-shocked",
+                        "Aircraft"
+                      ]
+                    },
+                    "vp": 5,
+                    "timing": "opponent_turn"
+                  }
+                ]
+              },
+              "requires_action": false,
+              "action": {},
+              "vp_scored": 0,
+              "vp_scored_this_turn": 0,
+              "achieved": false,
+              "pending_interaction": false,
+              "interaction_type": "",
+              "interaction_details": {},
+              "mission_data": {}
+            },
+            {
+              "id": "assassination",
+              "name": "Assassination",
+              "number": 10,
+              "category": "Purge the Enemy",
+              "scoring": {
+                "when": "end_of_either_turn",
+                "conditions": [
+                  {
+                    "check": "enemy_character_models_destroyed_this_turn",
+                    "per_count": true,
+                    "params": {},
+                    "vp": 3,
+                    "mode": "fixed"
+                  },
+                  {
+                    "check": "enemy_character_models_destroyed_this_turn",
+                    "per_count": true,
+                    "params": {
+                      "min_wounds": 4
+                    },
+                    "vp": 1,
+                    "cumulative": true,
+                    "mode": "fixed"
+                  },
+                  {
+                    "check": "character_models_destroyed_this_turn",
+                    "params": {
+                      "count": 1
+                    },
+                    "vp": 5,
+                    "mode": "tactical"
+                  }
+                ]
+              },
+              "requires_action": false,
+              "action": {},
+              "vp_scored": 0,
+              "vp_scored_this_turn": 0,
+              "achieved": false,
+              "pending_interaction": false,
+              "interaction_type": "",
+              "interaction_details": {},
+              "mission_data": {}
+            }
+          ],
+          "discard": [],
+          "secondary_vp": 0,
+          "secondary_vp_this_turn": 0,
+          "vp_by_mission": {},
+          "initialized": true
+        }
+      },
+      {
+        "path": "secondary_missions.player_state.1",
+        "value": {
+          "mode": "tactical",
+          "deck": [
+            "behind_enemy_lines",
+            "cleanse",
+            "assassination",
+            "centre_ground",
+            "overwhelming_force",
+            "no_prisoners",
+            "display_of_might",
+            "beacon",
+            "defend_stronghold",
+            "secure_no_mans_land",
+            "a_tempting_target",
+            "bring_it_down",
+            "a_grievous_blow",
+            "outflank",
+            "engage_on_all_fronts",
+            "burden_of_trust",
+            "plunder",
+            "forward_position"
+          ],
+          "active": [],
+          "discard": [],
+          "secondary_vp": 0,
+          "secondary_vp_this_turn": 0,
+          "vp_by_mission": {},
+          "initialized": true
+        }
+      },
+      {
+        "path": "units.U_BATTLEWAGON_G.models.0.position",
+        "value": {
+          "x": 592,
+          "y": 1200
+        }
+      },
+      {
+        "path": "units.U_BATTLEWAGON_G.models.0.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BLADE_CHAMPION_A.models.0.position",
+        "value": {
+          "x": 520,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.0.position",
+        "value": {
+          "x": 832,
+          "y": 1200
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.0.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.1.position",
+        "value": {
+          "x": 884,
+          "y": 1200
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.1.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.2.position",
+        "value": {
+          "x": 936,
+          "y": 1200
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.2.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.3.position",
+        "value": {
+          "x": 832,
+          "y": 1252
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.3.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.4.position",
+        "value": {
+          "x": 884,
+          "y": 1252
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.4.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.5.position",
+        "value": {
+          "x": 936,
+          "y": 1252
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.5.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.6.position",
+        "value": {
+          "x": 832,
+          "y": 1304
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.6.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.7.position",
+        "value": {
+          "x": 884,
+          "y": 1304
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.7.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.8.position",
+        "value": {
+          "x": 936,
+          "y": 1304
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.8.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.9.position",
+        "value": {
+          "x": 832,
+          "y": 1356
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.9.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.10.position",
+        "value": {
+          "x": 884,
+          "y": 1356
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.10.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.11.position",
+        "value": {
+          "x": 936,
+          "y": 1356
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.11.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.12.position",
+        "value": {
+          "x": 832,
+          "y": 1408
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.12.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.13.position",
+        "value": {
+          "x": 884,
+          "y": 1408
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.13.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.14.position",
+        "value": {
+          "x": 936,
+          "y": 1408
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.14.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.15.position",
+        "value": {
+          "x": 832,
+          "y": 1460
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.15.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.16.position",
+        "value": {
+          "x": 884,
+          "y": 1460
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.16.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.17.position",
+        "value": {
+          "x": 936,
+          "y": 1460
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.17.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.18.position",
+        "value": {
+          "x": 832,
+          "y": 1512
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.18.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.19.position",
+        "value": {
+          "x": 884,
+          "y": 1512
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.19.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_CALADIUS_GRAV-TANK_E.models.0.position",
+        "value": {
+          "x": 540,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H.models.0.position",
+        "value": {
+          "x": 560,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.0.position",
+        "value": {
+          "x": 580,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.1.position",
+        "value": {
+          "x": 580,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.2.position",
+        "value": {
+          "x": 580,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_SHIELD_CAPTAIN_A.models.0.position",
+        "value": {
+          "x": 600,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_TELEMON_HEAVY_DREADNOUGHT_I.models.0.position",
+        "value": {
+          "x": 520,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_WITCHSEEKERS_C.models.0.position",
+        "value": {
+          "x": 540,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_WITCHSEEKERS_C.models.1.position",
+        "value": {
+          "x": 540,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_WITCHSEEKERS_C.models.2.position",
+        "value": {
+          "x": 540,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_WITCHSEEKERS_D.models.0.position",
+        "value": {
+          "x": 560,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_WITCHSEEKERS_D.models.1.position",
+        "value": {
+          "x": 560,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_WITCHSEEKERS_D.models.2.position",
+        "value": {
+          "x": 560,
+          "y": 570
+        }
+      },
+      {
+        "path": "units.U_WITCHSEEKERS_D.models.3.position",
+        "value": {
+          "x": 560,
+          "y": 570
+        }
+      }
+    ]
+  },
+  "steps": []
+}
