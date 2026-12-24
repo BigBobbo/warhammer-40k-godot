@@ -8,6 +8,7 @@
 // seed, so it is the same game; its final VP is checked against the row) and opens the frame-exact recording in the
 // replay viewer (R1's ReplayViewer) — until that viewer is in this build, the recording is downloaded for Replays ›
 // Open a recording file. "Play again live" (AI4's startWatch, when present) plays the same setup live on the board.
+import type { WatchSetup } from '../ui/watch.ts';
 import type { AiData } from '@w40k/ai/data';
 import { listPlanEntries, userPlansOf } from '@w40k/ai/plans/store';
 import type { PlanFiles } from '@w40k/ai/plans/store';
@@ -26,16 +27,8 @@ import type { SimConfig, SimGameResult, SimSummary } from './simulator-model.ts'
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** What "Watch game k" hands to the watch mode (AI4's WatchSetup shape). */
-export interface WatchSetup {
-  armies: { 1: string; 2: string };
-  dispositions: { 1: string; 2: string };
-  terrain: string;
-  deployment: string;
-  seed: number;
-  plans: { 1?: Dict; 2?: Dict };
-  label: string;
-}
+/** What "Play again live" hands to the watch mode: AI4's startWatch setup (ui/watch.ts). */
+export type { WatchSetup } from '../ui/watch.ts';
 
 export interface SimulatorOptions {
   host: HTMLElement;
@@ -46,7 +39,7 @@ export interface SimulatorOptions {
   armyText(name: string): Promise<string>;
   log(line: string): void;
   close(): void;
-  /** "Play again live": the board's AI-vs-AI watch mode (AI4's startWatch); absent until it is in this build. */
+  /** "Play again live": the board's AI-vs-AI watch mode (AI4's startWatch, ui/watch.ts). */
   watch?: (setup: WatchSetup) => Promise<void>;
   /** The replay viewer (R1's ReplayViewer over replaySource); absent until it is in this build (then: download). */
   openReplay?: (r: SimReplay) => Promise<void>;
@@ -152,7 +145,7 @@ export class SimulatorView {
     const data = this.#data();
     if (c.plan1 !== 'none') plans[1] = loadPlanFile(data, c.plan1);
     if (c.plan2 !== 'none') plans[2] = loadPlanFile(data, c.plan2);
-    return { armies: { 1: c.army1, 2: c.army2 }, dispositions: { 1: c.disposition1 || 'take_and_hold', 2: c.disposition2 || 'take_and_hold' }, terrain: c.layout_id, deployment: c.zone_id, seed: r.seed, plans, label: `Simulator game ${r.game} · seed ${r.seed}` };
+    return { armies: { 1: c.army1, 2: c.army2 }, dispositions: { 1: c.disposition1 || 'take_and_hold', 2: c.disposition2 || 'take_and_hold' }, terrain: c.layout_id, deployment: c.zone_id, mission: c.mission_id, seed: r.seed, plans, label: `Simulator game ${r.game} · seed ${r.seed}` };
   }
 
   // ── run ─────────────────────────────────────────────────────────────

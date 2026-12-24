@@ -22,6 +22,8 @@ import { browserPlanFiles } from '../plans/storage.ts';
 import { prepareEditorState } from '../plans/editor-model.ts';
 import { SimulatorView } from '../plans/simulator.ts';
 import { PlayScreen } from './play.ts';
+import { startWatch } from './watch.ts';
+import type { WatchSetup } from './watch.ts';
 import { PHASE_NAMES, parseGodotJson } from '@w40k/engine/state';
 import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
 import type { WhatIfHandoff } from '../core/handoff.ts';
@@ -522,6 +524,9 @@ export class App {
       },
       // "Watch game k" in R1's replay viewer (App.watchReplay, claude/w40k-r1-recordings e1ca5cd7d) once it is in this
       // build; Exit returns to this simulator with its results. Without it the recording is downloaded.
+      // "Play again live": the row's setup, seed and plans as a live AI-vs-AI watch game (AI4's startWatch); Exit
+      // returns to this simulator with its results.
+      watch: (setup) => this.playSimLive(setup),
       ...(this.replayViewer() !== null ? { openReplay: (r) => this.replayViewer()!(r as never, { onExit: () => this.backToSimulator() }) } : {}),
     });
   }
@@ -530,6 +535,18 @@ export class App {
   private replayViewer(): ((r: unknown, o: { onExit?: () => void }) => Promise<void>) | null {
     const f = (this as unknown as { watchReplay?: (r: unknown, o: { onExit?: () => void }) => Promise<void> }).watchReplay;
     return typeof f === 'function' ? f.bind(this) : null;
+  }
+
+  /** PlanSimulatorUI "Watch": the game again, live on the board (the same armies, layout, seed and plans). */
+  private async playSimLive(setup: WatchSetup): Promise<void> {
+    const tables = await this.getTables();
+    this.play?.close();
+    const w = await startWatch({ ...this.deps(), exit: () => {
+      this.play = null;
+      this.backToSimulator();
+    } }, tables, setup);
+    this.play = w.play;
+    if (w.problems.length) this.log(`PlanSimulator: live game army problems: ${w.problems.join('; ')}`);
   }
 
   private backToSimulator(): void {

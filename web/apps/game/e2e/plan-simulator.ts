@@ -7,6 +7,8 @@
 //   3 Download results: the {summary, games} file
 //   4 "Watch game 2": the seed re-run with recording on gives the frame-exact recording (downloaded until R1's replay
 //     viewer is in this build); its final VP equals the row's
+//   4b "Play again live": the same setup, seed and plans as a live AI-vs-AI watch game (AI4's startWatch); leaving it
+//     returns to the simulator with its results
 //   5 Cancel run keeps the games already played (one worker, 3 games, cancelled after the first)
 //   6 phone (iPhone 13): the form and a 1-game run's row and summary
 // Screenshots: web/test-results/game-plans/sim-*.png.
@@ -34,6 +36,7 @@ const GAME_TIMEOUT = Number(process.env.SIM_GAME_TIMEOUT_MS ?? 600000);
 const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
 const outDir = join(web, '.build', 'game-e2e-plans');
 const configFile = join(app, 'vite.config.mjs');
+process.env.VITE_W40K_TEST_HOOK = '1'; // window.__game is installed only in dev or with this flag (AI4 be38c4e7b)
 if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
 const srv = await preview({ configFile, logLevel: 'warn', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
 const base = srv.resolvedUrls.local[0].replace(/\/$/, '') + (srv.resolvedUrls.local[0].endsWith('/game/') ? '' : '/game');
@@ -123,6 +126,23 @@ try {
   check(/^Game 2 recorded \(\d+ steps\) and downloaded: open it from Replays › Open a recording file\.$/.test(String(await d.locator('#sim-progress').textContent())), `status: ${await d.locator('#sim-progress').textContent()}`);
   const lines = await appLines(d);
   check(lines.some((l) => /PlanSimulator: Run finished: P1 \d - \d P2/.test(l)), 'the run is logged (PlanSimulator: Run finished …)');
+
+  // "Play again live": game 2's setup, seed and plans as a live AI-vs-AI watch game on the board (AI4's startWatch)
+  await d.click('button[data-live="2"]');
+  await d.waitForSelector('#watch-controls', { timeout: 30_000 });
+  const live = await d.evaluate(() => { const c = (window as any).__game.app.play?.cfg; return { mode: c?.mode, seed: c?.seed, p1: c?.plans?.[1]?.name ?? null, p2: c?.plans?.[2]?.name ?? null, label: c?.label }; });
+  check(live.mode === 'watch' && live.seed === 1001 && live.p1 === null && live.p2 === 'Orks — Da Free-Grab Grip' && live.label === 'Simulator game 2 · seed 1001', `Play again live starts game 2's setup as a watch game (${JSON.stringify(live)})`);
+  const planned = d.locator('.uk-log-entry', { hasText: "chose plan 'Orks — Da Free-Grab Grip'" }).first();
+  const deployedLive = await planned.waitFor({ timeout: 90_000 }).then(() => true, () => false);
+  check(deployedLive && (await d.locator('#btn-watch-pause').isVisible()), 'the live game plays: P2 deploys from the Grip plan (game log), the watch controls are on the topbar');
+  const seatPlans = await d.evaluate(() => Object.fromEntries([...((window as any).__game.app.play?.ais ?? new Map()).entries()].map(([seat, a]: [number, any]) => [seat, a.status?.plan ?? '?'])));
+  check(seatPlans[1] === '' && seatPlans[2] === 'Orks — Da Free-Grab Grip', `the live seats play the run's plans: P1 none, P2 the Grip (${JSON.stringify(seatPlans)})`);
+  await planned.scrollIntoViewIfNeeded().catch(() => undefined);
+  await d.screenshot({ path: join(out, 'sim-desktop-4-play-again-live.png') });
+  await d.click('#btn-menu');
+  await d.waitForSelector('#simulator #sim-results tbody tr', { timeout: 15_000 }).catch(() => undefined);
+  const backRows = await d.locator('#sim-results tbody tr').count();
+  check(backRows === 2 && (await d.evaluate(() => (window as any).__game.app.play)) === null, `leaving the live game returns to the simulator with its results (${backRows} rows)`);
 
   // Cancel run: one worker, 3 games, cancelled while the first plays
   await d.evaluate(() => { ((window as any).__game.app.simulator.o as { workers?: number }).workers = 1; });
