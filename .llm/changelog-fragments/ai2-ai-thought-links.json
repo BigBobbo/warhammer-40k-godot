@@ -1,0 +1,7 @@
+{
+  "summary": "Game log: the AI's thinking, linked to the board",
+  "changes": [
+    "Against the AI, the game log now shows the AI's reasoning for each decision. A 'Thinking' card lists the options it considered.",
+    "Hover a highlighted Thinking card, or tap it on a phone, to see that decision on the board: the unit is ringed, a green arrow points at the option it chose, and red dashed arrows point at the ones it rejected, each with its score. Click to keep it shown, click again to clear it."
+  ]
+}
