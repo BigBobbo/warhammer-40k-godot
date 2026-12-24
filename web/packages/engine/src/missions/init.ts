@@ -99,7 +99,7 @@ export const GODOT_BOOT_LAYOUT = 'take_and_hold_mirror_1';
  * (GameState._ready: initialize_default_state("hammer_anvil"); TerrainManager._ready loaded DEFAULT_LAYOUT), with no game_config, so
  * initialize_mission("take_and_hold") and, at 11e, initialize_dispositions_11e(take_and_hold,
  * take_and_hold) (Battlefield Dominance for both players). Returns get_state_for_save()'s 27 keys.
- * Oracle: 40k/tools/parity/export_boot_mission_goldens.gd -> test/fixtures/godot-boot-mission-goldens.json.
+ * Oracle: 40k/tools/parity/export_boot_manager_goldens.gd -> test/fixtures/godot-boot-manager-goldens.json.
  */
 export function godotBootMissionDump(ctx: EngineContext): Dict {
   const zones = (ctx.data as { deploymentZones?: DeploymentZones }).deploymentZones;
