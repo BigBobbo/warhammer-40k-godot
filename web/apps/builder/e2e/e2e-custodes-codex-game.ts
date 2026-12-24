@@ -448,6 +448,7 @@ async function gameHalf(): Promise<void> {
     let lastBeat = Date.now();
     let phaseH0 = 0;
     let logged = 0;
+    let opponentDeciding = 0; // online: times a seat's board was blocked by the MA-42 "Waiting for opponent's ... decision" layer
     const actLog: string[] = [];
     let stuck = 0;
     let lastPhaseKey = '';
@@ -506,6 +507,16 @@ async function gameHalf(): Promise<void> {
           continue;
         }
         page = (await turnMine(guestPage)) ? guestPage : hostPage;
+        // MA-42 (Y1 f5c2ea53e; Main.show_reactive_stratagem_waiting): while the room waits on the other seat's reactive
+        // decision, this seat's board is under "Waiting for opponent's <name> decision..." and takes no input. Give it a
+        // moment to clear; if it stays, the other device owes the decision, so act there.
+        const blocked = page.locator('#opponent-deciding');
+        if ((await blocked.count()) && !(await blocked.waitFor({ state: 'detached', timeout: 1500 }).then(() => true, () => false))) {
+          const kind = await blocked.getAttribute('data-kind').catch(() => '');
+          opponentDeciding++;
+          say(`  [online] ${page === hostPage ? 'host' : 'phone'} board waits for the opponent's ${kind ?? '?'} decision -> acting on the ${page === hostPage ? 'phone' : 'host'}`);
+          page = page === hostPage ? guestPage : hostPage;
+        }
         await showControls(page);
       }
       const ho = page.locator('#handoff button[data-act="handoff"]').first();
@@ -588,7 +599,9 @@ async function gameHalf(): Promise<void> {
             window: JSON.stringify(st.phase_state?.base?._window_pending ?? {}).slice(0, 400),
             followup: JSON.stringify(st.phase_state?.base?._window_followup ?? st.phase_state?.base?._window_followup_pending ?? null).slice(0, 300),
             // what the engine says about a Beacon pick for the seat to move (a room secondary_interaction left open)
-            beaconValidate: Object.keys(st.units).filter((u) => Number(st.units[u].owner) === Number(st.meta.active_player)).slice(0, 2).map((u) => { try { return `${u}: ${JSON.stringify(ui.session.validate({ type: 'RESOLVE_BEACON_UNIT', player: Number(st.meta.active_player), unit_id: u })).slice(0, 200)}`; } catch (e) { return `${u}: threw ${String(e).slice(0, 120)}`; } }),
+            // (Command phase only: RESOLVE_BEACON_UNIT is a Command-phase action, and in any other phase the engine's
+            // "not ported for this phase" answer reads like an engine bug — Y3)
+            beaconValidate: Number(st.meta.phase) !== 6 ? [] : Object.keys(st.units).filter((u) => Number(st.units[u].owner) === Number(st.meta.active_player)).slice(0, 2).map((u) => { try { return `${u}: ${JSON.stringify(ui.session.validate({ type: 'RESOLVE_BEACON_UNIT', player: Number(st.meta.active_player), unit_id: u })).slice(0, 200)}`; } catch (e) { return `${u}: threw ${String(e).slice(0, 120)}`; } }),
           };
         });
         say(`STUCK dump: ${JSON.stringify(dump, null, 1).slice(0, 5000)}`);
@@ -928,6 +941,7 @@ async function gameHalf(): Promise<void> {
     check(s.round > ROUNDS || s.over, `[game] battle rounds 1-${ROUNDS} played (now ${s.turn})`);
     await shot('9-end');
     if (ONLINE) {
+      note(`online: a seat's board waited on the opponent's reactive decision (MA-42 #opponent-deciding) ${opponentDeciding} time(s); the driver acted on the deciding device`);
       await syncStep('end', true);
       await hostPage.screenshot({ path: join(SHOT_DIR, 'game-over-host.png') });
       await guestPage.screenshot({ path: join(SHOT_DIR, 'game-over-phone.png') });
