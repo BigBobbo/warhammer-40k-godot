@@ -11,7 +11,7 @@ type Dict = { [key: string]: unknown };
 
 export const REPLAY_FORMAT = 'w40k-web-replay';
 export const REPLAY_VERSION = 1;
-/** Godot ReplayManager.FILTERED_ACTIONS (not replay steps), as R1's core/replay.ts. */
+/** Godot ReplayManager.FILTERED_ACTIONS (not replay steps): R1's core/replay.ts constant, imported from there once it is in this build. */
 export const FILTERED_ACTIONS: readonly string[] = ['STAGE_MODEL_MOVE', 'UNDO_MODEL_MOVE', 'RESET_UNIT_MOVE', 'SELECT_UNIT', 'DESELECT_UNIT'];
 
 export interface RecordedEntry {
@@ -20,6 +20,8 @@ export interface RecordedEntry {
   action: Dict;
   by: number;
   batches: WireBatch[];
+  /** The result's log_text, when the engine gave one (the replay viewer's event panel prefers it). */
+  logText?: string;
 }
 
 export interface SimReplay {
@@ -85,7 +87,9 @@ export class SimRecorder implements RecordSink {
       this.untracked.push({ seq, type: String(action.type), paths: untracked.map((c) => c.path) });
     }
     const a = wire(r.action ?? action) as Dict;
-    this.entries.push({ kind: 'result', seq, action: a, by: Number(a.player ?? (state.meta as Dict | undefined)?.active_player ?? 0), batches });
+    // by: the seat that took the action; 0 for an engine / system action with no player (as the Room records it)
+    const logText = (r.result as Dict | undefined)?.log_text;
+    this.entries.push({ kind: 'result', seq, action: a, by: Number(a.player ?? 0), batches, ...(logText ? { logText: String(logText) } : {}) });
     if (!FILTERED_ACTIONS.includes(String(a.type))) this.#steps++;
   }
 

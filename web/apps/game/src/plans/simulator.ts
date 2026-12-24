@@ -275,6 +275,12 @@ export class SimulatorView {
     this.render();
   }
 
+  /** Show this simulator (its form, rows and summary) in a new screen element, e.g. back from the replay viewer. */
+  reattach(host: HTMLElement): void {
+    this.o.host = host;
+    this.render();
+  }
+
   /** Close the workers (leaving the screen mid-run). */
   async dispose(): Promise<void> {
     this.cancelRequested = true;

@@ -378,7 +378,23 @@ export class App {
         this.simulator = null;
         this.menu();
       },
+      // "Watch game k" in R1's replay viewer (App.watchReplay, claude/w40k-r1-recordings e1ca5cd7d) once it is in this
+      // build; Exit returns to this simulator with its results. Without it the recording is downloaded.
+      ...(this.replayViewer() !== null ? { openReplay: (r) => this.replayViewer()!(r as never, { onExit: () => this.backToSimulator() }) } : {}),
     });
+  }
+
+  /** R1's App.watchReplay when this build has it. */
+  private replayViewer(): ((r: unknown, o: { onExit?: () => void }) => Promise<void>) | null {
+    const f = (this as unknown as { watchReplay?: (r: unknown, o: { onExit?: () => void }) => Promise<void> }).watchReplay;
+    return typeof f === 'function' ? f.bind(this) : null;
+  }
+
+  private backToSimulator(): void {
+    const sim = this.simulator;
+    if (sim === null) return this.menu();
+    this.screen('simulator', '');
+    sim.reattach(document.getElementById('simulator') as HTMLElement);
   }
 
   // ── Plan Editor (MainMenu PM-4: its own army and zone pickers) ───────
