@@ -30,6 +30,7 @@ import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
 import type { BoardRotation } from './rotate.ts';
 import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
+import type { PlannerHooks, PlannerPointerEvent } from './planner-session.ts';
 import { BoardKeys } from './key-bindings.ts';
 import type { BoardLayer, BoardTheme } from './svg.ts';
 import { baseView, boardView, borderColor, stagedPositions } from './view.ts';
@@ -328,6 +329,8 @@ export class BoardUI {
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
   /** Per-model deployment (DeploymentController temp_positions): the placed unit's draft, until Confirm Deploy. */
   #draft: DD.DeployDraft | null = null;
+  /** The unit being placed and the phase it was placed in (a placement ends with its phase; Y1 g70 seq 103). */
+  #placingSeen: { unit: string; phase: number } | null = null;
   #draftStep: { step: DD.DeployStep; verdict: DD.StepVerdict | null } | null = null;
   /** A placed model of the draft picked up to move (DeploymentController repositioning_model / reposition_model_index). */
   #lift: { index: number; rot: number } | null = null;
@@ -415,6 +418,8 @@ export class BoardUI {
   /** Main._show_unit_context_menu (row 68): the unit the open right-click menu is for ('' when closed). */
   contextMenuUnit = '';
   #cmEl: HTMLElement | null = null;
+  /** C1's planner hooks: the pointer id of a gesture the host's tool took on 'down' (its moves and up go to the host). */
+  #hostGesture: number | null = null;
   /** Row 75: the key bindings every board key goes through (Godot's defaults + BoardUIOptions.bindings). */
   #keys = new BoardKeys();
   /** Row 68: the open Change Color popup / Change Label dialog (UnitColorPickerPopup / Main._show_unit_label_dialog). */
@@ -1109,8 +1114,86 @@ export class BoardUI {
     this.#frot = null;
     if (spec) this.selected = spec.unitId;
     this.placing = '';
+    this.#draft = null;
+    this.#draftStep = null;
+    this.#lift = null;
+    // a reserves set-up ('reinforcement': ui-kit's Rapid Ingress card) runs the per-model arrival draft, as Godot's
+    // Main._begin_rapid_ingress_placement -> DeploymentController reinforcement mode; each draft goes to the host
+    // (onDraft), whose Confirm sends spec.action(draft)
+    // a disembark (DisembarkController) is set up the same way: one model per click
+    if ((spec?.kind === 'reinforcement' && DD.ARRIVAL_PER_MODEL) || spec?.kind === 'disembark') this.placing = spec.unitId;
     this.render();
     this.opts.onDraft?.(spec ? {} : null);
+  }
+
+  /**
+   * A placement (deployment, a reserves arrival) ends with the phase it was started in: Godot's DeploymentController /
+   * reinforcement mode is torn down at the phase change, so a half-placed arrival left in Movement must not carry into
+   * Charge, where select() would refuse every other unit ("Undo the placed models before switching units").
+   */
+  #endStalePlacement(): void {
+    if (!this.placing) {
+      this.#placingSeen = null;
+      return;
+    }
+    const phase = this.session.phase;
+    const seen = this.#placingSeen;
+    if (seen && seen.unit === this.placing && seen.phase !== phase) {
+      console.info(`[board] placement of ${this.placing} ended with phase ${seen.phase} (now ${phase})`);
+      this.placing = '';
+      this.#placeAt = null;
+      this.#draft = null;
+      this.#draftStep = null;
+      this.#lift = null;
+      this.#placingSeen = null;
+      if (this.error === 'Undo the placed models before switching units') this.error = '';
+      return;
+    }
+    this.#placingSeen = { unit: this.placing, phase };
+  }
+
+  /** The host's 'reinforcement' / 'disembark' move, set up model by model through the board's per-model draft. */
+  #hostArrival(): boolean {
+    const m = this.#move;
+    return !!m && (m.spec.kind === 'reinforcement' || m.spec.kind === 'disembark') && this.placing === m.spec.unitId && this.deployDraft !== null;
+  }
+
+  /** The host spec's own verdict on the whole draft (the engine's CONFIRM_DISEMBARK / reserves check). */
+  #hostVerdictHtml(): string {
+    const m = this.#move;
+    if (!m) return '';
+    const v = m.spec.validate(m.draft);
+    return `<span id="deploy-host-verdict" data-valid="${v.valid}" class="${v.valid ? 'hint' : 'bad'}">${v.valid ? 'legal' : esc(v.errors[0] ?? 'not legal')}</span>`;
+  }
+
+  /** The unit being placed is the host's disembark. */
+  #hostDisembark(): boolean {
+    const m = this.#move;
+    return !!m && m.spec.kind === 'disembark' && this.placing === m.spec.unitId;
+  }
+
+  /** The arrival draft as the host's BoardDraft (model index -> {x, y}); hands it over when it changed. */
+  #syncHostArrival(): void {
+    const m = this.#move;
+    const d = this.deployDraft;
+    if (!m || !d || !this.#hostArrival()) return;
+    const out: BoardDraft = {};
+    if (d.disembark) {
+      // CONFIRM_DISEMBARK payload.positions by model index (ui-kit's disembark BoardMove)
+      d.slots.forEach((sl, i) => {
+        const q = d.positions[i];
+        if (q) out[String(sl.modelIdx)] = { x: q.x, y: q.y };
+      });
+    } else {
+      const a = DD.draftAction(d, this.state);
+      ((a.model_positions ?? []) as Array<{ x: number; y: number } | null>).forEach((q, i) => {
+        if (q) out[String(i)] = { x: q.x, y: q.y };
+      });
+    }
+    if (JSON.stringify(out) === JSON.stringify(m.draft)) return;
+    m.draft = out;
+    m.live = null;
+    this.opts.onDraft?.({ ...out });
   }
 
   /**
@@ -1301,7 +1384,8 @@ export class BoardUI {
     const arriving = this.placingReinforcement();
     if (arriving && !DD.ARRIVAL_PER_MODEL) return null;
     // a placement started elsewhere than startPlacing ("Deploy as 10", a host setting placing): a fresh draft
-    if (!this.#draft || this.#draft.unitId !== this.placing || !!this.#draft.arrival !== arriving) {
+    const disembarking = this.#hostDisembark();
+    if (!this.#draft || this.#draft.unitId !== this.placing || !!this.#draft.arrival !== (arriving && !disembarking) || !!this.#draft.disembark !== disembarking) {
       this.#draft = this.#freshDraft();
       this.#draftStep = null;
       this.#lift = null;
@@ -1311,6 +1395,7 @@ export class BoardUI {
 
   /** begin_deploy / Main._place_reinforcement_unit: the empty draft for the unit being placed. */
   #freshDraft(): DD.DeployDraft {
+    if (this.#hostDisembark()) return DD.newDisembarkDraft(this.state, this.placing, this.#move?.spec.maxInches ?? 3);
     return this.placingReinforcement() ? DD.newArrivalDraft(this.state, this.placing, this.#placementTypeFor()) : DD.newDeployDraft(this.state, this.placing);
   }
 
@@ -1387,6 +1472,8 @@ export class BoardUI {
     const d = this.deployDraft;
     if (!d) return { valid: false, reason: 'no per-model placement in progress', failedAt: -1 };
     if (DD.placedCount(d) < d.positions.length) return { valid: false, reason: 'place every model first', failedAt: -1 };
+    // the host's reserves set-up: its prompt's Confirm sends spec.action(draft), not the board
+    if (this.#hostArrival()) return { valid: false, reason: 'confirm the set-up in the prompt', failedAt: -1 };
     const st = DD.coherencyStatus(this.state, d);
     if (!DD.draftCoherent(st)) {
       // DeploymentController.confirm: nothing is sent; _show_toast(_coherency_failure_message(), RED) -> ToastManager.show_error
@@ -1419,7 +1506,8 @@ export class BoardUI {
   #deployingHtml(): string {
     const mode = this.deployMode;
     const modes = DD.DEPLOY_MODES.map((m) => `<button data-ui="deploy-mode" data-mode="${m.mode}" aria-pressed="${m.mode === mode}"${m.mode === mode ? ' class="on" style="background:#ffd400;color:#000"' : ''}>${esc(m.label)}</button>`).join(' ');
-    const head = `<div id="deploy-formation">Deploy Formation: ${modes}</div>`;
+    // a disembark places one model per click (DisembarkController has no formations)
+    const head = this.#hostDisembark() ? '' : `<div id="deploy-formation">Deploy Formation: ${modes}</div>`;
     const d = this.deployDraft;
     if (!d) return `${head}<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>`;
     const placed = DD.placedCount(d);
@@ -1431,7 +1519,7 @@ export class BoardUI {
       turn,
       placed > 0 ? '<button data-ui="deploy-undo" id="deploy-undo" title="Undo the last model (Ctrl+Z)">Undo</button>' : '',
       placed > 0 ? '<button data-ui="deploy-reset" id="deploy-reset">Reset</button>' : '',
-      placed === total ? '<button data-ui="deploy-confirm" id="deploy-confirm">Confirm Deploy</button>' : '',
+      placed === total ? (this.#hostArrival() ? `<span class="hint" id="deploy-confirm-host">every model is down — confirm in the prompt</span> ${this.#hostVerdictHtml()}` : '<button data-ui="deploy-confirm" id="deploy-confirm">Confirm Deploy</button>') : '',
       '<button data-ui="cancel-place">Cancel</button>',
     ].filter(Boolean).join(' ');
     // ModelTypePickerPanel: one button per model type with its placed / total count, the picked one highlighted
@@ -1554,7 +1642,8 @@ export class BoardUI {
 
   /** _placement_exclusion_bubbles for the draft (by the placed model's base), or null when no clamp applies. */
   #clampBubbles(d: DD.DeployDraft): ((baseMm: number) => DD.Bubble[]) | null {
-    if (!this.placementClamp) return null;
+    // a disembark has no stand-off to hold the ghost on (the Infiltrators bubble is a deployment rule)
+    if (!this.placementClamp || d.disembark) return null;
     const edition = Number(this.session.ctx?.edition ?? 11);
     if (d.arrival) return (mm) => reinforcementExclusionBubbles(this.state as never, d.unitId, mm).map((b) => ({ center: { x: b.center.x, y: b.center.y }, radius_px: b.radius_px }));
     if (this.#hasInfiltrators(d.unitId)) {
@@ -1591,11 +1680,14 @@ export class BoardUI {
     const owner = Number(this.state.units?.[d.unitId]?.owner ?? 1);
     g.setAttribute('data-lifted', this.#lift ? String(this.#lift.index) : '');
     g.setAttribute('data-arrival', String(!!d.arrival));
+    g.setAttribute('data-disembark', String(!!d.disembark));
     // a reserves arrival: the no-go discs (DeploymentController._placement_exclusion_bubbles), as the formation ghost shows them
     const discs = d.arrival ? reinforcementExclusionBubbles(this.state as never, d.unitId).map((b) => `<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`).join('') : '';
     const tether = this.#clampOrigin && ds?.step.positions[0] ? DD.clampTetherSvg(ds.step.positions[0], this.#clampOrigin, this.#clampLabel(d)) : '';
     g.setAttribute('data-held', String(!!this.#clampOrigin));
-    g.innerHTML = discs + tether + DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
+    // a disembark: DisembarkController._draw_range_indicator (the hull + the set-up range), under the models
+    const range = d.disembark ? disembarkRangeSvg(disembarkRangePoints(this.state, d.unitId, d.disembark.range), d.disembark.transportId) : '';
+    g.innerHTML = range + discs + tether + DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
     this.#drawRoot(svg).appendChild(g);
   }
 
@@ -2746,6 +2838,12 @@ export class BoardUI {
       if (prev !== F.actingUnit(this.state, unitId) && F.pendingUnconfirmedMove(this.state, prev)) this.#step(() => this.#autoConfirm([prev]));
     }
     if (unitId && unitId !== this.selected) this.routeStepUnit(unitId);
+    // the calc planner owns the selection: a select is a tap on the host (PlannerHooks.tapUnit), unless already its pick
+    const pl = this.#planner();
+    if (pl?.hooks.tapUnit && pl.hooks.selected && unitId && pl.hooks.selected() !== pl.tokenOf(unitId)) {
+      pl.hooks.tapUnit(pl.tokenOf(unitId));
+      pl.refresh();
+    }
     const changed = unitId !== this.selected;
     if (changed) {
       this.chosen.clear();
@@ -4236,6 +4334,7 @@ export class BoardUI {
 
   #pointerDown(e: PointerEvent): void {
     this.#resetTokenHover();
+    if (this.#plannerPointer('down', e)) return;
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
@@ -4361,7 +4460,7 @@ export class BoardUI {
       }
     }
     // a placed move (disembark / reserves set-up): grabbing a placed ghost model drags that model alone (gap 7)
-    if (this.#move && placedKind(this.#move.spec.kind) && e.button !== 2) {
+    if (this.#move && placedKind(this.#move.spec.kind) && !this.#hostArrival() && e.button !== 2) {
       const k = this.#placedDraftKeyAt(p);
       if (k !== '') {
         const q = this.#move.draft[k]!;
@@ -4392,7 +4491,8 @@ export class BoardUI {
       }
       // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
       // (and, zoomed in, the camera in both directions)
-      if ((this.#maxPan > 0 || this.#zoom > 1) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      // (the calc planner: a desktop left-drag on empty board pans too, as the calc's own board does)
+      if ((this.#maxPan > 0 || this.#zoom > 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -4426,8 +4526,11 @@ export class BoardUI {
     // a pile-in / consolidate move (PileInDialog / ConsolidateDialog, the board's own draft): FightController drags the ONE
     // model pressed (_start_model_drag_pile_in -> _model_id_at_pos); Shift-drag moves the whole unit (web-only extra,
     // .llm/web-deviations.md). Elsewhere a plain drag moves the unit and Shift-drag one model.
+    // the calc's models mode (PlannerHooks.modelsOf): a drag on one of the named unit's bases moves that base alone
+    const pl = this.#planner();
+    const modelsMode = !!mg && !!pl?.hooks.modelsOf && pl.hooks.modelsOf() === pl.tokenOf(acting);
     const perModel = kind === 'draft' && this.#fightMove() && !!mg;
-    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft' || kind === 'charge') ? new Set(this.group) : perModel ? (e.shiftKey ? null : new Set([key])) : e.shiftKey && mg ? new Set([key]) : null;
+    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft' || kind === 'charge') ? new Set(this.group) : perModel ? (e.shiftKey ? null : new Set([key])) : (e.shiftKey || modelsMode) && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     if (kind === 'draft' && this.#fightMove() && mg) this.#fightLast = fightDraftKeyOf(this.state, acting, clicked, mg.getAttribute('data-model') ?? '') || this.#fightLast;
     this.#dragTurn.clear();
@@ -4713,6 +4816,58 @@ export class BoardUI {
     console.info(`[board] context menu for ${unitId} (${ids.length} embarked)`);
   }
 
+  /** The calc planner behind a PlannerSession (its hooks + token ids), or null for an engine session. */
+  #planner(): { hooks: PlannerHooks; tokenOf(id: string): string; unitIdOf(tk: string): string; refresh(): void } | null {
+    const s = this.session as unknown as { hooks?: PlannerHooks; tokenOf?: (id: string) => string; unitIdOf?: (tk: string) => string; refresh?: () => void };
+    return this.session.free && s.hooks && typeof s.tokenOf === 'function' && typeof s.unitIdOf === 'function' && typeof s.refresh === 'function' ? (s as never) : null;
+  }
+
+  /** PlannerHooks.pointer's event: board inches and the unit / model under the pointer. */
+  #plannerEvent(phase: PlannerPointerEvent['phase'], e: PointerEvent, p: { x: number; y: number }): PlannerPointerEvent {
+    const pl = this.#planner()!;
+    const t = e.target as Element;
+    const uid = (t.closest?.('g.unit') as Element | null)?.getAttribute('data-unit') ?? '';
+    const mg = t.closest?.('g.model') as Element | null;
+    const ev: PlannerPointerEvent = { phase, x: p.x / 40, y: p.y / 40, target: t };
+    if (uid) {
+      ev.unitTk = pl.tokenOf(uid);
+      const mid = mg?.getAttribute('data-model') ?? '';
+      const i = ((this.state.units?.[uid]?.models ?? []) as Dict[]).findIndex((m) => String(m.id) === mid);
+      if (i >= 0) ev.modelIndex = i;
+    }
+    return ev;
+  }
+
+  /** The host tool's gesture (PlannerHooks.pointer): true when the host took the event. */
+  #plannerPointer(phase: PlannerPointerEvent['phase'], e: PointerEvent): boolean {
+    const pl = this.#planner();
+    if (!pl?.hooks.pointer) return false;
+    const p = this.#point(e);
+    if (!p) return false;
+    if (this.#hostGesture !== null && this.#hostGesture === e.pointerId) {
+      pl.hooks.pointer(this.#plannerEvent(phase, e, p));
+      if (phase === 'up') this.#hostGesture = null;
+      e.preventDefault();
+      return true;
+    }
+    if (!pl.hooks.pointer(this.#plannerEvent(phase, e, p))) return false;
+    if (phase === 'down') {
+      this.#hostGesture = e.pointerId;
+      this.opts.board.setPointerCapture?.(e.pointerId);
+      this.#down = null;
+    }
+    e.preventDefault();
+    return true;
+  }
+
+  /** The host's selection / target (PlannerHooks.selected / target) as the board's. */
+  #syncPlannerSelection(): void {
+    const pl = this.#planner();
+    if (!pl?.hooks.tapUnit || !pl.hooks.selected) return;
+    const sel = pl.hooks.selected();
+    this.selected = sel ? pl.unitIdOf(sel) : '';
+  }
+
   /** Row 75: rebind the board's keys (KeybindingManager.set_binding; Godot's defaults for actions not given). */
   setBindings(bindings: readonly HotkeyBinding[]): void {
     this.#keys = new BoardKeys(bindings);
@@ -4946,6 +5101,7 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    if (this.#plannerPointer('move', e)) return;
     this.#tokenHoverMove(e);
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
@@ -5017,7 +5173,7 @@ export class BoardUI {
       return;
     }
     const d = this.#drag;
-    if (!d && this.#move && placedKind(this.#move.spec.kind)) {
+    if (!d && this.#move && placedKind(this.#move.spec.kind) && !this.#hostArrival()) {
       const p = this.#point(e);
       if (!p) return;
       const gg = this.#ghostGrab;
@@ -5114,6 +5270,7 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    if (this.#plannerPointer('up', e)) return;
     this.#endHold();
     delete this.opts.board.dataset.held;
     if (this.#rrot) {
@@ -5184,7 +5341,7 @@ export class BoardUI {
       if (d.moved && p) this.draftMove(Math.round((p.x - d.x0) * 100) / 100, Math.round((p.y - d.y0) * 100) / 100, d.only);
       return;
     }
-    if (placedKind(this.#move?.spec.kind) && p && !d) {
+    if (placedKind(this.#move?.spec.kind) && p && !d && !this.#hostArrival()) {
       this.draftPlace(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
     }
@@ -5229,6 +5386,15 @@ export class BoardUI {
       this.selected = '';
       this.last = null;
       this.chosen.clear();
+      this.render();
+      return;
+    }
+    // the calc planner: a tap goes to the host (PlannerHooks.tapUnit; both taps of a double-tap), whose selection the board shows
+    const pl = this.#planner();
+    if (pl?.hooks.tapUnit) {
+      pl.hooks.tapUnit(pl.tokenOf(down.unitId));
+      pl.refresh();
+      this.#syncPlannerSelection();
       this.render();
       return;
     }
@@ -5397,6 +5563,7 @@ export class BoardUI {
       }
     }
     else if (ui === 'place') this.startPlacing(String(t.dataset.unit), t.dataset.placement ?? '');
+    else if (ui === 'cancel-place' && this.#hostArrival()) this.cancelMove();
     else if (ui === 'cancel-place') {
       this.placing = '';
       this.#placeAt = null;
@@ -5520,6 +5687,9 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    this.#syncPlannerSelection();
+    this.#endStalePlacement();
+    this.#syncHostArrival();
     // _hover_forecast_still_valid: a new state (a shot assigned, the saves, the next shooter) re-checks the card
     if (this.#hfEl) this.#showForecast();
     // an action landed since the card was drawn: Main._on_action_for_ai_suggestion_card re-asks once the board settles
@@ -5548,7 +5718,8 @@ export class BoardUI {
     if (this.rosterStripOn) this.#rosterStrip();
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
-    board.innerHTML = rotateBoardMarkup(renderBoardSvg(this.state, { unitVisuals: true, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() }), this.#rot);
+    const plr = this.#planner();
+    board.innerHTML = rotateBoardMarkup(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() }), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -5579,7 +5750,7 @@ export class BoardUI {
     this.#toolOverlays(true);
     if (this.deployDraft) this.#draftOverlay();
     else if (this.placing && this.#placeAt) this.#placementGhost();
-    if (this.#move) this.#draftGhost();
+    if (this.#move && !this.#hostArrival()) this.#draftGhost();
     // a staged charge whose unit can no longer make its charge move (made, skipped, phase over) is dropped
     if (this.#chargeStage && !this.#unitActions(this.#chargeStage.unitId).some((a) => a.type === 'APPLY_CHARGE_MOVE') && !this.#hiFor(this.#chargeStage.unitId)) this.#chargeStage = null;
     this.#chargeStageGhost();
@@ -6571,6 +6742,10 @@ export class BoardUI {
     if (this.opts.windowTaps !== false) for (const h of this.windowTapTargets()) this.#unitGroup(svg, h)?.classList.add('window-target');
     for (const id of this.windowObjectiveTargets()) svg.querySelector(`circle.objective[data-objective="${CSS.escape(id)}"]`)?.classList.add('window-target');
     for (const c of this.chosen) this.#unitGroup(svg, c)?.classList.add('chosen');
+    // the calc planner's target (PlannerHooks.target, sel2)
+    const plt = this.#planner();
+    const tg = plt?.hooks.target?.() ?? null;
+    if (plt && tg) this.#unitGroup(svg, plt.unitIdOf(tg))?.classList.add('chosen');
     const fight = this.activeFight();
     if (fight?.target) this.#unitGroup(svg, fight.target)?.classList.add('chosen');
   }
@@ -7635,6 +7810,9 @@ export class BoardUI {
         && !selActs.some((a) => a.type === 'SELECT_SHOOTER') && selActs.some((a) => INSTEAD_OF_SHOOTING.has(String(a.type)));
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
+        // Z4 W2: while a stratagem window waits (SALVUS at unit_selected_to_shoot, …) Godot's StratagemDialog is modal:
+        // the targets / weapons stand down (greyed, inert) until it is answered
+        out.push(`<div id="shoot-controls"${w ? ' inert data-window="true" aria-disabled="true" style="opacity:0.45"' : ''}>`);
         // the quick-assign buttons (P3-113 / B5): "All → <name>  [range T Sv Inv (models)]  ~dmg"; a picked weapon aims only it
         const qa = this.#quickAssign(this.selected, targets);
         const pick = this.selectedWeapon && this.#weaponFor === this.selected ? this.selectedWeapon : '';
@@ -7655,6 +7833,7 @@ export class BoardUI {
           out.push(`<div id="target-basket"><b>CURRENT TARGETS</b><ul id="assignments">${rows.map((r) => `<li data-weapon="${esc(r.weaponId)}" data-target="${esc(r.targetId)}" style="color:${r.color}">${esc(r.text)}</li>`).join('')}</ul></div>`);
         }
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
+        out.push('</div>');
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: the step line (ChargeController charge_info_label, gap sweep row 36)
@@ -7797,6 +7976,12 @@ export class BoardUI {
     const ri = F.rapidIngressPending(st);
     if (ri && (!s.seat || s.seat === ri.player)) {
       out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
+    }
+
+    // a disembark (the host's 'disembark' board move): DisembarkController's placement, one model per click
+    if (this.#hostDisembark() && this.deployDraft) {
+      const dm = this.deployDraft.disembark;
+      out.push(`<div id="disembark-place" data-unit="${esc(this.placing)}"><b>Disembark</b>: ${esc(this.#name(this.placing))} — set the models up one at a time, wholly within ${dm ? dm.range.toFixed(0) : 3}" of ${esc(this.#name(dm?.transportId ?? ''))}${dm?.combat ? ' (Combat Disembark)' : ''}. ${this.#deployingHtml()}</div>`);
     }
 
     // phase-level actions + what the last result asks for
