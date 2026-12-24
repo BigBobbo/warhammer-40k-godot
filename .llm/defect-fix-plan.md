@@ -1189,6 +1189,20 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none for recorded games (their saves have the section). Scenario rows on the 43 fixtures can change in faithful mode (the boot stratagems are offered): see AI3's report.
 - **Owner**: AI3 (load), Y2 (stratagem registry). **Risk**: M. **Wave**: 4.
 
+#### AI3-ADV-CAP: an Advance resolved at once stages destinations planned for M+2"
+- **Rule**: 10.05 ADVANCE: the unit's Move for the move is M + the D6 rolled. A plan made for M+2" can exceed a roll of 1.
+- **Class**: AI quality (AI-only path). AIPlayer._execute_next_action (AIPlayer.gd:2715-2727) re-plans for the rolled cap only when BEGIN_ADVANCE paused (re-roll offer / stratagem window, `_execute_pending_advance_move`). When the roll resolves at once (no CP, re-roll used this phase), `_execute_ai_movement` stages the M+2" plan: on a roll of 1 the engine refuses every model ("would exceed movement cap"), and the retries recompute at 75/50/25% of M; on a roll of 3+ the extra inches are unused. Found by AI2's AI-vs-AI refusal sweep (`.llm/evidence/ai2-sweep/ai3-stage-move-cap.json.gz`: Allarus M7, roll 1, cap 8", planned 8.55").
+- **Fix (web)**: `ai/src/driver/movement.ts afterMovementBegin`. With `!godotDefect(ctx,'AI3-ADV-CAP')`, BEGIN_ADVANCE goes through `executePendingAdvanceMove` with the phase's real cap. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful). Fixed-profile AI play changes.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-MOVE-DEAD: the movement retries continue for a unit its own move destroyed
+- **Rule**: a destroyed unit is not on the battlefield and cannot be selected to move (11e Core Rules).
+- **Class**: AI-only (refused actions, no state change). A battle-shocked unit's Fall Back takes Desperate Escape tests at BEGIN_FALL_BACK; if they destroy it, the staging fails and AIPlayer._execute_ai_movement (AIPlayer.gd:2771-2870) re-begins the move at each scale, tries Desperate Escape and REMAIN_STATIONARY: the engine refuses each ("unit not on the battlefield"). Evidence: `.llm/evidence/ai2-sweep/ai3-fall-back-not-on-board.json.gz`.
+- **Fix (web)**: `ai/src/driver/movement.ts executeAiMovement`. With `!godotDefect(ctx,'AI3-MOVE-DEAD')`, a unit with no models alive stops after a failed attempt (its movement intent is cleared). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.

@@ -1,0 +1,7 @@
+{
+  "summary": "Web game AI (new games): Advances use the real roll, and a unit destroyed mid-move stops retrying",
+  "changes": [
+    "When the AI Advances and its roll resolves at once (no Command Re-roll offered), it now re-plans the move for the inches actually rolled. Before, a low roll made the planned move illegal and the unit ended up moving only a fraction of its Move; a high roll's extra inches went unused.",
+    "When a battle-shocked unit is destroyed by its own Fall Back (Desperate Escape), the AI no longer keeps trying to move it."
+  ]
+}
