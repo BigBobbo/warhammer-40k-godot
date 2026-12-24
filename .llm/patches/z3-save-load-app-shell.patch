@@ -1,0 +1,132 @@
+diff --git a/web/apps/game/src/ui/app.ts b/web/apps/game/src/ui/app.ts
+index 016b135e6..f3a253b46 100644
+--- a/web/apps/game/src/ui/app.ts
++++ b/web/apps/game/src/ui/app.ts
+@@ -13,6 +13,7 @@ import type { OnlineGame } from '../core/lobby.ts';
+ import { RELEASES, armyList, armyText, loadTables } from './data.ts';
+ import { PlayScreen } from './play.ts';
+ import type { GameConfig } from './play.ts';
++import { mountSaveLoad } from './save-load.ts';
+ 
+ const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+ const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', host: 'Host an online game', join: 'Join an online game' };
+@@ -95,6 +96,7 @@ export class App {
+       <div id="version" title="${esc(latest?.summary ?? '')}">${esc(versionBadge(RELEASES))}</div>
+       <nav class="menu-buttons">
+         <button id="btn-new" class="primary">New game</button>
++        <button id="btn-load">Load game</button>
+         <button id="btn-join">Join online game</button>
+         <button id="btn-settings">Settings</button>
+         <button id="btn-install" hidden>Install app</button>
+@@ -108,6 +110,7 @@ export class App {
+       </div>`);
+     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
+     on('btn-new', () => void this.newGame());
++    on('btn-load', () => void this.loadMenu());
+     on('btn-join', () => this.joinScreen());
+     on('btn-settings', () => this.settingsScreen());
+     on('btn-seen', () => {
+@@ -189,7 +192,23 @@ export class App {
+   }
+ 
+   private deps() {
+-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu() };
++    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg) };
++  }
++
++  // ── save & load (save-load.ts) ───────────────────────────────────────
++
++  /** MainMenu._on_load_button_pressed: the Save & Load dialog over the menu (no game: load only). */
++  private async loadMenu(): Promise<void> {
++    const sl = mountSaveLoad({ root: this.root, current: () => null, canLoad: () => true, startLoaded: (st, cfg) => this.startLoaded(st, cfg), log: (l) => this.log(l) }, { hotkeys: false });
++    await sl.dialog.show();
++  }
++
++  /** A loaded save replaces the running game (if any) with a new local game from its state. */
++  private async startLoaded(state: { [k: string]: unknown }, cfg: GameConfig): Promise<void> {
++    await this.getTables();
++    this.play?.close();
++    this.play = new PlayScreen(this.deps(), cfg, `g-${randomToken(9)}`);
++    await this.play.startNew(state);
+   }
+ 
+   // ── resume / join ────────────────────────────────────────────────────
+diff --git a/web/apps/game/src/ui/play.ts b/web/apps/game/src/ui/play.ts
+index 7167986b3..776ff3f4c 100644
+--- a/web/apps/game/src/ui/play.ts
++++ b/web/apps/game/src/ui/play.ts
+@@ -24,6 +24,8 @@ import type { AiSeatStatus } from './ai-seat.ts';
+ import { loadAiData, localEffectFor } from './data.ts';
+ import { mountBoard } from './mount.ts';
+ import type { Mounted } from './mount.ts';
++import { mountSaveLoad } from './save-load.ts';
++import type { MountedSaveLoad } from './save-load.ts';
+ 
+ type Dict = { [key: string]: unknown };
+ const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+@@ -47,6 +49,8 @@ export interface PlayDeps {
+   log: (line: string) => void;
+   /** Back to the main menu. */
+   exit: () => void;
++  /** Replace this game with a new local one from a loaded save (Save & Load; absent: loading is off). */
++  loadGame?: (state: Dict, cfg: GameConfig) => Promise<void>;
+ }
+ 
+ const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], host: [1, 2], join: [1, 2] } as const;
+@@ -83,6 +87,7 @@ export class PlayScreen {
+   private ticker = 0;
+   private record: OnlineGame | null = null;
+   private pendingMessages: Array<[number, ServerMessage]> = [];
++  private saveLoad: MountedSaveLoad | null = null;
+ 
+   constructor(d: PlayDeps, cfg: GameConfig, roomId: string) {
+     this.d = d;
+@@ -228,6 +233,7 @@ export class PlayScreen {
+         <span id="timer" hidden></span>
+         <span id="presence"></span>
+         ${this.cfg.mode === 'vs_ai' ? '<span id="ai-status" data-status="waiting"></span><button id="btn-ai-pause" title="Pause / resume the AI">Pause AI</button>' : ''}
++        <button id="btn-save-load" title="Save / Load game ([ quick save, ] quick load)">Save/Load</button>
+         <button id="btn-surrender">Surrender</button>
+       </header>
+       <div id="board-host"></div>
+@@ -253,6 +259,19 @@ export class PlayScreen {
+       else this.ai.pause();
+     });
+     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
++    // Save & Load (Godot's SaveLoadDialog + Main's quick save / load hotkeys): a load is a new local game
++    const online = this.cfg.mode === 'host' || this.cfg.mode === 'join';
++    this.saveLoad = mountSaveLoad({
++      root: root.querySelector('#game') as HTMLElement,
++      current: () => this.gameState(),
++      config: this.cfg,
++      canLoad: () => !online && this.d.loadGame !== undefined,
++      loadRefusedText: this.cfg.mode === 'host' ? 'Loading a save into an online game is not supported yet' : undefined,
++      startLoaded: (st, cfg) => this.d.loadGame!(st, cfg),
++      mainMenu: () => this.leave(),
++      log: (l) => this.d.log(l),
++    });
++    root.querySelector('#btn-save-load')!.addEventListener('click', () => void this.saveLoad?.dialog.show());
+     this.ticker = window.setInterval(() => this.tick(), 500);
+     this.mounted.refresh();
+     this.render();
+@@ -432,6 +451,11 @@ export class PlayScreen {
+     }
+   }
+ 
++  /** The game's state now: the room's (local / host), else this seat's mirror (guest); null before it starts. */
++  gameState(): Dict | null {
++    return ((this.local?.room.state ?? this.hosted?.room.state ?? this.client()?.state ?? null) as Dict | null) ?? null;
++  }
++
+   /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
+   awaitingNewCode(): boolean {
+     return this.guest?.link.hostGone === true;
+@@ -440,6 +464,8 @@ export class PlayScreen {
+   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
+   close(): void {
+     window.clearInterval(this.ticker);
++    this.saveLoad?.destroy();
++    this.saveLoad = null;
+     this.ai?.stop();
+     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
+     this.local?.close();

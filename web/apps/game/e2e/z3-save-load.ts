@@ -118,7 +118,7 @@ async function run(dev: string, opts: object): Promise<void> {
   const logTab = page.locator(dev === 'phone' ? '[data-uk-hud-tab="log"]:visible' : '[data-uk-hud-tab="log"]');
   if (await logTab.count()) await logTab.first().click({ force: true });
   await page.locator('#btn-save-load').click();
-  await dlg(page).waitFor({ state: 'visible' });
+  await page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
   const over = await page.evaluate(() => {
     const d = document.getElementById('save-load-dialog')!;
     const log = document.querySelector('.uk-hud-pane[data-uk-tabpane="log"]') as HTMLElement | null;
@@ -163,7 +163,7 @@ async function run(dev: string, opts: object): Promise<void> {
   await page.goto(`${srv.base}/`);
   await page.locator('#btn-load').waitFor();
   await page.locator('#btn-load').click();
-  await dlg(page).waitFor({ state: 'visible' });
+  await page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
   const menuSaveOff = await page.locator('#sl-save').isDisabled();
   await page.locator('.uk-sl-row[data-name="Z3 mid-game"]').click();
   await page.screenshot({ path: join(OUT, `save-load-menu-${dev}.png`) });

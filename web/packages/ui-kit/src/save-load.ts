@@ -459,6 +459,7 @@ export class SaveLoadDialog {
     this.#selected = -1;
     this.#message = '';
     this.el.hidden = false;
+    this.#render(); // drawn at once (the last list known), then the store's list
     await this.refresh();
     (this.el.querySelector('#sl-name') as HTMLInputElement | null)?.focus();
   }
