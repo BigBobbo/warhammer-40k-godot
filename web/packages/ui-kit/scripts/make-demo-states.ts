@@ -173,6 +173,18 @@ const out = [
     const s = run.state as Rec;
     return { id: 's_panel', title: 'Movement — DREAD POWER from the Stratagem panel (Godot scenario ork11e_dread_power)', step: 0, viewer: Number(s.meta.active_player), selectedUnitId: null, state: s, log: [], game: 'ork11e_dread_power' };
   })(),
+  // TANK SHOCK (g39, human seats): the Charge phase waits on the TankShockDialog; using it raises Godot's
+  // TankShockResultDialog from the phase's tank_shock_result signal (Z2 sweep row 50).
+  ((): Record<string, unknown> => {
+    const g39 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g39_ovw_priority_assets_vs_reconnaissance_3_4039.json.gz', import.meta.url)));
+    const hum = engineContextFor(g39, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const caps = new Map<number, Rec>();
+    replaySegments(g39, Phase.CHARGE, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st)) });
+    const k = g39.steps.findIndex((st, i) => st.action?.type === 'USE_TANK_SHOCK' && caps.has(i - 1));
+    const s = caps.get(k - 1)!;
+    if (!pendingRequests(hum, s as never).some((r) => r.dialog === 'TankShockDialog')) throw new Error('g39: no Tank Shock prompt');
+    return { id: 'tank_shock', title: 'Charge — TANK SHOCK and its result card (g39)', step: k - 1, viewer: Number(g39.steps[k].action!.player ?? s.meta.active_player), selectedUnitId: null, state: s, log: [], game: 'g39' };
+  })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));
 process.stdout.write(`wrote ${out.length} scenarios to ${dir}states.json\n`);

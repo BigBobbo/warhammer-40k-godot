@@ -100,6 +100,7 @@ const EXPECT: { [id: string]: string | null } = {
   readied_brawlers: 'DisembarkDialog',
   reactive_custodes: 'StratagemDialog',
   rapid_ingress: 'RapidIngressDialog',
+  tank_shock: 'TankShockDialog',
   melee_saves: 'WoundAllocation',
 };
 
@@ -316,6 +317,20 @@ try {
     check(st.ok === 'true' && /DECLINE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Skip Overwatch on: the window is declined for the player (${st.text})`);
     check((await page.locator('.uk-hud-prompt [data-uk-dialog="StratagemDialog"]').count()) === 0, `${vp.name} Skip Overwatch on: no overwatch prompt left`);
     await shot('skip-overwatch-on');
+
+    // TANK SHOCK (g39): use it from the TankShockDialog; Godot's TankShockResultDialog follows (dice, mortal wounds,
+    // Toughness) from the phase's tank_shock_result signal; OK closes it with no engine action (Z2 sweep row 50).
+    await page.goto(`${url}#tank_shock`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('.uk-hud-prompt [data-uk-dialog="TankShockDialog"] [data-uk-action]').first().click();
+    st = await status();
+    check(st.ok === 'true' && /USE_TANK_SHOCK: ok/.test(st.text), `${vp.name} tank shock: used (${st.text})`);
+    const tsr = page.locator('.uk-hud-prompt [data-uk-dialog="TankShockResultDialog"]');
+    const tsrText = (await tsr.textContent().catch(() => '')) ?? '';
+    check((await tsr.count()) === 1 && /TANK SHOCK Result/.test(tsrText) && /rammed into/.test(tsrText) && /5\+ = mortal wound/.test(tsrText) && (await tsr.locator('.uk-die').count()) > 0, `${vp.name} tank shock: the result card with its dice ("${tsrText.replace(/\s+/g, ' ').slice(0, 120)}")`);
+    await shot('tank-shock-result');
+    await tsr.locator('[data-uk-action]', { hasText: 'OK' }).click();
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="TankShockResultDialog"]').count()) === 0, `${vp.name} tank shock: OK closes the result card`);
 
     // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested), Godot scenario ork11e_dread_power:
     // Stratagems tab -> DREAD POWER Use -> "DREAD POWER / Select your unit" -> Deff Dread -> USE_STRATAGEM accepted.

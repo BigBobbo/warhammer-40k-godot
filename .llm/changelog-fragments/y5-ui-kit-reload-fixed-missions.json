@@ -37,6 +37,7 @@
     "Phone: the board no longer covers the tab bar and the first line of the panel below it",
     "Battle Formations (and other long forms): the Confirm button stays in view at the bottom of the prompt on smaller screens and phones; the form scrolls above it",
     "In a game: a keyboard shortcuts card (Shift+/ or ?, and a ? button for phones)",
-    "Fight phase: \"Auto Pile In\" / \"Auto Consolidate\" move the whole unit for you (the same moves the AI would make) for you to review, with \"Reset Positions\" to start again, as in the desktop game"
+    "Fight phase: \"Auto Pile In\" / \"Auto Consolidate\" move the whole unit for you (the same moves the AI would make) for you to review, with \"Reset Positions\" to start again, as in the desktop game",
+    "Charge phase: after a TANK SHOCK, a result card shows the dice rolled, the mortal wounds dealt and the models destroyed, as in the desktop game"
   ]
 }

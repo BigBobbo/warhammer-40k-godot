@@ -561,6 +561,45 @@ test('TankShockDialog on g39 (human seats): the engine\'s USE_TANK_SHOCK templat
   ok(hum, cloneValue(s) as State, req.decline!.action);
 });
 
+test('TankShockResultDialog on g39 (Z2 sweep row 50): USE_TANK_SHOCK\'s tank_shock_result signal becomes Godot\'s result card (dice 5+, mortal wounds, Toughness); OK only closes it; none for an AI charger', () => {
+  const g39 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g39_ovw_priority_assets_vs_reconnaissance_3_4039.json.gz', import.meta.url)));
+  const hum = engineContextFor(g39, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(g39, Phase.CHARGE, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const k = g39.steps.findIndex((st, i) => st.action?.type === 'USE_TANK_SHOCK' && caps.has(i - 1));
+  const rec = g39.steps[k].action as Action & { payload: { target_unit_id: string } };
+  const s = cloneValue(caps.get(k - 1)!) as State;
+  const req = pendingRequests(hum, s).find((r) => r.dialog === 'TankShockDialog')!;
+  const use = req.options.find((o) => (o.action.payload as State)?.target_unit_id === rec.payload.target_unit_id)!;
+  const before = cloneValue(s) as State;
+  const r = dispatch(hum, s, use.action);
+  assert.equal(r.success, true, String(r.error));
+  const sig = (r.events as unknown as State[]).find((e) => e.type === 'phase_signal' && e.name === 'tank_shock_result')!;
+  assert.ok(sig, 'the engine emits tank_shock_result');
+  const res = sig.data.result as State;
+  // Without the dispatch's events: nothing new (the old behaviour); with them: the result card.
+  assert.notEqual(requestFromResult(before, use.action, r.result as State, hum)?.dialog, 'TankShockResultDialog');
+  const card = requestFromResult(s, use.action, r.result as State, hum, r.events as unknown as State[])!;
+  assert.equal(card.dialog, 'TankShockResultDialog');
+  assert.equal(card.title, 'TANK SHOCK Result');
+  assert.equal(card.player, Number(use.action.player ?? s.meta.active_player));
+  assert.deepEqual(card.dice![0].rolls.map((d) => d.value), res.dice_rolls);
+  assert.deepEqual(card.dice![0].rolls.map((d) => d.hit), (res.dice_rolls as number[]).map((v) => v >= 5));
+  assert.match(card.body!, / rammed into /);
+  assert.match(card.body!, new RegExp(`Roll ${res.dice_count}D6 \\(Toughness ${res.toughness}, 5\\+ = mortal wound\\):`));
+  assert.match(card.body!, Number(res.mortal_wounds) > 0 ? new RegExp(`${res.mortal_wounds} mortal wounds? dealt!`) : /No mortal wounds dealt\./);
+  // OK closes it: no engine action.
+  const sent: Action[] = [];
+  const p = mountPrompt(docHost(), { ctx: hum, state: s, viewer: card.player }, { onAction: (a) => sent.push(a) }, card);
+  assert.match(p.el.textContent ?? '', /TANK SHOCK Result/);
+  (p.el.querySelector('[data-uk-action]') as unknown as HTMLElement).click();
+  assert.deepEqual(sent.map((a) => a.type), ['__UI_CANCEL__']);
+  p.destroy();
+  // An AI charger: Godot skips the card.
+  const ai = engineContextFor(g39, { windowDecider: null, seats: { isAi: (pl: number) => pl === card.player, networked: false } });
+  assert.notEqual(requestFromResult(s, use.action, r.result as State, ai, r.events as unknown as State[])?.dialog, 'TankShockResultDialog');
+});
+
 // ── Counter-Offensive on cf_g01 (Godot's AI used it twice; human seats here) ──
 
 test('CounterOffensiveDialog on cf_g01: the fought-attack result raises it with Godot\'s texts, Godot\'s unit is offered, Fight Next and Decline dispatch', () => {

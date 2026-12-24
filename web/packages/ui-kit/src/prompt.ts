@@ -610,8 +610,46 @@ export function movementRerollRequest(state: State): DecisionRequest | null {
  *   trigger_epic_challenge -> EpicChallengeDialog (FightPhase: epic_challenge_unit_id / _player): USE / DECLINE_EPIC_CHALLENGE {unit_id}
  *   sequential_pause      -> NextWeaponDialog (ShootingPhase: remaining_weapons, last_weapon_result): CONTINUE_SEQUENCE / COMPLETE_SHOOTING_FOR_UNIT
  */
-export function requestFromResult(state: State, action: Action, result: Dict | undefined, ctx?: EngineContext): DecisionRequest | null {
+/**
+ * TankShockResultDialog (ChargeController._on_tank_shock_result :5115-5150, TankShockResultDialog.gd): after USE_TANK_SHOCK,
+ * the D6s rolled (5+ = mortal wound), the mortal wounds, the casualties and the vehicle's Toughness, from the phase's
+ * tank_shock_result signal; OK closes it (no engine action). Godot skips it when the charging player is an AI.
+ */
+export function tankShockResultRequest(state: State, data: Dict, player: number): DecisionRequest {
+  const vehicle = String(data.vehicle_unit_id ?? '');
+  const target = String(data.target_unit_id ?? '');
+  const r = (isDict(data.result) ? data.result : data) as Dict;
+  const rolls = (Array.isArray(r.dice_rolls) ? r.dice_rolls : []).map(Number);
+  const mw = Number(r.mortal_wounds ?? 0);
+  const cas = Number(r.casualties ?? 0);
+  const lines = [
+    `${unitLabel(state, vehicle)} rammed into ${unitLabel(state, target)}!`,
+    `Roll ${Number(r.dice_count ?? rolls.length)}D6 (Toughness ${Number(r.toughness ?? 0)}, 5+ = mortal wound):`,
+    mw > 0 ? `${mw} mortal wound${mw !== 1 ? 's' : ''} dealt!` : 'No mortal wounds dealt.',
+  ];
+  if (cas > 0) lines.push(`${cas} model${cas !== 1 ? 's' : ''} destroyed`);
+  return {
+    key: `tank-shock-result:${vehicle}:${target}`,
+    dialog: 'TankShockResultDialog',
+    variant: 'dice',
+    player,
+    title: 'TANK SHOCK Result',
+    body: lines.join('\n'),
+    options: [{ id: 'ok', label: 'OK', tone: 'primary', action: { type: '__UI_CANCEL__' } }],
+    dice: [{ ...diceBlockView(state, { context: 'Tank Shock', unit_id: target, rolls, threshold: 5 }), summary: `5+ · ${mw} mortal wound${mw !== 1 ? 's' : ''}` }],
+  };
+}
+
+export function requestFromResult(state: State, action: Action, result: Dict | undefined, ctx?: EngineContext, /** the dispatch's events (phase signals: tank_shock_result) */ events?: readonly Dict[]): DecisionRequest | null {
   if (!isDict(result)) return null;
+  if (action.type === 'USE_TANK_SHOCK' && result.success !== false && events !== undefined) {
+    const sig = events.find((e) => e.type === 'phase_signal' && e.name === 'tank_shock_result');
+    const player = Number(action.player ?? state.meta?.active_player ?? 0);
+    if (sig !== undefined && isDict(sig.data) && ctx?.seats?.isAi?.(player) !== true) {
+      console.info(`[ui-kit prompt] TankShockResultDialog for P${player}: ${JSON.stringify((sig.data.result as Dict | undefined)?.dice_rolls ?? [])}`);
+      return tankShockResultRequest(state, sig.data, player);
+    }
+  }
   // Shooting's own pauses (staged hits / wounds with the engine's re-roll gate, next weapon, saves).
   if (ctx !== undefined) {
     const codex = codexRequestFromResult(ctx, state, action, result);
@@ -768,7 +806,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
   if (req === null) return { html: '', actions: [], highlight: hl, then: {} };
   const theirs = req.player !== viewer;
   const dice = req.dice?.length
-    ? `<div class="uk-prompt-dice">${req.dice.map((b) => `<div class="uk-dice-block"><b>${esc(b.label)}</b> <span class="uk-muted">${esc(b.unit)}</span><div class="uk-dice">${b.rolls.map((r) => `<span class="uk-die">${r.value}</span>`).join('')}</div><div class="uk-tiny uk-muted">${esc(b.summary)}</div></div>`).join('')}</div>`
+    ? `<div class="uk-prompt-dice">${req.dice.map((b) => `<div class="uk-dice-block"><b>${esc(b.label)}</b> <span class="uk-muted">${esc(b.unit)}</span><div class="uk-dice">${b.rolls.map((r) => `<span class="uk-die${r.hit === true ? ' uk-hit' : r.hit === false ? ' uk-miss' : ''}">${r.value}</span>`).join('')}</div><div class="uk-tiny uk-muted">${esc(b.summary)}</div></div>`).join('')}</div>`
     : '';
   let body = '';
   if (theirs) body = `<div class="uk-waiting">Waiting for Player ${req.player}…</div>`;

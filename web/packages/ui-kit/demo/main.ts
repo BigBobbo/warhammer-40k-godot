@@ -91,7 +91,7 @@ function onAction(a: Action): void {
   const entry: LogEntry = logEntryFromDispatch(++seq, state, r, a, { ctx, before }) ?? { seq, round: Number(state.meta?.battle_round ?? 0), phase: r.phase, player: Number(a.player ?? 0), type: String(a.type), text: String(a.type) };
   model = { ...model, state, log: [...(model.log ?? []), entry] };
   hud?.update(model);
-  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined, ctx) ?? formations(state));
+  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined, ctx, r.events as unknown as State[]) ?? formations(state));
   if (hud) hud.boardSlot.innerHTML = boardPlot(model.state);
 }
 
