@@ -105,6 +105,15 @@ describe('AI3-FALLBACK-GATES: the fall-back planner checks 13.06 dense terrain, 
     assertAccepted(o);
     assert.ok(o.logs.some((l) => /\[AI3-FALLBACK-GATES\] U_SENTINEL_GUARD_SODALITY_A .* rejected: coherency/.test(l)));
   });
+  test('faithful: a Meganobz fall back stages m1 onto m3 before m3 moves, refused', () => {
+    const o = replan('ai3-stage-fallback-order', null);
+    assert.ok(o.errors.includes('Cannot end move on top of another model'), JSON.stringify(o.errors));
+  });
+  test('fixed: a candidate that lands on a mate not yet staged is skipped and the fall back is confirmed', () => {
+    const o = replan('ai3-stage-fallback-order', 'AI3-FALLBACK-GATES');
+    assertAccepted(o);
+    assert.ok(o.logs.some((l) => /\[AI3-FALLBACK-GATES\] U_MEGANOBZ_A .* rejected: m1 lands on m3 before it moves/.test(l)), o.logs.filter((l) => l.includes('AI3-FALLBACK')).join('\n'));
+  });
 });
 
 describe('AI3-EDGE-MARGIN: model centres stay a base radius from the board edge (Allarus, 40 mm bases)', () => {

@@ -328,7 +328,8 @@ export function computeFallBackDestinations(c: AiContext, unit: Dict, unitId: st
 /**
  * AI3-FALLBACK-GATES (fixed profile): why the engine would refuse these fall-back destinations, "" when it
  * would accept them: the 13.06 dense-terrain gate on each model's own base, the per-model cap with the
- * engine's terrain cost (MovementPhase._get_movement_terrain_penalty), and the unit's coherency at confirm.
+ * engine's terrain cost (MovementPhase._get_movement_terrain_penalty), no model landing on a mate the
+ * driver has not staged yet, and the unit's coherency at confirm.
  */
 export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: readonly Dict[], destinations: Dict, moveInches: number, unitKeywords: readonly unknown[]): string {
   const extra: string[] = truthy(get(get(unit, 'flags', {}), 'ork11e_mobile', false)) ? ['MOBILE'] : [];
@@ -350,6 +351,21 @@ export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: reado
     if (!trav.allowed) return `${mid} dense terrain ${trav.blockers.join(', ')}`;
     const total = dist(from, to) / PIXELS_PER_INCH + estimateMoveTerrainPenalty(c, from, to, unitKeywords, unit);
     if (total > moveInches + 0.02) return gdFormat('%s %.2f" > %.1f" with terrain', [mid, total, moveInches]);
+  }
+  // The driver stages in destination order, and the engine checks each stage against the mates still at
+  // their start (MovementPhase._position_overlaps_other_models): a model may not land on a mate not yet moved.
+  const order = Object.keys(destinations);
+  for (let i = 0; i < order.length; i++) {
+    const mi = aliveModels.find((m) => str(get(m, 'id', '')) === order[i]);
+    const dp = destinations[order[i]] as number[];
+    if (mi === undefined) continue;
+    for (const mj of aliveModels) {
+      const jid = str(get(mj, 'id', ''));
+      const j = order.indexOf(jid);
+      if (j >= 0 && j <= i) continue;
+      const pj = getModelPosition(mj);
+      if (pj !== null && c.measurement.shapesOverlap(vec(dp[0], dp[1]), mi, 0.0, pj, mj, gdFloat(get(mj, 'rotation', 0.0)))) return `${order[i]} lands on ${jid} before it moves`;
+    }
   }
   if (finalModels.length > 1 && !c.measurement.checkUnitCoherency(finalModels).coherent) return 'coherency';
   return '';
