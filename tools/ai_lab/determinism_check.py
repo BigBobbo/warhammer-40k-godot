@@ -79,8 +79,11 @@ def decision_fingerprint(rec: dict) -> list:
             out.append("%s|%s|%s|%s|%d|%d|%s" % (
                 b.get("round"), b.get("phase_name"), b.get("player"),
                 r.get("unit_id"), len(cands), _int(r.get("chosen_index"), -1),
-                # scores to 6dp: noise lives in the 1st decimal, so this is strict
-                ",".join("%.6f" % float(c.get("score", 0) or 0) for c in cands)))
+                # scores to 6dp: noise lives in the 1st decimal, so this is strict. Rounded to
+                # 9dp first: a score on a 6dp rounding boundary (11.8421875) must not flip on a
+                # 1-ulp difference (Godot's 11.8421875 vs Node's 11.842187500000001 — the two
+                # runners' records of the same decision).
+                ",".join("%.6f" % round(float(c.get("score", 0) or 0), 9) for c in cands)))
     return out
 
 
