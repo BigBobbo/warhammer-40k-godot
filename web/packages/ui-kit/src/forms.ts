@@ -685,7 +685,7 @@ function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string,
     variant: 'board',
     player,
     title: `${word} — ${unitLabel(state, unitId)}`,
-    body: `Move models up to 3" towards the closest enemy on the board, then confirm.`,
+    body: `Drag a model to move it (Shift-drag: the whole unit); Q / E or right-drag turns a vehicle. Up to 3" each; end closer to the closest enemy model, then confirm.`,
     options: [{ id: 'confirm', label: `${word}: ${unitLabel(state, unitId)}`, tone: 'primary', highlight: [unitId], action, board: ctx ? boardMove(ctx, state, kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player, action, ['Up to 3" each; end closer to the closest enemy model']) : undefined }],
     decline: { id: 'skip', label: 'Skip', tone: 'decline', action: { type: `SKIP_${kind}`, player, unit_id: unitId } },
   };

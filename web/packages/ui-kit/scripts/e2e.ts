@@ -57,12 +57,12 @@ interface Loc {
   screenshot(o: { path: string }): Promise<unknown>;
   evaluateAll<R>(fn: (els: Element[]) => R): Promise<R>;
   waitFor(o?: unknown): Promise<void>;
-  locator(s: string, o?: { hasText?: string }): Loc;
+  locator(s: string, o?: { hasText?: string | RegExp }): Loc;
 }
 interface Page {
   goto(u: string): Promise<unknown>;
   reload(): Promise<unknown>;
-  locator(s: string, o?: { hasText?: string; has?: Loc }): Loc;
+  locator(s: string, o?: { hasText?: string | RegExp; has?: Loc }): Loc;
   on(e: string, f: (x: { message?: string; text?(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
   waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
