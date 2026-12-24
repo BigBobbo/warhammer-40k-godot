@@ -1045,10 +1045,14 @@ export class BoardUI {
       placed === total ? '<button data-ui="deploy-confirm" id="deploy-confirm">Confirm Deploy</button>' : '',
       '<button data-ui="cancel-place">Cancel</button>',
     ].filter(Boolean).join(' ');
-    const hint = this.#lift
+    // ModelTypePickerPanel: one button per model type with its placed / total count, the picked one highlighted
+    const types = d.picker ? DD.draftTypes(this.state, d) : [];
+    const picker = types.length ? `<div id="deploy-types">Place: ${types.map((t) => `<button data-ui="deploy-type" data-type="${esc(t.type)}" aria-pressed="${t.type === d.pickedType}"${t.type === d.pickedType ? ' class="on" style="background:#ffd400;color:#000"' : ''}${t.placed === t.total ? ' disabled' : ''}>${esc(t.label)} ${t.placed}/${t.total}</button>`).join(' ')}</div>` : '';
+    const waiting = d.picker && d.mode === 'SINGLE' && d.pickedType === '' && placed < total;
+    const hint = waiting ? 'pick which models to place next' : this.#lift
       ? `moving model ${this.#lift.index + 1} — click to put it down (Q / E rotate; Esc / right-click: leave it where it was)`
       : `${placed < total ? (d.mode === 'SINGLE' ? 'click to place the next model (Q / E rotate)' : `click to place ${Math.min(DD.FORMATION_SIZE, total - placed)} models (Q / E rotate)`) : 'every model is down — Confirm Deploy'}${placed > 0 ? '; Shift+click (tap) a placed model to move it' : ''}`;
-    return `${head}<div id="deploy-models" data-placed="${placed}" data-total="${total}"><b>Placing</b> — Models: ${placed}/${total} · ${esc(hint)}</div>${warn ? `<div id="coherency-banner" class="warn">WARNING ${esc(warn)}</div>` : ''}<div>${btns}</div>`;
+    return `${head}${picker}<div id="deploy-models" data-placed="${placed}" data-total="${total}"><b>Placing</b> — Models: ${placed}/${total} · ${esc(hint)}</div>${warn ? `<div id="coherency-banner" class="warn">WARNING ${esc(warn)}</div>` : ''}<div>${btns}</div>`;
   }
 
   /** DeploymentController._unhandled_input: rotate_left / rotate_right (Q / E, 15°), undo_deployment (Ctrl+Z) while placing per model. */
@@ -1070,6 +1074,16 @@ export class BoardUI {
       return true;
     }
     return false;
+  }
+
+  /** The model-type picker (ModelTypePickerPanel, MA-19): place this type next (a bodyguard's models or its leader). */
+  pickDeployType(type: string): void {
+    const d = this.deployDraft;
+    if (!d || !d.picker) return;
+    this.#draft = DD.pickType(d, type);
+    this.#draftStep = null;
+    this.render();
+    if (this.#placeAt) this.#draftHover(this.#placeAt.x, this.#placeAt.y);
   }
 
   /** The placed model picked up to move ({index, rotation}), or null. */
@@ -3051,6 +3065,7 @@ export class BoardUI {
       this.render();
     }
     else if (ui === 'deploy-mode') this.setDeployMode(String(t.dataset.mode) as DD.DeployMode);
+    else if (ui === 'deploy-type') this.pickDeployType(String(t.dataset.type));
     else if (ui === 'deploy-undo') this.undoDeployModel();
     else if (ui === 'deploy-reset') this.resetDeploy();
     else if (ui === 'deploy-confirm') this.confirmDeploy();
