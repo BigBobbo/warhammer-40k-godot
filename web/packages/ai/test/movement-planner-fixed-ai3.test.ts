@@ -1,0 +1,121 @@
+// GODOT DEFECT AI3-MOVE-TERRAIN / AI3-FALLBACK-GATES / AI3-EDGE-MARGIN (.llm/defect-fix-plan.md, wave 4):
+// movement-planner refusals from the AI-vs-AI refusal sweep (orks-vs-custodes, fixed profile; AI2's
+// .llm/evidence/ai2-sweep/ dumps and AI3's re-run). Each fixture is {aiAction, error, before:{state}}, the state
+// the refused action was sent on; the move exists (BEGIN_* accepted). The test re-plans that move with the
+// planner the driver used (the Advance re-plan for the rolled cap, or the fall-back planner), then stages and
+// confirms the destinations through the engine:
+//   faithful (Godot): the engine refuses the plan, as in the sweep;
+//   fixed (the one switch off): the plan is one the engine accepts.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+import { cloneValue, dispatch, type Action, type State } from '@w40k/engine/core';
+import { engineContextFor, type ReplaySource } from '@w40k/engine/replay';
+import { GODOT_FAITHFUL, godotDefectsWithout, type GodotDefectId } from '@w40k/engine/engine';
+import { createAiContext } from '../src/context.ts';
+import { configLayers } from '../src/data.ts';
+import { createAiMemory } from '../src/memory.ts';
+import { loadConfigOverrides } from '../src/params.ts';
+import { recomputeDestinationsForCap } from '../src/driver/movement.ts';
+import { computeFallBackDestinations } from '../src/phases/engaged.ts';
+import { getObjectives } from '../src/util.ts';
+import { ABILITY_EFFECTS, loadAiData } from './support/setup-oracle.ts';
+
+type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- dumped state JSON
+
+const DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'refusal-sweep');
+const DATA = loadAiData();
+
+interface Outcome { mode: string; dests: Obj; errors: string[]; confirmed: boolean; logs: string[] }
+
+/** Re-plan the dumped unit's move and send it to the engine (stage each model, then confirm). */
+function replan(name: string, fixedId: GodotDefectId | null): Outcome {
+  const d = JSON.parse(gunzipSync(readFileSync(join(DIR, `${name}.json.gz`))).toString('utf8')) as Obj;
+  const state = cloneValue(d.before.state) as Obj;
+  const uid = String(d.aiAction.actor_unit_id);
+  const player = Number(d.aiAction.player);
+  const am = state.phase_state.movement.active_moves[uid] as Obj;
+  am.staged_moves = []; // a dump taken at the confirm still holds the refused staging (the driver resets it)
+  const engine = engineContextFor({ initialState: state, rng: { testModeSeed: 1, counter: 0 } } as unknown as ReplaySource, {
+    settings: { godotDefects: fixedId === null ? GODOT_FAITHFUL : godotDefectsWithout(fixedId) },
+  } as never);
+  const mem = createAiMemory();
+  loadConfigOverrides(mem, configLayers(DATA));
+  mem.caches.currentPlayer = player; // decide() sets the deciding seat before the move is planned
+  const logs: string[] = [];
+  const c = createAiContext({ mem, data: DATA, abilityEffects: ABILITY_EFFECTS, engine, state: state as State, log: (l: string) => void logs.push(l) });
+  const snap = cloneValue(state) as Obj;
+  let dests: Obj;
+  if (am.mode === 'FALL_BACK') {
+    const enemies: Obj = {};
+    for (const [k, u] of Object.entries(snap.units as Obj)) if (Number((u as Obj).owner) !== player) enemies[k] = u;
+    dests = computeFallBackDestinations(c, snap.units[uid], uid, snap, enemies, getObjectives(snap), player);
+  } else {
+    const decision = [...(state.phase_log as Obj[])].reverse().find((a) => String(a.type).startsWith('BEGIN_') && a.actor_unit_id === uid) as Obj;
+    dests = recomputeDestinationsForCap(c, player, uid, snap.units[uid], decision, Number(am.move_cap_inches), snap);
+  }
+  const errors: string[] = [];
+  for (const [mid, p] of Object.entries(dests)) {
+    const r = dispatch(engine, state as State, { type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, player, payload: { model_id: mid, dest: p, rotation: 0 } } as Action);
+    if (!r.success) errors.push(String(r.error ?? (r.errors ?? []).join(' | ')));
+  }
+  const conf = dispatch(engine, state as State, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, player } as Action);
+  if (!conf.success) errors.push(String(conf.error ?? (conf.errors ?? []).join(' | ')));
+  return { mode: String(am.mode), dests, errors, confirmed: conf.success, logs };
+}
+
+function assertAccepted(o: Outcome): void {
+  assert.ok(Object.keys(o.dests).length > 0, 'the planner finds a move');
+  assert.deepEqual(o.errors, []);
+  assert.ok(o.confirmed);
+}
+
+describe('AI3-MOVE-TERRAIN: the Normal/Advance planner pays the engine terrain cost (Battlewagon Advance, cap 14")', () => {
+  test('faithful: the re-plan for the rolled cap ignores the climb and is refused (15.0" > 14.0")', () => {
+    const o = replan('ai3-stage-climb-advance', null);
+    assert.equal(o.mode, 'ADVANCE');
+    assert.ok(o.errors.some((e) => /would exceed movement cap: 15\.0" > 14\.0"/.test(e)), JSON.stringify(o.errors));
+  });
+  test('fixed: the re-plan fits the cap with the climb, staged and confirmed', () => {
+    assertAccepted(replan('ai3-stage-climb-advance', 'AI3-MOVE-TERRAIN'));
+  });
+});
+
+describe('AI3-FALLBACK-GATES: the fall-back planner checks 13.06 dense terrain, the terrain cost and coherency', () => {
+  test('faithful: a Battlewagon falls back through dense terrain and is refused (catwalk-26)', () => {
+    const o = replan('ai3-stage-dense-terrain', null);
+    assert.equal(o.mode, 'FALL_BACK');
+    assert.ok(o.errors.some((e) => /Dense terrain blocks this model's path \(rule 13\.06\): catwalk-26/.test(e)), JSON.stringify(o.errors));
+  });
+  test('fixed: the dense-terrain candidate is skipped and the fall back is accepted', () => {
+    const o = replan('ai3-stage-dense-terrain', 'AI3-FALLBACK-GATES');
+    assertAccepted(o);
+    assert.ok(o.logs.some((l) => /\[AI3-FALLBACK-GATES\] U_BATTLEWAGON_A .* rejected: m1 dense terrain catwalk-26/.test(l)));
+  });
+  test('faithful: a Sentinel Guard fall back breaks coherency and the confirm is refused', () => {
+    const o = replan('ai3-confirm-coherency', null);
+    assert.ok(o.errors.some((e) => /Unit coherency broken/.test(e)), JSON.stringify(o.errors));
+    assert.equal(o.confirmed, false);
+  });
+  test('fixed: the incoherent candidate is skipped and the fall back is confirmed', () => {
+    const o = replan('ai3-confirm-coherency', 'AI3-FALLBACK-GATES');
+    assertAccepted(o);
+    assert.ok(o.logs.some((l) => /\[AI3-FALLBACK-GATES\] U_SENTINEL_GUARD_SODALITY_A .* rejected: coherency/.test(l)));
+  });
+});
+
+describe('AI3-EDGE-MARGIN: model centres stay a base radius from the board edge (Allarus, 40 mm bases)', () => {
+  test('faithful: m1 is clamped to x = 30 px, inside its 31.5 px radius, and refused', () => {
+    const o = replan('ai3-stage-board-edge', null);
+    assert.deepEqual((o.dests.m1 as number[])[0], 30);
+    assert.ok(o.errors.includes('Model cannot be placed beyond the board edge'), JSON.stringify(o.errors));
+  });
+  test('fixed: m1 is clamped to the base radius + 0.5 px and the move is accepted', () => {
+    const o = replan('ai3-stage-board-edge', 'AI3-EDGE-MARGIN');
+    assert.ok((o.dests.m1 as number[])[0] >= (40 / 2) * (40 / 25.4));
+    assertAccepted(o);
+  });
+});

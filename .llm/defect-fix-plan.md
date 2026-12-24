@@ -1203,6 +1203,27 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
+#### AI3-MOVE-TERRAIN: the Normal/Advance planner ignores the engine's terrain cost and 13.06 gate
+- **Rule**: 13.06 Terrain and Movement: climbing onto terrain costs the vertical distance; dense features block a model's path.
+- **Class**: AI quality (AI-only path). Godot already has the fix as the AI param FIX_MOVE_TERRAIN_11E (AIDecisionMaker.gd:1909-1928, _estimate_move_terrain_penalty / _move_path_blocked / _move_terrain_gate_failure), but it ships at 0: the planner prices a Normal/Advance move with the charge cost and gates it with the legacy polygon rule, so the engine refuses a destination that pays a climb ("would exceed movement cap": a Battlewagon Advance re-plan of 13.0" + 2" climb over a 14" cap) or crosses dense terrain. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-climb-*.json.gz`.
+- **Fix (web)**: `ai/src/move/compute.ts moveTerrainFixOn`. With `!godotDefect(ctx,'AI3-MOVE-TERRAIN')` the fix is on whatever the param (same seat rule). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful).
+- **Owner**: AI3. **Risk**: M (changes fixed-profile movement plans). **Wave**: 4.
+
+#### AI3-FALLBACK-GATES: the fall-back planner checks neither 13.06 dense terrain, the terrain cost nor coherency
+- **Rule**: 13.06 (dense terrain, climb cost); 05.03 unit coherency at the end of a move.
+- **Class**: AI quality. AIDecisionMaker._compute_fall_back_destinations / _try_fall_back_positions check the path with the legacy polygon rule and the cap with the straight-line distance, and never check coherency after the perpendicular collision offsets: the engine refuses the stage ("Dense terrain blocks this model's path (rule 13.06)") or the confirm ("Unit coherency broken"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-dense-terrain.json.gz`, `ai3-confirm-coherency.json.gz`.
+- **Fix (web)**: `ai/src/phases/engaged.ts computeFallBackDestinations` + `fallBackGateFailure`. With `!godotDefect(ctx,'AI3-FALLBACK-GATES')` a candidate is skipped (next fraction / direction) when a model's path fails can_move_through_11e on its own base, its distance plus the engine terrain cost exceeds M, or the unit would be out of coherency. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: M. **Wave**: 4.
+
+#### AI3-EDGE-MARGIN: model centres are clamped 30 px from the board edge, inside a 40 mm base
+- **Rule**: a model cannot be placed beyond the battlefield edge (engine: the base's bounds inside the board).
+- **Class**: AI quality. AIDecisionMaker.BASE_MARGIN_PX = 30 px is the centre margin at every clamp of the movement planner; a 40 mm base's radius is 31.5 px (bigger bases more), so the engine refuses the stage ("Model cannot be placed beyond the board edge"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-board-edge.json.gz`.
+- **Fix (web)**: `ai/src/move/collision.ts edgeMarginPx` (max(30 px, bounding radius + 0.5 px)), used by tryMoveWithCollisionCheck, tryFormationMove, resolveMovementCollision and the fall-back planner (`phases/engaged.ts`). Not changed: scout, reserves, reactive placements, pile-in/consolidate/charge (AI2) and the dogleg waypoint (a refused waypoint falls back to the straight line). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.

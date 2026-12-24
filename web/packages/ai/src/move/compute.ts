@@ -53,6 +53,7 @@
 // NotPortedError otherwise.
 
 import { add, dist, divS, dot, f, gdFormat, gdMin, intMod, length, maxf, minf, mulS, normalized, str, sub, truthy as vTruthy, vec, veq, type V } from '@w40k/engine/compat';
+import { godotDefect } from '@w40k/engine/engine';
 import { canMoveThrough11e, isPointInPolygonPx, isPointInPreparedPolygonPx, polygonBoundsPx, preparePolygonPx, segmentIntersectsSegmentPx, segmentMissesPolygonPx, segmentTruthyHitsPolygonEdgePx, type PolygonBounds } from '@w40k/engine/geometry';
 import { isTrackedState, stateEpoch } from '@w40k/engine/core';
 import { geomModel } from '@w40k/engine/missions';
@@ -204,7 +205,11 @@ export function estimateMoveTerrainPenalty(c: AiContext, fromPos: V, toPos: V, u
 
 /** _move_terrain_fix_on */
 export function moveTerrainFixOn(c: AiContext, unit: Dict): boolean {
-  if (getParam(c.mem, 'FIX_MOVE_TERRAIN_11E') < 0.5) return false;
+  // GODOT DEFECT AI3-MOVE-TERRAIN (copied): FIX_MOVE_TERRAIN_11E ships off (AIDecisionMaker.gd:1928), so the
+  // Normal/Advance planner prices terrain with the charge cost and gates paths with the legacy polygon rule:
+  // the engine then refuses a move that pays a climb (rule 13.06) or crosses dense terrain.
+  // Fixed: the fix is on for every profile (same seat rule as the param).
+  if (godotDefect(c.engine, 'AI3-MOVE-TERRAIN') && getParam(c.mem, 'FIX_MOVE_TERRAIN_11E') < 0.5) return false;
   const cp = c.mem.caches.currentPlayer;
   return cp > 0 && gdInt(get(unit, 'owner', 0)) === cp;
 }
