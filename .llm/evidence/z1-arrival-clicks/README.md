@@ -26,6 +26,11 @@ load re-enters the phase, as Godot's does. The dump also has the stratagem's use
 again. The driver takes that use back (the usage_history entry, the active effect, 1 CP) so the player makes the whole
 Rapid Ingress by clicks: End Movement, decline Fire Overwatch, pick the unit, set it up, confirm.
 
+**Update (Z2 f4534911a, per-model Rapid Ingress draft):** 32/32 again (`run-z2-f4534911a.log`). Rapid Ingress is now
+model by model too: Custodian Guard 4/4 (with its attached Blade Champion), Tankbustas 7/7 (with the Big Mek), one tap
+per model. `#rapid-ingress #deploy-models` counts them, `#deploy-host-verdict[data-valid="true"]` shows when the whole
+draft is legal, then the card's "Confirm move". So step 3 of A2 below is now one click per model.
+
 ## What the runner should click (for Y1's human-game runner)
 
 **A1, an arrival (PLACE_REINFORCEMENT): the per-model draft, not one click.**
