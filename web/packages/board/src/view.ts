@@ -19,12 +19,66 @@
 
 import { makeShape, mmToPx } from '@w40k/engine/geometry';
 import { CONTROL_RADIUS_PX } from '@w40k/engine/missions';
+import { getObjectiveBadges11e } from '@w40k/engine/missions/primary';
+import { modelTypeRingColor, namePlate } from './token-markers.ts';
+import type { NamePlate } from './token-markers.ts';
 import { UnitStatus } from '@w40k/engine/state';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 
-export const PX_PER_INCH = 40;
+export { PX_PER_INCH } from './markup.ts';
+import { PX_PER_INCH } from './markup.ts';
+
+/** TokenDrawUtils.draw_status_tick's flag order (TokenDrawUtils.gd:172-183). */
+function statusTickOf(f: Dict): UnitView['statusTick'] {
+  if (f.has_fought === true) return 'fought';
+  if (f.has_charged === true || f.charged_this_turn === true) return 'charged';
+  if (typeof f.performed_action === 'string' && f.performed_action !== '') return 'action';
+  if (f.has_shot === true) return 'shot';
+  if (f.moved === true || f.advanced === true || f.fell_back === true) return 'moved';
+  return '';
+}
+
+/**
+ * The running phase's has_unit_acted_this_phase (T09): MovementPhase.gd:4023 (the active player's, flags.moved),
+ * ShootingPhase.gd:6097 (the active player's, flags.has_shot), ChargePhase.gd:491 (units_that_charged /
+ * completed_charges / flags.charged_this_turn), FightPhase.gd:3884 (units_that_fought / flags.has_fought); else false.
+ */
+function actedThisPhase(state: Dict, id: string, u: Dict): boolean {
+  const m = isDict(state.meta) ? state.meta : {};
+  const f = isDict(u.flags) ? u.flags : {};
+  const mine = num(u.owner, 0) === num(m.active_player, 0);
+  const ps = isDict(state.phase_state) ? state.phase_state : {};
+  const has = (k: string, key: string): boolean => isDict(ps[k]) && Array.isArray(ps[k][key]) && (ps[k][key] as unknown[]).includes(id);
+  switch (num(m.phase, -1)) {
+    case 7: return mine && f.moved === true;
+    case 8: return mine && f.has_shot === true;
+    case 9: return has('charge', 'units_that_charged') || has('charge', 'completed_charges') || f.charged_this_turn === true;
+    case 10: return has('fight', 'units_that_fought') || f.has_fought === true;
+    default: return false;
+  }
+}
+
+/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228). */
+function borderColor(state: Dict, player: number): [number, number, number] {
+  const name = String((isDict(state.factions) && isDict(state.factions[String(player)]) ? state.factions[String(player)].name : '') ?? '').toLowerCase();
+  if (name.includes('custode')) return [0.85, 0.7, 0.2];
+  if (name.includes('space marine') || name.includes('astartes')) return [0.15, 0.25, 0.55];
+  if (name.includes('ork')) return [0.2, 0.5, 0.15];
+  if (name.includes('aeldari') || name.includes('eldar') || name.includes('craftworld')) return [0.85, 0.85, 0.85];
+  if (name.includes('tyranid') || name.includes('nid')) return [0.5, 0.15, 0.4];
+  if (name.includes('chaos') || name.includes('heretic') || name.includes('daemon')) return [0.55, 0.1, 0.1];
+  if (name.includes('necron')) return [0.15, 0.5, 0.15];
+  if (name.includes('tau') || name.includes("t'au")) return [0.8, 0.65, 0.4];
+  return player === 1 ? [0.83, 0.59, 0.38] : [0.85, 0.8, 0.65];
+}
+
+/** The selection ring colour: the border colour .lightened(0.3) (Godot Color.lightened: c + (1 - c) * 0.3). */
+export function selectionColor(state: Dict, player: number): string {
+  const [r, g, b] = borderColor(state, player).map((c) => Math.round((c + (1 - c) * 0.3) * 255));
+  return `rgb(${r},${g},${b})`;
+}
 
 export type BaseView =
   | { type: 'circular'; r: number }
@@ -43,6 +97,13 @@ export interface ModelView {
   alive: boolean;
   /** current_wounds < wounds */
   wounded: boolean;
+  /** the profile's wounds and those left (TokenVisual._draw_wound_pips / _draw_health_bar: model.wounds / current_wounds) */
+  wounds: number;
+  currentWounds: number;
+  /** parity #9: the model-type ring colour of a mixed-profile unit's model ('' = none; TokenVisual._get_model_type_ring_color) */
+  typeRing: string;
+  /** parity #9: RulesEngine.get_special_weapon_model_ids holds it (ViewOptions.specialWeaponModels) */
+  specialWeapon: boolean;
 }
 
 export interface UnitView {
@@ -54,6 +115,26 @@ export interface UnitView {
   cx: number;
   cy: number;
   battleShocked: boolean;
+  /**
+   * TokenVisual._draw_selection_ring's colour (TokenVisual.gd:1566-1568): the owner's
+   * FactionPalettes.get_player_border_color (FactionPalettes.gd:205-228) lightened 0.3, as rgb().
+   */
+  selectColor: string;
+  /**
+   * TokenDrawUtils.draw_status_tick's state (TokenDrawUtils.gd:163-191), first match: fought, charged, action, shot,
+   * moved; '' = nothing done this turn
+   */
+  statusTick: '' | 'fought' | 'charged' | 'action' | 'shot' | 'moved';
+  /** flags.has_fought: TokenVisual._draw_fought_overlay (TokenVisual.gd:1402-1415) */
+  fought: boolean;
+  /** flags.is_engaged without has_fought: the crossed-swords badge's fight_priority (0 first, 1 normal, 2 last); null = none */
+  engagedPriority: number | null;
+  /** T09 exhaustion: BasePhase.has_unit_acted_this_phase of the running phase (TokenVisual.gd:137-154) */
+  exhausted: boolean;
+  /** Codex: Adeptus Custodes MARTIAL KA'TAH: flags.cus11e_readied (TokenVisual._draw_katah_readied_indicator) */
+  katahReadied: boolean;
+  /** parity #9: TokenVisual._draw_unit_name_label (null: no name or no model with wounds left) */
+  plate: NamePlate | null;
   models: ModelView[];
 }
 
@@ -63,6 +144,11 @@ export interface TerrainView {
   category: string;
   heightCategory: string;
   points: Array<{ x: number; y: number }>;
+  /** TerrainManager's position (the piece's centre) and size (its bounding box), px — the scatter props' footprint (#34) */
+  position: { x: number; y: number };
+  size: { x: number; y: number };
+  /** parity #33: the piece's walls (TerrainManager terrain.walls: start / end in px, type solid / window / door) */
+  walls: Array<{ a: { x: number; y: number }; b: { x: number; y: number }; type: string }>;
 }
 
 export interface ZoneView {
@@ -79,6 +165,16 @@ export interface ObjectiveView {
   zone: string;
   /** MissionManager.objective_control_state (0 = nobody), when the state carries it. */
   controller: number;
+  /** MissionManager.is_objective_contested: uncontrolled with equal nonzero OC (objective_contested_state) */
+  contested: boolean;
+  /** GameState.get_faction_name(controller) ('' when nobody controls it) */
+  controllerName: string;
+  /** the player whose active A Tempting Target card points here (SecondaryMissionManager._mark_tempting_target_visual), 0 = none */
+  temptingTarget: number;
+  /** the player whose HERE BE LOOT objective this is (board.loot_objective), 0 = none */
+  lootObjective: number;
+  /** MissionManager.refresh_card_action_visuals_11e's badge lines (TRIANGULATED (P1), …) */
+  cardBadges: string[];
 }
 
 export interface BoardView {
@@ -90,12 +186,18 @@ export interface BoardView {
   units: UnitView[];
   /** Units with no drawable model (reserves, embarked, destroyed, not deployed). */
   offBoard: Array<{ id: string; name: string; owner: number; why: string }>;
-  meta: { round: number; activePlayer: number; phase: number };
+  /** gameOver: GameState.is_game_complete (meta.game_ended or past the 5th round) */
+  meta: { round: number; activePlayer: number; phase: number; gameOver?: boolean };
 }
 
 export interface ViewOptions {
   /** Draw destroyed models (greyed) where they died. Default false. */
   includeDead?: boolean;
+  /**
+   * `unit/model` keys of the models carrying a special weapon (token-markers specialWeaponModels: needs the engine's
+   * loadout tables, so the host resolves them; none by default).
+   */
+  specialWeaponModels?: ReadonlySet<string>;
 }
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -152,17 +254,43 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     if (!isDict(t)) continue;
     const points = polygon(t.polygon);
     if (points.length < 3) continue;
-    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points });
+    const pt = (v: unknown): { x: number; y: number } => (Array.isArray(v) ? { x: num(v[0]), y: num(v[1]) } : isDict(v) ? { x: num(v.x), y: num(v.y) } : { x: 0, y: 0 });
+    const walls = (Array.isArray(t.walls) ? t.walls : []).filter(isDict).map((w) => ({ a: pt(w.start), b: pt(w.end), type: String(w.type ?? 'solid') }));
+    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls, position: pt(t.position), size: pt(t.size) });
   }
 
-  const control = isDict(state.mission_manager) && isDict(state.mission_manager.objective_control_state) ? state.mission_manager.objective_control_state : {};
+  const mm = isDict(state.mission_manager) ? state.mission_manager : {};
+  const control = isDict(mm.objective_control_state) ? mm.objective_control_state : {};
+  const contested = isDict(mm.objective_contested_state) ? mm.objective_contested_state : {};
+  const factionName = (p: number): string => (isDict(state.factions) && isDict(state.factions[String(p)]) ? String(state.factions[String(p)].name ?? `Player ${p}`) : `Player ${p}`);
+  // FactionAbilityManager._update_loot_objective_visual: one LOOT label on the board (the last set wins; P2 after P1)
+  const loot = isDict(board.loot_objective) ? board.loot_objective : {};
+  const lootOf = (id: string): number => (String(loot['2'] ?? '') === id && id !== '' ? 2 : String(loot['1'] ?? '') === id && id !== '' ? 1 : 0);
+  // SecondaryMissionManager: an active A Tempting Target card's objective (either player's card re-points the one marker)
+  const tempting: { [id: string]: number } = {};
+  const ps = isDict(state.secondary_missions) && isDict(state.secondary_missions.player_state) ? state.secondary_missions.player_state : {};
+  for (const pk of ['1', '2']) {
+    for (const mi of isDict(ps[pk]) && Array.isArray(ps[pk].active) ? ps[pk].active : []) {
+      if (!isDict(mi) || mi.id !== 'a_tempting_target') continue;
+      const t = isDict(mi.mission_data) ? String(mi.mission_data.tempting_target_id ?? '') : '';
+      if (t !== '') tempting[t] = num(pk);
+    }
+  }
   const objectives: ObjectiveView[] = [];
   for (const o of Array.isArray(board.objectives) ? board.objectives : []) {
     if (!isDict(o)) continue;
     const p = pt(o.position);
     if (!p) continue;
     const id = String(o.id ?? '');
-    objectives.push({ id, x: p.x, y: p.y, markerR: mmToPx(num(o.radius_mm, 40)) / 2, controlR: CONTROL_RADIUS_PX, zone: String(o.zone ?? ''), controller: num(control[id], 0) });
+    const controller = num(control[id], 0);
+    objectives.push({
+      id, x: p.x, y: p.y, markerR: mmToPx(num(o.radius_mm, 40)) / 2, controlR: CONTROL_RADIUS_PX, zone: String(o.zone ?? ''), controller,
+      contested: controller === 0 && contested[id] === true,
+      controllerName: controller > 0 ? factionName(controller) : '',
+      temptingTarget: tempting[id] ?? 0,
+      lootObjective: lootOf(id),
+      cardBadges: getObjectiveBadges11e(state as never, id),
+    });
   }
 
   const units: UnitView[] = [];
@@ -197,6 +325,10 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
         base: baseView(m),
         alive,
         wounded: alive && num(m.current_wounds, num(m.wounds, 1)) < num(m.wounds, 1),
+        wounds: num(m.wounds, 1),
+        currentWounds: num(m.current_wounds, num(m.wounds, 1)),
+        typeRing: modelTypeRingColor(u, m),
+        specialWeapon: opts.specialWeaponModels?.has(`${id}/${String(m.id ?? '')}`) === true,
       });
     }
     const live = models.filter((m) => m.alive);
@@ -208,9 +340,9 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};
-  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1) } };
+  return { widthPx, heightPx, zones, terrain, objectives, units, offBoard, meta: { round: num(m.battle_round, 0), activePlayer: num(m.active_player, 0), phase: num(m.phase, -1), gameOver: m.game_ended === true || num(m.battle_round, 0) > 5 } };
 }

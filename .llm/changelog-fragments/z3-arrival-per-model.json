@@ -1,0 +1,8 @@
+{
+  "summary": "Reserves: a unit arriving from reserves is set up model by model, then confirmed",
+  "changes": [
+    "Arriving from Strategic Reserves, Deep Strike or Rapid Ingress now places one model per click, each checked as it goes down (more than 8\" from enemies, the 6\" edge band, overlaps)",
+    "A leader in reserves with its unit arrives in the same set-up; a \"Place:\" picker chooses whose models go next",
+    "Undo, Reset, moving a placed model (Shift+click / tap) and Confirm work as for deployment; the red no-go discs stay on the board while placing"
+  ]
+}

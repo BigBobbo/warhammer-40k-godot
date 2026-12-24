@@ -62,3 +62,57 @@ export function scoreHtml(v: ScoreView): string {
     `<div class="hud-missions">${esc(s.primary || s.disposition)}${s.secondaries.length ? ` · ${s.secondaries.map((m) => `${esc(m.name)}${m.vp ? ` (${m.vp})` : ''}`).join(', ')}` : ''}</div></div>`;
   return `<div id="hud" class="hud" data-round="${v.round}" data-phase="${esc(v.phase)}"><div class="hud-round">Round ${v.round} · ${esc(v.phase)} · P${v.activePlayer}</div>${p(v.players[0])}${p(v.players[1])}</div>`;
 }
+
+export interface GameOverView {
+  /** 0 = draw */
+  winner: number;
+  /** GameOverDialog's winner line: VICTORY! / DEFEAT for a networked seat, "<faction> Wins!", DRAW */
+  title: string;
+  reason: string;
+  players: Array<{ player: number; name: string; vp: number; primary: number; secondary: number }>;
+  /** "Battle Rounds: N / 5" */
+  rounds: string;
+}
+
+/** GameOverDialog._get_reason_text (Main shows "rounds_complete" at the end of the 5th round; a room may name another). */
+function reasonText(reason: string, winner: number): string {
+  switch (reason) {
+    case 'turn_timeout': return `Player ${3 - winner} ran out of time`;
+    case 'disconnect': return 'Opponent disconnected';
+    case 'surrender':
+    case 'concede': return `Player ${3 - winner} surrendered`; // @w40k/net names Godot's surrender 'concede'
+    case 'tabled': return `Player ${3 - winner} has no models remaining`;
+    case 'rounds_complete': return 'All 5 battle rounds completed';
+    default: return reason !== '' ? reason : 'Game concluded';
+  }
+}
+
+/**
+ * The game is over (GameState.is_game_complete: meta.game_ended, or past the 5th battle round): what Main's
+ * GameOverDialog shows — the winner line (meta.winner, the VP winner), the reason, the final score, the rounds played.
+ * null while the game goes on. `localPlayer` is the networked seat (0 = hot seat).
+ */
+export function gameOverView(state: Dict, localPlayer = 0, room: { winner: number; reason: string } | null = null): GameOverView | null {
+  const round = num(state.meta?.battle_round);
+  if (room === null && state.meta?.game_ended !== true && round <= 5) return null;
+  // a room's own end (Main._on_network_game_over: winner + reason from the host) wins over the state's
+  const winner = room !== null ? num(room.winner) : num(state.meta?.winner);
+  const name = (p: number): string => String(state.factions?.[String(p)]?.name ?? '') || `Player ${p}`;
+  const title = localPlayer > 0 && winner > 0 ? (winner === localPlayer ? 'VICTORY!' : 'DEFEAT') : winner > 0 ? `${name(winner)} Wins!` : 'DRAW';
+  const players = [1, 2].map((p) => {
+    const pl = state.players?.[String(p)] ?? {};
+    return { player: p, name: name(p), vp: num(pl.vp), primary: num(pl.primary_vp), secondary: num(pl.secondary_vp) };
+  });
+  return { winner, title, reason: reasonText(room !== null ? room.reason : String(state.meta?.game_end_reason ?? 'rounds_complete'), winner), players, rounds: `Battle Rounds: ${Math.min(round, 5)} / 5` };
+}
+
+const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** The game-over block of the side panel (data-* hooks for tests). */
+export function gameOverHtml(g: GameOverView): string {
+  // the winner line's colour (GameOverDialog): WH_GOLD victory, WH_RED defeat, the winner's border colour, WH_PARCHMENT draw
+  const tone = g.title === 'VICTORY!' ? 'victory' : g.title === 'DEFEAT' ? 'defeat' : g.winner > 0 ? `p${g.winner}` : 'draw';
+  return `<div id="board-game-over" data-winner="${g.winner}"><div class="game-over-title ${tone}">${escHtml(g.title)}</div><div class="game-over-reason">${escHtml(g.reason)}</div><b>FINAL SCORE</b>${g.players
+    .map((p) => `<div class="game-over-vp p${p.player}" data-player="${p.player}" data-vp="${p.vp}">${escHtml(p.name)}: ${p.vp} VP  (Primary ${p.primary} + Secondary ${p.secondary})</div>`)
+    .join('')}<div class="game-over-rounds">${escHtml(g.rounds)}</div></div>`;
+}

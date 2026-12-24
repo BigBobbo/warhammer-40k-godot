@@ -1,0 +1,10 @@
+{
+  "summary": "The web board looks more like the Godot table: unit-type silhouettes on every token and the grass battlefield",
+  "changes": [
+    "Every token shows its unit-type silhouette (infantry, character, tank, walker, beast, mounted, aircraft), as in the desktop game",
+    "The battlefield uses the desktop game's grass texture, grid colour and wooden frame",
+    "Terrain walls from older saves are drawn as in the desktop game (solid, window and door walls)",
+    "Ruins are dressed with crates and sandbags (and woods with trees), placed exactly as in the desktop game",
+    "The battlefield has the desktop game's gold corner brackets and edge marks"
+  ]
+}

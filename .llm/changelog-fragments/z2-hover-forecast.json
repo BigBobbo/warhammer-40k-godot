@@ -1,0 +1,7 @@
+{
+  "summary": "Shooting: hover an enemy unit to see what your weapon is expected to do",
+  "changes": [
+    "With a shooter selected, resting the mouse on one of its targets shows the desktop game's forecast card: weapon, profile, dice needed, the expected hits / wounds / unsaved wounds and the expected damage",
+    "The card shows the benefit of cover and which weapon it describes (the selected one, else the best of those in range)"
+  ]
+}
