@@ -15,4 +15,4 @@ Coordinator, 2026-12-24: R1 applies it (the train does not). `git am .llm/patche
 (commit 7b54de829 on epic-bell 778a2940b: defects.ts R1-8 in GODOT_DEFECT_IDS + FIXED_DEFECT_IDS, serializer.ts
 validateUnitData, test/save-dead-reserves-r1-8.test.ts, defect-fix-plan §5 + §E, godot-defects-copied R1-8, fragment).
 Then delete the patch file, re-run the gates (engine / net / board / ai / apps/game suites, tsc -b, lint, test:tools)
-and send the coordinator the SHA. AI4 stands down on its destroyRemainingReserves switch (one fix).
+and send the coordinator the SHA. AI4 reverted AI4-RESERVES-WOUNDS (983c91ba0): R1-8 is the only fix (no cross-reference).

@@ -1,4 +1,4 @@
-From fae87723b9e939f5749226aa6e504ab0eac0ef4a Mon Sep 17 00:00:00 2001
+From ee1471f1949d3bc3a794c11d7e963458a86337fc Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 16:38:44 +0000
 Subject: [PATCH] save/load R1-8: a model saved dead with wounds left stays
@@ -20,15 +20,17 @@ Godot does both the same (ScoringPhase.gd:961-1006, StateSerializer.gd:814-823)
   revive repair; fixed (meta.rules_profile fixed R1-8) keeps the model dead,
   alive / wounds as saved, a warning instead of the repair, whatever rule
   killed it. The other repair (alive with 0 wounds -> dead) is unchanged.
-- Kept alongside AI4-RESERVES-WOUNDS (AI4 3059cf81b, the source fix: the
-  fixed cull zeroes the wounds it kills), cross-referenced in the docs.
 - test/save-dead-reserves-r1-8.test.ts: the real cull (END_SCORING round 3
   through the scoring phase, the context playing the state's profile) then
-  save -> load: faithful revives (3 repairs); R1-8 alone keeps the unit dead
-  with its wounds over two round trips (stable hash); a new game of this build
-  (FIXED_DEFECT_IDS) is dead — wounds 0 once AI4-RESERVES-WOUNDS is in — and
-  stays dead; the 0-wounds repair in both profiles. Checked with and without
-  AI4's turn-end change.
+  save -> load: faithful revives (3 repairs); R1-8 alone and a new game of this
+  build keep the unit dead with its wounds (two round trips, stable hash); the
+  0-wounds repair in both profiles.
+- Other kill paths checked (docs): coherency, hazards, overwatch, codex MW
+  helpers, combat-disembark hazards (engine repro) and Ork Fight On Death
+  removal (Godot's g101 / g124 / g59 states) leave wounds 0; UNLEASH THE LIONS
+  leaves nothing dead. Related, opposite direction (documented, not fixed
+  here): a model a Fight On Death roll keeps is alive with 0 wounds and the
+  0-wounds repair kills it on load (g124 #367: 8 Kommandos -> 0, both profiles).
 - defect-fix-plan.md (§5 row + §E R1-8), godot-defects-copied.md R1-8,
   changelog fragment. Faithful output unchanged: no save golden regenerated.
 
@@ -36,12 +38,12 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012X5b5QEaAYecFcNmQhUGRj
 ---
  .../r1-dead-stay-dead.json                    |   6 +
- .llm/defect-fix-plan.md                       |  11 ++
- .llm/godot-defects-copied.md                  |   7 ++
+ .llm/defect-fix-plan.md                       |  12 ++
+ .llm/godot-defects-copied.md                  |   9 ++
  web/packages/engine/src/engine/defects.ts     |   4 +-
- web/packages/engine/src/state/serializer.ts   |  13 +-
- .../test/save-dead-reserves-r1-8.test.ts      | 114 ++++++++++++++++++
- 6 files changed, 150 insertions(+), 5 deletions(-)
+ web/packages/engine/src/state/serializer.ts   |  13 ++-
+ .../test/save-dead-reserves-r1-8.test.ts      | 109 ++++++++++++++++++
+ 6 files changed, 148 insertions(+), 5 deletions(-)
  create mode 100644 .llm/changelog-fragments/r1-dead-stay-dead.json
  create mode 100644 web/packages/engine/test/save-dead-reserves-r1-8.test.ts
 
@@ -58,7 +60,7 @@ index 000000000..cd966efb0
 +  ]
 +}
 diff --git a/.llm/defect-fix-plan.md b/.llm/defect-fix-plan.md
-index cd28698cf..3bc2c24fa 100644
+index cd28698cf..6e78ca96e 100644
 --- a/.llm/defect-fix-plan.md
 +++ b/.llm/defect-fix-plan.md
 @@ -425,6 +425,7 @@ Y2 / Y5 and outside this defect.
@@ -69,28 +71,29 @@ index cd28698cf..3bc2c24fa 100644
  | 3 | Y4-17 | rules bug | Y4 (Z4) | M | apply auto_single_reroll_hit on the atomic SHOOT path | §B |
  | 3 | D-STRAT-2 | rules bug | Y5 | M | record CRUSHING IMPACT under crushing_impact with its cost | §A |
  | 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths | §A |
-@@ -2001,6 +2002,16 @@ tree yet (grep: 0 hits), so every "Fix (web)" below assumes it.
+@@ -2001,6 +2002,17 @@ tree yet (grep: 0 hits), so every "Fix (web)" below assumes it.
  - **Re-baseline**: faithful mode is the default set and keeps every Godot-recording gate unchanged. That covers the engine corpora (`test/fixtures/replay` 18, `replay-ai-parity` 16, `replay-astartes` 12, `replay-coverage` 15, `replay-extra` 11, `replay-legacy-2.0`, `replay-movement`, `replay-bundle-asym-1001`), `ai/test/ai-replay.test.ts`, `ai/test/parity-games.test.ts`, and `sim/test/godot-turn.test.ts`. godot-turn must pass the full set explicitly, because sim/what-if default to the empty set. In fixed mode, every TS AI-vs-AI play-out with a shooting attack on a unit that has an offer changes: `whatif/scripts/bench-game.ts` and `sim/scripts/bench.ts` hash baselines, `sim/test/fixtures/scenarios-ai-expected.json`, and possibly `whatif/test/fixtures/exit-ratchet.json`. New tests: an engine test where an AI SHOOT targets an AI-owned Bully Boyz Nobz unit, the window opens, and DECLINE gives the old casualties; an AI-vs-AI TS game that logs an `enemy_targets_unit_shooting` decision. Re-record plan: at the post-Phase-4 freeze (plan §10 decision 9, one clean Godot commit), drop `_is_player_human` at ShootingPhase.gd:3019 and re-export every AI-vs-AI bundle (in practice the whole corpus: 114 bundles, 4800 SHOOT). Each new bundle or MANIFEST records the defect set of the Godot that made it, and the replayer builds `godotDefects` from that. Old bundles keep the full set until retired, then the faithful R1-6 branch is deleted. Before re-recording, a TS A/B on the bench seeds (faithful vs `{all} − R1-6`) must show the first divergence only at a SHOOT with a defender offer.
  - **Owner**: Y4 (shooting site), with AI4 (driver hand-off), AI1 (reactive evaluator) and R1 (re-record). **Risk**: H. It flips the whole AI-vs-AI corpus, and it newly exposes "until attacked" flag-lifetime bugs in shooting (cf. Y6-8 for fight, Z5-B2), which are not checked for the shooting window. **Wave**: R (the "re-records corpus" step: outside waves 1–3, per R1).
  
 +#### R1-8 — a unit destroyed without damage comes back to life on save -> load
 +- **Found**: coordinator / Z2 (`board/test/fixtures/z2_dead_reserves_seq439.w40ksave`, a room game at seq 439, round 4): three Ork units destroyed in strategic reserves had every model `alive=false` with `current_wounds` 4 left.
 +- **Rule**: 11e 20.04: strategic reserves units not set up by the end of the third battle round are destroyed. A destroyed model is gone for the rest of the battle; nothing in the rules revives it on a save / load.
-+- **Cause**: two Godot behaviours together. `ScoringPhase._destroy_remaining_reserves` (ScoringPhase.gd:961-1006) writes only `models.N.alive = false`, leaving `current_wounds`. (Most other kill paths also zero the wounds: coherency removal, hazards, overwatch, the codex mortal-wound helpers. A few write only `alive` — combat-disembark hazard casualties, Ork Fight On Death removal — not checked for a live case.) `StateSerializer._validate_unit_data` (StateSerializer.gd:814-823), run by `deserialize_game_state` on every load, "repairs" `alive=false` with `current_wounds > 0` to `alive=true`. Godot revives these units on every load as the port did.
++- **Cause**: two Godot behaviours together. `ScoringPhase._destroy_remaining_reserves` (ScoringPhase.gd:961-1006) writes only `models.N.alive = false`, leaving `current_wounds`. `StateSerializer._validate_unit_data` (StateSerializer.gd:814-823), run by `deserialize_game_state` on every load, "repairs" `alive=false` with `current_wounds > 0` to `alive=true`. Godot revives these units on every load as the port did.
++- **Other kill paths checked (2026-12-24)**: coherency removal, desperate-escape hazards, overwatch and the codex mortal-wound helpers write `current_wounds = 0` with `alive=false`. Combat-disembark hazard casualties: `applyMortalWounds11e` returns destroyed models in `remaining` at 0, so the disembark writes wounds 0 too (engine repro: 3 MW on 3 W2 models -> model 0 destroyed, remaining [0, 0]). Ork Fight On Death removal: Godot's recorded states show the removed models dead with 0 wounds (g101 #840 Warboss, g124 #372 Kommandos, g59 #936 Chaplain). UNLEASH THE LIONS: the codex step removes the split-off models from the source unit (g11 / g13 / g03), nothing is left dead. So the reserves cull is the one live dead-with-wounds case found; R1-8 covers any other on load.
++- **Related, opposite direction (not R1-8)**: while a Fight On Death roll keeps models on the battlefield (`flags.ork11e_fod_pending`), they are `alive=true` with `current_wounds = 0` (g124 #367: 8 Kommandos; g101 #827, g59 #928), and the loader's other repair ("alive=true with 0 wounds -> alive=false", same function, Godot too) kills them on a save / load during that window: engine repro on g124 #367, 8 -> 0 alive, both profiles. Proposed as a separate switch (keep a pending fight-on-death model alive in the fixed profile).
 +- **Class**: `rules bug` (save/load). TS copy: `engine/src/state/serializer.ts` validateUnitData (the repair), `phases/scoring/turn-end.ts` destroyRemainingReserves.
 +- **Fix (web)**: FIXED behind the switch. validateUnitData keeps such a model dead (alive and wounds as saved, a warning instead of the repair) when `!godotDefectOn(data, 'R1-8')`, whatever rule killed it. The other repair (alive with 0 wounds -> dead) is unchanged in both profiles.
-+- **See also AI4-RESERVES-WOUNDS**: the source fix for the same case (AI4, 3059cf81b: the fixed profile's round-3 cull also sets the killed models' `current_wounds` to 0). Both are kept (coordinator, 2026-12-24): AI4's makes the culled models consistent, R1-8 keeps any model saved dead, dead.
-+- **Re-baseline**: none. Faithful output unchanged (save goldens, Godot saves: no rules_profile). Pinned by `engine/test/save-dead-reserves-r1-8.test.ts` (the real round-3 cull through END_SCORING, then save -> load: faithful revives; R1-8 alone keeps the unit dead with its wounds over two round trips; a new game of this build — R1-8 + AI4-RESERVES-WOUNDS — is dead with wounds 0 and stays dead).
++- **Re-baseline**: none. Faithful output unchanged (save goldens, Godot saves: no rules_profile). Pinned by `engine/test/save-dead-reserves-r1-8.test.ts` (the real round-3 cull through END_SCORING, then save -> load: faithful revives; R1-8 alone keeps the unit dead with its wounds over two round trips; a new game of this build stays dead with its wounds).
 +- **Owner**: R1 (save/load). **Risk**: L. **Wave**: 3.
 +
  #### SIM-1 — UNLEASH THE LIONS split units each keep the whole unit's meta.points
  - **Rule**: custodes/RULES.md:119 UNLEASH THE LIONS "Your unit is split into separate units, each containing one model. These new units each have a starting strength of 1." Points are not stated. No core rule reads points during play.
  - **Class**: `data defect` (runtime unit data, not the dataset). Consumers are the UI/metrics totals and AI target scores that read `meta.points`: `codex/custodes/stratagems/common.ts` groupPoints :311, `custodes/detachments.ts` aiDreadfulFoePick :750, `custodes/enhancements.ts` :817, `space_wolves/detachments.ts` Howlmaw aiDecide :539, `space_marines/codex-a-movement.ts` :318, `detachments-a.ts` :1012.
 diff --git a/.llm/godot-defects-copied.md b/.llm/godot-defects-copied.md
-index 4248056d6..11a621ba6 100644
+index 4248056d6..0b012d73c 100644
 --- a/.llm/godot-defects-copied.md
 +++ b/.llm/godot-defects-copied.md
-@@ -410,6 +410,13 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
+@@ -410,6 +410,15 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
    2, no bundle). Predeploy fixtures never hit it (the fixture builder declares formations). R1's round-5
    lists leave the Supreme Commander out (`make_detachment_lists.py --round5`). Fix after Phase 4 with
    AI4-SUPREME's rule in Godot.
@@ -99,8 +102,10 @@ index 4248056d6..11a621ba6 100644
 +  `ScoringPhase._destroy_remaining_reserves` (reserves not arrived by the end of Round 3) writes only `alive=false`,
 +  leaving `current_wounds`. Seen in a room game at seq 439 (round 4): three Ork units destroyed in reserves revived on
 +  save -> load. Copied in the faithful profile; fixed behind meta.rules_profile `fixed: ['R1-8']` (the loader keeps
-+  them dead), `engine/test/save-dead-reserves-r1-8.test.ts`. See also **AI4-RESERVES-WOUNDS** (the source fix: the
-+  fixed cull zeroes the wounds it kills); both are kept.
++  them dead), `engine/test/save-dead-reserves-r1-8.test.ts`. The other kill paths checked (coherency, hazards,
++  overwatch, combat-disembark hazards, Ork Fight On Death removal) leave wounds 0. Related, opposite direction: a model a
++  Fight On Death roll keeps (`flags.ork11e_fod_pending`) is alive with 0 wounds, and the loader's "alive with 0 wounds
++  -> dead" repair kills it on a save / load during that window (g124 #367: 8 Kommandos -> 0).
  
  ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
  Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
@@ -127,7 +132,7 @@ index 263209f30..8108d29fe 100644
  /** True = reproduce Godot's behaviour for `id` in this context. */
  export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
 diff --git a/web/packages/engine/src/state/serializer.ts b/web/packages/engine/src/state/serializer.ts
-index aa05d8b4f..c044ae17c 100644
+index aa05d8b4f..e9d542954 100644
 --- a/web/packages/engine/src/state/serializer.ts
 +++ b/web/packages/engine/src/state/serializer.ts
 @@ -25,6 +25,7 @@
@@ -146,9 +151,9 @@ index aa05d8b4f..c044ae17c 100644
 -          model.alive = true;
 -          v.repairs.push(`${mp}: set alive=true (${curW} wounds remaining)`);
 +          // GODOT DEFECT R1-8: a model can be saved dead with wounds left — e.g. a unit destroyed in reserves at the end
-+          // of Round 3 (ScoringPhase._destroy_remaining_reserves writes only alive=false; AI4-RESERVES-WOUNDS fixes that
-+          // rule at the source) — and Godot's loader brings it back to life on every load. Fixed: a destroyed model stays
-+          // destroyed across save/load (alive and current_wounds left as saved), whatever rule killed it.
++          // of Round 3 (ScoringPhase._destroy_remaining_reserves writes only alive=false) — and Godot's loader brings it
++          // back to life on every load. Fixed: a destroyed model stays destroyed across save/load (alive and
++          // current_wounds left as saved), whatever rule killed it.
 +          if (godotDefectOn(data, 'R1-8')) {
 +            v.warnings.push(`${mp}: alive=false but current_wounds=${curW} — setting alive=true`);
 +            model.alive = true;
@@ -159,10 +164,10 @@ index aa05d8b4f..c044ae17c 100644
          let baseMm = get(model, 'base_mm', 0);
 diff --git a/web/packages/engine/test/save-dead-reserves-r1-8.test.ts b/web/packages/engine/test/save-dead-reserves-r1-8.test.ts
 new file mode 100644
-index 000000000..df7c6f927
+index 000000000..39255332f
 --- /dev/null
 +++ b/web/packages/engine/test/save-dead-reserves-r1-8.test.ts
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,109 @@
 +// R1-8: a model can be dead (alive=false) with wounds left, and the save loader brought it back to life.
 +// StateSerializer._validate_unit_data's alive/wounds repair ("alive=false but current_wounds > 0 -> alive=true",
 +// StateSerializer.gd:814-823, run by deserialize_game_state on every load) revives it on every save -> load; Godot does
@@ -170,9 +175,8 @@ index 000000000..df7c6f927
 +// loader keeps such a model dead, whatever rule killed it).
 +// The case that found it (coordinator / Z2, a room game at seq 439, round 4): the end-of-Round-3 reserves cull
 +// (ScoringPhase._destroy_remaining_reserves, 11e 20.04) writes only models.N.alive = false, its wounds stay (e.g. 4).
-+// AI4-RESERVES-WOUNDS fixes that rule at the source (fixed profile: the killed models' wounds set to 0); R1-8 is the
-+// loader side, for any model saved dead with wounds left. The END_SCORING here is the real rule (dispatch -> scoring
-+// phase), not a hand-set alive flag.
++// R1-8 fixes the loader side, so any model saved dead with wounds left stays dead. The END_SCORING here is the real
++// rule (dispatch -> scoring phase), not a hand-set alive flag.
 +import { test } from 'node:test';
 +import assert from 'node:assert/strict';
 +import { createContext, PhaseRegistry } from '../src/core/registry.ts';
@@ -196,8 +200,6 @@ index 000000000..df7c6f927
 +/** The rules profiles: Godot-faithful; the loader fix alone; a new game of this build (every fix it has). */
 +const PROFILES = { faithful: null, r18: { fixed: ['R1-8'] }, newGame: { fixed: [...FIXED_DEFECT_IDS] } } as const;
 +type Profile = keyof typeof PROFILES;
-+/** AI4-RESERVES-WOUNDS (the cull zeroes the wounds it kills, fixed profile) is in this build: a new game's cull leaves 0. */
-+const CULL_ZEROES = (FIXED_DEFECT_IDS as readonly string[]).includes('AI4-RESERVES-WOUNDS');
 +
 +function roundThreeState(profile: Profile): Dict {
 +  return {
@@ -229,8 +231,7 @@ index 000000000..df7c6f927
 +  const r = dispatch(ctx, state as never, { type: 'END_SCORING', player: 2 });
 +  assert.equal(r.success, true, r.error);
 +  assert.equal(state.meta.battle_round, 4);
-+  const left = profile === 'newGame' && CULL_ZEROES ? 0 : W;
-+  assert.deepEqual(state.units.RES.models.map((m: Dict) => [m.alive, m.current_wounds]), [[false, left], [false, left], [false, left]], `destroyed in reserves (${profile}): alive=false, wounds ${left}`);
++  assert.deepEqual(state.units.RES.models.map((m: Dict) => [m.alive, m.current_wounds]), [[false, W], [false, W], [false, W]], `destroyed in reserves (${profile}): alive=false, wounds left (the rule writes only alive)`);
 +  return state;
 +}
 +
@@ -259,10 +260,9 @@ index 000000000..df7c6f927
 +  assert.deepEqual(again.state.units.ON.models.map((m: Dict) => [m.alive, m.current_wounds]), [[true, W], [true, W]]);
 +});
 +
-+test("R1-8 a new game (this build's fixes): the culled unit is dead (wounds 0 with AI4-RESERVES-WOUNDS) and stays dead", () => {
++test("R1-8 a new game (this build's fixes): the culled unit stays dead after load, wounds as saved", () => {
 +  const back = reload(cull('newGame'));
-+  const left = CULL_ZEROES ? 0 : W;
-+  assert.deepEqual(back.state.units.RES.models.map((m: Dict) => [m.alive, m.current_wounds]), [[false, left], [false, left], [false, left]]);
++  assert.deepEqual(back.state.units.RES.models.map((m: Dict) => [m.alive, m.current_wounds]), [[false, W], [false, W], [false, W]]);
 +  assert.equal(back.repairs.filter((r) => /RES/.test(r)).length, 0, back.repairs.join('\n'));
 +  const again = reload(back.state);
 +  assert.deepEqual(again.state.units.RES, back.state.units.RES);
