@@ -20,6 +20,7 @@ import { foldedBoard, modelIndexForKey, splitMoveKey, eligibleMeleeTargets, mele
 import { EPIC_PENDING, buildConsolidationStepData, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
 import { fightAvailableActions } from './actions.ts';
 import { SPEC } from './index.ts';
+import { effectiveMoveCap } from './validate.ts';
 
 /** A read-only working copy (never flushed). */
 function view(ctx: EngineContext, state: State): FightRt {
@@ -257,4 +258,40 @@ export function fightSeatGate(ctx: EngineContext, state: State, action: Dict): s
  */
 export function fightReactiveMoveInfo(ctx: EngineContext, state: State, positions: Dict = {}): Dict {
   return (ctx.codex.first('fight_move_info', { ctx, state }, null, positions) as Dict | undefined) ?? {};
+}
+
+/**
+ * FightPhase._get_consolidation_distance (OA-26, FightPhase.gd:2853): 3", 6" for Drive-by Krumpin', a larger numeric
+ * effect_consolidate_max flag (ALWAYS LOOKIN' FER A FIGHT, TACTICAL FOCUS), then (11e) CustodesDetachments.fight_move_cap.
+ * Godot reads it from FightController (the consolidation dialog's cap); the phase's own checks go through the move template.
+ */
+export function fightConsolidationDistance(ctx: EngineContext, state: State, unitId: string): number {
+  const rt = new FightRt(ctx, state, null as unknown as Tx, SPEC);
+  rt.dead = true;
+  const unit = rt.unit(unitId);
+  if (isEmpty(unit)) return 3.0;
+  let dist = 3.0;
+  const abilities = (get(get(unit, 'meta', {}) as Dict, 'abilities', []) ?? []) as unknown[];
+  for (const ab of abilities) {
+    const name = ab !== null && typeof ab === 'object' ? String((ab as Dict).name ?? '') : typeof ab === 'string' ? ab : '';
+    if (name === "Drive-by Krumpin'") {
+      rt.log(() => `[OA-26] Drive-by Krumpin': Consolidation distance 6" for ${unitId}`);
+      dist = 6.0;
+      break;
+    }
+  }
+  const flagMax = Number(get(get(unit, 'flags', {}) as Dict, 'effect_consolidate_max', 0.0)) || 0;
+  if (flagMax > dist) {
+    rt.log(() => `Consolidation distance ${flagMax.toFixed(0)}" for ${unitId} (effect_consolidate_max)`);
+    dist = flagMax;
+  }
+  if (ctx.edition >= 11) dist = Number(ctx.codex.fold('fight_move_cap', rt.env, unitId, dist));
+  return dist;
+}
+
+/** FightPhase._fight_effective_move_cap(unit, model, rotations, key, base_cap) as a query. */
+export function fightEffectiveMoveCap(ctx: EngineContext, state: State, unit: Dict, model: Dict, rotations: Dict, key: string, baseCap = 3.0): number {
+  const rt = new FightRt(ctx, state, null as unknown as Tx, SPEC);
+  rt.dead = true;
+  return effectiveMoveCap(rt, unit, model, rotations, key, baseCap);
 }

@@ -308,3 +308,7 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-examining .uk-examine-bar { display: flex; }
 .uk-examining .uk-prompt { display: none; }
 .uk-hud-prompt > .uk-panel.uk-examining { max-height: none; overflow: visible; padding: 0; border: 0; background: none; box-shadow: none; }
+
+/* Main._show_toast: a short notice over the board (the S panel's refusal) */
+.uk-hud-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--uk-accent); background: var(--uk-panel); font-size: 14px; pointer-events: none; }
+.uk-hud-toast[hidden] { display: none; }

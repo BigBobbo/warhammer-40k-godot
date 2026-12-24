@@ -137,6 +137,13 @@ func _cases() -> Array:
 		"prep": {"abilities": {"U_BOYZ_B": ["Acrobatic Escape"]}, "wounds": {"U_BOYZ_B": 50},
 			"flags": {"U_CUSTODIAN_GUARD_A": {"fights_first": true, "charged_this_turn": true}}},
 		"acrobatic": true})
+	# Z4-10 (Z4's web play-test d77c6c33a): the staged activation (ASSIGN, CONFIRM, ROLL_DICE without
+	# fast_roll, CONTINUE_TO_WOUNDS / CONTINUE_TO_SAVES) with a second ASSIGN_ATTACKS sent after
+	# ROLL_DICE (hits paused) and, once the activation is over, a CONFIRM_AND_RESOLVE_ATTACKS try.
+	# Records get_available_actions after every step.
+	out.append({"name": "late_assign_after_roll_dice", "fixture": "cus11e_c5_active",
+		"prep": {"flags": {"U_CUSTODIAN_GUARD_A": {"fights_first": true, "charged_this_turn": true}}},
+		"late_assign": true, "record_available": true})
 	out.append({"name": "acrobatic_escape_declined", "fixture": "cus11e_c5_active",
 		"prep": {"abilities": {"U_BOYZ_B": ["Acrobatic Escape"]}, "wounds": {"U_BOYZ_B": 50},
 			"flags": {"U_CUSTODIAN_GUARD_A": {"fights_first": true, "charged_this_turn": true}}},
@@ -271,6 +278,11 @@ func _run_case(c: Dictionary) -> Dictionary:
 			var r: Dictionary = phase.execute_action(action.duplicate(true))
 			var step := {"action": action, "success": bool(r.get("success", false)),
 				"error": str(r.get("error", "")), "errors": r.get("errors", []), "digest": _digest(phase)}
+			if bool(c.get("record_available", false)):
+				var av: Array = []
+				for a in phase.get_available_actions():
+					av.append({"type": str(a.get("type", "")), "unit_id": str(a.get("unit_id", "")), "player": a.get("player", null)})
+				step["available"] = av
 			steps.append(step)
 			if _phase_done:
 				break
@@ -321,6 +333,10 @@ func _next_actions(phase, c: Dictionary) -> Array:
 		return [{"type": "END_PILE_IN", "player": int(phase.piling_in_player_11e)}]
 	if int(phase.consolidation_step_11e) == int(phase.ConsolidationStep11e.ACTIVE):
 		return [{"type": "END_CONSOLIDATION", "player": int(phase.consolidating_player_11e)}]
+	if bool(c.get("late_assign", false)):
+		var la = _late_assign_actions(phase, c)
+		if not la.is_empty():
+			return la
 	# An activation is open (SELECT_FIGHTER ran; its window, if any, is answered): attack with
 	# the unit's first melee weapon (by name) at its first eligible target, or skip it.
 	var open_uid := str(phase.active_fighter_id)
@@ -354,6 +370,46 @@ func _next_actions(phase, c: Dictionary) -> Array:
 			cands.sort()
 			return [{"type": "SELECT_FIGHTER", "unit_id": str(cands[0]), "player": int(sel.player)}]
 	return [{"type": "END_FIGHT", "player": int(GS.get_active_player())}]
+
+## Z4-10 script: the first activation, staged, with a late ASSIGN_ATTACKS after ROLL_DICE; then a
+## CONFIRM_AND_RESOLVE_ATTACKS try once the activation is over (only when Godot still lists it).
+func _late_assign_actions(phase, c: Dictionary) -> Array:
+	var st := int(c.get("_la", 0))
+	var open_uid := str(phase.active_fighter_id)
+	var types: Array = []
+	for a in phase.get_available_actions():
+		types.append(str(a.get("type", "")))
+	if st == 0 and open_uid != "" and phase.pending_attacks.is_empty() and phase.confirmed_attacks.is_empty():
+		var p0 := int(GS.state.units.get(open_uid, {}).get("owner", GS.get_active_player()))
+		var targets: Array = phase._get_eligible_melee_targets(open_uid).keys()
+		targets.sort()
+		var weapons: Array = []
+		var by_model: Dictionary = RE.get_unit_melee_weapons(open_uid, GS.state)
+		for mid in by_model:
+			for w in by_model[mid]:
+				if not str(w) in weapons:
+					weapons.append(str(w))
+		weapons.sort()
+		if targets.is_empty() or weapons.is_empty():
+			return []
+		c["_la"] = 1
+		c["_la_assign"] = {"type": "ASSIGN_ATTACKS", "unit_id": open_uid, "target_id": str(targets[0]), "weapon_id": str(weapons[0]), "attacking_models": [], "player": p0}
+		c["_la_player"] = p0
+		return [c._la_assign.duplicate(true), {"type": "CONFIRM_AND_RESOLVE_ATTACKS", "player": p0}]
+	if st == 1 and "ROLL_DICE" in types:
+		c["_la"] = 2
+		return [{"type": "ROLL_DICE", "player": int(c._la_player)}]
+	if st == 2 and "CONTINUE_TO_WOUNDS" in types:
+		c["_la"] = 3
+		return [c._la_assign.duplicate(true), {"type": "CONTINUE_TO_WOUNDS", "player": int(c._la_player)}]
+	if st >= 2 and st < 4 and "CONTINUE_TO_SAVES" in types:
+		c["_la"] = 3
+		return [{"type": "CONTINUE_TO_SAVES", "player": int(c._la_player)}]
+	if st == 3 and open_uid == "":
+		c["_la"] = 4
+		if "CONFIRM_AND_RESOLVE_ATTACKS" in types:
+			return [{"type": "CONFIRM_AND_RESOLVE_ATTACKS", "player": int(c._la_player)}]
+	return []
 
 func _opponent(p: int) -> int:
 	return 2 if int(p) == 1 else 1
