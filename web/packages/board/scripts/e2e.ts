@@ -148,12 +148,11 @@ try {
  * here #AttackAssignmentDialog #AllToTargetButton / #ConfirmButton.
  */
 /**
- * Disembark placement (parity gaps 7 + 11, AI2 tutorial T3; Godot DisembarkController): save grenade_dupes, P1's
- * Kommandos in a Battlewagon, Movement phase. The host's 'disembark' board move (ui-kit disembarkPlacementRequest:
- * CONFIRM_DISEMBARK payload.positions in model order) is started here as the kit does. A click 2" off the hull places
- * the squad wholly within 3" (the plain 2x5 grid there is refused); a placed ghost model drags alone (red when out of
- * range, green back in); Escape cancels the placement through onMoveCancel (DisembarkController.gd:444); the host's
- * Confirm disembarks the unit.
+ * Disembark placement (Godot DisembarkController; Z1's Gut Hatch gap): save grenade_dupes, P1's Kommandos in a
+ * Battlewagon, Movement phase. The host's 'disembark' board move (ui-kit disembarkPlacementRequest: CONFIRM_DISEMBARK
+ * payload.positions in model order) is started here as the kit does. The models go down one per click, each judged as
+ * Godot's _validate_disembark_position does (a model aimed past 3" is refused); Undo takes the last back; Escape
+ * cancels the placement through onMoveCancel (DisembarkController.gd:444); the host's Confirm disembarks the unit.
  */
 async function disembark(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device });
@@ -165,6 +164,8 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
   const U = 'U_KOMMANDOS_A';
   const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
     page.evaluate((q: { x: number; y: number }) => {
+      // (a tap on the panel below the board scrolls the page on a phone: bring the board back first)
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
       const svg = document.querySelector('#board svg') as SVGSVGElement;
       const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!);
       return { x: p.x, y: p.y };
@@ -177,16 +178,6 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
       await page.mouse.down();
       await page.mouse.up();
     }
-  };
-  const dragFrom = async (a: { x: number; y: number }, b: { x: number; y: number }, during?: () => Promise<void>): Promise<void> => {
-    const s0 = await toScreen(a.x, a.y);
-    const s1 = await toScreen(b.x, b.y);
-    await page.mouse.move(s0.x, s0.y);
-    await page.mouse.down();
-    await page.mouse.move((s0.x + s1.x) / 2, (s0.y + s1.y) / 2, { steps: 3 });
-    await page.mouse.move(s1.x, s1.y, { steps: 3 });
-    if (during) await during();
-    await page.mouse.up();
   };
   await page.goto(`${url}?save=grenade_dupes&phase=7&seed=1&auto=0`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -211,36 +202,77 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
   }, U);
   check((await page.locator('#board').getAttribute('data-move')) === 'disembark', 'disembark: the board move is on (data-move="disembark")');
   check((await page.locator('#board svg g.disembark-range').count()) === 1, 'disembark: the 3" range outline is drawn round the Battlewagon');
-  // the click: 2" past the hull's long side, where the 2x5 grid is refused (its far row reaches past 3")
-  const click = { x: hull.x, y: hull.y + hull.hw + 80 };
-  await tapAt(click.x, click.y);
-  const r = await page.evaluate(() => {
-    const { ui } = (window as any).__board;
-    const d = ui.draft() ?? {};
-    return { n: Object.keys(d).length, v: (window as any).__spec.validate(d), ghost: document.querySelector('#board svg g.ghost.draft')?.getAttribute('data-valid') ?? '' };
-  });
-  check(r.n === 10 && r.v.valid && r.ghost === 'true', `disembark: one click 2" off the hull places all 10 Kommandos wholly within 3" (green; ${r.n} drafted, ${r.v.valid ? 'valid' : r.v.errors.join(', ')})`);
-  await page.screenshot({ path: join(out, `board-p5-disembark-fit${SFX}.png`), fullPage: true });
-  // a placed ghost model drags alone: out past 3" (red), then back (green)
-  const g0 = await page.evaluate(() => (window as any).__board.ui.draft()['0']);
-  const far = { x: g0.x, y: g0.y + 200 };
-  let redDuring = '';
-  await dragFrom(g0, far, async () => {
-    redDuring = (await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) ?? '';
-  });
-  const after = await page.evaluate(() => { const d = (window as any).__board.ui.draft(); return { p0: d['0'], p1: d['1'], v: (window as any).__spec.validate(d) }; });
-  check(redDuring === 'false' && Math.abs(after.p0.y - far.y) < 2 && !after.v.valid, `disembark: a placed ghost model drags alone (red while past 3"; dropped at ${Math.round(after.p0.x)},${Math.round(after.p0.y)}: ${after.v.valid ? 'valid?!' : after.v.errors[0]})`);
-  await page.screenshot({ path: join(out, `board-p5-disembark-drag-red${SFX}.png`), fullPage: true });
-  await dragFrom(far, g0);
-  const back = await page.evaluate(() => { const d = (window as any).__board.ui.draft(); return { p0: d['0'], v: (window as any).__spec.validate(d), ghost: document.querySelector('#board svg g.ghost.draft')?.getAttribute('data-valid') ?? '' }; });
-  check(back.v.valid && back.ghost === 'true' && Math.hypot(back.p0.x - g0.x, back.p0.y - g0.y) < 2, 'disembark: dragged back into range, the placement is green again');
-  // Escape cancels the placement (DisembarkController.gd:444): the host is told, the move ends, the unit stays embarked
-  if (!PHONE) {
-    await page.keyboard.press('Escape');
-    const c = await page.evaluate((u: string) => ({ cancelled: (window as any).__cancelled, move: document.querySelector('#board')?.getAttribute('data-move') ?? '', emb: (window as any).__board.session.state.units[u].embarked_in }), U);
-    check(JSON.stringify(c.cancelled) === JSON.stringify([U]) && c.move === '' && !!c.emb, `disembark: Escape cancels the placement (onMoveCancel ${JSON.stringify(c.cancelled)}, move ended, still embarked in ${c.emb})`);
-    await page.evaluate(() => (window as any).__board.ui.beginMove((window as any).__spec));
-    await tapAt(click.x, click.y);
+  // Godot's DisembarkController: one model per click, each judged as it goes down (wholly within 3" of the hull, clear of
+  // other models, out of Engagement Range); the panel counts them; Undo takes the last back; the host's Confirm sends.
+  // Setup (not under test): ten spots in two rows along the hull's long side that the engine takes as a whole.
+  const spots: Array<{ x: number; y: number }> | null = await page.evaluate((u: string) => {
+    const { session } = (window as any).__board;
+    const st = session.state;
+    const t = st.units[st.units[u].embarked_in].models[0];
+    const hw = (t.base_dimensions.width * 40) / 25.4 / 2;
+    const hl = (t.base_dimensions.length * 40) / 25.4 / 2;
+    const r = (Number(st.units[u].models[0].base_mm ?? 32) * 40) / 25.4 / 2;
+    const n = st.units[u].models.filter((m: any) => m.alive !== false).length;
+    const spec = (window as any).__spec;
+    // bases 12 px apart: a tap lands within a few px of its spot (a phone's screen px is ~4.5 board px)
+    for (const side of [1, -1]) for (const along of ['y', 'x']) for (const gap of [4, 6, 8]) {
+      const row1 = (along === 'y' ? hw : hl) + r + gap;
+      const ps = Array.from({ length: n }, (_v, i) => {
+        const k = i % 5 - 2;
+        const off = side * (row1 + Math.floor(i / 5) * (2 * r + 12));
+        return along === 'y' ? { x: t.position.x + k * (2 * r + 12), y: t.position.y + off } : { x: t.position.x + off, y: t.position.y + k * (2 * r + 12) };
+      });
+      // clear of every model on the table too (Godot's _validate_disembark_position; the engine's CONFIRM_DISEMBARK does not check it)
+      const clear = ps.every((p) => Object.entries(st.units).every(([id, ou]: [string, any]) => id === u || id === st.units[u].embarked_in || ou.models.every((om: any) => {
+        if (om.alive === false || !om.position) return true;
+        const or = om.base_dimensions ? (Math.max(Number(om.base_dimensions.length ?? 0), Number(om.base_dimensions.width ?? 0)) * 40) / 25.4 / 2 : (Number(om.base_mm ?? 32) * 40) / 25.4 / 2;
+        return Math.hypot(om.position.x - p.x, om.position.y - p.y) > r + or + 6;
+      })));
+      if (clear && spec.validate(Object.fromEntries(ps.map((p, i) => [String(i), p]))).valid) return ps;
+    }
+    return null;
+  }, U);
+  check(spots !== null, `disembark setup: ten spots wholly within 3" of the hull the engine takes (${JSON.stringify(spots?.slice(0, 2))} …)`);
+  const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? '', placed: Number(g?.getAttribute('data-placed') ?? -1), disembark: g?.getAttribute('data-disembark') ?? '', models: document.querySelector('#disembark-place #deploy-models')?.textContent ?? '' }; });
+  const d0 = await dd();
+  check(d0.disembark === 'true' && d0.placed === 0 && /Models: 0\/10/.test(d0.models) && (await page.locator('#disembark-place #deploy-formation').count()) === 0, `disembark: the per-model draft and its counter, no formations ("${d0.models.slice(0, 40)}")`);
+  if (spots) {
+    // a model aimed 5" off the hull is refused (red, not placed)
+    // straight out from the hull's long side, 6" past it (the range check, not an overlap, refuses it)
+    const far = { x: hull.x, y: hull.y + (hull.y + hull.hw + 240 < 2360 ? 1 : -1) * (hull.hw + 240) };
+    const fs = await toScreen(far.x, far.y);
+    await page.mouse.move(fs.x, fs.y, { steps: 3 });
+    for (let k = 0; k < 30 && (await dd()).valid === ''; k++) await new Promise((r) => setTimeout(r, 50));
+    const red = await dd();
+    await tapAt(far.x, far.y);
+    const afterFar = await dd();
+    check(red.valid === 'false' && afterFar.placed === 0, `disembark: a model aimed past 3" is red and not placed (${afterFar.placed} placed)`);
+    for (const p of spots) {
+      const s = await toScreen(p.x, p.y);
+      await page.mouse.move(s.x, s.y, { steps: 2 });
+      await tapAt(p.x, p.y);
+    }
+    const d1 = await dd();
+    const v1 = await page.evaluate(() => { const { ui } = (window as any).__board; const d = ui.draft() ?? {}; return { n: Object.keys(d).length, v: (window as any).__spec.validate(d), verdict: document.querySelector('#disembark-place #deploy-host-verdict')?.getAttribute('data-valid') ?? '', own: !!document.querySelector('#disembark-place #deploy-confirm') }; });
+    check(d1.placed === 10 && v1.n === 10 && v1.v.valid && v1.verdict === 'true' && !v1.own, `disembark: ten taps place the ten Kommandos one by one; the host's draft is legal (${v1.n} drafted; ${v1.v.valid ? 'valid' : v1.v.errors.join(', ')}), no board Confirm`);
+    await page.screenshot({ path: join(out, `board-p5-disembark-per-model${SFX}.png`), fullPage: true });
+    // Undo takes the last model back (DisembarkController undo)
+    await page.locator('#disembark-place #deploy-undo').click();
+    const d2 = await dd();
+    check(d2.placed === 9 && Object.keys((await page.evaluate(() => (window as any).__board.ui.draft())) ?? {}).length === 9, `disembark: Undo takes the last model back (${d2.placed} placed, the host's draft too)`);
+    await tapAt(spots[9].x, spots[9].y);
+    // Escape cancels the placement (DisembarkController.gd:444): the host is told, the move ends, the unit stays embarked
+    if (!PHONE) {
+      await page.keyboard.press('Escape');
+      const c = await page.evaluate((u: string) => ({ cancelled: (window as any).__cancelled, move: document.querySelector('#board')?.getAttribute('data-move') ?? '', emb: (window as any).__board.session.state.units[u].embarked_in, draft: !!document.querySelector('#board svg g.deploy-draft') }), U);
+      check(JSON.stringify(c.cancelled) === JSON.stringify([U]) && c.move === '' && !!c.emb && !c.draft, `disembark: Escape cancels the placement (onMoveCancel ${JSON.stringify(c.cancelled)}, move ended, still embarked in ${c.emb})`);
+      await page.evaluate(() => (window as any).__board.ui.beginMove((window as any).__spec));
+      for (const p of spots) {
+        const s = await toScreen(p.x, p.y);
+        await page.mouse.move(s.x, s.y, { steps: 2 });
+        await tapAt(p.x, p.y);
+      }
+    }
   }
   // the host's Confirm: CONFIRM_DISEMBARK with the drafted positions
   const ok = await page.evaluate((u: string) => {
@@ -4912,6 +4944,51 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Y1 g70 seq 103 (S1): an arrival draft left half-placed when its phase ends must not hold the selection. Godot's
+  // reinforcement placement ends with the Movement phase; the board used to keep `placing` with a model down, and
+  // select() then refused every other unit ("Undo the placed models before switching units")
+  {
+    await page.goto(`${url}?live=reserves`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const RU = 'U_DEFFKOPTAS_B';
+    await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+    await page.locator('#reinforce #place-deep-strike').click();
+    const one = await page.evaluate((u: string) => {
+      const { session } = (window as any).__board;
+      const st = session.state;
+      const ms = st.units[u].models;
+      for (let y = 200; y < 2200; y += 40) for (let x = 200; x < 1560; x += 40) {
+        const p = { x, y };
+        if (session.validate({ type: 'PLACE_REINFORCEMENT', unit_id: u, player: st.meta.active_player, placement_type: 'deep_strike', model_positions: ms.map((_m: any, j: number) => (j === 0 ? p : null)) }).valid) return p;
+      }
+      return null;
+    }, RU);
+    check(one !== null, `stale arrival setup: a legal spot for one Deffkopta (${JSON.stringify(one)})`);
+    if (one) {
+      const q = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const p2 = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: p2.x, y: p2.y }; }, [one.x, one.y] as [number, number]);
+      await page.mouse.move(q.x, q.y, { steps: 3 });
+      for (let k = 0; k < 40 && (await page.evaluate(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') ?? '')) !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+      await page.mouse.down();
+      await page.mouse.up();
+      const placed = await page.evaluate(() => Number(document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-placed') ?? -1));
+      check(placed === 1, `stale arrival setup: one model down (${placed}), the rest not`);
+      const phase0 = await page.evaluate(() => (window as any).__board.session.phase);
+      await page.locator('#panel button[data-action-type="END_MOVEMENT"]').first().click();
+      for (let i = 0; i < 4; i++) {
+        const w = await page.evaluate(() => { const { F, session } = (window as any).__board; return !!F.pendingWindow(session.state); });
+        if (!w) break;
+        await page.evaluate(() => { const { ui, F, session } = (window as any).__board; ui.run(F.declineWindowAction(F.pendingWindow(session.state))); });
+      }
+      const after = await page.evaluate(() => ({ phase: (window as any).__board.session.phase, placing: (window as any).__board.ui.placing, draft: !!document.querySelector('#board svg g.deploy-draft') }));
+      check(after.phase !== phase0 && after.placing === '' && !after.draft, `the phase ends (${phase0} -> ${after.phase}): the half-placed arrival is dropped (placing "${after.placing}", draft ${after.draft})`);
+      // a tap on another unit selects it
+      const other = await page.evaluate((u: string) => { const st = (window as any).__board.session.state; return Object.keys(st.units).find((id) => id !== u && Number(st.units[id].owner) === Number(st.meta.active_player) && st.units[id].models.some((m: any) => m.alive !== false && m.position)) ?? ''; }, RU);
+      await clickUnit(other);
+      const sel = await page.evaluate(() => ({ sel: (window as any).__board.ui.selected, err: (window as any).__board.ui.error ?? '' }));
+      check(sel.sel === other && !/Undo the placed models/.test(sel.err), `a tap on ${other} selects it ("${sel.sel}"${sel.err ? `; ${sel.err}` : ''})`);
+    }
+  }
+
   // parity #11 (arrivals): a unit arriving from reserves is set up model by model (Main._place_reinforcement_unit ->
   // DeploymentController reinforcement mode): each model judged by MovementPhase as it goes down, Confirm Deploy -> ONE
   // PLACE_REINFORCEMENT with every model where it was clicked
@@ -5093,8 +5170,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // Y5's ui-kit contract (dba24f0d): the host's Rapid Ingress set-up prompt hands the board a 'reinforcement' BoardMove
   // (rapidIngressPlacementRequest: model_positions in model order, validated by the engine). Here the spec is built in the
-  // page as ui-kit builds it (setup, not under test); the set-up is a real pointer move + click on the board, the
-  // prompt's Confirm sends spec.action(draft).
+  // page as ui-kit builds it (setup, not under test); the set-up is the per-model arrival draft by real clicks (Godot's
+  // reinforcement mode), each draft handed to the host (onDraft), and the prompt's Confirm sends spec.action(draft).
   {
     await page.goto(`${url}?live=rapid-ingress`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -5111,22 +5188,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         validate: (d: any) => { const v = s.validate(spec.action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; },
       };
       b.riSpec = spec;
+      b.drafts = [];
+      b.ui.opts.onDraft = (d: any) => b.drafts.push(d);
       b.ui.beginMove(spec);
-      let at: { x: number; y: number } | null = null;
-      for (let y = 40; y < 2400 && !at; y += 40) for (const x of [40, 1720]) if (b.ui.draftPlace(x, y).valid) { at = { x, y }; break; }
-      b.ui.beginMove(spec); // the search left a draft: start the request again
-      return at;
+      // setup (not under test): per-model spots along an edge the phase accepts as a whole
+      const W = Number(s.state.board?.size?.width ?? 44) * 40;
+      const H = Number(s.state.board?.size?.height ?? 60) * 40;
+      for (const edge of ['right', 'left']) for (const inset of [50, 60, 70, 80, 90]) for (const pitch of [130, 140, 150, 160]) for (let t = 100; t < H - 100; t += 40) {
+        const ps = Array.from({ length: n }, (_v, i) => ({ x: edge === 'right' ? W - inset - (i % 2) * pitch : inset + (i % 2) * pitch, y: t + Math.floor(i / 2) * pitch }));
+        if (ps.some((p) => p.y > H)) continue;
+        if (spec.validate(Object.fromEntries(ps.map((p, i) => [String(i), p]))).valid) return ps;
+      }
+      return null;
     }, RIU);
-    check(spot !== null, `'reinforcement' BoardMove: a legal set-up spot for ${RIU} (${JSON.stringify(spot)})`);
+    check(spot !== null, `'reinforcement' BoardMove: legal per-model set-up spots for ${RIU} (${JSON.stringify(spot?.slice(0, 2))} …)`);
     if (spot) {
-      const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y] as [number, number]);
-      await page.mouse.move(sp.x, sp.y, { steps: 6 });
-      check((await page.locator('#board svg g.ghost.draft').count()) === 1, "'reinforcement' BoardMove: the formation follows the pointer (draft ghost)");
-      check((await page.locator('#board svg g.ghost.draft circle.exclusion[data-kind="enemy"]').count()) > 0, "'reinforcement' BoardMove: the 8\" exclusion discs around enemy models (Godot _show_deep_strike_exclusion)");
-      await page.mouse.down();
-      await page.mouse.up();
-      const d = await page.evaluate(() => { const b = (window as any).__board; const dr = b.ui.draft(); return { n: Object.keys(dr ?? {}).length, v: dr ? b.riSpec.validate(dr) : null }; });
-      check(d.n > 0 && d.v?.valid === true, `the click places the unit's ${d.n} models (validate: ${JSON.stringify(d.v)})`);
+      // Godot's reinforcement mode: the board's per-model arrival draft (Main._begin_rapid_ingress_placement), not a formation
+      const p0 = await page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { arrival: g?.getAttribute('data-arrival') ?? '', models: document.querySelector('#rapid-ingress #deploy-models')?.textContent ?? '' }; });
+      check(p0.arrival === 'true' && /Models: 0\/\d+/.test(p0.models), `'reinforcement' BoardMove: the per-model arrival draft and its counter ("${p0.models.slice(0, 40)}")`);
+      const dd = () => page.evaluate(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') ?? '');
+      for (const [i, p] of spot.entries()) {
+        const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [p.x, p.y] as [number, number]);
+        await page.mouse.move(sp.x, sp.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await dd()) !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        if (i === 0) check((await page.locator('#board svg g.deploy-draft circle.exclusion[data-kind="enemy"]').count()) > 0, "'reinforcement' BoardMove: the 8\" exclusion discs around enemy models (Godot _show_deep_strike_exclusion)");
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+      const d = await page.evaluate(() => { const b = (window as any).__board; const dr = b.ui.draft(); return { n: Object.keys(dr ?? {}).length, v: dr ? b.riSpec.validate(dr) : null, sent: b.drafts.length, last: Object.keys(b.drafts[b.drafts.length - 1] ?? {}).length, own: !!document.querySelector('#rapid-ingress #deploy-confirm'), host: !!document.querySelector('#rapid-ingress #deploy-confirm-host') }; });
+      check(d.n === spot.length && d.v?.valid === true && d.last === spot.length && d.sent > spot.length, `the clicks place the unit's ${d.n} models one by one; each draft goes to the host (${d.sent} onDraft calls; validate: ${JSON.stringify(d.v)})`);
+      check(!d.own && d.host, "'reinforcement' BoardMove: no board Confirm Deploy (the prompt's Confirm sends)");
       await page.screenshot({ path: join(out, `board-ri-reinforcement-boardmove${SFX}.png`), fullPage: true });
       const r = await page.evaluate(() => { const b = (window as any).__board; const ok = b.ui.run(b.riSpec.action(b.ui.draft())); b.ui.beginMove(null); const h = b.session.history; return { ok, last: [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? null }; });
       check(r.ok && r.last?.unit_id === RIU && r.last?.player === 2, `Confirm (the prompt's button): PLACE_RAPID_INGRESS_REINFORCEMENT for ${RIU} accepted`);
