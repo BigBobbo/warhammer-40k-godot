@@ -1,0 +1,7 @@
+{
+  "summary": "Rules fixes (missions): no made-up Hold Position action; enemy-only kill checks",
+  "changes": [
+    "In new games with the rules fixes, the generic \"Hold Position\" action is gone: 11th edition takes its actions from the mission pack, and no 11th edition source has a Hold Position action. Only the mission cards' actions are offered",
+    "In new games with the rules fixes, secondary-mission checks that read \"an enemy unit ... destroyed\" no longer count your own losses (they did not affect the current mission deck, which already counted enemy units only)"
+  ]
+}

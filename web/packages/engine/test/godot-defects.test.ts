@@ -59,7 +59,9 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
   assert.deepEqual(canPlayRulesProfile(undefined), { ok: true, missing: [] });
-  assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }), { ok: false, missing: ['Y1-2'] });
+  // a defect this build does not fix yet (the first one; Y1-2 was the example until its fix landed)
+  const unfixed = GODOT_DEFECT_IDS.find((id) => !(FIXED_DEFECT_IDS as readonly string[]).includes(id))!;
+  assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }, ['Y1-2', 'Y1-3']), { ok: true, missing: [] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['FROM-A-NEWER-BUILD'] }, ['Y1-2']), { ok: false, missing: ['FROM-A-NEWER-BUILD'] });
 });
