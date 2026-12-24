@@ -26,6 +26,7 @@ import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { stagedPositions } from './view.ts';
+import { PX_PER_INCH } from './markup.ts';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyChanges } from '@w40k/engine/core';
@@ -69,6 +70,32 @@ export type BeginMove = 'BEGIN_NORMAL_MOVE' | 'BEGIN_ADVANCE' | 'BEGIN_FALL_BACK
 export function activeMove(state: Dict, unitId: string): Dict | null {
   const m = state.phase_state?.movement?.active_moves?.[unitId];
   return m && typeof m === 'object' ? m : null;
+}
+
+/**
+ * MovementController._stage_drag_path: a drag with SHIFT corners (waypoints) staged leg by leg. `legs` are the
+ * translations of the corners and of the drop from where the models started (staged spot, else position), in order; each
+ * leg stages every model at origin + leg (leading model first along that leg), so the engine sums the path (T-082).
+ */
+export function unitPathActions(state: Dict, unitId: string, legs: ReadonlyArray<{ dx: number; dy: number }>, begin: BeginMove | null, only?: ModelFilter, turn?: ReadonlyMap<string, number>): Dict[] {
+  const out: Dict[] = [];
+  let prev = { dx: 0, dy: 0 };
+  legs.forEach((leg, i) => {
+    const acts = unitMoveActions(state, unitId, leg.dx, leg.dy, i === 0 ? begin : null, only, false, i === legs.length - 1 ? turn : undefined);
+    const ld = { x: leg.dx - prev.dx, y: leg.dy - prev.dy };
+    const stage = acts.filter((a) => a.type === 'STAGE_MODEL_MOVE');
+    const dest = (a: Dict): number => Number(a.payload.dest[0]) * ld.x + Number(a.payload.dest[1]) * ld.y;
+    stage.sort((a, b) => dest(b) - dest(a));
+    out.push(...acts.filter((a) => a.type !== 'STAGE_MODEL_MOVE'), ...stage);
+    prev = leg;
+  });
+  return out;
+}
+
+/** MovementController._snap_to_grid: a board point held to the 0.5" grid (Ctrl while dragging). */
+export function snapHalfInch(p: { x: number; y: number }): { x: number; y: number } {
+  const step = PX_PER_INCH / 2;
+  return { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step };
 }
 
 /** One Q/E press: MovementController._rotate_model_by_angle(±PI/12). */

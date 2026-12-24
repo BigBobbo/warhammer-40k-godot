@@ -78,3 +78,20 @@ test('End Movement stays offered over staged moves (Main\'s button; the board au
   assert.ok(s.dispatchAll(F.unitMoveActions(s.state, U, 0, -PX_PER_INCH, null, null, false)).valid);
   assert.equal(ends(), true, 'staged: offered (End Movement confirms the staged move first)');
 });
+
+test('SHIFT corners (MovementController._stage_drag_path): the path is staged leg by leg and the engine sums it (1" up + 1" across = 2" used, not 1.4")', () => {
+  const s = session();
+  const acts = F.unitPathActions(s.state, U, [{ dx: 0, dy: -PX_PER_INCH }, { dx: PX_PER_INCH, dy: -PX_PER_INCH }], 'BEGIN_NORMAL_MOVE');
+  assert.equal(acts[0].type, 'BEGIN_NORMAL_MOVE');
+  const n = alive(s.state, U).length;
+  assert.equal(acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').length, 2 * n, 'one STAGE per model per leg');
+  const v = s.dispatchAll(acts);
+  assert.ok(v.valid, v.reason);
+  const sm = (s.state.phase_state.movement.active_moves[U].staged_moves as Dict[])[0];
+  assert.ok(Math.abs(Number(sm.total_distance) - 2) < 0.01, `path-summed distance ${sm.total_distance}`);
+});
+
+test('Ctrl snap (MovementController._snap_to_grid): 0.5" grid', () => {
+  assert.deepEqual(F.snapHalfInch({ x: 29, y: 51 }), { x: 20, y: 60 });
+  assert.deepEqual(F.snapHalfInch({ x: 31, y: -9 }), { x: 40, y: -0 });
+});

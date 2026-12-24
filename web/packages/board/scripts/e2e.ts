@@ -2757,6 +2757,58 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Phase 5: MovementController drag keys (T03): SHIFT mid-drag drops a corner (the path is staged leg by leg and the
+  // engine sums it), ENTER drops the model at the ghost; Ctrl held while dragging snaps the carried model to the 0.5" grid
+  {
+    await live('live=movement');
+    const WU = 'U_CUSTODIAN_GUARD_C';
+    const legs = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      const dirs = [[0, -1], [0, 1], [1, 0], [-1, 0]];
+      for (const [ax, ay] of dirs) for (const [bx, by] of dirs) {
+        if (ax === bx && ay === by) continue;
+        const l1 = { dx: ax * 40, dy: ay * 40 }, l2 = { dx: (ax + bx) * 40, dy: (ay + by) * 40 };
+        if (l2.dx === 0 && l2.dy === 0) continue;
+        if (session.trial(F.unitPathActions(session.state, u, [l1, l2], 'BEGIN_NORMAL_MOVE')).valid) return [l1, l2];
+      }
+      return null;
+    }, WU);
+    check(legs !== null, `a legal two-leg path for ${WU} (${JSON.stringify(legs)})`);
+    if (legs) {
+      const a = await screenOf(WU);
+      const c = await screenOf(WU, legs[0].dx, legs[0].dy);
+      const b = await screenOf(WU, legs[1].dx, legs[1].dy);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(c.x, c.y, { steps: 8 });
+      await page.keyboard.press('Shift');
+      await page.mouse.move(b.x, b.y, { steps: 8 });
+      await page.waitForFunction(() => !!document.querySelector('#board svg g.ghost g.drag-waypoints'), undefined, { timeout: 5000 }).catch(() => undefined);
+      check((await page.locator('#board svg g.ghost g.drag-waypoints[data-count="1"] circle.waypoint').count()) === 1, 'SHIFT mid-drag: one corner on the path (drag-waypoints)');
+      await page.screenshot({ path: join(out, `board-p5-drag-waypoint${SFX}.png`), fullPage: true });
+      await page.keyboard.press('Enter');
+      await page.mouse.up();
+      const sm = await page.evaluate((u: string) => { const md = (window as any).__board.session.state.phase_state.movement.active_moves[u]; return { n: (md?.staged_moves ?? []).length, used: Number(md?.staged_moves?.[0]?.total_distance ?? -1) }; }, WU);
+      const want = (Math.hypot(legs[0].dx, legs[0].dy) + Math.hypot(legs[1].dx - legs[0].dx, legs[1].dy - legs[0].dy)) / 40;
+      check(sm.n > 0 && Math.abs(sm.used - want) < 0.15, `ENTER dropped at the ghost; the path is staged via the corner (${sm.used.toFixed(2)}" used, path ${want.toFixed(2)}")`);
+      // Ctrl snap: reset, then a drag with Ctrl held (after the press: Ctrl at the press is the multi-select toggle)
+      await page.locator('#reset-unit').click();
+      const s0 = await screenOf(WU);
+      const s1 = await screenOf(WU, 13, -27);
+      await page.mouse.move(s0.x, s0.y);
+      await page.mouse.down();
+      await page.mouse.move(s1.x, s1.y, { steps: 6 });
+      await page.keyboard.down('Control');
+      await page.mouse.move(s1.x + 1, s1.y, { steps: 2 });
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+      const snap = await page.evaluate((u: string) => { const md = (window as any).__board.session.state.phase_state.movement.active_moves[u]; return (md?.staged_moves ?? []).map((x: any) => [x.dest.x, x.dest.y]); }, WU);
+      const onGrid = (v: number) => Math.abs(v - Math.round(v / 20) * 20) < 0.02; // the drop rounds dx / dy to 0.01px
+      check(snap.length > 0 && snap.some(([x, y]: number[]) => onGrid(x) && onGrid(y)), `Ctrl while dragging: the carried model lands on the 0.5" grid (${JSON.stringify(snap.map(([x, y]: number[]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]))})`);
+      await page.locator('#reset-unit').click();
+    }
+  }
+
   // Phase 5: rotation (MovementController Q / E, 15° — rotate_left / rotate_right) on a vehicle's base, ork11e_orks_active
   // P1 Movement: Q/E while the model is carried turns the ghost and the drop stages the turn; ⟲ / ⟳ (or Q/E) on the
   // staged unit turn it in place (pad_rotate_model_in_place); a round base without a flying stem has no turn

@@ -34,6 +34,7 @@ import { arrivalPositions, deployAction, deploymentExtras, footprintPx, formatio
 import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
+import { PX_PER_INCH } from './markup.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import { chargeModelDrop } from '@w40k/engine/preview/charge';
 import { setupQueries } from '@w40k/engine/phases/setup';
@@ -416,6 +417,17 @@ export class BoardUI {
       if (this.#toolKeyDown(e)) return;
       if (this.#shootKeyDown(e)) return;
       if (this.#deployKeyDown(e)) return;
+      // MovementController._input mid-drag: SHIFT drops a corner, ENTER drops the model at the ghost
+      if (this.#drag?.kind === 'move' && !e.repeat && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName))) {
+        if (e.key === 'Shift') {
+          this.dropWaypoint();
+          return;
+        }
+        if (e.key === 'Enter') {
+          if (this.commitDrag()) e.preventDefault();
+          return;
+        }
+      }
       if (e.key === 'Escape' && this.#rrot) {
         this.#rrot = null;
         this.#dragTurn.clear();
@@ -2911,7 +2923,9 @@ export class BoardUI {
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     // MovementController: a drop STAGES the models (BEGIN_* when the unit is not moving yet + STAGE_MODEL_MOVE); the move
     // ends with "End This Unit's Move" (CONFIRM_UNIT_MOVE, #endUnitMoveHtml), or is auto-confirmed on a unit switch / End Movement
-    const acts = F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only, false, this.#dragTurn.size > 0 ? this.#dragTurn : undefined).map((a) => this.#withSkies(a));
+    const acts = this.#dragLegs.length > 0
+      ? this.#pathActions(unitId, [...this.#dragLegs, { dx, dy }], only)
+      : F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only, false, this.#dragTurn.size > 0 ? this.#dragTurn : undefined).map((a) => this.#withSkies(a));
     return this.#dragTurn.size > 0 ? this.#withPivotCost(unitId, acts) : acts;
   }
 
@@ -3326,6 +3340,8 @@ export class BoardUI {
     const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
     this.#dragTurn.clear();
+    this.#dragLegs = [];
+    this.#dragLegState = null;
     // touch: no Shift. A finger held on a model before it moves picks that model alone (AI2 tutorial gap 14: a phone
     // pile-in / move of one model); moving sooner drags the whole unit as before
     this.#endHold();
@@ -3554,6 +3570,7 @@ export class BoardUI {
     if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
     this.#endHold();
     d.moved = true;
+    this.#snapDrag(d, e.ctrlKey);
     this.#measure(d);
     if (d.kind === 'charge' && this.#chargeStage?.unitId === d.unitId) {
       this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
@@ -3651,11 +3668,14 @@ export class BoardUI {
       if (p && d.moved) {
         d.dx = p.x - d.x0;
         d.dy = p.y - d.y0;
+        this.#snapDrag(d, e.ctrlKey);
         this.#measure(d);
       }
       if (d.group) this.dragGroup(Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
       else this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
       this.#dragTurn.clear();
+      this.#dragLegs = [];
+      this.#dragLegState = null;
       if (this.last && !this.last.dispatched && d.preview) {
         this.last.preview = d.preview;
         this.#overlay(d.preview);
@@ -4719,6 +4739,8 @@ export class BoardUI {
     if (!this.#drag) return;
     this.#drag = null;
     this.#dragTurn.clear();
+    this.#dragLegs = [];
+    this.#dragLegState = null;
     this.#down = null;
     if (this.#raf) {
       cancelAnimationFrame(this.#raf);
@@ -4745,9 +4767,31 @@ export class BoardUI {
   }
 
   /** Measure the grabbed model at the pointer; clamps the drag (d.dx / d.dy) to what it can still reach. */
+  /** MovementController._snap_to_grid: Ctrl held while dragging puts the carried model on the 0.5" grid. */
+  #snapDrag(d: Drag, ctrl: boolean): void {
+    if (!ctrl || d.kind !== 'move' || !d.grab) return;
+    const at = F.snapHalfInch({ x: d.grab.from.x + d.dx, y: d.grab.from.y + d.dy });
+    d.dx = at.x - d.grab.from.x;
+    d.dy = at.y - d.grab.from.y;
+  }
+
   #measure(d: Drag): void {
     if (!d.grab || !d.moveState) return;
     const g = d.grab;
+    // after SHIFT corners the leg measures from the last corner, on the state staged up to it
+    const leg = this.#dragLegs.at(-1);
+    if (leg && this.#dragLegState && !d.group) {
+      try {
+        d.preview = movePreview({ ctx: this.#dragLegState.ctx, state: this.#dragLegState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: { x: g.from.x + leg.dx, y: g.from.y + leg.dy }, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+      } catch (err) {
+        d.preview = null;
+        console.warn('[board] move preview failed', err);
+        return;
+      }
+      d.dx = d.preview.dest.x - g.from.x;
+      d.dy = d.preview.dest.y - g.from.y;
+      return;
+    }
     if (d.group && d.only) {
       // MovementController._clamp_group_drag_vector: the formation stops at the tightest member's budget
       d.groupPreview = groupDragPreview(d.moveState.state, d.unitId, [...d.only], d.dx, d.dy);
@@ -4911,6 +4955,18 @@ export class BoardUI {
         }
         g.appendChild(c);
       }
+    // SHIFT corners: the path from the carried model's start through each corner to the ghost
+    const dg = this.#drag;
+    if (this.#dragLegs.length > 0 && dg?.grab) {
+      const o = dg.grab.from;
+      const pts = [{ x: o.x, y: o.y }, ...this.#dragLegs.map((l) => ({ x: o.x + l.dx, y: o.y + l.dy })), { x: o.x + dx, y: o.y + dy }];
+      const wp = document.createElementNS(SVGNS, 'g');
+      wp.setAttribute('class', 'drag-waypoints');
+      wp.setAttribute('data-count', String(this.#dragLegs.length));
+      wp.setAttribute('transform', `translate(${-dx} ${-dy})`);
+      wp.innerHTML = `<polyline points="${pts.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' ')}" fill="none" stroke="#ffd400" stroke-width="3" stroke-dasharray="8 5"/>${pts.slice(1, -1).map((q) => `<circle class="waypoint" cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="7" fill="#ffd400" stroke="#222" stroke-width="2"/>`).join('')}`;
+      g.appendChild(wp);
+    }
     if (v && !v.valid) {
       const first = srcs[0].querySelector('g.model') as SVGGElement | null;
       const t = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(first?.getAttribute('transform') ?? '');
@@ -5153,6 +5209,64 @@ export class BoardUI {
 
   /** MovementController Q/E during a drag: radians added to the carried model(s), `${src}/${model}` -> angle (cleared per drag). */
   #dragTurn = new Map<string, number>();
+  /** MovementController drag_waypoints (SHIFT corners): the corners' translations from the start, and the state staged to the last. */
+  #dragLegs: Array<{ dx: number; dy: number }> = [];
+  #dragLegState: { state: Dict; ctx: EngineContext } | null = null;
+
+  /**
+   * MovementController.drop_drag_waypoint (SHIFT mid-drag): the spot the ghost aims at becomes a corner of the path — the
+   * next leg measures from it, the drop stages the move leg by leg. A corner must be a spot the models could stand on
+   * (the engine's verdict on the path so far): else "Can't put a waypoint there: …". Ignored within 0.25" of the last one.
+   */
+  dropWaypoint(): boolean {
+    const d = this.#drag;
+    if (!d || d.kind !== 'move' || !d.moved) return false;
+    const last = this.#dragLegs.at(-1) ?? { dx: 0, dy: 0 };
+    if (Math.hypot(d.dx - last.dx, d.dy - last.dy) < 0.25 * PX_PER_INCH) {
+      console.info('[board] MovementController: waypoint ignored — too close to the previous corner');
+      return false;
+    }
+    const legs = [...this.#dragLegs, { dx: d.dx, dy: d.dy }];
+    const acts = this.#pathActions(d.unitId, legs, d.only);
+    const t = this.session.trialState?.(acts);
+    if (!t || !t.verdict.valid) {
+      const why = t?.verdict.reason ?? 'refused';
+      console.info(`[board] MovementController: waypoint refused — ${why}`);
+      this.showMoveNote(`Can't put a waypoint there: ${why}`, 3000);
+      this.render();
+      return false;
+    }
+    this.#dragLegs = legs;
+    this.#dragLegState = { state: t.state as Dict, ctx: this.session.ctx };
+    console.info(`[board] MovementController: waypoint ${legs.length} dropped at (${Math.round(d.dx)}, ${Math.round(d.dy)})`);
+    this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
+    return true;
+  }
+
+  /** MovementController.commit_model_drag (ENTER mid-drag): drop where the ghost is. */
+  commitDrag(): boolean {
+    const d = this.#drag;
+    if (!d || d.kind !== 'move' || !d.moved) return false;
+    this.#drag = null;
+    this.#down = null;
+    if (this.#raf) {
+      cancelAnimationFrame(this.#raf);
+      this.#raf = 0;
+    }
+    console.info('[board] MovementController: drag committed (ENTER)');
+    if (d.group) this.dragGroup(Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
+    else this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+    this.#dragTurn.clear();
+    this.#dragLegs = [];
+    this.#dragLegState = null;
+    return true;
+  }
+
+  /** The drag's path as actions: BEGIN_NORMAL_MOVE when the unit isn't moving yet, then each leg's STAGEs. */
+  #pathActions(unitId: string, legs: ReadonlyArray<{ dx: number; dy: number }>, only: ReadonlySet<string> | null): Dict[] {
+    const st = this.state;
+    return F.unitPathActions(st, unitId, legs, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only, this.#dragTurn.size > 0 ? this.#dragTurn : undefined).map((a) => this.#withSkies(a));
+  }
 
   /** The last render showed #unit-move (its Undo / Reset buttons leave the generic unit-action list). */
   #unitMoveShown = false;

@@ -1,0 +1,8 @@
+{
+  "summary": "Movement drag keys: Shift drops a path corner, Enter drops the model, Ctrl snaps to a 0.5\" grid",
+  "changes": [
+    "While dragging a unit in the Movement phase, press Shift to put a corner in the path; the move is measured along the path, not straight-line",
+    "Press Enter while dragging to drop the model where the ghost is",
+    "Hold Ctrl while dragging to snap the carried model to a 0.5\" grid"
+  ]
+}
