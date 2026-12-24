@@ -15,8 +15,8 @@ const FILES = bundlesIn('replay-coverage', /^g[12]\d\d_/);
  */
 const STOPS: { [id: string]: { actions: number; reason: string } } = {};
 
-test('the 26 committed rule-coverage games are all here', () => {
-  assert.equal(FILES.length, 26, FILES.join(', '));
+test('the 28 committed rule-coverage games are all here', () => {
+  assert.equal(FILES.length, 28, FILES.join(', '));
   for (const id of Object.keys(STOPS)) assert.ok(FILES.some((f) => f.startsWith(`${id}_`)), id);
 });
 
