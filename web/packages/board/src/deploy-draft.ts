@@ -28,6 +28,11 @@ export const DEPLOY_MODES: ReadonlyArray<{ mode: DeployMode; label: string }> = 
   { mode: 'SPREAD', label: 'Spread (2")' },
   { mode: 'TIGHT', label: 'Tight' },
 ];
+/**
+ * Reserves arrivals (Main._place_reinforcement_unit -> DeploymentController in reinforcement mode) set up model by model
+ * too. Off until the e2es that click a whole arrival down move to ui.placeAt (then on, as Godot).
+ */
+export const ARRIVAL_PER_MODEL = false;
 /** DeploymentController.formation_size */
 export const FORMATION_SIZE = 5;
 /** GameConstants.coherency_distance_inches() */
@@ -61,6 +66,8 @@ export interface DeployDraft {
   picker: boolean;
   /** selected_model_type ('' = none: placement waits for a pick) */
   pickedType: string;
+  /** a reserves arrival (is_reinforcement_mode; reinforcement_placement_type), null for deployment */
+  arrival: { placementType?: string } | null;
 }
 
 export interface DeploySlot {
@@ -101,7 +108,62 @@ export function newDeployDraft(state: Dict, unitId: string, mode: DeployMode = D
   if (combined) for (const c of chars) ((state.units[c].models ?? []) as Dict[]).forEach((_m, i) => slots.push({ unitId: c, modelIdx: i, type: `char_${c}` }));
   const n = slots.length;
   const picker = combined && new Set(slots.map((sl) => sl.type)).size > 1;
-  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: picker ? n : 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: '' };
+  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: picker ? n : 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: '', arrival: null };
+}
+
+/**
+ * Main._place_reinforcement_unit (Main.gd:3127-3200): a unit arriving from reserves, set up model by model —
+ * setup_placement_models(unit, only_reserves_characters = true): its attached CHARACTERs still in reserves arrive with
+ * it (no formations condition); the picker opens on the first model's type (preselect_first_model_type), so placement
+ * is live at once. `placementType`: the DeepStrikePlacementDialog choice (P2-80).
+ */
+export function newArrivalDraft(state: Dict, unitId: string, placementType?: string): DeployDraft {
+  const u = state.units?.[unitId] ?? {};
+  const slots: DeploySlot[] = ((u.models ?? []) as Dict[]).map((m, i) => ({ unitId, modelIdx: i, type: String(m.model_type || `bg_${unitId}`) }));
+  for (const c of ((u.attachment_data?.attached_characters ?? []) as unknown[]).map(String)) {
+    const cu = state.units?.[c];
+    if (!cu || Number(cu.status ?? 0) !== 7) continue; // UnitStatus.IN_RESERVES
+    ((cu.models ?? []) as Dict[]).forEach((_m, i) => slots.push({ unitId: c, modelIdx: i, type: `char_${c}` }));
+  }
+  const n = slots.length;
+  const picker = new Set(slots.map((sl) => sl.type)).size > 1;
+  return { unitId, mode: 'SINGLE', positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: picker ? slots[0].type : '', arrival: { placementType } };
+}
+
+/**
+ * The arrival action for the slots' positions (Main._on_reinforcement_confirmed + _split_placement_positions): the
+ * unit's model_positions / rotations (null = not placed), its characters' in character_model_positions / _rotations;
+ * PLACE_RAPID_INGRESS_REINFORCEMENT while the unit is the Rapid Ingress pick (its player), else PLACE_REINFORCEMENT
+ * (the active player), with placement_type when chosen — as @w40k/engine's reinforcementPlacementPreview builds it.
+ */
+export function arrivalAction(state: Dict, d: DeployDraft, positions: Array<V | null>, rotations: number[]): Dict {
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  const ri = String(mv._rapid_ingress_unit_id ?? '') === d.unitId;
+  const own = ((state.units?.[d.unitId]?.models ?? []) as Dict[]).length;
+  const model_positions: Array<V | null> = new Array<V | null>(own).fill(null);
+  const model_rotations: number[] = new Array<number>(own).fill(0);
+  const cp: Dict = {};
+  const cr: Dict = {};
+  d.slots.forEach((sl, i) => {
+    const p = positions[i] ? { x: positions[i]!.x, y: positions[i]!.y } : null;
+    if (sl.unitId === d.unitId) {
+      model_positions[sl.modelIdx] = p;
+      model_rotations[sl.modelIdx] = rotations[i] ?? 0;
+      return;
+    }
+    const cn = ((state.units?.[sl.unitId]?.models ?? []) as Dict[]).length;
+    cp[sl.unitId] ??= new Array(cn).fill(null);
+    cr[sl.unitId] ??= new Array(cn).fill(0);
+    cp[sl.unitId][sl.modelIdx] = p;
+    cr[sl.unitId][sl.modelIdx] = rotations[i] ?? 0;
+  });
+  const a: Dict = { type: ri ? 'PLACE_RAPID_INGRESS_REINFORCEMENT' : 'PLACE_REINFORCEMENT', unit_id: d.unitId, model_positions, model_rotations, player: ri ? Number(mv._rapid_ingress_player) : Number(state.meta?.active_player ?? 0) };
+  if (Object.keys(cp).length) {
+    a.character_model_positions = cp;
+    a.character_model_rotations = cr;
+  }
+  if (d.arrival?.placementType) a.placement_type = d.arrival.placementType;
+  return a;
 }
 
 const models = (state: Dict, d: DeployDraft): Dict[] => d.slots.map((sl) => (state.units?.[sl.unitId]?.models ?? [])[sl.modelIdx] ?? {});
@@ -272,6 +334,24 @@ export function judgeStep(validate: (a: Dict) => { valid: boolean; reason: strin
   step.indices.forEach((idx, k) => {
     const pos = step.positions[k];
     const rot = step.rotations[k] ?? 0;
+    if (d.arrival) {
+      // MovementPhase's own validator (PLACE_REINFORCEMENT / Rapid Ingress) on this one model: the stand-off, the 6" edge
+      // band, overlaps, walls, the board (_validate_reinforcement_position)
+      const one: Array<V | null> = d.positions.map(() => null);
+      one[idx] = pos;
+      const rots = d.positions.map(() => 0);
+      rots[idx] = rot;
+      const v = validate(arrivalAction(state, d, one, rots));
+      let ok = v.valid;
+      if (!ok && reason === '') reason = v.reason;
+      const me = { ...ms[idx], position: pos, rotation: rot };
+      if (ok && (placed.some((o) => placement.modelsOverlapPx(me, o)) || step.indices.some((j, q) => q < k && placement.modelsOverlapPx(me, { ...ms[j], position: step.positions[q], rotation: step.rotations[q] ?? 0 })))) {
+        ok = false;
+        if (reason === '') reason = 'Cannot overlap with existing models';
+      }
+      each.push(ok);
+      return;
+    }
     // the slot's own unit judges it (an attached CHARACTER's model by the character's unit)
     const sl = d.slots[idx];
     const n = ((state.units?.[sl.unitId]?.models ?? []) as Dict[]).length;
@@ -444,7 +524,8 @@ export function coherencyWarning(st: CoherencyStatus): string {
 }
 
 /** _complete_deployment: one DEPLOY_UNIT with every model's position and rotation. */
-export function draftAction(d: DeployDraft): Dict {
+export function draftAction(d: DeployDraft, state?: Dict): Dict {
+  if (d.arrival && state) return arrivalAction(state, d, d.positions, d.rotations);
   const own = d.slots.map((sl, i) => (sl.unitId === d.unitId ? i : -1)).filter((i) => i >= 0);
   const model_positions = own.map((i) => (d.positions[i] ? { x: d.positions[i]!.x, y: d.positions[i]!.y } : null));
   const model_rotations = own.map((i) => d.rotations[i]);
