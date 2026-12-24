@@ -496,7 +496,35 @@ try {
             dumpRoom(`gap-${ROOT}-${kind}-seq${seq0}`, 0, a0 as Dict);
           }
           const rej0a = await pages[H].evaluate(() => (window as unknown as HumanWindow).__human.link.client.rejections.length);
-          await pages[H].evaluate((a: unknown) => void (window as unknown as HumanWindow).__human.link.client.submit(a), a0 as unknown);
+          // never send null positions (Z2 / coordinator, g70 seq 439: the policy's PLACE_RAPID_INGRESS_REINFORCEMENT had all
+          // six model_positions null — AI4-RI-PLACE — the room accepted it with no progress and the runner looped): set the
+          // unit up through the board instead — the legal spot nearest the board centre by the board's own whole-unit
+          // verdict, placed with BoardUI.placeAt and confirmed (still assisted: not a pointer set-up)
+          const ps = ((a0 as Dict).model_positions ?? []) as unknown[];
+          if (ps.length === 0 || ps.some((q) => q === null || typeof q !== 'object')) {
+            await pages[H].locator('#place-rapid-ingress').first().click({ timeout: 2000 }).catch(() => undefined);
+            const how = await pages[H].evaluate(() => {
+              const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean }; placeAt?(x: number, y: number): { valid: boolean; reason?: string }; confirmDeploy?(): { valid: boolean; reason?: string }; deployDraft?: unknown } } }).__human.ui;
+              const pts: Array<[number, number, number]> = [];
+              for (let x = 60; x <= 1700; x += 40) for (let y = 60; y <= 2340; y += 40) pts.push([x, y, Math.hypot(x - 880, y - 1200)]);
+              pts.sort((p, q) => p[2] - q[2]);
+              for (const [x, y] of pts) {
+                let ok = false;
+                try {
+                  ok = ui.placementVerdict(x, y).valid;
+                } catch {
+                  // a spot the preview cannot judge
+                }
+                if (!ok || !ui.placeAt) continue;
+                const v = ui.placeAt(x, y);
+                if (!v.valid) continue;
+                const c = ui.deployDraft && ui.confirmDeploy ? ui.confirmDeploy() : v;
+                return `placeAt (${x}, ${y}): ${c.valid ? 'confirmed' : `refused: ${String(c.reason ?? '')}`}`;
+              }
+              return 'no legal spot on the board';
+            }).catch((e: unknown) => `threw: ${String(e).slice(0, 200)}`);
+            say(`Rapid Ingress set-up with null AI positions at seq ${seq0} (${String(a0.unit_id ?? '')}): ${how}`);
+          } else await pages[H].evaluate((a: unknown) => void (window as unknown as HumanWindow).__human.link.client.submit(a), a0 as unknown);
           await pages[H].waitForFunction((b: { seq: number; rej: number }) => { const n = document.getElementById('net')!; return Number(n.dataset.seq) > b.seq || Number(n.dataset.rejections) > b.rej; }, { seq: seq0, rej: rej0a }, { timeout: 5000 }).catch(() => undefined);
           stats.assisted += 1;
           stats.trace.push(`#${seq0} assisted ${String(a0.type)} ${String(a0.unit_id ?? '')} (board gap: ${kind})`);
