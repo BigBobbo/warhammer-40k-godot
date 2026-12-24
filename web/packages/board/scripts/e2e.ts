@@ -2550,6 +2550,65 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p5-turbo${SFX}.png`), fullPage: true });
   }
 
+  // Phase 5: rotation (MovementController Q / E, 15° — rotate_left / rotate_right) on a vehicle's base, ork11e_orks_active
+  // P1 Movement: Q/E while the model is carried turns the ghost and the drop stages the turn; ⟲ / ⟳ (or Q/E) on the
+  // staged unit turn it in place (pad_rotate_model_in_place); a round base without a flying stem has no turn
+  {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const pick = await page.evaluate(() => {
+      const { session, F, ui } = (window as any).__board;
+      const st = session.state;
+      for (const a of ui.available().actions) {
+        if (a.type !== 'BEGIN_NORMAL_MOVE') continue;
+        const u = String(a.actor_unit_id);
+        const keys: string[] = F.pivotableKeys(st, u);
+        if (keys.length === 1 && F.allGroupKeys(st, u).length === 1) return { u, key: keys[0], rot0: Number(st.units[u].models.find((m: any) => m.alive !== false).rotation ?? 0) };
+      }
+      return null;
+    });
+    check(pick !== null, `a single-model unit on a pivotable base can move (${JSON.stringify(pick)})`);
+    if (pick) {
+      const RU = pick.u;
+      await clickUnit(RU);
+      if (await has('#decline-window')) await page.locator('#decline-window').click();
+      const d = await page.evaluate(([u, key]: [string, string]) => {
+        const { session, F } = (window as any).__board;
+        const st = session.state;
+        for (const r of [40, 80, 120])
+          for (let k = 0; k < 16; k++) {
+            const dx = Math.round(r * Math.cos((k * Math.PI) / 8)), dy = Math.round(r * Math.sin((k * Math.PI) / 8));
+            const acts = F.unitMoveActions(st, u, dx, dy, F.activeMove(st, u) ? null : 'BEGIN_NORMAL_MOVE', null, false, new Map([[key, F.ROTATE_STEP]]));
+            if (session.trial(acts).valid) return [dx, dy];
+          }
+        return null;
+      }, [RU, pick.key]);
+      check(d !== null, `a legal turned 1-3" drag for ${RU} (${JSON.stringify(d)})`);
+      if (d) {
+        await drag(RU, d[0], d[1], async () => {
+          await page.keyboard.press('e');
+          await page.waitForFunction(() => !!document.querySelector('#board svg g.ghost .ghost-model[data-turn="15"]'), undefined, { timeout: 5000 }).catch(() => undefined);
+          check((await page.locator('#board svg g.ghost .ghost-model[data-turn="15"]').count()) === 1, 'E while carrying: the ghost base turns 15°');
+          await page.screenshot({ path: join(out, `board-p5-rotate-drag${SFX}.png`), fullPage: true });
+        });
+        const rotOf = (): Promise<number> => page.evaluate((u: string) => { const sm = (window as any).__board.session.state.phase_state.movement.active_moves[u]?.staged_moves ?? []; return sm.length ? Number(sm[0].rotation) : NaN; }, RU);
+        const deg = (r: number): number => Math.round(((r - pick.rot0) * 180) / Math.PI);
+        check(deg(await rotOf()) === 15, `the drop staged the turn (+${deg(await rotOf())}°)`);
+        check(await has(`#unit-move[data-unit="${RU}"][data-pivot="true"] #rotate-left`) && await has('#unit-move #rotate-right'), 'the staged vehicle shows ⟲ 15° / ⟳ 15°');
+        await page.locator('#rotate-left').click();
+        await page.locator('#rotate-left').click();
+        check(deg(await rotOf()) === -15, `⟲ twice turns it in place to ${deg(await rotOf())}°`);
+        await page.keyboard.press('e');
+        check(deg(await rotOf()) === 0, `E (not carrying) turns the staged unit in place (${deg(await rotOf())}°)`);
+        await page.locator('#rotate-right').click();
+        await page.screenshot({ path: join(out, `board-p5-rotate-in-place${SFX}.png`), fullPage: true });
+        check(await endUnitMove(page), "End This Unit's Move after the turn");
+        const fin = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].models.find((m: any) => m.alive !== false).rotation ?? 0), RU);
+        check(deg(fin) === 15, `CONFIRM_UNIT_MOVE wrote the turn (${deg(fin)}°)`);
+      }
+    }
+  }
+
   // Phase 5: the unit's move readout + mode buttons (BEGIN_* / REMAIN_STATIONARY / RESET_UNIT_MOVE)
   {
     await live('live=movement');

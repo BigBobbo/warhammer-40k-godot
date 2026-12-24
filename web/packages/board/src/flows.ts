@@ -71,6 +71,56 @@ export function activeMove(state: Dict, unitId: string): Dict | null {
   return m && typeof m === 'object' ? m : null;
 }
 
+/** One Q/E press: MovementController._rotate_model_by_angle(±PI/12). */
+export const ROTATE_STEP = Math.PI / 12;
+
+/**
+ * MovementController._model_can_pivot: a base with a facing worth turning — any non-circular base, plus a round base
+ * over 32mm on a flying stem.
+ */
+export function modelCanPivot(model: Dict | null | undefined): boolean {
+  if (!model) return false;
+  if (String(model.base_type ?? 'circular') !== 'circular') return true;
+  return Number(model.base_mm ?? 32) > 32 && model.flying_stem === true;
+}
+
+/**
+ * MovementController._check_and_apply_pivot_cost: the first turn of a move pays the unit's pivot value
+ * (APPLY_PIVOT_COST) — `move` is the unit's active move (after its BEGIN_*); null when nothing is owed.
+ */
+export function pivotCostAction(move: Dict | null, unitId: string): Dict | null {
+  if (!move || move.pivot_cost_applied === true || !(Number(move.pivot_value ?? 0) > 0)) return null;
+  return { type: 'APPLY_PIVOT_COST', actor_unit_id: unitId };
+}
+
+/**
+ * MovementController.pad_rotate_model_in_place: turn models where they stand (staged spot, else position) by `angle`,
+ * as STAGE_MODEL_MOVE {dest unchanged, rotation + angle}; `keys` (`${src}/${model}`) are the pivotable models to turn.
+ */
+export function rotateInPlaceActions(state: Dict, unitId: string, keys: readonly string[], angle: number): Dict[] {
+  const staged = stagedPositions(state);
+  const out: Dict[] = [];
+  for (const key of keys) {
+    const [src, mid] = key.split('/');
+    const m = ((state.units?.[src]?.models ?? []) as Dict[]).find((x) => String(x.id) === mid && x.alive !== false);
+    if (!m || !m.position) continue;
+    const at = staged.get(`${src}:${mid}`);
+    const pos = at ?? { x: Number(m.position.x), y: Number(m.position.y) };
+    const rot0 = at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0);
+    const payload: Dict = { model_id: mid, dest: [pos.x, pos.y], rotation: rot0 + angle };
+    if (src !== unitId) payload.model_source_unit_id = src;
+    out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
+  }
+  return out;
+}
+
+/** The unit's (and its attached characters') alive models that can pivot, as `${src}/${model}` keys. */
+export function pivotableKeys(state: Dict, unitId: string): string[] {
+  const out: string[] = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) for (const m of alive(state.units?.[id])) if (modelCanPivot(m)) out.push(`${id}/${String(m.id)}`);
+  return out;
+}
+
 /**
  * MovementController._has_pending_unconfirmed_move: `unitId` has an active, unfinished move with a staged (drag flow) or
  * committed model move that "End This Unit's Move" (CONFIRM_UNIT_MOVE) has not finished yet. A Fall Back / Remain
@@ -95,7 +145,7 @@ export function pendingUnconfirmedMoves(state: Dict): string[] {
  * The board's drop stages only (`confirm` false: Godot MovementController stages on the drop and the unit's move
  * ends with "End This Unit's Move"); the default keeps the whole move for callers that play a move in one step.
  */
-export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter, confirm = true): Dict[] {
+export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter, confirm = true, turn?: ReadonlyMap<string, number>): Dict[] {
   if (!state.units?.[unitId]) return [];
   const beginType: BeginMove | null = begin === true ? 'BEGIN_NORMAL_MOVE' : begin === false ? null : begin;
   const rows: Array<{ src: string; m: Dict }> = [];
@@ -109,7 +159,9 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
   for (const { src, m } of rows) {
     const at = staged.get(`${src}:${String(m.id)}`);
     const from = at ?? { x: Number(m.position.x), y: Number(m.position.y) };
-    const payload: Dict = { model_id: String(m.id), dest: [from.x + dx, from.y + dy], rotation: at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0) };
+    // `turn`: radians added to the model's (staged) rotation (MovementController Q/E: ±15° on the carried model)
+    const rot0 = at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0);
+    const payload: Dict = { model_id: String(m.id), dest: [from.x + dx, from.y + dy], rotation: rot0 + (turn?.get(`${src}/${String(m.id)}`) ?? 0) };
     if (src !== unitId) payload.model_source_unit_id = src;
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
   }

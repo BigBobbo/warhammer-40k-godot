@@ -419,6 +419,10 @@ export class BoardUI {
         e.preventDefault();
         this.selectAllModels();
       }
+      // MovementController rotate_left / rotate_right (Q / E, 15°)
+      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && this.session.phase === F.Phase.MOVEMENT && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+        if (this.rotate(e.key.toLowerCase() === 'q' ? -1 : 1)) e.preventDefault();
+      }
       // MovementController toggle_take_to_skies (default J)
       else if ((e.key === 'j' || e.key === 'J') && !this.#drag && this.session.phase === F.Phase.MOVEMENT && this.selected) {
         const u = F.actingUnit(this.state, this.selected);
@@ -2577,7 +2581,53 @@ export class BoardUI {
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     // MovementController: a drop STAGES the models (BEGIN_* when the unit is not moving yet + STAGE_MODEL_MOVE); the move
     // ends with "End This Unit's Move" (CONFIRM_UNIT_MOVE, #endUnitMoveHtml), or is auto-confirmed on a unit switch / End Movement
-    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only, false).map((a) => this.#withSkies(a));
+    const acts = F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only, false, this.#dragTurn.size > 0 ? this.#dragTurn : undefined).map((a) => this.#withSkies(a));
+    return this.#dragTurn.size > 0 ? this.#withPivotCost(unitId, acts) : acts;
+  }
+
+  /**
+   * MovementController._check_and_apply_pivot_cost: a turn in a move that owes the unit's pivot value sends
+   * APPLY_PIVOT_COST first (after the BEGIN_* that opens the move: its pivot_value comes with it).
+   */
+  #withPivotCost(unitId: string, acts: Dict[]): Dict[] {
+    const begins = acts.length > 0 && String(acts[0].type).startsWith('BEGIN_');
+    const move = begins ? (F.activeMove(this.session.trialState?.([acts[0]])?.state ?? {}, unitId) ?? null) : F.activeMove(this.state, unitId);
+    const pay = F.pivotCostAction(move, unitId);
+    if (!pay) return acts;
+    return begins ? [acts[0], pay, ...acts.slice(1)] : [pay, ...acts];
+  }
+
+  /**
+   * MovementController Q/E (rotate_left / rotate_right, 15°): during a MOVEMENT drag the carried model turns (the ghost
+   * follows, the drop stages the turn); otherwise the selected unit's pivotable models (its group selection, else
+   * all) turn where they stand (pad_rotate_model_in_place: STAGE_MODEL_MOVE at the same spot) — the move must be
+   * under way. A round base without a flying stem does not pivot (_model_can_pivot). Returns whether it applied.
+   */
+  rotate(dir: -1 | 1): boolean {
+    const d = this.#drag;
+    if (d && d.kind === 'move') {
+      const key = d.grab ? `${d.grab.src}/${d.grab.modelId}` : '';
+      const m = d.grab ? ((this.state.units?.[d.grab.src]?.models ?? []) as Dict[]).find((x) => String(x.id) === d.grab!.modelId) : null;
+      if (!key || !F.modelCanPivot(m)) return false;
+      this.#dragTurn.set(key, (this.#dragTurn.get(key) ?? 0) + dir * F.ROTATE_STEP);
+      console.info(`[board] MovementController: rotate ${key} ${dir > 0 ? '+' : '-'}15° during the drag (turn ${(((this.#dragTurn.get(key) ?? 0) * 180) / Math.PI).toFixed(0)}°)`);
+      d.verdict = this.#trial(d.kind, d.unitId, d.dx, d.dy, d.only);
+      this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
+      return true;
+    }
+    if (this.session.phase !== F.Phase.MOVEMENT || !this.selected) return false;
+    const unitId = F.actingUnit(this.state, this.selected);
+    const mv = F.activeMove(this.state, unitId);
+    if (!mv || mv.completed === true) return false;
+    const all = F.pivotableKeys(this.state, unitId);
+    const keys = this.groupUnit === unitId && this.group.size > 0 ? all.filter((k) => this.group.has(k)) : all;
+    if (keys.length === 0) return false;
+    const acts = this.#withPivotCost(unitId, F.rotateInPlaceActions(this.state, unitId, keys, dir * F.ROTATE_STEP));
+    console.info(`[board] MovementController: rotate ${keys.join(', ')} ${dir > 0 ? '+' : '-'}15° in place`);
+    const v = this.runAll(acts);
+    if (!v.valid) this.error = `Rotate: ${v.reason}`;
+    this.render();
+    return v.valid;
   }
 
   // ------------------------------------------------------------------ Marked for Death (MarkedForDeathDialog)
@@ -2887,6 +2937,7 @@ export class BoardUI {
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
     const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
+    this.#dragTurn.clear();
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
@@ -3173,14 +3224,16 @@ export class BoardUI {
       this.draftPlace(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
     }
-    if (d && d.moved) {
-      if (p) {
+    // a press turned with Q/E but not moved still drops (MovementController: the turn is staged where the model stands)
+    if (d && (d.moved || (d.kind === 'move' && this.#dragTurn.size > 0))) {
+      if (p && d.moved) {
         d.dx = p.x - d.x0;
         d.dy = p.y - d.y0;
         this.#measure(d);
       }
       if (d.group) this.dragGroup(Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
       else this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+      this.#dragTurn.clear();
       if (this.last && !this.last.dispatched && d.preview) {
         this.last.preview = d.preview;
         this.#overlay(d.preview);
@@ -3305,6 +3358,7 @@ export class BoardUI {
       if (rm) this.run(F.reactiveMoveAction(rm, String(t.dataset.type)));
     }
     else if (ui === 'group-all') this.selectAllModels();
+    else if (ui === 'rotate') this.rotate(t.dataset.dir === '-1' ? -1 : 1);
     else if (ui === 'group-clear') this.clearGroup();
     else if (ui === 'select') this.select(String(t.dataset.unit));
     else if (ui === 'room-decide') {
@@ -4227,6 +4281,7 @@ export class BoardUI {
   cancelDrag(): void {
     if (!this.#drag) return;
     this.#drag = null;
+    this.#dragTurn.clear();
     this.#down = null;
     if (this.#raf) {
       cancelAnimationFrame(this.#raf);
@@ -4397,6 +4452,14 @@ export class BoardUI {
         if (only && !only.has(key)) continue;
         const c = m.cloneNode(true) as SVGGElement;
         c.querySelector('g.marks')?.remove(); // the token's markers (wounds, badges) are not the ghost's
+        // a Q/E turn during the drag: the ghost's base turns with it
+        const turn = this.#dragTurn.get(key);
+        if (turn !== undefined && turn !== 0) {
+          const shape = c.querySelector('ellipse,rect,circle');
+          const was = /rotate\(([-\d.e]+)\)/.exec(shape?.getAttribute('transform') ?? '');
+          shape?.setAttribute('transform', `rotate(${((was ? Number(was[1]) : 0) + (turn * 180) / Math.PI).toFixed(2)})`);
+          c.setAttribute('data-turn', ((turn * 180) / Math.PI).toFixed(0));
+        }
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
         // a partial group drop: each ghost shows its own fate (green placed / red stays behind)
@@ -4651,6 +4714,9 @@ export class BoardUI {
     return this.session.trial([a]);
   }
 
+  /** MovementController Q/E during a drag: radians added to the carried model(s), `${src}/${model}` -> angle (cleared per drag). */
+  #dragTurn = new Map<string, number>();
+
   /** The last render showed #unit-move (its Undo / Reset buttons leave the generic unit-action list). */
   #unitMoveShown = false;
 
@@ -4674,7 +4740,9 @@ export class BoardUI {
     };
     const end = this.session.validate({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId, payload: {} });
     this.#unitMoveShown = true;
-    return `<div id="unit-move" data-unit="${esc(unitId)}" data-staged="${staged}" data-mode="${esc(String(mv.mode ?? ''))}"><b>${esc(this.#name(unitId))}</b> <span class="hint">${staged ? `${staged} model${staged === 1 ? '' : 's'} staged — drag again to adjust, then End This Unit's Move` : 'Drag the models, then End This Unit\'s Move'}</span> ${btn('UNDO_LAST_MODEL_MOVE', 'undo-model', 'Undo Model', false)} ${btn('RESET_UNIT_MOVE', 'reset-unit', 'Reset Unit', false)} ${btn('CONFIRM_UNIT_MOVE', 'end-unit-move', "End This Unit's Move", true)}${end.valid || staged === 0 ? '' : `<div class="illegal" id="end-unit-move-why">${esc(String(end.reason ?? ''))}</div>`}</div>`;
+    const pivot = F.pivotableKeys(this.state, unitId).length > 0;
+    const turnBtns = pivot ? ` <button data-ui="rotate" data-dir="-1" id="rotate-left" title="Rotate 15° left (Q)">⟲ 15°</button> <button data-ui="rotate" data-dir="1" id="rotate-right" title="Rotate 15° right (E)">⟳ 15°</button>` : '';
+    return `<div id="unit-move" data-unit="${esc(unitId)}" data-staged="${staged}" data-mode="${esc(String(mv.mode ?? ''))}" data-pivot="${pivot}"><b>${esc(this.#name(unitId))}</b> <span class="hint">${staged ? `${staged} model${staged === 1 ? '' : 's'} staged — drag again to adjust, then End This Unit's Move` : 'Drag the models, then End This Unit\'s Move'}</span> ${btn('UNDO_LAST_MODEL_MOVE', 'undo-model', 'Undo Model', false)} ${btn('RESET_UNIT_MOVE', 'reset-unit', 'Reset Unit', false)} ${btn('CONFIRM_UNIT_MOVE', 'end-unit-move', "End This Unit's Move", true)}${turnBtns}${end.valid || staged === 0 ? '' : `<div class="illegal" id="end-unit-move-why">${esc(String(end.reason ?? ''))}</div>`}</div>`;
   }
 
   /**

@@ -521,8 +521,13 @@ export function isTouchingWithinTolerance(a: Dict, b: Dict): boolean {
  * breaks there); an owner whose match has a null dest lets the search go on to the next owner.
  * Nested maps, so distinct id pairs can never share a key.
  */
-function stagedDestinations(moves: Dict): Map<string, Map<string, unknown>> {
+/**
+ * The staged models' destinations by source unit and model (the first staged entry of each, as Godot's lookup), and
+ * their staged rotations (`${src}:${model}` -> radians: Godot's MovementController had written them into the models).
+ */
+function stagedDestinations(moves: Dict): { dest: Map<string, Map<string, unknown>>; rotation: Map<string, number> } {
   const staged = new Map<string, Map<string, unknown>>();
+  const rotation = new Map<string, number>();
   for (const owner of Object.keys(moves)) {
     const seen = new Map<string, Set<string>>();
     for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
@@ -535,9 +540,10 @@ function stagedDestinations(moves: Dict): Map<string, Map<string, unknown>> {
       let byModel = staged.get(src);
       if (byModel === undefined) staged.set(src, (byModel = new Map()));
       if (!byModel.has(mid) || byModel.get(mid) === null) byModel.set(mid, sm.dest);
+      if (sm.rotation !== undefined && sm.rotation !== null && Number.isFinite(Number(sm.rotation))) rotation.set(`${src}:${mid}`, Number(sm.rotation));
     }
   }
-  return staged;
+  return { dest: staged, rotation };
 }
 
 export function positionOverlapsOtherModels(ctx: EngineContext, state: State, unitId: string, modelId: string, pos: V, modelData: Dict = {}): boolean {
@@ -546,7 +552,7 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
   if (unitSkipsCollision(ctx, state, unitId)) return false;
   const units = state.units ?? {};
   const moves = activeMoves(state);
-  let staged: Map<string, Map<string, unknown>> | null = null;
+  let staged: ReturnType<typeof stagedDestinations> | null = null;
   for (const cid of Object.keys(units)) {
     if (unitSkipsCollision(ctx, state, cid)) continue;
     const models = (units[cid].models ?? []) as Dict[];
@@ -556,10 +562,11 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
       if (cid === unitId && omId === modelId) continue;
       if (!alive(om)) continue;
       staged ??= stagedDestinations(moves);
-      const byModel = staged.get(cid);
+      const byModel = staged.dest.get(cid);
       let other: unknown = byModel !== undefined && byModel.has(omId) ? byModel.get(omId) : null;
       if (other === null) other = posDict(modelPos(om));
-      const otherCheck = { ...om, position: other };
+      const rot = staged.rotation.get(`${cid}:${omId}`);
+      const otherCheck = rot === undefined ? { ...om, position: other } : { ...om, position: other, rotation: rot };
       if (modelsOverlapPx(check, otherCheck)) {
         if (isTouchingWithinTolerance(check, otherCheck)) continue;
         const op = toV(other);

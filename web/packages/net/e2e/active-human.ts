@@ -174,7 +174,15 @@ async function modelAt(page: Page, unitId: string): Promise<{ x: number; y: numb
   return page.evaluate((u: string) => {
     const st = (window as unknown as HumanWin).__human.session.state;
     const m = (st.units?.[u]?.models ?? []).find((q) => q.alive !== false && q.position);
-    return m?.position ? { x: Number(m.position.x), y: Number(m.position.y) } : null;
+    if (!m?.position) return null;
+    // a staged model is drawn at its staged spot (STAGE_MODEL_MOVE before End This Unit's Move): tap / grab it there
+    const moves = ((st as { phase_state?: { movement?: { active_moves?: Record<string, { completed?: boolean; staged_moves?: Array<{ model_id?: unknown; model_source_unit_id?: unknown; dest?: { x?: unknown; y?: unknown } }> }> } } }).phase_state?.movement?.active_moves ?? {});
+    for (const [actor, md] of Object.entries(moves)) {
+      if (md?.completed === true) continue;
+      const sm = (md?.staged_moves ?? []).find((x) => String(x.model_id) === String(m.id) && String(x.model_source_unit_id ?? actor) === u);
+      if (sm?.dest) return { x: Number(sm.dest.x), y: Number(sm.dest.y) };
+    }
+    return { x: Number(m.position.x), y: Number(m.position.y) };
   }, unitId);
 }
 
@@ -345,7 +353,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   const unit = unitOf(a);
   const same = (b: Dict): boolean => unitOf(b) === unit;
 
-  // a unit's move: one drag (the board begins a normal move itself and confirms on the drop)
+  // a unit's move: one drag (the board begins a normal move itself and STAGES the models on the drop), then the
+  // MovementController's "End This Unit's Move" (#end-unit-move: CONFIRM_UNIT_MOVE) when the AI's step ends the move
   if (type === 'BEGIN_NORMAL_MOVE' || type === 'STAGE_MODEL_MOVE' || type === 'CONFIRM_UNIT_MOVE') {
     const dest = new Map<string, { x: number; y: number }>();
     for (const b of d.actions) {
@@ -362,11 +371,16 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     if (!(await tapUnit(page, unit))) return { done: false, what: `move ${unit}`, gap: `select-unit: ${unit} could not be selected by tapping its token` };
     if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
       // a move of no distance: the board's confirm / remain-stationary button
-      if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
+      if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }
     const f = await dragUnit(page, unit, sh.dx, sh.dy);
-    if (f > 0) return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}` };
+    if (f > 0) {
+      const ends = d.actions.some((b) => same(b) && b.type === 'CONFIRM_UNIT_MOVE');
+      if (ends) await page.waitForSelector('#unit-move #end-unit-move:not([disabled])', { timeout: 3000 }).catch(() => undefined);
+      const ended = ends && (await clickSel(page, '#unit-move #end-unit-move:not([disabled])'));
+      return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}${ended ? ", End This Unit's Move" : ends ? ' (End This Unit\'s Move refused: left staged)' : ''}` };
+    }
     return { done: false, what: `drag ${unit}`, gap: `move-drag: no legal spot along the AI's ${(Math.hypot(sh.dx, sh.dy) / 40).toFixed(1)}" translation of ${unit} (per-model destinations are not a single drag)` };
   }
   if (MOVE_BEGIN.has(type)) {
