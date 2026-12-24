@@ -35,6 +35,7 @@ import { bundleSource, isBundle, isStoredReplay, memoryReplayStore, PHASE_NAMES 
 import type { ReplayMeta, ReplaySource, ReplayStore } from '../core/replay.ts';
 import { idbReplayStore } from './replay-store.ts';
 import { ReplayViewer } from './replay-viewer.ts';
+import { mountSaveLoad } from './save-load.ts';
 
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -200,6 +201,7 @@ export class App {
       <div id="version" title="${esc(latest?.summary ?? '')}">${esc(versionBadge(RELEASES))}</div>
       <nav class="menu-buttons">
         <button id="btn-new" class="primary">New game</button>
+        <button id="btn-load">Load game</button>
         <button id="btn-join">Join online game</button>
         <button id="btn-replays">Replays</button>
         <button id="btn-plans">AI Plans</button>
@@ -216,6 +218,7 @@ export class App {
       </div>`);
     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
     on('btn-new', () => void this.newGame());
+    on('btn-load', () => void this.loadMenu());
     on('btn-join', () => this.joinScreen());
     on('btn-replays', () => void this.replaysScreen());
     on('btn-plans', () => void this.plansScreen());
@@ -438,7 +441,7 @@ export class App {
     return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays, saveSettings: (st: Settings) => {
       this.settings = st;
       this.save();
-    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from) };
+    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg) };
   }
 
   /**
@@ -454,6 +457,22 @@ export class App {
       this.log(`continue in single-player failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
       this.menu();
     }
+  }
+
+  // ── save & load (save-load.ts) ───────────────────────────────────────
+
+  /** MainMenu._on_load_button_pressed: the Save & Load dialog over the menu (no game: load only). */
+  private async loadMenu(): Promise<void> {
+    const sl = mountSaveLoad({ root: this.root, current: () => null, canLoad: () => true, startLoaded: (st, cfg) => this.startLoaded(st, cfg), log: (l) => this.log(l) }, { hotkeys: false });
+    await sl.dialog.show();
+  }
+
+  /** A loaded save replaces the running game (if any) with a new local game from its state. */
+  private async startLoaded(state: { [k: string]: unknown }, cfg: GameConfig): Promise<void> {
+    await this.getTables();
+    this.play?.close();
+    this.play = new PlayScreen(this.deps(), cfg, `g-${randomToken(9)}`);
+    await this.play.startNew(state);
   }
 
   // ── resume / join ────────────────────────────────────────────────────

@@ -547,6 +547,8 @@ export class BoardUI {
       this.#hideForecast();
       this.#resetTokenHover();
     });
+    // DeploymentController._input: MOUSE_BUTTON_WHEEL_UP / _DOWN turn the ghost +/-15° while placing (_rotate_active_ghost)
+    opts.board.addEventListener('wheel', (e) => this.#deployWheel(e), { passive: false });
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     // ThreatOverlay._notification / Main: focus lost while a key is held -> the held views stand down
@@ -1542,6 +1544,24 @@ export class BoardUI {
   }
 
   /** DeploymentController._unhandled_input: rotate_left / rotate_right (Q / E, 15°), undo_deployment (Ctrl+Z) while placing per model. */
+  #wheelAcc = 0;
+
+  /**
+   * The wheel while placing (Godot: one ROTATE_STEP per wheel notch, up = +15°, down = -15°; the lifted model first).
+   * A notch is one line-mode event or 50 px of pixel-mode delta (a trackpad's small deltas add up instead of spinning).
+   */
+  #deployWheel(e: WheelEvent): void {
+    if (!this.deployDraft || e.ctrlKey) return;
+    e.preventDefault();
+    if (e.deltaMode !== 0) this.#wheelAcc = Math.sign(e.deltaY) * 50;
+    else this.#wheelAcc += e.deltaY;
+    while (Math.abs(this.#wheelAcc) >= 50) {
+      const down = this.#wheelAcc > 0;
+      this.#wheelAcc -= down ? 50 : -50;
+      this.rotateDeployGhost(down ? -DD.ROTATE_STEP : DD.ROTATE_STEP);
+    }
+  }
+
   #deployKeyDown(e: KeyboardEvent): boolean {
     if (!this.deployDraft || e.altKey || e.repeat) return false;
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
@@ -5739,6 +5759,7 @@ export class BoardUI {
     }
     this.#objectiveFlashes();
     this.#aiTurn();
+    this.#deployCamera();
     this.#applyPan();
     this.#queueFit();
     board.dataset.hash = String(this.session.hash);
@@ -6075,8 +6096,115 @@ export class BoardUI {
     return true;
   }
 
-  /** ToastManager.show_toast: a short message over the board, gone after 2 s. */
-  #toast(text: string, tone: 'info' | 'warn' | 'error' = 'info', ms = 2000): void {
+  // ------------------------------------------------------------------ deployment camera (Main T5-UX10 / P2-40, gap-sweep row 65)
+
+  /**
+   * The seats whose deployments are announced on this board (Main._on_phase_action_for_deployment_log: the networked
+   * opponent, set by an online host / guest; the AI seats are always announced). A hot-seat game sets none.
+   */
+  remoteSeats: readonly number[] = [];
+  /** `D:<active player>` while deploying, '' otherwise; null before the first render (a loaded game: no focus). */
+  #deployFocusKey: string | null = null;
+  #seenDeploy = -1;
+  #briefPan: { zoom: number; camX: number; camY: number; pan: number; timer: ReturnType<typeof setTimeout> } | null = null;
+
+  /**
+   * Per render: Main._on_phase_changed (entering Deployment) and _on_deployment_side_changed focus the active player's
+   * zone (focus_on_deployment_zone); an announced seat's DEPLOY_UNIT toasts "<unit> deployed" (3 s) and pans there
+   * briefly (focus_on_position_briefly). A game loaded mid-deployment is not focused (Godot: no phase change on load).
+   */
+  #deployCamera(): void {
+    const meta = (this.state.meta ?? {}) as Dict;
+    const deploying = this.session.phase === F.Phase.DEPLOYMENT;
+    const active = Number(meta.active_player ?? 1);
+    const key = deploying ? `D:${active}` : '';
+    const prev = this.#deployFocusKey;
+    this.#deployFocusKey = key;
+    if (prev !== null && key !== '' && key !== prev) {
+      console.info(`[board] T5-UX10: deployment ${prev === '' ? 'phase entered' : 'side changed'}, focusing Player ${active}'s zone`);
+      this.focusDeploymentZone(active);
+    }
+    const hist = this.session.history;
+    if (this.#seenDeploy < 0 || this.#seenDeploy > hist.length) this.#seenDeploy = hist.length;
+    const fresh = hist.slice(this.#seenDeploy);
+    this.#seenDeploy = hist.length;
+    if (!deploying) return;
+    for (const e of fresh) {
+      const a = (e.recorded ?? e.action ?? {}) as Dict;
+      if (String(a.type ?? '') !== 'DEPLOY_UNIT') continue;
+      const u = this.state.units?.[String(a.unit_id ?? '')] as Dict | undefined;
+      if (!u) continue;
+      // the deploying seat: the room's sender, else the action's player, else the unit's owner (a local session)
+      const by = Number(e.by ?? a.player ?? u.owner ?? 0);
+      if (!this.aiSeats.includes(by) && !this.remoteSeats.includes(by)) continue;
+      const name = String(u.meta?.name ?? a.unit_id);
+      this.#toast(`${name} deployed`, 'info', 3000, '#e6b333');
+      console.info(`[board] P2-40: opponent deployed ${name} (Player ${by})`);
+      const m = ((u.models ?? []) as Dict[]).find((x) => x.alive !== false && x.position);
+      if (m) this.focusOnPositionBriefly(Number(m.position.x), Number(m.position.y));
+    }
+  }
+
+  /**
+   * Main.focus_on_deployment_zone(player): the zone's bounding box with 20% padding fills the view, centred (Godot
+   * clamps its zoom to 0.3..1.5; here the fit view is the floor and MAX_ZOOM the ceiling). False without a zone / view.
+   */
+  focusDeploymentZone(player: number): boolean {
+    const f = this.#frame();
+    const zone = (((this.state.board ?? {}) as Dict).deployment_zones ?? []).find((z: Dict) => Number(z.player) === player) as Dict | undefined;
+    const poly = ((zone?.poly ?? zone?.polygon ?? []) as Dict[]).map((q) => ({ x: Number(q.x) * 40, y: Number(q.y) * 40 }));
+    if (!f || poly.length === 0) return false;
+    const xs = poly.map((q) => q.x);
+    const ys = poly.map((q) => q.y);
+    const w = Math.max(1, Math.max(...xs) - Math.min(...xs)) * 1.2;
+    const h = Math.max(1, Math.max(...ys) - Math.min(...ys)) * 1.2;
+    const z = Math.max(1, Math.min(BoardUI.MAX_ZOOM, f.r.width / (w * f.s0), f.r.height / (h * f.s0)));
+    this.#setCamera(z, (Math.max(...xs) + Math.min(...xs)) / 2, (Math.max(...ys) + Math.min(...ys)) / 2);
+    this.opts.board.dataset.focusZone = String(player);
+    this.#cameraEvent('focus_zone');
+    return true;
+  }
+
+  /**
+   * Main.focus_on_position_briefly(pos, hold 1.5 s): the view centres on the point (Godot's zoom clamped to 0.4..1.0
+   * view units; its fit view is 0.3, so 4/3..10/3 of the fit view here), holds, then returns to the camera it had.
+   */
+  focusOnPositionBriefly(x: number, y: number, holdMs = 1500): void {
+    const keep = this.#briefPan ?? { zoom: this.#zoom, camX: this.#camX, camY: this.#camY, pan: this.#pan };
+    if (this.#briefPan) clearTimeout(this.#briefPan.timer);
+    this.#setCamera(Math.max(4 / 3, Math.min(10 / 3, this.#zoom)), x, y);
+    this.opts.board.dataset.briefPan = `${Math.round(x)},${Math.round(y)}`;
+    const timer = setTimeout(() => {
+      this.#briefPan = null;
+      this.#zoom = keep.zoom;
+      this.#camX = keep.camX;
+      this.#camY = keep.camY;
+      this.#pan = keep.pan;
+      this.opts.board.dataset.briefPan = '';
+      this.#applyPan();
+      this.#toolOverlays();
+    }, holdMs + 500);
+    this.#briefPan = { ...keep, timer };
+  }
+
+  /** The camera at zoom `z` centred on the board point (cx, cy) (clamped to the board), as fitSelection sets it. */
+  #setCamera(z: number, cx: number, cy: number): void {
+    const f = this.#frame();
+    if (!f) return;
+    this.#zoom = Math.max(1, Math.min(BoardUI.MAX_ZOOM, z));
+    this.#camX = cx - f.r.width / (f.s0 * this.#zoom) / 2;
+    this.#camY = cy - f.r.height / (f.s0 * this.#zoom) / 2;
+    this.#clampCam();
+    // the fit view (a zone as wide as the board in a portrait frame): the view pans so the point is centred where it can
+    if (this.#zoom <= 1) this.#pan = Math.max(0, Math.min(this.#maxPan, cy - f.r.height / f.s0 / 2));
+    this.#scale = f.s0 * this.#zoom;
+    this.#userPan = this.#fitKey();
+    this.#applyPan();
+    this.#toolOverlays();
+  }
+
+  /** ToastManager.show_toast: a short message over the board, gone after 2 s (or `ms`), in `color` when given. */
+  #toast(text: string, tone: 'info' | 'warn' | 'error' = 'info', ms = 2000, color?: string): void {
     const doc = this.opts.board.ownerDocument;
     if (!this.#toastEl || !this.#toastEl.isConnected) {
       this.#toastEl = doc.createElement('div');
@@ -6088,7 +6216,7 @@ export class BoardUI {
     this.#toastEl.textContent = text;
     this.#toastEl.dataset.tone = tone;
     // ToastManager.show_error: Color(1.0, 0.3, 0.3)
-    this.#toastEl.style.color = tone === 'error' ? 'rgb(255,77,77)' : tone === 'warn' ? '#ffb4a8' : '#c8c8ff';
+    this.#toastEl.style.color = color ?? (tone === 'error' ? 'rgb(255,77,77)' : tone === 'warn' ? '#ffb4a8' : '#c8c8ff');
     this.#toastEl.style.border = tone === 'error' || tone === 'warn' ? '1px solid #e05040' : 'none';
     this.#toastEl.style.maxWidth = '90vw';
     this.#toastEl.hidden = false;
@@ -8040,6 +8168,8 @@ export class BoardUI {
     const moveUnits = w ? '' : this.#moveUnitsHtml(av);
     if (moveUnits) out.push(moveUnits);
 
+    // Main's deployment progress indicator (Deployment only): both players' "x/y units deployed" and a bar
+    if (av.phase === 1) out.push(DD.deploymentProgressHtml(st)); // Phase.DEPLOYMENT
     // units off the board that can act (FORMATIONS, DEPLOYMENT, reserves): the board cannot be clicked for them
     const offActors = new Set(av.actions.map(actionUnit).filter((u) => u !== ''));
     const off = boardView(st).offBoard.filter((o) => offActors.has(o.id));

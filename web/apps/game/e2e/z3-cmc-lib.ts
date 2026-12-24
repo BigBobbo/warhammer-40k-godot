@@ -203,6 +203,7 @@ type StepBody =
   | { action: string; text?: string; optional?: boolean; label?: string } // a board action button (data-action-type), optionally by its text
   | { tap: string; label?: string } // a unit's model on the board
   | { at: [number, number]; label?: string } // a board point, in inches
+  | { placeAt: [number, number]; label?: string } // the unit being placed set up whole there (BoardUI.placeAt; the board places model by model), in inches
   | { atAny: Array<[number, number]>; label?: string } // the first of these board points not covered (e.g. by the prompt sheet)
   | { handoff: true; label?: string } // the hot-seat cover's "I'm Player N" button
   | { drag: string; dx: number; dy: number; all?: boolean; label?: string } // a unit's first model (every alive model with `all`), by inches
@@ -241,6 +242,10 @@ export async function runStep(page: Page, st: Step): Promise<void> {
     await btn.click();
   } else if ('tap' in st) await tapUnit(page, st.tap);
   else if ('at' in st) await tapAt(page, st.at[0], st.at[1]);
+  else if ('placeAt' in st) {
+    const ok = await page.evaluate(([x, y]: [number, number]) => (window as any).__game.play.mounted.ui.placeAt(x * 40, y * 40), st.placeAt as [number, number]);
+    if (!ok?.valid) throw new Error(`placeAt ${JSON.stringify(st.placeAt)} refused: ${ok?.reason}`);
+  }
   else if ('atAny' in st) {
     const pick = await page.evaluate((pts: Array<[number, number]>) => {
       const svg = document.querySelector('#board-host svg') as SVGSVGElement;
@@ -454,7 +459,7 @@ kase('cus_golden_light', { fixture: 'cus11e_c5_active', prep: { detachments: { '
   // (Y3's wave-9 board asks a Deep Strike unit in Strategic Reserves which placement rules to use)
   { click: 'Strategic Reserves (within 6', label: 'placement rules: Strategic Reserves', optional: true },
   { click: 'Arrive from reserves', label: 'Arrive from reserves', optional: true },
-  { at: [41, 38], label: 'click the arrival spot (right edge)' },
+  { placeAt: [41, 38], label: 'the arrival set up at the right edge (BoardUI.placeAt: the board places arrivals model by model)' },
   { expect: "i.window.id === 'unit_selected_to_ingress' && " + offered('faction_ac_dread_host_golden_light_of_the_moiraides') + ' && st.units.U_CUSTODIAN_WARDENS_A.status === 7', what: 'GOLDEN LIGHT offered before the Wardens are set up' },
   { click: 'Custodian Wardens', group: 'GOLDEN LIGHT', label: 'GOLDEN LIGHT OF THE MOIRAIDES' },
   { expect: 'i.cp[0] === 6 && st.units.U_CUSTODIAN_WARDENS_A.flags.cus11e_golden_light === true && st.units.U_CUSTODIAN_WARDENS_A.status === 2 && st.units.U_CUSTODIAN_WARDENS_A.models.every((m) => m.position && m.position.y === 1520)', what: 'GOLDEN LIGHT: 2 CP, the Wardens set up on the board' },

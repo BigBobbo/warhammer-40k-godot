@@ -1033,6 +1033,20 @@ into their coded alias where the list says "=" / "extends" / "same family".
 
 ---
 
+#### Z3-8 — a Deep Strike arrival may be set up off the battlefield (bodyguard never bounds-tested)
+- **Rule**: 24.09 DEEP STRIKE "set it up anywhere on the battlefield"; 03.02 / 20.04 (set-up is on the battlefield).
+- **Class**: `rules bug` (accepts an illegal set-up). Godot: `_collect_arrival_groups` sets `check_board_bounds` for attached CHARACTERS only, and `IngressMove.validate_setup` has no on-board test. Live check: `.llm/evidence/z1-arrival-clicks/godot/result-ds-offboard.json`.
+- **Fix (web)**: `engine/src/phases/movement/reserves.ts validateSetupOverlaps`, behind `!godotDefect(ctx,'Z3-8')`: test every arriving model with `modelOutsideBoard` (the shape-aware `Measurement.model_outside_board`). This covers PLACE_REINFORCEMENT and PLACE_RAPID_INGRESS_REINFORCEMENT.
+- **Re-baseline**: none (faithful unchanged). Test `engine/test/movement-reinforcement-offboard.test.ts`.
+- **Owner**: Z3. **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
+
+#### Z3-7 — a pending Rapid Ingress pick is lost on save / load (the CP stays spent)
+- **Rule**: 15.07 RAPID INGRESS (the unit is set up at the end of the opponent's Movement phase, once the stratagem is used). Saving the game is not a rules event.
+- **Class**: `state lost on load`. Godot: `MovementPhase._on_phase_enter` (MovementPhase.gd:286-289) clears the pick when the load re-enters the phase. The use record and the CP stay, the set-up is refused and Rapid Ingress is not offered again. Live check: `.llm/evidence/z1-arrival-clicks/godot/`.
+- **Fix (web)**: `engine/src/phases/movement/index.ts onEnter`, behind `!godotDefect(ctx,'Z3-7')`: rebuild `_rapid_ingress_unit_id` / `_rapid_ingress_player` from the RAPID INGRESS use of this battle round, made in this Movement phase (record's active player = the phase's), on a unit still IN_RESERVES. Then emit `decision_required` kind `rapid_ingress` so the room re-opens the decision. Normal play never re-enters a phase holding such a record: the next Movement phase has the other active player.
+- **Re-baseline**: none. Faithful mode is unchanged and no recording loads mid-pick. Tests: `engine/test/movement-rapid-ingress-load.test.ts` (both modes); game app `apps/game/e2e/z3-arrival-clicks.ts RI_LOAD=z3-7`.
+- **Owner**: Z3 (save / load). **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
@@ -1595,6 +1609,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `crash / stall`.
 - **Fix (web)**: y3 branch `src/phases/movement/end.ts` `validateDeclineRapidIngress` (~:607) + its process: behind `!godotDefect(ctx,'Y3-5')` accept DECLINE (or a cancel) with a selected unplaced `_rapid_ingress_unit_id`, clear it and refund the CP. AI side (AI3-RI1) already declines up front.
 - **Re-baseline**: `test/movement-rapid-ingress-stuck.test.ts` (oracle `export_rapid_ingress_stuck_goldens.gd`) faithful; add fixed-mode exit test. **Owner**: Y3 (AI3 for the AI evaluator). **Risk**: L. **Wave**: 1.
+- **Done (Z3, coordinator request 2026-12-24, Y1 cf_g01 seq 253 deadlock)**: `engine/src/phases/movement/end.ts` `validateDeclineRapidIngress` accepts DECLINE for a picked, unplaced unit behind `!godotDefect(ctx,'Y3-5')`. `processDeclineRapidIngress` then takes the use back (`takeBackRapidIngressUse`): the CP is refunded (the use's STRATAGEM_USED `cp_cost`), the usage record and the ingress effect are removed, the unit stays in reserves and the phase ends as after a plain decline. ui-kit `rapidIngressPlacementRequest` offers "Cancel Rapid Ingress (keep in reserves, CP refunded)" whenever the engine accepts that DECLINE. In FIXED_DEFECT_IDS. Tests: `engine/test/movement-rapid-ingress-backout.test.ts` (both modes, on the dump); `ui-kit/test/rapid-ingress-backout.test.ts`; game app `apps/game/e2e/z3-arrival-clicks.ts` `CASES=ri-backout-fixed,ri-backout-faithful` (real clicks, D+P). The AI side (do not use RI without a legal set-up) is AI4-RI-PLACE.
 
 #### Z1-M1 — synchronous movement_phase_end stratagem flag outlives its clear
 - **Rule**: 14.03 secured objective persists (txt:2427-2431); codex DUBIOUS RESTRAINT (orks Stratagems.csv), IMPENETRABLE BASTION (custodes Stratagems.csv). The flag is bookkeeping: no reader found in engine src besides the codex `clear` (`codex/orks/stratagems/movement.ts:937`, `codex/custodes/stratagems/movement.ts:234`).

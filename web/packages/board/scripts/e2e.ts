@@ -6245,6 +6245,69 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await page.locator('#deploy-confirm').click();
       const res = await page.evaluate(([u, h]: [string, number]) => { const s = (window as any).__board.session; const a = s.history.slice(h).map((x: any) => x.action); return { types: a.map((x: any) => x.type), status: s.state.units[u].status, pos: s.state.units[u].models.map((m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]) }; }, [U, h0] as [string, number]);
       check(res.types[0] === 'DEPLOY_UNIT' && res.status === 2 && JSON.stringify(res.pos) === JSON.stringify(spots.map((p: any) => [Math.round(p.x), Math.round(p.y)])), `MA-15: Confirm deploys every model where it was clicked (${res.types.join(',')})`);
+      // gap-sweep row 65 (Main T5-UX10 _on_deployment_side_changed -> focus_on_deployment_zone): the deploying side is
+      // now P2, so the camera zooms to P2's zone (its bounding box with 20% padding, centred)
+      await new Promise((r) => setTimeout(r, 150));
+      const cam = () => page.evaluate(() => {
+        const b = document.querySelector('#board') as HTMLElement;
+        const vb = (b.querySelector('svg')?.getAttribute('viewBox') ?? '').split(/\s+/).map(Number);
+        const st = (window as any).__board.session.state;
+        const z = st.board.deployment_zones.find((q: any) => q.player === 2).poly.map((q: any) => ({ x: q.x * 40, y: q.y * 40 }));
+        const zc = { x: (Math.max(...z.map((q: any) => q.x)) + Math.min(...z.map((q: any) => q.x))) / 2, y: (Math.max(...z.map((q: any) => q.y)) + Math.min(...z.map((q: any) => q.y))) / 2 };
+        return { focus: b.dataset.focusZone ?? '', zoom: Number(b.dataset.zoom ?? 1), brief: b.dataset.briefPan ?? '', vb, zc, active: Number(st.meta.active_player), toast: (document.getElementById('board-toast') as HTMLElement | null)?.hidden === false ? document.getElementById('board-toast')!.textContent : '' };
+      });
+      const c1 = await cam();
+      const inView = (p: { x: number; y: number }, vb: number[]) => p.x >= vb[0] && p.x <= vb[0] + vb[2] && p.y >= vb[1] && p.y <= vb[1] + vb[3];
+      // (this map's zones are as wide as the board: in the portrait frame the fit view already holds the width, so the
+      // focus zooms no further and pans (a phone) to centre the zone; Godot's landscape window zooms to 0.75)
+      check(c1.active === 2 && c1.focus === '2' && inView(c1.zc, c1.vb), `row 65: the side change to P2 focuses P2's deployment zone (zoom ${c1.zoom}, view ${c1.vb.map(Math.round).join(' ')}, zone centre ${Math.round(c1.zc.x)},${Math.round(c1.zc.y)})`);
+      // TEST SETUP (the zoom math on a zone smaller than the view): P2's zone made a 12" x 12" square in a corner, then
+      // focused through the public call the side change uses -> zoomed in, the square's corners all in view
+      const sq = await page.evaluate(() => {
+        const { ui, session } = (window as any).__board;
+        const z = session.state.board.deployment_zones.find((q: any) => q.player === 2);
+        const keep = z.poly;
+        z.poly = [{ x: 30, y: 46 }, { x: 42, y: 46 }, { x: 42, y: 58 }, { x: 30, y: 58 }];
+        const ok = ui.focusDeploymentZone(2);
+        const b = document.querySelector('#board') as HTMLElement;
+        const vb = (b.querySelector('svg')?.getAttribute('viewBox') ?? '').split(/\s+/).map(Number);
+        z.poly = keep;
+        return { ok, zoom: Number(b.dataset.zoom ?? 1), vb };
+      });
+      const corners = [[1200, 1840], [1680, 1840], [1680, 2320], [1200, 2320]].map(([x, y]) => ({ x, y }));
+      check(sq.ok && sq.zoom > 1.5 && corners.every((p) => inView(p, sq.vb)), `row 65 (test setup: a 12" zone): the focus zooms in to fit it (zoom ${sq.zoom}, view ${sq.vb.map(Math.round).join(' ')})`);
+      await page.screenshot({ path: join(out, `board-row65-focus-zone${SFX}.png`), fullPage: true });
+      await page.evaluate(() => (window as any).__board.ui.fitBoard());
+      // P2-40: an AI seat's DEPLOY_UNIT -> "<unit> deployed" (3 s) and the camera pans there, then returns (1.5 s hold)
+      const p2 = await page.evaluate(() => {
+        const { ui, session } = (window as any).__board;
+        ui.aiSeats = [2];
+        const st = session.state;
+        const ids = ui.available().actions.filter((a: any) => a.type === 'DEPLOY_UNIT').map((a: any) => String(a.unit_id));
+        for (const u of ids) {
+          const ms = st.units[u].models;
+          if (ms.length > 3) continue;
+          const step = (Number(ms[0].base_mm ?? 32) / 25.4) * 40 + 40;
+          for (let y = 80; y < 2360; y += 40) for (let x = 80; x < 1700; x += 40) {
+            const a = { type: 'DEPLOY_UNIT', unit_id: u, model_positions: ms.map((_m: any, i: number) => ({ x: x + i * step, y })), model_rotations: ms.map(() => 0) };
+            if (session.validate(a).valid) return { u, name: String(st.units[u].meta?.name ?? u), a };
+          }
+        }
+        return null;
+      });
+      check(p2 !== null, `row 65: a P2 unit with a legal set-up (${p2?.u})`);
+      if (p2) {
+        const z0 = (await cam()).zoom;
+        await page.evaluate((a: any) => (window as any).__board.ui.run(a), p2.a);
+        await new Promise((r) => setTimeout(r, 150));
+        const c2 = await cam();
+        const pos = { x: p2.a.model_positions[0].x, y: p2.a.model_positions[0].y };
+        check(c2.toast === `${p2.name} deployed` && c2.brief === `${Math.round(pos.x)},${Math.round(pos.y)}` && inView(pos, c2.vb), `row 65: the AI seat's deploy toasts "${c2.toast}" and the camera pans to it (${c2.brief})`);
+        await page.screenshot({ path: join(out, `board-row65-opponent-deployed${SFX}.png`), fullPage: true });
+        await new Promise((r) => setTimeout(r, 2200));
+        const c3 = await cam();
+        check(c3.brief === '' && Math.abs(c3.zoom - z0) < 0.01, `row 65: after the hold the camera returns (zoom ${c3.zoom} == ${z0})`);
+      }
     }
   }
 

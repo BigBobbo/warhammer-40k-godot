@@ -295,9 +295,9 @@ async function placeNear(page: Page, unitId: string, c: { x: number; y: number }
   if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return { ok: false, why: `no Place / select button for ${unitId}` };
   const placing = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.placing);
   if (placing !== unitId && !(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"]`))) return { ok: false, why: `the board did not enter placing for ${unitId} (placing "${placing}")` };
-  // deployment: the board sets a unit up model by model (Deploy Formation: Single, Godot's DeploymentController). The AI's
+  // deployment and reserves arrivals: the board sets a unit up model by model (Godot's DeploymentController). The AI's
   // set-up goes down whole, at the legal spot nearest its centroid (BoardUI.placeAt: the same formation the board's
-  // placement preview judges), so the game goes on as recorded; a reserves arrival is still placed with the pointer below
+  // placement preview judges), so the game goes on as recorded (the pointer placement below: a board without the draft)
   if (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.deployDraft !== null)) {
     const at = await page.evaluate(([cx, cy]: [number, number]) => {
       const ui = (window as unknown as HumanWin).__human.ui;

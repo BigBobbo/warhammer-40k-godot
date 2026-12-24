@@ -22,3 +22,4 @@ export * from './settings.ts';
 export * from './mathhammer.ts';
 export * from './missions.ts';
 export * from './new-game.ts';
+export * from './save-load.ts';

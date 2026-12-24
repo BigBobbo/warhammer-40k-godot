@@ -1,0 +1,6 @@
+{
+  "summary": "Space Wolves: splitting a unit in Battle Formations is now written to the Game Log",
+  "changes": [
+    "Splitting a Space Wolves unit while declaring Battle Formations (e.g. Old Greymanes, Let Loose the Wolves) now adds the split to the player's Game Log, as in the desktop game"
+  ]
+}

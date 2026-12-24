@@ -1,0 +1,83 @@
+{
+  "edition_at_end": 11,
+  "edition_at_start": 11,
+  "edition_source": "harness (no scenario field)",
+  "failed": 0,
+  "passed": 6,
+  "scenario_id": "z3_ds_offboard",
+  "steps": [
+    {
+      "act": "wait_seconds",
+      "pass": true,
+      "step": 0
+    },
+    {
+      "act": "expect_state",
+      "actual": 7,
+      "error": "",
+      "expected": 7.0,
+      "label": "state[meta.phase]",
+      "pass": true,
+      "step": 1
+    },
+    {
+      "act": "execute_script",
+      "actual": {
+        "all_off": {
+          "errors": [],
+          "valid": true
+        },
+        "on_board": {
+          "errors": [],
+          "valid": true
+        },
+        "one_off": {
+          "errors": [],
+          "valid": true
+        }
+      },
+      "pass": true,
+      "step": 2
+    },
+    {
+      "act": "dispatch_action",
+      "pass": true,
+      "result_summary": {
+        "changes": "<array len=12>",
+        "phase": 7,
+        "success": true,
+        "timestamp": 1798120834.23744
+      },
+      "step": 3
+    },
+    {
+      "act": "execute_script",
+      "actual": {
+        "positions": [
+          {
+            "x": 1237.0,
+            "y": -800.0
+          },
+          {
+            "x": 1310.0,
+            "y": -800.0
+          },
+          {
+            "x": 1383.0,
+            "y": -800.0
+          }
+        ],
+        "status": 2
+      },
+      "pass": true,
+      "step": 4
+    },
+    {
+      "act": "screenshot",
+      "pass": true,
+      "path": "test_results/scenarios/z3_ds_offboard_01_after_offboard_place.png",
+      "step": 5
+    }
+  ],
+  "total_steps": 6
+}
