@@ -21,6 +21,8 @@ import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
 import { mountGameSettings } from './settings-screen.ts';
+import { mountHotkeyHelp } from '@w40k/ui-kit';
+import type { HotkeyHelp } from '@w40k/ui-kit';
 import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
@@ -263,6 +265,7 @@ export class PlayScreen {
       <header id="topbar">
         <button id="btn-menu" title="Main menu">☰</button>
         <button id="btn-game-settings" title="Settings">⚙</button>
+        <button id="btn-hotkey-help" title="Keyboard shortcuts (Shift+/ or ?)">?</button>
         <span id="game-label">${esc(this.cfg.label)}</span>
         <span id="turn-info"></span>
         <span id="timer" hidden></span>
@@ -294,6 +297,11 @@ export class PlayScreen {
     window.addEventListener('keyup', this.coverKeys, true);
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
     root.querySelector('#btn-game-settings')!.addEventListener('click', () => this.openSettings());
+    // HotkeyHelpOverlay (ui-kit mountHotkeyHelp): Shift+/ (the hotkey_help binding, as rebound in Settings) or "?"
+    // toggles the card, Esc closes it; the ? button is the phone's way in (no keyboard).
+    this.hotkeyHelp?.destroy();
+    this.hotkeyHelp = mountHotkeyHelp(root.querySelector('#game') as HTMLElement, this.d.settings.bindings ?? undefined);
+    root.querySelector('#btn-hotkey-help')!.addEventListener('click', () => this.hotkeyHelp?.toggle());
     root.querySelector('#btn-surrender')!.addEventListener('click', () => {
       this.confirmSurrender = true;
       this.render();
@@ -532,6 +540,8 @@ export class PlayScreen {
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
   close(): void {
     window.clearInterval(this.ticker);
+    this.hotkeyHelp?.destroy();
+    this.hotkeyHelp = null;
     this.ai?.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();
@@ -569,6 +579,7 @@ export class PlayScreen {
   // Godot's in-game SettingsMenu (ui-kit mountSettings, inGame): the changes apply at once (cover labels on the board,
   // the hot-seat cover from the next hand-over) and are stored as the menu's settings; Return to Main Menu leaves.
   private settingsUi: GameSettings | null = null;
+  private hotkeyHelp: HotkeyHelp | null = null;
   private openSettings(): void {
     if (this.settingsUi !== null) return;
     this.settingsUi = mountGameSettings(this.d.root.querySelector('#game') as HTMLElement, {
