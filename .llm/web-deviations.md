@@ -68,6 +68,11 @@ not, and every engine change would have re-downloaded it on each release.
 |---|---|---|---|
 | Simulate's files (`tools/vite/apps.mjs` calc `swLazy`: whatiftab, livegame, enginedata, sim.worker, the engine / AI JSON) | Not downloaded when the calc installs (`const LAZY` in `sw.js`, out of SHELL). The first time Simulate is opened **with a connection**, the service worker caches what it loads; from then on Simulate works offline. A release carries an unchanged LAZY file over from the old cache. Opened offline before that, Simulate says it must be opened once with a connection. | The install stays at 3.03 MiB gzip; most calc users never open Simulate. | `apps/calc/e2e/e2e-calc-simulate-offline.mjs` (install without LAZY; online open caches all 15; offline reload + Simulate + 10 play-outs + Play this branch, with the HTTP cache off; never-opened-online message), `tools/test/sw-template.test.mjs` (LAZY install / carry-over / prune), `tools/test/build-pipeline.test.mjs` + `check-dist` (SHELL ∪ LAZY = the built files; nothing loaded up front needs a LAZY file) |
 
+Play › Table "🔀 What if…" (SIM's `apps/calc/src/whatif.mjs`, opened from the board's what-if action) is on demand too:
+its `whatif` / `whatif-sim` chunks (the what-if with the bundled engine data) are in the calc `swLazy` since checkpoint
+22 (the C1 + SIM merge left them precached, and check-dist failed: the eager crawl reached `ai-data` through them).
+Simulate never loads them, so the offline e2e leaves them out of the files it expects after a Simulate open.
+
 Everything else in the calc (and every file of the other apps: their `swLazy` is empty) is still precached whole.
 
 ## Pile-in / consolidate move: Shift-drag moves the whole unit (Y3)

@@ -41,6 +41,10 @@ All the off-list findings in the fixed profile are FIGHT decisions taken while `
 | MOVEMENT · STAGE_MODEL_MOVE · Dense terrain blocks this model's path (rule #): corner#ruin#left#, catwalk# | 0 | 1 | AI3 |
 | MOVEMENT · STAGE_MODEL_MOVE · Dense terrain blocks this model's path (rule #): corner#ruin#balanced#left# | 0 | 1 | AI3 |
 
+## Checkpoint 22 (merged tree: Y4, C1, Z2, Y6, Z4, Z1, Z3, Z5, AI2; 2026-12-24)
+
+On the merged tree the regression net's seeds 1-10 changed: every FIGHT counter-offensive refusal and off-list finding is gone (Y6), and fixed seed 8 hit `MOVEMENT · STAGE_MODEL_MOVE · Model m# would exceed movement cap` (Telemon Heavy Dreadnought, 9.0" raw + 4.0" difficult ground > 10"). Root cause: with FIX_MOVE_TERRAIN_11E off the placement fallbacks cap a spot by raw distance only. Fixed behind the switch as GODOT DEFECT AI3-MOVE-CAP (`ai/src/move/collision.ts`, `compute.ts engineMoveCapFailure`; test `ai/test/move-cap-fixed-ai3.test.ts`). The ceilings were then regenerated on the merged tree: every kind is at or below its previous ceiling (fixed: only the catwalk refusal, 1; fixed-swap: the 8 MOVEMENT kinds unchanged, the FIGHT kinds and all off-list kinds 0).
+
 ## Faithful profile
 
 Every kind that appears only in the faithful profile is one the fixed profile's switches cover: AI2-C1, AI2-OVAL-CONSOLIDATE, AI2-PILEIN-TARGETS, AI2-FIGHT-MOVE-COHERENCY, AI2-HI-COHERENCY, AI2-HI-MODE, AI2-CHARGE-SOLID-TERRAIN, AI2-CHARGE-FAIL-LISTED, and Y6's SKIP_UNIT rows.

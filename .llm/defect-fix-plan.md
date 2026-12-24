@@ -1323,6 +1323,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none for the human-only guard (AI-vs-AI unchanged). Test `ai/test/rapid-ingress-no-stall.test.ts` (ai3 branch). The y2-command branch's `engine/test/movement-rapid-ingress-stuck.test.ts` pins the engine side.
 - **Owner**: AI3. **Risk**: L. **Wave**: 1.
 
+#### AI3-MOVE-CAP: a normal move's placement fallbacks cap raw distance only, so a spot across difficult ground is refused
+- **Rule**: 13.03 / 13.08 movement through terrain: the engine charges distance + `_get_movement_terrain_penalty` (difficult ground +2" per piece, vertical climb) against the unit's Move.
+- **Class**: AI decision quality. STAGE_MODEL_MOVE is refused with "Model m# would exceed movement cap", and the driver then keeps the unit where it is. Sweep (fixed, 50 seeds): 10 + 4 refusals; regression net (seeds 1-10) on the checkpoint-22 merged tree: 1 (seed 8, R4, Telemon Heavy Dreadnought: 9.0" + 4.0" difficult ground > 10").
+- **Godot**: the same. With `FIX_MOVE_TERRAIN_11E` at its shipped 0.0, the per-model clamp uses the charge penalty (28" on that path, so a 1" target), the collision resolver (`_resolve_movement_collision` spiral) and the formation fallback then place the model by raw distance <= `move_cap_px` (the terrain-aware tests and `_move_terrain_gate_failure` run only with the flag on). MovementPhase `_validate_stage_model_move` uses the movement penalty.
+- **Fix (web)**: `ai/src/move/collision.ts tryMoveWithCollisionCheck` / `tryFormationMove`. With `!godotDefect(c.engine,'AI3-MOVE-CAP')` (and the flag off), a placement whose engine cost (`compute.ts engineMoveCapFailure` = `@w40k/engine/preview/movement legCostInches`, the validator's own distance + penalty) exceeds the planner's cap is rejected, and the caller's fraction ladder retries shorter.
+- **Re-baseline**: faithful: none. Fixed mode: the what-if refusal sweep net (`whatif/test/ai-refusal-sweep.test.ts`, seed 8 no longer refused); unit test `ai/test/move-cap-fixed-ai3.test.ts`.
+- **Owner**: AI3 (fixed at checkpoint 22). **Risk**: L. **Wave**: 3.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.

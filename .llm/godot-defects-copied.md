@@ -167,6 +167,7 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI3-2** `_decide_reserves_arrival` / `evaluate_rapid_ingress`: the logged / recorded `centroid` (`spot_in`) is candidate 0 even when an alternate placement was used. Log and decision record only. `phases/reserves.ts`, `phases/movement-reactive.ts`.
 - **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
 - **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
+- **AI3-MOVE-CAP** With FIX_MOVE_TERRAIN_11E off (Godot's shipped value) a normal move's placement fallbacks (`_resolve_movement_collision` spiral, the formation rings) cap a spot by raw distance only; MovementPhase charges distance + the movement terrain penalty (+2" per difficult-ground piece, vertical climb) against the cap and refuses the STAGE_MODEL_MOVE ("would exceed movement cap"). Found by the AI-vs-AI refusal sweep (fixed: 10 + 4 in 50 seeds). Fixed behind the switch: `src/move/collision.ts` (engine cost gate, `compute.ts engineMoveCapFailure`).
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
 
 

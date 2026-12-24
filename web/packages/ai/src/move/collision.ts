@@ -19,6 +19,7 @@
 import { add, clamp, dist, divS, dot, f, lerp, length, mulS, normalized, sub, vec, type V } from '@w40k/engine/compat';
 import { gdFormat, str } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { atan2f } from '../f32math.ts';
 import { gdFloat, gdInt, get, has, stableSort, truthy, type Dict } from '../gd.ts';
@@ -43,6 +44,7 @@ import {
   logMoveTerrainChange,
   moveTerrainFixOn,
   moveTerrainGateFailure,
+  engineMoveCapFailure,
   normalMoveTerrainPenalty,
   pathBlockedBySolidTerrain,
 } from './compute.ts';
@@ -347,6 +349,13 @@ export function tryMoveWithCollisionCheck(
       c.log(`AIDecisionMaker: [FIX_MOVE_TERRAIN_11E] ${unitName} engine terrain cap (${mtFail}) old=pass new=fail`);
       return {};
     }
+  } else if (moveCapPx > 0.0 && !godotDefect(c.engine, 'AI3-MOVE-CAP')) {
+    // GODOT DEFECT AI3-MOVE-CAP (fixed): a move the engine would refuse for its cap is retried shorter by the caller.
+    const capFail = engineMoveCapFailure(c, destinations, originalPositions, unit, moveCapPx);
+    if (capFail !== '') {
+      c.log(`AIDecisionMaker: [AI3-MOVE-CAP] ${unitName} engine movement cap (${capFail}) — retrying shorter`);
+      return {};
+    }
   }
 
   return destinations;
@@ -536,6 +545,13 @@ export function tryFormationMove(
     const fmMtFail = moveTerrainGateFailure(c, destinations, originalPositions, unit, moveCapPx);
     if (fmMtFail !== '') {
       c.log(`AIDecisionMaker: [FIX_MOVE_TERRAIN_11E] ${dn(unit, '')} engine terrain cap (${fmMtFail}) old=pass new=fail`);
+      return {};
+    }
+  } else if (moveCapPx > 0.0 && !godotDefect(c.engine, 'AI3-MOVE-CAP')) {
+    // GODOT DEFECT AI3-MOVE-CAP (fixed): as tryMoveWithCollisionCheck.
+    const fmCapFail = engineMoveCapFailure(c, destinations, originalPositions, unit, moveCapPx);
+    if (fmCapFail !== '') {
+      c.log(`AIDecisionMaker: [AI3-MOVE-CAP] ${dn(unit, '')} engine movement cap (${fmCapFail}) — retrying shorter`);
       return {};
     }
   }

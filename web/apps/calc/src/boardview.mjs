@@ -1112,7 +1112,7 @@ function liveBarHtml() {
       <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Play)</span>'}</span>
       ${liveSource() ? `<button class="chip nocheck${b.vsPlan ? ' on' : ''}" data-action="board-vs-plan" id="board-vs-plan" aria-pressed="${!!b.vsPlan}" title="Dashed bases: where your plan has your units at the end of this round">📐 vs plan</button>` : ''}
       ${toPlan ? `<button class="chip nocheck" data-action="board-to-plan" id="board-to-plan" data-n="${toPlan.moves.length}" ${toPlan.moves.length ? '' : 'disabled'} title="${toPlan.moves.length ? `Move your ${toPlan.moves.length} unit${toPlan.moves.length === 1 ? '' : 's'} that are not where “${esc(toPlan.name)}” has them at ${esc(toPlan.step)}; then move any that went differently` : `Your units are where “${esc(toPlan.name)}” has them at ${esc(toPlan.step)}`}">⇢ Move to plan${toPlan.moves.length ? ` (${toPlan.moves.length})` : ''}</button>` : ''}
-      ${!g.over ? `<button class="chip nocheck" data-action="board-whatif" id="board-whatif-open" title="Compare your options on the game engine: the AI plays on from the start of this turn, 200 times for each option, the same dice for each">🔀 What if…</button>` : ''}
+      ${!g.over ? `<button class="chip nocheck" data-action="board-whatif-table" id="board-whatif-open" title="Compare your options on the game engine: the AI plays on from the start of this turn, 200 times for each option, the same dice for each">🔀 What if…</button>` : ''}
       ${onNow ? `<button class="btn ${fresh ? 'ghost' : 'primary'}" data-action="board-live-confirm" id="board-live-confirm">${fresh ? '✓ Positions current' : '✓ Positions are current'}</button>`
     : `<button class="btn primary" data-action="board-step" data-i="${nowIdx}" id="board-live-now">Go to now</button>`}
     </div>
@@ -6676,7 +6676,8 @@ export function boardAction(action, el) {
       return null;
     }
     case 'board-playout': runPlayOut(); return null;
-    case 'board-whatif': void openWhatIf(); return null;
+    // Play › Table "🔀 What if…" (SIM, whatif.mjs); 'board-whatif' is the map's 🔮 Simulate (C1, whatiftab.mjs) below
+    case 'board-whatif-table': void openWhatIf(); return null;
     case 'board-playout-log': b.playLog = !b.playLog; refreshBoard(); return null;
     case 'board-playout-plan': if (playOutToPlan()) { b.sel = b.sel2 = null; return 'render'; } return null;
     // ---- the coach's card
