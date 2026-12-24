@@ -6291,10 +6291,14 @@ export class BoardUI {
         && !selActs.some((a) => a.type === 'SELECT_SHOOTER') && selActs.some((a) => INSTEAD_OF_SHOOTING.has(String(a.type)));
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
+        // Z4 W2: while a stratagem window waits (SALVUS at unit_selected_to_shoot, …) Godot's StratagemDialog is modal:
+        // the targets / weapons stand down (greyed, inert) until it is answered
+        out.push(`<div id="shoot-controls"${w ? ' inert data-window="true" aria-disabled="true" style="opacity:0.45"' : ''}>`);
         out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
         const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
         if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
+        out.push('</div>');
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: the step line (ChargeController charge_info_label, gap sweep row 36)

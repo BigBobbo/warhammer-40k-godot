@@ -1666,6 +1666,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(n >= 1, `${c.name}: the card is offered on ${c.unit}${c.press ? ` after ${c.press}` : ''}${n > 1 ? ` (${n} options: its secondary pick)` : ''}`);
     if (n === 0) continue;
     if (c.sid === 'cus11e_katah_calistus') await page.screenshot({ path: join(out, `board-p5-katah-card${SFX}.png`), fullPage: true });
+    // Z4 W2 (StratagemDialog is modal): while the shooter's window waits, its targets / weapons are greyed and inert
+    if (c.sid === 'cus11e_katah_salvus') {
+      const sc = await page.evaluate(() => { const el = document.querySelector<HTMLElement>('#shoot-controls'); return { inert: !!el?.inert, win: el?.dataset.window ?? '', weapons: el?.querySelectorAll('button[data-ui="weapon"]').length ?? 0 }; });
+      check(sc.inert && sc.win === 'true' && sc.weapons > 0, `${c.name}: while the window waits the shooter's targets / weapons stand down (inert, ${sc.weapons} weapon buttons greyed)`);
+      await page.screenshot({ path: join(out, `board-w2-window-modal${SFX}.png`), fullPage: !PHONE });
+    }
     // the option's affected unit: its secondary pick when it has one (GET BACK IN DA RACE: a SPEED FREEKS unit within 6")
     const affected = (await card.first().getAttribute('data-secondary')) || c.unit;
     const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u].flags ?? {}), affected);
