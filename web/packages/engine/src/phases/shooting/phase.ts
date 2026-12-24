@@ -2430,4 +2430,7 @@ export const SHOOTING_WINDOW_SPEC: WindowPhaseSpec = {
   attackingUnitId: (w) => gdStr(shootingFor(w.ctx, w.state, w.tx).L.active_shooter_id ?? ''),
   resolvesDeadlyDemise: true,
   resolveDeadlyDemise: (w, unitId) => shootingFor(w.ctx, w.state, w.tx).resolveDeadlyDemiseAfterWindow(unitId),
+  // _window_exempt_action (ShootingPhase.gd:1449): a burst of player assignments continues while its first action's
+  // deferred unit_selected_to_shoot window is pending (held in _sts_held_actions).
+  windowExempt: (ctx, state, type) => type === 'ASSIGN_TARGET' && new ShootingPhase(ctx, state, null).stsDeferredHoldActive(),
 };

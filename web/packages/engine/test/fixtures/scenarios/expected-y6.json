@@ -7,8 +7,8 @@
   },
   "ai_suggestion_disembark": {
    "outcome": "unsupported",
-   "at": 6,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+   "at": 9,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
   },
   "engaged_vehicle_confirm_split_11e": {
    "outcome": "fail",
@@ -25,10 +25,25 @@
    "at": 8,
    "cause": "Godot scenario defect (listed in 40k/tests/scenarios/_known_failures.txt; Y4 re-ran run_scenarios.sh: Godot fails identically, 'step 8/22 expect_action_result FAIL'): in the audit_370_bgnt_shoot fixture U_KOMMANDOS_H is embarked in U_BATTLEWAGON_G, U_BOYZ_K is engaged with a friendly unit and Boyz E/F are out of the flamer's 12\" (attached Painboss I / Warboss C do not count: visibility uses the bodyguard's models, both engines), so SELECT_SHOOTER U_WITCHSEEKERS_D is refused 'Unit has no eligible targets to shoot'; owner: scenario author"
   },
+  "iss052b_gone_to_ground_11e": {
+   "outcome": "fail",
+   "at": 16,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): Godot first fails at step 15 (TerrainManager.detection_range_inches_for: expected 15.0, got 12.0; not played here), then at step 16 with the same message as here, then 20, 25, 44; 41 passed / 5 failed). Reached since the harness binds TerrainManager (Z1); before, step 13 was a cut"
+  },
   "iss064e_decoy_prompt_11e": {
    "outcome": "fail",
    "at": 10,
    "cause": "Godot scenario defect (listed in 40k/tests/scenarios/_known_failures.txt; Z1 re-ran run_scenarios.sh: Godot fails identically, 'step 10/32 execute_script FAIL script[MissionManager.objective_control_state[\"obj_center\"]]: expected 2.0, got 1', 26 passed / 7 failed): both engines keep obj_center with player 1 after check_all_objectives; owner: scenario author"
+  },
+  "iss15_hidden_shot_stamp_11e": {
+   "outcome": "fail",
+   "at": 22,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): no StratagemDialog / AllocationGroupOverlay opens in Godot either (steps 18-20 fail as UI reads, step 22 'no node at path /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton', then 24, 26, 30-32; 26 passed / 9 failed). Reached since the harness binds TerrainManager (Z1); before, step 8 was a cut"
+  },
+  "scout_drag_then_end_phase_persists": {
+   "outcome": "fail",
+   "at": 44,
+   "cause": "Godot parity (listed in 40k/tests/scenarios/_known_failures.txt: fails at 10e and 11e, 48 steps passed / 5 failed). Step 41 calls Main._on_phase_action_pressed() in the Scout phase; _phase_action_needs_confirm() is true there, so Main shows the end-phase confirm and returns before routing END_SCOUT_PHASE (Main.gd _on_phase_action_pressed). The staged scout moves are never committed and the models stay at y 240 (steps 44-46, then 51-52). Traced against Main.gd, not re-run in Godot (AI3, 2026-12-24). Reached since the harness emulates the Deployment confirm and Main's scout controller (AI3); before, step 10 was a cut. Owner: scenario author (the press needs the confirm's OK)"
   },
   "tier1_visual_polish": {
    "outcome": "unsupported",

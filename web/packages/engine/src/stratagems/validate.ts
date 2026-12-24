@@ -300,18 +300,16 @@ export function canUseStratagem(ctx: EngineContext, state: State, player: number
     }
   }
 
-  // GODOT DEFECT (copied, .llm/godot-defects-copied.md D-STRAT-1): the INSANE BRAVERY
-  // exemptions below compare the literal 10e id "insane_bravery", but the id
-  // was already resolved to insane_bravery_11e, so at 11e INSANE BRAVERY can
-  // neither target nor be used by a battle-shocked unit.
+  // 01.07 (core rules txt:212-219): a battle-shocked unit cannot be targeted by, or use, a Stratagem -- INSANE
+  // BRAVERY included (the user's ruling, C1 plan D-STRAT-1: Godot's 10e-id exemption never applied at 11e and is gone).
   const handled = codexHandles(ctx, state, strat);
   const allowsShocked = handled && ctx.codex.any('allows_battle_shocked_target', e, strat, context);
-  if (targetUnitId !== '' && stratagemId !== 'insane_bravery' && !allowsShocked) {
+  if (targetUnitId !== '' && !allowsShocked) {
     const unit = getUnit(state, targetUnitId);
     if (Object.keys(unit).length > 0 && get(get(unit, 'flags', {}), 'battle_shocked', false)) return no('Battle-shocked units cannot be targeted by Stratagems');
   }
   const sourceUnitId = gdStr(get(context, 'source_unit_id', ''));
-  if (sourceUnitId !== '' && stratagemId !== 'insane_bravery') {
+  if (sourceUnitId !== '') {
     const src = getUnit(state, sourceUnitId);
     if (Object.keys(src).length > 0 && get(get(src, 'flags', {}), 'battle_shocked', false)) return no('Battle-shocked units cannot use Stratagems');
   }

@@ -72,7 +72,7 @@ export function withStratagemWindows(handler: PhaseHandler, phaseSpec: WindowPha
     validate(ctx: EngineContext, state: State, action: Action) {
       const type = String(action.type ?? '');
       if (WINDOW_ACTION_TYPES.includes(type)) return validateWindowAction(state, action);
-      if (hasPendingStratagemWindow(state) && !exempt(type)) {
+      if (hasPendingStratagemWindow(state) && !exempt(type) && !(phaseSpec.windowExempt?.(ctx, state, type) ?? false)) {
         const msg = `Waiting for Player ${Number(getPendingStratagemWindow(state).player ?? 0)} to decide on a stratagem`;
         return { valid: false, errors: [msg], reason: msg };
       }

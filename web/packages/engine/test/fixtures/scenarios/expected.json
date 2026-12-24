@@ -1,5 +1,10 @@
 {
  "strict": {
+  "ai_objective_race_long_trip": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
+  },
   "ai_suggestion_charge_breakdown": {
    "outcome": "unsupported",
    "at": 4,
@@ -7,8 +12,8 @@
   },
   "ai_suggestion_reserves_arrival": {
    "outcome": "unsupported",
-   "at": 5,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+   "at": 7,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
   },
   "ai_suggestion_rule_based": {
    "outcome": "unsupported",
@@ -17,8 +22,8 @@
   },
   "ai_suggestion_scout_objective": {
    "outcome": "unsupported",
-   "at": 8,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+   "at": 10,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
   },
   "board_grass_texture_loads": {
    "outcome": "unsupported",
@@ -30,10 +35,20 @@
    "at": 17,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-23 by running the Godot scenario: it fails at the same step 17 with the same message, then at 18 and 21): APPLY_CHARGE_MOVE of the Battlewagon short of base contact is accepted (success true) where the scenario expects a refusal. Reached since the harness binds ChargePhase.get_charge_distance (Z1); before, step 15 was a run-time cut"
   },
+  "charge_over_ruin_corner_succeeds": {
+   "outcome": "fail",
+   "at": 20,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): it fails at the same step 20 with the same message 'last_result[success]: expected true, got false', then at 21 and 22; 24 passed / 3 failed): the charge over the ruin corner is refused in both engines. Reached since the harness binds TerrainManager (Z1, ork11e_stomping_juggernaut); before, step 7 was a cut"
+  },
   "infantry_enters_ruin_wall": {
    "outcome": "fail",
    "at": 14,
    "cause": "Godot parity (listed in 40k/tests/scenarios/_known_failures.txt: fails at 10e and 11e): the audit_baseline_postdeploy fixture names board.terrain_layout 'layout_2', which has no terrain_layouts file, so GameState.load_from_snapshot -> TerrainManager.load_terrain_layout falls back to legacy_fallback_mirror_1 (the saved terrain_features are not used); with that terrain there is no wall at (1280, 200) and STAGE_MODEL_MOVE is accepted, as in Godot. Was a pass while the harness used the saved features (Y6 harness: layout reload, 2026-12-22); owner: scenario author (fixture)"
+  },
+  "infantry_tall_ruin_traversal": {
+   "outcome": "fail",
+   "at": 5,
+   "cause": "Godot parity (listed in 40k/tests/scenarios/_known_failures.txt: fails at 10e and 11e, 10 steps passed / 1 failed). The audit_baseline_postdeploy fixture names board.terrain_layout 'layout_2', which has no terrain_layouts file, so TerrainManager.load_terrain_layout falls back to legacy_fallback_mirror_1 in Godot as here; that layout has no tall ruin at (1280, 250), so MovementPhase._get_vertical_climb_cost(..., \"\") is 0 where the scenario expects >= 5.99 (6\" TALL). Traced against MovementPhase.gd:7391 and the layout data, not re-run in Godot (AI3, 2026-12-24). Reached since the harness binds _get_vertical_climb_cost (AI3); before, step 4 was a run-time cut. Owner: scenario author (fixture)"
   },
   "iss074_aircraft_reserve_cycle_11e": {
    "outcome": "fail",
@@ -44,11 +59,6 @@
    "outcome": "fail",
    "at": 18,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): the Battlewagon set-up at (120,500) is refused \"Model m1 cannot be set up overlapping a wall\" (MovementPhase._validate_place_reinforcement wall check, ported as-is); the scenario expects success"
-  },
-  "terrain_scatter_toggle": {
-   "outcome": "unsupported",
-   "at": 8,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.show_terrain_scatter)"
   }
  }
 }

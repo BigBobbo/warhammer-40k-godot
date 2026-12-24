@@ -14,14 +14,16 @@
 // `var main = tree.current_scene` header line with `main` unused.
 
 import { pileInInches as custodesPileInInches } from '../../../src/codex/custodes/stratagems/fight.ts';
-import { UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
+import { Phase, UNIT_STATUS_NAMES } from '../../../src/state/schema.ts';
 import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
 import type { LoadoutContext } from '../../../src/data/loadout/stamping.ts';
 import { getWeaponProfile } from '../../../src/weapons/catalog.ts';
 import { applyStateChanges } from '../../../src/core/index.ts';
+import { ork11eAbMods } from '../../../src/attack/faction.ts';
 import type { EngineContext, State } from '../../../src/core/index.ts';
 import { getFactionStratagemsForPlayer, loadAllFactionStratagemsDiffs } from '../../../src/stratagems/registry.ts';
 import { createAttackEnv } from '../../../src/attack/env.ts';
+import { CloseQuartersShooting } from '../../../src/rules/shootingtypes/close-quarters.ts';
 import { getEligibleTargets } from '../../../src/rules/targeting.ts';
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
 import { applyTokenLoadoutStamping } from '../../../src/replay/godot-ui-effects.ts';
@@ -37,6 +39,8 @@ import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
 import { groupWithinObjectiveRange, modelToUnitInches } from '../../../src/rules/reactive-move.ts';
 import type { MoveEnv } from '../../../src/rules/movetypes/common.ts';
 import type { HookEnv } from '../../../src/codex/hooks.ts';
+import { unitIsHidden as smUnitIsHidden } from '../../../src/codex/space_marines/codex-a-combat.ts';
+import { noteStateWrite } from '../../../src/core/epoch.ts';
 import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
 import { chargeRollModifier as custodesChargeRollModifier } from '../../../src/codex/custodes/stratagems/other.ts';
 import { ignoresBsWorsening as custodesIgnoresBsWorsening, modifyAp as custodesModifyAp, rangedStrengthBonus as custodesRangedStrengthBonus, singleRerollAvailable as custodesSingleRerollAvailable } from '../../../src/codex/custodes/stratagems/shooting.ts';
@@ -44,9 +48,21 @@ import { ignoresMovePenalties as custodesIgnoresMovePenalties } from '../../../s
 import { meleeLethalHits as custodesMeleeLethalHits } from '../../../src/codex/custodes/stratagems/fight.ts';
 import { isReadied as custodesIsReadied } from '../../../src/codex/custodes/katah.ts';
 import { hasEffectAdvanceAndCharge, hasEffectAdvanceAndShoot, hasEffectFallBackAndCharge, hasEffectFallBackAndShoot } from '../../../src/effects/query.ts';
+import * as SmCodex from '../../../src/codex/space_marines/codex.ts';
+import { fodRoll as smBFodRoll } from '../../../src/codex/space_marines/codex-b-combat.ts';
+import { embarkBlocked as smBEmbarkBlocked } from '../../../src/codex/space_marines/codex-b-action.ts';
+import * as SmDetB from '../../../src/codex/space_marines/detachments-b.ts';
+import { groupHas as smCGroupHas } from '../../../src/codex/space_marines/abilities-c.ts';
+import { snaredObjectives as smSnaredObjectives } from '../../../src/codex/space_marines/codex-a-command.ts';
+import * as SwCodex from '../../../src/codex/space_wolves/codex.ts';
+import { chargeRerollSource as swChargeRerollSource } from '../../../src/codex/space_wolves/detachments.ts';
+import { applyListBuild as swEnhApplyListBuild } from '../../../src/data/army/listbuild/sw-enhancements.ts';
+import { activeDoctrines as astActiveDoctrines, doctrineActive as astDoctrineActive, groupInObjectiveRange as astGroupInObjectiveRange, groupInRangeOfAnyObjective as astGroupInRangeOfAnyObjective, isEngaged as astIsEngaged, objectiveById as astObjectiveById, objectiveSecuredBy as astObjectiveSecuredBy } from '../../../src/codex/astartes/common.ts';
+import { curseSource as swCurseSource, doctrineAvailable as swDoctrineAvailable } from '../../../src/codex/astartes/doctrines.ts';
 import { objectiveController as custodesObjectiveController, objectiveSecuredBy as custodesObjectiveSecuredBy } from '../../../src/codex/custodes/stratagems/common.ts';
 import { ConsolidationMove } from '../../../src/rules/movetypes/fight-moves.ts';
 import { fightMoveEnv } from '../../../src/phases/fight/preview.ts';
+import { getMoveType } from '../../../src/rules/movetypes/registry.ts';
 import * as CustodesDet from '../../../src/codex/custodes/detachments.ts';
 import * as CustodesEnh from '../../../src/codex/custodes/enhancements.ts';
 import { UnsupportedScript } from './gdscript.ts';
@@ -239,6 +255,8 @@ function helperBase(run: HelperRun, name: string): { [m: string]: Fn } & { _refr
     charge_roll: (uid: string) => lastDice((d) => String(d.context ?? '') === 'charge_roll' && String(d.unit_id ?? '') === uid),
     // Names the Fire Overwatch dialog for a click (UI only; its Decline is a mapped no-op at 11e).
     tag_prompts: () => [],
+    // frame(x, y, z) (Z5): Main's camera framed on a board point (view only); true, as Main always has its camera.
+    frame: () => true,
     // Declines any prompt not under test with the action its dialog sends.
     settle: () => {
       const done: string[] = [];
@@ -540,24 +558,204 @@ function sm11eM2b(run: HelperRun): HostObject {
   });
 }
 
-const BASE_ENGINE = ['phase', 'refresh', 'unit', 'keywords', 'flag', 'alive', 'wounds', 'window_id', 'decider', 'offered', 'sid', 'dice', 'ledger_names', 'ledger_has', 'charge_roll', 'tag_prompts'];
+// ---------------------------------------------------------------------------------------------------------------------
+// (Z5) Codex: Space Marines / Space Wolves 11e modules as the sm11e_ / sw11e_ scripts load them (directly or through a
+// helper's codex() / common() / det()): each static method maps to the TS port it wraps (src/codex/space_marines,
+// space_wolves, astartes). GameConstants.edition >= 11 holds for every port.
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** SMCodex11e.gd (sm11e_m3a_scen.gd codex()). */
+function smCodex11eHost(run: HelperRun): HostObject {
+  return hostOf('SMCodex11e.gd', {
+    validate: (strat: Dict, player: number, tid: string, ctx: Dict) => SmCodex.validate(envOf(run), strat ?? {}, Math.trunc(Number(player)), String(tid), ctx ?? {}),
+    modify_ap: (ap: number, a: Dict, t: Dict) => SmCodex.modifyAp(envOf(run), Math.trunc(Number(ap)), a ?? {}, t ?? {}),
+    apply_hit_bits: (bits: number, a: Dict, t: Dict, melee: boolean, ledger: unknown[]) => SmCodex.applyHitBits(envOf(run), Math.trunc(Number(bits)), a ?? {}, t ?? {}, melee === true, (ledger ?? []) as unknown[]),
+    apply_wound_bits: (bits: number, a: Dict, t: Dict, melee: boolean, ledger: unknown[]) => SmCodex.applyWoundBits(envOf(run), Math.trunc(Number(bits)), a ?? {}, t ?? {}, melee === true, (ledger ?? []) as unknown[]),
+    ignores_bs_worsening: (a: Dict, melee: boolean) => SmCodex.ignoresBsWorsening(envOf(run), a ?? {}, melee === true),
+    attack_grants: (a: Dict, t: Dict, melee: boolean) => SmCodex.attackGrants(envOf(run), a ?? {}, t ?? {}, melee === true),
+    ignores_move_penalties: (u: Dict) => SmCodex.ignoresMovePenalties(envOf(run), u ?? {}),
+    fod_roll: (uid: string, idx: number) => SmCodex.fodRoll(String(uid), Math.trunc(Number(idx))),
+  });
+}
+
+/** SMCodexB.gd (sm11e_m3b_scen.gd codex()): fod_roll -> GroupCombat, embark_blocked -> GroupAction. */
+function smCodexBHost(run: HelperRun): HostObject {
+  return hostOf('SMCodexB.gd', {
+    fod_roll: (uid: string, idx: number) => smBFodRoll(run.state as Dict, String(uid), Math.trunc(Number(idx))),
+    embark_blocked: (u: Dict) => smBEmbarkBlocked(run.state as Dict, u ?? {}),
+  });
+}
+
+/** SWCodex11e.gd (sw11e_s3_scen.gd codex()). */
+function swCodex11eHost(run: HelperRun): HostObject {
+  return hostOf('SWCodex11e.gd', {
+    validate: (strat: Dict, player: number, tid: string, ctx: Dict) => SwCodex.validate(envOf(run), strat ?? {}, Math.trunc(Number(player)), String(tid), ctx ?? {}),
+    apply_hit_bits: (bits: number, a: Dict, t: Dict, melee: boolean, ledger: unknown[]) => SwCodex.applyHitBits(envOf(run), Math.trunc(Number(bits)), a ?? {}, t ?? {}, melee === true, (ledger ?? []) as unknown[]),
+    apply_wound_bits: (bits: number, a: Dict, t: Dict, melee: boolean, ledger: unknown[]) => SwCodex.applyWoundBits(envOf(run), Math.trunc(Number(bits)), a ?? {}, t ?? {}, melee === true, (ledger ?? []) as unknown[]),
+  });
+}
+
+/** SWCommon.gd (the helpers' common(); the astartes shared queries). */
+function swCommonHost(run: HelperRun): HostObject {
+  return hostOf('SWCommon.gd', {
+    is_engaged: (uid: string) => astIsEngaged(run.state as Dict, String(uid)),
+    group_in_range_of_any_objective: (uid: string) => astGroupInRangeOfAnyObjective(run.state as Dict, String(uid)),
+    objective_secured_by: (obj: string) => astObjectiveSecuredBy(run.state as Dict, String(obj)),
+    active_doctrines: (u: Dict) => astActiveDoctrines(run.state as Dict, u ?? {}),
+    objective_by_id: (id: string) => astObjectiveById(run.state as Dict, String(id)),
+    group_in_objective_range: (uid: string, obj: Dict, includeDead = false) => astGroupInObjectiveRange(run.state as Dict, String(uid), obj ?? {}, includeDead === true),
+    doctrine_active_id: (uid: string, doctrine: string) => astDoctrineActive(run.state as Dict, ((run.state.units as Dict)[String(uid)] ?? {}) as Dict, String(doctrine)),
+  });
+}
+
+/** SMDetachmentsB.gd (sm11e_m2b_scen.gd det()). */
+function smDetachmentsBHost(run: HelperRun): HostObject {
+  return hostOf('SMDetachmentsB.gd', {
+    walking_fortress_applies: (u: Dict) => SmDetB.walkingFortressApplies(run.state as Dict, u ?? {}),
+    full_range_rapid_fire: (u: Dict) => SmDetB.fullRangeRapidFire(run.state as Dict, u ?? {}),
+    free_advance_reroll_source: (u: Dict) => SmDetB.freeAdvanceRerollSource(run.state as Dict, u ?? {}),
+    battle_shock_reroll_source: (uid: string) => SmDetB.battleShockRerollSource(run.state as Dict, String(uid)),
+    window_offers: (player: number, windowId: string, ctx: Dict = {}) => SmDetB.windowOffers(run.state as Dict, Math.trunc(Number(player)), String(windowId), ctx ?? {}),
+  });
+}
+
+const SM_SW_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
+  'res://scripts/codex/space_marines/SMCodex11e.gd': { methods: new Set(['validate', 'modify_ap', 'apply_hit_bits', 'apply_wound_bits', 'ignores_bs_worsening', 'attack_grants', 'ignores_move_penalties', 'fod_roll']), make: smCodex11eHost },
+  'res://scripts/codex/space_marines/SMCodexB.gd': { methods: new Set(['fod_roll', 'embark_blocked']), make: smCodexBHost },
+  'res://scripts/codex/space_wolves/SWCodex11e.gd': { methods: new Set(['validate', 'apply_hit_bits', 'apply_wound_bits']), make: swCodex11eHost },
+  'res://scripts/codex/space_wolves/SWCommon.gd': { methods: new Set(['is_engaged', 'group_in_range_of_any_objective', 'objective_secured_by', 'active_doctrines', 'objective_by_id', 'doctrine_active_id', 'group_in_objective_range']), make: swCommonHost },
+  'res://scripts/codex/space_marines/SMDetachmentsB.gd': { methods: new Set(['walking_fortress_applies', 'full_range_rapid_fire', 'free_advance_reroll_source', 'battle_shock_reroll_source', 'window_offers']), make: smDetachmentsBHost },
+  // (Z5) CloseQuartersShooting.gd .new().weapon_allowed(weapon_profile, unit, board) (src/rules/shootingtypes/close-quarters.ts;
+  // POINT-BLANK BRUTALITY's granted [CLOSE-QUARTERS] through the codex hook).
+  'res://scripts/rules/shootingtypes/CloseQuartersShooting.gd': {
+    methods: new Set(['new']),
+    make: (run) => hostOf('CloseQuartersShooting.gd', {
+      new: () => hostOf('CloseQuartersShooting', {
+        weapon_allowed: (w: Dict, u: Dict, board: Dict) => CloseQuartersShooting.weaponAllowed(w ?? {}, u ?? {}, board ?? run.state, createAttackEnv(run.ctx, run.state, run.ctx.data.loadout as LoadoutContext).targeting),
+      }),
+    }),
+  },
+  // SMAbilitiesC.group_has(unit_id, slug) / SMCodexACommand.snared_objectives(player)
+  'res://scripts/codex/space_marines/SMAbilitiesC.gd': { methods: new Set(['group_has']), make: (run) => hostOf('SMAbilitiesC.gd', { group_has: (uid: string, slug: string) => smCGroupHas(envOf(run), String(uid), String(slug)) }) },
+  'res://scripts/codex/space_marines/SMCodexACommand.gd': { methods: new Set(['snared_objectives']), make: (run) => hostOf('SMCodexACommand.gd', { snared_objectives: (player: number) => smSnaredObjectives(run.state as Dict, Math.trunc(Number(player))) }) },
+  // SWArmyRules11e.doctrine_available(player, doctrine) / curse_source(u) (src/codex/astartes/doctrines.ts)
+  'res://scripts/codex/space_wolves/SWArmyRules11e.gd': {
+    methods: new Set(['doctrine_available', 'curse_source']),
+    make: (run) => hostOf('SWArmyRules11e.gd', {
+      doctrine_available: (player: number, d: string) => swDoctrineAvailable(envOf(run), Math.trunc(Number(player)), String(d)),
+      curse_source: (u: Dict) => swCurseSource(run.state as Dict, u ?? {}),
+    }),
+  },
+  // SWDetachments11e.charge_reroll_source(u) -> SWEnhancements11e (Preyslayer)
+  'res://scripts/codex/space_wolves/SWDetachments11e.gd': { methods: new Set(['charge_reroll_source']), make: (run) => hostOf('SWDetachments11e.gd', { charge_reroll_source: (u: Dict) => swChargeRerollSource(run.state as Dict, u ?? {}) }) },
+  // SWEnhancements11e.apply_list_build(unit_id, unit, detachment_names): the list-build grants written into the unit in place.
+  'res://scripts/codex/space_wolves/SWEnhancements11e.gd': { methods: new Set(['apply_list_build']), make: () => hostOf('SWEnhancements11e.gd', { apply_list_build: (uid: string, u: Dict, dets: unknown[] = []) => swEnhApplyListBuild(String(uid), u, ((dets ?? []) as unknown[]).map(String)) }) },
+};
+
+/** A helper made by `make`, with extra methods (Z5: the sm11e_ / sw11e_ helpers' codex() / common() / det() / mods / charge). */
+function withExtras(make: (run: HelperRun) => HostObject, extras: (run: HelperRun) => { [m: string]: Fn }): (run: HelperRun) => HostObject {
+  return (run) => {
+    const h = make(run);
+    const ex = extras(run);
+    return { ...h, callMethod: (n: string, a: unknown[]) => (Object.prototype.hasOwnProperty.call(ex, n) ? ex[n](...a) : h.callMethod!(n, a)) };
+  };
+}
+
+/**
+ * sm11e_m3b_scen.gd charge(player, uid, target, roll_seed = 11): DECLARE_CHARGE (a window declined), CHARGE_ROLL with the
+ * seed (re-roll pauses declined), then the AI's charge move for the roll (AIDecisionMaker._compute_charge_move on a
+ * snapshot) routed as NetworkIntegration routes it.
+ */
+function sm11eCharge(run: HelperRun): (player: number, uid: string, target: string, seed?: number) => unknown {
+  return (playerIn, uidIn, targetIn, seed = 11) => {
+    const player = Math.trunc(Number(playerIn));
+    const uid = String(uidIn);
+    const target = String(targetIn);
+    const err = (r: Dict): string => String(r.error ?? r.errors ?? '');
+    let r = run.execute({ type: 'DECLARE_CHARGE', actor_unit_id: uid, player, payload: { target_unit_ids: [target] } });
+    if (r.success !== true) return `declare: ${err(r)}`;
+    if (hasPendingStratagemWindow(run.state)) {
+      const w = getPendingStratagemWindow(run.state);
+      run.execute({ type: 'DECLINE_WINDOW_STRATAGEM', player: Math.trunc(Number(w.player ?? 0)), window_id: String(w.window_id ?? '') });
+    }
+    r = run.execute({ type: 'CHARGE_ROLL', actor_unit_id: uid, player, payload: { rng_seed: Math.trunc(Number(seed)) } });
+    if (r.success !== true) return `roll: ${err(r)}`;
+    const prop = (n: string): unknown => {
+      try {
+        return run.phaseProperty(n);
+      } catch (e) {
+        if (e instanceof UnsupportedScript) return undefined;
+        throw e;
+      }
+    };
+    if (prop('awaiting_ability_reroll') === true) run.execute({ type: 'DECLINE_ABILITY_REROLL', actor_unit_id: uid, player });
+    if (prop('awaiting_reroll_decision') === true) run.execute({ type: 'DECLINE_COMMAND_REROLL', actor_unit_id: uid, player });
+    const dist = Math.trunc(Number(((((prop('pending_charges') ?? {}) as Dict)[uid] ?? {}) as Dict).distance ?? 0));
+    if (!run.chargeMove) throw new UnsupportedScript('sm11e_m3b_scen.gd charge(): no AI charge-move solver injected (run-all injects @w40k/ai/move/charge-move)');
+    const mv = run.chargeMove(run.ctx, structuredClone(run.state), uid, dist, [target], player, 'APPLY_CHARGE_MOVE');
+    if (String(mv.type ?? '') !== 'APPLY_CHARGE_MOVE') return `no charge move for a roll of ${dist}`;
+    r = run.execute({ ...mv, player, timestamp: 0 });
+    run.ctx.logger.info(`[sm11e m3b scen] charge ${uid} -> ${target}: roll ${dist}, ${String(r.success === true)}`);
+    return r.success === true ? true : `apply: ${err(r)}`;
+  };
+}
+
+/**
+ * (Z5) sm11e_m3a_scen.gd ruin_under(uid): a tall ruin over the unit's model-position box padded 2" each side (px), as
+ * the board's only terrain (TerrainManager.terrain_features = [...] + terrain_loaded), then
+ * SMCodexACombat.unit_is_hidden(uid) (src/codex/space_marines/codex-a-combat.ts unitIsHidden).
+ */
+/** (Z5) sm11e_m3a_scen.gd _pos(m): the model's position as a Vector2 ({x, y} px; Vector2.ZERO when unplaced). */
+const sm11ePos = (m: Dict): { x: number; y: number } => {
+  const p = (m?.position ?? null) as Dict | null;
+  if (p === null) throw new UnsupportedScript('sm11e_m3a_scen.gd _pos(m) of an unplaced model (null in Godot)');
+  return { x: Number(p.x ?? 0), y: Number(p.y ?? 0) };
+};
+
+function sm11eRuinUnder(run: HelperRun): Fn {
+  return (uid: string): boolean => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const m of (((run.state.units as Dict)[uid] as Dict).models ?? []) as Dict[]) {
+      const p = (m.position ?? { x: 0, y: 0 }) as Dict;
+      const x = Number(p.x ?? 0), y = Number(p.y ?? 0);
+      minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
+    }
+    const cx = (minX + maxX) / 2.0, cy = (minY + maxY) / 2.0;
+    const w = maxX - minX + 4.0 * PX, h = maxY - minY + 4.0 * PX;
+    const polygon = [{ x: cx - w / 2, y: cy - h / 2 }, { x: cx + w / 2, y: cy - h / 2 }, { x: cx + w / 2, y: cy + h / 2 }, { x: cx - w / 2, y: cy + h / 2 }];
+    const board = (run.state.board ?? (run.state.board = {})) as Dict;
+    board.terrain_features = [{ id: 'sm11e_scen_ruin', type: 'ruins', polygon, height_category: 'tall' }];
+    board.terrain = structuredClone(board.terrain_features);
+    noteStateWrite(run.state, 'board');
+    return smUnitIsHidden(envOf(run), uid);
+  };
+}
+
+/** sm11e_m3b_scen.gd mods(attacker, target, melee): RulesEngine.ork11e_ab_mods(unit(a), unit(t), {}, melee, state) (src/attack/faction.ts). */
+function sm11eMods(run: HelperRun): (a: string, t: string, melee: boolean) => Dict {
+  const units = (): Dict => run.state.units as Dict;
+  return (a, t, melee) => ork11eAbMods({ ctx: run.ctx, state: run.state }, (units()[String(a)] ?? {}) as Dict, (units()[String(t)] ?? {}) as Dict, {}, melee === true, run.state as Dict) as Dict;
+}
+
+const BASE_ENGINE = ['phase', 'refresh', 'unit', 'keywords', 'flag', 'alive', 'wounds', 'window_id', 'decider', 'offered', 'sid', 'dice', 'ledger_names', 'ledger_has', 'charge_roll', 'tag_prompts', 'frame'];
 // Methods that write the game state: a script calling one is never dropped as a UI read.
-const MUTATING: ReadonlySet<string> = new Set(['setup', 'refresh', 'place', 'to_reserves', 'shift', 'move_to', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'decline_until_window', 'settle', 'to_consolidation']);
+const MUTATING: ReadonlySet<string> = new Set(['ruin_under', 'setup', 'refresh', 'place', 'to_reserves', 'shift', 'move_to', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'decline_until_window', 'settle', 'to_consolidation']);
 // Camera / Game Log / dialog / log-file reads: no game effect.
-const UI_READS = ['log_count', 'frame', 'error_lines', 'dialog_by_script', 'show_dice_tab', 'close_popups'];
+const UI_READS = ['log_count', 'error_lines', 'dialog_by_script', 'show_dice_tab', 'close_popups'];
 
 const spec = (make: (run: HelperRun) => HostObject, engine: string[]): HelperSpec => ({ engine: new Set([...BASE_ENGINE, ...engine]), uiRead: new Set(UI_READS), make });
 
 export const HELPERS: { readonly [file: string]: HelperSpec } = {
   'cus11e_c5_scen.gd': spec(cus11eC5, ['setup', 'place', 'to_reserves', 'weapon', 'assignment', 'longest_weapon', 'shoot', 'assign_and_confirm', 'move', 'move_to', 'settle', 'codex', 'hit_fx', 'wound_fx', 'main']),
-  'sm11e_m3a_scen.gd': spec(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation']),
-  'sm11e_m3b_scen.gd': spec(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window']),
-  'sw11e_s3_scen.gd': spec(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others']),
-  'sm11e_m2b_scen.gd': spec(sm11eM2b, ['setup', 'move_to', 'shoot']),
+  'sm11e_m3a_scen.gd': spec(withExtras(detachmentSetup('sm11e_m3a_scen.gd', ['Gladius Task Force', 'Ironstorm Spearhead', 'Stormlance Task Force', 'Gauntlet Task Force', 'Phobos Shadow Force', 'Tacticus Attack Force', 'Phobos Shock Force'], false, 'count'), (run) => ({ codex: () => smCodex11eHost(run), common: () => swCommonHost(run), ruin_under: sm11eRuinUnder(run), _pos: sm11ePos })), ['setup', 'shift', 'move', 'shoot', 'assign_and_confirm', 'decline_others', 'settle', 'to_consolidation', 'codex', 'common', 'ruin_under', '_pos']),
+  'sm11e_m3b_scen.gd': spec(withExtras(detachmentSetup('sm11e_m3b_scen.gd', ['Terminator Storm Force', 'Assault Brethren', 'Gravis Linebreaker Force', 'Devastator Brethren', 'Gravis Siege Force', 'Tactical Brethren', 'Ironclad Champions', 'Tacticus Firestorm Force'], true, 'join'), (run) => ({ codex: () => smCodexBHost(run), common: () => swCommonHost(run), mods: sm11eMods(run), charge: sm11eCharge(run), gs: () => ({ state: run.state }) })), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'move_to', 'move', 'settle', 'decline_until_window', 'codex', 'common', 'mods', 'charge', 'gs']),
+  'sw11e_s3_scen.gd': spec(withExtras(detachmentSetup('sw11e_s3_scen.gd', ['Saga of the Great Wolf', 'Champions of Fenris', 'Saga of the Beastslayer'], false, 'join'), (run) => ({ codex: () => swCodex11eHost(run), common: () => swCommonHost(run) })), ['setup', 'shift', 'shoot', 'assign_and_confirm', 'decline_others', 'codex', 'common']),
+  'sm11e_m2b_scen.gd': spec(withExtras(sm11eM2b, (run) => ({ det: () => smDetachmentsBHost(run) })), ['setup', 'move_to', 'shoot', 'det']),
 };
 
 /** Codex scripts the setup scripts load for one static call (Y2 batch 3): path -> methods ported. */
 const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; make(run: HelperRun): HostObject } } = {
+  ...SM_SW_LOADS,
   'res://scripts/AIDecisionMaker.gd': { methods: new Set(['_compute_charge_move']), make: (run) => aiDecisionMakerHost(run) },
   // CustodesCodex11e.gd: its read queries (custodesCodexHost).
   'res://scripts/codex/custodes/CustodesCodex11e.gd': { methods: new Set(CUSTODES_CODEX_METHODS), make: (run) => custodesCodexHost(run) },
@@ -565,8 +763,15 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   // script has set factions[p].detachment (src/codex/custodes/detachments.ts, the functions its codex hooks wrap).
   // `board` (GameState.state or {}) is the live state the env carries.
   'res://scripts/codex/custodes/CustodesDetachments.gd': {
-    methods: new Set(['within_objective_range', 'invuln_save', 'oc_bonus', 'charge_reroll_source', 'fall_back_allows_charge', 'fight_move_cap', 'any_consolidation_mode', 'below_starting_strength', 'below_half_strength']),
+    methods: new Set(['within_objective_range', 'invuln_save', 'oc_bonus', 'charge_reroll_source', 'fall_back_allows_charge', 'fight_move_cap', 'any_consolidation_mode', 'below_starting_strength', 'below_half_strength', 'apply_keyword_grants']),
     make: (run) => hostOf('CustodesDetachments.gd', {
+      // apply_keyword_grants(player) (CustodesDetachments.gd:784; Z5): Godot writes the Silent Sisterhood BATTLELINE grants in
+      // place and returns them as diffs; here the diffs are applied.
+      apply_keyword_grants: (player: number) => {
+        const d = CustodesDet.applyKeywordGrants(envOf(run), Math.trunc(Number(player)));
+        applyStateChanges(run.state, d as never);
+        return d;
+      },
       within_objective_range: (u: Dict, board?: Dict) => CustodesDet.withinObjectiveRange(run.state as Dict, u, boardOr(run, board)),
       invuln_save: (t: Dict, melee: boolean, board?: Dict) => CustodesDet.invulnSave(run.state as Dict, t, melee === true, boardOr(run, board)),
       oc_bonus: (u: Dict) => CustodesDet.ocBonus(run.state as Dict, u),
@@ -610,6 +815,20 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
   },
   // ConsolidationMove.new().select_mode(unit_id, board, context) (AI3): the 12.08 mode pick (src/rules/movetypes/fight-moves.ts)
   // over the Fight phase's move env (engagement deps); the result as the Dictionary Godot returns.
+  // (Z5) MoveTypes.get_type(id) (MoveTypes.gd:15, src/rules/movetypes/registry.ts): the move type's select_mode(unit_id,
+  // board, context) over the move environment the phases use (fightMoveEnv: GameState-reading, as Godot's move types).
+  'res://scripts/rules/movetypes/MoveTypes.gd': {
+    methods: new Set(['get_type']),
+    make: (run) => hostOf('MoveTypes.gd', {
+      get_type: (id: string) => {
+        const mt = getMoveType(String(id));
+        if (mt === null) return null;
+        return hostOf(`MoveType(${String(id)})`, {
+          select_mode: (uid: string, board?: Dict, context?: Dict) => ({ ...mt.selectMode(fightMoveEnv(run.ctx, run.state as State), String(uid), (board ?? run.state) as Dict, context ?? {}) }),
+        });
+      },
+    }),
+  },
   'res://scripts/rules/movetypes/ConsolidationMove.gd': {
     methods: new Set(['new']),
     make: (run) => hostOf('ConsolidationMove.gd', {
@@ -726,11 +945,28 @@ export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
       if (m === 'charge_controller') return { __host: 'ChargeController', getMember: (n: string) => { throw new UnsupportedScript(`charge_controller.${n} (UI)`); }, callMethod: (n: string) => { if (n === '_refresh_ui') return null; throw new UnsupportedScript(`charge_controller.${n}() (UI)`); } } as HostObject;
       throw new UnsupportedScript(`main.${m} (UI)`);
     },
-    callMethod: (m: string) => {
+    callMethod: (m: string, a: unknown[]) => {
       if (m === '_recreate_unit_visuals') {
         applyTokenLoadoutStamping(run.state, run.ctx.data.loadout as LoadoutContext | undefined);
         return null;
       }
+      // (Z5) Main's CommandController (set up in the Command phase only, Main._setup_phase_controllers): its _refresh_ui
+      // redraws the panel from the phase's queries; no game write.
+      // ... and its ShootingController (Shooting phase): _show_range_indicators draws the weapons' range rings.
+      const controller = (name: string, phase: number, redraw: string): HostObject | null => {
+        if (Number((run.state.meta as Dict | undefined)?.phase) !== phase) return null;
+        return {
+          __host: name,
+          getMember: (n: string) => { throw new UnsupportedScript(`${name}.${n} (UI)`); },
+          callMethod: (n: string, b: unknown[]) => {
+            if (n === redraw) return null;
+            if (n === 'has_method') return String(b[0]) === redraw;
+            throw new UnsupportedScript(`${name}.${n}() (UI)`);
+          },
+        } as HostObject;
+      };
+      if (m === 'get_node_or_null' && String(a[0]) === 'CommandController') return controller('CommandController', Phase.COMMAND, '_refresh_ui');
+      if (m === 'get_node_or_null' && String(a[0]) === 'ShootingController') return controller('ShootingController', Phase.SHOOTING, '_show_range_indicators');
       throw new UnsupportedScript(`main.${m}() (UI)`);
     },
   };
@@ -775,7 +1011,8 @@ export function sceneRefsHost(tree: HostObject): HostObject {
  * Windows" loop (Z1: Window.hide() / queue_free() emit no dialog signal, so no game effect; the harness opens no
  * popup, treeHost's root.get_children() is empty).
  */
-const REDRAWS = [/\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controller\._refresh_ui\(\)/g, /\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
+// (Z5) the ShootingController range-indicator redraw and the CommandController panel refresh (UI only) as whole blocks.
+const REDRAWS = [/^var sc = tree\.root\.get_node\("Main"\)\.get_node_or_null\("ShootingController"\)\nif sc and sc\.has_method\("_show_range_indicators"\):\n\tsc\._show_range_indicators\(\)\n/m, /^var cc = tree\.root\.get_node\("Main"\)\.get_node_or_null\("CommandController"\)\nif cc and cc\.has_method\("_refresh_ui"\):\n\tcc\._refresh_ui\(\)\nelif cc and cc\.has_method\("refresh_ui"\):\n\tcc\.refresh_ui\(\)\n/m, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controller\._refresh_ui\(\)/g, /\bSceneRefs\.main\(\)\.charge_controller\._refresh_ui\(\)/g, /\btree\.current_scene\.get_node_or_null\("CommandController"\)\._refresh_ui\(\)/g, /\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
   /^([ \t]*)for (\w+) in tree\.root\.get_children\(\):\n\1\tif \2 is Window and \2 != tree\.root(?: and str\(\2\.name\)(?: (?:==|!=) "\w+"|\.contains\("\w+"\)))?:\n\1\t\t\2\.hide\(\)\n\1\t\t\2\.queue_free\(\)$/gm];
 
 /**

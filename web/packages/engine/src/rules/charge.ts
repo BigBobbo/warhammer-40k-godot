@@ -808,7 +808,7 @@ function ownUnitKeywords(board: Dict, unitId: string, base: unknown[]): unknown[
 }
 
 /** ChargePhase._validate_no_wall_overlaps: no endpoint on a wall (keyword-aware, the model's own unit keywords). */
-function phaseNoWallOverlaps(env: MoveEnv, board: Dict, unitId: string, paths: Dict): Validation {
+export function phaseNoWallOverlaps(env: MoveEnv, board: Dict, unitId: string, paths: Dict): Validation {
   const errors: string[] = [];
   for (const key of Object.keys(paths)) {
     const path = paths[key];
