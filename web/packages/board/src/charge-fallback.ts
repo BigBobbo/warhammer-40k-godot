@@ -14,6 +14,7 @@ import type { AiContextOptions } from "@w40k/ai/context";
 import { computeChargeMove } from "@w40k/ai/move/charge-move";
 import { attachedCharacterIds } from "@w40k/engine/rules";
 import { modelOverlapsAnyWallMemo } from "@w40k/engine/rules/wall-overlap";
+import { modelDistance } from "@w40k/engine/geometry";
 import type { Dict } from "./flows.ts";
 
 /**
@@ -265,6 +266,10 @@ export function compactChargeMoveActions(
   const edge = (a: Disc, b: Disc): number =>
     Math.hypot(a.x - b.x, a.y - b.y) - a.r - b.r;
   const toTarget = (d: Disc): number => Math.min(...tgt.map((t) => edge(d, t)));
+  // the true edge-to-edge distance to the nearest target model (oval / rectangular bases as the phase measures them)
+  const targetModels: Dict[] = [];
+  for (const t of targets) for (const m of ((units[t] as Dict)?.models ?? []) as Dict[]) if (live(m)) targetModels.push(m);
+  const trueToTarget = (m: Dict, x: number, y: number): number => Math.min(...targetModels.map((t) => modelDistance({ ...m, position: { x, y } } as never, t as never) * PX));
   const movers: Array<{ key: string; d: Disc; m: Dict; kws: unknown[] }> = [];
   for (const uid of group) {
     const kws = ((units[uid] as Dict)?.meta?.keywords ?? []) as unknown[];
@@ -283,7 +288,7 @@ export function compactChargeMoveActions(
     const placed: Disc[] = [];
     const paths: Dict = {};
     for (const { key, d, m, kws } of order) {
-      const start = toTarget(d);
+      const start = trueToTarget(m, d.x, d.y);
       let best: Disc | null = null;
       let bestScore = Infinity;
       const consider = (x: number, y: number): void => {
@@ -295,7 +300,8 @@ export function compactChargeMoveActions(
         )
           return;
         if (hostile.some((h) => edge(c, h) < 2 * PX + 1)) return;
-        const tt = toTarget(c);
+        if (toTarget(c) >= start + 2 * PX) return;
+        const tt = trueToTarget(m, x, y);
         if (tt >= start || tt >= bestScore) return;
         if (
           modelOverlapsAnyWallMemo(
@@ -313,9 +319,10 @@ export function compactChargeMoveActions(
           best = c;
         }
       };
-      // base to base, else within 1" of a target model (11.04: a model that can end within 1" must)
+      // base to base, else within 1" of a target model (11.04: a model that can end within 1" must), else just inside
+      // engagement range (2"): a roll that only reaches engagement range still engages (G5, AI4's strict gate)
       for (const t of tgt)
-        for (const gap of [1, 0.5 * PX, 0.95 * PX])
+        for (const gap of [1, 0.5 * PX, 0.95 * PX, 1.45 * PX, 1.9 * PX])
           for (let k = 0; k < 96; k++)
             consider(
               t.x + Math.cos((k / 96) * Math.PI * 2) * (t.r + d.r + gap),

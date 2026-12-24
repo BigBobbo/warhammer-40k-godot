@@ -112,7 +112,7 @@ const escHtml = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&
 export function gameOverHtml(g: GameOverView): string {
   // the winner line's colour (GameOverDialog): WH_GOLD victory, WH_RED defeat, the winner's border colour, WH_PARCHMENT draw
   const tone = g.title === 'VICTORY!' ? 'victory' : g.title === 'DEFEAT' ? 'defeat' : g.winner > 0 ? `p${g.winner}` : 'draw';
-  return `<div id="game-over" data-winner="${g.winner}"><div class="game-over-title ${tone}">${escHtml(g.title)}</div><div class="game-over-reason">${escHtml(g.reason)}</div><b>FINAL SCORE</b>${g.players
+  return `<div id="board-game-over" data-winner="${g.winner}"><div class="game-over-title ${tone}">${escHtml(g.title)}</div><div class="game-over-reason">${escHtml(g.reason)}</div><b>FINAL SCORE</b>${g.players
     .map((p) => `<div class="game-over-vp p${p.player}" data-player="${p.player}" data-vp="${p.vp}">${escHtml(p.name)}: ${p.vp} VP  (Primary ${p.primary} + Secondary ${p.secondary})</div>`)
     .join('')}<div class="game-over-rounds">${escHtml(g.rounds)}</div></div>`;
 }

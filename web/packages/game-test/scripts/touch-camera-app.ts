@@ -99,6 +99,13 @@ try {
       await page.waitForTimeout(400);
     }
     await page.waitForTimeout(400);
+    // the camera's input events for a host (AI2's tutorial T1 checklist): w40k-camera on the board host
+    await page.evaluate(() => {
+      const w = window as unknown as { __camEv: string[] };
+      w.__camEv = [];
+      document.addEventListener('w40k-camera', (e) => w.__camEv.push(String((e as CustomEvent).detail?.gesture)), true);
+    });
+    const camEvents = (): Promise<string[]> => page.evaluate(() => (window as unknown as { __camEv: string[] }).__camEv);
     const bar = page.locator('#touch-tools');
     const c0 = await cam(page);
     if (phone) {
@@ -138,6 +145,8 @@ try {
       await page.waitForTimeout(200);
       const c3 = await cam(page);
       check(c3.vb[0] < c2.vb[0] - 1 && c3.vb[1] < c2.vb[1] - 1 && Math.abs(c3.zoom - c2.zoom) < 0.01, `${dev}: a two-finger drag pans the camera (x ${c2.vb[0].toFixed(0)} -> ${c3.vb[0].toFixed(0)}, y ${c2.vb[1].toFixed(0)} -> ${c3.vb[1].toFixed(0)})`);
+      const pev = await camEvents();
+      check(pev.includes('zoom_in') && pev.some((g) => g.startsWith('pan_')), `${dev}: + / pinch / two-finger pan are announced as w40k-camera events (${[...new Set(pev)].join(', ')})`);
       await page.screenshot({ path: join(OUT, `touch-camera-zoomed-${dev}.png`) });
       copyFileSync(join(OUT, `touch-camera-zoomed-${dev}.png`), join(EVIDENCE, `13-touch-zoomed-${dev}.png`));
       // Tape: armed by the button, then two taps on the board measure
@@ -228,6 +237,8 @@ try {
       await page.mouse.up();
       await page.waitForTimeout(200);
       const c2 = await cam(page);
+      const ev = await camEvents();
+      check(ev.includes('zoom_in') && ev.some((g) => g.startsWith('pan_')), `${dev}: the camera's input is announced as w40k-camera events (${[...new Set(ev)].join(', ')})`);
       check(c2.vb[0] < c1.vb[0] - 1 && c2.vb[1] < c1.vb[1] - 1, `${dev}: a drag on empty board pans the zoomed camera (x ${c1.vb[0].toFixed(0)} -> ${c2.vb[0].toFixed(0)})`);
       check(Math.hypot(under1.x - under0.x, under1.y - under0.y) < 2, `${dev}: the board point under the cursor stays put while zooming (${under0.x.toFixed(0)},${under0.y.toFixed(0)} -> ${under1.x.toFixed(0)},${under1.y.toFixed(0)})`);
       await page.screenshot({ path: join(OUT, `touch-camera-zoomed-${dev}.png`) });

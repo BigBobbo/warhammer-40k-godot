@@ -142,6 +142,37 @@ try {
     check(after.charged && !after.pending, `${dev}: the snap was accepted — ${UNIT} has charged (${after.note || after.error})`);
     check(after.lonely.length === 0, `${dev}: the Attached unit is in coherency (${after.models} models, ${after.chars} attached character(s)${after.lonely.length ? `; out: ${after.lonely.join(',')}` : ''})`);
     check(after.engaged > 0, `${dev}: ${after.engaged} model(s) ended engaged with ${TARGET}`);
+    // ChargeController Skip Charge after the roll (Y1 / AI4: a roll no legal move can use must be given up): reload,
+    // declare + roll as above through the API, then a real click on the board panel's Skip Charge
+    await page.goto(`${server.url}?scenario=charge_declare_roll`);
+    await page.waitForFunction(() => document.querySelector('[data-ready="true"]') !== null, null, { timeout: 90000 });
+    await page.waitForSelector('#board-host svg g.unit g.model', { timeout: 60000 });
+    await handoff();
+    const pos0 = await page.evaluate(([u, t]) => {
+      const g = (window as unknown as { __game: GameApi }).__game;
+      g.dispatch({ type: 'DECLARE_CHARGE', actor_unit_id: u, payload: { target_unit_ids: [t] } });
+      for (let i = 0; i < 4; i++) { const w = g.pendingWindow(); if (!w) break; g.dispatch({ type: 'DECLINE_WINDOW', player: w.player, window_id: w.window_id }); }
+      g.dispatch({ type: 'CHARGE_ROLL', actor_unit_id: u });
+      const dec = g.availableActions().find((a) => a.type === 'DECLINE_COMMAND_REROLL');
+      if (dec) g.dispatch(dec as Dict);
+      return JSON.stringify((g.getState() as { units: { [k: string]: { models: Array<{ position?: unknown }> } } }).units[u].models.map((m) => m.position));
+    }, [UNIT, TARGET]);
+    await handoff();
+    await clickToken(UNIT);
+    const skip = page.locator('button[data-ui="skip-charge"]').first();
+    if (!(await skip.isVisible().catch(() => false))) {
+      const tab = page.locator('button', { hasText: /^Controls$/ }).first();
+      if ((await tab.count()) && (await tab.isVisible().catch(() => false))) await tab.click();
+      await page.waitForTimeout(200);
+    }
+    const skipShown = await skip.isVisible().catch(() => false);
+    if (skipShown) await skip.click();
+    await page.waitForTimeout(500);
+    const skipped = await page.evaluate((u: string) => {
+      const st = (window as unknown as { __game: GameApi }).__game.getState() as { units: { [k: string]: { flags?: { charged_this_turn?: boolean }; models: Array<{ position?: unknown }> } }; phase_state?: { charge?: { completed_charges?: string[]; pending_charges?: Dict } } };
+      return { done: (st.phase_state?.charge?.completed_charges ?? []).includes(u), pending: Object.keys(st.phase_state?.charge?.pending_charges ?? {}).includes(u), charged: st.units[u].flags?.charged_this_turn === true, pos: JSON.stringify(st.units[u].models.map((m) => m.position)) };
+    }, UNIT);
+    check(skipShown && skipped.done && !skipped.pending && !skipped.charged && skipped.pos === pos0, `${dev}: after the roll, the panel's Skip Charge gives the charge up (SKIP_CHARGE: no move, no charge, the unit done)`);
     check(errors.length === 0, `${dev}: no page errors (${errors.slice(0, 2).join(' | ')})`);
     // frame the charge
     const box = await page.evaluate((u: string) => { const g = document.querySelector(`#board-host svg g.unit[data-unit="${u}"]`)!; g.scrollIntoView({ block: 'center', inline: 'center' }); const r = g.getBoundingClientRect(); const pad = Math.max(r.width, r.height) * 0.8 + 30; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: Math.min(r.width + 2 * pad, 1200), height: Math.min(r.height + 2 * pad, 900) }; }, UNIT);

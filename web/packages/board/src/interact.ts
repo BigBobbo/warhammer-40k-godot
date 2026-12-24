@@ -550,6 +550,17 @@ export class BoardUI {
     this.#userPan = this.#fitKey();
     this.#applyPan();
     this.#toolOverlays();
+    this.#cameraEvent(z1 > z0 ? 'zoom_in' : 'zoom_out');
+  }
+
+  /**
+   * The camera's input for a host (the tutorial's T1 checklist latches Godot's camera actions from real input):
+   * a `w40k-camera` CustomEvent on the board host, detail { gesture: zoom_in | zoom_out | pan_up | pan_down |
+   * pan_left | pan_right, zoom }. pan_up = the view moves up the table (a finger dragged down).
+   */
+  #cameraEvent(gesture: string): void {
+    const ev = typeof CustomEvent === 'function' ? new CustomEvent('w40k-camera', { detail: { gesture, zoom: this.#zoom } }) : null;
+    if (ev) this.opts.board.dispatchEvent(ev);
   }
 
   /** Pan the camera by a screen-px drag (TouchInputAdapter's two-finger drag; one finger on empty board when zoomed). */
@@ -566,6 +577,7 @@ export class BoardUI {
     }
     this.#userPan = this.#fitKey();
     this.#applyPan();
+    if (Math.abs(dxClient) > 0.5 || Math.abs(dyClient) > 0.5) this.#cameraEvent(Math.abs(dyClient) >= Math.abs(dxClient) ? (dyClient > 0 ? 'pan_up' : 'pan_down') : dxClient > 0 ? 'pan_left' : 'pan_right');
   }
 
   // TouchInputAdapter (two fingers) and the wheel
@@ -3033,6 +3045,12 @@ export class BoardUI {
       this.render();
     }
     else if (ui !== undefined && ui.startsWith('touch-')) this.touchTool(ui.slice(6));
+    else if (ui === 'skip-charge') {
+      // ChargeController._on_skip_charge_pressed: SKIP_CHARGE for the charging unit (e.g. after a roll no legal move can use)
+      const u = String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected);
+      this.chargeNote = '';
+      this.run({ type: 'SKIP_CHARGE', actor_unit_id: u });
+    }
     else if (ui === 'snap-contact') this.snapToContact(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
     else if (ui === 'weapon') {
       const w = String(t.dataset.weapon);
@@ -4411,7 +4429,8 @@ export class BoardUI {
     if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
     // Main._show_game_over_dialog (GameOverDialog): the winner, the reason, the final score
     const over = gameOverView(st, s.seat || 0, s.gameOver?.() ?? null);
-    if (over) out.push(gameOverHtml(over));
+    // (under a host HUD the host shows its own game-over dialog: Godot has ONE GameOverDialog)
+    if (over && this.opts.hud !== false) out.push(gameOverHtml(over));
     out.push(`<div class="where" id="where"${over ? ' data-game-over="true"' : ''}>${over ? `Game over · R${esc(String(Math.min(Number(st.meta?.battle_round ?? 0), 5)))}` : `R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}`} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     const touchTools = this.#touchToolsHtml();
@@ -4559,7 +4578,7 @@ export class BoardUI {
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
-      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
+      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? '<button data-ui="snap-contact" id="snap-to-contact" title="Move all remaining models into base-to-base contact with the nearest charge target">Snap to Contact</button>' : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
         out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none in range</span>'}`);

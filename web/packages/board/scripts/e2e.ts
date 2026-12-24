@@ -1993,13 +1993,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     await page.evaluate(() => { const { ui } = (window as any).__board; ui.session.state.meta.battle_round = 5; ui.session.state.meta.active_player = 2; ui.session.state.players['1'].vp = 42; ui.session.state.players['1'].primary_vp = 30; ui.session.state.players['1'].secondary_vp = 12; ui.render(); });
     const end = page.locator('#panel button[data-action-type="END_SCORING"]');
-    check((await end.count()) > 0 && !(await has('#game-over')), 'game over: before, End Scoring is offered and no game-over block');
+    check((await end.count()) > 0 && !(await has('#board-game-over')), 'game over: before, End Scoring is offered and no game-over block');
     await end.first().click();
-    await page.waitForSelector('#game-over', { timeout: 10000 }).catch(() => {});
+    await page.waitForSelector('#board-game-over', { timeout: 10000 }).catch(() => {});
     const g = await page.evaluate(() => {
       const st = (window as any).__board.session.state;
-      const go = document.querySelector('#game-over');
-      return { ended: st.meta.game_ended === true, winner: Number(st.meta.winner ?? 0), shown: !!go, dataWinner: Number(go?.getAttribute('data-winner') ?? -1), title: go?.querySelector('.game-over-title')?.textContent ?? '', reason: go?.querySelector('.game-over-reason')?.textContent ?? '', vp: [...document.querySelectorAll('#game-over .game-over-vp')].map((e) => e.textContent), rounds: go?.querySelector('.game-over-rounds')?.textContent ?? '', buttons: [...document.querySelectorAll('#panel button[data-ui="act"]')].map((b) => b.getAttribute('data-action-type')), phaseActions: !!document.querySelector('#phase-actions') };
+      const go = document.querySelector('#board-game-over');
+      return { ended: st.meta.game_ended === true, winner: Number(st.meta.winner ?? 0), shown: !!go, dataWinner: Number(go?.getAttribute('data-winner') ?? -1), title: go?.querySelector('.game-over-title')?.textContent ?? '', reason: go?.querySelector('.game-over-reason')?.textContent ?? '', vp: [...document.querySelectorAll('#board-game-over .game-over-vp')].map((e) => e.textContent), rounds: go?.querySelector('.game-over-rounds')?.textContent ?? '', buttons: [...document.querySelectorAll('#panel button[data-ui="act"]')].map((b) => b.getAttribute('data-action-type')), phaseActions: !!document.querySelector('#phase-actions') };
     });
     check(g.ended && g.shown && g.winner === 1 && g.dataWinner === 1 && g.title === 'Adeptus Custodes Wins!', `game over: the game ended (winner ${g.winner}) and the game-over block shows "${g.title}"`);
     check(g.vp[0] === 'Adeptus Custodes: 42 VP  (Primary 30 + Secondary 12)' && g.reason === 'All 5 battle rounds completed' && g.vp.length === 2 && g.rounds === 'Battle Rounds: 5 / 5', `game over: GameOverDialog's lines (${g.reason}; ${g.vp.join(' | ')}; ${g.rounds})`);
@@ -4153,7 +4153,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     // inert — no action button anywhere in the panel — and shows the result (Z3 Phase 6 SEED 23 evidence)
     check((await page.locator('#panel button[data-ui="act"]').count()) > 0, 'networked: before the room ends the game, the seat has actions');
     await page.evaluate(() => (window as any).__room.endGame(2, 'turn_timeout'));
-    const over = await page.evaluate(() => ({ title: document.querySelector('#game-over .game-over-title')?.textContent ?? '', reason: document.querySelector('#game-over .game-over-reason')?.textContent ?? '', acts: [...document.querySelectorAll('#panel button[data-ui="act"], #panel button[data-ui="use-window"]')].map((b) => b.getAttribute('data-action-type') ?? b.getAttribute('data-stratagem')), phaseActions: !!document.querySelector('#phase-actions'), offered: (window as any).__board.ui.available().actions.length }));
+    const over = await page.evaluate(() => ({ title: document.querySelector('#board-game-over .game-over-title')?.textContent ?? '', reason: document.querySelector('#board-game-over .game-over-reason')?.textContent ?? '', acts: [...document.querySelectorAll('#panel button[data-ui="act"], #panel button[data-ui="use-window"]')].map((b) => b.getAttribute('data-action-type') ?? b.getAttribute('data-stratagem')), phaseActions: !!document.querySelector('#phase-actions'), offered: (window as any).__board.ui.available().actions.length }));
     check(over.title === 'DEFEAT' && over.reason === 'Player 1 ran out of time', `networked game over: seat 1 sees "${over.title}" — ${over.reason}`);
     check(over.acts.length === 0 && !over.phaseActions && over.offered === 0, `networked game over: every action surface is inert (${over.acts.join(',') || 'none'})`);
     const nwhere = (await page.locator('#where').textContent()) ?? '';
