@@ -496,10 +496,18 @@ export function coherencyRemovalRequest(state: State, player?: number, owners?: 
   };
 }
 
-/** CoherencyRemovalDialog per owner of a pending unit (Godot networked: each seat decides for its own units), P1 first. */
-export function coherencyRemovalRequests(state: State): DecisionRequest[] {
+/** CoherencyRemovalDialog: networked, one per owner of a pending unit (each seat decides for its own units), P1 first; not networked (hot-seat / vs AI), one for the active player with every row. */
+export function coherencyRemovalRequests(state: State, opts: { networked?: boolean } = {}): DecisionRequest[] {
   const sc = (state.phase_state?.scoring ?? {}) as Dict;
   const pending = (sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? sc._coherency_removal_pending : []) as Dict[];
+  // Hot-seat / vs AI (not networked): Godot's ONE CoherencyRemovalDialog on the shared screen, every pending unit with its
+  // "(Player N)" row, answered by the active player (the only owner when one player has units pending) (ScoringController.gd:797-811 filters by the local player only when
+  // networked). Networked (default): one request per owner, each seat its own units.
+  if (opts.networked === false) {
+    // (the only owner's when one player has units pending — vs AI: the human's at the end of the AI's turn — else the active player's)
+    const r = pending.length > 0 ? coherencyRemovalRequest(state) : null;
+    return r === null ? [] : [r];
+  }
   const owners = [...new Set(pending.map((e) => Number(e.player ?? 0)))].sort((x, y) => x - y);
   return owners.map((p) => coherencyRemovalRequest(state, p, [p])).filter((r): r is DecisionRequest => r !== null);
 }
@@ -514,7 +522,7 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  return [...(w ? [w] : []), ...coherencyRemovalRequests(state), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  return [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**

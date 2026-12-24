@@ -659,6 +659,58 @@ test("03.03 coherency removal: each seat decides for its OWN out-of-coherency un
   for (const l of [a, b]) assert.deepEqual(l.client.hashes(), stateHashes(room.state));
 });
 
+test("03.03 coherency removal, hot-seat (not networked): ONE decision for the active player with both players' units (Godot's single CoherencyRemovalDialog); the active seat removes P2's model too", () => {
+  const pendingOf = (state: State): Dict[] => state.phase_state.scoring._coherency_removal_pending as Dict[];
+  const sc: PhaseHandler = {
+    phase: Phase.SCORING,
+    actionTypes: new Set(['END_TURN', 'REMOVE_MODEL_FOR_COHERENCY']),
+    validate: (_c, state, a: Action) => (a.type === 'REMOVE_MODEL_FOR_COHERENCY' && !pendingOf(state).some((e) => e.unit_id === a.unit_id && (e.offenders as string[]).includes(String(a.model_id)))
+      ? { valid: false, errors: [`Model ${String(a.model_id)} of ${String(a.unit_id)} is not an out-of-coherency offender`] } : { valid: true }),
+    process: (_ctx, state, a: Action, tx) => {
+      if (a.type === 'END_TURN') {
+        const pending = [{ unit_id: 'U1', unit_name: 'Boyz', player: 1, offenders: ['m2'] }, { unit_id: 'U2', unit_name: 'Guard', player: 2, offenders: ['m3'] }];
+        tx.emit({ type: 'decision_required', kind: 'coherency_removal', player: Number(a.player), data: { pending } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.scoring', value: { _awaiting_coherency_removal: true, _coherency_removal_pending: pending } }] };
+      }
+      const left = pendingOf(state).filter((e) => e.unit_id !== a.unit_id);
+      return { success: true, changes: [
+        { op: 'set', path: `units.${String(a.unit_id)}.removed`, value: a.model_id },
+        { op: 'set', path: 'phase_state.scoring._coherency_removal_pending', value: left },
+        { op: 'set', path: 'phase_state.scoring._awaiting_coherency_removal', value: left.length > 0 },
+      ] };
+    },
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([sc]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: () => false, networked: false } });
+  const state: State = { meta: { phase: Phase.SCORING, active_player: 1, battle_round: 1 }, players: { '1': {}, '2': {} }, units: { U1: { owner: 1 }, U2: { owner: 2 } }, factions: {}, board: {}, phase_log: [], history: [], phase_state: { scoring: { _awaiting_coherency_removal: false, _coherency_removal_pending: [] } } };
+  const room = Room.create({ room: 'coh-hotseat', ctx, state, tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', spectators: {} });
+  const { a } = join(room);
+  a.client.submit({ type: 'END_TURN' });
+  const open = room.openDecisions();
+  assert.deepEqual(open.map((d) => `${d.kind}/P${d.player}/${(d.data.pending as Dict[]).map((e) => e.unit_id).join(',')}`), ['coherency_removal/P1/U1,U2'], "one decision, the active player's, every entry");
+  assert.equal(room.waitingOn(), 1, 'no hand-over: the active player answers the dialog');
+  // the active seat removes P2's model (Godot hot-seat: one dialog on the shared screen); the decision stays open for P1's unit
+  a.client.decide(open[0].id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U2', model_id: 'm3' });
+  assert.deepEqual(a.client.rejections, []);
+  assert.equal(room.state.units.U2.removed, 'm3');
+  assert.deepEqual(room.openDecisions().map((d) => d.id), [open[0].id], 'still open: U1 is pending');
+  a.client.decide(open[0].id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U1', model_id: 'm2' });
+  assert.equal(room.state.units.U1.removed, 'm2');
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, false);
+  // vs AI (not networked): only the human's unit pending at the end of the AI's turn -> the human's decision, not the AI's
+  const onlyP2: PhaseHandler = { ...sc, process: (c, st, act, tx) => {
+    if (act.type !== 'END_TURN') return sc.process(c, st, act, tx);
+    const pending = [{ unit_id: 'U2', unit_name: 'Guard', player: 2, offenders: ['m3'] }];
+    tx.emit({ type: 'decision_required', kind: 'coherency_removal', player: 1, data: { pending } });
+    return { success: true, changes: [{ op: 'set', path: 'phase_state.scoring', value: { _awaiting_coherency_removal: true, _coherency_removal_pending: pending } }] };
+  } };
+  const vsAi = createContext({ registry: new PhaseRegistry([onlyP2]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: (p: number) => p === 1, networked: false } });
+  const room2 = Room.create({ room: 'coh-vs-ai', ctx: vsAi, state: cloneValue(state), tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', spectators: {} });
+  room2.state.phase_state.scoring = { _awaiting_coherency_removal: false, _coherency_removal_pending: [] };
+  assert.equal(room2.submit(1, { type: 'END_TURN', player: 1 }).ok, true);
+  assert.deepEqual(room2.openDecisions().map((d) => `${d.kind}/P${d.player}`), ['coherency_removal/P2'], "the human owner's decision");
+});
+
 test('cf_g01 (live engine), both seats human: P1\'s END_SCORING raises 03.03 removals for a unit of each side; each seat removes its own model, hash-equal', () => {
   // The real ScoringPhase (incoherentHumanUnits → one coherency_removal event for the active player), the room's
   // per-owner split, and the seats' own REMOVE_MODEL_FOR_COHERENCY. SETUP STUB: the recorded game is AI vs AI and
