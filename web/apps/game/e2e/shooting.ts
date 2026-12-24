@@ -197,7 +197,7 @@ async function actingPage(on: Online): Promise<Page | null> {
   return j >= 0 ? on.pages[j] : null;
 }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string } }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -253,6 +253,42 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
     }
     let v = await view(page);
     if (!v) { await page.waitForTimeout(200); continue; }
+    // ShootingController._prompt_ability_choices (Z2 sweep row 25): the shooter, its [DEVASTATING WOUNDS] weapon row, the
+    // target on the board -> "Attacker Choices — <weapon>"; Devastating Wounds unticked, Confirm -> the assignment's choice
+    if (opts.abilityChoice && !run.dialogs.has('ability:done') && !v.prompt) {
+      const ac = opts.abilityChoice;
+      const active = await page.evaluate(() => String((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.active_shooter_id ?? ''));
+      if (active !== ac.shooter) {
+        await tapUnit(page, ac.shooter);
+        await page.waitForTimeout(250);
+        const sb = page.locator(`#board-host #actions button[data-action-type="SELECT_SHOOTER"][data-unit="${ac.shooter}"]`).first();
+        if (await sb.count()) await sb.click();
+        await page.waitForTimeout(350);
+        if (i > 40) { check(false, `${id}: ${ac.shooter} never became the active shooter`); break; }
+        continue;
+      }
+      await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${ac.weapon}"]`).first().click();
+      await page.waitForTimeout(200);
+      await tapUnit(page, ac.target);
+      await page.waitForTimeout(300);
+      const dlg = page.locator('#AbilityChoiceDialog');
+      const shown = (await dlg.count()) > 0 && (await dlg.isVisible());
+      const info = shown ? await dlg.evaluate((el: HTMLElement) => ({ title: el.querySelector('b')?.textContent ?? '', dw: (el.querySelector('#DevastatingCheck') as HTMLInputElement | null)?.checked ?? null, lh: !!el.querySelector('#LethalCheck'), text: el.textContent ?? '' })) : null;
+      const pend0 = await page.evaluate(() => ((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.pending_assignments ?? []).length);
+      check(shown && info !== null && /^Attacker Choices — /.test(info.title) && info.dw === true && !info.lh && /\[DEVASTATING WOUNDS\] \(24\.10\)/.test(info.text) && pend0 === 0, `${id}: assigning ${ac.weapon} asks "${info?.title ?? '(no dialog)'}" — Devastating Wounds ticked by default, no Lethal Hits choice (the weapon has none); nothing assigned yet (${pend0})`);
+      await shot('ability-choice-dialog');
+      if (shown) {
+        await dlg.locator('#DevastatingCheck').uncheck();
+        await shot('ability-choice-unticked');
+        await dlg.locator('#ability-confirm').click();
+        await page.waitForTimeout(400);
+        const pend = await page.evaluate((w: string) => ((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.pending_assignments ?? []).filter((a: any) => a.weapon_id === w).map((a: any) => ({ t: a.target_unit_id, dw: a.devastating_wounds_choice })), ac.weapon);
+        check(pend.length === 1 && pend[0].t === ac.target && pend[0].dw === 'normal' && (await page.locator('#AbilityChoiceDialog').count()) === 0, `${id}: Confirm assigns ${ac.weapon} -> ${ac.target} with devastating_wounds_choice "normal" (${JSON.stringify(pend)})`);
+        await shot('ability-choice-assigned');
+      }
+      run.dialogs.set('ability:done', 1);
+      break;
+    }
     // ShootingController's GRENADE stratagem (Z2 sweep row 26): the button, GrenadeTargetDialog's two steps, the result
     if (opts.grenade && !run.dialogs.has('grenade:done')) {
       const gb = page.locator('#grenade-button');
@@ -879,7 +915,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);

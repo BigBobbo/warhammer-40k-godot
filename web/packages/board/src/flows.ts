@@ -37,7 +37,7 @@ import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
 import { isSuperHeavyWalker, ledger as ModifierLedger } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
-import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/engine/weapons';
+import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile, hasDevastatingWounds, hasLethalHits } from '@w40k/engine/weapons';
 
 /** Untyped Godot-shaped JSON (state, bundles, actions) — the board's one JSON type; tests and the demo import it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -253,6 +253,24 @@ export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string,
     return { action: null, tone: 'warn', message: `${names.weapon} can't fire on ${names.target} (range / line of sight)` };
   }
   return { action: { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } }, message: '', tone: '' };
+}
+
+/**
+ * ShootingController._commit_split_assignment -> _prompt_ability_choices (11e): assigning a [DEVASTATING WOUNDS] weapon
+ * asks the attacker's choices first — 24.10 convert critical wounds to mortal wounds (default on) and, with [LETHAL
+ * HITS] too, 24.23 auto-wound critical hits (default off: it forfeits their Devastating trigger). null: no question
+ * (no Devastating Wounds: the assignment goes straight). RulesEngine.has_*(weapon_id) as Godot asks them: no target scope.
+ */
+export function abilityChoicesFor(state: Dict, weaponId: string): { lethal: boolean } | null {
+  if (!hasDevastatingWounds(weaponId, state)) return null;
+  return { lethal: hasLethalHits(weaponId, state) };
+}
+
+/** The ASSIGN_TARGET with the dialog's answers (_prompt_ability_choices confirmed); Cancel sends it unchanged (engine defaults). */
+export function withAbilityChoices(action: Dict, devastating: boolean, lethalAuto: boolean | null): Dict {
+  const payload: Dict = { ...(action.payload ?? {}), devastating_wounds_choice: devastating ? 'mortals' : 'normal' };
+  if (lethalAuto !== null) payload.lethal_hits_choice = lethalAuto ? 'auto' : 'roll';
+  return { ...action, payload };
 }
 
 /** The active shooter's non-shooting options (ShootingController's Perform Action / Start Action / Burn Objective buttons). */

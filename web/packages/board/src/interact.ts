@@ -708,6 +708,8 @@ export class BoardUI {
    * _fast_finishing) and the terminal `complete` summary ("Melee attacks resolved — N enemy models destroyed.", Done ✔)
    * after the activation ended engine-side (staged_fight_state cleared; the casualties from its attacks_resolved).
    */
+  /** AbilityChoiceDialog ("Attacker Choices — <weapon>"): the ASSIGN_TARGET waiting for the attacker's choices. */
+  #abilityChoice: { action: Dict; lethal: boolean; weapon: string; dw: boolean; lh: boolean } | null = null;
   /** GrenadeTargetDialog: open (step 1: the GRENADES unit; with `unit`: step 2, the enemy within 8"); null = closed. */
   #grenade: { unit: string } | null = null;
   /** GrenadeResultDialog acknowledged (OK) for the history length it was shown at. */
@@ -891,7 +893,12 @@ export class BoardUI {
         const row = weaponRows(this.session.ctx, st, shooter).find((r) => r.weapon_id === this.selectedWeapon);
         const o = F.weaponAssign(this.session.ctx, st, shooter, this.selectedWeapon, clicked, { weapon: row?.name ?? this.selectedWeapon, target: this.#name(clicked) });
         this.shootNote = o.message ? { text: o.message, tone: o.tone } : null;
-        if (o.action) this.run(o.action);
+        // 11e: a [DEVASTATING WOUNDS] weapon asks the attacker's choices first (_prompt_ability_choices)
+        const choice = o.action ? F.abilityChoicesFor(st, this.selectedWeapon) : null;
+        if (o.action && choice) {
+          this.#abilityChoice = { action: o.action, lethal: choice.lethal, weapon: row?.name ?? this.selectedWeapon, dw: true, lh: false };
+          this.render();
+        } else if (o.action) this.run(o.action);
         else this.render();
         return;
       }
@@ -2189,7 +2196,18 @@ export class BoardUI {
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
-    else if (ui === 'grenade-open') {
+    else if (ui === 'ability-confirm' || ui === 'ability-cancel') {
+      // AbilityChoiceDialog: Confirm sends the choices; Cancel (canceled) still assigns, with the engine's defaults
+      const c = this.#abilityChoice;
+      this.#abilityChoice = null;
+      if (!c) return;
+      this.run(ui === 'ability-confirm' ? F.withAbilityChoices(c.action, c.dw, c.lethal ? c.lh : null) : c.action);
+    } else if (ui === 'ability-toggle' && this.#abilityChoice) {
+      // the dialog's check boxes: kept in the board (a re-render keeps them)
+      const on = (t as HTMLInputElement).checked === true;
+      if (t.dataset.k === 'lh') this.#abilityChoice.lh = on;
+      else this.#abilityChoice.dw = on;
+    } else if (ui === 'grenade-open') {
       this.#grenade = { unit: '' };
       this.render();
     } else if (ui === 'grenade-unit') {
@@ -3418,6 +3436,10 @@ export class BoardUI {
     const ork = w ? '' : this.#orkCommandHtml(av);
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
+    if (this.#abilityChoice && av.phase === F.Phase.SHOOTING) {
+      const c = this.#abilityChoice;
+      out.push(`<div id="AbilityChoiceDialog" style="margin:4px 0;padding:6px;border:1px solid #6b5a2e;border-radius:6px"><b>Attacker Choices — ${esc(c.weapon)}</b><div><label><input type="checkbox" id="DevastatingCheck" data-ui="ability-toggle" data-k="dw"${c.dw ? ' checked' : ''}> [DEVASTATING WOUNDS] (24.10): convert critical wounds to mortal wounds</label></div>${c.lethal ? `<div><label><input type="checkbox" id="LethalCheck" data-ui="ability-toggle" data-k="lh"${c.lh ? ' checked' : ''}> [LETHAL HITS] (24.23): auto-wound critical hits (forfeits their Devastating trigger)</label></div>` : ''}<button data-ui="ability-confirm" id="ability-confirm">Confirm</button> <button data-ui="ability-cancel" id="ability-cancel" title="Assign with the default choices">Cancel</button></div>`);
+    } else if (this.#abilityChoice) this.#abilityChoice = null;
     if (shootAll) out.push(shootAll);
     // the GRENADE stratagem (ShootingController's declaration box button / dialogs); not while a shot is paused
     if (av.phase === F.Phase.SHOOTING && !stagePause && !w) {
