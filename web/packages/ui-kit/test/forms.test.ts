@@ -793,6 +793,52 @@ test('Rapid Ingress for the reacting player (Z3 core_rapid_ingress_reactive: cus
   assert.equal(pendingRequests(hum, handed).find((q) => q.player === 2)?.dialog, 'RapidIngressDialog');
 });
 
+test('Rapid Ingress set-up: no way back in a Godot-faithful game (Main._begin_rapid_ingress_placement has none: GODOT DEFECT Y3-5); with Y3-5 fixed the prompt\'s "Cancel Rapid Ingress" sends the DECLINE the engine accepts (cus11e_c5_reactive)', async () => {
+  const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
+  const { SeedSource } = await import('@w40k/engine/rng');
+  const { FIXED_DEFECT_IDS, godotDefectsWithout } = await import('@w40k/engine/engine');
+  const { mountHud } = await import('../src/hud.ts');
+  const setUp = (fixed: boolean): { hum: EngineContext; s: State } => {
+    const s = loadGodotSave('cus11e_c5_reactive');
+    s.units.U_CUSTODIAN_WARDENS_A.status = UnitStatus.IN_RESERVES;
+    for (const m of s.units.U_CUSTODIAN_WARDENS_A.models as State[]) m.position = null;
+    const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 4242, counter: 0 }), ...(fixed ? { settings: { godotDefects: godotDefectsWithout('Y3-5') } } : {}) });
+    s.meta.phase = Phase.MOVEMENT;
+    startPhase(hum, s);
+    ok(hum, s, { type: 'END_MOVEMENT', player: 1 });
+    ok(hum, s, { type: 'USE_RAPID_INGRESS', player: 2, unit_id: 'U_CUSTODIAN_WARDENS_A', actor_unit_id: 'U_CUSTODIAN_WARDENS_A', payload: { unit_id: 'U_CUSTODIAN_WARDENS_A' } } as Action);
+    return { hum, s };
+  };
+  const back = { type: 'DECLINE_RAPID_INGRESS', player: 2, actor_unit_id: '' } as Action;
+  // Faithful: the set-up prompt, and the engine refuses the DECLINE after USE: no button for it.
+  {
+    const { hum, s } = setUp(false);
+    const req = pendingRequests(hum, s).find((q) => q.player === 2)!;
+    assert.deepEqual([req.dialog, req.variant, req.title], ['RapidIngressDialog', 'board', 'Place Custodian Wardens']);
+    assert.equal(dispatch(hum, cloneValue(s), back).success, false, 'Godot refuses DECLINE after USE');
+    assert.equal(req.decline, undefined, 'no way back, as in Godot');
+  }
+  // Fixed: offered exactly when the engine accepts it; once Y3-5 is fixed in this build, it is there and works.
+  {
+    const { hum, s } = setUp(true);
+    const req = pendingRequests(hum, s).find((q) => q.player === 2)!;
+    const accepted = dispatch(hum, cloneValue(s), back).success;
+    assert.equal(req.decline !== undefined, accepted, 'the button iff the engine accepts the back-out');
+    if (FIXED_DEFECT_IDS.includes('Y3-5')) assert.ok(accepted, 'Y3-5 fixed in this build: the back-out is accepted');
+    if (req.decline !== undefined) {
+      assert.equal(req.decline.label, 'Cancel Rapid Ingress');
+      const sent: Action[] = [];
+      const hud = mountHud(docHost(), { ctx: hum, state: s, viewer: 2, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) });
+      (hud.panels.prompt.el.querySelector('.uk-prompt-foot [data-uk-action]') as unknown as HTMLElement).click();
+      hud.destroy();
+      assert.deepEqual(sent, [back]);
+      ok(hum, s, sent[0]);
+      assert.equal(Number(s.units.U_CUSTODIAN_WARDENS_A.status), UnitStatus.IN_RESERVES, 'the unit stays in reserves');
+      assert.equal(pendingRequests(hum, s).find((q) => q.dialog === 'RapidIngressDialog'), undefined, 'the set-up prompt is gone');
+    }
+  }
+});
+
 test('AttackAssignmentDialog is not raised again once the attacks are confirmed (Y6: after the defender\'s window the engine owes ROLL_DICE; re-sending ASSIGN + CONFIRM looped, and on a phone it covered Roll dice)', async () => {
   const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
   const { SeedSource } = await import('@w40k/engine/rng');
