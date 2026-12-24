@@ -436,7 +436,8 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
   let r = ai.length > 0 ? await attempt(ai.map((q): [number, number] => [q.x, q.y])) : { have: 0, legal: false, tries: 0 };
   // the AI's positions can be fewer than the draft's models (an attached character: the AI's PLACE lists the unit's 6,
   // the board's draft has 7 with the Big Mek): the rest next to the AI's models (rings around them), keeping coherency
-  if (ai.length > 0 && !cardMove && r.have > 0 && r.have < total) {
+  // (also the Rapid Ingress card's move, per model since Z2 f4534911a: one tap per model until the card reads legal)
+  if (ai.length > 0 && (cardMove ? !r.legal : r.have > 0 && r.have < total)) {
     const near: Array<[number, number]> = [];
     for (const rr of [60, 90, 120, 160]) for (const q of ai) for (let k = 0; k < 8; k++) near.push([q.x + Math.cos((k * Math.PI) / 4) * rr, q.y + Math.sin((k * Math.PI) / 4) * rr]);
     const r1 = await attempt(near);
