@@ -1,0 +1,8 @@
+{
+  "summary": "Shooting: split a weapon's bearers between targets, or move some of them to a new target",
+  "changes": [
+    "New: with a weapon picked, clicking a second target while some of its bearers are already aimed elsewhere asks how many of the rest to send (Send: N of M, all by default); the closest ones go",
+    "New: when every bearer that can reach the target is already aimed elsewhere, it asks how many to move there (Move: N of M, 1 by default) instead of refusing",
+    "Cancel leaves the assignments as they were"
+  ]
+}

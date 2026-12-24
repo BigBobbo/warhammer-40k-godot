@@ -21,7 +21,7 @@ import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions } from '@w40k/engine/preview/shooting';
+import { pickClosestN, planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
@@ -236,23 +236,87 @@ export function activeShooter(state: Dict): string {
 }
 
 /**
+ * The Split Fire pickers (ShootingController._open_split_fire_picker / _open_move_fire_picker): "Send N of M" when some
+ * of the weapon's bearers are already aimed elsewhere and 2+ uncommitted ones can fire here (default: all of them);
+ * "Move N of M" when every bearer that can reach the target is aimed elsewhere (default 1). The closest N go
+ * (_pick_closest_n).
+ */
+export interface SplitFirePicker {
+  kind: 'split' | 'move';
+  shooterId: string;
+  weaponId: string;
+  targetId: string;
+  /** "Split Fire: <weapon> → <target>" */
+  title: string;
+  info: string;
+  /** "Send:" / "Move:" */
+  spinLabel: string;
+  /** the OK button: "OK" / "Move" */
+  okLabel: string;
+  max: number;
+  defaultN: number;
+  /** eligible_remaining (split) / movable (move) */
+  ids: string[];
+  distances: { [modelId: string]: number };
+  committed: { [modelId: string]: string };
+}
+
+/**
  * ShootingController._select_target_for_current_weapon: the weapon picked in the weapon tree aimed at a target.
  * The first assignment of a weapon commits every bearer that can fire at it now (range / LoS, not yet committed);
- * no bearer left: "already aimed at" (info) or "can't fire on" (warning). action null = nothing to send.
+ * no bearer left: "already aimed at" (info) or "can't fire on" (warning). action null = nothing to send;
+ * some bearers aimed elsewhere / all of them aimed elsewhere: a Split Fire picker instead.
  */
-export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | '' } {
+export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | ''; picker?: SplitFirePicker } {
   const split = splitFireOptions(ctx, state, shooterId, weaponId, targetId);
+  const base = { shooterId, weaponId, targetId, title: `Split Fire: ${names.weapon} → ${names.target}`, distances: { ...split.distances_inches }, committed: { ...split.committed_target_by_model } };
   if (split.eligible_remaining.length === 0) {
+    // B4: every bearer that could fire here is committed elsewhere: offer to MOVE a slice (_open_move_fire_picker)
+    if (split.movable.length > 0) {
+      const max = split.movable.length;
+      return { action: null, message: '', tone: '', picker: { ...base, kind: 'move', info: `All ${max} eligible ${names.weapon} bearer(s) are currently aimed at other targets.\nMove how many to ${names.target}?`, spinLabel: 'Move:', okLabel: 'Move', max, defaultN: 1, ids: [...split.movable] } };
+    }
     const here = split.already_allocated.filter((m) => split.committed_target_by_model[m] === targetId);
     const blocked = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m) && split.reasons[m] !== 'dead').length;
     if (here.length > 0) {
       const total = Math.max(split.bearers.length, here.length);
       return { action: null, tone: 'info', message: `${names.weapon} is already aimed at ${names.target} (${here.length} of ${total})${blocked > 0 ? ` — the other ${blocked} can't reach it (range / line of sight)` : ''}` };
     }
-    if (split.movable.length > 0) return { action: null, tone: 'warn', message: `${names.weapon}: every bearer that can reach ${names.target} is aimed elsewhere — clear that assignment first` };
     return { action: null, tone: 'warn', message: `${names.weapon} can't fire on ${names.target} (range / line of sight)` };
   }
-  return { action: { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } }, message: '', tone: '' };
+  const all = { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } };
+  // B4: the first assignment of a weapon (or a single remaining bearer) commits every eligible bearer, no dialog
+  if (split.already_allocated.length === 0 || split.eligible_remaining.length === 1) return { action: all, message: '', tone: '' };
+  // some bearers already aimed elsewhere, 2+ uncommitted can fire here: a genuine split decision (_open_split_fire_picker)
+  const max = split.eligible_remaining.length;
+  const already = split.already_allocated.length;
+  const ineligible = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m)).length;
+  let info = `${max} of ${split.total_bearers - already} ${names.weapon} bearer(s) can fire at ${names.target}.`;
+  if (ineligible > 0) info += `\n${ineligible} bearer(s) ineligible (range/LoS).`;
+  if (already > 0) info += `\n${already} bearer(s) already assigned to other targets.`;
+  return { action: null, message: '', tone: '', picker: { ...base, kind: 'split', info, spinLabel: 'Send:', okLabel: 'OK', max, defaultN: max, ids: [...split.eligible_remaining] } };
+}
+
+/**
+ * The picker's confirm (n clamped to 1..max, the closest n by _pick_closest_n): split -> the ASSIGN_TARGET of those
+ * (_commit_split_assignment); move -> _commit_move_assignment: for every old target a moved bearer leaves, its
+ * CLEAR_ASSIGNMENT then the ASSIGN_TARGET of the bearers that stay there, then the moved bearers' ASSIGN_TARGET.
+ */
+export function splitPickerActions(p: SplitFirePicker, n: number): Dict[] {
+  const k = Math.max(1, Math.min(p.max, Math.trunc(Number(n) || 1)));
+  const chosen = pickClosestN(p.ids, p.distances, k);
+  const assign = (targetId: string, ids: string[]): Dict => ({ type: 'ASSIGN_TARGET', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: targetId, model_ids: ids } });
+  if (p.kind === 'split') return [assign(p.targetId, chosen)];
+  const out: Dict[] = [];
+  const touched = [...new Set(chosen.map((m) => String(p.committed[m] ?? '')))];
+  for (const old of touched) {
+    if (old === '' || old === p.targetId) continue;
+    out.push({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: old } });
+    const keepers = Object.keys(p.committed).filter((m) => p.committed[m] === old && !chosen.includes(m));
+    if (keepers.length > 0) out.push(assign(old, keepers));
+  }
+  out.push(assign(p.targetId, chosen));
+  return out;
 }
 
 /**

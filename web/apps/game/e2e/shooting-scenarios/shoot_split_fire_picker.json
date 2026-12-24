@@ -1,0 +1,23 @@
+{
+  "id": "shoot_split_fire_picker",
+  "flow": "shooting",
+  "passes": 1,
+  "split_picker": {
+    "shooter": "U_TANKBUSTAS_A",
+    "weapon": "busta_rokkit_launcha___hunter_ranged",
+    "steps": [
+      { "target": "U_TELEMON_HEAVY_DREADNOUGHT_I", "expect": "assign", "after": { "U_TELEMON_HEAVY_DREADNOUGHT_I": 1 } },
+      { "target": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H", "expect": "split", "max": 5, "n": 3, "after": { "U_TELEMON_HEAVY_DREADNOUGHT_I": 1, "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H": 3 } },
+      { "target": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H", "expect": "split", "max": 2, "cancel": true, "after": { "U_TELEMON_HEAVY_DREADNOUGHT_I": 1, "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H": 3 } },
+      { "target": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H", "expect": "split", "max": 2, "after": { "U_TELEMON_HEAVY_DREADNOUGHT_I": 1, "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H": 5 } },
+      { "target": "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H", "expect": "move", "max": 1, "after": { "U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H": 6 } }
+    ]
+  },
+  "description": "Player-side e2e (Z2 sweep rows 23/24): ShootingController's Split Fire pickers in the game app (hot-seat, Orks): the Tankbustas' hunter rokkits picked in the weapon tree go at the Telemon (the one bearer in range, no picker), then at the Contemptor: 'Send: 5 of 5' typed down to 3 (the closest go), Cancel sends nothing, the last 2 by default; then every bearer is aimed and the Contemptor opens 'Move: 1 of 1', which moves the Telemon's rokkit over.",
+  "fixture": "ork11e_ab_shoot",
+  "rng_seed": 7,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "expect_dialogs": ["split-picker:done"],
+  "steps": []
+}

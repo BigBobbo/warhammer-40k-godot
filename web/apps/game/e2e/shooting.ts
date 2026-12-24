@@ -197,7 +197,15 @@ async function actingPage(on: Online): Promise<Page | null> {
   return j >= 0 ? on.pages[j] : null;
 }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string } }): Promise<Run> {
+/**
+ * Z2 sweep rows 23/24 (ShootingController._open_split_fire_picker / _open_move_fire_picker): the shooter, one weapon
+ * row, then a target per step; each step expects a direct assignment ('assign'), the Send picker ('split'), the Move
+ * picker ('move') or an info note ('info'); a picker types n in SplitFireSpin (else its default) then OK / Move, or
+ * Cancel; 'after' = the weapon's bearer count per target once the step is done.
+ */
+interface SplitPickerSpec { shooter: string; weapon: string; steps: { target: string; expect: 'assign' | 'split' | 'move' | 'info'; max?: number; n?: number; cancel?: boolean; after: { [target: string]: number } }[] }
+
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -287,6 +295,61 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         await shot('ability-choice-assigned');
       }
       run.dialogs.set('ability:done', 1);
+      break;
+    }
+    // the Split Fire pickers (Z2 sweep rows 23/24)
+    if (opts.splitPicker && !run.dialogs.has('split-picker:done') && !v.prompt) {
+      const sp = opts.splitPicker;
+      const active = await page.evaluate(() => String((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.active_shooter_id ?? ''));
+      if (active !== sp.shooter) {
+        await tapUnit(page, sp.shooter);
+        await page.waitForTimeout(250);
+        const sb = page.locator(`#board-host #actions button[data-action-type="SELECT_SHOOTER"][data-unit="${sp.shooter}"]`).first();
+        if (await sb.count()) await sb.click();
+        await page.waitForTimeout(350);
+        if (i > 40) { check(false, `${id}: ${sp.shooter} never became the active shooter`); break; }
+        continue;
+      }
+      const slices = (): Promise<{ [t: string]: number }> => page.evaluate((w: string) => { const o: { [t: string]: number } = {}; for (const a of (window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.pending_assignments ?? []) if (a.weapon_id === w) o[a.target_unit_id] = (a.model_ids ?? []).length; return o; }, sp.weapon);
+      let k = 0;
+      for (const st of sp.steps) {
+        k++;
+        const before = await slices();
+        // the weapon row is a toggle that stays picked after an assignment (the weapon tree's selection)
+        if ((await page.evaluate(() => String((window as any).__game.play.mounted.ui.selectedWeapon ?? ''))) !== sp.weapon) {
+          await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${sp.weapon}"]`).first().click();
+          await page.waitForTimeout(200);
+        }
+        await tapUnit(page, st.target);
+        await page.waitForTimeout(300);
+        const dlg = page.locator('#board-host #SplitFirePicker');
+        const shown = (await dlg.count()) > 0 && (await dlg.isVisible());
+        const info = shown ? await dlg.evaluate((el: HTMLElement) => ({ kind: el.dataset.kind ?? '', max: Number(el.dataset.max), title: el.querySelector('#SplitFireTitle')?.textContent ?? '', info: el.querySelector('#SplitFireInfo')?.textContent ?? '', spin: Number((el.querySelector('#SplitFireSpin') as HTMLInputElement | null)?.value), ok: el.querySelector('#SplitFireOk')?.textContent ?? '', text: el.textContent ?? '' })) : null;
+        const tag = `${id}: step ${k} ${sp.weapon} -> ${st.target}`;
+        if (st.expect === 'split' || st.expect === 'move') {
+          const move = st.expect === 'move';
+          check(shown && info !== null && info.kind === st.expect && (st.max === undefined || info.max === st.max) && /^Split Fire: .+ → /.test(info.title) && info.spin === (move ? 1 : info.max) && info.ok === (move ? 'Move' : 'OK') && (move ? /are currently aimed at other targets\.Move how many to /.test(info.info) && /Move:/.test(info.text) : /bearer\(s\) can fire at .*already assigned to other targets\./.test(info.info) && /Send:/.test(info.text)) && JSON.stringify(await slices()) === JSON.stringify(before), `${tag}: the ${move ? 'Move' : 'Send'} picker "${info?.title ?? '(no picker)'}" (${info?.info ?? ''}) — ${move ? 'Move' : 'Send'}: ${info?.spin} of ${info?.max}, "${info?.ok}"; nothing changed yet`);
+          await shot(`split-picker-${k}-${st.expect}`);
+          if (!shown) break;
+          if (st.cancel) await dlg.locator('#SplitFireCancel').click();
+          else {
+            if (st.n !== undefined) {
+              await dlg.locator('#SplitFireSpin').fill(String(st.n));
+              await shot(`split-picker-${k}-typed-${st.n}`);
+            }
+            await dlg.locator('#SplitFireOk').click();
+          }
+          await page.waitForTimeout(350);
+        } else check(!shown, `${tag}: no picker (${st.expect})`);
+        if (st.expect === 'info') {
+          const note = await page.evaluate(() => document.querySelector('#board-host')?.textContent ?? '');
+          check(/is already aimed at/.test(note), `${tag}: "already aimed at" note shown`);
+        }
+        const after = await slices();
+        check(JSON.stringify(after) === JSON.stringify(st.after) && (await page.locator('#board-host #SplitFirePicker').count()) === 0, `${tag}: ${st.cancel ? 'Cancel sends nothing' : 'committed'} — bearers per target ${JSON.stringify(after)} (want ${JSON.stringify(st.after)})`);
+        await shot(`split-picker-${k}-after`);
+      }
+      run.dialogs.set('split-picker:done', 1);
       break;
     }
     // ShootingController's GRENADE stratagem (Z2 sweep row 26): the button, GrenadeTargetDialog's two steps, the result
@@ -915,7 +978,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);

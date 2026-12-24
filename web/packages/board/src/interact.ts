@@ -294,6 +294,11 @@ export class BoardUI {
       }
     });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
+    // SplitFireSpin: every keystroke updates the value (Godot's update_on_text_changed: OK reads what was typed)
+    opts.panel.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t?.id === 'SplitFireSpin' && this.#splitPicker) this.#splitPicker.n = Math.trunc(Number(t.value)) || this.#splitPicker.n;
+    });
     // the K card: the pointer over an option previews it on the board (AISuggestionBreakdownPanel meta_hover_started / _ended)
     opts.panel.addEventListener('mouseover', (e) => {
       const o = (e.target as Element).closest?.('[data-ai-opt]');
@@ -710,6 +715,8 @@ export class BoardUI {
    */
   /** AbilityChoiceDialog ("Attacker Choices — <weapon>"): the ASSIGN_TARGET waiting for the attacker's choices. */
   #abilityChoice: { action: Dict; lethal: boolean; weapon: string; dw: boolean; lh: boolean } | null = null;
+  /** SplitFirePicker (ShootingController._open_split_fire_picker / _open_move_fire_picker): n = SplitFireSpin's value */
+  #splitPicker: { p: F.SplitFirePicker; n: number; weapon: string } | null = null;
   /** GrenadeTargetDialog: open (step 1: the GRENADES unit; with `unit`: step 2, the enemy within 8"); null = closed. */
   #grenade: { unit: string } | null = null;
   /** GrenadeResultDialog acknowledged (OK) for the history length it was shown at. */
@@ -877,6 +884,29 @@ export class BoardUI {
 
   // ------------------------------------------------------------------ board clicks
 
+  /**
+   * _commit_split_assignment: the lead actions (a Move's CLEAR / keeper re-assigns) go now, then the ASSIGN_TARGET;
+   * an 11e [DEVASTATING WOUNDS] weapon asks the attacker's choices for it first (_prompt_ability_choices).
+   */
+  #assignWithChoices(lead: Dict[], assign: Dict, weaponName: string): void {
+    const choice = F.abilityChoicesFor(this.state, String(assign.payload?.weapon_id ?? ''));
+    if (!choice) {
+      this.runAll([...lead, assign]);
+      return;
+    }
+    if (lead.length > 0 && !this.runAll(lead).valid) return;
+    this.#abilityChoice = { action: assign, lethal: choice.lethal, weapon: weaponName, dw: true, lh: false };
+    this.render();
+  }
+
+  /** SplitFireSpin's value: what is typed in the box (when present), else the kept value; clamped 1..max */
+  #splitSpinValue(sp: { p: F.SplitFirePicker; n: number }): number {
+    const el = this.opts.panel.querySelector?.('#SplitFireSpin') as HTMLInputElement | null;
+    const typed = el ? Math.trunc(Number(el.value)) : NaN;
+    const n = Number.isFinite(typed) && typed !== 0 ? typed : sp.n;
+    return Math.max(1, Math.min(sp.p.max, n));
+  }
+
   /** A click on a unit (also the e2e path). */
   clickUnit(clicked: string): void {
     const st = this.state;
@@ -893,12 +923,13 @@ export class BoardUI {
         const row = weaponRows(this.session.ctx, st, shooter).find((r) => r.weapon_id === this.selectedWeapon);
         const o = F.weaponAssign(this.session.ctx, st, shooter, this.selectedWeapon, clicked, { weapon: row?.name ?? this.selectedWeapon, target: this.#name(clicked) });
         this.shootNote = o.message ? { text: o.message, tone: o.tone } : null;
-        // 11e: a [DEVASTATING WOUNDS] weapon asks the attacker's choices first (_prompt_ability_choices)
-        const choice = o.action ? F.abilityChoicesFor(st, this.selectedWeapon) : null;
-        if (o.action && choice) {
-          this.#abilityChoice = { action: o.action, lethal: choice.lethal, weapon: row?.name ?? this.selectedWeapon, dw: true, lh: false };
+        if (o.picker) {
+          // some / all bearers aimed elsewhere: ask how many to send / move (the closest go)
+          console.log(`[board] SplitFirePicker ${o.picker.kind} ${o.picker.weaponId} -> ${o.picker.targetId} max=${o.picker.max} default=${o.picker.defaultN}`);
+          this.#abilityChoice = null;
+          this.#splitPicker = { p: o.picker, n: o.picker.defaultN, weapon: row?.name ?? this.selectedWeapon };
           this.render();
-        } else if (o.action) this.run(o.action);
+        } else if (o.action) this.#assignWithChoices([], o.action, row?.name ?? this.selectedWeapon);
         else this.render();
         return;
       }
@@ -2202,6 +2233,23 @@ export class BoardUI {
       this.#abilityChoice = null;
       if (!c) return;
       this.run(ui === 'ability-confirm' ? F.withAbilityChoices(c.action, c.dw, c.lethal ? c.lh : null) : c.action);
+    } else if (ui === 'split-ok' || ui === 'split-cancel') {
+      // SplitFirePicker: OK / Move commits the closest n (clamped 1..max); Cancel / close sends nothing
+      const sp = this.#splitPicker;
+      this.#splitPicker = null;
+      if (!sp) return;
+      if (ui === 'split-cancel') {
+        this.render();
+        return;
+      }
+      const acts = F.splitPickerActions(sp.p, this.#splitSpinValue(sp));
+      console.log(`[board] SplitFirePicker ${sp.p.kind} confirmed n=${sp.n}: ${acts.map((a) => a.type).join(', ')}`);
+      this.#assignWithChoices(acts.slice(0, -1), acts[acts.length - 1], sp.weapon);
+    } else if (ui === 'split-step' && this.#splitPicker) {
+      // the spin box arrows
+      const sp = this.#splitPicker;
+      sp.n = Math.max(1, Math.min(sp.p.max, this.#splitSpinValue(sp) + Number(t.dataset.d ?? 0)));
+      this.render();
     } else if (ui === 'ability-toggle' && this.#abilityChoice) {
       // the dialog's check boxes: kept in the board (a re-render keeps them)
       const on = (t as HTMLInputElement).checked === true;
@@ -3436,6 +3484,11 @@ export class BoardUI {
     const ork = w ? '' : this.#orkCommandHtml(av);
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
+    if (this.#splitPicker && av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.#splitPicker.p.shooterId) {
+      const sp = this.#splitPicker;
+      const info = sp.p.info.split('\n').map((l) => `<div>${esc(l)}</div>`).join('');
+      out.push(`<div id="SplitFirePicker" data-kind="${sp.p.kind}" data-max="${sp.p.max}" style="margin:4px 0;padding:6px;border:1px solid #2e5a6b;border-radius:6px"><b id="SplitFireTitle">${esc(sp.p.title)}</b><div id="SplitFireInfo">${info}</div><div>${esc(sp.p.spinLabel)} <button data-ui="split-step" data-d="-1" id="SplitFireDown">−</button> <input type="number" id="SplitFireSpin" min="1" max="${sp.p.max}" step="1" value="${sp.n}" style="width:4em"> <button data-ui="split-step" data-d="1" id="SplitFireUp">+</button> of ${sp.p.max}</div><button data-ui="split-ok" id="SplitFireOk">${esc(sp.p.okLabel)}</button> <button data-ui="split-cancel" id="SplitFireCancel">Cancel</button></div>`);
+    } else if (this.#splitPicker) this.#splitPicker = null;
     if (this.#abilityChoice && av.phase === F.Phase.SHOOTING) {
       const c = this.#abilityChoice;
       out.push(`<div id="AbilityChoiceDialog" style="margin:4px 0;padding:6px;border:1px solid #6b5a2e;border-radius:6px"><b>Attacker Choices — ${esc(c.weapon)}</b><div><label><input type="checkbox" id="DevastatingCheck" data-ui="ability-toggle" data-k="dw"${c.dw ? ' checked' : ''}> [DEVASTATING WOUNDS] (24.10): convert critical wounds to mortal wounds</label></div>${c.lethal ? `<div><label><input type="checkbox" id="LethalCheck" data-ui="ability-toggle" data-k="lh"${c.lh ? ' checked' : ''}> [LETHAL HITS] (24.23): auto-wound critical hits (forfeits their Devastating trigger)</label></div>` : ''}<button data-ui="ability-confirm" id="ability-confirm">Confirm</button> <button data-ui="ability-cancel" id="ability-cancel" title="Assign with the default choices">Cancel</button></div>`);
