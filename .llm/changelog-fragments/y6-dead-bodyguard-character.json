@@ -1,0 +1,6 @@
+{
+  "summary": "Fight phase: a character whose bodyguard was wiped out can pile in, consolidate and be picked for Counter-Offensive on its own",
+  "changes": [
+    "New games: once every model of a bodyguard unit is destroyed, its attached character fights as a unit of its own (rule 19.05) — it is offered its own pile-in and consolidation moves and can be the Counter-Offensive unit, instead of being refused as \"an attached character\""
+  ]
+}

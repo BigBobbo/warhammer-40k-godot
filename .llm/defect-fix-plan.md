@@ -300,6 +300,7 @@ Y2 / Y5 and outside this defect.
 | 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers | §D |
 | 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
 | 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
+| 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
 | 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
 | 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
 | 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
@@ -1795,6 +1796,13 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Fix (web)**: `phases/fight/index.ts processUseStratagem`. With `!godotDefect(ctx,'Y6-12')`, forward the context for every seat (drop the `!rt.ctx.seats.isAi(player)` condition). Marker on `claude/w40k-y6-fight`.
 - **Re-baseline**: `test/fight-use-stratagem-context.test.ts` case 2 stays faithful; add a fixed-mode case. Any AI-vs-AI recording where the AI used a fight stratagem with a context changes, so it needs the fixed corpus.
 - **Owner**: Y6. **Risk**: M. **Wave**: 3.
+
+#### Y6-16 — the fight still treats a dead bodyguard's CHARACTER as attached
+- **Rule**: 19.05 — when a bodyguard unit has no models left, its attached CHARACTERs are units of their own again.
+- **Class**: rules bug. `FightPhase._fight_is_attached_character` (FightPhase.gd:3989) checks the `attached_to` back-pointer and the bodyguards' `attached_characters` lists, but not whether the bodyguard still has a model. `RulesEngine.is_attached_character` / `attached_unit_target_id` (RulesEngine.gd:4267-4286) and the FightSequencer do check it, so the character is listed as a fighter of its own while the fight's validators refuse its PILE_IN / CONSOLIDATE / USE_COUNTER_OFFENSIVE ("is an attached character — select its bodyguard") and the 12.02 / 12.07 steps skip it. Found by AI2's AI-vs-AI refusal sweep (fixed profile, 50 games per seat order): about 31/28 USE_COUNTER_OFFENSIVE and 21/27 PILE_IN refusals, the largest refusal kind (dumps `.llm/evidence/ai2-sweep/y6-*-dead-bodyguard.json.gz` on `claude/w40k-ai2-charge-fight` dd6e576d1).
+- **Fix (web)**: `phases/fight/helpers.ts fightIsAttachedCharacter`: with `!godotDefect(ctx,'Y6-16')` it returns `rules/attached.ts isAttachedCharacter` (the 19.05 guard). In FIXED_DEFECT_IDS.
+- **Re-baseline**: `engine/test/fight-dead-bodyguard-y6-16.test.ts` pins both profiles (AI2's two states). Faithful replays and goldens are unchanged; a fixed-profile game where a bodyguard is wiped out before its character fights changes (the character piles in / consolidates / can be Counter-Offensived on its own).
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
 
 ### §E: R1-1..6 recordings, SIM-1
 
