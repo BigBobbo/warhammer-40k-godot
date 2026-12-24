@@ -40,6 +40,13 @@ interface TwinDef {
   gap?: string;
   /** Starts from the app's main menu (no ?scenario): the twin plays the menus itself. */
   fromMenu?: boolean;
+  /** The devices it runs on (default desktop + phone): mouse / keyboard paths are desktop-only. */
+  devices?: string[];
+  /**
+   * Work on another session's branch the twin needs (e.g. Z2's board zoom before cp17): when `probe` is false on this
+   * tree the twin reports PENDING (not run against the missing feature), naming `what`.
+   */
+  requires?: { what: string; probe(c: Ctx): Promise<boolean> };
   run(c: Ctx): Promise<void>;
 }
 
@@ -72,6 +79,38 @@ async function playShootAll(c: Ctx): Promise<string[]> {
   }
   return clicks;
 }
+
+/** Board camera reads (Z2's BoardUI zoom): the host's data-zoom, and board px <-> client px through the SVG's screen CTM. */
+const camera = {
+  zoom: async (c: Ctx): Promise<number> => Number(await c.page.locator('[data-zoom]').first().getAttribute('data-zoom')),
+  toClient: (c: Ctx, x: number, y: number): Promise<{ x: number; y: number }> =>
+    c.page.evaluate(([bx, by]: number[]) => {
+      const svg = document.querySelector('[data-zoom] svg') as SVGSVGElement;
+      const p = svg.createSVGPoint();
+      p.x = bx; p.y = by;
+      const q = p.matrixTransform(svg.getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    }, [x, y]),
+  toBoard: (c: Ctx, x: number, y: number): Promise<{ x: number; y: number }> =>
+    c.page.evaluate(([cx, cy]: number[]) => {
+      const svg = document.querySelector('[data-zoom] svg') as SVGSVGElement;
+      const p = svg.createSVGPoint();
+      p.x = cx; p.y = cy;
+      const q = p.matrixTransform(svg.getScreenCTM()!.inverse());
+      return { x: q.x, y: q.y };
+    }, [x, y]),
+};
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => Math.hypot(a.x - b.x, a.y - b.y);
+async function wheel(c: Ctx, dir: 'up' | 'down', n: number): Promise<void> {
+  for (let i = 0; i < n; i++) {
+    await c.page.mouse.wheel(0, dir === 'up' ? -100 : 100);
+    await c.page.waitForTimeout(60);
+  }
+}
+
+class PendingTwin extends Error {}
+/** Z2's board camera (data-zoom, wheel / pinch / touch-toolbar zoom): claude/w40k-z2-ork-stratagems 25b2fb64d, in cp17. */
+const NEEDS_ZOOM = { what: "Z2's board zoom (claude/w40k-z2-ork-stratagems 25b2fb64d, cp17)", probe: async (c: Ctx): Promise<boolean> => (await c.page.locator('[data-zoom]').count()) > 0 };
 
 const TWINS: TwinDef[] = [
   {
@@ -509,6 +548,88 @@ const TWINS: TwinDef[] = [
       await c.shot('03_formations_confirmed');
     },
   },
+  {
+    // scroll_wheel_zoom (steps 1-16)
+    id: 'twin_scroll_wheel_zoom',
+    devices: ['desktop'],
+    requires: NEEDS_ZOOM,
+    async run(c) {
+      await c.handoff(Number((await c.state()).meta.active_player));
+      await c.page.waitForSelector('[data-zoom] svg', { timeout: 15000 });
+      const z0 = await camera.zoom(c);
+      const cur = await camera.toClient(c, 880, 1200);
+      await c.page.mouse.move(cur.x, cur.y);
+      const w0 = await camera.toBoard(c, cur.x, cur.y);
+      c.check(dist(w0, { x: 880, y: 1200 }) <= 5, `the cursor is on board point (880, 1200): ${JSON.stringify(w0)}`);
+      await c.shot('01_before_wheel');
+      await wheel(c, 'up', 6);
+      const z1 = await camera.zoom(c);
+      const w1 = await camera.toBoard(c, cur.x, cur.y);
+      c.check(z1 - z0 >= 0.02, `6 notches up zoom in: ${z0} -> ${z1}`);
+      c.check(dist(w1, w0) <= 1, `the same board point stays under the cursor (drift ${dist(w1, w0).toFixed(2)} px)`);
+      await c.shot('02_after_wheel_up');
+      await wheel(c, 'down', 6);
+      const z2 = await camera.zoom(c);
+      const w2 = await camera.toBoard(c, cur.x, cur.y);
+      c.check(Math.abs(z2 - z0) <= 0.02, `6 notches down return to the starting zoom: ${z2} (start ${z0})`);
+      c.check(dist(w2, w0) <= 1, `still anchored (drift ${dist(w2, w0).toFixed(2)} px)`);
+      await c.shot('03_after_wheel_down');
+    },
+  },
+  {
+    // cursor_focused_zoom (steps 1-26)
+    id: 'twin_cursor_focused_zoom',
+    devices: ['desktop'],
+    requires: NEEDS_ZOOM,
+    gap: "no keyboard zoom on the desktop board: ui-kit hotkeys.ts documents '=' Zoom In / '-' Zoom Out (Godot KEY_EQUAL -> zoom_in, anchored on the cursor), the board has no key handler for them (zoom is wheel / pinch / touch-toolbar only) -> Z2 (board)",
+    async run(c) {
+      await c.handoff(Number((await c.state()).meta.active_player));
+      await c.page.waitForSelector('[data-zoom] svg', { timeout: 15000 });
+      const z0 = await camera.zoom(c);
+      const cur = await camera.toClient(c, 880, 1200);
+      await c.page.mouse.move(cur.x, cur.y);
+      const w0 = await camera.toBoard(c, cur.x, cur.y);
+      await c.shot('01_before_zoom');
+      for (let i = 0; i < 15; i++) await c.page.keyboard.press('Equal');
+      await c.page.waitForTimeout(200);
+      const z1 = await camera.zoom(c);
+      const w1 = await camera.toBoard(c, cur.x, cur.y);
+      c.check(z1 - z0 >= 0.02, `15 presses of '+' (Equal) zoom in: ${z0} -> ${z1}`);
+      c.check(dist(w1, w0) <= 1, `the board point under the cursor stays put (drift ${dist(w1, w0).toFixed(2)} px)`);
+      await c.shot('02_after_zoom');
+    },
+  },
+  {
+    // wheel_zoom_ui_scoped (steps 1-31)
+    id: 'twin_wheel_zoom_ui_scoped',
+    devices: ['desktop'],
+    requires: NEEDS_ZOOM,
+    async run(c) {
+      await c.handoff(Number((await c.state()).meta.active_player));
+      await c.page.waitForSelector('[data-zoom] svg', { timeout: 15000 });
+      const fit = await camera.zoom(c);
+      const over = async (what: string, loc: Page): Promise<void> => {
+        const b = await loc.boundingBox();
+        if (!b) { c.check(false, `${what} is on screen`); return; }
+        await c.page.mouse.move(b.x + b.width / 2, b.y + Math.min(b.height / 2, 20));
+        await wheel(c, 'up', 3);
+        c.check(Math.abs((await camera.zoom(c)) - fit) <= 0.0001, `3 wheel notches over ${what} do not zoom the board (${await camera.zoom(c)})`);
+      };
+      await over('the End Phase button', c.page.locator('.uk-phase-bar button:visible').last());
+      await c.tab('log');
+      await over('the Game Log', c.page.locator('[data-uk-tabpane="log"]').first());
+      await over('the right side panel', c.page.locator('.uk-hud-side').first());
+      await c.shot('01_no_zoom_over_ui');
+      const cur = await camera.toClient(c, 880, 1200);
+      await c.page.mouse.move(cur.x, cur.y);
+      await wheel(c, 'up', 4);
+      const z = await camera.zoom(c);
+      c.check(z - fit >= 0.02, `over the bare board the wheel still zooms in: ${fit} -> ${z}`);
+      await c.shot('02_board_wheel_zooms');
+      await wheel(c, 'down', 4);
+      c.check(Math.abs((await camera.zoom(c)) - fit) <= 0.02, `4 notches down return to the fit view (${await camera.zoom(c)})`);
+    },
+  },
 ];
 
 const only = arg('only', '');
@@ -523,7 +644,7 @@ const report: Dict[] = [];
 let failed = 0;
 try {
   for (const t of TWINS.filter((x) => only === '' || x.id === only)) {
-    for (const dev of devices) {
+    for (const dev of devices.filter((d) => !t.devices || t.devices.includes(d))) {
       const dir = join(out, dev, t.id);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
@@ -564,23 +685,26 @@ try {
         },
       };
       let error = '';
+      let pendingWhat = '';
       try {
         await page.goto(t.fromMenu ? server.url : `${server.url}?scenario=${encodeURIComponent(t.id)}`);
         if (!t.fromMenu) await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
         const boot = await page.locator('#boot-error').textContent().catch(() => null);
         if (boot) throw new Error(`boot: ${boot}`);
+        if (t.requires && !(await t.requires.probe(c))) throw new PendingTwin(t.requires.what);
         await t.run(c);
         const engineErrors = await page.evaluate(() => ((window as any).__game.errors?.() ?? []).map((e: any) => e.text));
         c.check(engineErrors.length === 0 && errors.length === 0, `no engine error line / page error (${[...engineErrors, ...errors].join(' | ') || 'none'})`);
       } catch (e) {
+        if (e instanceof PendingTwin) pendingWhat = e.message;
         error = (e as Error).message;
         await page.screenshot({ path: join(dir, 'zz-error.png') }).catch(() => undefined);
       }
       const ok = error === '' && checks.every((x) => x.ok);
       // a twin of missing UI: its failing checks are the gap (reported, not a failure); a pass means the gap closed
-      const status = ok ? 'pass' : t.gap ? 'gap' : 'fail';
+      const status = pendingWhat !== '' ? 'pending' : ok ? 'pass' : t.gap ? 'gap' : 'fail';
       if (status === 'fail') failed++;
-      process.stdout.write(`${status.toUpperCase()} ${t.id} [${dev}]${status === 'gap' ? ` — missing UI: ${t.gap}` : ''}${error ? ` — ${error}` : ''}${ok && t.gap ? ' (the gap marker can go)' : ''}\n`);
+      process.stdout.write(`${status.toUpperCase()} ${t.id} [${dev}]${status === 'pending' ? ` — needs ${pendingWhat}` : ''}${status === 'gap' ? ` — missing UI: ${t.gap}` : ''}${error && status !== 'pending' ? ` — ${error}` : ''}${ok && t.gap ? ' (the gap marker can go)' : ''}\n`);
       report.push({ twin: t.id, device: dev, status, gap: t.gap ?? null, error, checks, screenshots: shots });
       await bctx.close();
     }
@@ -591,5 +715,5 @@ try {
 }
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
-process.stdout.write(`${report.filter((r) => r.status === 'pass').length} pass, ${report.filter((r) => r.status === 'gap').length} gap (missing UI), ${failed} fail of ${report.length} twin runs; screenshots + report.json in ${out}\n`);
+process.stdout.write(`${report.filter((r) => r.status === 'pass').length} pass, ${report.filter((r) => r.status === 'gap').length} gap (missing UI), ${report.filter((r) => r.status === 'pending').length} pending (needs another branch), ${failed} fail of ${report.length} twin runs; screenshots + report.json in ${out}\n`);
 process.exit(failed === 0 ? 0 : 1);

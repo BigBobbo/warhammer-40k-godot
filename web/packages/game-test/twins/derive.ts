@@ -312,7 +312,13 @@ const objectiveLabels: Twin = {
   },
 };
 
-const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry, handoff, discardHeight, formationsHeight, controlsWheel, objectiveLabels];
+const zoomTwin = (id: string, godot: string, description: string): Twin => ({ id, godot, setupStep: null, fixture: 'audit_baseline_postdeploy', phase: null, description, derive: () => ({ writes: [], check: '' }) });
+const zoomTwins: Twin[] = [
+  zoomTwin('twin_scroll_wheel_zoom', 'scroll_wheel_zoom', 'Twin of scroll_wheel_zoom in the web game app: with the board fitted and the cursor on board point (880, 1200), 6 wheel notches up zoom in and keep that board point under the cursor (drift <= 1 board px); 6 notches down return to the starting zoom, still anchored.'),
+  zoomTwin('twin_cursor_focused_zoom', 'cursor_focused_zoom', "Twin of cursor_focused_zoom in the web game app: the keyboard '+' (KEY_EQUAL -> zoom_in, pressed 15 times) zooms in anchored on the mouse cursor (the board point under it stays put, drift <= 1 board px)."),
+  zoomTwin('twin_wheel_zoom_ui_scoped', 'wheel_zoom_ui_scoped', 'Twin of wheel_zoom_ui_scoped in the web game app: wheel notches over UI (a HUD button, the Game Log, the right side panel) do not zoom the board; over the bare board they do (4 up zoom in, 4 down back to the fit view).'),
+];
+const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry, handoff, discardHeight, formationsHeight, controlsWheel, objectiveLabels, ...zoomTwins];
 
 mkdirSync(OUT, { recursive: true });
 for (const t of TWINS) {

@@ -1,0 +1,11 @@
+{
+  "id": "twin_scroll_wheel_zoom",
+  "twin_of": "40k/tests/scenarios/sp/scroll_wheel_zoom.json",
+  "description": "Twin of scroll_wheel_zoom in the web game app: with the board fitted and the cursor on board point (880, 1200), 6 wheel notches up zoom in and keep that board point under the cursor (drift <= 1 board px); 6 notches down return to the starting zoom, still anchored.",
+  "fixture": "audit_baseline_postdeploy",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}
