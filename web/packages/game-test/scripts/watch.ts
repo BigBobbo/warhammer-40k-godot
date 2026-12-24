@@ -299,7 +299,9 @@ try {
       step(`vs AI dropdown: "${af.speedText}", "${af.text}"`);
       if (af.speedText !== 'AI: Fast' || af.status === 'step_waiting') bad.push(`vs AI dropdown Fast: ${JSON.stringify(af)}`);
       await shot('vs_ai_fast');
-      const v = await d.verify({ sinceMarker: marker });
+      // the New game form asks the relay for cloud armies (/api/armies, /api/game-player-id); the test host serves no
+      // relay, so those two answer 502 — the menu's, not the game's (verify counts console errors from page load)
+      const v = await d.verify({ sinceMarker: marker, allowErrors: [/^console\.error: Failed to load resource: the server responded with a status of 502 \(Bad Gateway\)$/] });
       r.verify = v.verdict;
       if (v.verdict !== 'PASS') bad.push(`verify: ${v.checks.filter((x) => !x.ok).map((x) => `${x.name}: ${x.detail}`).join(' | ')}`);
     } catch (e) {
