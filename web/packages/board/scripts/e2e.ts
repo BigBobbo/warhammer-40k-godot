@@ -1565,6 +1565,150 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     } else check(false, 'END_SHOOTING never offered after the confirm');
   }
 
+  // parity #8: objective labels, control-change flash, mission badges (Godot ObjectiveVisual.gd:180-211, 269-297, 323-383,
+  // 385-461; Main._setup_objectives :5444-5466). Every objective carries its id and control state; a real drag puts
+  // Trajann (M8, 6.8" off) on HOME 2 and End Movement's control check hands it to P1: the label turns to P1's army in
+  // its border colour and the control circle flashes (red: P1 took it, as seen from the AI's side). TEST SETUP for the
+  // badges only (not under test): an active A Tempting Target card and P2's HERE BE LOOT pick are written into the
+  // state the way SecondaryMissionManager / FactionAbilityManager store them, then the board re-renders.
+  {
+    const OBJ = 'obj_home_2';
+    const U = 'U_TRAJANN_A';
+    await page.goto(`${url}?save=cus11e_c5_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
+    const labels = (): Promise<any> => page.evaluate((o: string) => { const all = [...document.querySelectorAll('#board svg g.objective-labels')]; const g = document.querySelector(`#board svg g.objective-labels[data-objective="${o}"]`); const t = g?.querySelector('text.objective-control'); return { n: all.length, objs: document.querySelectorAll('#board svg circle.objective').length, text: g?.getAttribute('data-control-text'), fill: t?.getAttribute('fill'), id: g?.querySelector('text.objective-id')?.textContent, underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, ctl: (window as any).__board.session.state.mission_manager?.objective_control_state?.[o] ?? 0, faction: (window as any).__board.session.state.factions?.['1']?.name }; }, OBJ);
+    const l0 = await labels();
+    check(l0.n === l0.objs && l0.n > 0, `parity #8: every objective is labelled (${l0.n}/${l0.objs})`);
+    check(l0.id === 'HOME 2' && l0.underUnits, `parity #8: ${OBJ} shows its id "HOME 2" under the tokens (${l0.id})`);
+    check(l0.ctl === 0 && (l0.text === 'Uncontrolled' || l0.text === 'CONTESTED'), `parity #8: before the move ${OBJ} reads "${l0.text}"`);
+    // the drag: straight at the marker, far enough to end within 3" + 20 mm of it
+    const step = await page.evaluate(([u, o]: [string, string]) => { const st = (window as any).__board.session.state; const m = st.units[u].models.find((q: any) => q.alive !== false); const ob = st.board.objectives.find((q: any) => q.id === o); const dx = ob.position.x - m.position.x; const dy = ob.position.y - m.position.y; const d = Math.hypot(dx, dy); const k = (d - 1.5 * 40) / d; return [Math.round(dx * k), Math.round(dy * k)]; }, [U, OBJ] as [string, string]);
+    const a = await screenOf(U);
+    const b = await screenOf(U, step[0], step[1]);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 12 });
+    await page.mouse.up();
+    if (await has('#panel button[data-action-type="CONFIRM_UNIT_MOVE"]')) await page.locator('#panel button[data-action-type="CONFIRM_UNIT_MOVE"]').first().click();
+    const moved = await page.evaluate((u: string) => { const h = (window as any).__board.session.history; return h.some((x: any) => x.action.type === 'CONFIRM_UNIT_MOVE' && (x.action.actor_unit_id === u || x.action.unit_id === u)); }, U);
+    check(moved, `parity #8: ${U} dragged onto ${OBJ} and the move confirmed`);
+    await page.locator('#panel button[data-action-type="END_MOVEMENT"]').first().click();
+    await page.waitForSelector(`#board svg g.objective-flashes g.objective-flash[data-objective="${OBJ}"]`, { timeout: 5000 }).catch(() => {});
+    const fl = await page.evaluate((o: string) => { const f = document.querySelector(`#board svg g.objective-flash[data-objective="${o}"]`); return { on: !!f, color: f?.getAttribute('data-color'), from: f?.getAttribute('data-old-controller'), to: f?.getAttribute('data-new-controller'), underUnits: !!f && (f.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, data: document.querySelector('#board')!.getAttribute('data-objective-flash') }; }, OBJ);
+    await page.screenshot({ path: join(out, `board-parity-8-objective-flash${SFX}.png`), fullPage: true });
+    const l1 = await labels();
+    check(l1.ctl === 1 && l1.text === l1.faction, `parity #8: End Movement gives ${OBJ} to P1: the label reads "${l1.text}" (${l1.faction})`);
+    check(l1.fill === 'rgb(217,170,36)', `parity #8: in the Custodes border colour, font_color * modulate (${l1.fill})`);
+    check(fl.on && fl.from === '0' && fl.to === '1' && fl.color === 'rgb(255,38,13)' && fl.underUnits, `parity #8: the control circle flashes (0 -> 1, ${fl.color}, ${fl.data})`);
+    await new Promise((r) => setTimeout(r, 1300));
+    check((await page.locator('#board svg g.objective-flashes').count()) === 0, 'parity #8: the flash is gone after 1 s (0.8 s pulses + 0.2 s fade)');
+    // badges (test setup: the state as the managers write it), on NML 1: room below it on the board
+    const BOBJ = 'obj_nml_1';
+    await page.evaluate((o: string) => { const { ui } = (window as any).__board; const st = ui.session.state; st.secondary_missions = st.secondary_missions ?? {}; st.secondary_missions.player_state = st.secondary_missions.player_state ?? {}; const ps = st.secondary_missions.player_state; ps['2'] = { ...(ps['2'] ?? {}), active: [...(ps['2']?.active ?? []), { id: 'a_tempting_target', mission_data: { tempting_target_id: o } }] }; st.board.loot_objective = { '1': '', '2': o }; ui.render(); }, BOBJ);
+    const badges = await page.evaluate((o: string) => { const g = document.querySelector(`#board svg g.objective-labels[data-objective="${o}"]`); return { tt: g?.querySelector('text.objective-tempting')?.textContent, loot: g?.querySelector('text.objective-loot')?.textContent, ttFill: g?.querySelector('text.objective-tempting')?.getAttribute('fill'), lootFill: g?.querySelector('text.objective-loot')?.getAttribute('fill') }; }, BOBJ);
+    check(badges.tt === 'TEMPTING TARGET (P2)' && badges.ttFill === 'rgb(255,153,26)', `parity #8: Tempting Target badge (${badges.tt}, ${badges.ttFill})`);
+    check(badges.loot === 'LOOT OBJECTIVE (P2)' && badges.lootFill === 'rgb(0,255,51)', `parity #8: LOOT OBJECTIVE badge (${badges.loot}, ${badges.lootFill})`);
+    const clip = await page.evaluate((o: string) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ob = (window as any).__board.session.state.board.objectives.find((q: any) => q.id === o); const m = svg.getScreenCTM()!; const c = new DOMPoint(ob.position.x, ob.position.y).matrixTransform(m); const r = 240 * m.a; return { x: Math.max(0, c.x - r), y: Math.max(0, c.y + window.scrollY - r), width: 2 * r, height: 2 * r }; }, BOBJ);
+    await page.screenshot({ path: join(out, `board-parity-8-objective-badges${SFX}.png`), fullPage: true, clip });
+  }
+
+  // parity #9: name plate [alive/total], special-weapon dashes, model-type ring (Godot TokenVisual.gd:1724-1802,
+  // 1526-1558, 1601-1693). On load: one plate per unit under its first alive model, the Lootas' Kustom Mega-blastas
+  // and Spanner carry the four amber dashes, and the mixed-profile Ork mobs their model-type rings. A real END_SCORING
+  // click raises the 03.03 coherency choice; one removal (ui.run: the board's removal prompt is Y3's) drops a model,
+  // and its unit's plate counts one fewer.
+  {
+    await page.goto(`${url}?save=asym_orks_vs_custodes_postdeploy&phase=11&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const tk = (): Promise<any> => page.evaluate(() => { const st = (window as any).__board.session.state; const plates = [...document.querySelectorAll('#board svg g.name-plate')]; const onBoard = Object.entries<any>(st.units).filter(([, u]) => !u.embarked_in && Number(u.status ?? 2) >= 2 && u.models.some((m: any) => m.alive !== false && m.position)).length; const byUnit: any = {}; for (const g of plates) byUnit[g.getAttribute('data-unit')!] = { model: g.getAttribute('data-model'), alive: Number(g.getAttribute('data-alive')), total: Number(g.getAttribute('data-total')), text: g.querySelector('text:last-of-type')?.textContent, fill: g.querySelector('text:last-of-type')?.getAttribute('fill') }; return { plates: plates.length, onBoard, byUnit, dashes: [...document.querySelectorAll('#board svg g.model[data-special-weapon="true"]')].map((g) => `${g.getAttribute('data-unit')}/${g.getAttribute('data-model')}`).sort(), rings: [...document.querySelectorAll('#board svg g.model[data-type-ring]')].map((g) => g.getAttribute('data-unit')), amber: document.querySelector('#board svg g.special-weapon path:last-child')?.getAttribute('stroke') }; });
+    const t0 = await tk();
+    check(t0.plates === t0.onBoard && t0.plates > 0, `parity #9: one name plate per unit on the board (${t0.plates}/${t0.onBoard})`);
+    const lp = t0.byUnit.U_LOOTAS_A;
+    check(!!lp && lp.model === 'm1' && /\[11\/11\]$/.test(lp.text) && lp.fill === 'rgb(153,179,77)', `parity #9: the Lootas plate "${lp?.text}" under m1 in the Ork accent colour (${lp?.fill})`);
+    check(JSON.stringify(t0.dashes.filter((k: string) => k.startsWith('U_LOOTAS_A/'))) === JSON.stringify(['U_LOOTAS_A/m10', 'U_LOOTAS_A/m11', 'U_LOOTAS_A/m9']) && t0.amber === 'rgb(255,184,31)', `parity #9: amber dashes on the Lootas' special weapons (${t0.dashes.join(' ')})`);
+    check(['U_LOOTAS_A', 'U_BOYZ_F', 'U_MEGANOBZ_L'].every((u) => t0.rings.includes(u)) && !t0.rings.some((u: string) => !/^U_(LOOTAS|BOYZ|MEGANOBZ)/.test(u)), `parity #9: model-type rings on the mixed-profile mobs only (${[...new Set(t0.rings)].join(', ')})`);
+    const shot = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ms = (window as any).__board.session.state.units.U_LOOTAS_A.models as any[]; const ctm = svg.getScreenCTM()!; const pts = ms.map((m) => new DOMPoint(m.position.x, m.position.y).matrixTransform(ctm)); const pad = 90 * ctm.a; const x0 = Math.min(...pts.map((p) => p.x)) - pad; const x1 = Math.max(...pts.map((p) => p.x)) + pad; const y0 = Math.min(...pts.map((p) => p.y)) - pad; const y1 = Math.max(...pts.map((p) => p.y)) + pad; const b = svg.getBoundingClientRect(); const L = Math.max(b.left, x0); const T = Math.max(b.top, y0); return { x: L, y: T + window.scrollY, width: Math.min(b.right, x1) - L, height: Math.min(b.bottom, y1) - T }; });
+    await page.screenshot({ path: join(out, `board-parity-9-token-markers${SFX}.png`), fullPage: true, clip: shot });
+    await page.locator('#panel button[data-action-type="END_SCORING"]').click();
+    await page.waitForSelector('#board svg g.coherency-warnings', { timeout: 10000 }).catch(() => {});
+    const removed = await page.evaluate(() => { const { ui } = (window as any).__board; const e = ui.session.state.phase_state.scoring._coherency_removal_pending[0]; ui.run({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: e.unit_id, model_id: e.offenders[0] }); return { unit: e.unit_id, model: e.offenders[0] }; });
+    const t1 = await tk();
+    const b0 = t0.byUnit[removed.unit];
+    const b1 = t1.byUnit[removed.unit];
+    check(!!b0 && !!b1 && b1.alive === b0.alive - 1 && b1.total === b0.total && b1.text.endsWith(`[${b0.alive - 1}/${b0.total}]`), `parity #9: a model removed from ${removed.unit}: its plate counts ${b0?.alive}/${b0?.total} -> ${b1?.alive}/${b1?.total}`);
+    check(removed.model !== b0.model || b1.model !== b0.model, `parity #9: the plate stays on (or moves to) the first model with wounds (${b0?.model} -> ${b1?.model}, removed ${removed.model})`);
+    await page.screenshot({ path: join(out, `board-parity-9-plate-after-removal${SFX}.png`), fullPage: true });
+  }
+
+  // parity #10: AI turn visuals (Godot Main._on_ai_action_taken T7-52 :970-977 + AIUnitHighlight.gd, ShootingController.
+  // _on_ai_shooting_visual T7-38 :2855-2899 + ShootingLineVisual.gd, Main._tween_token_to T-049 :15108-15120). The Orks
+  // (seat 1) are the AI (&ai=1, the seat list the game app's vs AI sets); the AI's real decisions are carried out with
+  // Suggest (K) + ✔ Accept. In Movement its unit gets the pulsing blue rings and its tokens slide; in Shooting its SHOOT
+  // turns them red and, once the Custodes player has taken the saves (a real click), draws the red targeting line and
+  // the result float (Godot emits ai_shooting_visual when the AI shot resolves, after the saves).
+  {
+    const AI = 1;
+    const look = (): Promise<any> => page.evaluate(() => { const b = document.querySelector('#board')!; const h = (window as any).__board.session.history; const hl = document.querySelector('#board svg g.ai-highlight'); const shot = document.querySelector('#board svg g.ai-shots g.ai-shot line.core'); return { types: h.map((x: any) => x.recorded?.type ?? x.action.type), hl: b.getAttribute('data-ai-highlight'), hlColor: hl?.getAttribute('data-color'), rings: hl ? hl.querySelectorAll('g.ai-highlight-ring').length : 0, underUnits: !!hl && (hl.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0, slides: Number(b.getAttribute('data-slides') ?? 0), slid: Number(b.getAttribute('data-slid') ?? 0), wraps: document.querySelectorAll('#board svg g.token-slide').length, shots: b.getAttribute('data-ai-shots'), shotStroke: shot?.getAttribute('stroke'), summary: document.querySelector('#board svg g.ai-shot-summary')?.getAttribute('data-text'), weapons: document.querySelector('#board svg g.ai-shot')?.getAttribute('data-weapons') }; });
+    const accept = async (until: (s: any) => boolean, max = 10): Promise<any> => {
+      let st: any = null;
+      for (let i = 0; i < max; i++) {
+        // the human seat's own windows are declined (setup, not under test)
+        await page.evaluate((ai: number) => { const { ui, F } = (window as any).__board; for (let k = 0; k < 6; k++) { const w = F.pendingWindow(ui.session.state); if (!w || Number(w.player) === ai) return; ui.run(F.declineWindowAction(w)); } }, AI);
+        // the human's saves against the AI's shot: a real click
+        for (let k = 0; k < 4 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"], #panel button[data-action-type="APPLY_SAVES"]')); k++) await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"], #panel button[data-action-type="APPLY_SAVES"]').first().click();
+        st = await look();
+        if (until(st)) return st;
+        await page.locator('#ai-suggest').click();
+        await page.waitForFunction(() => { const b = document.querySelector('#ai-accept') as HTMLButtonElement | null; return !!b && !b.disabled; }, undefined, { timeout: 30000 }).catch(() => {});
+        if (!(await has('#ai-accept:not([disabled])'))) continue;
+        await page.locator('#ai-accept').click();
+        await page.waitForFunction(() => !/thinking|carrying/i.test(document.querySelector('#ai-accept-status')?.textContent ?? ''), undefined, { timeout: 30000 }).catch(() => {});
+        st = await look();
+        if (until(st)) return st;
+      }
+      return st;
+    };
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0&ai=${AI}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const mv = await accept((x) => x.slides > 0 && !!x.hl);
+    await page.screenshot({ path: join(out, `board-parity-10-ai-move${SFX}.png`), fullPage: true });
+    check(!!mv && mv.hlColor === 'rgb(51,128,255)' && mv.rings > 0 && mv.underUnits, `parity #10: the AI's moving unit pulses blue under its tokens (${mv?.hl}, ${mv?.rings} rings; ${mv?.types?.slice(-3).join(',')})`);
+    check(!!mv && mv.slides > 0 && mv.wraps === mv.slides, `parity #10: the AI's models slide to their new places (${mv?.slides} tokens)`);
+    await page.goto(`${url}?save=ork11e_orks_active&phase=8&seed=1&auto=0&ai=${AI}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const sh = await accept((x) => !!x.shots, 14);
+    await page.screenshot({ path: join(out, `board-parity-10-ai-shot${SFX}.png`), fullPage: true });
+    check(!!sh && !!sh.shots && sh.shotStroke === 'rgb(255,38,26)' && !!sh.weapons, `parity #10: the AI's shot draws the red targeting line (${sh?.shots}: ${sh?.weapons}; ${sh?.types?.slice(-3).join(',')})`);
+    check(!!sh && /^\d+ hits, \d+ wounds/.test(sh.summary ?? ''), `parity #10: the result float over the target ("${sh?.summary}")`);
+    await new Promise((r) => setTimeout(r, 3300));
+    check((await page.locator('#board svg g.ai-shots').count()) === 0, 'parity #10: the line and float are gone after 3.2 s (0.25 + 0.35 + 1.5 hold + 0.8 fade; the float 2.5 s)');
+  }
+
+  // parity #11 (row 53): the Strategic Reserves set-up band (Godot StrategicReservesZoneVisual.gd, Main.
+  // _is_strategic_reserves_placement :3610-3626). R2 P2 Movement: picking the Deffkoptas in the reserves tray and their
+  // Strategic Reserves rules (real clicks) shows the 6"-from-edge band (inset by the base radius) with P1's deployment
+  // zone carved out in red before round 3; choosing Deep Strike rules instead shows no band.
+  {
+    const RU = 'U_DEFFKOPTAS_B';
+    await page.goto(`${url}?live=reserves`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    check(!(await has('#board svg g.reserves-band')), 'parity #11: no reserves band before a unit is picked');
+    await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+    const ds = await has('#reinforce #place-strategic-reserves');
+    await page.locator(ds ? '#reinforce #place-strategic-reserves' : '#reinforce #place-reserve').click();
+    const band = await page.evaluate(() => { const g = document.querySelector('#board svg g.reserves-band'); const st = (window as any).__board.session.state; return { on: !!g, banned: Number(g?.getAttribute('data-banned') ?? -1), round: st.meta.battle_round, labels: [...(g?.querySelectorAll('g.band-label text') ?? [])].map((t) => t.textContent), dash: g?.querySelector('path.band-line')?.getAttribute('stroke-dasharray'), green: g?.querySelector('path.band-line')?.getAttribute('stroke'), underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 }; });
+    check(band.on && band.underUnits && band.green === 'rgb(77,255,115)' && band.dash === '12 8', `parity #11: Strategic Reserves rules show the green 6" band under the tokens (${band.green}, dashes ${band.dash})`);
+    check(band.round < 3 && band.banned > 0 && band.labels.includes("Opponent's DZ — barred until battle round 3") && band.labels.includes('Reserves: wholly within 6" of edge'), `parity #11: round ${band.round}: P1's deployment zone is carved out in red (${band.banned} slice(s); ${band.labels.join(' / ')})`);
+    await page.screenshot({ path: join(out, `board-parity-11-reserves-band${SFX}.png`), fullPage: true });
+    if (ds) {
+      await page.locator('#reinforce button[data-ui="cancel-place"]').click();
+      await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+      await page.locator('#reinforce #place-deep-strike').click();
+      check(!(await has('#board svg g.reserves-band')), 'parity #11: Deep Strike rules: no band (only the exclusion bubbles)');
+    }
+  }
+
   // 03.03 Regaining Coherency (Godot CoherencyWarningVisual via ScoringController._spawn_coherency_markers): END_SCORING
   // with the Ork blobs out of their 9" envelope raises the removal choice, and every pending offender flashes red on the
   // board, ringed by its dashed 2" reach; each unit's most isolated model carries the OUT OF COHERENCY label. A removal
@@ -1656,6 +1800,27 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const can = await page.evaluate(() => { const sh = document.querySelector('#board svg g.unit.can-act:not(.selected) .model > :first-child'); return sh ? `${getComputedStyle(sh).stroke} ${getComputedStyle(sh).strokeWidth}` : 'none'; });
     check(can === 'rgb(255, 255, 255) 4px' || can === 'none', `state outlines: units that can act are outlined white (${can})`);
     await page.screenshot({ path: join(out, `board-p7-battle-shock${SFX}.png`), fullPage: true });
+  }
+
+  // parity #13 (cosmetic) on the same save, as loaded (its legacy layout keeps its walls): #33 TerrainVisual's wall
+  // lines (TerrainVisual.gd:247-268), #4 the T15 silhouettes, #29 the grass surface (BoardUI's default)
+  {
+    const w = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const want = (st.board?.terrain_features ?? []).flatMap((t: any) => (t.walls ?? []).map((x: any) => String(x.type ?? 'solid')));
+      const lines = [...document.querySelectorAll('#board svg g.terrain g.walls line.wall')];
+      const styles = [...new Set(lines.map((l) => { const c = getComputedStyle(l); return `${l.getAttribute('data-wall')}:${c.stroke}/${c.strokeOpacity}/${c.strokeWidth}`; }))].sort();
+      const live = document.querySelectorAll('#board svg g.model:not(.dead)').length;
+      const glyphs = document.querySelectorAll('#board svg g.model:not(.dead) use.silhouette').length;
+      const grass = document.querySelector('#board svg rect.battlefield')?.getAttribute('data-surface') ?? '';
+      (lines[0] as Element | undefined)?.scrollIntoView({ block: 'center', inline: 'center' });
+      return { want, got: lines.map((l) => l.getAttribute('data-wall')), styles, live, glyphs, grass };
+    });
+    const WANT: { [k: string]: string } = { solid: 'rgb(64, 64, 56)/1/6px', window: 'rgb(102, 128, 153)/0.8/4px', door: 'rgb(115, 89, 51)/0.9/5px' };
+    check(w.want.length > 0 && JSON.stringify(w.got) === JSON.stringify(w.want), `parity #33: every terrain wall of the save is drawn (${w.got.length}/${w.want.length}: ${[...new Set(w.got)].join(', ')})`);
+    check(w.styles.length > 0 && w.styles.every((x: string) => WANT[x.split(':')[0]] === x.split(':')[1]), `parity #33: TerrainVisual's wall colours and widths (${w.styles.join(' | ')})`);
+    check(w.live > 0 && w.glyphs === w.live && w.grass === 'grass', `parity #4 / #29: ${w.glyphs}/${w.live} tokens carry their silhouette, on the grass (${w.grass})`);
+    await page.screenshot({ path: join(out, `board-p13-walls${SFX}.png`) });
   }
 
   // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
@@ -1752,14 +1917,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     // the shot resolves in stages: the dock's "resolve the rest" button (real clicks), windows declined, until a model is hurt
     const hurtNow = (): Promise<number> => page.evaluate(() => { let n = 0; for (const x of Object.values((window as any).__board.session.state.units) as any) for (const m of x.models ?? []) if (m.alive === false || Number(m.current_wounds ?? m.wounds ?? 1) < Number(m.wounds ?? 1)) n++; return n; });
     const start = await hurtNow();
+    let savesClicked = 0;
     for (let i = 0; i < 25 && (await hurtNow()) === start; i++) {
       if (await has('#shoot-stage-fast:not([disabled])')) { await page.locator('#shoot-stage-fast').click(); continue; }
       if (await has('#shoot-stage-continue:not([disabled])')) { await page.locator('#shoot-stage-continue').click(); continue; }
       if (await has('#panel button[data-action-type="APPLY_SAVES"]')) { await page.locator('#panel button[data-action-type="APPLY_SAVES"]').first().click(); continue; }
+      // the defender's saves panel answers APPLY_SAVES with its "Roll saves" button (ALLOCATE_SAVES)
+      if (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')) { await page.locator('#panel button[data-action-type="ALLOCATE_SAVES"]').first().click(); savesClicked++; continue; }
       const stepped = await page.evaluate(() => { const { ui, F } = (window as any).__board; const w = F.pendingWindow(ui.session.state); if (w) { ui.run(F.declineWindowAction(w)); return 'decline'; } if (ui.available().actions.some((a: any) => a.type === 'APPLY_SAVES')) { ui.run({ type: 'ALLOCATE_SAVES', payload: {} }); return 'ALLOCATE_SAVES'; } return ''; });
       if (!stepped) break;
     }
-    check(played.length > 0 && (await hurtNow()) !== start, `damage: played ${played.join(' → ')} and resolved it through the board`);
+    check(played.length > 0 && (await hurtNow()) !== start, `damage: played ${played.join(' → ')} and resolved it through the board (saves rolled by ${savesClicked} click(s) on the saves panel's button)`);
     await page.waitForSelector('#board svg g.damage-feedback', { timeout: 5000 }).catch(() => {});
     const fx = await page.evaluate((prev: any) => {
       const st = (window as any).__board.session.state;
@@ -4179,6 +4347,14 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `Split: ORK11E_SPLIT_UNIT — ${after.na} (5) + ${after.nb} (5); back to the unit list`);
     await page.locator(`#offboard-units button[data-unit="${K}"]`).click();
     check((await page.locator('#split-unit').count()) === 0 && (await page.locator('#place').count()) === 1, 'a split half deploys normally (no second offer)');
+    // parity #11 (row 51): the Kommandos have Infiltrators — placing them shows the line they may not cross (Godot
+    // DeploymentController._show_infiltrator_exclusion :3394-3407, InfiltratorExclusionVisual.gd): P1's deployment zone
+    // grown by 8" (11e), square joins, the table-edge sides left out, labelled "9\" exclusion" (GODOT DEFECT Z3-5).
+    await page.locator('#place').click();
+    const il = await page.evaluate(() => { const g = document.querySelector('#board svg g.infiltrator-line'); return { on: !!g, edges: Number(g?.getAttribute('data-edges') ?? 0), label: g?.querySelector('g.infiltrator-label text')?.textContent, stroke: g?.querySelector('line.dash')?.getAttribute('stroke'), underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 }; });
+    check(il.on && il.edges > 0 && il.label === '9" exclusion' && il.stroke === 'rgb(230,51,51)' && il.underUnits, `parity #11: placing Infiltrators draws the enemy-zone exclusion line (${il.edges} edges, "${il.label}")`);
+    await page.screenshot({ path: join(out, `board-parity-11-infiltrator-line${SFX}.png`), fullPage: true });
+    await page.locator('#deploy button[data-ui="cancel-place"]').click();
   }
 
   // ================= Phase 5.4: game setup + save / load =================

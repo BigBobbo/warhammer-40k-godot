@@ -44,17 +44,24 @@ import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
+import { aiChargeMoveActions, compactChargeMoveActions } from './charge-fallback.ts';
+import { damageFeedbackSvg, damageFx, fxSnapshot, liveFx } from './damage-feedback.ts';
+import type { DamageFx, FxSnapshot } from './damage-feedback.ts';
 import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, shootingAidsUnderSvg, shotEffectSvg, shotLines } from './shooting-aids.ts';
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
 import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import type { ChargeArrowEffect } from './charge-aids.ts';
+import { specialWeaponModels } from './token-markers.ts';
+import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
+import { infiltratorExclusion, infiltratorLineSvg } from './infiltrator-line.ts';
+import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
+import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
+import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
+import type { ObjectiveFlash } from './objective-markers.ts';
 import { auraRings, auraRingsSvg, boardRectPx, coverIcons, coverIconsSvg, gridSvg, losProbe, losProbeSvg, threatRings, threatSvg, threatViewer } from './toggles.ts';
 import type { AuraRing, ProbeSight } from './toggles.ts';
-import { aiChargeMoveActions, compactChargeMoveActions } from './charge-fallback.ts';
-import { damageFeedbackSvg, damageFx, fxSnapshot, liveFx } from './damage-feedback.ts';
-import type { DamageFx, FxSnapshot } from './damage-feedback.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -70,6 +77,8 @@ const BANNER_TEXT = 'Once per battle per unit. Grants Waaagh! effects, 4+ invuln
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
+/** Game Log lines shown (newest first, the panel scrolls); Godot keeps 800 on web and scrolls its panel. */
+const GAME_LOG_LINES = 40;
 
 export interface BoardUIOptions {
   board: HTMLElement;
@@ -78,6 +87,8 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
+  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style. */
+  surface?: 'grass' | 'flat';
   /**
    * A tap on a unit while a stratagem window waits answers it (default true): its only option for that unit at
    * once, else the panel narrows to the unit's cards (Custodes ka'tah stances at fight start, ability cards).
@@ -192,8 +203,8 @@ export class BoardUI {
   lastActor = '';
   /** Recent dice / results, newest first. */
   dice: DiceEntry[] = [];
-  /** GameEventLog lines from the dispatches (game_log events), newest first. */
-  gameLog: Array<{ player: number; text: string }> = [];
+  /** GameEventLog lines from this board's dispatches (game_log / game_log_entry events), newest first; a session with its own gameLog (networked) is shown instead. */
+  gameLog: F.GameLogLine[] = [];
   /** Last drag outcome. */
   last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null; preview?: MovePreview | null } | null = null;
   /** Last refusal of a button / click (the engine's reason). */
@@ -249,6 +260,10 @@ export class BoardUI {
   #av: AvailableActions | null = null;
   /** the primary coherency markers last drawn (a new set pans to them) */
   #coherencyKey = '';
+  /** DamageFeedbackVisual (parity #4): the effects playing, the models they were diffed against, the expiry timer */
+  fx: DamageFx[] = [];
+  #fxSnap: FxSnapshot | null = null;
+  #fxTimer: ReturnType<typeof setTimeout> | null = null;
   // board parity #5 (shooting-aids.ts): the activation's chip letters and the shooting line's transient effect
   #chipLetters = new TargetChipLetters();
   /** board parity #7: the charge arrows on show (ChargeArrowVisual: held 4 s, faded over 1 s) and what drew them. */
@@ -270,10 +285,25 @@ export class BoardUI {
   coverLabels = false;
   #shotKey = '';
   #shotFx: ShotEffect | null = null;
-  /** DamageFeedbackVisual (parity #4): the effects playing, the models they were diffed against, the expiry timer */
-  fx: DamageFx[] = [];
-  #fxSnap: FxSnapshot | null = null;
-  #fxTimer: ReturnType<typeof setTimeout> | null = null;
+  /** parity #8: objective control at the last render, and the control-change flashes running (started at, ms) */
+  #objControl: Map<string, number> | null = null;
+  #objFlashes: Array<ObjectiveFlash & { at: number }> = [];
+  /** parity #9: the special-weapon models of the state last drawn (resolved on a copy; keyed by the state hash) */
+  /**
+   * parity #10: the seats an AI plays (the game app sets it for vs AI): their actions get Main's T7-52 highlight.
+   * The AI targeting line follows the engine's ai_shooting_visual signal, whoever plays; the token slide every move
+   * but the local player's own drag.
+   */
+  aiSeats: readonly number[] = [];
+  #seenHistory = -1;
+  #aiHighlight: AiHighlight | null = null;
+  #aiShots: Array<AiShot & { at: number }> = [];
+  #prevPositions: Map<string, { x: number; y: number }> | null = null;
+  #slideDrag: unknown = null;
+  /** the slides still running (started at, ms): re-applied on every render until they end */
+  #slides: Array<TokenSlide & { at: number }> = [];
+  #specialKey = '';
+  #special: ReadonlySet<string> = new Set();
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -645,6 +675,15 @@ export class BoardUI {
     return this.#unitActions(this.placing).some((a) => a.type === 'PLACE_REINFORCEMENT') ? this.placementType : undefined;
   }
 
+  /** GameState.unit_has_infiltrators (false when the query cannot read the unit). */
+  #hasInfiltrators(unitId: string): boolean {
+    try {
+      return setupQueries.unitHasInfiltrators(this.session.ctx as never, this.state as never, unitId);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Main._on_unit_selected (Main.gd:9873, P2-80): a unit in Strategic Reserves that has Deep Strike chooses which rules it
    * arrives with (DeepStrikePlacementDialog) before it is set up.
@@ -837,7 +876,7 @@ export class BoardUI {
     this.#av = null;
     if (ok) {
       // the player log (GameEventLog): newest first, the last 12 lines
-      this.gameLog = [...F.gameLogLines(this.session.lastEvents as Dict[] | undefined).reverse(), ...this.gameLog].slice(0, 12);
+      if (this.session.gameLog === undefined) this.gameLog = [...F.gameLogLines(this.session.lastEvents as Dict[] | undefined).reverse(), ...this.gameLog].slice(0, GAME_LOG_LINES);
       const fresh = [...F.decisionsFrom(this.session.lastEvents), ...this.#beginDecisions];
       const key = (d: F.Decision) => `${d.kind}|${d.player}|${String(d.data.unit_id ?? d.data.vehicle_unit_id ?? '')}`;
       const keep = this.decisions.filter((d) => !fresh.some((f) => key(f) === key(d)));
@@ -2448,7 +2487,14 @@ export class BoardUI {
     this.#av = null;
     // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
     if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
+    const specialKey = `${this.session.hash}/${this.session.history.length}`;
+    if (specialKey !== this.#specialKey) {
+      this.#specialKey = specialKey;
+      this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
+    }
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass' });
+    this.#objectiveFlashes();
+    this.#aiTurn();
     this.#applyPan();
     this.#queueFit();
     board.dataset.hash = String(this.session.hash);
@@ -2716,6 +2762,83 @@ export class BoardUI {
   }
 
   /**
+   * Main._setup_objectives' objective_control_changed hook: flash every objective whose controller changed since the
+   * last render (not the first render: a loaded game does not flash), and drop the flashes when they are over.
+   */
+  #objectiveFlashes(): void {
+    const cur = objectiveControlOf(this.state);
+    const fresh = objectiveFlashes(this.#objControl, cur);
+    this.#objControl = new Map(cur.map((o) => [o.id, o.controller]));
+    if (fresh.length === 0) return;
+    const at = Date.now();
+    const ids = new Set(fresh.map((f) => f.id));
+    this.#objFlashes = [...this.#objFlashes.filter((f) => !ids.has(f.id)), ...fresh.map((f) => ({ ...f, at }))];
+    this.opts.board.dataset.objectiveFlash = fresh.map((f) => `${f.id}:${f.oldController}>${f.newController}`).join(',');
+    setTimeout(() => {
+      this.#objFlashes = this.#objFlashes.filter((f) => Date.now() - f.at < FLASH_TOTAL_MS);
+      this.#toolOverlays();
+    }, FLASH_TOTAL_MS + 20);
+  }
+
+  /**
+   * parity #10, per render: Main._on_ai_action_taken's highlight for each new action an AI seat sent, the AI shooting
+   * lines of the last dispatch's events, and the slide of every model the state moved without this board's drag.
+   */
+  #aiTurn(): void {
+    const hist = this.session.history;
+    if (this.#seenHistory < 0 || this.#seenHistory > hist.length) this.#seenHistory = hist.length; // first render / undo
+    const fresh = hist.slice(this.#seenHistory);
+    this.#seenHistory = hist.length;
+    for (const e of fresh) {
+      const by = Number(e.by ?? e.recorded?.player ?? e.action?.player ?? 0);
+      // _on_ai_turn_ended: an action of another seat means the AI's turn (or reaction) is over
+      if (!this.aiSeats.includes(by)) this.#aiHighlight = null;
+      else this.#aiHighlight = aiHighlightAfter(this.#aiHighlight, e.recorded ?? e.action, this.session.phase);
+    }
+    this.opts.board.dataset.aiHighlight = this.#aiHighlight ? `${this.#aiHighlight.unitId}:${this.#aiHighlight.color}` : '';
+    if (fresh.length > 0) {
+      const shots = aiShotsFrom(this.state, fresh.flatMap((e) => e.signals ?? []));
+      if (shots.length > 0) {
+        const at = Date.now();
+        this.#aiShots = [...this.#aiShots, ...shots.map((x) => ({ ...x, at }))];
+        this.opts.board.dataset.aiShots = shots.map((x) => `${x.shooterId}>${x.targetId}`).join(',');
+        setTimeout(() => {
+          this.#aiShots = this.#aiShots.filter((x) => Date.now() - x.at < AI_SHOT_TOTAL_MS);
+          this.#toolOverlays();
+        }, AI_SHOT_TOTAL_MS + 20);
+      }
+    }
+    // Main._tween_token_to: the tokens slide to where the state put them (not the unit this board just dropped)
+    const cur = modelPositions(this.state);
+    const dragged = new Set<string>();
+    // only the drop that led to this render (this.last outlives it)
+    if (this.last && this.last !== this.#slideDrag && this.last.dispatched && fresh.length > 0) dragged.add(this.last.unitId);
+    this.#slideDrag = this.last;
+    // only what actions moved (a host editing the state and re-rendering is no move: Godot tweens on action results)
+    const fresh2 = fresh.length > 0 ? tokenSlides(this.#prevPositions, cur, dragged) : [];
+    this.#prevPositions = cur;
+    const now = Date.now();
+    const moved = new Set(fresh2.map((x) => `${x.unitId}/${x.modelId}`));
+    // a model moved again restarts from where it is drawn now (Godot's new tween replaces the old one)
+    this.#slides = [...this.#slides.filter((x) => !moved.has(`${x.unitId}/${x.modelId}`) && now - x.at < x.durS * 1000), ...fresh2.map((x) => ({ ...x, at: now }))];
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    const t0 = typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0;
+    for (const sl of this.#slides) {
+      const g = svg.querySelector(`g.model[data-unit="${CSS.escape(sl.unitId)}"][data-model="${CSS.escape(sl.modelId)}"]`);
+      if (!g?.parentNode) continue;
+      const wrap = document.createElementNS(SVGNS, 'g');
+      wrap.setAttribute('class', 'token-slide');
+      wrap.innerHTML = slideAnimation(sl, t0 - (now - sl.at) / 1000);
+      g.parentNode.insertBefore(wrap, g);
+      wrap.appendChild(g);
+    }
+    this.opts.board.dataset.slides = String(this.#slides.length);
+    if (fresh2.length > 0) this.opts.board.dataset.slid = String(fresh2.length);
+  }
+
+  /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
+  /**
    * The fight move in progress (FightController pile_in_active): a drafted / host-asked pile-in or consolidation,
    * else the selected unit while the engine offers it PILE_IN / CONSOLIDATE; `draft` = the models' current positions
    * (the drag's or the draft's), null when nothing has moved.
@@ -2858,7 +2981,6 @@ export class BoardUI {
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
-    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction, g.tactical-grid, g.aura-rings, g.cover-shields, g.threat-overlay, g.los-probe')) g.remove();
     svg.querySelector('g.damage-feedback')?.remove();
     // DamageFeedbackVisual: a new state (a dispatch, a room result) is diffed against the last one for hits / kills
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -2873,6 +2995,49 @@ export class BoardUI {
         this.#fxTimer = null;
         this.#toolOverlays();
       }, 500);
+    }
+    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction, g.tactical-grid, g.aura-rings, g.cover-shields, g.threat-overlay, g.los-probe')) g.remove();
+    svg.querySelector('g.objective-flashes')?.remove();
+    svg.querySelector('g.reserves-band')?.remove();
+    // parity #11 (row 53): Main._show_strategic_reserves_zone while a Strategic Reserves arrival is set up (z -4: under the tokens)
+    if (this.placing && this.placingReinforcement() && isStrategicReservesPlacement(this.state, this.placing, this.#placementTypeFor() ?? '')) {
+      const rb = document.createElementNS(SVGNS, 'g');
+      rb.innerHTML = reservesBandSvg(reservesBand(this.state, this.placing, Number(this.state.units?.[this.placing]?.owner ?? 0)));
+      const units = svg.querySelector('g.units');
+      if (rb.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rb.firstElementChild, units);
+    }
+    svg.querySelector('g.infiltrator-line')?.remove();
+    // parity #11 (row 51): DeploymentController._show_infiltrator_exclusion while a unit with Infiltrators is deployed
+    if (this.placing && !this.placingReinforcement() && this.#hasInfiltrators(this.placing)) {
+      const il = document.createElementNS(SVGNS, 'g');
+      il.innerHTML = infiltratorLineSvg(infiltratorExclusion(this.state, Number(this.state.units?.[this.placing]?.owner ?? this.state.meta?.active_player ?? 1), Number(this.session.ctx?.edition ?? 11)));
+      const units = svg.querySelector('g.units');
+      if (il.firstElementChild && units?.parentNode) units.parentNode.insertBefore(il.firstElementChild, units);
+    }
+    svg.querySelector('g.ai-highlight')?.remove();
+    svg.querySelector('g.ai-shots')?.remove();
+    {
+      // parity #10: the AI unit's rings just under the tokens (z 9), the targeting lines above them
+      const units = svg.querySelector('g.units');
+      const hl = document.createElementNS(SVGNS, 'g');
+      hl.innerHTML = aiHighlightSvg(this.state, this.#aiHighlight);
+      if (hl.firstElementChild && units?.parentNode) units.parentNode.insertBefore(hl.firstElementChild, units);
+      if (this.#aiShots.length > 0) {
+        const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (Date.now() - Math.min(...this.#aiShots.map((a) => a.at))) / 1000;
+        const sh = document.createElementNS(SVGNS, 'g');
+        sh.innerHTML = aiShotsSvg(this.#aiShots, begin);
+        if (sh.firstElementChild) svg.appendChild(sh.firstElementChild);
+      }
+    }
+    if (this.#objFlashes.length > 0) {
+      // ObjectiveVisual's flash ring (z 3 in the marker): over the objectives, under the tokens
+      const now = Date.now();
+      const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (now - Math.min(...this.#objFlashes.map((f) => f.at))) / 1000;
+      const fh = document.createElementNS(SVGNS, 'g');
+      fh.innerHTML = objectiveFlashSvg(this.#objFlashes, begin);
+      const units = svg.querySelector('g.units');
+      if (fh.firstElementChild && units?.parentNode) units.parentNode.insertBefore(fh.firstElementChild, units);
+      else if (fh.firstElementChild) svg.appendChild(fh.firstElementChild);
     }
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
@@ -3866,7 +4031,14 @@ export class BoardUI {
       const v = this.last.verdict;
       out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
     }
-    if (this.gameLog.length) out.push(`<div id="game-log"><b>Game log</b>${this.gameLog.map((l) => `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`).join('')}</div>`);
+    const gameLog = this.session.gameLog !== undefined ? this.session.gameLog.slice(-GAME_LOG_LINES).reverse() : this.gameLog;
+    if (gameLog.length) {
+      // newest first; a combat line (add_combat_*) is shown as Godot adds it: no player prefix, its indent kept
+      const line = (l: F.GameLogLine): string => l.entry !== undefined
+        ? `<div class="log-line" data-entry="${esc(l.entry)}" style="white-space:pre-wrap">${esc(l.text)}</div>`
+        : `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`;
+      out.push(`<div id="game-log" style="max-height:18em;overflow-y:auto"><b>Game log</b>${gameLog.map(line).join('')}</div>`);
+    }
     if (this.dice.length) {
       out.push('<div id="dice"><b>Dice &amp; results</b>');
       for (const d of this.dice.slice(0, 4)) {

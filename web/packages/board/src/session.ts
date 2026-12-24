@@ -16,6 +16,7 @@ import { entryDecisionCursor, warmEntryBeforeAction } from '@w40k/engine/replay/
 import type { SegmentEntry, SegmentOptions } from '@w40k/engine/replay/warm-entry';
 import { phaseBoundary, stateBeforeAction } from './bundle.ts';
 import type { BundleLike } from './bundle.ts';
+import type { GameLogLine } from './flows.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -70,6 +71,16 @@ export interface HistoryEntry {
   recorded: Dict;
   /** computeStateHash after it. */
   hash: number;
+  /** The seat that sent it (a room's result `by`; NetBoardSession), when known. */
+  by?: number;
+  /** Its phase_signal events (UI signals such as ShootingPhase.ai_shooting_visual), when it raised any. */
+  signals?: Dict[];
+}
+
+/** The phase_signal events of one dispatch (kept on its history entry: lastEvents only holds the last dispatch's). */
+export function phaseSignals(events: readonly unknown[] | undefined): Dict[] | undefined {
+  const out = ((events ?? []) as Dict[]).filter((e) => e && e.type === 'phase_signal');
+  return out.length > 0 ? out : undefined;
 }
 
 export interface Verdict {
@@ -129,6 +140,11 @@ export interface BoardSession {
   readonly pending?: boolean;
   /** Engine events of the last dispatch / dispatchAll (decision_required prompts come from here). */
   readonly lastEvents?: readonly Dict[];
+  /**
+   * The Game Log of every result this session saw, any seat's (networked: the AI's and the opponent's too),
+   * oldest first. Absent: the board collects the lines of its own dispatches.
+   */
+  readonly gameLog?: ReadonlyArray<GameLogLine>;
   /** Each action's phase result of the last dispatch / dispatchAll, in order (the dice a drop rolled: move-end gambles). */
   readonly lastResults?: ReadonlyArray<{ action: Dict; result: Dict }>;
   /** Decisions a room asks THIS seat for (networked); answered with decide(). */
@@ -198,7 +214,10 @@ export class LiveSession implements BoardSession {
     if (r.success) this.lastResults.push({ action, result: (r.result ?? {}) as Dict });
     if (this.#collect) this.lastEvents.push(...(r.events as unknown as Dict[]));
     else this.lastEvents = [...(r.events as unknown as Dict[])];
-    if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash });
+    if (r.success) {
+      const signals = phaseSignals(r.events as unknown as Dict[]);
+      this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash, ...(signals ? { signals } : {}) });
+    }
     return r;
   }
 

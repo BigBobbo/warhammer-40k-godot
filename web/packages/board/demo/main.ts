@@ -219,6 +219,8 @@ async function runSave(name: string): Promise<void> {
     return;
   }
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });
+  // &ai=2: seat 2's actions are the AI's (the game app's vs AI sets this): the board parity #10 highlight
+  if (params.has('ai')) ui.aiSeats = String(params.get('ai')).split(',').map(Number);
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
   quickSaveKeys(tables, () => ui);
 }
