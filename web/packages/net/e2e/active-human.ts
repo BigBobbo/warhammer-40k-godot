@@ -406,6 +406,13 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     return { done: false, what: `place ${unit}`, gap: `placement: no legal spot within 6" of the AI's centroid for ${unit} (${pl.why})` };
   }
 
+  // a charge whose move the unit cannot (or will not) make: the board's Skip Charge (Z2 3743eb96c: #skip-charge in the
+  // selected charger's snap row, a board button rather than a [data-action-type] one)
+  if (type === 'SKIP_CHARGE' && unit) {
+    if ((await page.locator('#skip-charge').count()) === 0) await tapUnit(page, unit);
+    if (await clickSel(page, '#skip-charge, button[data-ui="skip-charge"]')) return { done: true, what: `SKIP_CHARGE ${unit} (Skip Charge)` };
+  }
+
   // charge: toggle each target, declare
   if (type === 'DECLARE_CHARGE') {
     if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
@@ -505,8 +512,15 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
         const reason = document.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? document.querySelector('.ghost-reason')?.textContent ?? '';
         return `draft ${fd ? JSON.stringify({ ...fd.dataset }) : 'panel absent'}${reason ? `, ghost: ${reason}` : ''}`;
       }).catch(() => '');
+      // the AI's end point vs the board's drafted point per model (px; Z2: drop quantisation vs the draft shifting a model)
+      const drafted = await page.evaluate(() => (window as unknown as { __human: { ui: { draft(): { [id: string]: { x: number; y: number } } | null } } }).__human.ui.draft()).catch(() => null);
+      const pts = moving.map((x) => {
+        const id = String(x.m.id ?? '');
+        const dr = drafted?.[id] ?? null;
+        return `${id}: AI (${x.d.x.toFixed(1)}, ${x.d.y.toFixed(1)}) draft ${dr ? `(${Number(dr.x).toFixed(1)}, ${Number(dr.y).toFixed(1)}) Δ${Math.hypot(Number(dr.x) - x.d.x, Number(dr.y) - x.d.y).toFixed(1)}px` : 'none'}`;
+      });
       await clickSel(page, '#fight-draft-cancel');
-      return { done: false, what: type, gap: `${type.toLowerCase()}: the fight draft took ${placed}/${moving.length} model move(s) for ${unit} (${why})` };
+      return { done: false, what: type, gap: `${type.toLowerCase()}: the fight draft took ${placed}/${moving.length} model move(s) for ${unit} (${why}; end points ${pts.join('; ')})` };
     } else if (moving.length === 1 && !onTouch) {
       const { m, d } = moving[0];
       const from = { x: Number(m.position!.x), y: Number(m.position!.y) };

@@ -160,6 +160,14 @@ let finalCheck = false;
 function dumpRoom(name: string, back: number): void {
   const log = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; batches: Parameters<typeof applyBatches>[1]; hashes: { state: number; extended: number }; rng?: unknown; result?: Dict }> }).log;
   const upto = room.currentSeq - back;
+  if (back === 0 && (log.length === 0 || log[0].seq !== 1)) {
+    // the room was restored (SQLite restart) or its log trimmed: no rebuild from seq 0, but the state NOW is the room's own
+    const dump0 = { bundle: BUNDLE, root: ROOT, human: H, entryAction: k, rng0, inActionSeed: IN_ACTION.seed, aiSeed: Number(bundle.seed?.ai_seed ?? 1) + 1, before: { seq: upto, hashes: syncHashes(room.state as never), rebuiltHashesMatch: null, rng: room.ctx.seeds.snapshot(), state: structuredClone(room.state) }, results: [], openDecisions: room.openDecisions(), waitingOn: room.waitingOn(), note: "the room's state at the gap (restored room: not rebuilt from seq 0)" };
+    const file0 = join(out, `${name}.json.gz`);
+    writeFileSync(file0, gzipSync(JSON.stringify(dump0)));
+    say(`dump: ${file0} (the room's state at #${upto}; restored room, no rebuild from seq 0)`);
+    return;
+  }
   if (log.length === 0 || log[0].seq !== 1) {
     say(`dump ${name}: the room's log starts at #${log[0]?.seq ?? '?'} (restored / trimmed): no rebuild from seq 0`);
     return;
