@@ -1,0 +1,7 @@
+{
+  "summary": "Web game: Ork free re-roll dialog and the unit card's Waaagh! invulnerable save",
+  "changes": [
+    "The Waaagh! free advance re-roll now says so: \"Waaagh! — Free Re-roll\" with a \"Re-roll (Free)\" button that costs no CP, as in the desktop game",
+    "The unit card shows the invulnerable save a unit actually has: while the Waaagh! is on, Ork units show 5++ with \"Waaagh!\" under it instead of their datasheet value"
+  ]
+}

@@ -24,6 +24,8 @@ declare module 'ws' {
     maxPayload?: number;
     perMessageDeflate?: boolean;
     noServer?: boolean;
+    /** An http.Server to share (ws attaches to its 'upgrade' event). */
+    server?: import('node:http').Server;
   }
   export class WebSocketServer {
     constructor(options: ServerOptions, callback?: () => void);

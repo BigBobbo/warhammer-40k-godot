@@ -14,6 +14,9 @@
 //   results   dice rows from dispatch results; the follow-up a result asks for
 
 import type { EngineContext } from '@w40k/engine/engine';
+import { gameLogLinesOf } from '@w40k/engine/core';
+import type { GameLogLine } from '@w40k/engine/core';
+export type { GameLogLine } from '@w40k/engine/core';
 import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
@@ -308,16 +311,12 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
 }
 
 /**
- * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
- * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
+ * The Game Log lines of a dispatch's events: the engine's one builder (core gameLogLinesOf), which the HUD's Log tab
+ * reads too, so both views list the same lines (player entries, the charge phase's game_event_log signal, the
+ * add_combat_* lines).
  */
-export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
-  const out: Array<{ player: number; text: string }> = [];
-  for (const e of events ?? []) {
-    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
-    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
-  }
-  return out;
+export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
+  return gameLogLinesOf(events);
 }
 
 /** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */

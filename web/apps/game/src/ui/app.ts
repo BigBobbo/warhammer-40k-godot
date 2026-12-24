@@ -6,6 +6,8 @@
 import { buildNewGame, setupOptions } from '@w40k/board/setup';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
+import { CloudArmies, addCloudArmies, cloudBaseUrl } from '../core/cloud-armies.ts';
+import type { ArmyOption } from '../core/cloud-armies.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
@@ -22,6 +24,7 @@ export class App {
   settings: Settings;
   private tables: SetupTables | null = null;
   private play: PlayScreen | null = null;
+  private cloud: CloudArmies | null = null;
   readonly lines: string[] = [];
   private installPrompt: { prompt(): Promise<void> } | null = null;
 
@@ -76,6 +79,13 @@ export class App {
   private screen(name: string, html: string): void {
     this.root.innerHTML = `<section id="${name}" class="screen">${html}</section>`;
     document.body.dataset.screen = name;
+  }
+
+  /** The relay's army store (Settings → relay URL; a new one when the URL changes). */
+  private cloudArmies(): CloudArmies {
+    const base = cloudBaseUrl(relayUrlFor(this.settings, location));
+    if (this.cloud === null || this.cloud.base !== base) this.cloud = new CloudArmies(base, localStorage, (url, init) => fetch(url, init));
+    return this.cloud;
   }
 
   private async getTables(): Promise<SetupTables> {
@@ -133,11 +143,15 @@ export class App {
     const armies = armyList();
     const ng = this.settings.newGame;
     const sel = (id: string, items: Array<{ id: string; name: string }>, v: string): string => `<select id="${id}">${items.map((x) => `<option value="${esc(x.id)}"${x.id === v ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
-    const armyItems = armies.map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' ') }));
+    // MainMenu.army_options: the bundled lists, then the cloud ones (appended when the relay answers).
+    const armyOptions: ArmyOption[] = armies.map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' '), source: 'local' }));
+    const armyItems = armyOptions;
+    const cloud = this.cloudArmies();
     const modes = (['hotseat', 'vs_ai', 'host'] as GameMode[]).map((m) => ({ id: m, name: MODE_LABELS[m] }));
     this.screen('new-game', `<h2>New game</h2>
       <form id="setup-form" onsubmit="return false">
         <label>Mode ${sel('mode', modes, ng.mode === 'join' ? 'hotseat' : ng.mode)}</label>
+        <div id="army-lists" class="army-lists"><span>Army Lists:</span> <button type="button" id="btn-army-builder" title="Build or edit army lists in your browser.&#10;Lists saved to the cloud appear in these dropdowns.">Army Builder (browser)</button> <button type="button" id="btn-refresh-cloud" title="Re-fetch the cloud army list (after saving from the Army Builder).">Refresh Cloud Armies</button> <small id="cloud-status" role="status"></small></div>
         <fieldset><legend>Player 1</legend><label>Army ${sel('p1-army', armyItems, ng.armies[1])}</label><label>Disposition ${sel('p1-disp', opts.dispositions, ng.dispositions[1])}</label></fieldset>
         <fieldset><legend>Player 2</legend><label>Army ${sel('p2-army', armyItems, ng.armies[2])}</label><label>Disposition ${sel('p2-disp', opts.dispositions, ng.dispositions[2])}</label></fieldset>
         <label>Terrain layout <select id="terrain"></select></label>
@@ -163,13 +177,57 @@ export class App {
     $('terrain').addEventListener('change', syncDeployment);
     fillLayouts();
     $('btn-back').addEventListener('click', () => this.menu());
+    // MainMenu._load_cloud_armies / _on_cloud_armies_loaded: on opening the screen and on Refresh Cloud Armies.
+    const loadCloud = async (): Promise<void> => {
+      let names: string[] = [];
+      try {
+        names = await cloud.list();
+        this.log(`Received ${names.length} cloud armies: ${JSON.stringify(names)}`);
+      } catch (e) {
+        this.log(`Failed to list cloud armies: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      const status = document.getElementById('cloud-status');
+      if (status === null) return; // the screen was left meanwhile
+      status.textContent = '';
+      if (names.length === 0) {
+        this.log('No cloud armies available');
+        return;
+      }
+      const added = addCloudArmies(armyOptions, names);
+      if (added.length === 0) return;
+      for (const p of [1, 2] as const) {
+        const s = $(`p${p}-army`) as HTMLSelectElement;
+        const cur = s.value;
+        for (const o of added) s.add(new Option(o.name, o.id));
+        // The current pick stays (cloud armies are listed, never auto-selected); this app also
+        // remembers the last picks, so a remembered cloud pick is restored once it is listed again.
+        s.value = added.some((o) => o.id === ng.armies[p]) && cur !== ng.armies[p] ? ng.armies[p] : cur;
+      }
+      this.log(`Added ${added.length} cloud armies to dropdowns`);
+    };
+    $('btn-refresh-cloud').addEventListener('click', () => {
+      this.log('Refreshing cloud armies');
+      $('cloud-status').textContent = 'Refreshing cloud armies...';
+      void loadCloud();
+    });
+    $('btn-army-builder').addEventListener('click', () => {
+      const url = `${cloud.base}/`;
+      this.log(`Opening army builder: ${url}`);
+      window.open(url, '_blank');
+      $('cloud-status').textContent = 'Army builder opened in your browser — use Refresh Cloud Armies after saving';
+    });
+    void loadCloud();
     $('btn-start').addEventListener('click', async () => {
       const mode = v('mode') as GameMode;
       this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode };
       this.save();
       ($('btn-start') as HTMLButtonElement).disabled = true;
       try {
-        const [t1, t2] = await Promise.all([armyText(v('p1-army')), armyText(v('p2-army'))]);
+        // MainMenu._on_start_button_pressed: a cloud army is downloaded first ("Downloading armies...").
+        const isCloud = (id: string): boolean => armyOptions.some((o) => o.id === id && o.source === 'cloud');
+        const textOf = (id: string): Promise<string> => (isCloud(id) ? cloud.armyText(id) : armyText(id));
+        if (isCloud(v('p1-army')) || isCloud(v('p2-army'))) $('btn-start').textContent = 'Downloading armies...';
+        const [t1, t2] = await Promise.all([textOf(v('p1-army')), textOf(v('p2-army'))]);
         const seed = this.settings.newGame.seed;
         const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
@@ -182,6 +240,7 @@ export class App {
         this.log(`new game failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
         if (document.getElementById('setup-problems')) {
           $('setup-problems').textContent = `Could not start: ${String(e)}`;
+          $('btn-start').textContent = 'Start';
           ($('btn-start') as HTMLButtonElement).disabled = false;
         }
       }
