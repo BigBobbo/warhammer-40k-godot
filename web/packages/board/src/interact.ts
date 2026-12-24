@@ -85,6 +85,8 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
+  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style. */
+  surface?: 'grass' | 'flat';
   /**
    * A tap on a unit while a stratagem window waits answers it (default true): its only option for that unit at
    * once, else the panel narrows to the unit's cards (Custodes ka'tah stances at fight start, ability cards).
@@ -2462,7 +2464,7 @@ export class BoardUI {
       this.#specialKey = specialKey;
       this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
     }
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special });
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass' });
     this.#objectiveFlashes();
     this.#aiTurn();
     this.#applyPan();

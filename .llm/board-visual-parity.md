@@ -21,7 +21,7 @@
 |---|---|---|---|---|
 | 1 | Letter-style base fill + rim (TokenVisual.gd:1146-1161) | R | partial | base in player colour, 2px stroke |
 | 2 | Two-ring token: army/unit-colour band + player-slot ring (TokenVisual.gd:387-417) | R | partial | single player-colour fill |
-| 4 | Model art: sprite / tank hull / silhouette glyph / letter (TokenVisual.gd:1182-1204) | R | missing | plain shapes; oval/rect facing tick only |
+| 4 | Model art: sprite / tank hull / silhouette glyph / letter (TokenVisual.gd:1182-1204) | R | partial | `silhouettes.ts` (Z2 #13): the T15 glyphs (Godot's default letter style), all 7 categories, tinted with the contrast colour; not ported: dedicated unit sprites, the generic tank sprite (a tank shows the tank glyph), the letter counter under the base; evidence `13-silhouettes-grass-*.png` |
 | 5 | Letter-counter label under base (TokenVisual.gd:85-87, 608-678) | R | missing | |
 | 6 | Model-type ring for mixed profiles (TokenVisual.gd:1684-1693) | S | yes | `token-markers.ts` (Z3 #9); evidence `.llm/evidence/board-parity/9-*.png` |
 | 8 | Wound pips (TokenDrawUtils.gd:80-109) | R | yes | parity #2 (Z2) |
@@ -45,7 +45,7 @@
 
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
-| 29 | Board background + shader (BoardBackground.gd:30-33) | R | partial | flat colour |
+| 29 | Board background + shader (BoardBackground.gd:30-33) | R | yes | `board-surface.ts` (Z2 #13): the grass texture tiled 20 x 20, Godot's grid colour, the wood + gold frame (BoardUI default; renderBoardSvg stays flat unless `surface: 'grass'`); not ported: the shader's +/-0.02 colour noise and normal map; evidence `13-silhouettes-grass-*.png` |
 | 30 | Frame + 6" grid (BoardVisual.gd:110-131) | R | yes | 6" grid lines |
 | 31 | Gothic ornaments (Main.gd:15278-15376) | R | missing | cosmetic |
 | 32 | Terrain pieces (TerrainVisual.gd:175-205) | R | partial | polygons, no texture shaders |

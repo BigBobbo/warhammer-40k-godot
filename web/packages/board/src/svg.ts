@@ -13,6 +13,9 @@ import { boardView, PX_PER_INCH } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
 import { objectiveLabelsSvg } from './objective-markers.ts';
 import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
+import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
+import type { SilhouetteCategory } from './silhouettes.ts';
+import { boardFrameSvg, grassSurfaceSvg } from './board-surface.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -37,6 +40,13 @@ export interface BoardLayer {
 }
 
 export interface SvgOptions extends ViewOptions {
+  /**
+   * The battlefield surface (parity #29): 'grass' = BoardVisual's default grass texture, its 6" grid colour and its
+   * wood / gold frame; 'flat' (default) = the plain sand colour and grid.
+   */
+  surface?: 'grass' | 'flat';
+  /** TokenVisual's T15 unit-type silhouette in each token (parity #4, Godot's default letter style). Default true. */
+  silhouettes?: boolean;
   /** Host overlay layers (none by default: the output is then unchanged). */
   layers?: readonly BoardLayer[];
   /**
@@ -258,6 +268,8 @@ interface UnitMarks {
   statusTick: string;
   fought: boolean;
   engagedPriority: number | null;
+  /** parity #4: the T15 silhouette glyph's category, '' = none (silhouettes off) */
+  glyph: SilhouetteCategory | '';
 }
 
 function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitMarks): string {
@@ -280,9 +292,11 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitM
   // the base's inscribed circle; the token group is not rotated (only its base is), so the dashes stay upright
   const typeRing = m.typeRing && m.alive ? modelTypeRingSvg(r, m.typeRing) : '';
   const special = m.specialWeapon && m.alive ? specialWeaponSvg(r) : '';
+  // parity #4 (TokenVisual Layer 3, letter style): the unit-type silhouette, upright, in the base fill's contrast colour
+  const glyph = um.glyph && m.alive ? silhouetteUse(um.glyph, r, contrastTextColor(col.fill)) : '';
   // the token's markers in one group (drag ghosts clone the model without it)
   const marks = typeRing + wound + shock + badge + special;
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${tick}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
 }
 
 /** SVG markup of an engine State (or a BoardView already built). */
@@ -304,15 +318,20 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
   if (opts.stateStyles !== false) out.push(`<style>${BOARD_STATE_CSS}</style>`);
-  out.push(`<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
+  // parity #4: the silhouette glyphs the tokens use (TokenVisual T15), once per board
+  const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false ? '' : silhouetteCategoryForKeywords(u.keywords));
+  out.push(silhouetteDefs(v.units.filter((u) => u.models.some((m) => m.alive)).map(glyphOf).filter((c): c is SilhouetteCategory => c !== '')));
+  const grass = opts.surface === 'grass';
+  out.push(grass ? grassSurfaceSvg(v.widthPx, v.heightPx) : `<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
   slot('under-map');
   const faded = opts.mapOpacity !== undefined && opts.mapOpacity !== 1;
   if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
-  // 1" grid every 6"
-  out.push('<g class="grid" stroke="#b5ae92" stroke-width="1">');
+  // 1" grid every 6" (BoardVisual: Color(0.2, 0.45, 0.2, 0.2) on the grass)
+  out.push(grass ? '<g class="grid" stroke="rgb(51,115,51)" stroke-opacity="0.2" stroke-width="1">' : '<g class="grid" stroke="#b5ae92" stroke-width="1">');
   for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
   for (let y = 240; y < v.heightPx; y += 240) out.push(`<line x1="0" y1="${n(y)}" x2="${n(v.widthPx)}" y2="${n(y)}"/>`);
   out.push('</g>');
+  if (grass) out.push(boardFrameSvg(v.widthPx, v.heightPx));
   out.push('<g class="zones">');
   for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
   out.push('</g>');
@@ -343,7 +362,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   for (const u of v.units) {
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}${u.exhausted ? ' exhausted' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}"${u.statusTick ? ` data-status="${u.statusTick}"` : ''} style="--w40k-sel:${u.selectColor}">`);
     const character = u.keywords.includes('CHARACTER');
-    const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority };
+    const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority, glyph: glyphOf(u) };
     for (const m of u.models) out.push(modelSvg(m, col(u.owner), um));
     out.push('</g>');
   }
