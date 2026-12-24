@@ -10,7 +10,8 @@
 //
 //   node packages/game-test/scripts/suggest-scenarios.ts [--only <id,...>] [--out DIR]
 //
-// Report + screenshots: web/test-results/game-test-suggest-scenarios/<id>/ (git-ignored). Desktop (the K hotkey).
+// Report + screenshots: web/test-results/game-test-suggest-scenarios/<id>/ (git-ignored). Desktop (the K hotkey);
+// a twin with `viewports` also runs on a phone (Pixel 7: the Suggest (K) button), output <id>/<viewport>/.
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,6 +38,7 @@ type Page = PageLike & {
   hover(selector: string, o?: { timeout?: number }): Promise<void>;
   waitForSelector(selector: string, o?: { timeout?: number; state?: string }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  fill(selector: string, value: string, o?: { timeout?: number }): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
 };
 interface Browser {
@@ -68,10 +70,73 @@ class Ctx {
   readonly steps: string[] = [];
   readonly problems: string[] = [];
   readonly shots: string[] = [];
-  constructor(page: Page, d: GameDriver, out: string) {
+  /** The run's viewport ('desktop' | 'phone'). */
+  readonly viewport: string;
+  constructor(page: Page, d: GameDriver, out: string, viewport = 'desktop') {
     this.page = page;
     this.d = d;
     this.out = out;
+    this.viewport = viewport;
+  }
+  /** DirAccess.get_files_at("user://ai_test_cases/"): the browser's ai_test_cases files (IndexedDB w40k-ai-test-cases). */
+  caseFiles(): Promise<string[]> {
+    return this.page.evaluate(
+      () =>
+        new Promise<string[]>((resolve, reject) => {
+          const req = indexedDB.open('w40k-ai-test-cases', 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains('files')) req.result.createObjectStore('files');
+          };
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const r = req.result.transaction('files', 'readonly').objectStore('files').getAllKeys();
+            r.onsuccess = () => {
+              req.result.close();
+              resolve((r.result as IDBValidKey[]).map(String).sort());
+            };
+            r.onerror = () => reject(r.error);
+          };
+        }),
+    );
+  }
+  /** A stored case file's text ('' when missing). */
+  caseFile(path: string): Promise<string> {
+    return this.page.evaluate(
+      (p: string) =>
+        new Promise<string>((resolve, reject) => {
+          const req = indexedDB.open('w40k-ai-test-cases', 1);
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const r = req.result.transaction('files', 'readonly').objectStore('files').get(p);
+            r.onsuccess = () => {
+              req.result.close();
+              resolve(String((r.result as { text?: string } | undefined)?.text ?? ''));
+            };
+            r.onerror = () => reject(r.error);
+          };
+        }),
+      path,
+    );
+  }
+  /** Delete stored case files (the scenario's cleanup: only the ones it created). */
+  deleteCaseFiles(paths: string[]): Promise<number> {
+    return this.page.evaluate(
+      (ps: string[]) =>
+        new Promise<number>((resolve, reject) => {
+          const req = indexedDB.open('w40k-ai-test-cases', 1);
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const t = req.result.transaction('files', 'readwrite');
+            for (const p of ps) t.objectStore('files').delete(p);
+            t.oncomplete = () => {
+              req.result.close();
+              resolve(ps.length);
+            };
+            t.onerror = () => reject(t.error);
+          };
+        }),
+      paths,
+    );
   }
   log(s: string): void {
     this.steps.push(s);
@@ -201,6 +266,8 @@ interface Twin {
   writes?: (st: Dict) => Array<{ path: string; value: unknown }>;
   /** Not portable (what Godot checks has no web counterpart yet): the reason, reported as SKIP. */
   skip?: string;
+  /** The viewports it runs on (default desktop only). */
+  viewports?: Array<'desktop' | 'phone'>;
   run(c: Ctx): Promise<void>;
 }
 
@@ -305,6 +372,69 @@ const TWINS: Twin[] = [
       c.check((await c.history()) === h0, 'nothing executed (AIPlayer.get_action_log().size() == 0)');
       c.check((await c.d.phase()).phase === 7, 'still Movement');
       await c.shot('02_hotkey_suggestion');
+    },
+  },
+  {
+    // ai_suggestion_save_test_case: K, type a note ('k' in the note is a letter, not the hotkey), 'Bad call' saves the
+    // position (.w40ksave) + a wh40k_ai_test_case JSON (verdict, note, the suggestion's signature) into ai_test_cases/
+    // (Godot user://; the browser's IndexedDB), the card says so, nothing runs; 'Good call' saves a second case. The
+    // files this scenario made are removed at the end (it must not litter the player's ai_test_cases).
+    id: 'ai_suggestion_save_test_case',
+    fixture: 'audit_382_cp_grant',
+    phase: 7,
+    active: 1,
+    viewports: ['desktop', 'phone'],
+    async run(c) {
+      const before = await c.caseFiles();
+      const h0 = await c.history();
+      // phone: no keyboard to press K on — the Suggest (K) button (Godot's AI Suggestion button)
+      const a = c.viewport === 'phone' ? await c.askButton() : await c.ask();
+      c.check(a.open && a.type !== '', `the card is open (${a.type} ${a.actor})`);
+      await c.page.waitForSelector('#ai-bad-call', { timeout: 2_000, state: 'visible' });
+      c.check(true, 'Bad call is visible (Body/Review/Col/Row/BadCallButton)');
+      // count re-asks while typing: K in the note must not ask the AI again
+      await c.page.evaluate(() => {
+        const ui = (globalThis as unknown as { __game: Dict }).__game.play.mounted.ui;
+        const orig = ui.suggest.bind(ui);
+        (globalThis as unknown as { __asks: number }).__asks = 0;
+        ui.suggest = (...args: unknown[]) => {
+          (globalThis as unknown as { __asks: number }).__asks++;
+          return orig(...args);
+        };
+      });
+      await c.page.click('#ai-note', { timeout: 10_000 });
+      await c.page.keyboard.press('s');
+      await c.page.keyboard.press('k');
+      await c.d.idle();
+      const note = await c.page.evaluate(() => (document.querySelector('#ai-note') as HTMLInputElement | null)?.value ?? '');
+      c.check(note === 'sk', `typing 'k' in the note must not trigger the K hotkey (note "${note}")`);
+      c.check((await c.page.evaluate(() => (globalThis as unknown as { __asks: number }).__asks)) === 0, 'no re-ask while typing');
+      await c.page.fill('#ai-note', 'should stay on the home objective');
+      await c.page.click('#ai-bad-call', { timeout: 10_000 });
+      await c.page.waitForSelector('#ai-review-status[data-ok="true"], #ai-review-status[data-ok="false"]', { timeout: 10_000 });
+      const status = await c.page.evaluate(() => document.querySelector('#ai-review-status')?.textContent?.trim() ?? '');
+      c.check(status.startsWith('Saved test case'), `ReviewStatus: "${status.slice(0, 90)}"`);
+      const afterBad = await c.caseFiles();
+      const made1 = afterBad.filter((f) => !before.includes(f));
+      c.check(made1.length >= 2, `files written: ${made1.length} (${made1.join(', ')})`);
+      const js = made1.find((f) => f.endsWith('.json')) ?? '';
+      const cs = JSON.parse((await c.caseFile(js)) || '{}') as Dict;
+      c.check(cs.format === 'wh40k_ai_test_case' && cs.verdict === 'bad' && cs.note === 'should stay on the home objective', `the case: format ${cs.format}, verdict ${cs.verdict}, note "${cs.note}"`);
+      c.check(cs.signature?.type === a.type, `the signature names the suggestion (${JSON.stringify(cs.signature)})`);
+      const sv = await c.caseFile(made1.find((f) => f.endsWith('.w40ksave')) ?? '');
+      c.check(sv.length > 0 && (sv.startsWith('{') || /^[A-Za-z0-9+/]+=*\n?$/.test(sv)), `the .w40ksave holds the game state (${sv.length} chars, ${sv.startsWith('{') ? 'JSON' : 'compressed'})`);
+      c.check((await c.page.evaluate(() => (document.querySelector('#ai-note') as HTMLInputElement | null)?.value ?? '')) === '', 'the note is cleared after the save');
+      await c.shot('01_bad_call_saved');
+      c.check((await c.history()) === h0, 'nothing executed (AIPlayer.get_action_log().size() == 0)');
+      c.check((await c.d.phase()).phase === 7, 'still Movement');
+      await c.page.click('#ai-good-call', { timeout: 10_000 });
+      await c.d.idle();
+      for (let i = 0; i < 50 && (await c.caseFiles()).filter((f) => !before.includes(f)).length < 4; i++) await c.page.waitForTimeout(100);
+      const made = (await c.caseFiles()).filter((f) => !before.includes(f));
+      c.check(made.length >= 4, `Good call saves a second case (${made.length} new files)`);
+      c.check(made.some((f) => /_good\.json$/.test(f)), 'a _good case');
+      c.check((await c.deleteCaseFiles(made)) >= 4, 'cleanup: only the files this scenario created');
+      c.check((await c.caseFiles()).length === before.length, 'ai_test_cases back as it was');
     },
   },
   {
@@ -734,27 +864,28 @@ const TWINS: Twin[] = [
   unitOrderTwin('ai_suggestion_unit_order_fight', 'cus11e_c7_fight', 10, 'Fighting next: ', 'would fight with', undefined, playToFightOrder),
 ];
 
-const pw = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<Browser> } };
+const pw = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<Browser> }; devices: { [name: string]: Record<string, unknown> } };
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await pw.chromium.launch(exe ? { executablePath: exe } : {});
 const server = await startAppServer();
 const results: Dict[] = [];
 try {
-  for (const t of TWINS.filter((x) => ONLY.length === 0 || ONLY.includes(x.id))) {
-    const out = join(OUT, t.id);
+  for (const [t, vp] of TWINS.filter((x) => ONLY.length === 0 || ONLY.includes(x.id)).flatMap((x) => (x.viewports ?? ['desktop']).map((v) => [x, v] as const))) {
+    const multi = (t.viewports ?? ['desktop']).length > 1;
+    const out = multi ? join(OUT, t.id, vp) : join(OUT, t.id);
     mkdirSync(out, { recursive: true });
-    process.stdout.write(`${t.id}\n`);
+    process.stdout.write(`${t.id}${multi ? ` (${vp})` : ''}\n`);
     if (t.skip) {
       results.push({ id: t.id, status: 'skip', reason: t.skip });
       process.stdout.write(`  SKIP ${t.skip}\n`);
       continue;
     }
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-    const r: Dict = { id: t.id, status: 'fail' };
+    const ctx = await browser.newContext(vp === 'phone' ? { ...pw.devices['Pixel 7'] } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const r: Dict = { id: multi ? `${t.id}:${vp}` : t.id, status: 'fail' };
     try {
       const page = await ctx.newPage();
       const d = new GameDriver(page);
-      const c = new Ctx(page, d, out);
+      const c = new Ctx(page, d, out, vp);
       const sc: Dict = { id: `twin_${t.id}`, fixture: t.fixture, disable_ai: true, steps: [] };
       if (t.phase >= 0) sc.transition_to_phase = t.phase; // -1: the fixture's own phase
       const writes: Array<{ path: string; value: unknown }> = [];

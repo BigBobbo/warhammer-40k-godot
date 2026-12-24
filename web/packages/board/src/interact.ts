@@ -44,7 +44,9 @@ import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import type { LosLine } from './hotkeys.ts';
-import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, cardBoardSignature, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
+import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, cardBoardSignature, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, REVIEW_HINT, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
+import { buildCase, CASE_DIR } from './ai-test-cases.ts';
+import { aiCaseRead, aiCaseWrite, downloadText } from './storage.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
@@ -101,6 +103,8 @@ export interface BoardUIOptions {
   /** The game's AI seats (vs AI: 2; watch: both): the K card does not re-ask for their decisions (Main._refresh_ai_suggestion_after_action). */
   isAiSeat?: (player: number) => boolean;
   aiData?: () => Promise<AiData>;
+  /** The build's version (40k/data/version_history.json releases[0]): an AI test case's game_version. */
+  gameVersion?: string;
 }
 
 type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
@@ -262,6 +266,8 @@ export class BoardUI {
   #aiExpanded = new Set<string>();
   /** The option under the pointer (hover_option -> AISuggestionBoardOverlay.preview_candidate), or null. */
   #aiHover: { ri: number; ci: number } | null = null;
+  /** The card's review row (Body/Review): the note being typed (NoteEdit), ReviewStatus, the last saved case's files. */
+  aiReview: { note: string; status: string; ok: boolean | null; files: string[] } = { note: '', status: REVIEW_HINT, ok: null, files: [] };
   /** The datasheet modal's unit (Main: datasheet_modal, I — the selected unit, else the hovered one); '' when closed. */
   datasheetUnit = '';
   /** The unit under the pointer (Main._hovered_unit_id_or_empty). */
@@ -300,6 +306,11 @@ export class BoardUI {
       }
     });
     opts.panel.addEventListener('click', (e) => this.#panelClick(e));
+    // the card's NoteEdit: keep what is typed across re-renders (the panel is redrawn as a whole)
+    opts.panel.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t?.id === 'ai-note') this.aiReview.note = t.value;
+    });
     // the K card: the pointer over an option previews it on the board (AISuggestionBreakdownPanel meta_hover_started / _ended)
     opts.panel.addEventListener('mouseover', (e) => {
       const o = (e.target as Element).closest?.('[data-ai-opt]');
@@ -2034,6 +2045,8 @@ export class BoardUI {
     else if (ui === 'ai-cycle') void this.cycleSuggestion(Number(t.dataset.step ?? 1));
     else if (ui === 'ai-close') this.closeSuggestion();
     else if (ui === 'ai-accept') void this.acceptSuggestion();
+    else if (ui === 'ai-case') void this.saveSuggestionCase(t.dataset.verdict === 'good' ? 'good' : 'bad');
+    else if (ui === 'ai-case-download') void this.downloadSuggestionCase();
     else if (ui === 'skies') this.setTakeToSkies(String(t.dataset.unit), (t as HTMLInputElement).checked);
     else if (ui === 'mfd-pick') this.markedForDeathPick(String(t.dataset.unit));
     else if (ui === 'mfd-next' && this.#mfd) {
@@ -2200,6 +2213,11 @@ export class BoardUI {
    * sight-line overview. Keys typed into a form field are not ours. True when the key was consumed.
    */
   #toolKeyDown(e: KeyboardEvent): boolean {
+    // the card's NoteEdit swallows every key but Escape (AISuggestionBreakdownPanel._unhandled_key_input)
+    if (e.key === 'Escape' && this.suggestion && e.target instanceof HTMLElement && e.target.id === 'ai-note') {
+      this.closeSuggestion();
+      return true;
+    }
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     const k = e.key.toLowerCase();
@@ -2305,6 +2323,8 @@ export class BoardUI {
     this.suggestion = requestSuggestion(drv, focus);
     this.#aiExpanded = new Set();
     this.#aiHover = null;
+    // show_breakdown: every new suggestion resets ReviewStatus (the note stays)
+    this.aiReview = { ...this.aiReview, status: REVIEW_HINT, ok: null, files: [] };
     // AISuggestionBreakdownPanel._update_cycle_order: keep the AI's own order while cycling through it
     const mo = (this.suggestion.decision._ai_unit_order ?? {}) as Dict;
     const ids = ((mo.order ?? []) as Dict[]).map((e) => String(e.unit_id ?? ''));
@@ -2419,6 +2439,43 @@ export class BoardUI {
     this.render();
     this.opts.onChange?.();
     return r.success;
+  }
+
+  /**
+   * "Good call" / "Bad call" on the card (Main._on_ai_suggestion_save_case -> AISuggestionTestCases.save_case): save the
+   * position (.w40ksave + .meta) and the suggestion's case (.json, verdict + note + signature) into ai_test_cases/ (the
+   * browser's IndexedDB: storage.ts aiCaseWrite), then show_case_saved. Nothing is dispatched.
+   */
+  async saveSuggestionCase(verdict: 'good' | 'bad', note = this.aiReview.note.trim()): Promise<{ ok: boolean; id?: string; json_path?: string; save_path?: string; error?: string }> {
+    const sg = this.suggestion;
+    let result: { ok: boolean; id?: string; json_path?: string; save_path?: string; error?: string };
+    try {
+      if (!sg) throw new Error('no suggestion to save');
+      const built = await buildCase(this.state as Dict, sg.decision, sg.meta, verdict, note, { now: new Date(), gameVersion: this.opts.gameVersion ?? '', gzip: gzipBytes });
+      for (const f of built.files) await aiCaseWrite(CASE_DIR + f.name, f.text);
+      // print + DebugLogger.info("AI test case saved")
+      console.info(`AISuggestionTestCases: saved ${verdict} case ${built.id} (${String(built.case.suggestion)})`, { id: built.id, verdict, signature: built.case.signature });
+      result = { ok: true, id: built.id, json_path: `indexeddb://${CASE_DIR}${built.id}.json`, save_path: `indexeddb://${CASE_DIR}${built.id}.w40ksave` };
+      this.aiReview = { note: '', status: `Saved test case ${built.id}\n${result.json_path}`, ok: true, files: built.files.map((f) => CASE_DIR + f.name) };
+    } catch (e) {
+      result = { ok: false, error: e instanceof Error ? e.message : String(e) };
+      this.aiReview = { ...this.aiReview, status: `Could not save: ${result.error}`, ok: false };
+    }
+    console.info(`Main: AI test case save (${verdict}) -> ${JSON.stringify(result)}`);
+    this.render();
+    return result;
+  }
+
+  /** The card's "⬇ Download case files": the last saved case's files, to copy into 40k/tests/ai_cases/. */
+  async downloadSuggestionCase(): Promise<number> {
+    let n = 0;
+    for (const p of this.aiReview.files) {
+      const f = await aiCaseRead(p);
+      if (!f) continue;
+      downloadText(p.slice(CASE_DIR.length), f.text, p.endsWith('.w40ksave') ? 'application/octet-stream' : 'application/json');
+      n++;
+    }
+    return n;
   }
 
   /** AISuggestionBoardOverlay.summary(): what the overlay draws (actors, targets, moves, goal, the hovered option's preview). */
@@ -2954,7 +3011,7 @@ export class BoardUI {
       const view = unitCardView({ ctx: s.ctx, state: st as never, viewer: Number(st.meta?.active_player ?? 1), selectedUnitId: this.datasheetUnit }, this.datasheetUnit);
       out.push(`<div id="datasheet-modal" class="uk-card uk-open" data-unit="${esc(this.datasheetUnit)}" role="dialog" aria-label="Datasheet" style="position:fixed;top:4vh;left:50%;transform:translateX(-50%);width:min(720px,94vw);max-height:90vh;overflow:auto;z-index:40;background:#1d1a15;color:#eee;padding:10px;border:1px solid #d49761;border-radius:6px"><button data-ui="datasheet-close" id="datasheet-close" style="float:right" title="Close (Esc)">✕</button>${unitCardHtml(view, { datasheet: true })}</div>`);
     }
-    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, this.#aiDriver ? canAcceptSuggestion(this.#aiDriver, this.suggestion, this.#networked) : { ok: false, reason: '' }, this.suggestionStatus, this.#cycle, this.#aiExpanded));
+    if (this.suggestion) out.push(suggestionCardHtml(this.suggestion, this.#aiDriver ? canAcceptSuggestion(this.#aiDriver, this.suggestion, this.#networked) : { ok: false, reason: '' }, this.suggestionStatus, this.#cycle, this.#aiExpanded, this.aiReview));
 
     // stratagem window prompt: ui-kit's StratagemDialog options (variants and secondary picks in the action), grouped per card
     const prompts = this.opts.prompts !== false;
@@ -3241,8 +3298,23 @@ export class BoardUI {
       for (const h of s.history.slice(-12)) out.push(`<li data-hash="${h.hash}">${esc(String(h.action.type))} ${esc(String(h.action.actor_unit_id ?? h.action.unit_id ?? ''))} ${esc(String(h.action.payload?.model_id ?? ''))} → <code>${h.hash}</code></li>`);
       out.push('</ol></details>');
     }
+    // the panel is redrawn as a whole: a player typing a note keeps the field's focus and caret
+    const active = (this.opts.panel.ownerDocument?.activeElement ?? null) as HTMLInputElement | null;
+    const keep = active?.id === 'ai-note' && this.opts.panel.contains(active) ? { start: active.selectionStart, end: active.selectionEnd } : null;
     this.opts.panel.innerHTML = out.join('');
+    if (keep) {
+      const n = this.opts.panel.querySelector('#ai-note') as HTMLInputElement | null;
+      n?.focus();
+      if (n && keep.start !== null) n.setSelectionRange(keep.start, keep.end ?? keep.start);
+    }
   }
+}
+
+/** StateSerializer's gzip for a 50 KB+ save, in the browser (CompressionStream); null-safe outside one. */
+async function gzipBytes(bytes: Uint8Array): Promise<Uint8Array> {
+  const cs = new CompressionStream('gzip');
+  const buf = await new Response(new Blob([bytes as BlobPart]).stream().pipeThrough(cs)).arrayBuffer();
+  return new Uint8Array(buf);
 }
 
 /** Panel-only fields (description, label) are not part of the engine action. */
