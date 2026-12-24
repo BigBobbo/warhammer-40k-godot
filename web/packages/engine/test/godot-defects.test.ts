@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createContext, DEFAULT_SETTINGS } from '../src/engine/context.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';
 import {
-  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId,
+  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId, withGodotDefectsFixed,
   rulesProfileChange, rulesProfileFixed,
 } from '../src/engine/defects.ts';
 import { applyChanges, cloneValue } from '../src/core/diff.ts';
@@ -27,10 +27,10 @@ test('a context is Godot-faithful by default: every copied defect reproduced', (
   assert.equal(new Set(GODOT_DEFECT_IDS).size, GODOT_DEFECT_IDS.length, 'ids are unique');
 });
 
-test('the fixed ids are switch ids, sorted, unique; a new game is stamped with exactly them (none: nothing)', () => {
-  // Wave 0 shipped none; each wave-1 fix appends its id (AI3-1, AI3-RI1, ...).
-  for (const id of FIXED_DEFECT_IDS) assert.equal(isGodotDefectId(id), true, id);
-  assert.deepEqual([...FIXED_DEFECT_IDS], [...new Set(FIXED_DEFECT_IDS)].sort(), 'sorted, no repeats');
+test('the fixes this build implements are known ids, sorted and unique; a game with no fixes stamps nothing', () => {
+  for (const id of FIXED_DEFECT_IDS) assert.ok(isGodotDefectId(id), id);
+  assert.deepEqual([...FIXED_DEFECT_IDS], [...new Set(FIXED_DEFECT_IDS)].sort(), 'FIXED_DEFECT_IDS sorted and unique');
+  assert.deepEqual(rulesProfileChange([]), []);
   assert.deepEqual(rulesProfileChange(), FIXED_DEFECT_IDS.length === 0 ? [] : [{ op: 'set', path: 'meta.rules_profile', value: { fixed: [...FIXED_DEFECT_IDS] } }]);
   assert.deepEqual(rulesProfileChange(['Y1-3', 'Y1-2', 'Y1-3']), [{ op: 'set', path: 'meta.rules_profile', value: { fixed: ['Y1-2', 'Y1-3'] } }]);
 });
@@ -51,6 +51,10 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
   assert.equal(godotDefect({ settings: { godotDefects: w } }, 'Y1-2'), false);
   assert.equal(godotDefect({ settings: { godotDefects: w } }, 'Y1-4'), true);
   assert.equal(w.size, GODOT_DEFECT_IDS.length - 2);
+  const fctx = withGodotDefectsFixed(createContext({ registry: new PhaseRegistry() }), 'R2');
+  assert.equal(godotDefect(fctx, 'R2'), false);
+  assert.equal(godotDefect(fctx, 'R5'), true);
+  assert.equal(fctx.settings.offersSuppressed, false, 'other settings kept');
 });
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
@@ -83,7 +87,7 @@ test('the profile is game state: a save keeps it, and a faithful save is byte-id
   assert.equal(plain.meta.rules_profile, undefined, 'Godot saves carry no profile');
   const before = serializeGameState(plain, { codec: nodeGzipCodec });
   applyChanges(plain, rulesProfileChange([]));
-  assert.equal(serializeGameState(plain, { codec: nodeGzipCodec }), before, 'a faithful (no fixes) stamp changes nothing');
+  assert.equal(serializeGameState(plain, { codec: nodeGzipCodec }), before, 'a game that plays no fixes stamps nothing');
   const stamped = cloneValue(r.state) as Record<string, any>;
   applyChanges(stamped, rulesProfileChange(['Y1-2']));
   const back = loadSave(serializeGameState(stamped, { codec: nodeGzipCodec }), { codec: nodeGzipCodec });
