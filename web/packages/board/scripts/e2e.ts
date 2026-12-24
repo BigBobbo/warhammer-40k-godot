@@ -2328,9 +2328,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     if (spot) {
       const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
       await page.mouse.move(sp.x, sp.y);
-      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
-      await page.mouse.down();
-      await page.mouse.up();
+      await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
+      await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placeAt(x, y), [spot.x, spot.y]);
       const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${SID}"]`);
       const targets = await card.evaluateAll((bs) => bs.map((b) => b.getAttribute('data-target')));
       const held = await st();
@@ -3890,9 +3890,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     if (spot) {
       const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
       await page.mouse.move(sp.x, sp.y);
-      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
-      await page.mouse.down();
-      await page.mouse.up();
+      await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
+      await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placeAt(x, y), [spot.x, spot.y]);
       const r = await page.evaluate((u: string) => { const b = (window as any).__board; const h = b.session.history; const a = h[h.length - 1]?.action ?? {}; return { type: a.type, pt: a.placement_type, placed: b.session.state.units[u].models.filter((m: any) => m.position).length, err: b.ui.error ?? '' }; }, DU);
       check(r.type === 'PLACE_REINFORCEMENT' && r.pt === 'deep_strike' && r.placed > 0 && r.err === '', `a click sets it up with Deep Strike rules (PLACE_REINFORCEMENT placement_type ${r.pt}; ${r.placed} models placed)`);
       await page.screenshot({ path: join(out, `board-deep-strike-arrived${SFX}.png`), fullPage: true });
@@ -3933,10 +3933,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     if (close) {
       const e = await toScreen(close.x, close.y);
       await page.mouse.move(e.x, e.y);
-      await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost.placement'); return !!g && g.getAttribute('data-valid') === 'false'; }, undefined, { timeout: 10000 });
-      const why = (await page.locator('#board svg g.ghost.placement text.ghost-reason').getAttribute('data-reason')) ?? '';
+      await page.waitForFunction(() => { const g = document.querySelector('#board svg g.deploy-draft'); return !!g && g.getAttribute('data-valid') === 'false'; }, undefined, { timeout: 10000 });
+      const why = (await page.locator('#board svg g.deploy-draft text.ghost-reason').getAttribute('data-reason')) ?? '';
       check(/^(Model|.*Model \d+:)/.test(why), `arrival refused with the phase's per-model reason: "${why.slice(0, 90)}"`);
-      check((await page.locator('#board svg g.ghost.placement circle.exclusion[data-kind="enemy"]').count()) > 0, 'exclusion discs (8" around enemy models) drawn');
+      check((await page.locator('#board svg g.deploy-draft circle.exclusion[data-kind="enemy"]').count()) > 0, 'exclusion discs (8" around enemy models) drawn');
       await page.screenshot({ path: join(out, `board-p5-reserves-illegal${SFX}.png`), fullPage: true });
     }
     const spot = await page.evaluate(() => {
@@ -3949,17 +3949,62 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const h0 = await page.locator('#board').getAttribute('data-hash');
       const sp = await toScreen(spot.x, spot.y);
       await page.mouse.move(sp.x, sp.y);
-      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
       check(true, 'legal arrival: green formation along the edge');
       await page.screenshot({ path: join(out, `board-p5-reserves-legal${SFX}.png`), fullPage: true });
-      await page.mouse.down();
-      await page.mouse.up();
+      // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
+      await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placeAt(x, y), [spot.x, spot.y]);
       const st = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].status), RU);
       check(st !== 7, `${RU} arrived (status ${st})`);
       check((await page.locator('#board').getAttribute('data-hash')) !== h0, 'state changed by PLACE_REINFORCEMENT');
       const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
       check(last === 'PLACE_REINFORCEMENT', `dispatched ${last}`);
       check((await page.locator(`#reserves button[data-unit="${RU}"]`).count()) === 0, 'no longer in the reserves tray');
+    }
+  }
+
+  // parity #11 (arrivals): a unit arriving from reserves is set up model by model (Main._place_reinforcement_unit ->
+  // DeploymentController reinforcement mode): each model judged by MovementPhase as it goes down, Confirm Deploy -> ONE
+  // PLACE_REINFORCEMENT with every model where it was clicked
+  {
+    await page.goto(`${url}?live=reserves`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const RU = 'U_DEFFKOPTAS_B';
+    await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+    if (await has('#reinforce #place-strategic-reserves')) await page.locator('#reinforce #place-strategic-reserves').click();
+    else await page.locator('#reinforce #place-reserve').click();
+    // the spots: a column along an edge where the board's own whole-unit arrival is legal (its formation: setup.ts
+    // arrivalPositions, one column by a side edge), one model per spot
+    const col = await page.evaluate((u: string) => {
+      const { ui, session } = (window as any).__board;
+      const ms = session.state.units[u].models;
+      const mm = Math.max(...ms.map((m: any) => (m.base_type === 'circular' || !m.base_dimensions ? Number(m.base_mm ?? 32) : Math.max(Number(m.base_dimensions.length ?? 0), Number(m.base_dimensions.width ?? 0)))));
+      const step = Math.max((mm * 40) / 25.4, 32) + 16;
+      for (let y = 60; y < 2400; y += 40) for (const x of [50, 1710]) if (ui.placementVerdict(x, y).valid) return ms.map((_m: any, i: number) => ({ x, y: y + (i - (ms.length - 1) / 2) * step }));
+      return null;
+    }, RU);
+    check(col !== null && (await page.evaluate(() => !!(window as any).__board.ui.deployDraft?.arrival)), `arrival per model: the Deffkoptas' draft is an arrival (${col?.length} spots along the edge)`);
+    if (col) {
+      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
+      const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), arrival: g?.getAttribute('data-arrival'), discs: g?.querySelectorAll('circle.exclusion').length ?? 0, models: document.querySelector('#reinforce #deploy-models')?.textContent ?? '' }; });
+      for (let i = 0; i < col.length; i++) {
+        const q = await toScreen(col[i].x, col[i].y);
+        await page.mouse.move(q.x, q.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await dd()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        if (i === 0) {
+          const d0 = await dd();
+          check(d0.valid === 'true' && d0.arrival === 'true' && d0.discs > 0 && d0.placed === 0 && new RegExp(`Models: 0/${col.length}`).test(d0.models), `arrival per model: one green ghost, the no-go discs, "Models: 0/${col.length}" in the reserves panel`);
+        }
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+      const d1 = await dd();
+      check(d1.placed === col.length && (await page.locator('#reinforce #deploy-confirm').count()) === 1 && (await page.evaluate((u: string) => (window as any).__board.session.state.units[u].status, RU)) === 7, `arrival per model: all ${col.length} down, still in reserves until Confirm`);
+      await page.screenshot({ path: join(out, `board-parity-11-arrival-per-model${SFX}.png`), fullPage: true });
+      const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+      await page.locator('#reinforce #deploy-confirm').click();
+      const res = await page.evaluate(([u, h]: [string, number]) => { const s = (window as any).__board.session; const a = s.history.slice(h).map((x: any) => x.action); return { types: a.map((x: any) => x.type), status: s.state.units[u].status, pos: s.state.units[u].models.map((m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]) }; }, [RU, h0] as [string, number]);
+      check(res.types[0] === 'PLACE_REINFORCEMENT' && res.status !== 7 && JSON.stringify(res.pos) === JSON.stringify(col.map((p: any) => [Math.round(p.x), Math.round(p.y)])), `arrival per model: Confirm sends ONE PLACE_REINFORCEMENT; every model where it was clicked (${res.types.join(',')})`);
     }
   }
 
@@ -3985,11 +4030,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     if (spot) {
       const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
       await page.mouse.move(sp.x, sp.y);
-      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
-      check((await page.locator('#board svg g.ghost.placement circle.exclusion').count()) > 0, 'Rapid Ingress: exclusion discs drawn');
+      await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+      check((await page.locator('#board svg g.deploy-draft circle.exclusion').count()) > 0, 'Rapid Ingress: exclusion discs drawn');
       await page.screenshot({ path: join(out, `board-p5-rapid-ingress-place${SFX}.png`), fullPage: true });
-      await page.mouse.down();
-      await page.mouse.up();
+      // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
+      await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placeAt(x, y), [spot.x, spot.y]);
       // (the phase then moves on to SHOOTING, where the controller's auto-select may follow)
       const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? { type: 'none' }; });
       check(last.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT' && last.unit_id === RIU && last.player === 2, `dispatched ${last.type} for ${last.unit_id} (P${last.player})`);
