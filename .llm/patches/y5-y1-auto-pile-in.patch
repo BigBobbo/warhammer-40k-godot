@@ -1,88 +1,23 @@
-From c860181513a67b371fdca3df0d949032ae5d1527 Mon Sep 17 00:00:00 2001
+From 2877859c07476b985c82a6a73fae7fc675e6c5bb Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Thu, 24 Dec 2026 05:11:04 +0000
+Date: Thu, 24 Dec 2026 05:21:14 +0000
 Subject: [PATCH] game app: Auto Pile In / Auto Consolidate in the fight prompt
  (tutorial gap 1)
 
 mount.ts wires the ui-kit prompt's UiEvents.autoMove to AI2's solver
 (@w40k/ai/move/auto-fight-move autoFightMoveDraft, with ai_config.json via
 loadAiData and the picked 12.08 objective) on the live state, and
-UiEvents.onMoveDraft to Z2's BoardUI.loadMoveDraft (the ghosts). fight.ts
-checks it once per kind and device: Auto -> ghosts + engine-legal draft,
-Reset Positions -> no ghosts.
+UiEvents.onMoveDraft to Z2's BoardUI.loadMoveDraft (the ghosts).
+Checked by Y6's fight e2e autoMoveCheck (separate patch to Y6).
 
 Needs: Y5 50fdc7dd0 (ui-kit), AI2 f0bcd4eae, Z2 66c37f676.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
 ---
- web/apps/game/e2e/fight.ts    | 45 +++++++++++++++++++++++++++++++++++
- web/apps/game/src/ui/mount.ts | 16 +++++++++++++
- 2 files changed, 61 insertions(+)
+ web/apps/game/src/ui/mount.ts | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
-diff --git a/web/apps/game/e2e/fight.ts b/web/apps/game/e2e/fight.ts
-index e84a6368e..20a5d2825 100644
---- a/web/apps/game/e2e/fight.ts
-+++ b/web/apps/game/e2e/fight.ts
-@@ -527,6 +527,7 @@ async function boardMove(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string
-   let detail = '';
-   await b.click();
-   await page.waitForTimeout(250);
-+  await autoMoveCheck(r, kind, unitId, label);
-   const k = await uncoveredModel(page, unitId);
-   if (k < 0) return { ok: false, covered: true, detail: `every model of ${unitId} is under the prompt panel (no part of the unit can be dragged; the board does not scroll)` };
-   for (const inches of objective ? [Math.min(3, dir.d), 2, 1, 2.9, 0.5] : [0.5, 1, 1.5, 2.5, 0.25, -0.5]) {
-@@ -553,6 +554,50 @@ async function boardMove(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string
-   return { ok: false, detail: `no legal drag found (last: ${detail})` };
- }
- 
-+/**
-+ * Auto Pile In / Auto Consolidate (PileInDialog.gd:77, ConsolidateDialog.gd:96 -> FightController.auto_*_movements),
-+ * once per kind and device: the prompt's Auto button fills the draft with the AI's solver (the board shows the
-+ * ghosts, the engine judges it), Reset Positions clears it. The drag path below then runs as before.
-+ */
-+const AUTO_DONE = new Set<string>();
-+async function autoMoveCheck(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string, label: string): Promise<void> {
-+  const key = `${r.dev}:${kind}`;
-+  if (AUTO_DONE.has(key)) return;
-+  AUTO_DONE.add(key);
-+  const page = r.page;
-+  const name = kind === 'Pile in' ? 'Auto Pile In' : 'Auto Consolidate';
-+  const step = `${name} (${kind === 'Pile in' ? 'PileInDialog.gd:77' : 'ConsolidateDialog.gd:96'}): the solver's move drafted for review, Reset Positions clears it`;
-+  const auto = prompt(page).locator('[data-uk-submit="board-auto"]');
-+  if (!(await auto.isVisible().catch(() => false))) {
-+    ROWS.push({ step, device: r.dev, result: 'FAIL', detail: `no visible "${name}" button in the ${kind} prompt for ${unitId}`, shots: [await r.shot(`${label}-no-auto`)], owner: 'Y5 (ui-kit) / Y1 (mount.ts autoMove)' });
-+    return;
-+  }
-+  const text = String(await auto.textContent());
-+  await auto.click();
-+  await page.waitForTimeout(400);
-+  const ghosts = await page.locator('svg g.ghost.draft .ghost-model').count();
-+  const stEl = prompt(page).locator('[data-uk-board-status]');
-+  const valid = await stEl.getAttribute('data-uk-valid').catch(() => '');
-+  const status = String(await stEl.textContent().catch(() => '')).slice(0, 120);
-+  const shots = [await r.shot(`${label}-auto`)];
-+  let resetOk = ghosts === 0;
-+  let resetDetail = 'nothing drafted, no Reset';
-+  const reset = prompt(page).locator('[data-uk-submit="board-reset"]');
-+  if (ghosts > 0) {
-+    if (await reset.isVisible().catch(() => false)) {
-+      await reset.click();
-+      await page.waitForTimeout(300);
-+      const after = await page.locator('svg g.ghost.draft .ghost-model').count();
-+      resetOk = after === 0;
-+      resetDetail = `Reset Positions -> ${after} ghost(s)`;
-+      shots.push(await r.shot(`${label}-auto-reset`));
-+    } else resetDetail = 'no Reset Positions button after the draft';
-+  }
-+  const ok = text === name && resetOk && ((ghosts > 0 && valid === 'true') || (ghosts === 0 && /no legal move/.test(status)));
-+  ROWS.push({ step, device: r.dev, result: ok ? 'PASS' : 'FAIL', detail: `${unitId}: "${text}" -> ${ghosts} ghost model(s), engine ${valid === 'true' ? 'legal' : `"${status}"`}; ${resetDetail}`, shots, owner: ok ? undefined : 'Y5 / AI2 / Z2' });
-+  say(`    ${ok ? 'PASS' : 'FAIL'} ${name}: ${ghosts} ghost(s), ${valid}, ${resetDetail}`);
-+}
-+
- /** The board's own pile-in / consolidation drag (no prompt): tap the unit, drag it; the board dispatches on the drop. */
- async function boardDragMove(r: Run, unitId: string, type: 'PILE_IN' | 'CONSOLIDATE', label: string): Promise<{ ok: boolean; detail: string }> {
-   const page = r.page;
 diff --git a/web/apps/game/src/ui/mount.ts b/web/apps/game/src/ui/mount.ts
 index f6169eba1..3c6ea886f 100644
 --- a/web/apps/game/src/ui/mount.ts
