@@ -24,10 +24,37 @@ import { UnportedRuleError } from '@w40k/engine/phases/setup';
 import { installGameTestApi } from '../src/api.ts';
 import type { GameTestApi } from '../src/api.ts';
 import { harnessHost } from '../src/harness-host.ts';
+import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
+import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
+import { snapToContact } from '@w40k/board/flows';
+import { stratagemPanelNext, stratagemPanelRoute } from '@w40k/ui-kit';
+import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
+
+/** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
+const UI_HOOKS: ScenarioUiHooks = {
+  attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
+  // Main._on_stratagem_panel_use_requested: the S panel's prompt chain (Y5's ui-kit port).
+  stratagemPanel: { route: (ctx, state, player, sid) => stratagemPanelRoute(ctx, state, player, sid) as never, next: (a) => stratagemPanelNext(a as never) as never },
+  // MovementController._clamp_group_drag_vector (the board's port, Z2): drag_board's group drag
+  groupDragClamp: (state, unitId, members, dx, dy) => {
+    const p = groupDragPreview(state as never, unitId, members, dx, dy, true);
+    return { dx: p.dx, dy: p.dy };
+  },
+  // MovementController._commit_model_drag_at's clamp + rejection for a single model (the board's movePreview).
+  modelDragDrop: (ctx, state, unitId, sourceUnitId, modelId, from, cursor) => {
+    const p = movePreview({ ctx, state: state as never, unitId, sourceUnitId, modelId, from, cursor, clamp: true });
+    return { dest: p.dest, rejection: p.rejection };
+  },
+  // ChargeController._on_auto_path_charge (the board's port, Z2): SnapToContactButton
+  snapToContact: (ctx, state, unitId) => {
+    const r = snapToContact(ctx, state as never, unitId);
+    return (r.actions?.[0]?.payload as { per_model_paths?: Record<string, unknown> } | undefined)?.per_model_paths ?? null;
+  },
+};
 import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
-import { aiSeats } from './ai-seats.ts';
+import { aiChargeMove, aiSeats, aiSuggest } from './ai-seats.ts';
 import { fixtureFile, REPO } from './host-server.ts';
 import { textLogger } from '@w40k/engine/engine';
 import { loadSave } from '@w40k/engine/state';
@@ -147,7 +174,7 @@ async function runOne(f: string): Promise<Row> {
   let run: ScenarioRun;
   try {
     const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
-    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null);
+    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, { ...UI_HOOKS, chargeMove: aiChargeMove(seed), suggest: aiSuggest() });
   } catch (e) {
     if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', reason: 'UnportedRuleError at set-up', owner: e.item, detail: e.message };
     return { ...base, outcome: 'fail', reason: 'set-up error', owner, detail: (e as Error).message };
@@ -250,12 +277,15 @@ for (const f of all) rows.push(decisionCut(await runOne(f)));
 const secs = (Date.now() - t0) / 1000;
 
 // ── agreement with the engine-side pins (Y3b: phases 6, 7, 9; non-pass pinned in expected.json) ──
-const expected = JSON.parse(readFileSync(join(SCENARIO_FIXTURES_DIR, 'expected.json'), 'utf8')) as { strict: Record<string, { outcome: string }> };
+const expected = JSON.parse(readFileSync(join(SCENARIO_FIXTURES_DIR, 'expected.json'), 'utf8')) as { strict: Record<string, { outcome: string; cause?: string }> };
 const y3Scope = rows.filter((r) => (r.conversion === 'converted' || r.conversion === 'prefix') && [6, 7, 9].includes(r.phase ?? -1) && r.file.startsWith('sp/'));
 const y3Pass = y3Scope.filter((r) => !Object.prototype.hasOwnProperty.call(expected.strict, r.id));
 // A decision cut is compared by what its played steps did (the engine pins know nothing of the decision).
 const engineOutcomeOf = (r: Row): Outcome => r.engineOutcome ?? r.outcome;
-const agree = y3Scope.filter((r) => (expected.strict[r.id]?.outcome ?? 'pass') === (engineOutcomeOf(r) === 'pass' && r.verify !== 'FAIL' ? 'pass' : engineOutcomeOf(r)));
+// A pin the engine's own run stops at for want of a UI model (ScenarioUiHooks: the board's attack dialog / suggestion card,
+// the AI's charge-move solver) is where run-all, which injects that model, goes on: any outcome here agrees with it.
+const injectedOnly = (r: Row): boolean => /run-all injects/.test(expected.strict[r.id]?.cause ?? '');
+const agree = y3Scope.filter((r) => injectedOnly(r) || (expected.strict[r.id]?.outcome ?? 'pass') === (engineOutcomeOf(r) === 'pass' && r.verify !== 'FAIL' ? 'pass' : engineOutcomeOf(r)));
 const disagree = y3Scope.filter((r) => !agree.includes(r));
 
 const count = (o: Outcome): number => rows.filter((r) => r.outcome === o).length;

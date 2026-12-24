@@ -81,12 +81,35 @@ function modelDistanceToPolygonPx(m: GeomModel, poly: readonly V[]): number {
 }
 
 function distanceToObjectivePx(m: GeomModel, obj: Objective, hosts: readonly TerrainPiece[]): number {
-  if (hosts.length > 0) {
+  return distanceToObjectivePxHosts(m, toPx(obj.position), hosts.map((h) => polyToPx(h.polygon ?? [])));
+}
+
+// The host-area forms (perf, not in Godot): the same arithmetic over host polygons already in px
+// (objectiveHostAreas's pieces, polyToPx'd), so a caller holding them per objective
+// (missions/objectiveRange.ts objectiveHostAreas11e) does not look them up per model.
+
+/** distanceToObjectivePx over host polygons in px; objPx = toPx(obj.position). */
+export function distanceToObjectivePxHosts(m: GeomModel, objPx: V, hostPolys: readonly (readonly V[])[]): number {
+  if (hostPolys.length > 0) {
     let best = Infinity;
-    for (const h of hosts) best = minf(best, modelDistanceToPolygonPx(m, polyToPx(h.polygon ?? [])));
+    for (const poly of hostPolys) best = minf(best, modelDistanceToPolygonPx(m, poly));
     return best;
   }
-  return maxf(0.0, edgeToPointDistancePx(m, toPx(obj.position)) - OBJECTIVE_MARKER_RADIUS_INCHES * 40);
+  return maxf(0.0, edgeToPointDistancePx(m, objPx) - OBJECTIVE_MARKER_RADIUS_INCHES * 40);
+}
+
+/** withinOfObjective over host polygons in px. */
+export function withinOfObjectiveHosts(m: GeomModel, objPx: V, inches: number, hostPolys: readonly (readonly V[])[]): boolean {
+  const marginPx = inches * 40;
+  if (hostPolys.length > 0) return hostPolys.some((poly) => baseWithinOfPolygonPx(m, poly, marginPx));
+  return edgeToPointDistancePx(m, objPx) <= marginPx + OBJECTIVE_MARKER_RADIUS_INCHES * 40;
+}
+
+/** gapToObjectiveRangePx over host polygons in px. */
+export function gapToObjectiveRangePxHosts(m: GeomModel, objPx: V, hostPolys: readonly (readonly V[])[]): number {
+  const d = distanceToObjectivePxHosts(m, objPx, hostPolys);
+  if (hostPolys.length > 0) return d;
+  return maxf(0.0, d - 3.0 * 40);
 }
 
 /** MissionManager.model_distance_to_objective_px / 40: base edge to host area, or to the marker edge. */

@@ -50,7 +50,6 @@ import * as OA from '../src/codex/orks/abilities.ts';
 import * as C from '../src/codex/orks/abilities-combat.ts';
 import * as A from '../src/codex/orks/abilities-activated.ts';
 import * as H from '../src/codex/orks/abilities-helpers.ts';
-import * as ENH from '../src/codex/orks/enhancements.ts';
 import { createAttackEnv, worsenAp } from '../src/attack/env.ts';
 import { resolveShoot } from '../src/attack/ranged.ts';
 import { resolveMeleeAttacks } from '../src/attack/melee.ts';
@@ -215,12 +214,9 @@ function applyD(d: Change[]): Change[] {
   return d;
 }
 
-/** OA.attack_mods as Godot runs it: the abilities, then (ORKS attacker) OrkEnhancements11e.merge_attack_mods. */
+/** OA.attack_mods as Godot runs it: the abilities, then (ORKS attacker) OrkEnhancements11e.merge_attack_mods — attackMods does both. */
 function attackModsGodot(actor: Dict, target: Dict, prof: Dict, melee: boolean, bearers: unknown[] = []): Dict {
-  const m = C.attackMods(E(), actor, target, prof, melee, S, bearers);
-  const aid = String(actor.id ?? '');
-  if (aid !== '' && OA.groupHasKeyword(S, aid, 'ORKS')) ENH.mergeAttackMods(S, m, actor, target, prof, melee, S, bearers);
-  return m;
+  return C.attackMods(E(), actor, target, prof, melee, S, bearers);
 }
 
 function mods(actor: string, target: string, melee: boolean, wname = '', bearers: unknown[] = []): Dict {
