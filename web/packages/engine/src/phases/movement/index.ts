@@ -24,6 +24,7 @@ import { cloneValue } from '../../core/diff.ts';
 import { SILENT_LOGGER } from '../../engine/context.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { Phase, UnitStatus } from '../../state/schema.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { withStratagemWindows } from '../../engine/windows/handler.ts';
 import { openStratagemWindowBothPlayers } from '../../engine/windows/queue.ts';
 import { getPendingStratagemWindowDecider } from '../../engine/windows/state.ts';
@@ -167,9 +168,46 @@ export function lightningDescentReserves(m: MCtx, player: number): string[] {
   return out;
 }
 
+/**
+ * A Rapid Ingress pick still waiting for its set-up when the game was saved: the RAPID INGRESS use of this
+ * battle round, made in THIS Movement phase (the record's active player is the phase's), on a unit still in
+ * reserves. Only a load re-enters the phase that holds such a record: in play the pick is set up (or the phase
+ * holds, Y3-5) before the phase ends, and the next Movement phase has the other active player. '' when none.
+ */
+function pendingRapidIngressPick(state: State): { unit: string; player: number } | null {
+  const history = ((state as Dict).stratagem_manager?.usage_history ?? {}) as Dict;
+  const turn = Number(state.meta?.battle_round ?? 0);
+  const active = currentPlayer(state);
+  for (const p of Object.keys(history)) {
+    const recs = (history[p] ?? []) as Dict[];
+    for (let i = recs.length - 1; i >= 0; i--) {
+      const r = recs[i];
+      if (!/rapid_ingress/.test(gdStr(r.stratagem_id ?? '')) || Number(r.phase) !== Phase.MOVEMENT || Number(r.turn) !== turn || Number(r.active_player) !== active) continue;
+      const uid = gdStr(r.target_unit_id ?? '');
+      if (uid !== '' && Number(state.units?.[uid]?.status) === UnitStatus.IN_RESERVES) return { unit: uid, player: Number(r.player ?? p) };
+    }
+  }
+  return null;
+}
+
 function onEnter(ctx: EngineContext, state: State, tx: Tx) {
   const m = mctx(ctx, state, tx);
   logPhase(m, 'Entering Movement Phase');
+  // GODOT DEFECT Z3-7 (.llm/godot-defects-copied.md): a load re-enters the saved phase (Main._refresh_after_load ->
+  // PhaseManager.transition_to_phase) and MovementPhase._on_phase_enter clears the Rapid Ingress pick
+  // (MovementPhase.gd:286-289), while the stratagem's use and its CP stay spent: the unit can no longer be set up
+  // ("No Rapid Ingress unit selected") and Rapid Ingress is not offered again. Fixed: the pick is kept.
+  if (!godotDefect(ctx, 'Z3-7')) {
+    const pick = pendingRapidIngressPick(state);
+    if (pick !== null) {
+      setMl(tx, '_rapid_ingress_unit_id', pick.unit);
+      setMl(tx, '_rapid_ingress_player', pick.player);
+      // the set-up is that player's open decision again (a room opens decisions from events only; the pick's own
+      // decision was opened by the USE that the saved game no longer carries)
+      tx.emit({ type: 'decision_required', kind: 'rapid_ingress', player: pick.player, data: { eligible_units: [], unit_id: pick.unit } });
+      logPhase(m, () => `Rapid Ingress: P${pick.player}'s pick ${pick.unit} kept across the load (Z3-7 fixed)`);
+    }
+  }
   setMl(tx, '_engagement_at_phase_start', computeEngagementSnapshot(state));
   const n = Object.keys(ml(state)._engagement_at_phase_start).length;
   if (n > 0) ctx.logger.info(() => `MovementPhase: OA-8 engagement snapshot — ${n} units in engagement at phase start`);

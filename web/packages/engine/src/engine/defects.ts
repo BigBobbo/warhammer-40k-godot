@@ -30,7 +30,7 @@ export const GODOT_DEFECT_IDS = [
   'Y1-3', 'Y1-4', 'Y1-5', 'Y1-6', 'Y1-7', 'Y1-8', 'Y2-1', 'Y2-2', 'Y2-4', 'Y2-5', 'Y3-1', 'Y3-2', 'Y3-3',
   'Y3-4', 'Y3-5', 'Y4-10', 'Y4-12', 'Y4-13', 'Y4-15', 'Y4-16', 'Y4-17', 'Y4-2', 'Y4-3', 'Y4-4', 'Y4-5', 'Y4-6',
   'Y4-7', 'Y4-9', 'Y5-2', 'Y5-5', 'Y6-10', 'Y6-12', 'Y6-5', 'Y6-6', 'Y6-7', 'Y6-8', 'Y6-9', 'Z1-D3', 'Z1-E1', 'Z1-M1',
-  'Z1-P1', 'Z3-1', 'Z3-2', 'Z3-4', 'Z4-1', 'Z4-2', 'Z5-A1', 'Z5-A2', 'Z5-B2', 'Z5-C1', 'Z5-C2',
+  'Z1-P1', 'Z3-1', 'Z3-2', 'Z3-4', 'Z3-7', 'Z4-1', 'Z4-2', 'Z5-A1', 'Z5-A2', 'Z5-B2', 'Z5-C1', 'Z5-C2',
 ] as const;
 
 export type GodotDefectId = (typeof GODOT_DEFECT_IDS)[number];
@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
 export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
 
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1'];
+export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Z3-7'];
 
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {

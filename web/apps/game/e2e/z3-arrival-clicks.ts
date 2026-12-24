@@ -22,6 +22,8 @@ const DUMPS = process.env.DUMPS ?? join(web, '..', '.llm', 'playtest', 'z1-ovc-s
 const EVIDENCE = process.env.EVIDENCE ?? '';
 const OUT = outDirFor('game-z3-arrival-clicks');
 const DEVICES = (process.env.DEVICES ?? 'desktop,phone').split(',');
+// RI_LOAD=z3-7: the Rapid Ingress dumps load with GODOT DEFECT Z3-7 fixed (the pick kept) instead of the TEST SETUP
+const RI_LOAD = process.env.RI_LOAD ?? '';
 
 interface Case { id: string; dump: string; unit: string; kind: 'deep_strike' | 'rapid_ingress'; ai?: Array<[number, number]> }
 const CASES: Case[] = [
@@ -50,7 +52,12 @@ const scen: { [id: string]: Dict } = {};
 for (const c of CASES) {
   const d = dumpOf(c);
   const state = d.before.state;
-  if (c.kind === 'rapid_ingress') {
+  if (c.kind === 'rapid_ingress' && RI_LOAD === 'z3-7') {
+    // The game plays GODOT DEFECT Z3-7 fixed (meta.rules_profile, as a new web game stores it): the load keeps the
+    // pick, so the player sets the unit up straight away (no TEST SETUP).
+    state.meta.rules_profile = { fixed: [...new Set([...((state.meta.rules_profile?.fixed ?? []) as string[]), 'Z3-7'])].sort() };
+    say(`${c.id}: rules_profile ${JSON.stringify(state.meta.rules_profile)} (Z3-7 fixed: the pick survives the load)`);
+  } else if (c.kind === 'rapid_ingress') {
     // TEST SETUP (labelled; not rules): the dump is the state right after USE_RAPID_INGRESS, and a load re-enters the
     // phase (START_GAME, as Godot's load does), which drops MovementPhase's Rapid Ingress pick while the stratagem's use
     // stays recorded (once per battle round), so it would not be offered again. The use is taken back here (its

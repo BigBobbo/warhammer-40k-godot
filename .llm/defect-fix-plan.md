@@ -975,6 +975,13 @@ into their coded alias where the list says "=" / "extends" / "same family".
 
 ---
 
+#### Z3-7 — a pending Rapid Ingress pick is lost on save / load (the CP stays spent)
+- **Rule**: 15.07 RAPID INGRESS (the unit is set up at the end of the opponent's Movement phase, once the stratagem is used). Saving the game is not a rules event.
+- **Class**: `state lost on load`. Godot: `MovementPhase._on_phase_enter` (MovementPhase.gd:286-289) clears the pick when the load re-enters the phase. The use record and the CP stay, the set-up is refused and Rapid Ingress is not offered again. Live check: `.llm/evidence/z1-arrival-clicks/godot/`.
+- **Fix (web)**: `engine/src/phases/movement/index.ts onEnter`, behind `!godotDefect(ctx,'Z3-7')`: rebuild `_rapid_ingress_unit_id` / `_rapid_ingress_player` from the RAPID INGRESS use of this battle round, made in this Movement phase (record's active player = the phase's), on a unit still IN_RESERVES. Then emit `decision_required` kind `rapid_ingress` so the room re-opens the decision. Normal play never re-enters a phase holding such a record: the next Movement phase has the other active player.
+- **Re-baseline**: none. Faithful mode is unchanged and no recording loads mid-pick. Tests: `engine/test/movement-rapid-ingress-load.test.ts` (both modes); game app `apps/game/e2e/z3-arrival-clicks.ts RI_LOAD=z3-7`.
+- **Owner**: Z3 (save / load). **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
