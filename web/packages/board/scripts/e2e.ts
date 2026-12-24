@@ -3385,16 +3385,18 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await sb.click();
       const kept = await page.evaluate((id: string) => { const cs = (window as any).__board.ui.chargeStage(); return { at: cs?.apply.payload.per_model_paths[id]?.[1] ?? null, placed: cs?.placed ?? 0 }; }, pre.id);
       check(JSON.stringify(kept.at) === JSON.stringify(pre.at) && kept.placed > 1, `Snap keeps the placed model ${pre.id} where it was and places the rest (${kept.placed} placed)`);
-      await page.locator('#undo-charge-model').click();
-      await page.locator('#undo-charge-model').click();
+      // Godot's Undo Last Model: one model per press, the last placed first (the snapped ones, then the dragged one)
+      const undo1 = await page.evaluate(() => { const b = document.querySelector('#undo-charge-model') as HTMLButtonElement; b.click(); return (window as any).__board.ui.chargeStage()?.placed ?? 0; });
+      check(undo1 === kept.placed - 1, `Undo Last Model takes back ONE model per press (${kept.placed} -> ${undo1})`);
+      for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
     } else check(false, 'setup: one model could be placed toward the target');
     await sb.click();
     // ChargeController (AI2 gap 10): Snap places the models (ghosts), nothing is sent until Confirm Charge Moves
     const staged = await page.evaluate(() => ({ n: (window as any).__board.session.history.length, ghost: document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-valid') ?? '', placed: Number(document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-placed') ?? 0), note: document.querySelector('#charge-note')?.textContent ?? '' }));
     check(staged.n === h0 && staged.ghost === 'true' && staged.placed > 0 && /Confirm Charge Moves/.test(staged.note), `Snap stages ${staged.placed} model(s) (green ghosts, nothing sent): "${staged.note}"`);
     await page.screenshot({ path: join(out, `board-p5-charge-staged${SFX}.png`), fullPage: true });
-    await page.locator('#undo-charge-model').click();
-    check((await page.locator('#board svg g.ghost.charge-stage').count()) === 0 && (await page.locator('#confirm-charge[disabled]').count()) === 1, 'Undo Last Model takes the snapped placement back');
+    for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
+    check((await page.locator('#board svg g.ghost.charge-stage').count()) === 0 && (await page.locator('#confirm-charge[disabled]').count()) === 1, `Undo Last Model, once per placed model (${staged.placed}), takes the snapped placement back`);
     await sb.click();
     await page.locator('#confirm-charge').click();
     const after = await page.evaluate((u: string) => { const s = (window as any).__board.session; const h = s.history; return { types: h.slice(-2).map((x: any) => x.action.type), ps: s.state.units[u].models.map((m: any) => ({ ...m.position })), charged: s.state.units[u].flags?.charged_this_turn }; }, SU);
