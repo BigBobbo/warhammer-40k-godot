@@ -4,6 +4,7 @@
     "On the Board, 🔮 Simulate (it turns on once both armies are on the table) opens the what-if on that exact table (your positions, on the official Event Companion layout): the AI plays it on many times so you can compare options",
     "▶ Play this branch turns the chosen option into a live game on the board, with the engine's own movement, shooting, charges and fights, phase by phase, with Undo",
     "The live game keeps the calc's terrain and objectives, so it is the table you set up, not a different layout",
-    "When you build an option for the what-if, and in the live game, the board is drawn on the calc's flat mat"
+    "When you build an option for the what-if, and in the live game, the board is drawn on the calc's flat mat",
+    "Simulate does not add to the calc's download: its files load the first time you open it with a connection, and from then on it works offline too"
   ]
 }

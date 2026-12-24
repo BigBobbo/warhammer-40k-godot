@@ -52,6 +52,7 @@
     "test:e2e:calc:advance": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-advance.mjs",
     "test:e2e:calc:planner": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-planner.mjs",
     "test:e2e:calc:simulate": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-simulate.mjs",
+    "test:e2e:calc:simulate-offline": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-simulate-offline.mjs",
     "test:e2e:calc:charge": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-charge.mjs",
     "test:e2e:calc:score": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-score.mjs",
     "test:e2e:calc:3d": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-3d.mjs",

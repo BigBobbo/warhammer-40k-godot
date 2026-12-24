@@ -148,6 +148,34 @@ function broken(mutate) {
 const lazyChunk = (c) => assetsOf(c).find(f => /^lazy-.*\.js$/.test(f));
 const appChunk = (c) => assetsOf(c).find(f => /^app-.*\.js$/.test(f));
 
+// swLazy (apps.mjs): files sw.js leaves to first use. The fixture's lazy-*.js is reached only by a dynamic import, its
+// worker by new URL from the app chunk.
+function withLazy(names, moveToLazy) {
+  const d = mkdtempSync(join(tmp, 'lazy-'));
+  cpSync(dist, d, { recursive: true });
+  const c = join(d, 'calc'), p = join(c, 'sw.js');
+  let sw = readFileSync(p, 'utf8');
+  const moved = assetsOf(c).filter(f => !f.endsWith('.map') && moveToLazy.some(n => f.startsWith(n + '-'))).map(f => `./assets/${f}`);
+  for (const u of moved) sw = sw.replace(`  '${u}',\n`, '');
+  sw = sw.replace(/const LAZY = \[\n\];/, ['const LAZY = [', ...moved.map(u => `  '${u}',`), '];'].join('\n'));
+  writeFileSync(p, sw);
+  return checkDist({ dist: d, apps: ['calc'], appsRoot, meta40kdc, log: quiet, swLazyOf: () => names }).problems.join('\n');
+}
+
+test('check-dist LAZY: a chunk reached only by import() may be left to first use', () => {
+  assert.equal(withLazy(['lazy'], ['lazy']), '');
+});
+
+test('check-dist LAZY: a file the page needs up front (new URL worker) may not', () => {
+  assert.match(withLazy(['worker'], ['worker']), /files the page loads up front need LAZY files .*: \.\/assets\/app-.* -> \.\/assets\/worker-.*new URL/);
+});
+
+test('check-dist LAZY: sw.js must match the swLazy names, and every name must match a file', () => {
+  assert.match(withLazy(['lazy'], []), /LAZY differs from tools\/vite\/apps\.mjs swLazy: .*lazy-.* not in LAZY/);
+  assert.match(withLazy([], ['lazy']), /in LAZY but no swLazy name/);
+  assert.match(withLazy(['lazy', 'gone'], ['lazy']), /swLazy name\(s\) gone match no/);
+});
+
 test('check-dist: a chunk that is referenced but missing (A4 crawl)', () => {
   assert.match(broken((c) => unlinkSync(join(c, 'assets', lazyChunk(c)))), /does not exist/);
 });

@@ -16,7 +16,10 @@
 // Per service-worker app (calc, terrain):
 //   - sw.js has `const CACHE = 'w40k-<app>-<version>';`, the activate filter on its own prefix, the /api/ bypass
 //     and cache:'reload'; it never names another app's prefix.
-//   - SHELL = {'./'} ∪ files(dist/<app>) − {sw.js, *.map}; no entry starts with '/'.
+//   - SHELL ∪ LAZY = {'./'} ∪ files(dist/<app>) − {sw.js, *.map}, disjoint; no entry starts with '/'. LAZY = exactly
+//     the ./assets/<name>-<hash> files of the app's swLazy names (tools/vite/apps.mjs), each name matching a file; no
+//     file outside LAZY needs a LAZY file except through a dynamic import() (or its preload list): what the page
+//     loads before the player asks for it is all precached.
 //   - (A4) a crawl from index.html over the emitted HTML, JS and CSS (static and dynamic imports, Vite's preload
 //     dependency list, new URL(…, import.meta.url) incl. workers, modulepreload/stylesheet/manifest/icon links,
 //     CSS url(), literal fetch('…') paths) finds only same-origin URLs that exist on disk under dist/<app>, are in
@@ -46,7 +49,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { APPS, appById } from './vite/apps.mjs';
 import { changelogHead, VERSION_HISTORY } from './vite/version-plugin.mjs';
-import { listFiles } from './vite/sw-plugin.mjs';
+import { listFiles, isLazyAsset } from './vite/sw-plugin.mjs';
 
 const WEB = fileURLToPath(new URL('..', import.meta.url));
 const MAX_BYTES = 15 * 1024 * 1024;
@@ -56,6 +59,13 @@ const ATTRIBUTION = /Powered by <a href=\\?["']https:\/\/40kdc\.alpacasoft\.dev\
 const META_40KDC = join(WEB, 'packages', 'data', 'src', '40kdc', 'chunks', '_meta.json');
 const RAW40KDC_MAX = 4 * 1024 * 1024;
 const LEGACY_URL = /(["'`=])(\/js\/vendor\/[\w.-]*|\/calc\/[\w-]+\.mjs)/;
+
+/** The LAZY list of a generated sw.js (same shape as SHELL); [] for a sw.js without one. */
+export function parseLazy(swText) {
+  const start = swText.indexOf('const LAZY = [');
+  if (start < 0) return [];
+  return [...swText.slice(start, swText.indexOf('];', start)).matchAll(/'([^']+)'/g)].map(m => m[1]);
+}
 
 export function parseShell(swText) {
   const start = swText.indexOf('const SHELL = [');
@@ -160,8 +170,10 @@ const fmt = (n) => n >= 1048576 ? `${(n / 1048576).toFixed(2)} MiB` : `${(n / 10
 // ---- main ----------------------------------------------------------------------------------------------------
 // dc40kApps: the apps whose build must ship the 40kdc data (default: data40kdc in apps.mjs); meta40kdc: the
 // _meta.json listing its RAW_DATA chunks (default: the real one). The build-tool tests pass their fixture's.
+// swLazyOf(id): the app's swLazy names (default: apps.mjs for the real apps/ tree; none for a fixture appsRoot, whose
+// build has none of the real chunks).
 export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(), apps, writePrecache = false, appsRoot = join(WEB, 'apps'), log = console.log,
-  dc40kApps = APPS.filter(a => a.data40kdc).map(a => a.id), meta40kdc = META_40KDC } = {}) {
+  dc40kApps = APPS.filter(a => a.data40kdc).map(a => a.id), meta40kdc = META_40KDC, swLazyOf = null } = {}) {
   const problems = [];
   const fail = (msg) => { problems.push(msg); log(`CHECK-DIST FAIL ${msg}`); };
   const ok = (msg) => log(`check-dist ok: ${msg}`);
@@ -300,20 +312,52 @@ export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(),
       if (!sw.includes(s)) fail(`${id}: sw.js lost ${s}`);
     }
     const shell = parseShell(sw) || [];
+    const lazy = parseLazy(sw);
+    const lazyNames = swLazyOf ? swLazyOf(id) : resolve(appsRoot) === resolve(WEB, 'apps') ? (app.swLazy ?? []) : [];
     const want = ['./', ...appFiles.filter(f => f !== './sw.js' && !f.endsWith('.map'))];
-    const have = new Set(shell);
+    const have = new Set([...shell, ...lazy]);
     if (shell[0] !== './') fail(`${id}: SHELL must start with './'`);
-    if (have.size !== shell.length) fail(`${id}: SHELL has duplicate entries`);
-    for (const u of shell) if (u.startsWith('/')) fail(`${id}: SHELL entry ${u} starts with '/' (must stay inside the app)`);
-    const missing = want.filter(f => !have.has(f)), extra = shell.filter(f => !want.includes(f));
-    if (missing.length) fail(`${id}: files not in SHELL: ${missing.join(', ')}`);
-    if (extra.length) fail(`${id}: SHELL entries that are not files: ${extra.join(', ')}`);
+    if (new Set(shell).size !== shell.length) fail(`${id}: SHELL has duplicate entries`);
+    if (new Set(lazy).size !== lazy.length) fail(`${id}: LAZY has duplicate entries`);
+    const both = lazy.filter(u => shell.includes(u));
+    if (both.length) fail(`${id}: in both SHELL and LAZY: ${both.join(', ')}`);
+    for (const u of [...shell, ...lazy]) if (u.startsWith('/')) fail(`${id}: SHELL/LAZY entry ${u} starts with '/' (must stay inside the app)`);
+    const missing = want.filter(f => !have.has(f)), extra = [...shell, ...lazy].filter(f => !want.includes(f));
+    if (missing.length) fail(`${id}: files not in SHELL: ${missing.join(', ')} (nor in LAZY)`);
+    if (extra.length) fail(`${id}: SHELL entries that are not files: ${extra.join(', ')} (SHELL or LAZY)`);
+    // LAZY is exactly the swLazy names' files, and every name has one (a renamed chunk must not slip back into SHELL)
+    const wantLazy = want.filter(f => isLazyAsset(f, lazyNames));
+    const lazySet = new Set(lazy);
+    const lazyMismatch = [...wantLazy.filter(f => !lazySet.has(f)).map(f => `${f} (swLazy) not in LAZY`), ...lazy.filter(f => !wantLazy.includes(f)).map(f => `${f} in LAZY but no swLazy name`)];
+    if (lazyMismatch.length) fail(`${id}: LAZY differs from tools/vite/apps.mjs swLazy: ${lazyMismatch.join(', ')}`);
+    const noFile = lazyNames.filter(n => !wantLazy.some(f => isLazyAsset(f, [n])));
+    if (noFile.length) fail(`${id}: swLazy name(s) ${noFile.join(', ')} match no ./assets/<name>-<hash> file`);
+    // nothing loaded before the player asks for it needs a LAZY file: a LAZY file is reached from outside LAZY only
+    // through a dynamic import() (or the preload list of one)
+    if (lazy.length) {
+      const origin = 'http://app.invalid';
+      const eagerNeeds = [];
+      for (const f of appFiles) {
+        if (lazySet.has(f) || !/\.(html|js|mjs|css)$/.test(f) || f === './sw.js') continue;
+        const text = readFileSync(join(appDir, f), 'utf8');
+        const refs = f.endsWith('.html') ? refsOfHtml(text) : f.endsWith('.css') ? refsOfCss(text) : refsOfJs(text);
+        const docUrl = new URL(app.base + f.slice(2), origin);
+        for (const r of refs) {
+          if (SKIP.test(r.url) || r.how === 'import()' || r.how === 'vite preload deps') continue;
+          const url = new URL(r.url, r.baseRelative ? new URL(app.base, origin) : docUrl);
+          if (url.origin !== origin || !url.pathname.startsWith(app.base)) continue;
+          const rel = './' + decodeURIComponent(url.pathname.slice(app.base.length));
+          if (lazySet.has(rel)) eagerNeeds.push(`${f} -> ${rel} (${r.how})`);
+        }
+      }
+      if (eagerNeeds.length) fail(`${id}: files the page loads up front need LAZY files (precache them or load them with import()): ${eagerNeeds.join(', ')}`);
+    }
     const notShell = [...reached].filter(f => f !== './index.html' && !have.has(f));
-    if (notShell.length) fail(`${id}: the crawl reached files that are not in SHELL: ${notShell.join(', ')}`);
-    ok(`${id}: sw.js cache w40k-${id}-${version}, SHELL ${shell.length} entries = the built files, covers the crawl`);
+    if (notShell.length) fail(`${id}: the crawl reached files that are not in SHELL: ${notShell.join(', ')} (nor in LAZY)`);
+    ok(`${id}: sw.js cache w40k-${id}-${version}, SHELL ${shell.length} + LAZY ${lazy.length} entries = the built files, covers the crawl`);
     if (writePrecache) {
       mkdirSync(join(WEB, '.build'), { recursive: true });
-      writeFileSync(join(WEB, '.build', `precache-${id}.json`), JSON.stringify({ app: id, cache: `w40k-${id}-${version}`, shell }, null, 1) + '\n');
+      writeFileSync(join(WEB, '.build', `precache-${id}.json`), JSON.stringify({ app: id, cache: `w40k-${id}-${version}`, shell, lazy }, null, 1) + '\n');
     }
   }
 

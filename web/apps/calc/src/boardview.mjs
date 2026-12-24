@@ -4380,6 +4380,19 @@ function whatIfChipHtml() {
   if (!whatIfReady()) return '';
   return '<button class="chip board-3d-btn board-whatif-btn" data-action="board-whatif" id="board-whatif" title="Simulate from this table: the engine plays the game on from here many times (the AI on both seats); compare options, then play a branch on">🔮 Simulate</button>';
 }
+/**
+ * A Simulate module (whatiftab / livegame): loaded on demand and, offline, only from the service worker's cache, which
+ * holds it once Simulate has been opened online (sw.js LAZY). A failed load says so instead of a TypeError.
+ */
+async function loadOnDemand(load, what) {
+  let mod = null, err = null;
+  try { mod = await load(); } catch (e) { err = e; }
+  if (mod) return mod;
+  console.warn(`[whatif] ${what} did not load (online: ${navigator.onLine}):`, err);
+  throw new Error(navigator.onLine === false
+    ? 'you are offline, and Simulate has not been opened on this device with a connection yet (it is kept for offline use once opened online)'
+    : `its code did not load (${err?.message ?? 'no module'}); check the connection and try again`);
+}
 let whatIfOpen = null;
 async function openWhatIfOverlay() {
   if (whatIfOpen) return;
@@ -4398,7 +4411,7 @@ async function openWhatIfOverlay() {
   const body = ov.querySelector('#whatif-body');
   console.log(`[whatif] opening on ${label}: ${Object.keys(table.tokens).length} tokens`);
   try {
-    const W = await import('./whatiftab.mjs');
+    const W = await loadOnDemand(() => import('./whatiftab.mjs'), 'whatiftab');
     if (whatIfOpen !== state) return;
     body.innerHTML = '';
     const r = await W.openWhatIf(body, {
@@ -4417,7 +4430,12 @@ async function openLiveFromBranch(ov, body, state, after, option) {
   state.handle = null;
   ov.querySelector('#whatif-ov-title').textContent = '▶ Live game';
   body.innerHTML = '<p class="muted" id="whatif-loading">Loading the engine…</p>';
-  const L = await import('./livegame.mjs');
+  let L;
+  try { L = await loadOnDemand(() => import('./livegame.mjs'), 'livegame'); } catch (e) {
+    console.error('[whatif] live game could not load:', e);
+    body.innerHTML = `<p class="warn" id="whatif-error">The live game could not start: ${ctx.esc(String(e?.message ?? e))}</p>`;
+    return;
+  }
   body.innerHTML = '<div class="calc-live"><div id="calc-live-board" class="calc-live-board"></div><div id="calc-live-panel" class="calc-live-panel"></div></div>';
   state.live = await L.openLiveGame({ board: body.querySelector('#calc-live-board'), panel: body.querySelector('#calc-live-panel'), state: after, caption: `live game · from the what-if (${option?.label ?? option?.id ?? 'option'})` });
   console.log(`[whatif] play this branch: ${option?.label ?? option?.id ?? '?'} -> live game`);
