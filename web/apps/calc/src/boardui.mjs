@@ -45,10 +45,14 @@ export function attachBoardUi(host, key) {
   return true;
 }
 
-/** The calc's table changed (a move, an undo, a step, a selection): redraw from the planner. */
-export function refreshBoardUi() {
+/**
+ * The calc's table changed (a move, an undo, a step, a selection): redraw from the planner, with the calc's overlays
+ * (`layers`: @w40k/board BoardLayers, the calc's markup in inches) when given.
+ */
+export function refreshBoardUi(layers = null) {
   if (!inst) return false;
   inst.session.refresh();
+  if (layers) inst.ui.setLayers(layers);
   inst.ui.render();
   return true;
 }

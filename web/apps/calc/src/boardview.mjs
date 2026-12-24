@@ -3847,17 +3847,27 @@ function nameAt(t, fontK, rot) {
   return `x="${f2(u.x * d)}" y="${f2(u.y * d)}" dominant-baseline="central"`;
 }
 export function boardSvg({ forExport = false } = {}) {
+  const r = boardPartsOf({ forExport });
+  return r ? r.svg : '';
+}
+/**
+ * The Board's SVG as its parts (one board P2: the same overlays feed BoardUI's layers on the ?board=ui path):
+ * { svg, parts, under: [i0, i1), tokens: [i1, i2), over: [i2, i3) } - indices into parts after the map. `view`: a
+ * viewBox to size labels for (default: the calc's own camera).
+ */
+function boardPartsOf({ forExport = false, view = null } = {}) {
   const b = boardState();
   const l = currentLayout();
-  if (!l) return '';
+  if (!l) return null;
   const dep = DEPLOYMENTS[l.deployment];
   const rot = boardRot(forExport);
-  const vb = forExport || !b.view ? fullView(rot) : b.view;
+  const vb = view ?? (forExport || !b.view ? fullView(rot) : b.view);
   const parts = [];
   const photo = currentPhoto();
   const photoMode = photo ? (b.settings.photoMap ?? 'both') : 'map';
   // the map (battlefield, table photo, zones, terrain, objectives): @w40k/board's renderer under the calc's theme (calcmap.mjs)
   parts.push(calcMapSvg(l, { C, featureFill, zoneA: zoneOf('A'), photo: photo ? { href: forExport ? photo.dataUrl : photo.url, mode: photoMode } : null }));
+  const iUnder = parts.length;
   if (b.measure && !forExport) parts.push(measureSvg(l, fontK0(vb)));
   if (!forExport || b.danger) parts.push(dangerSvg(b));
   if (b.arrive) parts.push(arriveSvg(b));
@@ -3894,6 +3904,7 @@ export function boardSvg({ forExport = false } = {}) {
   if (!forExport) parts.push(ghostSvg());
   parts.push(scoutSvg());
   parts.push(chargeMarksSvg());
+  const iTok = parts.length;
   for (const t of toks) {
     const isSel = t.tk === b.sel || t.tk === b.sel2 || (b.selMoreFor === b.sel && !!b.selMore?.includes(t.tk));
     const fill = C[t.side];
@@ -3921,6 +3932,7 @@ export function boardSvg({ forExport = false } = {}) {
       }).join('')}</g>`
       + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${chargeOf(t.tk) ? '⚔ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${enhTag(t.u.cu)}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
+  const iOver = parts.length;
   if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
   if (trailsOn()) parts.push(trailsSvg(fontK));
   if (!forExport) parts.push(planSvg());
@@ -3956,7 +3968,8 @@ export function boardSvg({ forExport = false } = {}) {
   if (!forExport) parts.push(`<g id="ruler-layer">${rulerSvg(b.ruler)}</g>`, '<g id="model-drag-layer" pointer-events="none"></g>');
   if (!forExport && b.mode === 'meas') parts.push(`<g id="meas-layer">${measSvg(b.meas)}</g>`);
   const size = forExport ? 'width="880" height="1200"' : '';
-  return `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size}${rot ? ` data-rot="${rot}"` : ''} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}"><g id="board-rot"${rot ? ` transform="matrix(${ROT_M[rot].join(' ')})"` : ''}>${parts.join('')}</g></svg>`;
+  const svg = `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size}${rot ? ` data-rot="${rot}"` : ''} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}"><g id="board-rot"${rot ? ` transform="matrix(${ROT_M[rot].join(' ')})"` : ''}>${parts.join('')}</g></svg>`;
+  return { svg, parts, under: [iUnder, iTok], tokens: [iTok, iOver], over: [iOver, parts.length] };
 }
 
 // Next-turn danger from one army: where its units can shoot after a normal
@@ -4409,6 +4422,19 @@ function boardHostHtml() {
   const extras = `${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}`;
   return BOARD_UI ? `<div id="board-ui-host" class="board-ui-host"></div><div id="board-host-extras">${extras}</div>` : `${boardSvg()}${extras}`;
 }
+/**
+ * Flag path: the calc's overlays (zones of danger, arrival, screens, rings, start outline, ghost, Scout ghost, charge
+ * marks under the units; notes, trails, plan, play-out, hints, objective control, the gap line, sight lines, ruler,
+ * base to base over them) as BoardUI layers in inches: the same markup as the calc's own board, labels at full size.
+ */
+function boardUiLayers() {
+  const r = boardPartsOf({ view: fullView(0) });
+  if (!r) return [];
+  return [
+    { id: 'calc-under', slot: 'under-units', units: 'in', svg: r.parts.slice(...r.under).join('') },
+    { id: 'calc-over', slot: 'over-units', units: 'in', svg: r.parts.slice(...r.over).join('') },
+  ];
+}
 /** Flag path: mount / refresh the BoardUI board on the step on screen (needs a layout; the table's units are the planner's). */
 function syncBoardUi() {
   if (!BOARD_UI) return;
@@ -4417,11 +4443,11 @@ function syncBoardUi() {
   boardUiHooks ??= plannerHooks();
   const key = `${l.id}|${l.deployment}|${zoneOf('A')}`;
   // built already for this table: re-attach and redraw at once (a re-render must not leave the board out for a frame)
-  if (boardUiMod?.attachBoardUi(host, key)) { boardUiMod.refreshBoardUi(); return; }
+  if (boardUiMod?.attachBoardUi(host, key)) { boardUiMod.refreshBoardUi(boardUiLayers()); return; }
   boardUiP = (boardUiP ?? Promise.resolve()).then(async () => {
     const M = boardUiMod = await loadOnDemand(() => import('./boardui.mjs'), 'boardui');
     const inst = await M.mountBoardUi({ host, key, hooks: boardUiHooks, table: liveTable({ layout: l.id, deployment: l.deployment, round: 1, active: 'A', armies: ctx.state.armies ?? {}, placed: [], embarked: {}, out: [], shock: [] }), theme: whatIfTheme(l) });
-    M.refreshBoardUi();
+    M.refreshBoardUi(boardUiLayers());
     return inst;
   }).catch((e) => console.error('[board-ui] could not mount:', e));
 }
