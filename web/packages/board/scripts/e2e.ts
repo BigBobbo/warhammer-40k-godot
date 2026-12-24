@@ -2412,7 +2412,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(`#shoot-targets button[data-target="${TG}"]`).click();
     let p = await pending();
     check(p.length === 1 && p[0].w === first && p[0].t === TG && p[0].n > 0, `the target click aims only the picked weapon (${JSON.stringify(p)})`);
-    check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').startsWith('→ ') && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "→ target", the others "(Click to Select)"');
+    check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').match(/^\d+→\[A\] /) !== null && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "N→[A] target" (_refresh_weapon_row_split_text: bearer count + chip letter), the others "(Click to Select)"');
     await page.screenshot({ path: join(out, `board-p5-weapon-tree${SFX}.png`), fullPage: true });
     // Godot labels its panel buttons; no action id shows ("SELECT_SHOOTER: …", "Next END_SHOOTING: …"); the target
     // sits in its own column on the weapon's line (ShootingController's Tree), not wrapped under it.

@@ -79,6 +79,11 @@ export interface BoardUIOptions {
   onChange?: () => void;
   /** Board -> host: the selection changed (ui-kit panels follow it). */
   onSelect?: (unitId: string | null) => void;
+  /**
+   * ShootingController.auto_assign_single_target (default true): with exactly one eligible target every usable weapon
+   * is aimed at it when the shooter is selected; the tutorial's lessons turn it off.
+   */
+  autoAssignSingleTarget?: boolean;
   /** Show the score / VP HUD at the top of the panel (default true). */
   hud?: boolean;
   /** beginMove: every change of the draft (null when the move ends) — the host forwards it to hud.setDraft. */
@@ -301,6 +306,13 @@ export class BoardUI {
     });
     // the K card: the pointer over an option previews it on the board (AISuggestionBreakdownPanel meta_hover_started / _ended)
     opts.panel.addEventListener('mouseover', (e) => {
+      // the weapon tree: hovering a row previews that weapon (_on_weapon_tree_gui_input -> _update_damage_preview)
+      const row = (e.target as Element).closest?.('#weapon-tree .weapon-row[data-weapon]');
+      const hw = row?.getAttribute('data-weapon') ?? '';
+      if (hw !== this.#hoverWeapon && (row || (e.target as Element).closest?.('#weapon-tree') === null)) {
+        this.#hoverWeapon = hw;
+        this.render();
+      }
       const o = (e.target as Element).closest?.('[data-ai-opt]');
       const key = o?.getAttribute('data-ai-opt') ?? null;
       const cur = this.#aiHover ? `${this.#aiHover.ri}:${this.#aiHover.ci}` : null;
@@ -717,6 +729,34 @@ export class BoardUI {
   #abilityChoice: { action: Dict; lethal: boolean; weapon: string; dw: boolean; lh: boolean } | null = null;
   /** SplitFirePicker (ShootingController._open_split_fire_picker / _open_move_fire_picker): n = SplitFireSpin's value */
   #splitPicker: { p: F.SplitFirePicker; n: number; weapon: string } | null = null;
+  /**
+   * ShootingController.assignment_history (T5-UX4, "Undo Last"): the active shooter's assignments in order; a weapon-tree
+   * commit is its slice {weapon, target}, a quick-assign the whole weapon (target ''). Kept per shooter.
+   */
+  #assignHistory: { shooter: string; entries: { weapon: string; target: string; name: string }[] } = { shooter: '', entries: [] };
+  /** "Same target for all: Apply to N Remaining Weapons" (last_assigned_target_id + AutoTargetContainer's visibility) */
+  #applyAll: { shooter: string; target: string; visible: boolean } = { shooter: '', target: '', visible: false };
+  /** ShootingController._target_chip_letters (B1): a fresh shooter, fresh letters */
+  #chips: { shooter: string; letters: Map<string, string> } = { shooter: '', letters: new Map() };
+  /** ShowAllUnitsCheckbox (SettingsService shooting_show_all_units, kept in localStorage) */
+  #showAllShooters = (() => {
+    try {
+      return typeof localStorage !== 'undefined' && localStorage.getItem('w40k.shooting_show_all_units') === 'true';
+    } catch {
+      return false;
+    }
+  })();
+  /** a shooter-list row picked that the phase will not select (no eligible target) */
+  #noTargetPick = '';
+  #shooterMemo: { key: string; list: { rows: F.ShooterRow[]; hidden: number } } | null = null;
+  /** the weapon row under the pointer ('' = none: the picked weapon's forecast shows) */
+  #hoverWeapon = '';
+  #forecastMemo: { key: string; card: F.ForecastCard | null; combined: ReturnType<typeof F.combinedForecast> } | null = null;
+  /** the shooter whose sole-target auto-assign ran (once per selection) */
+  #autoAssignFor = '';
+  #qaMemo: { key: string; labels: { [targetId: string]: { label: string; tooltip: string } } } | null = null;
+  /** _report_no_eligible_targets, once per shooter selection (and state) */
+  #noTargets: { key: string; report: { header: string; lines: string[] } } | null = null;
   /** GrenadeTargetDialog: open (step 1: the GRENADES unit; with `unit`: step 2, the enemy within 8"); null = closed. */
   #grenade: { unit: string } | null = null;
   /** GrenadeResultDialog acknowledged (OK) for the history length it was shown at. */
@@ -805,6 +845,44 @@ export class BoardUI {
   }
 
   /** The Shoot All Remaining button / confirmation / progress (the active player's Shooting phase). */
+  /** _report_no_eligible_targets: why nothing can be targeted (range / line of sight / Hidden ...), once per unit and state */
+  #noTargetsHtml(unitId: string): string {
+    const key = `${unitId}:${this.session.history.length}`;
+    if (this.#noTargets?.key !== key) {
+      let report = { header: `✗ ${this.#name(unitId)} has no eligible targets:`, lines: [] as string[] };
+      try {
+        report = F.noTargetReport(this.session.ctx, this.state, unitId);
+      } catch (err) {
+        console.warn('[board] no-target reasons failed', err);
+      }
+      this.#noTargets = { key, report };
+      console.log(`[board] ShootingController: ${unitId} has no eligible targets — ${JSON.stringify(report.lines)}`);
+    }
+    const r = this.#noTargets.report;
+    return `<div id="no-targets" class="bad" data-unit="${esc(unitId)}"><b>${esc(r.header)}</b><ul>${r.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul></div>`;
+  }
+
+  /** the SELECT SHOOTER list, once per state and filter */
+  #shooterListHtml(): string {
+    const key = `${this.session.history.length}:${this.session.hash}:${this.#showAllShooters}`;
+    if (this.#shooterMemo?.key !== key) {
+      let list: { rows: F.ShooterRow[]; hidden: number } = { rows: [], hidden: 0 };
+      try {
+        list = F.shooterList(this.session.ctx, this.state, this.#showAllShooters);
+      } catch (err) {
+        console.warn('[board] shooter list failed', err);
+      }
+      this.#shooterMemo = { key, list };
+    }
+    const { rows, hidden } = this.#shooterMemo.list;
+    if (rows.length === 0 && hidden === 0) return '';
+    const label = !this.#showAllShooters && hidden > 0 ? `Show all units (${hidden} hidden)` : 'Show all units';
+    // a listed unit picked that cannot be selected to shoot (no eligible target): say why (_report_no_eligible_targets)
+    const nt = this.#noTargetPick;
+    const ntHtml = nt && rows.some((r) => r.id === nt && r.tag === '') && F.activeShooter(this.state) !== nt && !this.#unitActions(nt).some((a) => a.type === 'SELECT_SHOOTER') ? this.#noTargetsHtml(nt) : '';
+    return `<div id="shooter-list"><b>SELECT SHOOTER</b> <label title="Off: list only units that can shoot at an eligible target (or perform a mission action). On: show every unit that could shoot, even with no target in range / line of sight."><input type="checkbox" id="ShowAllUnitsCheckbox" data-ui="show-all-shooters"${this.#showAllShooters ? ' checked' : ''}> <span id="ShowAllUnitsLabel">${esc(label)}</span></label><div id="UnitSelector">${rows.map((r) => `<button data-ui="shooter-row" data-unit="${esc(r.id)}" data-tag="${r.tag}" class="shooter-row${r.tag === 'ACTIVE' ? ' on' : ''}"${r.tag === 'SHOT' || r.tag === 'ACTION' ? ' style="opacity:0.6"' : ''}>${esc(r.label)}</button>`).join(' ')}</div>${ntHtml}</div>`;
+  }
+
   #shootAllHtml(av: AvailableActions): string {
     if (av.phase !== F.Phase.SHOOTING || F.pendingWindow(this.state) || F.reactivePending(this.state)) return this.#shootQueue.length ? `<div id="shoot-all" data-running="true" data-left="${this.#shootQueue.length}"><button disabled>Auto-shooting...</button> ${this.#shootQueue.length} unit(s) to go</div>` : '';
     if (this.#shootQueue.length) return `<div id="shoot-all" data-running="true" data-left="${this.#shootQueue.length}"><button disabled>Auto-shooting...</button> ${this.#shootQueue.length} unit(s) to go</div>`;
@@ -832,9 +910,9 @@ export class BoardUI {
       }
       for (let i = 0; i < 4; i++) {
         const a = F.shootingAutoAction(s.ctx, this.state, isHuman);
-        if (!a || !s.validate(a).valid) return;
+        if (!a || !s.validate(a).valid) break;
         const r = s.dispatch(a);
-        if (!r.success) return;
+        if (!r.success) break;
         this.#record(a, (r.result ?? {}) as Dict);
         this.#av = null;
         if (r.events) {
@@ -844,9 +922,48 @@ export class BoardUI {
         if (String(a.type) === 'SELECT_SHOOTER') this.selected = String(a.actor_unit_id);
         if (s.pending) return;
       }
+      if (!s.pending) this.#autoAssignSole(isHuman);
     } finally {
       this.#autoBusy = false;
     }
+  }
+
+  /**
+   * ShootingController's sole-target auto-assign, once per shooter selection: held while a stratagem window is open
+   * (RV-4, flushed once it closes); the shooter's owner only (an AI seat aims its own guns); off with
+   * autoAssignSingleTarget false (the tutorial's lessons).
+   */
+  #autoAssignSole(isHuman: (p: number) => boolean): void {
+    if (this.opts.autoAssignSingleTarget === false || this.session.phase !== F.Phase.SHOOTING) return;
+    const st = this.state;
+    const shooter = F.activeShooter(st);
+    if (shooter === '') {
+      this.#autoAssignFor = '';
+      return;
+    }
+    if (this.#autoAssignFor === shooter || F.pendingWindow(st)) return;
+    this.#autoAssignFor = shooter;
+    if (!isHuman(Number(st.units?.[shooter]?.owner ?? 0))) return;
+    let acts: Dict[] = [];
+    try {
+      acts = F.soleTargetAutoAssigns(this.session.ctx, st, shooter);
+    } catch (err) {
+      console.warn('[board] sole-target auto-assign failed', err);
+      return;
+    }
+    if (acts.length === 0) return;
+    const names = new Map(weaponRows(this.session.ctx, st, shooter).map((r) => [r.weapon_id, r.name]));
+    const v = this.session.dispatchAll(acts.map(stripUi));
+    if (!v.valid) {
+      console.log(`[board] ShootingController: sole-target auto-assign refused: ${v.reason}`);
+      return;
+    }
+    for (const a of acts) {
+      const w = String(a.payload?.weapon_id ?? '');
+      this.#remember(w, '', names.get(w) ?? w);
+    }
+    this.#av = null;
+    console.log(`[board] ShootingController: auto-assigned ${acts.length} weapon(s) of ${shooter} to the sole eligible target ${String(acts[0].payload?.target_unit_id ?? '')}`);
   }
 
   #record(action: Dict, result: Dict): void {
@@ -884,20 +1001,139 @@ export class BoardUI {
 
   // ------------------------------------------------------------------ board clicks
 
+  /** the quick-assign labels, once per shooter and state (each costs an attack preview per weapon in range) */
+  #quickAssign(shooter: string, targets: string[]): { [targetId: string]: { label: string; tooltip: string } } {
+    const key = `${shooter}:${this.session.history.length}:${targets.join(',')}`;
+    if (this.#qaMemo?.key !== key) {
+      let labels: { [targetId: string]: { label: string; tooltip: string } } = {};
+      try {
+        labels = F.quickAssignLabels(this.session.ctx, this.state, shooter);
+      } catch (err) {
+        console.warn('[board] quick-assign labels failed', err);
+      }
+      this.#qaMemo = { key, labels };
+    }
+    return this.#qaMemo.labels;
+  }
+
+  /** the active shooter's target chip letters, first-seen order (_refresh_target_chips) */
+  #chipLetters(): Map<string, string> {
+    const shooter = F.activeShooter(this.state);
+    if (this.#chips.shooter !== shooter) this.#chips = { shooter, letters: new Map() };
+    return F.updateChipLetters(this.state, this.#chips.letters);
+  }
+
+  /** the active shooter's last_assigned_target_id / Apply-to-All visibility (a new shooter starts hidden) */
+  #applyState(): { shooter: string; target: string; visible: boolean } {
+    const shooter = F.activeShooter(this.state);
+    if (this.#applyAll.shooter !== shooter) this.#applyAll = { shooter, target: '', visible: false };
+    return this.#applyAll;
+  }
+
+  /** _commit_split_assignment + _post_assign_ui_update: the last target; "Apply to All" shows while a weapon is unaimed */
+  #afterSliceCommit(target: string): void {
+    const a = this.#applyState();
+    a.target = target;
+    if (F.applyToAllCount(this.session.ctx, this.state, a.shooter) > 0) a.visible = true;
+  }
+
+  /** _on_apply_to_all_pressed: the last target for every weapon not aimed yet (bearers that reach it, engine-valid) */
+  applyToAll(): boolean {
+    const a = this.#applyState();
+    const st = this.state;
+    const acts = a.target === '' ? [] : F.applyToAllActions(this.session.ctx, st, a.shooter, a.target);
+    if (acts === null) {
+      console.log('[board] ERROR: No valid target to apply');
+      return false;
+    }
+    const v = acts.length > 0 ? this.runAll(acts) : { valid: true };
+    if (!v.valid) return false;
+    const names = new Map(weaponRows(this.session.ctx, st, a.shooter).map((r) => [r.weapon_id, r.name]));
+    for (const x of acts) {
+      const w = String(x.payload?.weapon_id ?? '');
+      this.#remember(w, '', names.get(w) ?? w);
+    }
+    a.visible = false;
+    this.shootNote = { text: `✓ Applied target ${this.#name(a.target)} to ${acts.length} weapons`, tone: 'info' };
+    console.log(`[board] ShootingController: Apply to All -> ${a.target}: ${acts.length} weapon(s)`);
+    this.render();
+    return true;
+  }
+
+  /** the active shooter's assignment_history (a new shooter starts empty) */
+  #history(): { weapon: string; target: string; name: string }[] {
+    const shooter = F.activeShooter(this.state);
+    if (this.#assignHistory.shooter !== shooter) this.#assignHistory = { shooter, entries: [] };
+    return this.#assignHistory.entries;
+  }
+
+  /** assignment_history.push_back: a slice (target set) or a whole weapon (target ''; erase(weapon_id) first drops its older whole-weapon entry) */
+  #remember(weapon: string, target: string, name: string): void {
+    const h = this.#history();
+    if (target === '') {
+      const i = h.findIndex((e) => e.weapon === weapon && e.target === '');
+      if (i >= 0) h.splice(i, 1);
+    }
+    h.push({ weapon, target, name });
+  }
+
+  /**
+   * The newest history entry that still has something to clear (an entry whose slice the per-weapon ✕ or a Move
+   * already removed is dropped), or null.
+   */
+  #undoEntry(): { weapon: string; target: string; name: string } | null {
+    const h = this.#history();
+    const pend = (this.state.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
+    while (h.length > 0) {
+      const e = h[h.length - 1];
+      if (pend.some((p) => String(p.weapon_id) === e.weapon && (e.target === '' || String(p.target_unit_id) === e.target))) return e;
+      h.pop();
+    }
+    return null;
+  }
+
+  /** _on_undo_last_pressed: CLEAR_ASSIGNMENT of the newest slice (or of the whole weapon for a quick-assign) */
+  undoLastAssignment(): boolean {
+    const e = this.#undoEntry();
+    if (!e) return false;
+    this.#history().pop();
+    const payload: Dict = { weapon_id: e.weapon };
+    if (e.target !== '') payload.target_unit_id = e.target;
+    console.log(`[board] ShootingController: [SPLIT-FIRE] Undoing assignment for weapon=${e.weapon} target=${e.target}`);
+    this.shootNote = { text: e.target !== '' ? `↩ Undid ${e.name} → ${this.#name(e.target)}` : `↩ Undid assignment for ${e.name}`, tone: 'info' };
+    const ok = this.run({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: F.activeShooter(this.state), payload });
+    // last_assigned_target_id from the remaining history; none left: "Apply to All" hidden
+    const ap = this.#applyState();
+    const prev = this.#history().at(-1);
+    if (prev) ap.target = prev.target !== '' ? prev.target : String(((this.state.phase_state?.shooting?.pending_assignments ?? []) as Dict[]).find((p) => String(p.weapon_id) === prev.weapon)?.target_unit_id ?? '');
+    else {
+      ap.target = '';
+      ap.visible = false;
+    }
+    this.render();
+    return ok;
+  }
+
   /**
    * _commit_split_assignment: the lead actions (a Move's CLEAR / keeper re-assigns) go now, then the ASSIGN_TARGET;
    * an 11e [DEVASTATING WOUNDS] weapon asks the attacker's choices for it first (_prompt_ability_choices).
    */
   #assignWithChoices(lead: Dict[], assign: Dict, weaponName: string): void {
     const choice = F.abilityChoicesFor(this.state, String(assign.payload?.weapon_id ?? ''));
+    const remember = (): void => {
+      this.#remember(String(assign.payload?.weapon_id ?? ''), String(assign.payload?.target_unit_id ?? ''), weaponName);
+      this.#afterSliceCommit(String(assign.payload?.target_unit_id ?? ''));
+      this.render();
+    };
     if (!choice) {
-      this.runAll([...lead, assign]);
+      if (this.runAll([...lead, assign]).valid) remember();
       return;
     }
     if (lead.length > 0 && !this.runAll(lead).valid) return;
     this.#abilityChoice = { action: assign, lethal: choice.lethal, weapon: weaponName, dw: true, lh: false };
     this.render();
   }
+
 
   /** SplitFireSpin's value: what is typed in the box (when present), else the kept value; clamped 1..max */
   #splitSpinValue(sp: { p: F.SplitFirePicker; n: number }): number {
@@ -935,7 +1171,18 @@ export class BoardUI {
       }
       const acts = F.shootingAssignActions(this.session.ctx, st, shooter, clicked);
       if (acts.length === 0) this.#fail(`no weapon of ${shooter} can be assigned to ${clicked}`);
-      else this.runAll(acts);
+      else if (this.runAll(acts).valid) {
+        const names = new Map(weaponRows(this.session.ctx, st, shooter).map((r) => [r.weapon_id, r.name]));
+        for (const a of acts) {
+          const w = String(a.payload?.weapon_id ?? '');
+          this.#remember(w, '', names.get(w) ?? w);
+        }
+        // _on_quick_assign_all_to_target: the last target; "Apply to All" hidden
+        const ap = this.#applyState();
+        ap.target = clicked;
+        ap.visible = false;
+        this.render();
+      }
       return;
     }
     // CHARGE: toggle a target of the selected unit
@@ -2187,7 +2434,30 @@ export class BoardUI {
       this.run({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: F.activeShooter(st), payload: { weapon_id: String(t.dataset.weapon) } });
     } else if (ui === 'clear-assignments') {
       this.shootNote = null;
-      this.run({ type: 'CLEAR_ALL_ASSIGNMENTS' });
+      // _on_clear_pressed: assignment_history.clear()
+      if (this.run({ type: 'CLEAR_ALL_ASSIGNMENTS' })) {
+        this.#history().length = 0;
+        this.#applyAll = { shooter: F.activeShooter(this.state), target: '', visible: false };
+        this.render();
+      }
+    } else if (ui === 'undo-assignment') this.undoLastAssignment();
+    else if (ui === 'apply-all') this.applyToAll();
+    else if (ui === 'show-all-shooters') {
+      this.#showAllShooters = (t as HTMLInputElement).checked === true;
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem('w40k.shooting_show_all_units', String(this.#showAllShooters));
+      } catch {
+        /* storage unavailable: the toggle still applies to this page */
+      }
+      this.render();
+    } else if (ui === 'shooter-row') {
+      // _on_unit_selected: SELECT_SHOOTER for a unit the phase accepts; a unit that shot is only selected (reference)
+      const id = String(t.dataset.unit ?? '');
+      const sel = this.#unitActions(id).find((a) => a.type === 'SELECT_SHOOTER');
+      this.selected = id;
+      this.#noTargetPick = sel ? '' : id;
+      if (sel && F.activeShooter(st) !== id) this.run(sel);
+      else this.render();
     }
     else if (ui === 'shoot-all') this.shootAllRemaining();
     else if (ui === 'shoot-all-go') this.confirmShootAll();
@@ -2232,7 +2502,11 @@ export class BoardUI {
       const c = this.#abilityChoice;
       this.#abilityChoice = null;
       if (!c) return;
-      this.run(ui === 'ability-confirm' ? F.withAbilityChoices(c.action, c.dw, c.lethal ? c.lh : null) : c.action);
+      if (this.run(ui === 'ability-confirm' ? F.withAbilityChoices(c.action, c.dw, c.lethal ? c.lh : null) : c.action)) {
+        this.#remember(String(c.action.payload?.weapon_id ?? ''), String(c.action.payload?.target_unit_id ?? ''), c.weapon);
+        this.#afterSliceCommit(String(c.action.payload?.target_unit_id ?? ''));
+        this.render();
+      }
     } else if (ui === 'split-ok' || ui === 'split-cancel') {
       // SplitFirePicker: OK / Move commits the closest n (clamped 1..max); Cancel / close sends nothing
       const sp = this.#splitPicker;
@@ -2921,6 +3195,15 @@ export class BoardUI {
       this.shootNote = null;
     }
     const assigned = (w: string): string[] => [...new Set(pend.filter((p) => String(p.weapon_id) === w).map((p) => String(p.target_unit_id)))];
+    const letters = this.#chipLetters();
+    // LOS-VISIBILITY: the bearers that will sit the shot out (range / line of sight)
+    let blocked: ReturnType<typeof F.blockedBearersNotice> = [];
+    try {
+      blocked = targets.length || pend.length ? F.blockedBearersNotice(this.session.ctx, this.state, shooter, rows) : [];
+    } catch (err) {
+      console.warn('[board] blocked bearers failed', err);
+    }
+    const blockedTip = new Map(blocked.map((b) => [b.weaponId, b.tooltip]));
     const usable = rows.filter((r) => !r.disabled);
     if (this.selectedWeapon && !usable.some((r) => r.weapon_id === this.selectedWeapon)) this.selectedWeapon = '';
     if (!this.selectedWeapon && usable.length === 1 && assigned(usable[0].weapon_id).length === 0 && targets.length > 0) this.selectedWeapon = usable[0].weapon_id;
@@ -2929,13 +3212,51 @@ export class BoardUI {
       const range = r.is_melee || Number(r.range) === 0 ? 'Melee' : `${String(r.range)}"`;
       const stat = `${r.bonus_hints.length ? `[${r.bonus_hints.join(', ')}] ` : ''}${range} A:${r.attacks_raw} ${r.is_melee ? 'WS' : 'BS'}:${String(r.skill)}+ S:${String(r.strength)} AP:${String(r.ap)} D:${r.damage_raw}`;
       const tg = assigned(r.weapon_id);
-      const target = r.disabled ? esc(r.disable_reason) : tg.length ? `→ ${tg.map((t) => esc(this.#name(t))).join(', ')}` : targets.length ? '(Click to Select)' : '';
+      // _refresh_weapon_row_split_text: "3→[A] Boyz, 2→[B] Nobz", tinted with the chip colour (one target)
+      const slice = r.disabled || !tg.length ? null : F.weaponSliceText(this.state, r.weapon_id, letters, (t) => this.#name(t));
+      const target = r.disabled ? esc(r.disable_reason) : slice ? esc(slice.text) : targets.length ? '(Click to Select)' : '';
       const sel = this.selectedWeapon === r.weapon_id;
       // ShootingController's weapon Tree: the weapon in column 0, its target ("→ name" / "(Click to Select)") in column 1,
       // so the target never wraps onto a line of its own; the stat line under both (inline styles: every host).
-      out.push(`<div class="weapon-row${sel ? ' on' : ''}" data-weapon="${esc(r.weapon_id)}" data-disabled="${r.disabled}" data-assigned="${esc(tg.join(','))}" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;column-gap:6px"><button data-ui="weapon" data-weapon="${esc(r.weapon_id)}"${r.disabled ? ' disabled' : ''}${sel ? ' class="on"' : ''} style="justify-self:start;max-width:100%;overflow-wrap:anywhere">${esc(r.name)}  ×${r.count}</button><span class="weapon-target" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${target}</span>${tg.length ? `<button data-ui="clear-weapon" data-weapon="${esc(r.weapon_id)}" title="Clear ${esc(r.name)}">✕</button>` : '<span></span>'}<div class="weapon-stats hint" style="grid-column:1 / -1">${esc(stat)}</div></div>`);
+      // WeaponKeywordIcons: the keyword badge strip + its tooltip; the green tint of a usable Pistol / Assault weapon
+      const kw = F.weaponKeywordBadges(r);
+      const badges = kw.badges.length ? `<span class="kw-badges" data-keywords="${esc(kw.badges.map((b) => b.label).join(' '))}">${kw.badges.map((b) => `<span class="kw-badge" data-kw="${b.key}" style="display:inline-block;min-width:16px;padding:0 2px;margin-right:2px;border-radius:3px;background:${b.color};color:#fff;font-size:10px;font-weight:bold;text-align:center;line-height:16px">${b.label}</span>`).join('')}</span> ` : '';
+      const tint = F.weaponRowTinted(this.state, shooter, r);
+      out.push(`<div class="weapon-row${sel ? ' on' : ''}" data-weapon="${esc(r.weapon_id)}" data-disabled="${r.disabled}" data-assigned="${esc(tg.join(','))}"${tint ? ' data-tint="usable"' : ''} style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;column-gap:6px${tint ? ';background:rgba(51,102,51,0.3)' : ''}"><button data-ui="weapon" data-weapon="${esc(r.weapon_id)}"${r.disabled ? ' disabled' : ''}${sel ? ' class="on"' : ''}${kw.tooltip ? ` title="${esc(kw.tooltip)}"` : ''} style="justify-self:start;max-width:100%;overflow-wrap:anywhere">${badges}${esc(r.name)}  ×${r.count}</button><span class="weapon-target"${blockedTip.has(r.weapon_id) ? ` title="${esc(blockedTip.get(r.weapon_id) ?? '')}"` : ''} style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis${slice ? `;color:${slice.color}` : ''}">${target}</span>${tg.length ? `<button data-ui="clear-weapon" data-weapon="${esc(r.weapon_id)}" title="Clear ${esc(r.name)}">✕</button>` : '<span></span>'}<div class="weapon-stats hint" style="grid-column:1 / -1">${esc(stat)}</div></div>`);
+    }
+    if (blocked.length) out.push(`<div id="BlockedBearersPanel" style="margin:4px 0;padding:4px 6px;border:1px solid #8a4b3a;border-radius:6px"><b style="color:#ff8866">⚠ NOT EVERY MODEL CAN SHOOT</b>${blocked.map((b) => `<div class="blocked-row" data-weapon="${esc(b.weaponId)}"><div style="color:#ffb347">${esc(b.line)}</div><div style="color:#cca090;padding-left:1em">${esc(b.detail)}</div></div>`).join('')}</div>`);
+    // ⚔ FORECAST (the hovered / picked weapon) and ⚔ COMBINED FORECAST (every assignment), P3-114
+    const fw = this.#hoverWeapon && rows.some((r) => r.weapon_id === this.#hoverWeapon) ? this.#hoverWeapon : this.selectedWeapon;
+    const fkey = `${shooter}:${this.session.history.length}:${fw}`;
+    if (this.#forecastMemo?.key !== fkey) {
+      let card: F.ForecastCard | null = null;
+      let combined: ReturnType<typeof F.combinedForecast> = null;
+      try {
+        card = fw ? F.weaponForecastCard(this.session.ctx, this.state, shooter, fw) : null;
+        combined = pend.length ? F.combinedForecast(this.session.ctx, this.state, shooter) : null;
+      } catch (err) {
+        console.warn('[board] forecast failed', err);
+      }
+      this.#forecastMemo = { key: fkey, card, combined };
+    }
+    const { card, combined } = this.#forecastMemo;
+    if (card) {
+      const bars = card.bars.map((b) => {
+        const bar = F.forecastBar(b.pct);
+        return `<div style="font-family:monospace;white-space:pre"><span style="color:${b.color}">${esc(b.label.padEnd(4))} ${b.value.toFixed(1).padStart(4)}</span>  <span style="color:${b.color}">${bar.filled}</span><span style="color:#333">${bar.empty}</span></div>`;
+      }).join('');
+      out.push(`<div id="DamagePreviewPanel" data-weapon="${esc(card.weaponId)}" data-target="${esc(card.targetId)}" style="margin:4px 0;padding:4px 6px;border:1px solid #6b5a2e;border-radius:6px"><b style="color:#d49761">⚔ FORECAST</b><div><b style="color:#ebe1c7">${esc(card.weapon)}</b> vs <b style="color:#cc8888">${esc(card.target)}</b></div><div><span style="color:#888">DEF:</span> <span style="color:#b0b0b0">${esc(card.def)}</span></div>${bars}<div><b style="color:#ff8866">${card.damage.toFixed(1)} avg damage</b>${card.kills !== null ? `  <span style="color:#d49761">≈${card.kills.toFixed(1)} kills</span>` : ''}</div>${card.tags.length ? `<div style="color:#8888cc">${esc(card.tags.join(', '))}</div>` : ''}</div>`);
+    }
+    if (combined) {
+      out.push(`<div id="AggregatePreviewPanel" style="margin:4px 0;padding:4px 6px;border:1px solid #2e4a6b;border-radius:6px"><b style="color:#6699cc">⚔ COMBINED FORECAST</b>${combined.targets.map((t) => `<div class="agg-target" data-target="${esc(t.id)}"><b style="color:#cc8888">${esc(t.name)}</b>  <span style="color:#888">(${esc(t.def)})</span>${t.weapons.map((w) => `<div style="color:#b0b0b0;padding-left:0.5em">${esc(w)}</div>`).join('')}<div style="color:#ff8866;padding-left:0.5em"><b>${esc(t.total)}</b></div></div>`).join('')}${combined.grand ? `<div style="color:#ff8866;border-top:1px solid #666"><b>${esc(combined.grand)}</b></div>` : ''}</div>`);
     }
     if (pend.length) out.push(`<button data-ui="clear-assignments" id="clear-assignments">Clear</button>`);
+    // T5-UX4 "Undo Last": the most recent weapon assignment (disabled with nothing to undo)
+    if (targets.length > 0 || pend.length) out.push(` <button data-ui="undo-assignment" id="undo-last-assignment" title="Remove the most recent weapon assignment"${this.#undoEntry() ? '' : ' disabled'}>Undo Last</button>`);
+    // AutoTargetContainer: "Same target for all: Apply to N Remaining Weapons" after a weapon-tree commit
+    const ap = this.#applyState();
+    const remaining = ap.visible && ap.target !== '' && targets.includes(ap.target) ? F.applyToAllCount(this.session.ctx, this.state, shooter) : 0;
+    if (remaining > 0) out.push(`<div id="AutoTargetContainer" data-target="${esc(ap.target)}"><span class="hint">Same target for all:</span> <button data-ui="apply-all" id="ApplyToAllButton" title="Aim every weapon not aimed yet at ${esc(this.#name(ap.target))}">Apply to ${remaining} Remaining Weapons</button></div>`);
     if (this.shootNote) out.push(`<div id="shoot-note" class="${this.shootNote.tone === 'warn' ? 'bad' : 'hint'}" data-tone="${esc(this.shootNote.tone)}">${esc(this.shootNote.text)}</div>`);
     out.push('</div>');
     return out.join('');
@@ -3349,9 +3670,25 @@ export class BoardUI {
         && !selActs.some((a) => a.type === 'SELECT_SHOOTER') && selActs.some((a) => INSTEAD_OF_SHOOTING.has(String(a.type)));
       // SHOOTING: targets of the active shooter
       if (av.phase === F.Phase.SHOOTING && F.activeShooter(st) === this.selected) {
-        out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
+        // the quick-assign buttons (P3-113 / B5): "All → <name>  [range T Sv Inv (models)]  ~dmg"; a picked weapon aims only it
+        const qa = this.#quickAssign(this.selected, targets);
+        const pick = this.selectedWeapon && this.#weaponFor === this.selected ? this.selectedWeapon : '';
+        out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}" id="QuickAssign_${esc(t)}"${qa[t] ? ` title="${esc(qa[t].tooltip)}"` : ''}>${esc(qa[t] ? (pick ? qa[t].label.replace(/^All → /, '→ ') : qa[t].label) : this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
+        if (targets.length === 0) out.push(this.#noTargetsHtml(this.selected));
         const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
-        if (pend.length) out.push(`<ul id="assignments">${pend.map((p) => `<li>${esc(String(p.weapon_id))} × ${(p.model_ids ?? []).length} → ${esc(this.#name(String(p.target_unit_id)))}</li>`).join('')}</ul>`);
+        // the CURRENT TARGETS basket: "3× Shoota (AP0) → [A] Boyz" per slice, coloured by the target's chip
+        if (pend.length) {
+          const letters = this.#chipLetters();
+          let wrows: WeaponRow[] = [];
+          try {
+            wrows = weaponRows(s.ctx, st, this.selected);
+          } catch {
+            wrows = [];
+          }
+          const wmap = new Map(wrows.map((r) => [r.weapon_id, { name: r.name, ap: Number(r.ap) || 0 }]));
+          const rows = F.targetBasketRows(st, letters, (w) => wmap.get(w) ?? { name: w, ap: 0 }, (t) => this.#name(t));
+          out.push(`<div id="target-basket"><b>CURRENT TARGETS</b><ul id="assignments">${rows.map((r) => `<li data-weapon="${esc(r.weaponId)}" data-target="${esc(r.targetId)}" style="color:${r.color}">${esc(r.text)}</li>`).join('')}</ul></div>`);
+        }
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
@@ -3493,6 +3830,11 @@ export class BoardUI {
       const c = this.#abilityChoice;
       out.push(`<div id="AbilityChoiceDialog" style="margin:4px 0;padding:6px;border:1px solid #6b5a2e;border-radius:6px"><b>Attacker Choices — ${esc(c.weapon)}</b><div><label><input type="checkbox" id="DevastatingCheck" data-ui="ability-toggle" data-k="dw"${c.dw ? ' checked' : ''}> [DEVASTATING WOUNDS] (24.10): convert critical wounds to mortal wounds</label></div>${c.lethal ? `<div><label><input type="checkbox" id="LethalCheck" data-ui="ability-toggle" data-k="lh"${c.lh ? ' checked' : ''}> [LETHAL HITS] (24.23): auto-wound critical hits (forfeits their Devastating trigger)</label></div>` : ''}<button data-ui="ability-confirm" id="ability-confirm">Confirm</button> <button data-ui="ability-cancel" id="ability-cancel" title="Assign with the default choices">Cancel</button></div>`);
     } else if (this.#abilityChoice) this.#abilityChoice = null;
+    // SELECT SHOOTER (_refresh_unit_list): the acting player's shooters, tagged; the "Show all units" filter
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+      const sl = this.#shooterListHtml();
+      if (sl) out.push(sl);
+    }
     if (shootAll) out.push(shootAll);
     // the GRENADE stratagem (ShootingController's declaration box button / dialogs); not while a shot is paused
     if (av.phase === F.Phase.SHOOTING && !stagePause && !w) {
@@ -3500,7 +3842,7 @@ export class BoardUI {
       if (gr) out.push(gr);
     }
     const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)));
-    if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
+    if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a, a.type === 'CONFIRM_TARGETS' ? F.confirmTargetsLabel(this.session.ctx, st, F.activeShooter(st)) : undefined)).join(' ')}</div>`);
 
     // dice / results
     if (this.last) {

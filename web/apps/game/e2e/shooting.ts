@@ -201,11 +201,21 @@ async function actingPage(on: Online): Promise<Page | null> {
  * Z2 sweep rows 23/24 (ShootingController._open_split_fire_picker / _open_move_fire_picker): the shooter, one weapon
  * row, then a target per step; each step expects a direct assignment ('assign'), the Send picker ('split'), the Move
  * picker ('move') or an info note ('info'); a picker types n in SplitFireSpin (else its default) then OK / Move, or
- * Cancel; 'after' = the weapon's bearer count per target once the step is done.
+ * Cancel; 'undo' presses Undo Last (row 22: CLEAR_ASSIGNMENT of the newest slice); 'after' = the weapon's bearer count
+ * per target once the step is done; undo_disabled = Undo Last is disabled then.
  */
-interface SplitPickerSpec { shooter: string; weapon: string; steps: { target: string; expect: 'assign' | 'split' | 'move' | 'info'; max?: number; n?: number; cancel?: boolean; after: { [target: string]: number } }[] }
+/**
+ * Z2 sweep rows 10 / 12-21 / 30 (ShootingController's targeting readouts). kind 'assign': the shooter list + its
+ * filter, the shooter picked from the list, keyword badges, quick-assign labels, the FORECAST card, one weapon aimed
+ * (slice text with chip letter, CURRENT TARGETS basket, Confirm label, NOT EVERY MODEL CAN SHOOT, COMBINED FORECAST,
+ * Apply to N Remaining Weapons) then Apply. kind 'list': the filter hides a unit with no target; shown and picked it
+ * says why (no-target reasons); then a shooter with exactly one eligible target gets every weapon aimed by itself.
+ */
+interface ReadoutsSpec { kind: 'assign' | 'list'; shooter: string; weapon?: string; target?: string; no_target_unit?: string }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec }): Promise<Run> {
+interface SplitPickerSpec { shooter: string; weapon: string; steps: { target?: string; expect: 'assign' | 'split' | 'move' | 'info' | 'undo'; max?: number; n?: number; cancel?: boolean; after: { [target: string]: number }; undo_disabled?: boolean }[] }
+
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec; readouts?: ReadoutsSpec }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -297,6 +307,116 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       run.dialogs.set('ability:done', 1);
       break;
     }
+    // the targeting readouts (Z2 sweep rows 10 / 12-21 / 30)
+    if (opts.readouts && !run.dialogs.has('readouts:done') && !v.prompt) {
+      const ro = opts.readouts;
+      const H = '#board-host';
+      const txt = async (sel: string): Promise<string> => ((await page.locator(sel).first().textContent().catch(() => '')) ?? '').trim();
+      const pend = (): Promise<any[]> => page.evaluate(() => ((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.pending_assignments ?? []).map((a: any) => ({ w: a.weapon_id, t: a.target_unit_id, n: (a.model_ids ?? []).length, auto: a.auto_assigned === true })));
+      const active = (): Promise<string> => page.evaluate(() => String((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.active_shooter_id ?? ''));
+      const rowsOf = (): Promise<{ id: string; tag: string; label: string }[]> => page.locator(`${H} #UnitSelector button[data-ui="shooter-row"]`).evaluateAll((bs: Element[]) => bs.map((b: Element) => ({ id: String((b as HTMLElement).dataset.unit), tag: String((b as HTMLElement).dataset.tag), label: (b.textContent ?? '').trim() })));
+      // row 10: the SELECT SHOOTER list
+      await page.locator(`${H} #shooter-list`).waitFor({ timeout: 15000 }).catch(() => undefined);
+      const rows0 = await rowsOf();
+      const lab0 = await txt(`${H} #ShowAllUnitsLabel`);
+      check(rows0.length > 0 && rows0.every((r) => /\(\d+\)( \[(ACTIVE|SHOT|ACTION)\])?$/.test(r.label)), `${id}: SELECT SHOOTER lists ${rows0.length} unit(s) "<name> (<models>)" (${rows0.map((r) => r.label).join(' | ')}); "${lab0}"`);
+      await shot('readouts-shooter-list');
+      if (ro.kind === 'list') {
+        const hidden = Number((lab0.match(/\((\d+) hidden\)/) ?? [])[1] ?? 0);
+        check(hidden >= 1 && !rows0.some((r) => r.id === ro.no_target_unit), `${id}: the default filter hides ${hidden} unit(s), ${ro.no_target_unit} among them ("${lab0}")`);
+        await page.locator(`${H} #ShowAllUnitsCheckbox`).check();
+        await page.waitForTimeout(300);
+        const rows1 = await rowsOf();
+        check(rows1.length === rows0.length + hidden && rows1.some((r) => r.id === ro.no_target_unit) && (await txt(`${H} #ShowAllUnitsLabel`)) === 'Show all units', `${id}: Show all units lists all ${rows1.length} (${ro.no_target_unit} included)`);
+        await shot('readouts-show-all');
+        // row 30: the no-target unit picked from the list says why
+        await page.locator(`${H} #UnitSelector button[data-unit="${ro.no_target_unit}"]`).click();
+        await page.waitForTimeout(400);
+        const nt = page.locator(`${H} #no-targets`);
+        const ntText = (await nt.count()) ? ((await nt.textContent()) ?? '') : '';
+        const ntLines = (await nt.count()) ? await nt.locator('li').count() : 0;
+        check(/✗ .+ has no eligible targets:/.test(ntText) && ntLines >= 1 && (await active()) !== ro.no_target_unit, `${id}: ${ro.no_target_unit} picked: "${ntText.slice(0, 160)}" (${ntLines} reason line(s)); not selected to shoot`);
+        await shot('readouts-no-targets');
+        await page.locator(`${H} #ShowAllUnitsCheckbox`).uncheck();
+        await page.waitForTimeout(250);
+        // row 13: a shooter with one eligible target: every weapon aimed by itself, auto_assigned
+        await page.locator(`${H} #UnitSelector button[data-unit="${ro.shooter}"]`).click();
+        for (let k = 0; k < 30 && (await active()) !== ro.shooter; k++) await page.waitForTimeout(200);
+        // the unit_selected_to_shoot window holds the auto-assign (RV-4): it lands once the window is declined
+        let held = false;
+        for (let k = 0; k < 40 && (await pend()).length === 0; k++) {
+          const v2 = await view(page);
+          if (v2?.prompt) {
+            held = held || (await pend()).length === 0;
+            const no = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button, .uk-hud-prompt .uk-prompt button:text-matches("^No stratagem|Decline", "i")').first();
+            if (await no.count()) await no.click();
+          }
+          await page.waitForTimeout(200);
+        }
+        if (held) check(true, `${id}: the auto-assign waited for the unit_selected_to_shoot window (nothing aimed while it was open)`);
+        const p1 = await pend();
+        const tgts = await page.evaluate(() => Number(document.querySelector('#board-host #shoot-targets')?.getAttribute('data-count') ?? -1));
+        // the ASSIGN_TARGETs as dispatched: auto_assigned (the phase keeps only the slice)
+        const sent = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.history ?? []).map((h: any) => h.action).filter((a: any) => a?.type === 'ASSIGN_TARGET' && a.actor_unit_id === u).map((a: any) => ({ w: a.payload?.weapon_id, auto: a.payload?.auto_assigned === true })), ro.shooter);
+        check((await active()) === ro.shooter && tgts === 1 && p1.length >= 1 && p1.every((a) => a.t === p1[0].t) && sent.length === p1.length && sent.every((a: any) => a.auto), `${id}: ${ro.shooter} (1 eligible target) — every weapon aimed at it by itself (${JSON.stringify(p1)}; sent ${JSON.stringify(sent)})`);
+        const rowText = await txt(`${H} #weapon-tree .weapon-row[data-weapon="${p1[0]?.w}"] .weapon-target`);
+        check(/^\d+→\[A\] /.test(rowText), `${id}: its weapon row reads "${rowText}"`);
+        // row 12: keyword badges + their tooltip (the Shield-Captain's weapons: ASSAULT, RAPID FIRE)
+        const kw = await page.locator(`${H} #weapon-tree .kw-badges`).evaluateAll((els: Element[]) => els.map((e: Element) => (e as HTMLElement).dataset.keywords ?? ''));
+        const tip = kw.length ? await page.locator(`${H} #weapon-tree button[data-ui="weapon"][title]`).first().getAttribute('title').catch(() => null) : null;
+        check(kw.length > 0 && kw.some((k: string) => k.includes('A')) && /^ASSAULT – Can fire after Advancing/m.test(tip ?? ''), `${id}: weapon rows carry keyword badges (${kw.join(' / ')}) and a keyword tooltip ("${(tip ?? '').split('\n').join(' / ')}")`);
+        await shot('readouts-sole-target-auto-assign');
+        run.dialogs.set('readouts:done', 1);
+        break;
+      }
+      // kind 'assign': the shooter picked from the list
+      await page.locator(`${H} #UnitSelector button[data-unit="${ro.shooter}"]`).click();
+      for (let k = 0; k < 30 && (await active()) !== ro.shooter; k++) await page.waitForTimeout(200);
+      if ((await active()) !== ro.shooter) { if (i > 40) { check(false, `${id}: ${ro.shooter} never became the active shooter`); break; } continue; }
+      await page.waitForTimeout(300);
+      if ((await view(page))?.prompt) continue;
+      const rowsA = await rowsOf();
+      check(rowsA.find((r) => r.id === ro.shooter)?.tag === 'ACTIVE', `${id}: the list tags ${ro.shooter} [ACTIVE] (${rowsA.find((r) => r.id === ro.shooter)?.label})`);
+      // row 15: quick-assign labels
+      const qa = await page.locator(`${H} #shoot-targets button[data-ui="shoot-target"]`).evaluateAll((bs: Element[]) => bs.map((b: Element) => ({ t: (b.textContent ?? '').trim(), title: b.getAttribute('title') ?? '' })));
+      check(qa.length > 0 && qa.every((q: { t: string; title: string }) => /^All → .+ {2}\[\d+" T\d+ Sv\d\+( Inv\d\+)? \(\d+\)\] {2}~\d+\.\d dmg$/.test(q.t) && /^Assign all usable weapons to /.test(q.title)), `${id}: quick-assign buttons read like "${qa[0]?.t}"`);
+      await shot('readouts-badges-quick-assign');
+      // row 16: the FORECAST card for the picked weapon
+      if ((await page.evaluate(() => String((window as any).__game.play.mounted.ui.selectedWeapon ?? ''))) !== ro.weapon) await page.locator(`${H} button[data-ui="weapon"][data-weapon="${ro.weapon}"]`).first().click();
+      await page.waitForTimeout(250);
+      const fc = await txt(`${H} #DamagePreviewPanel`);
+      check(/^⚔ FORECAST/.test(fc) && /DEF: T\d+/.test(fc) && /Atk/.test(fc) && /avg damage/.test(fc), `${id}: ⚔ FORECAST card for ${ro.weapon}: "${fc.slice(0, 120)}"`);
+      await shot('readouts-forecast');
+      // aim it: rows 14 / 17-21
+      await tapUnit(page, String(ro.target));
+      await page.waitForTimeout(400);
+      const p0 = await pend();
+      const rowT = await txt(`${H} #weapon-tree .weapon-row[data-weapon="${ro.weapon}"] .weapon-target`);
+      check(p0.length === 1 && /^\d+→\[A\] /.test(rowT), `${id}: aimed; its row reads "${rowT}" (count + chip letter)`);
+      const basket = await page.locator(`${H} #target-basket li`).allTextContents();
+      check(basket.length === 1 && /^\d+× .+ \(AP-?\d+\) → \[A\] /.test(basket[0]), `${id}: CURRENT TARGETS "${basket.join(' | ')}"`);
+      const confirm = await txt(`${H} button[data-action-type="CONFIRM_TARGETS"]`);
+      check(/^Confirm \(1 weapons(, \d+ unassigned)?\)$/.test(confirm), `${id}: the Confirm button reads "${confirm}"`);
+      const blocked = await txt(`${H} #BlockedBearersPanel`);
+      check(/NOT EVERY MODEL CAN SHOOT/.test(blocked) && /only \d+ of \d+ will shoot/.test(blocked), `${id}: "${blocked.slice(0, 140)}"`);
+      const agg = await txt(`${H} #AggregatePreviewPanel`);
+      check(/COMBINED FORECAST/.test(agg) && /total dmg/.test(agg), `${id}: "${agg.slice(0, 140)}"`);
+      const apply = await txt(`${H} #ApplyToAllButton`);
+      check(/^Apply to \d+ Remaining Weapons$/.test(apply), `${id}: "Same target for all: ${apply}"`);
+      await shot('readouts-assigned');
+      if (apply) {
+        await page.locator(`${H} #ApplyToAllButton`).click();
+        await page.waitForTimeout(400);
+        const p2 = await pend();
+        const note = await txt(`${H} #shoot-note`);
+        check(p2.length > 1 && p2.every((a) => a.t === ro.target) && (await page.locator(`${H} #AutoTargetContainer`).count()) === 0 && /^✓ Applied target /.test(note), `${id}: Apply aims ${p2.length - 1} more weapon(s) at ${ro.target}; "${note}"`);
+        const confirm2 = await txt(`${H} button[data-action-type="CONFIRM_TARGETS"]`);
+        check(new RegExp(`^Confirm \\(${p2.length} weapons(, \\d+ unassigned)?\\)$`).test(confirm2), `${id}: then "${confirm2}"`);
+        await shot('readouts-applied');
+      }
+      run.dialogs.set('readouts:done', 1);
+      break;
+    }
     // the Split Fire pickers (Z2 sweep rows 23/24)
     if (opts.splitPicker && !run.dialogs.has('split-picker:done') && !v.prompt) {
       const sp = opts.splitPicker;
@@ -315,12 +435,25 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       for (const st of sp.steps) {
         k++;
         const before = await slices();
+        if (st.expect === 'undo') {
+          const ub = page.locator('#board-host #undo-last-assignment');
+          const enabled = (await ub.count()) > 0 && (await ub.isEnabled());
+          check(enabled, `${id}: step ${k} Undo Last is enabled (${JSON.stringify(before)})`);
+          if (enabled) await ub.click();
+          await page.waitForTimeout(350);
+          const after = await slices();
+          const note = (await page.locator('#board-host #shoot-note').textContent().catch(() => '')) ?? '';
+          check(JSON.stringify(after) === JSON.stringify(st.after) && /^↩ Undid /.test(note), `${id}: step ${k} Undo Last -> bearers per target ${JSON.stringify(after)} (want ${JSON.stringify(st.after)}); note "${note}"`);
+          if (st.undo_disabled !== undefined) check((await ub.isDisabled()) === st.undo_disabled, `${id}: step ${k} Undo Last ${st.undo_disabled ? 'disabled' : 'enabled'} afterwards`);
+          await shot(`split-picker-${k}-undo`);
+          continue;
+        }
         // the weapon row is a toggle that stays picked after an assignment (the weapon tree's selection)
         if ((await page.evaluate(() => String((window as any).__game.play.mounted.ui.selectedWeapon ?? ''))) !== sp.weapon) {
           await page.locator(`#board-host button[data-ui="weapon"][data-weapon="${sp.weapon}"]`).first().click();
           await page.waitForTimeout(200);
         }
-        await tapUnit(page, st.target);
+        await tapUnit(page, String(st.target));
         await page.waitForTimeout(300);
         const dlg = page.locator('#board-host #SplitFirePicker');
         const shown = (await dlg.count()) > 0 && (await dlg.isVisible());
@@ -978,7 +1111,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker, readouts: sc.readouts });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);

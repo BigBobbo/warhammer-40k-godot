@@ -21,20 +21,20 @@ import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { pickClosestN, planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions } from '@w40k/engine/preview/shooting';
+import { aggregateForecast, assignedBearerCount, autoAssignSoleTarget, blockedBearers, ineligibilityReasons, pickClosestN, planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions, unassignedWeapons, weaponExpectedDamage, weaponRows as previewWeaponRows } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
-import { engagementRangeInches } from '@w40k/engine/geometry';
+import { engagementRangeInches, pxToInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { grenadeEligibleUnits, isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { getGrenadeEligibleTargets } from '@w40k/engine/rules/grenade-targets';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
 import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
-import { isSuperHeavyWalker, ledger as ModifierLedger } from '@w40k/engine/rules';
+import { attachedCharacterIds, isSuperHeavyWalker, ledger as ModifierLedger } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
 import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile, hasDevastatingWounds, hasLethalHits } from '@w40k/engine/weapons';
@@ -946,6 +946,379 @@ export function autoShootPlan(ctx: EngineContext, state: Dict, actions: readonly
 export function shootingTargets(ctx: EngineContext, state: Dict, shooterId: string): string[] {
   if (!shooterId) return [];
   return Object.keys(getEligibleTargets(shooterId, state as never, previewEnv(ctx, state).targeting as never));
+}
+
+/** ShootingController.TARGET_CHIP_COLORS (A gold, B sky blue, C magenta, D green, E orange, F lavender) */
+export const TARGET_CHIP_COLORS = ['#ffc733', '#59ccff', '#ff73d9', '#8cff8c', '#ff8c4d', '#bfb3ff'];
+/** a row's colour with no chip / several targets: Color(0.5, 0.85, 0.5) */
+export const NO_CHIP_COLOR = '#80d980';
+
+/**
+ * ShootingController._refresh_target_chips: the activation's target letters, first-seen order over the pending
+ * assignments, the confirmed ones and the weapon order; existing letters never change (the map is updated in place).
+ */
+export function updateChipLetters(state: Dict, letters: Map<string, string>): Map<string, string> {
+  const L = (state.phase_state?.shooting ?? {}) as Dict;
+  const sources = [L.pending_assignments, L.confirmed_assignments, (L.resolution_state as Dict | undefined)?.weapon_order];
+  for (const src of sources) {
+    for (const a of (Array.isArray(src) ? src : []) as Dict[]) {
+      const tid = String(a?.target_unit_id ?? '');
+      if (tid !== '' && !letters.has(tid)) letters.set(tid, String.fromCharCode(65 + (letters.size % 26)));
+    }
+  }
+  return letters;
+}
+
+/** _chip_color */
+export function chipColor(letters: Map<string, string>, targetId: string): string {
+  const l = letters.get(targetId);
+  return l ? TARGET_CHIP_COLORS[(l.charCodeAt(0) - 65) % TARGET_CHIP_COLORS.length] : NO_CHIP_COLOR;
+}
+
+/** _chip_prefix: "[A] ", '' without a chip */
+export function chipPrefix(letters: Map<string, string>, targetId: string): string {
+  const l = letters.get(targetId);
+  return l ? `[${l}] ` : '';
+}
+
+/**
+ * _refresh_weapon_row_split_text: a weapon row's target column, one part per slice "3→[A] Boyz, 2→[B] Nobz"; tinted
+ * with the chip colour when it has one target. null = no slice ("(Click to Select)").
+ */
+export function weaponSliceText(state: Dict, weaponId: string, letters: Map<string, string>, name: (id: string) => string): { text: string; color: string } | null {
+  const pend = ((state.phase_state?.shooting?.pending_assignments ?? []) as Dict[]).filter((a) => String(a.weapon_id ?? '') === weaponId);
+  if (pend.length === 0) return null;
+  const text = pend.map((a) => `${((a.model_ids ?? []) as unknown[]).length}→${chipPrefix(letters, String(a.target_unit_id))}${name(String(a.target_unit_id))}`).join(', ');
+  return { text, color: pend.length === 1 ? chipColor(letters, String(pend[0].target_unit_id)) : NO_CHIP_COLOR };
+}
+
+/** The CURRENT TARGETS basket (_update_ui_state): "3× Shoota (AP0) → [A] Boyz" per pending slice, coloured by its chip. */
+export function targetBasketRows(state: Dict, letters: Map<string, string>, weapon: (id: string) => { name: string; ap: number }, name: (id: string) => string): { text: string; color: string; weaponId: string; targetId: string }[] {
+  return ((state.phase_state?.shooting?.pending_assignments ?? []) as Dict[]).map((a) => {
+    const wid = String(a.weapon_id ?? '');
+    const tid = String(a.target_unit_id ?? '');
+    const w = weapon(wid);
+    const n = ((a.model_ids ?? []) as unknown[]).length;
+    return { text: `${n > 0 ? `${n}× ` : ''}${w.name} (AP${String(w.ap)}) → ${chipPrefix(letters, tid)}${name(tid)}`, color: chipColor(letters, tid), weaponId: wid, targetId: tid };
+  });
+}
+
+/**
+ * _report_no_eligible_targets: "✗ <unit> has no eligible targets:" and a reason per living enemy (6 at most, then
+ * "…and N more"; "No enemy units on the board" when there is none).
+ */
+export function noTargetReport(ctx: EngineContext, state: Dict, unitId: string): { header: string; lines: string[] } {
+  const r = ineligibilityReasons(ctx, state, unitId);
+  const lines = r.reasons.length === 0 ? ['No enemy units on the board'] : r.reasons.slice(0, 6).map(String);
+  if (r.reasons.length > 6) lines.push(`…and ${r.reasons.length - 6} more`);
+  return { header: `✗ ${r.unit_name} has no eligible targets:`, lines };
+}
+
+/**
+ * ShootingController._update_ui_state's Confirm button: "Confirm (N weapons, M unassigned)" while a weapon with a bearer
+ * that could still fire is unaimed, "Confirm (N weapons)" otherwise, "Confirm Targets" with nothing assigned
+ * (N = weapons with an assignment, M = _count_unassigned_weapons).
+ */
+export function confirmTargetsLabel(ctx: EngineContext, state: Dict, shooterId: string): string {
+  const pend = (state.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
+  const n = new Set(pend.map((p) => String(p.weapon_id ?? ''))).size;
+  if (n === 0) return 'Confirm Targets';
+  const m = unassignedWeapons(ctx, state, shooterId);
+  return m > 0 ? `Confirm (${n} weapons, ${m} unassigned)` : `Confirm (${n} weapons)`;
+}
+
+/**
+ * _refresh_blocked_bearers_notice: "⚠ NOT EVERY MODEL CAN SHOOT" — per weapon row with blocked bearers
+ * "▸ <weapon> — only F of T will shoot" / "(x no line of sight, y out of range) (<targets> | any eligible target)", and the
+ * row's tooltip. Empty when every bearer can fire.
+ */
+export function blockedBearersNotice(ctx: EngineContext, state: Dict, shooterId: string, rows: readonly { weapon_id: string; name: string }[]): { weaponId: string; line: string; detail: string; tooltip: string }[] {
+  const out: { weaponId: string; line: string; detail: string; tooltip: string }[] = [];
+  if (shooterId === '') return out;
+  for (const r of rows) {
+    if (r.weapon_id === '') continue;
+    const b = blockedBearers(ctx, state, shooterId, r.weapon_id);
+    if (b.blocked <= 0) continue;
+    const targetText = b.declared ? b.target_names.map(String).join(' / ') : 'any eligible target';
+    const why: string[] = [];
+    if (b.no_los > 0) why.push(`${b.no_los} no line of sight`);
+    if (b.out_of_range > 0) why.push(`${b.out_of_range} out of range`);
+    out.push({
+      weaponId: r.weapon_id,
+      line: `▸ ${r.name} — only ${b.firing} of ${b.total} will shoot`,
+      detail: `${why.join(', ')} (${targetText})`,
+      tooltip: `${b.blocked} of ${b.total} ${r.name} bearers cannot shoot ${targetText} (${why.join(', ')}). Only ${b.firing} will fire.`,
+    });
+  }
+  return out;
+}
+
+/** _get_closest_range_inches: the closest living model pair, edge to edge, in inches; -1 when none */
+export function closestRangeInches(state: Dict, fromId: string, toId: string): number {
+  const a = ((state.units?.[fromId]?.models ?? []) as Dict[]).filter((m) => m.alive !== false);
+  const b = ((state.units?.[toId]?.models ?? []) as Dict[]).filter((m) => m.alive !== false);
+  let min = Infinity;
+  for (const fm of a) for (const tm of b) min = Math.min(min, modelDistancePxState(fm, tm));
+  return min === Infinity ? -1 : pxToInches(min);
+}
+
+/**
+ * _refresh_quick_assign_buttons (P3-113 / B5): per eligible target "All → <name>  [12" T4 Sv3+ Inv4+ (5)]  ~3.2 dmg" —
+ * the closest range, toughness, save, invulnerable save, living models, and the expected damage after saves of every
+ * weapon in range — with the tooltip "Assign all usable weapons to <name> (12.0" away, 5 models, T4, Sv3+).
+ * Expected total damage after saves: ~3.2".
+ */
+export function quickAssignLabels(ctx: EngineContext, state: Dict, shooterId: string): { [targetId: string]: { label: string; tooltip: string; expected: number } } {
+  const out: { [targetId: string]: { label: string; tooltip: string; expected: number } } = {};
+  if (!shooterId) return out;
+  const env = previewEnv(ctx, state);
+  const eligible = getEligibleTargets(shooterId, state as never, env.targeting as never) as { [id: string]: Dict };
+  for (const tid of Object.keys(eligible)) {
+    const unit = (state.units?.[tid] ?? {}) as Dict;
+    const stats = (unit.meta?.stats ?? {}) as Dict;
+    const t = Number(stats.toughness ?? 4);
+    const sv = Number(stats.save ?? 4);
+    const inv = Number(stats.invulnerable_save ?? 0);
+    const alive = ((unit.models ?? []) as Dict[]).filter((m) => m.alive !== false).length;
+    const name = String(eligible[tid]?.unit_name ?? tid);
+    let suffix = `T${t} Sv${sv}+`;
+    if (inv > 0) suffix += ` Inv${inv}+`;
+    suffix += ` (${alive})`;
+    const range = closestRangeInches(state, shooterId, tid);
+    const rangeStr = range >= 0 ? `${range.toFixed(0)}"` : '?';
+    let expected = 0;
+    for (const wid of (eligible[tid]?.weapons_in_range ?? []) as unknown[]) {
+      const fc = weaponExpectedDamage(ctx, state, shooterId, String(wid), tid);
+      expected += Number(fc.expected_damage ?? 0) || 0;
+    }
+    out[tid] = {
+      label: `All → ${name}  [${rangeStr} ${suffix}]  ~${expected.toFixed(1)} dmg`,
+      tooltip: `Assign all usable weapons to ${name} (${Math.max(range, 0).toFixed(1)}" away, ${alive} models, T${t}, Sv${sv}+).\nExpected total damage after saves: ~${expected.toFixed(1)}`,
+      expected,
+    };
+  }
+  return out;
+}
+
+/**
+ * _refresh_weapon_tree's sole-target auto-assign (+ _flush_pending_auto_assigns / _auto_assign_target): with exactly
+ * one eligible target, every usable weapon row is aimed at it — only its bearers that reach it, auto_assigned (no
+ * deferred unit_selected_to_shoot window, LV-2), engine-valid ones (F4). A weapon already aimed, or a declaration
+ * already confirmed, is left alone. [] when there is nothing to do.
+ */
+export function soleTargetAutoAssigns(ctx: EngineContext, state: Dict, shooterId: string): Dict[] {
+  if (!shooterId) return [];
+  const L = (state.phase_state?.shooting ?? {}) as Dict;
+  if (((L.confirmed_assignments ?? []) as unknown[]).length > 0) return [];
+  const targets = shootingTargets(ctx, state, shooterId);
+  if (targets.length !== 1) return [];
+  const aimed = new Set(((L.pending_assignments ?? []) as Dict[]).map((a) => String(a.weapon_id ?? '')));
+  const validate = shootingAssignValidator(ctx, state);
+  const out: Dict[] = [];
+  for (const row of previewWeaponRows(ctx, state, shooterId)) {
+    if (row.weapon_id === '' || row.disabled || aimed.has(row.weapon_id)) continue;
+    const payload = autoAssignSoleTarget(ctx, state, shooterId, row.weapon_id, targets[0], validate);
+    if (payload) out.push({ type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { ...payload } });
+  }
+  return out;
+}
+
+export interface ForecastCard {
+  weaponId: string;
+  targetId: string;
+  /** "<weapon> vs <target>" parts */
+  weapon: string;
+  target: string;
+  /** "T4  Sv3+  Inv4+  FNP5+" */
+  def: string;
+  /** Atk / Hit / Wnd / Fail: value and bar fill (0..1) */
+  bars: { label: string; value: number; pct: number; color: string }[];
+  damage: number;
+  /** null below 0.1 */
+  kills: number | null;
+  tags: string[];
+}
+
+/**
+ * _update_damage_preview (P3-114 "⚔ FORECAST"): the weapon at its assigned target (else the first eligible one), the
+ * declared bearers only (all of them before any is declared); null without a target or a preview.
+ */
+export function weaponForecastCard(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string): ForecastCard | null {
+  if (!shooterId || !weaponId) return null;
+  const pend = (state.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
+  let targetId = '';
+  for (const a of pend) if (String(a.weapon_id ?? '') === weaponId) targetId = String(a.target_unit_id ?? '');
+  if (targetId === '') targetId = shootingTargets(ctx, state, shooterId)[0] ?? '';
+  if (targetId === '') return null;
+  const slice = assignedBearerCount(pend as never, weaponId, targetId);
+  const r = weaponExpectedDamage(ctx, state, shooterId, weaponId, targetId, { modelCountOverride: slice > 0 ? slice : -1 });
+  if (!r || Object.keys(r).length === 0) return null;
+  const num = (k: string): number => Number(r[k] ?? 0) || 0;
+  let def = `T${num('toughness')}  Sv${num('save_stat')}+`;
+  if (num('invuln') > 0) def += `  Inv${num('invuln')}+`;
+  if (num('fnp') > 0) def += `  FNP${num('fnp')}+`;
+  const max = Math.max(num('total_attacks'), 1);
+  const kills = num('expected_models_killed');
+  return {
+    weaponId,
+    targetId,
+    weapon: String(r.weapon_name ?? weaponId),
+    target: String(r.target_name ?? targetId),
+    def,
+    bars: [
+      { label: 'Atk', value: num('total_attacks'), pct: 1, color: '#EBE1C7' },
+      { label: 'Hit', value: num('expected_hits'), pct: num('expected_hits') / max, color: '#88CC88' },
+      { label: 'Wnd', value: num('expected_wounds'), pct: num('expected_wounds') / max, color: '#CCCC88' },
+      { label: 'Fail', value: num('expected_unsaved'), pct: num('expected_unsaved') / max, color: '#CC8888' },
+    ],
+    damage: num('expected_damage'),
+    kills: kills >= 0.1 ? kills : null,
+    tags: ((r.active_tags ?? []) as unknown[]).map(String),
+  };
+}
+
+/** _make_bar: 8 cells, filled = floor(clamp(pct) * 8) */
+export function forecastBar(pct: number): { filled: string; empty: string } {
+  const f = Math.trunc(Math.min(1, Math.max(0, pct)) * 8);
+  return { filled: '█'.repeat(f), empty: '░'.repeat(8 - f) };
+}
+
+/**
+ * _update_aggregate_damage_preview ("⚔ COMBINED FORECAST"): per target "<name>  (T4 Sv3+ Inv4+ FNP5+ 3W 5 alive)", a
+ * "▸ <weapon>: 2.1 dmg ≈1 kills" line per weapon, "→ 4.0 total dmg  ≈1.3 kills"; "Grand Total" with 2+ targets.
+ * null when nothing is assigned.
+ */
+export function combinedForecast(ctx: EngineContext, state: Dict, shooterId: string): { targets: { id: string; name: string; def: string; weapons: string[]; total: string }[]; grand: string | null } | null {
+  if (!shooterId) return null;
+  const agg = aggregateForecast(ctx, state, shooterId);
+  if (agg === null) return null;
+  const targets = agg.targets.map((td) => {
+    const def = [`T${Number(td.toughness)}`, `Sv${Number(td.save)}+`];
+    if (Number(td.invuln) > 0) def.push(`Inv${Number(td.invuln)}+`);
+    if (Number(td.fnp) > 0) def.push(`FNP${Number(td.fnp)}+`);
+    def.push(`${Number(td.wounds_per_model)}W`, `${td.alive} alive`);
+    return {
+      id: td.target_id,
+      name: String(td.name),
+      def: def.join(' '),
+      weapons: td.weapons.map((w) => `▸ ${String(w.name)}: ${w.dmg.toFixed(1)} dmg${w.kills >= 0.1 ? ` ≈${w.kills.toFixed(0)} kills` : ''}`),
+      total: `→ ${td.total_dmg.toFixed(1)} total dmg${td.total_kills >= 0.1 ? `  ≈${td.total_kills.toFixed(1)} kills` : ''}`,
+    };
+  });
+  const grand = agg.targets.length > 1 ? `Grand Total: ${agg.grand_total_dmg.toFixed(1)} dmg${agg.grand_total_kills >= 0.1 ? `  ≈${agg.grand_total_kills.toFixed(1)} kills` : ''}` : null;
+  return { targets, grand };
+}
+
+/** WeaponKeywordIcons: badge colours (KEYWORD_COLORS), labels (KEYWORD_LABELS) and descriptions (KEYWORD_NAMES) */
+export const WEAPON_KEYWORDS: { [key: string]: { label: string; color: string; desc: string } } = {
+  torrent: { label: 'T', color: '#ff661a', desc: 'TORRENT – Auto-hits, no hit roll needed' },
+  one_shot: { label: '1', color: '#999999', desc: 'ONE SHOT – Can only fire once per battle' },
+  pistol: { label: 'P', color: '#4d99ff', desc: 'PISTOL – Can fire in Engagement Range' },
+  assault: { label: 'A', color: '#ff3333', desc: 'ASSAULT – Can fire after Advancing' },
+  heavy: { label: 'H', color: '#e6bf00', desc: 'HEAVY – +1 to hit if Remained Stationary' },
+  rapid_fire: { label: 'RF', color: '#33cc33', desc: 'RAPID FIRE – Extra attacks at half range' },
+  lethal_hits: { label: 'LH', color: '#ffd600', desc: 'LETHAL HITS – Unmodified 6 to hit auto-wounds' },
+  sustained_hits: { label: 'SH', color: '#cc66ff', desc: 'SUSTAINED HITS – Bonus hits on critical hits' },
+  devastating_wounds: { label: 'DW', color: '#ff004d', desc: 'DEVASTATING WOUNDS – Mortal wounds on critical wound rolls' },
+  blast: { label: 'B', color: '#ff9900', desc: 'BLAST – Bonus attacks vs larger units' },
+};
+
+/**
+ * WeaponKeywordIcons.get_weapon_keywords / get_keyword_tooltip for a weapon row: the badge strip (T/1/P/A/H/RF/LH/SH/
+ * DW/B, in that order) and the tooltip, one description per keyword ("RAPID FIRE 1 – Extra 1 attacks at half range",
+ * "SUSTAINED HITS 1 – ..." carry their value).
+ */
+export function weaponKeywordBadges(row: { is_torrent: boolean; is_one_shot: boolean; is_pistol: boolean; is_assault: boolean; is_heavy: boolean; rapid_fire_value: number; has_lethal_hits: boolean; sustained_hits_display: string; has_devastating_wounds: boolean; is_blast: boolean }): { badges: { key: string; label: string; color: string }[]; tooltip: string } {
+  const keys: string[] = [];
+  if (row.is_torrent) keys.push('torrent');
+  if (row.is_one_shot) keys.push('one_shot');
+  if (row.is_pistol) keys.push('pistol');
+  if (row.is_assault) keys.push('assault');
+  if (row.is_heavy) keys.push('heavy');
+  if (row.rapid_fire_value > 0) keys.push('rapid_fire');
+  if (row.has_lethal_hits) keys.push('lethal_hits');
+  if (row.sustained_hits_display !== '') keys.push('sustained_hits');
+  if (row.has_devastating_wounds) keys.push('devastating_wounds');
+  if (row.is_blast) keys.push('blast');
+  const lines = keys.map((k) => {
+    if (k === 'rapid_fire') return `RAPID FIRE ${row.rapid_fire_value} – Extra ${row.rapid_fire_value} attacks at half range`;
+    if (k === 'sustained_hits') return `SUSTAINED HITS ${row.sustained_hits_display} – Bonus hits on critical hits`;
+    return WEAPON_KEYWORDS[k].desc;
+  });
+  return { badges: keys.map((k) => ({ key: k, label: WEAPON_KEYWORDS[k].label, color: WEAPON_KEYWORDS[k].color })), tooltip: lines.join('\n') };
+}
+
+/** _refresh_weapon_tree's green tint: a usable PISTOL while engaged, a usable ASSAULT weapon after Advancing */
+export function weaponRowTinted(state: Dict, shooterId: string, row: { is_pistol: boolean; is_assault: boolean; disabled: boolean }): boolean {
+  const flags = (state.units?.[shooterId]?.flags ?? {}) as Dict;
+  if (row.disabled) return false;
+  return (flags.in_engagement === true && row.is_pistol) || (flags.advanced === true && row.is_assault);
+}
+
+export interface ShooterRow {
+  id: string;
+  /** "Boyz + Warboss (11) [ACTIVE]" */
+  label: string;
+  tag: 'ACTIVE' | 'SHOT' | 'ACTION' | '';
+}
+
+/**
+ * _refresh_unit_list ("SELECT SHOOTER"): the current player's units that can shoot (or already shot), attached
+ * CHARACTERs in their bodyguard's row ("+ <character>", living models counted in), tagged [ACTIVE] / [SHOT] / [ACTION].
+ * Unless showAll, a unit with no eligible target and no mission action is hidden (never a unit that shot or the active
+ * shooter); hidden = how many ("Show all units (N hidden)").
+ */
+export function shooterList(ctx: EngineContext, state: Dict, showAll: boolean): { rows: ShooterRow[]; hidden: number } {
+  const rows: ShooterRow[] = [];
+  let hidden = 0;
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return { rows, hidden };
+  const st = structuredClone(state);
+  const sp = shootingFor(ctx, st as never, null);
+  const player = sp.currentPlayer();
+  const shot = (sp.L.units_that_shot ?? []) as string[];
+  const active = String(sp.L.active_shooter_id ?? '');
+  const alive = (u: Dict | undefined): number => ((u?.models ?? []) as Dict[]).filter((m) => m.alive !== false).length;
+  const units = new Map(sp.unitsForPlayer(player) as Iterable<[string, Dict]>);
+  for (const [id, unit] of units) {
+    if (sp.shootingActorFor(id) !== id) continue;
+    if (!(sp.canUnitShoot(unit) || shot.includes(id))) continue;
+    if (!showAll && !shot.includes(id) && id !== active && !sp.unitHasShootingPhaseActivity(id)) {
+      hidden++;
+      continue;
+    }
+    const meta = (unit.meta ?? {}) as Dict;
+    let label = String(meta.display_name ?? meta.name ?? id);
+    let count = alive(unit);
+    for (const cid of attachedCharacterIds(id, st as never)) {
+      const cu = units.get(String(cid)) ?? (st.units?.[String(cid)] as Dict | undefined);
+      if (!cu || alive(cu) <= 0) continue;
+      if (sp.shootingActorFor(String(cid)) !== id) continue;
+      const cm = (cu.meta ?? {}) as Dict;
+      label += ` + ${String(cm.display_name ?? cm.name ?? cid)}`;
+      count += alive(cu);
+    }
+    label += ` (${count})`;
+    let tag: ShooterRow['tag'] = '';
+    if (shot.includes(id)) tag = String(unit.flags?.performed_action ?? '') !== '' ? 'ACTION' : 'SHOT';
+    else if (id === active) tag = 'ACTIVE';
+    if (tag) label += ` [${tag}]`;
+    rows.push({ id, label, tag });
+  }
+  return { rows, hidden };
+}
+
+/** _count_unassigned_weapons: the "Apply to N Remaining Weapons" count (0 = the button stays hidden) */
+export function applyToAllCount(ctx: EngineContext, state: Dict, shooterId: string): number {
+  return shooterId === '' ? 0 : unassignedWeapons(ctx, state, shooterId);
+}
+
+/**
+ * _on_apply_to_all_pressed (planBulkAssign apply_to_all): ASSIGN_TARGET of every weapon not aimed yet at `targetId`,
+ * only its bearers that reach it, engine-valid ones; null when the target is no longer eligible.
+ */
+export function applyToAllActions(ctx: EngineContext, state: Dict, shooterId: string, targetId: string): Dict[] | null {
+  const plan = planBulkAssign(ctx, state, shooterId, targetId, { mode: 'apply_to_all', validate: shootingAssignValidator(ctx, state) });
+  return plan === null ? null : plan.payloads.map((p) => ({ type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: p }));
 }
 
 /** ShootingController quick-assign ("All → target") as ASSIGN_TARGET actions; [] when the target is not eligible. */
