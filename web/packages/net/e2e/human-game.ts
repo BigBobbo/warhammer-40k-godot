@@ -224,6 +224,10 @@ async function choose(bad: string[]): Promise<{ sel: string; label: string; kind
     // a reactive offer of the engine (Epic Challenge, ...) is answered before attacking
     const reactive = all('#actions button').filter(ok).filter((b) => /^(USE|DECLINE)_/.test(b.dataset.actionType ?? ''));
     if (reactive.length) return mark(reactive.find((b) => /^DECLINE_/.test(b.dataset.actionType ?? '')) ?? reactive[0], 'unit action');
+    // the board's AttackAssignmentDialog (Godot's dialog; it replaces #fight-targets / #weapons while the fighter's
+    // attacks are assigned): its default target and weapons, then Fight! (one BATCH_FIGHT_ACTIONS: assign + confirm + roll)
+    const fightBtn = all('button[data-ui="aad-confirm"]').filter(ok);
+    if (fightBtn.length) return mark(fightBtn[0], 'fight: attack dialog Fight!');
     const ft = all('#fight-targets button[data-ui="fight-target"]').filter(ok);
     const atk = all('#weapons button[data-ui="attack"]').filter(ok);
     if (atk.length) return mark(atk[0], 'fight: attack');
@@ -255,7 +259,7 @@ async function codexOnScreen(): Promise<Array<[string, string]>> {
 async function selectOwnUnits(bad: string[] = []): Promise<boolean> {
   return pages[H].evaluate((badTypes: string[]) => {
     // a unit's own offers (its #actions and the fight panel), not the phase buttons shown for every unit
-    const offers = (): boolean => [...document.querySelectorAll('#actions button:not([disabled]), #fight-targets button:not([disabled]), #weapons button:not([disabled])')].some((b) => !badTypes.includes((b as HTMLElement).dataset.actionType ?? (b as HTMLElement).dataset.ui ?? '') && !/^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test((b as HTMLElement).dataset.actionType ?? ''));
+    const offers = (): boolean => [...document.querySelectorAll('#actions button:not([disabled]), #fight-targets button:not([disabled]), #weapons button:not([disabled]), button[data-ui="aad-confirm"]:not([disabled])')].some((b) => !badTypes.includes((b as HTMLElement).dataset.actionType ?? (b as HTMLElement).dataset.ui ?? '') && !/^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test((b as HTMLElement).dataset.actionType ?? ''));
     const h = (window as unknown as HumanWindow).__human;
     const st = h.session.state;
     // the engine's active fighter first (its attack panel: targets, then weapons)
