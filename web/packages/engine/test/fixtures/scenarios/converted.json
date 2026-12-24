@@ -21605,8 +21605,8 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 22,
+  "status": "converted",
+  "keptSteps": 32,
   "asserts": 5,
   "dropped": [
    {
@@ -21633,21 +21633,6 @@
     "index": 26,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
-   },
-   {
-    "index": 27,
-    "act": "execute_script",
-    "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 28,
-    "act": "execute_script",
-    "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 29,
-    "act": "execute_script",
-    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -21775,13 +21760,73 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 24
+   },
+   {
+    "act": "consolidate_dialog_read",
+    "_i": 27,
+    "read": "mode_label_begins",
+    "text": "Unstoppable Destroyer",
+    "equals": true
+   },
+   {
+    "act": "consolidate_dialog_read",
+    "_i": 28,
+    "read": "mode_items",
+    "equals": "Ongoing Consolidation | Engaging Consolidation | Objective Consolidation"
+   },
+   {
+    "act": "consolidate_dialog_read",
+    "_i": 29,
+    "read": "context_mode",
+    "equals": "ongoing"
+   },
+   {
+    "act": "consolidate_mode_pick",
+    "_i": 31,
+    "index": 2,
+    "equals": "Objective Consolidation"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 32
+   },
+   {
+    "act": "consolidate_dialog_read",
+    "_i": 33,
+    "read": "context_mode",
+    "equals": "objective"
+   },
+   {
+    "act": "consolidate_dialog_read",
+    "_i": 34,
+    "read": "base_cap",
+    "equals": 4
+   },
+   {
+    "act": "consolidate_dialog_confirm",
+    "_i": 36,
+    "node": "/root/ConsolidateDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 37
+   },
+   {
+    "act": "event_log_count",
+    "_i": 38,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "consolidat",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
    }
-  ],
-  "cut": {
-   "index": 31,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "cus11e_fury_of_the_emperor",
@@ -58750,10 +58795,31 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 3,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 24,
+  "asserts": 7,
+  "dropped": [
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -58788,13 +58854,124 @@
    {
     "act": "recreate_unit_visuals",
     "_i": 5
+   },
+   {
+    "act": "auto_shoot_read",
+    "_i": 6,
+    "read": "plan_size",
+    "equals": 2
+   },
+   {
+    "act": "shoot_all_remaining",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/ShootAllRemainingButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "shoot_all_confirm_name",
+    "_i": 9,
+    "equals": true
+   },
+   {
+    "act": "shoot_all_ok",
+    "_i": 11,
+    "node": "/root/ShootAllConfirm/ShootAllButtons/ShootAllOk"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "unit_has_shot",
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var w = PhaseManager.get_current_phase_instance().get_pending_stratagem_window()\nreturn str(w.get(\"ctx\", {}).get(\"unit_id\", \"\"))",
+    "not_equals": "",
+    "comment": "the first auto-shot unit has shot; GRAB IT is offered for it",
+    "_i": 14
+   },
+   {
+    "act": "window_use_rename",
+    "_i": 15,
+    "sid": "faction_ork_wreckas_grab_it",
+    "alias": "UseGrabItFirst",
+    "not_equals": ""
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 17,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_wreckas_grab_it/Buttons/UseGrabItFirst"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 2,
+    "comment": "the auto-shoot timer fires several times during the move",
+    "_i": 19
+   },
+   {
+    "act": "auto_shoot_read",
+    "_i": 20,
+    "read": "in_progress",
+    "equals": true
+   },
+   {
+    "act": "auto_shoot_read",
+    "_i": 21,
+    "read": "queue_size",
+    "equals": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "comment": "the human GRAB IT move is in progress",
+    "_i": 22
+   },
+   {
+    "act": "reactive_move_panel",
+    "_i": 24,
+    "node": "/root/Ork11eReactiveMovePanel/Content/Buttons/SkipButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 25
+   },
+   {
+    "act": "event_log_count",
+    "_i": 26,
+    "mode": "all",
+    "clauses": [
+     {
+      "needle": "P1: Tankbustas →",
+      "min": 1
+     }
+    ],
+    "wait": true,
+    "timeout_s": 10,
+    "poll_s": 0.5,
+    "equals": true
+   },
+   {
+    "act": "wait_for_script",
+    "script": "return GameState.get_current_phase()",
+    "equals": 9,
+    "timeout_s": 10,
+    "poll_s": 0.5,
+    "comment": "no shooter left: the Shooting phase completed on its own (Charge)",
+    "_i": 29
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 30
    }
-  ],
-  "cut": {
-   "index": 6,
-   "act": "execute_script",
-   "why": "UI script (reaches tree), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_autoselect_first_shooter",
@@ -76187,9 +76364,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 40,
-  "asserts": 14,
+  "status": "converted",
+  "keptSteps": 47,
+  "asserts": 16,
   "dropped": [
    {
     "index": 11,
@@ -76205,6 +76382,11 @@
     "index": 42,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 48,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -76449,13 +76631,53 @@
     "equals": 8,
     "comment": "the GRAB IT move (follow-up) still owns the phase",
     "_i": 43
+   },
+   {
+    "act": "s_panel_use_direct",
+    "_i": 44,
+    "cp_player": 1,
+    "sid": "explosives",
+    "equals": "true/0"
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 46,
+    "from_x": 160,
+    "from_y": 628.4,
+    "to_x": 240,
+    "to_y": 808.4,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 47
+   },
+   {
+    "act": "reactive_move_panel",
+    "_i": 49,
+    "node": "/root/Ork11eReactiveMovePanel/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 50
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_current_phase()",
+    "equals": 9,
+    "comment": "the move finished: the Shooting phase completes and the game moves to Charge",
+    "_i": 51
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_FLASH_GITZ_A.flags.ork11e_grab_it_no_charge",
+    "equals": true,
+    "_i": 52
    }
-  ],
-  "cut": {
-   "index": 44,
-   "act": "execute_script",
-   "why": "UI script (reaches SceneRefs, tree), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_grot_shields",
