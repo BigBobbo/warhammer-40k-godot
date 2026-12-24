@@ -1,9 +1,9 @@
 {
-  "summary": "Mathhammer in the game: open the dice calculator from the top bar (or press H)",
+  "summary": "Mathhammer in the game: the Mathhammer tab (or press H) now has multi-attacker, custom defender and comparison tools",
   "changes": [
-    "New: a Mathhammer button in the game's top bar (hotkey H) opens a side panel that simulates the selected unit's attacks against an enemy unit",
     "Pick several attacking units at once, or type in custom defender stats (Toughness, Save, Wounds, models, invulnerable save, Feel No Pain)",
     "Compare Weapons ranks each of the attacker's weapons by expected wounds; Compare Targets ranks the enemy units you choose",
-    "Orks: a Waaagh! toggle (on by default for Ork attackers) applies the Waaagh! bonuses to the simulation"
+    "Orks: a Waaagh! toggle (on by default for Ork attackers) applies the Waaagh! bonuses to the simulation",
+    "One Mathhammer: the HUD's Mathhammer tab (H toggles it); the separate top-bar button is gone"
   ]
 }
