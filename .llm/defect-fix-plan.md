@@ -228,10 +228,10 @@ Each goes into the next defect wave behind the switch, with the usual gates.
 | ID | decision | owner |
 |---|---|---|
 | D-STRAT-1 | keep Godot (01.07 bars it); delete the dead exemption (no behaviour change, no switch needed). **Done**: Y2 3ea301bf | Y2 |
-| D-VS-1 | keep the 24.07 exclusivity; in fixed mode count [CLOSE-QUARTERS] (incl. codex grants) as the pistol category (24.27); skip it in close-quarters shooting | Y4 |
-| Y4-7 | fixed: every model costs 1 firing-deck slot (24.14) | Y4 |
+| D-VS-1 | keep the 24.07 exclusivity; in fixed mode count [CLOSE-QUARTERS] (incl. codex grants) as the pistol category (24.27); skip it in close-quarters shooting. **Done**: Y4 dea9bf467 | Y4 |
+| Y4-7 | fixed: every model costs 1 firing-deck slot (24.14). **Done**: Y4 dea9bf467 | Y4 |
 | PM1 | fixed: no home-made HOLD POSITION (16.01: actions come from mission packs). **Done**: Y1 a7b50e99f | Y1 |
-| Z1-P1 | fixed: Big Booms as the 11e text below | Z1 |
+| Z1-P1 | fixed: Big Booms as the 11e text below. **Done**: Z1, on C1 as 8c5481121 | Z1 |
 | Y2-4 | **revised**: Razgit's Magik Map is not 11e content (below). (a) fixed: no BEGIN_REDEPLOY offer for Razgit-marked units (**done**: Y2 ab31fceb); (b) the Army Builder does not offer it for 11e rosters (web-only, builder tests + e2e) | (a) Y2, (b) Z1 |
 
 Source checks against the 11e source (Wahapedia):
@@ -338,6 +338,7 @@ Y2 / Y5 and outside this defect.
 
 | wave | ID | class | owner | risk | fix in one line | detail |
 |---|---|---|---|---|---|---|
+| 3 | AI2-C1 | AI decision quality | AI2 | M | AI charge formations checked with the engine's 03.03 coherency over the attached group | §D |
 | 2 | Y6-13 | rules bug (dispatch-only) | Y6 | L | refuse ROLL_DICE while staged_fight_state is set | §D |
 | 2 | Z1-KR1 | rules bug (human UI path) | Y4 (+Y6, Z1) | L | accept an all-[EXTRA ATTACKS] weapon batch in the attack dialog (24.11 "if possible") | §D |
 | 4 | Z1-GEL-1 | UI-only | Z1 | L | one melee log line per weapon over its own dice | §D |
@@ -754,6 +755,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/validate/shoot.ts:158-180`: count PISTOL or CLOSE-QUARTERS (incl. codex grant) as the CQ category when the switch is off; skip in close-quarters shooting.
 - **Re-baseline**: none pinned beyond validate tests; add fixed-mode CQ+bolter rejection case.
 - **Owner**: Y4. **Risk**: L. **Wave**: 2
+- **Done (Y4 dea9bf467)**: behind the switch, with a fixed-mode test.
 
 #### NC-LOS — LoS memo key precision (not copied)
 - **Rule**: n/a — cache key.
@@ -945,6 +947,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/phases/shooting/firing-deck.ts:89-92`: slot cost 1 when the switch is off.
 - **Re-baseline**: `test/shooting-firing-deck.test.ts` faithful; Battlewagon / Ork firing-deck recordings carrying MEGA ARMOUR passengers change loans: fixed-mode re-record.
 - **Owner**: Y4. **Risk**: M. **Wave**: 3
+- **Done (Y4 dea9bf467)**: behind the switch, with a fixed-mode test.
 
 #### Y4-8 — `validate_loaded_state` attribute access on a missing key
 - **Rule**: n/a — save/load robustness.
@@ -1480,6 +1483,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug` (latent: only differs when a caller passes a hypothetical board).
 - **Fix (web)**: `src/codex/orks/enhancements.ts` `wimpKickazUnits` (:653): behind `!godotDefect(ctx,'Z1-E1')` run `unitsEngaged` on `board` when it has units.
 - **Re-baseline**: `test/ork-enhancement-goldens.test.ts`, `ork-enhancements-11e.test.ts` faithful unchanged; add fixed-mode test with a moved board. **Owner**: Z1. **Risk**: L. **Wave**: 1.
+- **Done (Z1, applied on C1 as 2d36f4bd3)**: behind the switch, with a fixed-mode test.
 
 #### Z1-E2 — enhancement `_apply_use` draws an RNG for every slug
 - **Rule**: n/a — RNG counter artifact, no dice outcome changes rules.
@@ -1496,6 +1500,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug` (ability dead: checks top-level `abilities`, army units keep `meta.abilities`).
 - **Fix (web)**: `src/codex/orks/phases/shooting.ts` (~:403): behind `!godotDefect(ctx,'Z1-P1')` read `meta.abilities` and roll the wave; confirm the ability exists on an 11e datasheet first.
 - **Re-baseline**: `test/ork-shooting-goldens.test.ts` (faithful unchanged); fixed-mode test; any recording with a supa-kannon target assignment (Godot notes active rosters field Battlewagon, so likely none). **Owner**: Z1. **Risk**: M (rule text source not in 11e data). **Wave**: 2.
+- **Done (Z1, applied on C1 as 8c5481121 (the Kannonwagon itself is rolled for when within 3" of the target: the literal text))**: behind the switch, with a fixed-mode test.
 
 #### Z1-D1 — OrkDetachments11e._rng ignores the action seed
 - **Rule**: n/a — RNG source, no rules effect in the engine (`ctx.seeds.make()` is deterministic).
@@ -1828,6 +1833,14 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 
 #### Summary
 
+#### AI2-C1 — the AI plans charge formations its own Charge phase refuses (the charge is lost)
+- **Rule**: 03.03 UNIT COHERENCY (2" to another model, and within a 9" span for a unit of 7+ models) over the attached unit; the 11.0x charge move must end in coherency.
+- **Class**: AI decision quality that changes AI-vs-AI play. `AIDecisionMaker._cm_unit_coherent` (:20288) only checks for a mate within 2" among the unit's own models. `ChargePhase._validate_unit_coherency_for_charge` (:2458) checks the 2" mate and the 9" span over the attached group, whose CHARACTERs ride the first model's delta. The driver then sends SKIP_CHARGE.
+- Measured by AI2 on `audit_372_charge_modifier` with the characters moved beside their unit: 4 of 5 seeds refused (2–4 models out of coherency). The fixture itself has the Warbosses about 11" from their Boyz.
+- **Fix (web)**: `ai/src/move/charge-move.ts cmUnitCoherent`. With `!godotDefect(c.engine,'AI2-C1')`, check the formation with the engine's `checkUnitCoherency` over the attached group (characters included), then repair or fall back. The marker is on `claude/w40k-ai2-charge-fight` (df5897557).
+- **Re-baseline**: faithful unchanged (bit-exact on all 209 recorded charge moves). Fixed mode changes AI charges, so it needs the fixed corpus and second baselines (wave 3).
+- **Owner**: AI2. **Risk**: M. **Wave**: 3
+
 #### AI4-AIRCRAFT-MOVE — AIRCRAFT units are offered BEGIN_NORMAL_MOVE / BEGIN_ADVANCE, which always fail
 - **Rule**: Godot B7 / 23.02 (an AIRCRAFT can only make ingress moves). Godot's own `_validate_begin_normal_move` / `_validate_begin_advance` (MovementPhase.gd:628, :687) refuse it with "AIRCRAFT can only make ingress moves".
 - **Class**: UI-only / legal-actions. The offer (`MovementPhase.get_available_actions`, MovementPhase.gd:7928) has no AIRCRAFT filter, so the player and the legal policy see a move that always fails (the Wazbom Blastajet, every Ork movement phase in the app-turn e2e).
@@ -1848,6 +1861,7 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Fix (web)**: board `attack-dialog.ts` (Y4, tracked as Y4-20). With `!godotDefect(…,'Z1-KR1')`, accept the batch of all [EXTRA ATTACKS] weapons when the model has no other melee weapon.
 - **Re-baseline**: faithful dialog tests unchanged; fixed-mode dialog test plus Y6's e2e.
 - **Owner**: Y4 (site), with Y6 (tests) and Z1 (data). **Risk**: L. **Wave**: 2
+- **Done (Y4 770720765 (board attack-dialog.ts))**: behind the switch, with a fixed-mode test.
 
 #### Z1-GEL-1 — the monolith fight paths write the verbose melee log once per assignment, over all the dice
 - **Rule**: n/a (log text).
