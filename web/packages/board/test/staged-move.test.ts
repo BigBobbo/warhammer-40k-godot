@@ -5,7 +5,7 @@
 // unit switch / End Movement (MovementController._auto_confirm_pending_move / _auto_confirm_all_pending_moves).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardView, liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
+import { availableActionsFor, boardView, liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { PX_PER_INCH } from '../src/move-preview.ts';
 import { stagedPositions } from '../src/view.ts';
@@ -67,4 +67,14 @@ test('Reset Unit (RESET_UNIT_MOVE) drops the staged spots: nothing pending, the 
   assert.ok(r.success, r.error);
   assert.equal(stagedPositions(s.state).size, 0);
   assert.equal(F.pendingUnconfirmedMove(s.state, U), false);
+});
+
+test('End Movement stays offered over staged moves (Main\'s button; the board auto-confirms them), not over a move begun with nothing staged', () => {
+  const s = session();
+  const ends = (): boolean => availableActionsFor(s.ctx as never, s.state).actions.some((a: Dict) => a.type === 'END_MOVEMENT');
+  assert.equal(ends(), true, 'no move open: offered by the engine');
+  assert.ok(s.dispatch({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: U }).success);
+  assert.equal(ends(), false, 'begun, nothing staged: hidden (the engine would refuse it)');
+  assert.ok(s.dispatchAll(F.unitMoveActions(s.state, U, 0, -PX_PER_INCH, null, null, false)).valid);
+  assert.equal(ends(), true, 'staged: offered (End Movement confirms the staged move first)');
 });

@@ -96,7 +96,7 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
   await page.waitForTimeout(500);
   const r3 = await room(page);
   check(!(r3?.open ?? []).some((d) => d.startsWith('command_reroll')) && (r3?.log ?? []).some((l) => /DECLINE_COMMAND_REROLL/.test(l)), `${name}: Decline answers it (${JSON.stringify(r3?.log)})`);
-  // the advance goes on with the kept roll: the player drags the unit 2" (the board confirms the move on the drop)
+  // the advance goes on with the kept roll: the player drags the unit 2" (the drop stages it; End Movement auto-confirms it, as Godot)
   const from = await page.evaluate((u: string) => {
     const st = (window as unknown as { __game: { getState(): { units: { [id: string]: { models: Array<{ position?: { x: number; y: number } }> } } } } }).__game.getState();
     const m = st.units[u].models[0].position!;
@@ -112,9 +112,20 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
   await page.waitForTimeout(300);
   await page.mouse.up();
   await page.waitForTimeout(500);
-  const end = page.locator('#phase-actions button[data-action-type="END_MOVEMENT"]').first();
+  // the drop staged the move: the board's unit-move panel (End This Unit's Move) is up, nothing confirmed yet
+  const um = page.locator('#board-host #unit-move[data-staged]');
+  check((await um.count()) === 1 && Number(await um.getAttribute('data-staged')) > 0 && (await page.locator('#board-host #end-unit-move').count()) === 1, `${name}: the drop staged the move (the unit-move panel with End This Unit's Move is shown)`);
+  await page.screenshot({ path: join(out, `reroll-${name}-2b-staged.png`) });
+  // End Movement: the HUD's phase-bar End button (the board leaves END_* to the host's HUD), then its confirm if one opens
+  const end = page.locator('#phase-actions button[data-action-type="END_MOVEMENT"], button.uk-end:not([disabled])').first();
   if (await end.count()) await end.click({ timeout: 5000 }).catch(() => undefined);
   await page.waitForTimeout(500);
+  const sure = page.locator('.uk-hud-prompt .uk-prompt button.uk-primary:not([disabled])').first();
+  if ((await room(page))?.log?.every((l: string) => !/END_MOVEMENT/.test(l)) && (await sure.count())) {
+    say(`End Movement confirm: "${String(await sure.textContent().catch(() => '')).trim()}"`);
+    await sure.click({ timeout: 5000 }).catch(() => undefined);
+    await page.waitForTimeout(500);
+  }
   const r4 = await room(page);
   check((r4?.log ?? []).some((l) => /END_MOVEMENT/.test(l)), `${name}: the advance goes on (unit dragged) and End Movement is accepted (${JSON.stringify(r4?.log)}, phase ${r4?.phase})`);
   await page.screenshot({ path: join(out, `reroll-${name}-3-played-on.png`) });
