@@ -127,7 +127,7 @@ check-boundaries is) once the mirror exists:
   reported; `--write --prune` deletes them.
 - **`--reverse`**, for the decommission gate only: the mirror becomes the source, and the check reports what 40k/
   lacks.
-- **Speed and CI**: under a second for about 330 files; Node built-ins only, no dependencies. In CI the web job
+- **Speed and CI**: under a second for about 350 files; Node built-ins only, no dependencies. In CI the web job
   already checks out the whole repo, so the check runs before the unit suites.
 - **Its own test**: `web/tools/test/check-godot-data-sync.test.mjs`, with a temp tree covering same / differ / missing
   / extra and `--write`.
