@@ -174,6 +174,20 @@ Only a formation the phase accepts is ever run.
 | 116 | LoS probe, X hold (LineOfSightVisual.gd:40-165) | S | missing | |
 | 117 | Sight-line overlay, L hold (LoSDebugVisual.gd:104-215) | S | yes | |
 | 118 | Vision map, Shift+L (VisionMapOverlay.gd:715-838) | S | yes | |
+
+### Added from Z5's Godot visual-baseline mapping (UI-only scenarios with no Playwright twin; 2026-12-24)
+
+| # | Visual (Godot scenario) | Freq | Web | Notes |
+|---|---|---|---|---|
+| 119 | Unit label hidden when zoomed out below 0.6 (T16_label_zoom_hide; TokenVisual.t16_apply_zoom) | R | missing | the board zooms now (Z2 25b2fb64d), labels do not hide yet |
+| 120 | Status icons capped at 3 with a "+N" chip (T17_status_overflow) | S | missing | |
+| 121 | Wound chip "N/M" (T18_wound_chip) | S | missing | rows 22-28 call the chip Dead in the default style; check the style first |
+| 122 | Camera fit to the decision in hand (T22_auto_zoom_decision) | R | partial | the board pans the reveal targets above a covering panel (#fitView); no auto-zoom |
+| 123 | Active player's frame tint on the board edge (T25_edge_tint) | R | missing | |
+| 124 | R ruler tool (T31_ruler_tool) | S | missing | compare row 110 (the T measuring tape, yes) |
+| 125 | Roster strip along the board (T37_roster_strip) | R | missing | the game app has a unit list in its HUD (ui-kit), not on the board |
+| 126 | Roster filter chips (T38_filter_chips) | S | missing | with 125 |
+| 127 | Camera zoom: wheel / pinch / +- anchored on the cursor, two-finger pan, Fit (BoardCamera, TouchInputAdapter; cursor_focused_zoom, scroll_wheel_zoom, wheel_zoom_ui_scoped) | R | yes | Z2 25b2fb64d; touch controls in the board panel (Godot: over the board); Z5 writes the 3 zoom twins; evidence `.llm/evidence/phase5/13-*` |
 | 119, 120 | Pad reticle; plan-editor intent badges | Rare | n/a | pad / dev tool |
 
 Godot-side defects the inventory found (not ported as defects):

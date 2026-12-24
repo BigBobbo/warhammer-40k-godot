@@ -38,8 +38,9 @@ import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacement
 import { setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
-import { weaponRows } from '@w40k/engine/preview/shooting';
-import type { WeaponRow } from '@w40k/engine/preview/shooting';
+import { hoverForecast, weaponRows } from '@w40k/engine/preview/shooting';
+import type { HoverForecast, WeaponRow } from '@w40k/engine/preview/shooting';
+import { HOVER_FORECAST_STYLE, hoverForecastHtml, placeCard } from './hover-forecast.ts';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
@@ -56,6 +57,7 @@ import type { ChargeArrowEffect } from './charge-aids.ts';
 import { specialWeaponModels } from './token-markers.ts';
 import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
 import { infiltratorExclusion, infiltratorLineSvg } from './infiltrator-line.ts';
+import { disembarkRangePoints, disembarkRangeSvg } from './disembark-range.ts';
 import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
@@ -118,13 +120,20 @@ export interface BoardUIOptions {
    */
   autoActions?: boolean;
   /**
+   * TouchInputAdapter's on-screen toolbar over the board (zoom, Fit, Tape, LoS, Info, Esc: the keys a phone does not
+   * have); default: on a coarse pointer (a touchscreen), as Godot's activates on a touch device.
+   */
+  touchToolbar?: boolean;
+  /** The Shooting phase's hover forecast card (Godot HoverForecast, T05) beside the cursor over an eligible target (default true). */
+  hoverForecast?: boolean;
+  /**
    * The AI data (@w40k/ai aiDataFrom of packages/ai/src/data/generated/ai-data.json), loaded on the first
    * suggestion: turns on Godot's on-demand AI suggestion (K / "Suggest (K)", Main._on_ai_suggestion_pressed).
    */
   aiData?: () => Promise<AiData>;
 }
 
-type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft';
+type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft' | 'scout';
 
 /** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
 export type BoardDraft = { [modelKey: string]: { x: number; y: number } };
@@ -337,9 +346,23 @@ export class BoardUI {
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
     this.#layers = opts.layers ?? [];
+    // TouchInputAdapter: the board owns its touches (no browser pinch / scroll over it); two fingers pan and pinch-zoom
+    // the camera, the wheel zooms it (capture: a gesture never reaches the one-finger handlers below)
+    opts.board.style.touchAction = 'none';
+    opts.board.addEventListener('pointerdown', (e) => this.#touchDown(e), { capture: true });
+    opts.board.addEventListener('pointermove', (e) => this.#touchMove(e), { capture: true });
+    for (const t of ['pointerup', 'pointercancel'] as const) {
+      opts.board.addEventListener(t, (e) => this.#touchUp(e), { capture: true });
+      // (a lift whose target a render detached reaches the window only)
+      opts.board.ownerDocument?.defaultView?.addEventListener(t, (e) => {
+        if (e.pointerType === 'touch' && this.#touches.has(e.pointerId) && !opts.board.contains(e.target as Node)) this.#touchUp(e);
+      });
+    }
+    opts.board.addEventListener('wheel', (e) => this.#wheel(e), { passive: false });
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+    opts.board.addEventListener('pointerleave', () => this.#hideForecast());
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     // ThreatOverlay._notification / Main: focus lost while a key is held -> the held views stand down
@@ -421,7 +444,7 @@ export class BoardUI {
   /** Screen px per board px (the SVG's "meet" scale) at the last fit. */
   #scale = 1;
   #fitQueued = false;
-  #panDrag: { y0: number; p0: number; moved: boolean } | null = null;
+  #panDrag: { x0: number; y0: number; lx: number; ly: number; moved: boolean } | null = null;
   /** The reveal key a manual pan was made under: the auto-reveal leaves the view alone until the key changes. */
   #userPan = '';
   /** Units a host asked to reveal (reveal()); [] = automatic. */
@@ -441,10 +464,229 @@ export class BoardUI {
 
   #applyPan(): void {
     const svg = this.opts.board.querySelector('svg');
-    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
-    if (!svg || !vb || vb.length !== 4) return;
-    svg.setAttribute('viewBox', `${vb[0]} ${this.#pan} ${vb[2]} ${vb[3]}`);
+    if (!svg || this.#boardW <= 0) return;
+    const W = this.#boardW;
+    const H = this.#boardH;
+    // zoomed (the camera): the viewBox is the board window W / z x H / z at (camX, camY); else the fit view, panned
+    // (the zoomed window has the frame's aspect, so it fills the frame: no letterbox once zoomed in)
+    const zf = this.#zoom > 1 ? this.#frame() : null;
+    if (zf) svg.setAttribute('viewBox', `${this.#camX} ${this.#camY} ${zf.r.width / (zf.s0 * this.#zoom)} ${zf.r.height / (zf.s0 * this.#zoom)}`);
+    else svg.setAttribute('viewBox', `0 ${this.#pan} ${W} ${H}`);
     this.opts.board.dataset.pan = String(Math.round(this.#pan));
+    this.opts.board.dataset.zoom = this.#zoom.toFixed(2);
+  }
+
+  // ------------------------------------------------------------------ camera zoom (BoardCamera: wheel / pinch, +/- / Fit)
+
+  /** The board's own size in px (the rendered viewBox's), the fit view's scale and the camera. */
+  #boardW = 0;
+  #boardH = 0;
+  /** 1 = the fit view (Main's fit_view_board); up to MAX_ZOOM about a point (TouchInputAdapter pinch, the +/- buttons). */
+  #zoom = 1;
+  #camX = 0;
+  #camY = 0;
+  static readonly MAX_ZOOM = 6;
+
+  /** The camera zoom (1 = the whole board fitted). */
+  get viewZoom(): number {
+    return this.#zoom;
+  }
+
+  /** The svg's client rect and its "meet" letterbox offsets at the fit scale. */
+  #frame(): { r: DOMRect; s0: number; ox: number; oy: number } | null {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg || this.#boardW <= 0) return null;
+    const r = svg.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const s0 = Math.min(r.width / this.#boardW, r.height / this.#boardH);
+    return { r, s0, ox: (r.width - this.#boardW * s0) / 2, oy: (r.height - this.#boardH * s0) / 2 };
+  }
+
+  /** Keep the zoomed window on the board (centred on an axis it is wider than). */
+  #clampCam(): void {
+    const f = this.#frame();
+    if (!f) return;
+    const w = f.r.width / (f.s0 * this.#zoom);
+    const h = f.r.height / (f.s0 * this.#zoom);
+    const W = this.#boardW;
+    const H = this.#boardH + this.#maxPan;
+    this.#camX = w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, this.#camX));
+    this.#camY = h >= H ? (H - h) / 2 : Math.max(0, Math.min(H - h, this.#camY));
+  }
+
+  /**
+   * Zoom by `factor` keeping the board point under (clientX, clientY) where it is (BoardCamera zoom_at: the wheel, a
+   * pinch about the fingers' centre, the +/- buttons about the view's centre). Back at 1 the fit view returns.
+   */
+  zoomAt(factor: number, clientX?: number, clientY?: number): void {
+    const f = this.#frame();
+    if (!f) return;
+    const cx = clientX ?? f.r.left + f.r.width / 2;
+    const cy = clientY ?? f.r.top + f.r.height / 2;
+    const z0 = this.#zoom;
+    const z1 = Math.max(1, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
+    if (Math.abs(z1 - z0) < 1e-6) return;
+    // the board point under (cx, cy) now: the fit view is letterboxed (ox, oy), the zoomed window fills the frame
+    const bx = z0 > 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
+    const by = z0 > 1 ? this.#camY + (cy - f.r.top) / (z0 * f.s0) : this.#pan + (cy - f.r.top - f.oy) / f.s0;
+    this.#zoom = z1;
+    this.#camX = bx - (cx - f.r.left) / (z1 * f.s0);
+    this.#camY = by - (cy - f.r.top) / (z1 * f.s0);
+    this.#clampCam();
+    if (z1 <= 1) {
+      this.#zoom = 1;
+      this.#pan = Math.max(0, Math.min(this.#maxPan, this.#camY));
+    }
+    this.#scale = f.s0 * this.#zoom;
+    this.#userPan = this.#fitKey();
+    this.#applyPan();
+    this.#toolOverlays();
+  }
+
+  /** Pan the camera by a screen-px drag (TouchInputAdapter's two-finger drag; one finger on empty board when zoomed). */
+  panBy(dxClient: number, dyClient: number): void {
+    const f = this.#frame();
+    if (!f) return;
+    if (this.#zoom <= 1) {
+      if (this.#maxPan <= 0) return;
+      this.#pan = Math.max(0, Math.min(this.#maxPan, this.#pan - dyClient / f.s0));
+    } else {
+      this.#camX -= dxClient / (this.#zoom * f.s0);
+      this.#camY -= dyClient / (this.#zoom * f.s0);
+      this.#clampCam();
+    }
+    this.#userPan = this.#fitKey();
+    this.#applyPan();
+  }
+
+  // TouchInputAdapter (two fingers) and the wheel
+  #touches = new Map<number, { x: number; y: number }>();
+  /** The fingers of the two-finger gesture in progress (their moves / lifts never reach the board) and its baseline. */
+  #gesture: { ids: Set<number>; cx: number; cy: number; dist: number } | null = null;
+
+  #touchPair(): { cx: number; cy: number; dist: number } | null {
+    const pts = [...this.#touches.values()].slice(0, 2);
+    if (pts.length < 2) return null;
+    return { cx: (pts[0].x + pts[1].x) / 2, cy: (pts[0].y + pts[1].y) / 2, dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) };
+  }
+
+  #touchDown(e: PointerEvent): void {
+    if (e.pointerType !== 'touch' || (e.target as Element).closest?.('.touch-toolbar')) return;
+    // the first finger of a new touch (isPrimary): nothing else is down, whatever lifts were missed (a lift over a node a
+    // render replaced never reaches the board)
+    if (e.isPrimary) {
+      this.#touches.clear();
+      if (this.#gesture) this.opts.board.dataset.gesture = '';
+      this.#gesture = null;
+    }
+    this.#touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.#touches.size < 2 && !this.#gesture) return;
+    e.stopImmediatePropagation();
+    if (this.#gesture) {
+      this.#gesture.ids.add(e.pointerId);
+      return;
+    }
+    // TouchInputAdapter._begin_gesture: the second finger turns a pending one-finger action into a camera gesture
+    if (this.#drag) this.cancelDrag();
+    this.#panDrag = null;
+    if (this.#box) this.#cancelBox();
+    this.#rdrag = null;
+    const pair = this.#touchPair()!;
+    this.#gesture = { ids: new Set(this.#touches.keys()), ...pair };
+    this.opts.board.dataset.gesture = 'on';
+    console.info('[board] touch: two-finger gesture (pan / pinch-zoom)');
+  }
+
+  #touchMove(e: PointerEvent): void {
+    if (e.pointerType !== 'touch' || !this.#touches.has(e.pointerId)) return;
+    this.#touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = this.#gesture;
+    if (!g || !g.ids.has(e.pointerId)) return;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    const pair = this.#touchPair();
+    if (!pair) return;
+    // TouchInputAdapter._on_drag (GESTURE): pan by the centroid's travel, zoom by the fingers' spread about it
+    this.panBy(pair.cx - g.cx, pair.cy - g.cy);
+    if (g.dist > 8 && pair.dist > 8) this.zoomAt(pair.dist / g.dist, pair.cx, pair.cy);
+    Object.assign(g, pair);
+  }
+
+  #touchUp(e: PointerEvent): void {
+    if (e.pointerType !== 'touch') return;
+    this.#touches.delete(e.pointerId);
+    const g = this.#gesture;
+    if (!g || !g.ids.has(e.pointerId)) return;
+    e.stopImmediatePropagation();
+    g.ids.delete(e.pointerId);
+    // the gesture ends with its last finger (a finger left down does not become a tap or a drag)
+    if (g.ids.size === 0) {
+      this.#gesture = null;
+      this.opts.board.dataset.gesture = '';
+    } else {
+      const pair = this.#touchPair();
+      if (pair) Object.assign(g, pair);
+    }
+  }
+
+  /** BoardCamera: the wheel zooms about the cursor (12% a notch). */
+  #wheel(e: WheelEvent): void {
+    if (e.ctrlKey && Math.abs(e.deltaY) < 1) return;
+    e.preventDefault();
+    this.zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
+  }
+
+  // ------------------------------------------------------------------ touch toolbar (TouchInputAdapter._build_toolbar)
+
+  #touchToolbarOn(): boolean {
+    if (this.opts.touchToolbar !== undefined) return this.opts.touchToolbar;
+    const win = this.opts.board.ownerDocument?.defaultView;
+    return !!win?.matchMedia?.('(pointer: coarse)').matches;
+  }
+
+  /**
+   * TouchInputAdapter._build_toolbar: buttons for the hotkeys a phone has no keys for. Godot's column (over the board's
+   * left edge): ▾ (collapse), + / − (zoom), Fit, Board, Tape, ⟲ / ⟳, All, Multi, Undo, Info, R-tap, ?, Esc. Here a row
+   * at the top of the board's panel (over the board it covered tokens near the edge: the Warboss in a board e2e):
+   * +, −, Fit, Tape (T), LoS (a tap toggles the held-L overview), Info (I), Esc.
+   */
+  #touchToolsHtml(): string {
+    if (!this.#touchToolbarOn()) return '';
+    const tools: Array<[string, string, string, boolean, boolean]> = [
+      ['zoom-in', '+', 'Zoom in', false, this.#zoom >= BoardUI.MAX_ZOOM],
+      ['zoom-out', '−', 'Zoom out', false, this.#zoom <= 1],
+      ['fit', 'Fit', 'Fit the whole board on screen', false, false],
+      ['tape', 'Tape', 'Measuring tape (tap again to close)', this.tape.measureModeActive, false],
+      ['los', 'LoS', 'Line-of-sight overview (tap again to close)', this.losHeld, false],
+      ['info', 'Info', "Open the selected unit's datasheet", this.datasheetUnit !== '', false],
+      ['esc', 'Esc', 'Back / close dialog', false, false],
+    ];
+    const btn = ([id, text, tip, on, off]: (typeof tools)[number]): string =>
+      `<button type="button" data-ui="touch-${id}" data-touch="${id}" title="${esc(tip)}"${on ? ' aria-pressed="true" class="on"' : ''}${off ? ' disabled' : ''} style="min-width:44px;min-height:40px;font-weight:600">${esc(text)}</button>`;
+    return `<div id="touch-tools" class="touch-toolbar" role="toolbar" aria-label="Touch controls" style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0">${tools.map(btn).join('')}</div>`;
+  }
+
+  /** A toolbar button (TouchInputAdapter: trigger_action / _zoom_step / _tap_key), by id. */
+  touchTool(id: string): void {
+    console.info(`[board] touch toolbar: ${id}`);
+    if (id === 'zoom-in') this.zoomAt(1.25);
+    else if (id === 'zoom-out') this.zoomAt(1 / 1.25);
+    else if (id === 'fit') this.fitBoard();
+    else if (id === 'tape') this.tape.toggleMeasureMode();
+    else if (id === 'los') this.setLosOverview(!this.losHeld);
+    else if (id === 'info') this.datasheetUnit = this.datasheetUnit !== '' ? '' : this.selected && this.state.units?.[this.selected] ? this.selected : '';
+    else if (id === 'esc') this.opts.board.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    this.render();
+  }
+
+  /** Main.fit_view_board ("Fit"): the whole board, the automatic reveal back in charge. */
+  fitBoard(): void {
+    this.#zoom = 1;
+    this.#userPan = '';
+    this.#pan = 0;
+    this.#applyPan();
+    this.#queueFit();
+    this.#toolOverlays();
   }
 
   #queueFit(): void {
@@ -486,12 +728,17 @@ export class BoardUI {
     // never under a drag (the dragged unit / the view would jump); the drop's render fits again
     if (this.#drag || this.#panDrag || this.#rdrag || this.#box) return;
     const svg = this.opts.board.querySelector('svg');
-    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
-    if (!svg || !vb || vb.length !== 4 || typeof document === 'undefined' || !document.elementFromPoint) return;
-    const [, , W, H] = vb;
+    if (!svg || this.#boardW <= 0 || typeof document === 'undefined' || !document.elementFromPoint) return;
+    const W = this.#boardW;
+    const H = this.#boardH;
     const r = svg.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
     const scale = Math.min(r.width / W, r.height / H);
+    // the camera is the player's while zoomed (the automatic reveal waits for Fit)
+    if (this.#zoom > 1) {
+      this.#scale = scale * this.#zoom;
+      return;
+    }
     const offX = (r.width - W * scale) / 2;
     const boardTop = r.top + (r.height - H * scale) / 2;
     const boardBottom = Math.min(boardTop + H * scale, typeof window !== 'undefined' ? window.innerHeight : Infinity);
@@ -609,6 +856,14 @@ export class BoardUI {
     const svg = this.opts.board.querySelector('svg');
     if (!m || !svg) return;
     svg.querySelector('g.ghost.draft')?.remove();
+    svg.querySelector('g.disembark-range')?.remove();
+    // parity #11 (row 65): DisembarkController._draw_range_indicator — the transport's base + the set-up range, under the ghosts
+    if (m.spec.kind === 'disembark') {
+      const rg = document.createElementNS(SVGNS, 'g');
+      rg.innerHTML = disembarkRangeSvg(disembarkRangePoints(this.state, m.spec.unitId, m.spec.maxInches ?? 3), String(this.state.units?.[m.spec.unitId]?.embarked_in ?? ''));
+      const units = svg.querySelector('g.units');
+      if (rg.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rg.firstElementChild, units.nextSibling);
+    }
     const draft = m.live ?? m.draft;
     const keys = Object.keys(draft);
     if (keys.length === 0) return;
@@ -1827,6 +2082,11 @@ export class BoardUI {
       if (F.activeMove(st, unitId)) return 'move';
       return this.session.validate({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId }).valid ? 'move' : null;
     }
+    // ScoutController (24.32): the active player's Scout unit, dragged as a whole (BEGIN / SET_SCOUT_MODEL_DEST / CONFIRM)
+    if (phase === F.Phase.SCOUT) {
+      if (Number(u.owner) !== Number(st.meta?.active_player) || (this.session.seat && this.session.seat !== Number(u.owner))) return null;
+      return F.activeScoutMove(st, unitId) || this.session.validate({ type: 'BEGIN_SCOUT_MOVE', unit_id: unitId }).valid ? 'scout' : null;
+    }
     if (phase === F.Phase.CHARGE && acts.some((a) => a.type === 'APPLY_CHARGE_MOVE')) return 'charge';
     // Heroic Intervention (15.11): the defender's unit moves (its owner's seat), APPLY_HEROIC_INTERVENTION_MOVE on the drop
     const hi = phase === F.Phase.CHARGE ? F.heroicInterventionMove(st) : null;
@@ -1840,6 +2100,7 @@ export class BoardUI {
 
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
+    if (kind === 'scout') return F.scoutMoveActions(st, unitId, dx, dy, !F.activeScoutMove(st, unitId), only);
     if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only).filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE');
     if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
@@ -2081,7 +2342,8 @@ export class BoardUI {
         return;
       }
       // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
-      if (this.#maxPan > 0 && !this.placing && !this.#move) this.#panDrag = { y0: e.clientY, p0: this.#pan, moved: false };
+      // (and, zoomed in, the camera in both directions)
+      if ((this.#maxPan > 0 || this.#zoom > 1) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -2119,10 +2381,84 @@ export class BoardUI {
     e.preventDefault();
   }
 
+  // ------------------------------------------------------------------ hover forecast (HoverForecast.gd, T05)
+
+  /** The forecast on show (ShootingController.current_hover_forecast), null when hidden. */
+  hoverForecastShown: HoverForecast | null = null;
+  #hfKey = '';
+  #hfFc: HoverForecast | null = null;
+  #hfAnchor: { x: number; y: number } | null = null;
+  #hfEl: HTMLDivElement | null = null;
+
+  /**
+   * ShootingController._build_hover_forecast for the unit under the cursor: the active shooter's (this seat's) forecast
+   * against an eligible enemy unit (an attached CHARACTER is shot through its bodyguard, 19.03); null while the
+   * saves or the declared shots are resolving (_hover_forecast_blocked), during a drag or a measurement.
+   */
+  hoverForecastFor(unitId: string): HoverForecast | null {
+    if (this.opts.hoverForecast === false || unitId === '' || this.session.phase !== F.Phase.SHOOTING) return null;
+    if (this.#drag || this.tape.isMeasuring || this.placing) return null;
+    const st = this.state;
+    const shooter = F.activeShooter(st);
+    if (!shooter) return null;
+    const owner = Number(st.units?.[shooter]?.owner ?? 0);
+    if (this.session.seat && this.session.seat !== owner) return null;
+    const body = String(st.units?.[unitId]?.attached_to ?? '');
+    const target = body !== '' && st.units?.[body] ? body : unitId;
+    if (Number(st.units?.[target]?.owner ?? 0) === owner) return null;
+    if (F.shootingStagePause(this.session.ctx, st)) return null;
+    if (this.available().actions.some((a) => a.type === 'APPLY_SAVES' || a.type === 'ALLOCATE_SAVES')) return null;
+    const key = `${shooter}|${target}|${this.selectedWeapon}|${this.session.history.length}`;
+    if (key === this.#hfKey) return this.#hfFc;
+    this.#hfKey = key;
+    this.#hfFc = F.shootingTargets(this.session.ctx, st, shooter).includes(target) ? hoverForecast(this.session.ctx, st, shooter, target, { activeShooterId: shooter, selectedWeaponId: this.selectedWeapon }) : null;
+    if (this.#hfFc) console.info(`[board] T05 hover forecast ${shooter} -> ${target} with ${this.#hfFc.weapon_id} (${this.#hfFc.weapon_choice} of ${this.#hfFc.weapons_in_range}): ${this.#hfFc.expected_damage.toFixed(2)} dmg`);
+    return this.#hfFc;
+  }
+
+  /** HoverForecast.show_forecast / move_to_anchor at the last mouse position, or hide_forecast when there is nothing to show. */
+  #showForecast(): void {
+    const fc = this.#hfAnchor ? this.hoverForecastFor(this.#hoverUnit) : null;
+    if (!fc || !this.#hfAnchor) {
+      this.#hideForecast();
+      return;
+    }
+    const doc = this.opts.board.ownerDocument;
+    if (!this.#hfEl || !this.#hfEl.isConnected) {
+      this.#hfEl = doc.createElement('div');
+      this.#hfEl.id = 'hover-forecast';
+      this.#hfEl.setAttribute('style', HOVER_FORECAST_STYLE);
+      doc.body.appendChild(this.#hfEl);
+    }
+    if (this.hoverForecastShown !== fc) {
+      this.#hfEl.innerHTML = hoverForecastHtml(fc);
+      this.#hfEl.dataset.target = fc.target_id;
+      this.#hfEl.dataset.weapon = fc.weapon_id;
+      this.hoverForecastShown = fc;
+    }
+    const win = doc.defaultView;
+    const at = placeCard(this.#hfAnchor, { w: this.#hfEl.offsetWidth, h: this.#hfEl.offsetHeight }, { w: win?.innerWidth ?? 1280, h: win?.innerHeight ?? 800 });
+    this.#hfEl.style.left = `${at.x}px`;
+    this.#hfEl.style.top = `${at.y}px`;
+  }
+
+  /** HoverForecast.hide_forecast (ShootingController._clear_hover_forecast). */
+  #hideForecast(): void {
+    if (this.#hfEl) this.#hfEl.remove();
+    this.#hfEl = null;
+    if (this.hoverForecastShown) console.info('[board] T05 hover forecast cleared');
+    this.hoverForecastShown = null;
+  }
+
   #pointerMove(e: PointerEvent): void {
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
     this.#hoverUnit = hover;
+    // ShootingController._set_hover_target: the forecast card follows a mouse resting on an eligible enemy unit
+    if (e.pointerType === 'mouse' || e.pointerType === '') {
+      this.#hfAnchor = { x: e.clientX, y: e.clientY };
+      this.#showForecast();
+    }
     const lp = this.#point(e);
     if (lp) this.#lastPointer = { cx: e.clientX, cy: e.clientY, x: lp.x, y: lp.y };
     // LineOfSightManager._process: the held probe follows the cursor once it moved 10 screen px
@@ -2134,12 +2470,11 @@ export class BoardUI {
     if (hoverChanged && this.session.phase === F.Phase.SHOOTING && F.activeShooter(this.state)) this.#toolOverlays();
     const pd = this.#panDrag;
     if (pd) {
-      const dy = e.clientY - pd.y0;
-      if (!pd.moved && Math.abs(dy) < 6) return;
+      if (!pd.moved && Math.hypot(e.clientX - pd.x0, e.clientY - pd.y0) < 6) return;
       pd.moved = true;
-      this.#userPan = this.#fitKey();
-      this.#pan = Math.max(0, Math.min(this.#maxPan, pd.p0 - dy / Math.max(1e-6, this.#scale)));
-      this.#applyPan();
+      this.panBy(this.#zoom > 1 ? e.clientX - pd.lx : 0, e.clientY - pd.ly);
+      pd.lx = e.clientX;
+      pd.ly = e.clientY;
       return;
     }
     if (this.tape.isMeasuring) {
@@ -2387,6 +2722,7 @@ export class BoardUI {
       this.#manualSaves = null;
       this.render();
     }
+    else if (ui !== undefined && ui.startsWith('touch-')) this.touchTool(ui.slice(6));
     else if (ui === 'snap-contact') this.snapToContact(String(t.closest('[data-unit]')?.getAttribute('data-unit') ?? this.selected));
     else if (ui === 'weapon') {
       const w = String(t.dataset.weapon);
@@ -2471,6 +2807,8 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    // _hover_forecast_still_valid: a new state (a shot assigned, the saves, the next shooter) re-checks the card
+    if (this.#hfEl) this.#showForecast();
     // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
     if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
     // deferred: a host may call render() while it is still delivering a result (an in-process room broadcasting to
@@ -2493,6 +2831,11 @@ export class BoardUI {
       this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
     }
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass' });
+    const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (vb0 && vb0.length === 4) {
+      this.#boardW = vb0[2];
+      this.#boardH = vb0[3];
+    }
     this.#objectiveFlashes();
     this.#aiTurn();
     this.#applyPan();
@@ -2837,7 +3180,6 @@ export class BoardUI {
     if (fresh2.length > 0) this.opts.board.dataset.slid = String(fresh2.length);
   }
 
-  /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
   /**
    * The fight move in progress (FightController pile_in_active): a drafted / host-asked pile-in or consolidation,
    * else the selected unit while the engine offers it PILE_IN / CONSOLIDATE; `draft` = the models' current positions
@@ -2981,6 +3323,7 @@ export class BoardUI {
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
     svg.querySelector('g.coherency-warnings')?.remove();
+    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction, g.tactical-grid, g.aura-rings, g.cover-shields, g.threat-overlay, g.los-probe')) g.remove();
     svg.querySelector('g.damage-feedback')?.remove();
     // DamageFeedbackVisual: a new state (a dispatch, a room result) is diffed against the last one for hits / kills
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -2996,7 +3339,6 @@ export class BoardUI {
         this.#toolOverlays();
       }, 500);
     }
-    for (const g of svg.querySelectorAll('g.shooting-aids-under, g.los-line, g.shooting-line, g.engagement-under, g.charge-envelope, g.charge-trajectories, g.charge-arrows, g.charge-direction, g.tactical-grid, g.aura-rings, g.cover-shields, g.threat-overlay, g.los-probe')) g.remove();
     svg.querySelector('g.objective-flashes')?.remove();
     svg.querySelector('g.reserves-band')?.remove();
     // parity #11 (row 53): Main._show_strategic_reserves_zone while a Strategic Reserves arrival is set up (z -4: under the tokens)
@@ -3614,7 +3956,9 @@ export class BoardUI {
       const tg = assigned(r.weapon_id);
       const target = r.disabled ? esc(r.disable_reason) : tg.length ? `→ ${tg.map((t) => esc(this.#name(t))).join(', ')}` : targets.length ? '(Click to Select)' : '';
       const sel = this.selectedWeapon === r.weapon_id;
-      out.push(`<div class="weapon-row${sel ? ' on' : ''}" data-weapon="${esc(r.weapon_id)}" data-disabled="${r.disabled}" data-assigned="${esc(tg.join(','))}"><button data-ui="weapon" data-weapon="${esc(r.weapon_id)}"${r.disabled ? ' disabled' : ''}${sel ? ' class="on"' : ''}>${esc(r.name)}  ×${r.count}</button> <span class="weapon-target">${target}</span>${tg.length ? ` <button data-ui="clear-weapon" data-weapon="${esc(r.weapon_id)}" title="Clear ${esc(r.name)}">✕</button>` : ''}<div class="weapon-stats hint">${esc(stat)}</div></div>`);
+      // ShootingController's weapon Tree: the weapon in column 0, its target ("→ name" / "(Click to Select)") in column 1,
+      // so the target never wraps onto a line of its own; the stat line under both (inline styles: every host).
+      out.push(`<div class="weapon-row${sel ? ' on' : ''}" data-weapon="${esc(r.weapon_id)}" data-disabled="${r.disabled}" data-assigned="${esc(tg.join(','))}" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:center;column-gap:6px"><button data-ui="weapon" data-weapon="${esc(r.weapon_id)}"${r.disabled ? ' disabled' : ''}${sel ? ' class="on"' : ''} style="justify-self:start;max-width:100%;overflow-wrap:anywhere">${esc(r.name)}  ×${r.count}</button><span class="weapon-target" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${target}</span>${tg.length ? `<button data-ui="clear-weapon" data-weapon="${esc(r.weapon_id)}" title="Clear ${esc(r.name)}">✕</button>` : '<span></span>'}<div class="weapon-stats hint" style="grid-column:1 / -1">${esc(stat)}</div></div>`);
     }
     if (pend.length) out.push(`<button data-ui="clear-assignments" id="clear-assignments">Clear</button>`);
     if (this.shootNote) out.push(`<div id="shoot-note" class="${this.shootNote.tone === 'warn' ? 'bad' : 'hint'}" data-tone="${esc(this.shootNote.tone)}">${esc(this.shootNote.text)}</div>`);
@@ -3751,6 +4095,8 @@ export class BoardUI {
     if (over) out.push(gameOverHtml(over));
     out.push(`<div class="where" id="where"${over ? ' data-game-over="true"' : ''}>${over ? `Game over · R${esc(String(Math.min(Number(st.meta?.battle_round ?? 0), 5)))}` : `R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}`} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
+    const touchTools = this.#touchToolsHtml();
+    if (touchTools) out.push(touchTools);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
@@ -3877,7 +4223,7 @@ export class BoardUI {
       const chars = F.attachedCharacters(st, this.selected);
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
-      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : 'consolidate'} (validated live by the engine).</div>`);
+      if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'} (validated live by the engine).</div>`);
       // SHOOTING: a unit that cannot be selected to shoot (no ranged weapon / no target: no SELECT_SHOOTER) but that the
       // engine offers an action instead (PERFORM_SECONDARY_ACTION, START_ACTION, BURN_OBJECTIVE) gets the shooter's
       // "Instead of shooting" buttons too. Godot shows them for the active shooter only, so a unit it cannot select never
@@ -4023,7 +4369,10 @@ export class BoardUI {
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
     if (shootAll) out.push(shootAll);
-    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)));
+    // With the host's HUD (opts.hud === false: @w40k/ui-kit's phase bar) the phase ends only from its End button
+    // (Main's phase-action button, with its confirm), as in Godot: no END_* repeat here.
+    const hostEnds = this.opts.hud === false;
+    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)) && !(hostEnds && /^END_/.test(String(a.type))));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 
     // dice / results

@@ -66,8 +66,13 @@ export function actionsForUnit(actions: Dict[], unitId: string): Dict[] {
   return actions.filter((a) => actionUnit(a) === unitId);
 }
 
-/** One line for the panel. */
+/**
+ * A button's text, as a player reads it: the engine's description (Godot's panels label their buttons, never with
+ * the action id), else the action type in words ("SKIP_UNIT" -> "Skip unit"). The type stays on data-action-type.
+ */
 export function describeAction(a: Dict): string {
   const d = a.description ?? a.label ?? a.name;
-  return d !== undefined && d !== '' ? `${String(a.type)}: ${String(d)}` : String(a.type);
+  if (d !== undefined && d !== null && String(d) !== '') return String(d);
+  const t = String(a.type ?? '').toLowerCase().replace(/_/g, ' ').trim();
+  return t === '' ? '?' : t.charAt(0).toUpperCase() + t.slice(1);
 }

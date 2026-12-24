@@ -22,7 +22,6 @@ const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
   'Y6-13': 'claude/w40k-y6-fight 9373a7169 (phases/fight/validate.ts validateRollDice)',
   'Z1-KR1': 'claude/w40k-y4-shooting (board attack-dialog.ts, Y4-20)',
   'Z1-GEL-1': 'claude/w40k-z1-orks (phases/fight/flow.ts, staged.ts melee log)',
-  'Z3-5': 'claude/w40k-z3b-space-wolves 48e082259 (board/src/infiltrator-line.ts label)',
   'Z3-4': 'claude/w40k-z3b-space-wolves dab8cb01f (codex/custodes/abilities.ts phaseStartEntries, engine/windows/phase-end.ts)',
 };
 
