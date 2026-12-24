@@ -40,7 +40,7 @@ test('rotateBoardMarkup: 0 leaves the markup alone; 90 turns the viewBox, wraps 
   const g0 = t.indexOf('<g class="w40k-rot"'), g1 = t.lastIndexOf('</g>');
   assert.ok(t.indexOf('class="battlefield"') > g0 && t.indexOf('data-unit="U1"') < g1, 'the board and its units are inside the turned group');
   assert.ok(t.indexOf('class="hud"') > g1, 'the HUD caption is after the group (not turned)');
-  assert.match(t, /\.w40k-board\[data-rot="90"\] g\.w40k-rot text \{[^}]*rotate\(-90deg\)/, 'texts are turned back upright');
+  assert.match(t, /\.w40k-board\[data-rot="90"\] g\.w40k-rot text, [^{]*g\.w40k-rot rect\.lbl, [^{]*g\.name-plate rect \{[^}]*rotate\(-90deg\)/, 'texts and their label boxes are turned back upright');
   assert.ok(t.endsWith('</svg>'));
   assert.match(rotateBoardMarkup(svg, 180), /viewBox="0 0 1760 2400"[^>]*>.*matrix\(-1 0 0 -1 1760 2400\)/s);
 });

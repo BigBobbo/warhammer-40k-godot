@@ -51,9 +51,15 @@ export function viewToBoard(rot: BoardRotation, W: number, H: number, x: number,
   }
 }
 
-/** The CSS that keeps texts upright on a turned board (each text turned back about its own box). */
+/**
+ * The CSS that keeps texts upright on a turned board: each text, and each label box drawn behind one (rect.lbl, a
+ * unit's name plate), turned back about its own box (they carry no transform attribute of their own to override).
+ */
 export const ROTATION_CSS = [90, 180, 270]
-  .map((r) => `.w40k-board[data-rot="${r}"] g.w40k-rot text { transform-box: fill-box; transform-origin: center; transform: rotate(${-r}deg); }`)
+  .map((r) => {
+    const sel = ['text', 'rect.lbl', 'g.name-plate rect'].map((q) => `.w40k-board[data-rot="${r}"] g.w40k-rot ${q}`).join(', ');
+    return `${sel} { transform-box: fill-box; transform-origin: center; transform: rotate(${-r}deg); }`;
+  })
   .join('\n');
 
 /**
