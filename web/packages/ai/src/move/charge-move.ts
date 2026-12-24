@@ -419,7 +419,8 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
     obstacle_discs: new Map(),
     // GODOT DEFECT AI2-C1: Godot checks only the unit's own models for a 2" mate (and never places the attached
     // CHARACTERs, which then ride the first model's delta); the charge phase applies 03.03 to the attached unit.
-    full_coherency: actionType === 'APPLY_CHARGE_MOVE' && !godotDefect(c.engine, 'AI2-C1'),
+    // GODOT DEFECT AI2-HI-COHERENCY: the Heroic Intervention move has the same weak pre-check (AI2-C1's, on the HI path).
+    full_coherency: actionType === 'APPLY_CHARGE_MOVE' ? !godotDefect(c.engine, 'AI2-C1') : !godotDefect(c.engine, 'AI2-HI-COHERENCY'),
   };
   // AI2-C1 fixed: the attached CHARACTERs charge with the unit (11e 04.01), placed like its own models under
   // their charge path keys "<character unit>:<model>" (the phase then skips their auto-ride).

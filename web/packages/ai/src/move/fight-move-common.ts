@@ -18,6 +18,7 @@ import { getModelPosition } from '../eval/damage.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { BOARD_HEIGHT_PX, BOARD_WIDTH_PX, PIXELS_PER_INCH, positionCollidesWithDeployed, type Obstacle } from '../util.ts';
 import { EDITION } from '../eval/melee.ts';
+import { checkUnitCoherency } from '@w40k/engine/rules/coherency';
 import { fightPorts, type FightAiContext } from '../phases/fight-ports.ts';
 
 export const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
@@ -184,4 +185,46 @@ export function exactFightMoveCollides(c: FightAiContext, snapshot: Dict, unitId
     }
   }
   return c.measurement.modelOverlapsAnyWall(model, p, rot, (get(get(mover, 'meta', {}), 'keywords', []) ?? []) as unknown[]);
+}
+
+/**
+ * The fixed solver's last step for a PILE_IN / CONSOLIDATE (AI2-FIGHT-MOVE-COHERENCY): FightPhase validates the whole
+ * (Attached) unit's move: 03.03 coherency over the bodyguard with its characters, no overlaps, still engaged, within
+ * range of the selected objective, and so on. Godot's solver never re-checks coherency ("coherency is not re-checked"),
+ * so its moves can be refused. While the phase would refuse the action, the newest move of a model out of coherency is
+ * taken back (else the newest move of all), and the action is asked again, until the phase accepts it or nothing is
+ * left moved. Returns the movements the phase accepts, else the solver's own (the driver's failure path then runs, as
+ * in Godot).
+ */
+export function repairFightMoveCoherency(c: AiContext, snapshot: Dict, unitId: string, action: Dict): Dict {
+  const phase = Number(get(get(snapshot, 'meta', {}), 'phase', -1));
+  const handler = c.engine.registry.get(phase);
+  if (handler === undefined) return action;
+  const accepts = (mv: Movements): boolean => (handler.validate(c.engine, snapshot as never, { ...action, movements: mv } as never) as { valid?: boolean }).valid === true;
+  const movements = (get(action, 'movements', {}) ?? {}) as Movements;
+  if (accepts(movements)) return action;
+  const units = get(snapshot, 'units', {}) as Dict;
+  const groupIds = [unitId, ...((get(get(get(units, unitId, {}), 'attachment_data', {}), 'attached_characters', []) ?? []) as unknown[]).map(str)];
+  const offenders = (mv: Movements): string[] => {
+    const models: Dict[] = [];
+    for (const gid of groupIds) {
+      ((get(get(units, gid, {}), 'models', []) ?? []) as Dict[]).forEach((m, i) => {
+        if (!truthy(get(m, 'alive', true)) || get(m, 'position', null) === null) return;
+        const key = gid === unitId ? String(i) : `${gid}:${i}`;
+        models.push({ ...m, id: key, position: mv[key] ?? get(m, 'position', null) });
+      });
+    }
+    return checkUnitCoherency({ models }).offenders;
+  };
+  const out: Movements = { ...movements };
+  while (Object.keys(out).length > 0) {
+    const moved = Object.keys(out);
+    const off = offenders(out).filter((k) => Object.hasOwn(out, k));
+    const pool = off.length > 0 ? off : moved;
+    const back = pool[pool.length - 1];
+    delete out[back];
+    c.log(`AIDecisionMaker: [AI2-FIGHT-MOVE-COHERENCY] ${unitId} model ${back} holds (the phase would refuse the move)`);
+    if (accepts(out)) return { ...action, movements: out };
+  }
+  return action;
 }

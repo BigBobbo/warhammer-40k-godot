@@ -1085,6 +1085,23 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/pile-in-fixed-ai2-targets.test.ts` (the dump: faithful = the recorded refused move; fixed = accepted).
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
+#### AI2-FIGHT-MOVE-COHERENCY: the AI's pile-in / consolidate never re-checks the unit's coherency
+- **Rule**: 03.03 UNIT COHERENCY after a pile-in / consolidation move (FightPhase validates the whole Attached unit: within 2" of a mate AND within 9" of every other model).
+- **Class**: AI decision quality: the AI's PILE_IN / CONSOLIDATE is refused. Measured by the AI-vs-AI refusal sweep (whatif/scripts/ai-refusal-sweep.ts, orks-vs-custodes, 50 seeds, fixed profile): CONSOLIDATE "unit not in coherency" 28 + 18 and PILE_IN "Unit coherency broken" 10 + 10 refusals (normal + swapped seats).
+- **Godot**: the same. Its solver says so itself ("coherency is not re-checked", the FIX_PILEIN_TARGETS_11E note, AIDecisionMaker.gd:2008).
+- **Fix (web)**: `ai/src/move/fight-move-common.ts repairFightMoveCoherency`, called by `computePileInAction` and `computeConsolidateAction`. With `!godotDefect(c.engine,'AI2-FIGHT-MOVE-COHERENCY')`, while the phase would refuse the action (its own validate, on the AI's snapshot), the newest move of a model out of coherency is taken back (else the newest move of all), until the phase accepts it. If no subset is accepted, the solver's move goes as before, to the driver's failure path.
+- **Measured fixed** (same sweep): every pile-in / consolidate coherency, overlap, engagement and objective-range refusal is gone. The PILE_IN / USE_COUNTER_OFFENSIVE refusals with a dead bodyguard are the fight phase's, routed to Y6.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/fight-move-fixed-ai2-coherency.test.ts` (sweep dumps, fixtures/ai-sweep).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-COHERENCY: the AI's Heroic Intervention move has the charge move's weak coherency pre-check
+- **Rule**: 03.03 over the attached unit, as ChargePhase validates the Heroic Intervention move.
+- **Class**: AI decision quality: the AI's APPLY_HEROIC_INTERVENTION_MOVE is refused, and the driver then aborts the Heroic Intervention. Sweep: 8 + 17 refusals.
+- **Godot**: the same. `_compute_charge_move` serves both moves with `_cm_unit_coherent` (2" mate only); AI2-C1 fixed it on the charge path only.
+- **Fix (web)**: `ai/src/move/charge-move.ts` (full_coherency on the HI path) and `ai/src/phases/charge.ts`. With `!godotDefect(c.engine,'AI2-HI-COHERENCY')`, the HI move is planned with the engine's 11e coherency over the attached unit; if the phase would still refuse it, the AI returns ABORT_HEROIC_INTERVENTION_MOVE itself (the outcome the driver's failure path gave).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/fight-move-fixed-ai2-coherency.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.

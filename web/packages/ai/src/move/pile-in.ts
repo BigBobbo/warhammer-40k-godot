@@ -26,6 +26,7 @@ import {
   ringSearch,
   type Movements,
   exactFightMoveCollides,
+  repairFightMoveCoherency,
 } from './fight-move-common.ts';
 
 /** _compute_pile_in_action: the PILE_IN action (attached characters merged, 19.03). */
@@ -38,12 +39,18 @@ export function computePileInAction(c: FightAiContext, snapshot: Dict, unitId: s
   let movements = computePileInMovements(c, snapshot, unitId, unit, player);
   movements = mergeAttachedCharFightMovements(c, snapshot, unitId, movements,
     (charId, charUnit, extra) => computePileInMovements(c, snapshot, charId, charUnit, player, extra));
+
   const n = Object.keys(movements).length;
   const description = n === 0
     ? gdFormat('%s pile in (all models holding position)', [unitName])
     : gdFormat('%s piles in toward enemy (%d models moved)', [unitName, n]);
   c.log(`AIDecisionMaker: ${description}`);
-  return { type: 'PILE_IN', unit_id: unitId, actor_unit_id: unitId, movements, _ai_description: description };
+  const action: Dict = { type: 'PILE_IN', unit_id: unitId, actor_unit_id: unitId, movements, _ai_description: description, player };
+  // GODOT DEFECT AI2-FIGHT-MOVE-COHERENCY: Godot never re-checks the unit's coherency after the solve; the fixed AI holds
+  // moves until the phase accepts the PILE_IN.
+  const out = godotDefect(c.engine, 'AI2-FIGHT-MOVE-COHERENCY') ? action : repairFightMoveCoherency(c, snapshot, unitId, action);
+  delete out.player;
+  return out;
 }
 
 interface EnemyModelInfo {

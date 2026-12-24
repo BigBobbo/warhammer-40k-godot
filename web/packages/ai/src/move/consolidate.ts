@@ -25,6 +25,7 @@ import {
   pileInPositionCollides,
   placedEntry,
   exactFightMoveCollides,
+  repairFightMoveCoherency,
   ringSearch,
   type Movements,
 } from './fight-move-common.ts';
@@ -102,7 +103,12 @@ export function computeConsolidateAction(c: FightAiContext, snapshot: Dict, unit
   const out: Dict = { type: 'CONSOLIDATE', unit_id: unitId, movements, _ai_description: description };
   // Tell FightPhase which objective this move was solved toward (12.08).
   if (mode === 'OBJECTIVE' && chosenId !== '') out.chosen_objective = chosenId;
-  return out;
+  // GODOT DEFECT AI2-FIGHT-MOVE-COHERENCY: Godot never re-checks the unit's coherency after the solve; the fixed AI holds
+  // moves until the phase accepts the CONSOLIDATE.
+  if (godotDefect(c.engine, 'AI2-FIGHT-MOVE-COHERENCY') || n === 0) return out;
+  const fixed = repairFightMoveCoherency(c, snapshot, unitId, { ...out, player });
+  delete fixed.player;
+  return fixed;
 }
 
 /**
