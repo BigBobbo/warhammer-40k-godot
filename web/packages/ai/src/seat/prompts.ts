@@ -12,6 +12,7 @@ import type { State } from '@w40k/engine/core';
 import { commandMissionsOf } from '@w40k/engine/phases/command';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { phaseSection } from '@w40k/engine/phases/state';
+import { Phase } from '@w40k/engine/state';
 import type { Dict } from './protocol.ts';
 
 export interface InteractionChoice {
@@ -21,7 +22,11 @@ export interface InteractionChoice {
 
 /** The choices for the first pending when-drawn card `seat` must answer ([] when none). */
 export function secondaryInteractionChoices(ctx: EngineContext, state: State, seat: number): InteractionChoice[] {
-  const p = pendingInteractions(state as Dict).find((x) => x.responder === seat);
+  // only in the drawer's Command phase (Godot: CommandController's dialogs; the RESOLVE_* actions are CommandPhase's):
+  // a card left pending at END_COMMAND (a Beacon has no auto-resolve) is asked again at the next Command phase
+  if (Number(state.meta?.phase) !== Phase.COMMAND) return [];
+  const active = Math.trunc(Number(state.meta?.active_player ?? 0));
+  const p = pendingInteractions(state as Dict).find((x) => x.responder === seat && x.player === active);
   if (p === undefined) return [];
   const port = commandMissionsOf(ctx);
   const drawer = p.player;
