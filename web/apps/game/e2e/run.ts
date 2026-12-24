@@ -21,6 +21,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
 import { LegacyRelay } from '@w40k/net/test-support/legacy-relay';
+import { pressEndPhase } from './end-phase.ts';
 
 /** What the page exposes to tests (main.ts: window.__game = the App), as read inside page.evaluate. */
 interface GameWindow {
@@ -42,7 +43,13 @@ const check = (ok: boolean, what: string): void => {
 };
 /** The seat's next move through the board: the phase-moving buttons first (confirm / end), then a room decision. */
 async function advance(page: Page): Promise<boolean> {
-  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
+  if (await page.locator('button[data-action-type="CONFIRM_FORMATIONS"]').count()) {
+    await page.locator('button[data-action-type="CONFIRM_FORMATIONS"]').first().click({ timeout: 3000 }).catch(() => undefined);
+    return true;
+  }
+  // END_*: the ui-kit phase bar's End (and its End-Phase gate), not a board button (end-phase.ts).
+  if ((await pressEndPhase(page)) !== '') return true;
+  for (const sel of ['.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
     const b = page.locator(sel).first();
     if (await b.count()) {
       await b.click({ timeout: 3000 }).catch(() => undefined);

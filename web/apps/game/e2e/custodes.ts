@@ -25,6 +25,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pressEndPhase } from './end-phase.ts';
 
 type Page = any;
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -98,7 +99,13 @@ async function clickGroup(page: Page, re: RegExp): Promise<string> {
 
 /** The board's phase-moving buttons (as e2e/run.ts advance): confirm / end / decline, in order. */
 async function advance(page: Page): Promise<string> {
-  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', 'END', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+    // END_*: the ui-kit phase bar's End (and its End-Phase gate), not a board button (end-phase.ts).
+    if (sel === 'END') {
+      const label = await pressEndPhase(page);
+      if (label !== '') return label;
+      continue;
+    }
     const b = page.locator(`#board-host ${sel}`).first();
     if (await b.count()) {
       const t = (await b.getAttribute('data-action-type')) ?? sel;
