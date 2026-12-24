@@ -4,7 +4,7 @@
 // room.receive(seat), what the Room sends the seat is posted here. The page's own client for
 // the seat stays connected (the board shows it); this one is the AI's.
 //   page -> worker: init, msg (every ServerMessage for the seat), pause, resume, stop
-//   worker -> page: send (a ClientMessage), status (AiSeatStatus), log
+//   worker -> page: send (a ClientMessage), status (AiSeatStatus), thinking (a decision's game-log entries), log
 import { stampTokenLoadouts } from '@w40k/engine/engine-context';
 import type { State } from '@w40k/engine/core';
 import { NetClient } from '@w40k/net';
@@ -56,6 +56,7 @@ function startSeat(): void {
     log,
     now: () => performance.now(),
     onStatus: (s) => self.postMessage({ t: 'status', status: s }),
+    onThinking: (player, blocks) => self.postMessage({ t: 'thinking', player, blocks }),
   });
   void seat.run();
 }

@@ -157,3 +157,7 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 .army-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 0.6em 0; }
 .army-lists #cloud-status { flex-basis: 100%; opacity: 0.8; }
 .army-lists #cloud-status:empty { display: none; }
+
+/* AI thinking cards linked to the board (ai-thoughts-view.ts, GameLogPanel: brighter accent, pointing hand) */
+.uk-log-entry.ai-linked { border-left: 3px solid #73a6e6; cursor: pointer; }
+.uk-log-entry.ai-linked[data-pinned] { background: rgba(115, 166, 230, 0.18); }

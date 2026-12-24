@@ -32,7 +32,8 @@
     "test:e2e:plans": "node e2e/plans.ts",
     "test:e2e:plan-editor": "node e2e/plan-editor.ts",
     "test:e2e:plan-simulator": "node e2e/plan-simulator.ts",
-    "test:e2e:ai-turns": "node e2e/ai-turns.ts"
+    "test:e2e:ai-turns": "node e2e/ai-turns.ts",
+    "test:e2e:ai-thought-links": "node e2e/ai-thought-links.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",
