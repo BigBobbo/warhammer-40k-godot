@@ -1,22 +1,22 @@
-From 79156e8a941910e41759ad16f9c9179ad85cbc16 Mon Sep 17 00:00:00 2001
+From 59030bd0bd3901cd4466a4ebc98bfb51766d9925 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Thu, 24 Dec 2026 06:35:30 +0000
-Subject: [PATCH] fight e2e: the Pile In / Consolidate step section and Phase
- Damage rows (Z2 sweep rows 53 / 55)
+Date: Thu, 24 Dec 2026 07:10:35 +0000
+Subject: [PATCH] fight e2e: rows for Z2 sweep rows 51 / 53 / 54 / 55 (banner,
+ step section, FIGHT SEQUENCE, Phase Damage)
 
-stepSectionCheck (#fight-step: title, rows = the engine's PILE_IN / CONSOLIDATE offers with their tags, the End button, a row picks the unit; under the phone's modal prompt: BLOCKED) and phaseDamageCheck (#phase-damage: a non-zero tally when models lost wounds this Fight phase, one row per unit that fought). Needs .llm/patches/y6-fight-step-section-phase-damage-on-y1-02eca7c6b-z2-3c2d9d7c5.patch.
+bannerSequenceCheck at the first fighter pick (#fight-banner vs the selection data; #fight-sequence tags and Select buttons vs the seat's SELECT_FIGHTER offers; FIGHT STATUS), stepSectionCheck at the Pile In / Consolidate steps (rows = the engine's offers with their tags, the End button, a row picks the unit; under the phone's modal prompt: BLOCKED) and phaseDamageCheck at the Consolidate step. Needs the two board patches (step section, banner / sequence).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012X5b5S7iiTtmDTmbJxDziQ
 ---
- web/apps/game/e2e/fight.ts | 103 +++++++++++++++++++++++++++++++++++++
- 1 file changed, 103 insertions(+)
+ web/apps/game/e2e/fight.ts | 147 +++++++++++++++++++++++++++++++++++++
+ 1 file changed, 147 insertions(+)
 
 diff --git a/web/apps/game/e2e/fight.ts b/web/apps/game/e2e/fight.ts
-index 72f54a708..5b340aafe 100644
+index 72f54a708..f48c7f68e 100644
 --- a/web/apps/game/e2e/fight.ts
 +++ b/web/apps/game/e2e/fight.ts
-@@ -492,6 +492,100 @@ async function clickFoot(r: Run): Promise<boolean> {
+@@ -492,6 +492,140 @@ async function clickFoot(r: Run): Promise<boolean> {
    await r.page.waitForTimeout(350);
    return true;
  }
@@ -84,6 +84,46 @@ index 72f54a708..5b340aafe 100644
 +}
 +
 +/**
++ * Z2 sweep rows 51 / 54: the FightPhaseStateBanner (#fight-banner: subphase, "Player N Selects", "N units remaining"
++ * over the phase's selection data) and the FIGHT SEQUENCE list (#fight-sequence: units in combat tagged
++ * [FOUGHT] / [ACTIVE] / [CAN PICK]; the rows this seat can pick are SELECT_FIGHTER buttons) at a fighter pick.
++ */
++async function bannerSequenceCheck(r: Run, s: Obj, shot: (n: string) => Promise<void>, row: (step: string, result: Row['result'], detail: string, owner?: string) => void): Promise<void> {
++  const page = r.page;
++  const st = await roomState(page);
++  const data = (st.phase_state?.fight?._pending_fight_selection_data ?? {}) as Obj;
++  const sub = String(data.current_subphase ?? '');
++  const fought = new Set(((data.units_that_fought ?? []) as unknown[]).map(String));
++  const key = sub === 'FIGHTS_FIRST' ? 'fights_first_units' : sub === 'REMAINING_COMBATS' ? 'remaining_units' : 'fights_last_units';
++  let remaining = 0;
++  for (const ids of Object.values((data[key] ?? {}) as Obj)) for (const id of (ids ?? []) as unknown[]) if (!fought.has(String(id))) remaining += 1;
++  const label1 = 'Fight phase banner (FightPhaseStateBanner): subphase, who selects, units remaining';
++  if (!(await showInControls(r, '#board-host #fight-banner'))) row(label1, 'FAIL', `no visible #fight-banner (selection data: ${sub}, P${data.selecting_player})`, 'Y6 (board fight-panels.ts)');
++  else {
++    const b: { sub: string; player: string; units: string; ds: string } = await page.evaluate(() => {
++      const el = document.querySelector('#board-host #fight-banner') as HTMLElement;
++      return { sub: el.querySelector('#fight-banner-subphase')?.textContent ?? '', player: el.querySelector('#fight-banner-player')?.textContent ?? '', units: el.querySelector('#fight-banner-units')?.textContent ?? '', ds: el.dataset.subphase ?? '' };
++    });
++    await shot('fight-banner');
++    const ok = b.ds === sub && b.sub.endsWith(sub.replace(/_/g, ' ')) && b.player === `Player ${Number(data.selecting_player)} Selects` && b.units === `${remaining} unit${remaining === 1 ? '' : 's'} remaining`;
++    row(label1, ok ? 'PASS' : 'FAIL', `"${b.sub}" / "${b.player}" / "${b.units}" (selection data: ${sub}, P${data.selecting_player}, ${remaining} unfought)`, ok ? undefined : 'Y6 (board fight-panels.ts)');
++  }
++  const label2 = 'FIGHT SEQUENCE list: units in combat tagged [FOUGHT] / [ACTIVE] / [CAN PICK]; the pickable rows are Select buttons';
++  if (!(await showInControls(r, '#board-host #fight-sequence'))) {
++    row(label2, 'FAIL', 'no visible #fight-sequence', 'Y6 (board fight-panels.ts)');
++    return;
++  }
++  const q: { rows: Array<{ unit: string; text: string; button: boolean }>; status: string } = await page.evaluate(() => ({
++    rows: [...document.querySelectorAll('#board-host #fight-sequence-rows > *')].map((x) => ({ unit: (x as HTMLElement).dataset.unit ?? '', text: (x.textContent ?? '').trim(), button: x.tagName === 'BUTTON' })),
++    status: document.querySelector('#board-host #fight-status-text')?.textContent ?? '',
++  }));
++  const can = new Set<string>(s.avail.filter((a: Obj) => a.type === 'SELECT_FIGHTER').map((a: Obj) => String(a.unit)));
++  const buttons = q.rows.filter((x) => x.button).map((x) => x.unit);
++  const ok2 = q.rows.length > 0 && buttons.length > 0 && buttons.every((u) => can.has(u)) && q.rows.every((x) => !x.text.endsWith('[ACTIVE]')) && q.rows.filter((x) => x.text.endsWith('[FOUGHT]')).every((x) => fought.has(x.unit) || (st.phase_state?.fight?.units_that_fought ?? []).includes(x.unit)) && q.status === 'No active fights';
++  row(label2, ok2 ? 'PASS' : 'FAIL', `rows [${q.rows.map((x) => `${x.text}${x.button ? '*' : ''}`).join(' | ')}] (* = Select button; this seat may pick ${[...can].join(', ')}); FIGHT STATUS "${q.status}"`, ok2 ? undefined : 'Y6 (board fight-panels.ts)');
++}
++
++/**
 + * Z2 sweep row 55: the Phase Damage tally and per-unit scoreboard (FightController T-093) once all fighting is
 + * resolved: a non-zero tally when models lost wounds this Fight phase, one scoreboard row per unit that dealt them
 + * (all of them units that fought).
@@ -117,7 +157,7 @@ index 72f54a708..5b340aafe 100644
  /** A button of the board's Controls panel (#phase-actions, and the fight resolution dock #fight-stage, which owns the staged
   *  CONTINUE_TO_WOUNDS / CONTINUE_TO_SAVES / USE_FIGHT_REROLL: Y4; on the phone the panel is the HUD's Controls tab). */
  async function clickPhaseAction(r: Run, type: string): Promise<boolean> {
-@@ -667,6 +761,8 @@ interface Policy {
+@@ -667,6 +801,8 @@ interface Policy {
    savesBlocked: boolean;
    pileInDone: boolean;
    consDone: boolean;
@@ -126,7 +166,7 @@ index 72f54a708..5b340aafe 100644
    notes: string[];
  }
  
-@@ -702,6 +798,8 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
+@@ -702,6 +838,8 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
    const page = r.page;
    const p = policyFor(spec);
    await resumeGame(page, prepRoom(spec));
@@ -135,7 +175,7 @@ index 72f54a708..5b340aafe 100644
    if (spec.flow === 'deadly_demise') {
      // diagnosis only (no game effect): mirror the room engine's own log lines about Deadly Demise to the console
      await page.evaluate(() => {
-@@ -965,6 +1063,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
+@@ -965,6 +1103,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
          if (core && !p.pileInDone) {
            p.pileInDone = true;
            await shot('pile-in-prompt');
@@ -143,7 +183,7 @@ index 72f54a708..5b340aafe 100644
            const cands: string[] = s.avail.filter((a: Obj) => a.type === 'PILE_IN').map((a: Obj) => a.unit);
            let uid = '';
            let res: { ok: boolean; detail: string; covered?: boolean } = { ok: false, detail: 'no PILE_IN offered' };
-@@ -1021,6 +1120,10 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
+@@ -1021,6 +1160,10 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
        if (pr.board.length && /consolid/i.test(t)) {
          if ((core || dd) && !p.consDone) {
            p.consDone = true;
@@ -154,6 +194,17 @@ index 72f54a708..5b340aafe 100644
            const st0c = await roomState(page);
            const cands: string[] = s.avail.filter((a: Obj) => a.type === 'CONSOLIDATE').map((a: Obj) => a.unit).filter((u2: string) => pr.board.some((x: string) => x.includes(unitName(st0c, u2)) && !/onto/i.test(x)));
            await shot('consolidate-prompt');
+@@ -1289,6 +1432,10 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
+     }
+     // ── fight selection: tap the unit on the board, then its Select button ──
+     const sf = s.avail.filter((a: Obj) => a.type === 'SELECT_FIGHTER');
++    if (sf.length && core && !p.notes.includes('banner-checked')) {
++      p.notes.push('banner-checked');
++      await bannerSequenceCheck(r, s, shot, row);
++    }
+     if (sf.length) {
+       const can: string[] = sf.map((a: Obj) => a.unit);
+       const u = spec.use;
 -- 
 2.43.0
 

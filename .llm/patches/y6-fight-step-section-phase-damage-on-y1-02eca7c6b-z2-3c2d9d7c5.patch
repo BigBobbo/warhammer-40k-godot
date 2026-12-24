@@ -1,4 +1,4 @@
-From 0ecb5057f1f3e92bfdabc24ef9c7b247fad72b7b Mon Sep 17 00:00:00 2001
+From b5da43d1c85d2f81a89608c8bdf2e60ba22f1e5e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 06:35:21 +0000
 Subject: [PATCH] board + engine: FightController's Pile In / Consolidate step
@@ -28,12 +28,12 @@ Claude-Session: https://claude.ai/code/session_012X5b5S7iiTtmDTmbJxDziQ
  .llm/godot-defects-copied.md                  |   1 +
  web/packages/board/src/fight-panels.ts        | 251 ++++++++++++++++++
  web/packages/board/src/interact.ts            |  66 ++++-
- web/packages/board/test/fight-panels.test.ts  | 103 +++++++
+ web/packages/board/test/fight-panels.test.ts  | 104 ++++++++
  web/packages/engine/src/phases/fight/flow.ts  |   5 +-
  .../engine/src/phases/fight/preview.ts        |  20 +-
  .../engine/src/phases/fight/staged.ts         |   6 +-
  .../engine/test/fight-step-panel-data.test.ts | 124 +++++++++
- 9 files changed, 579 insertions(+), 5 deletions(-)
+ 9 files changed, 580 insertions(+), 5 deletions(-)
  create mode 100644 .llm/changelog-fragments/y6-fight-step-section-phase-damage.json
  create mode 100644 web/packages/board/src/fight-panels.ts
  create mode 100644 web/packages/board/test/fight-panels.test.ts
@@ -437,15 +437,16 @@ index 12aff7bd7..6710da780 100644
      if (this.selected && st.units?.[this.selected]) {
 diff --git a/web/packages/board/test/fight-panels.test.ts b/web/packages/board/test/fight-panels.test.ts
 new file mode 100644
-index 000000000..0b1e80ce4
+index 000000000..99db48286
 --- /dev/null
 +++ b/web/packages/board/test/fight-panels.test.ts
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,104 @@
 +// fight-panels.ts: FightController's 12.02 / 12.07 step section and the Phase Damage tally (Z2 gap sweep rows 53 / 55).
 +import { test } from 'node:test';
 +import assert from 'node:assert/strict';
 +import { fightStepHtml, fightStepView, PhaseDamageTally, stepFilterEmptyHint, stepListHeader, stepRowMatches } from '../src/fight-panels.ts';
 +
++// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON fixtures
 +type Obj = { [key: string]: any };
 +
 +test('fightStepView: Pile In rows [Engaged] / [Charged] (_populate_pile_in_step_panel)', () => {
