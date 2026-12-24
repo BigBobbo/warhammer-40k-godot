@@ -1,34 +1,37 @@
-From f04a7c6d867ec3037625d78130e7ca76e4065945 Mon Sep 17 00:00:00 2001
+From 58984a2e2efdb8a6c146921c300b55be52d51117 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 03:41:50 +0000
-Subject: [PATCH 2/3] game e2e new-game: the new-game form's mission / map
- choices on desktop + phone, asserted in the started game; a hand-picked
- deployment is remembered
+Subject: [PATCH 1/2] game e2e new-game: the new-game form's mission / map /
+ secondaries choices on desktop + phone, asserted in the started game; a
+ hand-picked deployment is remembered
 
 e2e/new-game.ts (Chromium 1280x800 + iPhone 13, real clicks): each seat's
 disposition, the matchup layouts that follow the pair, the layout's
-recommended deployment (desktop: another picked by hand), the seed; the
-started game's game_config dispositions / terrain / deployment / seat types,
-from_menu, FORMATIONS, the board's 2 zones + the layout's terrain, both
-rosters; the form re-opens with the same choices; the phone's hot-seat
-cover takes every tap. Fix: opening the form no longer snaps a hand-picked
-deployment back to the layout's recommended one (only a change does).
+recommended deployment (desktop: another picked by hand), the seed, Secondary
+Missions (desktop: P2 Fixed with two missions from its
+FixedMissionSelectionDialog; phone: both Tactical); the started game's
+game_config dispositions / terrain / deployment / seat types / playerN
+secondary mode + fixed missions, secondary_missions.player_state, from_menu,
+FORMATIONS, the board's 2 zones + the layout's terrain, both rosters; the
+form re-opens with the same choices; the phone's hot-seat cover takes every
+tap. Fix: opening the form no longer snaps a hand-picked deployment back to
+the layout's recommended one (only a disposition / layout change does).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012X5b5QEaAYecFcNmQhUGRj
 ---
- web/apps/game/e2e/new-game.ts | 245 ++++++++++++++++++++++++++++++++++
+ web/apps/game/e2e/new-game.ts | 262 ++++++++++++++++++++++++++++++++++
  web/apps/game/package.json    |   3 +-
  web/apps/game/src/ui/app.ts   |  12 +-
- 3 files changed, 254 insertions(+), 6 deletions(-)
+ 3 files changed, 271 insertions(+), 6 deletions(-)
  create mode 100644 web/apps/game/e2e/new-game.ts
 
 diff --git a/web/apps/game/e2e/new-game.ts b/web/apps/game/e2e/new-game.ts
 new file mode 100644
-index 000000000..53f413983
+index 000000000..fa4ac567d
 --- /dev/null
 +++ b/web/apps/game/e2e/new-game.ts
-@@ -0,0 +1,245 @@
+@@ -0,0 +1,262 @@
 +// The new-game form's mission / map choices and the hot-seat hand-off cover, Chromium desktop
 +// (1280x800) and iPhone 13, by real clicks (Godot MainMenu: dispositions -> terrain layouts
 +// filtered by the pairing -> the layout's recommended deployments; ArmyListManager seats):
@@ -41,7 +44,9 @@ index 000000000..53f413983
 +//     re-opens with the same choices
 +//   3 phone, hot-seat: after P1's Battle Formations the hand-off cover hides the whole board on the
 +//     phone's screen (every tap lands on the cover, not the board) and "I'm Player 2" hands over
-+//   The secondary-mission mode picker (Y5) is checked when the form has one (#secondary-mode).
++//   Secondary Missions (MainMenu P2-85, Y5's picker in #secondaries-host): the desktop puts P2 on Fixed with two
++//   missions picked in its FixedMissionSelectionDialog (hud-extras does P1), the phone keeps both on Tactical; the
++//   game's game_config and secondary_missions.player_state carry them and the form re-opens with them.
 +//   node apps/game/e2e/new-game.ts   (screenshots: web/test-results/game/new-game-*.png; SKIP_BUILD=1 reuses .build/game-e2e)
 +import { existsSync, mkdirSync } from 'node:fs';
 +import { join, resolve } from 'node:path';
@@ -89,14 +94,14 @@ index 000000000..53f413983
 +  return r ? (JSON.parse(JSON.stringify(r.state)) as Dict) : null;
 +});
 +
-+interface Picks { mode: string; p1Army: string; p2Army: string; p1Disp: string; p2Disp: string; terrain: string; deployment: string; seed: number; secondary: string | null }
++interface Picks { mode: string; p1Army: string; p2Army: string; p1Disp: string; p2Disp: string; terrain: string; deployment: string; seed: number; secondaries: { 1: { mode: string; missions: string[] }; 2: { mode: string; missions: string[] } } }
 +
 +/**
 + * Walk the form like a player: dispositions first (the layout list follows), then a layout (the
 + * deployment snaps to one it recommends), then another recommended deployment. `pick` chooses
 + * the option index among the candidates (desktop and phone take different ones).
 + */
-+async function fillForm(page: Page, tag: string, mode: string, seed: number, pick: (n: number) => number, ownDeployment: boolean): Promise<Picks> {
++async function fillForm(page: Page, tag: string, mode: string, seed: number, pick: (n: number) => number, ownDeployment: boolean, p2Fixed: boolean): Promise<Picks> {
 +  await page.click('#btn-new');
 +  await page.waitForSelector('#btn-start', { timeout: 60000 });
 +  await page.selectOption('#mode', mode);
@@ -128,17 +133,27 @@ index 000000000..53f413983
 +  const deployment = await value(page, 'deployment');
 +  check(ownDeployment ? deployment !== snapped && deployment !== '' : deployment === snapped, `${tag}: deployment ${deployment} (${ownDeployment ? 'picked by hand over the recommended ' + snapped : 'the recommended one kept'})`);
 +  await page.fill('#seed', String(seed));
-+  // Y5's secondary-mission mode picker, when the form has it
-+  let secondary: string | null = null;
-+  if (await page.locator('#secondary-mode').count()) {
-+    const sec = await options(page, 'secondary-mode');
-+    const cur = await value(page, 'secondary-mode');
-+    const other = sec.find((o) => o.value !== cur);
-+    if (other) await page.selectOption('#secondary-mode', other.value);
-+    secondary = await value(page, 'secondary-mode');
-+  } else say(`${tag}: no secondary-mission mode picker in the form (Y5's picker not on this branch): not checked`);
++  // Secondary Missions: P1 Tactical; P2 Fixed with two missions from its FixedMissionSelectionDialog (desktop) or Tactical
++  const head = String(await page.locator('#secondaries-host .uk-set-head').textContent().catch(() => ''));
++  check(head === 'Secondary Missions:' && (await page.locator('[data-uk-sm-mode="1"]').count()) === 1 && (await page.locator('[data-uk-sm-mode="2"]').count()) === 1, `${tag}: the form has "Secondary Missions:" with a mode per player ("${head}")`);
++  await page.selectOption('[data-uk-sm-mode="1"]', 'tactical');
++  const secondaries: Picks['secondaries'] = { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } };
++  if (p2Fixed) {
++    await page.selectOption('[data-uk-sm-mode="2"]', 'fixed');
++    await page.click('[data-uk-sm-select="2"]');
++    const dlg = page.locator('#secondaries-host [data-uk-dialog="FixedMissionSelectionDialog"]');
++    await dlg.waitFor({ state: 'visible', timeout: 5000 });
++    const boxes = dlg.locator('input[type="checkbox"]');
++    const n = await boxes.count();
++    const picked = [String(await boxes.nth(pick(n) % n).getAttribute('value')), String(await boxes.nth((pick(n) + 2) % n).getAttribute('value'))];
++    for (const v of picked) await dlg.locator(`input[value="${v}"]`).check();
++    await dlg.locator('[data-uk-submit="pick"]').click();
++    const btn = String(await page.locator('[data-uk-sm-select="2"]').textContent()).trim();
++    check(/ \+ /.test(btn), `${tag}: P2 on Fixed: ${picked.join(', ')} picked in its FixedMissionSelectionDialog ("${btn}" on the button)`);
++    secondaries[2] = { mode: 'fixed', missions: picked.sort() };
++  } else await page.selectOption('[data-uk-sm-mode="2"]', 'tactical');
 +  await shot(page, `new-game-${tag}-form`);
-+  return { mode, p1Army: await value(page, 'p1-army'), p2Army: await value(page, 'p2-army'), p1Disp, p2Disp, terrain: layout.value, deployment, seed, secondary };
++  return { mode, p1Army: await value(page, 'p1-army'), p2Army: await value(page, 'p2-army'), p1Disp, p2Disp, terrain: layout.value, deployment, seed, secondaries };
 +}
 +
 +/** Start, then the started game's state against every choice. */
@@ -166,7 +181,12 @@ index 000000000..53f413983
 +    `${tag}: the board has the deployment's 2 zones and ${terrain.length} terrain piece(s) of ${p.terrain} (board layout "${layoutTag}", deployment "${deployTag}")`);
 +  const armies = Object.values((st.units ?? {}) as Dict).map((u) => Number((u as Dict).owner));
 +  check(armies.includes(1) && armies.includes(2), `${tag}: both armies are on the roster (${armies.filter((o) => o === 1).length} / ${armies.filter((o) => o === 2).length} units)`);
-+  if (p.secondary !== null) check(JSON.stringify(st).includes(p.secondary), `${tag}: the secondary-mission mode ${p.secondary} is in the game's state`);
++  // Secondary Missions: MainMenu's config keys, and the secondaries set-up after the armies (secondary_missions.player_state)
++  const ps = ((st.secondary_missions ?? {}) as Dict).player_state as { [k: string]: { mode?: string; active?: Array<{ id: string }> } } | undefined;
++  const got = [1, 2].map((q) => ({ cfg: String(gc[`player${q}_secondary_mode`]), fixed: ((gc[`player${q}_fixed_missions`] ?? []) as string[]).slice().sort(), mode: String(ps?.[String(q)]?.mode), active: (ps?.[String(q)]?.active ?? []).map((m) => m.id).sort() }));
++  const want = [p.secondaries[1], p.secondaries[2]];
++  check(got.every((g, i) => g.cfg === want[i].mode && g.mode === want[i].mode && JSON.stringify(g.fixed) === JSON.stringify(want[i].missions) && (want[i].mode !== 'fixed' || JSON.stringify(g.active) === JSON.stringify(want[i].missions))),
++    `${tag}: the game's secondaries are the picks (${got.map((g, i) => `P${i + 1} ${g.cfg}/${g.mode}${g.fixed.length ? ` ${g.fixed.join('+')} active ${g.active.join('+')}` : ''}`).join('; ')})`);
 +  return st;
 +}
 +
@@ -174,8 +194,8 @@ index 000000000..53f413983
 +  await page.click('#btn-menu');
 +  await page.click('#btn-new');
 +  await page.waitForSelector('#btn-start', { timeout: 60000 });
-+  const now = { mode: await value(page, 'mode'), p1: await value(page, 'p1-disp'), p2: await value(page, 'p2-disp'), terrain: await value(page, 'terrain'), deployment: await value(page, 'deployment'), seed: await value(page, 'seed') };
-+  check(now.mode === p.mode && now.p1 === p.p1Disp && now.p2 === p.p2Disp && now.terrain === p.terrain && now.deployment === p.deployment && now.seed === String(p.seed),
++  const now = { mode: await value(page, 'mode'), p1: await value(page, 'p1-disp'), p2: await value(page, 'p2-disp'), terrain: await value(page, 'terrain'), deployment: await value(page, 'deployment'), seed: await value(page, 'seed'), sm2: await page.inputValue('[data-uk-sm-mode="2"]') };
++  check(now.mode === p.mode && now.p1 === p.p1Disp && now.p2 === p.p2Disp && now.terrain === p.terrain && now.deployment === p.deployment && now.seed === String(p.seed) && now.sm2 === p.secondaries[2].mode,
 +    `${tag}: the form re-opens with the last game's choices (${JSON.stringify(now)})`);
 +  await page.click('#btn-back');
 +}
@@ -226,7 +246,7 @@ index 000000000..53f413983
 +
 +async function desktop(): Promise<void> {
 +  const { page, close } = await open('desktop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
-+  const p = await fillForm(page, 'desktop', 'vs_ai', 7, (n) => n - 1, true);
++  const p = await fillForm(page, 'desktop', 'vs_ai', 7, (n) => n - 1, true, true);
 +  await startAndCheck(page, 'desktop', p);
 +  await shot(page, 'new-game-desktop-started');
 +  await reopenShowsPicks(page, 'desktop', p);
@@ -235,7 +255,7 @@ index 000000000..53f413983
 +
 +async function phone(): Promise<void> {
 +  const { page, close } = await open('phone', { ...devices['iPhone 13'] });
-+  const p = await fillForm(page, 'phone', 'hotseat', 11, () => 0, false);
++  const p = await fillForm(page, 'phone', 'hotseat', 11, () => 0, false, false);
 +  await startAndCheck(page, 'phone', p);
 +  await shot(page, 'new-game-phone-started');
 +  // the hot-seat hand-off cover on the phone's screen
@@ -275,24 +295,24 @@ index 000000000..53f413983
 +say(`${results.length - failed.length}/${results.length} passed`);
 +process.exit(failed.length === 0 ? 0 : 1);
 diff --git a/web/apps/game/package.json b/web/apps/game/package.json
-index 7e014795e..5b1099bed 100644
+index 32fb6dcbe..3256aac0e 100644
 --- a/web/apps/game/package.json
 +++ b/web/apps/game/package.json
-@@ -19,7 +19,8 @@
-     "test:e2e:custodes": "node e2e/custodes.ts",
-     "test:e2e:reroll": "node e2e/reroll-reload.ts",
+@@ -21,7 +21,8 @@
      "test:e2e:fight": "node e2e/fight.ts",
--    "test:e2e:rolloff": "node e2e/rolloff.ts"
-+    "test:e2e:rolloff": "node e2e/rolloff.ts",
+     "test:e2e:rolloff": "node e2e/rolloff.ts",
+     "test:e2e:opponent-deciding": "node e2e/opponent-deciding.ts",
+-    "test:e2e:hud-extras": "node e2e/hud-extras.ts"
++    "test:e2e:hud-extras": "node e2e/hud-extras.ts",
 +    "test:e2e:new-game": "node e2e/new-game.ts"
    },
    "devDependencies": {
      "@w40k/engine": "*",
 diff --git a/web/apps/game/src/ui/app.ts b/web/apps/game/src/ui/app.ts
-index 90088951a..fdd7d4392 100644
+index f573bcb11..40772cef9 100644
 --- a/web/apps/game/src/ui/app.ts
 +++ b/web/apps/game/src/ui/app.ts
-@@ -151,20 +151,22 @@ export class App {
+@@ -155,20 +155,22 @@ export class App {
        </form>`);
      const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
      const v = (id: string): string => ($(id) as HTMLInputElement | HTMLSelectElement).value;
@@ -317,9 +337,9 @@ index 90088951a..fdd7d4392 100644
      $('terrain').addEventListener('change', syncDeployment);
 -    fillLayouts();
 +    fillLayouts(true);
-     $('btn-back').addEventListener('click', () => this.menu());
-     $('btn-start').addEventListener('click', async () => {
-       const mode = v('mode') as GameMode;
+     // MainMenu P2-85 "Secondary Missions:" (ui-kit mountSecondaryModePicker): Tactical / Fixed per player, Fixed opens
+     // FixedMissionSelectionDialog; the choice is kept with the other new-game picks.
+     const picker = mountSecondaryModePicker($('secondaries-host'), createEngineContext(tables as never, { initialState: { meta: {} } as never }) as never, { choices: ng.secondaries }, {
 -- 
 2.43.0
 

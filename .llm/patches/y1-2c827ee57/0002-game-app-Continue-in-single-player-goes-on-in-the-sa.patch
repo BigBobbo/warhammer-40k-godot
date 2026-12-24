@@ -1,7 +1,7 @@
-From f7e802044270ba4449d5821227435ae2fb2ed9ea Mon Sep 17 00:00:00 2001
+From e5318f0e71648ca1d97709de685354cde45ee18c Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 03:54:17 +0000
-Subject: [PATCH 3/3] game app: Continue in single-player goes on in the same
+Subject: [PATCH 2/2] game app: Continue in single-player goes on in the same
  Room (StartOptions.continueFrom: seq, open decisions, dice stream)
 
 Godot keeps playing the same game after finalize_disconnect_as_single_player
@@ -38,10 +38,10 @@ index 000000000..742f2dafc
 +  ]
 +}
 diff --git a/web/apps/game/e2e/run.ts b/web/apps/game/e2e/run.ts
-index 343bf75b0..cf7e4e06f 100644
+index 97868cb11..da71979c7 100644
 --- a/web/apps/game/e2e/run.ts
 +++ b/web/apps/game/e2e/run.ts
-@@ -502,10 +502,10 @@ try {
+@@ -515,10 +515,10 @@ try {
      return d.inputValue('#invite-link');
    };
    const roomInfo = (page: Page) => page.evaluate(() => {
@@ -54,7 +54,7 @@ index 343bf75b0..cf7e4e06f 100644
    });
    {
      const inv = await hostGame();
-@@ -520,6 +520,7 @@ try {
+@@ -533,6 +533,7 @@ try {
      await g.waitForSelector('#game #board-host svg', { timeout: 60000 });
      await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
      const hostRoom = (await roomInfo(d)).roomId;
@@ -62,7 +62,7 @@ index 343bf75b0..cf7e4e06f 100644
      await guest.ctx.close();
      await d.waitForSelector('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])', { timeout: 15000 }).catch(() => undefined);
      check(await d.locator('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])').count() === 1, 'host: the disconnect dialog offers "Continue in single-player" (enabled)');
-@@ -530,13 +531,26 @@ try {
+@@ -543,13 +544,26 @@ try {
      for (let i = 0; i < 100 && !(await roomActions(d, 2, 'CONFIRM_FORMATIONS')).length; i++) await d.waitForTimeout(300);
      const ri = await roomInfo(d);
      const aiConf = await roomActions(d, 2, 'CONFIRM_FORMATIONS');
@@ -92,7 +92,7 @@ index 343bf75b0..cf7e4e06f 100644
    }
    {
      const inv = await hostGame();
-@@ -562,7 +576,7 @@ try {
+@@ -575,7 +589,7 @@ try {
      const gf = await declareFormations(g, 'phone-5b-continue-formations');
      await g.waitForTimeout(800);
      const ri = await roomInfo(g);
@@ -136,15 +136,15 @@ index 02a2dc8e8..fd5781375 100644
      return g;
    }
 diff --git a/web/apps/game/src/ui/app.ts b/web/apps/game/src/ui/app.ts
-index fdd7d4392..ffbe3886b 100644
+index 40772cef9..452a553f2 100644
 --- a/web/apps/game/src/ui/app.ts
 +++ b/web/apps/game/src/ui/app.ts
-@@ -199,15 +199,18 @@ export class App {
-   }
- 
-   private deps() {
--    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
-+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from) };
+@@ -218,15 +218,18 @@ export class App {
+     return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), saveSettings: (st: Settings) => {
+       this.settings = st;
+       this.save();
+-    }, continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
++    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from) };
    }
  
 -  /** P2-41 "Continue in single-player": the online game's state goes on here as a vs-AI game (a mid-game start). */
@@ -164,19 +164,19 @@ index fdd7d4392..ffbe3886b 100644
        this.log(`continue in single-player failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
        this.menu();
 diff --git a/web/apps/game/src/ui/play.ts b/web/apps/game/src/ui/play.ts
-index 3bd8cc5d2..2e92f45a5 100644
+index 706a113ed..9d3f12a78 100644
 --- a/web/apps/game/src/ui/play.ts
 +++ b/web/apps/game/src/ui/play.ts
-@@ -51,7 +51,7 @@ export interface PlayDeps {
-   /** Back to the main menu. */
-   exit: () => void;
+@@ -57,7 +57,7 @@ export interface PlayDeps {
+   /** Store settings changed in the game's ⚙ Settings (the menu's record). */
+   saveSettings?: (s: Settings) => void;
    /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
 -  continueVsAi: (state: Dict, cfg: GameConfig) => Promise<void>;
 +  continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => Promise<void>;
    /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
    hooks?: PlayHooks;
  }
-@@ -142,7 +142,7 @@ export class PlayScreen {
+@@ -148,7 +148,7 @@ export class PlayScreen {
        await this.openRelay();
      } else {
        this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), ...this.gateOpt(), logger: this.logger() }, state as never, config, start);
@@ -185,7 +185,7 @@ index 3bd8cc5d2..2e92f45a5 100644
        saveLobby(this.d.kv, this.record);
        this.local.connect();
        await this.attachAi();
-@@ -532,20 +532,25 @@ export class PlayScreen {
+@@ -560,20 +560,25 @@ export class PlayScreen {
      if (!st || this.cfg.mode === 'hotseat' || this.cfg.mode === 'vs_ai') return;
      const gone = this.disc.player; // (0 on a guest's host-left panel: continueAloneSeat takes the seat that is not mine)
      const aiSeat = continueAloneSeat(this.seat, gone);
@@ -215,7 +215,7 @@ index 3bd8cc5d2..2e92f45a5 100644
 +    await this.d.continueVsAi(state, cfg, from);
    }
  
-   private leave(): void {
+   // Godot's in-game SettingsMenu (ui-kit mountSettings, inGame): the changes apply at once (cover labels on the board,
 diff --git a/web/apps/game/test/online.test.ts b/web/apps/game/test/online.test.ts
 index e26c59303..44993e958 100644
 --- a/web/apps/game/test/online.test.ts
