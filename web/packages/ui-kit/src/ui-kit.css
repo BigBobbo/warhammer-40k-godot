@@ -187,7 +187,8 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud:not(.uk-phone) .uk-hud-side .uk-tabs { order: 10; }
 .uk-hud:not(.uk-phone) .uk-hud-logs { order: 11; display: none; }
 .uk-hud:not(.uk-phone)[data-uk-tab-active='dice'] .uk-hud-logs[data-uk-tabpane='dice'],
-.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
+.uk-hud:not(.uk-phone)[data-uk-tab-active='calc'] .uk-hud-logs[data-uk-tabpane='calc'],
+.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']):not([data-uk-tab-active='calc']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
 /* Phone: board on top, a bottom sheet with one pane per tab. */
@@ -206,7 +207,8 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone[data-uk-tab-active='stratagems'] [data-uk-tabpane='stratagems'],
 .uk-hud.uk-phone[data-uk-tab-active='missions'] [data-uk-tabpane='missions'],
 .uk-hud.uk-phone[data-uk-tab-active='log'] [data-uk-tabpane='log'],
-.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'] { display: block; }
+.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'],
+.uk-hud.uk-phone[data-uk-tab-active='calc'] [data-uk-tabpane='calc'] { display: block; }
 .uk-hud.uk-phone .uk-phase-bar { gap: 6px; font-size: 12px; }
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
 .uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: 4px; }
