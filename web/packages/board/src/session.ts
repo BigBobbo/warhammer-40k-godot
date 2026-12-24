@@ -137,6 +137,11 @@ export interface BoardSession {
   undo(n?: number): void;
   /** false: no undo (networked); default true. */
   readonly canUndo?: boolean;
+  /**
+   * Godot NetworkManager.is_networked(): a game played over the network (a remote peer). A session over a local
+   * room (hot-seat, vs AI) has no undo but is not networked. Undefined: networked when canUndo is false.
+   */
+  readonly networked?: boolean;
   /** true while sent actions have not come back. */
   readonly pending?: boolean;
   /** Engine events of the last dispatch / dispatchAll (decision_required prompts come from here). */

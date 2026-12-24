@@ -274,6 +274,7 @@ async function gameHalf(): Promise<void> {
   const { build, preview: vitePreview } = (await import('vite')) as any;
   const configFile = join(web, 'apps', 'game', 'vite.config.mjs');
   const outDir = join(web, '.build', 'game-e2e-custodes-cloud');
+  process.env.VITE_W40K_TEST_HOOK = '1'; // window.__game is installed only in dev or with this flag (AI4 be38c4e7b)
   if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
   preview = await vitePreview({ configFile, logLevel: 'warn', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
   const url0 = preview!.resolvedUrls.local[0];

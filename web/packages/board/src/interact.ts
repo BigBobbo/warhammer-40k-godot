@@ -69,7 +69,7 @@ import type { ObjectiveFlash } from './objective-markers.ts';
 import { auraRings, auraRingsSvg, boardRectPx, coverIcons, coverIconsSvg, gridSvg, losProbe, losProbeSvg, threatRings, threatSvg, threatViewer } from './toggles.ts';
 import type { AuraRing, ProbeSight } from './toggles.ts';
 import type { LosLine } from './hotkeys.ts';
-import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
+import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, cardBoardSignature, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
@@ -143,6 +143,8 @@ export interface BoardUIOptions {
    * The AI data (@w40k/ai aiDataFrom of packages/ai/src/data/generated/ai-data.json), loaded on the first
    * suggestion: turns on Godot's on-demand AI suggestion (K / "Suggest (K)", Main._on_ai_suggestion_pressed).
    */
+  /** The game's AI seats (vs AI: 2; watch: both): the K card does not re-ask for their decisions (Main._refresh_ai_suggestion_after_action). */
+  isAiSeat?: (player: number) => boolean;
   aiData?: () => Promise<AiData>;
 }
 
@@ -360,7 +362,11 @@ export class BoardUI {
   /** The open AI suggestion card (AISuggestionBreakdownPanel) and its board overlay; null when closed. */
   suggestion: Suggestion | null = null;
   suggestionStatus = '';
-  #suggestionHash = -1;
+  /** The board the card was drawn for: state hash + history length (the hash leaves out some writes, e.g. SKIP_CHARGE's). */
+  #suggestionHash = '';
+  /** Main._ai_card_pick_signature: the board signature the card was drawn for. */
+  #suggestionSig = '';
+  #suggestionRefreshing = false;
   #aiData: AiData | null = null;
   /** The AI driver suggestions run on (over the session's context and live state; rebuilt when either is replaced). */
   #aiDriver: AiDriver | null = null;
@@ -3587,8 +3593,8 @@ export class BoardUI {
     const { board } = this.opts;
     // _hover_forecast_still_valid: a new state (a shot assigned, the saves, the next shooter) re-checks the card
     if (this.#hfEl) this.#showForecast();
-    // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
-    if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
+    // an action landed since the card was drawn: Main._on_action_for_ai_suggestion_card re-asks once the board settles
+    if (this.suggestion && this.#suggestionHash !== this.#boardStamp()) this.#refreshSuggestionAfterAction();
     // deferred: a host may call render() while it is still delivering a result (an in-process room broadcasting to
     // its other seats); sending COMPLETE_UNIT_CHARGE from inside that call reorders the room's messages (Z3's online e2e)
     if (this.#pendingComplete !== '' && !this.#completeQueued) {
@@ -4289,9 +4295,53 @@ export class BoardUI {
     const ids = ((mo.order ?? []) as Dict[]).map((e) => String(e.unit_id ?? ''));
     const acting = String(mo.acting_unit_id ?? '');
     if (mo.focused !== true || !this.#cycle.includes(acting) || ids.length !== this.#cycle.length) this.#cycle = ids;
-    this.#suggestionHash = this.session.hash;
+    this.#suggestionHash = this.#boardStamp();
+    if (this.session.ctx) this.#suggestionSig = cardBoardSignature(this.session.ctx, this.state).sig;
     this.render();
     return this.suggestion;
+  }
+
+  /**
+   * Main._refresh_ai_suggestion_after_action: an action landed while the card is open. Never while a unit is mid-action
+   * or the pick set is unchanged (the card stays as drawn); never for another seat's decision (Godot: the AI's own pick,
+   * about to act; here also a networked opponent). Otherwise re-ask: the focused unit if it can still act, else the
+   * AI's next pick, with "updated after <unit> acted" (meta.refreshed_after).
+   */
+  /** Changes on every landed action (Godot: PhaseManager.phase_action_taken). */
+  #boardStamp(): string {
+    return `${this.session.hash}:${this.session.history.length}`;
+  }
+
+  #refreshSuggestionAfterAction(): void {
+    this.#suggestionHash = this.#boardStamp();
+    const ctx = this.session.ctx;
+    if (!ctx || !this.suggestion || this.#suggestionRefreshing) return;
+    const bs = cardBoardSignature(ctx, this.state);
+    const seat = Number(this.session.seat ?? 0);
+    // the AI's own pick (it is about to act on it), or an online opponent's decision: the card stays as drawn
+    const other = this.opts.isAiSeat?.(bs.decider) === true || (this.#networked && seat > 0 && bs.decider !== seat);
+    if (bs.busy || bs.sig === this.#suggestionSig || other) {
+      console.debug(`BoardUI: AI suggestion card kept (${bs.busy ? 'a unit is mid-action' : other ? `P${bs.decider}'s decision is not this board's` : 'same pick set'}; ${bs.sig.slice(0, 80)})`);
+      return;
+    }
+    let focus = String(this.suggestion.meta.focus_unit_id ?? '');
+    if (!bs.ids.includes(focus)) focus = ''; // the viewed unit has acted (or left the phase): the AI's next pick
+    const last = this.session.history.at(-1) as Dict | undefined;
+    const act = ((last?.recorded ?? last?.action ?? {}) as Dict);
+    const uid = String(act.actor_unit_id ?? act.unit_id ?? '');
+    const uname = uid === '' ? '' : String((this.state.units as Dict | undefined)?.[uid]?.meta?.name ?? uid);
+    // Main.gd: "AI suggestion card refreshed (board changed: <sig>), after unit '<id>', focus='<id>'"
+    console.info(`BoardUI: AI suggestion card refreshed (board changed: ${bs.sig.slice(0, 80)}), after unit '${uid}', focus='${focus}'`);
+    this.#suggestionRefreshing = true;
+    void this.suggest(focus).then((sg) => {
+      this.#suggestionRefreshing = false;
+      if (sg && uname !== '') {
+        sg.meta.refreshed_after = uname;
+        this.render();
+      }
+    }, () => {
+      this.#suggestionRefreshing = false;
+    });
   }
 
   /** The card's ◀ (-1) / ▶ (+1): the plan for the previous / next unit in the AI's order. */
@@ -4318,7 +4368,7 @@ export class BoardUI {
 
   /** Online games refuse Accept (AIPlayer.can_accept_suggestion: NetworkManager.is_networked()). */
   get #networked(): boolean {
-    return this.session.canUndo === false;
+    return this.session.networked ?? this.session.canUndo === false;
   }
 
   /** Main._toggle_vision_map_panel / _close_vision_map_panel (closing clears the shading). */

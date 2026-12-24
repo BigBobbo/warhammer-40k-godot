@@ -82,6 +82,7 @@ const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
 };
 
 // GODOT DEFECT AI4-RI-PLACE (copied; fix plan .llm/defect-fix-plan.md): a Rapid Ingress placement refused after USE (CP spent, unit stays in reserves).
+// Fixed behind the switch: with !godotDefect(ctx, 'AI4-RI-PLACE') the placement is validated on a copy before USE for every seat.
 const rapidIngress: ReactiveHandler = (drv, _p, data) => {
   const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
@@ -110,7 +111,10 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
     // and the AI declines when it would be refused. AI-vs-AI play is Godot's, unchanged.
     const activePlayer = gdInt(get(get(drv.snapshot(), 'meta', {}) as Dict, 'active_player', 0));
     // GODOT DEFECT AI3-RI1 (switch): faithful = Godot's sequence for every seat (a refused set-up stalls a human).
-    if (!godotDefect(drv.c.engine, 'AI3-RI1') && drv.validateOnCopy !== undefined && activePlayer !== dp && !drv.isAi(activePlayer)) {
+    const humanStall = !godotDefect(drv.c.engine, 'AI3-RI1') && activePlayer !== dp && !drv.isAi(activePlayer);
+    // GODOT DEFECT AI4-RI-PLACE (switch): fixed = check the placement for every seat before the CP is spent.
+    const placeFix = !godotDefect(drv.c.engine, 'AI4-RI-PLACE');
+    if ((humanStall || placeFix) && drv.validateOnCopy !== undefined) {
       const unitId = String(get(placement, 'unit_id', ''));
       const v = drv.validateOnCopy({ ...placement, player: dp }, (s) => {
         const ps = (s.phase_state ??= {}) as Dict;
@@ -122,7 +126,7 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
       });
       if (!v.valid) {
         const why = v.errors.map(String).join('; ');
-        drv.c.log(`AIPlayer: Rapid Ingress placement for ${unitId} would be refused (${why}) — declining instead of stalling`);
+        drv.c.log(`AIPlayer: Rapid Ingress placement for ${unitId} would be refused (${why}) — declining ${placeFix ? 'before spending the CP (AI4-RI-PLACE fixed)' : 'instead of stalling'}`);
         drv.bumpActions();
         drv.submit({ type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: `AI declines Rapid Ingress (placement invalid: ${why})` });
         return;

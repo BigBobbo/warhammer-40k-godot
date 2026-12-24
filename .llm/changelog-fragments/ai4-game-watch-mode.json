@@ -1,0 +1,8 @@
+{
+  "summary": "Game: watch the AI play itself (AI vs AI)",
+  "changes": [
+    "New game has a \"Watch AI vs AI\" mode: the AI plays both armies while you watch",
+    "The top bar has Pause, Step (one action at a time while paused) and a Speed choice (Fast, Normal, Slow)",
+    "The board follows the player the game is waiting on; you cannot move units for the AI"
+  ]
+}
