@@ -352,7 +352,7 @@ Y2 / Y5 and outside this defect.
 | 2 | Z5-C1 | rules bug (diff-pipeline) | Z5 (+Y4) | M | Aquilon spend returned as diffs, applied by the attack pipeline | §D |
 | 2 | D-VS-1 (#27) | Godot-intended (not a bug) | Y4 | L | keep the gate; count [CLOSE-QUARTERS] as the pistol category | §A |
 | 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
-| 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (+Y6 engine) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; engine: align the offer and the check (19.05) | §B |
+| 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
 | 3 | Y1-6 | rules bug | Y1 | M | base-aware edge/territory test in checkUnitsNearBoardEdges | §C |
@@ -1114,7 +1114,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 #### AI4-CO-ATTACHED: the Counter-Offensive offer lists a character whose bodyguard is destroyed; the phase refuses it
 - **Rule**: 19.05 "If a Bodyguard unit is destroyed, the CHARACTER unit attached to it ... is no longer part of an Attached unit" (its own unit again). 15.12 COUNTER-OFFENSIVE: select one of your units that is eligible to fight.
 - **Class**: rules bug (offer vs validation). StratagemManager.get_counter_offensive_eligible_units uses RulesEngine.is_attached_character (alive bodyguard), so it offers the character. FightPhase._validate_use_counter_offensive uses _fight_is_attached_character (any attached_to), so it refuses the character and would accept the dead bodyguard. Godot's AI picks the offered character and the USE is refused; a web room keeps waiting on the open decision (Y1 g70 seq 371).
-- **Fix (web)**: `ai/src/driver/reactive.ts counterOffensive`. With `!godotDefect(ctx,'AI4-CO-ATTACHED')` the AI weighs only offered units whose USE_COUNTER_OFFENSIVE the phase's validation accepts (validateOnCopy); with none it declines. Engine side (offer and check agree on 19.05) is for the fight owner (Y6), not in this slice.
+- **Fix (web)**: `ai/src/driver/reactive.ts counterOffensive`. With `!godotDefect(ctx,'AI4-CO-ATTACHED')` the AI weighs only offered units whose USE_COUNTER_OFFENSIVE the phase's validation accepts (validateOnCopy); with none it declines. Engine side (offer and check agree on 19.05) is **Y6-16** (Y6, f6223d475). With Y6-16 also fixed the phase accepts the character, so the filter keeps it. The AI guard stays for the other offer-vs-validation gaps (the same fixture offers Stormboyz, which already fought; the phase refuses it).
 - **Re-baseline**: faithful: none. Bench x4 identical, replay 39/39. Fixed: `ai/test/counter-offensive-attached.test.ts` (Y1's stall state as a fixture).
 - **Owner**: AI4 (driver), with Y6 (engine). **Risk**: M. **Wave**: 3.
 
