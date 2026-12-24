@@ -4574,6 +4574,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       check(n >= 1, `onDraft reported the draft (${n}x)`);
       check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0, 'nothing dispatched while drafting');
       await page.screenshot({ path: join(out, `board-55-draft-legal${SFX}.png`), fullPage: true });
+      // the host loads a whole draft (Y5: PileInDialog "Auto Pile In" / "Reset Positions" -> ui.loadMoveDraft)
+      const ld = await page.evaluate(() => { const { ui } = (window as any).__board; const d = ui.draft(); ui.loadMoveDraft({}); const empty = Object.keys(ui.draft()).length; const ghost0 = document.querySelectorAll('#board svg g.ghost.draft g.ghost-model').length; const r = ui.loadMoveDraft(d); return { empty, ghost0, ok: r.valid, n: Object.keys(ui.draft()).length, ghost: document.querySelector('#board svg g.ghost.draft')?.getAttribute('data-valid') ?? '' }; });
+      check(ld.empty === 0 && ld.ghost0 === 0 && ld.ok && ld.n > 0 && ld.ghost === 'true', `loadMoveDraft: {} resets (no ghosts), the draft loads back valid and green (${ld.n} model(s))`);
       // the host's Confirm: dispatch spec.action(draft)
       await page.evaluate(() => { const { ui } = (window as any).__board; ui.run((window as any).__spec.action(ui.draft())); });
       check((await page.evaluate(() => (window as any).__board.session.history.length)) === h0 + 1, 'confirm dispatched the drafted PILE_IN');

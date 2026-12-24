@@ -915,6 +915,20 @@ export class BoardUI {
     return this.#move ? { ...this.#move.draft } : null;
   }
 
+  /**
+   * Replace the host-requested move's whole draft (PileInDialog "Auto Pile In": FightController
+   * _load_ai_fight_movements_into_preview; `{}` = Reset Positions). Returns the spec's verdict on it.
+   */
+  loadMoveDraft(draft: BoardDraft): { valid: boolean; errors: string[] } {
+    const m = this.#move;
+    if (!m) return { valid: false, errors: ['no board move requested'] };
+    m.draft = { ...draft };
+    m.live = null;
+    this.render();
+    this.opts.onDraft?.({ ...m.draft });
+    return m.spec.validate(m.draft);
+  }
+
   /** Draft a move by (dx, dy) of the unit (or `only` its models) — the drag path, also for tests. */
   draftMove(dx: number, dy: number, only: ReadonlySet<string> | null = null): { valid: boolean; errors: string[] } {
     const m = this.#move;
