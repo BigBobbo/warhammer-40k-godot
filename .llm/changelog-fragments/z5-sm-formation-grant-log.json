@@ -1,0 +1,6 @@
+{
+  "summary": "Space Marines: Thunderhawk Insertion / Cerebrex Logic Engine picks now appear in the Game Log",
+  "changes": [
+    "Picking a unit for Thunderhawk Insertion (Marneus Calgar) or Cerebrex Logic Engine (Caanok Var) in Declare Battle Formations adds the player's Game Log line (e.g. \"Thunderhawk Insertion (Marneus Calgar): Intercessor Squad has Deep Strike\"), as in the desktop game"
+  ]
+}
