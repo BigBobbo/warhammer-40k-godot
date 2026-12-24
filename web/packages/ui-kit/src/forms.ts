@@ -21,7 +21,7 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { generateWeaponId } from '@w40k/engine/data';
 import { firingDeck, shootingFor } from '@w40k/engine/phases/shooting';
-import { consolidationContext } from '@w40k/engine/phases/fight';
+import { consolidationContext, fightConsolidationDistance } from '@w40k/engine/phases/fight';
 import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
@@ -663,6 +663,11 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
   } catch {
     return req;
   }
+  // ConsolidateDialog's reach (FightController._fight_move_base_cap / _get_consolidation_distance): 3", or more
+  // (Drive-by Krumpin', effect_consolidate_max, the Custodes fight_move_cap fold: UNSTOPPABLE DESTROYER 4")
+  const reach = fightConsolidationDistance(ctx, state, unitId);
+  const modes = ((c.available_modes ?? []) as unknown[]).map(String);
+  if (modes.length >= 2) return consolidateModeRequest(ctx, state, unitId, req, c, modes, reach);
   if (String(c.mode ?? '') !== 'objective') return { ...req, body: `${req.body} Mode: ${String(c.mode || 'engagement')}.`, options: req.options.map((o) => (o.board ? { ...o, board: { ...o.board, notes: [...o.board.notes, `12.08 mode: ${String(c.mode || 'engagement')}`] } } : o)) };
   const base = req.options[0];
   const opts = ((c.objective_options ?? []) as Dict[]).map((o) => {
@@ -670,6 +675,46 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
     return { ...base, id: `obj:${String(o.id)}`, label: `Consolidate: ${unitLabel(state, unitId)} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`Objective Consolidation (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id)) };
   });
   return opts.length === 0 ? req : { ...req, body: 'Objective Consolidation: end within range of the chosen objective (12.08).', options: opts };
+}
+
+const CONSOLIDATION_MODE_LABELS: Dict = { ongoing: 'Ongoing', engaging: 'Engaging', objective: 'Objective' };
+
+/**
+ * ConsolidateDialog's mode picker (ConsolidateDialog._build_mode_picker, :362-395) when the phase offers more than
+ * one mode (12.08 free choice, e.g. Codex: Adeptus Custodes UNSTOPPABLE DESTROYER): "<source> — mode:" with one
+ * "<Mode> Consolidation" per available mode, the context re-derived for the picked mode
+ * (FightController.set_consolidate_mode_11e -> get_consolidation_context_11e(unit, '', mode)). Objective mode lists
+ * the objectives of that context (_build_objective_picker). The CONSOLIDATE carries chosen_mode, and
+ * chosen_objective in Objective mode (FightController's confirm, :2700-2708).
+ */
+function consolidateModeRequest(ctx: EngineContext, state: State, unitId: string, req: DecisionRequest, c: Dict, modes: string[], reach: number): DecisionRequest {
+  const base = req.options[0];
+  const name = unitLabel(state, unitId);
+  const source = String(c.free_choice_source ?? 'Free choice');
+  const options: PromptOption[] = [];
+  for (const m of modes) {
+    let cm: Dict;
+    try {
+      cm = consolidationContext(ctx, state, unitId, '', m);
+    } catch {
+      continue;
+    }
+    if (String(cm.mode ?? '') !== m) continue;
+    const label = `${String(CONSOLIDATION_MODE_LABELS[m] ?? m)} Consolidation`;
+    if (m === 'objective') {
+      for (const o of (cm.objective_options ?? []) as Dict[]) {
+        const action = { ...base.action, chosen_mode: m, chosen_objective: String(o.id) };
+        const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id));
+        options.push({ ...base, id: `mode:${m}:${String(o.id)}`, label: `${label}: ${name} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: { ...board, maxInches: reach } });
+      }
+      continue;
+    }
+    const action = { ...base.action, chosen_mode: m };
+    const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08)`]);
+    options.push({ ...base, id: `mode:${m}`, label: `${label}: ${name}`, action, board: { ...board, maxInches: reach } });
+  }
+  if (options.length === 0) return req;
+  return { ...req, body: `${source} — mode: pick any consolidation mode whose own condition holds (engaged / enemy within 3" / objective within 3"). Move up to ${reach.toFixed(1)}".`, options };
 }
 
 // ── save / load (host storage) ───────────────────────────────────────────
