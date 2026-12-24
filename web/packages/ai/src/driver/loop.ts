@@ -34,7 +34,7 @@ import { shootingFor } from '@w40k/engine/phases/shooting';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, pendingSavesAttacker, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -539,10 +539,12 @@ export class AiDriver implements ScoutDriver {
     const d = pendingSavesDefender(this.state);
     // the attacker: the active player, or in the Fight phase the active fighter's owner (the opponent's unit
     // fights in your turn too: then the active player defends — AI2's driver gap, all-human engine seats)
-    const attacker = activeFighterOwner(this.state) || active;
+    // ... and when the save batch names its attacker, that one: Fire Overwatch's snap shots hit the ACTIVE player's
+    // unit (the overwatching player shoots out of turn), so the active player is the defender (Z4 g70 seq 238)
+    const attacker = pendingSavesAttacker(this.state) || activeFighterOwner(this.state) || active;
     if (d <= 0 || d === attacker || !this.isAi(d)) return false;
     if (this.deferred.length > 0) return true;
-    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${active}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
+    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${attacker}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
     this.submitReactive(d, { type: 'ALLOCATE_SAVES', player: d, payload: {}, _ai_description: 'AI defender rolls its saves (computer allocation)' });
     return true;
   }

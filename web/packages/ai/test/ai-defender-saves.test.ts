@@ -88,3 +88,48 @@ test("the Fight phase: the opponent's fighter attacks in the AI's own turn, so t
   o.drv.step();
   assert.ok(!o.submitted.some((a) => a.type === 'ALLOCATE_SAVES'), 'P2 (human) owns its saves');
 });
+
+// Z4 (g70 seq 238, human Custodes seat taken over by the AI policy): FIRE OVERWATCH by P1 during P2's Movement phase
+// leaves its snap-shot saves on P2's (the ACTIVE player's) unit (MovementPhase.pending_save_data, room decision
+// `saves` for P2). The defender is the active player, so "the attacker is the active player" skipped it and the
+// decision maker answered END_MOVEMENT (refused: "Waiting for Player 2 to allocate the FIRE OVERWATCH wounds").
+// The attacker is now the batch's shooter (shooter_unit_id's owner).
+test('Fire Overwatch snap saves on the active player\'s unit: the AI defender (active) rolls them', () => {
+  const state = cloneValue(source.initialState) as State & Dict;
+  const target = Object.keys(state.units).find((u) => Number(state.units[u].owner) === 2)!;
+  const shooter = Object.keys(state.units).find((u) => Number(state.units[u].owner) === 1)!;
+  state.meta.phase = Phase.MOVEMENT;
+  state.meta.active_player = 2;
+  state.phase_state = { ...(state.phase_state ?? {}), movement: { ...((state.phase_state as Dict | undefined)?.movement ?? {}), pending_save_data: [{ target_unit_id: target, shooter_unit_id: shooter, wounds_to_save: 2, weapon_name: 'snap' }] } };
+  const { drv, submitted } = driver(state, (p) => p === 2);
+  assert.equal(drv.step(), 'acted');
+  drv.drainDeferred();
+  assert.deepEqual(submitted.map((a) => [a.type, a.player]), [['ALLOCATE_SAVES', 2]]);
+});
+
+test('Z4 g70 seq 238 (the real dump): the engine accepts the AI defender\'s ALLOCATE_SAVES and the Movement phase goes on', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { gunzipSync } = await import('node:zlib');
+  const { createEngineContext } = await import('@w40k/engine/engine-context');
+  const { nodeEngineData } = await import('@w40k/engine/replay/node-data');
+  const { SeedSource } = await import('@w40k/engine/rng');
+  const { dispatch } = await import('@w40k/engine/core');
+  const d = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/z4-snap-saves-g70-seq238.json.gz', import.meta.url))).toString()) as Dict;
+  const s = cloneValue(d.before.state) as State & Dict;
+  // the room's context: P2 is a human seat (the engine pauses for its saves)
+  const ctx = createEngineContext(nodeEngineData(), { initialState: s }, { seeds: new SeedSource({ testModeSeed: BigInt(d.rng0.testModeSeed), counter: d.rng0.counter }), seats: { isAi: (p: number) => p !== 2, networked: false } });
+  const sent: Array<[string, boolean, string]> = [];
+  const drv = new AiDriver({
+    engine: ctx, state: s, mem: seededAiMemory(data, 1), data, abilityEffects: ABILITY_EFFECTS, loadout: nodeLoadoutContext(), isAi: (p) => p === 2, aiSeats: () => true, installDecider: false,
+    dispatch: (a) => {
+      const r = dispatch(ctx, s, a as never) as DispatchResult & Dict;
+      sent.push([String((a as Dict).type), !!r.success, String(r.error ?? '')]);
+      return r;
+    },
+  });
+  assert.equal(drv.evaluateAndAct(), 'acted');
+  drv.drainDeferred();
+  assert.deepEqual(sent[0], ['ALLOCATE_SAVES', true, ''], JSON.stringify(sent));
+  assert.ok(!sent.some(([t]) => t === 'END_MOVEMENT' || t === 'DECLINE_WINDOW_STRATAGEM'), JSON.stringify(sent));
+  assert.ok(!Array.isArray(s.phase_state?.movement?.pending_save_data) || s.phase_state.movement.pending_save_data.length === 0, 'the batch is resolved');
+});
