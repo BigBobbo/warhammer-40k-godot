@@ -19,6 +19,8 @@ const arg = (n: string, d: string): string => {
 
 interface Ctx {
   page: Page;
+  /** The app's URL (no query): a reload / the menu. */
+  url: string;
   shot(label: string): Promise<void>;
   check(ok: boolean, what: string): void;
   state(): Promise<Dict>;
@@ -409,6 +411,56 @@ const TWINS: TwinDef[] = [
       await c.shot('02_after_confirm');
     },
   },
+  {
+    // controls_menu_mouse_wheel
+    id: 'twin_controls_menu_mouse_wheel',
+    gap: "the app's Settings page (name, turn timer, hot-seat cover, relay, sync details) has no Controls tab: ui-kit's settings.ts Controls (with 'Zoom In / Out — Mouse Wheel') and hotkeys.ts help are not mounted in apps/game -> apps/game (Y1)",
+    async run(c) {
+      await c.handoff(Number((await c.state()).meta.active_player));
+      await c.page.locator('button:visible', { hasText: '☰' }).first().click();
+      await c.page.getByRole('button', { name: /^Settings/ }).first().click();
+      await c.page.waitForTimeout(300);
+      await c.shot('01_settings');
+      const controls = c.page.locator('button:visible, [role=tab]:visible', { hasText: /^Controls$/ }).first();
+      c.check((await controls.count()) > 0, 'Settings has a Controls tab');
+      if ((await controls.count()) === 0) return;
+      await controls.click();
+      const row = c.page.locator(':visible', { hasText: /Zoom In \/ Out/ }).last();
+      await row.scrollIntoViewIfNeeded().catch(() => undefined);
+      c.check((await c.page.locator('body').textContent() ?? '').includes('Mouse Wheel'), "the Controls tab's Mouse section has 'Zoom In / Out — Mouse Wheel'");
+      await c.shot('02_controls_mouse_wheel_row');
+    },
+  },
+  {
+    // objective_labels_survive_load (steps 8-25)
+    id: 'twin_objective_labels_survive_load',
+    async run(c) {
+      const want: Dict = { obj_nml_1: '1', obj_center: '1', obj_home_1: '1', obj_home_2: '0' };
+      const read = async (): Promise<Dict> => {
+        const out: Dict = {};
+        for (const id of Object.keys(want)) out[id] = await c.page.locator(`circle.objective[data-objective="${id}"]`).first().getAttribute('data-controller');
+        return out;
+      };
+      await c.handoff(Number((await c.state()).meta.active_player));
+      const st = await c.state();
+      const ctl = (st.mission_manager?.objective_control_state ?? {}) as Dict;
+      c.check(Number(ctl.obj_nml_1) === 1 && Number(ctl.obj_center) === 1 && Number(ctl.obj_home_1) === 1, `the game state: Player 1 controls obj_nml_1 / obj_center / obj_home_1 (${JSON.stringify(ctl)})`);
+      const live = await read();
+      c.check(JSON.stringify(live) === JSON.stringify(want), `the board shows the control live: ${JSON.stringify(live)}`);
+      await c.shot('01_controlled_live');
+      // save -> load: the game is kept in this browser; reload the page and resume it from the menu
+      await c.page.goto(c.url);
+      await c.page.waitForSelector('#resume button[data-resume]', { timeout: 30000 });
+      const resume = c.page.locator('#resume button[data-resume]', { hasText: /twin_objective_labels_survive_load/ }).first();
+      c.check((await resume.count()) === 1, 'the game is listed under Resume after the reload');
+      await resume.click();
+      await c.page.waitForSelector('circle.objective', { timeout: 30000 });
+      await c.handoff(Number((await c.state()).meta.active_player));
+      const after = await read();
+      c.check(JSON.stringify(after) === JSON.stringify(want), `the board shows the same control after the reload: ${JSON.stringify(after)}`);
+      await c.shot('02_controlled_after_reload');
+    },
+  },
 ];
 
 const only = arg('only', '');
@@ -436,6 +488,7 @@ try {
       let n = 0;
       const c: Ctx = {
         page,
+        url: server.url,
         shot: async (label) => {
           const f = join(dir, `${String(++n).padStart(2, '0')}-${label}.png`);
           await page.screenshot({ path: f });

@@ -12,7 +12,7 @@ import { ScenarioRun } from '@w40k/engine/testing/scenarios';
 import type { Scenario } from '@w40k/engine/testing/scenarios';
 import { Tx } from '@w40k/engine/core';
 import { createActiveMission, missionById, setupTacticalDeck, withSmm, playerSecondaryState } from '@w40k/engine/missions/secondary';
-import { countUnitsWhollyInNml, deploymentZonePolygonPx } from '@w40k/engine/missions';
+import { checkAllObjectives, countUnitsWhollyInNml, deploymentZonePolygonPx } from '@w40k/engine/missions';
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
 
 type Dict = { [k: string]: any };
@@ -270,7 +270,49 @@ const formationsHeight: Twin = {
   derive: () => ({ writes: [], check: '' }),
 };
 
-const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry, handoff, discardHeight, formationsHeight];
+const controlsWheel: Twin = {
+  id: 'twin_controls_menu_mouse_wheel',
+  godot: 'controls_menu_mouse_wheel',
+  setupStep: null,
+  fixture: 'audit_baseline_postdeploy',
+  phase: null,
+  description: "Twin of controls_menu_mouse_wheel in the web game app: Settings > Controls documents mouse-wheel zoom (a 'Zoom In / Out' row with 'Mouse Wheel' in its Mouse section).",
+  derive: () => ({ writes: [], check: '' }),
+};
+
+/**
+ * objective_labels_survive_load steps 4-6: the Custodian Guard parked in area-large-2 (obj_nml_1's host area), the
+ * Telemon in area-trapezoid-43 (obj_center's), then MissionManager.check_all_objectives(); steps 8-10 must hold.
+ */
+const objectiveLabels: Twin = {
+  id: 'twin_objective_labels_survive_load',
+  godot: 'objective_labels_survive_load',
+  setupStep: 4,
+  fixture: 'audit_baseline_postdeploy',
+  phase: null,
+  compareCheck: false,
+  description: "Twin of objective_labels_survive_load in the web game app: with Player 1's models standing on obj_nml_1, obj_center and obj_home_1, the board shows those objectives as Player 1's (obj_home_2 uncontrolled) — and still does after the page is reloaded and the game resumed from the menu (Godot's bug: labels reset to 'Uncontrolled' after a load).",
+  derive(run) {
+    const st = run.state as Dict;
+    const writes: Write[] = [];
+    ((st.units.U_CUSTODIAN_GUARD_B.models ?? []) as Dict[]).forEach((m, i) => {
+      m.position = { x: 200 + i * 45, y: 750 };
+      writes.push({ path: `units.U_CUSTODIAN_GUARD_B.models.${i}.position`, value: m.position });
+    });
+    st.units.U_TELEMON_HEAVY_DREADNOUGHT_I.models[0].position = { x: 880, y: 1330 };
+    writes.push({ path: 'units.U_TELEMON_HEAVY_DREADNOUGHT_I.models.0.position', value: { x: 880, y: 1330 } });
+    const r = checkAllObjectives(st, run.ctx as never);
+    for (const ch of r.changes as Array<{ op: string; path: string; value?: unknown }>) {
+      if (ch.op !== 'set') throw new Error(`objective_labels: unexpected ${ch.op} ${ch.path}`);
+      writes.push({ path: ch.path, value: ch.value });
+    }
+    const want = { obj_nml_1: 1, obj_center: 1, obj_home_1: 1 } as Dict;
+    for (const [id, v] of Object.entries(want)) if (r.control[id] !== v) throw new Error(`objective_labels: Godot steps 8-10 expect ${id} = ${v}, the port gives ${r.control[id]}`);
+    return { writes, check: JSON.stringify(r.control) };
+  },
+};
+
+const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry, handoff, discardHeight, formationsHeight, controlsWheel, objectiveLabels];
 
 mkdirSync(OUT, { recursive: true });
 for (const t of TWINS) {
