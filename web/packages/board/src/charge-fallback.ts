@@ -221,6 +221,20 @@ export function aiChargeMoveActions(
   return [apply, { type: "COMPLETE_UNIT_CHARGE", actor_unit_id: unitId }];
 }
 
+/** The 0-2 crossing points of two circles. */
+function circleCross(ax: number, ay: number, ar: number, bx: number, by: number, br: number): Array<{ x: number; y: number }> {
+  const d = Math.hypot(bx - ax, by - ay);
+  if (d < 1e-6 || d > ar + br || d < Math.abs(ar - br)) return [];
+  const a = (ar * ar - br * br + d * d) / (2 * d);
+  const h = Math.sqrt(Math.max(0, ar * ar - a * a));
+  const mx = ax + (a * (bx - ax)) / d;
+  const my = ay + (a * (by - ay)) / d;
+  return [
+    { x: mx + (h * (by - ay)) / d, y: my - (h * (bx - ax)) / d },
+    { x: mx - (h * (by - ay)) / d, y: my + (h * (bx - ax)) / d },
+  ];
+}
+
 /**
  * A compact charge formation (web, no Godot counterpart; G5's last resort): models nearest a target first, each to the
  * free spot nearest a charge target that it can reach in the roll — base to base with a target model, else 0.3"
@@ -253,13 +267,17 @@ export function compactChargeMoveActions(
   const tgt: Disc[] = [];
   const others: Disc[] = [];
   const hostile: Disc[] = [];
+  const hostileModels: Dict[] = [];
   for (const [uid, u] of Object.entries(units) as Array<[string, Dict]>) {
     if (group.includes(uid)) continue;
     for (const m of (u.models ?? []) as Dict[]) {
       if (!live(m)) continue;
       others.push(disc(m));
       if (targets.includes(uid)) tgt.push(disc(m));
-      else if (Number(u.owner ?? 0) !== owner) hostile.push(disc(m));
+      else if (Number(u.owner ?? 0) !== owner) {
+        hostile.push(disc(m));
+        hostileModels.push(m);
+      }
     }
   }
   if (tgt.length === 0) return null;
@@ -302,7 +320,16 @@ export function compactChargeMoveActions(
           placed.some((o) => edge(c, o) < 0.5)
         )
           return;
-        if (hostile.some((h) => edge(c, h) < 2 * PX + 1)) return;
+        // never within Engagement Range (2") of a non-target enemy: the discs decide clear cases, the true shapes the
+        // band where a legal spot can be a sliver between a target's ER and a non-target's (G5, phone t7)
+        for (let hi = 0; hi < hostile.length; hi++) {
+          const e = edge(c, hostile[hi]!);
+          if (e < 2 * PX - 3) return;
+          if (e <= 2 * PX + 3) {
+            const hm = hostileModels[hi]!;
+            if (modelDistance(inchAt(m, x, y), inchAt(hm, Number(hm.position.x), Number(hm.position.y))) <= 2.0 + 0.003) return;
+          }
+        }
         if (toTarget(c) >= start + 2 * PX) return;
         const tt = trueToTarget(m, x, y);
         if (tt >= start || tt >= bestScore) return;
@@ -331,6 +358,14 @@ export function compactChargeMoveActions(
               t.x + Math.cos((k / 96) * Math.PI * 2) * (t.r + d.r + gap),
               t.y + Math.sin((k / 96) * Math.PI * 2) * (t.r + d.r + gap),
             );
+      // the slivers: just inside a target model's ER where it meets just outside a non-target's (circle intersections)
+      for (const t of tgt)
+        for (const h of hostile) {
+          if (Math.hypot(t.x - h.x, t.y - h.y) > t.r + h.r + 2 * d.r + 4 * PX + 2) continue;
+          for (const ein of [1.97, 1.985])
+            for (const oin of [2.006, 2.012])
+              for (const q of circleCross(t.x, t.y, t.r + d.r + ein * PX, h.x, h.y, h.r + d.r + oin * PX)) consider(q.x, q.y);
+        }
       for (const p of placed)
         for (let k = 0; k < 24; k++)
           consider(
