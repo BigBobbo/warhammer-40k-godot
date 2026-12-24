@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
-import { readFixtureInfo } from './support/scenarios/harness.ts';
+import { readFixtureInfo, ScenarioRun } from './support/scenarios/harness.ts';
 import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
 import { runConverted } from './support/scenarios/run.ts';
 
@@ -163,3 +163,54 @@ for (const id of ['cus11e_ab_mobile_hunter', 'ork11e_deferred_window_panel_refre
     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
   });
 }
+
+// Block 7 (Z5's Orks rows): Main._on_stratagem_panel_use_requested called by a script, ShootingController's
+// Shoot All Remaining (plan, confirmation, the 0.3 s SHOOT queue that waits on windows and follow-ups), and a
+// StratagemDialog Use button a script renamed.
+test('block 7 mappings', () => {
+  assert.equal(cls('ork11e_grab_it_last_shooter', 44).map, 's_panel_use_direct');
+  const id = 'ork11e_auto_shoot_grab_it';
+  assert.deepEqual([6, 20, 21].map((i) => cls(id, i).args), [{ read: 'plan_size' }, { read: 'in_progress' }, { read: 'queue_size' }]);
+  assert.equal(cls(id, 7).map, 'shoot_all_remaining');
+  assert.equal(cls(id, 9).map, 'shoot_all_confirm_name');
+  assert.equal(cls(id, 11).map, 'shoot_all_ok');
+  assert.deepEqual(cls(id, 15).args, { sid: 'faction_ork_wreckas_grab_it', alias: 'UseGrabItFirst' });
+  assert.equal(cls(id, 17).map, 'use_window_offer');
+});
+
+test('ork11e_auto_shoot_grab_it: plays with no cut (the queue waits through the GRAB IT move, then resumes)', () => {
+  const id = 'ork11e_auto_shoot_grab_it';
+  const sc = scenario(id);
+  const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+  assert.equal(c.status, 'converted');
+  const r = runConverted(c);
+  assert.equal(r.outcome, 'pass', `${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
+  assert.equal(r.runtimeCut, undefined, `run-time cut ${JSON.stringify(r.runtimeCut)}`);
+});
+
+test('Shoot All: the OK button is not found until a script names the shown confirmation', () => {
+  const id = 'ork11e_auto_shoot_grab_it';
+  const sc = scenario(id);
+  const steps = sc.steps.filter((_, i) => i !== 9); // no naming script
+  const c = convertScenario({ ...sc, steps }, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+  const r = runConverted(c);
+  assert.equal(r.outcome, 'fail');
+  assert.match(String(r.error ?? ''), /ShootAllOk/);
+});
+
+test('Unstoppable Destroyer ConsolidateDialog: mode picker reads, Objective pick, Confirm sends chosen_mode / chosen_objective', () => {
+  const id = 'cus11e_enh_unstoppable_destroyer';
+  assert.deepEqual([27, 28, 29, 33, 34].map((i) => cls(id, i).args?.read), ['mode_label_begins', 'mode_items', 'context_mode', 'context_mode', 'base_cap']);
+  assert.deepEqual(cls(id, 31).args, { index: 2 });
+  const sc = scenario(id);
+  const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+  assert.equal(c.status, 'converted');
+  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] }, null);
+  const logger = run.ctx.logger as unknown as { info: (m: unknown) => void };
+  const info = logger.info.bind(logger);
+  const lines: string[] = [];
+  logger.info = (m: unknown) => { lines.push(String(typeof m === 'function' ? (m as () => string)() : m)); info(m); };
+  for (const st of c.steps) assert.equal(run.step(st).status, 'pass', `step ${String(st._i)} ${st.act}`);
+  // Objective mode's chosen_objective rode the CONSOLIDATE (FightPhase logs the marker it consolidates toward).
+  assert.ok(lines.some((l) => /U_BLADE_CHAMPION_A consolidates toward \S+/.test(l)), 'CONSOLIDATE carried the chosen objective');
+});

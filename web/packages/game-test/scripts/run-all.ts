@@ -271,7 +271,12 @@ function decisionCut(r: Row): Row {
     const step = ((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ keycode?: string }> }).steps ?? [])[Number(r.cut.trim().split(' ')[0])];
     if (step?.keycode === 'W') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (W pans Godot\'s camera; the web board has none)', owner: '-' };
   }
-  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason}`)) return r;
+  // The cut step's own script counts too when nothing was played before it (Z5): with InputDeviceManager's KBM members
+  // bound, a pad-glyph scenario's first script now cuts on its OTHER Godot reach (e.g. Main._get_phase_button_text), so
+  // its reason no longer names the device manager. A pass row (an engine prefix played) keeps its pass, as before.
+  const cutAt = r.outcome === 'pass' ? null : /^(\d+) /.exec(r.cut.trim());
+  const cutScript = cutAt === null ? '' : String((((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ script?: string }> }).steps ?? [])[Number(cutAt[1])] ?? {}).script ?? '');
+  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason} ${cutScript}`)) return r;
   return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: gamepad (pad input dropped from the port by the user\'s decision)', owner: '-' };
 }
 

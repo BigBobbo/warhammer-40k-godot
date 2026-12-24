@@ -173,6 +173,12 @@ export function windowDialogClick(node: string): string | null {
     if (node === `${AGO}PickPanel/PickVBox/PickButtons/ConfirmRemovalButton`) return 'saves_confirm_removal';
   }
   if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
+  // A card button a script renamed (harness.ts windowUseRename keeps the alias; an unknown name finds no node) (Z5).
+  if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/[^/]+$/.test(node)) return 'use_window_offer';
+  // ShootingController "Shoot All Remaining" (harness.ts shootAll*): the panel button, and the confirmation's OK once a
+  // script has named it (SHOOT_ALL_CONFIRM_NAME) (Z5).
+  if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/ShootAllRemainingButton') return 'shoot_all_remaining';
+  if (node === '/root/ShootAllConfirm/ShootAllButtons/ShootAllOk') return 'shoot_all_ok';
   if (/^\/root\/Stratagem(Target|Choice)Dialog\/Content\/(Pick|Choice)_[^/]+$/.test(node)) return 'pick_window_secondary';
   // The S (Stratagem) panel (Y5; harness.ts sPanel*): StratagemPanelButton (Main._toggle_stratagem_panel), a row's Use
   // (Main._on_stratagem_panel_use_requested: the prompt chain, then StratagemManager.use_stratagem) and the
@@ -389,6 +395,22 @@ const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[
 const PHASE_ACTION_LABELS: ReadonlySet<string> = new Set(['End Deployment', 'End Redeployment', 'End Scout Moves', 'End Command Phase', 'End Movement Phase', 'End Shooting Phase', 'End Charge Phase', 'Finish Pile Ins', 'Finish Consolidations', 'Pass (Unable to Fight)', 'End Fight Phase', 'End Turn']);
 
 /**
+ * (Z5) Main._on_stratagem_panel_use_requested(sid) called directly (the S panel's Use path, without the click), then the
+ * script reads whether a StratagemTargetDialog opened and the CP spent: harness.ts sPanelUseDirect.
+ */
+/** (Z5) Names the shown "Shoot All Remaining" ConfirmationDialog's OK button so a step can click it. */
+const SHOOT_ALL_CONFIRM_NAME = 'for c in tree.root.get_children():\n\tif c is ConfirmationDialog and c.title == "Shoot All Remaining" and c.visible:\n\t\tc.name = "ShootAllConfirm"\n\t\tc.get_ok_button().get_parent().name = "ShootAllButtons"\n\t\tc.get_ok_button().name = "ShootAllOk"\n\t\treturn true\nreturn false';
+/** (Z5) Renames the StratagemDialog Use button of the pending window's ctx.unit_id; returns that uid or "". */
+const WINDOW_USE_RENAME = /^var w = PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window\(\)\nvar uid = str\(w\.get\("ctx", \{\}\)\.get\("unit_id", ""\)\)\nvar d = tree\.root\.get_node\("StratagemDialog"\)\nvar b = d\.get_node_or_null\("Content\/StratScroll\/StratList\/Card_([\w-]+)\/Buttons\/Use_\1_" \+ uid\)\nif b == null:\n\treturn ""\nb\.name = "(\w+)"\nreturn uid$/;
+/** (Z5) ShootingController's Shoot All Remaining reads (harness.ts autoShootRead). */
+const AUTO_SHOOT_READS: { [src: string]: string } = {
+  'var sc = tree.root.get_node("Main").shooting_controller\nsc._refresh_unit_list(false)\nreturn sc._build_auto_shoot_plan().size()': 'plan_size',
+  'main.shooting_controller._auto_shoot_in_progress': 'in_progress',
+  'main.shooting_controller._auto_shoot_queue.size()': 'queue_size',
+};
+const S_PANEL_USE_DIRECT = /^var cp = int\(GameState\.state\["players"\]\["([12])"\]\["cp"\]\)\nSceneRefs\.main\(\)\._on_stratagem_panel_use_requested\("([\w-]+)"\)\nreturn "%s\/%d" % \[str\(tree\.root\.get_node_or_null\("StratagemTargetDialog"\) == null\), int\(GameState\.state\["players"\]\["\1"\]\["cp"\]\) - cp\]$/;
+
+/**
  * (Z5) Main._on_disconnect_continue_single_player(N) (Main.gd:12632): the departed seat goes to the AI, the other stays
  * human; then the script reads AIPlayer.enabled / is_ai_player back.
  */
@@ -447,6 +469,24 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
   // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
   // drag_board / click coordinates are board px, so later steps do not depend on it.
   if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
+  {
+    // (Z5) ConsolidateDialog's Unstoppable Destroyer mode picker and FightController's consolidation reads (harness.ts consolidateDialogRead / consolidateModePick).
+    const t = src.trim();
+    const lbl = /^tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModePickerLabel"\)\.text\.begins_with\("([^"\\]*)"\)$/.exec(t);
+    if (lbl) return { what: 'ConsolidateDialog ModePickerLabel', map: 'consolidate_dialog_read', args: { read: 'mode_label_begins', text: lbl[1] } };
+    if (/^var ob = tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModeOption"\)\nvar out = \[\]\nfor i in range\(ob\.item_count\):\n\tout\.append\(ob\.get_item_text\(i\)\)\n(?:print\([^\n]*\)\n)?return " \| "\.join\(out\)$/.test(t)) return { what: 'ConsolidateDialog ModeOption items', map: 'consolidate_dialog_read', args: { read: 'mode_items' } };
+    if (t === 'str(tree.current_scene.get_node("FightController").consolidate_context_11e.get("mode", ""))') return { what: 'FightController.consolidate_context_11e.mode', map: 'consolidate_dialog_read', args: { read: 'context_mode' } };
+    if (t === 'tree.current_scene.get_node("FightController")._fight_move_base_cap()') return { what: 'FightController._fight_move_base_cap()', map: 'consolidate_dialog_read', args: { read: 'base_cap' } };
+    const pick = /^var ob = tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModeOption"\)\nob\.select\((\d+)\)\nob\.item_selected\.emit\(\1\)\nreturn ob\.get_item_text\(ob\.selected\)$/.exec(t);
+    if (pick) return { what: `ConsolidateDialog ModeOption pick ${pick[1]}`, map: 'consolidate_mode_pick', args: { index: Number(pick[1]) } };
+  }
+  if (src === SHOOT_ALL_CONFIRM_NAME) return { what: 'name the Shoot All Remaining ConfirmationDialog OK button', map: 'shoot_all_confirm_name' };
+  const wur = WINDOW_USE_RENAME.exec(src);
+  if (wur) return { what: `rename StratagemDialog Use_${wur[1]}_<window unit> to ${wur[2]}`, map: 'window_use_rename', args: { sid: wur[1], alias: wur[2] } };
+  const asr = AUTO_SHOOT_READS[src.trim()];
+  if (asr !== undefined) return { what: `ShootingController Shoot All Remaining read (${asr})`, map: 'auto_shoot_read', args: { read: asr } };
+  const spd = S_PANEL_USE_DIRECT.exec(src);
+  if (spd) return { what: `Main._on_stratagem_panel_use_requested("${spd[2]}")`, map: 's_panel_use_direct', args: { cp_player: Number(spd[1]), sid: spd[2] } };
   const tk = AI_TAKEOVER.exec(src);
   if (tk && tk[2] === tk[1] && Number(tk[3]) === 3 - Number(tk[1])) return { what: `AI takes over player ${tk[1]} (disconnect, continue single-player)`, map: 'ai_takeover', args: { player: Number(tk[1]), returns: true } };
   const ec = END_CONSOLIDATION_IF.exec(src);

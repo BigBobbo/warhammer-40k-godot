@@ -20,6 +20,9 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { deliciousSquigsPreview, deliciousSquigsTargets } from '@w40k/engine/codex';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { movementPendingWindowDecider } from '@w40k/engine/phases/movement';
+import { shootingPendingWindowDecider } from '@w40k/engine/phases/shooting';
+import { Phase } from '@w40k/engine/state';
 import { canUseStratagem, getStratagem, isFactionStratagem, resolveCoreId, stratagemEnemyTargets, windowUnitDisplayName } from '@w40k/engine/stratagems';
 import type { Dict, State } from './model.ts';
 import type { DecisionRequest, PromptOption } from './prompt.ts';
@@ -150,7 +153,10 @@ const cloneish = (s: State): State => JSON.parse(JSON.stringify(s)) as State;
  */
 export function stratagemPanelRoute(ctx: EngineContext, state: State, player: number, stratagemId: string): StratagemPanelRoute {
   // A stratagem window / its follow-up owns the phase: the panel must not slip a use past the window's gate.
-  const decider = getPendingStratagemWindowDecider(state);
+  // get_pending_stratagem_window_decider is the PHASE's (Godot's virtual): Movement adds the reactive move / assault
+  // disembark follow-up, Shooting the reactive / surge follow-up (F14: GRAB IT / GOADED / READIED BRAWLERS / SCARPER!).
+  const phase = Number(state.meta?.phase);
+  const decider = phase === Phase.MOVEMENT ? movementPendingWindowDecider(ctx, state) : phase === Phase.SHOOTING ? shootingPendingWindowDecider(ctx, state) : getPendingStratagemWindowDecider(state);
   if (decider > 0) {
     // Main logs which ("a stratagem window" / "a stratagem follow-up move"); the toast names the decider.
     const what = hasPendingStratagemWindow(state) ? 'a stratagem window' : 'a stratagem follow-up move';
