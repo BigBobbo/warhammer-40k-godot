@@ -784,8 +784,10 @@ async function gameHalf(): Promise<void> {
         if (next) {
           const uid = next.split(':')[1];
           // select the unit, then its panel's Normal Move (BEGIN_NORMAL_MOVE: the unit_selected_to_move window, e.g. CALISTUS,
-          // opens before the drag — Godot's drag UI sends it on selection); then drag (a move in progress: no BEGIN in the trial)
-          if (!begun.has(next) && s.active === 1) {
+          // opens before the drag — Godot's drag UI sends it on selection); then drag (a move in progress: no BEGIN in the trial).
+          // Both seats: a P2 Ork drag without it opened the seat's own window (Intimidating Motivation...) mid-drag and the
+          // ghost was refused ("Waiting for Player 2 to decide on a stratagem"), 12x in an online run.
+          if (!begun.has(next)) {
             begun.add(next);
             const inProgress = await page.evaluate((u: string) => !!(window as any).__game.play.mounted.ui.session.state.units[u]?.flags?.movement_active, uid);
             if (!inProgress) {
