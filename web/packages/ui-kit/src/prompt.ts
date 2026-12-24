@@ -787,7 +787,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     body = `${req.options.length > 0 ? optionButtons(req, acts, hl) : ''}<table class="uk-table">${tr}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
   } else body = optionButtons(req, acts, hl);
   if (!theirs && req.options.some((o) => o.board)) {
-    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn" data-uk-submit="board-stay" style="display:none"></button><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
+    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn" data-uk-submit="board-auto" style="display:none"></button><button type="button" class="uk-btn" data-uk-submit="board-reset" style="display:none">Reset Positions</button><button type="button" class="uk-btn" data-uk-submit="board-stay" style="display:none"></button><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
   const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
   // ReactiveDecisionUI: the "Examine Board" toggle above the answer buttons, the standing no-timer hint, and the
@@ -846,6 +846,17 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     // PileInDialog "Skip (No Movement)" / ConsolidateDialog "Confirm (No Models Move)" (PileInDialog.gd:94,
     // ConsolidateDialog.gd:115): the picked unit's move with no model moving, whatever is drafted
     // (FightController._on_pile_in_skipped / _on_consolidate_skipped send movements {}; never SKIP_PILE_IN)
+    // Auto Pile In / Auto Consolidate (PileInDialog.gd:72-81, ConsolidateDialog.gd:94-99) with the host's solver;
+    // Reset Positions (PileInDialog.gd:83-89) once a draft is up.
+    const fight = active !== null && (active.kind === 'pile_in' || active.kind === 'consolidate');
+    const au = p.el.querySelector('[data-uk-submit="board-auto"]') as HTMLElement | null;
+    if (au) {
+      au.style.display = fight && events.autoMove !== undefined ? '' : 'none';
+      au.textContent = active?.kind === 'consolidate' ? 'Auto Consolidate' : 'Auto Pile In';
+      au.title = active?.kind === 'consolidate' ? 'Move every model toward the closest enemy (or objective) automatically (up to 3"). Review the preview, then Confirm.' : 'Move every model toward the closest enemy automatically (up to 3"). Review the preview, then Confirm.';
+    }
+    const rs = p.el.querySelector('[data-uk-submit="board-reset"]') as HTMLElement | null;
+    if (rs) rs.style.display = fight && draft !== null && Object.keys(draft).length > 0 ? '' : 'none';
     const sk = p.el.querySelector('[data-uk-submit="board-stay"]') as HTMLElement | null;
     if (sk) {
       const on = still();
@@ -891,6 +902,37 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
+    if (t.getAttribute('data-uk-submit') === 'board-auto') {
+      if (active === null || events.autoMove === undefined) return;
+      const m = active;
+      let d: BoardDraft | null = null;
+      try {
+        d = events.autoMove(m);
+      } catch (err) {
+        console.warn('[ui-kit prompt] Auto move solver failed:', err);
+      }
+      console.info(`[ui-kit prompt] Auto ${m.kind} for ${m.unitId}: ${d === null ? 'none' : Object.keys(d).length} model(s) moved`);
+      if (d === null || Object.keys(d).length === 0) {
+        // PileInDialog._on_auto_pile_in_pressed: an empty result leaves the draft as it was
+        const st = p.el.querySelector('[data-uk-board-status]');
+        if (st) {
+          st.textContent = `Auto ${m.kind === 'consolidate' ? 'consolidate' : 'pile-in'}: no legal move (models already in base contact or no enemy in reach)`;
+          st.setAttribute('data-uk-valid', '');
+        }
+        return;
+      }
+      draft = { ...d };
+      events.onMoveDraft?.({ ...d });
+      status(m.validate(draft));
+      return;
+    }
+    if (t.getAttribute('data-uk-submit') === 'board-reset') {
+      if (active === null) return;
+      draft = null;
+      events.onMoveDraft?.({});
+      status(null);
+      return;
+    }
     if (t.getAttribute('data-uk-submit') === 'board-stay') {
       if (active !== null && still()) events.onAction?.(active.action({}));
       return;

@@ -68,6 +68,15 @@ export interface UiEvents {
   onHighlight?(unitIds: readonly string[] | null): void;
   /** A 'board' prompt option became active (forms.ts BoardMove): the board enters drag mode for it; null ends it. */
   onBoardMove?(move: import('./forms.ts').BoardMove | null): void;
+  /**
+   * Auto Pile In / Auto Consolidate (PileInDialog.gd:77, ConsolidateDialog.gd:96 -> FightController.auto_pile_in_movements /
+   * auto_consolidate_movements): the host's solver for a pile-in / consolidate move (the AI's, @w40k/ai). Returns the
+   * draft (BoardDraft keys: model index, "<char_unit_id>:<index>" for attached characters); {} or null when no model
+   * moves. Without it the prompt shows no Auto button.
+   */
+  autoMove?(move: import('./forms.ts').BoardMove): import('./forms.ts').BoardDraft | null;
+  /** The prompt made the move's draft itself (Auto, Reset Positions: {}): the board shows it as the drafted move (ghosts). */
+  onMoveDraft?(draft: import('./forms.ts').BoardDraft): void;
   /** The Game Log's note box (GameLogPanel.note_submitted): the trimmed text; the host adds log.ts noteEntry() (and sends it to the peer). */
   onNote?(text: string): void;
   /** "Examine Board" on a reactive window (ReactiveDecisionUI): the window is folded to its "Back to the … decision" bar; the host keeps board clicks blocked (looking is not acting). */

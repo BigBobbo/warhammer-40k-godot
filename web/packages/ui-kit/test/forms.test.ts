@@ -365,6 +365,61 @@ test("PileInDialog 'Skip (No Movement)' / ConsolidateDialog 'Confirm (No Models 
 });
 
 
+test('PileInDialog / ConsolidateDialog: Auto Pile In / Auto Consolidate load the host solver\'s draft for review, Reset Positions clears it (tutorial gap 1)', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const cases = [
+    { kind: 'PILE_IN', dialog: 'PileInDialog', label: 'Auto Pile In', none: 'Auto pile-in: no legal move (models already in base contact or no enemy in reach)' },
+    { kind: 'CONSOLIDATE', dialog: 'ConsolidateDialog', label: 'Auto Consolidate', none: 'Auto consolidate: no legal move (models already in base contact or no enemy in reach)' },
+  ];
+  for (const c of cases) {
+    const i = source.steps.findIndex((st, k) => st.action?.type === c.kind && caps.has(k - 1) && Object.keys((st.action?.movements ?? {}) as object).length > 0);
+    assert.ok(i > 0, `a recorded ${c.kind} with models moved`);
+    const a = source.steps[i].action as Action & { movements: { [k: string]: { x: number; y: number } } };
+    const s = caps.get(i - 1)!;
+    const req = pendingRequests(ctx, s).find((r) => r.dialog === c.dialog)!;
+    const only = { ...req, options: req.options.filter((o) => o.board && o.action.unit_id === a.unit_id).slice(0, 1) };
+    // Without a solver: no Auto button (Godot's dialog always has one; the host decides here).
+    const p0 = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, {}, only);
+    assert.equal((p0.el.querySelector('[data-uk-submit="board-auto"]') as unknown as HTMLElement).style.display, 'none');
+    p0.destroy();
+    // The host's solver (here: the movements Godot recorded for this move) answers the Auto button.
+    const asked: string[] = [];
+    const shown: object[] = [];
+    const sent: Action[] = [];
+    let result: { [k: string]: { x: number; y: number } } | null = {};
+    const p = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, { onAction: (x) => sent.push(x), autoMove: (m) => (asked.push(`${m.kind}:${m.unitId}`), result), onMoveDraft: (d) => shown.push(d) }, only);
+    const auto = p.el.querySelector('[data-uk-submit="board-auto"]') as unknown as HTMLElement;
+    const reset = p.el.querySelector('[data-uk-submit="board-reset"]') as unknown as HTMLElement;
+    const confirm = p.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement;
+    assert.equal(auto.style.display, '');
+    assert.equal(auto.textContent, c.label);
+    assert.equal(reset.style.display, 'none', 'nothing to reset before a draft');
+    // No legal move: Godot's status line; the draft and the board are untouched.
+    auto.click();
+    assert.deepEqual(asked, [`${c.kind === 'PILE_IN' ? 'pile_in' : 'consolidate'}:${a.unit_id}`]);
+    assert.equal(p.el.querySelector('[data-uk-board-status]')?.textContent, c.none);
+    assert.equal(shown.length, 0);
+    // A solved move: the board shows it (onMoveDraft), the engine judges it, Reset appears, Confirm sends it.
+    result = a.movements;
+    auto.click();
+    assert.deepEqual(shown, [a.movements]);
+    assert.equal(p.el.querySelector('[data-uk-board-status]')?.getAttribute('data-uk-valid'), 'true');
+    assert.equal(reset.style.display, '');
+    // Reset Positions: the board's draft cleared ({}), Confirm back to the no-move answer.
+    reset.click();
+    assert.deepEqual(shown[shown.length - 1], {});
+    assert.equal(reset.style.display, 'none');
+    auto.click();
+    assert.ok(!confirm.hasAttribute('disabled'));
+    confirm.click();
+    assert.equal(sent.length, 1);
+    assert.deepEqual([sent[0].type, sent[0].unit_id, sent[0].movements], [c.kind, a.unit_id, a.movements]);
+    ok(ctx, cloneValue(s) as State, sent[0]);
+    p.destroy();
+  }
+});
+
 test('board moves: an Objective Consolidation option carries its objective into the move', () => {
   const caps = new Map<number, State>();
   replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
