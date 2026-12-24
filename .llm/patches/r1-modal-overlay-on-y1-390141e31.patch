@@ -1,0 +1,76 @@
+From b11ad47936bfa28a85ce5e29d35c70f9b35ffeec Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 03:40:57 +0000
+Subject: [PATCH] game app: dialogs are modal: the hot-seat cover and every
+ dialog take the taps around them (phone tap check)
+
+The overlay's .dialog shaded the screen with a box-shadow only, so taps and
+clicks went through to #board-host / #topbar (on an iPhone 13 the corners,
+the board centre and the top bar reacted under the 'Pass the device' cover).
+#overlay[data-open=1]:has(> .dialog) is now a fixed full-screen layer.
+run.ts phone hot-seat: elementFromPoint at 7 points lands on the cover
+(failed before the rule: top-left TOPBAR, bottom-left BOARD, ...).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5QEaAYecFcNmQhUGRj
+---
+ .llm/changelog-fragments/r1-modal-overlay.json |  7 +++++++
+ web/apps/game/e2e/run.ts                       | 13 +++++++++++++
+ web/apps/game/src/style.css                    |  3 +++
+ 3 files changed, 23 insertions(+)
+ create mode 100644 .llm/changelog-fragments/r1-modal-overlay.json
+
+diff --git a/.llm/changelog-fragments/r1-modal-overlay.json b/.llm/changelog-fragments/r1-modal-overlay.json
+new file mode 100644
+index 000000000..0471297e1
+--- /dev/null
++++ b/.llm/changelog-fragments/r1-modal-overlay.json
+@@ -0,0 +1,7 @@
++{
++  "summary": "Game app: the hot-seat 'Pass the device' cover and the dialogs now block taps on the board behind them",
++  "changes": [
++    "Hot-seat: the 'Pass the device' cover now takes every tap, so the board and top bar underneath can't be touched before the next player takes over (it only dimmed them before; on a phone the corners and the top bar still reacted).",
++    "The other dialogs (disconnect, surrender, roll-off, game over) are modal the same way."
++  ]
++}
+diff --git a/web/apps/game/e2e/run.ts b/web/apps/game/e2e/run.ts
+index 6a00017ee..343bf75b0 100644
+--- a/web/apps/game/e2e/run.ts
++++ b/web/apps/game/e2e/run.ts
+@@ -597,6 +597,19 @@ try {
+     const label = covered ? String(await btn.textContent()) : '';
+     await shot(q, 'phone-hotseat-handoff');
+     check(covered && onScreen && (await q.locator('#handoff').isVisible()), `phone hot-seat: the board is covered for the other player, its button on screen ("${label}", ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}x${Math.round(box.height)}` : 'no box'} in ${vp?.width}x${vp?.height})`);
++    // the cover takes every tap: the screen's corners and centre, the board's centre and the top bar land on it (the shade
++    // alone is a box-shadow, which taps go through)
++    const taps = covered ? await q.evaluate(() => {
++      const w = window.innerWidth;
++      const h = window.innerHeight;
++      const bh = document.getElementById('board-host')!.getBoundingClientRect();
++      const pts: Array<[string, number, number]> = [['top-left', 8, 8], ['top-right', w - 8, 8], ['bottom-left', 8, h - 8], ['bottom-right', w - 8, h - 8], ['centre', w / 2, h / 2], ['board', bh.left + bh.width / 2, bh.top + bh.height / 2], ['topbar', 40, 20]];
++      return pts.map(([at, x, y]) => {
++        const el = document.elementFromPoint(x, y);
++        return { at, on: el === null ? 'none' : el.closest('#overlay') ? 'cover' : el.closest('#board-host') ? 'BOARD' : el.closest('#topbar') ? 'TOPBAR' : 'other' };
++      });
++    }) : [];
++    check(covered && taps.every((t) => t.on === 'cover'), `phone hot-seat: every tap lands on the cover, none on the board or top bar (${taps.map((t) => `${t.at} ${t.on}`).join(', ')})`);
+     if (covered) {
+       const before = await strip(q, 'seat');
+       await btn.tap();
+diff --git a/web/apps/game/src/style.css b/web/apps/game/src/style.css
+index 5036036bd..51e0610a6 100644
+--- a/web/apps/game/src/style.css
++++ b/web/apps/game/src/style.css
+@@ -39,6 +39,9 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
+ #net-strip { font: 12px monospace; color: var(--muted); padding: 0 0.6em; }
+ #overlay[data-open="1"] .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 50; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
+ #overlay .dialog.cover { box-shadow: 0 0 0 100vmax rgba(10, 10, 12, 0.97); text-align: center; }
++/* a dialog is modal (Godot's exclusive AcceptDialog): the overlay takes every tap / click around it, so the
++   board and top bar under the shade (the hot-seat cover hides the other seat's board) cannot be touched */
++#overlay[data-open="1"]:has(> .dialog) { position: fixed; inset: 0; z-index: 49; }
+ #overlay .dialog h2 { margin-top: 0; }
+ #overlay .dialog h2.warn { color: orange; }
+ #overlay .dialog button { margin: 0.25em 0.2em; }
+-- 
+2.43.0
+
