@@ -367,7 +367,7 @@ export class BoardUI {
   #fxSnap: FxSnapshot | null = null;
   #fxTimer: ReturnType<typeof setTimeout> | null = null;
   // board parity #5 (shooting-aids.ts): the activation's chip letters and the shooting line's transient effect
-  #chipLetters = new TargetChipLetters();
+  #targetChipBadges = new TargetChipLetters();
   /** board parity #7: the charge arrows on show (ChargeArrowVisual: held 4 s, faded over 1 s) and what drew them. */
   #chargeFx: ChargeArrowEffect | null = null;
   #chargeKey = '';
@@ -5203,7 +5203,7 @@ export class BoardUI {
     }
     // board parity #5: range circles / distance labels / target chips under the tokens, the hover LoS line and the
     // shooting line (_on_shooting_begun, a 4.4 s effect) above them
-    const aids = shootingAids(this.session.ctx, this.state, { seat: this.session.seat || 0, hover: this.#hoverUnit, letters: this.#chipLetters });
+    const aids = shootingAids(this.session.ctx, this.state, { seat: this.session.seat || 0, hover: this.#hoverUnit, letters: this.#targetChipBadges });
     const under = shootingAidsUnderSvg(aids);
     if (under) {
       const uh = document.createElementNS(SVGNS, 'g');
