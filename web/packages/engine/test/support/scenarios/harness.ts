@@ -431,7 +431,7 @@ export class ScenarioRun {
   };
   /** Record one dispatch's Game Log lines (GameEventLog._on_action_taken + add_player_entry). */
   logDispatch(r: DispatchResult): void {
-    this.gameEventLog.push(...godotLogLines(this.state as Dict, r as never));
+    this.gameEventLog.push(...godotLogLines(this.state as Dict, r as never, { unitHasDeepStrike: (u) => unitHasDeepStrike(this.ctx, this.state, u) }));
   }
   /** The Game Log lines of a run with no action (phase entry, end of frame, a transition). */
   logEvents(events: readonly unknown[]): void {

@@ -17,9 +17,30 @@ test('GameEventLog._format_action: filtered, AI description, _log_text first whe
   assert.equal(formatGodotLogAction(state, { type: 'END_MOVEMENT', player: 1, _ai_description: 'ignored' }), 'P1: Ended Movement Phase');
   assert.equal(formatGodotLogAction(state, { type: 'DECLARE_CHARGE', player: 1 }), '');
   assert.equal(formatGodotLogAction(state, { type: 'CONSOLIDATE', player: 1, unit_id: 'U_A', chosen_objective: 'obj_nml_1' }), 'P1: Deff Dread consolidated toward NML 1');
-  // A line Godot builds from what the harness does not model is left out (null), never guessed.
+  // A line Godot builds from what the harness does not model is left out (null), never guessed: a reinforcement with no
+  // placement type and no reserve_type needs GameState.unit_has_deep_strike (the env's), else no line.
   assert.equal(formatGodotLogAction(state, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_A' }), null);
   assert.equal(formatGodotLogAction(state, { type: 'SOMETHING_ELSE', player: 2, _log_text: 'hello' }), 'P2: hello');
+});
+
+test('GameEventLog._format_action: reinforcements name the rule used and the whole Attached unit (:301-325)', () => {
+  const st = {
+    units: {
+      U_GUARD: { meta: { name: 'Custodian Guard' }, reserve_type: 'deep_strike', attachment_data: { attached_characters: ['U_BC'] }, models: [{ alive: true }, { alive: true }, { alive: false }] },
+      U_BC: { meta: { name: 'Blade Champion' }, models: [{ alive: true }] },
+      U_JET: { meta: { name: 'Dakkajet' }, models: [{ alive: true }] },
+    },
+  };
+  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_GUARD' }), 'P1: Custodian Guard + Blade Champion arrived from Reserves (Deep Strike) (3 models)');
+  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_GUARD', placement_type: 'strategic_reserves' }), 'P1: Custodian Guard + Blade Champion arrived from Reserves (Strategic Reserves) (3 models)');
+  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_JET' }), null);
+  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_JET' }, { unitHasDeepStrike: () => false }), 'P1: Dakkajet arrived from Reserves (Strategic Reserves) (1 model)');
+  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_JET' }, { unitHasDeepStrike: () => true }), 'P1: Dakkajet arrived from Reserves (Deep Strike) (1 model)');
+  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 2, unit_id: 'U_JET', _ai_description: 'Dakkajet arrives from Deep Strike' }), 'P2: Dakkajet arrives from Deep Strike');
+  assert.equal(formatGodotLogAction(st, { type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: 2, unit_id: 'U_GUARD' }), 'P2: Custodian Guard + Blade Champion arrived via Rapid Ingress (3 models)');
+});
+
+test('GameEventLog._format_action: the default line', () => {
   assert.equal(formatGodotLogAction(state, { type: 'SOMETHING_ELSE', player: 2 }), '');
 });
 
