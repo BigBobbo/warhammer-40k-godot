@@ -25,7 +25,7 @@ const DEVICES = (process.env.DEVICES ?? 'desktop,phone').split(',');
 // RI_LOAD=z3-7: the Rapid Ingress dumps load with GODOT DEFECT Z3-7 fixed (the pick kept) instead of the TEST SETUP
 const RI_LOAD = process.env.RI_LOAD ?? '';
 
-interface Case { id: string; dump: string; unit: string; kind: 'deep_strike' | 'rapid_ingress'; ai?: Array<[number, number]> }
+interface Case { id: string; dump: string; unit: string; kind: 'deep_strike' | 'rapid_ingress' | 'backout'; ai?: Array<[number, number]>; file?: string; profile?: string[] }
 const CASES: Case[] = [
   // h2-desktop seq 70: PLACE_REINFORCEMENT Allarus Custodians "arrives from Deep Strike" (P2, R2 Movement)
   { id: 'ds-allarus', dump: 'h2-desktop_gap-g70-threw-seq70', unit: 'U_ALLARUS_CUSTODIANS_A', kind: 'deep_strike', ai: [[1237.0, 510], [1310, 510], [1383.0, 510]] },
@@ -36,9 +36,16 @@ const CASES: Case[] = [
   { id: 'ds-lootas', dump: 'h1-phone_gap-g70-threw-seq108', unit: 'U_LOOTAS_C', kind: 'deep_strike', ai: [0, 1, 2, 3, 4].map((i): [number, number] => [479.2 + 60.39 * i, 2249.8]).concat([0, 1, 2, 3, 4].map((i): [number, number] => [479.2 + 60.39 * i, 2189.4])) },
   // h1-phone seq 73: PLACE_RAPID_INGRESS_REINFORCEMENT Tankbustas (P1, in P2's R2 Movement)
   { id: 'ri-tankbustas', dump: 'h1-phone_gap-g70-rapid-ingress-placement-seq73', unit: 'U_TANKBUSTAS_A', kind: 'rapid_ingress' },
+  // Y1 cf_g01 seq 253 (engine/test/fixtures/y1-ri-deadlock-cf_g01-seq253.json.gz): P2's Warbikers picked for Rapid
+  // Ingress with NO legal set-up anywhere (GODOT DEFECT Y3-5: no exit after USE). Both games keep the pick across the
+  // load (Z3-7 fixed). With Y3-5 fixed the player backs out from the card (Cancel Rapid Ingress, CP refunded); in the
+  // faithful profile there is no such button (Godot's deadlock).
+  { id: 'ri-backout-fixed', dump: '', file: join(web, 'packages/engine/test/fixtures/y1-ri-deadlock-cf_g01-seq253.json.gz'), unit: 'U_WARBIKERS_C', kind: 'backout', profile: ['Y3-5', 'Z3-7'] },
+  { id: 'ri-backout-faithful', dump: '', file: join(web, 'packages/engine/test/fixtures/y1-ri-deadlock-cf_g01-seq253.json.gz'), unit: 'U_WARBIKERS_C', kind: 'backout', profile: ['Z3-7'] },
 ];
 
 const dumpOf = (c: Case): Dict => {
+  if (c.file) return JSON.parse(gunzipSync(readFileSync(c.file)).toString('utf8'));
   const flat = join(DUMPS, `${c.dump}.json.gz`);
   const [run, file] = c.dump.split('_');
   const nested = join(DUMPS, run, `${c.dump.slice(run.length + 1)}.json.gz`);
@@ -49,10 +56,15 @@ const dumpOf = (c: Case): Dict => {
 // ── the server: the game app's production build, with the dumps served as scenario fixtures ──
 const saves: { [id: string]: string } = {};
 const scen: { [id: string]: Dict } = {};
+const ONLY = process.env.CASES?.split(',');
 for (const c of CASES) {
+  if (ONLY && !ONLY.includes(c.id)) continue;
   const d = dumpOf(c);
   const state = d.before.state;
-  if (c.kind === 'rapid_ingress' && RI_LOAD === 'z3-7') {
+  if (c.profile) {
+    state.meta.rules_profile = { fixed: [...c.profile].sort() };
+    say(`${c.id}: rules_profile ${JSON.stringify(state.meta.rules_profile)}`);
+  } else if (c.kind === 'rapid_ingress' && RI_LOAD === 'z3-7') {
     // The game plays GODOT DEFECT Z3-7 fixed (meta.rules_profile, as a new web game stores it): the load keeps the
     // pick, so the player sets the unit up straight away (no TEST SETUP).
     state.meta.rules_profile = { fixed: [...new Set([...((state.meta.rules_profile?.fixed ?? []) as string[]), 'Z3-7'])].sort() };
@@ -162,6 +174,46 @@ async function candidates(page: Page, c: Case, n: number): Promise<Array<[number
   return out.concat(found, found.length ? [] : edge);
 }
 
+/** The Rapid Ingress set-up card's way back out (Y3-5): present and working when fixed, absent when faithful. */
+async function backout(c: Case, dev: string, page: Page, tag: string, s0: Dict, errors: string[]): Promise<void> {
+  const fixed = (c.profile ?? []).includes('Y3-5');
+  const p = String(s0.state.units[c.unit].owner);
+  const cp0 = Number(s0.state.players[p].cp);
+  const card = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="RapidIngressDialog"]');
+  const tab = page.locator('[data-uk-hud-tab="prompt"]:visible');
+  if ((await tab.count()) > 0 && (await tab.first().getAttribute('aria-selected')) !== 'true') await tab.first().click({ force: true });
+  const ci = await info(page);
+  check(ci.prompt?.dialog === 'RapidIngressDialog' && ci.prompt?.theirs === false && /You: P2/.test(String(ci.turn)), `${tag}: after the load P${p}'s screen shows its Rapid Ingress set-up card (${JSON.stringify(ci.prompt?.title)}; ${ci.turn})`);
+  const cancel = card.locator('button:visible', { hasText: /Cancel Rapid Ingress/ });
+  const n = await cancel.count();
+  if (!fixed) {
+    check(n === 0, `${tag}: faithful (Godot): the card has no way back out (${n} Cancel button(s); buttons ${JSON.stringify(ci.prompt?.buttons ?? [])})`);
+    await page.screenshot({ path: join(OUT, `${c.id}-${dev}-1-placed.png`) });
+    copyEvidence(c, dev, ['1-placed']);
+    return;
+  }
+  check(n === 1, `${tag}: the card offers "Cancel Rapid Ingress (keep in reserves, CP refunded)" (${JSON.stringify(ci.prompt?.buttons ?? [])})`);
+  await page.screenshot({ path: join(OUT, `${c.id}-${dev}-1-placed.png`) });
+  if (n === 0) return;
+  const h0 = (await st(page)).history;
+  await cancel.first().click({ timeout: 5000 });
+  say('   clicked Cancel Rapid Ingress');
+  await page.waitForTimeout(600);
+  const sent = (await page.evaluate((h: number) => ((window as any).__game.play.local?.room ?? (window as any).__game.play.hosted?.room).log.slice(h).map((e: any) => e.action?.type), h0)) as string[];
+  const s1 = await st(page);
+  const i1 = await info(page);
+  check(sent[0] === 'DECLINE_RAPID_INGRESS' && Number(s1.state.units[c.unit].status) === 7 && Number(s1.state.players[p].cp) === cp0 + 1, `${tag}: Cancel sends DECLINE_RAPID_INGRESS; ${c.unit} stays in reserves; P${p} CP ${cp0} -> ${s1.state.players[p].cp} (sent ${sent.join(',')})`);
+  check(i1.prompt?.dialog !== 'RapidIngressDialog' && String(s1.state.phase_state?.movement?._rapid_ingress_unit_id ?? '') === '', `${tag}: the set-up card is gone; the game goes on (now ${JSON.stringify(i1.prompt?.title ?? i1.window ?? i1.turn)})`);
+  check(errors.length === 0, `${tag}: no page errors (${errors.slice(0, 2).join(' | ')})`);
+  await page.screenshot({ path: join(OUT, `${c.id}-${dev}-2-confirmed.png`) });
+  copyEvidence(c, dev, ['1-placed', '2-confirmed']);
+}
+function copyEvidence(c: Case, dev: string, keys: string[]): void {
+  if (!EVIDENCE) return;
+  mkdirSync(EVIDENCE, { recursive: true });
+  for (const k of keys) if (existsSync(join(OUT, `${c.id}-${dev}-${k}.png`))) copyFileSync(join(OUT, `${c.id}-${dev}-${k}.png`), join(EVIDENCE, `${c.id}-${dev}-${k}.png`));
+}
+
 async function runCase(c: Case, dev: string, opts: object, base: string): Promise<void> {
   const tag = `${dev} ${c.id}`;
   const page = await (await browser.newContext(opts)).newPage();
@@ -177,6 +229,11 @@ async function runCase(c: Case, dev: string, opts: object, base: string): Promis
   const mv = s0.state.phase_state?.movement ?? {};
   say(`== ${tag}: R${s0.state.meta.battle_round} phase ${s0.state.meta.phase} active P${s0.state.meta.active_player}; ${c.unit} status ${u0.status} reserve ${u0.reserve_type}; RI unit ${JSON.stringify(mv._rapid_ingress_unit_id ?? null)} awaiting ${JSON.stringify(mv._awaiting_rapid_ingress ?? null)}; info ${JSON.stringify(await info(page))}`);
   await page.screenshot({ path: join(OUT, `${c.id}-${dev}-0-loaded.png`) });
+  if (c.kind === 'backout') {
+    await backout(c, dev, page, tag, s0, errors);
+    await page.context().close();
+    return;
+  }
 
   // 1. start the set-up the way the panel offers it
   let started = false;

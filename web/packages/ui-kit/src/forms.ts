@@ -310,6 +310,9 @@ export function rapidIngressPlacementRequest(ctx: EngineContext, state: State): 
   const notes = [`Rapid Ingress: placing ${String(u.meta?.name ?? uid)} (${ds ? 'Deep Strike' : 'Strategic Reserves'}) — >8" from enemies${ds ? '' : ' — within 6" of board edge'}`];
   if (Number(state.meta?.battle_round ?? 1) < 3 && !ds) notes.push("Before the third battle round: not within your opponent's deployment zone");
   const board = boardMove(ctx, state, 'reinforcement', uid, player, base, notes);
+  // A way back out (the unit stays in reserves, the CP refunded) when the engine takes a DECLINE now: the rules
+  // profile with GODOT DEFECT Y3-5 fixed. Godot has none after USE (a unit with no legal set-up deadlocks the game).
+  const back: Action = { type: 'DECLINE_RAPID_INGRESS', player };
   return {
     key: `rapid-ingress-place:${uid}`,
     dialog: 'RapidIngressDialog',
@@ -317,6 +320,7 @@ export function rapidIngressPlacementRequest(ctx: EngineContext, state: State): 
     player,
     title: `Place ${unitLabel(state, uid)}`,
     options: [{ id: 'place', label: `Rapid Ingress: ${unitLabel(state, uid)}`, tone: 'primary', highlight: [uid], action: base, board }],
+    ...(engineAccepts(ctx, state, back) ? { decline: { id: 'decline', label: 'Cancel Rapid Ingress (keep in reserves, CP refunded)', tone: 'decline' as const, action: back } } : {}),
   };
 }
 
