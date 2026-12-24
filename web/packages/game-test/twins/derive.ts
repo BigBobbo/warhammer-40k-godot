@@ -234,7 +234,43 @@ const longEntry: Twin = {
   derive: () => ({ writes: [], check: '' }),
 };
 
-const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry];
+const handoff: Twin = {
+  id: 'twin_handoff_pass_the_device',
+  godot: 'handoff_pass_the_device',
+  setupStep: null,
+  fixture: 'audit_377_defender_first',
+  phase: null,
+  description: "Twin of handoff_pass_the_device in the web game app (hot-seat): when a player turn starts (Command phase entry) the 'Pass the device' screen names the incoming player, blocks the board, and clears when that player acknowledges.",
+  derive: () => ({ writes: [], check: '' }),
+};
+
+/** mission_discard_dialog_height steps 1-3: the end-of-turn discard dialog with two Tactical cards (Storm Hostile Objective, Behind Enemy Lines). */
+const discardHeight: Twin = {
+  id: 'twin_mission_discard_dialog_height',
+  godot: 'mission_discard_dialog_height',
+  setupStep: 1,
+  fixture: 'co_pretrigger',
+  phase: null,
+  compareCheck: false,
+  description: "Twin of mission_discard_dialog_height in the web game app: the end-of-turn 'Discard a Secondary Mission?' prompt with two Tactical cards sizes to its content (Godot: 150-500 px tall, never the screen's height).",
+  derive: (run) => {
+    const r = discardSetup(run, 'tactical', ['storm_hostile_objective', 'behind_enemy_lines'], null);
+    // only the hand: the unit placement of discardSetup is the discard scenario's, not this one's
+    return { writes: r.writes.filter((w) => w.path.startsWith('secondary_missions.')), check: '' };
+  },
+};
+
+const formationsHeight: Twin = {
+  id: 'twin_formations_dialog_full_height',
+  godot: 'formations_dialog_full_height',
+  setupStep: null,
+  fixture: 'audit_378_formations',
+  phase: null,
+  description: "Twin of formations_dialog_full_height in the web game app: the Declare Battle Formations dialog is a PRE-BATTLE step, so it uses almost the full screen height (Godot: top below the HUD bar, bottom 48 px above the screen edge) and every row of it can be reached.",
+  derive: () => ({ writes: [], check: '' }),
+};
+
+const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry, handoff, discardHeight, formationsHeight];
 
 mkdirSync(OUT, { recursive: true });
 for (const t of TWINS) {

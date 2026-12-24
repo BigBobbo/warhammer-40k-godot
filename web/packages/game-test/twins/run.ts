@@ -233,6 +233,9 @@ const TWINS: TwinDef[] = [
       await c.shot('01_game_log_after_shooting');
       // inline_dice_log_render / dice_icons_simple_cards: the dice inside the game-log entry
       c.check((await combat.locator('.uk-die, .uk-chip[title="dice"]').count()) > 0, 'the combat entry in the Game Log carries its dice (inline_dice_log_render)');
+      // gamelog_dice_line_height: a long combat summary keeps a sane box (Godot: not a 1px-wide, card-tall column)
+      const boxes: Array<{ w: number; h: number }> = await combat.evaluateAll((els: Element[]) => els.map((e: Element) => { const r = (e as HTMLElement).getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; }));
+      c.check(boxes.length > 0 && boxes.every((b: { w: number; h: number }) => b.w >= 150 && b.h <= 140), `the combat lines keep a readable shape (gamelog_dice_line_height): ${JSON.stringify(boxes)}`);
       await c.tab('dice');
       const pane = c.page.locator('[data-uk-tabpane="dice"]').first();
       const dice = pane.locator('.uk-die');
@@ -309,6 +312,101 @@ const TWINS: TwinDef[] = [
       c.check(!clipped, 'the long entry is not cut off on screen (no overflow, no ellipsis / line clamp)');
       await entry.scrollIntoViewIfNeeded();
       await c.shot('01_long_note_shown_whole');
+    },
+  },
+  {
+    // handoff_pass_the_device (steps 2-12)
+    id: 'twin_handoff_pass_the_device',
+    async run(c) {
+      const st0 = await c.state();
+      // the hot-seat boot asks for the seat that acts first; acknowledge it as that player would
+      const boot = c.page.getByRole('button', { name: /^I'm Player \d$/ });
+      await boot.waitFor({ timeout: 5000 }).catch(() => undefined);
+      if ((await boot.count()) > 0) await boot.click();
+      // Godot step 2: a player turn starts (Command phase entry) -> the privacy screen for the incoming player. Godot forces
+      // the entry with transition_to_phase(COMMAND); the web shows the screen when the acting seat changes, which every
+      // turn start does in play: the outgoing player ends the turn (Scoring -> End Turn) as they would.
+      await c.game('transitionToPhase', 11);
+      const outgoing = Number((await c.state()).meta.active_player);
+      const ack = c.page.getByRole('button', { name: `I'm Player ${outgoing}` });
+      if ((await ack.count()) > 0) await ack.click();
+      const endPrompt = c.page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) button', { hasText: /^End Turn/ }).first();
+      const endHud = c.page.locator('button:visible', { hasText: /^End Turn$/ }).first();
+      await (await endPrompt.count() > 0 ? endPrompt : endHud).click();
+      await c.page.waitForFunction((pl: number) => Number((window as any).__game.getState().meta.active_player) !== pl, outgoing, { timeout: 15000 });
+      const st = await c.state();
+      const p = Number(st.meta.active_player);
+      const ready = c.page.getByRole('button', { name: `I'm Player ${p}` });
+      await ready.waitFor({ timeout: 5000 }).catch(() => undefined);
+      c.check((await ready.count()) === 1, `the 'Pass the device' screen appears for Player ${p} at the start of the turn (phase ${st.meta.phase}, from ${st0.meta.phase})`);
+      if ((await ready.count()) === 0) { await c.shot('01_no_handoff_screen'); return; }
+      const screenText = (await c.page.locator('text=Pass the device').first().locator('xpath=ancestor::*[self::div or self::section][1]').textContent()) ?? '';
+      c.check(/Player \d/.test(screenText), `it names the incoming player: "${screenText.trim().slice(0, 60)}"`);
+      // it blocks the board: the topmost element at the board's centre is the privacy screen, not the board
+      const blocked = await c.page.evaluate(() => {
+        const board = document.querySelector('.uk-hud-board, #board-host, svg') as HTMLElement | null;
+        if (!board) return 'no board';
+        const r = board.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return top !== null && !board.contains(top) ? 'blocked' : 'board reachable';
+      });
+      c.check(blocked === 'blocked', `the screen blocks the board (${blocked})`);
+      await c.shot('01_pass_the_device_screen');
+      await ready.click();
+      await c.page.waitForTimeout(300);
+      c.check((await c.page.getByRole('button', { name: /^I'm Player \d$/ }).count()) === 0, 'acknowledging clears the screen');
+      const free = await c.page.evaluate(() => {
+        const board = document.querySelector('.uk-hud-board, #board-host, svg') as HTMLElement | null;
+        if (!board) return false;
+        const r = board.getBoundingClientRect();
+        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return top !== null && board.contains(top);
+      });
+      c.check(free, 'the board is reachable again');
+      await c.shot('02_board_after_acknowledge');
+    },
+  },
+  {
+    // mission_discard_dialog_height (steps 1-9)
+    id: 'twin_mission_discard_dialog_height',
+    async run(c) {
+      const p = Number((await c.state()).meta.active_player);
+      await c.game('transitionToPhase', 11);
+      await c.handoff(p);
+      const dlg = c.prompt('MissionDiscardDialog');
+      await dlg.waitFor({ timeout: 15000 });
+      c.check((await dlg.getByRole('button', { name: /^Discard/ }).count()) === 2, 'the prompt lists the two Tactical cards, each with its Discard');
+      await dlg.scrollIntoViewIfNeeded();
+      await c.shot('01_discard_dialog');
+      const box = await dlg.boundingBox();
+      const vh = Number((await c.page.evaluate(() => window.innerHeight)) ?? 0);
+      const h = Math.round(box?.height ?? 0);
+      c.check(h >= 150 && h <= 500, `the prompt sizes to its content: ${h}px tall (Godot: 150-500)`);
+      c.check(h < vh, `shorter than the screen (${h} < ${vh})`);
+    },
+  },
+  {
+    // formations_dialog_full_height
+    id: 'twin_formations_dialog_full_height',
+    gap: "the Declare Battle Formations prompt is docked in the board's lower area and runs past the screen bottom (e.g. 355-977 px on a 900 px desktop); Godot gives this pre-battle dialog almost the full screen height so all of it fits -> ui-kit prompt / board prompt host (Y5 / Z2)",
+    async run(c) {
+      const p = Number((await c.state()).meta.active_player);
+      await c.handoff(p);
+      const dlg = c.prompt('FormationsDeclarationDialog');
+      await dlg.waitFor({ timeout: 15000 });
+      await c.shot('01_formations_dialog');
+      const box = await dlg.boundingBox();
+      const vh = Number(await c.page.evaluate(() => window.innerHeight));
+      const top = Math.round(box?.y ?? 0);
+      const bottom = Math.round((box?.y ?? 0) + (box?.height ?? 0));
+      c.check(top >= 0 && bottom <= vh, `the whole dialog is on screen: ${top}-${bottom} px of ${vh}`);
+      c.check(bottom - top >= Math.min(0.75 * vh, Number(await dlg.evaluate((e: Element) => (e as HTMLElement).scrollHeight))), `it takes the height it needs, up to most of the screen (${bottom - top} px)`);
+      // every row can be reached: the Confirm at its foot is clickable by the player
+      const confirm = dlg.getByRole('button', { name: /^Confirm/ }).first();
+      await confirm.click();
+      await c.page.waitForFunction((pl: number) => { const s = (window as any).__game.getState(); return JSON.stringify(s.phase_state ?? {}).includes('"confirmed"') || Number(s.meta.active_player) !== pl || Number(s.meta.phase) !== 0; }, p, { timeout: 10000 }).catch(() => undefined);
+      c.check((await c.prompt('FormationsDeclarationDialog').count()) === 0 || Number((await c.state()).meta.active_player) !== p, 'Confirm (at the foot of the dialog) is reachable and confirms the formations');
+      await c.shot('02_after_confirm');
     },
   },
 ];
