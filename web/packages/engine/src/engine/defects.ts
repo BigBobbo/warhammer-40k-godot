@@ -22,7 +22,7 @@
 /** Every copied defect the switch can gate (plan §5, minus port notes / already fixed / data-only rows). */
 export const GODOT_DEFECT_IDS = [
   'AI1-1', 'AI1-2', 'AI1-3', 'AI1-4', 'AI1-7', 'AI1-8', 'AI2-1', 'AI2-F1', 'AI2-F2', 'AI2-F3', 'AI3-1',
-  'AI3-2', 'AI3-3', 'AI3-RI1', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE',
+  'AI3-2', 'AI3-3', 'AI3-RI1', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE',
   'AI4-SUGGEST-ALTS', 'AI4-SUGGEST-DISEMBARK', 'B-8', 'C1-1', 'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4',
   'D-CAT-5', 'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2', 'D-DMG-4', 'D-KW-1', 'D-STRAT-1', 'D-STRAT-2',
   'D-STRAT-3', 'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2', 'I-6', 'PM1', 'PM3', 'R1',
@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
 export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
 
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1'];
+export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1'];
 
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
