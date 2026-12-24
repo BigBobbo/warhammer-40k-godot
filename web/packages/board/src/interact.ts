@@ -556,7 +556,9 @@ export class BoardUI {
     const cx = clientX ?? f.r.left + f.r.width / 2;
     const cy = clientY ?? f.r.top + f.r.height / 2;
     const z0 = this.#zoom;
-    const z1 = Math.max(1, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
+    const zr = Math.max(1, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
+    // back to exactly the fit view (1.25 * 0.8 rounding)
+    const z1 = zr < 1 + 1e-6 ? 1 : zr;
     if (Math.abs(z1 - z0) < 1e-6) return;
     // the board point under (cx, cy) now: the fit view is letterboxed (ox, oy), the zoomed window fills the frame
     const bx = z0 > 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
@@ -3398,6 +3400,16 @@ export class BoardUI {
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     const k = e.key.toLowerCase();
     if (this.#toggleKeyDown(e, plain, k)) return true;
+    // KeybindingManager zoom_in '=' / zoom_out '-' (ui-kit hotkeys.ts; Godot's cursor_focused_zoom): zoom about the
+    // pointer when it rests on the board, else the frame's centre (Shift+= is '+' on most layouts)
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === '=' || e.key === '+' || e.key === '-')) {
+      const f = this.#frame();
+      const lp = this.#lastPointer;
+      const on = f && lp && lp.cx >= f.r.left && lp.cx <= f.r.right && lp.cy >= f.r.top && lp.cy <= f.r.bottom;
+      this.zoomAt(e.key === '-' ? 1 / 1.25 : 1.25, on ? lp.cx : undefined, on ? lp.cy : undefined);
+      e.preventDefault();
+      return true;
+    }
     // Main T39: I opens the datasheet of the selected (else hovered) unit, again closes it; ESC closes it
     if (plain && !e.repeat && k === 'i') {
       if (this.datasheetUnit !== '') this.datasheetUnit = '';

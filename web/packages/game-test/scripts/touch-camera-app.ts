@@ -248,6 +248,18 @@ try {
       for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
       await page.waitForTimeout(300);
       check((await cam(page)).zoom === 1, `${dev}: wheeling back out returns to the fit view`);
+      // KeybindingManager zoom_in '=' / zoom_out '-' (Godot cursor_focused_zoom): about the cursor resting on the board
+      const e2 = await emptyNear(page, ctr.x, ctr.y + 60); // the centre column: off it the x clamp (a portrait board in a wide frame) recentres, as for the wheel
+      await page.mouse.move(e2!.x, e2!.y);
+      const k0 = await toBoard(e2!.x, e2!.y);
+      await page.keyboard.press('Equal');
+      await page.keyboard.press('Equal');
+      const ck = await cam(page);
+      const k1 = await toBoard(e2!.x, e2!.y);
+      check(ck.zoom > 1.5 && Math.hypot(k1.x - k0.x, k1.y - k0.y) < 2, `${dev}: '=' zooms in about the cursor (zoom ${ck.zoom}; board point ${k0.x.toFixed(0)},${k0.y.toFixed(0)} -> ${k1.x.toFixed(0)},${k1.y.toFixed(0)})`);
+      await page.keyboard.press('Minus');
+      await page.keyboard.press('Minus');
+      check((await cam(page)).zoom === 1, `${dev}: '-' zooms back out to the fit view`);
     }
     check(errors.length === 0, `${dev}: no page errors (${errors.join(' | ')})`);
   }
