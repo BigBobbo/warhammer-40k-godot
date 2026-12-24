@@ -1,6 +1,0 @@
-{
-  "summary": "What-if: options read like the game log",
-  "changes": [
-    "An option's steps show as a player would say them: \"End Command Phase → Battlewagon: normal move 4.0\"\", not the engine's raw actions"
-  ]
-}

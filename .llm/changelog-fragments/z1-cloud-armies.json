@@ -1,8 +1,0 @@
-{
-  "summary": "Web game: play with the armies you saved from the Army Builder",
-  "changes": [
-    "The web game's New game screen has the same Army Lists row as the desktop game: Army Builder (browser) opens the builder, and Refresh Cloud Armies fetches the lists you saved to the cloud",
-    "Cloud armies appear in both army pickers as \"<Army Name> (Cloud)\". Picking one and pressing Start downloads it (\"Downloading armies...\") and starts the game with it",
-    "The web game and the Army Builder use the same player id on the same server, so a list saved in the builder shows up in the game"
-  ]
-}

@@ -1,8 +1,0 @@
-{
-  "summary": "Shooting phase keyboard shortcuts on the web board",
-  "changes": [
-    "Tab / Shift+Tab cycle through the units that can still shoot and make the next one the shooter",
-    "Space or Enter confirms the assigned targets (and continues a paused resolution)",
-    "N skips the active shooter; E ends the Shooting phase"
-  ]
-}

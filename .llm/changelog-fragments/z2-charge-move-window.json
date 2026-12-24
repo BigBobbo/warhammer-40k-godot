@@ -1,6 +1,0 @@
-{
-  "summary": "Board: a charge move that opens a stratagem window is no longer refused",
-  "changes": [
-    "Charge: dragging a charging unit (or Snap to Contact) whose move opens a stratagem such as IMPENDING KRUNCH now makes the move, shows the stratagem, and finishes the charge once it is answered. Before, the move was refused with \"Waiting for Player 1 to decide on a stratagem\""
-  ]
-}

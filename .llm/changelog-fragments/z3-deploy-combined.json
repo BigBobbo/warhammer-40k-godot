@@ -1,8 +1,0 @@
-{
-  "summary": "Deployment: a unit and its attached leader are placed together, model by model",
-  "changes": [
-    "Placing a unit that has a leader attached (declared in Battle Formations) sets up the whole Attached unit at once: the leader's models are placed by hand along with the unit's",
-    "A \"Place:\" picker chooses which models go next (the unit's or the leader's), with placed / total counts, as in the desktop game",
-    "Confirm Deploy sends the unit and its leader together; coherency is checked for the Attached unit as one"
-  ]
-}

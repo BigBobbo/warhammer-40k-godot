@@ -1,7 +1,0 @@
-{
-  "summary": "Placement: the ghost stops at the 8\" line, and units with several model types get the \"Place:\" picker",
-  "changes": [
-    "Setting up from reserves or with Infiltrators, aiming just inside a red no-go disc now holds the model on its edge (a dashed line back to the pointer, \"held at 8\\\"\") instead of refusing the spot",
-    "A unit with more than one kind of model (e.g. a Boss Nob and his Stormboyz) asks which models to place next, with counts, as in the desktop game"
-  ]
-}

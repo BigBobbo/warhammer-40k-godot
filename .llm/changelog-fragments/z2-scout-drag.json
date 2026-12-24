@@ -1,7 +1,0 @@
-{
-  "summary": "Scout moves: drag the unit before the first turn",
-  "changes": [
-    "In the Scout phase, drag a unit with Scouts to make its Scout move; the game checks the distance, the 8\" from the enemy and overlaps",
-    "Rapid Ingress no longer shows its Use / Decline buttons again once a unit has been chosen"
-  ]
-}

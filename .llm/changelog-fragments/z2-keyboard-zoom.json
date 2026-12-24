@@ -1,6 +1,0 @@
-{
-  "summary": "Keyboard zoom on the board",
-  "changes": [
-    "Press = (or +) to zoom in and - to zoom out; the zoom centres on the mouse pointer when it rests on the board."
-  ]
-}
