@@ -50,6 +50,10 @@
    "dx": 1,
    "dy": 0
   },
+  "buttons": {
+   "in": 0.7,
+   "fit": 1
+  },
   "rotate": 90
  },
  "desktop": {
@@ -102,6 +106,10 @@
   "pan": {
    "dx": 0.9,
    "dy": 0
+  },
+  "buttons": {
+   "in": 0.7,
+   "fit": 1
   },
   "rotate": 90
  }

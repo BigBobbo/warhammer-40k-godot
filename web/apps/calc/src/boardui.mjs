@@ -57,5 +57,24 @@ export function refreshBoardUi(layers = null) {
   return true;
 }
 
+/**
+ * The calc's ＋ / － / ⤢ buttons on BoardUI's camera. `z`: the calc's factor on the view's width (0.7 = in, 1.4 = out,
+ * 0 = fit the board); `at`: a board point in inches to zoom in about (the selected unit, as the calc's own board does).
+ */
+export function zoomBoardUi(z, at = null) {
+  if (!inst) return false;
+  if (!z) { inst.ui.fitBoard(); return true; }
+  let cx, cy;
+  const svg = inst.boardEl.querySelector('svg');
+  if (at && svg && z < 1) {
+    const pt = svg.createSVGPoint();
+    pt.x = at.x * 40; pt.y = at.y * 40;
+    const q = pt.matrixTransform(svg.getScreenCTM());
+    cx = q.x; cy = q.y;
+  }
+  inst.ui.zoomAt(1 / z, cx, cy);
+  return true;
+}
+
 /** For the e2e: the instance (session.unitIdOf / tokenOf, ui camera). */
 export function boardUiInstance() { return inst; }

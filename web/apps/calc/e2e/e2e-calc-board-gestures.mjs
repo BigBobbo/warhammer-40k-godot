@@ -285,6 +285,18 @@ async function run(browser, dev, tag) {
   const pxPerIn = box.width / (reg1.x1 - reg1.x0);
   out.pan = { dx: r1((reg1.x0 - reg2.x0) * pxPerIn / 100), dy: r1((reg1.y0 - reg2.y0) * pxPerIn / 100) };   // map moved with the finger: 1.0 = exactly
 
+  // the ＋ / ⤢ buttons: zoom in, then fit the whole board again
+  await press('button[data-action="board-zoom"][data-z="0"]');
+  await page.waitForTimeout(150);
+  const regF = await G.region(page);
+  await press('button[data-action="board-zoom"][data-z="0.7"]');
+  await page.waitForTimeout(150);
+  const regI = await G.region(page);
+  await press('button[data-action="board-zoom"][data-z="0"]');
+  await page.waitForTimeout(150);
+  const regF2 = await G.region(page);
+  out.buttons = { in: r1((regI.x1 - regI.x0) / (regF.x1 - regF.x0)), fit: r1((regF2.x1 - regF2.x0) / (regF.x1 - regF.x0)) };
+
   // the map's quarter turn
   if (PENDING.rotate) out.rotate = 'PENDING';
   else if (await page.locator('#board-turn-map').count()) {
@@ -321,6 +333,7 @@ try {
     check(`${tag}: a drag moves the unit 2" right, 3" down; Undo takes it back, Redo again`, JSON.stringify(t.drag) === '[2,3]' && JSON.stringify(t.undo.back) === '[0,0]' && JSON.stringify(t.undo.again) === '[2,3]', JSON.stringify([t.drag, t.undo]));
     check(`${tag}: models mode moves one base 1" out, the unit stays`, t.model.on && t.model.moved === 1 && JSON.stringify(t.model.unitStays) === '[0,0]', JSON.stringify(t.model));
     check(`${tag}: the Scout ghost moves 1", the unit stays where it deployed`, !!t.scout && t.scout.moved === 1 && JSON.stringify(t.scout.unit) === '[0,0]', JSON.stringify(t.scout));
+    check(`${tag}: ＋ zooms in, ⤢ fits the board again`, t.buttons.in < 1 && t.buttons.fit === 1, JSON.stringify(t.buttons));
     check(`${tag}: the camera zooms in and pans with the finger / mouse`, Object.values(t.zoom)[0] < 1 && t.pan.dx > 0.5, JSON.stringify([t.zoom, t.pan]));
     check(`${tag}: the ruler measures 12"`, t.ruler === 12, String(t.ruler));
     check(`${tag}: base to base gives the gap between the two bases`, !!t.meas && t.meas.edge > 0 && t.meas.edge < t.meas.centre, JSON.stringify(t.meas));

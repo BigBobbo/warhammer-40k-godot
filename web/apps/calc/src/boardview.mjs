@@ -6388,9 +6388,13 @@ export function boardAction(action, el) {
       if (th) th.innerHTML = trailsChip();
       return null;
     }
-    case 'board-zoom':
-      zoomBoard(Number(el.dataset.z));
+    case 'board-zoom': {
+      // (?board=ui: BoardUI's camera, about the selected unit when zooming in)
+      const z = Number(el.dataset.z), sp = b.sel && stepTokens()[b.sel];
+      if (BOARD_UI && boardUiMod?.zoomBoardUi(z, sp ? { x: sp.x, y: sp.y } : null)) return null;
+      zoomBoard(z);
       return null;
+    }
     case 'board-turn-map': {
       // a quarter turn clockwise; the view starts fitted again (it was in the old turn's units)
       const r = (boardRot() + 90) % 360;
