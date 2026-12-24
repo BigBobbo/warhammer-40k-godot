@@ -64,3 +64,14 @@ overlapping a wall", "... a model of U_DEFFKILLA_WARTRIKE_A/B", "Cannot overlap 
 models). `BoardUI.placeAt` at a verdict-legal spot accepts the same unit's formation whole. Question: does the per-model
 draft orient the ovals differently from arrivalPositions / the whole-unit verdict (so a player clicking where the preview
 shows the models gets overlaps)?
+
+## cf_g01 seq 253: Rapid Ingress used with no legal set-up anywhere (deadlock)
+
+`z2board-ri-deadlock-cf_g01-seq253.json.gz` — Z2 84388d079 + Y6 ae27b2d95 + Y1 runner (this commit), `human-game.ts
+--active` (cf_g01, human P2, desktop and phone, faithful; deterministic). R3 Movement (P1 active): the human seat's policy
+used Rapid Ingress for U_WARBIKERS_C (6 Warbikers, 75x42 mm ovals, strategic reserves). Its PLACE positions are refused
+(bases reach 6.1" from the edge; models 11.6" apart: coherency). Offline probe on this state with the engine's
+`reinforcementPlacementPreview`: the board's own formation (`setup.arrivalPositions`) at every 20 px of the board at
+rotations 0 / -20° / ±90° — 41 412 tries, 0 legal (walls, off-board, other units); compact 3x2 / 2x3 / 6x1 blocks at every
+20 px — 0 legal. After USE the room offers only PLACE (no DECLINE), so the game cannot go on: the room waits on P2's
+rapid_ingress decision forever.

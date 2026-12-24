@@ -501,7 +501,14 @@ try {
           // unit up through the board instead — the legal spot nearest the board centre by the board's own whole-unit
           // verdict, placed with BoardUI.placeAt and confirmed (still assisted: not a pointer set-up)
           const ps = ((a0 as Dict).model_positions ?? []) as unknown[];
-          if (ps.length === 0 || ps.some((q) => q === null || typeof q !== 'object')) {
+          const nullPositions = ps.length === 0 || ps.some((q) => q === null || typeof q !== 'object');
+          if (!nullPositions) {
+            await pages[H].evaluate((a: unknown) => void (window as unknown as HumanWindow).__human.link.client.submit(a), a0 as unknown);
+            await pages[H].waitForFunction((b: { seq: number; rej: number }) => { const n = document.getElementById('net')!; return Number(n.dataset.seq) > b.seq || Number(n.dataset.rejections) > b.rej; }, { seq: seq0, rej: rej0a }, { timeout: 5000 }).catch(() => undefined);
+          }
+          // null positions, or the AI's own set-up refused (cf_g01 seq 253: out of coherency — the room then kept waiting
+          // on the human's rapid_ingress decision): the board's own set-up below
+          if (nullPositions || room.currentSeq <= seq0) {
             await pages[H].locator('#place-rapid-ingress').first().click({ timeout: 2000 }).catch(() => undefined);
             const how = await pages[H].evaluate(() => {
               const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean }; placeAt?(x: number, y: number): { valid: boolean; reason?: string }; confirmDeploy?(): { valid: boolean; reason?: string }; deployDraft?: unknown } } }).__human.ui;
@@ -523,8 +530,8 @@ try {
               }
               return 'no legal spot on the board';
             }).catch((e: unknown) => `threw: ${String(e).slice(0, 200)}`);
-            say(`Rapid Ingress set-up with null AI positions at seq ${seq0} (${String(a0.unit_id ?? '')}): ${how}`);
-          } else await pages[H].evaluate((a: unknown) => void (window as unknown as HumanWindow).__human.link.client.submit(a), a0 as unknown);
+            say(`Rapid Ingress set-up ${nullPositions ? 'with null AI positions' : 'after the AI\'s own set-up was refused'} at seq ${seq0} (${String(a0.unit_id ?? '')}): ${how}`);
+          }
           await pages[H].waitForFunction((b: { seq: number; rej: number }) => { const n = document.getElementById('net')!; return Number(n.dataset.seq) > b.seq || Number(n.dataset.rejections) > b.rej; }, { seq: seq0, rej: rej0a }, { timeout: 5000 }).catch(() => undefined);
           stats.assisted += 1;
           stats.trace.push(`#${seq0} assisted ${String(a0.type)} ${String(a0.unit_id ?? '')} (board gap: ${kind})`);

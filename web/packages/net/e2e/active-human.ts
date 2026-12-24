@@ -402,26 +402,56 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
   const more = moreAt.pts;
   const refusals = new Set<string>();
   // one attempt: click the spots in order until every model is down (the per-model draft) or the card reads legal
-  const attempt = async (cand: Array<[number, number]>): Promise<{ have: number; legal: boolean; tries: number }> => {
+  const refusedWhy = async (): Promise<string> =>
+    page.evaluate(() => String((window as unknown as { __human: { ui: { error?: unknown } } }).__human.ui.error ?? '') || (document.querySelector('[data-reason]')?.getAttribute('data-reason') ?? '')).catch(() => '');
+  // one attempt. perModel (the AI's spots, the board's formation, a block: one point per model, in order): a refused click
+  // does not advance the draft — the SAME model is next (Z2) — so retry that model (nudge 20 px, then E: rotate the ghost
+  // 15°, as a player does) before giving up; never move on to the next model's point. Otherwise (a ring of candidate
+  // points for the leftover models): click them in turn
+  const attempt = async (cand: Array<[number, number]>, perModel = true): Promise<{ have: number; legal: boolean; tries: number }> => {
     let have = (await draft()).placed;
     let legal = false;
     let tries = 0;
-    for (let i = 0; i < cand.length && tries < 80; i++) {
-      if (!cardMove && have >= total) break;
+    const click = async (x: number, y: number): Promise<boolean> => {
       tries++;
-      await press(page, await screenAt(page, cand[i][0], cand[i][1]));
+      await press(page, await screenAt(page, x, y));
       await page.waitForTimeout(150);
       const d = await draft();
-      if (d.placed <= have && refusals.size < 6) {
-        // what the board said about the click that placed nothing (BoardUI.error / the ghost's reason)
-        const why = await page.evaluate(() => String((window as unknown as { __human: { ui: { error?: unknown } } }).__human.ui.error ?? '') || (document.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? '')).catch(() => '');
+      if (cardMove && d.legal) legal = true;
+      if (d.placed > have) {
+        have = d.placed;
+        return true;
+      }
+      if (refusals.size < 6) {
+        const why = await refusedWhy();
         if (why) refusals.add(why.slice(0, 160));
       }
-      have = Math.max(have, d.placed);
-      if (cardMove && d.legal) {
-        legal = true;
-        break;
+      return false;
+    };
+    if (!perModel || cardMove) {
+      for (let i = 0; i < cand.length && tries < 80; i++) {
+        if (!cardMove && have >= total) break;
+        await click(cand[i][0], cand[i][1]);
+        if (legal) break;
       }
+      return { have, legal, tries };
+    }
+    // (a small budget: perform has 30 s, and a phone tap is slow)
+    const nudges: Array<[number, number]> = [[0, 0], [20, 0], [-20, 0]];
+    while (have < total && tries < 60) {
+      // (each per-model attempt starts from an empty draft: the point for the next model is cand[have])
+      const i = have;
+      if (i >= cand.length) break;
+      const [x, y] = cand[i];
+      let ok = false;
+      for (let turn = 0; turn < 2 && !ok; turn++) {
+        if (turn > 0) {
+          await page.keyboard.press('e');
+          await page.waitForTimeout(80);
+        }
+        for (const [dx, dy] of nudges) if (!ok) ok = await click(x + dx, y + dy);
+      }
+      if (!ok) break;
     }
     return { have, legal, tries };
   };
@@ -466,7 +496,7 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
   if (ai.length > 0 && (cardMove ? !r.legal : r.have > 0 && r.have < total)) {
     const near: Array<[number, number]> = [];
     for (const rr of [60, 90, 120, 160]) for (const q of ai) for (let k = 0; k < 8; k++) near.push([q.x + Math.cos((k * Math.PI) / 4) * rr, q.y + Math.sin((k * Math.PI) / 4) * rr]);
-    const r1 = await attempt(near);
+    const r1 = await attempt(near, false);
     r = { have: r1.have, legal: r1.legal, tries: r.tries + r1.tries };
   }
   let usedAi = ai.length > 0 && (cardMove ? r.legal : r.have >= total);
