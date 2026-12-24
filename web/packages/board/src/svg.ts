@@ -48,6 +48,12 @@ export interface SvgOptions extends ViewOptions {
   objectiveLabels?: boolean;
   /** Unit name labels at each unit's centre. Default true. */
   labels?: boolean;
+  /**
+   * Row 68: Godot's letter-style squad visuals — the T08 ring in each squad's colour (GameState.unit_visuals, the faction
+   * palette) and the T15 letter under each base but the name plate's. Default false (the renderer's output before them);
+   * BoardUI turns it on.
+   */
+  unitVisuals?: boolean;
   /** The unit-state styles (selected / can-act / target / ... outlines) inside the SVG. Default true. */
   stateStyles?: boolean;
   /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
@@ -243,6 +249,34 @@ interface UnitMarks {
   engagedPriority: number | null;
   /** parity #4: the T15 silhouette glyph's category, '' = none (silhouettes off) */
   glyph: SilhouetteCategory | '';
+  /** row 68: the squad colour (rrggbb) of the T08 faction ring, '' = none */
+  color: string;
+}
+
+/**
+ * Row 68, TokenVisual._t08_draw_rings' FactionRing (TokenVisual.gd:357-420): a band in the squad's colour just inside the
+ * rim (mid-line at 0.74 of the base radius, max(3.5, 0.18 r) wide), beneath the model art; an oval or rectangle base's
+ * outline pulled in by (radius - mid).
+ */
+function factionRingSvg(b: BaseView, r: number, color: string, rot: string): string {
+  const mid = r * 0.74;
+  const w = Math.max(3.5, r * 0.18);
+  const inset = r - mid;
+  const attrs = `class="faction-ring" data-color="${esc(color)}" fill="none" stroke="#${esc(color)}" stroke-width="${n(w)}" pointer-events="none"`;
+  if (b.type === 'circular') return `<circle r="${n(mid)}" ${attrs}/>`;
+  if (b.type === 'oval') return `<ellipse rx="${n(Math.max(0.5, b.rx - inset))}" ry="${n(Math.max(0.5, b.ry - inset))}" ${attrs}${rot}/>`;
+  return `<rect x="${n(-(b.length / 2 - inset))}" y="${n(-(b.width / 2 - inset))}" width="${n(Math.max(1, b.length - 2 * inset))}" height="${n(Math.max(1, b.width - 2 * inset))}" ${attrs}${rot}/>`;
+}
+
+/**
+ * Row 68, TokenVisual's T15 letter Label (TokenVisual.gd:600-680): the squad's letter (custom label or the auto counter)
+ * under each base but the one carrying the name plate; 13 px bold, light on a dark outline, below the status tick.
+ */
+function letterLabelSvg(m: ModelView, letter: string, unitId: string): string {
+  const r = tokenRadius(m.base);
+  const bottom = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? Math.max(m.base.rx, m.base.ry) : Math.hypot(m.base.length, m.base.width) / 2;
+  const top = Math.max(Math.max(r, bottom), r + 3 + Math.max(3, r * 0.08)) + 1;
+  return `<text class="letter-label" data-unit="${esc(unitId)}" data-model="${esc(m.modelId)}" x="${n(m.x)}" y="${n(m.y + top + 11)}" font-family="sans-serif" font-weight="700" font-size="13" fill="rgb(242,242,242)" stroke="rgba(0,0,0,0.9)" stroke-width="4" paint-order="stroke">${esc(letter)}</text>`;
 }
 
 function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitMarks): string {
@@ -267,9 +301,10 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitM
   const special = m.specialWeapon && m.alive ? specialWeaponSvg(r) : '';
   // parity #4 (TokenVisual Layer 3, letter style): the unit-type silhouette, upright, in the base fill's contrast colour
   const glyph = um.glyph && m.alive ? silhouetteUse(um.glyph, r, contrastTextColor(col.fill)) : '';
+  const ring = um.color && m.alive ? factionRingSvg(m.base, r, um.color, rot) : '';
   // the token's markers in one group (drag ghosts clone the model without it)
   const marks = typeRing + wound + shock + badge + special;
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${ring}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
 }
 
 /** TerrainVisual's wall Line2Ds (TerrainVisual.gd:247-268): colour, opacity, width per wall type. */
@@ -304,7 +339,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   for (const u of v.units) {
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}${u.exhausted ? ' exhausted' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}"${u.statusTick ? ` data-status="${u.statusTick}"` : ''} style="--w40k-sel:${u.selectColor}">`);
     const character = u.keywords.includes('CHARACTER');
-    const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority, glyph: glyphOf(u) };
+    const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority, glyph: glyphOf(u), color: opts.unitVisuals ? u.color : '' };
     for (const m of u.models) out.push(modelSvg(m, col(u.owner), um));
     out.push('</g>');
   }
@@ -317,6 +352,17 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
       if (!u.models.some((m) => m.alive) || !u.plate) continue;
       const anchor = u.models.find((m) => m.alive && m.modelId === u.plate!.modelId) ?? u.models.find((m) => m.alive)!;
       out.push(namePlateSvg(u.plate, anchor.x, anchor.y, tokenRadius(anchor.base), u.id));
+    }
+    out.push('</g>');
+  }
+  // row 68: the T15 letter under every alive base but the name plate's (TokenVisual._t15_sync_letter_label); with the
+  // name plates off (N: show_unit_labels false) under every base, the plate's too (checked live)
+  if (opts.unitVisuals) {
+    out.push('<g class="letter-labels" text-anchor="middle" pointer-events="none">');
+    for (const u of v.units) {
+      if (!u.letter) continue;
+      const anchorId = opts.labels !== false && u.plate ? (u.models.find((m) => m.alive && m.modelId === u.plate!.modelId) ?? u.models.find((m) => m.alive))?.modelId : undefined;
+      for (const m of u.models) if (m.alive && m.modelId !== anchorId) out.push(letterLabelSvg(m, u.letter, u.id));
     }
     out.push('</g>');
   }

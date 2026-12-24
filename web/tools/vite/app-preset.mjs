@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { versionPlugin } from './version-plugin.mjs';
 import { swPlugin } from './sw-plugin.mjs';
+import { appById } from './apps.mjs';
 
 export const REPO = fileURLToPath(new URL('../../../', import.meta.url));
 export const DATA = /(40kdc-data|codex-11e-datasheets|sm-codex-11e-data|orks-codex-11e-data|custodes-codex-11e-data|abilities-11e|stratagems-11e|terrain-11e|mfm-points-data|errata-data|primary-cards-data)\.mjs$/;
@@ -41,6 +42,8 @@ export const chunkGroups = () => [
 ];
 
 export function appConfig({ app, base, outSub, sw, devPort, inputs, appDir }) {
+  // swLazy (apps.mjs) names chunks of the real app's sources: a build of another appDir (a test fixture) has none
+  const lazy = appDir === undefined ? (appById(app)?.swLazy ?? []) : [];
   appDir ??= `${REPO}web/apps/${app}`;
   const root = `${appDir}/src`;
   // The default output directory. A build may override it (vite build --outDir, or build-all.mjs's dist.tmp/):
@@ -48,7 +51,7 @@ export function appConfig({ app, base, outSub, sw, devPort, inputs, appDir }) {
   const outDir = `${REPO}web/dist${outSub ? '/' + outSub : ''}`;
   return {
     root, base, publicDir: `${appDir}/public`, appType: 'mpa',
-    plugins: [versionPlugin(), ...(sw ? [swPlugin({ app, killswitch: process.env.PWA_KILLSWITCH === app })] : [])],
+    plugins: [versionPlugin(), ...(sw ? [swPlugin({ app, lazy, killswitch: process.env.PWA_KILLSWITCH === app })] : [])],
     worker: { format: 'es' },                     // the 12 new Worker(new URL('./worker.mjs', …)) sites → 1 ES worker chunk
     build: {
       outDir, emptyOutDir: !!outSub,              // builder (outSub '') must not wipe dist/calc, dist/terrain

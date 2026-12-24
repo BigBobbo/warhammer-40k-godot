@@ -1,0 +1,7 @@
+{
+  "summary": "The game board can be turned a quarter at a time, like the Combat Calc's map",
+  "changes": [
+    "A new ⟳ turn turns the board view 90° at a time (landscape screens show the long table sideways); it only changes your view, not the game",
+    "Everything works on a turned board: tapping, dragging, pinch and wheel zoom, panning, rulers and measuring; labels stay upright"
+  ]
+}

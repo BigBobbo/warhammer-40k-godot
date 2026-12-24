@@ -28,6 +28,10 @@ import { nextTurn, myTurn, moveCandidates, bestMoves, keepMoves, worthOf, riskAf
 import { playOut, turnMoves } from './playout.mjs';
 import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES } from './gamelog.mjs';
 import { CALC_VERSION } from './version.mjs';
+import { calcMapSvg, calcTheme } from './calcmap.mjs';
+import { liveTable } from './livetable.mjs';
+// one board, S4 (.llm/one-board-plan.md): the overlays drawn by @w40k/board's layer producers (the calc's own markup)
+import { rangeRingsLayer, detectRingLayer, startOutlineLayer, screenLayer, trailsLayer, shapeSvg, seeLayer, measureLayer, arriveLayer, heatLayer, dangerLayer, sightLinesLayer, sightShadeLayer, shadeBody as layerShadeBody } from '@w40k/board/layers';
 import { objectiveSides } from '@w40k/geometry/board';
 import { autoDeploy } from './arena.mjs';
 import { captureEntry, entrySteps, entriesFor, entryInfo, putEntry, afterInfo, dropAfter, libLayouts, layoutDisps, cleanScore, DEFAULT_SET, setsFor, newSet, renameSet, copySet, deleteSet, exportSet, importSet, setCoverage } from './deploylib.mjs';
@@ -47,6 +51,8 @@ const C = {
   dense: '#2e8b57', light: '#d4ad1c',
 };
 const featureFill = (p) => C[p.cat] ?? C.feature;
+/** The Board's palette and a terrain feature's colour (calcmap.mjs's theme; its tests). */
+export { C as BOARD_COLORS, featureFill };
 // the map's key to those colours (the cards show no labels for it: the colour is the category)
 export const terrainKeyHtml = () => `<div class="terrain-key" id="terrain-key" title="Terrain categories, coloured as in the Event Companion's layout key">`
   + `<span><i style="background:${C.dense}"></i>Dense</span><span><i style="background:${C.light}"></i>Light</span></div>`;
@@ -3459,19 +3465,7 @@ function seeSvg(sel) {
   const v = seeOf(sel);
   if (!v) return '';
   // one rectangle per run of seen squares down a column
-  const out = [`<g id="see-layer" data-seen="${v.cells.reduce((s, c) => s + c, 0)}" fill="${C[sel.side]}" fill-opacity="0.22" pointer-events="none">`];
-  for (let i = 0; i < v.cols; i++) {
-    let j = 0;
-    while (j < v.rows) {
-      if (!v.cells[i * v.rows + j]) { j++; continue; }
-      let k = j;
-      while (k < v.rows && v.cells[i * v.rows + k]) k++;
-      out.push(`<rect x="${i * v.step}" y="${j * v.step}" width="${v.step}" height="${(k - j) * v.step}"/>`);
-      j = k;
-    }
-  }
-  out.push('</g>');
-  return out.join('');
+  return seeLayer({ cells: v, color: C[sel.side] }).svg;
 }
 
 // ---- 👁 Sight (1.199.0): any one model on the board, what it can see. The tool under the map turns it on; a tap on a
@@ -3525,53 +3519,24 @@ function sightOf(pk) {
  * square (image-rendering: pixelated), so the 1/8" edge has no seams between thousands of rects. Without a canvas
  * (no document): a rect per run down each column.
  */
+/** The 👁 Sight shading: one pixelated PNG through the page's canvas (rects without one): @w40k/board/layers shadeBody. */
+const shadeCanvas = () => globalThis.document?.createElement?.('canvas') ?? null;
 function shadeBody(c, hex) {
-  const W = c.cols * c.step, H = c.rows * c.step;
-  const cv = globalThis.document?.createElement?.('canvas');
-  const x2 = cv?.getContext?.('2d');
-  if (!x2) {
-    const out = [];
-    for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows;) {
-      if (!c.cells[i * c.rows + j]) { j++; continue; }
-      let k = j; while (k < c.rows && c.cells[i * c.rows + k]) k++;
-      out.push(`<rect x="${f2(i * c.step)}" y="${f2(j * c.step)}" width="${c.step}" height="${f2((k - j) * c.step)}" fill="${hex}" fill-opacity="0.22"/>`);
-      j = k;
-    }
-    return out.join('');
-  }
-  cv.width = c.cols; cv.height = c.rows;
-  const img = x2.createImageData(c.cols, c.rows), d = img.data;
-  const r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), bl = parseInt(hex.slice(5, 7), 16), al = Math.round(0.24 * 255);
-  for (let i = 0; i < c.cols; i++) for (let j = 0; j < c.rows; j++) if (c.cells[i * c.rows + j]) {
-    const o = (j * c.cols + i) * 4; d[o] = r; d[o + 1] = g; d[o + 2] = bl; d[o + 3] = al;
-  }
-  x2.putImageData(img, 0, 0);
-  return `<image data-sight-img="${c.cols}x${c.rows}" href="${cv.toDataURL('image/png')}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" style="image-rendering:pixelated"/>`;
+  return layerShadeBody(c, hex, shadeCanvas);
 }
 /** Under the map: shading (under the bases). */
 function sightShadeSvg() {
   const pk = sightPick(), v = sightOf(pk);
   if (!v) return '';
-  const c = v.cells;
-  return `<g id="sight-shade" data-seen="${c.cells.reduce((a, x) => a + x, 0)}" data-fine="${v.fine ? 1 : 0}" data-step="${c.step}" pointer-events="none">${shadeBody(c, C[pk.t.side])}</g>`;
+  return sightShadeLayer({ cells: v.cells, color: C[pk.t.side], fine: !!v.fine, canvas: shadeCanvas }).svg;
 }
 /** Over the bases: the model picked, its lines to the models it sees, a ring on the ones it does not. */
 function sightLinesSvg() {
   const pk = sightPick(), v = sightOf(pk);
   if (!v) return '';
-  const col = C[pk.t.side], r = Math.max(pk.m.fp.r ?? 0, pk.m.fp.rx ?? 0, pk.m.fp.hw ?? 0, 0.5);
-  const out = [`<g id="sight-layer" data-tk="${pk.t.tk}" data-i="${pk.i}" data-seen="${v.seen}" data-total="${v.total}" pointer-events="none">`];
-  for (const row of v.units) row.u.models.forEach((m, j) => {
-    const s = row.sees[j], x = row.u.x + m.dx, y = row.u.y + m.dy, rr = Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0, 0.5) + 0.25;
-    // along the clear line found (middle to middle when that one is clear; else rim to rim, past the corner)
-    const [a, e] = s.line ?? [[pk.x, pk.y], [x, y]];
-    if (s.any) out.push(`<line data-sight="${s.full ? 'full' : 'part'}" x1="${f2(a[0])}" y1="${f2(a[1])}" x2="${f2(e[0])}" y2="${f2(e[1])}" stroke="${col}" stroke-width="0.1" stroke-opacity="0.75"${s.full ? '' : ' stroke-dasharray="0.4 0.3"'}/>`);
-    else out.push(`<circle data-sight="none" cx="${f2(x)}" cy="${f2(y)}" r="${f2(rr)}" fill="none" stroke="#6b6b6b" stroke-width="0.12" stroke-dasharray="0.3 0.25"/>`);
-  });
-  out.push(`<circle cx="${f2(pk.x)}" cy="${f2(pk.y)}" r="${f2(r + 0.45)}" fill="none" stroke="${col}" stroke-width="0.22"/>`);
-  out.push(`<circle cx="${f2(pk.x)}" cy="${f2(pk.y)}" r="${f2(r + 0.85)}" fill="none" stroke="#fff" stroke-width="0.12"/>`);
-  out.push('</g>');
-  return out.join('');
+  // along the clear line found (middle to middle when that one is clear; else rim to rim, past the corner)
+  const targets = v.units.flatMap(row => row.u.models.map((m, j) => ({ x: row.u.x + m.dx, y: row.u.y + m.dy, fp: m.fp, sees: row.sees[j] })));
+  return sightLinesLayer({ tk: pk.t.tk, i: pk.i, from: { x: pk.x, y: pk.y, fp: pk.m.fp }, targets, color: C[pk.t.side] }).svg;
 }
 /** The tool under the map, and what the model picked sees. */
 function sightChip() {
@@ -3728,29 +3693,8 @@ export function edgeMeasure(x, y) {
 }
 function measureSvg(l, k) {
   if (!l) return '';
-  const out = ['<g id="board-measure" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
-  const label = (x, y, txt, col) => {
-    const w = (txt.length * 0.52 + 0.6) * k, h = 1.25 * k, ox = x < BOARD.w / 2 ? 0.4 * k : -w - 0.4 * k, oy = y < BOARD.h / 2 ? 0.4 * k : -h - 0.4 * k;
-    return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(0.28 * k)}" fill="${col}"/><rect class="lbl" x="${f2(x + ox)}" y="${f2(y + oy)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.25 * k)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="${f2(0.08 * k)}"/>`
-      + `<text x="${f2(x + ox + w / 2)}" y="${f2(y + oy + h * 0.72)}" font-size="${f2(0.85 * k)}" text-anchor="middle" fill="#222">${txt}</text>`;
-  };
   // the terrain areas (a wall or feature that sits on an area is placed with it), one label each, none on top of another
-  const placedAt = [];
-  const free = (x, y) => !placedAt.some(q => Math.hypot(q.x - x, q.y - y) < 2.2);
-  for (const p of l.pieces ?? []) {
-    if (!p.poly?.length || p.parent || (p.cls && p.cls !== 'area')) continue;
-    // the corner nearest a board edge (the one to measure from when setting the piece down)
-    const v = p.poly.map(([x, y]) => ({ x, y, m: edgeMeasure(x, y) })).sort((a, b) => (a.m.dx + a.m.dy) - (b.m.dx + b.m.dy)).find(c => free(c.x, c.y));
-    if (!v) continue;
-    placedAt.push(v);
-    out.push(`<g data-measure="${ctx.esc(p.id)}">${label(v.x, v.y, `↔${fmtIn(v.m.dx)} ↕${fmtIn(v.m.dy)}`, '#1f5fa8')}</g>`);
-  }
-  for (const o of l.objectives ?? []) {
-    const m = edgeMeasure(o.x, o.y);
-    out.push(`<g data-measure-obj="${ctx.esc(o.id)}">${label(o.x, o.y, `↔${fmtIn(m.dx)} ↕${fmtIn(m.dy)}`, '#a36a00')}</g>`);
-  }
-  out.push('</g>');
-  return out.join('');
+  return measureLayer({ pieces: l.pieces ?? [], objectives: l.objectives ?? [], fontK: k, board: BOARD }).svg;
 }
 
 /** The letter on a base: the first letter of the first word of the datasheet name ("Prosecutor Squad" -> P). */
@@ -3783,14 +3727,7 @@ function grabPadsSvg(t, fill, isSel) {
   const band = links.length ? `<path d="${links.join('')}" fill="none" stroke="${fill}" stroke-width="${GRAB_BAND}" stroke-linecap="round"/>` : '';
   return `<g class="tok-grab" data-grab="${ms.length}" data-links="${links.length}" fill="${fill}" opacity="${isSel ? 0.12 : 0.04}">${band}${ms.map(pad).join('')}</g>`;
 }
-function shapeSvg(fp, x, y, fill, stroke, sw, rot = 0) {
-  if (rot && fp.shape !== 'round') {
-    return `<g transform="rotate(${f2(rot)} ${f2(x)} ${f2(y)})">${shapeSvg(fp, x, y, fill, stroke, sw)}</g>`;
-  }
-  if (fp.shape === 'round') return `<circle cx="${f2(x)}" cy="${f2(y)}" r="${f2(fp.r)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
-  if (fp.shape === 'oval') return `<ellipse cx="${f2(x)}" cy="${f2(y)}" rx="${f2(fp.rx)}" ry="${f2(fp.ry)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
-  return `<rect x="${f2(x - fp.hw)}" y="${f2(y - fp.hh)}" width="${f2(fp.hw * 2)}" height="${f2(fp.hh * 2)}" rx="0.3" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" ${fp.approx ? 'stroke-dasharray="0.4 0.25"' : ''}/>`;
-}
+// shapeSvg (one base) is @w40k/board/layers' (moved there from here, unchanged)
 
 /** From how far the unit can be seen where it stands: Lone Operative (24.24), or Hidden (13.09: 15"); 0 = from anywhere. */
 function detectionOf(t) {
@@ -3909,34 +3846,7 @@ export function unitTrails() {
 function trailsSvg(fontK) {
   const tr = unitTrails();
   if (!tr.length) return '';
-  const out = ['<g id="board-trails" pointer-events="none" font-family="system-ui,sans-serif" font-weight="700">'];
-  for (const r of tr) {
-    if (r.charge) {
-      const c = r.charge, cc = c.over ? '#e74c3c' : CHARGE_COL;
-      const txt = `⚔ ${c.dist.toFixed(1)}"${c.over ? ` > ${CHARGE_MAX}"` : ` ${c.need}+`}`;
-      // the label a third of the way along, nearer where the move ended: clear of the unit's name at the end
-      const mx = c.from.x + (c.to.x - c.from.x) * 0.35, my = c.from.y + (c.to.y - c.from.y) * 0.35;
-      const fs = 0.85 * fontK, w = 0.55 * fs * txt.length + 0.9 * fontK, h = 1.3 * fs;
-      out.push(`<g data-charge-trail="${r.tk}" data-dist="${c.dist.toFixed(2)}" data-need="${c.need}" data-over="${c.over ? 1 : 0}">`
-        + `<line x1="${f2(c.from.x)}" y1="${f2(c.from.y)}" x2="${f2(c.to.x)}" y2="${f2(c.to.y)}" stroke="${cc}" stroke-width="${f2(0.2 * fontK)}" stroke-dasharray="${f2(0.9 * fontK)} ${f2(0.25 * fontK)}" stroke-linecap="round"/>`
-        + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${cc}" stroke-width="0.08"/>`
-        + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${cc}">${txt}</text></g>`);
-      if (r.dist < 0.05) continue;   // charged from where it stood: no move line
-    }
-    const col = r.over ? '#c0392b' : r.how ? HOW[r.how].col : C[r.side];
-    // an Advance past its Move reads as Move + the Advance it needs ("Adv 8"+3""); otherwise the inches moved
-    const txt = r.how === 'adv' && r.advBy > 0 ? `Adv ${r.move}"+${r.advBy}"${r.over ? ` > ${r.limit}"` : ''}`
-      : `${r.how ? `${HOW[r.how].short} ` : ''}${r.dist.toFixed(1)}"${r.over ? ` > ${r.limit}"` : ''}`;
-    const mx = (r.from.x + r.to.x) / 2, my = (r.from.y + r.to.y) / 2;
-    const fs = 0.85 * fontK, w = 0.55 * fs * txt.length + 0.6 * fontK, h = 1.3 * fs;
-    out.push(`<g data-trail="${r.tk}" data-dist="${r.dist.toFixed(2)}" data-over="${r.over ? 1 : 0}" data-how="${r.how ?? ''}">`
-      + `<circle cx="${f2(r.from.x)}" cy="${f2(r.from.y)}" r="${f2(0.35 * fontK)}" fill="#ffffff" stroke="${col}" stroke-width="0.12"/>`
-      + `<line x1="${f2(r.from.x)}" y1="${f2(r.from.y)}" x2="${f2(r.to.x)}" y2="${f2(r.to.y)}" stroke="${col}" stroke-width="${f2(0.16 * fontK)}" stroke-dasharray="${r.how === 'adv' ? `${f2(0.6 * fontK)} ${f2(0.3 * fontK)}` : `${f2(0.15 * fontK)} ${f2(0.35 * fontK)}`}" stroke-linecap="round"/>`
-      + `<rect class="lbl" x="${f2(mx - w / 2)}" y="${f2(my - h / 2)}" width="${f2(w)}" height="${f2(h)}" rx="${f2(0.3 * fontK)}" fill="#ffffff" fill-opacity="0.92" stroke="${col}" stroke-width="0.08"/>`
-      + `<text x="${f2(mx)}" y="${f2(my)}" font-size="${f2(fs)}" text-anchor="middle" dominant-baseline="central" fill="${col}">${txt}</text></g>`);
-  }
-  out.push('</g>');
-  return out.join('');
+  return trailsLayer({ trails: tr, fontK, colors: { A: C.A, B: C.B } }).svg;
 }
 /** The toggle under the map (both layouts); only on a turn step - Deploy has no previous position. */
 function trailsChip() {
@@ -3961,34 +3871,27 @@ function nameAt(t, fontK, rot) {
   return `x="${f2(u.x * d)}" y="${f2(u.y * d)}" dominant-baseline="central"`;
 }
 export function boardSvg({ forExport = false } = {}) {
+  const r = boardPartsOf({ forExport });
+  return r ? r.svg : '';
+}
+/**
+ * The Board's SVG as its parts (one board P2: the same overlays feed BoardUI's layers on the ?board=ui path):
+ * { svg, parts, under: [i0, i1), tokens: [i1, i2), over: [i2, i3) } - indices into parts after the map. `view`: a
+ * viewBox to size labels for (default: the calc's own camera).
+ */
+function boardPartsOf({ forExport = false, view = null } = {}) {
   const b = boardState();
   const l = currentLayout();
-  if (!l) return '';
+  if (!l) return null;
   const dep = DEPLOYMENTS[l.deployment];
   const rot = boardRot(forExport);
-  const vb = forExport || !b.view ? fullView(rot) : b.view;
+  const vb = view ?? (forExport || !b.view ? fullView(rot) : b.view);
   const parts = [];
-  parts.push(`<rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="${C.mat}" stroke="${C.edge}" stroke-width="0.12"/>`);
   const photo = currentPhoto();
   const photoMode = photo ? (b.settings.photoMap ?? 'both') : 'map';
-  if (photo && photoMode !== 'map') parts.push(`<image id="board-photo" href="${forExport ? photo.dataUrl : photo.url}" x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" preserveAspectRatio="none"/>`);
-  parts.push(`<g id="board-map" opacity="${MAP_OVER_PHOTO[photoMode] ?? 1}">`);
-  for (const z of dep?.zones ?? []) {
-    const side = zoneOf('A') === z.player ? 'A' : 'B';
-    parts.push(`<polygon points="${z.poly.map(p => p.join(',')).join(' ')}" fill="${C[side]}" fill-opacity="0.13" stroke="${C[side]}" stroke-opacity="0.55" stroke-width="0.08"/>`);
-  }
-  for (const p of l.pieces) {
-    const tall = (p.h ?? 0) >= 5;
-    parts.push(`<polygon points="${p.poly.map(q => q.join(',')).join(' ')}" fill="${p.cls === 'area' ? C.area : featureFill(p)}" fill-opacity="${p.cls === 'area' ? 1 : (tall ? 0.9 : 0.75)}" stroke="${C.areaEdge}" stroke-width="0.06" data-cat="${p.cls === 'area' ? '' : (p.cat ?? '')}"/>`);
-  }
-  // objectives: hosted -> outline the hosting area; open ground -> 3.79" range
-  for (const o of l.objectives) {
-    const hosts = l.pieces.filter(p => o.host.includes(p.id) && p.cls === 'area');
-    if (hosts.length) for (const h of hosts) parts.push(`<polygon points="${h.poly.map(q => q.join(',')).join(' ')}" fill="none" stroke="${C.objEdge}" stroke-width="0.18" stroke-dasharray="0.7 0.4"/>`);
-    else parts.push(`<circle cx="${o.x}" cy="${o.y}" r="${f2(OBJECTIVE_RANGE)}" fill="${C.objRing}" stroke="${C.objEdge}" stroke-width="0.08"/>`);
-    parts.push(`<circle cx="${o.x}" cy="${o.y}" r="0.79" fill="${C.obj}" stroke="${C.objEdge}" stroke-width="0.12"/>`);
-  }
-  parts.push('</g>');
+  // the map (battlefield, table photo, zones, terrain, objectives): @w40k/board's renderer under the calc's theme (calcmap.mjs)
+  parts.push(calcMapSvg(l, { C, featureFill, zoneA: zoneOf('A'), photo: photo ? { href: forExport ? photo.dataUrl : photo.url, mode: photoMode } : null }));
+  const iUnder = parts.length;
   if (b.measure && !forExport) parts.push(measureSvg(l, fontK0(vb)));
   if (!forExport || b.danger) parts.push(dangerSvg(b));
   if (b.arrive) parts.push(arriveSvg(b));
@@ -4008,23 +3911,24 @@ export function boardSvg({ forExport = false } = {}) {
       if (k === 'detect') {
         // who can see it: only models inside this line (dashed, in the enemy's colour)
         const det = detectionOf(sel).range;
-        if (det) parts.push(`<g data-ring="detect" data-r="${det}" fill="${C[sel.side === 'A' ? 'B' : 'A']}" fill-opacity="0.05" stroke="${C[sel.side === 'A' ? 'B' : 'A']}" stroke-width="0.12" stroke-dasharray="0.6 0.4">${sel.models.map(m => `<circle cx="${f2(sel.x + m.dx)}" cy="${f2(sel.y + m.dy)}" r="${f2(det + Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0))}"/>`).join('')}</g>`);
+        if (det) parts.push(detectRingLayer({ radius: det, models: layerModelsOf([sel]), enemyColor: C[sel.side === 'A' ? 'B' : 'A'] }).svg);
         continue;
       }
       const R = ringRadius(sel.u, k);
       // movement rings (Move, Advance, Charge) are measured from where the unit started this turn:
       // its position at the end of the previous step, so they stay put while the unit is moved
       const o = MOVE_RINGS.has(k) && start ? start : { x: sel.x, y: sel.y, models: sel.models };
-      parts.push(`<g opacity="0.16" data-ring="${k}" data-r="${R}" data-from="${o === start ? 'start' : 'here'}">${o.models.map(m => `<circle cx="${f2(o.x + m.dx)}" cy="${f2(o.y + m.dy)}" r="${f2(R + Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0))}" fill="${C[sel.side]}"/>`).join('')}</g>`);
+      parts.push(rangeRingsLayer({ kind: k, radius: R, models: layerModelsOf([o]), color: C[sel.side], from: o === start ? 'start' : 'here' }).svg);
     }
     // where it started this turn: a dashed outline, once it has been moved away from there
     if (start && kinds.some(k => MOVE_RINGS.has(k)) && Math.hypot(start.x - sel.x, start.y - sel.y) > 0.05) {
-      parts.push(`<g data-start="${sel.tk}" transform="translate(${f2(start.x)},${f2(start.y)})" opacity="0.8" pointer-events="none">${start.models.map(m => shapeSvg(m.fp, m.dx, m.dy, 'none', C[sel.side], 0.14, m.rot)).join('').replaceAll('stroke-width="0.14"', 'stroke-width="0.14" stroke-dasharray="0.45 0.3"')}</g>`);
+      parts.push(startOutlineLayer({ unit: sel.tk, at: { x: start.x, y: start.y }, models: start.models, color: C[sel.side] }).svg);
     }
   }
   if (!forExport) parts.push(ghostSvg());
   parts.push(scoutSvg());
   parts.push(chargeMarksSvg());
+  const iTok = parts.length;
   for (const t of toks) {
     const isSel = t.tk === b.sel || t.tk === b.sel2 || (b.selMoreFor === b.sel && !!b.selMore?.includes(t.tk));
     const fill = C[t.side];
@@ -4052,6 +3956,7 @@ export function boardSvg({ forExport = false } = {}) {
       }).join('')}</g>`
       + `<text ${nameAt(t, fontK, rot)} font-size="${f2(0.95 * fontK)}" text-anchor="middle" fill="${C.text}" font-family="system-ui,sans-serif" font-weight="600" paint-order="stroke" stroke="${C.mat}" stroke-width="${f2(0.25 * fontK)}">${plan()?.live && plan().shock?.[t.tk] ? '⚡ ' : ''}${howOf(t.tk) ? `${HOW[howOf(t.tk)].icon} ` : ''}${chargeOf(t.tk) ? '⚔ ' : ''}${ctx.esc(shortName(t.u.cu.name))}${enhTag(t.u.cu)}${(() => { const n = passengersOf(t.tk).length; return n ? ` 🚚+${n}` : ''; })()}</text></g>`);
   }
+  const iOver = parts.length;
   if (!forExport || b.noteMap) parts.push(`<g id="note-layer">${notesLayerSvg(toks, fontK, rot)}</g>`);
   if (trailsOn()) parts.push(trailsSvg(fontK));
   if (!forExport) parts.push(planSvg());
@@ -4087,7 +3992,8 @@ export function boardSvg({ forExport = false } = {}) {
   if (!forExport) parts.push(`<g id="ruler-layer">${rulerSvg(b.ruler)}</g>`, '<g id="model-drag-layer" pointer-events="none"></g>');
   if (!forExport && b.mode === 'meas') parts.push(`<g id="meas-layer">${measSvg(b.meas)}</g>`);
   const size = forExport ? 'width="880" height="1200"' : '';
-  return `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size}${rot ? ` data-rot="${rot}"` : ''} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}"><g id="board-rot"${rot ? ` transform="matrix(${ROT_M[rot].join(' ')})"` : ''}>${parts.join('')}</g></svg>`;
+  const svg = `<svg id="board-svg" xmlns="http://www.w3.org/2000/svg" viewBox="${f2(vb.x)} ${f2(vb.y)} ${f2(vb.w)} ${f2(vb.h)}" ${size}${rot ? ` data-rot="${rot}"` : ''} preserveAspectRatio="xMidYMid meet" style="touch-action:none;display:block;width:100%;height:auto;background:${forExport ? '#ffffff' : 'transparent'}"><g id="board-rot"${rot ? ` transform="matrix(${ROT_M[rot].join(' ')})"` : ''}>${parts.join('')}</g></svg>`;
+  return { svg, parts, under: [iUnder, iTok], tokens: [iTok, iOver], over: [iOver, parts.length] };
 }
 
 // Next-turn danger from one army: where its units can shoot after a normal
@@ -4127,10 +4033,10 @@ function heatCells(side) {
   Object.assign(heatCache, { key, cells, max });
   return heatCache;
 }
-function heatSvg(side) {
+function heatSvg(side, at = null) {
   const h = heatCells(side);
-  if (!h.cells.length) return '';
-  return `<g id="heat-layer" data-from="${side}" data-max="${h.max.toFixed(2)}" pointer-events="none" fill="#c0392b">${h.cells.map(c => `<rect x="${c.x}" y="${c.y}" width="1" height="1" fill-opacity="${(0.05 + 0.6 * c.s / h.max).toFixed(3)}"/>`).join('')}</g>`;
+  if (!h.cells.length) return at ? `<circle id="heat-at" cx="${f2(at.x)}" cy="${f2(at.y)}" r="0.6" fill="none" stroke="#111" stroke-width="0.2" pointer-events="none"/>` : '';
+  return heatLayer({ side, cells: h.cells, max: h.max, at }).svg;
 }
 
 function dangerSvg(b) {
@@ -4138,34 +4044,15 @@ function dangerSvg(b) {
   if (!side) return '';
   const kinds = b.dangerKinds ?? { shoot: true, charge: true };
   if (kinds.heat) {
-    const at = b.heatAt;
-    return heatSvg(side) + (at ? `<circle id="heat-at" cx="${f2(at.x)}" cy="${f2(at.y)}" r="0.6" fill="none" stroke="#111" stroke-width="0.2" pointer-events="none"/>` : '');
+    return heatSvg(side, b.heatAt ?? null);
   }
-  const layers = { likely: [], possible: [] };
-  for (const t of placed().filter(x => x.side === side)) {
-    const likely = t.u.melee ? chargeReach(t.u.move, 0.8) : null, possible = t.u.melee ? chargeReach(t.u.move, 0.4) : null;
-    for (const m of t.models) {
-      const r = Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0);
-      const cx = f2(t.x + m.dx), cy = f2(t.y + m.dy);
-      if (kinds.charge && possible) layers.possible.push(`<circle cx="${cx}" cy="${cy}" r="${f2(possible + r)}"/>`);
-      if (kinds.charge && likely) layers.likely.push(`<circle cx="${cx}" cy="${cy}" r="${f2(likely + r)}"/>`);
-    }
-  }
-  const col = C[side];
-  const shoot = kinds.shoot ? shootCells(side) : null;
   // shooting: hatched squares (what they can see and reach); charges: solid. All of it on the board only.
-  return `<defs><filter id="dz-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.5"/></filter>`
-    + `<clipPath id="dz-board"><rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}"/></clipPath>`
-    + `<pattern id="dz-hatch" width="1.4" height="1.4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="0.3" height="1.4" fill="${col}"/></pattern>`
-    // only after an Advance, with Assault weapons: the other way and sparser
-    + `<pattern id="dz-hatch-adv" width="2" height="2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.3" height="2" fill="${col}"/></pattern></defs>`
-    + `<g id="danger-layer" data-from="${side}" pointer-events="none" clip-path="url(#dz-board)">`
-    + (shoot ? `<g data-dz="shoot" data-cells="${shoot.n}" data-total="${shoot.total}" fill="url(#dz-hatch)" opacity="0.55">${cellRects(shoot)}</g>` : '')
-    + (shoot?.adv.n ? `<g data-dz="shoot-advance" data-cells="${shoot.adv.n}" fill="url(#dz-hatch-adv)" opacity="0.45">${cellRects(shoot.adv)}</g>` : '')
-    + `<g filter="url(#dz-blur)">`
-    + (layers.possible.length ? `<g data-dz="charge-possible" fill="#c0392b" opacity="0.12">${layers.possible.join('')}</g>` : '')
-    + (layers.likely.length ? `<g data-dz="charge-likely" fill="#c0392b" opacity="0.2">${layers.likely.join('')}</g>` : '')
-    + '</g></g>';
+  const charges = kinds.charge ? placed().filter(x => x.side === side).map(t => {
+    const likely = t.u.melee ? chargeReach(t.u.move, 0.8) : null, possible = t.u.melee ? chargeReach(t.u.move, 0.4) : null;
+    return { models: layerModelsOf([t]), likely: likely || null, possible: possible || null };
+  }) : [];
+  const shoot = kinds.shoot ? shootCells(side) : null;
+  return dangerLayer({ side, color: C[side], shoot, shootAdvance: shoot?.adv ?? null, charges, board: BOARD }).svg;
 }
 
 // Where an army can shoot next turn, square by square (1"): a square is hatched when a unit of that army can move
@@ -4214,20 +4101,6 @@ function shootCells(side) {
   return { ...acc, n, total: acc.cells.length, adv: { ...adv, n: na } };
 }
 /** One rectangle per run of marked squares down a column. */
-function cellRects(v) {
-  const out = [];
-  for (let i = 0; i < v.cols; i++) {
-    let j = 0;
-    while (j < v.rows) {
-      if (!v.cells[i * v.rows + j]) { j++; continue; }
-      let k = j;
-      while (k < v.rows && v.cells[i * v.rows + k]) k++;
-      out.push(`<rect x="${i * v.step}" y="${j * v.step}" width="${v.step}" height="${(k - j) * v.step}"/>`);
-      j = k;
-    }
-  }
-  return out.join('');
-}
 
 // Where an army's reserves can be set up in this step (planeval.arrivalZones): hatched = within 6" of an edge
 // (any unit in reserves), tinted = anywhere for a Deep Strike unit; nothing within 8" of the other army's models.
@@ -4247,16 +4120,7 @@ function arriveInfo(b) {
 function arriveSvg(b) {
   const a = arriveInfo(b);
   if (!a) return '';
-  const col = C[a.X], e = a.zones.band;
-  const holes = a.zones.blocked.map(c => `<circle cx="${f2(c.x)}" cy="${f2(c.y)}" r="${f2(c.r)}"/>`).join('');
-  const band = `<rect x="0" y="0" width="${BOARD.w}" height="${e}"/><rect x="0" y="${BOARD.h - e}" width="${BOARD.w}" height="${e}"/><rect x="0" y="0" width="${e}" height="${BOARD.h}"/><rect x="${BOARD.w - e}" y="0" width="${e}" height="${BOARD.h}"/>`;
-  const closed = a.zones.zoneClosed && a.zone ? `<polygon points="${a.zone.map(q => q.join(',')).join(' ')}"/>` : '';
-  return `<defs><pattern id="arr-hatch" width="1.2" height="1.2" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><rect width="0.3" height="1.2" fill="${col}"/></pattern>`
-    + `<mask id="arr-any" maskUnits="userSpaceOnUse" x="0" y="0" width="${BOARD.w}" height="${BOARD.h}"><rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="#fff"/><g fill="#000">${holes}</g></mask>`
-    + `<mask id="arr-edge" maskUnits="userSpaceOnUse" x="0" y="0" width="${BOARD.w}" height="${BOARD.h}"><rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="#000"/><g fill="#fff">${band}</g><g fill="#000">${holes}${closed}</g></mask></defs>`
-    + `<g id="arrive-layer" data-for="${a.X}" data-round="${a.zones.round}" data-closed="${a.zones.zoneClosed ? 1 : 0}" data-blocked="${a.zones.blocked.length}" pointer-events="none">`
-    + (a.dsAny ? `<rect data-arr="deep-strike" x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="${col}" opacity="0.13" mask="url(#arr-any)"/>` : '')
-    + `<rect data-arr="edge" x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="url(#arr-hatch)" opacity="0.5" mask="url(#arr-edge)"/></g>`;
+  return arriveLayer({ side: a.X, color: C[a.X], zones: a.zones, zone: a.zone, deepStrike: !!a.dsAny, board: BOARD }).svg;
 }
 function arriveBar() {
   const b = boardState();
@@ -4286,14 +4150,15 @@ function screenInfo(b) {
   const flag = (f) => (army?.units ?? []).filter(u => unitInfo(Y, u.key)?.flags?.[f]).map(u => shortName(u.name));
   return { X, Y, toks, models: toks.reduce((n, t) => n + t.models.length, 0), ds: flag('deepStrike'), inf: flag('infiltrators') };
 }
+/** Placed tokens' models as @w40k/board/layers LayerModels: base centres in inches and the calc footprint. */
+function layerModelsOf(toks) {
+  return toks.flatMap(t => t.models.map(m => ({ x: t.x + m.dx, y: t.y + m.dy, fp: m.fp })));
+}
 function screenSvg(b) {
   const a = screenInfo(b);
   if (!a) return '';
-  const circ = a.toks.flatMap(t => t.models.map(m => `<circle cx="${f2(t.x + m.dx)}" cy="${f2(t.y + m.dy)}" r="${f2(SCREEN_RANGE + Math.max(m.fp.r ?? 0, m.fp.rx ?? 0, m.fp.hw ?? 0))}"/>`)).join('');
   // the union of the circles in one flat tint, and a dashed edge where it ends
-  return `<g id="screen-layer" data-screen="${a.X}" data-r="${SCREEN_RANGE}" data-n="${a.models}" pointer-events="none">`
-    + `<g opacity="0.14" fill="${C[a.X]}">${circ}</g>`
-    + `<g fill="none" stroke="${C[a.X]}" stroke-width="0.1" stroke-dasharray="0.6 0.4" opacity="0.7">${circ}</g></g>`;
+  return screenLayer({ side: a.X, color: C[a.X], range: SCREEN_RANGE, models: layerModelsOf(a.toks) }).svg;
 }
 function screenBar() {
   const b = boardState();
@@ -4527,6 +4392,137 @@ function copyPlanFrom(key) {
   return true;
 }
 
+// ---- 🔮 Simulate (one board, S6): the what-if on the table on screen, then "Play this branch" as an engine live game.
+// Both lazy (whatiftab.mjs / livegame.mjs): the engine, the AI and the sim only load when the player opens it.
+/** Both armies have units on the board in this step (the engine needs two sides). */
+function whatIfReady() {
+  const sides = new Set(placed().map(t => t.side));
+  return !!currentLayout() && sides.has('A') && sides.has('B') && !!ctx.state.armies?.A && !!ctx.state.armies?.B;
+}
+/** The step on screen as a CalcLiveTable (livetable.mjs): positions, embarked, and on the live table who is out / shocked. */
+function whatIfTable() {
+  const l = currentLayout(), g = gameNow(), lv = livePlan();
+  const round = Math.max(1, lv ? g.round : curIndex());
+  return liveTable({
+    layout: l.id, deployment: l.deployment, round, active: g.turn ?? 'A', firstTurn: g.first ?? undefined,
+    armies: ctx.state.armies, placed: placed(), embarked: Object.fromEntries(embarkedIn(stepTokens())),
+    out: lv ? Object.keys(lv.out ?? {}) : [], shock: lv ? Object.keys(lv.shock ?? {}).filter(tk => lv.shock[tk]) : [],
+    // a game under way: the tracker's CP and VP (a plan starts both at 0)
+    ...(lv && g.started && g.cp ? { cp: { A: g.cp.A ?? 0, B: g.cp.B ?? 0 } } : {}),
+    ...(lv && g.started && g.vp ? { vp: { A: g.vp.A ?? 0, B: g.vp.B ?? 0 } } : {}),
+  });
+}
+/** The 🔮 Simulate button: on the map under 🧊 3D (it takes no row, so the board does not move), once both armies are on the board. */
+function whatIfChipHtml() {
+  if (!whatIfReady()) return '';
+  return '<button class="chip board-3d-btn board-whatif-btn" data-action="board-whatif" id="board-whatif" aria-label="Simulate" title="Simulate from this table: the engine plays the game on from here many times (the AI on both seats); compare options, then play a branch on">🔮<span class="lbl"> Simulate</span></button>';
+}
+/**
+ * A Simulate module (whatiftab / livegame): loaded on demand and, offline, only from the service worker's cache, which
+ * holds it once Simulate has been opened online (sw.js LAZY). A failed load says so instead of a TypeError.
+ */
+async function loadOnDemand(load, what) {
+  let mod = null, err = null;
+  try { mod = await load(); } catch (e) { err = e; }
+  if (mod) return mod;
+  console.warn(`[whatif] ${what} did not load (online: ${navigator.onLine}):`, err);
+  throw new Error(navigator.onLine === false
+    ? 'you are offline, and Simulate has not been opened on this device with a connection yet (it is kept for offline use once opened online)'
+    : `its code did not load (${err?.message ?? 'no module'}); check the connection and try again`);
+}
+/** The what-if's and the live game's board in the calc's look (calcmap.mjs calcTheme, @w40k/board BoardUIOptions.theme). */
+function whatIfTheme(l) {
+  // (no #board-map group id: the calc's own board, under the overlay, already has one)
+  const { mapGroupId: _id, ...theme } = calcTheme({ C, featureFill, zoneA: zoneOf('A'), pieces: l.pieces });
+  return theme;
+}
+// ---- One board P1 (the planner -> BoardUI move): ?board=ui hosts the Board on @w40k/board's BoardUI over a
+// PlannerSession (boardui.mjs, lazy); the calc's own board stays the default until the whole calc e2e passes there.
+// The map's quarter turn is BoardUI's view rotation there (USER DECISION, P3: @w40k/board rotate.ts).
+const BOARD_UI = typeof location !== 'undefined' && new URLSearchParams(location.search).get('board') === 'ui';
+let boardUiHooks = null, boardUiP = null, boardUiMod = null;
+/** The board host's contents: the calc's SVG map, or (flag path) the BoardUI mount point; then the map's extras. */
+function boardHostHtml() {
+  const extras = `${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}`;
+  return BOARD_UI ? `<div id="board-ui-host" class="board-ui-host"></div><div id="board-host-extras">${extras}</div>` : `${boardSvg()}${extras}`;
+}
+/**
+ * Flag path: the calc's overlays (zones of danger, arrival, screens, rings, start outline, ghost, Scout ghost, charge
+ * marks under the units; notes, trails, plan, play-out, hints, objective control, the gap line, sight lines, ruler,
+ * base to base over them) as BoardUI layers in inches: the same markup as the calc's own board, labels at full size.
+ */
+function boardUiLayers() {
+  const r = boardPartsOf({ view: fullView(0) });
+  if (!r) return [];
+  return [
+    { id: 'calc-under', slot: 'under-units', units: 'in', svg: r.parts.slice(...r.under).join('') },
+    { id: 'calc-over', slot: 'over-units', units: 'in', svg: r.parts.slice(...r.over).join('') },
+  ];
+}
+/** Flag path: mount / refresh the BoardUI board on the step on screen (needs a layout; the table's units are the planner's). */
+function syncBoardUi() {
+  if (!BOARD_UI) return;
+  const host = document.getElementById('board-ui-host'), l = currentLayout();
+  if (!host || !l) return;
+  boardUiHooks ??= plannerHooks();
+  const key = `${l.id}|${l.deployment}|${zoneOf('A')}`;
+  // built already for this table: re-attach and redraw at once (a re-render must not leave the board out for a frame)
+  if (boardUiMod?.attachBoardUi(host, key)) { boardUiMod.refreshBoardUi(boardUiLayers(), boardRot()); return; }
+  boardUiP = (boardUiP ?? Promise.resolve()).then(async () => {
+    const M = boardUiMod = await loadOnDemand(() => import('./boardui.mjs'), 'boardui');
+    const inst = await M.mountBoardUi({ host, key, rotation: boardRot(), hooks: boardUiHooks, table: liveTable({ layout: l.id, deployment: l.deployment, round: 1, active: 'A', armies: ctx.state.armies ?? {}, placed: [], embarked: {}, out: [], shock: [] }), theme: whatIfTheme(l) });
+    M.refreshBoardUi(boardUiLayers(), boardRot());
+    return inst;
+  }).catch((e) => console.error('[board-ui] could not mount:', e));
+}
+let whatIfOpen = null;
+async function openWhatIfOverlay() {
+  if (whatIfOpen) return;
+  const esc = ctx.esc, l = currentLayout();
+  const table = whatIfTable();
+  const label = `${curSteps()[curIndex()]?.name ?? 'This step'} · ${l.id} · battle round ${table.round}, ${table.active}'s turn`;
+  const ov = document.createElement('div');
+  ov.id = 'whatif-ov';
+  ov.className = 'whatif-ov';
+  ov.innerHTML = `<div class="whatif-ov-bar"><b id="whatif-ov-title">🔮 Simulate</b><span class="tiny muted grow">${esc(label)}</span><button class="btn ghost" id="whatif-close" aria-label="Close the simulation">✕ Close</button></div><div id="whatif-body" class="whatif-body"><p class="muted" id="whatif-loading">Loading the engine and the AI…</p></div>`;
+  document.body.appendChild(ov);
+  const state = { handle: null, live: null };
+  whatIfOpen = state;
+  const close = () => { try { state.handle?.destroy(); } catch (e) { console.warn('[whatif] close:', e); } ov.remove(); whatIfOpen = null; console.log('[whatif] closed'); };
+  ov.querySelector('#whatif-close').addEventListener('click', close);
+  const body = ov.querySelector('#whatif-body');
+  console.log(`[whatif] opening on ${label}: ${Object.keys(table.tokens).length} tokens`);
+  try {
+    const W = await loadOnDemand(() => import('./whatiftab.mjs'), 'whatiftab');
+    if (whatIfOpen !== state) return;
+    body.innerHTML = '';
+    const r = await W.openWhatIf(body, {
+      table, label, theme: whatIfTheme(l),
+      onPlayBranch: (after, option) => openLiveFromBranch(ov, body, state, after, option),
+    });
+    state.handle = r.handle;
+  } catch (e) {
+    console.error('[whatif] could not open:', e);
+    body.innerHTML = `<p class="warn" id="whatif-error">The simulation could not start: ${esc(String(e?.message ?? e))}</p>`;
+  }
+}
+/** "Play this branch": the what-if closes, the live game opens on the state after the option. */
+async function openLiveFromBranch(ov, body, state, after, option) {
+  try { state.handle?.destroy(); } catch (e) { console.warn('[whatif] destroy:', e); }
+  state.handle = null;
+  ov.querySelector('#whatif-ov-title').textContent = '▶ Live game';
+  body.innerHTML = '<p class="muted" id="whatif-loading">Loading the engine…</p>';
+  let L;
+  try { L = await loadOnDemand(() => import('./livegame.mjs'), 'livegame'); } catch (e) {
+    console.error('[whatif] live game could not load:', e);
+    body.innerHTML = `<p class="warn" id="whatif-error">The live game could not start: ${ctx.esc(String(e?.message ?? e))}</p>`;
+    return;
+  }
+  body.innerHTML = '<div class="calc-live"><div id="calc-live-board" class="calc-live-board"></div><div id="calc-live-panel" class="calc-live-panel"></div></div>';
+  state.live = await L.openLiveGame({ board: body.querySelector('#calc-live-board'), panel: body.querySelector('#calc-live-panel'), state: after, theme: whatIfTheme(currentLayout()), caption: `live game · from the what-if (${option?.label ?? option?.id ?? 'option'})` });
+  console.log(`[whatif] play this branch: ${option?.label ?? option?.id ?? '?'} -> live game`);
+}
+
 function stepsRowHtml() {
   const b = boardState(), p = plan(), esc = ctx.esc;
   // a game under review (1.226.0): "As played" is the game's record - no turn is added to it or dropped; an
@@ -4591,7 +4587,7 @@ export function boardView() {
   // Play › Table: the map keeps one size; the live table's cards (they change height) go under it
   const cardsNarrow = `<div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>`;
-  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
+  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardHostHtml()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or use ± to zoom · drag empty space to pan</span>
         <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -4674,7 +4670,7 @@ function triView() {
       <div id="board-live-host">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host">${modelsBar()}</div>
 `;
-  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
+  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardHostHtml()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
         <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -5587,7 +5583,12 @@ function threatHtml(s1, toks) {
 
 export function refreshBoard() {
   const host = document.getElementById('board-host');
-  if (host) host.innerHTML = boardSvg() + terrainKeyHtml() + view3dBtn();
+  if (BOARD_UI) {
+    // (the BoardUI board keeps its element: only the extras are redrawn, and the board from the planner)
+    const ex = document.getElementById('board-host-extras');
+    if (ex) ex.innerHTML = terrainKeyHtml() + view3dBtn() + whatIfChipHtml();
+    syncBoardUi();
+  } else if (host) host.innerHTML = boardSvg() + terrainKeyHtml() + view3dBtn() + whatIfChipHtml();
   refreshUndo();
   const mb = document.getElementById('board-models-host');
   if (mb) mb.innerHTML = modelsBar();
@@ -5676,6 +5677,65 @@ export function zoomBoard(factor) {
   setView({ x: cx - w / 2, y: cy - (w * (fullView().h / fullView().w)) / 2, w });
 }
 
+// ---- One board, S5 (.llm/one-board-plan.md): the planner's own operations, shared by the board's gestures below and
+// a @w40k/board PlannerSession (plannerHooks). Inches, the board's coordinates; free placement (no rules check: the
+// rings, trails and labels show what a move means).
+/** Move a unit as a block (facing and formation kept) to (x, y), clamped to the board. `obj`: a scout position. */
+function planMoveUnit(tk, x, y, obj = null) {
+  const pos = obj ?? stepTokens()[tk];
+  const cx = Math.max(0, Math.min(BOARD.w, x)), cy = Math.max(0, Math.min(BOARD.h, y));
+  if (pos) Object.assign(pos, { x: cx, y: cy });
+  return { x: cx, y: cy };
+}
+/** After a unit's move: its move type (Advanced past M, automatically) and, for a charge, the log line. Not saved. */
+function planMovedUnit(tk) {
+  autoHow(tk);
+  if (chargeOf(tk)) { const c = unitTrails().find(r => r.tk === tk)?.charge; if (c) console.log(`[board] charge: ${tk} charged ${c.dist.toFixed(1)}" from the end of its move (needs ${c.need}+${c.over ? ', more than 12"' : ''})`); }
+}
+/** One base of a unit, taken to be moved on its own: its unit, its token, every other base on the board (it may not overlap them). */
+function planModelGrip(tk, i) {
+  const pos = stepTokens()[tk], t = placed().find(x => x.tk === tk), m = t?.models[i];
+  if (!pos || !m) return null;
+  // every other base on the board (its own unit's and the other units'): the dragged base may not overlap them
+  const others = [];
+  for (const u of placed()) u.models.forEach((o, j) => { if (!(u.tk === tk && j === i)) others.push({ x: u.x + o.dx, y: u.y + o.dy, fp: o.fp, rot: o.rot ?? 0 }); });
+  return { tk, i, pos, t, m, others, last: [pos.x + m.dx, pos.y + m.dy], from: turnStart(t) };
+}
+/** Move a gripped base towards (x, y): clear of every other base (it slides along their edges), else it stays put. */
+function planMoveModel(g, x, y) {
+  const pos = g.pos;
+  const free = clearOfBases(g, Math.max(0, Math.min(BOARD.w, x)), Math.max(0, Math.min(BOARD.h, y)));
+  const [ax, ay] = free ?? g.last;     // wedged in: it stays at its last free spot
+  g.last = [ax, ay];
+  (pos.mo ??= {})[g.i] = [Math.round((ax - pos.x) * 100) / 100, Math.round((ay - pos.y) * 100) / 100];
+  return { x: ax, y: ay };
+}
+/**
+ * The planner as a BoardUI PlannerSession drives it (callbacks; inches): the units on the board, select, move a
+ * unit / one base (live), end a move (move type, saved for undo, redrawn), undo / redo, and each unit's reach.
+ */
+export function plannerHooks() {
+  let grip = null;
+  return {
+    board: { w: BOARD.w, h: BOARD.h },
+    units: () => placed().map(t => ({ tk: t.tk, side: t.side, x: t.x, y: t.y, rot: t.rot, models: t.models.map(m => ({ dx: m.dx, dy: m.dy, rot: m.rot ?? 0, fp: { ...m.fp }, label: m.label })) })),
+    selected: () => boardState().sel ?? null,
+    // a tap on a unit, as on the map: selects it (a second tap lets go; with a unit of the other army selected, picks the target)
+    tapUnit: (tk) => { selectToken(tk); refreshBoard(); },
+    moveUnit: (tk, x, y) => (stepTokens()[tk] ? planMoveUnit(tk, x, y) : null),
+    endMove: (tk) => { planMovedUnit(tk); persistBoard(); refreshBoard(); },
+    moveModel: (tk, i, x, y) => {
+      if (!grip || grip.tk !== tk || grip.i !== i) grip = planModelGrip(tk, i);
+      return grip ? planMoveModel(grip, x, y) : null;
+    },
+    endModelMove: (tk) => { grip = null; autoHow(tk); persistBoard(); refreshBoard(); },
+    undo: () => { const ok = undoBoard(); if (ok) ctx.rerender?.(); return ok; },
+    redo: () => { const ok = redoBoard(); if (ok) ctx.rerender?.(); return ok; },
+    reach: (tk) => { const u = unitInfo(...tk.split(':')); return u ? { move: ringRadius(u, 'move'), advance: ringRadius(u, 'advance'), charge: ringRadius(u, 'charge') } : null; },
+    trail: (tk) => { const r = unitTrails().find(x => x.tk === tk); return r ? { dist: r.dist, how: howOf(tk) ?? null, charge: r.charge ? { dist: r.charge.dist, need: r.charge.need } : null } : null; },
+  };
+}
+
 let gesture = null;
 function wireBoard() {
   const svg = document.getElementById('board-svg');
@@ -5726,12 +5786,10 @@ function wireBoard() {
     } else if (tokEl?.dataset.models && ev.target.closest?.('[data-model]')) {
       // models mode: this base only
       const tk = tokEl.dataset.tok, i = Number(ev.target.closest('[data-model]').dataset.model);
-      const pos = stepTokens()[tk], t = placed().find(x => x.tk === tk), m = t?.models[i];
-      if (!pos || !m) return;
-      // every other base on the board (its own unit's and the other units'): the dragged base may not overlap them
-      const others = [];
-      for (const u of placed()) u.models.forEach((o, j) => { if (!(u.tk === tk && j === i)) others.push({ x: u.x + o.dx, y: u.y + o.dy, fp: o.fp, rot: o.rot ?? 0 }); });
-      gesture = { kind: 'model', tk, i, el: ev.target.closest('[data-model]'), pos, t, m, others, last: [pos.x + m.dx, pos.y + m.dy], from: turnStart(t), dx: p.x - (pos.x + m.dx), dy: p.y - (pos.y + m.dy), start: p, moved: false };
+      const grip = planModelGrip(tk, i);
+      if (!grip) return;
+      const { pos, m } = grip;
+      gesture = { kind: 'model', ...grip, el: ev.target.closest('[data-model]'), dx: p.x - (pos.x + m.dx), dy: p.y - (pos.y + m.dy), start: p, moved: false };
     } else if (tokEl) {
       const tk = tokEl.dataset.tok;
       const pos = stepTokens()[tk];
@@ -5757,17 +5815,13 @@ function wireBoard() {
     const p = toBoard(svg, ev.clientX, ev.clientY);
     if (gesture.kind === 'drag') {
       if (Math.hypot(p.x - gesture.start.x, p.y - gesture.start.y) > 0.2) gesture.moved = true;
-      const x = Math.max(0, Math.min(BOARD.w, p.x - gesture.dx)), y = Math.max(0, Math.min(BOARD.h, p.y - gesture.dy));
-      Object.assign(gesture.obj ?? stepTokens()[gesture.tk], { x, y }); // keep facing and formation
+      const { x, y } = planMoveUnit(gesture.tk, p.x - gesture.dx, p.y - gesture.dy, gesture.obj); // keep facing and formation
       gesture.el.setAttribute('transform', `translate(${f2(x)},${f2(y)})`);
     } else if (gesture.kind === 'model') {
       const g = gesture, pos = g.pos;
       if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > 0.15) g.moved = true;
       if (!g.moved) return;
-      const free = clearOfBases(g, Math.max(0, Math.min(BOARD.w, p.x - g.dx)), Math.max(0, Math.min(BOARD.h, p.y - g.dy)));
-      const [ax, ay] = free ?? g.last;     // wedged in: it stays at its last free spot
-      g.last = [ax, ay];
-      (pos.mo ??= {})[g.i] = [Math.round((ax - pos.x) * 100) / 100, Math.round((ay - pos.y) * 100) / 100];
+      planMoveModel(g, p.x - g.dx, p.y - g.dy);
       g.el.setAttribute('transform', `translate(${f2(pos.mo[g.i][0])},${f2(pos.mo[g.i][1])})`);
       const layer = svg.querySelector('#model-drag-layer');
       if (layer) layer.innerHTML = modelDragLabel(g);
@@ -5841,8 +5895,7 @@ function wireBoard() {
       if (!g.moved && !g.obj) { selectToken(g.tk); if (b.modelsOf && b.modelsOf !== b.sel) b.modelsOf = null; }
       if (g.obj && g.moved) { scoutToTurn1(g.tk, g.from, g.obj); console.log(`[board] scout move ${g.tk} -> ${g.obj.x.toFixed(1)},${g.obj.y.toFixed(1)}`); }
       if (g.obj && !g.moved) { b.sel = g.tk; b.sel2 = null; }
-      if (g.moved && !g.obj) autoHow(g.tk);
-      if (g.moved && !g.obj && chargeOf(g.tk)) { const c = unitTrails().find(r => r.tk === g.tk)?.charge; if (c) console.log(`[board] charge: ${g.tk} charged ${c.dist.toFixed(1)}" from the end of its move (needs ${c.need}+${c.over ? ', more than 12"' : ''})`); }
+      if (g.moved && !g.obj) planMovedUnit(g.tk);
       persistBoard();
       refreshBoard();
     } else if (g.kind === 'pan' && !g.moved && b.placing && livePlan() && stepTokens()[b.placing] && !stepTokens()[b.placing].in) {
@@ -6359,9 +6412,13 @@ export function boardAction(action, el) {
       if (th) th.innerHTML = trailsChip();
       return null;
     }
-    case 'board-zoom':
-      zoomBoard(Number(el.dataset.z));
+    case 'board-zoom': {
+      // (?board=ui: BoardUI's camera, about the selected unit when zooming in)
+      const z = Number(el.dataset.z), sp = b.sel && stepTokens()[b.sel];
+      if (BOARD_UI && boardUiMod?.zoomBoardUi(z, sp ? { x: sp.x, y: sp.y } : null)) return null;
+      zoomBoard(z);
       return null;
+    }
     case 'board-turn-map': {
       // a quarter turn clockwise; the view starts fitted again (it was in the old turn's units)
       const r = (boardRot() + 90) % 360;
@@ -6700,6 +6757,11 @@ export function boardAction(action, el) {
       console.log(`[board] score: Battle Ready ${sc.ready ? 'on' : 'off'}`);
       persistBoard();
       refreshScore();
+      return null;
+    }
+    // 🔮 Simulate (S6): not part of the fall-through below
+    case 'board-whatif': {
+      if (whatIfReady()) openWhatIfOverlay();
       return null;
     }
     case 'board-score-add':
@@ -7143,6 +7205,7 @@ export function boardChange(el) {
 let coachPhaseShown = null;
 export function afterRender() {
   wireBoard();
+  syncBoardUi();
   const sb = boardState();
   if (sb.scrollBoard) { sb.scrollBoard = false; document.getElementById('board-host')?.scrollIntoView({ block: 'start' }); }
   revealSelected();
@@ -7466,6 +7529,9 @@ export function boardContext() {
 export function _boardDebug() {
   return {
     // practice: the game plan's score (scoreCardHtml) and where the objectives are
+    planner: plannerHooks,
+    // one board P0 (the planner -> BoardUI move): the board's gesture state, the same on either board path
+    gestures: (() => { const b = boardState(); const mi = b.meas ? measInfo(b.meas) : null; return { sel: b.sel ?? null, sel2: b.sel2 ?? null, mode: b.mode, modelsOf: b.modelsOf ?? null, ruler: b.ruler ?? null, meas: mi ? { edge: mi.edge, centre: mi.centre } : null, measAt: b.meas ? { a: b.meas.a ?? null, b: b.meas.b ?? null } : null, sight: b.sight ?? null, view: b.view ?? null, rot: boardRot() }; })(),
     score: practiceScore(), objectives: (currentLayout()?.objectives ?? []).map(o => ({ id: o.id, x: o.x, y: o.y })),
     // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
     showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),

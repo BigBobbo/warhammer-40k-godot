@@ -27,7 +27,7 @@ const MOVE_STEP = /^(BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)|STAGE_MODEL_MOVE|RESE
 /**
  * An option's actions as lines a player reads (the game log's way, not the engine's fields): each action's
  * description (the engine's legal-action text, "End Command Phase"); a unit's move (BEGIN … STAGE_MODEL_MOVE … CONFIRM)
- * as one line, the CONFIRM's description ("Battlewagon: normal move 4.0"", board.ts moveActions) or, for a move without
+ * as one line, the CONFIRM's description ("Battlewagon: normal move 4.0"", describeMoves) or, for a move without
  * one, "<unit>: move (N models)".
  */
 export function describeActions(actions: readonly Action[]): string[] {
@@ -58,6 +58,59 @@ export function describeActions(actions: readonly Action[]): string[] {
     const d = typeof confirm.description === 'string' && confirm.description !== '' ? confirm.description : `${prettyId(uid)}: move (${staged} model${staged === 1 ? '' : 's'})`;
     out.push(d);
     i = j - 1;
+  }
+  return out;
+}
+
+const MOVE_WORD: Record<string, string> = { BEGIN_NORMAL_MOVE: 'normal move', BEGIN_ADVANCE: 'advance', BEGIN_FALL_BACK: 'fall back' };
+const PX_PER_INCH = 40;
+
+/**
+ * The option's actions with a description on each finished move's CONFIRM_UNIT_MOVE ("Battlewagon: normal move 4.0"":
+ * the unit's name, the BEGIN's mode and the farthest any of its models ended from where it started), as
+ * describeActions shows a move. The board (@w40k/board BoardUI) records a move as BEGIN … STAGE_MODEL_MOVE … CONFIRM
+ * with no description; the builder names them from the option's root. `description` is a panel-only field: the engine
+ * ignores it. A CONFIRM that already has one keeps it; the input is not changed.
+ */
+export function describeMoves(root: State, actions: readonly Action[]): Action[] {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- engine state is untyped JSON
+  type D = { [k: string]: any };
+  const units: D = root && typeof root.units === 'object' && root.units !== null ? (root.units as D) : {};
+  const pos = new Map<string, { x: number; y: number }>(); // model key -> where it stands after the moves so far
+  const at = (src: string, id: string): { x: number; y: number } | null => {
+    const k = `${src}:${id}`;
+    const p = pos.get(k);
+    if (p) return p;
+    const m = ((units[src]?.models ?? []) as D[]).find((x) => String(x?.id) === id);
+    return m && m.position ? { x: Number(m.position.x), y: Number(m.position.y) } : null;
+  };
+  const out: Action[] = [];
+  let move: { uid: string; mode: string; staged: Map<string, { x: number; y: number }> } | null = null;
+  for (const a of actions) {
+    const t = String(a.type);
+    const uid = String(a.actor_unit_id ?? '');
+    if (t in MOVE_WORD) move = { uid, mode: MOVE_WORD[t], staged: new Map() };
+    else if (t === 'RESET_UNIT_MOVE' && move && move.uid === uid) move.staged.clear();
+    else if (t === 'STAGE_MODEL_MOVE' && move && move.uid === uid) {
+      const p = (a.payload ?? {}) as D;
+      const dest = Array.isArray(p.dest) ? p.dest : null;
+      if (dest) move.staged.set(`${String(p.model_source_unit_id ?? uid)}:${String(p.model_id)}`, { x: Number(dest[0]), y: Number(dest[1]) });
+    } else if (t === 'CONFIRM_UNIT_MOVE' && move && move.uid === uid) {
+      let far = 0;
+      for (const [k, d] of move.staged) {
+        const cut = k.indexOf(':');
+        const from = at(k.slice(0, cut), k.slice(cut + 1));
+        if (from) far = Math.max(far, Math.hypot(d.x - from.x, d.y - from.y) / PX_PER_INCH);
+      }
+      for (const [k, d] of move.staged) pos.set(k, d);
+      const meta = (units[uid]?.meta ?? {}) as D;
+      const name = String(meta.display_name ?? meta.name ?? prettyId(uid));
+      const named = typeof a.description === 'string' && a.description !== '';
+      out.push(named ? a : { ...a, description: `${name}: ${move.mode} ${far.toFixed(1)}"` });
+      move = null;
+      continue;
+    }
+    out.push(a);
   }
   return out;
 }

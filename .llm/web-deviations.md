@@ -69,3 +69,17 @@ Shift-drag one model, as before. The modifier is swapped only inside the pile-in
 | Behaviour | Godot | Web on a phone / tablet | Why | Tested by |
 |---|---|---|---|---|
 | Picking charge targets | A plain click (row or board) picks that target **alone**; Ctrl / Cmd / Shift + click adds or removes one (ChargeController `_try_click_select_target`, `select_target_by_id`). | Desktop: the same. **Touch: every tap adds or removes** (a board tap on an enemy, or a tap on its row), as before. The Step 2 line says "tap more to add them". | A touch has no modifier key, so a single-pick tap would make a multi-charge impossible on a phone. | board e2e "row 35" (desktop: single pick, Ctrl adds, a plain row click picks alone; phone: a tap adds, a second tap removes) |
+
+## Squad colour / label (row 68)
+
+| Behaviour | Godot | Web | Why | Tested by |
+|---|---|---|---|---|
+| Token look in the letter style | Ring colour mode (the default): a neutral base, the squad's colour as an inner band (FactionRing), a thin teal / magenta player-slot ring on the rim (SlotRing). | The squad-colour band is drawn (same geometry: mid 0.74 r, max(3.5, 0.18 r) wide); the base keeps the web board's player-colour fill and stroke instead of the neutral base + slot ring. | The player-colour fill already marks the side on the web board; changing every token's base is a separate look change for the whole board (the Calc's output is frozen). | board e2e "row 68" (ring = squad colour), unit-visuals.test.ts |
+| Change Color / Change Label | Right-click menu (desktop). | Desktop: the same. **Touch: no right-click, so no menu** (the unit card still shows the stats). | A long-press is the single-model drag on touch. | board e2e "row 68" (desktop) |
+
+## Board view rotation (C1, USER DECISION 2026-12-24; a web addition: Godot has no board rotation)
+
+| What | Web behaviour | Why | Tested by |
+|---|---|---|---|
+| The shared board (`@w40k/board` BoardUI): `rotation` option, `setRotation(deg)`, `viewRotation` (0 / 90 / 180 / 270, clockwise) | The view turns a quarter at a time. View only: the state, actions, saves, replays and online sync never see it; each player / tab turns its own view. Pointers map to board coordinates through the turned group's CTM, so tap / drag / pinch / wheel / pan, rulers, base to base, sight, ghosts and staged moves behave as unturned. Texts stay upright; the HUD caption stays at the view's top-left. The camera starts fitted after a turn. | A landscape screen shows the long table sideways (the calc has had its 🔄 since 1.1xx); the user asked for it on the game board too. | `packages/board/test/rotation.test.ts` (matrices, board <-> view, markup), the whole board e2e suite run turned (`node scripts/e2e.ts --rot 90`, desktop + phone), `apps/calc/e2e/e2e-calc-board-gestures.mjs` with `CALC_ROT=90` (every calc gesture turned, both board paths, `fixtures/board-gestures-90.golden.json`) |
+| The calc's ?board=ui path | The calc's 🔄 is BoardUI's view rotation (it was hidden there while P3 was open). | One board: the calc's turn and the game board's are the same feature. | the same gesture e2e (`CALC_BOARD=ui CALC_ROT=90`) |

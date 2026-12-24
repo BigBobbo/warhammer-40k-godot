@@ -3,22 +3,25 @@
 // -> play a branch. One mount per element; calc conventions (innerHTML
 // re-render, delegated data-* events). .llm/whatif-ui-design.md.
 
-import type { Action, State } from '@w40k/engine/core';
+import { startPhase } from '@w40k/engine/core';
+import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
-import { branch, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
+import { BoardUI } from '@w40k/board/interact';
+import type { BoardUIOptions } from '@w40k/board/interact';
+import { LiveSession } from '@w40k/board/session';
+import { branch, KeyedSeedSource, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
 import type { BranchReport, Choice, Executor, JsonValue, RunStats, Scenario, ScenarioRef } from '@w40k/sim';
 import { adaptReport, luckSummary, margins } from './adapt.ts';
 import { loadStartFile } from './files.ts';
 import { isBundleSource } from './bundle.ts';
 import type { CalcTableDeps } from './calc-table.ts';
-import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
+import { BASELINE, defaultLabel, describeMoves, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
 import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
 import { applyDefaultHorizon, DEFAULT_HORIZON, loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
 import { stateSource } from './sources.ts';
-import { boardHtml, moveActions, movedInches, ownPlacedUnits, placedModels, svgPoint } from './board.ts';
-import type { MoveMode } from './board.ts';
+import { hasBoardUnits } from './legal.ts';
 import type { RootSource, TimelinePoint } from './sources.ts';
 
 export interface PolicyOption extends PolicyPreset {
@@ -50,6 +53,11 @@ export interface MountOptions {
    * run. Results are unchanged: a play-out depends only on (state, option, seed, policy).
    */
   warmUp?: boolean;
+  /**
+   * The option builder's board (@w40k/board BoardUI), as the host draws its own: layers, surface, touch toolbar, ...
+   * (e.g. the Combat Calc's map look). The what-if owns board / panel / session / onChange / hud / phaseEnds.
+   */
+  boardOptions?: Partial<Omit<BoardUIOptions, 'board' | 'panel' | 'session' | 'onChange' | 'hud' | 'phaseEnds'>>;
 }
 
 export interface WhatIfHandle {
@@ -95,6 +103,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
 
   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
   let builder: (BuilderView & { after: State }) | null = null;
+  // The option builder's board: @w40k/board's BoardUI on a LiveSession from the root (one board
+  // for the calc, the game and the what-if). Its elements live across re-renders (re-attached).
+  let board: { session: LiveSession; ui: BoardUI; boardEl: HTMLElement; panelEl: HTMLElement } | null = null;
   let running: { kind: 'compare' | 'luck'; done: number; total: number; started: number; partial: BranchReport | null } | null = null;
   let runPromise: Promise<void> = Promise.resolve();
   let executor: Executor | null = null;
@@ -132,6 +143,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
 
   const refreshBuilder = (): void => {
     if (!builder) return;
+    // With the board, the option is the board session's history (every drag, button and prompt answer).
+    if (board) builder.steps = board.session.history.map((h) => structuredClone(h.action) as Action);
+    // The same check the play-outs make: the option's actions from the root, through the sim.
     const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed(), { startPhase: source().startPhase });
     builder.after = r.state;
     builder.error = r.ok ? undefined : r.error;
@@ -140,50 +154,77 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
     try {
       legal = legalIn(o.scenario, r.state, draftSeed());
     } catch (e) {
-      // A phase the scenario cannot list actions for yet (no available-actions source): the board still moves units.
+      // A phase the scenario cannot list actions for yet (no available-actions source).
       legal = { actions: [], actor: Number(r.state.meta?.active_player), where: whereOf(r.state) };
-      builder.notice = `The scenario lists no actions here (${e instanceof Error ? e.message : String(e)}). Units can still be moved on the board.`;
+      builder.notice = `The scenario lists no actions here (${e instanceof Error ? e.message : String(e)}).${board ? ' The board still offers what the engine accepts.' : ''}`;
     }
     builder.legal = legal.actions;
     builder.actor = legal.actor;
     builder.where = legal.where;
     builder.phase = Number(r.state.meta?.phase);
-    const placed = Object.keys(r.state.units ?? {}).some((uid) => placedModels(r.state, uid).length > 0);
-    if (builder.unit && placedModels(r.state, builder.unit).length === 0) builder.unit = undefined;
-    const u = builder.unit ? (r.state.units?.[builder.unit] ?? {}) : null;
-    builder.unitName = u ? String(u.meta?.display_name ?? u.meta?.name ?? builder.unit) : undefined;
-    builder.board = placed ? boardHtml(r.state, { selected: builder.unit ?? null, before: root().state, pickable: ownPlacedUnits(r.state, legal.actor) }) : undefined;
+    builder.board = board !== null;
   };
 
-  /** A board click with a unit selected: move it there (BEGIN_*, STAGE_MODEL_MOVE per model, CONFIRM), checked by dispatch. */
-  const boardMove = (ev: Event): void => {
-    if (!builder) return;
-    if (!builder.unit) {
-      builder.boardNote = 'Select one of your units first.';
-      return;
+  /** Open the builder (new option or editing one); a state with placed units gets the board. */
+  const openBuilder = (steps: Action[], label: string, editing: string | null): void => {
+    const r = root();
+    builder = { label, steps: steps.slice(), legal: [], where: '', actor: 0, editing, after: r.state };
+    board = null;
+    if (hasBoardUnits(r.state) && typeof document !== 'undefined') {
+      const seed = draftSeed();
+      const entry = r.state;
+      // The scenario's own context (as the option checks and play-outs), the sim's keyed dice.
+      // The player builds the option on this board, so every seat is human here: a stratagem window waits for the
+      // player's answer (recorded in the option's steps) even on a scenario whose contexts play every seat as AI
+      // (createAiGameScenarioBrowser); the play-outs replay those answers (sim run.ts).
+      const make = (): EngineContext => {
+        const ctx = o.scenario.createContext(new KeyedSeedSource(seed), structuredClone(entry) as State);
+        const seats = (ctx as { seats?: { isAi?: (p: number) => boolean } }).seats;
+        if (seats && typeof seats.isAi === 'function') seats.isAi = () => false;
+        return ctx;
+      };
+      // A start that enters its phase first (calc tables, "start of the phase" points): as runPlayout's startPhase.
+      const enter = source().startPhase
+        ? (ctx: EngineContext, st: State): void => {
+            if (o.scenario.start) o.scenario.start(ctx, st);
+            else startPhase(ctx, st);
+          }
+        : undefined;
+      const session = new LiveSession(entry, make, enter as never);
+      if (steps.length) {
+        const v = session.dispatchAll(steps as never);
+        if (!v.valid) builder.error = `The saved actions no longer replay on the board at step ${v.failedAt + 1}: ${v.reason}`;
+      }
+      const boardEl = document.createElement('div');
+      boardEl.id = 'whatif-board';
+      boardEl.className = 'wi-board';
+      const panelEl = document.createElement('div');
+      panelEl.id = 'whatif-board-panel';
+      panelEl.className = 'wi-board-panel';
+      const ui = new BoardUI({
+        ...(o.boardOptions ?? {}),
+        board: boardEl,
+        panel: panelEl,
+        session,
+        hud: false,
+        // no phase bar of its own: the board panel's Next row ends the phases (End Command, ...)
+        phaseEnds: 'panel',
+        caption: o.boardOptions?.caption ?? (() => 'what-if option'),
+        onChange: () => {
+          refreshBuilder();
+          render();
+        },
+      });
+      board = { session, ui, boardEl, panelEl };
     }
-    const svg = (ev.target as Element).closest('svg') as SVGSVGElement | null;
-    const me = ev as MouseEvent;
-    const pt = svg ? svgPoint(svg, me.clientX, me.clientY) : null;
-    if (!pt) return;
-    const uid = builder.unit;
-    const before = builder.after;
-    const acts = moveActions(before, uid, pt, (builder.moveMode ?? 'NORMAL') as MoveMode, builder.actor);
-    if (!acts) {
-      builder.boardNote = `Moves are made in the Movement phase (now: ${builder.where}). Add the steps that get there first (e.g. the end of the Command phase).`;
-      return;
-    }
-    const n = builder.steps.length;
-    builder.steps.push(...acts);
     refreshBuilder();
-    if (builder.error) {
-      const why = builder.error;
-      builder.steps.length = n;
-      refreshBuilder();
-      builder.boardNote = `The engine rejected this move: ${why}`;
-      return;
-    }
-    builder.boardNote = `${builder.unitName ?? uid} moves ${movedInches(before, builder.after, uid).toFixed(1)}" (${acts.length} actions, checked by the engine).`;
+  };
+
+  /** Put the board's persistent elements back into the freshly rendered builder. */
+  const attachBoard = (): void => {
+    if (!board || !builder) return;
+    el.querySelector('#whatif-board-host')?.replaceChildren(board.boardEl);
+    el.querySelector('#whatif-board-panel-host')?.replaceChildren(board.panelEl);
   };
 
   const render = (): void => {
@@ -218,6 +259,7 @@ ${message ? `<div class="warnbox" id="whatif-message">${esc(message)}</div>` : '
 ${luck}
 <div id="whatif-trace-host"></div>
 </div>`;
+    attachBoard();
   };
 
   let lastKind: 'compare' | 'luck' = 'compare';
@@ -379,30 +421,13 @@ ${luck}
     const what = t.dataset.wi;
     const id = t.dataset.id ?? '';
     switch (what) {
-      case 'board-unit':
-        if (!builder) return;
-        builder.unit = builder.unit === id ? undefined : id;
-        builder.boardNote = undefined;
-        refreshBuilder();
-        break;
-      case 'board-clear':
-        if (!builder) return;
-        builder.unit = undefined;
-        refreshBuilder();
-        break;
-      case 'board-point':
-        if (!builder) return;
-        boardMove(ev);
-        break;
       case 'add':
-        builder = { label: '', steps: [], legal: [], where: '', actor: 0, editing: null, after: root().state, moveMode: 'NORMAL' };
-        refreshBuilder();
+        openBuilder([], '', null);
         break;
       case 'edit': {
         const opt = s.options.find((x) => x.id === id);
         if (!opt) return;
-        builder = { label: opt.label ?? '', steps: opt.actions.slice(), legal: [], where: '', actor: 0, editing: opt.id, after: root().state, moveMode: 'NORMAL' };
-        refreshBuilder();
+        openBuilder(opt.actions, opt.label ?? '', opt.id);
         break;
       }
       case 'step': {
@@ -419,7 +444,7 @@ ${luck}
         break;
       }
       case 'undo-step':
-        if (!builder) return;
+        if (!builder || board) return; // the board has its own Undo (one board step)
         // A board move is one undo: its BEGIN / STAGE / CONFIRM actions go together.
         if (builder.steps.length && String(builder.steps[builder.steps.length - 1].type) === 'CONFIRM_UNIT_MOVE') {
           const uid = builder.steps[builder.steps.length - 1].actor_unit_id;
@@ -427,20 +452,24 @@ ${luck}
           const last = builder.steps[builder.steps.length - 1];
           if (last && /^BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)$/.test(String(last.type)) && last.actor_unit_id === uid) builder.steps.pop();
         } else builder.steps.pop();
-        builder.boardNote = undefined;
         refreshBuilder();
         break;
       case 'cancel-option':
         builder = null;
+        board = null;
         break;
       case 'save-option': {
         if (!builder || builder.steps.length === 0) return;
         const label = builder.label.trim() || defaultLabel(builder.steps);
+        // Each finished board move named as the game log would say it ("Battlewagon: normal move 4.0""): the option's
+        // lines (describeActions) and the handed-over branch's steps read like the game, not the engine's fields.
+        const actions = describeMoves(root().state, builder.steps);
         if (builder.editing) {
           const opt = s.options.find((x) => x.id === builder!.editing);
-          if (opt) Object.assign(opt, { label, actions: builder.steps });
-        } else s.options.push({ id: nextOptionId(s.options.map((x) => x.id)), label, actions: builder.steps });
+          if (opt) Object.assign(opt, { label, actions });
+        } else s.options.push({ id: nextOptionId(s.options.map((x) => x.id)), label, actions });
         builder = null;
+        board = null;
         persist();
         break;
       }
@@ -496,6 +525,7 @@ ${luck}
     s.point = null;
     rootCache = null;
     builder = null;
+    board = null;
     try {
       const l = legalIn(o.scenario, state, draftSeed());
       if (l.actions.length === 0) message += ' This scenario lists no actions in this state.';
@@ -520,18 +550,17 @@ ${luck}
         s.sourceId = t.value;
         s.point = null;
         builder = null;
+        board = null;
         break;
       case 'turn':
       case 'action':
         s.point = Math.max(0, Math.trunc(Number(t.value)) || 0);
         builder = null;
+        board = null;
         break;
       case 'label':
         if (builder) builder.label = t.value;
         return; // no re-render while typing
-      case 'move-mode':
-        if (builder) builder.moveMode = t.value;
-        return;
       case 'n':
         s.run.n = Math.max(1, Math.min(5000, Math.trunc(Number(t.value)) || 1));
         break;

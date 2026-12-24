@@ -1,4 +1,5 @@
-// The what-if UI's mini board (src/board.ts), Godot replay bundles as starts
+// The what-if UI's board (@w40k/board: renderBoardSvg, a LiveSession as the option builder
+// makes it, unitMoveActions drags), the legal-action picker groups (src/legal.ts), Godot replay bundles as starts
 // (src/bundle.ts) and the unified file loader (src/files.ts), on the real 40k
 // scenario of the exit harness (engine phases, random legal play) and the
 // committed Godot recordings.
@@ -7,10 +8,16 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
-import type { State } from '@w40k/engine/core';
+import { startPhase } from '@w40k/engine/core';
+import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { computeStateHash, Phase } from '@w40k/engine/state';
-import { actionKind, boardHtml, mentionsUnit, moveActions, movedInches, ownPlacedUnits, placedModels, centroid } from '../src/board.ts';
+import { renderBoardSvg } from '@w40k/board/svg';
+import { LiveSession } from '@w40k/board/session';
+import { unitMoveActions } from '@w40k/board/move';
+import { actingUnit } from '@w40k/board/flows';
+import { KeyedSeedSource } from '@w40k/sim';
+import { actionKind, hasBoardUnits, mentionsUnit } from '../src/legal.ts';
 import { bundleSource, bundleStateAt, bundleTimeline, isReplayBundle } from '../src/bundle.ts';
 import { calcTableToState } from '../src/calc-table.ts';
 import { loadStartFile } from '../src/files.ts';
@@ -24,56 +31,75 @@ const calcRoot = (name: string): State => calcTableToState(JSON.parse(gunzipSync
 const BUNDLE = fileURLToPath(new URL('../../engine/test/fixtures/replay/g11_cvc_take_and_hold_mirror_2_4011.json.gz', import.meta.url));
 const nodeGunzip = async (b: Uint8Array): Promise<Uint8Array> => new Uint8Array(gunzipSync(b));
 
-test('board: zones, terrain, one token group per placed unit, the selection, the pickable units', () => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- engine state is untyped JSON
+type Dict = { [k: string]: any };
+const placedUnits = (s: State, owner?: number): string[] =>
+  Object.keys(s.units).filter((u) => (owner === undefined || Number(s.units[u].owner) === owner) && (s.units[u].models as Dict[]).some((m) => m.alive !== false && m.position));
+const centre = (s: State, uid: string): { x: number; y: number } => {
+  const ms = (s.units[uid].models as Dict[]).filter((m) => m.alive !== false && m.position);
+  return { x: ms.reduce((a, m) => a + Number(m.position.x), 0) / ms.length, y: ms.reduce((a, m) => a + Number(m.position.y), 0) / ms.length };
+};
+const movedInchesOf = (a: State, b: State, uid: string): number => {
+  const p = centre(a, uid);
+  const q = centre(b, uid);
+  return Math.hypot(q.x - p.x, q.y - p.y) / 40;
+};
+
+test('board (@w40k/board renderBoardSvg) of a calc start: zones, terrain, one unit group per placed unit, 44" x 60" in board px', () => {
   const s = calcRoot('orks-vs-custodes');
-  const placed = Object.keys(s.units).filter((u) => placedModels(s, u).length > 0);
-  const mine = ownPlacedUnits(s, 1);
-  const html = boardHtml(s, { selected: [...mine][0], pickable: mine });
-  assert.equal((html.match(/<g class="wi-unit /g) ?? []).length, placed.length);
-  assert.equal((html.match(/data-wi="board-unit"/g) ?? []).length, mine.size, 'only the actor\'s units are clickable');
-  assert.equal((html.match(/class="wi-unit p\d sel/g) ?? []).length, 1);
-  assert.ok(html.includes('class="wi-zone p1"') && html.includes('class="wi-zone p2"'));
-  assert.ok((html.match(/class="wi-terrain"/g) ?? []).length > 10);
-  assert.ok(html.includes('viewBox="0 0 1760 2400"'), '44" x 60" at 40 px per inch');
+  assert.ok(hasBoardUnits(s), 'the builder shows the board for this state');
+  const svg = renderBoardSvg(s);
+  assert.equal((svg.match(/<g class="unit[ "]/g) ?? []).length, placedUnits(s).length);
+  assert.ok(svg.includes('class="zone" data-player="1"') && svg.includes('class="zone" data-player="2"'), 'both deployment zones');
+  assert.ok((svg.match(/class="terrain-piece"/g) ?? []).length > 10);
+  assert.ok(svg.includes('viewBox="0 0 1760 2400"'), '44" x 60" at 40 px per inch');
 });
 
-test('board move on the 40k engine: END_COMMAND, then a 3" normal move (BEGIN, STAGE per model, CONFIRM) the engine accepts; a 25" move it rejects', async () => {
+test('option builder board on the 40k engine (LiveSession as the controller makes it): END_COMMAND, a 3" drag the engine accepts and the sim replays, a 25" one it rejects', async () => {
   const scenario = await createScenario({ policy: 'legal' });
   const root = calcRoot('orks-vs-custodes');
   const seed = 11;
-  const entered = stateAfter(scenario, root, [], seed, { startPhase: true });
-  assert.ok(entered.ok, entered.error);
-  assert.equal(Number(entered.state.meta.phase), Phase.COMMAND);
-  const l = legalIn(scenario, entered.state, seed);
-  const end = l.actions.find((a) => a.type === 'END_COMMAND');
-  assert.ok(end, `END_COMMAND listed (${l.actions.map((a) => a.type).join(', ')})`);
-  const inMove = stateAfter(scenario, root, [end!], seed, { startPhase: true });
-  assert.ok(inMove.ok, inMove.error);
-  assert.equal(Number(inMove.state.meta.phase), Phase.MOVEMENT);
-  assert.equal(moveActions(entered.state, 'x', { x: 0, y: 0 }, 'NORMAL', 1), null, 'no board move outside the Movement phase');
-  const actor = Number(inMove.state.meta.active_player);
-  // A unit of the actor that moves 3" towards the board centre (away from its own edge) legally.
+  // controller.ts openBuilder: the scenario's context with the sim's keyed dice; the start enters its phase.
+  const make = (): EngineContext => scenario.createContext(new KeyedSeedSource(seed), structuredClone(root) as State);
+  const enter = (ctx: EngineContext, st: State): void => {
+    if (scenario.start) scenario.start(ctx, st);
+    else startPhase(ctx, st);
+  };
+  const session = new LiveSession(root, make, enter as never);
+  assert.equal(session.phase, Phase.COMMAND);
+  const end = legalIn(scenario, session.state as State, seed).actions.find((a) => a.type === 'END_COMMAND');
+  assert.ok(end, 'END_COMMAND listed');
+  assert.ok(session.dispatch(end as Dict).success);
+  assert.equal(session.phase, Phase.MOVEMENT);
+  const actor = Number(session.state.meta.active_player);
+  const before = structuredClone(session.state) as State;
   let moved: { uid: string; d: number } | null = null;
   const rejected: string[] = [];
-  for (const uid of [...ownPlacedUnits(inMove.state, actor)].sort()) {
-    const c = centroid(placedModels(inMove.state, uid).map((m) => m.pos))!;
+  for (const uid of placedUnits(before, actor).sort()) {
+    const c = centre(before, uid);
     const dir = Math.sign(1200 - c.y) || 1;
-    const acts = moveActions(inMove.state, uid, { x: c.x, y: c.y + dir * 3 * 40 }, 'NORMAL', actor)!;
+    const acts = unitMoveActions(session.state, uid, 0, dir * 3 * 40, 'BEGIN_NORMAL_MOVE');
     assert.equal(acts[0].type, 'BEGIN_NORMAL_MOVE');
     assert.equal(acts.at(-1)!.type, 'CONFIRM_UNIT_MOVE');
-    assert.equal(acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').length, placedModels(inMove.state, uid).length);
-    const r = stateAfter(scenario, root, [end!, ...acts], seed, { startPhase: true });
-    if (r.ok) {
-      moved = { uid, d: movedInches(inMove.state, r.state, uid) };
-      const far = moveActions(inMove.state, uid, { x: c.x, y: c.y + dir * 25 * 40 }, 'NORMAL', actor)!;
-      const r2 = stateAfter(scenario, root, [end!, ...far], seed, { startPhase: true });
-      assert.equal(r2.ok, false, 'a 25" normal move is rejected by the engine');
-      break;
+    const v = session.trial(acts);
+    if (!v.valid) {
+      rejected.push(`${uid}: ${v.reason}`);
+      continue;
     }
-    rejected.push(`${uid}: ${r.error}`);
+    const far = unitMoveActions(session.state, uid, 0, dir * 25 * 40, 'BEGIN_NORMAL_MOVE');
+    assert.equal(session.trial(far).valid, false, 'a 25" normal move is rejected by the engine');
+    assert.ok(session.dispatchAll(acts).valid);
+    moved = { uid, d: movedInchesOf(before, session.state as State, uid) };
+    break;
   }
   assert.ok(moved, `some unit could move 3": ${rejected.join(' | ')}`);
   assert.ok(Math.abs(moved!.d - 3) < 0.05, `moved ${moved!.d}"`);
+  // The option = the session's history; the sim (play-outs, the builder's check) replays it to the same state.
+  const steps = session.history.map((h) => h.action);
+  assert.equal(steps[0].type, 'END_COMMAND');
+  const r = stateAfter(scenario, root, steps as never, seed, { startPhase: true });
+  assert.ok(r.ok, r.error);
+  assert.ok(Math.abs(movedInchesOf(before, r.state, moved!.uid) - 3) < 0.05, 'the sim replays the same move');
 });
 
 test('picker groups: kind of an action, actions that name a unit', () => {
@@ -128,29 +154,34 @@ test('file loader: replay bundle (.json.gz), calc live table, engine state, Godo
 });
 
 test('board: an attached character is not pickable (it moves with its bodyguard unit); its bodyguard is', () => {
+  // The option builder is @w40k/board's BoardUI: a click / drag on an attached character acts for its bodyguard
+  // (flows.ts actingUnit), whose move carries the character's models (unitMoveActions); the bodyguard acts for itself.
   const s = calcRoot('ironhands-vs-wolves');
   const attached = Object.entries(s.units).filter(([, u]) => typeof (u as { attached_to?: unknown }).attached_to === 'string' && (u as { attached_to: string }).attached_to !== '');
   assert.ok(attached.length > 0, 'the Iron Hands vs Space Wolves table has attached leaders');
-  for (const p of [1, 2]) {
-    const mine = ownPlacedUnits(s, p);
-    for (const [uid, u] of attached) {
-      if (Number((u as { owner?: unknown }).owner) !== p) continue;
-      assert.ok(!mine.has(uid), `${uid} (attached to ${(u as { attached_to: string }).attached_to}) is not pickable`);
-      assert.ok(mine.has((u as { attached_to: string }).attached_to) || placedModels(s, (u as { attached_to: string }).attached_to).length === 0, `its bodyguard ${(u as { attached_to: string }).attached_to} is`);
-    }
+  for (const [uid, u] of attached) {
+    const bodyguard = (u as { attached_to: string }).attached_to;
+    assert.equal(actingUnit(s, uid), bodyguard, `${uid} (attached to ${bodyguard}) acts through its bodyguard`);
+    assert.equal(actingUnit(s, bodyguard), bodyguard, `its bodyguard ${bodyguard} acts for itself`);
+    const placed = (s.units[uid].models as Dict[]).filter((m) => m.alive !== false && m.position);
+    if (placed.length === 0) continue;
+    const staged = unitMoveActions(s, bodyguard, 0, 40, 'BEGIN_NORMAL_MOVE').filter((a) => a.type === 'STAGE_MODEL_MOVE');
+    assert.ok(staged.some((a) => a.payload.model_source_unit_id === uid), `the bodyguard's move carries ${uid}'s models`);
+    assert.equal(staged.every((a) => a.actor_unit_id === bodyguard), true, 'every staged model acts for the bodyguard');
   }
 });
 
 test('describeActions: an option as the player reads it: descriptions, and a unit\'s move as one line ("<unit>: normal move N\\"")', async () => {
-  const { describeActions } = await import('../src/options.ts');
+  const { describeActions, describeMoves } = await import('../src/options.ts');
   const scenario = await createScenario({ policy: 'legal' });
   const root = calcRoot('orks-vs-custodes');
   const entered = stateAfter(scenario, root, [], 11, { startPhase: true });
   const end = legalIn(scenario, entered.state, 11).actions.find((a) => a.type === 'END_COMMAND')!;
   const inMove = stateAfter(scenario, root, [end], 11, { startPhase: true }).state;
   const uid = 'U_BATTLEWAGON_A';
-  const c = centroid(placedModels(inMove, uid).map((m) => m.pos))!;
-  const acts = moveActions(inMove, uid, { x: c.x, y: c.y + 160 }, 'NORMAL', Number(inMove.meta.active_player))!;
+  // the board's 4" drag of the unit (BoardUI: BEGIN … STAGE_MODEL_MOVE … CONFIRM, no description), named from the root
+  const moved = unitMoveActions(inMove, uid, 0, 160, 'BEGIN_NORMAL_MOVE') as Action[];
+  const acts = describeMoves(root, [end, ...moved]).slice(1);
   assert.deepEqual(describeActions([end, ...acts]), ['End Command Phase', 'Battlewagon: normal move 4.0"']);
   const r = stateAfter(scenario, root, [end, ...acts], 11, { startPhase: true });
   assert.ok(r.ok, `the engine takes the described move (the description is a panel field): ${r.error ?? ''}`);

@@ -481,7 +481,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (c) dest.set(k, c);
     }
     const sh = meanShift(state, unit, dest);
-    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0 && (type !== 'APPLY_CHARGE_MOVE' || (await clickSel(page, '#confirm-charge')))) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge (+ confirm)' : 'heroic-intervention'}-drag ${unit}` };
+    // the HI counter-charge is staged too (Z2 row 48): a drop places the models, Confirm Charge Moves sends the move
+    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0 && (await clickSel(page, '#confirm-charge'))) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge' : 'heroic-intervention'}-drag (+ confirm) ${unit}` };
     return { done: false, what: type, gap: `${type === 'APPLY_CHARGE_MOVE' ? 'charge-move: neither Snap to Contact nor a drag' : 'hi-move: no drag'} set ${unit}'s move` };
   }
   if (type === 'PILE_IN' || type === 'CONSOLIDATE') {

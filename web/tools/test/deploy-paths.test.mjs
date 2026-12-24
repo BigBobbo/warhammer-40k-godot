@@ -9,9 +9,10 @@
 //     packages but their tests, tools/vite, build-all.mjs, check-dist.mjs, package.json, package-lock.json, the
 //     changelog), minus the two files only CI and the e2e runs read (listed below with the reason), and minus the
 //     packages no app depends on (the stamp hashes every package; the apps' package.json dependencies, followed
-//     through the packages' own, reach ai, builder-core, data, engine, geometry, sim, three-calc, version and
-//     whatif: the calc's what-if bundles the engine, the sim and the AI since SIM 39998af73 — D2 in
-//     .llm/whatif-ui-design.md, the one board of .llm/one-board-plan.md S6);
+//     through the packages' own, reach ai, board, builder-core, data, engine, geometry, sim, three-calc, ui-kit,
+//     version and whatif: the calc's what-if bundles the engine, the sim and the AI since SIM 39998af73 — D2 in
+//     .llm/whatif-ui-design.md, the one board of .llm/one-board-plan.md S6 — and the calc's board and live game
+//     bundle @w40k/board and @w40k/ui-kit, C1 S3/S4/S6);
 //   - every npm workspace's package.json (npm ci checks each against the lockfile);
 //   - web/tsconfig.json, the tsconfig.json of every project it references, and the files they extend (Vite's
 //     TypeScript transform resolves them);
@@ -141,10 +142,11 @@ test('deploy-server.yml covers web/tools/data/** and triggers on the packages th
 });
 
 // The calc's what-if runs the engine, the sim and the AI in the browser (SIM 39998af73; D2 in .llm/whatif-ui-design.md,
-// the one board of .llm/one-board-plan.md S6): those packages are in the image now. A package no production app imports
-// (the spikes, and today board, net, ui-kit and game-test) is not.
-test('the apps depend on ai, builder-core, data, engine, geometry, sim, three-calc, version and whatif (the calc\'s what-if; nothing else)', () => {
-  assert.deepEqual([...appPackages()].sort(), ['ai', 'builder-core', 'data', 'engine', 'geometry', 'sim', 'three-calc', 'version', 'whatif']);
+// the one board of .llm/one-board-plan.md S6): those packages are in the image now. The calc also draws its map with
+// @w40k/board (svg-map, layers; one-board S3/S4, C1 34d8bfad3) and plays the live game on its BoardUI, which brings
+// @w40k/ui-kit (C1 S6 2fca9215d). A package no production app imports (the spikes, and today net and game-test) is not.
+test('the apps depend on ai, board, builder-core, data, engine, geometry, sim, three-calc, ui-kit, version and whatif (the calc\'s board and what-if; nothing else)', () => {
+  assert.deepEqual([...appPackages()].sort(), ['ai', 'board', 'builder-core', 'data', 'engine', 'geometry', 'sim', 'three-calc', 'ui-kit', 'version', 'whatif']);
 });
 
 test('the glob matcher follows GitHub path filters', () => {
