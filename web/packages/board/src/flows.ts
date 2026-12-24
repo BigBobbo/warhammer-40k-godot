@@ -14,6 +14,9 @@
 //   results   dice rows from dispatch results; the follow-up a result asks for
 
 import type { EngineContext } from '@w40k/engine/engine';
+import { gameLogLinesOf } from '@w40k/engine/core';
+import type { GameLogLine } from '@w40k/engine/core';
+export type { GameLogLine } from '@w40k/engine/core';
 import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
@@ -307,28 +310,13 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
   return state;
 }
 
-/** A Game Log line: a player entry ("P<player>: text"), or with `entry` a combat / info line shown as Godot adds it. */
-export interface GameLogLine {
-  player: number;
-  text: string;
-  /** GameEventLog.add_combat_header / add_combat_detail / add_combat_result / add_info_entry: no player prefix. */
-  entry?: string;
-}
-
 /**
- * The Game Log lines of a dispatch's events, in the order Godot writes them: player entries
- * (GameEventLog.add_player_entry) from the core 'game_log' event {player, text} (C1) and the charge phase's
- * 'game_event_log' phase signal {data: {player, text}}; the combat lines (add_combat_*, Z1) from the core
- * 'game_log_entry' event {entry, text}.
+ * The Game Log lines of a dispatch's events: the engine's one builder (core gameLogLinesOf), which the HUD's Log tab
+ * reads too, so both views list the same lines (player entries, the charge phase's game_event_log signal, the
+ * add_combat_* lines).
  */
 export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
-  const out: GameLogLine[] = [];
-  for (const e of events ?? []) {
-    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
-    else if (e?.type === 'game_log_entry' && typeof e.text === 'string') out.push({ player: 0, text: e.text, entry: String(e.entry ?? 'info') });
-    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
-  }
-  return out;
+  return gameLogLinesOf(events);
 }
 
 /** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */

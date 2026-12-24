@@ -44,3 +44,36 @@ export function gameLogEntry(ctx: Pick<EngineContext, 'logger'>, entry: GameLogE
   const tx = SINKS[SINKS.length - 1];
   if (tx !== undefined) tx.emit({ type: 'game_log_entry', entry, text });
 }
+
+/** One Game Log line: a player entry (add_player_entry: P<player>), or with `entry` a combat / info line (no player). */
+export interface GameLogLine {
+  player: number;
+  text: string;
+  /** add_combat_header / add_combat_detail / add_combat_result / add_info_entry: shown as written, no "P<n>:". */
+  entry?: GameLogEntryType;
+}
+
+const isObj = (v: unknown): v is { [k: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * THE Game Log builder (Godot has one GameEventLog): a run's events -> its Game Log lines, in the order Godot writes
+ * them. Every view of the log reads it (the board's #game-log, the HUD's Log tab), so they list the same lines:
+ * the 'game_log' player entries (gameLog above), the 'game_log_entry' combat / info lines (gameLogEntry), and the
+ * charge phase's own add_player_entry calls (its 'game_event_log' phase signal).
+ */
+export function gameLogLinesOf(events: readonly unknown[] | undefined): GameLogLine[] {
+  const out: GameLogLine[] = [];
+  for (const e of events ?? []) {
+    if (!isObj(e)) continue;
+    if (typeof e.text === 'string' && e.text === '') continue;
+    if (e.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+    else if (e.type === 'game_log_entry' && typeof e.text === 'string') out.push({ player: 0, text: e.text, entry: (e.entry ?? 'info') as GameLogEntryType });
+    else if (e.type === 'phase_signal' && e.name === 'game_event_log' && isObj(e.data) && typeof e.data.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: e.data.text });
+  }
+  return out;
+}
+
+/** How a line reads in the log: "P<n>: text" for a player entry, the text as written for a combat / info line. */
+export function gameLogLineText(l: GameLogLine): string {
+  return l.entry !== undefined ? l.text : `P${l.player}: ${l.text}`;
+}
