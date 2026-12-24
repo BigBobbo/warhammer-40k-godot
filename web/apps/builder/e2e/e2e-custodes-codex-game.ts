@@ -228,6 +228,7 @@ async function deployOneAssisted(page: Page, unitId: string): Promise<string> {
 
 /** Refused deployments seen (unit -> the board's toast / the engine's refusal), reported as gaps. */
 const deployRefusals: string[] = [];
+const noSpot: string[] = [];
 /**
  * Deploy the next unit by real input, as a player does (Godot's DeploymentController): its off-board button, "Split
  * Unit?" answered "Deploy as 10" when offered, "Place on the board", Deploy Formation "Tight" (the whole unit in a
@@ -283,13 +284,16 @@ async function deployOne(page: Page, unitId: string): Promise<string> {
     if (!(await confirm.count())) {
       const down = await page.evaluate((u: string) => Number((window as any).__game.play.mounted.ui.session.state.units[u]?.status ?? 0), unitId);
       if (down !== 0) return 'placed';
+      // a one-click unit not set up: the board's own verdict for that spot (Z2 asked), the first few per unit
+      if (noSpot.filter((q) => q.startsWith(unitId)).length < 4) noSpot.push(`${unitId} at (${x}, ${y}): ${JSON.stringify(await page.evaluate(([bx, by]: [number, number]) => { const ui = (window as any).__game.play.mounted.ui; const v = ui.placementVerdict?.(bx, by); return { reason: v?.reason ?? v?.errors ?? v ?? null, uiError: ui.error ?? '', toast: document.getElementById('board-toast')?.textContent ?? '' }; }, [x * 40, y * 40] as [number, number])).slice(0, 300)}`);
       continue;
     }
     await confirm.click();
     await page.waitForTimeout(300);
     const st = await page.evaluate((u: string) => Number((window as any).__game.play.mounted.ui.session.state.units[u]?.status ?? 0), unitId);
     if (st !== 0) return refusals ? `placed (after ${refusals} refused Confirm(s))` : 'placed';
-    const why = String(await page.locator('#board-toast').textContent().catch(() => '')) || JSON.stringify(await page.evaluate(() => (window as any).__game.play.mounted.ui.session.lastRejection ?? null));
+    // every refusal text the board can show (Z2 asked for these): the toast, #error, ui.error, the session's last rejection
+    const why = JSON.stringify(await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { toast: document.getElementById('board-toast')?.textContent ?? '', error: document.querySelector('#board-host #error')?.textContent ?? '', uiError: ui.error ?? '', rejection: ui.session.lastRejection ?? null }; })).slice(0, 600);
     deployRefusals.push(`${unitId} at (${x}, ${y})": ${why}`);
     refusals++;
     if (refusals >= 6) break;
@@ -1066,6 +1070,7 @@ async function gameHalf(): Promise<void> {
       await page.waitForTimeout(200);
     }
     if (deployRefusals.length) note(`deployment: ${deployRefusals.length} Confirm Deploy refused: ${deployRefusals.join(' | ').slice(0, 1500)}`);
+    if (noSpot.length) note(`deployment: one-click spots refused: ${noSpot.join(' | ').slice(0, 1500)}`);
     const s = await info(page);
     check(s.round > ROUNDS || s.over, `[game] battle rounds 1-${ROUNDS} played (now ${s.turn})`);
     await shot('9-end');
