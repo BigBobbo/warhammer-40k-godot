@@ -180,7 +180,7 @@ export class PlayScreen {
       aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1,
       inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
       humanSeats: humanSeats(this.cfg),
-      started: room.currentSeq > 0,
+      started: this.local.started,
       toRoom: (msg) => room.receive(seat, wire(msg) as never),
       onStatus: () => this.renderAiStatus(),
       log: (l) => this.d.log(`[ai] ${l}`),

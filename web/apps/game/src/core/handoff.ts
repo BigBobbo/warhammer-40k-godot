@@ -78,6 +78,11 @@ export function withSeats(state: Dict, aiPlayer: 1 | 2 | null): Dict {
   return out;
 }
 
+/** The player to move when the branch starts (meta.active_player; 1 if absent): the default human side vs the AI. */
+export function branchMover(state: Dict): 1 | 2 {
+  return Number(((state.meta ?? {}) as Meta).active_player) === 2 ? 2 : 1;
+}
+
 /** The game log's first line for a game started from a branch (GameConfig.origin, mount.ts pins it). */
 export function originNote(rec: WhatIfHandoff): string {
   return `Started from what-if: ${rec.label}${rec.steps.length ? ` — ${rec.steps.join(' → ')}` : ''}`;

@@ -95,7 +95,9 @@ test('hot-seat on one device (LocalGame): both seats play, the game waits on the
   const opts = { roomId: 'local-1', kv, ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2], onMessage: (p: number) => void (seen[p] += 1) };
   let g = LocalGame.create(opts, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
   assert.equal(g.room.currentSeq, 0, 'not started before begin()');
+  assert.equal(g.started, false, 'an AI seat waits for START_GAME');
   g.begin();
+  assert.equal(g.started, true, 'START_GAME done');
   const s = opening.script;
   for (let i = 0; i < 60; i++) {
     const p = Math.trunc(Number(s[i].action.player ?? g.room.state.meta.active_player));
@@ -130,8 +132,10 @@ test('a mid-game state (a what-if branch: StartOptions.midGame) starts as it is 
   // midGame: the room takes the state as it is
   const kv = new MapKv();
   const g = LocalGame.create({ roomId: 'g-mid', kv, ctxFor: () => freshContext(opening.source, src.room.ctx.seeds), localEffect, humanSeats: [1, 2] }, cloneValue(state), {}, { midGame: true });
+  assert.equal(g.started, true, 'a mid-game start is under way at seq 0: an AI seat to move must not wait for START_GAME');
   g.begin();
   assert.equal(g.room.currentSeq, 0, 'no START_GAME');
+  assert.equal(g.started, true);
   assert.deepEqual(stateHashes(g.room.state), hash, 'the state is untouched');
   assert.deepEqual(JSON.parse(JSON.stringify(g.room.state)), JSON.parse(JSON.stringify(state)), 'phase locals included');
   for (const p of [1, 2]) assert.deepEqual(g.client(p).hashes(), hash, `P${p}'s snapshot`);

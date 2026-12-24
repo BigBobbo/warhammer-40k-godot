@@ -3,7 +3,7 @@
 // the start screen's "where", and the seats typed for hot-seat / vs AI.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HANDOFF_PREFIX, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../src/core/handoff.ts';
+import { HANDOFF_PREFIX, branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../src/core/handoff.ts';
 import { PHASE_NAMES, Phase } from '@w40k/engine/state';
 
 const mem = () => {
@@ -69,4 +69,12 @@ test('originNote: no steps (an older record) -> the label alone', () => {
   const r = takeHandoff(s, 'old1');
   assert.ok(r.ok);
   if (r.ok) assert.equal(originNote(r.rec), 'Started from what-if: Let the AI play');
+});
+
+test('branchMover: the side to move (the default human side vs the AI); P1 when absent or odd', () => {
+  assert.equal(branchMover(state), 1);
+  assert.equal(branchMover({ meta: { active_player: 2 } }), 2);
+  assert.equal(branchMover({ meta: { active_player: '2' } }), 2);
+  assert.equal(branchMover({ meta: {} }), 1);
+  assert.equal(branchMover({}), 1);
 });

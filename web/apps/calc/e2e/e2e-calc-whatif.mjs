@@ -163,7 +163,7 @@ try {
   console.log(`  game: ${(await game.textContent('#whatif-label')).trim()} | ${(await game.textContent('#whatif-where')).trim()}`);
   await game.setViewportSize({ width: 1280, height: 900 });
   await game.screenshot({ path: join(SHOTS, 'calc_whatif_3_game_start.png') });
-  check('hot-seat (the default): no vs-AI note; versus the AI: "you play Player 1" shows', !(await game.isVisible('#whatif-vs-ai-note')) && await (async () => { await game.selectOption('#whatif-mode', 'vs_ai'); const v = await game.isVisible('#whatif-vs-ai-note'); await game.selectOption('#whatif-mode', 'hotseat'); return v; })());
+  check('hot-seat (the default): no vs-AI note or side choice; versus the AI: both show', !(await game.isVisible('#whatif-vs-ai-note')) && !(await game.isVisible('#whatif-side')) && await (async () => { await game.selectOption('#whatif-mode', 'vs_ai'); const v = await game.isVisible('#whatif-vs-ai-note') && await game.isVisible('#whatif-side'); await game.selectOption('#whatif-mode', 'hotseat'); return v; })());
   await game.selectOption('#whatif-mode', 'hotseat');
   await game.click('#btn-whatif-start');
   await game.waitForFunction(() => !!window.__game?.play?.local?.room?.state, null, { timeout: 120000 });
@@ -185,14 +185,16 @@ try {
   check('no page errors in the game', gerrs.length === 0, gerrs.join(' | '));
   await game.close();
 
-  // --- the same branch versus the AI (you Player 1, the AI Player 2): the AI seat acts
+  // --- the same branch versus the AI, you Player 1 (the default here: the side to move), the AI Player 2: the AI seat acts
   const [game2] = await Promise.all([ctx.waitForEvent('page'), page.click(`[data-wi="play"][data-id="${branchId}"]`)]);
   const g2errs = [];
   game2.on('pageerror', e => g2errs.push(String(e)));
   game2.on('console', m => { if (m.type() === 'error') g2errs.push(m.text()); });
   await game2.waitForSelector('#whatif-where', { timeout: 60000 });
   await game2.selectOption('#whatif-mode', 'vs_ai');
-  check('versus the AI: you are Player 1, the AI Player 2 (no seat choice: the app\'s vs-AI mode)', await game2.isVisible('#whatif-vs-ai-note') && (await game2.locator('#whatif-you').count()) === 0);
+  const mover = Number((await game2.textContent('#whatif-where')).match(/Player (\d)/)?.[1]);
+  check(`versus the AI: "You play" shows, default the side to move (Player ${mover}); the AI the other side`, await game2.isVisible('#whatif-vs-ai-note') && await game2.isVisible('#whatif-side') && Number(await game2.inputValue('#whatif-side')) === mover, `${await game2.inputValue('#whatif-side')} vs ${mover}`);
+  await game2.selectOption('#whatif-side', '1');
   await game2.click('#btn-whatif-start');
   await game2.waitForFunction(() => !!window.__game?.play?.local?.room?.state, null, { timeout: 120000 });
   const types = await game2.evaluate(() => { const gc = window.__game.play.local.room.state.meta.game_config; return [gc.player1_type, gc.player2_type]; });
@@ -215,6 +217,29 @@ try {
   await game2.screenshot({ path: join(SHOTS, 'calc_whatif_6_vs_ai.png') });
   check('no page errors in the vs-AI game', g2errs.length === 0, g2errs.join(' | '));
   await game2.close();
+
+  // --- the same branch with you as Player 2: the AI is Player 1, so when Player 1 is to move it acts first, untouched
+  const [game3] = await Promise.all([ctx.waitForEvent('page'), page.click(`[data-wi="play"][data-id="${branchId}"]`)]);
+  const g3errs = [];
+  game3.on('pageerror', e => g3errs.push(String(e)));
+  game3.on('console', m => { if (m.type() === 'error') g3errs.push(m.text()); });
+  await game3.waitForSelector('#whatif-where', { timeout: 60000 });
+  await game3.selectOption('#whatif-mode', 'vs_ai');
+  await game3.selectOption('#whatif-side', '2');
+  await game3.click('#btn-whatif-start');
+  await game3.waitForFunction(() => !!window.__game?.play?.local?.room?.state, null, { timeout: 120000 });
+  const types3 = await game3.evaluate(() => { const gc = window.__game.play.local.room.state.meta.game_config; return [gc.player1_type, gc.player2_type]; });
+  check('you as Player 2: the game types the seats Player 1 AI, Player 2 HUMAN', types3[0] === 'AI' && types3[1] === 'HUMAN', JSON.stringify(types3));
+  // no clicks at all: Player 1 (the AI) is to move on this branch, so it must act by itself
+  await game3.waitForFunction(() => (window.__game.play.local.room.log ?? []).length > 0, null, { timeout: 120000 }).catch(() => {});
+  await game3.waitForTimeout(3000);
+  const log3 = await game3.evaluate(() => (window.__game.play.local.room.log ?? []).map(r => ({ by: r.by, type: r.action?.type })));
+  const firstHuman = log3.findIndex(r => r.by !== 1);
+  check(`you as Player 2: the AI (Player 1, to move) acts first with no input from you (${log3.length} actions, all by P1 until it hands over)`, mover === 1 && log3.length > 0 && log3[0].by === 1 && (firstHuman === -1 || firstHuman > 0), JSON.stringify(log3.slice(0, 12)));
+  console.log(`  you P2: ${log3.length} actions, first ${JSON.stringify(log3.slice(0, 6))}`);
+  await game3.screenshot({ path: join(SHOTS, 'calc_whatif_7_vs_ai_you_p2.png') });
+  check('no page errors in the you-as-Player-2 game', g3errs.length === 0, g3errs.join(' | '));
+  await game3.close();
 
   // --- close: back to the table
   await page.click('#calc-whatif-close');

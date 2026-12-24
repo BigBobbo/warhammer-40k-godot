@@ -208,6 +208,12 @@ export class LocalGame {
     for (const p of [1, 2]) if (!this.links[p].connected && !this.links[p].connect()) throw new Error(`seat ${p} refused`);
   }
 
+  /** The room's game is under way: a resumed game, a mid-game start (seq 0, no START_GAME — an AI seat must not
+   *  wait for one: a what-if branch with the AI to move, SIM), or START_GAME done. False only before startIfNew(). */
+  get started(): boolean {
+    return !this.fresh || this.room.currentSeq > 0;
+  }
+
   /** A new game: START_GAME (nothing for a resumed one). */
   startIfNew(): void {
     if (!this.fresh) return;
