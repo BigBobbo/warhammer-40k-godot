@@ -51,7 +51,7 @@
 | 32 | Terrain pieces (TerrainVisual.gd:175-205) | R | partial | polygons, no texture shaders |
 | 33 | Terrain walls (TerrainVisual.gd:247-268) | R | yes | `svg.ts` g.walls (Z2 #13): solid / window / door in TerrainVisual's colours and widths, over the pieces. Only legacy saves carry walls: the 11e layouts have `walls: []` (their walls are thin pieces), so the app's scenarios show none; board e2e on save audit_383; evidence `13-walls-*.png` |
 | 34 | Terrain scatter (TerrainVisual.gd:328-563) | R | yes | `terrain-scatter.ts` (Z2 #13): _add_terrain_decorations, Godot's seeded props draw for draw (hash(id) + PCG32; checked against Godot 4.4.1 headless), the tilepack PNGs embedded; BoardUI default on (show_terrain_scatter); evidence `13-silhouettes-grass-*.png` |
-| 36 | Terrain cover shields (TerrainCoverOverlay.gd:167-220) | S | missing | off by default |
+| 36 | Terrain cover shields (TerrainCoverOverlay.gd:167-220) | S | yes | board/src/toggles.ts (off by default, as Godot) |
 | 37 | Objective control area, controller colour (ObjectiveVisual.gd:135-175, 269-310) | R | yes | objective + objective-range, data-controller fill |
 | 38 | Terrain-hosted objective areas (ObjectiveVisual.gd:105-130) | R* | missing | layout-dependent |
 | 39 | Objective marker disc (ObjectiveVisual.gd:216-260) | R | partial | plain disc |
@@ -183,10 +183,10 @@ SKIP_ASSAULT_DISEMBARK, as MovementController._on_disembark_canceled does.
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
 | 110 | Measuring tape T (MeasuringTapeVisual.gd:33-150) | S | yes | |
-| 112 | Tactical 1" grid G (Main.gd:15531-15583) | S | missing | 6" grid always on |
-| 113 | Aura rings A (Main.gd:15440-15526) | S | missing | |
-| 115 | Threat overlay, Tab hold (ThreatOverlay.gd:608-660) | S | missing | |
-| 116 | LoS probe, X hold (LineOfSightVisual.gd:40-165) | S | missing | |
+| 112 | Tactical 1" grid G (Main.gd:15531-15583) | S | yes | board/src/toggles.ts (G; phone: Grid button) |
+| 113 | Aura rings A (Main.gd:15440-15526) | S | yes | board/src/toggles.ts (A; phone: Rings button) |
+| 115 | Threat overlay, Tab hold (ThreatOverlay.gd:608-660) | S | yes | board/src/toggles.ts (Z4; phone: Threat toggle) |
+| 116 | LoS probe, X hold (LineOfSightVisual.gd:40-165) | S | yes | board/src/toggles.ts (X held; phone: Probe toggle) |
 | 117 | Sight-line overlay, L hold (LoSDebugVisual.gd:104-215) | S | yes | |
 | 118 | Vision map, Shift+L (VisionMapOverlay.gd:715-838) | S | yes | |
 
