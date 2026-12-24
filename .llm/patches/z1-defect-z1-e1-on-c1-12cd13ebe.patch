@@ -1,0 +1,211 @@
+From 170779cae4ae9384037e73a847740f00fa93e4ef Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 23:14:53 +0000
+Subject: [PATCH] defect fix Z1-E1 (wave 1): Wimp-kickaz reads the engagement
+ on the board passed
+
+Orks Enhancements.csv, Wimp-kickaz: "When an enemy unit engaged with this unit
+is selected to make a fall-back move, that unit must select desperate escape".
+Godot's wimp-kickaz test takes the unit list from the hypothetical board but
+Ab._units_engaged reads the live GameState (OrkEnhancements11e.gd:947,
+OrkAbilities11e.gd:906): copied by default (GODOT DEFECT Z1-E1).
+Fixed (godotDefect(ctx, 'Z1-E1') false): wimpKickazUnits runs the engagement
+test on `board` when it has units (forces_desperate_escape,
+desperate_escape_hazard_modifier hooks). Z1-E1 added to FIXED_DEFECT_IDS.
+Tests: describe('fixed: Z1-E1') in ork-enhancements-11e.test.ts (direct and
+through the hooks, both directions); the faithful tests are untouched.
+Gates: tsc; bench-game --check on ironhands-vs-wolves and orks-vs-custodes,
+normal and W40K_OWNED_FREEZE=1: identical; segment-survey --check: no segment
+worse than expected.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../z1-defect-z1-e1-wimp-kickaz.json          |  6 +++
+ .../engine/src/codex/orks/enhancements.ts     | 29 ++++++----
+ web/packages/engine/src/engine/defects.ts     |  2 +-
+ .../engine/test/ork-enhancements-11e.test.ts  | 53 ++++++++++++++++++-
+ 4 files changed, 79 insertions(+), 11 deletions(-)
+ create mode 100644 .llm/changelog-fragments/z1-defect-z1-e1-wimp-kickaz.json
+
+diff --git a/.llm/changelog-fragments/z1-defect-z1-e1-wimp-kickaz.json b/.llm/changelog-fragments/z1-defect-z1-e1-wimp-kickaz.json
+new file mode 100644
+index 000000000..517b0218f
+--- /dev/null
++++ b/.llm/changelog-fragments/z1-defect-z1-e1-wimp-kickaz.json
+@@ -0,0 +1,6 @@
++{
++  "summary": "Web game (new games): Wimp-kickaz checks whether the enemy is engaged with the Nobz on the board the fall-back is worked out on.",
++  "changes": [
++    "Wimp-kickaz forces Desperate Escape (and gives -1 to its hazard rolls when the Nobz are riled up) only when the falling-back enemy unit is engaged with the Nobz where the move is evaluated, not because of where the units stood before. The Godot game keeps its old behaviour; saved and recorded games replay as before."
++  ]
++}
+diff --git a/web/packages/engine/src/codex/orks/enhancements.ts b/web/packages/engine/src/codex/orks/enhancements.ts
+index c92899b25..718e4271e 100644
+--- a/web/packages/engine/src/codex/orks/enhancements.ts
++++ b/web/packages/engine/src/codex/orks/enhancements.ts
+@@ -66,6 +66,7 @@ import {
+ } from '../common.ts';
+ import type { Dict } from '../common.ts';
+ import { ABILITY_NAMES, ENHANCEMENT_DETACHMENT, ENHANCEMENT_NAMES } from './names.ts';
++import { godotDefect } from '../../engine/defects.ts';
+ import {
+   F_RILED,
+   abilityName,
+@@ -309,6 +310,12 @@ function unitsEngaged(state: Dict, aId: string, bId: string): boolean {
+   return false;
+ }
+ 
++/** unitsEngaged with the models' positions read on `board` (a hypothetical state: the Z1-E1 fix). */
++function unitsEngagedOn(state: Dict, aId: string, bId: string, board: Dict): boolean {
++  for (const ma of modelsOf(state, aId, board)) for (const mb of modelsOf(state, bId, board)) if (modelsEngaged(ma, mb)) return true;
++  return false;
++}
++
+ /** Ab._bearer_unit_id. */
+ export function bearerUnitId(actorId: string, bearer: unknown): string {
+   const b = gstr(bearer);
+@@ -640,7 +647,7 @@ function walkersNear(state: Dict, bearerId: string, owner: number): string[] {
+   return out;
+ }
+ 
+-function wimpKickazUnits(state: Dict, unitId: string, board: Dict = {}): string[] {
++function wimpKickazUnits(state: Dict, unitId: string, board: Dict = {}, faithful = true): string[] {
+   const out: string[] = [];
+   if (unitId === '') return out;
+   const all: Dict = own(board, 'units') ? dictOr(board.units) : units(state);
+@@ -652,20 +659,22 @@ function wimpKickazUnits(state: Dict, unitId: string, board: Dict = {}): string[
+     if (!isOnBattlefield(o)) continue;
+     // GODOT DEFECT Z1-E1: the unit list comes from `board`, but Ab._units_engaged reads the live
+     // GameState positions (OrkEnhancements11e.gd:947, OrkAbilities11e.gd:906), so a hypothetical
+-    // board (FallBackMove.select_mode / before_moving) is not what the engagement test sees. Copied.
+-    if (unitsEngaged(state, oid, unitId)) out.push(oid);
++    // board (FallBackMove.select_mode / before_moving) is not what the engagement test sees. Copied;
++    // fixed (`faithful` false): the engagement is read on the board passed, when it has units.
++    const engaged = faithful || !own(board, 'units') ? unitsEngaged(state, oid, unitId) : unitsEngagedOn(state, oid, unitId, board);
++    if (engaged) out.push(oid);
+   }
+   return out;
+ }
+ 
+ /** Wimp-kickaz: an engaged enemy unit falling back must select desperate escape. */
+-export function forcesDesperateEscape(state: Dict, unitId: string, board: Dict = {}): boolean {
+-  return wimpKickazUnits(state, unitId, board).length > 0;
++export function forcesDesperateEscape(state: Dict, unitId: string, board: Dict = {}, faithful = true): boolean {
++  return wimpKickazUnits(state, unitId, board, faithful).length > 0;
+ }
+ 
+ /** Wimp-kickaz riled up: -1 to that desperate escape's hazard rolls (-1 or 0). */
+-export function desperateEscapeHazardModifier(state: Dict, unitId: string, board: Dict = {}): number {
+-  for (const nid of wimpKickazUnits(state, unitId, board)) if (groupRiledUp(state, nid)) return -1;
++export function desperateEscapeHazardModifier(state: Dict, unitId: string, board: Dict = {}, faithful = true): number {
++  for (const nid of wimpKickazUnits(state, unitId, board, faithful)) if (groupRiledUp(state, nid)) return -1;
+   return 0;
+ }
+ 
+@@ -1463,10 +1472,12 @@ export function registerOrkEnhancements(codex: CodexHooks): CodexHooks {
+     applyListBuild(armyTables(env), unitId, u, rest[0] ?? '');
+     return [];
+   }, S + 'apply_list_build');
+-  codex.register('desperate_escape_hazard_modifier', (env, unitId, board) => desperateEscapeHazardModifier(env.state, unitId, board ?? {}), S + 'desperate_escape_hazard_modifier');
++  // GODOT DEFECT Z1-E1 (Wimp-kickaz's engagement test on the live state): godotDefect false = fixed
++  codex.register('desperate_escape_hazard_modifier', (env, unitId, board) => desperateEscapeHazardModifier(env.state, unitId, board ?? {}, godotDefect(env.ctx, 'Z1-E1')), S + 'desperate_escape_hazard_modifier');
+   codex.register('fall_back_allows_shoot', (env, u) => fallBackAllowsShoot(env.state, u), S + 'fall_back_allows_shoot');
+   codex.register('first_round_ingress_units', (env, ids) => firstRoundIngressUnits(env.state, ids), S + 'first_round_ingress_units');
+-  codex.register('forces_desperate_escape', (env, unitId, board) => forcesDesperateEscape(env.state, unitId, board ?? {}), S + 'forces_desperate_escape');
++  // GODOT DEFECT Z1-E1 (Wimp-kickaz's engagement test on the live state): godotDefect false = fixed
++  codex.register('forces_desperate_escape', (env, unitId, board) => forcesDesperateEscape(env.state, unitId, board ?? {}, godotDefect(env.ctx, 'Z1-E1')), S + 'forces_desperate_escape');
+   codex.register('grants_deep_strike', (env, u) => grantsDeepStrike(env.state, u), S + 'grants_deep_strike');
+   codex.register('grants_infiltrators', (env, u) => grantsInfiltrators(env.state, u), S + 'grants_infiltrators');
+   codex.register('grants_stealth', (env, u) => grantsStealth(env.state, u), S + 'grants_stealth');
+diff --git a/web/packages/engine/src/engine/defects.ts b/web/packages/engine/src/engine/defects.ts
+index d3cde5308..db9c451b5 100644
+--- a/web/packages/engine/src/engine/defects.ts
++++ b/web/packages/engine/src/engine/defects.ts
+@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
+ export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
+ 
+ /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
+-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1'];
++export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Z1-E1'];
+ 
+ /** True = reproduce Godot's behaviour for `id` in this context. */
+ export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
+diff --git a/web/packages/engine/test/ork-enhancements-11e.test.ts b/web/packages/engine/test/ork-enhancements-11e.test.ts
+index 91a6d6467..fce1312ee 100644
+--- a/web/packages/engine/test/ork-enhancements-11e.test.ts
++++ b/web/packages/engine/test/ork-enhancements-11e.test.ts
+@@ -40,7 +40,7 @@
+ //      E.aiScore asserted directly.
+ //   20. pre-codex removal checks (Godot reflection over UnitAbilityManager / FAM / sources).
+ 
+-import { test } from 'node:test';
++import { describe, test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+ import { join } from 'node:path';
+@@ -56,6 +56,9 @@ import { SeedSource } from '../src/rng/seeds.ts';
+ import { CodexHooks } from '../src/codex/hooks.ts';
+ import { modelDistancePxState } from '../src/rules/state-geometry.ts';
+ import * as E from '../src/codex/orks/enhancements.ts';
++import { registerCodexModules } from '../src/codex/index.ts';
++import { GODOT_FAITHFUL, godotDefectsWithout } from '../src/engine/defects.ts';
++import type { GodotDefectId } from '../src/engine/defects.ts';
+ import { F_RILED, group, has as abHas, onPhaseTransitionInPlace } from '../src/codex/orks/abilities.ts';
+ 
+ type Dict = { [k: string]: any };
+@@ -904,3 +907,51 @@ test('registerOrkEnhancements: every OrkEnhancements11e hook impl', () => {
+   assert.equal(codex.first('anti_threshold', env(), { anti: [] }, u('U_CUSTODIAN_GUARD_A')), 6);
+   assert.equal(codex.first('anti_threshold', env(), { anti: [{ keyword: 'INFANTRY', threshold: 4 }] }, u('U_CUSTODIAN_GUARD_A')), 4);
+ });
++
++// ---------------------------------------------------------------- fixed: Z1-E1
++// Orks Enhancements.csv, Wimp-kickaz: "When an enemy unit engaged with this unit is selected to make a fall-back
++// move, that unit must select desperate escape" — engaged on the board the move is evaluated on. Godot reads the
++// engagement on the live GameState although the unit list comes from the hypothetical board (GODOT DEFECT Z1-E1,
++// copied by default: test 9 above). Fixed, the engagement is read on the board passed.
++describe('fixed: Z1-E1', () => {
++  function setup(): { board: Dict } {
++    fresh('Bully Boyz', P_MOV, 2);
++    place('U_NOBZ_A', 10, 30);
++    place('U_CUSTODIAN_GUARD_A', 10, 31.6);
++    give('U_NOBZ_A', 'Wimp-kickaz');
++    flags('U_NOBZ_A').ork11e_riled_up = true;
++    // the board the fall-back is evaluated on: the Custodian Guard 20" away (not engaged there)
++    const board: Dict = cloneValue(S);
++    for (const m of board.units.U_CUSTODIAN_GUARD_A.models) m.position = { x: m.position.x, y: m.position.y + 20 * PX };
++    return { board };
++  }
++  const hooksCtx = (godotDefects: ReadonlySet<GodotDefectId>): EngineContext => {
++    const c = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), data: { armyTables: tables }, settings: { godotDefects } } as never);
++    return c;
++  };
++
++  test('direct: the engagement on the board passed (not the live state)', () => {
++    const { board } = setup();
++    assert.ok(E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', board), 'Godot-faithful: engaged on the live state — forced');
++    assert.ok(!E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', board, false), 'fixed: not engaged on the board — not forced');
++    assert.equal(E.desperateEscapeHazardModifier(S, 'U_CUSTODIAN_GUARD_A', board, false), 0, 'fixed: no -1 off the board');
++    // the other way round: engaged on the board only
++    const near: Dict = cloneValue(S);
++    place('U_CUSTODIAN_GUARD_A', 40, 10);
++    assert.ok(!E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', near), 'Godot-faithful: not engaged on the live state');
++    assert.ok(E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', near, false), 'fixed: engaged on the board — forced');
++    assert.equal(E.desperateEscapeHazardModifier(S, 'U_CUSTODIAN_GUARD_A', near, false), -1, 'fixed: riled up — -1 on the board');
++    // a board without units (the hooks' default {}): the live state, both modes
++    assert.equal(E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', {}, false), E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', {}));
++  });
++
++  test('through the codex hooks: ctx.settings.godotDefects without Z1-E1', () => {
++    const { board } = setup();
++    const faithful = hooksCtx(GODOT_FAITHFUL);
++    const fixed = hooksCtx(godotDefectsWithout('Z1-E1'));
++    assert.equal(faithful.codex.any('forces_desperate_escape', { ctx: faithful, state: S }, 'U_CUSTODIAN_GUARD_A', board), true, 'faithful hook: forced');
++    assert.equal(fixed.codex.any('forces_desperate_escape', { ctx: fixed, state: S }, 'U_CUSTODIAN_GUARD_A', board), false, 'fixed hook: not forced');
++    assert.equal(faithful.codex.sum('desperate_escape_hazard_modifier', { ctx: faithful, state: S }, 'U_CUSTODIAN_GUARD_A', board), -1, 'faithful hook: -1');
++    assert.equal(fixed.codex.sum('desperate_escape_hazard_modifier', { ctx: fixed, state: S }, 'U_CUSTODIAN_GUARD_A', board), 0, 'fixed hook: 0');
++  });
++});
+-- 
+2.43.0
+

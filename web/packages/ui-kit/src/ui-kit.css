@@ -53,6 +53,7 @@
 .uk-stat { background: var(--uk-panel-2); border-radius: 4px; text-align: center; padding: 3px 0; margin: 0; }
 .uk-stat dt { font-size: 10px; color: var(--uk-muted); }
 .uk-stat dd { margin: 0; font-size: 15px; font-weight: 700; }
+.uk-stat-src { display: block; font-size: 9px; font-weight: 400; color: var(--uk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .uk-life { margin: 6px 0; }
 .uk-pips { display: flex; flex-wrap: wrap; gap: 2px; }
 .uk-pip { position: relative; width: 14px; height: 8px; border-radius: 2px; background: var(--uk-line); overflow: hidden; }

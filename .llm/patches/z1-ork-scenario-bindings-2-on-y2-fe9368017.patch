@@ -1,0 +1,455 @@
+From 533f9c7c1cc206836a6cca91b0b05bd07f8d8047 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 12:03:35 +0000
+Subject: [PATCH] scenario harness: Ork setup bindings, batch 2 (Z1)
+
+- Engine.set_meta / get_meta / has_meta: the scripts' scratch storage across steps (no game state).
+- TransportManager.embark_unit (TransportManager.gd:203; src/rules/transports.ts embarkUnit): READIED BRAWLERS setup.
+- ReactiveMove11e.model_to_unit_inches (src/rules/reactive-move.ts); GDScript INF.
+- Tests in scenario-harness-z1-ork-bindings.test.ts; converted.json regenerated (ork11e_readied_brawlers now
+  converts its setup, cut moves 3 -> 7).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../test/fixtures/scenarios/REPORT-y6.md      |   4 +-
+ .../engine/test/fixtures/scenarios/REPORT.md  |   4 +-
+ .../test/fixtures/scenarios/converted.json    | 172 ++++++++++++++++--
+ .../scenario-harness-z1-ork-bindings.test.ts  |  28 +++
+ .../engine/test/support/scenarios/classify.ts |   3 +
+ .../engine/test/support/scenarios/gdscript.ts |   1 +
+ .../engine/test/support/scenarios/harness.ts  |  37 +++-
+ .../engine/test/support/scenarios/helpers.ts  |   5 +-
+ 8 files changed, 231 insertions(+), 23 deletions(-)
+
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+index 0f4f62fba..bf4f51b8f 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+@@ -23,10 +23,10 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | yes |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
+ | 6 COMMAND | 55 | 76 | 24 | 708 | 1952 / 4313 | no |
+-| 7 MOVEMENT | 54 | 165 | 7 | 1091 | 2448 / 7854 | no |
++| 7 MOVEMENT | 54 | 165 | 7 | 1092 | 2451 / 7854 | no |
+ | 8 SHOOTING | 32 | 91 | 6 | 830 | 2481 / 5731 | yes |
+ | 9 CHARGE | 27 | 65 | 0 | 499 | 1567 / 3858 | no |
+-| 10 FIGHT | 36 | 57 | 7 | 543 | 1803 / 3736 | yes |
++| 10 FIGHT | 36 | 57 | 7 | 546 | 1817 / 3736 | yes |
+ | 11 SCORING | 1 | 10 | 15 | 23 | 77 / 324 | yes |
+ | 13 FIRST_TURN_ROLLOFF | 0 | 2 | 0 | 2 | 4 / 34 | yes |
+ 
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index 009bbefc2..90297d912 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -23,10 +23,10 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | no |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | no |
+ | 6 COMMAND | 55 | 76 | 24 | 708 | 1952 / 4313 | yes |
+-| 7 MOVEMENT | 54 | 165 | 7 | 1091 | 2448 / 7854 | yes |
++| 7 MOVEMENT | 54 | 165 | 7 | 1092 | 2451 / 7854 | yes |
+ | 8 SHOOTING | 32 | 91 | 6 | 830 | 2481 / 5731 | no |
+ | 9 CHARGE | 27 | 65 | 0 | 499 | 1567 / 3858 | yes |
+-| 10 FIGHT | 36 | 57 | 7 | 543 | 1803 / 3736 | no |
++| 10 FIGHT | 36 | 57 | 7 | 546 | 1817 / 3736 | no |
+ | 11 SCORING | 1 | 10 | 15 | 23 | 77 / 324 | no |
+ | 13 FIRST_TURN_ROLLOFF | 0 | 2 | 0 | 2 | 4 / 34 | no |
+ 
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index 6169a29bd..72d2349c7 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -1507,7 +1507,7 @@
+   "cut": {
+    "index": 6,
+    "act": "execute_script",
+-   "why": "UI script (reaches CasualtyPreference, node, INF), mutates"
++   "why": "UI script (reaches CasualtyPreference, node), mutates"
+   }
+  },
+  {
+@@ -4236,7 +4236,7 @@
+   "cut": {
+    "index": 1,
+    "act": "execute_script",
+-   "why": "UI script (reaches SecondaryMissionManager, Engine, SecondaryMissionData, AIDecisionMaker), mutates"
++   "why": "UI script (reaches SecondaryMissionManager, SecondaryMissionData, AIDecisionMaker), mutates"
+   }
+  },
+  {
+@@ -27978,7 +27978,7 @@
+   "cut": {
+    "index": 16,
+    "act": "execute_script",
+-   "why": "UI script (reaches Engine, Time), mutates"
++   "why": "UI script (reaches Time), mutates"
+   }
+  },
+  {
+@@ -29415,9 +29415,20 @@
+   },
+   "phase": 10,
+   "status": "prefix",
+-  "keptSteps": 4,
+-  "asserts": 2,
+-  "dropped": [],
++  "keptSteps": 18,
++  "asserts": 5,
++  "dropped": [
++   {
++    "index": 18,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 19,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   }
++  ],
+   "steps": [
+    {
+     "act": "wait_seconds",
+@@ -29444,12 +29455,115 @@
+     "equals": "U_CUSTODIAN_GUARD_B",
+     "comment": "19.03: Blade Champion + Custodian Guard are ONE Attached unit, ONE activation",
+     "_i": 3
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "script": "var GS = GameState.state\n# 40px = 1\". Engagement Range is 2\" at 11e.\n# Custodian Guard line, locked with Boyz E only.\nvar guard = GS[\"units\"][\"U_CUSTODIAN_GUARD_B\"][\"models\"]\nvar gx = 1200.0\nfor i in range(guard.size()):\n\tguard[i][\"alive\"] = true\n\tguard[i][\"position\"] = {\"x\": gx + float(i) * 50.0, \"y\": 700.0}\n# The Blade Champion stands 10\" behind them, locked with Boyz F only.\nGS[\"units\"][\"U_BLADE_CHAMPION_A\"][\"models\"][0][\"alive\"] = true\nGS[\"units\"][\"U_BLADE_CHAMPION_A\"][\"models\"][0][\"position\"] = {\"x\": gx, \"y\": 1100.0}\n# One LIVE Boy from each mob in contact with its own half; the rest stay\n# parked. The fixture already has casualties in these mobs, so index 0 is not\n# necessarily alive — and a dead model is skipped by every range check.\nvar placed = []\nfor pair in [[\"U_BOYZ_E\", 770.0], [\"U_BOYZ_F\", 1180.0]]:\n\tvar ms = GS[\"units\"][str(pair[0])][\"models\"]\n\tfor i in range(ms.size()):\n\t\tms[i][\"position\"] = {\"x\": 25000.0 + float(i) * 60.0, \"y\": 25000.0}\n\tfor i in range(ms.size()):\n\t\tif ms[i].get(\"alive\", true):\n\t\t\tms[i][\"position\"] = {\"x\": gx, \"y\": float(pair[1])}\n\t\t\tplaced.append(\"%s#%d\" % [str(pair[0]), i])\n\t\t\tbreak\n# Remember how many models each mob still has, so the post-fight step can\n# prove BOTH of them actually took hits.\nvar base = {}\nfor uid in [\"U_BOYZ_E\", \"U_BOYZ_F\"]:\n\tvar n = 0\n\tfor m in GS[\"units\"][uid][\"models\"]:\n\t\tif m.get(\"alive\", true):\n\t\t\tn += 1\n\tbase[uid] = n\nEngine.set_meta(\"scn_alive_baseline\", base)\nreturn \" \".join(placed)",
++    "comment": "the reported geometry: each component of the Attached unit locked with a DIFFERENT mob",
++    "_i": 4
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "script": "PhaseManager.transition_to_phase(10)\nreturn \"re-entered\"",
++    "comment": "re-enter the Fight phase so it stamps eligibility against the new geometry",
++    "_i": 5
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 6
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "script": "var fp = PhaseManager.get_current_phase_instance()\nvar t = fp._get_eligible_melee_targets(\"U_CUSTODIAN_GUARD_B\").keys()\nt.sort()\nreturn str(t)",
++    "equals": "[\"U_BOYZ_E\", \"U_BOYZ_F\"]",
++    "comment": "19.03: the ACTIVATION may attack both mobs (one reached by each component)",
++    "_i": 7
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "script": "var fp = PhaseManager.get_current_phase_instance()\nreturn str(fp.melee_targets_for_component(\"U_CUSTODIAN_GUARD_B\", [])) + \" | \" + str(fp.melee_targets_for_component(\"U_BLADE_CHAMPION_A\", []))",
++    "equals": "[\"U_BOYZ_E\"] | [\"U_BOYZ_F\"]",
++    "comment": "...but neither COMPONENT may attack both — this is the narrowing the plan-builders now do",
++    "_i": 8
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "END_PILE_IN",
++     "player": 1
++    },
++    "_i": 9
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "END_PILE_IN",
++     "player": 2
++    },
++    "_i": 10
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "END_PILE_IN",
++     "player": 1
++    },
++    "comment": "12.02 halves are dispatched in both orders — the active player goes first and a rejected duplicate is a harmless no-op",
++    "_i": 11
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "END_PILE_IN",
++     "player": 2
++    },
++    "_i": 12
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().pile_in_step_11e",
++    "equals": 2,
++    "comment": "PileInStep11e.DONE — the Pile In step is finished, so units may now be selected to fight",
++    "_i": 13
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 14
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "SELECT_FIGHTER",
++     "unit_id": "U_CUSTODIAN_GUARD_B",
++     "player": 1
++    },
++    "_i": 15
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "DECLINE_EPIC_CHALLENGE",
++     "unit_id": "U_CUSTODIAN_GUARD_B",
++     "player": 1
++    },
++    "_i": 16
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.5,
++    "_i": 17
+    }
+   ],
+   "cut": {
+-   "index": 4,
++   "index": 20,
+    "act": "execute_script",
+-   "why": "UI script (reaches Engine), no expectation (side effect)"
++   "why": "UI script (reaches Engine), mutates"
+   }
+  },
+  {
+@@ -61865,7 +61979,7 @@
+   "cut": {
+    "index": 36,
+    "act": "execute_script",
+-   "why": "UI script (reaches tree, Engine, MissionManager), mutates"
++   "why": "UI script (reaches tree, MissionManager), mutates"
+   }
+  },
+  {
+@@ -64034,9 +64148,15 @@
+   },
+   "phase": 7,
+   "status": "prefix",
+-  "keptSteps": 3,
+-  "asserts": 2,
+-  "dropped": [],
++  "keptSteps": 6,
++  "asserts": 3,
++  "dropped": [
++   {
++    "index": 4,
++    "act": "expect_node_property",
++    "why": "expect_node_property"
++   }
++  ],
+   "steps": [
+    {
+     "act": "wait_seconds",
+@@ -64053,12 +64173,32 @@
+     "path": "meta.active_player",
+     "equals": 1,
+     "_i": 2
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "script": "GameState.state[\"factions\"][\"1\"].merge({\"detachment\": \"Blitz Brigade\"}, true)\nStratagemManager.load_faction_stratagems_for_player(1)\nTransportManager.embark_unit(\"U_FLASH_GITZ_A\", \"U_BATTLEWAGON_A\")\nTransportManager.embark_unit(\"U_TANKBUSTAS_A\", \"U_BATTLEWAGON_A\")\ntree.current_scene._recreate_unit_visuals()\nreturn \"%s|%s\" % [str(GameState.get_unit(\"U_FLASH_GITZ_A\").get(\"embarked_in\")), str(GameState.get_unit(\"U_TANKBUSTAS_A\").get(\"embarked_in\"))]",
++    "equals": "U_BATTLEWAGON_A|U_BATTLEWAGON_A",
++    "comment": "setup privilege: Blitz Brigade; Flash Gitz + Tankbustas embarked in the Battlewagon",
++    "_i": 3
++   },
++   {
++    "act": "click_unit_board",
++    "_i": 5,
++    "unit_id": "U_BATTLEWAGON_A",
++    "ctrl": false,
++    "shift": false
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.6,
++    "_i": 6
+    }
+   ],
+   "cut": {
+-   "index": 3,
+-   "act": "execute_script",
+-   "why": "UI script (reaches TransportManager, tree), mutates"
++   "index": 7,
++   "act": "click_if_visible",
++   "why": "click_if_visible /root/DisembarkDialog"
+   }
+  },
+  {
+@@ -71805,7 +71945,7 @@
+   "cut": {
+    "index": 1,
+    "act": "execute_script",
+-   "why": "UI script (reaches SecondaryMissionManager, Engine, SecondaryMissionData, Geometry2D), mutates"
++   "why": "UI script (reaches SecondaryMissionManager, SecondaryMissionData, Geometry2D), mutates"
+   }
+  },
+  {
+diff --git a/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts b/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts
+index 95a47cddb..a0f08a4ac 100644
+--- a/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts
++++ b/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts
+@@ -87,3 +87,31 @@ test('CommandPanel CALL DA WAAAGH!: CALL_WAAAGH for the active player, then the
+   assert.equal(again.status, 'fail', 'the active Waaagh! shows WAAAGH! IS ACTIVE instead of the button');
+   assert.equal(r.step({ act: 'call_waaagh', node: BTN, optional: true }).status, 'pass');
+ });
++
++test('Engine.set_meta / get_meta / has_meta: scratch storage across steps; INF', () => {
++  const r = fresh('ork11e_grab_it');
++  assert.equal(classifyStep(script('Engine.set_meta("k", 3)\nreturn true', true)).cls, 'engine');
++  assert.equal(r.step(script('Engine.set_meta("ork11e_x", [1, 2])\nreturn Engine.has_meta("ork11e_x")', true)).status, 'pass');
++  assert.equal(r.step(script('return Engine.get_meta("ork11e_x", []).size()', 2)).status, 'pass');
++  assert.equal(r.step(script('return Engine.get_meta("absent", 7)', 7)).status, 'pass');
++  assert.equal(r.step(script('var d := INF\nd = minf(d, 4.5)\nreturn d', 4.5)).status, 'pass');
++  assert.notEqual(classifyStep(script('Engine.time_scale = 2.0\nreturn true', true)).cls, 'engine');
++});
++
++test('TransportManager.embark_unit: the READIED BRAWLERS setup embarks both units (ork11e_readied_brawlers)', () => {
++  const sc = scenario('ork11e_readied_brawlers');
++  const i = sc.steps.findIndex((s) => /TransportManager\.embark_unit/.test(String(s.script ?? '')));
++  assert.equal(classifyStep(sc.steps[i]).cls, 'engine');
++  const r = fresh('ork11e_readied_brawlers');
++  assert.equal(r.step(sc.steps[i]).status, 'pass', 'Godot: "U_BATTLEWAGON_A|U_BATTLEWAGON_A"');
++  const bw = (r.state.units as Dict).U_BATTLEWAGON_A as Dict;
++  assert.deepEqual([...(bw.transport_data.embarked_units as string[])].sort(), ['U_FLASH_GITZ_A', 'U_TANKBUSTAS_A']);
++  assert.ok(((r.state.units as Dict).U_FLASH_GITZ_A.models as Dict[]).every((m) => m.position === null), 'embarked models leave the board');
++});
++
++test('ReactiveMove11e.model_to_unit_inches: edge to edge to the closest model, INF for none', () => {
++  const r = fresh('ork11e_grab_it');
++  const RM = 'load("res://scripts/rules/ReactiveMove11e.gd")';
++  assert.equal(r.step(script(`return ${RM}.model_to_unit_inches(GameState.state.units["U_FLASH_GITZ_A"].models[0], "NO_SUCH_UNIT", GameState.state) == INF`, true)).status, 'pass');
++  assert.equal(r.step(script(`var d = ${RM}.model_to_unit_inches(GameState.state.units["U_FLASH_GITZ_A"].models[0], "U_PROSECUTORS_A", GameState.state)\nreturn d > 0.0 and d < 200.0`, true)).status, 'pass');
++});
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 26f166c04..c51b9b36d 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -41,6 +41,9 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
+   FileAccess: new Set(['open', 'READ']),
+   // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
+   AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation']),
++  // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
++  Engine: new Set(['set_meta', 'get_meta', 'has_meta']),
++  TransportManager: new Set(['embark_unit']),
+ };
+ const partlyBoundOk = (name: string, src: string): boolean =>
+   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
+diff --git a/web/packages/engine/test/support/scenarios/gdscript.ts b/web/packages/engine/test/support/scenarios/gdscript.ts
+index a900d62f8..2c35a735f 100644
+--- a/web/packages/engine/test/support/scenarios/gdscript.ts
++++ b/web/packages/engine/test/support/scenarios/gdscript.ts
+@@ -848,6 +848,7 @@ const BUILTINS: Record<string, unknown> = {
+   minf: (...v: number[]) => Math.min(...v),
+   maxf: (...v: number[]) => Math.max(...v),
+   // lerpf / lerp (scalar) and snappedf (Math::snapped: floor(v / step + 0.5) * step) (Z1).
++  INF: Infinity,
+   lerpf: (a: number, b: number, t: number) => a + (b - a) * t,
+   lerp: (a: number, b: number, t: number) => a + (b - a) * t,
+   snappedf: (v: number, step: number) => (step === 0 ? v : Math.floor(v / step + 0.5) * step),
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index d8e5755ea..27fb5ef0c 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -68,6 +68,7 @@ import { getActiveMissions, isInitialized as isSecondaryInitialized } from '../.
+ import { isGameComplete } from '../../../src/core/queries.ts';
+ import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
+ import { missionState } from '../../../src/missions/state.ts';
++import { embarkUnit } from '../../../src/rules/transports.ts';
+ import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
+ import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
+ import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
+@@ -218,6 +219,40 @@ export interface ScenarioUiHooks {
+   suggest?: (ctx: EngineContext, state: State, focus: string) => SuggestionCard;
+ }
+ 
++/**
++ * Engine.set_meta / get_meta / has_meta (Z1): the scenario scripts' scratch storage across steps (a Godot Object's
++ * metadata on the Engine singleton); no game state.
++ */
++function engineMetaHost(): HostObject {
++  const meta = new Map<string, unknown>();
++  return {
++    __host: 'Engine',
++    getMember: (n: string) => { throw new UnsupportedScript(`Engine.${n}`); },
++    callMethod: (n: string, a: unknown[]) => {
++      const k = String(a[0]);
++      if (n === 'set_meta') { meta.set(k, structuredClone(a[1])); return null; }
++      if (n === 'get_meta') return meta.has(k) ? structuredClone(meta.get(k)) : a.length > 1 ? a[1] : null;
++      if (n === 'has_meta') return meta.has(k);
++      throw new UnsupportedScript(`Engine.${n}()`);
++    },
++  };
++}
++
++/** TransportManager.embark_unit(unit_id, transport_id) (TransportManager.gd:203; Z1, src/rules/transports.ts embarkUnit). */
++function transportManagerHost(run: ScenarioRun): HostObject {
++  return {
++    __host: 'TransportManager',
++    getMember: (n: string) => { throw new UnsupportedScript(`TransportManager.${n}`); },
++    callMethod: (n: string, a: unknown[]) => {
++      if (n === 'embark_unit') {
++        applyStateChanges(run.state, embarkUnit({ ctx: run.ctx, state: run.state }, String(a[0]), String(a[1])).diffs as never);
++        return null;
++      }
++      throw new UnsupportedScript(`TransportManager.${n}()`);
++    },
++  };
++}
++
+ /** ResourceLoader.load(path) (Z1): the `load` global under its ResourceLoader name. */
+ function resourceLoaderHost(load: (p: unknown) => HostObject): HostObject {
+   return {
+@@ -2023,7 +2058,7 @@ export class ScenarioRun {
+         return file;
+       },
+     };
+-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load) };
++    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run) };
+   }
+ 
+   /** Run one step. */
+diff --git a/web/packages/engine/test/support/scenarios/helpers.ts b/web/packages/engine/test/support/scenarios/helpers.ts
+index cbc57a766..44a2c853d 100644
+--- a/web/packages/engine/test/support/scenarios/helpers.ts
++++ b/web/packages/engine/test/support/scenarios/helpers.ts
+@@ -33,7 +33,7 @@ import * as orkArmy from '../../../src/codex/orks/army-rules.ts';
+ import * as orkEnh from '../../../src/codex/orks/enhancements.ts';
+ import * as orkMove from '../../../src/codex/orks/stratagems/movement.ts';
+ import { enhPsykerLevel } from '../../../src/codex/orks/abilities-bridge.ts';
+-import { groupWithinObjectiveRange } from '../../../src/rules/reactive-move.ts';
++import { groupWithinObjectiveRange, modelToUnitInches } from '../../../src/rules/reactive-move.ts';
+ import type { MoveEnv } from '../../../src/rules/movetypes/common.ts';
+ import type { HookEnv } from '../../../src/codex/hooks.ts';
+ import * as CustodesCodex from '../../../src/codex/custodes/stratagems/index.ts';
+@@ -609,8 +609,9 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
+   // ReactiveMove11e.group_within_objective_range(board, unit_id) (Z1, src/rules/reactive-move.ts): GRAB IT! / the
+   // reactive moves' end condition. It reads only the board / state (no engagement deps).
+   'res://scripts/rules/ReactiveMove11e.gd': {
+-    methods: new Set(['group_within_objective_range']),
++    methods: new Set(['group_within_objective_range', 'model_to_unit_inches']),
+     make: (run) => hostOf('ReactiveMove11e.gd', {
++      model_to_unit_inches: (m: Dict, uid: string, board?: Dict) => modelToUnitInches(m, String(uid), (board ?? run.state) as Dict),
+       group_within_objective_range: (board: Dict, uid: string) => groupWithinObjectiveRange(envOf(run) as MoveEnv, (board ?? run.state) as Dict, String(uid)),
+     }),
+   },
+-- 
+2.43.0
+
