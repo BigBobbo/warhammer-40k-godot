@@ -269,7 +269,10 @@ export function compactChargeMoveActions(
   // the true edge-to-edge distance to the nearest target model (oval / rectangular bases as the phase measures them)
   const targetModels: Dict[] = [];
   for (const t of targets) for (const m of ((units[t] as Dict)?.models ?? []) as Dict[]) if (live(m)) targetModels.push(m);
-  const trueToTarget = (m: Dict, x: number, y: number): number => Math.min(...targetModels.map((t) => modelDistance({ ...m, position: { x, y } } as never, t as never) * PX));
+  // @w40k/engine/geometry measures inch positions (modelPosPx scales by 40): the state's px positions / PX
+  const inchAt = (m: Dict, x: number, y: number): never => ({ ...m, position: { x: x / PX, y: y / PX } }) as never;
+  const trueToTarget = (m: Dict, x: number, y: number): number =>
+    Math.min(...targetModels.map((t) => modelDistance(inchAt(m, x, y), inchAt(t, Number(t.position.x), Number(t.position.y))) * PX));
   const movers: Array<{ key: string; d: Disc; m: Dict; kws: unknown[] }> = [];
   for (const uid of group) {
     const kws = ((units[uid] as Dict)?.meta?.keywords ?? []) as unknown[];
