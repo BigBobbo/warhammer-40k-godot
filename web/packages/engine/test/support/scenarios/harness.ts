@@ -4716,15 +4716,8 @@ export class ScenarioRun {
             this.ai = this.aiFactory(this.ctx, this.state, this.aiHooks);
           }
           this.ctx.logger.info(`[scenario harness] Main: AI enabled for Player ${p} (disconnect: continuing in single-player)`);
-          // AIPlayer AI-01 case 2 (AIPlayer.gd:1925-1980): the AI finishes a follow-up the departed seat owes (a Movement reactive
-          // move / assault disembark, a Shooting reactive or surge move). The @w40k/ai driver answers only case 1 (a pending
-          // window, loop.ts answerAiOwnedPendingWindow): isolate the gap instead of letting the follow-up hang.
-          {
-            const ps = (this.state.phase_state ?? {}) as Dict;
-            const owed = [((ps.movement ?? {}) as Dict)._ork11e_reactive_move, ((ps.movement ?? {}) as Dict)._ork11e_assault_disembark, ((ps.shooting ?? {}) as Dict)._ork11e_followup]
-              .some((f) => f !== null && typeof f === 'object' && Object.keys(f as Dict).length > 0 && Number((f as Dict).player ?? 0) === p);
-            if (owed) throw new UnportedRuleError('AI4 driver: AIPlayer AI-01 follow-up', 'AIPlayer._ai01 pending follow-up (AIPlayer.gd:1925)', `player ${p}'s seat owes a follow-up move`);
-          }
+          // AIPlayer AI-01 (AIPlayer.gd:1868-1990): the AI then answers what the departed seat owes, a pending window or a
+          // stratagem follow-up (the @w40k/ai driver's #answerAiOwnedPendingWindow, AI4 6e2a76b43).
           return this.mappedOutcome(s, { status: 'pass' }, true);
         }
         case 'ai_all_human':
