@@ -314,6 +314,8 @@ export class BoardUI {
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+    // DeploymentController._input: MOUSE_BUTTON_WHEEL_UP / _DOWN turn the ghost +/-15° while placing (_rotate_active_ghost)
+    opts.board.addEventListener('wheel', (e) => this.#deployWheel(e), { passive: false });
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
@@ -780,6 +782,24 @@ export class BoardUI {
   }
 
   /** DeploymentController._unhandled_input: rotate_left / rotate_right (Q / E, 15°), undo_deployment (Ctrl+Z) while placing per model. */
+  #wheelAcc = 0;
+
+  /**
+   * The wheel while placing (Godot: one ROTATE_STEP per wheel notch, up = +15°, down = -15°; the lifted model first).
+   * A notch is one line-mode event or 50 px of pixel-mode delta (a trackpad's small deltas add up instead of spinning).
+   */
+  #deployWheel(e: WheelEvent): void {
+    if (!this.deployDraft || e.ctrlKey) return;
+    e.preventDefault();
+    if (e.deltaMode !== 0) this.#wheelAcc = Math.sign(e.deltaY) * 50;
+    else this.#wheelAcc += e.deltaY;
+    while (Math.abs(this.#wheelAcc) >= 50) {
+      const down = this.#wheelAcc > 0;
+      this.#wheelAcc -= down ? 50 : -50;
+      this.rotateDeployGhost(down ? -DD.ROTATE_STEP : DD.ROTATE_STEP);
+    }
+  }
+
   #deployKeyDown(e: KeyboardEvent): boolean {
     if (!this.deployDraft || e.altKey || e.repeat) return false;
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;

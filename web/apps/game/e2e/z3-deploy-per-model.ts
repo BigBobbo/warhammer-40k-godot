@@ -253,6 +253,19 @@ try {
     check(Math.abs(g1 - g0 - 15) < 0.01, `${dev}: the ⟳ button turns the next model 15° (${g0} -> ${g1})`);
     await controls();
     await page.locator('#board-host #deploy-rotate-left').click();
+    if (dev === 'desktop') {
+      // the mouse wheel over the board (DeploymentController: WHEEL_UP +15°, WHEEL_DOWN -15°)
+      await hover(spots[0].x, spots[0].y, () => true);
+      const w0 = await ghostDeg();
+      await page.mouse.wheel(0, -100);
+      await hover(spots[0].x + 1, spots[0].y, () => true);
+      const w1 = await ghostDeg();
+      await page.mouse.wheel(0, 100);
+      await hover(spots[0].x, spots[0].y, () => true);
+      const w2 = await ghostDeg();
+      const steps = (w1 - w0) / 15;
+      check(steps >= 1 && Math.abs(steps - Math.round(steps)) < 0.001 && Math.abs(w2 - w0) < 0.01, `${dev}: the wheel turns the next model in 15° steps (wheel up: ${w0} -> ${w1}, +${Math.round(steps)} step(s); the same wheel down: back to ${w2})`);
+    }
     d = await hover(spots[0].x, spots[0].y, (x) => x.valid === 'true');
     await click(spots[0].x, spots[0].y);
     d = await draft();
