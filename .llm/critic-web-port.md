@@ -44,3 +44,23 @@ REPORT.html are produced unchanged.
   suggestion. verify reports it the same way (Repro column).
 - **In-game Load menu**: `report` copies flagged saves to `<user-data>/saves/llm_critic_<case>.w40ksave`
   as before. The web game opens them through its own load screen (file import), not Godot's Load menu.
+
+## Built (0b887272e) and proven
+
+Files: `web/tools/ai-lab/critic-collect.ts`, `critic-verify.ts`, `critic-case.ts` (the
+AISuggestionTestCases port: signature / main records / top options), `board-snapshot.ts` (snapshot.gd,
+moved out of plan-game.ts); `web/tools/mcp/critic-shots.ts`, `game-preview.ts` (the server shared with
+the w40k-game MCP server); `critic.py --runner node|godot` + `--fixture`; tests in
+`web/tools/test/critic.test.mjs` (signature; suggestion previews leave the game byte-identical; collect
++ verify files and keys).
+
+Proof run (2026-12-24, no Godot):
+`python3 critic.py all --seeds 4001 --fixture bundle:cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz
+--max-round 2 --max-captures 8 --review-model sonnet --synth-model opus`, then `critic.py verify`.
+- collect: 8 decisions in 2 s (rounds 1-2, both seats, movement + charge; shooting / fight points in this
+  game had one option or no record and were skipped as capture.gd skips them); 16 web-game shots.
+- review: 3 flawed, 3 questionable, 2 sound. synthesize: 5 grouped proposals + "flags I disagree with".
+- verify: 3 of 6 flagged positions reproduce, 3 drift (the AI's in-phase memory, e.g. which units it
+  already handled this phase, is not in a save; Godot's verify reports the same kind of drift).
+- REPORT.md / REPORT.html: the same sections as Godot's (header counts + Load-menu note, proposals,
+  per-decision table with Repro, flagged details; HTML cards with both shots, filters, verdict export).
