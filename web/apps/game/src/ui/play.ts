@@ -57,7 +57,7 @@ export interface PlayDeps {
   /** Store settings changed in the game's ⚙ Settings (the menu's record). */
   saveSettings?: (s: Settings) => void;
   /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
-  continueVsAi: (state: Dict, cfg: GameConfig) => Promise<void>;
+  continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => Promise<void>;
   /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
   hooks?: PlayHooks;
 }
@@ -148,7 +148,7 @@ export class PlayScreen {
       await this.openRelay();
     } else {
       this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), ...this.gateOpt(), logger: this.logger() }, state as never, config, start);
-      this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
+      this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: start.continueFrom?.seq ?? 0 };
       saveLobby(this.d.kv, this.record);
       this.local.connect();
       await this.attachAi();
@@ -560,20 +560,25 @@ export class PlayScreen {
     if (!st || this.cfg.mode === 'hotseat' || this.cfg.mode === 'vs_ai') return;
     const gone = this.disc.player; // (0 on a guest's host-left panel: continueAloneSeat takes the seat that is not mine)
     const aiSeat = continueAloneSeat(this.seat, gone);
-    const state = JSON.parse(JSON.stringify(st)) as Dict;
-    const seed = Math.floor(Math.random() * 1e9);
-    const cfg: GameConfig = { mode: 'vs_ai', label: `${this.cfg.label} (vs AI)`, seed, aiSeed: seed + 1, inActionSeed: seed + 2, aiSeat };
+    // a host hands over its Room as it is (result number, open decisions, dice stream: Godot's game goes on, only
+    // OFFLINE); a guest has its replica of the state and its own open decisions (its dice go on from a new seed)
+    const room = this.hosted?.room ?? null;
+    const state = JSON.parse(JSON.stringify(room !== null ? room.state : st)) as Dict;
+    const mine = [...(this.client()?.decisions.values() ?? [])].filter((x) => x.player === this.seat);
+    const from = { roomId: this.roomId, seq: room !== null ? room.currentSeq : (this.client()?.seq ?? 0), roomState: room !== null ? room.roomState() : mine.length > 0 ? { decisions: mine } : {} };
+    const seed = room !== null ? this.cfg.seed : Math.floor(Math.random() * 1e9);
+    const cfg: GameConfig = { mode: 'vs_ai', label: `${this.cfg.label} (vs AI)`, seed, aiSeed: this.cfg.aiSeed ?? seed + 1, inActionSeed: this.cfg.inActionSeed ?? seed + 2, aiSeat };
     this.disc = { ...this.disc, resolved: 'continue_ai' };
     if (this.record) {
       this.record = { ...this.record, ended: { winner: 0, reason: 'continued_single_player' }, updatedAt: Date.now() };
       saveLobby(this.d.kv, this.record);
     }
     const meta = (state.meta ?? {}) as Dict;
-    this.d.log(`${continueAloneNote(aiSeat)} (from ${this.cfg.mode} room ${this.roomId}, R${String(meta.battle_round ?? '?')} phase ${String(meta.phase ?? '?')}, seed ${seed})`);
+    this.d.log(`${continueAloneNote(aiSeat)} (from ${this.cfg.mode} room ${this.roomId} at seq ${from.seq}, R${String(meta.battle_round ?? '?')} phase ${String(meta.phase ?? '?')}, seed ${seed})`);
     window.removeEventListener('keydown', this.coverKeys, true);
     window.removeEventListener('keyup', this.coverKeys, true);
     this.close();
-    await this.d.continueVsAi(state, cfg);
+    await this.d.continueVsAi(state, cfg, from);
   }
 
   // Godot's in-game SettingsMenu (ui-kit mountSettings, inGame): the changes apply at once (cover labels on the board,

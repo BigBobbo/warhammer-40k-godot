@@ -218,15 +218,18 @@ export class App {
     return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), saveSettings: (st: Settings) => {
       this.settings = st;
       this.save();
-    }, continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
+    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from) };
   }
 
-  /** P2-41 "Continue in single-player": the online game's state goes on here as a vs-AI game (a mid-game start). */
-  private async continueVsAi(state: Dict, cfg: GameConfig): Promise<void> {
-    const roomId = `g-${randomToken(9)}`;
+  /**
+   * P2-41 "Continue in single-player": the online game goes on here as a vs-AI game. `from`: the online room it
+   * continues (same room id, result number and room bookkeeping: StartOptions.continueFrom); else a mid-game start.
+   */
+  private async continueVsAi(state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }): Promise<void> {
+    const roomId = from?.roomId ?? `g-${randomToken(9)}`;
     try {
       this.play = new PlayScreen(this.deps(), cfg, roomId);
-      await this.play.startNew(state, undefined, { midGame: true });
+      await this.play.startNew(state, undefined, from ? { midGame: true, continueFrom: { seq: from.seq, roomState: from.roomState } } : { midGame: true });
     } catch (e) {
       this.log(`continue in single-player failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
       this.menu();

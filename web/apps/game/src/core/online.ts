@@ -149,6 +149,13 @@ export class GuestGame {
  */
 export interface StartOptions {
   midGame?: boolean;
+  /**
+   * P2-41 "Continue in single-player": the online game's result number and the room's bookkeeping
+   * (Room.roomState(): open decisions, the dice stream) the new room carries on from, as Godot's game goes on
+   * after NetworkManager.finalize_disconnect_as_single_player switches to OFFLINE. Implies midGame. A room
+   * stored under the same id (the host's own) is replaced, so Resume reopens the continued game.
+   */
+  continueFrom?: { seq: number; roomState: Dict };
 }
 
 export interface LocalOptions {
@@ -188,9 +195,13 @@ export class LocalGame {
 
   /** A new game (not connected yet: attach AI seats to its clients, then begin()). */
   static create(o: LocalOptions, state: State, config: Dict, start: StartOptions = {}): LocalGame {
-    const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': 'local-1', '2': 'local-2' }, store: new KvRoomStore(o.kv), config, localEffect: o.localEffect, ...LocalGame.ROOM_OPTS });
+    const store = new KvRoomStore(o.kv);
+    const from = start.continueFrom;
+    if (from !== undefined && store.loadRoom(o.roomId) !== null) store.deleteRoom(o.roomId);
+    const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': 'local-1', '2': 'local-2' }, store, config, localEffect: o.localEffect, ...(from !== undefined ? { seq: from.seq, roomState: from.roomState } : {}), ...LocalGame.ROOM_OPTS });
     const g = new LocalGame(o, room);
-    g.fresh = start.midGame !== true;
+    g.fresh = start.midGame !== true && from === undefined;
+    if (from !== undefined) o.logger?.info(`LocalGame ${o.roomId}: continues the online game at seq ${from.seq} (${Object.keys(from.roomState).join(', ') || 'no room bookkeeping'})`);
     o.logger?.info(`LocalGame ${o.roomId}: created (humans: ${o.humanSeats.join(', ')}${g.fresh ? '' : `; a mid-game state, no START_GAME: R${String(state.meta?.battle_round ?? '?')} phase ${String(state.meta?.phase ?? '?')}`})`);
     return g;
   }

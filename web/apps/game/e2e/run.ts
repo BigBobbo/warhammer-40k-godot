@@ -515,10 +515,10 @@ try {
     return d.inputValue('#invite-link');
   };
   const roomInfo = (page: Page) => page.evaluate(() => {
-    type R = { room?: { log?: Array<{ by?: number; action?: { type?: string } }>; currentSeq?: number } };
+    type R = { room?: { log?: Array<{ seq?: number; by?: number; action?: { type?: string } }>; currentSeq?: number } };
     const g = (window as unknown as { __game?: { play?: { local?: R; hosted?: R; roomId?: string; cfg?: { mode?: string; aiSeat?: number } }; lines?: string[] } }).__game;
     const room = (g?.play?.local ?? g?.play?.hosted)?.room;
-    return { roomId: g?.play?.roomId ?? '', mode: g?.play?.cfg?.mode ?? '', aiSeat: g?.play?.cfg?.aiSeat ?? 0, local: g?.play?.local !== undefined && g?.play?.local !== null, log: (room?.log ?? []).map((r) => `P${r.by} ${r.action?.type}`), noted: (g?.lines ?? []).filter((l) => /Continuing in single-player/.test(l)) };
+    return { roomId: g?.play?.roomId ?? '', mode: g?.play?.cfg?.mode ?? '', aiSeat: g?.play?.cfg?.aiSeat ?? 0, local: g?.play?.local !== undefined && g?.play?.local !== null, seq: Number(room?.currentSeq ?? -1), firstSeq: Number(room?.log?.[0]?.seq ?? -1), log: (room?.log ?? []).map((r) => `P${r.by} ${r.action?.type}`), noted: (g?.lines ?? []).filter((l) => /Continuing in single-player/.test(l)) };
   });
   {
     const inv = await hostGame();
@@ -533,6 +533,7 @@ try {
     await g.waitForSelector('#game #board-host svg', { timeout: 60000 });
     await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
     const hostRoom = (await roomInfo(d)).roomId;
+    const seqAtLeave = (await roomInfo(d)).seq;
     await guest.ctx.close();
     await d.waitForSelector('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])', { timeout: 15000 }).catch(() => undefined);
     check(await d.locator('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])').count() === 1, 'host: the disconnect dialog offers "Continue in single-player" (enabled)');
@@ -543,13 +544,26 @@ try {
     for (let i = 0; i < 100 && !(await roomActions(d, 2, 'CONFIRM_FORMATIONS')).length; i++) await d.waitForTimeout(300);
     const ri = await roomInfo(d);
     const aiConf = await roomActions(d, 2, 'CONFIRM_FORMATIONS');
-    check((await strip(d, 'mode')) === 'vs_ai' && (await strip(d, 'seat')) === '1' && ri.local && ri.aiSeat === 2 && ri.roomId !== hostRoom && (await d.locator('#disconnect-dialog').count()) === 0
+    // the hosted Room goes on (R1 patch c): same room id, the next result follows the online game's last one
+    check((await strip(d, 'mode')) === 'vs_ai' && (await strip(d, 'seat')) === '1' && ri.local && ri.aiSeat === 2 && ri.roomId === hostRoom && ri.firstSeq === seqAtLeave + 1 && (await d.locator('#disconnect-dialog').count()) === 0
       && hf.shown && aiConf.length === 1 && ri.noted.some((l) => /Continuing in single-player — Player 2 is now AI/.test(l)),
-      `host continues in single-player: mode ${await strip(d, 'mode')}, seat ${await strip(d, 'seat')}, AI seat ${ri.aiSeat}, local room ${ri.local} (${ri.roomId} from ${hostRoom}); the human's form shown ${hf.shown}, the AI (P2) confirmed its formations ${aiConf.length}x after the human's; dialog ${await d.locator('#disconnect-dialog').count()}; noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
+      `host continues in single-player: mode ${await strip(d, 'mode')}, seat ${await strip(d, 'seat')}, AI seat ${ri.aiSeat}, local room ${ri.local} (${ri.roomId} from ${hostRoom}, first result #${ri.firstSeq} after #${seqAtLeave}); the human's form shown ${hf.shown}, the AI (P2) confirmed its formations ${aiConf.length}x after the human's; dialog ${await d.locator('#disconnect-dialog').count()}; noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
     await shot(d, 'desktop-12-continued-vs-ai');
+    const seqAtMenu = ri.seq;
     await d.click('#btn-menu');
     await d.waitForSelector('#btn-new', { timeout: 15000 });
-    check(await d.locator(`#resume [data-resume="${hostRoom}"][data-role="host"]`).count() === 0, `the hosted game ${hostRoom} left the Resume list (ended: continued in single-player)`);
+    // Resume reopens the continued game (the stored room was replaced: vs AI, P2 the AI, at the same result)
+    const row = d.locator(`#resume [data-resume="${hostRoom}"][data-role="host"]`);
+    check(await row.count() === 1, `the Resume list holds ${hostRoom}, now the continued game`);
+    if (await row.count()) {
+      await row.first().click();
+      await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+      await d.waitForFunction(() => document.querySelector('#net-strip')?.getAttribute('data-mode') === 'vs_ai', null, { timeout: 30000 }).catch(() => undefined);
+      const rr = await roomInfo(d);
+      check(rr.mode === 'vs_ai' && rr.aiSeat === 2 && rr.roomId === hostRoom && rr.seq >= seqAtMenu, `Resume reopens it as vs AI (mode ${rr.mode}, AI seat ${rr.aiSeat}, seq ${rr.seq} >= #${seqAtMenu})`);
+      await d.click('#btn-menu');
+      await d.waitForSelector('#btn-new', { timeout: 15000 });
+    }
   }
   {
     const inv = await hostGame();
@@ -575,7 +589,7 @@ try {
     const gf = await declareFormations(g, 'phone-5b-continue-formations');
     await g.waitForTimeout(800);
     const ri = await roomInfo(g);
-    check((await strip(g, 'mode')) === 'vs_ai' && (await strip(g, 'seat')) === '2' && ri.aiSeat === 1 && p1Conf.length === 1 && gf.shown && (await roomActions(g, 2, 'CONFIRM_FORMATIONS')).length === 1
+    check((await strip(g, 'mode')) === 'vs_ai' && (await strip(g, 'seat')) === '2' && ri.aiSeat === 1 && ri.firstSeq > 1 && p1Conf.length === 1 && gf.shown && (await roomActions(g, 2, 'CONFIRM_FORMATIONS')).length === 1
       && ri.noted.some((l) => /Continuing in single-player — Player 1 is now AI/.test(l)),
       `guest continues in single-player: mode ${await strip(g, 'mode')}, seat ${await strip(g, 'seat')}, AI seat ${ri.aiSeat}; the AI (P1, to move) confirmed its formations with no input (${p1Conf.length}x), then the phone its own (form shown ${gf.shown}); noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
     await shot(g, 'phone-6-continued-vs-ai');
