@@ -515,6 +515,17 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
         }
       }
       if (placed > 0 && (await clickSel(page, '#fight-draft-confirm:not([disabled])'))) return { done: true, what: `${type} draft ${unit}: ${placed}/${moving.length} model(s)` };
+      // a dragged model cannot land on the AI's point (Z2: the pile-in magnetic snap, Godot FightController
+      // _maybe_snap_to_b2b, pulls a drop within 0.6" of an enemy into contact — Godot's human cannot drop there either):
+      // load the AI's whole move into the draft, the PileInDialog "Auto Pile In" path (FightController
+      // _load_ai_fight_movements_into_preview; BoardUI.loadMoveDraft, Z2 eff6ab3d6), then confirm through the panel.
+      // Not a pointer move: reported as such in `what`. A board without loadMoveDraft keeps the gap below.
+      const auto = await page.evaluate((draft: { [k: string]: { x: number; y: number } }) => {
+        const ui = (window as unknown as { __human: { ui: { loadMoveDraft?(d: unknown): { valid: boolean; errors: string[] } } } }).__human.ui;
+        return ui.loadMoveDraft ? ui.loadMoveDraft(draft) : null;
+      }, Object.fromEntries([...dest, ...attachedMoves])).catch(() => null);
+      if (auto?.valid && (await clickSel(page, '#fight-draft-confirm:not([disabled])'))) return { done: true, what: `${type} auto draft ${unit}: the AI's move loaded (loadMoveDraft, the Auto Pile In path; the drags placed ${placed}/${moving.length})` };
+      const autoNote = auto === null ? '' : `; auto draft (loadMoveDraft): ${auto.valid ? 'valid but no enabled confirm' : `refused: ${auto.errors.join('; ')}`}`;
       const why = await page.evaluate(() => {
         const fd = document.getElementById('fight-draft') as HTMLElement | null;
         const reason = document.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? document.querySelector('.ghost-reason')?.textContent ?? '';
@@ -529,7 +540,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
         return `${id}: AI (${x.d.x.toFixed(1)}, ${x.d.y.toFixed(1)}) draft ${dr ? `(${Number(dr.x).toFixed(1)}, ${Number(dr.y).toFixed(1)}) Δ${Math.hypot(Number(dr.x) - x.d.x, Number(dr.y) - x.d.y).toFixed(1)}px` : 'none'}`;
       });
       await clickSel(page, '#fight-draft-cancel');
-      return { done: false, what: type, gap: `${type.toLowerCase()}: the fight draft took ${placed}/${moving.length} model move(s) for ${unit} (${why}; end points ${pts.join('; ')})` };
+      return { done: false, what: type, gap: `${type.toLowerCase()}: the fight draft took ${placed}/${moving.length} model move(s) for ${unit} (${why}; end points ${pts.join('; ')}${autoNote})` };
     } else if (moving.length === 1 && !onTouch) {
       const { m, d } = moving[0];
       const from = { x: Number(m.position!.x), y: Number(m.position!.y) };
