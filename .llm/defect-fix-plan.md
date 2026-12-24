@@ -218,7 +218,7 @@ Each goes into the next defect wave behind the switch, with the usual gates.
 | Y4-7 | fixed: every model costs 1 firing-deck slot (24.14) | Y4 |
 | PM1 | fixed: no home-made HOLD POSITION (16.01: actions come from mission packs) | Y1 |
 | Z1-P1 | fixed: Big Booms as the 11e text below | Z1 |
-| Y2-4 | **revised**: Razgit's Magik Map is not 11e content (below). (a) fixed: no BEGIN_REDEPLOY offer for Razgit-marked units; (b) the Army Builder does not offer it for 11e rosters (web-only, builder tests + e2e) | (a) Y2, (b) Z1 |
+| Y2-4 | **revised**: Razgit's Magik Map is not 11e content (below). (a) fixed: no BEGIN_REDEPLOY offer for Razgit-marked units (**done**: Y2 ab31fceb); (b) the Army Builder does not offer it for 11e rosters (web-only, builder tests + e2e) | (a) Y2, (b) Z1 |
 
 Source checks against the 11e source (Wahapedia):
 - **Z1-P1.** https://wahapedia.ru/wh40k11ed/factions/orks/Kannonwagon (Warhammer Legends faction pack, 11e v1.2; the faction page lists the Kannonwagon only as a Legendary Proxy of the Gunwagon). "Big Booms", as Godot quotes it (UnitAbilityManager.gd:2918-2925). The 11e page was read on 2026-12-24 and matches it: same timing, one D6 per unit, 5+, D3 mortal wounds after the attacks, with the phrase "within 3\" of that unit" verbatim.
@@ -1534,6 +1534,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI-only` (dead offer; Razgit slot-marking unreachable).
 - **Fix (web)**: `src/phases/setup/redeployment.ts` `redeploymentAvailableActions` (:275): behind `!godotDefect(ctx,'Y2-4')` either drop the offer or let validation accept the Razgit unit (decide which matches the enhancement).
 - **Re-baseline**: `test/setup-available-actions.test.ts:316` faithful unchanged; fixed-mode test. **Owner**: Y2. **Risk**: L. **Wave**: 4.
+- **Done (Y2 ab31fceb)**, per the user's revised decision (§4): in fixed mode `redeploymentAvailableActions` offers no BEGIN_REDEPLOY for a Razgit-marked unit (SEND_TO_STRATEGIC_RESERVES / SKIP_REDEPLOY remain). The Army Builder half is Z1's.
 
 #### Y2-5 — DESIGNATE_WARLORD offered for every CHARACTER despite a Supreme Commander
 - **Rule**: SUPREME COMMANDER "If this model is in your army, it must be your WARLORD" (.llm/codex_11e_wahapedia/space-marines/SPACE_MARINES_GENERIC.md:411); not in the core txt.
