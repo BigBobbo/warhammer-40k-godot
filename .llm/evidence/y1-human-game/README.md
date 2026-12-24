@@ -13,3 +13,16 @@ from seq 0.
 - `gap-cf_g01-ai-illegal-move-seq814.json.gz` — another run (runner ec02d1c6a + Z3 44ab9b89d, desktop): R5 Fight, the
   AI's PILE_IN for U_DEFFKOPTAS_B refused by the engine on that state ("Model 3 would overlap with walls"); the
   room's own state at #814 (restored room), its open decisions and waitingOn. For AI2's oval pile-in fix.
+
+## Rerun on AI2's AI2-OVAL-CONSOLIDATE fix (0e8efa6f2 + 0385e428b), `--profile fixed`
+
+`node packages/net/e2e/human-game.ts --active --profile fixed [--viewport phone]` on Y1 cd6a2ba8f + Z3 44ab9b89d +
+AI2's two commits (the room's game stamped with every fix of that build: rulesProfileChange()). Both runs PASS
+(game end R5, equal hashes, 0 desyncs, 0 assisted). Desktop: 0 ai-illegal-move. Phone (the game diverges from
+desktop at the board's own moves) — one ai-illegal-move left, a different rule than the oval/wall one:
+
+- `fixed-phone-gap-cf_g01-ai-illegal-move-seq597.json.gz` — the AI's PILE_IN for U_STORMBOYZ_B, refused: "Model 4:
+  each moved model must end closer to the closest pile-in target (12.03)" (AI2). The room's state at #597.
+- `fixed-phone-gap-cf_g01-button-seq661.json.gz` — no SKIP_CHARGE button for U_STOMPA_A on the phone layout (board/app).
+- `fixed-phone-gap-cf_g01-consolidate-seq841.json.gz`, `fixed-phone-gap-cf_g01-pile-in-seq295.json.gz` — the fight
+  draft took 0 model moves toward the AI's end points (board, Z2).
