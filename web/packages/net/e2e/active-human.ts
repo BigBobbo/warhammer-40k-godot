@@ -390,9 +390,16 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   // set-up: deployment, reserves arrival, Rapid Ingress — the Place button, then a click on the board
   if (type === 'DEPLOY_UNIT' || type === 'PLACE_REINFORCEMENT' || type === 'PLACE_RAPID_INGRESS_REINFORCEMENT') {
     const p = a.payload ?? {};
-    const c = centroid((a.model_positions ?? p.model_positions ?? p.positions ?? a.positions ?? []) as unknown[]);
-    if (!c) return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}` };
+    const c0 = centroid((a.model_positions ?? p.model_positions ?? p.positions ?? a.positions ?? []) as unknown[]);
+    // the AI planned no positions (its set-up search found none: cf_g01 seq 548, a Rapid Ingress with model_positions
+    // all null — AIPlayer would have its placement refused and leave the unit in reserves, but a human seat owes the
+    // set-up): a player sets the unit up wherever the board allows, from the board's centre
+    const c = c0 ?? { x: 880, y: 1200 };
     const pl = await placeNear(page, unit, c);
+    if (c0 === null) {
+      if (pl.ok) return { done: true, what: `place ${unit} (the AI planned no positions; ${pl.why || 'at the board centre'})`, gap: `placement: the AI's ${type} for ${unit} has no positions; set up where the board allows` };
+      return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}, and no legal spot on the board (${pl.why})` };
+    }
     // set up elsewhere than the AI chose: done, but the AI's own choice was a gap
     if (pl.ok && pl.why !== '') return { done: true, what: `place ${unit} (${pl.why})`, gap: `placement: the AI's set-up of ${unit} is not one the board offers (${pl.why})` };
     if (pl.ok) return { done: true, what: `place ${unit} at (${(c.x / 40).toFixed(1)}", ${(c.y / 40).toFixed(1)}")` };
