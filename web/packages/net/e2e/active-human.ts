@@ -205,11 +205,24 @@ async function declineSelectWindow(page: Page): Promise<void> {
   if (await clickSel(page, sel)) await page.waitForTimeout(300);
 }
 
+/** Why the last tapUnit did not select its unit: the element at the tap point, the selection after it (Z2 asked). */
+let lastTapMiss = '';
+
 export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
+  lastTapMiss = '';
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const at = await modelAt(page, unitId);
-  if (at) await press(page, await screenAt(page, at.x, at.y));
+  const pt = at ? await screenAt(page, at.x, at.y) : null;
+  // what is under the tap point before the press (a token of another unit, a panel, an overlay ...)
+  const hit = pt ? await page.evaluate(([x, y]: [number, number]) => {
+    const e = document.elementFromPoint(x, y);
+    if (!e) return 'nothing';
+    const g = e.closest('[data-unit], [data-unit-id], [id]');
+    return `${e.tagName.toLowerCase()}${e.getAttribute('class') ? `.${String(e.getAttribute('class')).split(/\s+/).join('.')}` : ''}${g ? ` in ${g.tagName.toLowerCase()}${g.id ? `#${g.id}` : ''}${g.getAttribute('data-unit') ? `[data-unit=${g.getAttribute('data-unit')}]` : ''}${g.getAttribute('data-unit-id') ? `[data-unit-id=${g.getAttribute('data-unit-id')}]` : ''}` : ''}`;
+  }, [pt.x, pt.y] as [number, number]).catch(() => '?') : '';
+  if (pt) await press(page, pt);
   const sel = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected);
+  if (sel !== unitId) lastTapMiss = at ? `tap at board (${at.x.toFixed(0)}, ${at.y.toFixed(0)}) = screen (${pt!.x.toFixed(0)}, ${pt!.y.toFixed(0)}) hit ${hit}; selected after: "${sel}"` : `no alive model with a position for ${unitId}; selected "${sel}"`;
   if (sel === unitId) {
     await declineSelectWindow(page);
     return true;
@@ -337,7 +350,13 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
   }
   // spots: the AI's own model positions first, then, for each spot the whole-unit verdict calls legal, a line of models
   const alive = await page.evaluate((u: string) => ((window as unknown as HumanWin).__human.session.state.units?.[u]?.models ?? []).filter((m) => m.alive !== false).length, unitId);
-  const total = d0.total > 0 ? d0.total : alive;
+  // the draft's own size (it includes the attached characters: Tankbustas + Big Mek is 7, not the unit's 6) when the
+  // panel shows no counter
+  const draftSize = await page.evaluate(() => {
+    const d = (window as unknown as { __human: { ui: { deployDraft?: { positions?: unknown[] } | null } } }).__human.ui.deployDraft;
+    return Array.isArray(d?.positions) ? d.positions.length : -1;
+  }).catch(() => -1);
+  const total = d0.total > 0 ? d0.total : draftSize > 0 ? draftSize : alive;
   const more = await page.evaluate(([u, k]: [string, number]) => {
     const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } }; session: { state: { units?: { [id: string]: { models?: Array<{ base_mm?: unknown }> } | undefined } } } } }).__human;
     const ms = ui.session.state.units?.[u]?.models ?? [];
@@ -351,7 +370,9 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
         } catch {
           // a spot the preview cannot judge
         }
-        if (ok) for (let i = 0; i < k; i++) pts.push([x + (i - (k - 1) / 2) * step, y]);
+        // a compact block (rows of ceil(sqrt(k))): a line of 7 models with a 40 mm base spans more than 9" (coherency)
+        const cols = Math.ceil(Math.sqrt(k));
+        if (ok) for (let i = 0; i < k; i++) pts.push([x + ((i % cols) - (cols - 1) / 2) * step, y + (Math.floor(i / cols) - (Math.ceil(k / cols) - 1) / 2) * step]);
       }
     }
     return pts;
@@ -396,9 +417,17 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
       return `confirm ${cb ? `${cb.disabled ? 'disabled' : 'enabled'}${cb.offsetParent === null ? ', hidden' : ''}` : 'absent'}; models "${t('#deploy-models')}"; banner "${t('#coherency-banner')}"; error "${t('.error, #board-error, [data-ui="error"]')}"; card "${t(cs).slice(0, 120)}"`;
     }, card);
   // the AI's own spots first; when they do not finish the set-up (or Confirm stays off), Reset and set the unit up as one
-  // line at the first spot the whole-unit verdict calls legal (a coherent formation — mixing the AI's spots with spots
+  // block at the first spot the whole-unit verdict calls legal (a coherent formation — mixing the AI's spots with spots
   // elsewhere breaks coherency, and Confirm then sends nothing)
   let r = ai.length > 0 ? await attempt(ai.map((q): [number, number] => [q.x, q.y])) : { have: 0, legal: false, tries: 0 };
+  // the AI's positions can be fewer than the draft's models (an attached character: the AI's PLACE lists the unit's 6,
+  // the board's draft has 7 with the Big Mek): the rest next to the AI's models (rings around them), keeping coherency
+  if (ai.length > 0 && !cardMove && r.have > 0 && r.have < total) {
+    const near: Array<[number, number]> = [];
+    for (const rr of [60, 90, 120, 160]) for (const q of ai) for (let k = 0; k < 8; k++) near.push([q.x + Math.cos((k * Math.PI) / 4) * rr, q.y + Math.sin((k * Math.PI) / 4) * rr]);
+    const r1 = await attempt(near);
+    r = { have: r1.have, legal: r1.legal, tries: r.tries + r1.tries };
+  }
   let usedAi = ai.length > 0 && (cardMove ? r.legal : r.have >= total);
   let done = usedAi && (await confirm());
   let notes = '';
@@ -573,7 +602,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     return { done: false, what: `drag ${unit}`, gap: `move-drag: no legal spot along the AI's ${(Math.hypot(sh.dx, sh.dy) / 40).toFixed(1)}" translation of ${unit} (per-model destinations are not a single drag)` };
   }
   if (MOVE_BEGIN.has(type)) {
-    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     if (await clickSel(page, `#actions button[data-action-type="${type}"], button[data-action-type="${type}"][data-unit="${unit}"]`)) return { done: true, what: `${type} ${unit}` };
     return { done: false, what: type, gap: `button: no ${type} button for ${unit}` };
   }
@@ -611,7 +640,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
 
   // charge: toggle each target, declare
   if (type === 'DECLARE_CHARGE') {
-    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     const targets = ((a.payload?.target_unit_ids ?? []) as unknown[]).map(String);
     for (const t of targets) if (!(await clickSel(page, `#charge-targets button[data-ui="charge-target"][data-target="${t}"]:not(.on)`))) {
       const on = await page.locator(`#charge-targets button[data-target="${t}"].on`).count();
@@ -622,7 +651,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   }
   if (type === 'APPLY_CHARGE_MOVE' || type === 'APPLY_HEROIC_INTERVENTION_MOVE') {
     // the Heroic Intervention panel's own select button, else a tap on the unit
-    if (!(type === 'APPLY_HEROIC_INTERVENTION_MOVE' && (await clickSel(page, `#hi-move button[data-ui="select"][data-unit="${unit}"]`))) && !(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(type === 'APPLY_HEROIC_INTERVENTION_MOVE' && (await clickSel(page, `#hi-move button[data-ui="select"][data-unit="${unit}"]`))) && !(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     if (type === 'APPLY_CHARGE_MOVE' && (await clickSel(page, '#snap-to-contact'))) return { done: true, what: `snap-to-contact ${unit}` };
     const paths = (a.payload?.per_model_paths ?? {}) as Dict;
     const dest = new Map<string, { x: number; y: number }>();
@@ -644,7 +673,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       return { valid: v.valid, why: (v.errors ?? []).join('; ') || String(v.reason ?? '') };
     }, a as unknown).catch(() => ({ valid: true, why: '' }));
     if (!aiVerdict.valid) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${unit} is refused by the engine on this state (${aiVerdict.why}); played passively` };
-    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     const mv = (a.movements ?? a.payload?.movements ?? {}) as Dict;
     const dest = new Map<string, { x: number; y: number }>();
     // "<n>": the unit's model n; "<UNIT>:<n>": model n of a character attached to it (Godot's pile-in keys for the group)
