@@ -27,7 +27,8 @@ import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/en
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { stagedPositions } from './view.ts';
 import { PX_PER_INCH } from './markup.ts';
-import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
+import { buildAttachedAllocationUnit11e, buildGroups, defaultOrder, failedRollIndices, rerollSave, startAllocation, validateOrder } from '@w40k/engine/damage';
+import type { AllocGroup } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
@@ -642,6 +643,45 @@ export function shootingHiddenActions(state: Dict, paused: boolean): Set<string>
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
+/** One 05.03 allocation group as AllocationGroupOverlay lists it (_group_label without its "N. " position). */
+export interface AllocationGroupRow {
+  id: string;
+  /** "CHARACTER — 1 model(s)  W6  Sv2+  InSv4+  [wounded]" */
+  label: string;
+  character: boolean;
+}
+
+/** AllocationGroupOverlay._group_label: the row text after its "N. " position. */
+export function allocationGroupLabel(g: AllocGroup): string {
+  return `${g.character ? 'CHARACTER — ' : ''}${g.model_indices.length} model(s)  W${g.w}  Sv${g.sv < 7 ? `${g.sv}+` : '-'}  InSv${g.insv > 0 ? `${g.insv}+` : '-'}${g.has_wounded ? '  [wounded]' : ''}`;
+}
+
+/**
+ * AllocationGroupOverlay step 1 (setup -> Allocation.build_groups / default_order): the pending save batches' groups
+ * (the attached-unit virtual target, 19.03) and their default 05.03 order, before any die is rolled. SHOOTING: the
+ * first pending batch (ALLOCATE_SAVES answers one); FIGHT: every pending melee batch.
+ */
+export function allocationGroups(ctx: EngineContext, state: Dict): Array<{ targetId: string; groups: AllocationGroupRow[]; order: string[] }> {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  if (!Array.isArray(pending)) return [];
+  const env = { ctx, state } as never;
+  return (phase === Phase.SHOOTING ? pending.slice(0, 1) : pending).map((sd) => {
+    const targetId = String(sd.target_unit_id ?? '');
+    const groups = buildGroups(buildAttachedAllocationUnit11e(env, targetId, state).unit);
+    return { targetId, groups: groups.map((g) => ({ id: g.id, label: allocationGroupLabel(g), character: g.character })), order: defaultOrder(groups) };
+  });
+}
+
+/** AllocationGroupOverlay._validate_order (Allocation.validate_order, 05.03) for batch `bi`'s proposed `order`. */
+export function allocationOrderCheck(ctx: EngineContext, state: Dict, bi: number, order: readonly string[]): { valid: boolean; errors: string[] } {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : state.phase_state?.fight?.pending_melee_save_data) as Dict[] | null;
+  const sd = Array.isArray(pending) ? pending[bi] : null;
+  if (!sd) return { valid: false, errors: ['no pending saves'] };
+  return validateOrder(buildGroups(buildAttachedAllocationUnit11e({ ctx, state } as never, String(sd.target_unit_id ?? ''), state).unit), order);
+}
+
 export interface SavesBatchPreview {
   targetId: string;
   defender: number;
@@ -672,6 +712,8 @@ export interface SavesPreview {
   batches: SavesBatchPreview[];
   /** the re-roll decision this preview was built with: undefined = not yet made, null = Keep Rolls, n = re-roll die n */
   rerollDecision?: number | null;
+  /** the defender's 05.03 group order per batch (AllocationGroupOverlay step 1); absent / null = the default order */
+  orders?: ReadonlyArray<readonly string[] | null>;
 }
 
 /**
@@ -681,7 +723,7 @@ export interface SavesPreview {
  * one GodotRng(seed) drawn through every pending melee batch in order on the unchanged state (processApplyMeleeSaves).
  * The defender's picks then go in casualty_picks (shooting) / allocations[i].casualty_picks (fight). null: no saves.
  */
-export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null): SavesPreview | null {
+export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null, orders?: ReadonlyArray<readonly string[] | null>): SavesPreview | null {
   const phase = Number(state.meta?.phase);
   const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
   if (!Array.isArray(pending) || pending.length === 0) return null;
@@ -694,7 +736,8 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rero
     const defender = Number(work.units?.[targetId]?.owner ?? 0);
     // ShootingPhase allocateSavesSummaries offers the save Command Re-roll (AllocationGroupOverlay step 2); the fight does not.
     const commandRerollAvailable = phase === Phase.SHOOTING && isCommandRerollAvailable(ctx, state as never, defender, targetId).available;
-    const st = startAllocation(env, sd as never, defender, {}, work, rng, { commandRerollAvailable });
+    const order = orders?.[batches.length] ?? null;
+    const st = startAllocation(env, sd as never, defender, order ? { order: [...order] } : {}, work, rng, { commandRerollAvailable });
     if (!st.session || !st.batch) return null;
     let batch = st.batch;
     const failedDice = st.session.step === 'reroll' ? failedRollIndices(batch, st.session.current_rolls) : [];
@@ -718,12 +761,13 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rero
       required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
     });
   }
-  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}) };
+  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}), ...(orders ? { orders } : {}) };
 }
 
 /** ALLOCATE_SAVES for a preview: the picks per batch (null / auto = the engine's Auto-pick), with the preview's seed. */
 export function manualSavesAction(p: SavesPreview, picks: ReadonlyArray<readonly number[] | null>): Dict {
   const one = (i: number): Dict => ({
+    ...(p.orders?.[i] ? { order: [...p.orders[i]!] } : {}),
     ...(p.batches[i]?.reroll ? { command_reroll: { die_index: p.batches[i].reroll!.die } } : {}),
     ...(p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {}),
   });

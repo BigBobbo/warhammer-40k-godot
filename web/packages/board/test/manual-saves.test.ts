@@ -116,3 +116,33 @@ test('savesPreview: Command Re-roll of a failed save die — the previewed re-ro
   const save = ((s.state.phase_state.shooting.dice_log ?? []) as Dict[]).filter((d) => /save/.test(String(d.context))).at(-1)!;
   assert.deepEqual(save.rolls_raw, b.rolls, 'the logged save dice carry the re-rolled die');
 });
+
+test('AllocationGroupOverlay step 1 (Z2 gap row 108): the groups and default order before the roll; a reordered legal order goes in ALLOCATE_SAVES `order` and decides which group takes the failed saves', () => {
+  const s = shot();
+  const ag = F.allocationGroups(s.ctx, s.state);
+  assert.equal(ag.length, 1);
+  assert.equal(ag[0].targetId, 'U_GRETCHIN_A');
+  assert.equal(ag[0].groups.length, 2, JSON.stringify(ag[0].groups));
+  assert.match(ag[0].groups[0].label, /^\d+ model\(s\) {2}W\d+ {2}Sv(\d\+|-) {2}InSv(\d\+|-)( {2}\[wounded\])?$/);
+  const def = ag[0].order;
+  const rev = [...def].reverse();
+  assert.deepEqual(F.allocationOrderCheck(s.ctx, s.state, 0, def), { valid: true, errors: [] });
+  assert.equal(F.allocationOrderCheck(s.ctx, s.state, 0, rev).valid, true, 'two non-CHARACTER groups, nothing wounded: either order is legal');
+  assert.equal(F.allocationOrderCheck(s.ctx, s.state, 0, [def[0]]).valid, false, 'every group exactly once');
+  const a = F.savesPreview(s.ctx, s.state, 1, null)!;
+  const b = F.savesPreview(s.ctx, s.state, 1, null, [rev])!;
+  assert.deepEqual(b.orders, [rev]);
+  assert.deepEqual(b.batches[0].rolls, a.batches[0].rolls, 'the order changes no die');
+  assert.ok(a.batches[0].failed > 0, 'setup: some saves fail');
+  assert.notDeepEqual(a.batches[0].required, b.batches[0].required, 'the order changes which models the failed saves remove');
+  const act = F.manualSavesAction(b, [null]);
+  assert.deepEqual(act.payload.order, rev);
+  const w2 = (st: Dict): Dict => (st.units.U_GRETCHIN_A.models as Dict[]).find((m) => Number(m.wounds ?? 1) === 2)!;
+  assert.equal(ag[0].groups.find((g) => g.id === def[0])?.label.includes('W2'), true, 'setup: the default order puts the W2 model first');
+  const r = s.dispatch(act);
+  assert.ok(r.success, r.error);
+  assert.notEqual(w2(s.state).alive, false, 'W1 group first: the W2 model survives');
+  const s2 = shot();
+  assert.ok(s2.dispatch(F.manualSavesAction(F.savesPreview(s2.ctx, s2.state, 1, null)!, [null])).success);
+  assert.equal(w2(s2.state).alive, false, 'default order (W2 group first): the W2 model is removed');
+});

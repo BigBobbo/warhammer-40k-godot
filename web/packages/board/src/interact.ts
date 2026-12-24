@@ -309,6 +309,8 @@ export class BoardUI {
   shootNote: { text: string; tone: string } | null = null;
   /** SHOOTING saves allocated by hand (AllocationGroupOverlay): the previewed batch and the defender's picks (virtual model indices). */
   #manualSaves: { preview: F.SavesPreview; picks: Array<Set<number>> } | null = null;
+  /** AllocationGroupOverlay step 1 (Z2 gap row 108): the defender orders the 05.03 groups before the dice are rolled. */
+  #allocOrder: { seed: number; rows: Array<{ targetId: string; groups: F.AllocationGroupRow[] }>; lists: string[][] } | null = null;
   /** Test seam: the next manual allocation's seed (default: a fresh random one, as the overlay's _fresh_seed). */
   nextSavesSeed: number | null = null;
   /** CHARGE: the last Snap to Contact's note, '' when none. */
@@ -1661,7 +1663,8 @@ export class BoardUI {
    * the selected unit has an unconfirmed (staged) move asks first — "Switch to X" (the switch auto-confirms the move)
    * or "Keep Y". A pick from the units list switches without asking (_on_unit_selected auto-confirms).
    */
-  switchAsk: { from: string; to: string } | null = null;
+  /** UnitSwitchConfirmDialog: MovementController (an unconfirmed move) or ShootingController (staged target assignments, `kind: 'shoot'`). */
+  switchAsk: { from: string; to: string; kind?: 'shoot' } | null = null;
 
   /** The UNITS (MOVE / DISEMBARK) list (MovementController._refresh_unit_list) for the seat that moves. */
   #moveUnitsHtml(av: AvailableActions): string {
@@ -2036,11 +2039,17 @@ export class BoardUI {
     }
     // SHOOTING: a click on a friendly unit that can shoot selects it as the shooter at once (gap sweep row 27,
     // ShootingController._try_click_select_shooter); while the current shooter has staged assignments Godot asks first
-    // (UnitSwitchConfirmDialog), so the click only selects the unit and its Select button stays the way to switch
+    // (row 28, UnitSwitchConfirmDialog: "<shooter>'s staged target assignments will be discarded.")
     if (phase === F.Phase.SHOOTING) {
       const u = F.actingUnit(st, clicked);
       const sel = u !== shooter ? this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === u) : undefined;
       const staged = shooter !== '' && ((st.phase_state?.shooting?.pending_assignments ?? []) as unknown[]).length > 0;
+      if (sel && staged) {
+        console.info(`[board] ShootingController: Click-to-select ${u} while ${shooter} has staged assignments — asking player`);
+        this.switchAsk = { from: shooter, to: u, kind: 'shoot' };
+        this.render();
+        return;
+      }
       const act = sel && !staged ? F.asDispatchable(sel) : null;
       if (act) {
         console.info(`[board] click-to-select shooter ${u}`);
@@ -2963,6 +2972,16 @@ export class BoardUI {
   startManualSaves(): F.SavesPreview | null {
     const seed = this.nextSavesSeed ?? Math.floor(Math.random() * 0x7fffffff);
     this.nextSavesSeed = null;
+    // AllocationGroupOverlay step 1: with more than one group the defender declares the order first (05.03); with one
+    // there is no order decision, so the saves roll at once
+    const ag = F.allocationGroups(this.session.ctx, this.state);
+    if (ag.some((b) => b.groups.length > 1)) {
+      this.#allocOrder = { seed, rows: ag.map((b) => ({ targetId: b.targetId, groups: b.groups })), lists: ag.map((b) => [...b.order]) };
+      this.#manualSaves = null;
+      console.info(`[board] AllocationGroupOverlay: order step — ${ag.map((b) => `${b.targetId}: ${b.order.join(' > ')}`).join('; ')}`);
+      this.render();
+      return null;
+    }
     const preview = F.savesPreview(this.session.ctx, this.state, seed);
     this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
     this.render();
@@ -2978,7 +2997,31 @@ export class BoardUI {
     const ms = this.#manualSaves;
     if (!ms || !ms.preview.batches.some((b) => b.step === 'reroll')) return null;
     if (die !== null && !ms.preview.batches[0].failedDice.includes(die)) return null;
-    const preview = F.savesPreview(this.session.ctx, this.state, ms.preview.seed, die);
+    const preview = F.savesPreview(this.session.ctx, this.state, ms.preview.seed, die, ms.preview.orders);
+    this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
+    this.render();
+    return preview;
+  }
+
+  /** AllocationGroupOverlay._on_move: group `index` of batch `bi` moves up (-1) or down (+1). */
+  moveAllocGroup(bi: number, index: number, delta: -1 | 1): boolean {
+    const a = this.#allocOrder;
+    const list = a?.lists[bi];
+    const j = index + delta;
+    if (!a || !list || j < 0 || j >= list.length) return false;
+    [list[index], list[j]] = [list[j], list[index]];
+    console.info(`[board] AllocationGroupOverlay: order ${JSON.stringify(list)} valid=${F.allocationOrderCheck(this.session.ctx, this.state, bi, list).valid}`);
+    this.render();
+    return true;
+  }
+
+  /** "Confirm Order & Roll Saves" (_on_confirm_pressed): a legal order rolls the saves with it (ALLOCATE_SAVES `order`). */
+  confirmAllocOrder(): F.SavesPreview | null {
+    const a = this.#allocOrder;
+    if (!a) return null;
+    if (a.lists.some((l, bi) => !F.allocationOrderCheck(this.session.ctx, this.state, bi, l).valid)) return null;
+    this.#allocOrder = null;
+    const preview = F.savesPreview(this.session.ctx, this.state, a.seed, undefined, a.lists.map((l) => [...l]));
     this.#manualSaves = preview ? { preview, picks: preview.batches.map(() => new Set<number>()) } : null;
     this.render();
     return preview;
@@ -3027,7 +3070,27 @@ export class BoardUI {
     const owed = (av.phase === F.Phase.SHOOTING && av.actions.some((a) => a.type === 'APPLY_SAVES')) || (av.phase === F.Phase.FIGHT && av.actions.some((a) => a.type === 'APPLY_MELEE_SAVES'));
     if (!owed) {
       this.#manualSaves = null;
+      this.#allocOrder = null;
       return '';
+    }
+    const ao = this.#allocOrder;
+    if (ao) {
+      const out: string[] = ['<div id="manual-saves" data-step="order">'];
+      let ok = true;
+      ao.rows.forEach((r, bi) => {
+        const list = ao.lists[bi];
+        const chk = F.allocationOrderCheck(this.session.ctx, this.state, bi, list);
+        ok = ok && chk.valid;
+        const byId = new Map(r.groups.map((g) => [g.id, g]));
+        out.push(`<div class="alloc-order" data-batch="${bi}" data-target="${esc(r.targetId)}" data-valid="${chk.valid}"><b>ALLOCATION ORDER — ${esc(this.#name(r.targetId))}</b><div class="hint">Declare the allocation order (05.03). Damage is applied lowest save roll → highest against the current group.</div>`);
+        list.forEach((gid, i) => {
+          out.push(`<div class="alloc-row" data-group="${esc(gid)}" data-index="${i}">${i + 1}. ${esc(byId.get(gid)?.label ?? gid)} <button data-ui="alloc-up" data-batch="${bi}" data-index="${i}" title="Move up"${i === 0 ? ' disabled' : ''}>▲</button> <button data-ui="alloc-down" data-batch="${bi}" data-index="${i}" title="Move down"${i === list.length - 1 ? ' disabled' : ''}>▼</button></div>`);
+        });
+        if (!chk.valid) out.push(`<div class="bad alloc-error">Illegal order: ${esc(chk.errors.join('; '))}</div>`);
+        out.push('</div>');
+      });
+      out.push(`<button data-ui="alloc-confirm" id="confirm-order"${ok ? '' : ' disabled'}>Confirm Order &amp; Roll Saves</button> <button data-ui="save-cancel">Cancel</button></div>`);
+      return out.join('');
     }
     const ms = this.#manualSaves;
     if (!ms) return '<div id="manual-saves"><button data-ui="manual-saves" id="allocate-manually" title="Roll the saves, then choose which models are removed (AllocationGroupOverlay)">Allocate wounds manually</button></div>';
@@ -4359,7 +4422,10 @@ export class BoardUI {
     else if (ui === 'save-keep') this.rerollSaveDie(null);
     else if (ui === 'save-confirm') this.confirmManualSaves(false);
     else if (ui === 'save-auto') this.confirmManualSaves(true);
+    else if (ui === 'alloc-up' || ui === 'alloc-down') this.moveAllocGroup(Number(t.dataset.batch ?? 0), Number(t.dataset.index ?? 0), ui === 'alloc-up' ? -1 : 1);
+    else if (ui === 'alloc-confirm') this.confirmAllocOrder();
     else if (ui === 'save-cancel') {
+      this.#allocOrder = null;
       this.#manualSaves = null;
       this.render();
     }
@@ -4398,7 +4464,18 @@ export class BoardUI {
     }
     else if (ui === 'group-all') this.selectAllModels();
     else if (ui === 'rotate') this.rotate(t.dataset.dir === '-1' ? -1 : 1);
-    else if (ui === 'switch-yes' && this.switchAsk) {
+    else if (ui === 'switch-yes' && this.switchAsk?.kind === 'shoot') {
+      // ShootingController._on_unit_switch_confirmed: the staged assignments go (CLEAR_ALL_ASSIGNMENTS), then the new shooter
+      const to = this.switchAsk.to;
+      console.info(`[board] ShootingController: Unit switch confirmed — clearing staged assignments and selecting ${to} as shooter`);
+      this.switchAsk = null;
+      const sel = this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === to);
+      const acts: Dict[] = [{ type: 'CLEAR_ALL_ASSIGNMENTS' }];
+      if (sel) acts.push(F.asDispatchable(sel) ?? sel);
+      this.select(to);
+      this.runAll(acts);
+      this.render();
+    } else if (ui === 'switch-yes' && this.switchAsk) {
       const to = this.switchAsk.to;
       console.info(`[board] MovementController: Unit switch confirmed — selecting ${to}`);
       this.switchAsk = null;
@@ -6318,11 +6395,15 @@ export class BoardUI {
     // MovementController toasts (post-disembark) and the UnitSwitchConfirmDialog
     if (this.moveNote) out.push(`<div id="move-note" class="hint toast">${esc(this.moveNote)}</div>`);
     const sw = this.switchAsk;
-    if (sw && (this.session.phase !== F.Phase.MOVEMENT || !F.pendingUnconfirmedMove(st, sw.from))) this.switchAsk = null;
+    const swGone = sw && (sw.kind === 'shoot'
+      ? this.session.phase !== F.Phase.SHOOTING || F.activeShooter(st) !== sw.from || ((st.phase_state?.shooting?.pending_assignments ?? []) as unknown[]).length === 0
+      : this.session.phase !== F.Phase.MOVEMENT || !F.pendingUnconfirmedMove(st, sw.from));
+    if (sw && swGone) this.switchAsk = null;
     else if (sw) {
       const cur = this.#name(sw.from);
       const tgt = this.#name(sw.to);
-      out.push(`<div id="unit-switch" class="decision" data-from="${esc(sw.from)}" data-to="${esc(sw.to)}"><b>SWITCH UNIT?</b> <div>Do you want to switch to ${esc(tgt)}?</div><div class="hint">${esc(cur)}'s unconfirmed move will be confirmed.</div> <button data-ui="switch-yes" id="unit-switch-yes">Switch to ${esc(tgt)}</button> <button data-ui="switch-no" id="unit-switch-no">Keep ${esc(cur)}</button></div>`);
+      const consequence = sw.kind === 'shoot' ? `${cur}'s staged target assignments will be discarded.` : `${cur}'s unconfirmed move will be confirmed.`;
+      out.push(`<div id="unit-switch" class="decision" data-kind="${sw.kind ?? 'move'}" data-from="${esc(sw.from)}" data-to="${esc(sw.to)}"><b>SWITCH UNIT?</b> <div>Do you want to switch to ${esc(tgt)}?</div><div class="hint">${esc(consequence)}</div> <button data-ui="switch-yes" id="unit-switch-yes">Switch to ${esc(tgt)}</button> <button data-ui="switch-no" id="unit-switch-no">Keep ${esc(cur)}</button></div>`);
     }
 
     // selected unit

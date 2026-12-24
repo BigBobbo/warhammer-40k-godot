@@ -3693,7 +3693,25 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         await clickUnit(other);
         const st27 = await page.evaluate(() => ({ active: (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '', n: ((window as any).__board.session.state.phase_state.shooting.pending_assignments ?? []).length }));
         check(st27.active === SH && st27.n === 1, `row 27: with an assignment staged, a click on ${other} does not switch the shooter (${JSON.stringify(st27)})`);
+        // row 28 (ShootingController._show_unit_switch_dialog, UnitSwitchConfirmDialog): it asks first
+        const dlg = page.locator('#unit-switch[data-kind="shoot"]');
+        const txt = ((await dlg.textContent()) ?? '').replace(/\s+/g, ' ');
+        check((await dlg.count()) === 1 && /SWITCH UNIT\?/.test(txt) && /staged target assignments will be discarded\./.test(txt) && (await page.locator('#unit-switch-yes').textContent())?.startsWith('Switch to ') === true && (await page.locator('#unit-switch-no').textContent())?.startsWith('Keep ') === true,
+          `row 28: "SWITCH UNIT?" asks first — "${txt.trim()}"`);
+        await page.screenshot({ path: join(out, `board-p5-shoot-switch${SFX}.png`), fullPage: true });
+        await page.locator('#unit-switch-no').click();
+        const kept = await page.evaluate(() => ({ active: (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '', n: ((window as any).__board.session.state.phase_state.shooting.pending_assignments ?? []).length, dlg: !!document.querySelector('#unit-switch') }));
+        check(kept.active === SH && kept.n === 1 && !kept.dlg, `row 28: Keep — the shooter and its staged assignment stay (${JSON.stringify(kept)})`);
+        await clickUnit(other);
+        await page.locator('#unit-switch-yes').click();
+        const sw28 = await page.evaluate(() => ({ active: (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '', n: ((window as any).__board.session.state.phase_state.shooting.pending_assignments ?? []).length, dlg: !!document.querySelector('#unit-switch') }));
+        check(sw28.active === other && sw28.n === 0 && !sw28.dlg, `row 28: Switch — the staged assignments are discarded (CLEAR_ALL_ASSIGNMENTS) and ${other} is the shooter (${JSON.stringify(sw28)})`);
+        // back to the first shooter (nothing staged now: the click switches at once) and stage the weapon again
         await clickUnit(SH);
+        await rows.first().locator('button[data-ui="weapon"]').click();
+        await page.locator(`#shoot-targets button[data-target="${TG}"]`).click();
+        p = await pending();
+        check((await page.evaluate(() => (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '')) === SH && p.length === 1 && p[0].w === first, `back to ${SH} at once (nothing staged) and its weapon staged again`);
       } else check(false, 'row 27 setup: another unit that can shoot');
     }
     check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').startsWith('→ ') && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "→ target", the others "(Click to Select)"');
@@ -4210,6 +4228,22 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 1; });
     await am.click();
     const ms = page.locator('#manual-saves');
+    // Z2 gap row 108, AllocationGroupOverlay step 1: Gretchin Alpha has two groups (the W2 Runtherd, ten W1 Gretchin), so
+    // the defender declares the 05.03 order first: ▲ / ▼ reorder (validated live), then "Confirm Order & Roll Saves"
+    {
+      const rowsTxt = async (): Promise<string[]> => (await ms.locator('.alloc-row').allTextContents()).map((t) => t.replace(/[▲▼]/g, '').replace(/\s+/g, ' ').trim());
+      const r0 = await rowsTxt();
+      check((await ms.getAttribute('data-step')) === 'order' && r0.length === 2 && /^1\. 1 model\(s\) W2 /.test(r0[0]) && /^2\. 10 model\(s\) W1 /.test(r0[1]) && (await ms.locator('.alloc-row').first().locator('button[data-ui="alloc-up"]').isDisabled()) && (await ms.locator('.alloc-row').last().locator('button[data-ui="alloc-down"]').isDisabled()),
+        `row 108: ALLOCATION ORDER first — ${r0.join(' | ')}`);
+      check((await page.locator('#confirm-order').textContent()) === 'Confirm Order & Roll Saves' && !(await page.locator('#confirm-order').isDisabled()) && (await ms.locator('.die').count()) === 0, 'row 108: no die rolled yet; "Confirm Order & Roll Saves" on');
+      await ms.locator('.alloc-row').first().locator('button[data-ui="alloc-down"]').click();
+      const r1 = await rowsTxt();
+      check(/^1\. 10 model\(s\) W1 /.test(r1[0]) && /^2\. 1 model\(s\) W2 /.test(r1[1]) && (await ms.locator('.alloc-order').getAttribute('data-valid')) === 'true', `row 108: ▼ moves the Runtherd's group down (${r1.join(' | ')}), still a legal order`);
+      await page.screenshot({ path: join(out, `board-p5-alloc-order${SFX}.png`), fullPage: true });
+      await ms.locator('.alloc-row').last().locator('button[data-ui="alloc-up"]').click();
+      check(/^1\. 1 model\(s\) W2 /.test((await rowsTxt())[0]), 'row 108: ▲ moves it back');
+      await page.locator('#confirm-order').click();
+    }
     // AllocationGroupOverlay step 2: the defender (3 CP) is offered the Command Re-roll on a failed save die
     const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
     const failedDice = ms.locator('button.die.failed[data-ui="save-reroll"]');
@@ -4259,6 +4293,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       return { payload: a.payload, cp: Number(s.state.players['2'].cp), dead: ms.map((m: any) => s.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).alive === false) };
     }, [...realPicked, sparedModel]);
     check(after.payload.command_reroll?.die_index === rerollDie && after.cp === cp0 - 1, `ALLOCATE_SAVES carries command_reroll {die_index: ${rerollDie}}; the defender paid 1 CP (${cp0} → ${after.cp})`);
+    check(Array.isArray(after.payload.order) && after.payload.order.length === 2, `row 108: ALLOCATE_SAVES carries the declared order (${JSON.stringify(after.payload.order)})`);
     check(!picked.includes(spared), 'the first candidate is not picked');
     check(after.payload.rng_seed === 1 && JSON.stringify(after.payload.casualty_picks) === JSON.stringify([...picked].sort((a, b) => a - b)), `ALLOCATE_SAVES {rng_seed: 1, casualty_picks: ${JSON.stringify(after.payload.casualty_picks)}}`);
     check(after.dead.slice(0, -1).every(Boolean) && after.dead[after.dead.length - 1] === false, `exactly the picked models are removed (${realPicked.map((m: any) => m.label).join(', ')}); ${sparedModel.label}, not picked, survives`);
@@ -4300,6 +4335,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 7; });
     await page.locator('#allocate-manually').click();
     const ms = page.locator('#manual-saves');
+    // row 108: a target with more than one 05.03 group asks for the order first (the default order is kept here)
+    if ((await ms.getAttribute('data-step')) === 'order') await page.locator('#confirm-order').click();
     const rolls = (await ms.locator('.save-batch').first().locator('.die').allTextContents()).map(Number);
     const lastRolls = (await ms.locator('.save-batch').last().locator('.die').allTextContents()).map(Number);
     check(Number(await ms.getAttribute('data-batches')) === owed.length && rolls.length > 0, `fight: every pending melee batch rolled ahead (${owed.length}; first ${rolls.join(' ')})`);

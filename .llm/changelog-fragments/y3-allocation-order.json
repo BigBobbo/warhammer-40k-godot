@@ -1,0 +1,7 @@
+{
+  "summary": "Manual saves: choose the allocation order of the groups before rolling",
+  "changes": [
+    "When the target has more than one group of models (e.g. a leader with tougher wounds), Allocate wounds manually first lists the groups with ▲ / ▼ to set the order (illegal orders are flagged), then Confirm Order & Roll Saves",
+    "The chosen order decides which models take the failed saves"
+  ]
+}
