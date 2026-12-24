@@ -29,7 +29,7 @@ import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
-import { baseView, boardView } from './view.ts';
+import { baseView, boardView, stagedPositions } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, footprintPx, formationPositions } from './setup.ts';
 import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
@@ -402,6 +402,8 @@ export class BoardUI {
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+    // the right button is a board tool (rotation, tape cancel, lift cancel), as in Godot: no browser context menu over the board
+    opts.board.addEventListener('contextmenu', (e) => e.preventDefault());
     opts.board.addEventListener('pointerleave', () => this.#hideForecast());
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
@@ -414,7 +416,11 @@ export class BoardUI {
       if (this.#toolKeyDown(e)) return;
       if (this.#shootKeyDown(e)) return;
       if (this.#deployKeyDown(e)) return;
-      if (e.key === 'Escape' && this.#drag) this.cancelDrag();
+      if (e.key === 'Escape' && this.#rrot) {
+        this.#rrot = null;
+        this.#dragTurn.clear();
+        this.render();
+      } else if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#ghostGrab && this.#move) {
         // a picked-up ghost model goes back where it was placed
@@ -2927,6 +2933,45 @@ export class BoardUI {
    * all) turn where they stand (pad_rotate_model_in_place: STAGE_MODEL_MOVE at the same spot) — the move must be
    * under way. A round base without a flying stem does not pivot (_model_can_pivot). Returns whether it applied.
    */
+  /** MovementController right-drag rotation in progress (rotating_model): the model, its centre, the start angle, the turn. */
+  #rrot: { unitId: string; key: string; cx: number; cy: number; a0: number; turn: number; verdict: Verdict | null } | null = null;
+
+  /** The in-place turn of #rrot as actions (BEGIN_NORMAL_MOVE when the unit is not moving yet, pivot cost, the STAGE). */
+  #rrotActions(r: { unitId: string; key: string; turn: number }): Dict[] {
+    const st = this.state;
+    const begin = F.activeMove(st, r.unitId) ? [] : [this.#withSkies({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: r.unitId })];
+    if (begin.length === 0) return this.#withPivotCost(r.unitId, F.rotateInPlaceActions(st, r.unitId, [r.key], r.turn));
+    const t = this.session.trialState?.(begin);
+    const stage = F.rotateInPlaceActions(t?.state ?? st, r.unitId, [r.key], r.turn);
+    return this.#withPivotCost(r.unitId, [...begin, ...stage]);
+  }
+
+  /** MovementController._update_model_rotation: the mouse angle round the model's centre turns the ghost. */
+  #rrotMove(p: { x: number; y: number }): void {
+    const r = this.#rrot;
+    if (!r) return;
+    r.turn = Math.atan2(p.y - r.cy, p.x - r.cx) - r.a0;
+    this.#dragTurn.set(r.key, r.turn);
+    r.verdict = this.session.trial(this.#rrotActions(r));
+    this.#ghost(r.unitId, 0, 0, r.verdict, new Set([r.key]));
+  }
+
+  /** MovementController._end_model_rotation: the turn is staged where the model stands (and the pivot cost paid). */
+  #rrotEnd(): void {
+    const r = this.#rrot;
+    this.#rrot = null;
+    this.#dragTurn.clear();
+    this.opts.board.querySelector('svg g.ghost')?.remove();
+    if (!r || Math.abs(r.turn) < 1e-3) {
+      this.render();
+      return;
+    }
+    console.info(`[board] MovementController: Ended rotation of ${r.key}: ${((r.turn * 180) / Math.PI).toFixed(1)}°`);
+    const v = this.runAll(this.#rrotActions(r));
+    if (!v.valid) this.error = `Rotate: ${v.reason}`;
+    this.render();
+  }
+
   rotate(dir: -1 | 1): boolean {
     if (this.session.free) return false;
     const d = this.#drag;
@@ -3177,6 +3222,24 @@ export class BoardUI {
       }
     }
     const clicked = g?.getAttribute('data-unit') ?? '';
+    // MovementController._start_model_rotation: a right-press on a pivotable model of a unit that may move turns it with
+    // the mouse (the angle round the model's centre); the release stages the turn where it stands (+ pivot cost)
+    if (e.button === 2 && this.session.phase === F.Phase.MOVEMENT && !this.session.free && clicked !== '') {
+      const modelId = (e.target as Element).closest('g.model')?.getAttribute('data-model') ?? '';
+      const acting = F.actingUnit(this.state, clicked);
+      const m = ((this.state.units?.[clicked]?.models ?? []) as Dict[]).find((x) => String(x.id) === modelId && x.alive !== false);
+      if (modelId !== '' && this.#dragKind(acting) === 'move' && F.modelCanPivot(m)) {
+        const st0 = stagedPositions(this.state).get(`${clicked}:${modelId}`);
+        const c = st0 ?? { x: Number(m!.position.x), y: Number(m!.position.y) };
+        this.#rrot = { unitId: acting, key: `${clicked}/${modelId}`, cx: c.x, cy: c.y, a0: Math.atan2(p.y - c.y, p.x - c.x), turn: 0, verdict: null };
+        if (this.selected !== acting) this.select(acting);
+        console.info(`[board] MovementController: Starting rotation for ${clicked}/${modelId} (right-drag)`);
+        this.#down = null;
+        this.opts.board.setPointerCapture?.(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+    }
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
     if (ms) {
@@ -3385,6 +3448,10 @@ export class BoardUI {
       if (p && this.tape.move(p)) this.#toolOverlays();
       return;
     }
+    if (this.#rrot) {
+      if (lp) this.#rrotMove(lp);
+      return;
+    }
     const rd = this.#rdrag;
     if (rd) {
       const p = this.#point(e);
@@ -3513,6 +3580,12 @@ export class BoardUI {
   #pointerUp(e: PointerEvent): void {
     this.#endHold();
     delete this.opts.board.dataset.held;
+    if (this.#rrot) {
+      const p = this.#point(e);
+      if (p) this.#rrotMove(p);
+      this.#rrotEnd();
+      return;
+    }
     const gg = this.#ghostGrab;
     if (gg) {
       this.#ghostGrab = null;

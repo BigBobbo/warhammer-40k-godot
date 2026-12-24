@@ -54,8 +54,8 @@ interface Keyboard {
 }
 interface Mouse {
   move(x: number, y: number, o?: unknown): Promise<void>;
-  down(): Promise<void>;
-  up(): Promise<void>;
+  down(o?: { button?: string }): Promise<void>;
+  up(o?: { button?: string }): Promise<void>;
 }
 interface Download {
   path(): Promise<string | null>;
@@ -2809,6 +2809,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check(deg(await rotOf()) === 0, `E (not carrying) turns the staged unit in place (${deg(await rotOf())}°)`);
         await page.locator('#rotate-right').click();
         await page.screenshot({ path: join(out, `board-p5-rotate-in-place${SFX}.png`), fullPage: true });
+        // right-drag (MovementController._start_model_rotation / _update_model_rotation): the mouse angle round the model
+        // turns it freely; the release stages the turn where it stands
+        const scr = await page.evaluate((u: string) => {
+          const st = (window as any).__board.session.state;
+          const sm = st.phase_state.movement.active_moves[u]?.staged_moves?.[0];
+          const m = st.units[u].models.find((q: any) => q.alive !== false);
+          const c = sm ? sm.dest : m.position;
+          const svg = document.querySelector('#board svg') as SVGSVGElement;
+          document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+          const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; };
+          const r = 30;
+          return { a: at(c.x + r, c.y), b: at(c.x + r * Math.cos(Math.PI / 6), c.y + r * Math.sin(Math.PI / 6)) };
+        }, RU);
+        const r0 = deg(await rotOf());
+        await page.mouse.move(scr.a.x, scr.a.y);
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.move(scr.b.x, scr.b.y, { steps: 6 });
+        check((await page.locator('#board svg g.ghost .ghost-model[data-turn]').count()) === 1, `right-drag: the ghost base turns (${await page.locator('#board svg g.ghost .ghost-model').getAttribute('data-turn').catch(() => '?')}°)`);
+        await page.screenshot({ path: join(out, `board-p5-rotate-right-drag${SFX}.png`), fullPage: true });
+        await page.mouse.up({ button: 'right' });
+        const r1 = deg(await rotOf());
+        check(Math.abs(r1 - r0 - 30) <= 2, `right-drag: the release staged a ${r1 - r0}° turn (30° asked)`);
+        // back to +15° so the confirm check below holds
+        await page.evaluate(([u, rot]: [string, number]) => { const { ui, F } = (window as any).__board; const st = ui.session.state; ui.runAll(F.rotateInPlaceActions(st, u, F.pivotableKeys(st, u), rot)); }, [RU, (-(r1 - 15) * Math.PI) / 180] as [string, number]);
         check(await endUnitMove(page), "End This Unit's Move after the turn");
         const fin = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].models.find((m: any) => m.alive !== false).rotation ?? 0), RU);
         check(deg(fin) === 15, `CONFIRM_UNIT_MOVE wrote the turn (${deg(fin)}°)`);
