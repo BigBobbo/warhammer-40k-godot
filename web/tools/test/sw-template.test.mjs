@@ -5,8 +5,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { renderServiceWorker, renderKillswitch } from '../vite/sw-plugin.mjs';
-import { parseShell } from '../check-dist.mjs';
+import { renderServiceWorker, renderKillswitch, splitShell, isLazyAsset } from '../vite/sw-plugin.mjs';
+import { parseShell, parseLazy } from '../check-dist.mjs';
+import { appById } from '../vite/apps.mjs';
 
 const ORIGIN = 'https://w40k.test';
 
@@ -128,6 +129,59 @@ test('S9 install: unchanged ./assets/ files are copied from an older cache of th
   await fire(s.handlers.activate);
   assert.deepEqual([...s.store.keys()].sort(), ['w40k-calc-2.0.0', 'w40k-terrain-1.0.0']);
   assert.deepEqual([...mine.keys()].sort(), shell.map(u => new URL(u, ORIGIN + '/calc/').href).sort(), 'exactly the SHELL, nothing of v1 left');
+});
+
+test('LAZY: the rendered line, the split by swLazy names, refusals', () => {
+  const sw = renderServiceWorker({ app: 'calc', version: '1.2.3', shell: ['./', './index.html'], lazy: ['./assets/enginedata-AbC12345.js'] });
+  assert.ok(sw.includes("const LAZY = [\n  './assets/enginedata-AbC12345.js',\n];\n"));
+  assert.deepEqual(parseLazy(sw), ['./assets/enginedata-AbC12345.js']);
+  assert.deepEqual(parseShell(sw), ['./', './index.html'], 'SHELL is parsed as before: the LAZY list follows it');
+  assert.deepEqual(parseLazy(renderServiceWorker({ app: 'terrain', version: '1', shell: ['./'] })), [], 'an app without swLazy: an empty LAZY');
+  assert.throws(() => renderServiceWorker({ app: 'calc', version: '1', shell: ['./', './assets/x-AbC12345.js'], lazy: ['./assets/x-AbC12345.js'] }), /both SHELL and LAZY/);
+  assert.throws(() => renderServiceWorker({ app: 'calc', version: '1', shell: ['./'], lazy: ['./index.html'] }), /\.\/assets\//);
+  // names are the part before the content hash: 'terrain-layouts' is not 'terrain' (a 40kdc RAW_DATA chunk)
+  assert.ok(isLazyAsset('./assets/terrain-layouts-AbCd_234.json', ['terrain-layouts']));
+  assert.ok(!isLazyAsset('./assets/terrain-AbCd1234.json', ['terrain-layouts']));
+  assert.ok(isLazyAsset('./assets/sim.worker-DbRhx0Ye.js', ['sim.worker']));
+  assert.ok(!isLazyAsset('./sim.worker-DbRhx0Ye.js', ['sim.worker']), 'only ./assets/ files');
+  const files = ['./', './assets/app-AAAAAAAA.js', './assets/whatiftab-BBBBBBBB.js', './assets/whatiftab-CCCCCCCC.css', './index.html'];
+  assert.deepEqual(splitShell(files, ['whatiftab']), { shell: ['./', './assets/app-AAAAAAAA.js', './index.html'], lazy: ['./assets/whatiftab-BBBBBBBB.js', './assets/whatiftab-CCCCCCCC.css'] });
+  assert.throws(() => splitShell(files, ['whatiftab', 'gone']), /gone match no/, 'a name that matches nothing fails the build');
+  assert.ok(appById('calc').swLazy.includes('sim.worker') && appById('calc').swLazy.includes('enginedata'));
+  for (const id of ['builder', 'terrain', 'game']) assert.equal(appById(id).swLazy, undefined, `${id}: everything precached (default)`);
+});
+
+test('LAZY install / activate / fetch: never downloaded at install, kept from an older cache, cached on first use, not pruned', async () => {
+  const A = `${ORIGIN}/calc/assets/`;
+  const shell = ['./', './assets/app-NEW00000.js', './index.html'];
+  const lazy = ['./assets/enginedata-SAME0000.js', './assets/sim.worker-NEW11111.js', './assets/ai-data-BAD00000.json'];
+  const s = fakeScope(ORIGIN + '/calc/sw.js');
+  s.run(renderServiceWorker({ app: 'calc', version: '2.0.0', shell, lazy }));
+  const old = await s.ctx.caches.open('w40k-calc-1.0.0');
+  await old.put(A + 'enginedata-SAME0000.js', { body: 'v1 engine' });      // used offline in 1.0.0, unchanged
+  await old.put(A + 'sim.worker-OLD11111.js', { body: 'v1 worker' });      // changed in 2.0.0: not carried
+  await old.put(A + 'ai-data-BAD00000.json', { body: 'status:404' });      // never carried: not a 200
+  s.log.length = 0;
+
+  await fire(s.handlers.install);
+  const fetched = s.log.filter(l => l.startsWith('addAll ')).map(l => l.slice(7).replace(' cache=reload', ''));
+  assert.deepEqual(fetched.sort(), [`${ORIGIN}/calc/`, `${A}app-NEW00000.js`, `${ORIGIN}/calc/index.html`].sort(), 'install downloads SHELL only');
+  const mine = s.store.get('w40k-calc-2.0.0');
+  assert.equal(mine.get(A + 'enginedata-SAME0000.js'), 'v1 engine', 'an unchanged LAZY file the old cache holds is kept');
+  assert.ok(!mine.has(A + 'sim.worker-NEW11111.js') && !mine.has(A + 'ai-data-BAD00000.json'));
+
+  await fire(s.handlers.activate);
+  assert.deepEqual([...s.store.keys()], ['w40k-calc-2.0.0']);
+  // first use: from the network, then kept; a reinstall of the same version (same cache) does not prune it
+  assert.equal((await fire(s.handlers.fetch, { request: { method: 'GET', url: A + 'sim.worker-NEW11111.js' } })).body, `net:${A}sim.worker-NEW11111.js`);
+  assert.ok(mine.has(A + 'sim.worker-NEW11111.js'));
+  const again = fakeScope(ORIGIN + '/calc/sw.js');
+  again.store.set('w40k-calc-2.0.0', mine);
+  again.run(renderServiceWorker({ app: 'calc', version: '2.0.0', shell, lazy }));
+  await fire(again.handlers.install);
+  await fire(again.handlers.activate);
+  assert.ok(mine.has(A + 'sim.worker-NEW11111.js') && mine.has(A + 'enginedata-SAME0000.js'), 'LAZY entries survive the A3 prune');
+  assert.ok(!again.log.some(l => l.startsWith('addAll') && l.includes('sim.worker')), 'and are not downloaded by the reinstall');
 });
 
 test('kill switch: deletes only its own app caches, unregisters, reloads the pages', async () => {

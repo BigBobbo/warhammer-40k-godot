@@ -31,9 +31,7 @@
     "test:browser": "node scripts/browser-check.ts"
   },
   "dependencies": {
+    "@w40k/ai": "*",
     "@w40k/engine": "*"
-  },
-  "devDependencies": {
-    "@w40k/ai": "*"
   }
 }

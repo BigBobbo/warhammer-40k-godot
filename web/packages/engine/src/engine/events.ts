@@ -32,8 +32,10 @@ export type CoreEvent =
   | { type: 'phase_completion_held'; phase: number; reason: string }
   /** Anything a phase handler or hook reports that has no typed event yet (e.g. PhaseManager.turn_ending). */
   | { type: 'phase_signal'; name: string; data?: unknown }
-  /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed). */
-  | { type: 'game_log'; player: number; text: string };
+  /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed).
+   *  entry_type 'ability': GameEventLog.add_ability_entry (core/game-log.ts gameLogAbility), the passive-ability lines
+   *  UnitAbilityManager.on_phase_start logs (GameLogPanel's 'Abilities' filter); absent: an add_player_entry line. */
+  | { type: 'game_log'; player: number; text: string; entry_type?: 'ability' };
 
 // ---------------------------------------------------------------- rules (typed for Phase 2)
 

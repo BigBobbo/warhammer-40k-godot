@@ -84,7 +84,7 @@ const SW17_LIST = readFileSync(join(here, '..', 'fixtures', 'gw-space-wolves-200
 // a board point on screen, scrolled into the band a tap can reach (below the sticky header, above a phone's bottom dock)
 const SCREEN_PT = ([bx, by]) => {
   const svg = document.getElementById('board-svg');
-  const at = () => { const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; return pt.matrixTransform(svg.getScreenCTM()); };
+  const at = () => { const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; return pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); };
   let q = at();
   const top = (document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0) + 8;
   const dock = document.querySelector('#board-dock .dock-in'), dr = dock && dock.offsetParent ? dock.getBoundingClientRect() : null;
@@ -725,7 +725,8 @@ try {
   // 1.210.0: turned 45° (a diagonal line), the unit can be picked up on its models only - the empty corners of the box
   // round it belong to whatever is under them (no more one big box round the whole formation)
   await page.tap('button[data-action="board-rotate"][data-deg="45"]');
-  await page.locator(`#board-svg [data-tok="${bGh.tk}"]`).evaluate(el => el.scrollIntoView({ block: 'center' }));
+  // (the first [data-tok]: the calc's token; on BoardUI's board its bases and letters carry the key too)
+  await page.locator(`#board-svg [data-tok="${bGh.tk}"]`).first().evaluate(el => el.scrollIntoView({ block: 'center' }));
   const grab = await page.evaluate((tk) => {
     const g = document.querySelector(`#board-svg [data-tok="${tk}"]`), r = g.getBoundingClientRect();
     const owner = (x, y) => document.elementFromPoint(x, y)?.closest('[data-tok]')?.dataset.tok ?? null;
@@ -742,7 +743,8 @@ try {
   await page.tap('button[data-action="board-formation"][data-value="5"]');
   // zoom out past the board: whole board in view, centred, and the board fits the screen
   for (let i = 0; i < 4; i++) await page.tap('button[data-action="board-zoom"][data-z="1.4"]');
-  const zo = await page.evaluate(() => { const svg = document.getElementById('board-svg'); const [x, y, w] = svg.getAttribute('viewBox').split(' ').map(Number); return { x, w, h: svg.getBoundingClientRect().height, vh: innerHeight }; });
+  // (the view in table inches: the calc's own board draws in inches, BoardUI's at 40 px an inch)
+  const zo = await page.evaluate(() => { const svg = document.getElementById('board-svg'), k = document.getElementById('board-ui-host') ? 40 : 1; const [x, y, w] = svg.getAttribute('viewBox').split(' ').map(Number).map(v => v / k); return { x, w, h: svg.getBoundingClientRect().height, vh: innerHeight }; });
   check('zooming out goes past the whole board and keeps it centred', zo.w > 45 && Math.abs(zo.x + (zo.w - 44) / 2) < 0.6 && zo.h <= zo.vh, JSON.stringify(zo));
   await page.tap('button[data-action="board-zoom"][data-z="0"]');
 
@@ -2612,7 +2614,7 @@ try {
     await op.tap('button[data-action="view"][data-value="board"]');
     await op.waitForSelector('#board-svg');
     const oTokens = () => op.evaluate(() => window.__calc.board().tokens);
-    const oScreen = (x, y) => op.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const oScreen = (x, y) => op.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const oPlace = (tk, x, y) => op.evaluate(([t, px, py]) => { const p = window.__calc.board().plan; Object.assign(p.steps[p.cur].tokens[t], { x: px, y: py, rot: 0 }); }, [tk, x, y]);
     const oSelect = async (tk) => {
       await op.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
@@ -3532,7 +3534,7 @@ Aggressor Squad (95 points)
     const rp = await rctx.newPage();
     rp.on('pageerror', e => consoleErrors.push(`rings: ${e}`));
     rp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`rings: ${m.text()}`); });
-    const rScreen = (x, y) => rp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const rScreen = (x, y) => rp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const rTok = (tk) => rp.evaluate((k) => window.__calc.board().tokens.find(t => t.tk === k), tk);
     // the centre of the first circle of a ring (the first model's), in board inches
     const ringAt = (k) => rp.evaluate((kk) => { const c = document.querySelector(`#board-svg [data-ring="${kk}"] circle`); const g = c?.parentNode; return c ? { x: +c.getAttribute('cx'), y: +c.getAttribute('cy'), from: g.dataset.from } : null; }, k);
@@ -3977,7 +3979,7 @@ Aggressor Squad (95 points)
     // tap an empty square next to the Meganobz (5" away): who can reach it
     await hp.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'center' }));
     const box = await hp.locator('#board-svg').boundingBox();
-    const vb = await hp.evaluate(() => { const v = document.getElementById('board-svg').viewBox.baseVal; return { x: v.x, y: v.y, w: v.width, h: v.height }; });
+    const vb = await hp.evaluate(() => { const v = document.getElementById('board-svg').viewBox.baseVal, k = document.getElementById('board-ui-host') ? 40 : 1; return { x: v.x / k, y: v.y / k, w: v.width / k, h: v.height / k }; });   // table inches (BoardUI: 40 px an inch)
     const sx = box.x + (22 - vb.x) / vb.w * box.width, sy = box.y + (26 - vb.y) / vb.h * box.height;
     await hp.mouse.click(sx, sy);
     await hp.waitForSelector('#heat-at');
@@ -4029,7 +4031,7 @@ Aggressor Squad (95 points)
     const ext = 0.5, ty = 50 - (7 + adv.gun + 3 + ext);
     await ap.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'center' }));
     const box = await ap.locator('#board-svg').boundingBox();
-    const vb = await ap.evaluate(() => { const v = document.getElementById('board-svg').viewBox.baseVal; return { x: v.x, y: v.y, w: v.width, h: v.height }; });
+    const vb = await ap.evaluate(() => { const v = document.getElementById('board-svg').viewBox.baseVal, k = document.getElementById('board-ui-host') ? 40 : 1; return { x: v.x / k, y: v.y / k, w: v.width / k, h: v.height / k }; });   // table inches (BoardUI: 40 px an inch)
     await ap.mouse.click(box.x + (22 - vb.x) / vb.w * box.width, box.y + (ty - vb.y) / vb.h * box.height);
     await ap.waitForSelector('#heat-at');
     const info = (await ap.textContent('#board-heat-info')).replace(/\s+/g, ' ');
@@ -4488,7 +4490,7 @@ Aggressor Squad (95 points)
     });
     await mp.click('button[data-action="board-mode"][data-value="meas"]');
     await mp.evaluate(() => document.getElementById('board-host').scrollIntoView({ block: 'start' }));
-    const toScreen = (x, y) => mp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const toScreen = (x, y) => mp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const pa = await toScreen(seen.a.x, seen.a.y); await mp.mouse.click(pa.x, pa.y);
     const pb = await toScreen(seen.b.x, seen.b.y); await mp.mouse.click(pb.x, pb.y);
     await mp.click('#board-meas-mm-b button[data-value="40"]');
@@ -4716,7 +4718,7 @@ Aggressor Squad (95 points)
     const up2 = await uctx2.newPage();
     up2.on('pageerror', e => consoleErrors.push(`undo: ${e}`));
     up2.on('console', m => { if (m.type() === 'error') consoleErrors.push(`undo: ${m.text()}`); });
-    const scr = (x, y) => up2.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const scr = (x, y) => up2.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const tok = (tk) => up2.evaluate((k) => window.__calc.board().tokens.find(t => t.tk === k) ?? null, tk);
     const lab = async (id) => ({ dis: await up2.isDisabled(id), t: await up2.getAttribute(id, 'title') });
     const drag = async (from, dy) => {
@@ -4731,6 +4733,7 @@ Aggressor Squad (95 points)
     await up2.fill('textarea[data-side="B"]', ORK_LIST); await up2.tap('button[data-action="parse"][data-side="B"]');
     await up2.tap('button[data-action="view"][data-value="board"]');
     await up2.waitForSelector('#board-undo');
+    await up2.waitForSelector('#board-svg');   // (the board itself: BoardUI's is mounted once its code has loaded)
     const row = await up2.evaluate(() => { const u = document.getElementById('board-undo').getBoundingClientRect(), m = document.querySelector('button[data-action="board-mode"][data-value="move"]').getBoundingClientRect(); return { du: Math.abs(u.top - m.top), left: u.right <= m.left + 1 }; });
     check('Board: ↶ and ↷ sit in the turn row, next to Move / Ruler; nothing to undo yet', row.du < 12 && row.left && (await lab('#board-undo')).dis && (await lab('#board-redo')).dis, JSON.stringify(row));
     await up2.locator('#board-army-A button[data-action="board-place"]', { hasText: 'Grey Hunters' }).tap();
@@ -4977,13 +4980,17 @@ Aggressor Squad (95 points)
     mp3.on('pageerror', e => consoleErrors.push(`models: ${e}`));
     mp3.on('console', m => { if (m.type() === 'error') consoleErrors.push(`models: ${m.text()}`); });
     mp3.on('dialog', d => d.accept());
-    const scr = (x, y) => mp3.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const scr = (x, y) => mp3.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const unit = (tk) => mp3.evaluate((k) => { const u = window.__calc.board().units.find(t => t.tk === k); return u ? { x: u.x, y: u.y, ms: u.models.map(m => [u.x + m.dx, u.y + m.dy]), rs: u.models.map(m => m.fp.r ?? 0) } : null; }, tk);
     const dragFrom = async (a, dx, dy, holdCheck) => {
       const p0 = await scr(a[0], a[1]), p1 = await scr(a[0] + dx, a[1] + dy);
       await mp3.mouse.move(p0.x, p0.y); await mp3.mouse.down();
       for (let i = 1; i <= 6; i++) await mp3.mouse.move(p0.x + (p1.x - p0.x) * i / 6, p0.y + (p1.y - p0.y) * i / 6);
+      const y0 = await mp3.evaluate(() => scrollY);
       const seen = holdCheck ? await holdCheck() : null;
+      // (the check scrolls the page for its screenshot: back where the drag was before the release, which drops the
+      // base where the pointer is lifted on BoardUI's board, as in Godot)
+      await mp3.evaluate((y) => window.scrollTo(0, y), y0);
       await mp3.mouse.up();
       return seen;
     };
@@ -4992,6 +4999,7 @@ Aggressor Squad (95 points)
     await mp3.fill('textarea[data-side="B"]', ORK_LIST); await mp3.tap('button[data-action="parse"][data-side="B"]');
     await mp3.tap('button[data-action="view"][data-value="board"]');
     await mp3.waitForSelector('#board-tri');
+    await mp3.waitForSelector('#board-svg');   // (the board itself: BoardUI's is mounted once its code has loaded)
     await mp3.locator('#board-army-A button[data-action="board-place"]', { hasText: 'Grey Hunters' }).tap();
     const tk = await mp3.evaluate(() => window.__calc.board().sel);
     await mp3.tap('button[data-action="board-step-add"]');
@@ -5079,6 +5087,7 @@ Aggressor Squad (95 points)
     await pp5.fill('textarea[data-side="A"]', SW_LIST); await pp5.tap('button[data-action="parse"][data-side="A"]');
     await pp5.fill('textarea[data-side="B"]', ORK_LIST); await pp5.tap('button[data-action="parse"][data-side="B"]');
     await pp5.tap('button[data-action="view"][data-value="board"]');
+    await pp5.waitForSelector('#board-svg');   // (the board itself: BoardUI's is mounted once its code has loaded)
     await pp5.locator('#board-tray button[data-action="board-place"]', { hasText: 'Grey Hunters' }).tap();
     await pp5.locator('#board-models-btn').tap();
     check('phone: "☝ Move models one by one" in the unit\'s panel turns models mode on', (await pp5.locator('#board-models-bar').count()) === 1 && (await pp5.locator('#board-svg [data-models] [data-model]').count()) === 10);
@@ -5092,7 +5101,7 @@ Aggressor Squad (95 points)
     lp.on('pageerror', e => consoleErrors.push(`live: ${e}`));
     lp.on('console', m => { if (m.type() === 'error') consoleErrors.push(`live: ${m.text()}`); });
     lp.on('dialog', d => d.accept());
-    const scr = (x, y) => lp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const scr = (x, y) => lp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const unit = (tk) => lp.evaluate((k) => { const u = window.__calc.board().units.find(t => t.tk === k); return u ? { x: u.x, y: u.y, ms: u.models.map(m => [u.x + m.dx, u.y + m.dy]) } : null; }, tk);
     const moveTo = async (tk, x, y) => {
       await intoView(lp.locator('#board-host'));
@@ -5673,7 +5682,7 @@ Aggressor Squad (95 points)
       const u1 = await upd();
       check('📍 Place by tapping names the first unit to place', u1.placing === u0.rows[0][0] && /Tap the map where/.test(await pp6.textContent('#board-upd-placing')), JSON.stringify(u1));
       await intoView(pp6.locator('#board-host'));
-      const at = await pp6.evaluate(() => { const svg = document.getElementById('board-svg'); const q = svg.createSVGPoint(); q.x = 30; q.y = 40; const r = q.matrixTransform(svg.getScreenCTM()); return { x: r.x, y: r.y }; });
+      const at = await pp6.evaluate(() => { const svg = document.getElementById('board-svg'); const q = svg.createSVGPoint(); q.x = 30; q.y = 40; const r = q.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: r.x, y: r.y }; });
       await pp6.touchscreen.tap(at.x, at.y);
       await pp6.waitForFunction((tk) => document.getElementById('board-upd-placing')?.dataset.tk !== tk, u1.placing);
       const u2 = await upd(), pos = await pp6.evaluate((tk) => { const t = window.__calc.board().tokens.find(x => x.tk === tk); return [t.x, t.y]; }, u1.placing);
@@ -5961,7 +5970,7 @@ Aggressor Squad (95 points)
     await mp.fill('textarea[data-side="B"]', ORK_LIST); await mp.tap('button[data-action="parse"][data-side="B"]');
     await mp.tap('button[data-action="view"][data-value="board"]'); await mp.waitForSelector('#board-svg');
     for (const X of ['A', 'B']) for (let i = 0; i < 3; i++) await mp.locator(`button[data-action="board-place"][data-side="${X}"]`).first().tap();
-    const scr = (x, y) => mp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+    const scr = (x, y) => mp.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
     const at = (tk) => mp.evaluate((k) => { const u = window.__calc.board().units.find(t => t.tk === k); return u ? { x: Math.round(u.x * 100) / 100, y: Math.round(u.y * 100) / 100, m: [u.x + u.models[0].dx, u.y + u.models[0].dy] } : null; }, tk);
     const moveBy = async (tk, dx, dy) => {
       const a = (await at(tk)).m, p0 = await scr(a[0], a[1]), p1 = await scr(a[0] + dx, a[1] + dy);
@@ -6102,7 +6111,8 @@ Aggressor Squad (95 points)
     const c0 = await coach();
     const lay0 = await cp.evaluate(() => {
       const r = (sel) => { const e = document.querySelector(sel); if (!e) return null; const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
-      return { coach: r('#board-coach'), col: r('#board-army-A'), map: r('#board-svg'), inCol: !!document.querySelector('#board-army-A #board-coach'), first: document.querySelector('#board-army-A')?.firstElementChild?.id, vw: innerWidth, vh: innerHeight, sx: document.documentElement.scrollWidth };
+      // (the map: its column, #board-host. The calc's own svg fills it and letterboxes the board; BoardUI's svg is the board's own shape, centred in it)
+      return { coach: r('#board-coach'), col: r('#board-army-A'), map: r('#board-host'), inCol: !!document.querySelector('#board-army-A #board-coach'), first: document.querySelector('#board-army-A')?.firstElementChild?.id, vw: innerWidth, vh: innerHeight, sx: document.documentElement.scrollWidth };
     });
     check('tablet: the Coach sits on top of my army\'s column, beside the map (both on screen, nothing wider than the screen)',
       lay0.inCol && lay0.first === 'board-coach-host' && lay0.coach.r <= lay0.map.x + 1 && lay0.map.y < lay0.vh - 200 && lay0.map.w >= 380 && lay0.coach.w >= 280 && lay0.sx <= lay0.vw + 1, JSON.stringify(lay0));

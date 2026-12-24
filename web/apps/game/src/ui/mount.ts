@@ -153,7 +153,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (req && BOARD_DIALOGS.includes(req.dialog)) req = null;
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d), rotation: savedRotation(), onRotate: saveRotation });
   refresh();
   return {
     ui,
@@ -169,4 +169,23 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       refresh();
     },
   };
+}
+
+// The board view's turn (the Board button / V; @w40k/board rotate.ts): this device's choice, kept for the next game.
+// View only: the game, its saves and the other seat never see it.
+const ROTATION_KEY = 'w40k-board-rot';
+function savedRotation(): number {
+  try {
+    return Number(globalThis.localStorage?.getItem(ROTATION_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+function saveRotation(deg: number): void {
+  try {
+    globalThis.localStorage?.setItem(ROTATION_KEY, String(deg));
+  } catch {
+    // (no storage: the turn lasts this page)
+  }
+  console.log(`[game] board view rotation ${deg}° (kept on this device)`);
 }

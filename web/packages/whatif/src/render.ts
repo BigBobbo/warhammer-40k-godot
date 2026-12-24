@@ -6,8 +6,8 @@ import type { Action } from '@w40k/engine/core';
 import type { Choice } from '@w40k/sim';
 import type { Diff, OptionRow, WhatIfView } from './adapt.ts';
 import { describeAction } from './options.ts';
-import { actionKind, KIND_LABEL, KIND_ORDER, mentionsUnit } from './board.ts';
-import type { ActionKind } from './board.ts';
+import { actionKind, KIND_LABEL, KIND_ORDER, mentionsUnit } from './legal.ts';
+import type { ActionKind } from './legal.ts';
 import type { RunSettings } from './session.ts';
 import type { RootSource, TimelinePoint } from './sources.ts';
 
@@ -53,16 +53,16 @@ export interface BuilderView {
   actor: number;
   error?: string;
   editing: string | null;
-  /** The mini board of the draft state (boardHtml), when the state has placed units. */
-  board?: string;
-  /** The unit selected on the board ("" / undefined: none). */
+  /**
+   * The builder plays the option on @w40k/board (BoardUI: drags, targets, prompts); its board and
+   * panel are mounted by the controller into #whatif-board-host / #whatif-board-panel-host.
+   */
+  board?: boolean;
+  /** The unit the legal list puts first (its actions). */
   unit?: string;
   unitName?: string;
-  moveMode?: string;
   /** Phase of the draft state (groups the legal actions). */
   phase?: number;
-  /** One line about the last board move (distance, or why it could not be made). */
-  boardNote?: string;
   /** Why the scenario lists no actions in the draft state (not an error of the option). */
   notice?: string;
 }
@@ -82,7 +82,7 @@ export function optionsHtml(options: readonly Choice[], baseline: string, builde
 }
 
 function legalGroupsHtml(b: BuilderView): string {
-  if (!b.legal.length) return '<span class="muted tiny">No legal actions listed here. On the board, a selected unit can still be moved in the Movement phase.</span>';
+  if (!b.legal.length) return '<span class="muted tiny">No legal actions listed here.</span>';
   const groups = new Map<ActionKind, string[]>();
   const mine: string[] = [];
   b.legal.forEach((a, i) => {
@@ -104,14 +104,9 @@ function legalGroupsHtml(b: BuilderView): string {
 
 function boardPanelHtml(b: BuilderView): string {
   if (!b.board) return '';
-  const modes = [['NORMAL', 'Normal move'], ['ADVANCE', 'Advance'], ['FALL_BACK', 'Fall back']]
-    .map(([v, l]) => `<option value="${v}"${b.moveMode === v ? ' selected' : ''}>${l}</option>`)
-    .join('');
-  const head = b.unit
-    ? `Selected: <b id="whatif-board-unit">${esc(b.unitName ?? b.unit)}</b> — click the board to move it there (its models keep their formation).`
-    : 'Click one of your units to select it, then a point to move it.';
-  return `<div class="wi-board-wrap"><div class="row wrap-row tiny"><span class="grow" id="whatif-board-help">${head}</span><label class="tiny">Move <select class="sel" data-wi-input="move-mode" id="whatif-move-mode">${modes}</select></label>${b.unit ? '<button class="btn ghost small" data-wi="board-clear">Deselect</button>' : ''}</div>
-${b.board}${b.boardNote ? `<div class="tiny" id="whatif-board-note">${esc(b.boardNote)}</div>` : ''}</div>`;
+  // Mount points of the BoardUI elements (they outlive this markup's re-renders).
+  return `<div class="wi-board-wrap"><div class="tiny muted" id="whatif-board-help">Play the option on the board: select a unit, drag it to move (Shift: one model), use the buttons for shooting, charges, fights and stratagems. Each step is checked by the engine.</div>
+<div id="whatif-board-host"></div></div><div class="wi-board-side" id="whatif-board-panel-host"></div>`;
 }
 
 function builderHtml(b: BuilderView): string {
@@ -121,9 +116,9 @@ function builderHtml(b: BuilderView): string {
   <div class="tiny muted">Now: ${esc(b.where)} — player ${b.actor} acts</div>
   ${b.error ? `<div class="warnbox" id="whatif-builder-error">${esc(b.error)}</div>` : ''}
   ${b.notice ? `<div class="tiny muted" id="whatif-builder-notice">${esc(b.notice)}</div>` : ''}
-  <div class="wi-build-grid">${boardPanelHtml(b)}<div class="wi-legal" id="whatif-legal">${legalGroupsHtml(b)}</div></div>
-  <div class="row wrap-row"><button class="btn primary" data-wi="save-option" id="whatif-save-option"${b.steps.length ? '' : ' disabled'}>${b.editing ? 'Save option' : 'Add option'}</button>
-  <button class="btn ghost" data-wi="undo-step"${b.steps.length ? '' : ' disabled'}>Undo step</button><button class="btn ghost" data-wi="cancel-option">Cancel</button></div>
+  <div class="wi-build-grid${b.board ? ' wi-has-board' : ''}">${b.board ? boardPanelHtml(b) : `<div class="wi-legal" id="whatif-legal">${legalGroupsHtml(b)}</div>`}</div>
+  <div class="row wrap-row"><button class="btn primary" data-wi="save-option" id="whatif-save-option"${b.steps.length && !b.error ? '' : ' disabled'}>${b.editing ? 'Save option' : 'Add option'}</button>
+  ${b.board ? '' : `<button class="btn ghost" data-wi="undo-step"${b.steps.length ? '' : ' disabled'}>Undo step</button>`}<button class="btn ghost" data-wi="cancel-option">Cancel</button></div>
 </div>`;
 }
 

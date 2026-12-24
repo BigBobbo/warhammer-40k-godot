@@ -14,7 +14,7 @@ export type KeyEv = Pick<KeyboardEvent, 'code' | 'key' | 'shiftKey' | 'ctrlKey' 
 
 /** The KeybindingManager actions BoardUI handles (the rest are the host's: panels, saves, AI speed, replay, ...). */
 export const BOARD_KEY_ACTIONS: readonly string[] = [
-  'camera_pan_up', 'camera_pan_down', 'camera_pan_left', 'camera_pan_right', 'zoom_in', 'zoom_out', 'fit_view_board', 'fit_view_selection',
+  'camera_pan_up', 'camera_pan_down', 'camera_pan_left', 'camera_pan_right', 'zoom_in', 'zoom_out', 'fit_view_board', 'fit_view_selection', 'rotate_board',
   'toggle_deploy_zones', 'measuring_tape', 'clear_measurements', 'toggle_unit_labels', 'toggle_aura_rings', 'toggle_grid_overlay',
   'threat_overlay', 'los_check', 'los_debug', 'los_vision_map', 'shoot_confirm_targets', 'shoot_cycle_eligible_unit', 'shoot_skip_unit',
   'shoot_end_phase', 'toggle_take_to_skies', 'rotate_left', 'rotate_right', 'undo_deployment', 'select_all', 'datasheet_modal',

@@ -1,0 +1,10 @@
+{
+  "id": "rotate_move_shoot",
+  "description": "The board view turned 90° (e2e/rotate.ts): Orks (P1) in their Movement phase, hot-seat vs Custodes; a unit moved and a unit shooting by real clicks on the turned board. No extra detachments (the windows stay few).",
+  "fixture": "ork11e_orks_active",
+  "rng_seed": 7,
+  "transition_to_phase": 7,
+  "disable_ai": true,
+  "steps": [],
+  "passes": 1
+}

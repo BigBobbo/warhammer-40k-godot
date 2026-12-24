@@ -59,6 +59,14 @@ export interface KillScanOptions {
   transport?: TransportDestructionOptions;
   /** Log wording (D2/D4/D5). */
   phaseName?: string;
+  /**
+   * Where the cascade's own writes go (the destroyed-unit bookkeeping, transport, Deadly Demise, secondary reports):
+   * default applyChanges on env.state. A caller scanning the live state passes its Tx's apply, so the writes are
+   * tracked (replays / net carry them: no write outside the engine Tx).
+   */
+  apply?: (diffs: readonly Change[]) => void;
+  /** The writes the cascade made in place (CAREEN!: RulesEngine moves the wreck itself), to record without re-applying. */
+  applied?: (diffs: readonly Change[]) => void;
 }
 
 export interface KillScanEvent {
@@ -110,9 +118,10 @@ export function checkKillDiffs(env: HookEnv, changes: readonly unknown[], opts: 
   return res;
 }
 
-function apply(env: HookEnv, res: KillScanResult, diffs: readonly Change[]): void {
+function apply(env: HookEnv, res: KillScanResult, diffs: readonly Change[], to?: (diffs: readonly Change[]) => void): void {
   if (diffs.length === 0) return;
-  applyChanges(env.state, diffs);
+  if (to) to(diffs);
+  else applyChanges(env.state, diffs);
   res.diffs.push(...diffs);
 }
 
@@ -120,7 +129,7 @@ function scan(env: HookEnv, changes: readonly unknown[], opts: KillScanOptions, 
   const state = env.state;
   const rngFor = opts.rngFor ?? (() => env.ctx.seeds.make());
   for (const unitId of killedUnitIds(changes)) {
-    if (opts.reportSecondary) apply(env, res, opts.reportSecondary(unitId, state));
+    if (opts.reportSecondary) apply(env, res, opts.reportSecondary(unitId, state), opts.apply);
     else res.secondary_reports.push(unitId);
     if (opts.missionManager === false) continue;
     const unit = dictOf(get(dictOf(get(state, 'units', {})), unitId, {}));
@@ -145,7 +154,7 @@ function scan(env: HookEnv, changes: readonly unknown[], opts: KillScanOptions, 
     opts.reported[unitId] = true;
     const owner = gdIntOf(get(unit, 'owner', 0));
     const destroyedBy = owner === 1 || owner === 2 ? (owner === 1 ? 2 : 1) : opts.currentPlayer;
-    apply(env, res, recordUnitDestroyed(state, destroyedBy));
+    apply(env, res, recordUnitDestroyed(state, destroyedBy), opts.apply);
     res.destroyed.push(unitId);
     res.events.push({ kind: 'unit_destroyed', unit_id: unitId, destroyed_by: destroyedBy });
 
@@ -155,7 +164,7 @@ function scan(env: HookEnv, changes: readonly unknown[], opts: KillScanOptions, 
       res.log.push(`Transport ${name} destroyed! Embarked units must emergency disembark!`);
       const tr = resolveTransportDestruction(env, unitId, state, rngFor('transport_destruction'), opts.transport ?? {});
       if (tr.all_diffs.length > 0) {
-        apply(env, res, tr.all_diffs);
+        apply(env, res, tr.all_diffs, opts.apply);
         for (const u of tr.per_unit) {
           const mw = gdIntOf(get(u, 'mortal_wounds', 0));
           const dm = gdIntOf(get(u, 'models_destroyed', 0));
@@ -183,12 +192,13 @@ function scan(env: HookEnv, changes: readonly unknown[], opts: KillScanOptions, 
     const careen: Change[] = [];
     const dd = resolveDeadlyDemise(env, unitId, ddValue, state, rngFor('deadly_demise'), careen);
     res.diffs.push(...careen); // already in env.state (D-DMG-3)
+    if (careen.length > 0) opts.applied?.(careen);
     if (dd.triggered) {
       const diffs = [...dd.diffs];
       if (opts.fodIntercept) opts.fodIntercept(diffs);
       res.events.push({ kind: 'deadly_demise', unit_id: unitId, result: dd });
       if (diffs.length > 0) {
-        apply(env, res, diffs);
+        apply(env, res, diffs, opts.apply);
         res.log.push(`Deadly Demise ${ddValue}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
         scan(env, diffs, opts, res);
       }

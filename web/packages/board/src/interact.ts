@@ -26,6 +26,8 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
+import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
+import type { BoardRotation } from './rotate.ts';
 import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
 import type { PlannerHooks, PlannerPointerEvent } from './planner-session.ts';
@@ -108,12 +110,6 @@ export interface BoardUIOptions {
    * ones; Godot's defaults for the rest. A Settings screen that rebinds calls BoardUI.setBindings.
    */
   bindings?: readonly HotkeyBinding[];
-  /**
-   * How far a zoomed-in camera may pan past the board edge, as a fraction of the view's own size (default 0: exactly to
-   * the edge). The calc's board passes 0.25 (boardview setView: x within [-0.25 w, W - 0.75 w]); an axis the whole
-   * board fits in stays centred either way.
-   */
-  panMargin?: number;
   board: HTMLElement;
   panel: HTMLElement;
   /** LiveSession, or any BoardSession (e.g. a networked adapter: pending, no undo). */
@@ -148,6 +144,12 @@ export interface BoardUIOptions {
   onSelect?: (unitId: string | null) => void;
   /** Show the score / VP HUD at the top of the panel (default true). */
   hud?: boolean;
+  /**
+   * Who ends a phase: 'host' (its own phase bar, as @w40k/ui-kit's: no END_* buttons in the panel) or 'panel' (the
+   * panel's Next row has them). Default: 'host' with hud === false (the game app), else 'panel'. A host that hides the
+   * score HUD but has no phase bar of its own (the what-if option builder) passes 'panel'.
+   */
+  phaseEnds?: 'panel' | 'host';
   /** beginMove: every change of the draft (null when the move ends) — the host forwards it to hud.setDraft. */
   onDraft?: (draft: BoardDraft | null) => void;
   /**
@@ -180,6 +182,34 @@ export interface BoardUIOptions {
    * suggestion: turns on Godot's on-demand AI suggestion (K / "Suggest (K)", Main._on_ai_suggestion_pressed).
    */
   aiData?: () => Promise<AiData>;
+  /**
+   * The view's rotation (Godot's Main.rotate_board_view), clockwise: 0 | 90 | 180 | 270. View only - the
+   * state, actions, saves and sync never see it. Change it with setRotation().
+   */
+  rotation?: number;
+  /**
+   * Extra raw attributes on the board's root <svg> (e.g. a host's own id, as the Combat Calc's board: id="board-svg").
+   * The board owns class / viewBox / data-*: don't repeat those (a duplicate attribute is dropped by the parser).
+   */
+  svgAttrs?: string;
+  /**
+   * How far a zoomed view may go past the board's edge, as a fraction of the view (the Combat Calc's board: 0.25).
+   * 0 (the default): Godot's BoardCamera clamp, the view stays on the board (centred on an axis it is wider than).
+   */
+  panMargin?: number;
+  /** How far out the camera zooms: below 1 the whole board is in view with room round it, centred (the Combat Calc: 1 / 1.6). Default 1 (Godot: the fit view). */
+  minZoom?: number;
+  /** The map's opacity (its theme's map group), asked at each draw: the calc fades it over a table photo. Default 1. */
+  mapOpacity?: () => number;
+  /** The deployment zones drawn in every phase, as in Deployment (the Combat Calc's planner board); else Godot's (Z toggles them). */
+  zonesAlways?: boolean;
+  /** Board -> host: the player turned the view (the Board button / V): the new rotation, e.g. to keep it for next time. */
+  onRotate?: (deg: number) => void;
+  /**
+   * The Board turn button (Godot's TouchInputAdapter "Board": rotate_board_view(PI / 2)) in the panel's view controls
+   * on a desktop (the touch toolbar has it on a touch screen). Default true.
+   */
+  rotateButton?: boolean;
 }
 
 /** ToastManager.ERROR_DURATION (5 s). */
@@ -485,6 +515,8 @@ export class BoardUI {
     this.#keys = new BoardKeys(opts.bindings ?? []);
     this.opts = opts;
     this.#layers = opts.layers ?? [];
+    this.#rot = normRotation(opts.rotation ?? 0);
+    if (this.#rot) opts.board.dataset.rot = String(this.#rot);
     // TouchInputAdapter: the board owns its touches (no browser pinch / scroll over it); two fingers pan and pinch-zoom
     // the camera, the wheel zooms it (capture: a gesture never reaches the one-finger handlers below)
     opts.board.style.touchAction = 'none';
@@ -623,11 +655,66 @@ export class BoardUI {
     const H = this.#boardH;
     // zoomed (the camera): the viewBox is the board window W / z x H / z at (camX, camY); else the fit view, panned
     // (the zoomed window has the frame's aspect, so it fills the frame: no letterbox once zoomed in)
-    const zf = this.#zoom > 1 ? this.#frame() : null;
+    const zf = this.#zoom !== 1 ? this.#frame() : null;
     if (zf) svg.setAttribute('viewBox', `${this.#camX} ${this.#camY} ${zf.r.width / (zf.s0 * this.#zoom)} ${zf.r.height / (zf.s0 * this.#zoom)}`);
     else svg.setAttribute('viewBox', `0 ${this.#pan} ${W} ${H}`);
     this.opts.board.dataset.pan = String(Math.round(this.#pan));
     this.opts.board.dataset.zoom = this.#zoom.toFixed(2);
+  }
+
+  // ------------------------------------------------------------------ view rotation (Main.rotate_board_view; rotate.ts)
+
+  /** The view's rotation, clockwise (0 / 90 / 180 / 270): view only. */
+  #rot: BoardRotation = 0;
+
+  get viewRotation(): BoardRotation {
+    return this.#rot;
+  }
+
+  /** Turn the view (view only: the state, actions and sync never see it); the camera starts fitted again. */
+  setRotation(deg: number): void {
+    const r = normRotation(deg);
+    if (r === this.#rot) return;
+    this.#rot = r;
+    this.#zoom = 1;
+    this.#pan = 0;
+    this.#userPan = '';
+    this.opts.board.dataset.rot = String(r);
+    this.render();
+    this.#queueFit();
+    console.log(`[board] view rotation ${r}°`);
+  }
+
+  /** A board point (px) in view coordinates (the camera's): the turned board's viewBox, or itself at rotation 0. */
+  #toView(x: number, y: number): { x: number; y: number } {
+    if (!this.#rot) return { x, y };
+    const turned = this.#rot % 180 !== 0;
+    return boardToView(this.#rot, turned ? this.#boardH : this.#boardW, turned ? this.#boardW : this.#boardH, x, y);
+  }
+
+  /**
+   * The player's turn (Main.rotate_board_view(PI / 2): +90° clockwise, snapped to a quarter; the Board button, the
+   * rotate_board key V): the view turns and the host hears it (onRotate).
+   */
+  rotateBoard(): void {
+    this.setRotation(this.#rot + 90);
+    this.opts.onRotate?.(this.#rot);
+  }
+
+  /** An action's key as bound now (a host's Settings may rebind it), e.g. 'V'; '' when unbound. */
+  #keyName(id: string): string {
+    return this.#keys.binding(id)?.key ?? '';
+  }
+
+  /** renderBoardSvg's markup with the host's svgAttrs on its root <svg>. */
+  #withSvgAttrs(svg: string): string {
+    const a = this.opts.svgAttrs;
+    return a ? svg.replace(/^<svg\b/, `<svg ${a}`) : svg;
+  }
+
+  /** Where the board is drawn (and overlays go): the turned group, or the SVG itself at rotation 0. */
+  #drawRoot(svg: Element): SVGGraphicsElement {
+    return ((this.#rot ? svg.querySelector('g.w40k-rot') : null) ?? svg) as SVGGraphicsElement;
   }
 
   // ------------------------------------------------------------------ camera zoom (BoardCamera: wheel / pinch, +/- / Fit)
@@ -640,6 +727,10 @@ export class BoardUI {
   #camX = 0;
   #camY = 0;
   static readonly MAX_ZOOM = 6;
+  /** BoardUIOptions.minZoom (at most 1). */
+  get #minZoom(): number {
+    return Math.min(1, Math.max(0.1, this.opts.minZoom ?? 1));
+  }
 
   /** The camera zoom (1 = the whole board fitted). */
   get viewZoom(): number {
@@ -664,9 +755,17 @@ export class BoardUI {
     const h = f.r.height / (f.s0 * this.#zoom);
     const W = this.#boardW;
     const H = this.#boardH + this.#maxPan;
-    const k = Math.max(0, Number(this.opts.panMargin ?? 0) || 0);
-    this.#camX = w >= W ? (W - w) / 2 : Math.max(-k * w, Math.min(W - w + k * w, this.#camX));
-    this.#camY = h >= H ? (H - h) / 2 : Math.max(-k * h, Math.min(H - h + k * h, this.#camY));
+    const m = Math.max(0, this.opts.panMargin ?? 0);
+    if (m === 0) {
+      this.#camX = w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, this.#camX));
+      this.#camY = h >= H ? (H - h) / 2 : Math.max(0, Math.min(H - h, this.#camY));
+      return;
+    }
+    // panMargin: the window's edge may go m of its size past the board's; on an axis the whole board is in view, it is
+    // centred (the Combat Calc's board: setView)
+    const span = (cam: number, size: number, board: number): number => (size >= board ? (board - size) / 2 : Math.max(-m * size, Math.min(board - size + m * size, cam)));
+    this.#camX = span(this.#camX, w, W);
+    this.#camY = span(this.#camY, h, H);
   }
 
   /**
@@ -679,18 +778,18 @@ export class BoardUI {
     const cx = clientX ?? f.r.left + f.r.width / 2;
     const cy = clientY ?? f.r.top + f.r.height / 2;
     const z0 = this.#zoom;
-    const zr = Math.max(1, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
+    const zr = Math.max(this.#minZoom, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
     // back to exactly the fit view (1.25 * 0.8 rounding)
-    const z1 = zr < 1 + 1e-6 ? 1 : zr;
+    const z1 = Math.abs(zr - 1) < 1e-6 ? 1 : zr;
     if (Math.abs(z1 - z0) < 1e-6) return;
     // the board point under (cx, cy) now: the fit view is letterboxed (ox, oy), the zoomed window fills the frame
-    const bx = z0 > 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
-    const by = z0 > 1 ? this.#camY + (cy - f.r.top) / (z0 * f.s0) : this.#pan + (cy - f.r.top - f.oy) / f.s0;
+    const bx = z0 !== 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
+    const by = z0 !== 1 ? this.#camY + (cy - f.r.top) / (z0 * f.s0) : this.#pan + (cy - f.r.top - f.oy) / f.s0;
     this.#zoom = z1;
     this.#camX = bx - (cx - f.r.left) / (z1 * f.s0);
     this.#camY = by - (cy - f.r.top) / (z1 * f.s0);
     this.#clampCam();
-    if (z1 <= 1) {
+    if (z1 === 1) {
       this.#zoom = 1;
       this.#pan = Math.max(0, Math.min(this.#maxPan, this.#camY));
     }
@@ -715,7 +814,7 @@ export class BoardUI {
   panBy(dxClient: number, dyClient: number): void {
     const f = this.#frame();
     if (!f) return;
-    if (this.#zoom <= 1) {
+    if (this.#zoom === 1) {
       if (this.#maxPan <= 0) return;
       this.#pan = Math.max(0, Math.min(this.#maxPan, this.#pan - dyClient / f.s0));
     } else {
@@ -826,8 +925,10 @@ export class BoardUI {
     if (!this.#touchToolbarOn()) return '';
     const tools: Array<[string, string, string, boolean, boolean]> = [
       ['zoom-in', '+', 'Zoom in', false, this.#zoom >= BoardUI.MAX_ZOOM],
-      ['zoom-out', '−', 'Zoom out', false, this.#zoom <= 1],
+      ['zoom-out', '−', 'Zoom out', false, this.#zoom <= this.#minZoom],
       ['fit', 'Fit', 'Fit the whole board on screen', false, false],
+      // TouchInputAdapter._build_toolbar: "Board" (rotate_board_view(PI / 2)), after Fit
+      ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90° (${this.#keyName('rotate_board')})`, false, false] as (typeof tools)[number]]),
       ['tape', 'Tape', 'Measuring tape (tap again to close)', this.tape.measureModeActive, false],
       ['los', 'LoS', 'Line-of-sight overview (tap again to close)', this.losHeld, false],
       ['info', 'Info', "Open the selected unit's datasheet", this.datasheetUnit !== '', false],
@@ -851,7 +952,10 @@ export class BoardUI {
     if (id === 'zoom-in') this.zoomAt(1.25);
     else if (id === 'zoom-out') this.zoomAt(1 / 1.25);
     else if (id === 'fit') this.fitBoard();
-    else if (id === 'tape') this.tape.toggleMeasureMode();
+    else if (id === 'board-rotate') {
+      this.rotateBoard();
+      return;
+    } else if (id === 'tape') this.tape.toggleMeasureMode();
     else if (id === 'los') this.setLosOverview(!this.losHeld);
     else if (id === 'info') this.datasheetUnit = this.datasheetUnit !== '' ? '' : this.selected && this.state.units?.[this.selected] ? this.selected : '';
     else if (id === 'esc') this.opts.board.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -864,7 +968,7 @@ export class BoardUI {
       this.#probeByTap = on;
       const svg = this.opts.board.querySelector('svg') as SVGSVGElement | null;
       const r = svg?.getBoundingClientRect();
-      const m = svg?.getScreenCTM();
+      const m = svg ? this.#drawRoot(svg).getScreenCTM() : null;
       const mid = on && r && m ? new DOMPoint(r.left + r.width / 2, r.top + r.height / 2).matrixTransform(m.inverse()) : null;
       this.setProbe(on, mid ? { x: mid.x, y: mid.y } : null);
     } else if (id === 'rings') this.setAuraRings(!this.auraOn);
@@ -935,7 +1039,7 @@ export class BoardUI {
     if (r.width <= 0 || r.height <= 0) return;
     const scale = Math.min(r.width / W, r.height / H);
     // the camera is the player's while zoomed (the automatic reveal waits for Fit)
-    if (this.#zoom > 1) {
+    if (this.#zoom !== 1) {
       this.#scale = scale * this.#zoom;
       return;
     }
@@ -977,9 +1081,11 @@ export class BoardUI {
       for (const id of [u, ...F.attachedCharacters(this.state, u)]) for (const m of (this.state.units?.[id]?.models ?? []) as Dict[]) {
         if (!m || m.alive === false || !m.position) continue;
         const rad = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
-        const x = r.left + offX + Number(m.position.x) * scale;
+        // (a turned view: the model's place in view coordinates)
+        const vp = this.#toView(Number(m.position.x), Number(m.position.y));
+        const x = r.left + offX + vp.x * scale;
         if (x < r.left || x > r.right) continue;
-        const need = Number(m.position.y) + rad + margin - (visibleAt(x) - boardTop) / scale;
+        const need = vp.y + rad + margin - (visibleAt(x) - boardTop) / scale;
         pan = Math.max(pan, need);
       }
     }
@@ -1237,7 +1343,7 @@ export class BoardUI {
     g.setAttribute('data-valid', String(v.valid));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   // ------------------------------------------------------------------ deployment
@@ -1565,7 +1671,7 @@ export class BoardUI {
     // a disembark: DisembarkController._draw_range_indicator (the hull + the set-up range), under the models
     const range = d.disembark ? disembarkRangeSvg(disembarkRangePoints(this.state, d.unitId, d.disembark.range), d.disembark.transportId) : '';
     g.innerHTML = range + discs + tether + DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   /** The placed unit arrives from reserves (PLACE_REINFORCEMENT / PLACE_RAPID_INGRESS_REINFORCEMENT offered), else it deploys. */
@@ -2539,7 +2645,7 @@ export class BoardUI {
     out.push('</g>');
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = out.join('');
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
@@ -2650,7 +2756,7 @@ export class BoardUI {
     const el = g.firstElementChild;
     if (el) {
       if (d.chargeSnap) el.setAttribute('data-snapped', d.chargeSnap.target);
-      svg.appendChild(el);
+      this.#drawRoot(svg).appendChild(el);
     }
   }
 
@@ -2876,7 +2982,7 @@ export class BoardUI {
     g.setAttribute('data-placed', String(Object.keys(at).length));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   // ------------------------------------------------------------------ Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog)
@@ -3115,7 +3221,7 @@ export class BoardUI {
     if (cand.length + picked.length === 0) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="save-picks" data-candidates="${cand.length}" data-picked="${picked.length}" pointer-events="none">${this.#ringsSvg(cand, '#ffd400')}${this.#ringsSvg(picked, '#e01e1e')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** Back-compat (5.2): a MOVEMENT drag. */
@@ -3466,7 +3572,8 @@ export class BoardUI {
 
   #point(e: PointerEvent): { x: number; y: number } | null {
     const svg = this.opts.board.querySelector('svg') as SVGSVGElement | null;
-    const m = svg?.getScreenCTM();
+    // (turned: the w40k-rot group's CTM maps the screen to board coordinates)
+    const m = svg ? this.#drawRoot(svg).getScreenCTM() : null;
     if (!svg || !m) return null;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     return { x: p.x, y: p.y };
@@ -3475,7 +3582,9 @@ export class BoardUI {
   #pointerDown(e: PointerEvent): void {
     this.#resetTokenHover();
     if (this.#plannerPointer('down', e)) return;
-    const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
+    // (a planner host's grab area: the press is on the base PlannerHooks.grabAt names)
+    const tgt = this.#plannerTarget(e);
+    const g = tgt.closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
     // the probe turned on from the touch row: a tap puts it there (LineOfSightManager follows the cursor; a phone has none)
@@ -3508,8 +3617,8 @@ export class BoardUI {
     }
     // an armed board pick (row 93) owns the left click: no drag, the unit / objective under it is the pick
     if (this.boardPick) {
-      const ug = (e.target as Element).closest('g.unit') as SVGGElement | null;
-      this.#down = { unitId: ug?.getAttribute('data-unit') ?? '', x: p.x, y: p.y, objective: (e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '' };
+      const ug = tgt.closest('g.unit') as SVGGElement | null;
+      this.#down = { unitId: ug?.getAttribute('data-unit') ?? '', x: p.x, y: p.y, objective: tgt.closest('[data-objective]')?.getAttribute('data-objective') ?? '' };
       e.preventDefault();
       return;
     }
@@ -3546,7 +3655,7 @@ export class BoardUI {
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
     if (ms) {
-      const mg = (e.target as Element).closest('g.model');
+      const mg = tgt.closest('g.model');
       const unit = mg?.closest('g.unit')?.getAttribute('data-unit') ?? '';
       const model = mg?.getAttribute('data-model') ?? '';
       for (let bi = 0; bi < ms.preview.batches.length; bi++) {
@@ -3584,7 +3693,7 @@ export class BoardUI {
       e.preventDefault();
       return;
     }
-    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? ((e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '', additive: this.additivePick(e) };
+    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? (tgt.closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '', additive: this.additivePick(e) };
     if (clicked === '') {
       // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
       if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
@@ -3596,7 +3705,7 @@ export class BoardUI {
       // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
       // (and, zoomed in, the camera in both directions)
       // (the calc planner: a desktop left-drag on empty board pans too, as the calc's own board does)
-      if ((this.#maxPan > 0 || this.#zoom > 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      if ((this.#maxPan > 0 || this.#zoom !== 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -3610,7 +3719,7 @@ export class BoardUI {
     }
     const kind = this.#dragKind(acting);
     if (!kind) return;
-    const mg = (e.target as Element).closest('g.model');
+    const mg = tgt.closest('g.model');
     const key = F.groupKey(clicked, mg?.getAttribute('data-model') ?? '');
     // touch: while Box select is armed a tap on one of the unit's models picks / unpicks it (no Ctrl / Shift on a phone)
     if (this.boxArmed && mg && acting === this.#groupable()) {
@@ -3919,7 +4028,7 @@ export class BoardUI {
   /** PlannerHooks.pointer's event: board inches and the unit / model under the pointer. */
   #plannerEvent(phase: PlannerPointerEvent['phase'], e: PointerEvent, p: { x: number; y: number }): PlannerPointerEvent {
     const pl = this.#planner()!;
-    const t = e.target as Element;
+    const t = phase === 'move' ? (e.target as Element) : this.#plannerTarget(e);
     const uid = (t.closest?.('g.unit') as Element | null)?.getAttribute('data-unit') ?? '';
     const mg = t.closest?.('g.model') as Element | null;
     const ev: PlannerPointerEvent = { phase, x: p.x / 40, y: p.y / 40, target: t };
@@ -3930,6 +4039,42 @@ export class BoardUI {
       if (i >= 0) ev.modelIndex = i;
     }
     return ev;
+  }
+
+  /**
+   * The element a press is on: the target itself on a unit's base (or with no PlannerHooks.grabAt), else the base of
+   * the unit whose grab area the host says is there (the calc's formation band), else the target.
+   */
+  #plannerTarget(e: PointerEvent): Element {
+    const t = e.target as Element;
+    const pl = this.#planner();
+    if (!pl?.hooks.grabAt || t.closest?.('g.unit')) return t;
+    const p = this.#point(e);
+    const hit = p ? pl.hooks.grabAt(p.x / 40, p.y / 40) : null;
+    if (!hit) return t;
+    const uid = pl.unitIdOf(hit.tk);
+    const ug = uid ? this.opts.board.querySelector(`g.unit[data-unit="${uid}"]`) : null;
+    if (!ug) return t;
+    const mid = String((((this.state.units?.[uid]?.models ?? []) as Dict[])[hit.i] ?? {}).id ?? '');
+    return ug.querySelector(`g.model[data-model="${mid}"]`) ?? ug.querySelector('g.model') ?? ug;
+  }
+
+  /** PlannerHooks.dragAt: the drag in progress (dx, dy board px), one base (`only` names one model) or the whole unit. */
+  #plannerDragAt(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null | undefined): void {
+    const pl = this.#planner();
+    if (!pl?.hooks.dragAt) return;
+    const models = (this.state.units?.[unitId]?.models ?? []) as Dict[];
+    // (`only` holds F.groupKey(unit, model) keys)
+    const one = only && only.size === 1 && only.size < models.length ? [...only][0]! : null;
+    const i = one === null ? -1 : models.findIndex((m) => F.groupKey(unitId, String(m.id)) === one);
+    const tk = pl.tokenOf(unitId);
+    if (i >= 0) {
+      const at = models[i]!.position as Dict;
+      pl.hooks.dragAt(tk, i, (Number(at.x) + dx) / 40, (Number(at.y) + dy) / 40);
+      return;
+    }
+    const u = pl.hooks.units().find((x) => x.tk === tk);
+    if (u) pl.hooks.dragAt(tk, null, u.x + dx / 40, u.y + dy / 40);
   }
 
   /** The host tool's gesture (PlannerHooks.pointer): true when the host took the event. */
@@ -4218,7 +4363,7 @@ export class BoardUI {
     if (pd) {
       if (!pd.moved && Math.hypot(e.clientX - pd.x0, e.clientY - pd.y0) < 6) return;
       pd.moved = true;
-      this.panBy(this.#zoom > 1 ? e.clientX - pd.lx : 0, e.clientY - pd.ly);
+      this.panBy(this.#zoom !== 1 ? e.clientX - pd.lx : 0, e.clientY - pd.ly);
       pd.lx = e.clientX;
       pd.ly = e.clientY;
       return;
@@ -4338,6 +4483,7 @@ export class BoardUI {
     }
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
     this.#overlay(d.preview ?? null, d);
+    this.#plannerDragAt(d.unitId, d.dx, d.dy, d.only);
     if (!this.#raf) {
       this.#raf = requestAnimationFrame(() => {
         this.#raf = 0;
@@ -4477,6 +4623,7 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'board-rotate') this.rotateBoard();
     else if (ui === 'fight-draft') this.startFightDraft(String(t.dataset.unit ?? ''));
     else if (ui === 'fight-draft-confirm') this.confirmFightDraft();
     else if (ui === 'fight-draft-cancel') this.cancelFightDraft();
@@ -4672,7 +4819,7 @@ export class BoardUI {
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
     const plr = this.#planner();
-    board.innerHTML = renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() });
+    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -4738,6 +4885,13 @@ export class BoardUI {
     } else if (!e.repeat && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'fit_view_board')) {
       this.fitBoard();
       this.#cameraEvent('fit');
+      return true;
+    }
+    // Main rotate_board (V): the view +90°. (Godot also binds V to toggle_vp_timeline, which Main._input checks first,
+    // so in Godot the key opens the VP timeline; the web has no VP-timeline key, so V turns the board as its binding says)
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'rotate_board')) {
+      this.rotateBoard();
+      this.#cameraEvent('rotate');
       return true;
     }
     if (this.#toggleKeyDown(e, plain)) return true;
@@ -4889,8 +5043,10 @@ export class BoardUI {
     const f = this.#frame();
     const ms = ((this.state.units?.[unitId]?.models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position);
     if (!f || ms.length === 0) return false;
-    const xs = ms.map((m) => Number(m.position.x));
-    const ys = ms.map((m) => Number(m.position.y));
+    // (a turned view: the models' places in view coordinates, where the camera works)
+    const vps = ms.map((m) => this.#toView(Number(m.position.x), Number(m.position.y)));
+    const xs = vps.map((p) => p.x);
+    const ys = vps.map((p) => p.y);
     const w = Math.max(...xs) - Math.min(...xs) + 240;
     const h = Math.max(...ys) - Math.min(...ys) + 240;
     const z = Math.max(1, Math.min(BoardUI.MAX_ZOOM, f.r.width / (w * f.s0), f.r.height / (h * f.s0)));
@@ -5307,7 +5463,7 @@ export class BoardUI {
     if (!html) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = html;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** board parity #6: FightController._create_pile_in_visuals / _update_pile_in_visuals (+ PileInMovementVisual) over the tokens. */
@@ -5327,7 +5483,7 @@ export class BoardUI {
     if (!html) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = html;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
@@ -5382,7 +5538,7 @@ export class BoardUI {
         const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (Date.now() - Math.min(...this.#aiShots.map((a) => a.at))) / 1000;
         const sh = document.createElementNS(SVGNS, 'g');
         sh.innerHTML = aiShotsSvg(this.#aiShots, begin);
-        if (sh.firstElementChild) svg.appendChild(sh.firstElementChild);
+        if (sh.firstElementChild) this.#drawRoot(svg).appendChild(sh.firstElementChild);
       }
     }
     if (this.#objFlashes.length > 0) {
@@ -5393,7 +5549,7 @@ export class BoardUI {
       fh.innerHTML = objectiveFlashSvg(this.#objFlashes, begin);
       const units = svg.querySelector('g.units');
       if (fh.firstElementChild && units?.parentNode) units.parentNode.insertBefore(fh.firstElementChild, units);
-      else if (fh.firstElementChild) svg.appendChild(fh.firstElementChild);
+      else if (fh.firstElementChild) this.#drawRoot(svg).appendChild(fh.firstElementChild);
     }
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
@@ -5410,7 +5566,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (vh.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(vh.firstElementChild, first);
-        else svg.appendChild(vh.firstElementChild);
+        else this.#drawRoot(svg).appendChild(vh.firstElementChild);
       }
     }
     // board parity #12: the G grid (z 1), A aura rings (z 1), cover shields (z 2) and the held threat view (z 4) under the tokens
@@ -5429,7 +5585,7 @@ export class BoardUI {
         const first = svg.querySelector('g.unit');
         while (th.firstElementChild) {
           if (first?.parentNode) first.parentNode.insertBefore(th.firstElementChild, first);
-          else svg.appendChild(th.firstElementChild);
+          else this.#drawRoot(svg).appendChild(th.firstElementChild);
         }
       }
     }
@@ -5451,7 +5607,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (uh.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(uh.firstElementChild, first);
-        else svg.appendChild(uh.firstElementChild);
+        else this.#drawRoot(svg).appendChild(uh.firstElementChild);
       }
     }
     // board parity #6: the persistent engaged rings + the active fighter's pulsing ER rings under the tokens
@@ -5463,7 +5619,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (eh.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(eh.firstElementChild, first);
-        else svg.appendChild(eh.firstElementChild);
+        else this.#drawRoot(svg).appendChild(eh.firstElementChild);
       }
     }
     this.#fightMoveLayer();
@@ -5475,7 +5631,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (ch.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(ch.firstElementChild, first);
-        else svg.appendChild(ch.firstElementChild);
+        else this.#drawRoot(svg).appendChild(ch.firstElementChild);
       }
     }
     const sl = this.session.phase === F.Phase.SHOOTING ? shotLines(this.session.ctx, this.state) : null;
@@ -5489,7 +5645,7 @@ export class BoardUI {
     if (this.#shotFx && fxAge >= SHOT_EFFECT_MS) this.#shotFx = null;
     const over = shootingAidsOverSvg(aids, this.#scale) + (this.#shotFx ? shotEffectSvg(this.#shotFx, fxAge) : '');
     holder.innerHTML = over + ca.over + (this.probeHeld ? losProbeSvg(this.#probeTarget, this.#probeSights) : '') + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + damageFeedbackSvg(this.fx, now) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
-    while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    while (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
   }
@@ -5827,7 +5983,7 @@ export class BoardUI {
     // under the unit tokens, so they stay clickable and readable
     const units = svg.querySelector('g.units');
     if (units) units.before(g);
-    else svg.appendChild(g);
+    else this.#drawRoot(svg).appendChild(g);
   }
 
   /** MovementController._show_confirmed_movement_paths: the unit whose move the last user step confirmed, original -> final positions, fading out. */
@@ -5845,7 +6001,7 @@ export class BoardUI {
     const g = holder.firstElementChild;
     if (g) {
       g.setAttribute('data-unit', unit);
-      svg.appendChild(g);
+      this.#drawRoot(svg).appendChild(g);
     }
   }
 
@@ -5859,7 +6015,7 @@ export class BoardUI {
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = movePreviewSvg(p);
     const g = holder.firstElementChild;
-    if (g) svg.appendChild(g);
+    if (g) this.#drawRoot(svg).appendChild(g);
     // group drag (MovementController._update_group_drag): Group Max Used / Min Left, "k of N models can be placed here"
     const gp = d?.group ? d.groupPreview : null;
     if (!gp || !d?.only) return;
@@ -5877,7 +6033,7 @@ export class BoardUI {
     }
     out.push('</g>');
     holder.innerHTML = out.join('');
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** MovementController._update_drag_box_visual / _update_drag_box_preview: the box and rings on the models inside it. */
@@ -5892,7 +6048,7 @@ export class BoardUI {
     const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1);
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="select-box" data-count="${keys.length}" pointer-events="none"><rect x="${x}" y="${y}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="#3399ff" fill-opacity="0.12" stroke="#3399ff" stroke-width="3" stroke-dasharray="10 6"/>${this.#ringsSvg(keys, '#3399ff')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** Selection rings (MovementController._create_selection_ring_indicator) around the given models. */
@@ -5914,7 +6070,7 @@ export class BoardUI {
     if (!svg || this.group.size === 0) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="group-select" data-unit="${esc(this.groupUnit)}" data-count="${this.group.size}" pointer-events="none">${this.#ringsSvg([...this.group], '#ffd400')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null, placeable: ReadonlySet<string> | null = null): void {
@@ -5969,7 +6125,7 @@ export class BoardUI {
       text.setAttribute('data-reason', v.reason);
       g.appendChild(text);
     }
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   /** The placed unit's formation at the pointer: green / red (+ the engine's reason). */
@@ -6006,7 +6162,7 @@ export class BoardUI {
     g.setAttribute('data-valid', v === null ? '' : String(v.valid));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   /**
@@ -6179,7 +6335,7 @@ export class BoardUI {
     if (units.length === 0) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="banner-eligible" data-units="${esc(units.join(','))}" pointer-events="none">${units.map((u) => this.#ringsSvg(F.allGroupKeys(this.state, u), '#33cc33')).join('')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /**
@@ -6217,6 +6373,8 @@ export class BoardUI {
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     const touchTools = this.#touchToolsHtml();
     if (touchTools) out.push(touchTools);
+    // a desktop: the Board turn in the panel's view controls (on a touch screen the toolbar above has it)
+    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90° (${esc(this.#keyName('rotate_board'))})">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
@@ -6518,7 +6676,7 @@ export class BoardUI {
     if (shootAll) out.push(shootAll);
     // With the host's HUD (opts.hud === false: @w40k/ui-kit's phase bar) the phase ends only from its End button
     // (Main's phase-action button, with its confirm), as in Godot: no END_* repeat here.
-    const hostEnds = this.opts.hud === false;
+    const hostEnds = (this.opts.phaseEnds ?? (this.opts.hud === false ? 'host' : 'panel')) === 'host';
     const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)) && !(hostEnds && /^END_/.test(String(a.type))));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 

@@ -19,6 +19,7 @@
     "test:e2e:custodes": "node e2e/custodes.ts",
     "test:e2e:reroll": "node e2e/reroll-reload.ts",
     "test:e2e:fight": "node e2e/fight.ts",
+    "test:e2e:rotate": "node e2e/rotate.ts",
     "test:e2e:rolloff": "node e2e/rolloff.ts",
     "test:e2e:ctrl-a": "node e2e/ctrl-a-select-all.ts"
   },

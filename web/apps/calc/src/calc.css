@@ -844,12 +844,17 @@ body.v3d-on { overflow: hidden; }
 .v3d-note { position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); color: #cfd3d8; font-size: 12px; text-shadow: 0 1px 2px #000; pointer-events: none; }
 /* the 🧊 3D button on the map's corner */
 #board-host { position: relative; }
+/* the Board on BoardUI: the calc writes each model's letter (tok-letters, its datasheet's first) over the bases, not BoardUI's unit letter */
+#board-ui-host .letter-labels { display: none; }
 /* the map's terrain-category key (fixed map colours, as on the board itself) */
 .terrain-key { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 8px; padding: 2px 7px; border-radius: 6px;
   background: rgba(255,255,255,0.88); color: #2b2a26; font-size: 11px; line-height: 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.2); pointer-events: none; }
 .terrain-key span { display: inline-flex; align-items: center; gap: 4px; }
 .terrain-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .board-3d-btn { position: absolute; top: 8px; right: 8px; z-index: 2; min-height: 32px; padding: 4px 10px; background: rgba(255,255,255,0.92); box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.board-whatif-btn { top: 48px; }
+/* a phone: the icon only, so it covers less of the map */
+@media (max-width: 600px) { .board-whatif-btn .lbl { display: none; } }
 /* 3D Board: find a unit, the picked unit's panel */
 .v3d-find { max-width: 11em; min-height: 36px; border-radius: 18px; padding: 4px 10px; background: rgba(30,33,38,0.9); color: #f2f2f2; border: 1px solid #555; font: inherit; font-size: 14px; }
 .v3d-sel { position: absolute; left: 8px; right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 40px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border-radius: 12px; background: rgba(20,22,26,0.88); color: #fff; border: 1px solid #fff7c2; max-width: 640px; }
@@ -1119,3 +1124,12 @@ details.pc-opp > summary { font-size: 13px; }
 .sc-per .mini { min-width: 38px; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text-primary); font: inherit; cursor: pointer; }
 .sc-per .mini.score { border-color: var(--accent); font-weight: 700; }
 .sc-per b { min-width: 20px; text-align: center; }
+
+/* 🔮 Simulate (one board, S6): the what-if over the calc, then the live game on the board it hands over to */
+.whatif-ov { position: fixed; inset: 0; z-index: 60; background: var(--bg, #fff); overflow: auto; display: flex; flex-direction: column; }
+.whatif-ov-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg, #fff); border-bottom: 1px solid var(--line, #ddd); }
+.whatif-ov-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whatif-body { padding: 8px 12px 24px; }
+.calc-live { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 12px; align-items: start; }
+.calc-live-board { min-width: 0; }
+@media (max-width: 760px) { .calc-live { grid-template-columns: 1fr; } }

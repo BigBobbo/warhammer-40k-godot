@@ -123,6 +123,8 @@ async function loadTables(): Promise<ReturnType<typeof engineDataFromJson>> {
   return engineDataFromJson(Object.fromEntries(entries) as never);
 }
 
+// &rot=90 (or the e2e's window.__W40K_ROT): every board of the demo in a turned view (the view rotation, rotate.ts)
+const DEMO_ROT = Number((globalThis as { __W40K_ROT?: number }).__W40K_ROT ?? new URLSearchParams(location.search).get('rot') ?? 0);
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
 async function setupTables(): Promise<SetupTables> {
@@ -212,7 +214,7 @@ async function runSave(name: string): Promise<void> {
     net = new NetBoardSession(links[seat].client as never, tables as never, seat);
     for (const p of [1, 2]) if (!links[p].connect()) throw new Error(`seat ${p} refused by the room`);
     $('label').textContent = `${label} · networked seat P${seat} (in-page @w40k/net Room)`;
-    ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) · ${label}`, autoActions: false });
+    ui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) · ${label}`, autoActions: false });
     (window as unknown as { __board: unknown }).__board = { ui, session: net, F: flows };
     (window as unknown as { __room: unknown }).__room = {
       room,
@@ -238,11 +240,11 @@ async function runSave(name: string): Promise<void> {
     const hooks = fakePlanner(session.state);
     const planner = new PlannerSession(hooks, session.ctx, session.state);
     // &panMargin=F: the calc's looser camera clamp (BoardUIOptions.panMargin; the calc passes 0.25)
-    const pui = new BoardUI({ board: $('board'), panel: $('panel'), session: planner, caption: () => `${label} · planner (free placement)`, autoActions: false, panMargin: Number(params.get('panMargin') ?? 0) || 0 });
+    const pui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session: planner, caption: () => `${label} · planner (free placement)`, autoActions: false, panMargin: Number(params.get('panMargin') ?? 0) || 0 });
     (window as unknown as { __board: unknown }).__board = { ui: pui, session: planner, hooks, F: flows };
     return;
   }
-  const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });
+  const ui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });
   // &ai=2: seat 2's actions are the AI's (the game app's vs AI sets this): the board parity #10 highlight
   if (params.has('ai')) ui.aiSeats = String(params.get('ai')).split(',').map(Number);
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
@@ -336,7 +338,7 @@ async function runSetup(): Promise<void> {
     $('setup').hidden = true;
     $('label').textContent = label;
     if (ui) ui.setSession(session);
-    else ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, aiData: loadAiData });
+    else ui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session, caption: () => label, aiData: loadAiData });
     (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
     renderSaves(session);
   };
@@ -462,7 +464,7 @@ if (params.has('live')) {
     };
     client.submit = (a) => void setTimeout(() => apply(a), 0);
     client.decide = (id: string, a: { [k: string]: unknown }) => void setTimeout(() => { if (apply(a)) client.decisions.delete(id); }, 0);
-    ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) from #${k}` });
+    ui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) from #${k}` });
     $('label').textContent += ` · networked seat P${seat}`;
     (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows, recorded, anchor };
     // __room.endGame(winner, reason): the room ends the game outside the engine (@w40k/net Room.endGame: a `game_over` message)
@@ -474,7 +476,7 @@ if (params.has('live')) {
     (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions, endGame };
   } else {
     // &auto=0: no ShootingController auto-actions (replaying an AI-seated recording's dice: its controller made none)
-    const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });
+    const ui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });
     (window as unknown as { __board: unknown }).__board = { ui, session, unitMoveActions, k, F: flows, recorded, anchor, recordedHash, actions: () => (bundle as { actions: Array<{ [k: string]: unknown }> }).actions.map((e) => ({ phase: Number(e.phase), completing: e.phase_completing === true })) };
   }
 } else {

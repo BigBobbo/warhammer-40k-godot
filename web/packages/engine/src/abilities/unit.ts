@@ -23,6 +23,8 @@
 
 import type { Change } from '../core/diff.ts';
 import type { Tx } from '../core/tx.ts';
+import { gameLogAbility } from '../core/game-log.ts';
+import { gdInt } from '../compat/f32.ts';
 import type { EngineContext } from '../engine/context.ts';
 import { str as gdStr } from '../compat/format.ts';
 import { applyEffects, clearedFlagKeys } from '../effects/primitives.ts';
@@ -236,6 +238,11 @@ function track(w: Work, unitId: string, name: string): void {
   w.m.applied_this_phase[unitId].push(name);
 }
 
+/** GDScript int(unit.get("owner", 0)) (the Game Log entry's player). */
+function ownerInt(u: Dict): number {
+  return gdInt(Number(get(u, 'owner', 0)));
+}
+
 // ── lifecycle ──────────────────────────────────────────────────────────
 
 /** UnitAbilityManager.on_phase_start(phase): apply every ability effect in Shooting / Charge / Fight. */
@@ -310,6 +317,10 @@ function applyLeaderAbilities(ctx: EngineContext, state: State, tx: Tx, w: Work,
       }
       w.m.active_ability_effects.push({ ability_name: name, source_unit_id: cid, target_unit_id: bodyguardId, effects, attack_type: get(def, 'attack_type', 'all'), condition: 'while_leading' });
       track(w, bodyguardId, name);
+      // GameEventLog.add_ability_entry (UnitAbilityManager._apply_leader_abilities)
+      const charName = gdStr(get(get(cu, 'meta', {}), 'name', cid));
+      const bgName = gdStr(get(get(bodyguard, 'meta', {}), 'name', bodyguardId));
+      gameLogAbility(ctx, ownerInt(bodyguard), `${charName} ability '${name}' active on ${bgName} (${gdStr(get(def, 'description', name))})`);
     }
   }
 }
@@ -337,6 +348,9 @@ function applyUnitAbilities(ctx: EngineContext, state: State, tx: Tx, w: Work, u
     applyFlags(tx, w, diffs);
     w.m.active_ability_effects.push({ ability_name: name, source_unit_id: unitId, target_unit_id: unitId, effects, attack_type: get(def, 'attack_type', 'all'), condition });
     track(w, unitId, name);
+    // GameEventLog.add_ability_entry (UnitAbilityManager._apply_unit_abilities)
+    const unitName = gdStr(get(get(unit, 'meta', {}), 'name', unitId));
+    gameLogAbility(ctx, ownerInt(unit), `${unitName} ability '${name}' active (${gdStr(get(def, 'description', name))})`);
   }
 }
 
@@ -433,13 +447,19 @@ export function findUnitsInAuraRange(state: State, sourceUnitId: string, sourceU
   return out;
 }
 
-function applyAuraToUnit(tx: Tx, w: Work, targetId: string, name: string, sourceId: string, effects: Dict[], def: Dict): void {
+function applyAuraToUnit(ctx: EngineContext, state: State, tx: Tx, w: Work, targetId: string, name: string, sourceId: string, effects: Dict[], def: Dict): void {
   const diffs = applyEffects(effects, targetId);
   if (diffs.length === 0) return;
   applyFlags(tx, w, diffs);
   w.m.active_aura_effects[`${targetId}:${name}`] = sourceId;
   w.m.active_ability_effects.push({ ability_name: name, source_unit_id: sourceId, target_unit_id: targetId, effects, attack_type: get(def, 'attack_type', 'all'), condition: 'aura' });
   track(w, targetId, name);
+  // GameEventLog.add_ability_entry (UnitAbilityManager._apply_aura_to_unit); names read from the state after the flags
+  const units = state.units ?? {};
+  const target = get<Dict>(units, targetId, {});
+  const sourceName = gdStr(get(get(get<Dict>(units, sourceId, {}), 'meta', {}), 'name', sourceId));
+  const targetName = gdStr(get(get(target, 'meta', {}), 'name', targetId));
+  gameLogAbility(ctx, ownerInt(target), `Aura '${name}' from ${sourceName} active on ${targetName} (${gdStr(get(def, 'description', name))})`);
 }
 
 function applyAuraAbilities(ctx: EngineContext, state: State, tx: Tx, w: Work, phase: number): void {
@@ -457,11 +477,11 @@ function applyAuraAbilities(ctx: EngineContext, state: State, tx: Tx, w: Work, p
       const owner = get(src, 'owner', 0);
       const nearby = findUnitsInAuraRange(state, a.source_unit_id, a.position_unit, range, target, owner);
       if (target === 'friendly' || target === 'all') {
-        if (!has(w.m.active_aura_effects, `${sid}:${a.ability_name}`)) applyAuraToUnit(tx, w, sid, a.ability_name, a.source_unit_id, effects, a.effect_def);
+        if (!has(w.m.active_aura_effects, `${sid}:${a.ability_name}`)) applyAuraToUnit(ctx, state, tx, w, sid, a.ability_name, a.source_unit_id, effects, a.effect_def);
       }
       for (const t of nearby) {
         if (has(w.m.active_aura_effects, `${t.unit_id}:${a.ability_name}`)) continue;
-        applyAuraToUnit(tx, w, t.unit_id, a.ability_name, a.source_unit_id, effects, a.effect_def);
+        applyAuraToUnit(ctx, state, tx, w, t.unit_id, a.ability_name, a.source_unit_id, effects, a.effect_def);
       }
     }
   }

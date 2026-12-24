@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { boardAction, boardDrag } from './board-drive.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
 const arg = (name: string, def: string): string => {
@@ -62,7 +63,8 @@ interface Page {
   screenshot(o: unknown): Promise<unknown>;
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
   evaluate<T>(f: string): Promise<T>;
-  mouse: { click(x: number, y: number): Promise<void> };
+  waitForFunction(f: string, a?: unknown, o?: { timeout?: number }): Promise<unknown>;
+  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
 }
 const { chromium } = (await import('playwright')) as unknown as {
   chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
@@ -76,36 +78,21 @@ const check = (ok: boolean, what: string): void => {
   if (!ok) failures.push(what);
 };
 
-async function boardMove(pg: Page): Promise<string> {
-  const n = await pg.locator('#whatif-board g.wi-unit.pick').count();
-  for (let i = 0; i < n; i++) {
-    await pg.locator('#whatif-board g.wi-unit.pick').nth(i).click();
-    const pt = await pg.evaluate<{ x: number; y: number } | null>(`(() => {
-      const svg = document.querySelector('#whatif-board'); const g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
-      const cs = [...g.querySelectorAll('circle')]; const cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length; const cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
-      const p = new DOMPoint(cx, cy + (cy < 1200 ? 160 : -160)).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
-    })()`);
-    if (!pt) continue;
-    await pg.mouse.click(pt.x, pt.y);
-    const note = (await pg.locator('#whatif-board-note').textContent()) ?? '';
-    if (/moves \d/.test(note)) return note;
-    await pg.locator('[data-wi="board-clear"]').click();
-  }
-  return '';
-}
-
 async function setup(pg: Page): Promise<void> {
   await pg.goto(`${url}?scenario=40k&ai&fresh&workers=${WORKERS}${WARM ? '' : '&nowarm'}`);
   await pg.waitForSelector('#whatif-options', { timeout: 60000 });
   await pg.locator('#whatif-source').selectOption(SOURCE);
+  // Options are played on the builder board (@w40k/board BoardUI).
   await pg.locator('#whatif-add').click();
-  await pg.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+  await pg.waitForSelector('#whatif-board svg', { timeout: 60000 });
+  check(await boardAction(pg, 'END_COMMAND'), 'End Command from the board panel');
   await pg.locator('#whatif-label').fill('Straight to movement');
   await pg.locator('#whatif-save-option').click();
   await pg.locator('#whatif-add').click();
-  await pg.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
-  const note = await boardMove(pg);
-  check(note !== '', `board move for the third option ("${note}")`);
+  await pg.waitForSelector('#whatif-board svg', { timeout: 60000 });
+  await boardAction(pg, 'END_COMMAND');
+  const moved = await boardDrag(pg, 4);
+  check(moved !== '', `board drag of 4" for the third option, checked by the engine (${moved})`);
   await pg.locator('#whatif-label').fill('Push one unit 4" forward');
   await pg.locator('#whatif-save-option').click();
 }

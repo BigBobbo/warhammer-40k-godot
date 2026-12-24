@@ -172,11 +172,18 @@ try {
   await page.locator('button[data-action="board-place"][data-side="B"]', { hasText: 'Hellblaster' }).first().tap();
   const toks = await page.evaluate(() => window.__calc.board().tokens);
   const tA = toks.find(t => t.tk.startsWith('A:')), tB = toks.find(t => t.tk.startsWith('B:'));
-  const toScreen = (x, y) => page.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+  const toScreen = (x, y) => page.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
   await page.locator('#board-svg').scrollIntoViewIfNeeded();
   // drag the Hellblasters to 12" of the unit (in range of their plasma)
   const dy = (tA.y + 12) - tB.y, dx = tA.x - tB.x;
+  // the drag in the middle of the screen (as a player scrolls to it): clear of the phone's fixed bars
+  {
+    const a = await toScreen(tB.x, tB.y), b = await toScreen(tB.x + dx, tB.y + dy);
+    await page.evaluate((mid) => window.scrollBy(0, mid - window.innerHeight / 2), (a.y + b.y) / 2);
+  }
   const q0 = await toScreen(tB.x, tB.y), q1 = await toScreen(tB.x + dx, tB.y + dy);
+  const under = await page.evaluate(([p, q]) => [p, q].map(r => !!document.elementFromPoint(r.x, r.y)?.closest('#board-svg')), [q0, q1]);
+  check('the drag starts and ends on the board (nothing over it)', under[0] && under[1], JSON.stringify({ q0, q1, under }));
   await page.mouse.move(q0.x, q0.y); await page.mouse.down();
   for (let i = 1; i <= 8; i++) await page.mouse.move(q0.x + (q1.x - q0.x) * i / 8, q0.y + (q1.y - q0.y) * i / 8);
   await page.mouse.up();
