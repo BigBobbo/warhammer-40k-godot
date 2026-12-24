@@ -4,6 +4,7 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
+import { loadAiData } from './data.ts';
 import { formationsRequest, logEntryFromDispatch, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
 import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
@@ -23,7 +24,12 @@ export interface Mounted {
   refresh(): void;
 }
 
-export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string): Mounted {
+/** mountBoard options: AI4's K suggestion knows which seats the AI plays (BoardUIOptions.isAiSeat, when the board has it). */
+export interface MountOptions {
+  isAiSeat?: (player: number) => boolean;
+}
+
+export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, o: MountOptions = {}): Mounted {
   let s = session;
   let seat = viewer;
   const log: LogEntry[] = [];
@@ -166,7 +172,9 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     // base action (CONFIRM_DISEMBARK with no positions yet) is not, so it is let through on its board spec
     hud.prompt(req && req.options.some((o) => (o as { board?: unknown }).board !== undefined || s.validate(o.action as Dict).valid) ? req : null);
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d),
+    // Main._setup_ai_suggestion_button: "Suggest (K)" and the reasoning card (BoardUI loads the AI data on the first ask)
+    aiData: loadAiData, ...({ ...(o.isAiSeat ? { isAiSeat: o.isAiSeat } : {}) } as object) });
   refresh();
   return {
     ui,

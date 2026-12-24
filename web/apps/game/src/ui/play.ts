@@ -281,7 +281,7 @@ export class PlayScreen {
       const c = this.client(p);
       if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p);
     }
-    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption());
+    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { isAiSeat: (p) => aiSeats(this.cfg).includes(p) });
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     (this.mounted.ui as unknown as { aiSeats: readonly number[] }).aiSeats = aiSeats(this.cfg);
@@ -465,9 +465,9 @@ export class PlayScreen {
   private escBusy = false;
   private readonly escSeen = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
-    const ui = this.mounted?.ui as unknown as { datasheetUnit?: string; tape?: { measureModeActive?: boolean }; group?: { size: number }; selected?: string } | undefined;
+    const ui = this.mounted?.ui as unknown as { datasheetUnit?: string; tape?: { measureModeActive?: boolean }; group?: { size: number }; selected?: string; suggestion?: unknown } | undefined;
     const phase = Number(this.client()?.state?.meta?.phase ?? 0);
-    this.escBusy = this.hotkeyHelp?.isOpen() === true || this.settingsUi !== null || (ui?.datasheetUnit ?? '') !== '' || ui?.tape?.measureModeActive === true || (ui?.group?.size ?? 0) > 0
+    this.escBusy = this.hotkeyHelp?.isOpen() === true || this.settingsUi !== null || (ui?.suggestion ?? null) !== null || (ui?.datasheetUnit ?? '') !== '' || ui?.tape?.measureModeActive === true || (ui?.group?.size ?? 0) > 0
       || (phase === Phase.SHOOTING && (ui?.selected ?? '') !== '');
   };
   private readonly escKey = (e: KeyboardEvent): void => {

@@ -1,0 +1,6 @@
+{
+  "summary": "Web game: Suggest (K) — ask the AI what it would do",
+  "changes": [
+    "In a game, the Suggest (K) button (or the K key) shows what the AI would do now for the player who has to decide, with its reasoning, without taking the action. Escape closes the card"
+  ]
+}

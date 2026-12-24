@@ -342,6 +342,19 @@ try {
     if (!resumed) await d.waitForTimeout(250);
   }
   check(resumed && (await d.locator('#btn-ai-pause').textContent()) === 'Pause AI', `vs AI: Resume AI resumes it (${(await aiStatus()).text})`);
+  // Main._setup_ai_suggestion_button (AI4, Phase 5 row 10): "Suggest (K)" asks the AI what it would do for the seat that
+  // owes the decision; the card shows it (nothing is dispatched); Escape closes the card (and does not open Settings)
+  const sq0 = await strip(d, 'seq');
+  const sugBtn = await d.locator('#ai-suggest').count();
+  await d.keyboard.press('k');
+  await d.waitForSelector('#ai-suggestion', { timeout: 30000 }).catch(() => undefined);
+  const card = await d.evaluate(() => { const e = document.getElementById('ai-suggestion'); return e ? { type: e.dataset.type ?? '', player: e.dataset.player ?? '', candidates: e.dataset.candidates ?? '' } : null; });
+  await shot(d, 'desktop-6b-vs-ai-suggest-k');
+  const sameSeq = (await strip(d, 'seq')) === sq0;
+  await d.keyboard.press('Escape');
+  await d.waitForTimeout(250);
+  check(sugBtn === 1 && card !== null && card.type !== '' && sameSeq && (await d.locator('#ai-suggestion').count()) === 0 && (await d.locator('#settings-screen').count()) === 0,
+    `vs AI: Suggest (K) — button ${sugBtn}, K shows the AI's suggestion ${JSON.stringify(card)} without acting (seq unchanged ${sameSeq}); Escape closes the card, not into Settings`);
   await shot(d, 'desktop-6-vs-ai');
   await d.click('#btn-menu');
 
