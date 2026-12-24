@@ -24,6 +24,7 @@
   "devDependencies": {
     "@w40k/engine": "*",
     "@w40k/game-test": "*",
-    "@w40k/net": "*"
+    "@w40k/net": "*",
+    "@w40k/tutorial": "*"
   }
 }

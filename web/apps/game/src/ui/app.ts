@@ -13,6 +13,7 @@ import type { OnlineGame } from '../core/lobby.ts';
 import { RELEASES, armyList, armyText, loadTables } from './data.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig } from './play.ts';
+import * as Tut from './tutorial/index.ts';
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', host: 'Host an online game', join: 'Join an online game' };
@@ -95,6 +96,7 @@ export class App {
       <div id="version" title="${esc(latest?.summary ?? '')}">${esc(versionBadge(RELEASES))}</div>
       <nav class="menu-buttons">
         <button id="btn-new" class="primary">New game</button>
+        <button id="btn-tutorial" data-tutorial="menu-button">Tutorial</button>
         <button id="btn-join">Join online game</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
@@ -108,6 +110,7 @@ export class App {
       </div>`);
     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
     on('btn-new', () => void this.newGame());
+    on('btn-tutorial', () => this.tutorialScreen());
     on('btn-join', () => this.joinScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
@@ -122,6 +125,65 @@ export class App {
       forgetGame(localStorage, b.dataset.forget!, b.dataset.role as OnlineGame['role']);
       this.menu();
     }));
+  }
+
+  // ── tutorial (AI2, Phase 5 row 9: Godot's Basic Training; ui/tutorial/) ──
+
+  /** The lesson picker (TutorialPickerPanel); Start boots the lesson as a local vs-AI game. */
+  tutorialScreen(): void {
+    const voice = Tut.tutorialVoice(localStorage);
+    const opts = {
+      lessons: Tut.lessons((l: string) => this.log(l)),
+      kv: localStorage,
+      voice,
+      extraHtml: Tut.voiceToggleHtml(voice),
+      onStart: (id: string, course: boolean) => { unwire(); void this.startLesson(id, course); },
+      onClose: () => { unwire(); this.menu(); },
+    };
+    this.screen('tutorial', Tut.pickerHtml(opts));
+    const unwire = Tut.wirePicker(this.root, opts);
+    Tut.wireVoiceToggle(this.root, localStorage, () => { unwire(); this.tutorialScreen(); });
+  }
+
+  /** TutorialManager.start_lesson: boot, then the instructor card over the game; Next Lesson chains (course). */
+  async startLesson(id: string, course: boolean): Promise<void> {
+    const lesson = Tut.lessons().find((l) => l.id === id);
+    if (!lesson) return this.tutorialScreen();
+    this.screen('tutorial', '<p class="loading">Loading the lesson…</p>');
+    try {
+      const tables = await this.getTables();
+      const state = await Tut.bootLessonState(lesson, tables, armyText);
+      Tut.markStarted(localStorage, id);
+      const seed = Number(lesson.boot.rng_seed ?? 4242);
+      const cfg: GameConfig = { mode: 'vs_ai', label: `Tutorial — ${lesson.title}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+      const roomId = `tut-${id}-${randomToken(6)}`;
+      let ctl: Tut.TutorialController | null = null;
+      const hooks = { gate: (seat: number, a: { [k: string]: unknown }) => ctl?.gate(seat, a) ?? null, onResult: (seat: number, m: { [k: string]: unknown }) => ctl?.onResult(seat, m) };
+      const play = new PlayScreen(Object.assign(this.deps(), { hooks }), cfg, roomId);
+      this.play = play;
+      await play.startNew(state);
+      const leave = (): void => {
+        play.close();
+        forgetGame(localStorage, roomId, 'host'); // a lesson is not a game to resume
+        this.menu();
+      };
+      const next = Tut.nextLesson(id);
+      ctl = new Tut.TutorialController({
+        lesson, course, hasNext: next !== null, kv: localStorage,
+        voice: () => Tut.tutorialVoice(localStorage), device: Tut.tutorialDevice,
+        parent: this.root,
+        view: { state: () => (play.client(1)?.state ?? {}) as { [k: string]: unknown }, root: () => this.root, selectedUnit: () => this.root.querySelector<HTMLElement>('#sel[data-unit]')?.dataset.unit ?? '' },
+        submit: (a) => play.client(1)?.submit(a as never),
+        exitToMenu: leave,
+        next: () => { play.close(); forgetGame(localStorage, roomId, 'host'); if (next) void this.startLesson(next.id, course); else this.menu(); },
+        log: (l) => this.log(l),
+      });
+      ctl.start();
+    } catch (e) {
+      this.log(`TutorialManager: lesson '${id}' failed to boot: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      this.screen('tutorial', `<p class="warn">The lesson could not start: ${esc(String(e))}</p><div class="buttons"><button id="tut-back">Back</button></div>`);
+      document.getElementById('tut-back')?.addEventListener('click', () => this.tutorialScreen());
+    }
   }
 
   // ── new game ─────────────────────────────────────────────────────────
