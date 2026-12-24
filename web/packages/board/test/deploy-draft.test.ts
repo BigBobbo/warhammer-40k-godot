@@ -372,3 +372,94 @@ test('reserves arrival with a leader in reserves: one session, the picker presel
   assert.equal(one.placement_type, 'deep_strike');
   assert.ok(one.model_positions.every((p: unknown) => p === null));
 });
+
+test('MA-15: a unit with several model profiles opens the picker (no leader), waits for a pick, then advances by type', async () => {
+  const U = 'U_STORMBOYZ_A';
+  const s = await savedSession('mirror_orks_2000_predeploy', () => undefined, 'reenter');
+  assert.equal(s.state.meta.phase, 1);
+  assert.equal(s.state.units[U].owner, s.state.meta.active_player);
+  let d = DD.newDeployDraft(s.state, U);
+  assert.ok(d.picker, 'model_profiles boss_nob / stormboy');
+  assert.equal(d.modelIdx, d.positions.length, 'placement waits for a pick');
+  assert.deepEqual(DD.draftTypes(s.state, d).map((t) => `${t.label} ${t.placed}/${t.total}`), ['Boss Nob 0/1', 'Stormboy 0/4']);
+  // a unit with one profile: no picker (MA-15 needs more than one)
+  const plain = Object.keys(s.state.units).find((id) => s.state.units[id].status === 0 && Object.keys(s.state.units[id].meta?.model_profiles ?? {}).length <= 1 && s.state.units[id].models.length > 1)!;
+  assert.equal(DD.newDeployDraft(s.state, plain).picker, false, `${plain}: no picker`);
+  d = DD.pickType(d, 'stormboy');
+  assert.equal(d.modelIdx, 1, 'the first Stormboy');
+  const poly = (s.state.board.deployment_zones as Dict[]).find((z) => z.player === 1)!.poly as Dict[];
+  const xs = poly.map((p) => p.x * 40), ys = poly.map((p) => p.y * 40);
+  const step = (32 / 25.4) * 40 + 40;
+  let spots: Array<{ x: number; y: number }> | null = null;
+  for (let y = Math.min(...ys) + 60; y < Math.max(...ys) - 60 && !spots; y += 40) for (let x = Math.min(...xs) + 60; x < Math.max(...xs) - 400 && !spots; x += 40) {
+    const c = Array.from({ length: 5 }, (_v, i) => ({ x: x + i * step, y }));
+    const probe = DD.newDeployDraft(s.state, U);
+    if (c.every((p, i) => DD.judgeStep(judge(s), s.state, probe, { indices: [i], positions: [p], rotations: [0] }).valid)) spots = c;
+  }
+  assert.ok(spots, 'legal spots');
+  for (let i = 1; i <= 4; i++) d = DD.placeStep(d, DD.nextStep(s.state, d, spots![i]));
+  assert.equal(d.pickedType, 'boss_nob', 'the Stormboyz down: the one type left (the Boss Nob) is picked');
+  assert.equal(d.modelIdx, 0);
+  d = DD.placeStep(d, DD.nextStep(s.state, d, spots![0]));
+  assert.equal(DD.placedCount(d), 5);
+  const a = DD.draftAction(d, s.state);
+  assert.equal(a.type, 'DEPLOY_UNIT');
+  assert.ok(s.trial([a]).valid, s.trial([a]).reason);
+});
+
+test('exclusion clamp (PlacementClamp / _clamped_placement_position): escape, side steps, the formation shift, the tether', () => {
+  const b = [{ center: { x: 0, y: 0 }, radius_px: 100 }];
+  assert.equal(DD.penetration({ x: 50, y: 0 }, b), 50);
+  assert.equal(DD.penetration({ x: 150, y: 0 }, b), 0);
+  const e = DD.escape({ x: 50, y: 0 }, b, 2);
+  assert.deepEqual([r2(e.x), r2(e.y)], [102, 0], 'pushed radially to the ring + margin');
+  assert.deepEqual(DD.escape({ x: 0, y: 0 }, b), { x: 0, y: -100 }, 'from the centre: Vector2.UP');
+  // already clear, or nothing legal: the aim itself
+  assert.deepEqual(DD.clampedPosition({ x: 150, y: 0 }, b, 50, () => true), { x: 150, y: 0 });
+  assert.deepEqual(DD.clampedPosition({ x: 50, y: 0 }, b, 50, () => false), { x: 50, y: 0 });
+  // straight out blocked (a model of the unit there): the nearest side step along the ring
+  const held = DD.clampedPosition({ x: 50, y: 0 }, b, 50, (p) => !(Math.abs(p.x - 102) < 1 && Math.abs(p.y) < 1));
+  // pushed + the ring's tangent × 1.05 bases (outside the disc already, so not re-escaped): +along first (sorted by distance, ties stable)
+  assert.deepEqual([r2(held.x), r2(held.y)], [102, 52.5], 'a side step along the tangent');
+  // a formation: shifted until every model clears, all-or-nothing
+  const sh = DD.clampedShift([{ x: 50, y: 0 }, { x: 200, y: 0 }], () => b, () => true);
+  assert.deepEqual([r2(sh.x), r2(sh.y)], [r2(DD.CLAMP_MARGIN_PX + 50), 0]);
+  assert.deepEqual(DD.clampedShift([{ x: 50, y: 0 }], () => b, () => false), { x: 0, y: 0 });
+  const t = DD.clampTetherSvg({ x: 0, y: 0 }, { x: 30, y: 40 }, 'held at 8"');
+  assert.match(t, /class="clamp-tether" data-label="held at 8&quot;"/);
+  assert.match(t, /stroke="rgb\(255,166,51\)" stroke-opacity="0.85" stroke-width="1.5" stroke-dasharray="7 5"/);
+  assert.match(t, /<circle cx="30" cy="40" r="5"/);
+  assert.equal(DD.clampTetherSvg({ x: 0, y: 0 }, { x: 1, y: 0 }, 'x'), '');
+});
+
+test('exclusion clamp on a real arrival: a spot inside an enemy bubble is held at the nearest legal spot outside it', async () => {
+  const { reinforcementExclusionBubbles } = await import('@w40k/engine/preview/movement');
+  const U = 'U_CUSTODIAN_WARDENS_A';
+  const s = await savedSession('cus11e_c5_active', (st) => {
+    st.meta.phase = 7;
+    st.units[U].status = 7;
+    st.units[U].reserve_type = 'deep_strike';
+    for (const m of st.units[U].models) m.position = null;
+  });
+  const d = DD.newArrivalDraft(s.state, U, 'deep_strike');
+  const m0 = s.state.units[U].models[0];
+  const bubbles = reinforcementExclusionBubbles(s.state as never, U, Number(m0.base_mm)).map((b) => ({ center: { x: b.center.x, y: b.center.y }, radius_px: b.radius_px }));
+  assert.ok(bubbles.length > 0);
+  const legal = (p: { x: number; y: number }) => DD.judgeStep(judge(s), s.state, d, { indices: [0], positions: [p], rotations: [0] }).valid;
+  // aim 1" inside each enemy bubble (towards the board centre) until one holds
+  let done = false;
+  for (const b of bubbles) {
+    const dir = { x: 880 - b.center.x, y: 1200 - b.center.y };
+    const l = Math.hypot(dir.x, dir.y) || 1;
+    const aim = { x: b.center.x + (dir.x / l) * (b.radius_px - 40), y: b.center.y + (dir.y / l) * (b.radius_px - 40) };
+    if (aim.x < 60 || aim.y < 60 || aim.x > 1700 || aim.y > 2340 || legal(aim)) continue;
+    const held = DD.clampedPosition(aim, bubbles, DD.extentPx(m0), legal);
+    if (held.x === aim.x && held.y === aim.y) continue;
+    assert.ok(legal(held), 'held at a legal spot');
+    assert.equal(DD.penetration(held, bubbles), 0, 'outside every bubble');
+    assert.ok(Math.hypot(held.x - aim.x, held.y - aim.y) < 4 * 40 + DD.extentPx(m0) * 1.05 * 4, 'near the aim');
+    done = true;
+    break;
+  }
+  assert.ok(done, 'an aim inside a bubble that the clamp holds');
+});

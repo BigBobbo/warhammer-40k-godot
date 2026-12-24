@@ -4004,6 +4004,31 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     if (col) {
       const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
       const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), arrival: g?.getAttribute('data-arrival'), discs: g?.querySelectorAll('circle.exclusion').length ?? 0, models: document.querySelector('#reinforce #deploy-models')?.textContent ?? '' }; });
+      // the exclusion clamp (DeploymentController._clamped_placement_position, SettingsService.placement_clamp_to_exclusion
+      // on): a point 1" inside a red disc holds the ghost on the disc's edge (green), a dashed tether to the pointer
+      // "held at 8\""; a click places it where it is held
+      const discs = await page.evaluate(() => [...document.querySelectorAll('#board svg g.deploy-draft circle.exclusion[data-kind="enemy"]')].map((c) => ({ x: Number(c.getAttribute('cx')), y: Number(c.getAttribute('cy')), r: Number(c.getAttribute('r')) })));
+      let heldAt: { aim: any; held: any; label: string } | null = null;
+      for (const c of discs.slice(0, 40)) {
+        const dx = 880 - c.x, dy = 1200 - c.y, l = Math.hypot(dx, dy) || 1;
+        const aim = { x: c.x + (dx / l) * (c.r - 40), y: c.y + (dy / l) * (c.r - 40) };
+        if (aim.x < 80 || aim.y < 80 || aim.x > 1680 || aim.y > 2320) continue;
+        const q = await toScreen(aim.x, aim.y);
+        await page.mouse.move(q.x, q.y, { steps: 2 });
+        let h = '';
+        for (let k = 0; k < 20 && h === ''; k++) { await new Promise((r) => setTimeout(r, 50)); h = await page.evaluate(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-held') ?? ''); }
+        const st = await page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); const t = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(g?.querySelector('g.draft-ghosts g.ghost-model')?.getAttribute('transform') ?? ''); return { held: g?.getAttribute('data-held'), valid: g?.getAttribute('data-valid'), label: g?.querySelector('g.clamp-tether')?.getAttribute('data-label') ?? '', ghost: t ? { x: Number(t[1]), y: Number(t[2]) } : null }; });
+        if (st.held === 'true' && st.valid === 'true' && st.ghost) { heldAt = { aim, held: st.ghost, label: st.label }; break; }
+      }
+      check(heldAt !== null && heldAt.label === 'held at 8"' && Math.hypot(heldAt.held.x - heldAt.aim.x, heldAt.held.y - heldAt.aim.y) > 20, `exclusion clamp: aimed 1" inside a red disc, the ghost is held outside it, green, tethered "${heldAt?.label}"`);
+      if (heldAt) {
+        await page.screenshot({ path: join(out, `board-parity-11-arrival-clamp${SFX}.png`), fullPage: true });
+        await page.mouse.down();
+        await page.mouse.up();
+        const p0 = await page.evaluate(() => { const q = (window as any).__board.ui.deployDraft?.positions?.find((x: any) => x); return q ? { x: q.x, y: q.y } : null; });
+        check(!!p0 && Math.hypot(p0.x - heldAt.held.x, p0.y - heldAt.held.y) < 1, `the click places the model where it is held (${JSON.stringify(p0)})`);
+        await page.locator('#reinforce #deploy-undo').click();
+      }
       for (let i = 0; i < col.length; i++) {
         const q = await toScreen(col[i].x, col[i].y);
         await page.mouse.move(q.x, q.y, { steps: 3 });
@@ -4378,6 +4403,54 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(il.on && il.edges > 0 && il.label === '9" exclusion' && il.stroke === 'rgb(230,51,51)' && il.underUnits, `parity #11: placing Infiltrators draws the enemy-zone exclusion line (${il.edges} edges, "${il.label}")`);
     await page.screenshot({ path: join(out, `board-parity-11-infiltrator-line${SFX}.png`), fullPage: true });
     await page.locator('#deploy button[data-ui="cancel-place"]').click();
+  }
+
+  // parity #11 (MA-15): a unit with more than one model profile (Stormboyz: Boss Nob + Stormboy) opens the model-type
+  // picker (DeploymentController.setup_model_type_picker); placement waits for a pick, then goes on by type
+  {
+    await page.goto(`${url}?save=mirror_orks_2000_predeploy&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const U = 'U_STORMBOYZ_A';
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
+    const spots = await page.evaluate((u: string) => {
+      const { session } = (window as any).__board;
+      const st = session.state;
+      const ms = st.units[u].models;
+      const step = (Number(ms[0].base_mm) / 25.4) * 40 + 40;
+      const one = (i: number, p: any): boolean => session.validate({ type: 'DEPLOY_UNIT', unit_id: u, model_positions: ms.map((_m: any, j: number) => (j === i ? p : null)), model_rotations: ms.map(() => 0) }).valid;
+      for (let y = 80; y < 2360; y += 20) for (let x = 80; x < 1500; x += 20) {
+        const c = ms.map((_m: any, i: number) => ({ x: x + i * step, y }));
+        if (c.every((p: any, i: number) => one(i, p))) return c;
+      }
+      return null;
+    }, U);
+    check(spots !== null, `MA-15: legal spots for ${U}`);
+    if (spots) {
+      const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), ghosts: g?.querySelectorAll('g.draft-ghosts g.ghost-model').length ?? 0, types: [...document.querySelectorAll('#deploy-types button')].map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}${(b as HTMLButtonElement).disabled ? '!' : ''}`), hint: document.querySelector('#deploy-models')?.textContent ?? '' }; });
+      const click = async (x: number, y: number): Promise<void> => {
+        const q = await toScreen(x, y);
+        await page.mouse.move(q.x, q.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await dd()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        await page.mouse.down();
+        await page.mouse.up();
+      };
+      await page.locator(`#offboard-units button[data-unit="${U}"]`).click();
+      await page.locator('#place').click();
+      const q0 = await toScreen(spots[1].x, spots[1].y);
+      await page.mouse.move(q0.x, q0.y, { steps: 3 });
+      let d = await dd();
+      check(d.types.join('|') === 'Boss Nob 0/1|Stormboy 0/4' && d.ghosts === 0 && /pick which models/.test(d.hint), `MA-15: the picker [${d.types.join(' | ')}], no ghost until a pick`);
+      await page.locator('#deploy-types button[data-type="stormboy"]').click();
+      for (let i = 1; i < spots.length; i++) await click(spots[i].x, spots[i].y);
+      d = await dd();
+      check(d.placed === 4 && d.types.join('|') === 'Boss Nob 0/1*|Stormboy 4/4!', `MA-15: the Stormboyz down, the Boss Nob picked by itself (${d.types.join(' | ')})`);
+      await page.screenshot({ path: join(out, `board-parity-11-deploy-model-types${SFX}.png`), fullPage: true });
+      await click(spots[0].x, spots[0].y);
+      const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+      await page.locator('#deploy-confirm').click();
+      const res = await page.evaluate(([u, h]: [string, number]) => { const s = (window as any).__board.session; const a = s.history.slice(h).map((x: any) => x.action); return { types: a.map((x: any) => x.type), status: s.state.units[u].status, pos: s.state.units[u].models.map((m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]) }; }, [U, h0] as [string, number]);
+      check(res.types[0] === 'DEPLOY_UNIT' && res.status === 2 && JSON.stringify(res.pos) === JSON.stringify(spots.map((p: any) => [Math.round(p.x), Math.round(p.y)])), `MA-15: Confirm deploys every model where it was clicked (${res.types.join(',')})`);
+    }
   }
 
   // parity #11 (combined set-up): an Attached unit is set up as one (DeploymentController.setup_placement_models, 11e 24.10):
