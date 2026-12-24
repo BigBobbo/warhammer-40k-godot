@@ -31,7 +31,7 @@ import type { PromptOption } from '@w40k/ui-kit';
 import type { BoardLayer } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, formationPositions } from './setup.ts';
-import { scoreHtml, scoreView } from './hud.ts';
+import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
 import type { EngineContext } from '@w40k/engine/core';
 import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg, groupDragPreview, movePreview, movePreviewSvg } from './move-preview.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
@@ -43,6 +43,16 @@ import type { WeaponRow } from '@w40k/engine/preview/shooting';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
+import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
+import * as DD from './deploy-draft.ts';
+import { specialWeaponModels } from './token-markers.ts';
+import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
+import { infiltratorExclusion, infiltratorLineSvg } from './infiltrator-line.ts';
+import { disembarkRangePoints, disembarkRangeSvg } from './disembark-range.ts';
+import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
+import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
+import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
+import type { ObjectiveFlash } from './objective-markers.ts';
 import type { LosLine } from './hotkeys.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
@@ -203,6 +213,9 @@ export class BoardUI {
   /** decision_required prompts raised by the last steps, while the engine still accepts an answer. */
   decisions: F.Decision[] = [];
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
+  /** Per-model deployment (DeploymentController temp_positions): the placed unit's draft, until Confirm Deploy. */
+  #draft: DD.DeployDraft | null = null;
+  #draftStep: { step: DD.DeployStep; verdict: DD.StepVerdict | null } | null = null;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   /**
@@ -237,6 +250,27 @@ export class BoardUI {
   /** History lengths before each user step (one Undo = one step). */
   #steps: number[] = [];
   #av: AvailableActions | null = null;
+  /** the primary coherency markers last drawn (a new set pans to them) */
+  #coherencyKey = '';
+  /** parity #8: objective control at the last render, and the control-change flashes running (started at, ms) */
+  #objControl: Map<string, number> | null = null;
+  #objFlashes: Array<ObjectiveFlash & { at: number }> = [];
+  /** parity #9: the special-weapon models of the state last drawn (resolved on a copy; keyed by the state hash) */
+  /**
+   * parity #10: the seats an AI plays (the game app sets it for vs AI): their actions get Main's T7-52 highlight.
+   * The AI targeting line follows the engine's ai_shooting_visual signal, whoever plays; the token slide every move
+   * but the local player's own drag.
+   */
+  aiSeats: readonly number[] = [];
+  #seenHistory = -1;
+  #aiHighlight: AiHighlight | null = null;
+  #aiShots: Array<AiShot & { at: number }> = [];
+  #prevPositions: Map<string, { x: number; y: number }> | null = null;
+  #slideDrag: unknown = null;
+  /** the slides still running (started at, ms): re-applied on every render until they end */
+  #slides: Array<TokenSlide & { at: number }> = [];
+  #specialKey = '';
+  #special: ReadonlySet<string> = new Set();
   #layers: readonly BoardLayer[] = [];
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
@@ -277,6 +311,8 @@ export class BoardUI {
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (this.#toolKeyDown(e)) return;
+      if (this.#shootKeyDown(e)) return;
+      if (this.#deployKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#rdrag) {
@@ -334,6 +370,137 @@ export class BoardUI {
     this.#shootAllPlan = null;
     this.#shootAllNote = '';
     this.render();
+  }
+
+  // ------------------------------------------------------------------ view pan (a panel over the board: the phone's prompt)
+
+  /** The view's vertical pan in board px (the SVG viewBox's y): 0 = the whole board from its top edge. */
+  #pan = 0;
+  /** How far the view can pan: the board height hidden under a covering panel at pan 0 (0: nothing covers it). */
+  #maxPan = 0;
+  /** Screen px per board px (the SVG's "meet" scale) at the last fit. */
+  #scale = 1;
+  #fitQueued = false;
+  #panDrag: { y0: number; p0: number; moved: boolean } | null = null;
+  /** The reveal key a manual pan was made under: the auto-reveal leaves the view alone until the key changes. */
+  #userPan = '';
+  /** Units a host asked to reveal (reveal()); [] = automatic. */
+  #revealIds: string[] = [];
+
+  /** Host -> board: bring these units into view above any panel covering the board (null / [] = automatic). */
+  reveal(unitIds: readonly string[] | null): void {
+    this.#revealIds = [...(unitIds ?? [])];
+    this.#userPan = '';
+    this.#queueFit();
+  }
+
+  /** The current view pan in board px (0 = none), for tests. */
+  get viewPan(): number {
+    return this.#pan;
+  }
+
+  #applyPan(): void {
+    const svg = this.opts.board.querySelector('svg');
+    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (!svg || !vb || vb.length !== 4) return;
+    svg.setAttribute('viewBox', `${vb[0]} ${this.#pan} ${vb[2]} ${vb[3]}`);
+    this.opts.board.dataset.pan = String(Math.round(this.#pan));
+  }
+
+  #queueFit(): void {
+    if (this.#fitQueued || typeof requestAnimationFrame !== 'function') return;
+    this.#fitQueued = true;
+    requestAnimationFrame(() => {
+      this.#fitQueued = false;
+      this.#fitView();
+    });
+  }
+
+  /** What the automatic reveal is for: changes when the requested move / highlights / selection / phase change. */
+  #fitKey(): string {
+    return [this.session.phase, this.#move?.spec.unitId ?? '', this.highlights.join(','), this.#revealIds.join(','), this.selected].join('|');
+  }
+
+  /** The units the view should show: the host's reveal() list, else a requested move's unit, else the highlights, else the selection, else the units the engine offers actions to now. */
+  #revealTargets(): string[] {
+    if (this.#revealIds.length) return this.#revealIds;
+    if (this.#move) return [this.#move.spec.unitId];
+    if (this.highlights.length) return this.highlights;
+    if (this.selected) return [this.selected];
+    const seat = this.session.seat;
+    const out = new Set<string>();
+    for (const a of this.available().actions) {
+      const u = actionUnit(a);
+      if (u && this.state.units?.[u] && (!seat || Number(this.state.units[u].owner) === seat)) out.add(F.actingUnit(this.state, u));
+    }
+    return [...out];
+  }
+
+  /**
+   * Fit the view to what covers the board (Y6's phone fight e2e: the prompt panel sat over the lower board, and the
+   * unit to tap / drag was under it, with no way to pan). The covered height is found with elementFromPoint (any host
+   * element over the SVG); the view then pans (the viewBox's y) so the reveal targets sit above it. A drag on empty
+   * board pans by hand within the same range.
+   */
+  #fitView(): void {
+    // never under a drag (the dragged unit / the view would jump); the drop's render fits again
+    if (this.#drag || this.#panDrag || this.#rdrag || this.#box) return;
+    const svg = this.opts.board.querySelector('svg');
+    const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (!svg || !vb || vb.length !== 4 || typeof document === 'undefined' || !document.elementFromPoint) return;
+    const [, , W, H] = vb;
+    const r = svg.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    const scale = Math.min(r.width / W, r.height / H);
+    const offX = (r.width - W * scale) / 2;
+    const boardTop = r.top + (r.height - H * scale) / 2;
+    const boardBottom = Math.min(boardTop + H * scale, typeof window !== 'undefined' ? window.innerHeight : Infinity);
+    // the lowest screen y that is still the board in the column at screen x (anything else above the SVG covers it)
+    const tops = new Map<number, number>();
+    const visibleAt = (x: number): number => {
+      const key = Math.round(x / 16);
+      const hit0 = tops.get(key);
+      if (hit0 !== undefined) return hit0;
+      let y = boardBottom - 1;
+      while (y > boardTop) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || svg.contains(hit) || hit === this.opts.board) break;
+        y -= 6;
+      }
+      tops.set(key, y + 1);
+      return y + 1;
+    };
+    this.#scale = scale;
+    this.#maxPan = Math.max(0, ...[0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => (boardBottom - visibleAt(r.left + r.width * fx)) / scale));
+    if (this.#maxPan < 1) {
+      this.#maxPan = 0;
+      if (this.#pan !== 0) {
+        this.#pan = 0;
+        this.#applyPan();
+      }
+      return;
+    }
+    const key = this.#fitKey();
+    if (this.#userPan !== '' && this.#userPan === key) return;
+    this.#userPan = '';
+    // the pan that lifts every target model above what covers its own column (the lowest one decides)
+    let pan = 0;
+    const margin = 12 / scale;
+    for (const u of this.#revealTargets()) {
+      for (const id of [u, ...F.attachedCharacters(this.state, u)]) for (const m of (this.state.units?.[id]?.models ?? []) as Dict[]) {
+        if (!m || m.alive === false || !m.position) continue;
+        const rad = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
+        const x = r.left + offX + Number(m.position.x) * scale;
+        if (x < r.left || x > r.right) continue;
+        const need = Number(m.position.y) + rad + margin - (visibleAt(x) - boardTop) / scale;
+        pan = Math.max(pan, need);
+      }
+    }
+    pan = Math.min(pan, this.#maxPan);
+    if (Math.abs(pan - this.#pan) > 0.5) {
+      this.#pan = pan;
+      this.#applyPan();
+    }
   }
 
   /** Host -> board: extra highlights (null / [] clears). */
@@ -402,6 +569,14 @@ export class BoardUI {
     const svg = this.opts.board.querySelector('svg');
     if (!m || !svg) return;
     svg.querySelector('g.ghost.draft')?.remove();
+    svg.querySelector('g.disembark-range')?.remove();
+    // parity #11 (row 65): DisembarkController._draw_range_indicator — the transport's base + the set-up range, under the ghosts
+    if (m.spec.kind === 'disembark') {
+      const rg = document.createElementNS(SVGNS, 'g');
+      rg.innerHTML = disembarkRangeSvg(disembarkRangePoints(this.state, m.spec.unitId, m.spec.maxInches ?? 3), String(this.state.units?.[m.spec.unitId]?.embarked_in ?? ''));
+      const units = svg.querySelector('g.units');
+      if (rg.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rg.firstElementChild, units.nextSibling);
+    }
     const draft = m.live ?? m.draft;
     const keys = Object.keys(draft);
     if (keys.length === 0) return;
@@ -444,8 +619,180 @@ export class BoardUI {
     this.placementType = placementType;
     this.selected = unitId;
     this.#placeAt = null;
+    this.#draft = DD.newDeployDraft(this.state, unitId);
+    this.#draftStep = null;
     this.error = '';
     this.render();
+  }
+
+  /** The per-model draft while a unit is being deployed (null: none, or a reserves arrival, still set up as a formation). */
+  get deployDraft(): DD.DeployDraft | null {
+    if (!this.placing || this.placingReinforcement()) return null;
+    // a placement started elsewhere than startPlacing ("Deploy as 10", a host setting placing): a fresh draft
+    if (!this.#draft || this.#draft.unitId !== this.placing) {
+      this.#draft = DD.newDeployDraft(this.state, this.placing);
+      this.#draftStep = null;
+    }
+    return this.#draft;
+  }
+
+  /** The deploy formation of the unit being placed (Main._on_formation_mode_changed -> set_formation_mode). */
+  get deployMode(): DD.DeployMode {
+    return this.#draft && this.#draft.unitId === this.placing ? this.#draft.mode : DD.DEFAULT_DEPLOY_MODE;
+  }
+
+  setDeployMode(mode: DD.DeployMode): void {
+    if (!this.placing) return;
+    const d = this.#draft && this.#draft.unitId === this.placing ? this.#draft : DD.newDeployDraft(this.state, this.placing);
+    this.#draft = DD.withMode(d, mode);
+    this.#draftStep = null;
+    this.render();
+  }
+
+  /** try_place_at / try_place_formation_at: the next model(s) at (x, y) board px, into the draft (nothing is dispatched). */
+  placeModelAt(x: number, y: number): Verdict {
+    const d = this.deployDraft;
+    if (!d) return { valid: false, reason: 'no per-model placement in progress', failedAt: -1 };
+    const step = DD.nextStep(this.state, d, { x, y });
+    const v = DD.judgeStep((a) => this.session.validate(a), this.state, d, step);
+    if (!v.valid) {
+      this.#draftStep = { step, verdict: v };
+      this.error = v.reason || 'Formation placement is not legal here';
+      this.render();
+      return { valid: false, reason: this.error, failedAt: 0 };
+    }
+    this.#draft = DD.placeStep(d, step);
+    this.#draftStep = null;
+    this.error = DD.coherencyWarning(DD.coherencyStatus(this.state, this.#draft));
+    this.render();
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /** undo_last_model (Ctrl+Z / Undo): false when nothing is placed. */
+  undoDeployModel(): boolean {
+    const d = this.deployDraft;
+    const u = d ? DD.undoLast(d) : null;
+    if (!u) return false;
+    this.#draft = u;
+    this.#draftStep = null;
+    this.error = '';
+    this.render();
+    return true;
+  }
+
+  /** reset_unit (Reset): every placed model comes back; the unit stays picked, the formation back to the default. */
+  resetDeploy(): void {
+    if (!this.placing) return;
+    this.#draft = DD.newDeployDraft(this.state, this.placing);
+    this.#draftStep = null;
+    this.error = '';
+    this.render();
+  }
+
+  /** _rotate_active_ghost (Q / E): the next model's facing, or the formation's. */
+  rotateDeployGhost(angle: number): void {
+    const d = this.deployDraft;
+    if (!d) return;
+    this.#draft = DD.rotateGhost(this.state, d, angle);
+    if (this.#placeAt) this.#draftHover(this.#placeAt.x, this.#placeAt.y);
+    else this.render();
+  }
+
+  /** confirm() -> _complete_deployment: one DEPLOY_UNIT with every placed model (refused while out of coherency). */
+  confirmDeploy(): Verdict {
+    const d = this.deployDraft;
+    if (!d) return { valid: false, reason: 'no per-model placement in progress', failedAt: -1 };
+    if (DD.placedCount(d) < d.positions.length) return { valid: false, reason: 'place every model first', failedAt: -1 };
+    const st = DD.coherencyStatus(this.state, d);
+    if (!DD.draftCoherent(st)) {
+      this.error = DD.coherencyFailureMessage(st);
+      this.render();
+      return { valid: false, reason: this.error, failedAt: 0 };
+    }
+    const unit = d.unitId;
+    const out = this.runAll([DD.draftAction(d)]);
+    if (out.valid) {
+      this.placing = '';
+      this.#placeAt = null;
+      this.#draft = null;
+      this.#draftStep = null;
+      this.selected = '';
+    }
+    this.last = out.valid ? null : { unitId: unit, dx: 0, dy: 0, verdict: out, dispatched: false };
+    this.render();
+    return out;
+  }
+
+  /**
+   * The unit card while a unit is being placed: Main._setup_formation_ui's "Deploy Formation:" toggles, and in Single /
+   * Spread / Tight update_unit_card_buttons' "Models: p/t" with Undo / Reset (a model is down) and Confirm Deploy (all
+   * are), the amber coherency banner (_on_coherency_warning_changed) and the rotate / undo keys.
+   */
+  #deployingHtml(): string {
+    const mode = this.deployMode;
+    const modes = DD.DEPLOY_MODES.map((m) => `<button data-ui="deploy-mode" data-mode="${m.mode}" aria-pressed="${m.mode === mode}"${m.mode === mode ? ' class="on" style="background:#ffd400;color:#000"' : ''}>${esc(m.label)}</button>`).join(' ');
+    const head = `<div id="deploy-formation">Deploy Formation: ${modes}</div>`;
+    const d = this.deployDraft;
+    if (!d) return `${head}<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>`;
+    const placed = DD.placedCount(d);
+    const total = d.positions.length;
+    const warn = DD.coherencyWarning(DD.coherencyStatus(this.state, d));
+    const btns = [
+      placed > 0 ? '<button data-ui="deploy-undo" id="deploy-undo" title="Undo the last model (Ctrl+Z)">Undo</button>' : '',
+      placed > 0 ? '<button data-ui="deploy-reset" id="deploy-reset">Reset</button>' : '',
+      placed === total ? '<button data-ui="deploy-confirm" id="deploy-confirm">Confirm Deploy</button>' : '',
+      '<button data-ui="cancel-place">Cancel</button>',
+    ].filter(Boolean).join(' ');
+    const hint = placed < total ? (d.mode === 'SINGLE' ? 'click to place the next model (Q / E rotate)' : `click to place ${Math.min(DD.FORMATION_SIZE, total - placed)} models (Q / E rotate)`) : 'every model is down — Confirm Deploy';
+    return `${head}<div id="deploy-models" data-placed="${placed}" data-total="${total}"><b>Placing</b> — Models: ${placed}/${total} · ${esc(hint)}</div>${warn ? `<div id="coherency-banner" class="warn">WARNING ${esc(warn)}</div>` : ''}<div>${btns}</div>`;
+  }
+
+  /** DeploymentController._unhandled_input: rotate_left / rotate_right (Q / E, 15°), undo_deployment (Ctrl+Z) while placing per model. */
+  #deployKeyDown(e: KeyboardEvent): boolean {
+    if (!this.deployDraft || e.altKey || e.repeat) return false;
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+      if (this.undoDeployModel()) e.preventDefault();
+      return true;
+    }
+    if (e.ctrlKey || e.metaKey) return false;
+    if (k === 'q' || k === 'e') {
+      this.rotateDeployGhost(k === 'q' ? -DD.ROTATE_STEP : DD.ROTATE_STEP);
+      return true;
+    }
+    return false;
+  }
+
+  /** The draft's ghost(s) at the pointer, judged by the engine. */
+  #draftHover(x: number, y: number): void {
+    const d = this.deployDraft;
+    if (!d) return;
+    const step = DD.nextStep(this.state, d, { x, y });
+    this.#draftStep = { step, verdict: step.indices.length ? DD.judgeStep((a) => this.session.validate(a), this.state, d, step) : null };
+    this.#draftOverlay();
+  }
+
+  /** The draft on the board: placed models, coherency circles, ghost(s), the nearest-model line and distance. */
+  #draftOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    svg?.querySelector('g.deploy-draft')?.remove();
+    const d = this.deployDraft;
+    if (!svg || !d) return;
+    svg.querySelector('g.ghost.placement')?.remove();
+    const g = document.createElementNS(SVGNS, 'g');
+    const st = DD.coherencyStatus(this.state, d);
+    g.setAttribute('class', 'deploy-draft');
+    g.setAttribute('data-unit', d.unitId);
+    g.setAttribute('data-mode', d.mode);
+    g.setAttribute('data-placed', String(DD.placedCount(d)));
+    g.setAttribute('data-coherent', String(DD.draftCoherent(st) && st.incoherent.length === 0));
+    const ds = this.#draftStep;
+    g.setAttribute('data-valid', ds?.verdict ? String(ds.verdict.valid) : '');
+    g.setAttribute('pointer-events', 'none');
+    const owner = Number(this.state.units?.[d.unitId]?.owner ?? 1);
+    g.innerHTML = DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null);
+    svg.appendChild(g);
   }
 
   /** The placed unit arrives from reserves (PLACE_REINFORCEMENT / PLACE_RAPID_INGRESS_REINFORCEMENT offered), else it deploys. */
@@ -466,6 +813,15 @@ export class BoardUI {
   #placementTypeFor(): string | undefined {
     if (!this.placementType || F.rapidIngressPending(this.state)?.unitId === this.placing) return undefined;
     return this.#unitActions(this.placing).some((a) => a.type === 'PLACE_REINFORCEMENT') ? this.placementType : undefined;
+  }
+
+  /** GameState.unit_has_infiltrators (false when the query cannot read the unit). */
+  #hasInfiltrators(unitId: string): boolean {
+    try {
+      return setupQueries.unitHasInfiltrators(this.session.ctx as never, this.state as never, unitId);
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -543,6 +899,8 @@ export class BoardUI {
   available(): AvailableActions {
     if (this.#av) return this.#av;
     const av = availableActionsFor(this.session.ctx, this.state);
+    // the game is over: Main's exclusive GameOverDialog takes every input (the phase still lists END_SCORING / DISCARD)
+    if (gameOverView(this.state, 0, this.session.gameOver?.() ?? null)) return (this.#av = { ...av, actions: [] });
     let actions = F.seatActions(this.state, av.actions, this.session.seat);
     // a reactive move owns the phase (ShootingPhase._ork11e_validate_reactive_move_gate): keep only what it accepts
     if (F.reactivePending(this.state)) actions = actions.filter((a) => this.session.validate(a).valid);
@@ -596,9 +954,54 @@ export class BoardUI {
         if (rows.length > 0) this.dice.unshift({ type: String(action.type), log: String(result.log_text ?? ''), rows });
       }
       this.dice = this.dice.slice(0, 8);
+      // ChargeController: COMPLETE_UNIT_CHARGE follows the charge move once nothing waits on it (in the same user step)
+      const charged = actions.find((a) => a.type === 'APPLY_CHARGE_MOVE');
+      if (charged) {
+        this.#pendingComplete = String(charged.actor_unit_id ?? '');
+        // (a networked seat only sent the move: its result, and any window it opens, arrive later -> render's check)
+        if (!this.session.pending && this.#chargeCompleteReady() === 'now') {
+          const c = { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: this.#pendingComplete };
+          this.#pendingComplete = '';
+          const r = this.session.dispatch(c);
+          if (!r.success) this.error = `COMPLETE_UNIT_CHARGE: ${r.error ?? 'refused'}`;
+        }
+      }
       return this.session.history.length > before;
     });
     return v;
+  }
+
+  /**
+   * The charger whose COMPLETE_UNIT_CHARGE is still to be sent (ChargeController._pending_complete_unit_id). The board
+   * sent APPLY_CHARGE_MOVE and COMPLETE_UNIT_CHARGE as one batch, so a stratagem window the move opens
+   * (unit_ended_charge_move: IMPENDING KRUNCH, ...) refused COMPLETE and rolled the move back (Z3's hot-seat e2e). Now
+   * COMPLETE follows once no window, Tank Shock or Heroic Intervention decision waits (Godot's recorded order: APPLY ->
+   * USE_WINDOW_STRATAGEM -> DECLINE_TANK_SHOCK -> COMPLETE_UNIT_CHARGE).
+   */
+  #pendingComplete = '';
+  #completeQueued = false;
+
+  /** 'now': COMPLETE_UNIT_CHARGE may be sent; 'wait': a window / decision is pending; 'drop': the charge is no longer open. */
+  #chargeCompleteReady(): 'now' | 'wait' | 'drop' {
+    const u = this.#pendingComplete;
+    const st = this.state;
+    if (u === '' || this.session.phase !== F.Phase.CHARGE) return 'drop';
+    const l = (st.phase_state?.charge ?? {}) as Dict;
+    if (String(l.current_charging_unit ?? '') !== u) return 'drop';
+    const hiPending = l.heroic_intervention_pending_charge && typeof l.heroic_intervention_pending_charge === 'object' && Object.keys(l.heroic_intervention_pending_charge).length > 0;
+    if (F.pendingWindow(st) || l.awaiting_tank_shock || l.awaiting_heroic_intervention || hiPending) return 'wait';
+    return this.session.validate({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: u }).valid ? 'now' : 'wait';
+  }
+
+  /** After a window / decision the charge move waited on is answered: send the charger's COMPLETE_UNIT_CHARGE. */
+  #completeChargeIfReady(): void {
+    if (this.#pendingComplete === '' || this.session.pending) return;
+    const ready = this.#chargeCompleteReady();
+    if (ready === 'drop') this.#pendingComplete = '';
+    if (ready !== 'now') return;
+    const u = this.#pendingComplete;
+    this.#pendingComplete = '';
+    this.run({ type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: u });
   }
 
   #step(fn: () => boolean): boolean {
@@ -984,6 +1387,13 @@ export class BoardUI {
   }
 
   select(unitId: string): void {
+    // Main._deploy_try_switch_unit: a half-placed unit is not left stranded
+    const dd = this.deployDraft;
+    if (dd && unitId !== this.placing && DD.placedCount(dd) > 0) {
+      this.error = 'Undo the placed models before switching units';
+      this.render();
+      return;
+    }
     if (unitId && unitId !== this.selected) this.routeStepUnit(unitId);
     const changed = unitId !== this.selected;
     if (changed) {
@@ -1211,6 +1621,7 @@ export class BoardUI {
           continue;
         }
         const c = tok.cloneNode(true) as SVGGElement;
+        c.querySelector('g.marks')?.remove(); // the token's markers are not the ghost's
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
         c.setAttribute('data-key', k);
@@ -1244,7 +1655,7 @@ export class BoardUI {
       this.render();
       return { valid: false, reason: this.chargeNote, failedAt: -1 };
     }
-    const v = this.runAll(r.actions);
+    const v = this.runAll(r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE'));
     this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
     this.render();
     return v;
@@ -1554,7 +1965,7 @@ export class BoardUI {
 
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
-    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only);
+    if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only).filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE');
     if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
@@ -1792,7 +2203,10 @@ export class BoardUI {
         this.#box = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
         this.opts.board.setPointerCapture?.(e.pointerId);
         e.preventDefault();
+        return;
       }
+      // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
+      if (this.#maxPan > 0 && !this.placing && !this.#move) this.#panDrag = { y0: e.clientY, p0: this.#pan, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -1832,6 +2246,16 @@ export class BoardUI {
 
   #pointerMove(e: PointerEvent): void {
     this.#hoverUnit = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
+    const pd = this.#panDrag;
+    if (pd) {
+      const dy = e.clientY - pd.y0;
+      if (!pd.moved && Math.abs(dy) < 6) return;
+      pd.moved = true;
+      this.#userPan = this.#fitKey();
+      this.#pan = Math.max(0, Math.min(this.#maxPan, pd.p0 - dy / Math.max(1e-6, this.#scale)));
+      this.#applyPan();
+      return;
+    }
     if (this.tape.isMeasuring) {
       const p = this.#point(e);
       if (p && this.tape.move(p)) this.#toolOverlays();
@@ -1886,6 +2310,19 @@ export class BoardUI {
       this.#draftGhost();
       return;
     }
+    if (!d && this.placing && this.deployDraft) {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#placeAt = { x: p.x, y: p.y, verdict: null };
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const at = this.#placeAt;
+          if (at && this.deployDraft) this.#draftHover(at.x, at.y);
+        });
+      }
+      return;
+    }
     if (!d && this.placing) {
       const p = this.#point(e);
       if (!p) return;
@@ -1927,6 +2364,12 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    const pd = this.#panDrag;
+    this.#panDrag = null;
+    if (pd?.moved) {
+      this.#down = null;
+      return;
+    }
     const d = this.#drag;
     const down = this.#down;
     this.#drag = null;
@@ -1989,6 +2432,10 @@ export class BoardUI {
       return;
     }
     if (!down) return;
+    if (this.placing && p && this.deployDraft) {
+      this.placeModelAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
+      return;
+    }
     if (this.placing && p) {
       this.placeAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
@@ -2107,8 +2554,14 @@ export class BoardUI {
     else if (ui === 'cancel-place') {
       this.placing = '';
       this.#placeAt = null;
+      this.#draft = null;
+      this.#draftStep = null;
       this.render();
     }
+    else if (ui === 'deploy-mode') this.setDeployMode(String(t.dataset.mode) as DD.DeployMode);
+    else if (ui === 'deploy-undo') this.undoDeployModel();
+    else if (ui === 'deploy-reset') this.resetDeploy();
+    else if (ui === 'deploy-confirm') this.confirmDeploy();
     else if (ui === 'act') {
       const a = this.#buttons[Number(t.dataset.idx)];
       if (!a) return;
@@ -2154,12 +2607,30 @@ export class BoardUI {
     const { board } = this.opts;
     // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
     if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
+    // deferred: a host may call render() while it is still delivering a result (an in-process room broadcasting to
+    // its other seats); sending COMPLETE_UNIT_CHARGE from inside that call reorders the room's messages (Z3's online e2e)
+    if (this.#pendingComplete !== '' && !this.#completeQueued) {
+      this.#completeQueued = true;
+      queueMicrotask(() => {
+        this.#completeQueued = false;
+        this.#completeChargeIfReady();
+      });
+    }
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;
     // a fight draft ends with its step (the phase moved on, or the unit's move is no longer offered: undo / another seat)
     if (this.#fightDraft && (this.session.phase !== F.Phase.FIGHT || !this.#unitActions(this.#move?.spec.unitId ?? '').some((a) => a.type === 'PILE_IN' || a.type === 'CONSOLIDATE'))) this.cancelFightDraft(false);
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers });
+    const specialKey = `${this.session.hash}/${this.session.history.length}`;
+    if (specialKey !== this.#specialKey) {
+      this.#specialKey = specialKey;
+      this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
+    }
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special });
+    this.#objectiveFlashes();
+    this.#aiTurn();
+    this.#applyPan();
+    this.#queueFit();
     board.dataset.hash = String(this.session.hash);
     board.dataset.phase = String(this.session.phase);
     board.dataset.history = String(this.session.history.length);
@@ -2179,7 +2650,8 @@ export class BoardUI {
     this.#bannerRings();
     this.#savePickRings();
     this.#toolOverlays(true);
-    if (this.placing && this.#placeAt) this.#placementGhost();
+    if (this.deployDraft) this.#draftOverlay();
+    else if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
     board.dataset.placing = this.placing;
@@ -2247,6 +2719,57 @@ export class BoardUI {
     return false;
   }
 
+  /**
+   * ShootingController._handle_shooting_keyboard_shortcut (T5-UX12, KeybindingManager shoot_* defaults), on the
+   * buttons the panel shows (so a seat, a pause or a window that hides a button also stands the key down):
+   * Space / Enter = the resolution's Continue while it is paused (B2), else Confirm Targets; N = skip the active
+   * shooter (SKIP_UNIT); E = End Shooting Phase; Tab / Shift+Tab = the next / previous unit that can still shoot
+   * (_keyboard_cycle_units over _pad_cycle_ring), selected and made the shooter (SELECT_SHOOTER). Keys typed into a form field, a
+   * Space / Enter on a focused button (the browser presses it) and the datasheet card (Godot stands down) are not ours.
+   */
+  #shootKeyDown(e: KeyboardEvent): boolean {
+    if (this.session.phase !== F.Phase.SHOOTING || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return false;
+    const t = e.target instanceof HTMLElement ? e.target.tagName : '';
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t) || this.datasheetUnit !== '' || this.tape.measureModeActive || this.#drag) return false;
+    const press = (sel: string): boolean => {
+      const b = this.opts.panel.querySelector<HTMLButtonElement>(sel);
+      if (!b || b.disabled) return false;
+      b.click();
+      return true;
+    };
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if ((k === ' ' || k === 'Enter') && !e.shiftKey) {
+      if (t === 'BUTTON') return false;
+      if (press('#shoot-stage-continue') || press('button[data-action-type="CONFIRM_TARGETS"]')) {
+        e.preventDefault();
+        return true;
+      }
+      return false;
+    }
+    if (k === 'n' && !e.shiftKey) {
+      const shooter = F.activeShooter(this.state);
+      return shooter !== '' && press(`button[data-action-type="SKIP_UNIT"][data-unit="${CSS.escape(shooter)}"]`);
+    }
+    if (k === 'e' && !e.shiftKey) return press('button[data-action-type="END_SHOOTING"]');
+    if (k === 'Tab') {
+      const offered = new Set(this.available().actions.filter((a) => a.type === 'SELECT_SHOOTER').map(actionUnit));
+      const active = F.activeShooter(this.state);
+      const ring = Object.keys((this.state.units ?? {}) as Dict).filter((u) => offered.has(u) || (u === active && active !== ''));
+      if (ring.length === 0) return false;
+      e.preventDefault();
+      const cur = ring.indexOf(active !== '' ? active : this.selected);
+      const next = ring[e.shiftKey ? (cur > 0 ? cur - 1 : ring.length - 1) : (cur + 1) % ring.length];
+      if (next === active) return true; // "No other units to cycle to"
+      // _select_shooter_by_unit_id: the unit is selected and becomes the shooter (SELECT_SHOOTER)
+      this.select(next);
+      const sel = this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === next);
+      const act = sel ? F.asDispatchable(sel) : null;
+      if (act) this.run(act);
+      return true;
+    }
+    return false;
+  }
+
   /** L released (any modifiers: the held overlay must not stick ON, Main T32). */
   #toolKeyUp(e: KeyboardEvent): void {
     if (e.key.toLowerCase() === 'l' && this.losHeld) this.setLosOverview(false);
@@ -2259,12 +2782,131 @@ export class BoardUI {
     this.#toolOverlays();
   }
 
+  /**
+   * Main._setup_objectives' objective_control_changed hook: flash every objective whose controller changed since the
+   * last render (not the first render: a loaded game does not flash), and drop the flashes when they are over.
+   */
+  #objectiveFlashes(): void {
+    const cur = objectiveControlOf(this.state);
+    const fresh = objectiveFlashes(this.#objControl, cur);
+    this.#objControl = new Map(cur.map((o) => [o.id, o.controller]));
+    if (fresh.length === 0) return;
+    const at = Date.now();
+    const ids = new Set(fresh.map((f) => f.id));
+    this.#objFlashes = [...this.#objFlashes.filter((f) => !ids.has(f.id)), ...fresh.map((f) => ({ ...f, at }))];
+    this.opts.board.dataset.objectiveFlash = fresh.map((f) => `${f.id}:${f.oldController}>${f.newController}`).join(',');
+    setTimeout(() => {
+      this.#objFlashes = this.#objFlashes.filter((f) => Date.now() - f.at < FLASH_TOTAL_MS);
+      this.#toolOverlays();
+    }, FLASH_TOTAL_MS + 20);
+  }
+
+  /**
+   * parity #10, per render: Main._on_ai_action_taken's highlight for each new action an AI seat sent, the AI shooting
+   * lines of the last dispatch's events, and the slide of every model the state moved without this board's drag.
+   */
+  #aiTurn(): void {
+    const hist = this.session.history;
+    if (this.#seenHistory < 0 || this.#seenHistory > hist.length) this.#seenHistory = hist.length; // first render / undo
+    const fresh = hist.slice(this.#seenHistory);
+    this.#seenHistory = hist.length;
+    for (const e of fresh) {
+      const by = Number(e.by ?? e.recorded?.player ?? e.action?.player ?? 0);
+      // _on_ai_turn_ended: an action of another seat means the AI's turn (or reaction) is over
+      if (!this.aiSeats.includes(by)) this.#aiHighlight = null;
+      else this.#aiHighlight = aiHighlightAfter(this.#aiHighlight, e.recorded ?? e.action, this.session.phase);
+    }
+    this.opts.board.dataset.aiHighlight = this.#aiHighlight ? `${this.#aiHighlight.unitId}:${this.#aiHighlight.color}` : '';
+    if (fresh.length > 0) {
+      const shots = aiShotsFrom(this.state, fresh.flatMap((e) => e.signals ?? []));
+      if (shots.length > 0) {
+        const at = Date.now();
+        this.#aiShots = [...this.#aiShots, ...shots.map((x) => ({ ...x, at }))];
+        this.opts.board.dataset.aiShots = shots.map((x) => `${x.shooterId}>${x.targetId}`).join(',');
+        setTimeout(() => {
+          this.#aiShots = this.#aiShots.filter((x) => Date.now() - x.at < AI_SHOT_TOTAL_MS);
+          this.#toolOverlays();
+        }, AI_SHOT_TOTAL_MS + 20);
+      }
+    }
+    // Main._tween_token_to: the tokens slide to where the state put them (not the unit this board just dropped)
+    const cur = modelPositions(this.state);
+    const dragged = new Set<string>();
+    // only the drop that led to this render (this.last outlives it)
+    if (this.last && this.last !== this.#slideDrag && this.last.dispatched && fresh.length > 0) dragged.add(this.last.unitId);
+    this.#slideDrag = this.last;
+    // only what actions moved (a host editing the state and re-rendering is no move: Godot tweens on action results)
+    const fresh2 = fresh.length > 0 ? tokenSlides(this.#prevPositions, cur, dragged) : [];
+    this.#prevPositions = cur;
+    const now = Date.now();
+    const moved = new Set(fresh2.map((x) => `${x.unitId}/${x.modelId}`));
+    // a model moved again restarts from where it is drawn now (Godot's new tween replaces the old one)
+    this.#slides = [...this.#slides.filter((x) => !moved.has(`${x.unitId}/${x.modelId}`) && now - x.at < x.durS * 1000), ...fresh2.map((x) => ({ ...x, at: now }))];
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    const t0 = typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0;
+    for (const sl of this.#slides) {
+      const g = svg.querySelector(`g.model[data-unit="${CSS.escape(sl.unitId)}"][data-model="${CSS.escape(sl.modelId)}"]`);
+      if (!g?.parentNode) continue;
+      const wrap = document.createElementNS(SVGNS, 'g');
+      wrap.setAttribute('class', 'token-slide');
+      wrap.innerHTML = slideAnimation(sl, t0 - (now - sl.at) / 1000);
+      g.parentNode.insertBefore(wrap, g);
+      wrap.appendChild(g);
+    }
+    this.opts.board.dataset.slides = String(this.#slides.length);
+    if (fresh2.length > 0) this.opts.board.dataset.slid = String(fresh2.length);
+  }
+
   /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
   #toolOverlays(rebuild = false): void {
     const svg = this.opts.board.querySelector('svg');
     if (!svg) return;
     svg.querySelector('g.measuring-tape')?.remove();
     svg.querySelector('g.los-overview')?.remove();
+    svg.querySelector('g.coherency-warnings')?.remove();
+    svg.querySelector('g.objective-flashes')?.remove();
+    svg.querySelector('g.reserves-band')?.remove();
+    // parity #11 (row 53): Main._show_strategic_reserves_zone while a Strategic Reserves arrival is set up (z -4: under the tokens)
+    if (this.placing && this.placingReinforcement() && isStrategicReservesPlacement(this.state, this.placing, this.#placementTypeFor() ?? '')) {
+      const rb = document.createElementNS(SVGNS, 'g');
+      rb.innerHTML = reservesBandSvg(reservesBand(this.state, this.placing, Number(this.state.units?.[this.placing]?.owner ?? 0)));
+      const units = svg.querySelector('g.units');
+      if (rb.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rb.firstElementChild, units);
+    }
+    svg.querySelector('g.infiltrator-line')?.remove();
+    // parity #11 (row 51): DeploymentController._show_infiltrator_exclusion while a unit with Infiltrators is deployed
+    if (this.placing && !this.placingReinforcement() && this.#hasInfiltrators(this.placing)) {
+      const il = document.createElementNS(SVGNS, 'g');
+      il.innerHTML = infiltratorLineSvg(infiltratorExclusion(this.state, Number(this.state.units?.[this.placing]?.owner ?? this.state.meta?.active_player ?? 1), Number(this.session.ctx?.edition ?? 11)));
+      const units = svg.querySelector('g.units');
+      if (il.firstElementChild && units?.parentNode) units.parentNode.insertBefore(il.firstElementChild, units);
+    }
+    svg.querySelector('g.ai-highlight')?.remove();
+    svg.querySelector('g.ai-shots')?.remove();
+    {
+      // parity #10: the AI unit's rings just under the tokens (z 9), the targeting lines above them
+      const units = svg.querySelector('g.units');
+      const hl = document.createElementNS(SVGNS, 'g');
+      hl.innerHTML = aiHighlightSvg(this.state, this.#aiHighlight);
+      if (hl.firstElementChild && units?.parentNode) units.parentNode.insertBefore(hl.firstElementChild, units);
+      if (this.#aiShots.length > 0) {
+        const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (Date.now() - Math.min(...this.#aiShots.map((a) => a.at))) / 1000;
+        const sh = document.createElementNS(SVGNS, 'g');
+        sh.innerHTML = aiShotsSvg(this.#aiShots, begin);
+        if (sh.firstElementChild) svg.appendChild(sh.firstElementChild);
+      }
+    }
+    if (this.#objFlashes.length > 0) {
+      // ObjectiveVisual's flash ring (z 3 in the marker): over the objectives, under the tokens
+      const now = Date.now();
+      const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (now - Math.min(...this.#objFlashes.map((f) => f.at))) / 1000;
+      const fh = document.createElementNS(SVGNS, 'g');
+      fh.innerHTML = objectiveFlashSvg(this.#objFlashes, begin);
+      const units = svg.querySelector('g.units');
+      if (fh.firstElementChild && units?.parentNode) units.parentNode.insertBefore(fh.firstElementChild, units);
+      else if (fh.firstElementChild) svg.appendChild(fh.firstElementChild);
+    }
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
     svg.querySelector('g.ai-suggestion-overlay')?.remove();
@@ -2283,7 +2925,15 @@ export class BoardUI {
         else svg.appendChild(vh.firstElementChild);
       }
     }
-    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
+    // 03.03: ScoringController._spawn_coherency_markers while the removal choice is open (above the tokens)
+    const coh = coherencyMarkers(this.state, this.session.seat || 0, (this.session.openDecisions?.() ?? []).find((d) => d.kind === 'coherency_removal') ?? null);
+    const cohKey = coh.filter((k) => k.primary).map((k) => `${k.unitId}/${k.modelId}`).join(',');
+    if (cohKey !== this.#coherencyKey) {
+      this.#coherencyKey = cohKey;
+      // ...and pans to the worst offender(s): a flashing ring is no help off-screen
+      if (cohKey !== '') queueMicrotask(() => this.reveal([...new Set(coh.filter((k) => k.primary).map((k) => k.unitId))]));
+    }
+    holder.innerHTML = (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
     while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
@@ -2627,6 +3277,7 @@ export class BoardUI {
         const key = `${src.getAttribute('data-unit') ?? ''}/${m.getAttribute('data-model') ?? ''}`;
         if (only && !only.has(key)) continue;
         const c = m.cloneNode(true) as SVGGElement;
+        c.querySelector('g.marks')?.remove(); // the token's markers (wounds, badges) are not the ghost's
         c.removeAttribute('data-model');
         c.setAttribute('class', 'ghost-model');
         // a partial group drop: each ghost shows its own fate (green placed / red stays behind)
@@ -2896,7 +3547,10 @@ export class BoardUI {
     this.#buttons = [];
     const out: string[] = [];
     if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
-    out.push(`<div class="where" id="where">R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
+    // Main._show_game_over_dialog (GameOverDialog): the winner, the reason, the final score
+    const over = gameOverView(st, s.seat || 0, s.gameOver?.() ?? null);
+    if (over) out.push(gameOverHtml(over));
+    out.push(`<div class="where" id="where"${over ? ' data-game-over="true"' : ''}>${over ? `Game over · R${esc(String(Math.min(Number(st.meta?.battle_round ?? 0), 5)))}` : `R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}`} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
@@ -2980,7 +3634,7 @@ export class BoardUI {
     }
 
     // decisions a networked room waits on from this seat (session.openDecisions): answered with session.decide
-    const room = prompts && s.openDecisions ? s.openDecisions() : [];
+    const room = prompts && s.openDecisions && !over ? s.openDecisions() : []; // game over: nothing left to answer
     for (const d of room) {
       const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
       const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));
@@ -3066,7 +3720,7 @@ export class BoardUI {
         out.push(`<div id="split-unit" data-unit="${esc(splitOffer)}"><b>Split Unit?</b><div>${esc(this.#name(splitOffer))} can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).<br>Split before deployment?</div><button data-ui="split-unit" id="split-yes">Split</button> <button data-ui="split-decline" id="split-no">Deploy as 10</button></div>`);
       } else if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
         const extras = deploymentExtras(s, st, this.selected);
-        out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
+        out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? this.#deployingHtml() : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
       }
       // MOVEMENT: the unit's move (MovementController._update_movement_display): mode, cap, advance roll, pivot, inches left per model
       if (av.phase === F.Phase.MOVEMENT && Number(st.units?.[this.selected]?.status) !== IN_RESERVES) {

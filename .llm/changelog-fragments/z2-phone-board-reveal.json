@@ -1,0 +1,6 @@
+{
+  "summary": "Phone: units under a prompt panel can be reached again",
+  "changes": [
+    "On a phone, when a prompt panel covers the lower part of the board, the board now shifts up so the unit you need to tap or move is shown above the panel; you can also drag on empty board space to pan it"
+  ]
+}

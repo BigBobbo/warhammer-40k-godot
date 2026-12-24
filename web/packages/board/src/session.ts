@@ -71,6 +71,16 @@ export interface HistoryEntry {
   recorded: Dict;
   /** computeStateHash after it. */
   hash: number;
+  /** The seat that sent it (a room's result `by`; NetBoardSession), when known. */
+  by?: number;
+  /** Its phase_signal events (UI signals such as ShootingPhase.ai_shooting_visual), when it raised any. */
+  signals?: Dict[];
+}
+
+/** The phase_signal events of one dispatch (kept on its history entry: lastEvents only holds the last dispatch's). */
+export function phaseSignals(events: readonly unknown[] | undefined): Dict[] | undefined {
+  const out = ((events ?? []) as Dict[]).filter((e) => e && e.type === 'phase_signal');
+  return out.length > 0 ? out : undefined;
 }
 
 export interface Verdict {
@@ -139,6 +149,8 @@ export interface BoardSession {
   readonly lastResults?: ReadonlyArray<{ action: Dict; result: Dict }>;
   /** Decisions a room asks THIS seat for (networked); answered with decide(). */
   openDecisions?(): ReadonlyArray<RoomDecision>;
+  /** A networked room ended the game outside the engine (Godot _broadcast_game_over: a turn timeout, a concede); null while it goes on. */
+  gameOver?(): { winner: number; reason: string } | null;
   decide?(id: string, action: Dict): void;
 }
 
@@ -202,7 +214,10 @@ export class LiveSession implements BoardSession {
     if (r.success) this.lastResults.push({ action, result: (r.result ?? {}) as Dict });
     if (this.#collect) this.lastEvents.push(...(r.events as unknown as Dict[]));
     else this.lastEvents = [...(r.events as unknown as Dict[])];
-    if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash });
+    if (r.success) {
+      const signals = phaseSignals(r.events as unknown as Dict[]);
+      this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash, ...(signals ? { signals } : {}) });
+    }
     return r;
   }
 

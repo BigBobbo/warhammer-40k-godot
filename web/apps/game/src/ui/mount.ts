@@ -149,7 +149,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     // hot-seat / online the defender's seat never had the attacker's CONFIRM_TARGETS result, so the prompt never showed
     // and the shot waited on that seat for good (Z1, 2026-12-23)
     const reactive = (e: Dict): DecisionRequest | null => (e.kind === 'reactive_stratagem' ? requestFromResult(s.state, { type: 'CONFIRM_TARGETS' } as never, { ...((e.data ?? {}) as Dict), reactive_stratagem_opportunity: true }, s.ctx) : null);
-    let req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ev ? reactive(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined) : null);
+    let req = (ev ? requestFromEvent(s.ctx, s.state, ev, available as never) : null) ?? (ev ? rerollRequest(ev) : null) ?? (ev ? reactive(ev) : null) ?? (ui.lastAction ? requestFromResult(s.state, ui.lastAction as never, ui.lastResult ?? undefined, s.ctx) : null);
     // Two seats' prompts open at once (P2's Beacon pick while P1's War Cry window waits): requestFromEvent has no
     // dialog for every kind (secondary_interaction) and falls back to the FIRST pending request — the other seat's
     // window, shown here as "Waiting for Player 1" while the room waits on this seat. This seat's own prompt wins.
@@ -160,7 +160,9 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (ev && (req === null || req.player !== seat)) req = roomRequest(ev) ?? req;
     // the board renders its own AttackAssignmentDialog (Godot's dialog): the HUD's form would sit over it (phone)
     if (req && BOARD_DIALOGS.includes(req.dialog)) req = null;
-    hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
+    // a board-placement option (DisembarkDialog's set-up, 'board' variant) is valid once the board drafts positions: its
+    // base action (CONFIRM_DISEMBARK with no positions yet) is not, so it is let through on its board spec
+    hud.prompt(req && req.options.some((o) => (o as { board?: unknown }).board !== undefined || s.validate(o.action as Dict).valid) ? req : null);
   };
   const roomRequest = (e: Dict): DecisionRequest | null => {
     const d = { kind: String(e.kind ?? ''), player: Number(e.player ?? 0), data: (e.data ?? {}) as Dict };

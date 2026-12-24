@@ -18,7 +18,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
 import { gameLogLines } from './flows.ts';
 import type { GameLogLine } from './flows.ts';
-import { engineVerdict } from './session.ts';
+import { engineVerdict, phaseSignals } from './session.ts';
 import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, TrialState, Verdict } from './session.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -30,6 +30,8 @@ export interface NetClientLike {
   readonly decisions: ReadonlyMap<string, RoomDecision>;
   submit(action: Dict, ref?: string): void;
   decide(id: string, action: Dict, ref?: string): void;
+  /** NetClient.gameOver: set by the room's `game_over` (or a snapshot's) */
+  readonly gameOver?: { winner: number; reason: string } | null;
 }
 
 /** The server messages the session reacts to (@w40k/net protocol, structurally). */
@@ -104,7 +106,8 @@ export class NetBoardSession implements BoardSession {
     this.#ctx = null; // the state may have changed in place
     if (msg.t === 'result') {
       const r = msg as Extract<NetMessage, { t: 'result' }>;
-      this.history.push({ action: r.action, recorded: r.action, hash: this.hash });
+      const signals = phaseSignals(r.events);
+      this.history.push({ action: r.action, recorded: r.action, hash: this.hash, by: r.by, ...(signals ? { signals } : {}) });
       this.lastEvents = (r.events ?? []) as Dict[];
       this.gameLog.push(...gameLogLines(this.lastEvents));
       // GameEventLog._max_entries on web (800)
@@ -157,6 +160,10 @@ export class NetBoardSession implements BoardSession {
   }
 
   undo(): void {}
+
+  gameOver(): { winner: number; reason: string } | null {
+    return this.client.gameOver ?? null;
+  }
 
   openDecisions(): RoomDecision[] {
     return [...this.client.decisions.values()].filter((d) => d.player === this.player);
