@@ -1,7 +1,7 @@
 // The scenario harness's Z1 bindings (slice 5 + the AIPlayer seats): GDScript `x is <Node class>` and Vector2
 // arithmetic, the "close the popup Windows" loop and SceneRefs.main() as Main, the phase queries the engine ports
 // (phase.get(name), CommandPhase._identify_units_needing_tests, ...), the classifier's `VAR = load(..).m(..)` result
-// binding, and AIPlayer.configure with an AI seat (a needs_ai run; a later UI-only wait_for_script is a cut).
+// binding, and AIPlayer.configure with an AI seat (a needs_ai run; its Game Log wait is bound, see game-event-log.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -68,12 +68,14 @@ test('classifier: `var m = load(codex).attack_mods(..)` binds the result, so m.g
   assert.equal(classifyStep(s).cls, 'engine');
 });
 
-test('AIPlayer.configure with an AI seat: a needs_ai conversion, cut at the UI-only wait for the AI', () => {
+test('AIPlayer.configure with an AI seat: a needs_ai conversion; its wait on the Game Log is bound, not a cut', () => {
   const sc = scenario('ork11e_ai_selected_to_shoot');
   const c = convertScenario(sc, 'ork11e_ai_selected_to_shoot.json', { phase: 8, aiSeats: [] });
   assert.equal(c.status, 'needs_ai');
-  assert.equal(c.cut?.act, 'wait_for_script');
-  assert.match(c.cut!.why, /the AI's time/);
+  // The wait used to cut the scenario (a UI-only wait for the AI); the harness's Game Log (game-event-log.ts) now
+  // answers its "at least 1" checks, polling while the AI seats act.
+  assert.ok(!c.cut, JSON.stringify(c.cut));
+  assert.ok(c.steps.some((s) => s.act === 'event_log_count' && s.wait === true));
   // Without the AI driver the configure step is unsupported (not silently a human seat).
   const r = new ScenarioRun({ ...sc, steps: [] }, null);
   const conf = sc.steps.find((s) => /AIPlayer\.configure\(\{1: "AI"/.test(String(s.script ?? '')))!;
