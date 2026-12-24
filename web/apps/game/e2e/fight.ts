@@ -273,7 +273,7 @@ function specs(): Spec[] {
     C('martial-mastery', 'Martial Mastery (+ variant: sustained)', 'martial_mastery_sustained', tFlag(/martial|sustained/), { needsChoice: true }),
     C('counter-offensive-custodes', 'COUNTER-OFFENSIVE (Custodes)', 'counter_offensive'),
     // ── Deadly Demise: the Battlewagon (DEADLY DEMISE D6) at 1 wound in engagement, the Custodes fight it ──
-    { id: 'deadly-demise', row: 'Deadly Demise (a destroyed Battlewagon rolls)', fam: 'orks', golden: 'mow_em_down', prep: { wounds: { U_BATTLEWAGON_A: 1 } }, setupNote: "mow_em_down's prep + the Battlewagon at 1 wound", flow: 'deadly_demise' },
+    { id: 'deadly-demise', row: 'Deadly Demise (a destroyed Battlewagon rolls)', fam: 'orks', golden: 'mow_em_down', prep: { wounds: { U_BATTLEWAGON_A: 1 } }, setupNote: "mow_em_down's prep + the Battlewagon at 1 wound", flow: 'deadly_demise' , fixed: ['Y6-17'] },
     // ── Sweeping Advance / Acrobatic Escape: the end-of-fight escape moves (the board e2e's cus11e_c7_fight set-up) ──
     { id: 'sweeping-advance', row: 'SWEEPING ADVANCE / ACROBATIC ESCAPE prompt', fam: 'custodes', fixture: 'cus11e_c7_fight', seed: 1, prep: {}, setupNote: 'Godot save cus11e_c7_fight (no golden case): the fight played to its end', flow: 'sweeping' },
   ];
@@ -1337,6 +1337,12 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
     await page.waitForTimeout(250);
   }
   // the rows a case still owes
+  if (dd && !seen.dd) {
+    // the Battlewagon (1 wound left) survived the Custodes' attacks this time: the case's check is not reached (dice)
+    const st = await roomState(page);
+    const alive = ((st.units?.U_BATTLEWAGON_A?.models ?? []) as Obj[]).filter((m) => m.alive !== false).length;
+    row('Deadly Demise: the destroyed Battlewagon rolls; the roll is shown', 'BLOCKED', `not reached: the Battlewagon was not destroyed this run (${alive} model(s) alive at the end; the dice decide it)`, 'Y6 (case setup)');
+  }
   if (spec.use && !p.used) {
     const s = await snap(page);
     await shot('never-offered');

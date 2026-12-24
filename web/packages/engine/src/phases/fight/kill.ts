@@ -32,6 +32,8 @@ import { flagsOf, get, gdInt, isDict, isEmpty, metaName, modelsOf } from './runt
 import { groupIds } from './helpers.ts';
 import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { godotDefect } from '../../engine/defects.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 /** OrkCodexFight.FLAG_FOD_* / FOD_PASS, OrkDetachments11e.ARD_AS_NAILS_* (Z1's constants). */
 export { FLAG_FOD_MODE, FLAG_FOD_SOURCE, FLAG_FOD_PENDING, FOD_PASS, ARD_AS_NAILS_PASS, ARD_AS_NAILS_MODE } from '../../codex/orks/phases/fight.ts';
@@ -138,7 +140,16 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
   const v = getDeadlyDemiseValue(rt.state, unitId);
   if (v === '') return;
   const name = metaName(rt.unit(unitId), unitId);
-  rt.log(() => `Deadly Demise ${v} triggered for ${name}!`);
+  // GODOT DEFECT Y6-17: Godot writes the Deadly Demise lines (the roll included) only to the debug log
+  // (BasePhase.log_phase_message -> DebugLogger), so its player never sees the roll. Fixed profile: they also go to the
+  // Game Log (GameEventLog.add_player_entry, core gameLog), credited to the destroyed unit's owner.
+  const shown = !godotDefect(rt.ctx, 'Y6-17'); // GODOT DEFECT Y6-17 fixed: the roll in the Game Log
+  const owner = gdInt(get(rt.unit(unitId), 'owner', 0));
+  const say = (text: string): void => {
+    rt.log(() => text);
+    if (shown) gameLog(rt.ctx, owner, text);
+  };
+  say(`Deadly Demise ${v} triggered for ${name}!`);
   const careen: Change[] = [];
   const dd = resolveDeadlyDemise(rt.env, unitId, v, rt.state, rt.makeRng(), careen);
   if (dd.triggered) {
@@ -146,10 +157,10 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
     fodIntercept(rt, diffs);
     if (diffs.length > 0) {
       rt.apply(diffs);
-      rt.log(() => `Deadly Demise ${v}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
+      say(`Deadly Demise ${v}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
       checkKillDiffs(rt, diffs);
     }
   } else {
-    rt.log(() => `Deadly Demise ${v}: roll of ${dd.trigger_roll} — did not trigger (needed 6)`);
+    say(`Deadly Demise ${v}: roll of ${dd.trigger_roll} — did not trigger (needed 6)`);
   }
 }
