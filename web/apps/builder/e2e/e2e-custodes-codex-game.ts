@@ -762,7 +762,7 @@ async function gameHalf(): Promise<void> {
         const step = await clickFirstAction(page, ['CHARGE_ROLL', 'COMPLETE_UNIT_CHARGE']);
         if (step) { note(`R${s.round} P${s.active} ${step}`); await page.waitForTimeout(250); continue; }
         const snap = page.locator('#board-host #snap-to-contact').first();
-        if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); continue; }
+        if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); const conf = page.locator('#board-host #confirm-charge:not([disabled])').first(); if (await conf.count()) { await conf.click().catch(() => undefined); note(`R${s.round} P${s.active} Confirm Charge Moves`); await page.waitForTimeout(400); } continue; }
         const cands: string[] = await page.evaluate(() => [...new Set((window as any).__game.play.mounted.ui.available().actions.filter((a: any) => a.type === 'DECLARE_CHARGE').map((a: any) => String(a.actor_unit_id ?? a.unit_id ?? '')))].filter(Boolean) as string[]);
         const cu = cands.find((u) => !chargeTried.has(`${s.round}:${u}`));
         if (cu) {
