@@ -1,0 +1,48 @@
+{
+  "bundle": "g20_ovc_purge_the_foe_vs_reconnaissance_3_4020.json.gz",
+  "point": "R2 · P1 · MOVEMENT",
+  "where": "Start: R2 · P1 · MOVEMENT",
+  "factions": "Calc live table · Orks vs CustodesCalc live table · Iron Hands vs Space WolvesRecorded game: g20_ovc_purge_the_foe_vs_reconnaissance_3_4020.json.gzR1 · P1 · DEPLOYMENT (action 0)R1 · P1 · FIRST_TURN_R",
+  "options": [
+    "Let the AI playbaseline\n  ▶ Play this branch\n  \n  no actions",
+    "End movement now (nobody moves)Make baseline\n  ▶ Play this b",
+    "Push one unit 4\" toward the enemyMake baseline\n  ▶ Play this"
+  ],
+  "n": 20,
+  "workers": 4,
+  "seed": 4020,
+  "horizon": 3,
+  "horizonLabel": "Round 3",
+  "pageDefaultHorizon": "full",
+  "seconds": [
+    42.595,
+    34.043
+  ],
+  "rows": [
+    {
+      "id": "ai",
+      "valid": "20",
+      "win": "0.8500",
+      "margin": "6.6500"
+    },
+    {
+      "id": "opt1",
+      "valid": "20",
+      "win": "0.8500",
+      "margin": "8.4000"
+    },
+    {
+      "id": "opt2",
+      "valid": "20",
+      "win": "0.5500",
+      "margin": "2.7000"
+    }
+  ],
+  "table": [
+    "Let the AI play | 85%64–95 | +6.7+3.4…+9.9 | 1,218 | 138 | baseline | ",
+    "End movement now (nobody moves) | 85%64–95≈ | +8.4+5.7…+11.1≈ | 1,302▲84 | 56▼82 | within the dice+1.8 VP-2.6…+6.1 | ",
+    "Push one unit 4\" toward the enemy | 55%34–74▼23% | +2.7+0.0…+5.4▼4.0 | 1,259≈ | 146≈ | worse-4.0 VP-7.4…-0.5 | "
+  ],
+  "stops": [],
+  "reproducible": true
+}

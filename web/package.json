@@ -45,6 +45,7 @@
     "test:e2e:calc:fast": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-parallel.mjs",
     "test:e2e:calc:deploylib": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-deploylib.mjs",
     "test:e2e:calc:practice": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-practice.mjs",
+    "test:e2e:calc:whatif": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-whatif.mjs",
     "test:e2e:calc:rotate": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-rotate.mjs",
     "test:e2e:calc:notes": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-notes.mjs",
     "test:e2e:calc:unitnotes": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-unitnotes.mjs",

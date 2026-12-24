@@ -19,6 +19,7 @@ import { DATA, makeCtx, readFixture, statesAt } from './support/stratagem-golden
 import type { Obj } from './support/stratagem-goldens.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
 import { strategicReservesFollowupDiffs } from '../src/codex/orks/phases/fight.ts';
+import { liveStratagemRules } from '../src/stratagems/live-rules.ts';
 
 const DIRS = ['replay/', 'replay-extra/', 'replay-coverage/'].map((d) => new URL(`./fixtures/${d}`, import.meta.url));
 const FILES: URL[] = [];
@@ -54,14 +55,23 @@ for (const url of FILES) {
       const named = new Set<string>([
         ...['attacker_unit_id', 'enemy_unit_id'].map((k) => String(d.ctx?.[k] ?? '')).filter((x) => x !== ''),
         ...['destroyed_unit_ids', 'hit_unit_ids', 'wounded_unit_ids', 'targeted_unit_ids', 'models_destroyed_unit_ids'].flatMap((k) => ((d.ctx?.[k] ?? []) as unknown[]).map(String)),
+        // the unit_destroyed window names the destroyed unit as unit_id (g144 #107 FLYIN' HEADBUTT: the Dakkajet the
+        // SHOOT destroyed; Godot opens the window after the kill)
+        ...(String(d.window_id) === 'unit_destroyed' && d.ctx?.unit_id ? [String(d.ctx.unit_id)] : []),
       ]);
       const casualties = ((b.actions[Number(d.next_action_index)].action._replay_diffs ?? []) as Obj[]).filter((x) => {
         const m = /^units\.([^.]+)\./.exec(String(x.path));
-        return m !== null && named.has(m[1]) && !/\.flags\.ork11e_/.test(String(x.path));
+        if (m === null || !named.has(m[1]) || /\.flags\.ork11e_/.test(String(x.path))) return false;
+        // the decision target's model positions in that action are its own follow-up move (GOADED INTO ACTION's surge,
+        // g207 #59: Godot opens enemy_has_shot after the attack, before the surge it then makes), not the attack's
+        return !(m[1] === String(d.decision.target_unit_id) && /^units\.[^.]+\.models\.\d+\.position$/.test(String(x.path)));
       });
       const atWindow = (s: Obj): Obj => { if (casualties.length > 0) applyChanges(s, structuredClone(casualties) as never); return s; };
       atWindow(state);
       const ctx = makeCtx({ codex: registerCodexModules(), data: { ...DATA, loadout }, seeds: new SeedSource({ testModeSeed: Number(b.seed?.rules_engine_test_mode_seed ?? 0), counter: Number(d.rng_test_counter ?? 0) }) });
+      // the ported RulesEngine queries, as the engine's own context wires them (replay/context.ts): a window that also
+      // offers FIRE OVERWATCH asks snap_shooting_targets_11e (g136)
+      ctx.stratagemRules = liveStratagemRules(ctx);
       const reg = registry(ctx, state).stratagems;
       const sid = String(d.decision.stratagem_id);
       if (!Object.hasOwn(reg, sid) || !ORK_CODEX_DISPATCHER.handles(reg[sid])) continue;
@@ -75,7 +85,11 @@ for (const url of FILES) {
       assert.ok(v.can_use, `${label}: can_use (${v.reason})`);
       // Effect diffs + CP payment are in the recorded action's diffs.
       const recorded = (b.actions[Number(d.next_action_index)].action._replay_diffs ?? []) as Obj[];
-      const has = (x: Obj): boolean => recorded.some((r) => JSON.stringify(r) === JSON.stringify(x));
+      // key order is not state (Godot's recorded dicts come key-sorted, the engine's literals in insertion order; the
+      // state hash ignores it): g144 #107's ork11e_flyin_headbutt record
+      const canon = (v: unknown): unknown => (Array.isArray(v) ? v.map(canon) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v as Obj).sort().map((k) => [k, canon((v as Obj)[k])])) : v);
+      const recordedCanon = new Set(recorded.map((r) => JSON.stringify(canon(r))));
+      const has = (x: Obj): boolean => recordedCanon.has(JSON.stringify(canon(x)));
       const eff = applyStratagemEffects(ctx, state, sid, d.decision.target_unit_id, reg[sid], context);
       // A follow-up stratagem (Godot apply -> {diffs: [], followup}) writes through the phase that opened the window,
       // inside the same recorded action: INSTINCTIVE HUNTERS' strategic_reserves follow-up
@@ -86,14 +100,23 @@ for (const url of FILES) {
       // mover's choice, recorded in the same action; every recorded position of that unit's models must be within the
       // follow-up's distance (the D6 the engine rolls with Godot's seed counter) of where the model stood.
       let movedModels = 0;
-      if (String(fu.type ?? '') === 'reactive_normal_move') {
+      // GOADED INTO ACTION (Godot apply -> {diffs: [], followup: surge_move, dice: D6}): the phase rolls the D6 (a
+      // re-roll if riled up) and makes the surge in the same action; every recorded position of the target's models
+      // is within the D6's maximum (6") of where the model stood at the window.
+      const surge = String(fu.type ?? '') === 'surge_move';
+      if (surge) {
+        assert.equal(String(fu.unit_id), String(d.decision.target_unit_id), `${label}: surge follow-up for the target`);
+        assert.equal(String(fu.dice), 'D6', `${label}: a D6 surge`);
+      }
+      if (String(fu.type ?? '') === 'reactive_normal_move' || surge) {
         const mu = String(fu.unit_id);
+        const max = surge ? 6 : Number(fu.max_inches);
         for (const r of recorded) {
           const m = /^units\.([^.]+)\.models\.(\d+)\.position$/.exec(String(r.path));
           if (!m || m[1] !== mu || r.value == null) continue;
           const from = state.units[mu].models[Number(m[2])].position;
           const dist = Math.hypot(Number(r.value.x) - Number(from.x), Number(r.value.y) - Number(from.y)) / 40;
-          assert.ok(dist <= Number(fu.max_inches) + 0.05, `${label}: ${mu} model ${m[2]} moved ${dist.toFixed(2)}" > the follow-up's ${fu.max_inches}"`);
+          assert.ok(dist <= max + 0.05, `${label}: ${mu} model ${m[2]} moved ${dist.toFixed(2)}" > the follow-up's ${max}"`);
           movedModels++;
         }
       }
@@ -131,8 +154,12 @@ for (const url of FILES) {
         const tx = new Tx(after);
         const u = useStratagem(ctx, after, tx, Number(d.player), sid, d.decision.target_unit_id, context) as unknown as Obj;
         assert.ok(u.success, `${label}: use (${u.error})`);
-        const flagKeys = eff.diffs.map((x) => String((x as Obj).path).split('.').pop()!).filter((k) => k.startsWith('ork11e_'));
-        const tgt = eff.diffs.map((x) => String((x as Obj).path).split('.')[1]);
+        // the effect flags (units.<id>.flags.<key>: ork11e_* and the generic ones beside them, e.g. ARMED TO DA TEEF's
+        // effect_reroll_hits, g128 #25), paired with their unit; the other effect diffs (FLYIN' HEADBUTT's mortal wounds
+        // on the enemy, g144 #107) are checked above
+        const flagged = (eff.diffs as Obj[]).map((x) => /^units\.([^.]+)\.flags\.([^.]+)$/.exec(String(x.path))).filter((m): m is RegExpExecArray => m !== null);
+        const flagKeys = flagged.map((m) => m[2]!);
+        const tgt = flagged.map((m) => m[1]!);
         for (const [i, uid] of tgt.entries()) assert.ok(Object.hasOwn(after.units[uid].flags ?? {}, flagKeys[i] ?? ''), `${label}: ${flagKeys[i]} set on ${uid}`);
         onPhaseEnd(ctx, after, new Tx(after), 8);
         const at = chargeAt(d);

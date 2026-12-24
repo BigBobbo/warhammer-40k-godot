@@ -177,6 +177,9 @@ export function tryMoveWithCollisionCheck(
     unitName, intraUnitObstacles.length, deployedModels.length, moveCapPx]));
   let mtLogged = false;
 
+  // The deployed models' per-obstacle inputs, once per call (deployedModels is not changed here).
+  const deployedPre = preObstacles(deployedModels);
+
   const removeIntra = (modelId: string): void => {
     for (let i = intraUnitObstacles.length - 1; i >= 0; i--) {
       if (intraUnitObstacles[i].id === modelId) {
@@ -219,7 +222,7 @@ export function tryMoveWithCollisionCheck(
 
     if (isPositionNearEnemy(c, dest, enemies, unit)) needsResolve = true;
 
-    if (!needsResolve && positionCollidesWithDeployedP(c, dest, baseMm, allObstacles, 1.0, baseType, baseDimensions, radiusFactor)) {
+    if (!needsResolve && positionCollidesPre(c, dest, baseMm, deployedPre, [...placedModels, ...intraUnitObstacles], 1.0, baseType, baseDimensions, radiusFactor)) {
       needsResolve = true;
       c.debug(gdFormat('INTRA_OBSTACLE_DEBUG %s.%s dest (%.0f,%.0f) collides (intra=%d, placed=%d, deployed=%d)', [
         unitName, modelId, dest.x, dest.y, intraUnitObstacles.length, placedModels.length, deployedModels.length]));
@@ -233,7 +236,7 @@ export function tryMoveWithCollisionCheck(
       if (pathCrossesMonsterVehicle(c, modelPos, dest, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
     }
 
-    if (!needsResolve && destReallyOverlaps(c, dest, baseMm, baseType, baseDimensions, allObstacles, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
+    if (!needsResolve && destReallyOverlapsPre(c, dest, baseMm, baseType, baseDimensions, deployedPre, [...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
 
     if (!needsResolve && placedModels.length > 0) {
       let cohOk = false;
@@ -294,15 +297,14 @@ export function tryMoveWithCollisionCheck(
             if (dist(origPos, candidate) > moveCapPx) continue;
           }
 
-          const allObstacles = [...deployedModels, ...placedModels, ...intraUnitObstacles];
-          if (positionCollidesWithDeployedP(c, candidate, baseMm, allObstacles, 1.0, baseType, baseDimensions, radiusFactor)) continue;
+          if (positionCollidesPre(c, candidate, baseMm, deployedPre, [...placedModels, ...intraUnitObstacles], 1.0, baseType, baseDimensions, radiusFactor)) continue;
           if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
           if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
           if (isPositionNearEnemy(c, candidate, enemies, unit)) continue;
           if (mvModels.length > 0 && origPos !== null) {
             if (pathCrossesMonsterVehicle(c, origPos, candidate, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) continue;
           }
-          if (destReallyOverlaps(c, candidate, baseMm, baseType, baseDimensions, [...deployedModels, ...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) continue;
+          if (destReallyOverlapsPre(c, candidate, baseMm, baseType, baseDimensions, deployedPre, [...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) continue;
           if (origPos !== null && moveCapPx > 0.0 && moveTerrainFixOn(c, unit)) {
             if (dist(origPos, candidate) + estimateMoveTerrainPenalty(c, origPos, candidate, unitKw, unit) * PIXELS_PER_INCH > moveCapPx) continue;
           }
@@ -351,7 +353,7 @@ export function tryMoveWithCollisionCheck(
 }
 
 /** _position_collides_with_deployed with its _prof_pcd_* counters (util.ts has the predicate). */
-function positionCollidesWithDeployedP(c: AiContext, pos: V, baseMm: number, obstacles: readonly MoveObstacle[], minGapPx: number,
+export function positionCollidesWithDeployedP(c: AiContext, pos: V, baseMm: number, obstacles: readonly MoveObstacle[], minGapPx: number,
   baseType: string, baseDimensions: Dict, radiusFactor = 1.0): boolean {
   prof(c, 'pcd_calls');
   return positionCollidesWithDeployed(pos, baseMm, obstacles, minGapPx, baseType, baseDimensions, radiusFactor);
@@ -728,6 +730,73 @@ export function destReallyOverlaps(c: AiContext, dest: V, baseMm: number, baseTy
     if (modelsOverlap(c, mover, ob as unknown as Dict)) return true;
   }
   return false;
+}
+
+/**
+ * Perf (not in Godot): the per-obstacle inputs destReallyOverlaps and positionCollidesWithDeployed
+ * read, computed once for a list that a caller queries many times and does not change meanwhile
+ * (tryMoveWithCollisionCheck's deployed models: every destination of every model is tested
+ * against them). Each entry is the same expression on the same obstacle the plain loops evaluate
+ * (obPos; modelBoundingRadiusPx of get(...) with the same defaults; modelMovementRadiusPx of the
+ * `??` fields), so the loops below take the same branches in the same order: same answers and the
+ * same persist.prof counts (dro_iters per obstacle visited, dro_shape per bound pass).
+ */
+export interface PreObstacles {
+  obs: readonly MoveObstacle[];
+  pos: (V | null)[];
+  bound: Float64Array;
+  moveR: Float64Array;
+}
+
+export function preObstacles(obs: readonly MoveObstacle[]): PreObstacles {
+  const pos: (V | null)[] = [];
+  const bound = new Float64Array(obs.length);
+  const moveR = new Float64Array(obs.length);
+  for (let i = 0; i < obs.length; i++) {
+    const ob = obs[i];
+    pos.push(obPos(ob));
+    bound[i] = modelBoundingRadiusPx(gdFloat(get(ob, 'base_mm', 32)), get(ob, 'base_type', 'circular'), get(ob, 'base_dimensions', {}));
+    moveR[i] = modelMovementRadiusPx(gdFloat(ob.base_mm ?? 32), ob.base_type ?? 'circular', ob.base_dimensions ?? {});
+  }
+  return { obs, pos, bound, moveR };
+}
+
+/** = destReallyOverlaps(c, dest, ..., [...pre.obs, ...rest], rotation), the pre.obs part from the precomputed inputs. */
+export function destReallyOverlapsPre(c: AiContext, dest: V, baseMm: number, baseType: string, baseDimensions: Dict,
+  pre: PreObstacles, rest: readonly MoveObstacle[], rotation = 0.0): boolean {
+  const myBound = modelBoundingRadiusPx(gdInt(baseMm), baseType, baseDimensions);
+  const mover: Dict = { position: dest, base_mm: gdInt(baseMm), base_type: baseType, base_dimensions: baseDimensions, rotation };
+  prof(c, 'dro_calls');
+  for (let i = 0; i < pre.obs.length; i++) {
+    prof(c, 'dro_iters');
+    const op = pre.pos[i];
+    if (op === null) continue;
+    if (dist(dest, op) > myBound + pre.bound[i]) continue;
+    prof(c, 'dro_shape');
+    if (modelsOverlap(c, mover, pre.obs[i] as unknown as Dict)) return true;
+  }
+  for (const ob of rest) {
+    prof(c, 'dro_iters');
+    const op = obPos(ob);
+    if (op === null) continue;
+    const obBound = modelBoundingRadiusPx(gdFloat(get(ob, 'base_mm', 32)), get(ob, 'base_type', 'circular'), get(ob, 'base_dimensions', {}));
+    if (dist(dest, op) > myBound + obBound) continue;
+    prof(c, 'dro_shape');
+    if (modelsOverlap(c, mover, ob as unknown as Dict)) return true;
+  }
+  return false;
+}
+
+/** = positionCollidesWithDeployedP(c, pos, ..., [...pre.obs, ...rest], ...), the pre.obs part from the precomputed radii. */
+export function positionCollidesPre(c: AiContext, pos: V, baseMm: number, pre: PreObstacles, rest: readonly MoveObstacle[], minGapPx: number,
+  baseType: string, baseDimensions: Dict, radiusFactor = 1.0): boolean {
+  prof(c, 'pcd_calls');
+  const mine = modelMovementRadiusPx(baseMm, baseType, baseDimensions) * radiusFactor;
+  for (let i = 0; i < pre.obs.length; i++) {
+    const other = pre.moveR[i] * radiusFactor;
+    if (dist(pos, pre.obs[i].position) < mine + other + minGapPx) return true;
+  }
+  return positionCollidesWithDeployed(pos, baseMm, rest, minGapPx, baseType, baseDimensions, radiusFactor);
 }
 
 /** _formation_really_overlaps (:16191): any proposed position really overlapping a deployed model or an earlier one. */

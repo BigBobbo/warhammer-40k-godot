@@ -63,6 +63,8 @@ export async function loadStartFile(
       return { ok: false, error: `Could not read the calc table: ${e instanceof Error ? e.message : String(e)}` };
     }
   }
-  const r = await loadRootFile(raw, gunzip);
+  // A Godot save naming a terrain layout gets the layout's features (Godot reloads it on load).
+  const layouts = o.calcDeps ? (await o.calcDeps()).layouts : undefined;
+  const r = await loadRootFile(raw, gunzip, { layouts });
   return r.ok ? { ok: true, kind: r.kind, state: r.state, note: r.note, startPhase: false } : r;
 }

@@ -130,8 +130,8 @@ Copied as-is into `web/packages/ai` (AI heuristics; the Godot decisions the orac
 - **AI1-4** `_score_grenade_target` sums `model["wounds"]` (the profile value) as "remaining wounds", not `current_wounds`, so wounded models never raise a grenade target's score. `src/eval/stratagems.ts`.
 - **AI1-5** `_get_player_cp_from_snapshot` / FIRE OVERWATCH gates read `players[p].cp` from the AI snapshot while `decide_window_stratagem` reads `StratagemManager.get_player_cp` (live); same value in every traced call, noted because they could diverge mid-action. Traced, not run apart.
 - **AI1-6** (test harness, not game logic) `AIBenchmarkRunner._exam_watch_loop` notices the end of the exam phase on a 0.25 s wall-clock poll, then waits 20 frames before grading, while the AI keeps playing at time scale 6: every exam is graded on a state past its phase (e.g. ch01 "no hopeless charge" FAILs on player 2's charge in the next turn), and how far past depends on timing. The TS exam harness reproduces Godot's grading point from the trace (`godot-exam-results.json` `godot_stop.graded_after_decides`) instead of stopping at the phase end. `web/packages/ai/test/support/exam-harness.ts`.
-- **AI1-7** GILDED CHAMPION (Auric Champions) is never used by Godot's AI. `_score_faction_stratagem_use` asks `_codex_for_strat(strat)` first, and a Custodes codex row gets `CustodesCodex11e.ai_score`, which returns 0.0 for `gilded-champion-auric-champions` (`CustodesCodexOther.gd` ai_score). The named `"GILDED CHAMPION"` heuristic below it (score 2.4 / 2.0 for a CHARACTER with a spent once-per-battle ability) is dead code. Copied: `evaluateProactiveFactionStratagems` / `scoreFactionStratagemUse` in `src/eval/stratagems.ts` take the codex scorer first too. Checked holding in every proactive call of `test/shooting-window-goldens.test.ts` (2,080, incl. kw2 states with spent abilities). Fix after Phase 4.
-- **AI1-8** HONOURED INTERRED (Might of the Moritoi) is never used by Godot's proactive AI. `CustodesCodexFight.ai_score` returns at most 1.5 (two Custodes units within 6" of the Dreadnought and 12" of an enemy), below the 2.0 use threshold of `evaluate_proactive_faction_stratagems` (3.0 when CP <= cost). Copied (same scorer through the engine's Custodes dispatcher). Fix after Phase 4.
+- **AI1-7** GILDED CHAMPION (Auric Champions) is never used by Godot's AI. `_score_faction_stratagem_use` asks `_codex_for_strat(strat)` first, and a Custodes codex row gets `CustodesCodex11e.ai_score`, which returns 0.0 for `gilded-champion-auric-champions` (`CustodesCodexOther.gd` ai_score). The named `"GILDED CHAMPION"` heuristic below it (score 2.4 / 2.0 for a CHARACTER with a spent once-per-battle ability) is dead code. Copied: `evaluateProactiveFactionStratagems` / `scoreFactionStratagemUse` in `src/eval/stratagems.ts` take the codex scorer first too. Checked holding in every proactive call of `test/shooting-window-goldens.test.ts` (2,080, incl. kw2 states with spent abilities). Fix after Phase 4. No state can make Godot's AI use it: the codex score is the constant 0.0 whatever the state. Pinned at the named heuristic's best case (every CHARACTER with a spent once-per-battle ability): case `gilded_champion_max` of `web/packages/ai/test/fixtures/godot-ai-stratagem-coverage-cases.json.gz` (codex score 0 on every unit, Godot holds, TS == Godot).
+- **AI1-8** HONOURED INTERRED (Might of the Moritoi) is never used by Godot's proactive AI. `CustodesCodexFight.ai_score` returns at most 1.5 (two Custodes units within 6" of the Dreadnought and 12" of an enemy), below the 2.0 use threshold of `evaluate_proactive_faction_stratagems` (3.0 when CP <= cost). Copied (same scorer through the engine's Custodes dispatcher). Fix after Phase 4. No state can make Godot's AI use it: the score is 1.5 or 0.0 (`return 1.5 if near >= 2 else 0.0`), the threshold 2.0 or 3.0, and nothing scales either. Pinned at the maximum: case `honoured_interred_max` (`cus11e_c5_active`, Custodian Guard A moved into the Contemptor's aura; 1.5 on eight units, Godot holds, TS == Godot on the decision and every unit's codex score).
 
 ## From Phase 4.1 AI charge + fight (session AI2; ids as in the TS source, web/packages/ai)
 - AI2-1 `evaluate_epic_challenge` (AIDecisionMaker.gd:26771) looks the engaging enemy's id up with `enemies[eid] == enemy`, but `enemy` is the `{enemy_id, enemy_unit}` entry `_get_engaging_enemy_units` returns, never a unit dict: no attached character is ever found and the AI never uses EPIC CHALLENGE (only the "no CP" thinking step can fire). `src/reactive/charge-fight.ts`.
@@ -373,6 +373,28 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
   possible until Godot has it back. Blocks the board's Burn Objective e2e (Z2): no recorded game
   can carry a BURN_OBJECTIVE. Coordinator decision: no Godot fix during Phase 4 (Godot frozen;
   copy defects now, fix after Phase 4).
+- **R1-6** An AI defender never gets the "enemy targets your unit" SHOOTING reactive window when
+  the attacker is also the AI. `ShootingPhase` AI atomic SHOOT (ShootingPhase.gd:3018-3019) opens
+  `awaiting_reactive_stratagem` only `if ... _is_player_human(defending_player)`; for an AI
+  defender it resolves the shot straight away (`_resolve_ai_shoot`), so
+  `AIDecisionMaker.evaluate_reactive_stratagem` (AIDecisionMaker.gd:26815, reached from 3680 only
+  while `awaiting_reactive_stratagem`) is never asked. Evidence: 114 committed / round-4 bundles,
+  4800 AI SHOOT actions, 0 USE_REACTIVE_STRATAGEM / DECLINE_REACTIVE_STRATAGEM, and 0
+  `enemy_targets_unit_shooting` entries in `ai_window_decisions`. Consequence: in AI-vs-AI games
+  Smokescreen / Go to Ground and the shooting-only codex reactives are never offered: HULKING
+  BRUTES (Bully Boyz), SPEEDIEST FREEKS (Kult of Speed), GROT SHIELDS (Runt Swarm)
+  (OrkCodexShootingReactive.gd:91-101), and the shooting half of VIGIL UNENDING / IN AURAMITE CLAD
+  (CustodesCodexShooting.gd:12; their fight half is offered). So no Godot recording can make
+  those three Orks stratagems fire until an AI defender gets the window (Godot frozen: fix after
+  Phase 4; the fix changes every AI-vs-AI recording that has a shooting attack, so the replay
+  corpus is re-recorded then).
+- **R1-7 (= AI4-SUPREME, Godot side)** The same Godot `_choose_warlord` gap (AI4-SUPREME: fixed in the TS
+  AI, still in Godot) blocks Godot recordings that start at FORMATIONS: round-5 rule-coverage games
+  g189-g191 (`cov5_*_preformations`, Custodes lists with Trajann Valoris) logged "Trajann Valoris has
+  Supreme Commander and must be your Warlord" on every CONFIRM_FORMATIONS until the 2000-action cap (exit
+  2, no bundle). Predeploy fixtures never hit it (the fixture builder declares formations). R1's round-5
+  lists leave the Supreme Commander out (`make_detachment_lists.py --round5`). Fix after Phase 4 with
+  AI4-SUPREME's rule in Godot.
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
@@ -408,3 +430,6 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 ## Z1, 2026-12-23 (Game Log combat lines)
 - **Z1-GEL-1** The verbose melee Game Log is written once per confirmed assignment, each time over ALL of the result's dice. `FightPhase._process_roll_dice_auto` (FightPhase.gd:1565-1584) and `_process_roll_dice_interactive` (:1490-1498) loop `for assignment in confirmed_attacks` and pass the whole `result.dice` every time, so an activation with N assignments writes the hit / wound / save lines and the Result N times.
   - Copied at `phases/fight/flow.ts processRollDiceAuto` and `phases/fight/staged.ts processRollDiceInteractive`.
+
+## From the what-if mid-game e2e (session SIM)
+- **SIM-1** UNLEASH THE LIONS (`CustodesCodexOther._unleash_apply`, CustodesCodexOther.gd:524: `src.duplicate(true)`) builds each one-model unit `<id>_L<n>` as a deep copy of the source, so every split unit keeps the whole unit's `meta.points` (a 5-model Allarus unit at 275 becomes 5 × 275 = 1375 pts on the board). Any sum of `meta.points` over the units (army totals, points destroyed / lost) then over-counts the split unit. The engine port copies this as-is (`codex/custodes/stratagems/other.ts` `unleashApply`). Workaround, metrics only: `@w40k/sim` `forceCount` (`sim/src/metrics.ts`, marked `GODOT DEFECT SIM-1`) counts the source and its split units (flag `cus11e_unleashed_from`) as one unit whose points are shared equally by its parts. Found on g20 (Orks vs Custodes) at R2: "They lose" read −563 pts before the workaround. Games and hashes are unaffected. Fix after Phase 4: give the split units `meta.points` = the source's points ÷ the alive models, in both engines.
