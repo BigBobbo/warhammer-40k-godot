@@ -264,6 +264,9 @@ const t0 = Date.now();
  * is a decision cut: neither pass nor fail, and not open work. Keyboard steps (simulate_key) are not the pad.
  */
 const PAD_GATE = /\b(simulate_joy_\w+|pad_cursor_glide|InputDeviceManager)\b/;
+/** Scenarios about Godot's camera itself: ork11e_ctrl_a_select_all_no_pan ("Ctrl+A does not pan the board", LIVE-13), camera_pan_unsticks_on_focus_change. */
+const CAMERA_SUBJECT: ReadonlySet<string> = new Set(['ork11e_ctrl_a_select_all_no_pan', 'camera_pan_unsticks_on_focus_change']);
+
 function decisionCut(r: Row): Row {
   // W: Godot's weapon_range_panel is unbound by default and W pans the camera; the web board has no camera
   // (the whole board is always in view) — coordinator, wave 8.
@@ -271,6 +274,9 @@ function decisionCut(r: Row): Row {
     const step = ((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ keycode?: string }> }).steps ?? [])[Number(r.cut.trim().split(' ')[0])];
     if (step?.keycode === 'W') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (W pans Godot\'s camera; the web board has none)', owner: '-' };
   }
+  // Scenarios whose SUBJECT is Godot's camera (not ones that only read view_offset for screen coordinates) cut at a
+  // camera script are the same decision as W: the web board has no camera. Named, so an in-scope scenario is never hidden.
+  if (CAMERA_SUBJECT.has(r.id) && r.cut.trim() !== '') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (the scenario tests Godot\'s camera; the web board has none)', owner: '-' };
   // The cut step's own script counts too when nothing was played before it (Z5): with InputDeviceManager's KBM members
   // bound, a pad-glyph scenario's first script now cuts on its OTHER Godot reach (e.g. Main._get_phase_button_text), so
   // its reason no longer names the device manager. A pass row (an engine prefix played) keeps its pass, as before.
