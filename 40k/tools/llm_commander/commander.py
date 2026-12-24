@@ -9,7 +9,16 @@ Usage:
   python3 commander.py --seat 1 --seeds 5001-5006 --label arm_c1
   python3 commander.py --seat 2 --seeds 5001 --model claude-sonnet-5
 
-Per game: start PlanSimulator (games:1, no static plans), watch the phase
+Runner (Phase 7): --runner node (default) plays each game on the Node runner
+(web/tools/ai-lab/plan-game.ts: the TS engine + AI, stepped synchronously, so no
+time-scale catching / freezing and no MCP bridge): the game prints a SNAPSHOT line
+(snapshot.gd's dict) at the commanded seat's Command phase of each battle round
+and waits for this harness's PLAN / KEEP line. The Node game is an 11e start from
+NODE_FIXTURE with SIM_CONFIG's layout, deployment and mission (take_and_hold both
+sides); PlanSimulator's army lists are not used. --runner godot keeps the original
+flow below (a running Godot game with the MCP bridge on 127.0.0.1:9080).
+
+Per game (godot): start PlanSimulator (games:1, no static plans), watch the phase
 stream; near the commanded seat's COMMAND phase slow the game (time_scale
 1.0), catch the phase, freeze (time_scale 0.0 — AI pacing is delta-driven,
 the bridge polls per-frame and stays alive), snapshot the board, ask the
@@ -21,6 +30,7 @@ import glob
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 
@@ -251,8 +261,93 @@ def run_game(seed, seat, model, jr, snapshot_code, bonus=0.0):
     return row
 
 
+REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
+NODE_PLAN_GAME = os.path.join(REPO, "web", "tools", "ai-lab", "plan-game.ts")
+# The Node start: a Custodes mirror pre-deployment save; the AI deploys both armies.
+NODE_FIXTURE = "mirror_custodes_2000_predeploy"
+
+
+def central_from_snapshot(snap):
+    """CENTRAL_CODE on a snapshot: 'central' objectives, else the one nearest the board centre."""
+    ids = [o["id"] for o in snap.get("objectives", []) if o.get("designation") == "central"]
+    if ids:
+        return ids
+    best, best_d = "", float("inf")
+    for o in snap.get("objectives", []):
+        x, y = o.get("pos_inches", [0, 0])
+        d = (x - 22.0) ** 2 + (y - 30.0) ** 2
+        if d < best_d:
+            best, best_d = o["id"], d
+    return [best] if best else []
+
+
+def run_game_node(seed, seat, model, jr, bonus=0.0):
+    """One commanded game on the Node runner (plan-game.ts over stdin/stdout)."""
+    cmd = ["node", NODE_PLAN_GAME, "--command-seat=%d" % seat,
+           "--bench-fixture=%s" % NODE_FIXTURE, "--bench-seed=%d" % seed, "--bench-11e",
+           "--bench-layout=%s" % SIM_CONFIG["layout_id"], "--bench-deployment=%s" % SIM_CONFIG["zone_id"],
+           "--bench-dispositions=%s,%s" % (SIM_CONFIG["mission_id"], SIM_CONFIG["mission_id"]),
+           "--bench-out=test_results/llm_commander/%s_s%d.json" % (time.strftime("%Y%m%d_%H%M%S"), seed)]
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1, cwd=REPO)
+    jr.log("start", seed=seed, seat=seat, model=model, runner="node")
+    commanded_rounds, history, last_directive = [], [], None
+    central = None
+    result_path, verify = "", {}
+    for line in proc.stdout:
+        line = line.rstrip("\n")
+        if line.startswith("SNAPSHOT "):
+            snap = json.loads(line[len("SNAPSHOT "):])
+            rnd = snap.get("round")
+            if central is None:
+                central = central_from_snapshot(snap)
+            jr.log("snapshot", round=rnd, late=False, snap_bytes=len(json.dumps(snap)))
+            dec = brain.decide(seat, snap, central, history, model, timeout_s=60)
+            jr.log("directive", round=rnd, **dec)
+            if dec.get("earmarks"):
+                plan = {"name": "llm_commander_r%s" % rnd, "earmarks": dec["earmarks"]}
+                if bonus > 0:
+                    plan["profile_fragment"] = {"parameters": {
+                        "PLAN_EARMARK_HOLD_BONUS": bonus,
+                        "PLAN_EARMARK_PUSH_BONUS": round(bonus * 0.75, 1),
+                        "PLAN_EARMARK_HUNT_BONUS": round(bonus * 0.5, 1),
+                    }}
+                proc.stdin.write("PLAN " + json.dumps(plan, separators=(",", ":")) + "\n")
+                jr.log("inject", round=rnd, name=plan["name"], count=len(dec["earmarks"]))
+                last_directive = dec["earmarks"]
+                history.append({"round": rnd, "orders": dec["earmarks"], "vp_then": snap.get("vp")})
+            else:
+                proc.stdin.write("KEEP\n")
+                jr.log("keep_previous" if last_directive is not None else "no_directive", round=rnd, why=dec.get("error"))
+            proc.stdin.flush()
+            commanded_rounds.append(rnd)
+        elif line.startswith("[AIBench] written: "):
+            result_path = line[len("[AIBench] written: "):]
+        elif line.startswith("VERIFY "):
+            verify = json.loads(line[len("VERIFY "):])
+    proc.wait()
+    data = json.load(open(result_path)) if result_path and os.path.exists(result_path) else {}
+    vp = data.get("vp") or {}
+    row = {
+        "seed": seed, "seat": seat, "runner": "node",
+        "margin": data.get("vp_diff_p2_minus_p1"), "winner": data.get("winner"),
+        "vp_p1": (vp.get("player1") or {}).get("total"), "vp_p2": (vp.get("player2") or {}).get("total"),
+        "status": data.get("status"), "stalls": 1 if data.get("status") == "stalled" else 0,
+        "timeouts": 1 if data.get("status") == "timeout" else 0,
+        "rounds_commanded": commanded_rounds,
+        "movement_records": verify.get("movement_records"),
+        "with_earmark": verify.get("with_earmark"),
+        "earmark_chosen": verify.get("earmark_chosen"),
+        "bias_terms": verify.get("bias_terms"),
+        "results_file": os.path.basename(result_path),
+    }
+    jr.log("end", **row)
+    return row
+
+
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--runner", choices=("node", "godot"), default=os.environ.get("AI_LAB_RUNNER", "node"),
+                    help="node (default): the Node runner, no Godot / MCP bridge; godot: the live Godot game")
     ap.add_argument("--seat", type=int, required=True, choices=[1, 2])
     ap.add_argument("--seeds", default="5001-5006")
     ap.add_argument("--model", default="claude-sonnet-5")
@@ -281,15 +376,19 @@ def main():
     for seed in seeds:
         print(f"=== seed {seed} seat {args.seat} ===", flush=True)
         try:
-            row = run_game(seed, args.seat, args.model, jr, snapshot_code,
-                           args.earmark_bonus)
+            if args.runner == "node":
+                row = run_game_node(seed, args.seat, args.model, jr, args.earmark_bonus)
+            else:
+                row = run_game(seed, args.seat, args.model, jr, snapshot_code,
+                               args.earmark_bonus)
         except Exception as e:  # noqa: BLE001 - journal and continue to next seed
             jr.log("game_error", seed=seed, error=f"{type(e).__name__}: {e}")
             print(f"GAME ERROR seed {seed}: {e}", flush=True)
-            try:
-                set_ts(TS_NORMAL)
-            except Exception:
-                pass
+            if args.runner == "godot":
+                try:
+                    set_ts(TS_NORMAL)
+                except Exception:
+                    pass
             row = {"seed": seed, "seat": args.seat, "status": "harness_error",
                    "error": str(e)}
         rows.append(row)

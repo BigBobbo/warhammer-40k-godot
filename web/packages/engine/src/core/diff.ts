@@ -48,7 +48,7 @@
 // change yields one ReverseOp that restores the exact previous value, key
 // order included, using strict key/index segments instead of dot-paths.
 
-import { bumpStateEpoch, firstPathSegment, noteStateWrite } from './epoch.ts';
+import { bumpStateEpoch, firstPathSegment, noteAttachWrite, noteStateWrite } from './epoch.ts';
 import { GodotPackedVector2Array, GodotVector2, GodotVector3 } from '../state/schema.ts';
 import { godotIsValidInt, godotToInt, hasOwn, isDict, setOwn, splitPath } from './paths.ts';
 
@@ -386,6 +386,7 @@ function applyChangesNow(state: Dict, changes: ReadonlyArray<unknown>): ApplyRes
       break;
     }
     noteStateWrite(state, firstPathSegment(change.path));
+    noteAttachWrite(state, change.path);
     if (op === 'set' && !hasOwn(change, 'value')) {
       res.issues.push({ at: i, change, kind: 'aborted', message: `set without value at '${change.path}'` });
       break;
@@ -534,7 +535,10 @@ function typeName(v: unknown): string {
 /** applyReverse without the scratch check. */
 function applyReverseNow(state: Dict, reverse: ReadonlyArray<ReverseOp>): void {
   if (reverse.length > 0) bumpStateEpoch(state);
-  for (const op of reverse) noteStateWrite(state, op.segs[0]);
+  for (const op of reverse) {
+    noteStateWrite(state, op.segs[0]);
+    noteAttachWrite(state, op.segs);
+  }
   for (let i = reverse.length - 1; i >= 0; i--) applyReverseOp(state, reverse[i]);
 }
 
@@ -604,7 +608,10 @@ export type StrictOp = { op: 'put'; segs: Segment[]; value: unknown } | { op: 'u
 /** applyStrictOps without the scratch check. */
 function applyStrictOpsNow(state: Dict, ops: ReadonlyArray<StrictOp>): ReverseOp[] {
   if (ops.length > 0) bumpStateEpoch(state);
-  for (const op of ops) noteStateWrite(state, op.segs[0]);
+  for (const op of ops) {
+    noteStateWrite(state, op.segs[0]);
+    noteAttachWrite(state, op.segs);
+  }
   const out: ReverseOp[] = [];
   for (const op of ops) {
     const segs = op.segs;

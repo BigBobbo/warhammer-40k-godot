@@ -44,9 +44,12 @@ export interface StateHashes {
 
 export type ClientMessage =
   /** First message on a connection. `lastSeq` (rejoin): the last result the client applied; omitted = needs a snapshot. */
-  | { t: 'hello'; v: number; room: string; player: number; token: string; lastSeq?: number }
+  | { t: 'hello'; v: number; room: string; player: number; token: string; lastSeq?: number; fixes?: string[] }
+  // `fixes` (hello / watch): the copied-Godot-defect fixes the client's build implements
+  // (@w40k/engine/engine FIXED_DEFECT_IDS); sent only when non-empty. The room refuses a client
+  // that lacks a fix the game's meta.rules_profile plays (defect fix plan §1).
   /** A read-only spectator connection (no seat): `id` names it, `token` is the room's spectator token if it has one. */
-  | { t: 'watch'; v: number; room: string; id: string; token?: string; lastSeq?: number }
+  | { t: 'watch'; v: number; room: string; id: string; token?: string; lastSeq?: number; fixes?: string[] }
   /** Godot game_action / submit_action. `ref` echoes back in the rejection (client correlation). */
   | { t: 'action'; action: Dict; ref?: string }
   /** Answer an open decision (Room `decision`): `action` is one of its response types; the room sets action.player. */

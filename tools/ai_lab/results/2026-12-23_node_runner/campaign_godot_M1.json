@@ -1,0 +1,58 @@
+{
+  "arm": "M1",
+  "fixture": "mirror_custodes_2000_predeploy",
+  "git_sha": "58fb8aba6-dirty",
+  "difficulty": 2,
+  "time_scale": 6.0,
+  "p1_profile": "",
+  "p2_profile": "<season>/cand.json",
+  "games": 4,
+  "completed": 4,
+  "not_completed": 0,
+  "stalled": 0,
+  "timed_out": 0,
+  "mean_margin_p2_minus_p1": -9.5,
+  "sd": 17.748,
+  "se": 8.874,
+  "ci95_low": -26.89,
+  "ci95_high": 7.89,
+  "per_game": [
+    {
+      "seed": 9001,
+      "status": "completed",
+      "margin": -19,
+      "rounds": 5,
+      "actions": 606,
+      "wall_seconds": 123.046,
+      "note": ""
+    },
+    {
+      "seed": 9002,
+      "status": "completed",
+      "margin": 17,
+      "rounds": 5,
+      "actions": 647,
+      "wall_seconds": 127.92,
+      "note": ""
+    },
+    {
+      "seed": 9003,
+      "status": "completed",
+      "margin": -20,
+      "rounds": 5,
+      "actions": 702,
+      "wall_seconds": 144.743,
+      "note": ""
+    },
+    {
+      "seed": 9004,
+      "status": "completed",
+      "margin": -16,
+      "rounds": 5,
+      "actions": 656,
+      "wall_seconds": 140.364,
+      "note": ""
+    }
+  ],
+  "wall_seconds_total": 293.8
+}
