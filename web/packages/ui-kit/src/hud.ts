@@ -11,7 +11,8 @@ import type { Action } from '@w40k/engine/core';
 import { isGameOver } from './model.ts';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
-import { mountPrompt, pendingRequests, shownTo } from './prompt.ts';
+import { mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
+import { Phase } from '@w40k/engine/state';
 import { endPhaseRequest } from './endphase.ts';
 import type { DecisionRequest } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
@@ -58,7 +59,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -104,7 +105,28 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
   const skip = new Set<string>(opts.skipDialogs ?? []);
   // A host-ended game (UiModel.gameOver: concede, timeout) asks nothing more, as meta.game_ended does in phaseRequests.
-  const pickPrompt = (m: UiModel): DecisionRequest | null => (isGameOver(m) ? null : pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null);
+  // Skip Overwatch (Main.gd:16354-16366): FIRE OVERWATCH dropped from the viewer's windows; a window left empty is
+  // declined at once, once per window (a re-render before the answer lands does not send it twice).
+  let skipOw = opts.skipOverwatch === true;
+  const autoDeclined = new Set<string>();
+  const pickPrompt = (m: UiModel): DecisionRequest | null => {
+    if (isGameOver(m)) return null;
+    for (const r0 of pendingRequests(m.ctx, m.state, m.available)) {
+      if (dismissed.has(r0.key) || skip.has(r0.dialog) || !shownTo(r0, m.viewer)) continue;
+      if (!skipOw) return r0;
+      const { req: r, decline } = skipOverwatch(r0);
+      if (decline !== null) {
+        if (!autoDeclined.has(r0.key)) {
+          autoDeclined.add(r0.key);
+          console.info(`[ui-kit hud] Skip Overwatch is ON — FIRE OVERWATCH dropped from ${r0.key}; nothing else offered: declined for Player ${r0.player}`);
+          queueMicrotask(() => events.onAction?.(decline));
+        }
+        continue;
+      }
+      if (r !== null) return r;
+    }
+    return null;
+  };
   // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested): a prompt chain, the use, or a toast.
   const runPanel = (route: StratagemPanelRoute): void => {
     if (route.kind === 'prompt') hud.prompt(route.request);
@@ -159,9 +181,24 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
     ...(opts.simulate ? { calc: mountMathhammerPanel(q('[data-uk-tabpane="calc"]'), model, { simulate: opts.simulate }) } : {}),
-    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || isGameOver(model) ? pickPrompt(model) : undefined),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || skipOw || isGameOver(model) ? pickPrompt(model) : undefined),
   };
   let promptReq: DecisionRequest | null | undefined;
+  // The "Skip Overwatch" CheckButton (Main.tscn HUD_Bottom AutoDeclineOverwatch): shown in the Movement phase only at
+  // 11e (Main.gd:13225-13232: 15.08's single overwatch timing is the end of the opponent's Movement phase).
+  const owToggle = doc.createElement('label');
+  owToggle.className = 'uk-skip-overwatch';
+  owToggle.title = 'Auto-decline all Fire Overwatch opportunities';
+  owToggle.innerHTML = `<input type="checkbox" data-uk-skip-overwatch${skipOw ? ' checked' : ''}> Skip Overwatch`;
+  q('.uk-hud-top').appendChild(owToggle);
+  const showOwToggle = (m: UiModel): void => void (owToggle.hidden = Number(m.state.meta?.phase) !== Phase.MOVEMENT);
+  showOwToggle(model);
+  owToggle.addEventListener('change', (e) => {
+    skipOw = (e.target as HTMLInputElement).checked;
+    console.info(`[ui-kit hud] Skip Overwatch ${skipOw ? 'ON' : 'OFF'}`);
+    opts.onSkipOverwatch?.(skipOw);
+    hud.prompt(promptReq);
+  });
   const sheetArmy = q('.uk-hud-army-sheet');
   const placeArmy = (): void => {
     const phone = (root.getBoundingClientRect().width || doc.defaultView?.innerWidth || 1024) < 760;
@@ -202,6 +239,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     update(m) {
       current = m;
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
+      showOwToggle(m);
       hud.prompt(promptReq);
     },
     prompt(req) {

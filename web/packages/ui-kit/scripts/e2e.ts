@@ -304,6 +304,18 @@ try {
     st = await status();
     check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Fire Overwatch used through the window (${st.text})`);
     await shot('movement_window-answered');
+    // Godot's "Skip Overwatch" HUD toggle (Main.gd:16354-16366; Z2 sweep row 6): shown in the Movement phase; turning it
+    // on with the FIRE OVERWATCH-only window up declines the window for the player — no prompt left. (Same hash: reload.)
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    const ow = page.locator('.uk-hud .uk-skip-overwatch');
+    check(await ow.isVisible(), `${vp.name} Skip Overwatch: the toggle shows in the Movement phase`);
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="StratagemDialog"]').count()) === 1, `${vp.name} Skip Overwatch off: the FIRE OVERWATCH window is the prompt`);
+    await ow.locator('input').check();
+    st = await status();
+    check(st.ok === 'true' && /DECLINE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Skip Overwatch on: the window is declined for the player (${st.text})`);
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="StratagemDialog"]').count()) === 0, `${vp.name} Skip Overwatch on: no overwatch prompt left`);
+    await shot('skip-overwatch-on');
 
     // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested), Godot scenario ork11e_dread_power:
     // Stratagems tab -> DREAD POWER Use -> "DREAD POWER / Select your unit" -> Deff Dread -> USE_STRATAGEM accepted.

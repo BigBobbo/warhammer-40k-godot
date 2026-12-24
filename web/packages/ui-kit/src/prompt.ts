@@ -198,6 +198,22 @@ export function windowRequest(state: State): DecisionRequest | null {
   };
 }
 
+/** 11e FIRE OVERWATCH's stratagem id (15.08: a movement_phase_end window offer). */
+export const FIRE_OVERWATCH_ID = 'fire_overwatch_11e';
+
+/**
+ * Godot's "Skip Overwatch" HUD toggle (Main.tscn AutoDeclineOverwatch, ON by default; Main.gd:16354-16366): a
+ * stratagem window loses its FIRE OVERWATCH offers; a window left with none is declined for the player at once
+ * (no prompt), the rest show without them. `decline` is that DECLINE_WINDOW_STRATAGEM; `req` the request to show.
+ */
+export function skipOverwatch(req: DecisionRequest): { req: DecisionRequest | null; decline: Action | null } {
+  if (req.dialog !== 'StratagemDialog' || !req.key.startsWith('window:')) return { req, decline: null };
+  const kept = req.options.filter((o) => String(o.action.stratagem_id ?? '') !== FIRE_OVERWATCH_ID);
+  if (kept.length === req.options.length) return { req, decline: null };
+  if (kept.length === 0) return { req: null, decline: req.decline?.action ?? null };
+  return { req: { ...req, options: kept }, decline: null };
+}
+
 /** Group the phase handler's offers by the dialog their action types belong to (confirm / board-less UI dialogs excluded). */
 export function phaseRequests(ctx: EngineContext, state: State, available?: AvailableFn): DecisionRequest[] {
   // Game over: ScoringPhase still offers DISCARD_SECONDARY / END_SCORING (the engine copies it), but Godot's UI

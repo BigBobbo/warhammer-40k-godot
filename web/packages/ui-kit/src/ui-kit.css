@@ -327,3 +327,8 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
    scrolls in the box and its Confirm stays in view at the box's bottom, as Godot's dialog keeps its buttons below
    its ScrollContainer (Z5 twin: the Formations prompt ran 355-977px on a 900px viewport). */
 .uk-hud-prompt > .uk-panel [data-uk-submit="assign"], .uk-hud-prompt > .uk-panel [data-uk-submit="pick"] { position: sticky; bottom: 0; z-index: 2; display: block; width: 100%; margin-top: 6px; box-shadow: 0 6px 0 0 var(--uk-panel, #1b1e27), 0 -10px 12px -2px var(--uk-panel, #1b1e27); }
+
+/* Godot's "Skip Overwatch" CheckButton (Main.tscn HUD_Bottom AutoDeclineOverwatch): Movement phase only (11e). */
+.uk-skip-overwatch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--uk-muted, #b8b3a6); padding: 2px 8px; cursor: pointer; user-select: none; }
+.uk-skip-overwatch[hidden] { display: none; }
+.uk-skip-overwatch input { margin: 0; }

@@ -1,0 +1,34 @@
+# Y5's rows of Z2's Godot gap sweep (.llm/z2-godot-board-gap-sweep.md, z2 3c2d9d7c5)
+
+Coordinator 2026-12-24: take Y5's 35 rows after Auto Pile In; verify each against Godot first; Orks / Custodes
+player-blocking first; port with tests (D+P e2e for UI); note here which rows are taken / dropped, with the reason.
+
+Status legend: DONE (sha) · TAKE (order) · ROUTE (another owner, why) · DROP (why).
+
+| # | Feature | Verdict | Notes |
+|---|---|---|---|
+| 7 | Combat Disembark (18.04) | DONE ui-kit 77a81828d; app needs a board hook | Verified: DisembarkDialog.gd:126-185 (tick shown only for a transport that has not moved / advanced / fallen back and a foe within 3" + ER + largest base), MovementController.gd:3337-3354/3399 (`can_setup_tactical=false`), DisembarkController 6" ring. ui-kit: second answer "Use Combat Disembark (18.04)", 6" board move, CONFIRM_DISEMBARK carries the flag; engine applies combat (battle-shocked, no charge). Correction to the row: the game app never shows the DisembarkDialog (the board's action list sends DISEMBARK_UNIT directly), so Godot's confirm step is skipped; asked Z2 for a `beforeRun`-style host hook, then Y1 wires it. |
+| 108 | Allocation group order (05.03) | ROUTE Z2 | The step lives in the board's manual-saves flow (board/src/flows.ts:543 startAllocation(..., {}) and interact.ts #manualSavesHtml); ui-kit has no allocation flow for it. Engine already validates an order (damage/allocation.ts validateOrder). |
+| 6 | Auto-decline Overwatch toggle | DONE ui-kit (this commit); default left to the host | Verified: Main.tscn AutoDeclineOverwatch "Skip Overwatch" (button_pressed = true: ON by default), Main.gd:16354-16366 (11e: fire_overwatch_11e dropped from the window offers; a window left empty is DECLINE_WINDOW_STRATAGEM at once), :13225-13232 (shown in the Movement phase only at 11e). ui-kit: skipOverwatch() + the HUD toggle (opts.skipOverwatch / onSkipOverwatch); unit test on cf_g01's window + ui-kit e2e D+P. The package default is OFF so other owners' e2e that answer the overwatch prompt keep working; the game app (Y1) decides whether to start ON as Godot does. |
+| 50 | TankShockResultDialog | TAKE 3 | Orks (Tank Shock); registry entry only today. |
+| 92 | Battle-shock roll call ("one at a time", "Roll the rest for me") | TAKE 4 | ui-kit BattleShockSequenceDialog / endphase.ts; camera pan + rings are board (Z2 parity #102). |
+| 94, 110 | Mission card live progress | TAKE 5 | engine evaluateMissionProgress has no UI caller. |
+| 95 | Objective control section + card-action markers | TAKE 6 | |
+| 28 | UnitSwitchConfirmDialog (staged shooting assignments) | TAKE 7 (verify where staging lives) | |
+| 11 | Shooter status readout | TAKE 8 | |
+| 36, 39 | Charge step guidance / FAILED CHARGES section | TAKE 9 | charge owner (Y5). |
+| 91 | Deployment progress | TAKE 10 | |
+| 104 | Hotkey help (Shift+/ ?) | DONE | mountHotkeyHelp + the app mount in Y5's Y1 series (patch v2), lands with Y1. |
+| 76 | U / S / M panel keys | TAKE 11 | |
+| 82 | Unit list filter | TAKE 12 | |
+| 79 | VP timeline panel (V) | TAKE 13 | |
+| 85 | AI turn summary card | TAKE 14 | |
+| 88, 90 | Phase banner, CP float | TAKE 15 (cosmetic) | |
+| 105 | Deployment controls card | TAKE 16 (cosmetic) | |
+| 33, 40, 101, 102, 103 | Dice animation / dice rows / pip faces | TAKE 17 (cosmetic, one pass) | |
+| 100 | Collapsible combat log cards | TAKE 18 | |
+| 109 | Ability active/inactive tags | TAKE 19 | |
+| 69, 106 | Army panel colours / labels | TAKE 20 | token re-tint needs the board (Z2). |
+| 81, 107 | Reserves badge / panel | TAKE 21 | off-board rails are board (Z2). |
+| 80 | Weapon range comparison panel | TAKE 22 | |
+| 84, 99 | Log-step history view | TAKE 23 | needs a read-only board state view (Z2). |
