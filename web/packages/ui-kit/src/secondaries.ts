@@ -7,6 +7,8 @@
 import { getActiveMissions, getDeckSize, getDiscardSize, getMode } from '@w40k/engine/missions/secondary';
 import { getVpSummary } from '@w40k/engine/missions/primary';
 import { esc, mountPanel } from './model.ts';
+import { missionProgressByMission } from './mission-progress.ts';
+import type { MissionProgressView } from './mission-progress.ts';
 import type { Panel, UiEvents, UiModel } from './model.ts';
 
 export interface MissionRow {
@@ -18,6 +20,8 @@ export interface MissionRow {
   achieved: boolean;
   pending: string;
   when: string;
+  /** Live progress (SecondaryMissionManager.evaluate_mission_progress): best VP available now and the condition rows. */
+  progress?: MissionProgressView;
 }
 
 export interface SecondaryPlayerView {
@@ -40,6 +44,7 @@ export function secondariesView(model: UiModel): SecondariesView {
   const vps = getVpSummary(s);
   const players = [1, 2].map((p): SecondaryPlayerView => {
     const line = p === 1 ? vps.player1 : vps.player2;
+    const prog = missionProgressByMission(s, p);
     return {
       player: p,
       mine: p === model.viewer,
@@ -56,6 +61,7 @@ export function secondariesView(model: UiModel): SecondariesView {
         achieved: m.achieved === true,
         pending: m.pending_interaction === true ? String(m.interaction_type ?? 'interaction') : '',
         when: String((m.scoring as { when?: unknown } | undefined)?.when ?? ''),
+        progress: prog.get(String(m.id ?? '')),
       })),
     };
   });
@@ -65,6 +71,12 @@ export function secondariesView(model: UiModel): SecondariesView {
 }
 
 const WHEN: { [k: string]: string } = { end_of_your_turn: 'end of your turn', end_of_either_turn: 'end of either turn', end_of_opponent_turn: "end of opponent's turn", while_active: 'while active' };
+
+/** SecondaryMissionPanel._build_mission_card's condition rows: "+" met (green) / "-" unmet, "<vp>VP  <text>". */
+function progressRows(p: MissionProgressView | undefined): string {
+  if (p === undefined || p.conditions.length === 0) return '';
+  return `<ul class="uk-mission-conds">${p.conditions.map((c) => `<li class="${c.met ? 'uk-met' : 'uk-unmet'}" data-uk-met="${c.met}"><span class="uk-cond-mark">${c.met ? '+' : '-'}</span>${c.vp}VP  ${esc(c.text)}</li>`).join('')}</ul>`;
+}
 
 export function secondariesHtml(v: SecondariesView): string {
   const cards = v.players
@@ -76,7 +88,7 @@ export function secondariesHtml(v: SecondariesView): string {
         p.active.length
           ? p.active
               .map(
-                (m) => `<li class="uk-mission${m.achieved ? ' uk-achieved' : ''}${m.pending ? ' uk-pending' : ''}" data-uk-mission="${esc(m.id)}"><div><b>${esc(m.name)}</b> <span class="uk-muted uk-tiny">${esc(m.category)}</span></div><div class="uk-tiny">${m.vp} VP scored${m.vpThisTurn ? ` (+${m.vpThisTurn} this turn)` : ''}${m.when ? ` · scores ${esc(WHEN[m.when] ?? m.when.replace(/_/g, ' '))}` : ''}${m.pending ? ` · <span class="uk-chip uk-bad">needs ${esc(m.pending.replace(/_/g, ' '))}</span>` : ''}</div></li>`,
+                (m) => `<li class="uk-mission${m.achieved ? ' uk-achieved' : ''}${m.pending ? ' uk-pending' : ''}${(m.progress?.best ?? 0) > 0 ? ' uk-vp-now' : ''}" data-uk-mission="${esc(m.id)}"><div><b>${esc(m.name)}</b>${(m.progress?.best ?? 0) > 0 ? ` <span class="uk-vp-badge" data-uk-best="${m.progress!.best}">+${m.progress!.best}VP</span>` : ''} <span class="uk-muted uk-tiny">${esc(m.category)}</span></div>${progressRows(m.progress)}<div class="uk-tiny">${m.vp} VP scored${m.vpThisTurn ? ` (+${m.vpThisTurn} this turn)` : ''}${m.when ? ` · scores ${esc(WHEN[m.when] ?? m.when.replace(/_/g, ' '))}` : ''}${m.pending ? ` · <span class="uk-chip uk-bad">needs ${esc(m.pending.replace(/_/g, ' '))}</span>` : ''}</div></li>`,
               )
               .join('')
           : '<li class="uk-empty">No active missions</li>'

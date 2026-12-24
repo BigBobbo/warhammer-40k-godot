@@ -435,6 +435,13 @@ try {
       await page.locator('[data-uk-hud-tab="missions"]').click();
       await shot('command-missions');
     }
+    // Missions tab: each active card's live progress (SecondaryMissionPanel, Z2 sweep rows 94 / 110): a "+"/"-" row per
+    // condition with its VP and Godot's text.
+    if (await page.locator('[data-uk-hud-tab="missions"]').first().isVisible()) await page.locator('[data-uk-hud-tab="missions"]').first().click();
+    const condRows = page.locator('[data-uk-tabpane="missions"] .uk-mission-conds li');
+    const firstCond = ((await condRows.first().textContent().catch(() => '')) ?? '').trim();
+    check((await condRows.count()) > 0 && /^[+-]\d+VP {2}\S/.test(firstCond) && (await condRows.first().isVisible()), `${vp.name} missions tab: condition progress rows ("${firstCond}")`);
+    await shot('command-missions-progress');
     await page.locator('[data-uk-hud-tab="dice"]').click();
     check(await page.locator('.uk-dice-log').first().isVisible(), `${vp.name} dice tab shows the dice log`);
     await shot('command-dice');

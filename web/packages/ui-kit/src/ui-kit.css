@@ -332,3 +332,13 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-skip-overwatch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--uk-muted, #b8b3a6); padding: 2px 8px; cursor: pointer; user-select: none; }
 .uk-skip-overwatch[hidden] { display: none; }
 .uk-skip-overwatch input { margin: 0; }
+
+/* Mission cards' live progress (SecondaryMissionPanel._build_mission_card): green border + "+N VP" when VP is available
+   now; condition rows "+" met (green) / "-" unmet. */
+.uk-mission.uk-vp-now { border: 2px solid #4dcc4d; }
+.uk-vp-badge { color: #33ff4d; font-weight: 700; margin-left: 4px; }
+.uk-mission-conds { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.uk-mission-conds li { display: flex; gap: 4px; white-space: pre-wrap; }
+.uk-mission-conds .uk-cond-mark { width: 12px; flex: none; font-weight: 700; }
+.uk-mission-conds .uk-met { color: #4dff4d; }
+.uk-mission-conds .uk-unmet { color: #9a7a7a; }
