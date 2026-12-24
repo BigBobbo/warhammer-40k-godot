@@ -1102,6 +1102,30 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/fight-move-fixed-ai2-coherency.test.ts`.
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
+#### AI2-CHARGE-FAIL-LISTED: after a charge roll the list offers only the move, though SKIP_CHARGE is legal there
+- **Rule**: 11e Charge phase: a charging unit that cannot make a legal charge move fails its charge.
+- **Class**: engine action list (decision exposure). The AI sends SKIP_CHARGE for a rolled unit when no legal charge move exists ("cannot complete the charge move — charge fails"), as Godot's AI does. ChargePhase validates it there too: `_validate_skip_charge` checks only "already acted". But `get_available_actions` lists only APPLY_CHARGE_MOVE for a rolled unit. So a list-driven client (the board, Y1's human-game runner) sees an AI action that isn't offered: Y1 cf_g01 fixed-profile seq 661/662, U_STOMPA_A.
+- **Godot**: the same (ChargePhase.gd get_available_actions, the "roll made" branch; AIDecisionMaker.gd:19974).
+- **Fix (web)**: `engine/src/phases/charge/phase.ts chargeAvailableActions`. With `!godotDefect(ctx,'AI2-CHARGE-FAIL-LISTED')`, the rolled unit's entry adds `{type:'SKIP_CHARGE', description:'Charge fails — <name> does not make a charge move'}` after APPLY_CHARGE_MOVE. Validation and processing are unchanged.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fail-listed-ai2.test.ts` (Y1's dump).
+- **Owner**: AI2 (engine charge list: Y5 notified). **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-MODE: the AI picks the Heroic Intervention mode from the bodyguard alone, falling back to leap_to_defend
+- **Rule**: 11e 15.11 Heroic Intervention. LEAP TO DEFEND: a charged enemy within 12". INTO THE FRAY: an enemy within 6". ChargePhase measures from the whole attached group (`closestHiTarget11e`).
+- **Class**: AI decision quality. USE_HEROIC_INTERVENTION is refused with "No eligible charged enemy within 12" target (leap_to_defend)": the CP isn't spent and the window stays open until the AI declines. Sweep: 3 + 1 refusals.
+- **Godot**: the same (AIDecisionMaker.gd:28005-28016, `_get_closest_model_distance_inches(best_unit, e)`; no target falls back to leap_to_defend).
+- **Fix (web)**: `ai/src/reactive/charge-fight.ts evaluateHeroicIntervention`. With `!godotDefect(c.engine,'AI2-HI-MODE')`, keep the chosen mode if the engine's `closestHiTarget11e` finds a target for it, else the other mode if it does, else DECLINE_HEROIC_INTERVENTION.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-CHARGE-SOLID-TERRAIN: the AI's charge planner sends paths through solid terrain
+- **Rule**: 13.06: a model that may not move through a terrain feature (e.g. a Vehicle through a ruin) can't charge through it.
+- **Class**: AI decision quality. APPLY_CHARGE_MOVE is refused with "charge path is blocked by solid terrain (rule 13.06)", and the driver then skips the charge. Sweep: 0 + 1 refusals.
+- **Godot**: the same. `_cm_feasible` prices terrain (the charge penalty) but never asks whether the base may cross it; ChargePhase `_validate_no_solid_terrain_on_paths` does.
+- **Fix (web)**: `ai/src/move/charge-move.ts cmFeasible`. With `!godotDefect(c.engine,'AI2-CHARGE-SOLID-TERRAIN')`, a candidate whose straight path fails `canMoveThrough11e` (the validator's test) is infeasible.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.

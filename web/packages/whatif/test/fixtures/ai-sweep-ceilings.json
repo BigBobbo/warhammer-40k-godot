@@ -1,0 +1,50 @@
+{
+ "fixed": {
+  "root": "orks-vs-custodes",
+  "seeds": "1-10",
+  "stalls": 0,
+  "refused": {
+   "FIGHT | PILE_IN | U_SHIELD_CAPTAIN_B is an attached character — the Attached unit piles in as one unit through its bodyguard (#)": 9,
+   "FIGHT | USE_COUNTER_OFFENSIVE | U_SHIELD_CAPTAIN_B is an attached character — select its bodyguard; the Attached unit counter#offensives as one (#)": 8,
+   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): catwalk#": 1
+  },
+  "offList": {
+   "FIGHT | CONSOLIDATE | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 20,
+   "FIGHT | SELECT_FIGHTER | not listed (listed: DECLINE_COUNTER_OFFENSIVE,USE_COUNTER_OFFENSIVE)": 13,
+   "FIGHT | CONFIRM_AND_RESOLVE_ATTACKS | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 8,
+   "FIGHT | ROLL_DICE | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 8,
+   "FIGHT | CONFIRM_AND_RESOLVE_ATTACKS | not listed (listed: DECLINE_COUNTER_OFFENSIVE,USE_COUNTER_OFFENSIVE)": 7,
+   "FIGHT | ROLL_DICE | not listed (listed: DECLINE_COUNTER_OFFENSIVE,USE_COUNTER_OFFENSIVE)": 7,
+   "FIGHT | END_FIGHT | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 6,
+   "FIGHT | SELECT_FIGHTER | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 3,
+   "FIGHT | PILE_IN | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 2
+  }
+ },
+ "fixed-swap": {
+  "root": "orks-vs-custodes",
+  "seeds": "1-10",
+  "stalls": 0,
+  "refused": {
+   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): catwalk#": 5,
+   "FIGHT | PILE_IN | U_SHIELD_CAPTAIN_B is an attached character — the Attached unit piles in as one unit through its bodyguard (#)": 3,
+   "MOVEMENT | CONFIRM_UNIT_MOVE | Unit coherency broken: # model(s) out of coherency — every model must be within #\" of a mate AND within #\" of every other model in the unit": 3,
+   "MOVEMENT | BEGIN_FALL_BACK | unit not on the battlefield": 2,
+   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): corner#ruin#left#": 2,
+   "FIGHT | USE_COUNTER_OFFENSIVE | U_SHIELD_CAPTAIN_B is an attached character — select its bodyguard; the Attached unit counter#offensives as one (#)": 1,
+   "FIGHT | USE_COUNTER_OFFENSIVE | U_WARBOSS_A is an attached character — select its bodyguard; the Attached unit counter#offensives as one (#)": 1,
+   "MOVEMENT | DECLINE_COMMAND_REROLL | Not awaiting a Command Re#roll decision": 1,
+   "MOVEMENT | STAGE_MODEL_MOVE | Cannot end move on top of another model": 1,
+   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): corner#ruin#balanced#left#": 1,
+   "MOVEMENT | STAGE_MODEL_MOVE | Model cannot be placed beyond the board edge": 1
+  },
+  "offList": {
+   "FIGHT | CONSOLIDATE | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 4,
+   "FIGHT | SELECT_FIGHTER | not listed (listed: DECLINE_COUNTER_OFFENSIVE,USE_COUNTER_OFFENSIVE)": 3,
+   "FIGHT | END_FIGHT | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 2,
+   "FIGHT | CONFIRM_AND_RESOLVE_ATTACKS | not listed (listed: DECLINE_COUNTER_OFFENSIVE,USE_COUNTER_OFFENSIVE)": 1,
+   "FIGHT | CONFIRM_AND_RESOLVE_ATTACKS | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 1,
+   "FIGHT | ROLL_DICE | not listed (listed: DECLINE_COUNTER_OFFENSIVE,USE_COUNTER_OFFENSIVE)": 1,
+   "FIGHT | ROLL_DICE | not listed (listed: DECLINE_COUNTER_OFFENSIVE)": 1
+  }
+ }
+}

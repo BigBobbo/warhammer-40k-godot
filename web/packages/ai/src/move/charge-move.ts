@@ -19,7 +19,9 @@ import { dn, modelBoundingRadiusPx, PIXELS_PER_INCH, BOARD_HEIGHT_PX, BOARD_WIDT
 import { getModelPosition, modelRadiusTowardPx } from '../eval/damage.ts';
 import { ENGAGEMENT_RANGE_INCHES, getAliveModelsWithPositions } from '../eval/melee.ts';
 import { engineCfGeometry, type CfGeometry } from '../eval/cf-geometry.ts';
-import { BARRICADE_ENGAGEMENT_RANGE_INCHES, engagementRangeInches } from '@w40k/engine/geometry';
+import { BARRICADE_ENGAGEMENT_RANGE_INCHES, canMoveThrough11e, engagementRangeInches } from '@w40k/engine/geometry';
+import { placement } from '@w40k/engine/phases/setup';
+import { terrainFeaturesMemo } from '@w40k/engine/rules/wall-overlap';
 import { godotDefect } from '@w40k/engine/engine';
 import { attachedCharacterIds } from '@w40k/engine/rules';
 import { checkUnitCoherency } from '@w40k/engine/rules/coherency';
@@ -34,6 +36,8 @@ interface CmCtx {
   er_in: number;
   has_fly: boolean;
   keywords: unknown[];
+  /** GODOT DEFECT AI2-CHARGE-SOLID-TERRAIN fixed: test each candidate's straight path against 13.06 solid terrain. */
+  solid_terrain: boolean;
   target_models: TargetModel[];
   non_target_models: Dict[];
   obstacles: Dict[];
@@ -197,6 +201,10 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
   // Perf (Godot checks walls before the model overlaps): every check here only rejects, with the
   // same result, so the (costly) wall test runs last.
   if (ctx.g.overlapsAnyWall(meEnd)) return res;
+  // GODOT DEFECT AI2-CHARGE-SOLID-TERRAIN: Godot's planner prices terrain (the charge penalty) but never asks whether
+  // the base may cross it at all, so ChargePhase refuses e.g. a Vehicle's path through a ruin ("charge path is
+  // blocked by solid terrain (rule 13.06)"). Fixed: the phase validator's own traversal test on the straight path.
+  if (ctx.solid_terrain && !canMoveThrough11e(ctx.keywords.map(String), placement.pxToPoint(start), placement.pxToPoint(end), terrainFeaturesMemo(c.gameState.state as never), [], placement.geomModel(model)).allowed) return res;
   return { ok: true, edge_in: endMin, move_in: moveIn };
 }
 
@@ -410,6 +418,7 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
     er_in: ENGAGEMENT_RANGE_INCHES,
     has_fly: kws.includes('FLY'),
     keywords: kws,
+    solid_terrain: !godotDefect(c.engine, 'AI2-CHARGE-SOLID-TERRAIN'), // GODOT DEFECT AI2-CHARGE-SOLID-TERRAIN (see cmFeasible)
     target_models: [],
     non_target_models: [],
     obstacles: [],
