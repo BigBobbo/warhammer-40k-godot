@@ -6,7 +6,7 @@
 // hotseat_handoff_enabled / show_terrain_cover_labels (settingsMenuValues / fromSettingsMenu).
 
 import { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } from '@w40k/ui-kit';
-import type { HotkeyBinding, SettingsValues } from '@w40k/ui-kit';
+import type { HotkeyBinding, SecondaryChoices, SettingsValues } from '@w40k/ui-kit';
 
 export const SETTINGS_KEY = 'w40k-game:settings';
 
@@ -38,6 +38,8 @@ export interface Settings {
     terrain: string;
     seed: number;
     mode: GameMode;
+    /** Secondary missions per player (MainMenu P2-85: Tactical / Fixed + the two Fixed picks). */
+    secondaries: SecondaryChoices;
   };
 }
 
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
     terrain: '',
     seed: 4242,
     mode: 'hotseat',
+    secondaries: { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } },
   },
 };
 
@@ -103,8 +106,20 @@ export function normalizeSettings(raw: unknown): Settings {
       terrain: str(ng.terrain, d.newGame.terrain),
       seed: int(ng.seed, d.newGame.seed, 0, 2 ** 31 - 1),
       mode,
+      secondaries: secondariesOf(ng.secondaries),
     },
   };
+}
+
+/** A stored Tactical / Fixed choice per player (anything else: Tactical; Fixed keeps at most two mission ids). */
+function secondariesOf(raw: unknown): SecondaryChoices {
+  const r = obj(raw);
+  const one = (v: unknown): SecondaryChoices[1] => {
+    const o = obj(v);
+    const fixed = o.mode === 'fixed';
+    return { mode: fixed ? 'fixed' : 'tactical', missions: fixed && Array.isArray(o.missions) ? o.missions.slice(0, 2).map((m) => str(m, '', 60)).filter((m) => m !== '') : [] };
+  };
+  return { 1: one(r[1]), 2: one(r[2]) };
 }
 
 export function loadSettings(kv: KvRead): Settings {

@@ -216,3 +216,10 @@ test('settings: SettingsMenu values (SettingsService) and key bindings persist; 
   assert.equal(normalizeSettings({ bindings: rebound }).bindings?.[0].key, 'F9');
   assert.equal(normalizeSettings({ bindings: rebound.slice(1) }).bindings, null);
 });
+
+test('settings: the new-game secondaries choice (MainMenu P2-85) persists; a damaged record falls back to Tactical', () => {
+  const s = normalizeSettings({ newGame: { secondaries: { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down', 'extra'] }, 2: { mode: 'bogus', missions: ['x'] } } } });
+  assert.deepEqual(s.newGame.secondaries, { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down'] }, 2: { mode: 'tactical', missions: [] } });
+  assert.deepEqual(normalizeSettings({}).newGame.secondaries, DEFAULT_SETTINGS.newGame.secondaries);
+  assert.deepEqual(DEFAULT_SETTINGS.newGame.secondaries, { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } });
+});

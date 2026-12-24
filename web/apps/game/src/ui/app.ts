@@ -4,6 +4,8 @@
 // initializeMission), Join (code / invite link), Resume (games stored in this browser),
 // Settings. The game screen is PlayScreen (play.ts).
 import { buildNewGame, setupOptions } from '@w40k/board/setup';
+import { mountSecondaryModePicker, secondaryChoicesConfig, secondaryChoicesMissing } from '@w40k/ui-kit';
+import { createEngineContext } from '@w40k/engine/engine-context';
 import { applyChanges } from '@w40k/engine/core';
 import { rulesProfileChange } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
@@ -147,6 +149,7 @@ export class App {
         <label>Terrain layout <select id="terrain"></select></label>
         <label>Deployment ${sel('deployment', opts.deployments, ng.deployment)}</label>
         <label>Seed <input id="seed" type="number" min="0" value="${ng.seed}"></label>
+        <div id="secondaries-host"></div>
         <div class="buttons"><button id="btn-start" class="primary">Start</button> <button id="btn-back">Back</button></div>
         <p id="setup-problems" class="warn"></p>
       </form>`);
@@ -166,16 +169,28 @@ export class App {
     $('p2-disp').addEventListener('change', fillLayouts);
     $('terrain').addEventListener('change', syncDeployment);
     fillLayouts();
+    // MainMenu P2-85 "Secondary Missions:" (ui-kit mountSecondaryModePicker): Tactical / Fixed per player, Fixed opens
+    // FixedMissionSelectionDialog; the choice is kept with the other new-game picks.
+    const picker = mountSecondaryModePicker($('secondaries-host'), createEngineContext(tables as never, { initialState: { meta: {} } as never }) as never, { choices: ng.secondaries }, {
+      onChange: (c) => this.log(`new game: secondaries ${JSON.stringify(c)}`),
+    });
     $('btn-back').addEventListener('click', () => this.menu());
     $('btn-start').addEventListener('click', async () => {
       const mode = v('mode') as GameMode;
-      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode };
+      // _on_start_button_pressed: a Fixed player without two missions picks them first (their dialog opens instead)
+      const missing = secondaryChoicesMissing(picker.choices());
+      if (missing !== null) {
+        this.log(`new game: Player ${missing} must select 2 fixed secondary missions before starting`);
+        picker.open(missing);
+        return;
+      }
+      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode, secondaries: picker.choices() };
       this.save();
       ($('btn-start') as HTMLButtonElement).disabled = true;
       try {
         const [t1, t2] = await Promise.all([armyText(v('p1-army')), armyText(v('p2-army'))]);
         const seed = this.settings.newGame.seed;
-        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
+        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), extraConfig: secondaryChoicesConfig({}, picker.choices()), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
         // a NEW game plays the rules fixes this build has (C1's defect switch: meta.rules_profile = { fixed: FIXED_DEFECT_IDS },
         // nothing when there are none); loads, resumes, joins and what-if branches keep the profile their state carries
