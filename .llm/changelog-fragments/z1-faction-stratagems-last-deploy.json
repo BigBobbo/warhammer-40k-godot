@@ -1,0 +1,7 @@
+{
+  "summary": "Web game: codex stratagems work, and the last unit can be deployed",
+  "changes": [
+    "Each army's faction and detachment stratagems are now loaded when a web game starts, as in the desktop game. They appear in the stratagem panel and can be used (before, only Core stratagems were listed and every codex card was refused)",
+    "The last unit of deployment can be placed on the board again; before, the board refused every placement of the final unit"
+  ]
+}

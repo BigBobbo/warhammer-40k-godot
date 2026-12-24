@@ -1,0 +1,451 @@
+// Per-model deployment (Godot DeploymentController.gd): the unit is set up a model at a time
+// (formation_mode SINGLE) or a group of up to formation_size models per click (SPREAD: 2" apart,
+// TIGHT: bases touching), into temp_positions / temp_rotations; nothing reaches the engine until
+// Confirm (confirm() -> _complete_deployment), which sends ONE DEPLOY_UNIT carrying every model's
+// position and rotation. Per-model undo (Ctrl+Z, undo_last_model) and Reset (reset_unit) only edit
+// the draft. While placing, the coherency helpers (parity rows 46 / 49 / 50):
+//   46. a dashed line from the ghost to the nearest placed model (GhostVisual._draw_coherency_line :176-213),
+//   49. the edge-to-edge distance to that model, "%.1f\"", green within 2" (+ tolerance), else red
+//       (DeploymentController._update_coherency_distance_display :1535-1608),
+//   50. a faint 2" circle round every placed model, green / red (CoherencyCircleVisual.gd:47-77; colours from
+//       DeploymentController._update_coherency_circles :1675-1743 and _update_coherency_circles_static :1745-1771).
+// Godot has no one-click whole-unit placement, so the board offers none either: BoardUI.placeAt(x, y) (setup.ts
+// formationPositions) stays as the programmatic whole-unit set-up tests and tools use.
+// Pure: no DOM. The engine's own validator judges every model (DEPLOY_UNIT with that one position).
+
+import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance } from '@w40k/engine/geometry';
+import { placement } from '@w40k/engine/phases/setup';
+import type { Dict } from './flows.ts';
+import { baseView } from './view.ts';
+import { baseShape, esc } from './svg.ts';
+
+export type DeployMode = 'SINGLE' | 'SPREAD' | 'TIGHT';
+/** The mode a new placement starts in (Main._setup_formation_ui: Single pressed; reset_unit: "Match UI default"). */
+export const DEFAULT_DEPLOY_MODE: DeployMode = 'SINGLE';
+/** Main._setup_formation_ui: Single / Spread (2") / Tight. */
+export const DEPLOY_MODES: ReadonlyArray<{ mode: DeployMode; label: string }> = [
+  { mode: 'SINGLE', label: 'Single' },
+  { mode: 'SPREAD', label: 'Spread (2")' },
+  { mode: 'TIGHT', label: 'Tight' },
+];
+/** DeploymentController.formation_size */
+export const FORMATION_SIZE = 5;
+/** GameConstants.coherency_distance_inches() */
+export const COHERENCY_INCHES = 2;
+/** _rotate_active_ghost: PI / 12 per Q / E press */
+export const ROTATE_STEP = Math.PI / 12;
+const PX = 40;
+
+export interface V { x: number; y: number }
+
+/** DeploymentController's placement session for one unit (temp_positions / temp_rotations / placement_order / model_idx). */
+export interface DeployDraft {
+  unitId: string;
+  mode: DeployMode;
+  positions: Array<V | null>;
+  rotations: number[];
+  /** MA-16 placement_order: undo takes the most recently placed model back */
+  order: number[];
+  /** the next model a SINGLE click places */
+  modelIdx: number;
+  /** formation_rotation (SPREAD / TIGHT) */
+  formationRotation: number;
+  /** _last_deploy_rotation: the next ghost starts at the last placed model's facing (null: the default facing) */
+  lastRotation: number | null;
+}
+
+/** begin_deploy: every model unplaced, the first one next. */
+export function newDeployDraft(state: Dict, unitId: string, mode: DeployMode = DEFAULT_DEPLOY_MODE): DeployDraft {
+  const n = ((state.units?.[unitId]?.models ?? []) as Dict[]).length;
+  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: 0, formationRotation: 0, lastRotation: null };
+}
+
+const models = (state: Dict, d: DeployDraft): Dict[] => (state.units?.[d.unitId]?.models ?? []) as Dict[];
+
+/** get_placed_count */
+export function placedCount(d: DeployDraft): number {
+  return d.positions.filter((p) => p !== null).length;
+}
+
+/** _get_unplaced_model_indices */
+export function unplacedIndices(d: DeployDraft): number[] {
+  const out: number[] = [];
+  d.positions.forEach((p, i) => {
+    if (p === null) out.push(i);
+  });
+  return out;
+}
+
+const polygonCentroid = (poly: V[]): V => {
+  const s = poly.reduce((a, p) => ({ x: a.x + p.x, y: a.y + p.y }), { x: 0, y: 0 });
+  return { x: s.x / poly.length, y: s.y / poly.length };
+};
+
+/** BoardState.get_default_facing_for_player: towards the enemy deployment zone's centroid (atan2(dir.x, -dir.y)). */
+export function defaultFacing(state: Dict, player: number): number {
+  const zone = (p: number): V[] => {
+    const z = ((state.board?.deployment_zones ?? []) as Dict[]).find((q) => Number(q.player) === p);
+    return ((z?.poly ?? []) as Dict[]).map((c) => ({ x: Number(c.x) * PX, y: Number(c.y) * PX }));
+  };
+  const own = zone(player);
+  const enemy = zone(3 - player);
+  if (own.length === 0 || enemy.length === 0) return 0;
+  const a = polygonCentroid(own);
+  const b = polygonCentroid(enemy);
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l = Math.hypot(dx, dy);
+  if (l * l < 0.0001) return 0;
+  return Math.atan2(dx / l, -dy / l);
+}
+
+/** _initial_deploy_rotation_for: the last placed model's rotation, else the default enemy-facing. */
+export function ghostRotation(state: Dict, d: DeployDraft): number {
+  return d.lastRotation ?? defaultFacing(state, Number(state.units?.[d.unitId]?.owner ?? 1));
+}
+
+/** max(bounds.size.x, bounds.size.y) of Measurement.create_base_shape(md), px */
+const extentPx = (m: Dict): number => {
+  const b = baseBounds(m as never);
+  return Math.max(b.w, b.h) * PX;
+};
+const rotated = (p: V, r: number): V => ({ x: p.x * Math.cos(r) - p.y * Math.sin(r), y: p.x * Math.sin(r) + p.y * Math.cos(r) });
+
+/** Rows of 5, centred per row, `gap` px between neighbouring bases (the shared body of calculate_spread / _tight_formation's round case). */
+function rowsOfFive(anchor: V, extents: number[], gap: number, rotation: number): V[] {
+  const n = extents.length;
+  const cols = Math.min(5, n);
+  const out: V[] = [];
+  for (let i = 0; i < n; i++) {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const rowStart = row * cols;
+    let x = 0;
+    for (let c = 0; c < col; c++) x += extents[rowStart + c] / 2 + gap + extents[rowStart + c + 1] / 2;
+    let y = 0;
+    for (let r = 0; r < row; r++) {
+      const above = r * cols + Math.min(col, cols - 1);
+      const cur = (r + 1) * cols + Math.min(col, cols - 1);
+      if (above < n && cur < n) y += extents[above] / 2 + gap + extents[cur] / 2;
+      else y += extents[Math.min(above, n - 1)] / 2 + gap + extents[Math.min(cur, n - 1)] / 2;
+    }
+    const rowCount = Math.min(cols, n - rowStart);
+    let width = 0;
+    for (let c = 0; c < rowCount - 1; c++) width += extents[rowStart + c] / 2 + gap + extents[rowStart + c + 1] / 2;
+    const p = rotated({ x: x - width / 2, y }, rotation);
+    out.push({ x: anchor.x + p.x, y: anchor.y + p.y });
+  }
+  return out;
+}
+
+/** calculate_spread_formation (:2269-2345): 2" edge to edge between neighbours, rows of 5, each row centred on the anchor. */
+export function spreadFormation(anchor: V, group: Dict[], rotation = 0): V[] {
+  return rowsOfFive(anchor, group.map(extentPx), COHERENCY_INCHES * PX, rotation);
+}
+
+/**
+ * calculate_tight_formation (:2347-2449): bases touching (1 px gap). Oval / rectangular bases (the FIRST model's type)
+ * turn 90° and sit on a fixed grid of the first model's bounds + 1 px, the long axis north-south.
+ */
+export function tightFormation(anchor: V, group: Dict[], rotation = 0): { positions: V[]; rotations: number[] } {
+  if (group.length === 0) return { positions: [], rotations: [] };
+  const first = group[0];
+  const type = String(first.base_type ?? 'circular');
+  if (type === 'oval' || type === 'rectangular') {
+    const b = baseBounds(first as never);
+    const xs = b.h * PX + 1;
+    const ys = b.w * PX + 1;
+    const cols = Math.min(5, group.length);
+    const positions = group.map((_m, i) => {
+      const p = rotated({ x: ((i % cols) - cols / 2) * xs, y: Math.floor(i / cols) * ys }, rotation);
+      return { x: anchor.x + p.x, y: anchor.y + p.y };
+    });
+    return { positions, rotations: group.map(() => Math.PI / 2 + rotation) };
+  }
+  return { positions: rowsOfFive(anchor, group.map(extentPx), 1, rotation), rotations: group.map(() => 0) };
+}
+
+/** What a click at `at` would place: the next model (SINGLE) or the next up-to-5 unplaced models in formation. */
+export interface DeployStep {
+  indices: number[];
+  positions: V[];
+  rotations: number[];
+}
+
+export function nextStep(state: Dict, d: DeployDraft, at: V): DeployStep {
+  const ms = models(state, d);
+  if (d.mode === 'SINGLE') {
+    if (d.modelIdx >= d.positions.length || d.positions[d.modelIdx] !== null) return { indices: [], positions: [], rotations: [] };
+    return { indices: [d.modelIdx], positions: [{ x: at.x, y: at.y }], rotations: [ghostRotation(state, d)] };
+  }
+  const indices = unplacedIndices(d).slice(0, FORMATION_SIZE);
+  const group = indices.map((i) => ms[i]);
+  if (d.mode === 'TIGHT') {
+    const t = tightFormation(at, group, d.formationRotation);
+    return { indices, ...t };
+  }
+  return { indices, positions: spreadFormation(at, group, d.formationRotation), rotations: indices.map(() => 0) };
+}
+
+export interface StepVerdict {
+  valid: boolean;
+  reason: string;
+  /** per model of the step: legal */
+  each: boolean[];
+}
+
+/**
+ * try_place_at / try_place_formation_at's checks, per model of the step: the engine's DEPLOY_UNIT validator with that
+ * one position (wholly within the zone, or the Infiltrators rules; no overlap with deployed models; walls; on the
+ * board), then no overlap with the draft's placed models or the step's other models (_overlaps_with_existing_models_shape).
+ */
+export function judgeStep(validate: (a: Dict) => { valid: boolean; reason: string }, state: Dict, d: DeployDraft, step: DeployStep): StepVerdict {
+  const ms = models(state, d);
+  const each: boolean[] = [];
+  let reason = '';
+  const placed: Dict[] = [];
+  d.positions.forEach((p, i) => {
+    if (p !== null) placed.push({ ...ms[i], position: p, rotation: d.rotations[i] });
+  });
+  step.indices.forEach((idx, k) => {
+    const pos = step.positions[k];
+    const rot = step.rotations[k] ?? 0;
+    const model_positions: Array<V | null> = d.positions.map(() => null);
+    const model_rotations = d.positions.map(() => 0);
+    model_positions[idx] = pos;
+    model_rotations[idx] = rot;
+    const v = validate({ type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions, model_rotations });
+    let ok = v.valid;
+    if (!ok && reason === '') reason = v.reason;
+    const me = { ...ms[idx], position: pos, rotation: rot };
+    if (ok && (placed.some((o) => placement.modelsOverlapPx(me, o)) || step.indices.some((j, q) => q < k && placement.modelsOverlapPx(me, { ...ms[j], position: step.positions[q], rotation: step.rotations[q] ?? 0 })))) {
+      ok = false;
+      if (reason === '') reason = 'Cannot overlap with existing models';
+    }
+    each.push(ok);
+  });
+  return { valid: step.indices.length > 0 && each.every(Boolean), reason, each };
+}
+
+/** Place the step's models (try_place_at / try_place_formation_at after their checks pass). */
+export function placeStep(d: DeployDraft, step: DeployStep): DeployDraft {
+  const positions = d.positions.slice();
+  const rotations = d.rotations.slice();
+  const order = d.order.slice();
+  step.indices.forEach((i, k) => {
+    positions[i] = { x: step.positions[k].x, y: step.positions[k].y };
+    rotations[i] = step.rotations[k] ?? 0;
+    order.push(i);
+  });
+  const next = { ...d, positions, rotations, order };
+  if (d.mode === 'SINGLE') {
+    next.lastRotation = step.rotations[0] ?? d.lastRotation;
+    next.modelIdx = d.modelIdx + 1;
+  } else {
+    const rest = unplacedIndices(next);
+    next.modelIdx = rest.length ? rest[0] : positions.length;
+  }
+  return next;
+}
+
+/** undo_last_model: the most recently placed model comes back off the board and is the next to place. */
+export function undoLast(d: DeployDraft): DeployDraft | null {
+  let last = d.order.length ? d.order[d.order.length - 1] : -1;
+  if (last < 0) for (let i = d.positions.length - 1; i >= 0 && last < 0; i--) if (d.positions[i] !== null) last = i;
+  if (last < 0) return null;
+  const positions = d.positions.slice();
+  const rotations = d.rotations.slice();
+  positions[last] = null;
+  rotations[last] = 0;
+  return { ...d, positions, rotations, order: d.order.filter((i, k) => !(i === last && k === d.order.lastIndexOf(last))), modelIdx: last };
+}
+
+/** set_formation_mode: the rotation resets; back in SINGLE, a stale model_idx moves to the first unplaced model. */
+export function withMode(d: DeployDraft, mode: DeployMode): DeployDraft {
+  const next = { ...d, mode, formationRotation: 0 };
+  if (mode === 'SINGLE' && (d.modelIdx >= d.positions.length || d.positions[d.modelIdx] !== null)) {
+    const rest = unplacedIndices(d);
+    next.modelIdx = rest.length ? rest[0] : d.positions.length;
+  }
+  return next;
+}
+
+/** _rotate_active_ghost: SINGLE turns the ghost (it carries over as the next model's facing), SPREAD / TIGHT the formation. */
+export function rotateGhost(state: Dict, d: DeployDraft, angle: number): DeployDraft {
+  if (d.mode === 'SINGLE') return { ...d, lastRotation: ghostRotation(state, d) + angle };
+  return { ...d, formationRotation: d.formationRotation + angle };
+}
+
+export interface CoherencyStatus {
+  placed: number;
+  total: number;
+  incoherent: number[];
+  /** 11e 9" envelope broken */
+  spread: boolean;
+  /** a model with no mate within 2" */
+  isolation: boolean;
+}
+
+const geom = (m: Dict, p: V, r: number): Dict => placement.geomModel(m, p, r) as unknown as Dict;
+const inches = (a: Dict, b: Dict): number => modelDistance(a as never, b as never);
+
+/** _compute_coherency_status (:1860-1920): AttackSequence.check_unit_coherency over the placed models (11e 03.03). */
+export function coherencyStatus(state: Dict, d: DeployDraft): CoherencyStatus {
+  const ms = models(state, d);
+  const placed: number[] = [];
+  d.positions.forEach((p, i) => {
+    if (p !== null) placed.push(i);
+  });
+  const st: CoherencyStatus = { placed: placed.length, total: d.positions.length, incoherent: [], spread: false, isolation: false };
+  if (placed.length < 2) return st;
+  const synth = placed.map((i) => ({ ...ms[i], position: d.positions[i], rotation: d.rotations[i], alive: true, id: `coh_${i}` }));
+  const r = placement.checkUnitCoherency(synth);
+  for (const o of r.offenders) {
+    const m = /^coh_(\d+)$/.exec(o);
+    if (m) st.incoherent.push(Number(m[1]));
+  }
+  if (!r.coherent) {
+    const g = synth.map((m) => geom(m, m.position as V, m.rotation));
+    for (let a = 0; a < g.length; a++) {
+      let near = 0;
+      for (let b = 0; b < g.length; b++) {
+        if (a === b) continue;
+        const dd = inches(g[a], g[b]);
+        if (dd <= COHERENCY_INCHES) near++;
+        if (dd > 9) st.spread = true;
+      }
+      if (near < 1) st.isolation = true;
+    }
+  }
+  return st;
+}
+
+/** _is_unit_coherent: enforced only once every model is down (a lone model is always coherent). */
+export function draftCoherent(st: CoherencyStatus): boolean {
+  if (st.placed <= 1 || st.placed < st.total) return true;
+  return st.incoherent.length === 0;
+}
+
+/** _coherency_failure_message (:1922-1932) */
+export function coherencyFailureMessage(st: CoherencyStatus): string {
+  let msg = `Cannot deploy: ${st.incoherent.length} model(s) out of coherency. Every model must be within 2" of at least one other model in the unit AND within 9" of every other model in the unit.`;
+  if (st.spread) msg += ' Some models are more than 9" apart — pull the unit closer together.';
+  else if (st.isolation) msg += ' Some models are more than 2" from their nearest mate.';
+  return msg;
+}
+
+/** _check_coherency_warning (:1934-1951): the amber banner's text while placing ('' = none). */
+export function coherencyWarning(st: CoherencyStatus): string {
+  if (st.placed < 2 || st.incoherent.length === 0) return '';
+  let msg = `Coherency warning: ${st.incoherent.length} model(s) out of coherency`;
+  if (st.spread) msg += ' — some are >9" from another model in the unit';
+  else if (st.isolation) msg += ' — some are >2" from any mate';
+  return msg;
+}
+
+/** _complete_deployment: one DEPLOY_UNIT with every model's position and rotation. */
+export function draftAction(d: DeployDraft): Dict {
+  return { type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions: d.positions.map((p) => (p ? { x: p.x, y: p.y } : null)), model_rotations: d.rotations.slice() };
+}
+
+const inCoherency = (inch: number): boolean => inch <= COHERENCY_INCHES + DISTANCE_TOLERANCE_INCHES;
+
+/** The single ghost's nearest placed model, edge to edge (_update_coherency_distance_display); null before the first model is down. */
+export function nearestPlaced(state: Dict, d: DeployDraft, ghost: { index: number; pos: V; rotation: number }): { index: number; pos: V; inches: number } | null {
+  const ms = models(state, d);
+  const g = geom(ms[ghost.index] ?? {}, ghost.pos, ghost.rotation);
+  let best: { index: number; pos: V; inches: number } | null = null;
+  d.positions.forEach((p, i) => {
+    if (p === null) return;
+    const dd = inches(g, geom(ms[i], p, d.rotations[i]));
+    if (best === null || dd < best.inches) best = { index: i, pos: p, inches: dd };
+  });
+  return best;
+}
+
+/** _update_coherency_circles (ghost up: green when the ghost is within 2" of that model) / _static (none: the unit's own status). */
+export function circleStates(state: Dict, d: DeployDraft, ghost: { index: number; pos: V; rotation: number } | null): Array<{ index: number; inRange: boolean }> {
+  const ms = models(state, d);
+  const out: Array<{ index: number; inRange: boolean }> = [];
+  if (ghost) {
+    const g = geom(ms[ghost.index] ?? {}, ghost.pos, ghost.rotation);
+    d.positions.forEach((p, i) => {
+      if (p !== null) out.push({ index: i, inRange: inCoherency(inches(g, geom(ms[i], p, d.rotations[i]))) });
+    });
+    return out;
+  }
+  const st = coherencyStatus(state, d);
+  d.positions.forEach((p, i) => {
+    if (p !== null) out.push({ index: i, inRange: st.placed <= 1 || !st.incoherent.includes(i) });
+  });
+  return out;
+}
+
+// ------------------------------------------------------------------ svg
+
+/** UIConstants.CONFIRMED_GREEN / INVALID_RED (CoherencyCircleVisual) */
+const CIRCLE_GREEN = 'rgb(51,217,77)';
+const CIRCLE_RED = 'rgb(230,51,51)';
+/** GhostVisual._draw_coherency_line / the distance label: Color(0.2, 0.9, 0.2) / Color(0.9, 0.2, 0.2) */
+const LINE_GREEN = 'rgb(51,230,51)';
+const LINE_RED = 'rgb(230,51,51)';
+const r2 = (v: number): string => String(Math.round(v * 100) / 100);
+
+/**
+ * CoherencyCircleVisual._draw: base radius + 2", fill alpha 0.08, dashed outline (8 px dash, 6 px gap, 1.5 px) at alpha
+ * 0.35, both pulsing 0.8 - 1.0 at sin(t * 1.5) (a 4.19 s period).
+ */
+export function coherencyCircleSvg(index: number, c: V, baseMm: number, inRange: boolean): string {
+  const r = baseRadiusPx(baseMm) + COHERENCY_INCHES * PX;
+  const col = inRange ? CIRCLE_GREEN : CIRCLE_RED;
+  const pulse = '<animate attributeName="opacity" values="0.9;1;0.9;0.8;0.9" dur="4.19s" repeatCount="indefinite"/>';
+  return `<g class="coherency-circle" data-index="${index}" data-in-range="${inRange}" data-r="${r2(r)}" transform="translate(${r2(c.x)} ${r2(c.y)})">${pulse}<circle r="${r2(r)}" fill="${col}" fill-opacity="0.08" stroke="${col}" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="8 6"/></g>`;
+}
+
+/** GhostVisual._draw_coherency_line: ghost centre -> nearest model centre, dashes 6 / gap 4, 1.5 px, alpha 0.4. */
+export function coherencyLineSvg(from: V, to: V, inch: number): string {
+  if (Math.hypot(to.x - from.x, to.y - from.y) < 1) return '';
+  const col = inch >= 0 && inCoherency(inch) ? LINE_GREEN : LINE_RED;
+  return `<line class="coherency-line" data-in-range="${inCoherency(inch)}" x1="${r2(from.x)}" y1="${r2(from.y)}" x2="${r2(to.x)}" y2="${r2(to.y)}" stroke="${col}" stroke-opacity="0.4" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+}
+
+/** The coherency distance label: "%.1f\"" 18 px at ghost + (20, -30), shadowed (0, 0, 0, 0.8) by 1 px. */
+export function coherencyLabelSvg(ghost: V, inch: number): string {
+  const col = inCoherency(inch) ? LINE_GREEN : LINE_RED;
+  const t = `${inch.toFixed(1)}"`;
+  const x = ghost.x + 20;
+  const y = ghost.y - 30;
+  return `<g class="coherency-distance" data-inches="${inch.toFixed(2)}" data-in-range="${inCoherency(inch)}"><text x="${r2(x + 1)}" y="${r2(y + 1)}" dominant-baseline="hanging" font-family="sans-serif" font-size="18" fill="#000" fill-opacity="0.8">${esc(t)}</text><text x="${r2(x)}" y="${r2(y)}" dominant-baseline="hanging" font-family="sans-serif" font-size="18" fill="${col}">${esc(t)}</text></g>`;
+}
+
+/**
+ * The draft on the board: the placed models (preview tokens), their coherency circles, the ghost(s) of the next click
+ * (green / red per model), and for a single ghost the line + distance to the nearest placed model.
+ */
+export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step: DeployStep | null, verdict: StepVerdict | null): string {
+  const ms = models(state, d);
+  const single = step && step.indices.length === 1 && d.mode === 'SINGLE' ? { index: step.indices[0], pos: step.positions[0], rotation: step.rotations[0] ?? 0 } : null;
+  const circles = circleStates(state, d, single).map((c) => coherencyCircleSvg(c.index, d.positions[c.index] as V, Number(ms[c.index]?.base_mm ?? 32), c.inRange));
+  const deg = (r: number): string => r2((r * 180) / Math.PI);
+  const placed = d.positions.map((p, i) => (p === null ? '' : `<g class="draft-model" data-index="${i}" transform="translate(${r2(p.x)} ${r2(p.y)}) rotate(${deg(d.rotations[i])})">${baseShape(baseView(ms[i]), `fill="${colour}" fill-opacity="0.85" stroke="#fff" stroke-width="2"`)}</g>`));
+  const ghosts: string[] = [];
+  if (step) {
+    step.indices.forEach((idx, k) => {
+      const ok = verdict ? verdict.each[k] : null;
+      const c = ok === false ? '#e01e1e' : ok === true ? '#1ea84a' : '#888';
+      ghosts.push(`<g class="ghost-model" data-index="${idx}" data-placeable="${ok ?? ''}" transform="translate(${r2(step.positions[k].x)} ${r2(step.positions[k].y)}) rotate(${deg(step.rotations[k] ?? 0)})">${baseShape(baseView(ms[idx]), `fill="${c}" fill-opacity="0.45" stroke="${c}" stroke-width="3"`)}</g>`);
+    });
+  }
+  let helper = '';
+  if (step && verdict && !verdict.valid && verdict.reason) {
+    // the refusal Godot toasts on the click (_show_toast), shown with the ghost as the board's placement ghost does
+    const a = step.positions[0];
+    const reason = verdict.reason.length > 90 ? `${verdict.reason.slice(0, 88)}…` : verdict.reason;
+    helper += `<text class="ghost-reason" data-reason="${esc(verdict.reason)}" x="${r2(a.x)}" y="${r2(a.y - 60)}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke" text-anchor="middle">${esc(reason)}</text>`;
+  }
+  if (single) {
+    const near = nearestPlaced(state, d, single);
+    if (near) helper += coherencyLineSvg(single.pos, near.pos, near.inches) + coherencyLabelSvg(single.pos, near.inches);
+  }
+  return `<g class="coherency-circles">${circles.join('')}</g><g class="draft-models">${placed.join('')}</g><g class="draft-ghosts">${ghosts.join('')}</g>${helper}`;
+}

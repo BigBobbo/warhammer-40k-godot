@@ -1,0 +1,6 @@
+{
+  "summary": "The web game's log now records every stratagem use",
+  "changes": [
+    "Each stratagem a player uses now appears in the game log as \"Used <stratagem> (N CP) on <unit>\", as it does in the desktop game"
+  ]
+}

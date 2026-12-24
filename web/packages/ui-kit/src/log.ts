@@ -6,6 +6,7 @@
 // Dice blocks are the dispatch result's `dice` (ProcessResult.dice), shown as
 // recorded: context, rolls, threshold / successes / total.
 
+import { gameLogLinesOf } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { getStratagem, useLogText } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
@@ -78,11 +79,13 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
   };
 }
 
-/** The Game Log lines a dispatch emitted (core gameLog: {type: 'game_log', player, text}), in order, without repeats. */
+/**
+ * The Game Log lines a dispatch emitted: the engine's one builder (core gameLogLinesOf: player entries, the charge
+ * phase's game_event_log signal, the add_combat_* lines), as the board's #game-log lists them. Every line Godot's
+ * GameEventLog would hold, repeats included (two seats can write the same text).
+ */
 export function gameLogLines(events: readonly unknown[] | undefined): string[] {
-  const out: string[] = [];
-  for (const e of events ?? []) if (isDict(e) && e.type === 'game_log' && typeof e.text === 'string' && e.text !== '' && !out.includes(e.text)) out.push(e.text);
-  return out;
+  return gameLogLinesOf(events).map((l) => l.text);
 }
 
 /** A LogEntry from a recorded bundle action ({action, battle_round, phase, ...}). */

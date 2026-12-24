@@ -1,0 +1,8 @@
+{
+  "summary": "The game board now highlights the selected unit, units that can act, targets and battle-shocked units",
+  "changes": [
+    "The selected unit is outlined in its army's selection colour, pulsing as in the desktop game; units that can act now are outlined in white",
+    "Eligible targets are outlined green and the picked target yellow, as in the desktop game",
+    "Battle-shocked units show a thick red ring and a red \"!\" badge on every model"
+  ]
+}

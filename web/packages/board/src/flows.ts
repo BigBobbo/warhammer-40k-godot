@@ -14,6 +14,9 @@
 //   results   dice rows from dispatch results; the follow-up a result asks for
 
 import type { EngineContext } from '@w40k/engine/engine';
+import { gameLogLinesOf } from '@w40k/engine/core';
+import type { GameLogLine } from '@w40k/engine/core';
+export type { GameLogLine } from '@w40k/engine/core';
 import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
@@ -308,16 +311,12 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
 }
 
 /**
- * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
- * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
+ * The Game Log lines of a dispatch's events: the engine's one builder (core gameLogLinesOf), which the HUD's Log tab
+ * reads too, so both views list the same lines (player entries, the charge phase's game_event_log signal, the
+ * add_combat_* lines).
  */
-export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
-  const out: Array<{ player: number; text: string }> = [];
-  for (const e of events ?? []) {
-    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
-    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
-  }
-  return out;
+export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
+  return gameLogLinesOf(events);
 }
 
 /** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */
@@ -647,6 +646,17 @@ export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId
 /** FIGHT actions that carry neither a player nor a unit but belong to the active fighter's owner (the room's FIGHTER_OWNED_ACTIONS). */
 const FIGHTER_OWNED_ACTIONS = ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION', 'ASSIGN_ATTACKS_UI', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'];
 
+/** The saves actions that name neither a player nor a unit: the shooting / melee defender's. */
+const SAVE_ACTIONS = new Set(['APPLY_SAVES', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES']);
+
+/** The player who rolls the pending saves (SHOOTING pending_save_data / FIGHT pending_melee_save_data): the owner of the first batch's target; 0 = none. */
+export function pendingSavesDefender(state: Dict): number {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  const target = Array.isArray(pending) && pending.length > 0 ? String(pending[0]?.target_unit_id ?? '') : '';
+  return target !== '' && state.units?.[target] ? Number(state.units[target].owner ?? 0) : 0;
+}
+
 export function seatActions(state: Dict, actions: readonly Dict[], seat: number | undefined): Dict[] {
   if (seat === undefined || seat === 0) return [...actions];
   const units = state.units ?? {};
@@ -660,6 +670,7 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
   const assignment = revealing ? ((staged.assignments ?? []) as Dict[])[Number(staged.current_index ?? 0)] : undefined;
   const target = String(assignment?.target ?? assignment?.target_unit_id ?? assignment?.target_id ?? '');
   const defender = target !== '' && units[target] ? Number(units[target].owner) : 0;
+  const saveDefender = pendingSavesDefender(state);
   return actions.filter((a) => {
     // an action that names its player is that player's (END_CONSOLIDATION "End Player 1's consolidation")
     if (a.player !== undefined && a.player !== null && a.player !== '') return Number(a.player) === seat;
@@ -669,6 +680,9 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
     // the staged reveal (hits / wounds shown before the next step): the fighter's owner or the defender continues
     // (the room's stagedRevealDefender: an AI attacker's reveal waits on the human defender)
     if (revealing && (t === 'CONTINUE_TO_WOUNDS' || t === 'CONTINUE_TO_SAVES')) return seat === fighterOwner || seat === defender || (fighterOwner === 0 && defender === 0);
+    // the saves (no player, no unit): the defender's (the owner of the unit the pending saves are for; Y6's hot-seat
+    // fight e2e: APPLY_MELEE_SAVES went to the active player, so the defender's screen offered nothing)
+    if (SAVE_ACTIONS.has(t) && saveDefender !== 0) return seat === saveDefender;
     // the active fighter's own steps go to its owner
     if (fighterOwner !== 0 && FIGHTER_OWNED_ACTIONS.includes(t)) return seat === fighterOwner;
     // phase-level (END_SHOOTING, ...): the active player's
@@ -839,6 +853,8 @@ export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): 
       else out.unplaced.push(row.key);
     }
     if (at) {
+      // the spot exactly as checked (as Godot sends it): rounding a base-contact spot can push it into the target's base,
+      // which the phase then refuses as an overlap (taktikal_brigade: 0.005 px)
       paths[row.key] = [[from.x, from.y], [at.x, at.y]];
       m.position = { ...m.position, x: at.x, y: at.y };
     }

@@ -198,7 +198,7 @@ export function completeMovementPhase(m: MCtx, changes: Change[]): ProcessResult
       return paused;
     }
     // out.append_array(consume_window_diffs()) (MovementPhase.gd:5847 / :5851): what the synchronous (AI) uses applied
-    // goes into the result. GODOT DEFECT (Z1-M1): phase_completed is emitted inside the action, so the phase exit
+    // goes into the result. GODOT DEFECT Z1-M1: phase_completed is emitted inside the action, so the phase exit
     // (StratagemManager.on_phase_end -> the codex clear) erases the effect flag before the result is applied again
     // after the transition; the flag a synchronous movement_phase_end use set (DUBIOUS RESTRAINT, IMPENETRABLE
     // BASTION) therefore stays. The pipeline re-applies the result the same way, so carrying the diffs is enough.
