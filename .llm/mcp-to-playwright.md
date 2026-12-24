@@ -48,7 +48,7 @@ installGameTestApi({
 | `list_units`, `get_unit_details` | `__game.getPath('units')`, `__game.getPath('units.<id>')` | Dotted paths, the same as `expect_state` paths. |
 | `get_legal_actions` | `__game.availableActions()` / `driver.available()` | The phase handler's `get_available_actions` (the `PhaseHandler.availableActions` duck-type). |
 | `dispatch_action` | `__game.dispatch(action)` / `driver.dispatch(action)` | Goes through the engine pipeline the UI uses. Returns a `DispatchSummary`: `{ success, error, errors, failure, result, phaseBefore, phaseAfter, changes, events, issues }`. A throw is reported as a failed summary and an error line. Diff issues are logged as error lines, like Godot's `push_error`. |
-| `move_unit_to` | `driver.dispatch({ type: 'STAGE_MODEL_MOVE' ... })` then `CONFIRM_UNIT_MOVE` | No convenience wrapper: you build the engine actions yourself. |
+| `move_unit_to` | `moveUnitTo(driver, unitId, { dx, dy } \| { [modelId]: [x, y] }, { mode })` (`@w40k/game-test/moves`) | BEGIN_NORMAL_MOVE / BEGIN_ADVANCE / BEGIN_FALL_BACK, one STAGE_MODEL_MOVE per alive model, CONFIRM_UNIT_MOVE; answers the Advance re-roll pause; a refused stage/confirm is undone with RESET_UNIT_MOVE (`reset: true`). See `.llm/phase7-test-hook.md`. |
 | `select_unit` | `__game.selectUnit(id)` / `driver.select(id)` | The host's click path: selection highlight and unit card. `selectedUnit()` reads it back. |
 | `transition_to_phase` | `__game.transitionToPhase(n)` / `driver.transition(n)` | `PhaseManager.transition_to_phase` with the current phase exiting. Scenario set-up only. |
 | `advance_phase` | `driver.dispatch({ type: 'END_<PHASE>' })` | Use the offered end action (`driver.available()`). |

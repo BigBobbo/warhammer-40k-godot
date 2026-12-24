@@ -1,0 +1,7 @@
+{
+  "summary": "Phones can open the threat view and the other board tools that needed a key",
+  "changes": [
+    "The touch controls row under the board has Threat: every enemy unit's shooting reach (yellow) and 12\" charge reach (red) — what Tab held shows on a keyboard",
+    "Also on the row: Clear (measurements), Vision (vision map), Probe (line of sight: tap the board to move it), Rings (aura rings), Grid, and Hint (AI suggestion) when available"
+  ]
+}

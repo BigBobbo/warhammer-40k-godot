@@ -1,0 +1,9 @@
+{
+  "summary": "Charge aids on the web board: the 12\" charge envelope, charge arrows with the roll, the minimum roll and the drag direction",
+  "changes": [
+    "Selecting a unit to charge outlines everywhere an enemy can be and still be charged (12\" from any of its models)",
+    "Picking charge targets draws a path from each model to its closest target with the inches it needs, plus a \"Min roll\" summary coloured by how hard the charge is",
+    "Charge arrows run from the charger to each target: orange when declared, then green or red with \"Charge: N\\\" - SUCCESS / FAILED\" after the roll",
+    "While dragging a model in the charge move, an arrow and label show whether it is getting closer to or farther from its target"
+  ]
+}

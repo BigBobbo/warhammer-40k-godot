@@ -12,6 +12,7 @@ import { decisionAnswers, decisionLabel } from '@w40k/board/flows';
 import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
+import { loadAiData } from './data.ts';
 
 type Dict = { [key: string]: unknown };
 
@@ -26,9 +27,10 @@ export interface Mounted {
 
 /**
  * opts.origin: a line pinned at the top of the game log (a game started from a what-if branch: GameConfig.origin).
+ * opts.isAiSeat: the game's AI seats (the K card does not re-ask for their decisions).
  * opts.readOnly (the replay viewer, Godot ReplayUI): the board and HUD show the state; no form, prompt or action is offered.
  */
-export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: { readOnly?: boolean; origin?: string } = {}): Mounted {
+export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: { readOnly?: boolean; origin?: string; isAiSeat?: (player: number) => boolean } = {}): Mounted {
   let s = session;
   let seat = viewer;
   const log: LogEntry[] = [];
@@ -184,7 +186,10 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (answers.length === 0) return null;
     return { key: `room:${d.kind}`, dialog: 'RoomDecision', variant: 'choose', player: d.player, title: decisionLabel(d.kind), options: answers.map((a, i) => ({ id: String(i), label: String(a.description ?? a.type), action: a as never, tone: 'primary' })) };
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d),
+    // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
+    aiData: loadAiData,
+    ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}) });
   refresh();
   return {
     ui,

@@ -18,7 +18,8 @@ import { cloneValue, type Action, type EngineContext, type State } from '@w40k/e
 import { engineContextFor, fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
 import { isUnitEngaged } from '@w40k/engine/targeting';
 import { Phase, UnitStatus } from '@w40k/engine/state';
-import { godotDefectsWithout } from '@w40k/engine/engine';
+import { FIXED_DEFECT_IDS, godotDefectsWithout } from '@w40k/engine/engine';
+import type { GodotDefectId } from '@w40k/engine/engine';
 import { createAiContext, type AiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
@@ -35,7 +36,7 @@ const BUNDLE = readBundle(FILE);
 const DATA = loadAiData();
 
 /** reactive-evaluators.test.ts's rig: an AiContext over the bundle's final snapshot, plus a deep-striking reserve for P1. */
-function rig(fixed = true): { c: AiContext; eng: EngineContext; state: State; logs: string[] } {
+function rig(fixed = true, fixes: GodotDefectId[] = ['AI3-RI1']): { c: AiContext; eng: EngineContext; state: State; logs: string[] } {
   const state: State = cloneValue(BUNDLE.final_snapshot);
   const s = state as Obj;
   const u = cloneValue(s.units.U_CUSTODIAN_GUARD_F) as Obj;
@@ -47,7 +48,7 @@ function rig(fixed = true): { c: AiContext; eng: EngineContext; state: State; lo
   const eng: EngineContext = engineContextFor(fromBundle(BUNDLE, FILE), {
     data: engineDataTables() as never,
     stratagemRules: { is_unit_engaged: (id: string, board: Obj) => isUnitEngaged(id, board) },
-    ...(fixed ? { settings: { godotDefects: godotDefectsWithout('AI3-RI1') } } : {}),
+    ...(fixed ? { settings: { godotDefects: godotDefectsWithout(...fixes) } } : {}),
   });
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(DATA));
@@ -87,8 +88,8 @@ function driver(r: ReturnType<typeof rig>, mangle: (a: Obj) => void, aiActive: b
   return { drv, submitted };
 }
 
-const run = (mangle: (a: Obj) => void, aiActive = false, fixed = true) => {
-  const r = rig(fixed);
+const run = (mangle: (a: Obj) => void, aiActive = false, fixed = true, fixes?: GodotDefectId[]) => {
+  const r = rig(fixed, fixes);
   (r.state as Obj).meta.active_player = 2; // P1 (the AI) answers the opponent's end-of-Movement prompt
   const { drv, submitted } = driver(r, mangle, aiActive);
   const before = JSON.stringify(r.state);
@@ -128,6 +129,36 @@ describe('fixed: AI3-RI1 (the human active player is never held waiting on a set
 
 test('faithful: AI3-RI1 (Godot) — human active, a placement the phase will refuse is still used then placed (the stall)', () => {
   const { r, submitted } = run(incoherent, false, false);
+  assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+  assert.ok(!r.logs.some((l) => l.includes('would be refused')));
+});
+
+// GODOT DEFECT AI4-RI-PLACE (.llm/defect-fix-plan.md §B): Godot spends the CP (USE_RAPID_INGRESS) before its one
+// placement attempt, whoever is active; a refused placement leaves the unit in reserves with the CP gone. Fixed
+// (godotDefectsWithout('AI4-RI-PLACE'), in FIXED_DEFECT_IDS: new games): the placement is checked for every seat first.
+describe('fixed: AI4-RI-PLACE (the placement is checked before the CP is spent, for every seat)', () => {
+  test('Rapid Ingress (AI active): a placement the phase would refuse is declined, no CP spent', () => {
+    const { r, submitted } = run(incoherent, true, true, ['AI4-RI-PLACE']);
+    assert.deepEqual(submitted.map((a) => a.type), ['DECLINE_RAPID_INGRESS']);
+    assert.match(String(submitted[0]._ai_description), /^AI declines Rapid Ingress \(placement invalid: .*oherency/i);
+    assert.ok(r.logs.some((l) => l.includes('would be refused') && l.includes('before spending the CP (AI4-RI-PLACE fixed)')));
+  });
+
+  test('Rapid Ingress (AI active): a placement the phase accepts is used and placed (USE, then PLACE)', () => {
+    const { submitted } = run(() => {}, true, true, ['AI4-RI-PLACE']);
+    assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+  });
+
+  test('new games play it fixed: FIXED_DEFECT_IDS has AI4-RI-PLACE (with AI3-RI1)', () => {
+    assert.ok(FIXED_DEFECT_IDS.includes('AI4-RI-PLACE'));
+    assert.ok(FIXED_DEFECT_IDS.includes('AI3-RI1'));
+    const { submitted } = run(incoherent, false, true, [...FIXED_DEFECT_IDS]);
+    assert.deepEqual(submitted.map((a) => a.type), ['DECLINE_RAPID_INGRESS'], 'human active, both fixes: declined');
+  });
+});
+
+test('faithful: AI4-RI-PLACE (Godot) — AI active, a placement the phase will refuse is still used then placed (CP spent)', () => {
+  const { r, submitted } = run(incoherent, true, false);
   assert.deepEqual(submitted.map((a) => a.type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
   assert.ok(!r.logs.some((l) => l.includes('would be refused')));
 });

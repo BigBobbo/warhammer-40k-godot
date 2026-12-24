@@ -1,0 +1,6 @@
+{
+  "summary": "Phones: move a single model by holding it, then dragging",
+  "changes": [
+    "On a touch screen, hold a finger on a model for about half a second (it glows), then drag: only that model moves — for pile-ins, consolidations, moves and charges (the touch version of Shift-drag). Dragging straight away still moves the whole unit."
+  ]
+}
