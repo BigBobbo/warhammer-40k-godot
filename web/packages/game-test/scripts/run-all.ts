@@ -61,7 +61,7 @@ const UI_HOOKS: ScenarioUiHooks = {
 import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
-import { aiChargeMove, aiSeats, aiSuggest } from './ai-seats.ts';
+import { aiAutoConsolidate, aiAutoPileIn, aiChargeMove, aiSeats, aiSuggest } from './ai-seats.ts';
 import { fixtureFile, REPO } from './host-server.ts';
 import { textLogger } from '@w40k/engine/engine';
 import { loadSave, serializeGameState } from '@w40k/engine/state';
@@ -273,7 +273,7 @@ async function runWithFixture(base: Row, sc: HarnessScenario, f: string): Promis
   let run: ScenarioRun;
   try {
     const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
-    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, { ...UI_HOOKS, chargeMove: aiChargeMove(seed), suggest: aiSuggest() });
+    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, { ...UI_HOOKS, chargeMove: aiChargeMove(seed), autoPileIn: aiAutoPileIn(seed), autoConsolidate: aiAutoConsolidate(seed), suggest: aiSuggest() });
   } catch (e) {
     if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', reason: 'UnportedRuleError at set-up', owner: e.item, detail: e.message };
     return { ...base, outcome: 'fail', reason: 'set-up error', owner, detail: (e as Error).message };

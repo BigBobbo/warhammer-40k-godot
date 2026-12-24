@@ -1,4 +1,4 @@
-// The scenario harness's ChargeController script surface (AI3, core-rules batch 5): set() of its plain vars
+// The scenario harness's ChargeController script surface (AI3, core-rules batch 5; batch 6's PileInDialog checks below): set() of its plain vars
 // (active_unit_id / selected_targets / charge_distance), _on_unit_selected(i) (an index out of range does nothing),
 // target_list.select(i) + _on_target_selected(i), the Declare / Roll handlers, and reads of its state —
 // awaiting_movement / charge_distance / models_to_move (_enable_charge_movement: the unit's alive models and its
@@ -66,4 +66,21 @@ test('a dispatched DECLARE / ROLL arms the controller: awaiting_movement, charge
   // attached_char_charge_drag_leader: models_to_move.has("U_BLADE_CHAMPION_A:m1") and models_to_move.size() == 4
   const b = play('attached_char_charge_drag_leader', 31).run; // 31: a per-model charge drag
   assert.equal(b.step({ act: 'charge_panel', op: 'read', field: 'models_to_move_has', key: 'U_BLADE_CHAMPION_A:m1', equals: true } as ScenarioStep).status, 'pass');
+});
+
+test('classify (batch 6): the PileInDialog / ConsolidateDialog Auto buttons and FightController\'s pile-in reads are mapped', () => {
+  assert.equal(classifyStep({ act: 'click_node', node: '/root/PileInDialog/Content/Buttons/AutoButton' }).map, 'pile_in_dialog_auto');
+  assert.equal(classifyStep({ act: 'click_node', node: '/root/ConsolidateDialog/Content/Buttons/AutoButton' }).map, 'consolidate_dialog_auto');
+  for (const src of ['main.fight_controller.pile_in_active', 'main.fight_controller.consolidate_active', 'main.fight_controller.pile_in_unit_id', 'main.fight_controller.get_pile_in_movements().size() > 0', 'main.fight_controller.current_model_positions.has("U_BLADE_CHAMPION_A:m1")']) {
+    assert.equal(classifyStep({ act: 'execute_script', script: src }).map, 'pile_in_dialog_read', src);
+  }
+});
+
+test('a pile-in step row with no step window opens the PileInDialog (pile_in_active, the seeded keys incl. the attached leader); Auto needs the injected solver', () => {
+  // attached_char_pile_in_step_11e: PileIn_U_CUSTODIAN_GUARD_B -> pile_in_active, current_model_positions.has("U_BLADE_CHAMPION_A:m1")
+  const { run } = play('attached_char_pile_in_step_11e', 16); // 16: a per-model pile-in drag (not modelled)
+  assert.equal(run.step({ act: 'pile_in_dialog_read', read: 'unit_id', equals: 'U_CUSTODIAN_GUARD_B' } as ScenarioStep).status, 'pass');
+  const auto = run.step({ act: 'pile_in_dialog_auto' } as ScenarioStep);
+  assert.notEqual(auto.status, 'pass');
+  assert.match(String(auto.error ?? ''), /no solver injected/);
 });

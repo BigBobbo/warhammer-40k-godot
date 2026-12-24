@@ -297,6 +297,13 @@ export interface ScenarioUiHooks {
    */
   snapToContact?: (ctx: EngineContext, state: State, unitId: string) => Dict | null;
   /**
+   * FightController.auto_pile_in_movements (PileInDialog's Auto Pile In): AIDecisionMaker._compute_pile_in_movements +
+   * _merge_attached_char_fight_movements over a snapshot — index keys ("0", "<char unit>:0") to positions.
+   */
+  autoPileIn?: (ctx: EngineContext, snapshot: State, unitId: string, player: number) => Dict;
+  /** FightController.auto_consolidate_movements (Auto Consolidate): AIDecisionMaker._compute_consolidate_action's movements. */
+  autoConsolidate?: (ctx: EngineContext, snapshot: State, unitId: string, player: number, forcedObjective: string) => Dict;
+  /**
    * ShootingController._build_auto_shoot_plan (Shoot All Remaining, T5-UX3): one entry per unit with its SHOOT
    * assignments — Y4's board port (@w40k/board/flows autoShootPlan) over the offered actions (Z5).
    */
@@ -2722,6 +2729,13 @@ export class ScenarioRun {
       this.ctx.logger.info(`[scenario harness] ConsolidateDialog for ${uid}: mode ${String(this.moveDialog.ctx11!.mode ?? '')}`);
       return { status: 'pass' };
     }
+    if (!routed && which === 'pile_in' && !this.ctx.seats.isAi(owner)) {
+      // _on_pile_in_step_unit_chosen -> _on_pile_in_required(unit, 3.0): the PileInDialog opens (no action yet); its
+      // Auto Pile In / Confirm are moveDialogAuto / moveDialogConfirm. Dragging models is not emulated.
+      this.moveDialog = { kind: 'pile_in', unitId: uid };
+      this.ctx.logger.info(`[scenario harness] PileInDialog for ${uid}`);
+      return { status: 'pass' };
+    }
     if (!routed) throw new UnsupportedScript(`${prefix}${uid}: the ${which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog'} + interactive movement (no step window for P${owner}) is not emulated`);
     return this.windowDispatch({ type: which === 'pile_in' ? 'CUS11E_SELECT_PILE_IN_UNIT' : 'CUS11E_SELECT_CONSOLIDATION_UNIT', unit_id: uid, player: owner }, `${prefix}${uid}`);
   }
@@ -2731,7 +2745,84 @@ export class ScenarioRun {
    * (FightPhase._cus11e_step_unit_ready -> cus11e_step_unit_ready -> _on_pile_in_required / _on_consolidate_required):
    * the engine raises it as the codex_reactive_move decision {kind, unit_id, max_inches}.
    */
-  private moveDialog: { kind: string; unitId: string; ctx11?: Dict } | null = null;
+  private moveDialog: { kind: string; unitId: string; ctx11?: Dict; movements?: Dict } | null = null;
+
+  /**
+   * FightController's pile-in drag mode for the open PileInDialog / ConsolidateDialog of a human seat (_enable_pile_in_mode;
+   * _disable_pile_in_mode when it closes): pile_in_active, current_model_positions' keys (the seeded group: the unit's
+   * model ids, "<char unit>:<model id>" for its attached characters, models with a position) and get_pile_in_movements
+   * (the moved models, by the same keys). Not modelled: the Sweeping Advance / Acrobatic Escape uses of the mode.
+   */
+  private pileInDialogRead(s: ScenarioStep): StepOutcome {
+    const d = this.moveDialog;
+    const units = (this.state.units ?? {}) as Dict;
+    const open = d !== null && Number(this.state.meta.phase) === Phase.FIGHT && !this.ctx.seats.isAi(Number(units[d.unitId]?.owner ?? 0));
+    if (!open && this.sweepingDialog() !== null) throw new UnsupportedScript('FightController pile-in mode during a Sweeping Advance');
+    const track = (key: string): string => {
+      // an index key ("0", "<char unit>:0") as _pile_in_model_key's tracking key ("m1", "<char unit>:m1")
+      const sep = key.indexOf(':');
+      const src = sep < 0 ? d!.unitId : key.slice(0, sep);
+      const idx = Number(sep < 0 ? key : key.slice(sep + 1));
+      const mid = String((((units[src]?.models ?? []) as Dict[])[idx] ?? {}).id ?? `m${idx + 1}`);
+      return src === d!.unitId ? mid : `${src}:${mid}`;
+    };
+    const moved = open ? Object.keys(d!.movements ?? {}).map(track) : [];
+    switch (String(s.read)) {
+      case 'active': return this.mappedOutcome(s, { status: 'pass' }, open);
+      case 'consolidate_active': return this.mappedOutcome(s, { status: 'pass' }, open && d!.kind !== 'pile_in');
+      case 'unit_id': return this.mappedOutcome(s, { status: 'pass' }, open ? d!.unitId : '');
+      case 'moved_any': return this.mappedOutcome(s, { status: 'pass' }, moved.length > 0);
+      case 'moved_size': return this.mappedOutcome(s, { status: 'pass' }, moved.length);
+      case 'moved_has': return this.mappedOutcome(s, { status: 'pass' }, moved.includes(String(s.key)));
+      case 'seeded_has': {
+        if (!open) return this.mappedOutcome(s, { status: 'pass' }, false);
+        const unit = (units[d!.unitId] ?? {}) as Dict;
+        const group = [d!.unitId, ...(((unit.attachment_data ?? {}) as Dict).attached_characters as unknown[] ?? []).map(String)];
+        const keys = group.flatMap((g) => (((units[g]?.models ?? []) as Dict[]).map((m, i) => (m.position === null || m.position === undefined ? null : (g === d!.unitId ? String(m.id ?? `m${i + 1}`) : `${g}:${String(m.id ?? `m${i + 1}`)}`))).filter((k): k is string => k !== null)));
+        return this.mappedOutcome(s, { status: 'pass' }, keys.includes(String(s.key)));
+      }
+    }
+    throw new Error(`pileInDialogRead: ${String(s.read)}`);
+  }
+
+  /**
+   * PileInDialog's Auto Pile In (_on_auto_pile_in_pressed -> FightController.auto_pile_in_movements): the AI solver's
+   * destinations loaded into the preview (_load_ai_fight_movements_into_preview) — only keys of the seeded group
+   * (_enable_pile_in_mode: the unit + attachment_data.attached_characters, models with a position), never a model
+   * locked in base contact (_detect_locked_base_contact_models: alive, <= 0.1" to an alive enemy model). What Confirm
+   * sends is get_pile_in_movements: the models whose position now differs from the original.
+   */
+  private moveDialogAuto(which: 'pile_in' | 'consolidation', optional: boolean): StepOutcome {
+    const d = this.moveDialog;
+    const name = which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog';
+    if (d === null || (d.kind === 'pile_in') !== (which === 'pile_in') || Number(this.state.meta.phase) !== Phase.FIGHT) return optional ? { status: 'pass' } : { status: 'fail', error: `${name} not shown` };
+    if (which === 'pile_in' ? !this.ui.autoPileIn : !this.ui.autoConsolidate) throw new UnsupportedScript(`${name} Auto: no solver injected (run-all injects @w40k/ai/move/${which === 'pile_in' ? 'pile-in' : 'consolidate'})`);
+    const units = (this.state.units ?? {}) as Dict;
+    const unit = (units[d.unitId] ?? {}) as Dict;
+    const owner = Number(unit.owner ?? this.state.meta.active_player);
+    const group = new Set([d.unitId, ...(((unit.attachment_data ?? {}) as Dict).attached_characters as unknown[] ?? []).map(String)]);
+    const locked = (u: Dict, m: Dict): boolean => m.alive !== false && Object.values(units).some((ou) => Number((ou as Dict).owner ?? 0) !== Number(u.owner ?? 0) && (((ou as Dict).models ?? []) as Dict[]).some((e) => e.alive !== false && modelDistancePxState(m, e) / 40 <= 0.1));
+    // auto_consolidate_movements: 12.08 Objective mode solves toward the objective THIS move selected
+    const forced = String(d.ctx11?.mode ?? '') === 'objective' ? String(d.ctx11?.objective ?? '') : '';
+    const ai = (which === 'pile_in' ? this.ui.autoPileIn!(this.ctx, structuredClone(this.state), d.unitId, owner) : this.ui.autoConsolidate!(this.ctx, structuredClone(this.state), d.unitId, owner, forced)) ?? {};
+    const moves: Dict = { ...(d.movements ?? {}) };
+    for (const [key, pos] of Object.entries(ai)) {
+      const sep = key.indexOf(':');
+      const src = sep < 0 ? d.unitId : key.slice(0, sep);
+      const idx = sep < 0 ? key : key.slice(sep + 1);
+      if (!/^-?\d+$/.test(idx) || !group.has(src)) continue;
+      const u = (units[src] ?? {}) as Dict;
+      const m = ((u.models ?? []) as Dict[])[Number(idx)];
+      if (m === undefined || m.position === null || m.position === undefined || locked(u, m)) continue;
+      const p = pos as { x: number; y: number };
+      const o = m.position as Dict;
+      if (Number(p.x) === Number(o.x) && Number(p.y) === Number(o.y)) delete moves[key];
+      else moves[key] = { x: Number(p.x), y: Number(p.y) };
+    }
+    d.movements = moves;
+    this.ctx.logger.info(`[scenario harness] ${name} Auto for ${d.unitId}: ${Object.keys(moves).length} model(s) moved`);
+    return { status: 'pass' };
+  }
 
   private noteMoveDialog(events: Array<{ type: string; kind?: string; data?: Dict }> | undefined): void {
     for (const e of events ?? []) {
@@ -2753,9 +2844,21 @@ export class ScenarioRun {
     const d = this.moveDialog;
     const kindOk = d !== null && (which === 'pile_in' ? d.kind === 'pile_in' : d.kind !== 'pile_in');
     if (!kindOk || Number(this.state.meta.phase) !== Phase.FIGHT) return optional ? { status: 'pass' } : { status: 'fail', error: `${which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog'} not shown` };
-    this.moveDialog = null;
     const owner = Number(((this.state.units ?? {}) as Dict)[d!.unitId]?.owner ?? this.state.meta.active_player);
-    const action: Dict = { type: which === 'pile_in' ? 'PILE_IN' : 'CONSOLIDATE', unit_id: d!.unitId, movements: {}, rotations: {}, player: owner };
+    const action: Dict = { type: which === 'pile_in' ? 'PILE_IN' : 'CONSOLIDATE', unit_id: d!.unitId, movements: { ...(d!.movements ?? {}) }, rotations: {}, player: owner };
+    if (Object.keys(action.movements as Dict).length > 0) {
+      // PileInDialog / ConsolidateDialog._on_confirmed -> _validate_movements (FightPhase._validate_pile_in /
+      // _validate_consolidate, the ConsolidateDialog's with its Objective-mode chosen_objective): a refused move keeps
+      // the dialog open
+      const check: Dict = { ...action };
+      if (which === 'consolidation' && String(d!.ctx11?.mode ?? '') === 'objective' && String(d!.ctx11?.objective ?? '') !== '') check.chosen_objective = String(d!.ctx11!.objective);
+      const v = this.ctx.registry.get(Phase.FIGHT)!.validate(this.ctx, this.state, check as Action);
+      if (!v.valid) {
+        this.ctx.logger.info(`[scenario harness] ${which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog'} Confirm blocked: ${String(v.errors?.[0] ?? 'Invalid movement')}`);
+        return { status: 'pass' };
+      }
+    }
+    this.moveDialog = null;
     // _on_consolidate_confirmed (FightController.gd:2697-2708): Unstoppable Destroyer's chosen mode, Objective mode's objective (Z5).
     const c11 = d!.ctx11;
     if (which === 'consolidation' && c11 !== undefined) {
@@ -5385,6 +5488,11 @@ export class ScenarioRun {
           return this.unitCardConfirm();
         case 'sweeping_confirm_text':
           return this.sweepingConfirmText(String(s.text ?? ''));
+        case 'pile_in_dialog_read':
+          return this.pileInDialogRead(s);
+        case 'pile_in_dialog_auto':
+        case 'consolidate_dialog_auto':
+          return this.moveDialogAuto(s.act === 'pile_in_dialog_auto' ? 'pile_in' : 'consolidation', !!s.optional);
         case 'pile_in_dialog_confirm':
         case 'consolidate_dialog_confirm':
           return this.moveDialogConfirm(s.act === 'pile_in_dialog_confirm' ? 'pile_in' : 'consolidation', !!s.optional);

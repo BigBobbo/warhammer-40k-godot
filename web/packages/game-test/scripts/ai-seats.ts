@@ -21,6 +21,8 @@ import { nodeLoadoutContext } from '@w40k/engine/replay';
 import type { ScenarioAi, ScenarioAiFactory, ScenarioAiHooks, ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 import { createAiContext } from '@w40k/ai/context';
 import { computeChargeMove } from '@w40k/ai/move/charge-move';
+import { computePileInAction } from '@w40k/ai/move/pile-in';
+import { computeConsolidateAction } from '@w40k/ai/move/consolidate';
 import { buildBreakdown, requestSuggestion, suggestionDriver } from '@w40k/board/suggest';
 
 type Tables = { data: ReturnType<typeof aiDataFrom>; abilityEffects: unknown };
@@ -79,6 +81,36 @@ export function aiChargeMove(seed: number): NonNullable<ScenarioUiHooks['chargeM
     setAiSeed(mem, seed);
     const c = createAiContext({ mem, data, abilityEffects: abilityEffects as never, engine: ctx, state: snapshot });
     return computeChargeMove(c, snapshot as never, unitId, rolled, targets, player, actionType) as never;
+  };
+}
+
+/**
+ * FightController.auto_pile_in_movements (PileInDialog's Auto Pile In): AIDecisionMaker._compute_pile_in_movements +
+ * _merge_attached_char_fight_movements — the AI's PILE_IN movements (index keys, "<char unit>:<index>").
+ */
+export function aiAutoPileIn(seed: number): NonNullable<ScenarioUiHooks['autoPileIn']> {
+  return (ctx, snapshot, unitId, player) => {
+    const { data, abilityEffects } = tables();
+    const mem = createAiMemory();
+    loadConfigOverrides(mem, configLayers(data));
+    setAiSeed(mem, seed);
+    const c = createAiContext({ mem, data, abilityEffects: abilityEffects as never, engine: ctx, state: snapshot });
+    return (computePileInAction(c, snapshot as never, unitId, player).movements ?? {}) as never;
+  };
+}
+
+/**
+ * FightController.auto_consolidate_movements (ConsolidateDialog's Auto Consolidate): AIDecisionMaker._compute_consolidate_action
+ * toward the objective the move selected (12.08 Objective mode) — its movements (index keys).
+ */
+export function aiAutoConsolidate(seed: number): NonNullable<ScenarioUiHooks['autoConsolidate']> {
+  return (ctx, snapshot, unitId, player, forcedObjective) => {
+    const { data, abilityEffects } = tables();
+    const mem = createAiMemory();
+    loadConfigOverrides(mem, configLayers(data));
+    setAiSeed(mem, seed);
+    const c = createAiContext({ mem, data, abilityEffects: abilityEffects as never, engine: ctx, state: snapshot });
+    return (computeConsolidateAction(c, snapshot as never, unitId, player, forcedObjective).movements ?? {}) as never;
   };
 }
 

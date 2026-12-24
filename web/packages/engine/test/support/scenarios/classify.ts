@@ -165,6 +165,9 @@ export function windowDialogClick(node: string): string | null {
   if (node.startsWith(`${FIGHT}ConsolidationStepPanel/UnitList/Consolidate_`)) return 'consolidation_step_unit';
   // PileInDialog / ConsolidateDialog Confirm (FightController._on_pile_in_confirmed / _on_consolidate_confirmed): PILE_IN / CONSOLIDATE.
   if (node === '/root/PileInDialog/Content/Buttons/ConfirmButton') return 'pile_in_dialog_confirm';
+  // PileInDialog's Auto Pile In (_on_auto_pile_in_pressed: the AI solver's destinations, reviewed before Confirm)
+  if (node === '/root/PileInDialog/Content/Buttons/AutoButton') return 'pile_in_dialog_auto';
+  if (node === '/root/ConsolidateDialog/Content/Buttons/AutoButton') return 'consolidate_dialog_auto';
   if (node === '/root/ConsolidateDialog/Content/Buttons/ConfirmButton') return 'consolidate_dialog_confirm';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
@@ -497,6 +500,14 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     if (lbl) return { what: 'ConsolidateDialog ModePickerLabel', map: 'consolidate_dialog_read', args: { read: 'mode_label_begins', text: lbl[1] } };
     if (/^var ob = tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModeOption"\)\nvar out = \[\]\nfor i in range\(ob\.item_count\):\n\tout\.append\(ob\.get_item_text\(i\)\)\n(?:print\([^\n]*\)\n)?return " \| "\.join\(out\)$/.test(t)) return { what: 'ConsolidateDialog ModeOption items', map: 'consolidate_dialog_read', args: { read: 'mode_items' } };
     if (t === 'str(tree.current_scene.get_node("FightController").consolidate_context_11e.get("mode", ""))') return { what: 'FightController.consolidate_context_11e.mode', map: 'consolidate_dialog_read', args: { read: 'context_mode' } };
+    // (AI3) FightController's pile-in drag mode while the PileInDialog is up (harness.ts pileInDialogRead)
+    if (t === 'main.fight_controller.pile_in_active') return { what: 'FightController.pile_in_active', map: 'pile_in_dialog_read', args: { read: 'active' } };
+    if (t === 'main.fight_controller.consolidate_active') return { what: 'FightController.consolidate_active', map: 'pile_in_dialog_read', args: { read: 'consolidate_active' } };
+    if (t === 'main.fight_controller.pile_in_unit_id') return { what: 'FightController.pile_in_unit_id', map: 'pile_in_dialog_read', args: { read: 'unit_id' } };
+    const pk = /^main\.fight_controller\.(current_model_positions|get_pile_in_movements\(\))\.has\("([A-Za-z0-9_\-:]+)"\)$/.exec(t);
+    if (pk) return { what: `FightController.${pk[1]}.has`, map: 'pile_in_dialog_read', args: { read: pk[1] === 'current_model_positions' ? 'seeded_has' : 'moved_has', key: pk[2] } };
+    const pn = /^main\.fight_controller\.get_pile_in_movements\(\)\.size\(\)( > 0)?$/.exec(t);
+    if (pn) return { what: 'FightController.get_pile_in_movements().size()', map: 'pile_in_dialog_read', args: { read: pn[1] ? 'moved_any' : 'moved_size' } };
     if (t === 'tree.current_scene.get_node("FightController")._fight_move_base_cap()') return { what: 'FightController._fight_move_base_cap()', map: 'consolidate_dialog_read', args: { read: 'base_cap' } };
     const pick = /^var ob = tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModeOption"\)\nob\.select\((\d+)\)\nob\.item_selected\.emit\(\1\)\nreturn ob\.get_item_text\(ob\.selected\)$/.exec(t);
     if (pick) return { what: `ConsolidateDialog ModeOption pick ${pick[1]}`, map: 'consolidate_mode_pick', args: { index: Number(pick[1]) } };

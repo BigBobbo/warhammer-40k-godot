@@ -5439,7 +5439,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 6,
+  "keptSteps": 10,
   "asserts": 3,
   "dropped": [
    {
@@ -5466,6 +5466,11 @@
     "index": 11,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -5501,10 +5506,38 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 10
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 12,
+    "read": "active",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 13,
+    "read": "seeded_has",
+    "key": "U_BLADE_CHAMPION_A:m1",
+    "equals": true
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 16,
+    "from_x": 536,
+    "from_y": 700,
+    "to_x": 536,
+    "to_y": 624,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 17
    }
   ],
   "cut": {
-   "index": 12,
+   "index": 18,
    "act": "execute_script",
    "why": "UI script (reaches main), mutates"
   }
@@ -5674,9 +5707,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 15,
-  "asserts": 7,
+  "status": "converted",
+  "keptSteps": 17,
+  "asserts": 8,
   "dropped": [
    {
     "index": 6,
@@ -5789,13 +5822,22 @@
     "property": "active_fighter_id",
     "equals": "U_CUSTODIAN_GUARD_B",
     "_i": 20
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 21,
+    "read": "active",
+    "equals": false
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "for a in PhaseManager.get_current_phase_instance().get_available_actions():\n\tif a.get(\"type\") == \"PILE_IN\":\n\t\treturn true\nreturn false",
+    "equals": false,
+    "comment": "PILE_IN is not a legal action for the activated Attached unit",
+    "_i": 22
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
-  }
+  ]
  },
  {
   "id": "attached_unit_shoots_as_one_11e",
@@ -6029,9 +6071,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 6,
+  "status": "converted",
+  "keptSteps": 26,
+  "asserts": 9,
   "dropped": [
    {
     "index": 10,
@@ -6047,6 +6089,11 @@
     "index": 20,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 22,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -6151,13 +6198,58 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 19
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 21,
+    "read": "consolidate_active",
+    "equals": true
+   },
+   {
+    "act": "consolidate_dialog_auto",
+    "_i": 24,
+    "node": "/root/ConsolidateDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 25
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 26,
+    "read": "moved_any",
+    "equals": true
+   },
+   {
+    "act": "consolidate_dialog_confirm",
+    "_i": 28,
+    "node": "/root/ConsolidateDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().units_that_consolidated_11e.has(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\")",
+    "equals": true,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position.y > 410.0",
+    "equals": true,
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+    "equals": true,
+    "_i": 32
    }
-  ],
-  "cut": {
-   "index": 21,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
-  }
+  ]
  },
  {
   "id": "auto_pile_in_closest_opponents",
@@ -6172,9 +6264,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 19,
+  "asserts": 8,
   "dropped": [
    {
     "index": 2,
@@ -6190,6 +6282,11 @@
     "index": 12,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -6242,13 +6339,64 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 11
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 13,
+    "read": "active",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_auto",
+    "_i": 16,
+    "node": "/root/PileInDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 17
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 18,
+    "read": "moved_any",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_confirm",
+    "_i": 20,
+    "node": "/root/PileInDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().units_that_piled_in.has(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\")",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state.units[\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\"].models[0].position.y > 410.0",
+    "equals": true,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_unit_engaged(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.state)",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "piling_in_player_11e",
+    "equals": 2,
+    "_i": 25
    }
-  ],
-  "cut": {
-   "index": 13,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
-  }
+  ]
  },
  {
   "id": "auto_save_phase_start",
@@ -10897,8 +11045,8 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 23,
+  "status": "converted",
+  "keptSteps": 25,
   "asserts": 8,
   "dropped": [
    {
@@ -10950,6 +11098,16 @@
     "index": 34,
     "act": "execute_script",
     "why": "UI script (reaches main)"
+   },
+   {
+    "index": 37,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 38,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
    }
   ],
   "steps": [
@@ -11081,13 +11239,18 @@
     "script": "PhaseManager.get_current_phase_instance()._validate_consolidate({\"unit_id\": \"U_SHIELD_CAPTAIN_A\", \"position\": {\"x\": 960.0, \"y\": 1380.0}}).valid",
     "equals": true,
     "_i": 33
+   },
+   {
+    "act": "consolidate_dialog_auto",
+    "_i": 35,
+    "node": "/root/ConsolidateDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 36
    }
-  ],
-  "cut": {
-   "index": 35,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "consolidate_step_unit_list_clarity",
@@ -37627,9 +37790,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 7,
   "dropped": [
    {
     "index": 4,
@@ -37640,6 +37803,21 @@
     "index": 7,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 24,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [
@@ -37675,13 +37853,91 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 6
+   },
+   {
+    "act": "pile_in_dialog_auto",
+    "_i": 8,
+    "node": "/root/PileInDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 11
+   },
+   {
+    "act": "pile_in_dialog_confirm",
+    "_i": 12,
+    "node": "/root/PileInDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.is_attached_unit_engaged(\"U_CUSTODIAN_GUARD_B\", GameState.state)",
+    "equals": true,
+    "comment": "the step pile-in brought the Attached unit into Engagement Range",
+    "_i": 14
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "piling_in_player_11e",
+    "equals": 2,
+    "_i": 15
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 16,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 17
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "pile_in_step_11e",
+    "equals": 2,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().sequencer_11e.engaged_at_step_start.get(\"U_BLADE_CHAMPION_A\", false) or PhaseManager.get_current_phase_instance().sequencer_11e.engaged_at_step_start.get(\"U_CUSTODIAN_GUARD_B\", false)",
+    "equals": true,
+    "comment": "the Fight step snapshot was taken AFTER the pile-ins",
+    "_i": 19
+   },
+   {
+    "act": "select_fighter",
+    "_i": 21,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 22
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "overrun_pile_in_unit_11e",
+    "equals": "",
+    "_i": 25
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 26,
+    "read": "active",
+    "equals": false
    }
-  ],
-  "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "fire_overwatch_ai_snap_toast_11e",
@@ -96531,9 +96787,9 @@
    "edition": 11
   },
   "phase": 10,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 5,
+  "status": "converted",
+  "keptSteps": 35,
+  "asserts": 8,
   "dropped": [
    {
     "index": 3,
@@ -96547,6 +96803,16 @@
    },
    {
     "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 30,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -96608,13 +96874,146 @@
     "act": "wait_seconds",
     "seconds": 0.35,
     "_i": 12
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 14,
+    "read": "active",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_auto",
+    "_i": 15,
+    "node": "/root/PileInDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 16
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 17,
+    "read": "moved_any",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_confirm",
+    "_i": 18,
+    "node": "/root/PileInDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 19,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.35,
+    "_i": 20
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 22,
+    "read": "active",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 23,
+    "read": "unit_id",
+    "equals": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "pile_in_dialog_auto",
+    "_i": 24,
+    "node": "/root/PileInDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 25
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 26,
+    "read": "moved_any",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_confirm",
+    "_i": 27,
+    "node": "/root/PileInDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "pile_in_step_unit",
+    "_i": 28,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/UnitList/PileIn_U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.35,
+    "_i": 29
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 31,
+    "read": "active",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 32,
+    "read": "unit_id",
+    "equals": "U_WITCHSEEKERS_D"
+   },
+   {
+    "act": "pile_in_dialog_auto",
+    "_i": 34,
+    "node": "/root/PileInDialog/Content/Buttons/AutoButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 6,
+    "_i": 35
+   },
+   {
+    "act": "pile_in_dialog_read",
+    "_i": 36,
+    "read": "moved_any",
+    "equals": true
+   },
+   {
+    "act": "pile_in_dialog_confirm",
+    "_i": 37,
+    "node": "/root/PileInDialog/Content/Buttons/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar k = ph.units_that_piled_in.keys()\nk.sort()\nreturn \",\".join(k)",
+    "equals": "U_CUSTODIAN_GUARD_B,U_WITCHSEEKERS_C,U_WITCHSEEKERS_D",
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var st = GameState.state\nvar moved = []\nfor u in [\"U_CUSTODIAN_GUARD_B\", \"U_WITCHSEEKERS_C\", \"U_WITCHSEEKERS_D\"]:\n\tfor m in st.units[u].models:\n\t\tif m.get(\"alive\", true) and float(m.position.y) > 1005.0:\n\t\t\tmoved.append(u)\n\t\t\tbreak\nmoved.sort()\nreturn \",\".join(moved)",
+    "equals": "U_CUSTODIAN_GUARD_B,U_WITCHSEEKERS_C,U_WITCHSEEKERS_D",
+    "_i": 40
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "piling_in_player_11e",
+    "equals": 2,
+    "_i": 41
    }
-  ],
-  "cut": {
-   "index": 14,
-   "act": "execute_script",
-   "why": "UI script (reaches main), mutates"
-  }
+  ]
  },
  {
   "id": "pm10_shipped_plan_from_menu",
