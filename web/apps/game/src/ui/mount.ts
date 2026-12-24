@@ -24,7 +24,7 @@ export interface Mounted {
   refresh(): void;
 }
 
-export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string): Mounted {
+export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, o: { isAiSeat?: (player: number) => boolean } = {}): Mounted {
   let s = session;
   let seat = viewer;
   const log: LogEntry[] = [];
@@ -156,7 +156,8 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   };
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d),
     // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
-    aiData: loadAiData });
+    aiData: loadAiData,
+    ...(o.isAiSeat ? { isAiSeat: o.isAiSeat } : {}) });
   refresh();
   return {
     ui,

@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
 import type { PageLike } from '../src/playwright.ts';
+import { declinePendingWindows } from '../src/moves.ts';
 import { startAppServer, WEB } from './host-server.ts';
 
 type Dict = { [key: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state dicts
@@ -188,6 +189,56 @@ interface Twin {
   /** Not portable (what Godot checks has no web counterpart yet): the reason, reported as SKIP. */
   skip?: string;
   run(c: Ctx): Promise<void>;
+}
+
+/**
+ * ai_suggestion_unit_order_{deployment,shooting,charge,fight}: the card names the AI's first unit ("<head>"), the
+ * order's first unit is the suggestion, ▶ shows the 2nd ("2nd in the order", "<second>"), ◀ returns; nothing runs.
+ * `act` (deployment / shooting / charge) carries out the first unit's turn; the card refreshes without it.
+ */
+function unitOrderTwin(id: string, fixture: string, phase: number, head: string, second: string, act?: (c: Ctx, first: string, dec: Dict) => Promise<Dict>, before?: (c: Ctx) => Promise<void>): Twin {
+  return {
+    id,
+    fixture,
+    phase,
+    async run(c) {
+      if (before) await before(c);
+      const h0 = await c.history();
+      const a = await c.ask();
+      const order = await c.order();
+      c.log(`card: ${a.type} ${a.actor} P${a.player}; "${a.text.split('\n').slice(0, 6).join(' / ').slice(0, 300)}"`);
+      c.check(a.text.includes(head), `"${head}"`);
+      c.check(order.length >= 2 && a.actor === order[0], `the suggestion is the order's first unit (${a.actor}; order ${order.join(', ')})`);
+      c.check(a.cycle, 'Unit ◀ / ▶ shown');
+      await c.shot('01_first_unit');
+      const b = await c.cycle(1);
+      c.check(b.actor === order[1], `▶: the 2nd unit (${b.actor} == ${order[1]})`);
+      c.check(b.text.includes('2nd in the order'), '"2nd in the order"');
+      c.check(b.text.includes(second), `"${second}"`);
+      await c.shot('02_second_unit');
+      const p = await c.cycle(-1);
+      c.check(p.actor === order[0], `◀: back to the first unit (${p.actor})`);
+      const since = await c.actionsSince(h0);
+      c.check(since.every((t) => t === 'SELECT_SHOOTER'), `nothing executed by the AI (${since.join(', ') || 'none'})`);
+      if (act) {
+        const first = order[0];
+        const r = await act(c, first, await c.decision());
+        c.check(r.success === true, `the first unit acts${r.success ? '' : `: ${String(r.error ?? '')}`}`);
+        const q = await c.changed(p);
+        const now = await c.order();
+        c.check(q.open, 'the card stays open');
+        c.check(!now.includes(first), `the card refreshed without ${first} (order ${now.join(', ')})`);
+        c.check(q.subtitle.includes('updated after'), `"updated after" ("${q.subtitle}")`);
+        await c.shot('03_refreshed');
+      }
+    },
+  };
+}
+
+/** The fight fixtures open with stratagem windows / the Epic Challenge prompt: declined as Godot's setup steps do. */
+async function declineWindows(c: Ctx): Promise<void> {
+  const n = await declinePendingWindows(c.d as never);
+  c.log(`declined ${JSON.stringify(n)} pending window(s)`);
 }
 
 const TWINS: Twin[] = [
@@ -382,6 +433,10 @@ const TWINS: Twin[] = [
       await c.shot('02_after_accept_shoot');
     },
   },
+  unitOrderTwin('ai_suggestion_unit_order_deployment', 'asym_2000_predeploy', -1, 'Deploying next: ', 'would deploy', (c, _f, dec) => c.dispatch(dec)),
+  unitOrderTwin('ai_suggestion_unit_order_shooting', 'cus11e_c7_shoot', 8, 'Shooting first: ', 'would shoot with', (c, first) => c.dispatch({ type: 'SKIP_UNIT', actor_unit_id: first, player: 1 })),
+  unitOrderTwin('ai_suggestion_unit_order_charge', 'ork11e_ab_charge', 9, 'Charging first: ', 'would charge with', async (c, first) => c.dispatch({ type: 'SKIP_CHARGE', actor_unit_id: first, player: Number((await c.d.state()).meta?.active_player ?? 1) })),
+  unitOrderTwin('ai_suggestion_unit_order_fight', 'cus11e_c7_fight', 10, 'Fighting next: ', 'would fight with', undefined, declineWindows),
 ];
 
 const pw = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<Browser> } };
@@ -405,7 +460,8 @@ try {
       const page = await ctx.newPage();
       const d = new GameDriver(page);
       const c = new Ctx(page, d, out);
-      const sc: Dict = { id: `twin_${t.id}`, fixture: t.fixture, transition_to_phase: t.phase, disable_ai: true, steps: [] };
+      const sc: Dict = { id: `twin_${t.id}`, fixture: t.fixture, disable_ai: true, steps: [] };
+      if (t.phase >= 0) sc.transition_to_phase = t.phase; // -1: the fixture's own phase
       if (t.active !== undefined) sc.test_setup = { writes: [{ path: 'meta.active_player', value: t.active }] };
       await page.route(`**/scenarios/twin_${t.id}.json`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sc) }));
       await page.goto(`${server.url}?scenario=twin_${t.id}`);
