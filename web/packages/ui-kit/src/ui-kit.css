@@ -314,3 +314,8 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-hud-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--uk-accent); background: var(--uk-panel); font-size: 14px; pointer-events: none; }
 .uk-hud-toast[hidden] { display: none; }
 .uk-bar-turn.uk-over { color: var(--uk-accent); font-weight: 700; }
+
+/* New-game "Secondary Missions:" (new-game.ts, MainMenu P2-85). */
+.uk-secondary-modes .uk-sm-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; flex-wrap: wrap; }
+.uk-secondary-modes .uk-sm-label { min-width: 80px; }
+.uk-secondary-modes .uk-sm-dialog > .uk-prompt { margin-top: 8px; }
