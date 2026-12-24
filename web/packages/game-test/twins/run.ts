@@ -38,6 +38,8 @@ interface TwinDef {
    * as GAP (blocked on that UI), not as a failure of the twin; once the UI lands the twin passes and the marker goes.
    */
   gap?: string;
+  /** Starts from the app's main menu (no ?scenario): the twin plays the menus itself. */
+  fromMenu?: boolean;
   run(c: Ctx): Promise<void>;
 }
 
@@ -461,6 +463,52 @@ const TWINS: TwinDef[] = [
       await c.shot('02_controlled_after_reload');
     },
   },
+  {
+    // taktikal_enhancements_load (steps 1-7; 4 / 8-19 inject edited army dicts through ArmyListManager: engine-side)
+    id: 'twin_taktikal_enhancements_load',
+    fromMenu: true,
+    async run(c) {
+      const page = c.page;
+      await page.getByRole('button', { name: /^New game/ }).click();
+      await page.waitForSelector('#p2-army');
+      await page.selectOption('#mode', 'hotseat');
+      await page.selectOption('#p2-army', 'orks_taktikal');
+      await c.shot('01_new_game_orks_taktikal');
+      await page.click('#btn-start');
+      await page.waitForFunction(() => !!(window as any).__game?.getState?.()?.meta, null, { timeout: 60000 });
+      const st = await c.state();
+      c.check(st.factions?.['2']?.detachment === 'Taktikal Brigade', `the shipped list loads as Taktikal Brigade (${st.factions?.['2']?.detachment})`);
+      const ork = Object.entries(st.units as Dict).filter(([, u]) => Number((u as Dict).owner) === 2);
+      const kunnin = ork.filter(([, u]) => ((((u as Dict).meta ?? {}).enhancements ?? []) as string[]).includes("Mork's Kunnin'")).map(([id]) => id);
+      c.check(kunnin.length === 0, `no unit carries the pre-codex Mork's Kunnin' (${kunnin.join(', ') || 'none'})`);
+      c.check(ork.some(([, u]) => (u as Dict).meta?.name === 'Kommandos'), 'the list has its Kommandos');
+      // P1 confirms first; then Player 2's Battle Formations: no Warboss can lead the Kommandos (no Kill Kommanda)
+      for (let i = 0; i < 8; i++) {
+        const h = page.getByRole('button', { name: /^I'm Player \d$/ });
+        if ((await h.count()) > 0) { await h.click(); await page.waitForTimeout(250); }
+        const d = c.prompt('FormationsDeclarationDialog');
+        await d.waitFor({ timeout: 10000 });
+        const title = String(await d.locator('h3').textContent());
+        if (title.startsWith('Player 2')) break;
+        await d.getByRole('button', { name: /^Confirm/ }).first().click();
+        await page.waitForTimeout(400);
+      }
+      const d2 = c.prompt('FormationsDeclarationDialog');
+      c.check(String(await d2.locator('h3').textContent()).startsWith('Player 2'), "Player 2's Declare Battle Formations is shown");
+      const rows: Array<{ who: string; opts: string[] }> = await d2.locator('select').evaluateAll((ss: Element[]) => ss.map((sel) => ({ who: String((sel.closest('tr, label, div') as HTMLElement | null)?.textContent ?? '').split('→')[0].trim(), opts: [...(sel as HTMLSelectElement).options].map((o) => o.text) })));
+      const warbossRows = rows.filter((r) => /^Warboss (Alpha|Beta)$/.test(r.who));
+      c.check(warbossRows.length === 2 && warbossRows.every((r) => !r.opts.some((o) => /Kommandos/.test(o))), `neither Warboss's leader choice offers the Kommandos: ${JSON.stringify(warbossRows)}`);
+      await c.shot('02_p2_formations_warboss_no_kommandos');
+      // Supreme Commander: Ghazghkull must be the Warlord (Godot FormationsPhase refuses Auto-select the same way)
+      const warlord = d2.locator('select').filter({ has: page.locator('option', { hasText: 'Ghazghkull Thraka' }) }).last();
+      await warlord.selectOption({ label: 'Ghazghkull Thraka' });
+      await d2.getByRole('button', { name: /^Confirm/ }).first().click();
+      await page.waitForFunction(() => Number((window as any).__game.getState().meta.phase) !== 0, null, { timeout: 15000 }).catch(() => undefined);
+      const after = await c.state();
+      c.check(Number(after.meta.phase) !== 0, `with Ghazghkull as Warlord the formations are confirmed and the game moves on (phase ${after.meta.phase})`);
+      await c.shot('03_formations_confirmed');
+    },
+  },
 ];
 
 const only = arg('only', '');
@@ -517,8 +565,8 @@ try {
       };
       let error = '';
       try {
-        await page.goto(`${server.url}?scenario=${encodeURIComponent(t.id)}`);
-        await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
+        await page.goto(t.fromMenu ? server.url : `${server.url}?scenario=${encodeURIComponent(t.id)}`);
+        if (!t.fromMenu) await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
         const boot = await page.locator('#boot-error').textContent().catch(() => null);
         if (boot) throw new Error(`boot: ${boot}`);
         await t.run(c);
