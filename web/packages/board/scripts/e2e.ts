@@ -4072,6 +4072,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check(d.line === 'false' && d.lineStroke === 'rgb(230,51,51)' && d.labelIn === 'false' && Number(String(d.label).replace('"', '')) > 2 && d.circles.join() === 'false', `ghost far away: red line, red "${d.label}", the circle red`);
         await page.screenshot({ path: join(out, `board-parity-11-deploy-coherency-far${SFX}.png`), fullPage: true });
         for (let i = 1; i < n; i++) await click(spots[i].x, spots[i].y);
+        // Shift+click (a tap on the phone) picks a placed model up (DeploymentController._start_model_repositioning); a click
+        // puts it down (_end_model_repositioning), Escape leaves it (_cancel_model_repositioning)
+        const lift = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { lifted: g?.getAttribute('data-lifted') ?? null, faded: g?.querySelector('g.draft-model.lifted')?.getAttribute('opacity') ?? null, pos: (window as any).__board.ui.deployDraft?.positions?.map((q: any) => q && [Math.round(q.x), Math.round(q.y)]) }; });
+        const pick = async (x: number, y: number): Promise<void> => {
+          const q = await toScreen(x, y);
+          if (PHONE) await page.touchscreen.tap(q.x, q.y);
+          else {
+            await page.mouse.move(q.x, q.y);
+            await page.keyboard.down('Shift');
+            await page.mouse.down();
+            await page.mouse.up();
+            await page.keyboard.up('Shift');
+          }
+        };
+        const L = n - 1;
+        const before = (await lift()).pos;
+        await pick(spots[L].x, spots[L].y);
+        let lf = await lift();
+        check(lf.lifted === String(L) && lf.faded === '0.3', `${PHONE ? 'a tap' : 'Shift+click'} on a placed model picks it up (its token faded in place)`);
+        await hover(spots[L].x, spots[L].y + 30, (x) => x.valid === 'true');
+        await page.mouse.down();
+        await page.mouse.up();
+        lf = await lift();
+        check(lf.lifted === '' && JSON.stringify(lf.pos?.[L]) === JSON.stringify([Math.round(spots[L].x), Math.round(spots[L].y + 30)]) && JSON.stringify(lf.pos?.slice(0, L)) === JSON.stringify(before?.slice(0, L)), `a click puts the lifted model down 30 px away, the others unmoved (${JSON.stringify(lf.pos?.[L])})`);
+        await pick(spots[L].x, spots[L].y + 30);
+        await page.keyboard.press('Escape');
+        check((await lift()).lifted === '', 'Escape puts a lifted model back');
+        await pick(spots[L].x, spots[L].y + 30);
+        await click(spots[L].x, spots[L].y);
+        check(JSON.stringify((await lift()).pos) === JSON.stringify(before), 'and back into its row');
         d = await draft();
         check(d.placed === n && (await page.locator('#deploy-confirm').count()) === 1 && d.circles.every((c) => c === 'true'), `every model down: Confirm Deploy offered; the circles show the unit's coherency (all green) (${d.placed}/${n})`);
         await page.keyboard.press('Control+z');

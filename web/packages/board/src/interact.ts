@@ -214,6 +214,8 @@ export class BoardUI {
   /** Per-model deployment (DeploymentController temp_positions): the placed unit's draft, until Confirm Deploy. */
   #draft: DD.DeployDraft | null = null;
   #draftStep: { step: DD.DeployStep; verdict: DD.StepVerdict | null } | null = null;
+  /** A placed model of the draft picked up to move (DeploymentController repositioning_model / reposition_model_index). */
+  #lift: { index: number; rot: number } | null = null;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   /**
@@ -619,6 +621,7 @@ export class BoardUI {
     this.#placeAt = null;
     this.#draft = DD.newDeployDraft(this.state, unitId);
     this.#draftStep = null;
+    this.#lift = null;
     this.error = '';
     this.render();
   }
@@ -630,6 +633,7 @@ export class BoardUI {
     if (!this.#draft || this.#draft.unitId !== this.placing) {
       this.#draft = DD.newDeployDraft(this.state, this.placing);
       this.#draftStep = null;
+      this.#lift = null;
     }
     return this.#draft;
   }
@@ -644,6 +648,7 @@ export class BoardUI {
     const d = this.#draft && this.#draft.unitId === this.placing ? this.#draft : DD.newDeployDraft(this.state, this.placing);
     this.#draft = DD.withMode(d, mode);
     this.#draftStep = null;
+    this.#lift = null;
     this.render();
   }
 
@@ -673,6 +678,7 @@ export class BoardUI {
     if (!u) return false;
     this.#draft = u;
     this.#draftStep = null;
+    this.#lift = null;
     this.error = '';
     this.render();
     return true;
@@ -683,6 +689,7 @@ export class BoardUI {
     if (!this.placing) return;
     this.#draft = DD.newDeployDraft(this.state, this.placing);
     this.#draftStep = null;
+    this.#lift = null;
     this.error = '';
     this.render();
   }
@@ -691,7 +698,9 @@ export class BoardUI {
   rotateDeployGhost(angle: number): void {
     const d = this.deployDraft;
     if (!d) return;
-    this.#draft = DD.rotateGhost(this.state, d, angle);
+    // a lifted model turns, not the next one (_rotate_active_ghost: the lift takes priority)
+    if (this.#lift) this.#lift.rot += angle;
+    else this.#draft = DD.rotateGhost(this.state, d, angle);
     if (this.#placeAt) this.#draftHover(this.#placeAt.x, this.#placeAt.y);
     else this.render();
   }
@@ -714,6 +723,7 @@ export class BoardUI {
       this.#placeAt = null;
       this.#draft = null;
       this.#draftStep = null;
+      this.#lift = null;
       this.selected = '';
     }
     this.last = out.valid ? null : { unitId: unit, dx: 0, dy: 0, verdict: out, dispatched: false };
@@ -741,7 +751,9 @@ export class BoardUI {
       placed === total ? '<button data-ui="deploy-confirm" id="deploy-confirm">Confirm Deploy</button>' : '',
       '<button data-ui="cancel-place">Cancel</button>',
     ].filter(Boolean).join(' ');
-    const hint = placed < total ? (d.mode === 'SINGLE' ? 'click to place the next model (Q / E rotate)' : `click to place ${Math.min(DD.FORMATION_SIZE, total - placed)} models (Q / E rotate)`) : 'every model is down — Confirm Deploy';
+    const hint = this.#lift
+      ? `moving model ${this.#lift.index + 1} — click to put it down (Q / E rotate; Esc / right-click: leave it where it was)`
+      : `${placed < total ? (d.mode === 'SINGLE' ? 'click to place the next model (Q / E rotate)' : `click to place ${Math.min(DD.FORMATION_SIZE, total - placed)} models (Q / E rotate)`) : 'every model is down — Confirm Deploy'}${placed > 0 ? '; Shift+click (tap) a placed model to move it' : ''}`;
     return `${head}<div id="deploy-models" data-placed="${placed}" data-total="${total}"><b>Placing</b> — Models: ${placed}/${total} · ${esc(hint)}</div>${warn ? `<div id="coherency-banner" class="warn">WARNING ${esc(warn)}</div>` : ''}<div>${btns}</div>`;
   }
 
@@ -749,6 +761,10 @@ export class BoardUI {
   #deployKeyDown(e: KeyboardEvent): boolean {
     if (!this.deployDraft || e.altKey || e.repeat) return false;
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    if (e.key === 'Escape' && this.#lift) {
+      this.cancelDeployLift();
+      return true;
+    }
     const k = e.key.toLowerCase();
     if (k === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
       if (this.undoDeployModel()) e.preventDefault();
@@ -762,11 +778,54 @@ export class BoardUI {
     return false;
   }
 
+  /** The placed model picked up to move ({index, rotation}), or null. */
+  get deployLift(): { index: number; rotation: number } | null {
+    return this.#lift && this.deployDraft ? { index: this.#lift.index, rotation: this.#lift.rot } : null;
+  }
+
+  /** _start_model_repositioning: pick placed model `index` up (Shift+click; a tap on a touch screen), at its current facing. */
+  liftDeployModel(index: number): boolean {
+    const d = this.deployDraft;
+    if (!d || this.#lift || d.positions[index] == null) return false;
+    this.#lift = { index, rot: d.rotations[index] ?? 0 };
+    this.#draftStep = null;
+    this.error = '';
+    this.render();
+    if (this.#placeAt) this.#draftHover(this.#placeAt.x, this.#placeAt.y);
+    return true;
+  }
+
+  /** _end_model_repositioning: put the lifted model down at (x, y) when legal there ("Invalid position for repositioning": it goes back). */
+  dropDeployModel(x: number, y: number): Verdict {
+    const d = this.deployDraft;
+    const l = this.#lift;
+    if (!d || !l) return { valid: false, reason: 'no model lifted', failedAt: -1 };
+    const step = DD.liftStep(d, l.index, { x, y }, l.rot);
+    const v = DD.judgeStep((a) => this.session.validate(a), this.state, d, step);
+    this.#lift = null;
+    this.#draftStep = null;
+    if (v.valid) {
+      this.#draft = DD.repositionModel(d, l.index, { x, y }, l.rot);
+      this.error = DD.coherencyWarning(DD.coherencyStatus(this.state, this.#draft));
+    } else this.error = `Invalid position for repositioning${v.reason ? ` (${v.reason})` : ''}`;
+    this.render();
+    return v.valid ? { valid: true, reason: '', failedAt: -1 } : { valid: false, reason: this.error, failedAt: 0 };
+  }
+
+  /** _cancel_model_repositioning (right-click / Escape): the lifted model stays where it was. */
+  cancelDeployLift(): void {
+    if (!this.#lift) return;
+    this.#lift = null;
+    this.#draftStep = null;
+    this.render();
+  }
+
   /** The draft's ghost(s) at the pointer, judged by the engine. */
   #draftHover(x: number, y: number): void {
     const d = this.deployDraft;
     if (!d) return;
-    const step = DD.nextStep(this.state, d, { x, y });
+    const l = this.#lift;
+    const step = l ? DD.liftStep(d, l.index, { x, y }, l.rot) : DD.nextStep(this.state, d, { x, y });
     this.#draftStep = { step, verdict: step.indices.length ? DD.judgeStep((a) => this.session.validate(a), this.state, d, step) : null };
     this.#draftOverlay();
   }
@@ -789,7 +848,8 @@ export class BoardUI {
     g.setAttribute('data-valid', ds?.verdict ? String(ds.verdict.valid) : '');
     g.setAttribute('pointer-events', 'none');
     const owner = Number(this.state.units?.[d.unitId]?.owner ?? 1);
-    g.innerHTML = DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null);
+    g.setAttribute('data-lifted', this.#lift ? String(this.#lift.index) : '');
+    g.innerHTML = DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
     svg.appendChild(g);
   }
 
@@ -2164,6 +2224,25 @@ export class BoardUI {
       this.render();
       return;
     }
+    // DeploymentController._unhandled_input: Shift+click a placed model of the unit being deployed picks it up (a tap on a
+    // touch screen: no Shift; the pad's L3 in Godot); right-click puts a lifted model back where it was
+    const dd = this.deployDraft;
+    if (dd && this.#lift && e.button === 2) {
+      this.cancelDeployLift();
+      this.#down = null;
+      e.preventDefault();
+      return;
+    }
+    if (dd && !this.#lift && (e.shiftKey || e.pointerType === 'touch')) {
+      const i = DD.placedModelAt(this.state, dd, p);
+      if (i >= 0) {
+        this.#placeAt = { x: p.x, y: p.y, verdict: null };
+        this.liftDeployModel(i);
+        this.#down = null;
+        e.preventDefault();
+        return;
+      }
+    }
     const clicked = g?.getAttribute('data-unit') ?? '';
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
@@ -2431,7 +2510,10 @@ export class BoardUI {
     }
     if (!down) return;
     if (this.placing && p && this.deployDraft) {
-      this.placeModelAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
+      const x = Math.round(p.x * 100) / 100;
+      const y = Math.round(p.y * 100) / 100;
+      if (this.#lift) this.dropDeployModel(x, y);
+      else this.placeModelAt(x, y);
       return;
     }
     if (this.placing && p) {
@@ -2554,6 +2636,7 @@ export class BoardUI {
       this.#placeAt = null;
       this.#draft = null;
       this.#draftStep = null;
+      this.#lift = null;
       this.render();
     }
     else if (ui === 'deploy-mode') this.setDeployMode(String(t.dataset.mode) as DD.DeployMode);

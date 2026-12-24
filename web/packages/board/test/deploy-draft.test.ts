@@ -197,3 +197,42 @@ test('svg: the 2" circle (base radius + 80 px, faint, dashed 8/6), line colours,
   const l = DD.coherencyLabelSvg({ x: 100, y: 100 }, 3.14159);
   assert.match(l, /x="120" y="70" dominant-baseline="hanging" font-family="sans-serif" font-size="18" fill="rgb\(230,51,51\)">3\.1&quot;</);
 });
+
+test('repositioning (Shift+click): hit a placed model, judge the lift without itself, drop it with its new facing', () => {
+  const s = deploymentGame();
+  const { u, box } = pickUnit(s);
+  const ms = s.state.units[u].models as Dict[];
+  const rad = (Number(ms[0].base_mm) / 25.4) * 20;
+  let d = DD.newDeployDraft(s.state, u, 'SINGLE');
+  let a: { x: number; y: number } | null = null;
+  for (let y = box.y0 + 100; y < box.y1 && !a; y += 40) for (let x = box.x0 + 80; x < box.x1 - 300 && !a; x += 40) {
+    const s0 = DD.nextStep(s.state, d, { x, y });
+    const s1 = { indices: [1], positions: [{ x: x + rad * 2 + 40, y }], rotations: [0] };
+    if (DD.judgeStep(judge(s), s.state, d, s0).valid && DD.judgeStep(judge(s), s.state, d, s1).valid) a = { x, y };
+  }
+  assert.ok(a, 'two legal spots 1" apart');
+  d = DD.placeStep(d, DD.nextStep(s.state, d, a!));
+  d = DD.placeStep(d, DD.nextStep(s.state, d, { x: a!.x + rad * 2 + 40, y: a!.y }));
+  // _get_deployed_model_at_position: inside model 2's base, not between the two
+  assert.equal(DD.placedModelAt(s.state, d, { x: a!.x + rad * 2 + 40 + rad * 0.5, y: a!.y }), 1);
+  assert.equal(DD.placedModelAt(s.state, d, { x: a!.x + rad + 20, y: a!.y }), -1);
+  // nudging model 2 by 10 px: its own old spot is not in its way
+  const nudge = DD.liftStep(d, 1, { x: a!.x + rad * 2 + 50, y: a!.y }, 0.5);
+  assert.ok(DD.judgeStep(judge(s), s.state, d, nudge).valid, 'a nudge over its own old spot is legal');
+  // onto model 1: refused (overlap)
+  const onto = DD.judgeStep(judge(s), s.state, d, DD.liftStep(d, 1, a!, 0));
+  assert.equal(onto.valid, false);
+  assert.match(onto.reason, /overlap/i);
+  const r = DD.repositionModel(d, 1, nudge.positions[0], 0.5);
+  assert.deepEqual(r.positions[1], nudge.positions[0]);
+  assert.equal(r.rotations[1], 0.5);
+  assert.equal(r.lastRotation, 0.5, 'the dropped facing carries over to the next model');
+  assert.equal(DD.placedCount(r), 2);
+  assert.deepEqual(r.order, d.order, 'a move is not a new placement (undo order unchanged)');
+  // the svg: the lifted token faded, its circle gone while lifted, the helper measured to the other model
+  const svg = DD.deployDraftSvg(s.state, d, '#2e6bd6', nudge, null, 1);
+  assert.match(svg, /class="draft-model lifted" data-index="1" opacity="0.3"/);
+  assert.doesNotMatch(svg, /class="coherency-circle" data-index="1"/);
+  assert.match(svg, /class="coherency-circle" data-index="0"/);
+  assert.match(svg, /class="coherency-distance"/);
+});
