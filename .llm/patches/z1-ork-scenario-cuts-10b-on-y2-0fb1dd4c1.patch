@@ -1,66 +1,43 @@
-From f67306b59f66889f033c958ce3966ffbd135c728 Mon Sep 17 00:00:00 2001
+From 963c7fca42af56e497a7bc9c00f90d8d8de3dc2e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Thu, 24 Dec 2026 02:19:11 +0000
-Subject: [PATCH] scenario harness: the last four Ork cut rows (Z1):
- TerrainManager, PackedVector2Array, the READIED BRAWLERS DisembarkDialog,
- ChargeController / FightSequencer reads
+Date: Thu, 24 Dec 2026 02:39:46 +0000
+Subject: [PATCH] scenario harness: STOMPING JUGGERNAUT rows (Z1):
+ TerrainManager, PackedVector2Array, ChargePhase terrain keywords / completed
+ charges, Roll Charge + pending-charge reads
 
-All four Ork rows now run COMPLETE in run-all on dd368f626 (no cut):
+Rebased on 0fb1dd4c1. AI3's e3c4db016 already covers readied_brawlers and charge_flags_end_of_turn: its
+DisembarkDialog model also maps expect_node_visible and the Combat Disembark exception, so it is at least as
+close to Godot as mine was. Mine is dropped: no DisembarkDialog, unit_selector row read, next_selection or
+charge redraw here.
 
-| scenario | was cut at | played |
-|---|---|---|
-| ork11e_stomping_juggernaut | 3 | 21/28 |
-| ork11e_stomping_juggernaut_charge | 3 | 37/46 |
-| ork11e_charge_flags_end_of_turn | 4 | 99/108 |
-| ork11e_readied_brawlers | 7 | 39/48 |
+ork11e_stomping_juggernaut (21/28) and ork11e_stomping_juggernaut_charge (37/46) run COMPLETE in run-all
+(were cut at step 3, the Dread Mob set-up with a scenario wall).
 
 Bindings:
 - TerrainManager (PARTLY_BOUND; harness.ts terrainManagerHost):
-  - terrain_features.append(piece): the scenario's own px piece goes on
-    board.terrain_features / terrain as a NEW array, and noteStateWrite moves
-    the terrain version (epoch audit clean);
-  - terrain_loaded.emit: a redraw;
-  - can_move_through_11e: geometry/terrain.ts canMoveThrough11e.
-- PackedVector2Array(...): a gdscript.ts builtin (an array of {x, y}).
-- ChargePhase._charge_terrain_keywords / get_completed_charges /
-  get_failed_charge_attempts.
+  - terrain_features.append(piece) puts the scenario's px piece on board.terrain_features / terrain as a
+    NEW array, and noteStateWrite moves the terrain version, so the epoch audit is clean;
+  - terrain_loaded.emit is a redraw;
+  - can_move_through_11e is geometry/terrain.ts canMoveThrough11e.
+- PackedVector2Array(...) is a gdscript.ts builtin.
+- ChargePhase._charge_terrain_keywords / get_completed_charges / get_failed_charge_attempts.
 - ChargeController reads:
-  - one list row (str(unit_selector / target_list.get_item_metadata(N)));
-  - the Roll Charge button usable (enabled = awaiting_roll,
-    ChargeController.gd:1386);
-  - the pending-charge check (pending_charges[uid] distance / targets +
-    awaiting_movement).
-- SceneRefs.main().charge_controller._refresh_ui() is a redraw (helpers.ts
-  REDRAWS).
-- FightSequencer.next_selection(board) (rules/fight-sequencer.ts
-  nextSelection, the sequencer advanced).
-- The READIED BRAWLERS DisembarkDialog
-  (MovementController._on_ork11e_assault_disembark_requested):
-  - it is open while a follow-up unit waits, the decider is human and no
-    placement runs;
-  - "Disembark" is DisembarkController.start_disembark (the disembark group's
-    alive models; 18.04 / 18.06 mode and set-up distance);
-  - click_board_at is _on_click (_validate_disembark_position: range, the SM
-    disembark_range_ok hook, engagement range, overlap, walls);
-  - the last click runs _complete_disembark (_placements_coherent, else undo)
-    and sends CONFIRM_DISEMBARK;
-  - "Stay Embarked" / the Cancel node is _on_disembark_canceled:
-    SKIP_ASSAULT_DISEMBARK;
-  - click_if_visible on the window root is a guard.
+  - the Roll Charge button usable (enabled = awaiting_roll, ChargeController.gd:1386);
+  - the pending-charge check (pending_charges[uid] distance / targets + awaiting_movement).
 
-Side effects, verified in Godot (40k/tests/run_scenarios.sh, 2026-12-24):
-- 17 other scenarios using TerrainManager play further.
+Side effects (TerrainManager scripts in other scenarios):
+- 17 rows play further.
 - terrain_scatter_toggle goes from unsupported to pass.
-- charge_over_ruin_corner_succeeds, iss052b_gone_to_ground_11e and
-  iss15_hidden_shot_stamp_11e (in _known_failures.txt) were "passes" cut
-  before their first assert. They now fail at steps 20 / 16 / 22, the same
-  first failing asserts as Godot (24/3, 41/5, 26/9). They are pinned as
-  GODOT PARITY in expected.json / expected-y6.json.
-- The y6 pass floor goes 264 -> 262 with that reason, as the file's earlier
-  floor changes did.
+- charge_over_ruin_corner_succeeds, iss052b_gone_to_ground_11e and iss15_hidden_shot_stamp_11e
+  (_known_failures.txt) were early-cut "passes". They now reach their first assert and fail as Godot
+  does. Z1 ran run_scenarios.sh 2026-12-24 and the Godot FAIL steps are:
+  - charge_over_ruin_corner_succeeds: 20, 21, 22;
+  - iss052b_gone_to_ground_11e: 15, 16, 20, 25, 44;
+  - iss15_hidden_shot_stamp_11e: 18-20, 22, 24, 26, 30-32.
+  The web stops at 20 / 16 / 22, the same asserts. They are pinned as GODOT PARITY with those steps, and
+  the y6 pass floor goes 264 -> 262 with that reason.
 
-converted.json / REPORT*.md / expected*.json regenerated with
-scenarios-convert.ts --run --write-expected.
+Pins regenerated: scenarios-convert.ts --run --write-expected, both groups.
 
 Run-all, 956 scenarios:
 
@@ -68,44 +45,43 @@ Run-all, 956 scenarios:
 |---|---|---|
 | pass | 686 | 684 |
 | fail (all known Godot failures) | 8 | 11 |
-| complete | 394 | 399 |
-| Orks complete | 133 | 137 |
+| complete | 397 | 400 |
+| Orks complete | 136 | 138 |
 | unsupported | 188 | 187 |
 
 Tests:
-- test/scenario-harness-z1-ork-cuts-2.test.ts: 5/5.
-- Scenario tests: 847/0. Engine suite: 0 failures. tsc and lint: ok.
+- test/scenario-harness-z1-terrain-juggernaut.test.ts: 4/4.
+- Scenario tests: 853/0. Engine suite: 0 failures. tsc and lint: ok.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
 ---
  .../test/fixtures/scenarios/REPORT-y6.md      |   18 +-
  .../engine/test/fixtures/scenarios/REPORT.md  |   18 +-
- .../test/fixtures/scenarios/converted.json    | 2504 +++++++++++++++--
+ .../test/fixtures/scenarios/converted.json    | 1692 +++++++++++++++--
  .../test/fixtures/scenarios/expected-y6.json  |   10 +
  .../test/fixtures/scenarios/expected.json     |   10 +-
- .../scenario-harness-z1-ork-cuts-2.test.ts    |   83 +
+ ...ario-harness-z1-terrain-juggernaut.test.ts |   60 +
  .../engine/test/scenarios-engine-y6.test.ts   |    6 +-
- .../engine/test/support/scenarios/classify.ts |   20 +-
+ .../engine/test/support/scenarios/classify.ts |    9 +
  .../engine/test/support/scenarios/gdscript.ts |    2 +
- .../engine/test/support/scenarios/harness.ts  |  217 +-
- .../engine/test/support/scenarios/helpers.ts  |    2 +
- 11 files changed, 2695 insertions(+), 195 deletions(-)
- create mode 100644 web/packages/engine/test/scenario-harness-z1-ork-cuts-2.test.ts
+ .../engine/test/support/scenarios/harness.ts  |   75 +-
+ 10 files changed, 1730 insertions(+), 170 deletions(-)
+ create mode 100644 web/packages/engine/test/scenario-harness-z1-terrain-juggernaut.test.ts
 
 diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
-index 30a936125..991666d89 100644
+index 54b57bc60..946d085a9 100644
 --- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
 +++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
 @@ -6,10 +6,10 @@ Generated by `node scripts/scenarios-convert.ts --run --phases=0,1,2,3,8,10,11,1
  
  | status | count | meaning |
  |---|---|---|
--| converted | 405 | every step is engine-portable (UI reads / waits dropped) |
+-| converted | 407 | every step is engine-portable (UI reads / waits dropped) |
 +| converted | 418 | every step is engine-portable (UI reads / waits dropped) |
  | needs_ai | 36 | a live AI seat plays during the steps (Godot AIPlayer; AI1-4) |
  | ui_only | 68 | the first state-changing UI step comes before any engine assertion |
--| prefix | 308 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
+-| prefix | 306 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
 +| prefix | 295 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
  | out_of_scope | 89 | 10e, multi-peer, no fixture, Army Builder e2e |
  
@@ -115,11 +91,11 @@ index 30a936125..991666d89 100644
  | 2 REDEPLOYMENT | 1 | 0 | 0 | 7 | 13 / 20 | yes |
  | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
 -| 6 COMMAND | 97 | 37 | 21 | 943 | 2712 / 4396 | no |
--| 7 MOVEMENT | 105 | 111 | 7 | 1399 | 3619 / 7759 | no |
+-| 7 MOVEMENT | 106 | 110 | 7 | 1412 | 3657 / 7759 | no |
 -| 8 SHOOTING | 77 | 46 | 6 | 1043 | 3948 / 5731 | yes |
--| 9 CHARGE | 52 | 40 | 0 | 614 | 1953 / 3858 | no |
+-| 9 CHARGE | 53 | 39 | 0 | 637 | 2048 / 3858 | no |
 +| 6 COMMAND | 97 | 37 | 21 | 945 | 2714 / 4396 | no |
-+| 7 MOVEMENT | 109 | 107 | 7 | 1427 | 3687 / 7759 | no |
++| 7 MOVEMENT | 109 | 107 | 7 | 1427 | 3692 / 7759 | no |
 +| 8 SHOOTING | 81 | 42 | 6 | 1069 | 4012 / 5731 | yes |
 +| 9 CHARGE | 57 | 35 | 0 | 674 | 2129 / 3858 | no |
  | 10 FIGHT | 58 | 35 | 7 | 615 | 2322 / 3736 | yes |
@@ -146,18 +122,18 @@ index 30a936125..991666d89 100644
  ### unsupported
  
 diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
-index a286cde03..4f0db1cb7 100644
+index 7f25da786..fae61f60a 100644
 --- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
 +++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
 @@ -6,10 +6,10 @@ Generated by `node scripts/scenarios-convert.ts --run --phases=6,7,9`. Source: `
  
  | status | count | meaning |
  |---|---|---|
--| converted | 405 | every step is engine-portable (UI reads / waits dropped) |
+-| converted | 407 | every step is engine-portable (UI reads / waits dropped) |
 +| converted | 418 | every step is engine-portable (UI reads / waits dropped) |
  | needs_ai | 36 | a live AI seat plays during the steps (Godot AIPlayer; AI1-4) |
  | ui_only | 68 | the first state-changing UI step comes before any engine assertion |
--| prefix | 308 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
+-| prefix | 306 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
 +| prefix | 295 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
  | out_of_scope | 89 | 10e, multi-peer, no fixture, Army Builder e2e |
  
@@ -167,11 +143,11 @@ index a286cde03..4f0db1cb7 100644
  | 2 REDEPLOYMENT | 1 | 0 | 0 | 7 | 13 / 20 | no |
  | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | no |
 -| 6 COMMAND | 97 | 37 | 21 | 943 | 2712 / 4396 | yes |
--| 7 MOVEMENT | 105 | 111 | 7 | 1399 | 3619 / 7759 | yes |
+-| 7 MOVEMENT | 106 | 110 | 7 | 1412 | 3657 / 7759 | yes |
 -| 8 SHOOTING | 77 | 46 | 6 | 1043 | 3948 / 5731 | no |
--| 9 CHARGE | 52 | 40 | 0 | 614 | 1953 / 3858 | yes |
+-| 9 CHARGE | 53 | 39 | 0 | 637 | 2048 / 3858 | yes |
 +| 6 COMMAND | 97 | 37 | 21 | 945 | 2714 / 4396 | yes |
-+| 7 MOVEMENT | 109 | 107 | 7 | 1427 | 3687 / 7759 | yes |
++| 7 MOVEMENT | 109 | 107 | 7 | 1427 | 3692 / 7759 | yes |
 +| 8 SHOOTING | 81 | 42 | 6 | 1069 | 4012 / 5731 | no |
 +| 9 CHARGE | 57 | 35 | 0 | 674 | 2129 / 3858 | yes |
  | 10 FIGHT | 58 | 35 | 7 | 615 | 2322 / 3736 | no |
@@ -204,7 +180,7 @@ index a286cde03..4f0db1cb7 100644
 -| terrain_scatter_toggle | 8 execute_script | SettingsService.show_terrain_scatter |
  
 diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
-index ed58522dd..293bbdf99 100644
+index 715d05d2c..924bdf066 100644
 --- a/web/packages/engine/test/fixtures/scenarios/converted.json
 +++ b/web/packages/engine/test/fixtures/scenarios/converted.json
 @@ -6835,9 +6835,9 @@
@@ -1571,854 +1547,7 @@ index ed58522dd..293bbdf99 100644
   },
   {
    "id": "iss15_smokescreen_reactive_11e",
-@@ -59548,10 +60515,41 @@
-    "edition": 11
-   },
-   "phase": 9,
--  "status": "prefix",
--  "keptSteps": 4,
--  "asserts": 3,
--  "dropped": [],
-+  "status": "converted",
-+  "keptSteps": 99,
-+  "asserts": 26,
-+  "dropped": [
-+   {
-+    "index": 44,
-+    "act": "click_node",
-+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
-+   },
-+   {
-+    "index": 81,
-+    "act": "expect_node_visible",
-+    "why": "expect_node_visible"
-+   },
-+   {
-+    "index": 86,
-+    "act": "expect_node_visible",
-+    "why": "expect_node_visible"
-+   },
-+   {
-+    "index": 100,
-+    "act": "expect_node_visible",
-+    "why": "expect_node_visible"
-+   },
-+   {
-+    "index": 102,
-+    "act": "expect_node_visible",
-+    "why": "expect_node_visible"
-+   },
-+   {
-+    "index": 103,
-+    "act": "execute_script",
-+    "why": "UI script (reaches tree)"
-+   }
-+  ],
-   "steps": [
-    {
-     "act": "wait_seconds",
-@@ -59574,13 +60572,533 @@
-     "path": "factions.1.detachment",
-     "equals": "War Horde",
-     "_i": 3
-+   },
-+   {
-+    "act": "execute_script",
-+    "multiline": true,
-+    "comment": "setup privileges (see description)",
-+    "script": "SettingsService.set(\"auto_allocate_wounds\", true)\nvar spots = {\"U_CUSTODIAN_GUARD_E\": Vector2(40, 52), \"U_BATTLEWAGON_A\": Vector2(40, 44.5)}\nfor uid in spots:\n\tvar u = GameState.state[\"units\"][uid]\n\tvar c = Vector2.ZERO\n\tfor m in u[\"models\"]:\n\t\tc += Vector2(float(m[\"position\"][\"x\"]), float(m[\"position\"][\"y\"]))\n\tc /= u[\"models\"].size()\n\tvar d = spots[uid] * 40.0 - c\n\tfor m in u[\"models\"]:\n\t\tm[\"position\"] = {\"x\": float(m[\"position\"][\"x\"]) + d.x, \"y\": float(m[\"position\"][\"y\"]) + d.y}\nvar cg = GameState.state[\"units\"][\"U_CUSTODIAN_GUARD_E\"]\nfor i in range(3, cg[\"models\"].size()):\n\tcg[\"models\"][i][\"alive\"] = false\n\tcg[\"models\"][i][\"current_wounds\"] = 0\nGameState.state[\"players\"][\"1\"][\"cp\"] = 0\nGameState.state[\"players\"][\"2\"][\"cp\"] = 0\nvar ph = PhaseManager.get_current_phase_instance()\nph.game_state_snapshot = GameState.create_snapshot()\nSceneRefs.main()._recreate_unit_visuals()\nSceneRefs.main().charge_controller._refresh_ui()\nreturn RulesEngine.is_unit_engaged(\"U_BATTLEWAGON_A\", GameState.state)",
-+    "equals": false,
-+    "_i": 4
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.5,
-+    "_i": 5
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 6,
-+    "op": "read_units",
-+    "index": 0,
-+    "equals": "U_BATTLEWAGON_A"
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 7,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
-+    "op": "unit_row",
-+    "index": 0
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.6,
-+    "_i": 8
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 9,
-+    "op": "read_active",
-+    "equals": "U_BATTLEWAGON_A"
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 10,
-+    "op": "read_targets",
-+    "equals": "U_BLADE_CHAMPION_A,U_BLADE_CHAMPION_C,U_CUSTODIAN_GUARD_E"
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 11,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
-+    "op": "target_row",
-+    "index": 2,
-+    "ctrl": false
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.3,
-+    "_i": 12
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 13,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
-+    "op": "declare"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 14
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
-+    "equals": false,
-+    "_i": 15
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "RulesEngine.set_test_seed(12)",
-+    "comment": "deterministic dice for the charge roll (6 + 5)",
-+    "_i": 16
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 17,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
-+    "op": "roll"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.2,
-+    "_i": 18
-+   },
-+   {
-+    "act": "execute_script",
-+    "multiline": true,
-+    "script": "var pc = PhaseManager.get_current_phase_instance().pending_charges.get(\"U_BATTLEWAGON_A\", {})\nprint(\"[ork11e charge flags] pending charge after roll: \", pc)\nreturn int(pc.get(\"distance\", -1)) == 11 and pc.get(\"targets\", []) == [\"U_CUSTODIAN_GUARD_E\"]",
-+    "equals": true,
-+    "_i": 19
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 20,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
-+    "op": "snap"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.6,
-+    "_i": 21
-+   },
-+   {
-+    "act": "charge_panel",
-+    "_i": 22,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
-+    "op": "confirm"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 23
-+   },
-+   {
-+    "act": "expect_state",
-+    "path": "units.U_BATTLEWAGON_A.flags.charged_this_turn",
-+    "equals": true,
-+    "_i": 24
-+   },
-+   {
-+    "act": "expect_state",
-+    "path": "units.U_BATTLEWAGON_A.flags.fights_first",
-+    "equals": true,
-+    "_i": 25
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "RulesEngine.check_units_in_engagement_range(GameState.get_unit(\"U_BATTLEWAGON_A\"), GameState.get_unit(\"U_CUSTODIAN_GUARD_E\"), GameState.state)",
-+    "equals": true,
-+    "_i": 26
-+   },
-+   {
-+    "act": "phase_action",
-+    "_i": 28,
-+    "node": "/root/Main/PhaseActionButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 29
-+   },
-+   {
-+    "act": "phase_end_text",
-+    "_i": 30,
-+    "text": "End Charge Phase"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.2,
-+    "_i": 31
-+   },
-+   {
-+    "act": "expect_phase",
-+    "equals": 10,
-+    "_i": 32
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().sequencer_11e.next_selection(GameState.state).get(\"step\", \"\")",
-+    "equals": "fights_first",
-+    "comment": "in its own turn the charger does fight first",
-+    "_i": 33
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.transition_to_phase(11)",
-+    "comment": "setup privilege: skip resolving P1's own fights (not under test; the Battlewagon and Custodian Guard E must both still be there in P2's turn)",
-+    "_i": 34
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 35
-+   },
-+   {
-+    "act": "expect_phase",
-+    "equals": 11,
-+    "_i": 36
-+   },
-+   {
-+    "act": "phase_action",
-+    "_i": 37,
-+    "node": "/root/Main/PhaseActionButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 38
-+   },
-+   {
-+    "act": "mission_discard_skip",
-+    "_i": 39
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.5,
-+    "_i": 40
-+   },
-+   {
-+    "act": "expect_phase",
-+    "equals": 6,
-+    "_i": 41
-+   },
-+   {
-+    "act": "expect_state",
-+    "path": "meta.active_player",
-+    "equals": 2,
-+    "_i": 42
-+   },
-+   {
-+    "act": "execute_script",
-+    "multiline": true,
-+    "script": "var f = GameState.get_unit(\"U_BATTLEWAGON_A\").get(\"flags\", {})\nprint(\"[ork11e charge flags] Battlewagon flags at the start of P2's turn: \", f)\nfor k in [\"charged_this_turn\", \"fights_first\", \"has_fought\", \"has_been_charged\", \"heroic_intervention\"]:\n\tif f.has(k):\n\t\treturn \"STALE:\" + k\nreturn true",
-+    "equals": true,
-+    "comment": "WH-1 / UC-1 / KIR-2: P1's per-turn charge flags end with P1's turn (END_SCORING)",
-+    "_i": 43
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 45
-+   },
-+   {
-+    "act": "tempting_target_pick",
-+    "_i": 46,
-+    "node": "/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center",
-+    "optional": true
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.5,
-+    "_i": 47
-+   },
-+   {
-+    "act": "execute_script",
-+    "multiline": true,
-+    "comment": "Codex: Adeptus Custodes 11e (WP-C3): the Custodes (P2) Command phase just readied their Martial Ka'tah units, which would open ka'tah windows (command_phase_main / fight_phase_start / unit_selected_to_fight). Not under test here (the cus11e_* scenarios cover them): un-ready the Custodes - replaces the old Rendax stance click.",
-+    "script": "for uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif u.get(\"flags\", null) is Dictionary:\n\t\tu.flags.erase(\"cus11e_readied\")\nreturn true",
-+    "equals": true,
-+    "_i": 48
-+   },
-+   {
-+    "act": "phase_action",
-+    "_i": 49,
-+    "node": "/root/Main/PhaseActionButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 50
-+   },
-+   {
-+    "act": "phase_end_text",
-+    "_i": 51,
-+    "text": "End Command Phase"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.2,
-+    "_i": 52
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.6,
-+    "_i": 53
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
-+    "equals": "ork11e_war_cry",
-+    "comment": "WP-O34 (Codex: Orks 11e War Cry, 'at the start of the Command phase' — either player's): the Orks (P1) are offered WAR CRY in a rule window when the opponent's Command phase reaches the Battle-shock step — declined, not under test",
-+    "_i": 54
-+   },
-+   {
-+    "act": "decline_pending_window",
-+    "_i": 55,
-+    "node": "/root/StratagemDialog/Content/DeclineButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 56
-+   },
-+   {
-+    "act": "expect_phase",
-+    "equals": 7,
-+    "_i": 57
-+   },
-+   {
-+    "act": "phase_action",
-+    "_i": 58,
-+    "node": "/root/Main/PhaseActionButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 59
-+   },
-+   {
-+    "act": "phase_end_text",
-+    "_i": 60,
-+    "text": "End Movement Phase"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.2,
-+    "_i": 61
-+   },
-+   {
-+    "act": "expect_phase",
-+    "equals": 8,
-+    "_i": 62
-+   },
-+   {
-+    "act": "phase_action",
-+    "_i": 63,
-+    "node": "/root/Main/PhaseActionButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 64
-+   },
-+   {
-+    "act": "phase_end_text",
-+    "_i": 65,
-+    "text": "End Shooting Phase"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.2,
-+    "_i": 66
-+   },
-+   {
-+    "act": "expect_phase",
-+    "equals": 9,
-+    "_i": 67
-+   },
-+   {
-+    "act": "phase_action",
-+    "_i": 68,
-+    "node": "/root/Main/PhaseActionButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 69
-+   },
-+   {
-+    "act": "phase_end_text",
-+    "_i": 70,
-+    "text": "End Charge Phase"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.2,
-+    "_i": 71
-+   },
-+   {
-+    "act": "decline_heroic_intervention",
-+    "_i": 72,
-+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
-+    "optional": true
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1.2,
-+    "_i": 73
-+   },
-+   {
-+    "act": "expect_phase",
-+    "equals": 10,
-+    "_i": 74
-+   },
-+   {
-+    "act": "expect_state",
-+    "path": "meta.active_player",
-+    "equals": 2,
-+    "_i": 75
-+   },
-+   {
-+    "act": "end_pile_in",
-+    "_i": 76,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
-+    "optional": true
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.6,
-+    "_i": 77
-+   },
-+   {
-+    "act": "end_pile_in",
-+    "_i": 78,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
-+    "optional": true
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 79
-+   },
-+   {
-+    "act": "execute_script",
-+    "multiline": true,
-+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar sel = ph.sequencer_11e.next_selection(GameState.state)\nprint(\"[ork11e charge flags] P2 Fight phase selection: \", sel, \" selecting=\", ph.current_selecting_player)\nreturn \"%s|%d|%d\" % [str(sel.get(\"step\", \"\")), int(sel.get(\"player\", 0)), int(ph.current_selecting_player)]",
-+    "equals": "remaining|2|2",
-+    "comment": "WH-1: no stale fights-first — the alternation starts with the active player (P2) in the remaining-combats step",
-+    "_i": 80
-+   },
-+   {
-+    "act": "select_fighter",
-+    "_i": 83,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_E"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 84
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 85
-+   },
-+   {
-+    "act": "aad_all",
-+    "_i": 87,
-+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
-+   },
-+   {
-+    "act": "aad_confirm",
-+    "_i": 88,
-+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 89
-+   },
-+   {
-+    "act": "decline_pending_window",
-+    "_i": 90,
-+    "node": "/root/StratagemDialog/Content/DeclineButton",
-+    "optional": true
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 91
-+   },
-+   {
-+    "act": "fight_dock",
-+    "_i": 92,
-+    "op": "click_through",
-+    "max": 12
-+   },
-+   {
-+    "act": "wait_frames",
-+    "frames": 4,
-+    "_i": 93
-+   },
-+   {
-+    "act": "fight_dock_button",
-+    "_i": 94,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
-+    "optional": true
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 95
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "\"U_CUSTODIAN_GUARD_E\" in PhaseManager.get_current_phase_instance().units_that_fought",
-+    "equals": true,
-+    "_i": 96
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().current_selecting_player",
-+    "equals": 1,
-+    "_i": 97
-+   },
-+   {
-+    "act": "select_fighter",
-+    "_i": 98,
-+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BATTLEWAGON_A"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 99
-+   },
-+   {
-+    "act": "window_header",
-+    "_i": 101,
-+    "lower": false,
-+    "equals": "Battlewagon has been selected to fight"
-+   },
-+   {
-+    "act": "execute_script",
-+    "multiline": true,
-+    "script": "var r = StratagemManager.can_use_stratagem(1, \"faction_ork_war_horde_mow_em_down\", \"U_BATTLEWAGON_A\")\nprint(\"[ork11e charge flags] MOW 'EM DOWN in P2's Fight phase: \", r)\nreturn r.get(\"can_use\", true)",
-+    "equals": false,
-+    "_i": 104
-+   },
-+   {
-+    "act": "decline_pending_window",
-+    "_i": 106,
-+    "node": "/root/StratagemDialog/Content/DeclineButton"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 107
-    }
--  ],
--  "cut": {
--   "index": 4,
--   "act": "execute_script",
--   "why": "UI script (reaches SceneRefs), mutates"
--  }
-+  ]
-  },
-  {
-   "id": "ork11e_close_range_dakka",
-@@ -83153,14 +84671,34 @@
-    "edition": 11
-   },
-   "phase": 7,
--  "status": "prefix",
--  "keptSteps": 6,
--  "asserts": 3,
-+  "status": "converted",
-+  "keptSteps": 39,
-+  "asserts": 16,
-   "dropped": [
-    {
-     "index": 4,
-     "act": "expect_node_property",
-     "why": "expect_node_property"
-+   },
-+   {
-+    "index": 14,
-+    "act": "expect_node_visible",
-+    "why": "expect_node_visible"
-+   },
-+   {
-+    "index": 17,
-+    "act": "expect_node_property",
-+    "why": "expect_node_property"
-+   },
-+   {
-+    "index": 25,
-+    "act": "expect_node_visible",
-+    "why": "expect_node_visible"
-+   },
-+   {
-+    "index": 39,
-+    "act": "expect_node_visible",
-+    "why": "expect_node_visible"
-    }
-   ],
-   "steps": [
-@@ -83199,13 +84737,216 @@
-     "act": "wait_seconds",
-     "seconds": 0.6,
-     "_i": 6
-+   },
-+   {
-+    "act": "disembark_dialog_root",
-+    "_i": 7,
-+    "node": "/root/DisembarkDialog",
-+    "optional": true
-+   },
-+   {
-+    "act": "controller_read",
-+    "_i": 8,
-+    "read": "move_active",
-+    "equals": "U_BATTLEWAGON_A"
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
-+    "equals": false,
-+    "_i": 9
-+   },
-+   {
-+    "act": "drag_board_controller",
-+    "_i": 10,
-+    "from_x": 380,
-+    "from_y": 198.27,
-+    "to_x": 460,
-+    "to_y": 198.27,
-+    "shift": false,
-+    "keys": null
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.6,
-+    "_i": 11
-+   },
-+   {
-+    "act": "move_panel",
-+    "_i": 12,
-+    "button": "end_move"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 13
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
-+    "equals": "unit_ended_normal_move",
-+    "_i": 15
-+   },
-+   {
-+    "act": "window_header",
-+    "_i": 16,
-+    "lower": false,
-+    "equals": "Battlewagon has ended a normal move"
-+   },
-+   {
-+    "act": "expect_state",
-+    "path": "units.U_BATTLEWAGON_A.flags.moved",
-+    "equals": true,
-+    "_i": 18
-+   },
-+   {
-+    "act": "use_window_offer",
-+    "_i": 20,
-+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_blitz_brigade_readied_brawlers/Buttons/Use_faction_ork_blitz_brigade_readied_brawlers_U_BATTLEWAGON_A"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 21
-+   },
-+   {
-+    "act": "expect_cp",
-+    "player": 1,
-+    "delta_from_start": -1,
-+    "_i": 22
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_FLASH_GITZ_A\")",
-+    "equals": true,
-+    "_i": 23
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
-+    "equals": 1,
-+    "comment": "the follow-up owns the phase",
-+    "_i": 24
-+   },
-+   {
-+    "act": "execute_script",
-+    "multiline": true,
-+    "script": "var D = load(\"res://scripts/rules/movetypes/MoveTypes.gd\")\nreturn D.get_type(\"disembark\").select_mode(\"U_FLASH_GITZ_A\", GameState.state).mode",
-+    "equals": "assault",
-+    "_i": 26
-+   },
-+   {
-+    "act": "disembark_dialog_button",
-+    "_i": 28,
-+    "button": "ok"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.5,
-+    "_i": 29
-+   },
-+   {
-+    "act": "board_click",
-+    "_i": 30,
-+    "x": 340,
-+    "y": 78.3,
-+    "shift": false
-+   },
-+   {
-+    "act": "board_click",
-+    "_i": 31,
-+    "x": 340,
-+    "y": 146.3,
-+    "shift": false
-+   },
-+   {
-+    "act": "board_click",
-+    "_i": 32,
-+    "x": 340,
-+    "y": 214.3,
-+    "shift": false
-+   },
-+   {
-+    "act": "board_click",
-+    "_i": 33,
-+    "x": 340,
-+    "y": 282.3,
-+    "shift": false
-+   },
-+   {
-+    "act": "board_click",
-+    "_i": 34,
-+    "x": 340,
-+    "y": 350.3,
-+    "shift": false
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 1,
-+    "_i": 35
-+   },
-+   {
-+    "act": "expect_state",
-+    "path": "units.U_FLASH_GITZ_A.embarked_in",
-+    "equals": null,
-+    "_i": 36
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "bool(GameState.get_unit(\"U_FLASH_GITZ_A\").flags.get(\"cannot_charge\", false))",
-+    "equals": false,
-+    "comment": "18.06: an assault disembark does not stop the unit charging",
-+    "_i": 37
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_TANKBUSTAS_A\")",
-+    "equals": true,
-+    "_i": 38
-+   },
-+   {
-+    "act": "disembark_dialog_button",
-+    "_i": 41,
-+    "button": "cancel"
-+   },
-+   {
-+    "act": "wait_seconds",
-+    "seconds": 0.8,
-+    "_i": 42
-+   },
-+   {
-+    "act": "expect_state",
-+    "path": "units.U_TANKBUSTAS_A.embarked_in",
-+    "equals": "U_BATTLEWAGON_A",
-+    "_i": 43
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "GameState.get_unit(\"U_BATTLEWAGON_A\").flags.has(\"ork11e_readied_brawlers\")",
-+    "equals": false,
-+    "comment": "the follow-up ended; later disembarks use the normal 18.04 modes",
-+    "_i": 44
-+   },
-+   {
-+    "act": "execute_script",
-+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
-+    "equals": 0,
-+    "_i": 45
-+   },
-+   {
-+    "act": "event_log_count",
-+    "_i": 46,
-+    "mode": "count",
-+    "clauses": [
-+     {
-+      "needle": "READIED BRAWLERS",
-+      "min": 1
-+     }
-+    ],
-+    "wait": false,
-+    "expect_min": 1
-    }
--  ],
--  "cut": {
--   "index": 7,
--   "act": "click_if_visible",
--   "why": "click_if_visible /root/DisembarkDialog"
--  }
-+  ]
-  },
-  {
-   "id": "ork11e_scarper",
-@@ -84525,10 +86266,26 @@
+@@ -85297,10 +86264,26 @@
     "edition": 11
    },
    "phase": 7,
@@ -2449,7 +1578,7 @@ index ed58522dd..293bbdf99 100644
    "steps": [
     {
      "act": "wait_seconds",
-@@ -84545,13 +86302,119 @@
+@@ -85317,13 +86300,119 @@
      "path": "meta.active_player",
      "equals": 1,
      "_i": 2
@@ -2575,7 +1704,7 @@ index ed58522dd..293bbdf99 100644
   },
   {
    "id": "ork11e_stomping_juggernaut_charge",
-@@ -84566,10 +86429,36 @@
+@@ -85338,10 +86427,36 @@
     "edition": 11
    },
    "phase": 9,
@@ -2616,7 +1745,7 @@ index ed58522dd..293bbdf99 100644
    "steps": [
     {
      "act": "wait_seconds",
-@@ -84586,13 +86475,217 @@
+@@ -85358,13 +86473,217 @@
      "path": "meta.active_player",
      "equals": 1,
      "_i": 2
@@ -2840,7 +1969,7 @@ index ed58522dd..293bbdf99 100644
   },
   {
    "id": "ork11e_too_arrogant_to_die",
-@@ -105590,7 +107683,7 @@
+@@ -106362,7 +107681,7 @@
    "cut": {
     "index": 4,
     "act": "execute_script",
@@ -2849,7 +1978,7 @@ index ed58522dd..293bbdf99 100644
    }
   },
   {
-@@ -105905,7 +107998,7 @@
+@@ -106677,7 +107996,7 @@
    "cut": {
     "index": 4,
     "act": "execute_script",
@@ -2858,7 +1987,7 @@ index ed58522dd..293bbdf99 100644
    }
   },
   {
-@@ -124320,14 +126413,9 @@
+@@ -125092,14 +126411,9 @@
    },
    "phase": 6,
    "status": "converted",
@@ -2875,7 +2004,7 @@ index ed58522dd..293bbdf99 100644
     {
      "index": 4,
      "act": "execute_script",
-@@ -124338,11 +126426,6 @@
+@@ -125110,11 +126424,6 @@
      "act": "execute_script",
      "why": "UI script (reaches get_node)"
     },
@@ -2887,7 +2016,7 @@ index ed58522dd..293bbdf99 100644
     {
      "index": 14,
      "act": "execute_script",
-@@ -124370,6 +126453,12 @@
+@@ -125142,6 +126451,12 @@
      "frames": 6,
      "_i": 2
     },
@@ -2900,7 +2029,7 @@ index ed58522dd..293bbdf99 100644
     {
      "act": "execute_script",
      "script": "SettingsService.set_show_terrain_scatter(false)",
-@@ -124386,6 +126475,12 @@
+@@ -125158,6 +126473,12 @@
      "equals": false,
      "_i": 8
     },
@@ -2913,7 +2042,7 @@ index ed58522dd..293bbdf99 100644
     {
      "act": "execute_script",
      "script": "SettingsService.set_show_terrain_scatter(true)",
-@@ -125653,9 +127748,20 @@
+@@ -126425,9 +127746,20 @@
    },
    "phase": 7,
    "status": "needs_ai",
@@ -2937,7 +2066,7 @@ index ed58522dd..293bbdf99 100644
    "steps": [
     {
      "act": "wait_seconds",
-@@ -125674,12 +127780,86 @@
+@@ -126446,12 +127778,86 @@
      "act": "wait_seconds",
      "seconds": 0.5,
      "_i": 2
@@ -3027,7 +2156,7 @@ index ed58522dd..293bbdf99 100644
    },
    "reason": "AIPlayer plays seat(s) 1 during the steps"
   },
-@@ -125735,7 +127915,7 @@
+@@ -126507,7 +127913,7 @@
    "cut": {
     "index": 5,
     "act": "execute_script",
@@ -3037,7 +2166,7 @@ index ed58522dd..293bbdf99 100644
    "reason": "AIPlayer plays seat(s) 1 during the steps"
   },
 diff --git a/web/packages/engine/test/fixtures/scenarios/expected-y6.json b/web/packages/engine/test/fixtures/scenarios/expected-y6.json
-index 0ecf1b722..4e8525674 100644
+index 0ecf1b722..60c687dd2 100644
 --- a/web/packages/engine/test/fixtures/scenarios/expected-y6.json
 +++ b/web/packages/engine/test/fixtures/scenarios/expected-y6.json
 @@ -25,11 +25,21 @@
@@ -3047,7 +2176,7 @@ index 0ecf1b722..4e8525674 100644
 +  "iss052b_gone_to_ground_11e": {
 +   "outcome": "fail",
 +   "at": 16,
-+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): Godot first fails at step 15 (TerrainManager.detection_range_inches_for: expected 15.0, got 12.0; not played here), then at step 16 with the same message as here, then 20, 25, 44; 41 passed / 5 failed). Reached since the harness binds TerrainManager (Z1); before, step 13 was a cut"
++   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario, Z1: 41 passed / 5 failed, Godot FAIL steps 15, 16, 20, 25, 44; step 15 (TerrainManager.detection_range_inches_for: expected 15.0, got 12.0) is not played here, step 16 is the same assert and message as here). Reached since the harness binds TerrainManager (Z1); before, step 13 was a cut"
 +  },
    "iss064e_decoy_prompt_11e": {
     "outcome": "fail",
@@ -3057,13 +2186,13 @@ index 0ecf1b722..4e8525674 100644
 +  "iss15_hidden_shot_stamp_11e": {
 +   "outcome": "fail",
 +   "at": 22,
-+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): no StratagemDialog / AllocationGroupOverlay opens in Godot either (steps 18-20 fail as UI reads, step 22 'no node at path /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton', then 24, 26, 30-32; 26 passed / 9 failed). Reached since the harness binds TerrainManager (Z1); before, step 8 was a cut"
++   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario, Z1: 26 passed / 9 failed, Godot FAIL steps 18, 19, 20, 22, 24, 26, 30, 31, 32; 18-20 are UI reads (no StratagemDialog / AllocationGroupOverlay opens in Godot either), step 22 is the same as here: 'no node at path /root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton'). Reached since the harness binds TerrainManager (Z1); before, step 8 was a cut"
 +  },
    "tier1_visual_polish": {
     "outcome": "unsupported",
     "at": 4,
 diff --git a/web/packages/engine/test/fixtures/scenarios/expected.json b/web/packages/engine/test/fixtures/scenarios/expected.json
-index 2e71fb886..0ef001396 100644
+index 2e71fb886..9d15baf0d 100644
 --- a/web/packages/engine/test/fixtures/scenarios/expected.json
 +++ b/web/packages/engine/test/fixtures/scenarios/expected.json
 @@ -30,6 +30,11 @@
@@ -3073,7 +2202,7 @@ index 2e71fb886..0ef001396 100644
 +  "charge_over_ruin_corner_succeeds": {
 +   "outcome": "fail",
 +   "at": 20,
-+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): it fails at the same step 20 with the same message 'last_result[success]: expected true, got false', then at 21 and 22; 24 passed / 3 failed): the charge over the ruin corner is refused in both engines. Reached since the harness binds TerrainManager (Z1, ork11e_stomping_juggernaut); before, step 7 was a cut"
++   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario, Z1: 24 passed / 3 failed, Godot FAIL steps 20, 21, 22; step 20 is the same assert and message as here, 'last_result[success]: expected true, got false'): the charge over the ruin corner is refused in both engines. Reached since the harness binds TerrainManager (Z1); before, step 7 was a cut"
 +  },
    "infantry_enters_ruin_wall": {
     "outcome": "fail",
@@ -3090,20 +2219,16 @@ index 2e71fb886..0ef001396 100644
    }
   }
  }
-diff --git a/web/packages/engine/test/scenario-harness-z1-ork-cuts-2.test.ts b/web/packages/engine/test/scenario-harness-z1-ork-cuts-2.test.ts
+diff --git a/web/packages/engine/test/scenario-harness-z1-terrain-juggernaut.test.ts b/web/packages/engine/test/scenario-harness-z1-terrain-juggernaut.test.ts
 new file mode 100644
-index 000000000..7753e4728
+index 000000000..8bf652e57
 --- /dev/null
-+++ b/web/packages/engine/test/scenario-harness-z1-ork-cuts-2.test.ts
-@@ -0,0 +1,83 @@
-+// The scenario harness's bindings for the last four Ork cut rows (Z1, task 40):
-+//   ork11e_charge_flags_end_of_turn   SceneRefs.main().charge_controller._refresh_ui() as a redraw; the ChargeController
-+//                                     list row reads; FightSequencer.next_selection
-+//   ork11e_readied_brawlers           the READIED BRAWLERS follow-up's DisembarkDialog (Disembark / Stay Embarked) and
-+//                                     DisembarkController placement by board clicks -> CONFIRM_DISEMBARK
-+//   ork11e_stomping_juggernaut(_charge) TerrainManager (terrain_features.append, terrain_loaded.emit,
-+//                                     can_move_through_11e), PackedVector2Array, ChargePhase._charge_terrain_keywords /
-+//                                     get_completed_charges, the Roll Charge button read, the pending charge check
++++ b/web/packages/engine/test/scenario-harness-z1-terrain-juggernaut.test.ts
+@@ -0,0 +1,60 @@
++// The scenario harness's bindings for ork11e_stomping_juggernaut(_charge) (Z1, task 40): TerrainManager
++// (terrain_features.append, terrain_loaded.emit, can_move_through_11e), PackedVector2Array,
++// ChargePhase._charge_terrain_keywords / get_completed_charges / get_failed_charge_attempts, the Roll Charge button
++// read and the pending-charge check. (The READIED BRAWLERS DisembarkDialog and the charge-flags reads are AI3's.)
 +import { test } from 'node:test';
 +import assert from 'node:assert/strict';
 +import { readFileSync } from 'node:fs';
@@ -3127,14 +2252,12 @@ index 000000000..7753e4728
 +  assert.deepEqual(new Interpreter({}).run(parseScript('return PackedVector2Array([Vector2(1, 2), Vector2(3.5, 4)])', true)), [{ x: 1, y: 2 }, { x: 3.5, y: 4 }]);
 +});
 +
-+test('the four Ork rows convert with no cut and pass (a run-time stop only where run-all injects a board model)', () => {
-+  for (const id of ['ork11e_charge_flags_end_of_turn', 'ork11e_readied_brawlers', 'ork11e_stomping_juggernaut', 'ork11e_stomping_juggernaut_charge']) {
++test('both STOMPING JUGGERNAUT rows convert with no cut and pass (a run-time stop only where run-all injects a board model)', () => {
++  for (const id of ['ork11e_stomping_juggernaut', 'ork11e_stomping_juggernaut_charge']) {
 +    const c = conv(id);
 +    assert.equal(c.status, 'converted', id);
 +    const r = runConverted(c);
 +    assert.equal(r.outcome, 'pass', `${id}: ${JSON.stringify(r).slice(0, 400)}`);
-+    // run-all (game-test) injects the board's models (snapToContact, movePreview) and plays every step (Z1 verified:
-+    // all four COMPLETE there); without them here, the only run-time stop allowed is one of those injections
 +    const cut = (r as Dict).runtimeCut;
 +    assert.ok(cut === undefined || /run-all injects @w40k\/board/.test(String(cut.why)), `${id}: run-time cut ${JSON.stringify(cut)}`);
 +  }
@@ -3152,35 +2275,18 @@ index 000000000..7753e4728
 +  assert.notEqual(after, before);
 +  assert.equal(after.length, n + 1);
 +  assert.equal(after[n].id, 'ork11e_test_wall');
-+  assert.equal(r.step(sc.steps[5]).status, 'pass'); // "false|true"
-+  // The same check with the wall's own keywords flipped: a plain move along the wall (not across it) is allowed.
++  assert.equal(r.step(sc.steps[5]).status, 'pass'); // "false|true": the wall blocks a walker, MOBILE passes it
 +  const along = 'var kw = GameState.get_unit("U_DEFF_DREAD_A").meta.keywords\nreturn TerrainManager.can_move_through_11e(kw, Vector2(400, 772.76), Vector2(400, 700), [], null).allowed';
 +  assert.equal(r.step(script(along, true)).status, 'pass');
-+  // An unbound TerrainManager member stays out of the engine class.
 +  assert.notEqual(classifyStep(script('return TerrainManager.is_model_hidden(GameState.get_unit("X").models[0])', false)).cls, 'engine');
 +});
 +
-+test('the DisembarkDialog: closed outside the follow-up (the root click-if-visible guard passes, the buttons fail)', () => {
-+  const r = fresh('ork11e_readied_brawlers');
-+  assert.equal(r.step({ act: 'disembark_dialog_root', node: '/root/DisembarkDialog', optional: true }).status, 'pass');
-+  assert.equal(r.step({ act: 'disembark_dialog_button', button: 'ok' }).status, 'fail');
-+  assert.equal(r.step({ act: 'disembark_dialog_button', button: 'cancel' }).status, 'fail');
-+  // the converted scenario maps the dialog's root, its two buttons and the five placement clicks
-+  const acts = conv('ork11e_readied_brawlers').steps.map((s) => String(s.act));
-+  assert.deepEqual([acts.filter((a) => a === 'disembark_dialog_root').length, acts.filter((a) => a === 'disembark_dialog_button').length, acts.filter((a) => a === 'board_click').length], [1, 2, 5]);
-+  assert.equal(classifyStep({ act: 'click_node', button_text: 'Stay Embarked' }).cls, 'mapped');
-+});
-+
-+test('ChargeController reads: one list row, the Roll Charge button usable, the pending charge check', () => {
-+  assert.equal(classifyStep(script('str(main.charge_controller.unit_selector.get_item_metadata(0))', 'X')).cls, 'mapped');
++test('ChargeController reads: the Roll Charge button usable, the pending charge check', () => {
 +  assert.equal(classifyStep(script('main.charge_controller.roll_button.visible and not main.charge_controller.roll_button.disabled', true)).cls, 'mapped');
-+  const sj = scenario('ork11e_stomping_juggernaut_charge');
-+  assert.equal(classifyStep(sj.steps[31]).cls, 'mapped');
-+  // the redraw through SceneRefs.main() keeps the charge_flags setup an engine script
-+  assert.equal(classifyStep(scenario('ork11e_charge_flags_end_of_turn').steps[4]).cls, 'engine');
++  assert.equal(classifyStep(scenario('ork11e_stomping_juggernaut_charge').steps[31]).cls, 'mapped');
 +});
 diff --git a/web/packages/engine/test/scenarios-engine-y6.test.ts b/web/packages/engine/test/scenarios-engine-y6.test.ts
-index d1817cebc..ececbef79 100644
+index d1817cebc..299caaf30 100644
 --- a/web/packages/engine/test/scenarios-engine-y6.test.ts
 +++ b/web/packages/engine/test/scenarios-engine-y6.test.ts
 @@ -60,5 +60,9 @@ test(`the converted setup / Shooting / Fight / Scoring scenarios (${inScope.leng
@@ -3190,12 +2296,12 @@ index d1817cebc..ececbef79 100644
 -  assert.ok(pass >= 264, `${pass} scenarios pass`);
 +  // 262 (Z1): iss052b_gone_to_ground_11e and iss15_hidden_shot_stamp_11e's passes were false: each was cut at a
 +  // TerrainManager setup script (the scenario's own terrain piece) before its first assert. With TerrainManager bound
-+  // they play on and fail at steps 16 / 22 exactly as Godot does (Z1 ran run_scenarios.sh 2026-12-24: 41/5 and 26/9,
-+  // the same first failing asserts; expected-y6.json, _known_failures.txt).
++  // they play on and fail at steps 16 / 22, asserts Godot fails too (Z1 ran run_scenarios.sh 2026-12-24: Godot FAIL
++  // steps 15, 16, 20, 25, 44 and 18-20, 22, 24, 26, 30-32; expected-y6.json, _known_failures.txt).
 +  assert.ok(pass >= 262, `${pass} scenarios pass`);
  });
 diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
-index 3c214890f..f408ba52e 100644
+index 647493f63..d4ef9610b 100644
 --- a/web/packages/engine/test/support/scenarios/classify.ts
 +++ b/web/packages/engine/test/support/scenarios/classify.ts
 @@ -52,6 +52,9 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
@@ -3208,51 +2314,19 @@ index 3c214890f..f408ba52e 100644
  };
  const partlyBoundOk = (name: string, src: string): boolean =>
    Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
-@@ -149,6 +152,9 @@ export function windowDialogClick(node: string): string | null {
-   // DisembarkDialog Cancel (Z1): the dialog opens only for an embarked unit selected in the Movement phase, which the
-   // harness never models (selecting one is unsupported), so the button is never shown here.
-   if (node === '/root/DisembarkDialog/VBox/Buttons/CancelButton') return 'disembark_dialog_cancel';
-+  // (Z1) the DisembarkDialog window itself (click_if_visible: a no-op guard while no dialog is open). The harness opens
-+  // it only for the READIED BRAWLERS follow-up (MovementController._on_ork11e_assault_disembark_requested).
-+  if (node === '/root/DisembarkDialog') return 'disembark_dialog_root';
-   // CounterOffensiveDialog Decline (FightController._on_counter_offensive_declined): DECLINE_COUNTER_OFFENSIVE for the offer's player.
-   if (node === '/root/CounterOffensiveDialog/Content/Buttons/DeclineButton') return 'decline_counter_offensive';
-   // The 11e global steps' unit rows (FightController._on_pile_in_step_unit_chosen / the consolidation twin).
-@@ -517,6 +523,15 @@ export function knownScript(src: string): { what: string; map: string; args?: {
-     if (new RegExp(`^${CC}var out = \\[\\]\\nfor i in cc\\.target_list\\.get_selected_items\\(\\):\\n\\tout\\.append\\(str\\(cc\\.target_list\\.get_item_metadata\\(i\\)\\)\\)\\n(?:print\\([^\\n]*\\)\\n)?return ",".join\\(out\\)$`).test(t)) return { what: 'ChargeController.target_list selected rows', map: 'charge_panel', args: { op: 'read_selected' } };
-     if (new RegExp(`^${CC}(?:var r = cc\\.unit_selector\\.get_item_rect\\(\\d+\\)\\ncc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\.value = maxf\\(0\\.0, r\\.position\\.y - 4\\.0\\)|var sb = cc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\nsb\\.value = \\d+(?:\\.\\d+)?)\\nreturn true$`).test(t)) return { what: 'ChargeController.unit_selector scroll', map: 'charge_panel', args: { op: 'scroll', returns: true } };
-     if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
-+    // (Z1) one row's metadata: str(main.charge_controller.unit_selector / target_list.get_item_metadata(N)) (ork11e_charge_flags_end_of_turn)
+@@ -521,6 +524,12 @@ export function knownScript(src: string): { what: string; map: string; args?: {
+     // One unit_selector row's metadata (its unit id) by index (AI3).
+     const meta = /^str\(main\.charge_controller\.unit_selector\.get_item_metadata\((\d+)\)\)$/.exec(t);
+     if (meta) return { what: `ChargeController.unit_selector row ${meta[1]} metadata`, map: 'charge_panel', args: { op: 'read_unit_meta', index: Number(meta[1]) } };
 +    // (Z1) the rolled charge as the phase holds it (pending_charges[uid]: distance / targets) and the controller awaiting
 +    // movement (ork11e_stomping_juggernaut_charge); "FAILED_CHARGE:<pc>" when no distance was kept.
 +    const pend = /^var ph = PhaseManager\.get_current_phase_instance\(\)\nvar pc = ph\.pending_charges\.get\("([A-Z0-9_\-]+)", \{\}\)\nvar cc = tree\.root\.get_node\("Main"\)\.charge_controller\n(?:print\([^\n]*\)\n)?if not pc\.has\("distance"\):\n\treturn "FAILED_CHARGE:" \+ str\(pc\)\nreturn int\(pc\["distance"\]\) == (\d+) and pc\.get\("targets", \[\]\) == \[((?:"[A-Z0-9_\-]+"(?:, )?)+)\] and cc\.awaiting_movement$/.exec(t);
 +    if (pend) return { what: `ChargePhase.pending_charges[${pend[1]}] + ChargeController.awaiting_movement`, map: 'charge_panel', args: { op: 'pending_check', unit_id: pend[1], distance: Number(pend[2]), targets: [...pend[3].matchAll(/"([^"]+)"/g)].map((m) => m[1]) } };
 +    // (Z1) the Roll Charge button usable: always visible in the Charge phase, enabled = awaiting_roll (ChargeController._update_button_states :1386)
 +    if (t === 'main.charge_controller.roll_button.visible and not main.charge_controller.roll_button.disabled') return { what: 'ChargeController.roll_button usable', map: 'charge_panel', args: { op: 'read_can_roll' } };
-+    const row = /^str\(main\.charge_controller\.(unit_selector|target_list)\.get_item_metadata\((\d+)\)\)$/.exec(t);
-+    if (row) return { what: `ChargeController.${row[1]} row ${row[2]}`, map: 'charge_panel', args: { op: row[1] === 'unit_selector' ? 'read_units' : 'read_targets', index: Number(row[2]) } };
+     if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
    }
    // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
-   if (src === 'main.movement_controller.active_unit_id' || src === 'str(main.movement_controller.active_unit_id)') return { what: 'MovementController.active_unit_id', map: 'controller_read', args: { read: 'move_active' } };
-@@ -553,7 +568,7 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
-   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
-   // A Movement-phase reinforcement placement (AI3): DeploymentController's board click and the UnitCard Confirm
-   // (harness.ts boardClick / unitCardConfirm; unsupported at run time outside such a placement).
--  if (s.act === 'click_board_at') return r('mapped', 'click_board_at (reinforcement placement)', 'board_click', { x: s.x, y: s.y, shift: !!s.shift });
-+  if (s.act === 'click_board_at') return r('mapped', 'click_board_at (reinforcement / disembark placement)', 'board_click', { x: s.x, y: s.y, shift: !!s.shift });
-   if (s.act === 'click_node' && s.node === '/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton') return r('mapped', 'UnitCard ConfirmButton', 'unit_card_confirm');
-   // MovementController's panel (Section3 mode radios + Confirm Movement Mode, Section4 End This Unit's Move), by text or path.
-   {
-@@ -607,6 +622,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
-   if (s.act === 'click_node' && !s.node && /^Confirm \(\d+ weapons(, \d+ unassigned)?\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'confirm_targets_text', { text: s.button_text });
-   // click_node {button_text: the dock's primary label} (ShootingResolutionDock primary_button by its text; harness.ts dockPrimaryText)
-   if (s.act === 'click_node' && !s.node && ['Roll to Hit ▶', 'Roll to Wound ▶', 'Continue to Saving Throws ▶', 'Next Weapon ▶', 'Complete Shooting'].includes(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_primary_text', { text: s.button_text });
-+  // (Z1) the DisembarkDialog's OK ("Disembark": DisembarkController placement) / Cancel ("Stay Embarked":
-+  // MovementController._on_disembark_canceled -> SKIP_ASSAULT_DISEMBARK) by their text (harness.ts disembarkDialogButton).
-+  if (s.act === 'click_node' && !s.node && (s.button_text === 'Disembark' || s.button_text === 'Stay Embarked')) return r('mapped', `click_node "${String(s.button_text)}" (DisembarkDialog)`, 'disembark_dialog_button', { button: s.button_text === 'Disembark' ? 'ok' : 'cancel' });
-   // (Z5) click_node {button_text: "Decline"}: the one visible dialog whose Decline button reads so (harness.ts declineText).
-   if (s.act === 'click_node' && !s.node && s.button_text === 'Decline') return r('mapped', 'click_node "Decline"', 'decline_text');
-   if (s.act === 'click_if_visible' || s.act === 'click_node') {
 diff --git a/web/packages/engine/test/support/scenarios/gdscript.ts b/web/packages/engine/test/support/scenarios/gdscript.ts
 index 24f380157..3a19b255a 100644
 --- a/web/packages/engine/test/support/scenarios/gdscript.ts
@@ -3267,7 +2341,7 @@ index 24f380157..3a19b255a 100644
    typeof: (v: unknown) => (v === null || v === undefined ? 0 : typeof v === 'boolean' ? 1 : typeof v === 'number' ? (Number.isInteger(v) ? 2 : 3) : typeof v === 'string' ? 4 : Array.isArray(v) ? 28 : isDict(v) ? 27 : 24),
    TYPE_NIL: 0,
 diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
-index e04b0f4a3..a3f616c90 100644
+index a4d595e7b..ccf186ea8 100644
 --- a/web/packages/engine/test/support/scenarios/harness.ts
 +++ b/web/packages/engine/test/support/scenarios/harness.ts
 @@ -13,7 +13,7 @@
@@ -3279,7 +2353,7 @@ index e04b0f4a3..a3f616c90 100644
  import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
  import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
  import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
-@@ -34,11 +34,11 @@ import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/wi
+@@ -34,7 +34,7 @@ import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/wi
  import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
  import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
  import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
@@ -3288,21 +2362,7 @@ index e04b0f4a3..a3f616c90 100644
  import { chargeTargetsFromMoves } from '../../../src/preview/charge.ts';
  import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
  import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
--import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
-+import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, nextSelection, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
- import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
- import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
- import { consolidationContext, fightReactiveMoveInfo } from '../../../src/phases/fight/preview.ts';
-@@ -88,7 +88,7 @@ import { getEffectMinusDamage, getEffectWorsenAp, hasEffectPrecisionMelee } from
- import { getUnitFnp } from '../../../src/damage/fnp.ts';
- import { getModelEffectiveInvuln } from '../../../src/rules/model-stats.ts';
- import { stateTerrainPieces } from '../../../src/missions/util.ts';
--import { embarkUnit } from '../../../src/rules/transports.ts';
-+import { embarkUnit, getDisembarkGroup, isPositionWithinDisembarkRange } from '../../../src/rules/transports.ts';
- import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
- import { withGameLogSink } from '../../../src/core/game-log.ts';
- import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
-@@ -98,13 +98,14 @@ import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src
+@@ -99,7 +99,8 @@ import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src
  import { add, dist, divS, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
  import type { V } from '../../../src/compat/f32.ts';
  import { modelDistancePxState, pxModelFromState } from '../../../src/rules/state-geometry.ts';
@@ -3312,24 +2372,7 @@ index e04b0f4a3..a3f616c90 100644
  import { deploymentZoneForPlayer } from '../../../src/phases/base.ts';
  import { UnitStatus } from '../../../src/state/schema.ts';
  import { pmOverlapsPolygonPx } from '../../../src/geometry/polygon.ts';
- import { enemyModelPositions, omniScramblerPositions } from '../../../src/phases/movement/reserves.ts';
- import { clampDragToBudget, REINFORCEMENT_ENEMY_STANDOFF_INCHES, reinforcementExclusionBubbles } from '../../../src/preview/movement.ts';
--import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
-+import { baseShape, engagementRangeInches, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
- import { geomModel } from '../../../src/rules/targeting-geometry.ts';
- import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
- import { lightningDescentReserves, movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
-@@ -131,7 +132,8 @@ import { surgeMoveInches, validateConfirmDisembark } from '../../../src/phases/m
- import { positionIntersectsTerrain, positionOverlapsOtherModels, terrainRuleKeywords, toV } from '../../../src/phases/movement/geometry.ts';
- import { missionCoreHooks } from '../../../src/missions/index.ts';
- import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
--import { movementDefaults } from '../../../src/phases/movement/local.ts';
-+import { ml as movementLocal, movementDefaults } from '../../../src/phases/movement/local.ts';
-+import { disembarkSelectMode, disembarkSetupDistanceInches } from '../../../src/rules/disembark-move.ts';
- import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
- import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
- import { HitModifier, WoundModifier } from '../../../src/rules/modifiers.ts';
-@@ -386,6 +388,58 @@ function transportManagerHost(run: ScenarioRun): HostObject {
+@@ -387,6 +388,58 @@ function transportManagerHost(run: ScenarioRun): HostObject {
    };
  }
  
@@ -3388,19 +2431,7 @@ index e04b0f4a3..a3f616c90 100644
  /** ResourceLoader.load(path) (Z1): the `load` global under its ResourceLoader name. */
  function resourceLoaderHost(load: (p: unknown) => HostObject): HostObject {
    return {
-@@ -2051,12 +2105,27 @@ export class ScenarioRun {
-       case 'read_units':
-       case 'read_targets': {
-         const rows = op === 'read_units' ? this.chargeUnitRows() : c.targets;
-+        // one row's metadata (ItemList.get_item_metadata(i); out of range is an error in Godot)
-+        if (s.index !== undefined) {
-+          const i = Number(s.index);
-+          if (!(i >= 0 && i < rows.length)) return { status: 'fail', error: `item index ${i} out of range (count ${rows.length})` };
-+          return this.mappedOutcome(s, { status: 'pass' }, rows[i]);
-+        }
-         if (s.find === undefined) return this.mappedOutcome(s, { status: 'pass' }, rows.join(','));
-         const at = rows.indexOf(String(s.find));
-         return this.mappedOutcome(s, { status: 'pass' }, s.bool ? at >= 0 : at);
+@@ -2071,6 +2124,15 @@ export class ScenarioRun {
        }
        case 'read_selected': return this.mappedOutcome(s, { status: 'pass' }, c.selected.join(','));
        case 'read_active': return this.mappedOutcome(s, { status: 'pass' }, c.active);
@@ -3416,143 +2447,7 @@ index e04b0f4a3..a3f616c90 100644
        case 'unit_row': {
          const rows = this.chargeUnitRows();
          const i = Number(s.index);
-@@ -2765,7 +2834,126 @@ export class ScenarioRun {
-   }
- 
-   /** click_board_at during a reinforcement placement: DeploymentController._unhandled_input -> try_place_at (SINGLE). */
-+  /**
-+   * (Z1) MovementController's DisembarkDialog + DisembarkController for the READIED BRAWLERS follow-up
-+   * (MovementController._on_ork11e_assault_disembark_requested -> _handle_embarked_unit_selected: the dialog for the
-+   * phase's next waiting unit, a human decider only). The harness never selects an embarked unit itself, so the dialog
-+   * is open exactly while a follow-up unit waits and no placement runs (the phase emits ork11e_assault_disembark_requested
-+   * for remaining[0] each time). "Disembark" starts DisembarkController.start_disembark (placement order: the
-+   * disembark group's alive models, bodyguard first); each click_board_at is DisembarkController._on_click
-+   * (_validate_disembark_position: wholly within the set-up distance, no engagement range, no overlap, no wall);
-+   * the last one runs _complete_disembark (_placements_coherent, then CONFIRM_DISEMBARK as
-+   * MovementController._on_disembark_completed sends it). "Stay Embarked" is _on_disembark_canceled:
-+   * SKIP_ASSAULT_DISEMBARK.
-+   */
-+  private disembarkPlacing: { unitId: string; transportId: string; slots: Array<{ unitId: string; idx: number }>; positions: Array<V | null>; next: number; rangeIn: number; mode: string } | null = null;
-+
-+  /** The unit the DisembarkDialog is open for ('' = none). */
-+  private disembarkDialogUnit(): string {
-+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT || this.disembarkPlacing !== null) return '';
-+    const ad = (movementLocal(this.state)._ork11e_assault_disembark ?? {}) as Dict;
-+    const rem = (ad.remaining ?? []) as unknown[];
-+    if (rem.length === 0 || this.ctx.seats.isAi(Math.trunc(Number(ad.player ?? 0)))) return '';
-+    if (this.ctx.seats.networked) throw new UnsupportedScript('DisembarkDialog in networked play');
-+    return String(rem[0]);
-+  }
-+
-+  /** click_if_visible on the DisembarkDialog window: a guard that only passes while no dialog is open. */
-+  private disembarkDialogRoot(s: ScenarioStep): StepOutcome {
-+    if (this.disembarkDialogUnit() !== '') throw new UnsupportedScript('a click on the DisembarkDialog window itself');
-+    return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
-+  }
-+
-+  /** The DisembarkDialog's OK ("Disembark") / Cancel ("Stay Embarked"). */
-+  private disembarkDialogButton(button: 'ok' | 'cancel', optional: boolean): StepOutcome {
-+    const uid = this.disembarkDialogUnit();
-+    if (uid === '') return optional ? { status: 'pass' } : { status: 'fail', error: `no DisembarkDialog button "${button === 'ok' ? 'Disembark' : 'Stay Embarked'}"` };
-+    const ad = (movementLocal(this.state)._ork11e_assault_disembark ?? {}) as Dict;
-+    if (button === 'cancel') {
-+      return this.clickDispatch({ type: 'SKIP_ASSAULT_DISEMBARK', actor_unit_id: uid, payload: { unit_id: uid }, player: Math.trunc(Number(ad.player ?? 0)) }, uid);
-+    }
-+    const env = { ctx: this.ctx, state: this.state };
-+    const units = (this.state.units ?? {}) as Dict;
-+    const transportId = String((units[uid] as Dict).embarked_in ?? '');
-+    const slots: Array<{ unitId: string; idx: number }> = [];
-+    for (const gid of getDisembarkGroup(env as never, uid)) {
-+      ((((units[gid] ?? {}) as Dict).models ?? []) as Dict[]).forEach((m, i) => { if (m.alive !== false) slots.push({ unitId: gid, idx: i }); });
-+    }
-+    // the dialog's Combat Disembark toggle is off (combat_requested false): can_setup_tactical true
-+    const mode = String(disembarkSelectMode(env as never, uid, { can_setup_tactical: true }).mode);
-+    this.disembarkPlacing = { unitId: uid, transportId, slots, positions: slots.map(() => null), next: 0, rangeIn: disembarkSetupDistanceInches({ mode }), mode };
-+    this.ctx.logger.info(`[scenario harness] disembark placement for ${uid} from ${transportId}: ${slots.length} model(s), ${mode} (${this.disembarkPlacing.rangeIn}")`);
-+    return { status: 'pass' };
-+  }
-+
-+  /** DisembarkController._on_click at board px (x, y). */
-+  private disembarkClick(s: ScenarioStep): StepOutcome {
-+    const p = this.disembarkPlacing!;
-+    if (s.shift) throw new UnsupportedScript('click_board_at with Shift during a disembark placement');
-+    if (this.ctx.settings.disableVehicleCollision) throw new UnsupportedScript('disembark placement with the vehicle collision override (SettingsService.unit_skips_collision)');
-+    const units = (this.state.units ?? {}) as Dict;
-+    const pos = vec(Number(s.x), Number(s.y));
-+    const slotModel = (i: number): Dict => ((((units[p.slots[i].unitId] ?? {}) as Dict).models ?? []) as Dict[])[p.slots[i].idx];
-+    const at = (i: number, q: V): Dict => ({ ...slotModel(i), position: { x: q.x, y: q.y } });
-+    const toast = (m: string): StepOutcome => { this.ctx.logger.info(`[scenario harness] disembark click (${pos.x}, ${pos.y}): ${m} — a toast in Godot`); return { status: 'pass' }; };
-+    const unit = units[p.unitId] as Dict;
-+    const transport = units[p.transportId] as Dict;
-+    // _validate_disembark_position
-+    const rr = isPositionWithinDisembarkRange(pos, slotModel(p.next), transport, p.rangeIn) as Dict;
-+    if (!rr.within_range && this.ctx.codex.any('disembark_range_ok', { ctx: this.ctx, state: this.state }, p.unitId, rr, p.rangeIn)) rr.within_range = true;
-+    if (!rr.within_range) return toast(`Must be wholly within ${p.rangeIn.toFixed(0)}" of transport`);
-+    const enemyPlayer = 3 - Number(unit.owner);
-+    const er = inchesToPx(engagementRangeInches());
-+    for (const enemy of Object.values(units) as Dict[]) {
-+      if (Number(enemy.owner) !== enemyPlayer || (enemy.embarked_in !== null && enemy.embarked_in !== undefined)) continue;
-+      for (const em of (enemy.models ?? []) as Dict[]) {
-+        if (em.alive === false || em.position === null || em.position === undefined) continue;
-+        if (modelDistancePxState(at(p.next, pos), em) <= er) {
-+          if (p.mode === 'combat' && checkUnitsInEngagementRange(transport, enemy, this.state as Dict)) break;
-+          return toast('Cannot disembark within Engagement Range');
-+        }
-+      }
-+    }
-+    // _check_model_overlap: this placement's models, then every other unit's (not the group's, not embarked)
-+    const me = at(p.next, pos);
-+    const group = new Set(p.slots.map((x) => x.unitId));
-+    if (p.positions.some((q, i) => i !== p.next && q !== null && modelsOverlapPx(me, at(i, q)))) return toast('Model would overlap');
-+    for (const [id, u] of Object.entries(units) as Array<[string, Dict]>) {
-+      if (group.has(id) || (u.embarked_in !== null && u.embarked_in !== undefined)) continue;
-+      if (((u.models ?? []) as Dict[]).some((m) => m.alive !== false && m.position !== null && m.position !== undefined && modelsOverlapPx(me, m))) return toast('Model would overlap');
-+    }
-+    const kws = ((((units[p.slots[p.next].unitId] as Dict).meta ?? {}) as Dict).keywords ?? []) as unknown[];
-+    if (modelOverlapsAnyWall(this.ctx, this.state, slotModel(p.next), pos, Number(slotModel(p.next).rotation ?? 0.0), kws)) return toast("Model cannot overlap with walls this unit can't cross");
-+    p.positions[p.next] = pos;
-+    p.next += 1;
-+    this.ctx.logger.info(`[scenario harness] disembark ${p.unitId} model ${p.next - 1} placed at (${pos.x}, ${pos.y})`);
-+    if (p.next < p.slots.length) return { status: 'pass' };
-+    // _complete_disembark: _placements_coherent (2" mate, nothing past 9"), else undo the last placement
-+    const placed = p.positions.map((q, i) => at(i, q as V));
-+    const coherent = placed.length <= 1 || placed.every((a, i) => {
-+      let mate = false;
-+      for (let j = 0; j < placed.length; j++) {
-+        if (i === j) continue;
-+        const d = modelDistancePxState(a, placed[j]);
-+        if (d <= inchesToPx(2.0)) mate = true;
-+        if (d > inchesToPx(9.0)) return false;
-+      }
-+      return mate;
-+    });
-+    if (!coherent) {
-+      p.next -= 1;
-+      p.positions[p.next] = null;
-+      return toast('Unit coherency broken — every model must be within 2" of another model in the unit');
-+    }
-+    const groupPositions: Dict = {};
-+    for (const gid of group) groupPositions[gid] = [];
-+    p.slots.forEach((slot, i) => (groupPositions[slot.unitId] as Dict[]).push({ x: (p.positions[i] as V).x, y: (p.positions[i] as V).y }));
-+    this.disembarkPlacing = null;
-+    return this.clickDispatch({ type: 'CONFIRM_DISEMBARK', actor_unit_id: p.unitId, payload: { positions: groupPositions[p.unitId] ?? [], group_positions: groupPositions, can_setup_tactical: true } }, p.unitId);
-+  }
-+
-   private boardClick(s: ScenarioStep): StepOutcome {
-+    if (this.disembarkPlacing !== null) return this.disembarkClick(s);
-     const sw = Number(this.state.meta.phase) === Phase.MOVEMENT ? this.reinfSession() : null;
-     if (sw === null) throw new UnsupportedScript('click_board_at outside a reinforcement placement (DeploymentController / board clicks are not modelled)');
-     if (s.shift) throw new UnsupportedScript('click_board_at with Shift (repositioning a placed model)');
-@@ -3742,6 +3930,8 @@ export class ScenarioRun {
-         switch (n) {
-           case 'eligible_to_fight': return eligibleToFight(env, seq(), String(a[0]), board);
-           case 'peek_selection': return { ...peekSelection(env, seq(), board) };
-+          // (Z1) FightSequencer.next_selection(board): who selects next, advancing picker / step as Godot does (FightSequencer.gd).
-+          case 'next_selection': { const r = nextSelection(env, seq(), board); L().sequencer_11e = r.state; return { ...r.selection }; }
-           case 'mark_fought': L().sequencer_11e = markFought(seq(), String(a[0]), board); return null;
-           // FightSequencer.selectable_units(board, player, only_fights_first) (FightSequencer.gd:185).
-           case 'selectable_units': return selectableUnits(env, seq(), (a[0] ?? run.state) as Dict, Number(a[1]), !!a[2]);
-@@ -3862,6 +4052,11 @@ export class ScenarioRun {
+@@ -4002,6 +4064,11 @@ export class ScenarioRun {
            // ShootingPhase._cus11e_reroll_label(stage) (ShootingPhase.gd:4434; Z4): the dice panel's PRIME TARGET free re-roll header.
            if (ph === Phase.SHOOTING && n === '_cus11e_reroll_label') return cus11eRerollLabel(new ShootingPhase(run.ctx, run.state, null), String(a[0]));
            if (ph === Phase.MOVEMENT && n === 'is_ork11e_assault_disembark_pending') return isAssaultDisembarkPending(run.state, String(a[0]));
@@ -3564,7 +2459,7 @@ index e04b0f4a3..a3f616c90 100644
            if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
            if (ph === Phase.MOVEMENT && n === '_terrain_rule_keywords') return terrainRuleKeywords(run.state, String(a[0]), (a[1] ?? {}) as Dict);
            if (ph === Phase.MOVEMENT && n === '_cus11e_lightning_descent_reserves') return lightningDescentReserves(mctx(run.ctx, run.state, new Tx(run.state)), Number(a[0]));
-@@ -4438,7 +4633,7 @@ export class ScenarioRun {
+@@ -4578,7 +4645,7 @@ export class ScenarioRun {
          throw new UnsupportedScript(`StateSerializer.${n}()`);
        },
      };
@@ -3573,32 +2468,6 @@ index e04b0f4a3..a3f616c90 100644
    }
  
    /** Run one step. */
-@@ -4641,7 +4836,11 @@ export class ScenarioRun {
-         case 'decline_dont_offer_again':
-           return this.declineDialog({ ...s, dont_offer_again: true });
-         case 'disembark_dialog_cancel':
--          return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)} (no DisembarkDialog: the harness never selects an embarked unit)` };
-+          return this.disembarkDialogButton('cancel', !!s.optional);
-+        case 'disembark_dialog_root':
-+          return this.disembarkDialogRoot(s);
-+        case 'disembark_dialog_button':
-+          return this.disembarkDialogButton(s.button === 'ok' ? 'ok' : 'cancel', !!s.optional);
-         case 'call_waaagh': {
-           // CommandController._build_faction_abilities_section (:767-795): CallWaaaghButton while the Waaagh! is available
-           // and not active, else BossWatchinWaaaghButton while Da Boss Is Watchin' is; both send CALL_WAAAGH (:830).
-diff --git a/web/packages/engine/test/support/scenarios/helpers.ts b/web/packages/engine/test/support/scenarios/helpers.ts
-index f76073350..41a75182e 100644
---- a/web/packages/engine/test/support/scenarios/helpers.ts
-+++ b/web/packages/engine/test/support/scenarios/helpers.ts
-@@ -966,6 +966,8 @@ export function sceneRefsHost(tree: HostObject): HostObject {
-  */
- // (Z5) the ShootingController range-indicator redraw and the CommandController panel refresh (UI only) as whole blocks.
- const REDRAWS = [/^var sc = tree\.root\.get_node\("Main"\)\.get_node_or_null\("ShootingController"\)\nif sc and sc\.has_method\("_show_range_indicators"\):\n\tsc\._show_range_indicators\(\)\n/m, /^var cc = tree\.root\.get_node\("Main"\)\.get_node_or_null\("CommandController"\)\nif cc and cc\.has_method\("_refresh_ui"\):\n\tcc\._refresh_ui\(\)\nelif cc and cc\.has_method\("refresh_ui"\):\n\tcc\.refresh_ui\(\)\n/m, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\.charge_controller\._refresh_ui\(\)/g, /\btree\.current_scene\.get_node_or_null\("CommandController"\)\._refresh_ui\(\)/g, /\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
-+  // (Z1) SceneRefs.main() is Main: its ChargeController._refresh_ui redraw, as the tree.root form above (ork11e_charge_flags_end_of_turn).
-+  /\bSceneRefs\.main\(\)\.charge_controller\._refresh_ui\(\)/g,
-   /^([ \t]*)for (\w+) in tree\.root\.get_children\(\):\n\1\tif \2 is Window and \2 != tree\.root(?: and str\(\2\.name\)(?: (?:==|!=) "\w+"|\.contains\("\w+"\)))?:\n\1\t\t\2\.hide\(\)\n\1\t\t\2\.queue_free\(\)$/gm];
- 
- /**
 -- 
 2.43.0
 
