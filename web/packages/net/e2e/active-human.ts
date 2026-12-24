@@ -440,6 +440,14 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     return { done: false, what: type, gap: `${type === 'APPLY_CHARGE_MOVE' ? 'charge-move: neither Snap to Contact nor a drag' : 'hi-move: no drag'} set ${unit}'s move` };
   }
   if (type === 'PILE_IN' || type === 'CONSOLIDATE') {
+    // the AI's own move first: one the engine refuses on this state is the AI's gap, not the board's (Z2 on cf_g01 seq
+    // 846: Deffkoptas' 42x75 mm ovals at the AI's points overlap each other and a wall; no player could draft it either)
+    const aiVerdict = await page.evaluate((act: unknown) => {
+      const sess = (window as unknown as { __human: { session: { validate(a: unknown): { valid: boolean; errors?: string[]; reason?: string } } } }).__human.session;
+      const v = sess.validate(act);
+      return { valid: v.valid, why: (v.errors ?? []).join('; ') || String(v.reason ?? '') };
+    }, a as unknown).catch(() => ({ valid: true, why: '' }));
+    if (!aiVerdict.valid) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${unit} is refused by the engine on this state (${aiVerdict.why}); played passively` };
     if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
     const mv = (a.movements ?? a.payload?.movements ?? {}) as Dict;
     const dest = new Map<string, { x: number; y: number }>();
@@ -516,7 +524,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       const drafted = await page.evaluate(() => (window as unknown as { __human: { ui: { draft(): { [id: string]: { x: number; y: number } } | null } } }).__human.ui.draft()).catch(() => null);
       const pts = moving.map((x) => {
         const id = String(x.m.id ?? '');
-        const dr = drafted?.[id] ?? null;
+        // the board's draft is keyed like the action's movements ("<n>" = the unit's model n)
+        const dr = drafted?.[String(models.indexOf(x.m))] ?? drafted?.[id] ?? null;
         return `${id}: AI (${x.d.x.toFixed(1)}, ${x.d.y.toFixed(1)}) draft ${dr ? `(${Number(dr.x).toFixed(1)}, ${Number(dr.y).toFixed(1)}) Δ${Math.hypot(Number(dr.x) - x.d.x, Number(dr.y) - x.d.y).toFixed(1)}px` : 'none'}`;
       });
       await clickSel(page, '#fight-draft-cancel');
