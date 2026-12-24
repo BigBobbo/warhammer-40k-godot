@@ -397,5 +397,115 @@ export function menuGameStateHost(menu: MainMenuModel): Dict {
   };
 }
 
+/** GameState.is_unit_destroyed: no unit, no models, or every model dead. */
+function unitDestroyed(u: Dict | undefined): boolean {
+  const models = (u?.models ?? []) as Dict[];
+  return u === undefined || models.length === 0 || models.every((m) => m?.alive === false);
+}
+
+/**
+ * A Godot Control as the menu scripts build and walk it: children (add_child / get_children), metas (set_meta /
+ * has_meta / get_meta), text / title, popup and free as no-ops. `set_script` with FormationsDeclarationDialog.gd makes
+ * it that dialog: `setup(player)` builds its STRATEGIC RESERVES / DEEP STRIKE section as Godot's
+ * _build_reserves_section does (FormationsDeclarationDialog.gd:464-562). Anything else a script asks of a node throws
+ * UnsupportedMenuScript (the scenario stops there).
+ */
+export class GodotNode {
+  readonly __host: string;
+  readonly children: GodotNode[] = [];
+  readonly metas = new Map<string, unknown>();
+  text = '';
+  title = '';
+  script = '';
+  private readonly menu: MainMenuModel | null;
+  private readonly gameState: (() => Dict) | null;
+  constructor(kind: string, menu: MainMenuModel | null = null, gameState: (() => Dict) | null = null) {
+    this.__host = kind;
+    this.menu = menu;
+    this.gameState = gameState;
+  }
+  getMember(n: string): unknown {
+    if (n === 'text') return this.text;
+    if (n === 'title') return this.title;
+    return unsupported(`${this.__host}.${n}`);
+  }
+  setMember(n: string, v: unknown): void {
+    if (n === 'text') this.text = String(v);
+    else if (n === 'title') this.title = String(v);
+    else unsupported(`${this.__host}.${n} =`);
+  }
+  callMethod(n: string, a: unknown[]): unknown {
+    switch (n) {
+      case 'get_children': return [...this.children];
+      case 'get_child_count': return this.children.length;
+      case 'add_child': this.children.push(a[0] as GodotNode); return null;
+      case 'set_meta': this.metas.set(String(a[0]), a[1]); return null;
+      case 'has_meta': return this.metas.has(String(a[0]));
+      // Object.get_meta: the default when missing (Godot logs an error and returns null without one)
+      case 'get_meta': return this.metas.has(String(a[0])) ? this.metas.get(String(a[0])) : (a.length > 1 ? a[1] : null);
+      case 'popup_centered': case 'popup': case 'show': case 'hide': case 'queue_free': return null;
+      case 'set_script': this.script = String((a[0] as Dict | null)?.getMember?.('resource_path') ?? ''); return null;
+      case 'setup':
+        if (this.script === FORMATIONS_DIALOG) return this.formationsSetup(Number(a[0]));
+        break;
+    }
+    return unsupported(`${this.__host}${this.script ? `(${this.script})` : ''}.${n}()`);
+  }
+
+  /** FormationsDeclarationDialog.setup(player) -> _build_ui: the reserves section (leader_attachments just cleared). */
+  private formationsSetup(player: number): null {
+    if (this.menu === null || this.gameState === null) return unsupported('FormationsDeclarationDialog without GameState');
+    const state = this.gameState();
+    const units = (state.units ?? {}) as Dict;
+    const mine = Object.keys(units).filter((id) => Number(units[id]?.owner) === player && !unitDestroyed(units[id]));
+    // the TRANSPORT EMBARKATION section also adds CheckBoxes with a unit_id meta: not modelled, so a script walking
+    // the dialog would see a different tree than Godot's
+    if (mine.some((id) => units[id]?.transport_data !== undefined)) return unsupported('FormationsDeclarationDialog TRANSPORT EMBARKATION section (not modelled)');
+    const ctx = createEngineContext(this.menu.tables, { initialState: state });
+    this.title = `Player ${player} — Declare Battle Formations`;
+    const head = new GodotNode('Label');
+    head.text = 'STRATEGIC RESERVES / DEEP STRIKE';
+    head.metas.set('reserves_section', true);
+    this.children.push(head);
+    for (const id of mine) {
+      const u = units[id] as Dict;
+      if (u.transport_data !== undefined) continue;
+      // no leader is attached yet (setup cleared leader_attachments): the combined unit is the unit alone, so
+      // combined_has_ds = whole_unit_grant or all_models_have_ds = unit_has_deep_strike
+      const ds = setupQueries.unitHasDeepStrike(ctx, state as never, id);
+      const name = String(u.meta?.display_name ?? u.meta?.name ?? id);
+      const cb = new GodotNode('CheckBox');
+      cb.text = `${name} (${Math.trunc(Number(u.meta?.points ?? 0))} pts) — ${ds ? 'Deep Strike' : 'Strategic Reserves'}`;
+      cb.metas.set('unit_id', id);
+      cb.metas.set('unit_points', setupQueries.reservesPointsValue(ctx, state as never, u));
+      cb.metas.set('attached_character_ids', []);
+      cb.metas.set('reserve_type', ds ? 'deep_strike' : 'strategic_reserves');
+      cb.metas.set('reserves_section', true);
+      this.children.push(cb);
+    }
+    return null;
+  }
+}
+
+const FORMATIONS_DIALOG = 'res://scripts/FormationsDeclarationDialog.gd';
+
+/** The class names and builtins the menu scripts use to build UI: AcceptDialog / CheckBox / Label .new(), load(path). */
+export function menuUiGlobals(menu: MainMenuModel, gameState: Dict): Dict {
+  const state = (): Dict => gameState.getMember('state') as Dict;
+  const cls = (kind: string): Dict => ({ __host: `${kind} (class)`, getMember: (m: string) => unsupported(`${kind}.${m}`), callMethod: (m: string) => (m === 'new' ? new GodotNode(kind, menu, state) : unsupported(`${kind}.${m}()`)) });
+  return {
+    AcceptDialog: cls('AcceptDialog'),
+    CheckBox: cls('CheckBox'),
+    Label: cls('Label'),
+    load: (path: unknown) => ({ __host: 'Resource', getMember: (m: string) => (m === 'resource_path' ? String(path) : unsupported(`load("${String(path)}").${m}`)), callMethod: (m: string) => unsupported(`load("${String(path)}").${m}()`) }),
+  };
+}
+
+/** The SceneTree the menu scripts see: current_scene = the menu, root = a Window they add dialogs to. */
+export function menuTree(menu: MainMenuModel): Dict {
+  const root = new GodotNode('Window');
+  return { __host: 'SceneTree', getMember: (n: string) => (n === 'current_scene' ? menu : n === 'root' ? root : unsupported(`tree.${n}`)), callMethod: (n: string) => unsupported(`tree.${n}()`) };
+}
+
 /** Whether a step is MainMenu's Start (click_node on the StartButton). */
 export const isStartClick = (s: Dict): boolean => s?.act === 'click_node' && /\/StartButton$/.test(String(s.node ?? '')) && /MainMenu/.test(String(s.node ?? ''));

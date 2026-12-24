@@ -65,7 +65,7 @@ import { aiAutoConsolidate, aiAutoPileIn, aiChargeMove, aiSeats, aiSuggest } fro
 import { fixtureFile, REPO } from './host-server.ts';
 import { textLogger } from '@w40k/engine/engine';
 import { loadSave, serializeGameState } from '@w40k/engine/state';
-import { armyListManagerHost, isStartClick, MainMenuModel, menuGameStateHost, UnsupportedMenuScript } from '../src/menu-start.ts';
+import { armyListManagerHost, isStartClick, MainMenuModel, menuGameStateHost, menuTree, menuUiGlobals, UnsupportedMenuScript } from '../src/menu-start.ts';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 
 const arg = (name: string, def: string): string => {
@@ -211,8 +211,8 @@ async function runFromMenu(base: Row, sc: HarnessScenario): Promise<Row> {
   } catch (e) {
     return { ...notStarted, outcome: 'fail', reason: 'MainMenu model set-up error', detail: (e as Error).message };
   }
-  const tree = { __host: 'SceneTree', getMember: (n: string) => (n === 'current_scene' ? menu : (() => { throw new UnsupportedMenuScript(`tree.${n}`); })()), callMethod: (n: string) => { throw new UnsupportedMenuScript(`tree.${n}()`); } };
-  const interp = new Interpreter({ main: menu, tree, ArmyListManager: armyListManagerHost(menu), GameState: menuGameStateHost(menu) });
+  const gameState = menuGameStateHost(menu);
+  const interp = new Interpreter({ main: menu, tree: menuTree(menu), ArmyListManager: armyListManagerHost(menu), GameState: gameState, ...menuUiGlobals(menu, gameState) });
   let played = 0;
   let asserts = 0;
   const upto = start >= 0 ? start : steps.length;

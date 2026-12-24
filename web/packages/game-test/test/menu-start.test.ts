@@ -3,7 +3,10 @@
 // cascade (search_and_destroy_orientation_11e's steps 2-5) and the game Start builds (custodes_lions_vs_recon's counts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MainMenuModel, armyListManagerHost } from '../src/menu-start.ts';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Interpreter, parseScript } from '@w40k/engine/testing/scenarios';
+import { MainMenuModel, armyListManagerHost, menuGameStateHost, menuTree, menuUiGlobals, UnsupportedMenuScript } from '../src/menu-start.ts';
 import { REPO } from '../scripts/host-server.ts';
 
 test('the default menu: Start config as Godot prints it', () => {
@@ -40,4 +43,24 @@ test('ArmyListManager: the allowlist hides a bundled army unless show_all_armies
   assert.equal(alm.callMethod('is_army_selectable', ['tutorial_orks']), false);
   const a = alm.callMethod('load_army_list', ['custodes_lions', 1]) as { units: Record<string, { owner: number }> };
   assert.ok(Object.keys(a.units).length > 0 && Object.values(a.units).every((u) => u.owner === 1));
+});
+
+/** custodes_custodian_guard_deep_strike's step 2: the REAL FormationsDeclarationDialog built on the menu, walked for a unit's reserve_type. */
+const dialogScript = (army: string, unit: string): string => (JSON.parse(readFileSync(join(REPO, '40k/tests/scenarios/sp/custodes_custodian_guard_deep_strike.json'), 'utf8')).steps[2].script as string)
+  .replace('custodes_web_built_repro', army).replace('U_CUSTODIAN_GUARD_A', unit);
+const menuInterp = (m: MainMenuModel): Interpreter => {
+  const gs = menuGameStateHost(m);
+  return new Interpreter({ main: m, tree: menuTree(m), ArmyListManager: armyListManagerHost(m), GameState: gs, ...menuUiGlobals(m, gs) });
+};
+
+test('FormationsDeclarationDialog on the menu: the reserves CheckBoxes carry reserve_type (Deep Strike backfilled for Custodian Guard)', () => {
+  const m = new MainMenuModel(REPO);
+  assert.equal(menuInterp(m).run(parseScript(dialogScript('custodes_web_built_repro', 'U_CUSTODIAN_GUARD_A'), true)), 'deep_strike');
+  // a unit the dialog does not list (no such id): the walk finds nothing
+  assert.equal(menuInterp(new MainMenuModel(REPO)).run(parseScript(dialogScript('custodes_web_built_repro', 'U_NOPE'), true)), 'NOT_FOUND');
+});
+
+test('FormationsDeclarationDialog on the menu: an army with a transport stops the script (its embarkation CheckBoxes are not modelled)', () => {
+  const m = new MainMenuModel(REPO);
+  assert.throws(() => menuInterp(m).run(parseScript(dialogScript('recon_stomps', 'U_X'), true)), (e: unknown) => e instanceof UnsupportedMenuScript && /TRANSPORT EMBARKATION/.test((e as Error).message));
 });

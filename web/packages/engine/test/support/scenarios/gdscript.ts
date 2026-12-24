@@ -767,6 +767,8 @@ export class Interpreter {
         case 'find': return o.findIndex((x) => gdEquals(x, args[0]));
         case 'count': return o.filter((x) => gdEquals(x, args[0])).length;
         case 'append': case 'push_back': o.push(args[0]); return null;
+        case 'pop_back': return o.length > 0 ? o.pop() : null;
+        case 'pop_front': return o.length > 0 ? o.shift() : null;
         case 'append_array': o.push(...(args[0] as unknown[])); return null;
         case 'erase': { const i = o.findIndex((x) => gdEquals(x, args[0])); if (i >= 0) o.splice(i, 1); return null; }
         case 'remove_at': { const i = Math.trunc(Number(args[0])); if (i < 0 || i >= o.length) throw new ScriptRuntimeError(`remove_at(${i}) out of bounds (size ${o.length})`); o.splice(i, 1); return null; }
