@@ -93,3 +93,32 @@ test('the plan-sim scenario: a new AI-vs-AI game where seat 2 deploys from its p
   assert.ok(r.plan_adherence_p2 >= 5, `seat 2 deployed from its plan (${r.plan_adherence_p2} plan decisions; stop ${report.results![0].stop}, ${r.actions} actions)`);
   assert.equal(r.plan_adherence_p1, 0, 'seat 1 has no plan');
 });
+
+test('Watch game k: a recorded re-run of a seed is the same game as the row (same result and final hash), and the recording replays to it frame-exact', async () => {
+  const { runPlayoutState } = await import('@w40k/sim');
+  const { computeStateHash } = await import('@w40k/engine/state');
+  const { SimRecorder, finalStateOf } = await import('../src/plans/sim-record.ts');
+  const T = setupTables();
+  const cfg = normaliseSim({ army1: 'recon_stomps', army2: 'recon_stomps', plan1: 'none', plan2: GRIP, zone_id: 'hammer_anvil', layout_id: 'take_and_hold_mirror_1', games: 1 });
+  const { state } = buildNewGame(T, { armies: { 1: { name: 'recon_stomps', text: armyText('recon_stomps') }, 2: { name: 'recon_stomps', text: armyText('recon_stomps') } }, dispositions: { 1: 'take_and_hold', 2: 'take_and_hold' }, terrain: cfg.layout_id, deployment: cfg.zone_id, seed: cfg.seed_base, playerTypes: { 1: 'AI', 2: 'AI' } });
+  Object.assign((state.meta as { game_config: object }).game_config, simGameConfig(cfg));
+  const seed = 1000;
+  const t0 = Date.now();
+  const plain = runPlayoutState(createPlanSimScenario({ data: T as never, aiData: aiData(), driver: DRIVER }), state as never, null, seed, 0, undefined, { startPhase: true, hash: true });
+  const t1 = Date.now();
+  const rec = new SimRecorder();
+  const recorded = runPlayoutState(createPlanSimScenario({ data: T as never, aiData: aiData(), driver: DRIVER, record: rec }), state as never, null, seed, 0, undefined, { startPhase: true, hash: true });
+  const t2 = Date.now();
+  process.stdout.write(`# full game: plain ${t1 - t0} ms, recorded ${t2 - t1} ms, ${rec.entries.length} entries, ${rec.untracked.length} untracked write batch(es)\n`);
+  for (const u of rec.untracked) process.stdout.write(`#   untracked (writes outside the engine Tx, recorded as the Room does) at #${u.seq} ${u.type}: ${u.paths.slice(0, 4).join(', ')}\n`);
+  assert.equal(plain.result.stop, 'game_end');
+  assert.deepEqual([recorded.result.vp, recorded.result.round, recorded.result.actions, recorded.result.hash], [plain.result.vp, plain.result.round, plain.result.actions, plain.result.hash], 'recording does not change the game');
+  const r = rec.replay('sim-1000', 'Simulator game 1 · seed 1000', 0);
+  assert.equal(r.format, 'w40k-web-replay');
+  assert.equal(r.entries.length, recorded.result.actions);
+  const last = finalStateOf(r);
+  assert.equal(computeStateHash(last as never), plain.result.hash, 'the replay ends in the row\'s final state (hash)');
+  assert.deepEqual([r.meta.vp[1], r.meta.vp[2]], plain.result.vp);
+  assert.equal(r.meta.status, 'complete');
+  assert.equal(r.meta.title, 'Orks vs Orks');
+});

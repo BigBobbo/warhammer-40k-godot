@@ -131,10 +131,19 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
     - these are exactly the decisions whose record has decision_type "deployment" and source "plan:…".
   - "Seconds" is each game's wall time in its worker lane.
   - "Show results file" becomes "Download results" (the same `{summary, games}` JSON).
-  - "Watch game k" passes the row's setup and seed to AI4's `startWatch`. That replays the same setup and
-    seed on the board, not a frame-exact replay: a live room draws dice through its own seed scheme.
-  - The button is disabled, with a title saying why, until AI4's `startWatch` is in this build. Each row
-    already carries its setup (`data-watch-setup`; the e2e checks it).
+  - **"Watch game k" (coordinator, 2026-12-24): the same game the row reports, frame-exact.**
+    - The seed is re-run with recording on (`sim-record-worker.ts`). The simulator is deterministic per seed:
+      unit test `Watch game k` gives the same result and final state hash with and without recording.
+    - The worker builds R1's StoredReplay (`w40k-web-replay` v1, `sim-record.ts`):
+      - the state after the phase start;
+      - per dispatch, the engine's write batches, plus a Room-style `untracked` batch for writes outside the Tx.
+    - The replay viewer plays it with `applyBatches`, with no engine and no dice.
+    - The page checks the recording's final VP and round against the row before showing it.
+    - Until R1's viewer (7acf06cd8) is in this build, the recording is downloaded for Replays › Open a recording file.
+    - Untracked writes seen (seed 1000, all recorded): the loadout memo
+      (`units.*._loadout_version` / `_loadout_checked` / `models` on SHOOT / END_SHOOTING) and the
+      `mission_manager.kills_*` counters on ROLL_DICE. These are engine defects at their source, as the Room logs them.
+  - "Play again live" (AI4's `startWatch`, when present) plays the same setup live, with its own dice.
 
 ## 8. Progress
 
@@ -235,8 +244,11 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
       from the Grip and seat 1 suppresses plans;
     - e2e `apps/game/e2e/plan-simulator.ts` (`npm run test:e2e:plan-simulator`), 18/18 on desktop + iPhone 13
       (2 full games at ~4 s each: plan hits 0/13; download; cancel after 1 of 3; phone 1 game).
-  - Left: wire "Watch game k" to AI4's `startWatch` (`apps/game/src/ui/watch.ts`, 3cf9fa653) once it is in a
-    checkpoint on this branch, and extend the e2e to click it.
+  - "Watch game k" records the row's game frame-exact (see §7). The e2e `plan-simulator.ts` is now 21/21:
+    Watch game 2's recording ends at the row's 50 - 73, round 5.
+  - Left, once in a checkpoint here:
+    - open the recording in R1's viewer (`app.watchReplay(r)` or equivalent, agreed with R1);
+    - show "Play again live" through AI4's `startWatch`.
 
 ## 9. Touch points and questions for the coordinator (answered in §7)
 

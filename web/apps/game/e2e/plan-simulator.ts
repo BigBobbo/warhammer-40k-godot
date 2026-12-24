@@ -5,7 +5,8 @@
 //     game (Game, Seed, Result, VP, Round, Plan hits P1/P2, Seconds), the summary headline (build_summary)
 //   2 the plan hits: P1 0 (no plan), P2 > 0 (deployed from the Grip, seat-2 mirrored) in every game
 //   3 Download results: the {summary, games} file
-//   4 each row's "Watch game k" carries that game's setup and seed for the board's AI-vs-AI watch mode
+//   4 "Watch game 2": the seed re-run with recording on gives the frame-exact recording (downloaded until R1's replay
+//     viewer is in this build); its final VP equals the row's
 //   5 Cancel run keeps the games already played (one worker, 3 games, cancelled after the first)
 //   6 phone (iPhone 13): the form and a 1-game run's row and summary
 // Screenshots: web/test-results/game-plans/sim-*.png.
@@ -105,11 +106,20 @@ try {
   const [dl] = await Promise.all([d.waitForEvent('download'), d.click('#btn-sim-export')]);
   const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
   check(file.summary?.games_run === 2 && file.games?.length === 2 && file.summary?.plan2 === 'Orks — Da Free-Grab Grip' && file.games[0].seed === 1000, `results file ${dl.suggestedFilename()}: games_run ${file.summary?.games_run}, ${file.summary?.headline}`);
-  const setupJson = await d.locator('button[data-watch="1"]').getAttribute('data-watch-setup');
-  const ws = JSON.parse(setupJson ?? '{}');
-  check(ws.seed === 1000 && ws.armies?.[2] === 'recon_stomps' && ws.deployment === 'hammer_anvil' && ws.plans?.[2]?.name === 'Orks — Da Free-Grab Grip' && ws.plans?.[1] === undefined, `Watch game 1 carries its setup (seed ${ws.seed}, P2 plan ${ws.plans?.[2]?.name})`);
-  const watchEnabled = !(await d.locator('button[data-watch="1"]').isDisabled());
-  say(`  Watch game 1: ${watchEnabled ? 'enabled (startWatch present)' : `disabled: ${await d.locator('button[data-watch="1"]').getAttribute('title')}`}`);
+  // Watch game 2: that game, recorded (the seed re-run with recording on), the same game as the row
+  const row2 = rows[1];
+  const [rdl] = await Promise.all([d.waitForEvent('download', { timeout: GAME_TIMEOUT }), d.click('button[data-watch="2"]')]);
+  const rec = JSON.parse(readFileSync(await rdl.path(), 'utf8'));
+  const { applyBatches } = await import('@w40k/net');
+  const last = structuredClone(rec.initial);
+  delete last.__seq;
+  for (const e of rec.entries) applyBatches(last, e.batches);
+  const recVp = `${last.players['1'].vp} - ${last.players['2'].vp}`;
+  check(rec.format === 'w40k-web-replay' && rec.entries.length > 100 && rec.meta.mode === 'plan_sim' && rdl.suggestedFilename() === 'plan_sim_seed1001.w40k-replay.json', `Watch game 2 records it for the replay viewer (${rdl.suggestedFilename()}: ${rec.entries.length} results, ${rec.meta.steps} steps)`);
+  check(recVp === row2[3] && String(last.meta.battle_round) === row2[4], `Watch game 2's final VP equals the row's (recording ${recVp} round ${last.meta.battle_round}, row ${row2[3]} round ${row2[4]})`);
+  const lr = await d.evaluate(() => (window as any).__game.app.simulator.lastRecording);
+  check(lr?.matchesRow === true && lr.game === 2 && lr.seed === 1001, `the page checked the recording against its row (${JSON.stringify(lr)})`);
+  check(/^Game 2 recorded \(\d+ steps\) and downloaded: open it from Replays › Open a recording file\.$/.test(String(await d.locator('#sim-progress').textContent())), `status: ${await d.locator('#sim-progress').textContent()}`);
   const lines = await appLines(d);
   check(lines.some((l) => /PlanSimulator: Run finished: P1 \d - \d P2/.test(l)), 'the run is logged (PlanSimulator: Run finished …)');
 

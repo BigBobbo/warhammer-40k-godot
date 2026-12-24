@@ -20,6 +20,8 @@ import { createGameScenario } from '@w40k/sim/game';
 import type { DriverModules } from '@w40k/sim/ai-game-core';
 import type { Scenario } from '@w40k/sim';
 import { aiSeed } from '@w40k/sim/seeds';
+import type { Action } from '@w40k/engine/core';
+import type { RecordSink } from './sim-record.ts';
 
 type Dict = { [key: string]: unknown };
 
@@ -32,6 +34,8 @@ export interface PlanSimInputs {
   /** Safety bound on driver steps per game. */
   maxSteps?: number;
   log?: (line: string) => void;
+  /** Record the game (sim-record.ts SimRecorder): the state after the phase start, then every dispatch. */
+  record?: RecordSink;
 }
 
 export function createPlanSimScenario(o: PlanSimInputs): Scenario {
@@ -55,8 +59,15 @@ export function createPlanSimScenario(o: PlanSimInputs): Scenario {
       const mem = memOf.get(engine);
       if (mem === undefined) throw new Error('plan-sim: no AI memory for this play-out (createContext did not run)');
       setAiSeed(mem, env.aiSeed(0));
-      const drv = new mods.AiDriver({ ...deciderOptions(engine, mem), state: env.state, dispatch: env.dispatch, maxSteps: o.maxSteps });
+      const rec = o.record;
+      const dispatch = rec === undefined ? env.dispatch : (a: Action) => {
+        const r = env.dispatch(a);
+        if (r.success) rec.dispatched(a, r, env.state);
+        return r;
+      };
+      const drv = new mods.AiDriver({ ...deciderOptions(engine, mem), state: env.state, dispatch, maxSteps: o.maxSteps });
       if (env.startPhase) drv.start();
+      rec?.start(env.state);
       const r = drv.runGame();
       return r.stopped === 'game_over' ? undefined : r.stopped;
     },

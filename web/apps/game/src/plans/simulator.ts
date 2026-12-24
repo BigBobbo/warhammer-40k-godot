@@ -4,7 +4,10 @@
 // with the measured time per game and the time left; Cancel run keeps the games already played; the summary
 // (wins, draws, mean margin P1 - P2 ± sd, stalls / timeouts) and the results file (download).
 // Web: the games run headless in @w40k/sim Web Workers, one game per worker at a time, several workers at once;
-// each row's "Watch game k" starts the same setup and seed in the board's AI-vs-AI watch mode (AI4's startWatch).
+// each row's "Watch game k" re-runs that seed with recording on (sim-record-worker.ts: the simulator is deterministic per
+// seed, so it is the same game; its final VP is checked against the row) and opens the frame-exact recording in the
+// replay viewer (R1's ReplayViewer) — until that viewer is in this build, the recording is downloaded for Replays ›
+// Open a recording file. "Play again live" (AI4's startWatch, when present) plays the same setup live on the board.
 import type { AiData } from '@w40k/ai/data';
 import { listPlanEntries, userPlansOf } from '@w40k/ai/plans/store';
 import type { PlanFiles } from '@w40k/ai/plans/store';
@@ -15,6 +18,8 @@ import type { ScenarioRef } from '@w40k/sim';
 import { createBrowserPool, defaultBrowserWorkerCount } from '@w40k/sim/browser';
 import { loadPlanFile } from '@w40k/ai/plans/apply';
 import { PLAN_SIM_SCENARIO } from './sim-scenario.ts';
+import { finalStateOf } from './sim-record.ts';
+import type { SimReplay } from './sim-record.ts';
 import { DEFAULT_GAMES, MAX_GAMES, buildSummary, estimateText, gameResult, normaliseSim, resultRow, resultsFileText, simGameConfig, simPlanOptions } from './simulator-model.ts';
 import type { SimConfig, SimGameResult, SimSummary } from './simulator-model.ts';
 
@@ -41,8 +46,12 @@ export interface SimulatorOptions {
   armyText(name: string): Promise<string>;
   log(line: string): void;
   close(): void;
-  /** The board's AI-vs-AI watch mode; absent until AI4's startWatch is in this build. */
+  /** "Play again live": the board's AI-vs-AI watch mode (AI4's startWatch); absent until it is in this build. */
   watch?: (setup: WatchSetup) => Promise<void>;
+  /** The replay viewer (R1's ReplayViewer over replaySource); absent until it is in this build (then: download). */
+  openReplay?: (r: SimReplay) => Promise<void>;
+  /** Tests / non-browser: the recording worker factory (default: sim-record-worker.ts). */
+  makeRecordWorker?: () => Worker;
   /** Workers running games at once (default: the browser's cores - 1, at most 4 and the number of games). */
   workers?: number;
 }
@@ -55,6 +64,11 @@ export class SimulatorView {
   running = false;
   cancelRequested = false;
   progress = 'Not running.';
+  /** The last "Watch game k" recording (the e2e reads it): the row, the recording's final VP / round / hash, and whether they match. */
+  lastRecording: { game: number; seed: number; steps: number; entries: number; vp: [number, number]; round: number; hash: number | undefined; matchesRow: boolean; untracked: number } | null = null;
+  /** The new-game state and scenario options of the last run (a recording re-runs one of its seeds). */
+  #runState: Dict | null = null;
+  #runUserPlans: Record<string, unknown> = {};
   #closers: Array<() => Promise<void>> = [];
 
   constructor(o: SimulatorOptions) {
@@ -109,7 +123,7 @@ export class SimulatorView {
       <p id="sim-eta" class="pe-blurb">${esc(estimateText(rows, c.games, busy))}</p>
       <div class="plan-table-wrap"><table id="sim-results" class="plan-table">
         <thead><tr><th>Game</th><th>Seed</th><th>Result</th><th>VP</th><th>Round</th><th>Plan hits P1/P2</th><th>Seconds</th><th></th></tr></thead>
-        <tbody>${rows.map((r) => { const row = resultRow(r); return `<tr data-game="${r.game}" data-seed="${r.seed}" data-status="${r.status}">${row.cells.map((x, i) => `<td${i === 2 && row.failed ? ' class="status-invalid"' : ''}>${esc(x)}</td>`).join('')}<td><button class="small" data-watch="${r.game}"${this.o.watch ? '' : ' disabled title="Watch mode arrives with AI4\'s startWatch (the board\'s AI-vs-AI watch mode)"'} data-watch-setup="${esc(JSON.stringify(this.watchSetup(r)))}">Watch game ${r.game}</button></td></tr>`; }).join('')}</tbody>
+        <tbody>${rows.map((r) => { const row = resultRow(r); return `<tr data-game="${r.game}" data-seed="${r.seed}" data-status="${r.status}">${row.cells.map((x, i) => `<td${i === 2 && row.failed ? ' class="status-invalid"' : ''}>${esc(x)}</td>`).join('')}<td><button class="small" data-watch="${r.game}"${busy ? ' disabled' : ''} title="Replay exactly this game on the board">Watch game ${r.game}</button>${this.o.watch ? ` <button class="small" data-live="${r.game}" data-watch-setup="${esc(JSON.stringify(this.watchSetup(r)))}" title="Play this setup and seed again, live, AI vs AI">Play again live</button>` : ''}</td></tr>`; }).join('')}</tbody>
       </table></div>
       <div id="sim-summary">${this.summary ? `<p><b>${esc(this.summary.headline)}</b></p><p class="pe-blurb">P1: ${esc(this.summary.plan1)}   ·   P2: ${esc(this.summary.plan2)}   ·   ${esc(this.summary.zone_id)}, ${esc(this.summary.army1)}${this.summary.stalls || this.summary.timeouts ? `   ·   ${this.summary.stalls} stall(s), ${this.summary.timeouts} timeout(s)` : ''}</p><p class="pe-blurb">Each game can be watched again on the board: "Watch game k" plays its setup and seed AI vs AI.</p>` : ''}</div>`;
     const on = (id: string, f: () => void): void => this.o.host.querySelector(`#${id}`)?.addEventListener('click', f);
@@ -123,9 +137,10 @@ export class SimulatorView {
         this.render();
       });
     }
-    this.o.host.querySelectorAll<HTMLButtonElement>('button[data-watch]').forEach((b) => b.addEventListener('click', () => {
+    this.o.host.querySelectorAll<HTMLButtonElement>('button[data-watch]').forEach((b) => b.addEventListener('click', () => void this.watchGame(Number(b.dataset.watch))));
+    this.o.host.querySelectorAll<HTMLButtonElement>('button[data-live]').forEach((b) => b.addEventListener('click', () => {
       const setup = JSON.parse(b.dataset.watchSetup ?? '{}') as WatchSetup;
-      this.o.log(`PlanSimulator: watching game ${b.dataset.watch} (seed ${setup.seed})`);
+      this.o.log(`PlanSimulator: playing game ${b.dataset.live} again live (seed ${setup.seed})`);
       void this.o.watch?.(setup);
     }));
   }
@@ -158,7 +173,9 @@ export class SimulatorView {
       const { state, problems } = buildNewGame(this.o.tables, { armies: { 1: { name: c.army1, text: t1 }, 2: { name: c.army2, text: t2 } }, dispositions: { 1: c.disposition1 || 'take_and_hold', 2: c.disposition2 || 'take_and_hold' }, terrain: c.layout_id, deployment: c.zone_id, mission: c.mission_id, seed: c.seed_base, gameId: `plan-sim-${c.seed_base}`, createdAt: 0, playerTypes: { 1: 'AI', 2: 'AI' } });
       if (problems.length) this.o.log(`PlanSimulator: army problems: ${problems.join('; ')}`);
       Object.assign((state.meta as { game_config: Dict }).game_config, simGameConfig(c));
-      const scenario: ScenarioRef = { id: PLAN_SIM_SCENARIO, options: { userPlans: userPlansOf(this.o.files) as never } };
+      this.#runState = state;
+      this.#runUserPlans = userPlansOf(this.o.files);
+      const scenario: ScenarioRef = { id: PLAN_SIM_SCENARIO, options: { userPlans: this.#runUserPlans as never } };
       const lanes = Math.max(1, Math.min(c.games, this.o.workers ?? Math.min(4, defaultBrowserWorkerCount())));
       let next = 0;
       const lane = async (k: number): Promise<void> => {
@@ -192,6 +209,60 @@ export class SimulatorView {
       this.running = false;
       this.#closers = [];
       this.render();
+    }
+  }
+
+  /**
+   * "Watch game k": that game, recorded. The seed is re-run with recording on in a worker (the same game: the
+   * simulator is deterministic per seed); the recording's final VP and round are checked against the row, then it
+   * opens in the replay viewer (or, without one in this build, is downloaded for Replays › Open a recording file).
+   */
+  async watchGame(game: number): Promise<void> {
+    const row = this.results.find((r) => r.game === game);
+    if (row === undefined || this.#runState === null) return;
+    const id = `plan-sim-${row.seed}`;
+    const label = `Simulator game ${row.game} · seed ${row.seed}`;
+    this.progress = `Recording game ${game} for the replay viewer…`;
+    this.render();
+    this.o.log(`PlanSimulator: recording game ${game} (seed ${row.seed}) for the replay viewer`);
+    const w = this.o.makeRecordWorker?.() ?? new Worker(new URL('./sim-record-worker.ts', import.meta.url), { type: 'module', name: `plan-sim-record-${row.seed}` });
+    try {
+      const reply = await new Promise<{ ok: boolean; replay?: SimReplay; result?: { vp: [number, number]; round: number; hash?: number; actions: number }; untracked?: unknown[]; error?: string }>((resolve) => {
+        w.onmessage = (e: MessageEvent) => resolve(e.data as never);
+        w.onerror = (e: ErrorEvent) => resolve({ ok: false, error: e.message });
+        w.postMessage({ id, label, state: this.#runState, seed: row.seed, userPlans: this.#runUserPlans });
+      });
+      if (!reply.ok || reply.replay === undefined || reply.result === undefined) throw new Error(reply.error ?? 'no recording');
+      const r = reply.replay;
+      const last = finalStateOf(r);
+      const vpOf = (p: string): number => Number((((last.players ?? {}) as Dict)[p] as Dict | undefined)?.vp ?? 0);
+      const vp: [number, number] = [vpOf('1'), vpOf('2')];
+      const round = Number((last.meta as Dict | undefined)?.battle_round ?? 0);
+      const matchesRow = vp[0] === row.vp_p1 && vp[1] === row.vp_p2 && round === row.battle_round;
+      this.lastRecording = { game, seed: row.seed, steps: r.meta.steps, entries: r.entries.length, vp, round, hash: reply.result.hash, matchesRow, untracked: (reply.untracked ?? []).length };
+      this.o.log(`PlanSimulator: game ${game} recorded: ${r.entries.length} result(s), ${r.meta.steps} step(s), final VP ${vp[0]} - ${vp[1]} round ${round} (row: ${row.vp_p1} - ${row.vp_p2} round ${row.battle_round}) ${matchesRow ? 'match' : 'MISMATCH'}; ${this.lastRecording.untracked} untracked write batch(es)`);
+      if (!matchesRow) {
+        this.progress = `Game ${game}'s recording does not match its row (VP ${vp[0]} - ${vp[1]}, round ${round}) — not shown.`;
+        return;
+      }
+      if (this.o.openReplay) {
+        this.progress = `Watching game ${game}.`;
+        await this.o.openReplay(r);
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(r)], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `plan_sim_seed${row.seed}.w40k-replay.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      this.progress = `Game ${game} recorded (${r.meta.steps} steps) and downloaded: open it from Replays › Open a recording file.`;
+    } catch (e) {
+      this.progress = `Could not record game ${game}: ${String(e)}`;
+      this.o.log(`PlanSimulator: recording game ${game} failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+    } finally {
+      w.terminate();
+      if (this.o.host.isConnected) this.render();
     }
   }
 
