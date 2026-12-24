@@ -500,6 +500,21 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'ASSIGN_ATTACKS') {
     const tgt = String(a.target_id ?? a.payload?.target_id ?? '');
     const w = String(a.weapon_id ?? a.payload?.weapon_id ?? '');
+    // the board's AttackAssignmentDialog (Godot's dialog, board/attack-dialog.ts; it replaces #fight-targets / #weapons
+    // while the fighter's attacks are being assigned): the AI's target, its weapon in each section, then Fight! — one
+    // BATCH_FIGHT_ACTIONS (assign + confirm + roll), so the AI's CONFIRM / ROLL_DICE that follow are already done
+    if (await page.locator('button[data-ui="aad-confirm"]').filter({ visible: true }).count()) {
+      const assigns = d.actions.filter((b) => b.type === 'ASSIGN_ATTACKS' && same(b));
+      const targets = [...new Set(assigns.map((b) => String(b.target_id ?? b.payload?.target_id ?? '')))];
+      await clickSel(page, `button[data-ui="aad-target"][data-target="${tgt}"]:not(.on)`);
+      const weapons = [...new Set(assigns.map((b) => String(b.weapon_id ?? b.payload?.weapon_id ?? '')))];
+      for (const wid of weapons) await clickSel(page, `button[data-ui="aad-weapon"][data-weapon="${wid}"]:not(.on)`);
+      if (await clickSel(page, 'button[data-ui="aad-confirm"]')) {
+        const what = `attack dialog ${unit} -> ${targets.join(',')} with ${weapons.join(',')}, Fight!`;
+        return targets.length > 1 ? { done: true, what, gap: `fight: the AI split ${unit}'s attacks over ${targets.length} targets; the dialog sent them all at ${tgt}` } : { done: true, what };
+      }
+      return { done: false, what: type, gap: `fight: the attack dialog's Fight! stayed disabled for ${unit} -> ${tgt} with ${weapons.join(',')}` };
+    }
     if (!(await page.locator('#fight-targets').count())) await tapUnit(page, unit);
     await clickSel(page, `#fight-targets button[data-ui="fight-target"][data-target="${tgt}"]:not(.on)`);
     if (await clickSel(page, `#weapons button[data-ui="attack"][data-weapon="${w}"]`)) return { done: true, what: `attack ${unit} -> ${tgt} with ${w}` };
