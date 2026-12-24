@@ -53,8 +53,9 @@ FAIL; they were run on the owning branch.
 | regression_single_after_tight_same_unit | twin_regression_single_after_tight_same_unit | Z3 claude/w40k-z3b-space-wolves (per-model deploy 44ab9b89d) | PASS ×2 |
 | regression_single_after_partial_tight | twin_regression_single_after_partial_tight | Z3 | PASS ×2 |
 | screenshot_model_type_picker_unit_card | twin_model_type_picker_unit_card | Z3 | PASS ×2: Lootas picker Deffgun 0/8 · Kustom Mega-blasta 0/2 · Spanner 0/1; a pick plus a click counts 1/8 |
-| ork11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-orks-codex-game.mjs (builder → relay → web game, desktop + iPhone 13) | Z1 claude/w40k-z1-orks (cloud picker 549acff75) | Z1's twin, not duplicated. Run on Z1's tip (93974bc34): 0 scenario checks failed, but its later playToOrkStratagem step timed out waiting for `#place` (sent to Z1) |
-| cus11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-custodes-codex-game.ts | Z1 | Z1's twin, not duplicated. Run on Z1's tip: PASS 12/12 |
+| ork11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-orks-codex-game.mjs (builder → relay → web game, desktop + iPhone 13) | Z1 claude/w40k-z1-orks (cloud picker 549acff75) | Z1's twin, not duplicated. The `#place` timeout is fixed in Z1 ca08839e1 (the swallowed throw now fails; real breaks fixed: Kommandos Split Unit?, per-model deploy + Confirm Deploy, End-Phase gate, pre-move window, Formations on a phone); desktop + phone pass (Z1's report, not re-run here) |
+| cus11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-custodes-codex-game.ts | Z1 | Z1's twin, not duplicated. Run on Z1's tip: PASS 12/12; +1 W assert in Z1 a9f1f1ff9 |
+| multi_detachment_builder_cloud_army, w3_builder_codex_datasheets | Z1's new web/apps/builder/e2e/e2e-builder-game-twins.mjs (`npm run test:e2e:builder-twins`) | Z1 a9f1f1ff9 | Z1's twins (Z1's report, not re-run here) |
 
 ## Decided n/a or routed (coordinator / Y5)
 
