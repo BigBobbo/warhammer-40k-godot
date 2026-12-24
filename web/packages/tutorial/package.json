@@ -1,0 +1,17 @@
+{
+  "name": "@w40k/tutorial",
+  "private": true,
+  "type": "module",
+  "description": "Plan Phase 5 row 9: the in-game tutorial (Godot's TutorialManager / TutorialScript ported). Lessons are Godot's own JSON (40k/data/tutorials/lessons); this package validates them, picks text by voice and device, gates actions, evaluates step conditions through a probe the game supplies, and keeps progress.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./lesson": "./src/lesson.ts",
+    "./text": "./src/text.ts",
+    "./runner": "./src/runner.ts",
+    "./progress": "./src/progress.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
