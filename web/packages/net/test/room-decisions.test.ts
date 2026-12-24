@@ -513,3 +513,213 @@ test('cf_g01 with P2 human: the end-of-movement FIRE OVERWATCH window becomes P2
   assert.equal(extra.length, 1, extra.map((e) => e.slice(0, 120)).join(' | '));
   assert.deepEqual([JSON.parse(extra[0]).type, JSON.parse(extra[0]).player], ['END_MOVEMENT', 1]);
 });
+
+test('a window decision closes when the next queued window of the same id goes to the other player (Y4: movement_phase_end for both)', () => {
+  // P1's window opens; declining it opens P2's queued window with the SAME window_id (BasePhase's window queue).
+  const both: PhaseHandler = {
+    phase: Phase.MOVEMENT,
+    actionTypes: new Set(['END_MOVEMENT', 'DECLINE_WINDOW_STRATAGEM']),
+    validate: () => ({ valid: true }),
+    process: (_ctx, state, a: Action, tx) => {
+      const p = Number(a.player);
+      if (a.type === 'END_MOVEMENT') {
+        tx.emit({ type: 'decision_required', kind: 'stratagem_window', player: 1, data: { window_id: 'movement_phase_end', offers: [{ stratagem_id: 'impenetrable_bastion' }] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: { player: 1, window_id: 'movement_phase_end' } }] };
+      }
+      if (p === 1 && state.phase_state?.base?._window_pending?.player === 1) {
+        tx.emit({ type: 'stratagem_window_closed', player: 1 } as never);
+        tx.emit({ type: 'decision_required', kind: 'stratagem_window', player: 2, data: { window_id: 'movement_phase_end', offers: [{ stratagem_id: 'fire_overwatch_11e' }] } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: { player: 2, window_id: 'movement_phase_end' } }] };
+      }
+      return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: {} }, { op: 'set', path: 'meta.declined_by', value: p }] };
+    },
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([both]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.MOVEMENT, active_player: 1, battle_round: 1 }, players: { '1': {}, '2': {} }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
+  const room = Room.create({ room: 'both', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  const open = (): string[] => room.openDecisions().map((d) => `${d.kind}/P${d.player}`);
+  assert.equal(room.submit(1, { type: 'END_MOVEMENT', player: 1 }).ok, true);
+  assert.deepEqual(open(), ['stratagem_window/P1']);
+  assert.equal(room.waitingOn(), 1);
+  assert.equal(room.submit(1, { type: 'DECLINE_WINDOW_STRATAGEM', player: 1, window_id: 'movement_phase_end' }).ok, true);
+  assert.deepEqual(open(), ['stratagem_window/P2'], "P1's decision closed, P2's opened");
+  assert.equal(room.waitingOn(), 2, 'the room waits on P2 (hot-seat hands over)');
+  assert.equal(room.submit(2, { type: 'DECLINE_WINDOW_STRATAGEM', player: 2, window_id: 'movement_phase_end' }).ok, true);
+  assert.deepEqual(open(), []);
+  assert.equal(room.state.meta?.declined_by, 2);
+});
+
+test("an open stratagem window holds the turn over an earlier human decision of the other seat (Z4-13: Beacon vs phase_start)", () => {
+  // P2 draws a Beacon (secondary_interaction, P2 picks a unit) and then P1's phase_start window opens; the engine refuses
+  // P2's pick while the window is pending, so the room must wait on P1 first, then on P2.
+  const beacon: PhaseHandler = {
+    phase: Phase.COMMAND,
+    actionTypes: new Set(['DRAW_BEACON', 'DECLINE_WINDOW_STRATAGEM', 'RESOLVE_BEACON_UNIT']),
+    validate: (_c, state, a: Action) => (a.type === 'RESOLVE_BEACON_UNIT' && Object.keys(state.phase_state?.base?._window_pending ?? {}).length > 0 ? { valid: false, errors: ['Waiting for Player 1 to decide on a stratagem'] } : { valid: true }),
+    process: (_ctx, state, a: Action, tx) => {
+      if (a.type === 'DRAW_BEACON') {
+        tx.emit({ type: 'decision_required', kind: 'secondary_interaction', player: 2, data: { mission_id: 'beacon', interaction_type: 'drawer_selects_unit', details: {} } });
+        tx.emit({ type: 'decision_required', kind: 'stratagem_window', player: 1, data: { window_id: 'phase_start', offers: [{ stratagem_id: 'sword' }] } });
+        return { success: true, changes: [
+          { op: 'set', path: 'secondary_missions', value: { player_state: { '2': { active: [{ id: 'beacon', pending_interaction: true }] } } } },
+          { op: 'set', path: 'phase_state.base._window_pending', value: { player: 1, window_id: 'phase_start' } },
+        ] };
+      }
+      if (a.type === 'DECLINE_WINDOW_STRATAGEM') return { success: true, changes: [{ op: 'set', path: 'phase_state.base._window_pending', value: {} }] };
+      return { success: true, changes: [{ op: 'set', path: 'secondary_missions.player_state.2.active.0.pending_interaction', value: false }, { op: 'set', path: 'meta.beacon', value: a.unit_id }] };
+    },
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([beacon]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.COMMAND, active_player: 2, battle_round: 1 }, players: { '1': {}, '2': {} }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} } } };
+  const room = Room.create({ room: 'beacon', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  assert.equal(room.submit(2, { type: 'DRAW_BEACON', player: 2 }).ok, true);
+  assert.deepEqual(room.openDecisions().map((d) => `${d.kind}/P${d.player}`).sort(), ['secondary_interaction/P2', 'stratagem_window/P1']);
+  assert.equal(room.waitingOn(), 1, "P1's pending window first (the engine refuses P2's pick meanwhile)");
+  assert.equal(room.submit(1, { type: 'DECLINE_WINDOW_STRATAGEM', player: 1, window_id: 'phase_start' }).ok, true);
+  assert.equal(room.waitingOn(), 2, "then P2's Beacon pick");
+  assert.equal(room.submit(2, { type: 'RESOLVE_BEACON_UNIT', player: 2, unit_id: 'U_BOYZ_A' }).ok, true);
+  assert.equal(room.state.meta?.beacon, 'U_BOYZ_A');
+});
+
+test("the opponent's reactive Normal move holds the turn while it is open (Z3: SWIFT AS THE EAGLE in P1's Movement)", () => {
+  // the reactive move's owner may act in the opponent's turn (MovementPhase.allows_cross_turn_action, the engine's
+  // movementAllowsCrossTurnAction); USE_SWIFT stands for the window answer that sets the move up
+  const mv: PhaseHandler & { allowsCrossTurnAction(c: unknown, s: State, a: Dict): boolean } = {
+    phase: Phase.MOVEMENT,
+    actionTypes: new Set(['USE_SWIFT', 'CONFIRM_UNIT_MOVE']),
+    validate: () => ({ valid: true }),
+    allowsCrossTurnAction: (_c, s, a) => a.type === 'USE_SWIFT' || Number(s.phase_state?.movement?._reactive_move_owner ?? 0) === Number(a.player),
+    process: (_ctx, _state, a: Action) => (a.type === 'USE_SWIFT'
+      ? { success: true, changes: [{ op: 'set', path: 'phase_state.movement._reactive_move_owner', value: 2 }] }
+      : { success: true, changes: [{ op: 'set', path: 'phase_state.movement._reactive_move_owner', value: 0 }] }),
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([mv]), seeds: new SeedSource({ freshSeed: () => 1 }) });
+  const state: State = { meta: { phase: Phase.MOVEMENT, active_player: 1, battle_round: 1 }, players: { '1': {}, '2': {} }, units: {}, factions: {}, board: {}, phase_log: [], history: [], phase_state: { movement: { _reactive_move_owner: 0 } } };
+  const room = Room.create({ room: 'swift', ctx, state, tokens: { '1': 'a', '2': 'b' } });
+  assert.equal(room.waitingOn(), 1);
+  assert.equal(room.submit(2, { type: 'USE_SWIFT', player: 2 }).ok, true);
+  assert.equal(room.waitingOn(), 2, "P2's reactive move: the room (and the hot-seat cover) waits on P2");
+  assert.equal(room.submit(2, { type: 'CONFIRM_UNIT_MOVE', player: 2 }).ok, true);
+  assert.equal(room.waitingOn(), 1, 'move confirmed: back to the active player');
+  // the active player's own move sets the same field: no change
+  room.state.phase_state.movement._reactive_move_owner = 1;
+  assert.equal(room.waitingOn(), 1);
+});
+
+test("03.03 coherency removal: each seat decides for its OWN out-of-coherency units (Godot ScoringController filters by entry.player); hash-equal", () => {
+  // the engine raises ONE coherency_removal event for the active player listing every human-owned offender; the room
+  // splits it per owner: P1 and P2 each get a decision with only their entries, answer it with their own removal
+  // (P2 out of turn: REMOVE_MODEL_FOR_COHERENCY is turn-exempt), and may not remove the other seat's models
+  const sc: PhaseHandler = {
+    phase: Phase.SCORING,
+    actionTypes: new Set(['END_TURN', 'REMOVE_MODEL_FOR_COHERENCY']),
+    validate: (_c, state, a: Action) => (a.type === 'REMOVE_MODEL_FOR_COHERENCY' && !(state.phase_state.scoring._coherency_removal_pending as Dict[]).some((e) => e.unit_id === a.unit_id && (e.offenders as string[]).includes(String(a.model_id)))
+      ? { valid: false, errors: [`Model ${String(a.model_id)} of ${String(a.unit_id)} is not an out-of-coherency offender`] } : { valid: true }),
+    process: (_ctx, state, a: Action, tx) => {
+      if (a.type === 'END_TURN') {
+        const pending = [{ unit_id: 'U1', unit_name: 'Boyz', player: 1, offenders: ['m2'] }, { unit_id: 'U2', unit_name: 'Guard', player: 2, offenders: ['m3'] }];
+        tx.emit({ type: 'decision_required', kind: 'coherency_removal', player: Number(a.player), data: { pending } });
+        return { success: true, changes: [{ op: 'set', path: 'phase_state.scoring', value: { _awaiting_coherency_removal: true, _coherency_removal_pending: pending } }] };
+      }
+      const left = (state.phase_state.scoring._coherency_removal_pending as Dict[]).filter((e) => e.unit_id !== a.unit_id);
+      return { success: true, changes: [
+        { op: 'set', path: `units.${String(a.unit_id)}.removed`, value: a.model_id },
+        { op: 'set', path: 'phase_state.scoring._coherency_removal_pending', value: left },
+        { op: 'set', path: 'phase_state.scoring._awaiting_coherency_removal', value: left.length > 0 },
+      ] };
+    },
+  };
+  const ctx = createContext({ registry: new PhaseRegistry([sc]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: () => false, networked: true } });
+  const state: State = { meta: { phase: Phase.SCORING, active_player: 1, battle_round: 1 }, players: { '1': {}, '2': {} }, units: { U1: { owner: 1 }, U2: { owner: 2 } }, factions: {}, board: {}, phase_log: [], history: [], phase_state: { scoring: { _awaiting_coherency_removal: false, _coherency_removal_pending: [] } } };
+  const room = Room.create({ room: 'coh', ctx, state, tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', spectators: {} });
+  const { a, b } = join(room);
+  a.client.submit({ type: 'END_TURN' });
+  const open = room.openDecisions();
+  assert.deepEqual(open.map((d) => `${d.kind}/P${d.player}/${(d.data.pending as Dict[]).map((e) => e.unit_id).join(',')}`), ['coherency_removal/P1/U1', 'coherency_removal/P2/U2'], 'one decision per owner, with only its entries');
+  const [d1, d2] = open;
+  assert.deepEqual([...a.client.decisions.keys()], [d1.id]);
+  assert.deepEqual([...b.client.decisions.keys()], [d2.id]);
+  assert.deepEqual(b.client.decisions.get(d2.id)!.data.pending, [{ unit_id: 'U2', unit_name: 'Guard', player: 2, offenders: ['m3'] }]);
+  // cross-owner removals are refused: P1 may not answer P2's decision nor pick P2's model as a plain action
+  a.client.decide(d2.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U2', model_id: 'm3' });
+  assert.match(a.client.rejections.at(-1)!.reason, /Player 2's/);
+  a.client.submit({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U2', model_id: 'm3' });
+  assert.match(a.client.rejections.at(-1)!.reason, /Player 2's unit/);
+  assert.equal(room.state.units.U2.removed, undefined);
+  // P2 removes its own model out of turn; its decision closes, P1's stays open
+  b.client.decide(d2.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U2', model_id: 'm3' });
+  assert.equal(room.state.units.U2.removed, 'm3');
+  assert.deepEqual(room.openDecisions().map((d) => d.id), [d1.id]);
+  assert.equal(room.waitingOn(), 1);
+  a.client.decide(d1.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: 'U1', model_id: 'm2' });
+  assert.equal(room.state.units.U1.removed, 'm2');
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, false);
+  assert.deepEqual([a.client.desyncs, b.client.desyncs], [[], []], 'hash-equal after every result');
+  for (const l of [a, b]) assert.deepEqual(l.client.hashes(), stateHashes(room.state));
+});
+
+test('cf_g01 (live engine), both seats human: P1\'s END_SCORING raises 03.03 removals for a unit of each side; each seat removes its own model, hash-equal', () => {
+  // The real ScoringPhase (incoherentHumanUnits → one coherency_removal event for the active player), the room's
+  // per-owner split, and the seats' own REMOVE_MODEL_FOR_COHERENCY. SETUP STUB: the recorded game is AI vs AI and
+  // stays coherent, so before P1's END_SCORING the test makes both seats human (ctx.seats + meta.game_config) and
+  // moves one model of a P1 and a P2 unit 10" away from its unit; the clients join after that (snapshot).
+  const ctx = freshContext(opening.source);
+  const room = Room.create({ room: 'cf_g01_coh', ctx, state: cloneValue(opening.source.initialState), tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', localEffect });
+  assert.ok(room.start().ok);
+  const end = opening.script.findIndex((e) => e.action.type === 'END_SCORING');
+  assert.ok(end > 0);
+  for (const e of opening.script.slice(0, end)) {
+    const seq = room.currentSeq;
+    const r = room.submit(Math.trunc(Number(e.action.player ?? room.state.meta.active_player)), e.action);
+    assert.equal(room.currentSeq, seq + 1, `${String(e.action.type)}: ${JSON.stringify(r)}`);
+  }
+  assert.equal(Number(room.state.meta.phase), Phase.SCORING);
+  assert.equal(Number(room.state.meta.active_player), 1);
+  ctx.seats = { isAi: () => false, networked: true };
+  room.state.meta.game_config = { ...room.state.meta.game_config, player1_type: 'HUMAN', player2_type: 'HUMAN' };
+  const pick = (owner: number): [string, string] => {
+    for (const [id, u] of Object.entries(room.state.units as Dict)) {
+      const alive = ((u.models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position !== null && m.position !== undefined);
+      if (Number(u.owner) === owner && alive.length >= 3 && !u.attached_to && !u.embarked_in && !(u.attachment_data?.attached_characters?.length > 0)) {
+        const m = alive.at(-1)!;
+        m.position = { x: Math.max(...alive.map((x) => Number(x.position.x))) + 400, y: Number(m.position.y) }; // 10" (40 px/inch) past the unit's farthest model
+        return [id, String(m.id)];
+      }
+    }
+    throw new Error(`no deployed P${owner} unit with 3+ models`);
+  };
+  const [u1, m1] = pick(1);
+  const [u2, m2] = pick(2);
+  const a = new InProcessLink(room, { player: 1, token: 'a', localEffect });
+  const b = new InProcessLink(room, { player: 2, token: 'b', localEffect });
+  assert.ok(a.connect() && b.connect());
+  a.client.submit({ type: 'END_SCORING' });
+  assert.equal(a.client.rejections.length, 0, JSON.stringify(a.client.rejections));
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, true);
+  const open = room.openDecisions();
+  // (offenders: every model of the split unit, most isolated first — the moved one)
+  assert.deepEqual(open.map((d) => [d.kind, d.player, (d.data.pending as Dict[]).map((e) => `${String(e.unit_id)}:${String((e.offenders as string[])[0])}`)]),
+    [['coherency_removal', 1, [`${u1}:${m1}`]], ['coherency_removal', 2, [`${u2}:${m2}`]]], 'one decision per owner, with its own unit, the moved model first');
+  const [d1, d2] = open;
+  assert.deepEqual([[...a.client.decisions.keys()], [...b.client.decisions.keys()]], [[d1.id], [d2.id]]);
+  // P1 may not remove P2's model; P2 removes its own out of turn, then P1
+  a.client.submit({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: u2, model_id: m2 });
+  assert.match(a.client.rejections.at(-1)!.reason, /Player 2's unit/);
+  b.client.decide(d2.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: u2, model_id: m2 });
+  assert.equal(b.client.rejections.length, 0, JSON.stringify(b.client.rejections));
+  assert.deepEqual(room.openDecisions().map((d) => d.id), [d1.id]);
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, true, "P1's unit still pending: END_TURN stays blocked");
+  a.client.decide(d1.id, { type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: u1, model_id: m1 });
+  assert.deepEqual(room.openDecisions(), []);
+  assert.equal(room.state.phase_state.scoring._awaiting_coherency_removal, false);
+  const dead = (u: string, m: string): boolean => (room.state.units[u].models as Dict[]).find((x) => String(x.id) === m)!.alive === false;
+  assert.ok(dead(u1, m1) && dead(u2, m2), 'each moved model removed');
+  // the turn then ends (P1's END_SCORING again): P2's Command phase
+  const seq = room.currentSeq;
+  a.client.submit({ type: 'END_SCORING' });
+  assert.ok(room.currentSeq > seq, JSON.stringify(a.client.rejections.at(-1)));
+  assert.equal(Number(room.state.meta.active_player), 2);
+  assert.deepEqual([a.client.desyncs, b.client.desyncs], [[], []], 'hash-equal after every result');
+  for (const l of [a, b]) assert.deepEqual(l.client.hashes(), stateHashes(room.state));
+});
