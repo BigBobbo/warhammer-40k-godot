@@ -275,5 +275,9 @@ export function loadGame(tables: EngineTables, save: SaveFile): LiveSession {
     if (!r.success) throw new Error(`loadGame: action ${i + 1} (${String(a.type)}) refused: ${r.error}`);
   }
   if (s.hash !== save.hash) throw new Error(`loadGame: state hash ${s.hash} after the history, the save says ${save.hash}`);
+  // row 68: the squads' token colours / letters are view state, not in the history: Godot keeps them in the save
+  // (StateSerializer), so they come back from the saved state (outside the hash)
+  const vis = save.state?.unit_visuals;
+  if (vis && typeof vis === 'object') (s.state as Dict).unit_visuals = structuredClone(vis);
   return s;
 }
