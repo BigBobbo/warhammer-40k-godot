@@ -32,7 +32,9 @@ export interface WatchSetup {
   inActionSeed?: number;
   /** AI plans per seat (an AiPlan dict, as AIPlayer.set_player_plan takes it). */
   plans?: { 1?: Dict; 2?: Dict };
-  /** ms each AI waits after an action (default 400, "Normal"). */
+  /** The AI speed preset (0 Fast, 1 Normal (default), 2 Slow, 3 Step-by-step: game_config.ai_speed). */
+  aiSpeed?: number;
+  /** A custom delay, ms each AI waits after an action, instead of the preset's (Normal: 200). */
   speedMs?: number;
   /** Start paused (Step / Resume from the topbar or the returned handle). */
   paused?: boolean;
@@ -84,6 +86,7 @@ export async function startWatch(d: PlayDeps, tables: SetupTables, s: WatchSetup
     aiSeed: s.aiSeed ?? seed + 1,
     inActionSeed: s.inActionSeed ?? seed + 2,
     ...(Object.keys(plans).length > 0 ? { plans } : {}),
+    ...(s.aiSpeed !== undefined ? { aiSpeed: s.aiSpeed } : {}),
     ...(s.speedMs !== undefined ? { watchDelayMs: s.speedMs } : {}),
     ...(s.paused === true ? { watchPaused: true } : {}),
   };

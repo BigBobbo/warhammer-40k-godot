@@ -66,3 +66,38 @@ test('watch mode: a paused seat takes no action; Step takes exactly one, then it
     await run;
   }
 });
+
+test('AI speed Step-by-step (AIPlayer T7-36): the first action of a sequence runs, then the seat waits for Continue before each next one; leaving the preset runs on', async () => {
+  const s = state();
+  const active = Math.trunc(Number(s.meta?.active_player ?? 1));
+  const room = Room.create({ room: 'step', ctx: lockstepContext(tables, s, { testModeSeed: '11', counter: 0 }, { aiData, seed: 7 }, []), state: s, tokens: { '1': 'a', '2': 'b' }, localEffect, rngSeeds: 'none', shareRng: true });
+  let fwd: (m: ServerMessage) => void = () => undefined;
+  const link = new InProcessLink(room, { player: active, token: active === 1 ? 'a' : 'b', onMessage: (m) => fwd(m) });
+  assert.ok(link.connect());
+  const seat = new AiSeat({ seat: active, client: link.client, tables, aiData, aiSeed: 3, inActionSeed: 7, humanSeats: [], started: true, localEffect });
+  fwd = (m) => seat.onMessage(m);
+  what = () => `seq ${room.currentSeq} waitingOn ${room.waitingOn()} status ${seat.status.status} stepWaiting ${seat.stepWaiting} steps ${seat.steps} outcome ${seat.lastOutcome}`;
+  seat.setStepByStep(true);
+  const seq0 = room.currentSeq;
+  const run = seat.run();
+  try {
+    await until(() => seat.stepWaiting);
+    const seq1 = room.currentSeq;
+    assert.ok(seq1 > seq0, `the sequence's first action went without a Continue (seq ${seq0} -> ${seq1})`);
+    assert.equal(seat.status.status, 'paused');
+    assert.equal(seat.status.stepWaiting, true, 'the status says step-by-step waits (the topbar shows Continue ▶)');
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(room.currentSeq, seq1, 'waiting: nothing sent');
+    seat.continueStep();
+    await until(() => room.currentSeq > seq1 && seat.stepWaiting);
+    const seq2 = room.currentSeq;
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(room.currentSeq, seq2, `Continue let exactly one more action through (seq ${seq1} -> ${seq2}), then it waits again`);
+    seat.setStepByStep(false);
+    assert.equal(seat.stepWaiting, false, 'leaving step-by-step clears the wait');
+    await until(() => room.currentSeq > seq2 + 1);
+  } finally {
+    seat.stop();
+    await run;
+  }
+});

@@ -101,6 +101,8 @@ export interface AiSeatStatus {
   lastActions: number;
   steps: number;
   resyncs: number;
+  /** Step-by-step (AI speed preset 3) is waiting for Continue (AIPlayer.is_step_by_step_paused); status is 'paused'. */
+  stepWaiting?: boolean;
 }
 
 /** How long a seat waits on another seat before trying itself (deadlock guard; counted in `fallbacks`). */
@@ -125,6 +127,12 @@ export class AiSeat {
   delayMs = 0;
   /** Watch mode's Step: actions the paused seat may still take (then it stays paused). */
   #stepBudget = 0;
+  /** AI speed Step-by-step (AIPlayer AISpeedPreset.STEP_BY_STEP): pause before every further action of a sequence. */
+  stepByStep = false;
+  /** AIPlayer._step_by_step_paused: waiting for Continue (Space / the Continue button). */
+  #stepWait = false;
+  /** The phase the wait began in: AIPlayer._on_phase_changed -> _end_ai_thinking clears the wait. */
+  #stepWaitPhase = -1;
   #status: AiSeatStatus = { status: 'waiting', since: null, lastThinkMs: 0, lastActions: 0, steps: 0, resyncs: 0 };
   #streak = 0;
 
@@ -207,8 +215,8 @@ export class AiSeat {
   }
 
   #set(patch: Partial<AiSeatStatus>): void {
-    const next = { ...this.#status, ...patch, steps: this.steps, resyncs: this.replica.resyncs };
-    const changed = next.status !== this.#status.status || next.lastActions !== this.#status.lastActions;
+    const next = { ...this.#status, ...patch, steps: this.steps, resyncs: this.replica.resyncs, stepWaiting: this.#stepWait };
+    const changed = next.status !== this.#status.status || next.lastActions !== this.#status.lastActions || next.stepWaiting !== this.#status.stepWaiting;
     this.#status = next;
     if (changed) this.o.onStatus?.({ ...next });
   }
@@ -227,6 +235,7 @@ export class AiSeat {
   resume(): void {
     this.paused = false;
     this.#stepBudget = 0;
+    this.#stepWait = false;
     this.#set({ status: 'waiting' });
     for (const f of this.#waiters.splice(0)) f();
   }
@@ -236,6 +245,32 @@ export class AiSeat {
     if (!this.paused) return;
     this.#stepBudget = 1;
     for (const f of this.#waiters.splice(0)) f();
+  }
+
+  /**
+   * AIPlayer.set_ai_speed_preset's step-by-step half: on, the seat waits for continueStep() before every action after
+   * the first of a sequence; off, a waiting seat goes on ("preset != STEP_BY_STEP and _step_by_step_paused").
+   */
+  setStepByStep(on: boolean): void {
+    this.stepByStep = on;
+    if (!on && this.#stepWait) {
+      this.#stepWait = false;
+      this.#set({ status: 'waiting' });
+    }
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  /** AIPlayer.step_by_step_continue (Space / Continue ▶): let the waiting seat take its next action. */
+  continueStep(): void {
+    if (!this.#stepWait) return;
+    this.#stepWait = false;
+    this.o.log?.(`AIPlayer: T7-36 Step-by-step continued by user (P${this.o.seat})`);
+    this.#set({ status: 'waiting' });
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  get stepWaiting(): boolean {
+    return this.#stepWait;
   }
 
   /** Watch mode's speed: wait `ms` after each action (wakes a seat sleeping on the old delay). */
@@ -270,7 +305,13 @@ export class AiSeat {
     // the room starts the game (START_GAME result): nothing to decide before it
     while (!this.stopped && (this.o.client.state === null || (!this.o.started && this.o.client.seq < 1))) await this.#next(500);
     while (!this.stopped && !this.gameEnded()) {
-      if (this.paused && this.#stepBudget <= 0) {
+      if (this.#stepWait && Number(this.o.client.state?.meta?.phase ?? -1) !== this.#stepWaitPhase) {
+        // _on_phase_changed -> _end_ai_thinking: "Clear step-by-step pause when thinking ends"
+        this.#stepWait = false;
+        this.o.log?.(`AIPlayer: T7-36 step-by-step pause cleared by the phase change (P${this.o.seat})`);
+        this.#endThought('waiting');
+      }
+      if ((this.paused && this.#stepBudget <= 0) || this.#stepWait) {
         await this.#next(500);
         continue;
       }
@@ -319,6 +360,12 @@ export class AiSeat {
           // Step: one action the room took (a decision queued for later, 'deferred', is sent next time); back to paused
           this.#stepBudget -= 1;
           if (this.#stepBudget <= 0) this.#endThought('paused');
+        } else if (this.stepByStep && this.driver.accepted > sent0) {
+          // AIPlayer._request_evaluation: step-by-step and the AI already acted in this sequence: wait for Continue
+          this.#stepWait = true;
+          this.#stepWaitPhase = Number(this.o.client.state?.meta?.phase ?? -1);
+          this.o.log?.(`AIPlayer: T7-36 Step-by-step mode — paused, waiting for user continue (P${this.o.seat})`);
+          this.#set({ status: 'paused' });
         }
         if (this.delayMs > 0 && !this.paused) await this.#next(this.delayMs);
         else await new Promise((r) => setTimeout(r, 0));
@@ -396,8 +443,9 @@ export class WorkerAiSeat {
     if (!this.stopped) this.worker.postMessage({ t: 'msg', msg });
   }
 
+  /** Paused by the player (Pause AI); step-by-step's wait for Continue is stepWaiting. */
   get paused(): boolean {
-    return this.status.status === 'paused';
+    return this.status.status === 'paused' && this.status.stepWaiting !== true;
   }
 
   pause(): void {
@@ -416,6 +464,21 @@ export class WorkerAiSeat {
   /** AiSeat.setDelay (watch mode's speed). */
   setDelay(ms: number): void {
     this.worker.postMessage({ t: 'speed', ms });
+  }
+
+  /** AiSeat.setStepByStep (AI speed Step-by-step). */
+  setStepByStep(on: boolean): void {
+    this.worker.postMessage({ t: 'stepmode', on });
+  }
+
+  /** AiSeat.continueStep (Space / Continue ▶). */
+  continueStep(): void {
+    this.worker.postMessage({ t: 'continue' });
+  }
+
+  /** Step-by-step is waiting for Continue. */
+  get stepWaiting(): boolean {
+    return this.status.stepWaiting === true;
   }
 
   stop(): void {

@@ -22,6 +22,9 @@ import type { Settings } from '../core/settings.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
+import { AI_SPEED_NAMES, AI_SPEED_TOOLTIP, DEFAULT_AI_SPEED, STEP_BY_STEP, aiSpeedDelayMs, aiSpeedLabel, clampPreset, nextAiSpeed } from '../core/ai-speed.ts';
+import type { AiSpeedPreset } from '../core/ai-speed.ts';
+import { hotkeyActions } from '@w40k/ui-kit';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 
@@ -38,7 +41,9 @@ export interface GameConfig {
   inActionSeed?: number;
   /** AI seats' plans (AIPlayer.set_player_plan per seat; watch mode). Stored with the game: a resume keeps them. */
   plans?: { [seat: number]: Dict };
-  /** Watch mode: the speed (ms after each action) and whether it starts paused. */
+  /** game_config.ai_speed (AIPlayer.AISpeedPreset: 0 Fast, 1 Normal, 2 Slow, 3 Step-by-step; default Normal). */
+  aiSpeed?: number;
+  /** Watch mode: a custom delay (ms after each action) instead of the preset's, and whether it starts paused. */
   watchDelayMs?: number;
   watchPaused?: boolean;
 }
@@ -56,12 +61,6 @@ export interface PlayDeps {
 
 const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], watch: [], host: [1, 2], join: [1, 2] } as const;
 const AI_SEATS = { hotseat: [], vs_ai: [2], watch: [1, 2], host: [], join: [] } as const;
-/** Watch mode's speeds (ms each AI seat waits after an action): the topbar's Speed select. */
-export const WATCH_SPEEDS: ReadonlyArray<{ label: string; ms: number }> = [
-  { label: 'Fast', ms: 0 },
-  { label: 'Normal', ms: 400 },
-  { label: 'Slow', ms: 1200 },
-];
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
@@ -85,8 +84,11 @@ export class PlayScreen {
   private guest: GuestGame | null = null;
   /** The AI seats (vs AI: seat 2; watch: both), each in its Web Worker. */
   private ais = new Map<number, WorkerAiSeat>();
-  /** Watch mode: the speed's delay (WATCH_SPEEDS). */
-  private watchDelay = WATCH_SPEEDS[1].ms;
+  /** The AI speed preset (Main's AISpeedDropdown, AIPlayer._ai_speed_preset), the same for every AI seat. */
+  private aiSpeed: AiSpeedPreset = DEFAULT_AI_SPEED;
+  /** ms each AI seat waits after an action (the preset's; startWatch's speedMs overrides it until the speed changes). */
+  private aiDelay = aiSpeedDelayMs(DEFAULT_AI_SPEED);
+  private readonly onKey = (e: KeyboardEvent): void => this.aiHotkey(e);
   private sessions: { [seat: number]: NetBoardSession } = {};
   private mounted: Mounted | null = null;
   private handoff: HandoffState = { showing: 1, pending: 0 };
@@ -102,7 +104,8 @@ export class PlayScreen {
     this.d = d;
     this.cfg = cfg;
     this.roomId = roomId;
-    if (cfg.watchDelayMs !== undefined) this.watchDelay = Math.max(0, cfg.watchDelayMs);
+    this.aiSpeed = clampPreset(cfg.aiSpeed ?? DEFAULT_AI_SPEED);
+    this.aiDelay = cfg.watchDelayMs !== undefined ? Math.max(0, cfg.watchDelayMs) : aiSpeedDelayMs(this.aiSpeed);
   }
 
   /** The seat this screen shows (hot-seat: whoever holds the device). */
@@ -200,37 +203,86 @@ export class PlayScreen {
         onStatus: () => this.renderAiStatus(),
         log: (l) => this.d.log(`[ai P${seat}] ${l}`),
       });
-      if (this.cfg.mode === 'watch') {
-        ai.setDelay(this.watchDelay);
-        if (this.cfg.watchPaused === true) ai.pause();
-      }
+      ai.setDelay(this.aiDelay);
+      if (this.aiSpeed === STEP_BY_STEP) ai.setStepByStep(true);
+      if (this.cfg.mode === 'watch' && this.cfg.watchPaused === true) ai.pause();
       this.ais.set(seat, ai);
     }
   }
 
-  /** Watch mode: Pause / Resume both AI seats. */
-  private watchPauseToggle(): void {
+  /** Pause AI / Resume AI: every AI seat (vs AI: seat 2; watch: both). */
+  aiPauseToggle(): void {
     const paused = [...this.ais.values()].some((a) => a.paused);
     for (const a of this.ais.values()) {
       if (paused) a.resume();
       else a.pause();
     }
-    this.d.log(`watch: ${paused ? 'resume' : 'pause'}`);
+    this.d.log(`ai: ${paused ? 'resume' : 'pause'}`);
   }
 
-  /** Watch mode's Step (paused): one action by the seat the room waits on (the active player when it waits on anyone). */
-  private watchStep(): void {
+  /**
+   * The Step / Continue ▶ button: step-by-step waiting -> AIPlayer.step_by_step_continue on the waiting seat(s);
+   * paused -> one action by the AI seat the room waits on (the active player when it waits on nobody).
+   */
+  aiStep(): void {
+    const waiting = [...this.ais.values()].filter((a) => a.stepWaiting);
+    if (waiting.length > 0) {
+      for (const a of waiting) a.continueStep();
+      this.d.log(`ai: continue (step-by-step) P${waiting.map((a) => a.o.seat).join(',')}`);
+      return;
+    }
     if (this.local === null) return;
     const w = this.local.waitingOn();
     const seat = w > 0 ? w : Math.trunc(Number((this.local.room.state.meta as Dict | undefined)?.active_player ?? 1)) || 1;
-    this.d.log(`watch: step P${seat}`);
-    this.ais.get(seat)?.step();
+    const ai = this.ais.get(seat) ?? [...this.ais.values()].find((a) => a.paused);
+    this.d.log(`ai: step P${ai?.o.seat ?? seat}`);
+    ai?.step();
   }
 
-  private watchSpeed(ms: number): void {
-    this.watchDelay = ms;
-    for (const a of this.ais.values()) a.setDelay(ms);
-    this.d.log(`watch: speed ${ms} ms`);
+  /** AIPlayer.set_ai_speed_preset: every AI seat's delay and step-by-step; the dropdown follows (hotkeys, menu). */
+  setAiSpeed(preset: number): void {
+    this.aiSpeed = clampPreset(preset);
+    this.aiDelay = aiSpeedDelayMs(this.aiSpeed);
+    this.cfg.aiSpeed = this.aiSpeed;
+    for (const a of this.ais.values()) {
+      a.setDelay(this.aiDelay);
+      a.setStepByStep(this.aiSpeed === STEP_BY_STEP);
+    }
+    const sel = this.d.root.querySelector('#ai-speed') as HTMLSelectElement | null;
+    if (sel !== null) sel.value = String(this.aiSpeed);
+    this.d.log(`AIPlayer: T7-36 AI speed set to ${AI_SPEED_NAMES[this.aiSpeed]} (delay: ${this.aiDelay}ms)`);
+    this.renderAiStatus();
+  }
+
+  /** A custom delay for every AI seat (startWatch / __game.watch.speed(ms)); the preset stays as it is. */
+  setAiDelayMs(ms: number): void {
+    this.aiDelay = Math.max(0, Math.trunc(ms));
+    for (const a of this.ais.values()) a.setDelay(this.aiDelay);
+    this.d.log(`ai: delay ${this.aiDelay} ms`);
+  }
+
+  get aiSpeedPreset(): AiSpeedPreset {
+    return this.aiSpeed;
+  }
+
+  /** Main._input T7-36: Space continues step-by-step; , . / adjust / cycle the AI speed (not while typing in a field). */
+  private aiHotkey(e: KeyboardEvent): void {
+    if (this.ais.size === 0 || e.repeat) return;
+    const t = e.target as HTMLElement | null;
+    if (t !== null && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? '')) return;
+    const acts = hotkeyActions(e);
+    if (acts.includes('ai_step_continue') && [...this.ais.values()].some((a) => a.stepWaiting)) {
+      this.aiStep();
+      e.preventDefault();
+      return;
+    }
+    for (const a of ['ai_speed_decrease', 'ai_speed_increase', 'ai_speed_cycle']) {
+      if (!acts.includes(a)) continue;
+      const next = nextAiSpeed(this.aiSpeed, a);
+      if (next !== null) this.setAiSpeed(next);
+      e.preventDefault();
+      return;
+    }
   }
 
   private async openRelay(): Promise<void> {
@@ -282,8 +334,7 @@ export class PlayScreen {
         <span id="turn-info"></span>
         <span id="timer" hidden></span>
         <span id="presence"></span>
-        ${this.cfg.mode === 'vs_ai' ? '<span id="ai-status" data-status="waiting"></span><button id="btn-ai-pause" title="Pause / resume the AI">Pause AI</button>' : ''}
-        ${this.cfg.mode === 'watch' ? `<span id="watch-controls"><span id="ai-status" data-status="waiting"></span><button id="btn-watch-pause" title="Pause / resume both AIs">Pause</button><button id="btn-watch-step" title="Paused: the AI the game waits on takes one action" disabled>Step</button><label>Speed <select id="watch-speed">${WATCH_SPEEDS.map((s) => `<option value="${s.ms}"${s.ms === this.watchDelay ? ' selected' : ''}>${s.label}</option>`).join('')}</select></label></span>` : ''}
+        ${AI_SEATS[this.cfg.mode].length > 0 ? `<span id="ai-controls"><span id="ai-status" data-status="waiting"></span><select id="ai-speed" title="${esc(AI_SPEED_TOOLTIP)}">${AI_SPEED_NAMES.map((_, i) => `<option value="${i}"${i === this.aiSpeed ? ' selected' : ''}>${esc(aiSpeedLabel(i))}</option>`).join('')}</select><button id="btn-ai-pause" title="Pause / resume the AI${AI_SEATS[this.cfg.mode].length > 1 ? 's' : ''}">Pause AI</button><button id="btn-ai-step" title="Paused: the AI takes one action. Step-by-step: let the AI take its next action (Space)" disabled>Step</button></span>` : ''}
         ${this.cfg.mode === 'watch' ? '' : '<button id="btn-surrender">Surrender</button>'}
       </header>
       <div id="board-host"></div>
@@ -302,14 +353,15 @@ export class PlayScreen {
       this.confirmSurrender = true;
       this.render();
     });
-    root.querySelector('#btn-ai-pause')?.addEventListener('click', () => {
-      if (this.ai === null) return;
-      if (this.ai.paused) this.ai.resume();
-      else this.ai.pause();
+    root.querySelector('#btn-ai-pause')?.addEventListener('click', () => this.aiPauseToggle());
+    root.querySelector('#btn-ai-step')?.addEventListener('click', () => this.aiStep());
+    // _on_ai_speed_dropdown_selected
+    root.querySelector('#ai-speed')?.addEventListener('change', (e) => {
+      this.setAiSpeed(Number((e.target as HTMLSelectElement).value));
+      (e.target as HTMLSelectElement).blur(); // the , . / Space hotkeys are not a form field's keys
     });
-    root.querySelector('#btn-watch-pause')?.addEventListener('click', () => this.watchPauseToggle());
-    root.querySelector('#btn-watch-step')?.addEventListener('click', () => this.watchStep());
-    root.querySelector('#watch-speed')?.addEventListener('change', (e) => this.watchSpeed(Number((e.target as HTMLSelectElement).value)));
+    window.removeEventListener('keydown', this.onKey);
+    window.addEventListener('keydown', this.onKey);
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
     this.ticker = window.setInterval(() => this.tick(), 500);
     this.mounted.refresh();
@@ -481,29 +533,45 @@ export class PlayScreen {
     this.render();
   }
 
-  /** The topbar's AI indicator: thinking (with the seconds so far), waiting, paused. */
+  /** The topbar's AI indicator: thinking (with the seconds so far), waiting, paused, step-by-step's wait; the controls follow. */
   private renderAiStatus(): void {
     const el = this.d.root.querySelector('#ai-status') as HTMLElement | null;
-    const btn = this.d.root.querySelector('#btn-ai-pause') as HTMLButtonElement | null;
-    if (el === null || this.ai === null) return;
-    const s: AiSeatStatus = this.ai.status;
-    el.dataset.status = s.status;
-    el.textContent = aiStatusText(s, this.ai.thinkingSince === null ? 0 : Date.now() - this.ai.thinkingSince);
-    if (btn !== null) {
-      btn.textContent = s.status === 'paused' ? 'Resume AI' : 'Pause AI';
-      btn.disabled = s.status === 'game_over';
+    if (el === null || this.ais.size === 0) return;
+    const all = [...this.ais.values()];
+    const over = all.some((a) => a.status.status === 'game_over');
+    const paused = all.some((a) => a.paused);
+    const stepWait = all.find((a) => a.stepWaiting);
+    const thinking = all.find((a) => a.status.status === 'thinking');
+    const multi = all.length > 1;
+    const tag = (a: WorkerAiSeat, text: string): string => (multi ? text.replace(/^AI/, `AI P${a.o.seat}`) : text);
+    if (over) {
+      el.dataset.status = 'game_over';
+      el.textContent = multi ? 'Game over' : aiStatusText(all[0].status, 0);
+    } else if (paused) {
+      el.dataset.status = 'paused';
+      el.textContent = 'AI paused';
+    } else if (stepWait) {
+      // Main._on_step_by_step_waiting: "AI paused — step-by-step"
+      el.dataset.status = 'step_waiting';
+      el.textContent = tag(stepWait, 'AI paused — step-by-step');
+    } else if (thinking) {
+      el.dataset.status = 'thinking';
+      el.textContent = tag(thinking, aiStatusText(thinking.status, thinking.thinkingSince === null ? 0 : Date.now() - thinking.thinkingSince));
+    } else {
+      el.dataset.status = 'waiting';
+      el.textContent = multi ? 'AIs waiting' : aiStatusText(all[0].status, 0);
     }
-    const wp = this.d.root.querySelector('#btn-watch-pause') as HTMLButtonElement | null;
-    if (wp !== null) {
-      const all = [...this.ais.values()];
-      const paused = all.some((a) => a.paused);
-      const over = all.some((a) => a.status.status === 'game_over');
-      const thinking = all.find((a) => a.status.status === 'thinking');
-      el.textContent = over ? 'Game over' : paused ? 'Paused' : thinking ? aiStatusText(thinking.status, thinking.thinkingSince === null ? 0 : Date.now() - thinking.thinkingSince).replace(/^AI/, `AI P${thinking.o.seat}`) : 'AIs waiting';
-      el.dataset.status = over ? 'game_over' : paused ? 'paused' : thinking ? 'thinking' : 'waiting';
-      wp.textContent = paused ? 'Resume' : 'Pause';
-      wp.disabled = over;
-      (this.d.root.querySelector('#btn-watch-step') as HTMLButtonElement).disabled = !paused || over;
+    const btn = this.d.root.querySelector('#btn-ai-pause') as HTMLButtonElement | null;
+    if (btn !== null) {
+      btn.textContent = paused ? 'Resume AI' : 'Pause AI';
+      btn.disabled = over;
+    }
+    const step = this.d.root.querySelector('#btn-ai-step') as HTMLButtonElement | null;
+    if (step !== null) {
+      // AIStepContinueButton: "Continue ▶ (Space)" while step-by-step waits; Step while paused
+      step.textContent = stepWait && !paused ? 'Continue ▶ (Space)' : 'Step';
+      step.disabled = over || (!paused && !stepWait);
+      step.dataset.mode = stepWait && !paused ? 'continue' : 'step';
     }
   }
 
@@ -515,6 +583,7 @@ export class PlayScreen {
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
   close(): void {
     window.clearInterval(this.ticker);
+    window.removeEventListener('keydown', this.onKey);
     for (const a of this.ais.values()) a.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();

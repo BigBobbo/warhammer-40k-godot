@@ -25,7 +25,7 @@ export interface WorkerInit {
   /** The seat's AI plan (set_player_plan; watch mode's per-seat plans). */
   plan?: Dict;
 }
-export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stop' };
+export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stepmode'; on: boolean } | { t: 'continue' } | { t: 'stop' };
 
 declare const self: { postMessage(m: unknown): void; addEventListener(t: 'message', f: (ev: { data: ToWorker }) => void): void };
 
@@ -42,6 +42,7 @@ let init: WorkerInit | null = null;
 // pause / speed sent before the seat started (watch mode starts paused or slowed): applied when it starts
 let startPaused = false;
 let startDelay = 0;
+let startStepMode = false;
 
 function startSeat(): void {
   if (seat !== null || client === null || client.state === null || init === null) return;
@@ -63,6 +64,7 @@ function startSeat(): void {
   });
   if (startDelay > 0) seat.setDelay(startDelay);
   if (startPaused) seat.pause();
+  if (startStepMode) seat.setStepByStep(true);
   void seat.run();
 }
 
@@ -89,6 +91,10 @@ handle = (m) => {
     startDelay = m.ms;
     seat?.setDelay(m.ms);
   }
+  else if (m.t === 'stepmode') {
+    startStepMode = m.on;
+    seat?.setStepByStep(m.on);
+  } else if (m.t === 'continue') seat?.continueStep();
   else if (m.t === 'stop') seat?.stop();
 };
 for (const m of queue.splice(0)) handle(m);
