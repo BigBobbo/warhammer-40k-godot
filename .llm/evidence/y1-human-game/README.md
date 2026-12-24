@@ -26,3 +26,10 @@ desktop at the board's own moves) — one ai-illegal-move left, a different rule
 - `fixed-phone-gap-cf_g01-button-seq661.json.gz` — no SKIP_CHARGE button for U_STOMPA_A on the phone layout (board/app).
 - `fixed-phone-gap-cf_g01-consolidate-seq841.json.gz`, `fixed-phone-gap-cf_g01-pile-in-seq295.json.gz` — the fight
   draft took 0 model moves toward the AI's end points (board, Z2).
+- `fixed-gap-cf_g01-placement-seq197.json.gz` — the AI's Deffkoptas B reserves set-up is not one the board offers;
+  the runner set up at the nearest legal spot, 16" away (desktop + phone; Z3). Driver-side: the player has legal spots.
+- `fixed-gap-cf_g01-move-drag-seq88.json.gz` — the AI's Stompa move (a path around solid terrain, net 0.1") is not a
+  single drag (desktop + phone; Y3). Driver-side: the player can move or stay stationary.
+- Engine probe at the seq 661 dump: the engine offers APPLY_CHARGE_MOVE for U_STOMPA_A and END_CHARGE, not a
+  SKIP_CHARGE for it — the board shows exactly that (Snap to Contact, End Charge Phase). Driver-side: the AI's
+  SKIP_CHARGE after a rolled charge is not an engine-offered action.
