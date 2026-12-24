@@ -39,7 +39,7 @@ import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/e
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
-export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
+export const Phase = { SCOUT: 4, COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
 
 /** Restrict a drag to some models: keys `${unitId}/${modelId}` (Shift-drag = the grabbed model only). */
 export type ModelFilter = ReadonlySet<string> | null | undefined;
@@ -91,6 +91,29 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
   }
   out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
+  return out;
+}
+
+/** ScoutPhase.active_scout_moves[unitId] (the move begun, its staged models), else null. */
+export function activeScoutMove(state: Dict, unitId: string): Dict | null {
+  const mv = state.phase_state?.scout?.active_scout_moves?.[unitId] ?? state.phase_state?.active_scout_moves?.[unitId];
+  return mv && typeof mv === 'object' ? (mv as Dict) : null;
+}
+
+/**
+ * The Scout move of a whole-unit drag (ScoutController: the unit's models dragged by (dx, dy), 24.32): BEGIN_SCOUT_MOVE
+ * when none is begun, SET_SCOUT_MODEL_DEST for each model (the farthest along the drag first, so none lands on a
+ * sibling's old spot), CONFIRM_SCOUT_MOVE. The phase checks the distance, the 9" from enemies and the overlaps.
+ */
+export function scoutMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: boolean, only?: ModelFilter): Dict[] {
+  const u = state.units?.[unitId];
+  if (!u) return [];
+  const ms = alive(u).filter((m) => pick(only, unitId, m));
+  ms.sort((a, b) => (Number(b.position.x) * dx + Number(b.position.y) * dy) - (Number(a.position.x) * dx + Number(a.position.y) * dy));
+  const out: Dict[] = [];
+  if (begin) out.push({ type: 'BEGIN_SCOUT_MOVE', unit_id: unitId });
+  for (const m of ms) out.push({ type: 'SET_SCOUT_MODEL_DEST', unit_id: unitId, model_id: String(m.id), destination: { x: Number(m.position.x) + dx, y: Number(m.position.y) + dy } });
+  out.push({ type: 'CONFIRM_SCOUT_MOVE', unit_id: unitId });
   return out;
 }
 
@@ -1164,6 +1187,9 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
     ];
   }
   if (d.kind === 'rapid_ingress' && Array.isArray(d.data.eligible_units)) {
+    // once a unit is chosen (USE_RAPID_INGRESS), a room keeps the decision open until its PLACE: the engine refuses
+    // USE / DECLINE then ("Not awaiting Rapid Ingress decision"), so the #rapid-ingress "Set up" is the only control (Y1)
+    if (state && rapidIngressPending(state)) return [];
     // Rapid Ingress (end of the opponent's Movement phase): one button per eligible reserve unit, and decline
     const rows = d.data.eligible_units as Dict[];
     return [

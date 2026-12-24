@@ -160,6 +160,14 @@ async function runSave(name: string): Promise<void> {
     const [dx, dy] = d.split(',').map(Number);
     for (const m of entry.units?.[uid]?.models ?? []) if (m.position) { m.position.x += dx; m.position.y += dy; }
   }
+  // &scouts=UNIT:N — TEST SETUP (a datasheet edit, as Godot's scout_confirm_persists_to_state scenario): UNIT gains
+  // "Scouts N\"" before the phase is entered, so the Scout phase (phase=4) lists it
+  const scouts = params.get('scouts');
+  if (scouts) {
+    const [uid, n] = scouts.split(':');
+    const meta = entry.units?.[uid]?.meta;
+    if (meta) meta.abilities = [...(Array.isArray(meta.abilities) ? meta.abilities : []), { name: `Scouts ${n}"`, type: 'Core', parameter: `${n}"` }];
+  }
   const det = params.get('detachments');
   if (det) {
     const [p, names] = det.split(':');
@@ -167,7 +175,7 @@ async function runSave(name: string): Promise<void> {
     flows.addDetachments(probe.ctx, entry, Number(p), names.split('|'));
   }
   const session = liveSessionFromRecipe(tables, recipe(entry));
-  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}`;
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}${scouts ? ` · test setup: ${scouts.split(':')[0]} has Scouts ${scouts.split(':')[1]}"` : ''}`;
   $('label').textContent = label;
   if (params.has('seat')) {
     // &seat=N: seat N of a real @w40k/net Room over an InProcessLink (the game app's LocalGame wiring), so
