@@ -2163,6 +2163,48 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     });
     check(c.row && c.after && c.head === '⤷ Carrying:' && JSON.stringify(c.lines) === JSON.stringify(['• Kommandos (10 models)']), `deployment list: the undeployed Battlewagon's row carries "${c.head}" ${c.lines.join(' ')}`);
     await page.screenshot({ path: join(out, `board-p5-transport-carrying${SFX}.png`), fullPage: true });
+    // Z2 gap sweep row 71 (Main.update_deployment_zone_visibility): in Deployment the active player's zone is bright, the
+    // opponent's dimmed, and Z changes nothing (_toggle_deployment_zones: "always visible during deployment")
+    const looks = () => page.evaluate(() => {
+      const ap = Number((window as any).__board.session.state.meta.active_player);
+      const z = [...document.querySelectorAll('#board svg polygon.zone')].map((p) => ({ p: Number(p.getAttribute('data-player')), look: p.getAttribute('data-look') ?? '', shown: getComputedStyle(p).display !== 'none' }));
+      return { ap, z };
+    });
+    const d0 = await looks();
+    check(d0.z.length === 2 && d0.z.every((z) => z.shown && z.look === (z.p === d0.ap ? 'active' : 'dimmed')), `row 71: in Deployment P${d0.ap}'s zone is active, the other dimmed (${JSON.stringify(d0.z)})`);
+    await page.keyboard.press('z');
+    const d1 = await looks();
+    check(JSON.stringify(d1) === JSON.stringify(d0), `row 71: Z in Deployment leaves the zones as they are`);
+  }
+
+  // Z2 gap sweep rows 70 / 71 (Main.gd:7424 toggle_unit_labels N, 12358 _toggle_deployment_zones Z): after deployment
+  // the zones are hidden until Z shows them (toast), Z again hides them; N hides / shows the unit name plates.
+  {
+    await page.goto(`${url}?live=r3-fight&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const view = () => page.evaluate(() => ({
+      zones: [...document.querySelectorAll('#board svg polygon.zone')].map((p) => `${p.getAttribute('data-look')}:${getComputedStyle(p).display !== 'none'}`).join(','),
+      plates: document.querySelectorAll('#board svg g.labels > *').length,
+      objLabels: document.querySelectorAll('#board svg g.objective-labels').length,
+      toast: (() => { const t = document.querySelector<HTMLElement>('#board-toast'); return t && !t.hidden ? t.textContent ?? '' : ''; })(),
+    }));
+    const v0 = await view();
+    check(v0.zones === 'hidden:false,hidden:false', `row 71: in the Fight phase both zones are hidden (${v0.zones})`);
+    await page.keyboard.press('z');
+    const v1 = await view();
+    check(v1.zones === 'active:true,active:true' && v1.toast === 'Deployment zones shown (Z to hide)', `row 71: Z shows both zones with the toast (${v1.zones}; "${v1.toast}")`);
+    await page.screenshot({ path: join(out, `board-z-zones-shown${SFX}.png`), fullPage: !PHONE });
+    await page.keyboard.press('z');
+    const v2 = await view();
+    check(v2.zones === 'hidden:false,hidden:false' && v2.toast === 'Deployment zones hidden (Z to show)', `row 71: Z again hides them (${v2.zones}; "${v2.toast}")`);
+    check(v0.plates > 0, `row 70: name plates drawn by default (${v0.plates})`);
+    await page.keyboard.press('n');
+    const v3 = await view();
+    check(v3.plates === 0 && v3.objLabels === v0.objLabels && v0.objLabels > 0, `row 70: N hides the unit name plates (${v3.plates} left), the objective labels stay (${v3.objLabels})`);
+    await page.screenshot({ path: join(out, `board-n-labels-hidden${SFX}.png`), fullPage: !PHONE });
+    await page.keyboard.press('n');
+    const v4 = await view();
+    check(v4.plates === v0.plates, `row 70: N again shows them (${v4.plates})`);
   }
 
   // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
@@ -3577,6 +3619,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const sb = page.locator('#snap-to-contact');
     check((await sb.count()) === 1 && ((await sb.getAttribute('title')) ?? '').startsWith('Place all remaining models in base-to-base contact'), 'charge move awaited: Snap to Contact button');
     check((await page.locator('#confirm-charge[disabled]').count()) === 1, 'staged charge: Confirm Charge Moves is off until a model is placed');
+    check((await page.locator('#confirm-charge[data-pulse]').count()) === 0 && (await page.locator('#snap-to-contact[disabled]').count()) === 0, 'row 49: nothing placed: Confirm does not pulse, Snap is on');
     const before = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.map((m: any) => ({ ...m.position })), SU);
     const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
     // AI3: Godot's Snap snaps only models_to_move (the unplaced ones). Setup, not under test: one model placed 1" toward
@@ -3606,6 +3649,19 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const staged = await page.evaluate(() => ({ n: (window as any).__board.session.history.length, ghost: document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-valid') ?? '', placed: Number(document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-placed') ?? 0), note: document.querySelector('#charge-note')?.textContent ?? '' }));
     check(staged.n === h0 && staged.ghost === 'true' && staged.placed > 0 && /Confirm Charge Moves/.test(staged.note), `Snap stages ${staged.placed} model(s) (green ghosts, nothing sent): "${staged.note}"`);
     await page.screenshot({ path: join(out, `board-p5-charge-staged${SFX}.png`), fullPage: true });
+    // Z2 gap sweep row 49 (ChargeController._update_confirm_button_emphasis / _refresh_charge_buttons): the enabled Confirm
+    // pulses; with every model placed (models_to_move empty) Snap to Contact is disabled
+    const emph = await page.evaluate(() => {
+      const c = document.querySelector<HTMLButtonElement>('#confirm-charge');
+      const sn = document.querySelector<HTMLButtonElement>('#snap-to-contact');
+      const { ui, session } = (window as any).__board;
+      const unit = session.state.units.U_CUSTODIAN_GUARD_C;
+      return { pulse: c?.dataset.pulse ?? '', anim: c ? getComputedStyle(c).animationName : '', disabled: !!c?.disabled, snapOff: !!sn?.disabled, placed: ui.chargeStage()?.placed ?? 0, alive: unit.models.filter((m: any) => m.alive !== false).length };
+    });
+    check(emph.pulse === '1' && emph.anim === 'w40k-confirm-pulse' && !emph.disabled, `row 49: with a staged move Confirm Charge Moves pulses (${JSON.stringify(emph)})`);
+    check(emph.placed >= emph.alive && emph.snapOff, `row 49: every model placed (${emph.placed}/${emph.alive}): Snap to Contact is disabled`);
+    await page.locator('#undo-charge-model').click();
+    check((await page.locator('#snap-to-contact[disabled]').count()) === 0, 'row 49: after Undo Last Model one model is left to place, Snap is on again');
     for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
     check((await page.locator('#board svg g.ghost.charge-stage').count()) === 0 && (await page.locator('#confirm-charge[disabled]').count()) === 1, `Undo Last Model, once per placed model (${staged.placed}), takes the snapped placement back`);
     await sb.click();
@@ -3621,6 +3677,81 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, SU);
     check(contact >= 1 && staged.note.startsWith('Snapped ') && ((await page.locator('#charge-note').textContent()) ?? '') === 'Charge move made', `${contact} model(s) in base contact (≤ 0.9"): "${staged.note}" -> "${await page.locator('#charge-note').textContent()}"`);
     await page.screenshot({ path: join(out, `board-p5-snap-contact${SFX}.png`), fullPage: true });
+  }
+
+  // Gap sweep rows 41-44 (ChargeController): after the roll, per-model reach rings + the targets' ER rings; a charge drag is
+  // clamped to the roll (Used / Left readout) and the grabbed model snaps magnetically to base contact within 1.5".
+  // cf_g01 R1 P1, Custodian Guard Gamma into Wazdakka Gutsmek (as the Snap to Contact block above).
+  {
+    await live('live=charge');
+    const SU = 'U_CUSTODIAN_GUARD_C';
+    await clickUnit(SU);
+    await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+    await page.locator('#declare-charge').click();
+    await press('CHARGE_ROLL', SU);
+    if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+    const info = await page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      return { roll: Number(st.phase_state.charge.pending_charges[u]?.distance ?? 0), n: st.units[u].models.filter((m: any) => m.alive !== false).length };
+    }, SU);
+    const rings = await page.evaluate(() => ({ reach: document.querySelectorAll('#board svg g.charge-move-rings circle.charge-reach').length, er: document.querySelectorAll('#board svg g.charge-move-rings circle.charge-target-er').length, label: document.querySelector('#board svg g.charge-move-rings text.charge-reach-label')?.textContent ?? '' }));
+    check(info.roll > 0 && rings.reach === info.n && rings.er >= 1 && rings.label === `Charge: ${info.roll}"`, `rows 81/82: after the roll (${info.roll}"), ${rings.reach} reach rings (one per model) and ${rings.er} target ER ring(s), "${rings.label}"`);
+    await page.screenshot({ path: join(out, `board-p5-charge-rings${SFX}.png`), fullPage: true });
+    // the board point of the first model, and the target
+    const geo = await page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      const t = st.units.U_WAZDAKKA_GUTSMEK_A.models[0];
+      // the model nearest the target (the one a roll can bring into the 1.5" snap zone)
+      const m = st.units[u].models.filter((q: any) => q.alive !== false).sort((a: any, b: any) => Math.hypot(a.position.x - t.position.x, a.position.y - t.position.y) - Math.hypot(b.position.x - t.position.x, b.position.y - t.position.y))[0];
+      return { id: String(m.id), x: m.position.x, y: m.position.y, tx: t.position.x, ty: t.position.y };
+    }, SU);
+    const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
+    const dragTo = async (bx: number, by: number, during?: () => Promise<void>): Promise<void> => {
+      // the grabbed model mid-screen first (the phone's panel pushes the board below the fold after the roll)
+      await page.evaluate(([u, id]: string[]) => document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model[data-model="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center' }), [SU, geo.id]);
+      const a = await toScreen(geo.x, geo.y);
+      const b = await toScreen(bx, by);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+      await page.mouse.move(b.x, b.y, { steps: 4 });
+      if (during) await during();
+      await page.mouse.up();
+    };
+    // 1) far past the roll, straight at the target: the drag stops at the roll (Left never below 0)
+    const len = Math.hypot(geo.tx - geo.x, geo.ty - geo.y);
+    const far = { x: geo.x + ((geo.tx - geo.x) / len) * (info.roll + 8) * 40, y: geo.y + ((geo.ty - geo.y) / len) * (info.roll + 8) * 40 };
+    let ro = { used: -1, left: -1 };
+    await dragTo(far.x, far.y, async () => {
+      ro = await page.evaluate(() => { const g = document.querySelector('#board svg g.charge-readout'); return { used: Number(g?.getAttribute('data-used') ?? -1), left: Number(g?.getAttribute('data-left') ?? -1) }; });
+    });
+    check(ro.used > 0 && ro.used <= info.roll + 0.01 && ro.left >= -0.01, `row 41/43: dragging ${info.roll + 8}" toward the target, the readout holds at the roll (Used ${ro.used.toFixed(2)}", Left ${ro.left.toFixed(2)}")`);
+    // the drop is staged (a path) or refused (the board keeps the dropped delta in ui.last): either way it is the clamped one
+    const drop1 = await page.evaluate((id: string) => {
+      const ui = (window as any).__board.ui;
+      const p = ui.chargeStage()?.apply.payload.per_model_paths[id] ?? null;
+      if (p) return { staged: true, inches: Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) / 40 };
+      return ui.last ? { staged: false, inches: Math.hypot(ui.last.dx, ui.last.dy) / 40 } : null;
+    }, geo.id);
+    check(!!drop1 && drop1.inches > 0 && drop1.inches <= info.roll + 0.02, `row 41: the drop is clamped too (model ${geo.id} ${drop1?.staged ? 'placed' : 'dropped (refused)'} ${drop1?.inches.toFixed(2)}" of the ${info.roll}" roll, the cursor went ${info.roll + 8}")`);
+    for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
+    // 2) to 1" short of base contact with the target: the grabbed model snaps into contact (cyan lock in Godot)
+    const rr = (mm: number): number => (mm * 40) / 25.4 / 2;
+    const tb = await page.evaluate(() => (window as any).__board.session.state.units.U_WAZDAKKA_GUTSMEK_A.models[0]);
+    const mb = await page.evaluate(([u, id]: string[]) => (window as any).__board.session.state.units[u].models.find((q: any) => String(q.id) === id), [SU, geo.id]);
+    const tR = tb.base_type === 'oval' && tb.base_dimensions ? (Math.min(tb.base_dimensions.length, tb.base_dimensions.width) * 40) / 25.4 / 2 : rr(Number(tb.base_mm ?? 32));
+    // 0.7" short of contact along the line (the oval's half-width faces it: 0.7" to ~1.25" short whichever axis does)
+    const stop = len - tR - rr(Number(mb.base_mm ?? 40)) - 0.7 * 40;
+    check(stop / 40 <= info.roll, `row 42 setup: model ${geo.id} can reach 0.7" short of the target on the ${info.roll}" roll (${(stop / 40).toFixed(2)}")`);
+    {
+      let snapped = '';
+      await dragTo(geo.x + ((geo.tx - geo.x) / len) * stop, geo.y + ((geo.ty - geo.y) / len) * stop, async () => {
+        snapped = (await page.locator('#board svg g.charge-readout').getAttribute('data-snapped')) ?? '';
+      });
+      const gap = await page.evaluate((id: string) => (window as any).__board.ui.chargeStage()?.apply.payload.per_model_paths[id]?.[1] ?? null, geo.id);
+      check(snapped === 'U_WAZDAKKA_GUTSMEK_A' && gap !== null, `row 42: a drop 0.7" short of contact snaps the grabbed model into base contact with the target (snap ${snapped || 'none'}; placed ${JSON.stringify(gap)})`);
+      await page.screenshot({ path: join(out, `board-p5-charge-magnet${SFX}.png`), fullPage: true });
+    }
   }
 
   // Phase 5: Heroic Intervention (15.11) on the board — the Godot fixture hi_pretrigger (R? P2 Orks' Charge phase ends):

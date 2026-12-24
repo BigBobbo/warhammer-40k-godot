@@ -1,0 +1,9 @@
+{
+  "summary": "Charge moves: reach rings, a live distance readout, a drag that stops at the roll and snaps to contact",
+  "changes": [
+    "After the charge roll, each charging model shows an orange ring of how far it can move (\"Charge: N\"\"), and each target shows its engagement-range ring.",
+    "While dragging a charging model a readout shows inches used and left; the drag stops at the rolled distance.",
+    "Dropping a model within 1.5\" of a target model pulls it into base contact.",
+    "\"Confirm Charge Moves\" pulses while a placed charge waits for it; \"Snap to Contact\" turns off once every model is placed."
+  ]
+}

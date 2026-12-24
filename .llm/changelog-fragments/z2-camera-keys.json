@@ -1,0 +1,7 @@
+{
+  "summary": "Board camera keys: WASD / arrow pan, F fits the board, Shift+F frames the selected unit",
+  "changes": [
+    "Hold W/A/S/D or the arrow keys to pan the board.",
+    "F fits the whole board; Shift+F zooms to the selected unit."
+  ]
+}

@@ -110,8 +110,8 @@
 | 77 | Charge target squares (ChargeController.gd:2153-2177) | R | partial | target class |
 | 78-79 | Charge line + animated arrow with roll result (ChargeArrowVisual.gd:90-200) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
 | 80 | Trajectory preview + min-roll (ChargeTrajectoryPreview.gd:122-230) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
-| 81 | Per-model charge reach rings after the roll (ChargeController.gd:5434-5500) | R | partial | range-circle while dragging |
-| 82 | Target ER rings (EngagementRangeVisual.gd:52-76) | R | partial | er-overlay while dragging |
+| 81 | Per-model charge reach rings after the roll (ChargeController.gd:5434-5500) | R | yes | Z2 gap sweep row 44: charge-aids.ts chargeMoveRingsSvg (was "partial", in fact missing: the move range-circle / ER overlay only ran in MOVEMENT) |
+| 82 | Target ER rings (EngagementRangeVisual.gd:52-76) | R | yes | Z2 gap sweep row 44: chargeMoveRingsSvg (target models ringed at base + 2") |
 | 83 | Charge ghost: green / red / cyan snapped (ChargeController.gd:2773-2913) | R | partial | legal / illegal |
 | 84 | Direction feedback arrow (ChargeDirectionVisual.gd:45-150) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
 
