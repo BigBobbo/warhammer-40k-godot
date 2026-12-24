@@ -491,6 +491,42 @@ try {
   await d.click('#btn-save-settings');
   await d.click('#btn-back');
 
+  // ── hot-seat on a phone: the "Pass the device" cover (AI1 audit row 2: it was asserted on desktop only) ──
+  {
+    const ph = await newPage('phone-hotseat', { ...devices['iPhone 13'] });
+    const q = ph.page;
+    await q.goto(`${base}/`);
+    await ready(q);
+    await q.click('#btn-new');
+    await q.waitForSelector('#btn-start', { timeout: 60000 });
+    await q.selectOption('#mode', 'hotseat');
+    await q.click('#btn-start');
+    await q.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await declareFormations(q, 'phone-hotseat-formations');
+    let covered = false;
+    for (let i = 0; i < 60 && !covered; i++) {
+      covered = (await q.locator('#handoff').count()) > 0;
+      if (!covered) {
+        await advance(q);
+        await q.waitForTimeout(200);
+      }
+    }
+    const btn = q.locator('#handoff button');
+    const box = covered ? await btn.boundingBox() : null;
+    const vp = q.viewportSize();
+    const onScreen = box !== null && vp !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= vp.width && box.y + box.height <= vp.height;
+    const label = covered ? String(await btn.textContent()) : '';
+    await shot(q, 'phone-hotseat-handoff');
+    check(covered && onScreen && (await q.locator('#handoff').isVisible()), `phone hot-seat: the board is covered for the other player, its button on screen ("${label}", ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}x${Math.round(box.height)}` : 'no box'} in ${vp?.width}x${vp?.height})`);
+    if (covered) {
+      const before = await strip(q, 'seat');
+      await btn.tap();
+      await q.waitForTimeout(300);
+      check((await q.locator('#handoff').count()) === 0 && (await strip(q, 'seat')) !== before, `phone hot-seat: tapping "${label}" uncovers the board for that player (seat ${before} -> ${await strip(q, 'seat')})`);
+    }
+    await ph.ctx.close();
+  }
+
   // ── PWA: manifest, service worker, offline ─────────────────────────────
   const man = await d.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
   check(man.display === 'standalone' && man.icons?.length >= 2, 'web app manifest (standalone, icons)');
