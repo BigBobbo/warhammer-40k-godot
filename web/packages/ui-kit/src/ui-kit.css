@@ -191,9 +191,11 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
 /* Phone: board on top, a bottom sheet with one pane per tab. */
-.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
+/* The board's minimum height is its row's (a min-height on the board itself made it overflow a shorter 1fr track,
+   over the tab bar and the board panel's first line); on a very short screen the rows push the sheet down instead. */
+.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(160px, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
 .uk-hud.uk-phone .uk-hud-left { display: none; }
-.uk-hud.uk-phone .uk-hud-board { min-height: 240px; }
+.uk-hud.uk-phone .uk-hud-board { min-height: 0; }
 .uk-hud.uk-phone .uk-hud-pane { display: none; }
 .uk-hud.uk-phone .uk-hud-side { gap: 0; overflow: hidden; }
 .uk-hud.uk-phone .uk-hud-side .uk-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; }
@@ -311,3 +313,14 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 /* Main._show_toast: a short notice over the board (the S panel's refusal) */
 .uk-hud-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--uk-accent); background: var(--uk-panel); font-size: 14px; pointer-events: none; }
 .uk-hud-toast[hidden] { display: none; }
+.uk-bar-turn.uk-over { color: var(--uk-accent); font-weight: 700; }
+
+/* New-game "Secondary Missions:" (new-game.ts, MainMenu P2-85). */
+.uk-secondary-modes .uk-sm-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; flex-wrap: wrap; }
+.uk-secondary-modes .uk-sm-label { min-width: 80px; }
+.uk-secondary-modes .uk-sm-dialog > .uk-prompt { margin-top: 8px; }
+
+/* A form taller than the HUD's prompt box (FormationsDeclarationDialog on a 900px desktop or a phone): the form
+   scrolls in the box and its Confirm stays in view at the box's bottom, as Godot's dialog keeps its buttons below
+   its ScrollContainer (Z5 twin: the Formations prompt ran 355-977px on a 900px viewport). */
+.uk-hud-prompt > .uk-panel [data-uk-submit="assign"], .uk-hud-prompt > .uk-panel [data-uk-submit="pick"] { position: sticky; bottom: 0; z-index: 2; display: block; width: 100%; margin-top: 6px; box-shadow: 0 6px 0 0 var(--uk-panel, #1b1e27), 0 -10px 12px -2px var(--uk-panel, #1b1e27); }

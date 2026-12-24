@@ -47,6 +47,7 @@ import { SeedSource } from '../../rng/seeds.ts';
 import { clone, currentPlayer, getUnit, isEmpty, local, payloadRngSeed, setLocal, setupPhaseHandler, unitsForPlayer } from '../base.ts';
 import type { Dict } from '../base.ts';
 import { unported } from '../unported.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { consumeWindowDiffs, finishWindowFollowup, openStratagemWindow, windowCtx, windowError, withStratagemWindows } from '../../engine/windows/index.ts';
 import type { WindowCtx, WindowPhaseSpec } from '../../engine/windows/index.ts';
 import { onPhaseEnd as stratagemsOnPhaseEnd } from '../../stratagems/effects.ts';
@@ -353,7 +354,10 @@ function validateApplyChargeMove(ctx: EngineContext, state: State, action: Actio
   if (isEmpty(paths)) return bad('Missing per_model_paths');
   if (unitId === l.heroic_intervention_unit_id && !isEmpty(l.heroic_intervention_pending_charge)) return validateApplyHeroicInterventionMove(ctx, state, action);
   if (!hasOwn(l.pending_charges, unitId)) return bad('No charge roll made for unit');
-  // GODOT DEFECT Y5-2 (copied): no check of a pending Command / ability re-roll decision.
+  // GODOT DEFECT Y5-2: Godot has no check of a pending Command / ability re-roll decision here (copied when the
+  // defect is on). Fixed: 15.02 COMMAND RE-ROLL is used "just after" the charge roll, so the move waits for the
+  // decision, as CHARGE_ROLL's own guard does.
+  if (!godotDefect(ctx, 'Y5-2') && (l.awaiting_reroll_decision || l.awaiting_ability_reroll)) return bad('Awaiting re-roll decision');
   const charge = clone(l.pending_charges[unitId]);
   if (!hasOwn(charge, 'distance')) return bad('No charge distance available');
   const sel = selectionFor(charge, payload);

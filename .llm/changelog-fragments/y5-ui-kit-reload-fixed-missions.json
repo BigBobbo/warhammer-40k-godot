@@ -21,6 +21,20 @@
     "Fixed: after rejoining an online game, your screen could show the opponent's \"Secondary Missions Drawn\" review (with their mission text) instead of what the game was waiting on; another player's prompt now only says who you are waiting for",
     "After game over the end-of-turn mission prompt no longer appears and the End Turn button is greyed out (\"Game is complete\"), as on desktop",
     "Stratagems panel: \"Use\" now asks what the desktop game asks — pick your unit (and the enemy target, the ability, or whether to push it where the card needs it), DELICIOUS EATING SQUIGS shows the revived models before you confirm, and a use while a stratagem decision is open is refused with a notice",
-    "After game over the Stratagems panel no longer shows any card as ELIGIBLE or usable (\"Game is complete\")"
+    "After game over the Stratagems panel no longer shows any card as ELIGIBLE or usable (\"Game is complete\")",
+    "After game over (including a concede or turn timeout online) the top bar says \"Game over — Player N wins\", End Turn stays greyed out and no prompt or stratagem is offered",
+    "Charge: after a charge roll you can re-roll, the charge move now waits until you use or decline the re-roll (as the rules say), instead of letting the move go first",
+    "Stratagems panel: a card with no unit to pick no longer pops a notice; it just stays unavailable, as in the desktop game",
+    "Board panel: buttons say what they do (\"Select … for shooting\", \"End Shooting Phase\") instead of showing the raw action id, and each weapon's target sits on the weapon's own line",
+    "Heroic Intervention: the counter-charge prompt (Leap to Defend / Into the Fray / Decline) shows again in live games; building it no longer rolls dice behind the scenes",
+    "Rapid Ingress: in a game that plays the Rapid Ingress fix, the set-up prompt has a \"Cancel Rapid Ingress\" button that backs out and gives the stratagem back (a standard game keeps the desktop game's rule: no way back)",
+    "Stratagems panel: a Use while another player's GRAB IT / GOADED / SCARPER! move or READIED BRAWLERS disembark is in progress is refused (\"Finish the open stratagem decision first\"), as in the desktop game",
+    "Consolidate: a unit that may pick its consolidation mode (e.g. UNSTOPPABLE DESTROYER) now gets Ongoing / Engaging / Objective choices, and the move reaches its full 4\"",
+    "New game: a \"Secondary Missions\" choice per player (Tactical or Fixed); Fixed opens the mission picker and the button then shows your two missions",
+    "Unit card: a transport shows what it carries (\"Carrying: Kommandos (10 models)\"), as in the desktop game",
+    "Settings: the full settings menu (Audio, Visual, Gameplay, Controls with key rebinding) on the Settings screen and in a game from the ⚙ button; changes are saved straight away",
+    "Phone: the board no longer covers the tab bar and the first line of the panel below it",
+    "Battle Formations (and other long forms): the Confirm button stays in view at the bottom of the prompt on smaller screens and phones; the form scrolls above it",
+    "In a game: a keyboard shortcuts card (Shift+/ or ?, and a ? button for phones)"
   ]
 }
