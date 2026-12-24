@@ -376,6 +376,7 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     return { have, legal, tries };
   };
   let viaApi = false;
+  let apiRefusal = '';
   const confirm = async (): Promise<boolean> => {
     if ((await clickInTab(page, '#deploy-confirm', 'controls')) || (await clickInTab(page, `${card} button:text-is("Confirm move")`, 'prompt'))) return true;
     // every model is down but the panel has no Confirm Deploy at all (Z2 board: the #rapid-ingress panel shows "click to
@@ -383,8 +384,9 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     // card has its own Confirm move): confirm through the method behind the missing button, reported as a board gap
     const d = await draft();
     if (cardMove || !d.present || d.placed < total || (await page.locator('#deploy-confirm').count()) > 0) return false;
-    const v = await page.evaluate(() => (window as unknown as { __human: { ui: { confirmDeploy?(): { valid: boolean } } } }).__human.ui.confirmDeploy?.() ?? null).catch(() => null);
+    const v = await page.evaluate(() => (window as unknown as { __human: { ui: { confirmDeploy?(): { valid: boolean; reason?: string } } } }).__human.ui.confirmDeploy?.() ?? null).catch(() => null);
     viaApi = v?.valid === true;
+    if (v !== null && !viaApi) apiRefusal = String(v.reason ?? 'refused');
     return viaApi;
   };
   const diag = (): Promise<string> =>
@@ -409,7 +411,7 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     done = (cardMove ? r.legal : r.have >= total) && (await confirm());
   }
   if (!done) {
-    const why = `${notes}${cardMove ? `the Rapid Ingress card's board move (${r.legal ? 'legal' : 'never legal'})` : `the arrival draft placed ${r.have}/${total}`} in ${r.tries} click(s), no Confirm sent — ${await diag()}`;
+    const why = `${notes}${cardMove ? `the Rapid Ingress card's board move (${r.legal ? 'legal' : 'never legal'})` : `the arrival draft placed ${r.have}/${total}`} in ${r.tries} click(s), no Confirm sent — ${await diag()}${apiRefusal ? `; ui.confirmDeploy refused: ${apiRefusal.slice(0, 200)}` : ''}`;
     await clickSel(page, 'button[data-ui="cancel-place"]');
     return { ok: false, why };
   }
