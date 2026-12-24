@@ -16,6 +16,7 @@
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { UnitStatus } from '../../state/schema.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { str as gdStr, fixedExact } from '../../compat/format.ts';
 import { availableMoveTypes, getMoveType } from '../../rules/movetypes/registry.ts';
 import { canDisembark } from '../../rules/transports.ts';
@@ -67,6 +68,12 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       const ru = getUnit(state, rid);
       const att = ru.attached_to ?? '';
       if (present(att) && att !== '') continue;
+      // GODOT DEFECT AI4-RI-NULLPOS: Godot offers every reserve unit, also one whose models are all dead (destroyed in
+      // reserves at the end of battle round 3, status still IN_RESERVES). Fixed behind the switch: not offered.
+      if (!godotDefect(ctx, 'AI4-RI-NULLPOS') && !((ru.models ?? []) as Dict[]).some((mo) => (mo.alive ?? true) !== false)) {
+        ctx.logger.info(() => `MovementPhase: ${rid} has no models left — not offered PLACE_REINFORCEMENT (AI4-RI-NULLPOS fixed)`);
+        continue;
+      }
       const reserveType = gdStr(ru.reserve_type ?? 'strategic_reserves');
       let label = reserveType === 'deep_strike' ? 'Deep Strike' : 'Reserves';
       const charNames: string[] = [];
