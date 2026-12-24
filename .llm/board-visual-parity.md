@@ -130,7 +130,8 @@ Only a formation the phase accepts is ever run.
 Since the staged charge (Z2, AI2 tutorial gap 10) a formation is never run by Snap itself: Snap, a fallback
 or a drop PLACES the models (ghosts; each placement passes preview chargeModelDrop, as ChargeController's
 per-model drop), and "Confirm Charge Moves" (#confirm-charge) sends the one APPLY_CHARGE_MOVE; "Undo Last
-Model" (#undo-charge-model) steps back. When nothing the board tries is accepted, Snap says "No legal charge
+Model" (#undo-charge-model) steps back. As in Godot (_on_auto_path_charge over models_to_move), a Snap with
+models already placed keeps them and snaps only the rest; the two web fallbacks run only when nothing is placed. When nothing the board tries is accepted, Snap says "No legal charge
 move found for this roll" next to Skip Charge (G5 desktop t8: the spots in range were all taken).
 
 **Web deviation — disembark placement (Z2, AI2 tutorial gaps 7 + 11).** Godot's DisembarkController

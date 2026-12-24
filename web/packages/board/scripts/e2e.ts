@@ -3368,6 +3368,26 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#confirm-charge[disabled]').count()) === 1, 'staged charge: Confirm Charge Moves is off until a model is placed');
     const before = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.map((m: any) => ({ ...m.position })), SU);
     const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    // AI3: Godot's Snap snaps only models_to_move (the unplaced ones). Setup, not under test: one model placed 1" toward
+    // the target through the board's drop API (a Shift-drag); then the real Snap click keeps it and places the rest
+    const pre = await page.evaluate((u: string) => {
+      const { ui, session } = (window as any).__board;
+      const m = session.state.units[u].models.find((q: any) => q.alive !== false);
+      const t = session.state.units.U_WAZDAKKA_GUTSMEK_A.models[0].position;
+      const len = Math.hypot(t.x - m.position.x, t.y - m.position.y);
+      for (const f of [40, 30, 20, 60]) {
+        const v = ui.dragUnit(u, ((t.x - m.position.x) / len) * f, ((t.y - m.position.y) / len) * f, new Set([`${u}/${m.id}`]));
+        if (v.valid) return { id: String(m.id), at: ui.chargeStage()?.apply.payload.per_model_paths[String(m.id)]?.[1] ?? null };
+      }
+      return null;
+    }, SU);
+    if (pre) {
+      await sb.click();
+      const kept = await page.evaluate((id: string) => { const cs = (window as any).__board.ui.chargeStage(); return { at: cs?.apply.payload.per_model_paths[id]?.[1] ?? null, placed: cs?.placed ?? 0 }; }, pre.id);
+      check(JSON.stringify(kept.at) === JSON.stringify(pre.at) && kept.placed > 1, `Snap keeps the placed model ${pre.id} where it was and places the rest (${kept.placed} placed)`);
+      await page.locator('#undo-charge-model').click();
+      await page.locator('#undo-charge-model').click();
+    } else check(false, 'setup: one model could be placed toward the target');
     await sb.click();
     // ChargeController (AI2 gap 10): Snap places the models (ghosts), nothing is sent until Confirm Charge Moves
     const staged = await page.evaluate(() => ({ n: (window as any).__board.session.history.length, ghost: document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-valid') ?? '', placed: Number(document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-placed') ?? 0), note: document.querySelector('#charge-note')?.textContent ?? '' }));

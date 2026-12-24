@@ -2216,6 +2216,30 @@ export class BoardUI {
 
   /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
   snapToContact(unitId: string): Verdict {
+    // ChargeController._on_auto_path_charge snaps models_to_move: only the models not placed yet (a drag or an earlier
+    // snap placed the others; _stage_auto_path_placement erased them). Placed models stay; the rest snap around them.
+    const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    if (staged && Object.keys(staged.ends).length > 0) {
+      const work = structuredClone(this.state) as Dict;
+      for (const { key, src, m } of this.#chargeRows(unitId)) {
+        const e = staged.ends[key];
+        const wm = e ? ((work.units[src].models ?? []) as Dict[]).find((x) => String(x.id) === String(m.id)) : null;
+        if (wm && e) wm.position = { x: e.x, y: e.y };
+      }
+      const rr = F.snapToContact(this.session.ctx, work, unitId);
+      const ends = { ...staged.ends };
+      let added = 0;
+      for (const [k, path] of Object.entries((rr.actions?.[0]?.payload?.per_model_paths ?? {}) as Dict)) {
+        if (k in ends) continue;
+        const last = (path as unknown[])[(path as unknown[]).length - 1] as unknown;
+        ends[k] = Array.isArray(last) ? { x: Number(last[0]), y: Number(last[1]) } : { x: Number((last as Dict).x), y: Number((last as Dict).y) };
+        added++;
+      }
+      if (added > 0) this.#setStage(unitId, ends);
+      this.chargeNote = added > 0 ? `Snapped ${added} more model(s); the ${Object.keys(staged.ends).length} already placed stay — Confirm Charge Moves to make it` : 'No unplaced model could snap toward the charge targets';
+      this.render();
+      return { valid: added > 0, reason: added > 0 ? '' : this.chargeNote, failedAt: -1 };
+    }
     const r = F.snapToContact(this.session.ctx, this.state, unitId);
     const snap = r.actions ? r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
     // the per-model snap can leave a formation the phase refuses as a whole (coherency, every target engaged, 11.04):
