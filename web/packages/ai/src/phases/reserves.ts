@@ -17,6 +17,7 @@
 
 import { add, dist, gdFormat, gdMin, minf, mulS, snapped, str, vec, type V } from '@w40k/engine/compat';
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
+import { godotDefect } from '@w40k/engine/engine';
 import { UnitStatus } from '@w40k/engine/state';
 import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
@@ -41,6 +42,7 @@ import {
   type ZoneBounds,
 } from '../util.ts';
 import { getAliveModelsWithPositions } from './engaged.ts';
+import { findArrivalPlacement } from '../move/arrival-placement.ts';
 import { formationReallyOverlaps } from '../move/collision.ts';
 import { initialObjectiveOcNeeds } from '../eval/assignment.ts';
 import { objectivePosById, takeRolloutOverride } from './movement.ts';
@@ -192,6 +194,15 @@ function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActi
         const ro = roArrivePos;
         stableSort(positions, (pa, pb) => dist(pa, ro) < dist(pb, ro));
         c.log(`AIDecisionMaker: [ROLLOUT] ${unitName} arrives as close as allowed to ${str(get(roArrive, 'objective', ''))}`);
+      }
+
+      // GODOT DEFECT AI5-RESERVE-PLACE (switch): Godot plans with model centres, no walls and one formation, so the
+      // phase refuses the set-up; fixed = the first ranked spot and formation the phase itself accepts.
+      if (!godotDefect(c.engine, 'AI5-RESERVE-PLACE')) {
+        const ap = findArrivalPlacement(c, unit, unitId, tryType, positions, enemyModelPositions, player, false);
+        if (ap === null) continue;
+        best = { ...ap, placement_type: tryType };
+        break;
       }
 
       const models = get(unit, 'models', []) as Dict[];

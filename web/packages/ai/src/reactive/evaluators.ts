@@ -34,6 +34,7 @@ import { add, clamp, dist, gdFormat, gdMax, gdRound, isValidFloat, isValidInt, m
 import type { HookEnv } from '@w40k/engine/codex';
 import { attachedGroupIds, smAbilityCardsA, swAbilityCards } from '@w40k/engine/codex';
 import { isPointInPolygonPx, engagementRangeInches } from '@w40k/engine/geometry';
+import { godotDefect } from '@w40k/engine/engine';
 import { UnitStatus } from '@w40k/engine/state';
 import { CHARGE_WITHIN_TOLERANCE_INCHES } from '@w40k/engine/rules/movetypes';
 import type { AiContext } from '../context.ts';
@@ -49,6 +50,7 @@ import {
   getEnemyUnits, getObjectives, getUnitsForPlayer, modelBoundingRadiusPx, posOf, resolveFormationCollisions, unitHasMeleeWeapons,
   unitHasRangedWeapons, type Obstacle, type ZoneBounds,
 } from '../util.ts';
+import { findArrivalPlacement } from '../move/arrival-placement.ts';
 import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
 import { scoreDefensiveStratagemTarget } from './window.ts';
 
@@ -757,6 +759,13 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
       if (positions.length === 0) {
         c.log(`AIDecisionMaker: [RAPID INGRESS]   ${unitName} (${riTryType}) — no valid placement found`);
         continue;
+      }
+      // GODOT DEFECT AI5-RESERVE-PLACE (switch): as in phases/reserves.ts, the set-up is one the phase accepts.
+      if (!godotDefect(c.engine, 'AI5-RESERVE-PLACE')) {
+        const ap = findArrivalPlacement(c, unit, unitId, riTryType, positions, enemyModelPositions, defendingPlayer, true);
+        if (ap === null) continue;
+        riBest = { ...ap, placement_type: riTryType };
+        break;
       }
       const models = get(unit, 'models', []) as Dict[];
       let aliveCount = 0;

@@ -1,5 +1,57 @@
 # AI Improvement Log
 
+## Session: 2026-12-24 — Orks arrive from reserve, price charges properly, and charge more (Node runner)
+
+### Starting point
+"Neither army ever kills a unit" is no longer true: baseline games have 10-20 units destroyed. The remaining
+problem was one-sided. Over 20 Search and Destroy games the Orks won 0, killed 2.6 units a game and lost 12.5.
+
+### How it was measured
+- Two Search and Destroy starts: `bundle:cf_g08_...` (Orks P1) and `asym_2000_predeploy` with the 11e layout
+  `take_and_hold_vs_purge_the_foe_2` (Orks P2, the AI deploys). Same seeds in every arm, so differences are paired.
+- Tuned on seeds 1-10, then checked on seeds 11-20, which were not looked at before (20 games per arm).
+- New bench flag `--bench-rules-profile=fixed[,-ID]`: plays what a new game in the app plays. Without it the runner is
+  Godot-faithful and fixes behind the defect switch do nothing.
+- Points destroyed is a better signal than units destroyed: a 45-point unit and a 600-point Stompa both count as 1 kill.
+
+### What was wrong, and the fixes (all behind the defect switch, in `FIXED_DEFECT_IDS`)
+
+1. **AI5-RESERVE-PLACE: a fifth of the Ork army never arrived.** 66 Ork units in 20 games (3.3 of 17 per game) were
+   destroyed in reserve at the end of round 3. The AI planned set-ups the Movement phase refuses: it ignored walls, tested
+   model centres instead of whole bases against the 6" edge band, and only knew one formation, which 75 mm bikes do not fit.
+   It now tries several formations at each ranked spot and uses the first one the phase's own validation accepts
+   (`web/packages/ai/src/move/arrival-placement.ts`; normal arrivals and Rapid Ingress). Lost in reserve: 66 -> 0.
+2. **AI5-CHARGE-REACH: reachable charges were skipped.** Terrain was priced along one line to the target model's centre, so
+   a target round a corner looked like a 20-35" climb. The AI now uses the cheapest legal end position round the target
+   (`chargeReachNeed` in `move/charge-move.ts`). Completed Ork charges +38% on seeds 1-10.
+3. **AI5-ORK-AGGRESSION: Orks take more risks.** Faction aggression 1.2 -> 2.2 (a profile value still wins). +30% charges.
+
+### Results on the held-out seeds (paired, mean +/- standard error, 20 games)
+
+| | Ork kills / game | Custodes points destroyed | Ork points lost | VP margin (Ork - Custodes) |
+|---|---|---|---|---|
+| Before | 3.10 | 837 | 1263 | -36.1 |
+| Fixes 1 + 2 | 4.20 | 1101 | 1085 | -23.0 |
+| Change | **+1.10 +/- 0.45** | **+264 +/- 91** | -178 | **+13.1 +/- 5.8** |
+
+Fix 3 on top, over 40 games: more charges, but kills (+0.05 +/- 0.3) and VP unchanged within noise. It is there because
+risk-taking Orks were asked for, not because it wins more. The Orks now trade about evenly in points but still lose most
+games on VP (1 win in 20).
+
+### Tried and not kept
+- `CHARGE_RETALIATION_WEIGHT` 0.5 -> 0.1 (ignore the fight back): kills went down (4.1 -> 3.5, 20 games, so only a hint). Reckless charges into
+  Custodes feed them units.
+- `FIX_ADV_ENGINE_PREDICATES`, and stronger enemy-seek / firing-position weights: no measurable effect.
+- `FIX_CHARGE_REROLL_ODDS` cannot be tested on Node: `unit_has_detachment_charge_reroll` is not ported and the game errors.
+
+### Next ideas
+- **Stompa charges (needs a rules decision).** The engine prices the same ground very differently: a Normal move pays about
+  4" of climb where a charge pays about 28" (`chargeTerrainPenalty`: legacy height x 2 for every overlapping piece). The
+  600-point Stompa (12 expected melee damage a fight) declared 8 charges in 20 games because of it.
+- Most Ork damage is the Stompa's and the Deffkoptas' shooting; Stormboyz do about 1 wound per charge into Custodes. Use small
+  squads for objectives and the big hitters for kills.
+- Primary VP is now the main gap (held-out seeds: Orks 23 primary + 27 secondary, Custodes 41 + 33).
+
 ## Session: 2026-02-25 — First Kills Achieved in AI vs AI
 
 ### Problem

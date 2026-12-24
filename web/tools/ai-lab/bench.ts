@@ -39,7 +39,7 @@ import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { DispatchObserver } from '@w40k/engine/core';
 import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
-import { textLogger } from '@w40k/engine/engine';
+import { FIXED_DEFECT_IDS, rulesProfileChange, textLogger } from '@w40k/engine/engine';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { aiDataFrom, configLayers } from '@w40k/ai/data';
@@ -101,6 +101,11 @@ export interface BenchArgs {
    */
   p1Ai: string;
   p2Ai: string;
+  /**
+   * Node only: --bench-rules-profile=fixed plays the build's fixed Godot defects (FIXED_DEFECT_IDS, what a new
+   * game in the app plays), fixed,-<id> all but those; empty / faithful = the start state's own profile (recorded games: Godot-faithful).
+   */
+  rulesProfile: string;
   /** Node only: a safety bound on AI evaluation steps (a stall without a clock). */
   maxSteps: number;
   /** Flags accepted and ignored, as Godot does (--bench-difficulty) or not applicable here (objective-cache modes). */
@@ -117,7 +122,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
   const a: BenchArgs = {
     fixture: 'mirror_custodes_2000_postdeploy', seed: -1, out: 'test_results/bench/result.json', recordOut: '',
     p1Profile: '', p2Profile: '', p1Plan: '', p2Plan: '', arm: '', gitSha: '', maxSeconds: 600, timeScale: 3,
-    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', p1Ai: '', p2Ai: '', maxSteps: 200000, ignored: [], unsupported: [],
+    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', p1Ai: '', p2Ai: '', rulesProfile: '', maxSteps: 200000, ignored: [], unsupported: [],
   };
   const val = (s: string): string => s.slice(s.indexOf('=') + 1);
   for (const s of argv) {
@@ -142,6 +147,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
     else if (s.startsWith('--bench-override=')) a.override = val(s);
     else if (s.startsWith('--bench-p1-ai=')) a.p1Ai = val(s);
     else if (s.startsWith('--bench-p2-ai=')) a.p2Ai = val(s);
+    else if (s.startsWith('--bench-rules-profile=')) a.rulesProfile = val(s);
     else if (s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
     else if (s.startsWith('--bench-')) a.ignored.push(s);
   }
@@ -389,6 +395,15 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   gc.player1_type = 'AI';
   gc.player2_type = 'AI';
 
+  // --bench-rules-profile (before the engine context, which reads the state's profile).
+  // 'fixed,-ID,-ID' leaves those fixes out (an A/B of one fix on the same seeds).
+  const [profileName, ...minus] = args.rulesProfile.split(',');
+  if (profileName === 'fixed' && minus.every((m) => m.startsWith('-') && FIXED_DEFECT_IDS.includes(m.slice(1) as never))) {
+    applyStateChanges(state, rulesProfileChange(FIXED_DEFECT_IDS.filter((id) => !minus.includes(`-${id}`))));
+  } else if (args.rulesProfile !== '' && args.rulesProfile !== 'faithful') {
+    return setupError(`--bench-rules-profile: unknown profile '${args.rulesProfile}' (faithful | fixed[,-<fixed defect id>...])`);
+  }
+
   // 2) Engine + AI, seeded as AIBenchmarkRunner seeds them.
   const data = opts.data ?? loadAiData();
   const engine: EngineContext = engineContextFor({ ...source, initialState: state } as ReplaySource);
@@ -446,6 +461,8 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   };
   drv = new AiDriver({
     engine, state: st, mem, data, abilityEffects, loadout, seatDecisionMakers: seats,
+    // The AIPlayer / AIDecisionMaker lines go to the same debug log as the engine's.
+    log: opts.engineLog,
     beforeSubmit: (s) => void applyTokenLoadoutStamping(s),
     observer: opts.observer,
     dispatch: (action: Action) => {

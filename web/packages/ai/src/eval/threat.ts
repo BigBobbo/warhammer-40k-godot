@@ -15,6 +15,7 @@
 
 import { add, clamp, dist, dot, length, mulS, normalized, sub, vec, veq, gdMax, type V } from '@w40k/engine/compat';
 import { gdFormat, isValidFloat, isValidInt, toFloat, toInt } from '@w40k/engine/compat';
+import { godotDefect } from '@w40k/engine/engine';
 import { UnitStatus } from '@w40k/engine/state';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
@@ -45,10 +46,18 @@ const sField = (w: Dict, k: string, d: string): string => {
 
 // ---------------------------------------------------------------- faction / classifiers
 
+/** AI5-ORK-AGGRESSION: the Orks' faction aggression in new games. */
+export const ORK_AGGRESSION_FIXED = 2.2;
+
 /** _get_faction_aggression */
 export function getFactionAggression(c: AiContext, snapshot: Dict, player: number): number {
   const faction = getPlayerFactionName(c, snapshot, player).toUpperCase();
-  if (faction.includes('ORK')) return getParam(c.mem, 'FACTION_AGGRESSION_ORKS');
+  if (faction.includes('ORK')) {
+    const agg = getParam(c.mem, 'FACTION_AGGRESSION_ORKS');
+    // GODOT DEFECT AI5-ORK-AGGRESSION (switch; AI quality, not a rule): Orks take more risks. Fixed = 2.2 in place of
+    // Godot's 1.2 (a lower charge bar, ganging up from the first charge); a profile / config value still wins.
+    return agg === AI_CONSTS.FACTION_AGGRESSION_ORKS.value && !godotDefect(c.engine, 'AI5-ORK-AGGRESSION') ? ORK_AGGRESSION_FIXED : agg;
+  }
   else if (faction.includes('CUSTODES') || faction.includes('ADEPTUS CUSTODES')) return getParam(c.mem, 'FACTION_AGGRESSION_CUSTODES');
   else if (faction.includes('WORLD EATER')) return getParam(c.mem, 'FACTION_AGGRESSION_WORLD_EATERS');
   else if (faction.includes('KHORNE')) return getParam(c.mem, 'FACTION_AGGRESSION_KHORNE');
