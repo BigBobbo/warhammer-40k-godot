@@ -1,0 +1,7 @@
+{
+  "summary": "Disembarking works in the game again, with the 3\" set-up range shown round the transport",
+  "changes": [
+    "Choosing Disembark for an embarked unit now opens its placement on the board (before, nothing happened and the unit stayed embarked).",
+    "While you place the disembarking models, a light blue outline shows the area within 3\" of the transport."
+  ]
+}
