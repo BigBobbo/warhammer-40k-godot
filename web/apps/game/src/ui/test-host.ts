@@ -33,6 +33,8 @@ import type { App } from './app.ts';
 import { PlayScreen } from './play.ts';
 import { randomToken } from '../core/lobby.ts';
 import type { GameConfig } from './play.ts';
+import { startWatch } from './watch.ts';
+import type { WatchSetup } from './watch.ts';
 
 type Dict = { [key: string]: unknown };
 
@@ -101,11 +103,9 @@ async function bootScenario(app: AppInside, id: string, mode: 'hotseat' | 'host'
   // result (so every seat's client gets them) before the first action. Not rules: the scenario's own set-up, as
   // Godot's scenarios do it with execute_script (detachments + StratagemManager.load_faction_stratagems_for_player,
   // CP, model positions).
-  const setup = testSetupChanges(room, sc.test_setup as TestSetup | undefined);
-  if (setup.length > 0) {
-    applyRoomSystemWrites(room, 'test_setup', setup);
-    app.log(`[test-host] scenario ${sc.id}: TEST SETUP ${setup.length} write(s) (${Object.keys(sc.test_setup as Dict).join(', ')})`);
-  }
+  // Godot's order (ScenarioRunner: the scenario's set-up runs AFTER transition_to_phase) with
+  // test_setup_after_transition: true (or ?setup=after): applied by the caller once the phase is entered.
+  if (!setupAfterTransition(sc)) applyTestSetup(app, room, sc);
   app.log(`[test-host] scenario ${sc.id}: fixture ${sc.fixture} loaded, phase ${String(room.state.meta?.phase)}`);
   return sc;
 }
@@ -115,6 +115,19 @@ interface TestSetup {
   detachments?: { [player: string]: string[] };
   cp?: { [player: string]: number };
   writes?: Array<{ path: string; value: unknown }>;
+}
+
+/** The scenario asks for Godot's order: test_setup after transition_to_phase (scenario field or ?setup=after). */
+function setupAfterTransition(sc: Scenario): boolean {
+  return sc.test_setup_after_transition === true || new URLSearchParams(window.location.search).get('setup') === 'after';
+}
+
+/** The scenario's TEST SETUP as one room system result (every seat's client gets it). */
+function applyTestSetup(app: AppInside, room: RoomLike, sc: Scenario): void {
+  const setup = testSetupChanges(room, sc.test_setup as TestSetup | undefined);
+  if (setup.length === 0) return;
+  applyRoomSystemWrites(room, 'test_setup', setup);
+  app.log(`[test-host] scenario ${sc.id}: TEST SETUP ${setup.length} write(s) (${Object.keys(sc.test_setup as Dict).join(', ')})${setupAfterTransition(sc) ? ' after transition_to_phase' : ''}`);
 }
 
 function testSetupChanges(room: RoomLike, setup: TestSetup | undefined): Array<{ op: string; path: string; value?: unknown }> {
@@ -181,6 +194,29 @@ export function installAppTestHost(app: App, win: Window = window): GameTestApi 
   Object.defineProperty(api, 'lines', { get: () => a.lines, enumerable: false });
   Object.defineProperty(api, 'play', { get: () => a.play, enumerable: false });
   Object.setPrototypeOf(api, app);
+  // AI1's watch API: __game.startWatch(setup) starts an AI-vs-AI game (armies, dispositions, layout,
+  // deployment, mission, seed, a plan per seat, speed, paused) in the app; resolves with the room id once
+  // the board is mounted. The topbar's Pause / Step / Speed drive it (as __game.watch.*).
+  Object.defineProperty(api, 'startWatch', {
+    enumerable: false,
+    value: async (setup: WatchSetup): Promise<{ roomId: string; problems: string[] }> => {
+      a.play?.close();
+      const w = await startWatch(a.deps(), (await a.getTables()) as never, setup);
+      a.play = w.play;
+      return { roomId: w.roomId, problems: w.problems };
+    },
+  });
+  // the watch controls as calls (the topbar buttons' handlers)
+  const watchCtl = (): { watchPauseToggle(): void; watchStep(): void; watchSpeed(ms: number): void } | null =>
+    (a.play as unknown as { cfg?: GameConfig } | null)?.cfg?.mode === 'watch' ? (a.play as never) : null;
+  Object.defineProperty(api, 'watch', {
+    enumerable: false,
+    value: {
+      pauseToggle: (): boolean => (watchCtl()?.watchPauseToggle(), watchCtl() !== null),
+      step: (): boolean => (watchCtl()?.watchStep(), watchCtl() !== null),
+      speed: (ms: number): boolean => (watchCtl()?.watchSpeed(ms), watchCtl() !== null),
+    },
+  });
 
   const id = new URLSearchParams(win.location.search).get('scenario');
   void appStarted()
@@ -188,6 +224,8 @@ export function installAppTestHost(app: App, win: Window = window): GameTestApi 
       if (id === null) return;
       scenario = await bootScenario(a, id, new URLSearchParams(win.location.search).get('mode') === 'host' ? 'host' : 'hotseat');
       if (typeof scenario.transition_to_phase === 'number') host.transitionToPhase!(scenario.transition_to_phase);
+      const r = room();
+      if (setupAfterTransition(scenario) && r !== null) applyTestSetup(a, r, scenario);
       (win as unknown as { __scenario: Scenario }).__scenario = scenario;
     })
     .then(

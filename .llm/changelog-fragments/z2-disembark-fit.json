@@ -1,0 +1,8 @@
+{
+  "summary": "Disembarking: the squad now fits within 3\" of the transport, and single models can be adjusted",
+  "changes": [
+    "Clicking beside a transport to disembark now packs the squad wholly within 3\" of the hull, instead of a fixed block whose back row often ended just out of range.",
+    "After placing, drag any single ghost model to adjust it; it turns red if it ends out of range.",
+    "Escape cancels the disembark placement."
+  ]
+}

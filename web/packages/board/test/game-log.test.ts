@@ -40,4 +40,3 @@ test("NetBoardSession.gameLog: every room result's lines, any seat's, oldest fir
     '  Result: No models destroyed (2/2 saves passed)',
   ]);
 });
-

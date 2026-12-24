@@ -11,7 +11,7 @@
 // Run: cd web && npm run test:e2e:calc:whatif   [--n 40]  (screenshots to $CALC_SHOTS, default web/test-results/screenshots)
 import { mkdtempSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
-import { join, dirname } from 'path';
+import { join, dirname, delimiter } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { startRelay, launchOptions, shotDir, WEB_SHOT_DIR } from '../../../tools/e2e/harness.mjs';
@@ -36,7 +36,17 @@ function check(label, cond, detail = '') {
   else { failures++; console.error(`  FAIL ${label}${detail ? ' — ' + detail : ''}`); }
 }
 
-const server = await startRelay({ dbPath: join(dbDir, 'e2e.db') });
+// The branch opens the game app, whose window.__game exists only in dev or with VITE_W40K_TEST_HOOK=1 (AI4 be38c4e7b):
+// a test build of apps/game is served in front of web/dist (the relay's STATIC_DIRS, first root wins), so the
+// release dist itself stays free of the test hook (check-dist).
+const WEB = join(here, '..', '..', '..');
+const GAME_ROOT = join(WEB, '.build', 'calc-whatif-static');
+process.env.VITE_W40K_TEST_HOOK = '1';
+if (process.env.SKIP_BUILD !== '1') {
+  const { build } = await import('vite');
+  await build({ configFile: join(WEB, 'apps', 'game', 'vite.config.mjs'), logLevel: 'warn', build: { outDir: join(GAME_ROOT, 'game'), emptyOutDir: true } });
+}
+const server = await startRelay({ dbPath: join(dbDir, 'e2e.db'), env: { STATIC_DIRS: [GAME_ROOT, join(WEB, 'dist')].join(delimiter) } });
 const BASE = server.base;
 
 try {

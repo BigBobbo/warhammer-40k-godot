@@ -1,0 +1,10 @@
+{
+  "desktop": {
+    "G2-aircraft-normal-move": 4
+  },
+  "phone": {
+    "G2-aircraft-normal-move": 4,
+    "G5-snap-to-contact-invalid": 2,
+    "HELD-charge": 1
+  }
+}
