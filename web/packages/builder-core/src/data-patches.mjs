@@ -35,8 +35,9 @@
 // orks-codex-11e-data.mjs) are upserted by id, so each detachment's
 // enhancement_ids lists exactly its codex enhancements.
 import { ORKS_CODEX_DETACHMENTS, ORKS_CODEX_ENHANCEMENTS } from '@w40k/data/codex/orks-codex-11e-data';
+import { notIn11eEnhancement, notIn11eWarning, NOT_IN_11E_ENHANCEMENTS } from './not-in-11e.mjs';
 
-export { ORKS_CODEX_DETACHMENTS, ORKS_CODEX_ENHANCEMENTS };
+export { ORKS_CODEX_DETACHMENTS, ORKS_CODEX_ENHANCEMENTS, NOT_IN_11E_ENHANCEMENTS, notIn11eWarning };
 
 /**
  * Codex: Orks (11e): upsert the 15 codex detachments and their 38
@@ -54,6 +55,12 @@ export function applyOrksCodex(rawData) {
   const detachments = rawData.detachments ?? (rawData.detachments = []);
   for (const e of ORKS_CODEX_ENHANCEMENTS) upsert(enhancements, e);
   for (const d of ORKS_CODEX_DETACHMENTS) upsert(detachments, d);
+  // Not 11e content (USER DECISION, not-in-11e.mjs: Razgit's Magik Map): no record of it, and no detachment lists it.
+  const gone = new Set(enhancements.filter(e => notIn11eEnhancement(e.name)).map(e => e.id));
+  if (gone.size) {
+    for (let i = enhancements.length - 1; i >= 0; i--) if (gone.has(enhancements[i].id)) enhancements.splice(i, 1);
+    for (const d of detachments) if (d.enhancement_ids?.some(id => gone.has(id))) d.enhancement_ids = d.enhancement_ids.filter(id => !gone.has(id));
+  }
   return rawData;
 }
 
