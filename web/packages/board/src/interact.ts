@@ -291,11 +291,11 @@ export class BoardUI {
   #ghostGrab: { key: string; ox: number; oy: number } | null = null;
   /**
    * ChargeController's staged charge move (AI2 parity gap 10): drags and Snap to Contact place the charging models
-   * (per_model_paths keys -> end point); "Confirm Charge Moves" sends ONE APPLY_CHARGE_MOVE, "Undo Last Model" steps
-   * back. Each placement must pass the per-model checks (preview chargeModelDrop: distance, overlap, terrain, board);
+   * (per_model_paths keys -> end point); "Confirm Charge Moves" sends ONE APPLY_CHARGE_MOVE, "Undo Last Model" sends
+   * the last placed model back to where it stands (one model per press, _moved_model_order.pop_back(), also after a Snap). Each placement must pass the per-model checks (preview chargeModelDrop: distance, overlap, terrain, board);
    * the whole formation (coherency, every target engaged, 11.04) is judged at Confirm, as in Godot.
    */
-  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; undo: Array<{ [k: string]: { x: number; y: number } }> } | null = null;
+  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; order: string[] } | null = null;
   /** Touch long-press (the touch twin of Shift-drag): a finger held still on a model before dragging moves that model only. */
   #holdTimer: ReturnType<typeof setTimeout> | null = null;
   /** How long a finger must rest on a model before its drag is a single-model drag (ms). */
@@ -2512,9 +2512,17 @@ export class BoardUI {
 
   #setStage(unitId: string, ends: { [k: string]: { x: number; y: number } }): void {
     const cur = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const prev = cur?.ends ?? {};
     const from: { [k: string]: { x: number; y: number } } = {};
     for (const { key, m } of this.#chargeRows(unitId)) from[key] = { x: Number(m.position.x), y: Number(m.position.y) };
-    this.#chargeStage = { unitId, from, ends, undo: [...(cur?.undo ?? []), cur?.ends ?? {}] };
+    // ChargeController._moved_model_order: each model placed (or placed again) goes to the end, one key per model
+    let order = [...(cur?.order ?? [])];
+    for (const k of Object.keys(ends)) {
+      if (prev[k] && prev[k].x === ends[k].x && prev[k].y === ends[k].y) continue;
+      order = order.filter((x) => x !== k);
+      order.push(k);
+    }
+    this.#chargeStage = { unitId, from, ends, order };
   }
 
   /** The staged charge of the selected (or any) unit, for the panel and tests: the APPLY it would send, its verdict. */
@@ -2542,12 +2550,14 @@ export class BoardUI {
     return v.valid;
   }
 
-  /** "Undo Last Model": the staging before the last placement. */
+  /** "Undo Last Model" (_on_undo_last_charge_model): the last placed model goes back where it stands, one per press. */
   undoChargeStage(): void {
     const s = this.#chargeStage;
     if (!s) return;
-    const prev = s.undo.pop() ?? {};
-    this.#chargeStage = Object.keys(prev).length ? { ...s, ends: prev } : null;
+    const key = s.order.pop();
+    const ends = { ...s.ends };
+    if (key !== undefined) delete ends[key];
+    this.#chargeStage = Object.keys(ends).length ? { ...s, ends, order: s.order } : null;
     this.chargeNote = '';
     this.render();
   }
