@@ -10,3 +10,6 @@ from seq 0.
   draft took 3/3 drags and judged them invalid ("Model 3 would overlap with U_DEFFKOPTAS_B/4, … with walls").
 - `gap-cf_g01-button-seq826.json.gz` — R5 Charge, SKIP_CHARGE U_DEFFKOPTAS_B (no board button on that tree; Z2's
   #skip-charge 3743eb96c was not in it).
+- `gap-cf_g01-ai-illegal-move-seq814.json.gz` — another run (runner ec02d1c6a + Z3 44ab9b89d, desktop): R5 Fight, the
+  AI's PILE_IN for U_DEFFKOPTAS_B refused by the engine on that state ("Model 3 would overlap with walls"); the
+  room's own state at #814 (restored room), its open decisions and waitingOn. For AI2's oval pile-in fix.
