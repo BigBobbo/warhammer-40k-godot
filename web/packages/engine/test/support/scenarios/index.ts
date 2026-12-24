@@ -8,6 +8,9 @@ export type { AttackDialogModel, Scenario, ScenarioAi, ScenarioAiFactory, Scenar
 export { convertScenario } from './classify.ts';
 export type { ConvertedScenario, FixtureInfo, ScenarioStatus } from './classify.ts';
 export { runConverted, UI_EMULATION_ACTS } from './run.ts';
+// The GDScript subset's interpreter, for hosts that run a scenario's scripts against their own objects (run-all's MainMenu model).
+export { Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
+export type { HostObject } from './gdscript.ts';
 export type { RunResult } from './run.ts';
 
 /** test/fixtures/scenarios/: converted.json (every Godot scenario, classified), expected.json, REPORT.md. */

@@ -16,9 +16,10 @@
 //
 //   node scripts/run-all.ts [--only <substring>] [--md PATH] [--json PATH]
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { convertScenario, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR, UI_EMULATION_ACTS } from '@w40k/engine/testing/scenarios';
+import { compare, convertScenario, hasExpectation, Interpreter, parseScript, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR, ScriptRuntimeError, UI_EMULATION_ACTS, UnsupportedScript } from '@w40k/engine/testing/scenarios';
 import type { ConvertedScenario, FixtureInfo, Scenario as HarnessScenario } from '@w40k/engine/testing/scenarios';
 import { UnportedRuleError } from '@w40k/engine/phases/setup';
 import { installGameTestApi } from '../src/api.ts';
@@ -63,7 +64,8 @@ import type { ScenarioReport } from '../src/playwright.ts';
 import { aiChargeMove, aiSeats, aiSuggest } from './ai-seats.ts';
 import { fixtureFile, REPO } from './host-server.ts';
 import { textLogger } from '@w40k/engine/engine';
-import { loadSave } from '@w40k/engine/state';
+import { loadSave, serializeGameState } from '@w40k/engine/state';
+import { armyListManagerHost, isStartClick, MainMenuModel, menuGameStateHost, UnsupportedMenuScript } from '../src/menu-start.ts';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 
 const arg = (name: string, def: string): string => {
@@ -164,7 +166,98 @@ async function runOne(f: string): Promise<Row> {
   base.steps = Array.isArray(sc.steps) ? sc.steps.length : 0;
   if (sc.multiplayer) return { ...base, conversion: 'multiplayer', reason: 'multiplayer peers (host + client)', owner: 'net (Y1)' };
   base.armies = sc.fixture ? armiesOf(String(sc.fixture)) : '';
-  if (!sc.fixture) return { ...base, conversion: 'no fixture', reason: 'no fixture (Main default state / builder flow)', owner: 'app shell (Y1)' };
+  if (!sc.fixture) return runFromMenu(base, sc);
+  return runWithFixture(base, sc, f);
+}
+
+const MENU_SAVES = mkdtempSync(join(tmpdir(), 'run-all-menu-'));
+/**
+ * Menu scenarios Godot fails at the same step with the same value (R1 ran them on Godot 4.4.1 at 0d5f65bfd:
+ * run_scenarios.sh, exit 1): stale expectations, not the model's (the menu's default dispositions now come from
+ * the armies: recon_stomps -> reconnaissance, custodes_lions -> disruption).
+ */
+const GODOT_FAILS_TOO: { [id: string]: string } = {
+  main_menu_defaults: 'R1 Godot run: step 2 expected take_and_hold_mirror_1, got disruption_vs_reconnaissance_1',
+  terrain_11e_menu_matchup: 'R1 Godot run: step 3 expected take_and_hold_mirror_1, got disruption_vs_reconnaissance_1',
+};
+const NEUTRAL_ACTS = new Set(['wait_seconds', 'wait_frames', 'wait_for_tweens', 'screenshot']);
+
+/**
+ * A scenario without a fixture starts on Godot's MainMenu scene (ScenarioRunner: no save loaded, no scene change).
+ * Its steps up to Start run against the MainMenu model (src/menu-start.ts) through the harness's GDScript interpreter
+ * (`main` / tree.current_scene = the menu, ArmyListManager); Start (click_node .../StartButton) builds the game
+ * MainMenu._initialize_game_with_config builds (buildNewGame from the menu's config), which is written as a
+ * temporary save and played from there like a fixture (the steps after Start). disable_ai is not applied: in Godot it
+ * acts before the menu, and Start's game_config re-seats the menu's AI players (AIPlayer reconfigures from it).
+ * A step the model does not keep ends the run like a UI cut.
+ */
+/** Who owns a menu scenario's remaining (UI) part: its web counterpart, by subject. */
+function menuOwner(r: Row): string {
+  const id = r.id;
+  if (/^tut_/.test(id)) return 'tutorial (AI2: the web tutorial and its e2e)';
+  if (/^pm(\d|_)/.test(id)) return 'Plan Editor / Simulator (AI3)';
+  if (/builder/.test(id)) return 'Army Builder (builder e2e)';
+  if (r.file.startsWith('visual/')) return 'app visuals (Y1, Playwright screenshots)';
+  return 'MainMenu model (R1) / app shell (Y1)';
+}
+
+async function runFromMenu(base: Row, sc: HarnessScenario): Promise<Row> {
+  const steps = (sc.steps ?? []) as Array<Record<string, unknown>>;
+  const start = steps.findIndex((s) => isStartClick(s));
+  const notStarted = { ...base, conversion: 'menu', owner: menuOwner(base) };
+  let menu: MainMenuModel;
+  try {
+    menu = new MainMenuModel(REPO);
+  } catch (e) {
+    return { ...notStarted, outcome: 'fail', reason: 'MainMenu model set-up error', detail: (e as Error).message };
+  }
+  const tree = { __host: 'SceneTree', getMember: (n: string) => (n === 'current_scene' ? menu : (() => { throw new UnsupportedMenuScript(`tree.${n}`); })()), callMethod: (n: string) => { throw new UnsupportedMenuScript(`tree.${n}()`); } };
+  const interp = new Interpreter({ main: menu, tree, ArmyListManager: armyListManagerHost(menu), GameState: menuGameStateHost(menu) });
+  let played = 0;
+  let asserts = 0;
+  const upto = start >= 0 ? start : steps.length;
+  for (let i = 0; i < upto; i++) {
+    const st = steps[i];
+    if (NEUTRAL_ACTS.has(String(st.act))) { played++; continue; }
+    if (st.act !== 'execute_script' && st.act !== 'wait_for_script') {
+      return { ...notStarted, outcome: asserts > 0 ? 'pass' : 'unsupported', played, cut: `${i} ${String(st.act)}`, reason: asserts > 0 ? '' : `menu step ${String(st.act)} before Start (no MainMenu equivalent)` };
+    }
+    let v: unknown;
+    try {
+      v = interp.run(parseScript(String(st.script ?? ''), st.act === 'wait_for_script' ? true : !!st.multiline));
+    } catch (e) {
+      if (e instanceof UnsupportedMenuScript || e instanceof UnsupportedScript) {
+        return { ...notStarted, outcome: asserts > 0 ? 'pass' : 'unsupported', played, cut: `${i} execute_script (menu: ${(e as Error).message.slice(0, 100)})`, reason: asserts > 0 ? '' : `MainMenu script outside the model before any assert (${(e as Error).message.slice(0, 120)})` };
+      }
+      const msg = e instanceof ScriptRuntimeError ? e.message : String(e);
+      return { ...notStarted, outcome: 'fail', played, reason: 'MainMenu script error', detail: `step ${i}: ${msg}` };
+    }
+    if (hasExpectation(st)) {
+      const r = compare(st, v, `step ${i}`);
+      if (r.status !== 'pass') {
+        const g = GODOT_FAILS_TOO[String(base.id)];
+        return { ...notStarted, outcome: 'fail', played, reason: g ? `fails in Godot too (${g})` : 'MainMenu expectation differs', owner: g ? 'Godot (parity)' : notStarted.owner, detail: r.error ?? '' };
+      }
+      // A game assert reads the armies, the game state or the menu's choices (the config Start builds the game from);
+      // which scene is up (get_script().resource_path, current_scene.name) or a control's look is a UI read.
+      if (/ArmyListManager|GameState|_options\b|_dropdown\b|available_armies_ids|get_item_text/.test(String(st.script ?? ''))) asserts++;
+    } else if (st.act === 'wait_for_script' && !v) return { ...notStarted, outcome: 'fail', played, reason: 'MainMenu wait_for_script never true', detail: `step ${i}` };
+    played++;
+  }
+  if (start < 0) return { ...notStarted, outcome: asserts > 0 ? 'pass' : 'unsupported', played, reason: asserts > 0 ? '' : 'MainMenu only (no Start, no assert)' };
+  // Start: the game MainMenu builds, saved and played from there.
+  const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
+  const g = menu.startState(seed);
+  const save = join(MENU_SAVES, `${String(sc.id ?? 'menu').replace(/[^\w-]/g, '_')}.w40ksave`);
+  writeFileSync(save, serializeGameState(g.state as never, { codec: nodeGzipCodec }));
+  const rest: HarnessScenario = { ...sc, fixture: save, steps: steps.slice(start + 1) } as HarnessScenario;
+  delete (rest as Record<string, unknown>).disable_ai;
+  const r = await runWithFixture({ ...base, armies: `${String(g.state.factions?.['1']?.name ?? '?')} vs ${String(g.state.factions?.['2']?.name ?? '?')}` }, rest, base.file);
+  const shift = (t: string): string => t.replace(/^(\d+)/, (n) => String(Number(n) + start + 1)).replace(/step (\d+)/, (_m, n) => `step ${Number(n) + start + 1}`);
+  return { ...r, conversion: `menu start + ${r.conversion}`, steps: base.steps, played: played + 1 + r.played, cut: r.cut ? shift(r.cut) : '', detail: r.detail ? shift(r.detail) : '' };
+}
+
+async function runWithFixture(base: Row, sc: HarnessScenario, f: string): Promise<Row> {
   const fx = info(String(sc.fixture));
   if (fx === null) return { ...base, conversion: 'fixture missing', reason: 'fixture not in the repo', owner: '-', detail: String(sc.fixture) };
   const conv: ConvertedScenario = convertScenario(sc, f.split('/').pop() as string, fx);

@@ -171,6 +171,8 @@ const REPO = fileURLToPath(new URL('../../../../../../', import.meta.url));
 const FIXTURE_DIRS = [REPO + '40k/tests/saves/', REPO + '40k/saves/'];
 
 export function fixturePath(name: string): string | null {
+  // An absolute path to a save (run-all's MainMenu start writes the game Start built to a temporary file).
+  if (name.startsWith('/') && name.endsWith('.w40ksave')) return existsSync(name) ? name : null;
   const file = name.endsWith('.w40ksave') ? name : name + '.w40ksave';
   for (const d of FIXTURE_DIRS) if (existsSync(d + file)) return d + file;
   return null;
@@ -4185,6 +4187,20 @@ export class ScenarioRun {
           case 'get_scout_reserve_units_for_player': return scoutReserveUnitsForPlayer(run.ctx, run.state, Number(a[0]));
           case 'get_scout_units_for_player': return scoutUnitsForPlayer(run.ctx, run.state, Number(a[0]));
           case 'is_unit_destroyed': return ((run.state.units[String(a[0])]?.models ?? []) as Dict[]).every((m) => m.alive === false);
+          // GameState.get_units_for_player(player, include_destroyed = false): the player's units by id (a destroyed unit,
+          // every model dead or no model, is left out unless include_destroyed), as Godot (R1, the MainMenu-start scenarios).
+          case 'get_units_for_player': {
+            const out: Dict = {};
+            for (const [id, u] of Object.entries(run.state.units as Dict)) {
+              if (Number((u as Dict).owner) !== Number(a[0])) continue;
+              const ms = ((u as Dict).models ?? []) as Dict[];
+              if (!a[1] && (ms.length === 0 || ms.every((m) => m.alive === false))) continue;
+              out[id] = u;
+            }
+            return out;
+          }
+          // GameState.get_eligible_bodyguards_for_character (src/phases/setup/queries.ts eligibleBodyguardsForCharacter).
+          case 'get_eligible_bodyguards_for_character': return setupQueries.eligibleBodyguardsForCharacter(run.ctx, run.state, String(a[0]));
         }
         throw new UnsupportedScript(`GameState.${n}() has no engine equivalent here`);
       },
