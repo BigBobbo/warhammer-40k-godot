@@ -22,6 +22,8 @@ export interface Mounted {
   setSession(s: BoardSession, viewer: number): void;
   /** Redraw after a server message. */
   refresh(): void;
+  /** Extra game-log entries from the host (e.g. the AI turn summary cards, ai-turns-view.ts), merged by seq. */
+  setExtraLog(f: (() => readonly LogEntry[]) | null): void;
 }
 
 export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string): Mounted {
@@ -34,12 +36,18 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
   let ui: BoardUI;
   const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
+  let extraLog: (() => readonly LogEntry[]) | null = null;
   const syncLog = (): void => {
     log.length = 0;
     s.history.forEach((h, i) => {
       const r = h.recorded as Dict;
       log.push({ seq: i + 1, round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0), player: Number(r.player ?? 0), type: String(r.type ?? ''), text: named.get(i + 1) ?? String(r._log_text ?? r.type ?? ''), actorUnitId: String(r.actor_unit_id ?? r.unit_id ?? '') || undefined });
     });
+    // the host's own entries (fractional seq: after the step they follow)
+    if (extraLog !== null) {
+      log.push(...extraLog());
+      log.sort((a, b) => a.seq - b.seq);
+    }
   };
   // The stratagem a step used, named in the log (ui-kit logEntryFromDispatch: the engine's useLogText, the CP spent from
   // the players' CP before it), and its Game Log lines (free abilities, codex rules: game_log events): read when the
@@ -183,6 +191,10 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     },
     refresh() {
       ui.render();
+      refresh();
+    },
+    setExtraLog(f) {
+      extraLog = f;
       refresh();
     },
   };

@@ -15,6 +15,7 @@ import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { AiDecider } from '@w40k/ai/reactive/decider';
 import { createAiContext } from '@w40k/ai/context';
 import { applyConfiguredPlans } from '@w40k/ai/plans/apply';
+import { getPlayerPlan } from '@w40k/ai/plans/consume';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
 import { Replica } from '@w40k/net';
 
@@ -109,6 +110,8 @@ export interface AiSeatStatus {
   lastActions: number;
   steps: number;
   resyncs: number;
+  /** The plan this seat plays to (AIDecisionMaker.get_player_plan(seat).name: assigned or auto-matched), '' for none. */
+  plan?: string;
 }
 
 /** How long a seat waits on another seat before trying itself (deadlock guard; counted in `fallbacks`). */
@@ -211,8 +214,9 @@ export class AiSeat {
   }
 
   #set(patch: Partial<AiSeatStatus>): void {
-    const next = { ...this.#status, ...patch, steps: this.steps, resyncs: this.replica.resyncs };
-    const changed = next.status !== this.#status.status || next.lastActions !== this.#status.lastActions;
+    const plan = String(getPlayerPlan(this.driver.c, this.o.seat).name ?? '');
+    const next = { ...this.#status, ...patch, steps: this.steps, resyncs: this.replica.resyncs, plan };
+    const changed = next.status !== this.#status.status || next.lastActions !== this.#status.lastActions || next.plan !== this.#status.plan;
     this.#status = next;
     if (changed) this.o.onStatus?.({ ...next });
   }

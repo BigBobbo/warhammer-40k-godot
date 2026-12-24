@@ -69,6 +69,20 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 #simulator .sim-seeds { color: var(--muted); margin: 0.3em 0; }
 #simulator #sim-progress { color: var(--gold); }
 #simulator .plan-table-wrap { overflow-x: auto; border: 1px solid #444; border-radius: 6px; margin: 0.5em 0; }
+/* AI Turn Replay (AITurnReplayPanel: 420 x 500, gold border) */
+#ai-turn-replay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 94vw); max-height: min(500px, 80vh); display: flex; flex-direction: column; background: rgba(20, 18, 15, 0.96); border: 2px solid rgba(201, 162, 39, 0.8); border-top-width: 3px; border-radius: 4px; padding: 10px; z-index: 45; font-size: 13px; }
+#ai-turn-replay .atr-title { display: flex; align-items: center; justify-content: space-between; color: var(--gold); font-size: 16px; border-bottom: 2px solid rgba(201, 162, 39, 0.4); padding-bottom: 4px; }
+#ai-turn-replay .atr-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5em; padding: 4px 0; border-bottom: 2px solid rgba(201, 162, 39, 0.4); }
+#ai-turn-replay .atr-nav span { flex: 1; text-align: center; font-size: 14px; color: #e8dcc0; }
+#ai-turn-replay button { min-height: 28px; min-width: 32px; padding: 0.1em 0.5em; }
+#ai-turn-replay .atr-log { overflow-y: auto; padding-top: 4px; white-space: pre-wrap; }
+#ai-turn-replay .atr-empty { color: #808080; text-align: center; padding: 2em 0; }
+#ai-turn-replay .atr-round { color: #e6c780; font-weight: 700; margin-top: 0.4em; }
+#ai-turn-replay .atr-player { font-weight: 700; }
+#ai-turn-replay .atr-phase { color: #d49660; }
+#ai-turn-replay .atr-more { color: #b3b3b3; }
+#ai-turn-replay .atr-p1 { color: #6699d9; } #ai-turn-replay .atr-p2 { color: #d96666; }
+#topbar #btn-ai-turns { min-height: 32px; }
 /* Plan Editor (Main.gd PM-4..6) */
 #plan-editor-banner { display: flex; align-items: center; gap: 0.8em; flex-wrap: wrap; padding: 0.3em 0.7em; background: rgba(41, 26, 10, 0.94); border: 2px solid var(--gold); border-radius: 4px; margin: 0.25em 0.6em; }
 #plan-editor-banner .pe-title { color: #ffd659; font-size: 1.1em; letter-spacing: 0.04em; }

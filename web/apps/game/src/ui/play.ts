@@ -25,6 +25,7 @@ import { loadAiData, localEffectFor } from './data.ts';
 import { browserPlanFiles, userPlansFrom, withUserPlans } from '../plans/storage.ts';
 import { PlanEditorView } from '../plans/editor.ts';
 import { isPlanEditor } from '../plans/editor-model.ts';
+import { AiTurnsView } from './ai-turns-view.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 
@@ -222,6 +223,9 @@ export class PlayScreen {
     }
     // the Plan Editor: the absent opponent's step and the painter, once this delivery is over
     if (this.editor !== null) queueMicrotask(() => this.editor?.update());
+    // the AI's turns (summary cards in the log, the R-key replay panel), from every seat's copy of the results
+    // (the shown seat's copy: its log already holds the result the card follows)
+    if (seat === this.seat) this.aiTurns?.onMessage(m, this.client(seat)?.state as Dict | undefined);
   }
 
   // ── drawing ──────────────────────────────────────────────────────────
@@ -266,6 +270,7 @@ export class PlayScreen {
     this.render();
     document.body.dataset.screen = 'game';
     this.mountEditor();
+    this.mountAiTurns();
   }
 
   /** vs AI: the roll-off step the AI seat owes (the human drives both roll-offs, AIPlayer._ai_suppressed_for_roll_off). */
@@ -444,6 +449,34 @@ export class PlayScreen {
   /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
   awaitingNewCode(): boolean {
     return this.guest?.link.hostGone === true;
+  }
+
+  /** The AI's turns (Godot T7-19 summary cards + T7-56 replay panel; ai-turns-view.ts), in games with an AI seat. */
+  aiTurns: AiTurnsView | null = null;
+
+  private mountAiTurns(): void {
+    const game = this.d.root.querySelector('#game') as HTMLElement | null;
+    const st = (this.local?.room.state ?? this.client()?.state) as Dict | undefined;
+    const gc = ((st?.meta as Dict | undefined)?.game_config ?? {}) as Dict;
+    if (game === null || this.mounted === null || this.aiTurns !== null || ![1, 2].some((p) => gc[`player${p}_type`] === 'AI')) return;
+    const mounted = this.mounted;
+    const view = new AiTurnsView({
+      root: game,
+      state: () => ((this.local?.room.state ?? this.client()?.state) ?? {}) as Dict,
+      planOf: (p) => (this.ai !== null && gc[`player${p}_type`] === 'AI' ? this.ai.status.plan ?? '' : ''),
+      log: (l) => this.d.log(l),
+      refreshLog: () => mounted.refresh(),
+      historyLength: () => this.sessions[this.seat]?.history.length ?? 0,
+    });
+    this.aiTurns = view;
+    mounted.setExtraLog(() => view.cards);
+    // Web: a button for the panel (a phone has no R key), next to the AI's status
+    const btn = document.createElement('button');
+    btn.id = 'btn-ai-turns';
+    btn.title = 'AI Turn Replay (R)';
+    btn.textContent = 'AI turns';
+    btn.addEventListener('click', () => view.toggle());
+    game.querySelector('#topbar')?.insertBefore(btn, game.querySelector('#btn-surrender'));
   }
 
   /** The Plan Editor session (Main.gd PM-4..6; game_config.plan_editor): banner, Save as Plan, INTENTS (plans/editor.ts). */
