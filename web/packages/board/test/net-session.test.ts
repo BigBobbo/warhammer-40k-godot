@@ -82,3 +82,11 @@ test('NetBoardSession: room decisions for this seat only; decide() goes to the c
   assert.deepEqual(decided.map((d) => d.id), ['d1.0']);
   assert.equal(net.pending, true);
 });
+
+test('NetBoardSession.networked: true by default (Godot NetworkManager.is_networked()); false over a room on this device (hot-seat, vs AI)', () => {
+  const { client } = rig();
+  assert.equal(new NetBoardSession(client, engineTables(), 1).networked, true);
+  const local = new NetBoardSession(client, engineTables(), 1, { networked: false });
+  assert.equal(local.networked, false);
+  assert.equal(local.canUndo, false, 'still no undo');
+});

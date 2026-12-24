@@ -38,6 +38,8 @@ export type NetMessage =
 
 export class NetBoardSession implements BoardSession {
   readonly canUndo = false;
+  /** BoardSession.networked: false over a room on this device (hot-seat, vs AI: Godot is not networked there). */
+  readonly networked: boolean;
   readonly client: NetClientLike;
   readonly player: number;
   /** BoardSession.seat: the board offers this seat's actions only. */
@@ -54,8 +56,9 @@ export class NetBoardSession implements BoardSession {
   #ctxFor: Dict | null = null;
   #ref = 0;
 
-  constructor(client: NetClientLike, tables: EngineTables, player: number) {
+  constructor(client: NetClientLike, tables: EngineTables, player: number, opts: { networked?: boolean } = {}) {
     this.client = client;
+    this.networked = opts.networked ?? true;
     this.tables = tables;
     this.player = player;
   }

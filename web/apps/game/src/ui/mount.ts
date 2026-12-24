@@ -11,6 +11,7 @@ import { availableActionsFor } from '@w40k/board/actions';
 import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
+import { loadAiData } from './data.ts';
 
 type Dict = { [key: string]: unknown };
 
@@ -153,7 +154,9 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (req && BOARD_DIALOGS.includes(req.dialog)) req = null;
     hud.prompt(req && req.options.some((o) => s.validate(o.action as Dict).valid) ? req : null);
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d),
+    // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
+    aiData: loadAiData });
   refresh();
   return {
     ui,

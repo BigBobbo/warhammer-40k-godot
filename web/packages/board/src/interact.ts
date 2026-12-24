@@ -2333,7 +2333,7 @@ export class BoardUI {
 
   /** Online games refuse Accept (AIPlayer.can_accept_suggestion: NetworkManager.is_networked()). */
   get #networked(): boolean {
-    return this.session.canUndo === false;
+    return this.session.networked ?? this.session.canUndo === false;
   }
 
   /** Main._toggle_vision_map_panel / _close_vision_map_panel (closing clears the shading). */

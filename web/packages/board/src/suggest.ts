@@ -42,7 +42,13 @@ export function suggestionDriver(ctx: EngineContext, state: Dict, data: AiData, 
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(data));
   const t = ctx.data as Dict;
-  return new AiDriver({ engine: ctx, state: state as never, mem, data, abilityEffects: t.abilityTables?.ABILITY_EFFECTS, loadout: t.loadout, isAi: () => false, installDecider: false, dispatch: (a) => dispatch(a as Dict) as never });
+  return new AiDriver({ engine: ctx, state: state as never, mem, data, abilityEffects: t.abilityTables?.ABILITY_EFFECTS, loadout: t.loadout, isAi: () => false, installDecider: false,
+    // a session over a room (NetBoardSession) only knows the action was sent: no events yet (they come with the
+    // room's result); the driver's event listeners read an array
+    dispatch: (a) => {
+      const r = dispatch(a as Dict) as unknown as Dict;
+      return (Array.isArray(r.events) ? r : { ...r, events: [] }) as never;
+    } });
 }
 
 /** AIPlayer.request_suggestion(focus_unit_id) over the driver. */
