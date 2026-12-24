@@ -8,6 +8,9 @@ extends SceneTree
 #                placed unit, a duplicate entry, an entry for the other seat's unit, a removed unit)
 #   phase_log  : a phase_log naming the seat's units in reverse order (+ a reserves entry, another
 #                action type, a duplicate) and the editor's info (name, author, arrival_round 3)
+#   config     : meta.game_config (army files, mission, deployment, an unknown terrain layout id that
+#                must be dropped), terrain_layout / deployment_type cleared, one unit embarked in
+#                another, one model without a position (partial unit: skipped)
 # The record holds the INPUT the recorder read (a trimmed copy of the state: units, meta, board
 # objectives / terrain, factions, phase_log; Vector2 -> {x, y}), the terrain pieces passed (the
 # state's board.terrain_features: id + position), the info, and Godot's plan. The TS test feeds the
@@ -74,11 +77,13 @@ func _run() -> int:
 			return 5
 		var loaded: Dictionary = root.get_node("GameState").state.duplicate(true)
 		for player in [1, 2]:
-			for variant in ["base", "painted", "phase_log"]:
+			for variant in ["base", "painted", "phase_log", "config"]:
 				var st: Dictionary = loaded.duplicate(true)
 				var info := {"player": player}
 				if variant == "painted":
 					_paint(st, player)
+				elif variant == "config":
+					_config(st, player)
 				elif variant == "phase_log":
 					_phase_log(st, player)
 					info = {"player": player, "name": "  Recorded plan %d  " % player, "author": "parity", "description": "golden", "arrival_round": 3}
@@ -156,6 +161,25 @@ func _phase_log(st: Dictionary, player: int) -> void:
 	if other.size() > 0:
 		log.insert(0, {"type": "DEPLOY_UNIT", "unit_id": other[0], "player": 3 - player})
 	st["phase_log"] = log
+
+func _config(st: Dictionary, player: int) -> void:
+	var zone := str(st.get("meta", {}).get("deployment_type", ""))
+	st.meta["game_config"] = {
+		"player1_army": "army_one_p1",
+		"player2_army": "army_two_p2",
+		"mission": "take_and_hold",
+		"deployment": zone,
+		"terrain": "no_such_layout_42",
+	}
+	st.meta["deployment_type"] = ""
+	if st.has("board"):
+		st.board["terrain_layout"] = ""
+	var own := _own(st, player)
+	if own.size() >= 3:
+		st.units[own[1]]["embarked_in"] = own[0]
+		var models: Array = st.units[own[2]].get("models", [])
+		if models.size() > 0:
+			models[models.size() - 1]["position"] = null
 
 func _terrain(st: Dictionary) -> Array:
 	var out: Array = []
