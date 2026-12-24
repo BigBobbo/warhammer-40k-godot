@@ -51,4 +51,5 @@ reproduced twice (seq 371, then 375). The room waits on P1 (AI seat) for counter
 - `z2board-ai-page-stall-g70-seq375.json.gz` — the AI page: replica seq 375 (in sync, 0 resyncs, nothing in flight),
   client.decisions = [counter_offensive for P1], driver.available() = [CONTINUE_TO_WOUNDS], deferred [], the ring (40),
   driver memory, the replica's state.
-- `z2board-stall-g70-seq375.json.gz` — the room's state (rebuilt) and its last results.
+- (The room's own stall dump was not written in this run; the room's decisions and last results are in the run log
+  lines quoted to AI4.)
