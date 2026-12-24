@@ -13,7 +13,8 @@
 
 import { clampf, dist, gdFormat, isValidInt, maxf, str, toInt, vec, type V } from '@w40k/engine/compat';
 import type { AiContext } from '../context.ts';
-import { get, isEmpty, type Dict } from '../gd.ts';
+import { gdFloat, get, isEmpty, truthy, type Dict } from '../gd.ts';
+import { getModelPosition } from '../eval/damage.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { BOARD_HEIGHT_PX, BOARD_WIDTH_PX, PIXELS_PER_INCH, positionCollidesWithDeployed, type Obstacle } from '../util.ts';
 import { EDITION } from '../eval/melee.ts';
@@ -154,4 +155,33 @@ export function angleDifference(a: number, b: number): number {
   let diff = ((a - b + Math.PI) % (2.0 * Math.PI)) - Math.PI;
   if (diff < -Math.PI) diff += 2.0 * Math.PI;
   return diff;
+}
+
+/**
+ * The engine's own overlap test for a piling-in / consolidating model (fight/validate.ts validateNoOverlaps): the oriented base
+ * shapes against every other alive model on the board (the moving unit's at `ownPos`, where this solve put them so
+ * far) and the walls. Godot's solver only rejects a candidate whose average-radius circle hits another's (an oval
+ * Deffkopta 42x75 mm is a 46 px circle there, its long axis 59 px), and never looks at walls, so its PILE_IN / CONSOLIDATE
+ * can be refused (AI2-OVAL-CONSOLIDATE). Used on top of Godot's check, so the fixed solver only rejects more candidates.
+ */
+export function exactFightMoveCollides(c: FightAiContext, snapshot: Dict, unitId: string, model: Dict, p: V, ownPos: ReadonlyMap<string, V>): boolean {
+  const skips = (u: Dict): boolean => Boolean(c.engine.settings?.disableVehicleCollision) && ((get(get(u, 'meta', {}), 'keywords', []) ?? []) as unknown[]).includes('VEHICLE');
+  const units = get(snapshot, 'units', {}) as Dict;
+  const mover = (get(units, unitId, {}) ?? {}) as Dict;
+  const rot = gdFloat(get(model, 'rotation', 0.0));
+  const mid = get(model, 'id', '') as string;
+  if (!skips(mover)) {
+    for (const [uid, u] of Object.entries(units) as [string, Dict][]) {
+      if (uid !== unitId && skips(u)) continue;
+      for (const om of (get(u, 'models', []) ?? []) as Dict[]) {
+        if (!truthy(get(om, 'alive', true))) continue;
+        const oid = get(om, 'id', '') as string;
+        if (uid === unitId && oid === mid) continue;
+        const op = uid === unitId ? (ownPos.get(oid) ?? getModelPosition(om)) : getModelPosition(om);
+        if (op === null) continue;
+        if (c.measurement.shapesOverlap(p, model, rot, op, om, gdFloat(get(om, 'rotation', 0.0)))) return true;
+      }
+    }
+  }
+  return c.measurement.modelOverlapsAnyWall(model, p, rot, (get(get(mover, 'meta', {}), 'keywords', []) ?? []) as unknown[]);
 }

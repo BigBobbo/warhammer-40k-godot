@@ -1068,13 +1068,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: none. Fixed: AI-vs-AI play changes (wave 3 second baselines). Fixed-mode test: `ai/test/charge-move-fixed-ai2-c1.test.ts`.
 - **Owner**: AI2. **Risk**: M. **Wave**: 3.
 
-#### AI2-OVAL-CONSOLIDATE: the AI's consolidate collision check treats oval bases as circles and ignores walls
+#### AI2-OVAL-CONSOLIDATE: the AI's pile-in + consolidate collision check treats oval bases as circles and ignores walls
 - **Rule**: 12.08 CONSOLIDATE moves follow the normal movement restrictions: no model may move through or end on another model, or through terrain it cannot cross. FightPhase refuses the move ("would overlap with <unit>/<i>", "would overlap with walls").
 - **Class**: AI decision quality: the AI's CONSOLIDATE is refused. Found by Z2 in Y1's human-game dump (cf_g01 seq 846, U_DEFFKOPTAS_B 42x75 mm ovals: m4/m5 end 98 px apart along their 118 px long axis, and in a wall).
 - **Godot**: the same. `_pile_in_position_collides` -> `_position_collides_with_deployed` (AIDecisionMaker.gd:21271, 24779) compares `_model_movement_radius_px` circles ((length + width) / 4 for ovals and rectangles, :24741) and checks no walls. The TS port is line for line (`ai/src/move/fight-move-common.ts pileInPositionCollides`, `util.ts`), and reproduces the recorded refused move exactly.
-- **Fix (web)**: `ai/src/move/consolidate.ts` (engagement and objective solvers). With `!godotDefect(c.engine,'AI2-OVAL-CONSOLIDATE')`, a candidate must also pass the engine's exact test, as `fight/validate.ts validateNoOverlaps` runs it: oriented base shapes (`measurement.shapesOverlap`) against every other alive model, with the moving unit's models where this solve has put them, plus `modelOverlapsAnyWall`. Godot's circle check stays, so the fixed solver only rejects more candidates (none left: the model holds).
-- **Not covered**: pile-in (`pile-in.ts`) uses the same circle check and may hit the same refusal with ovals; not measured.
-- **Re-baseline**: faithful: none (goldens and oracles unchanged). Fixed-mode test: `ai/test/consolidate-fixed-ai2-oval.test.ts` (the dump: faithful = the recorded refused move; fixed = accepted).
+- **Fix (web)**: `ai/src/move/pile-in.ts` and `ai/src/move/consolidate.ts` (engagement and objective solvers), through `fight-move-common.ts exactFightMoveCollides`. With `!godotDefect(c.engine,'AI2-OVAL-CONSOLIDATE')`, a candidate must also pass the engine's exact test, as `fight/validate.ts validateNoOverlaps` runs it: oriented base shapes (`measurement.shapesOverlap`) against every other alive model, with the moving unit's models where this solve has put them, plus `modelOverlapsAnyWall`. Godot's circle check stays, so the fixed solver only rejects more candidates (none left: the model holds).
+- **Pile-in**: the same check, the same defect (Y1: the Deffkoptas' PILE_IN refused for a wall overlap, seq 814); covered by the same id.
+- **Re-baseline**: faithful: none (goldens and oracles unchanged). Fixed-mode test: `ai/test/fight-move-fixed-ai2-oval.test.ts` (the two dumps, consolidate seq 846 and pile-in seq 814: faithful = the refused move; fixed = accepted).
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied

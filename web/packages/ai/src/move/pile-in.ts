@@ -7,6 +7,7 @@
 
 import { add, clampf, dist, gdFormat, godotSort, maxf, mulS, normalized, isZero, sub, str, vec, type V } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { getModelPosition } from '../eval/damage.ts';
@@ -24,6 +25,7 @@ import {
   placedEntry,
   ringSearch,
   type Movements,
+  exactFightMoveCollides,
 } from './fight-move-common.ts';
 
 /** _compute_pile_in_action: the PILE_IN action (attached characters merged, 19.03). */
@@ -197,6 +199,9 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
   // Models closest to enemies first (priority placement).
   stableSort(modelEntries, (a, b) => a.closest_enemy_dist_px < b.closest_enemy_dist_px);
+  // GODOT DEFECT AI2-OVAL-CONSOLIDATE: the fixed solver also runs the engine's exact overlap test (oriented bases, walls).
+  const exact = !godotDefect(c.engine, 'AI2-OVAL-CONSOLIDATE');
+  const ownPos = new Map<string, V>(modelEntries.map((e) => [e.id, e.pos]));
 
   for (const entry of modelEntries) {
     const mid = entry.id;
@@ -240,7 +245,8 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
     let candidatePos = clampToBoard(add(startPos, mulS(direction, actualMoveDistPx)));
 
-    const collides = (p: V) => pileInPositionCollides(p, baseMm, friendlyObstacles, enemyObstacles, placedPositions, baseType, baseDimensions);
+    const collides = (p: V) => pileInPositionCollides(p, baseMm, friendlyObstacles, enemyObstacles, placedPositions, baseType, baseDimensions)
+      || (exact && exactFightMoveCollides(c, snapshot, unitId, model, p, ownPos));
     if (collides(candidatePos)) {
       const alt = ringSearch(candidatePos, startPos, myRadius, pileInRangePx, closestEnemyPos, collides);
       if (alt === null) {
@@ -269,6 +275,7 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
     movements[str(modelIndex)] = candidatePos;
     placedPositions.push(placedEntry(candidatePos, model));
+    ownPos.set(mid, candidatePos);
   }
 
   return movements;
