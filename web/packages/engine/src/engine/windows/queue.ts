@@ -184,6 +184,14 @@ export function processWindowQueue(w: WindowCtx): boolean {
         if (res.success) {
           const followupDiffs = w.run.syncDiffs.slice(mark);
           w.run.syncDiffs = [...w.run.syncDiffs.slice(0, mark), ...(res.diffs as Change[]), ...followupDiffs];
+          // BasePhase: the AI decided inside the phase (no AI-submitted action), so AIPlayer is told
+          // (record_window_stratagem_use: its action log counts USE_WINDOW_STRATAGEM).
+          const dctx = decision.context;
+          w.tx.emit({
+            type: 'ai_window_stratagem_used', player, windowId, stratagemId: gdStr(decision.stratagem_id ?? ''),
+            stratagemName: gdStr(res.stratagem_name ?? decision.stratagem_id ?? ''), targetUnitId: gdStr(decision.target_unit_id ?? ''),
+            secondaryId: isDict(dctx) ? gdStr(dctx.secondary_id ?? '') : '', cpCost: Math.trunc(Number(res.cp_cost ?? 0)), phaseType: w.phase.phaseType,
+          });
           closed(w, player, windowId, true);
           windowEventClosed(w, windowId, ctx, true);
           queueKatahReopen(w, player, windowId, ctx, true);

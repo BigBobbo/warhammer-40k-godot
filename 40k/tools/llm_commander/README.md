@@ -1,3 +1,7 @@
+> **Phase 7:** `commander.py` plays on the Node runner by default (`--runner node`,
+> `web/tools/ai-lab/plan-game.ts`; no Godot, no MCP bridge, a game in seconds). `--runner godot`
+> keeps the live-Godot flow described below. See `web/tools/ai-lab/README.md`.
+
 # LLM Commander harness
 
 Runs seeded AI-vs-AI games under `PlanSimulator` while an external LLM

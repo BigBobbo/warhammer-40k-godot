@@ -1,0 +1,282 @@
+From e2bc176eb069cbcf5359b7d44f43de5d3ee0ba5c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 12:23:52 +0000
+Subject: [PATCH] scenario harness: MovementController.move_cap_inches /
+ move_cap_label reads (_on_unit_move_begun's cap)
+
+The controller's cap as _on_unit_move_begun leaves it (MovementController.gd:2047-2104):
+the phase's active_moves[unit].move_cap_inches when > 0 (stored before the signal), and
+_update_movement_display's "Move: %.1f\"" (an ADVANCE with a roll: _update_movement_display_
+with_advance's "(Base %d\" + Advance %d\")"). Not modelled (the read stays unsupported,
+never guessed): PRIORITY 2 (flags.move_cap_inches, written after the signal), PRIORITY 3 (the
+controller's own get_unit_movement, which differs from the phase's), a selection's cap before
+the move begins, a paid pivot. Reads: main.movement_controller.move_cap_inches and
+move_cap_label.text.begins_with("...") (controller_read move_cap / move_cap_label_begins).
+ork11e_enh_follow_me_ladz (8.0), ork11e_fungus_fuel_injection (14.0), ork11e_enh_blitzboss
+("Move: 12.0") now play their cap checks and stop at the next cut (Ctrl+A / drag_board, Z2).
+Pins unchanged (phases 6,7,9: 432 pass; y6: 265 pass; sim 33/33); scenarios-engine 718/0;
+run-all: no fail.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SXyjJiBWqY7i2mFmB
+---
+ .../test/fixtures/scenarios/REPORT-y6.md      |  2 +-
+ .../engine/test/fixtures/scenarios/REPORT.md  |  2 +-
+ .../test/fixtures/scenarios/converted.json    | 55 +++++++++++++++----
+ .../engine/test/support/scenarios/classify.ts |  4 ++
+ .../engine/test/support/scenarios/harness.ts  | 48 +++++++++++++++-
+ 5 files changed, 95 insertions(+), 16 deletions(-)
+
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+index 912b63750..1d4f0126a 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+@@ -23,7 +23,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | yes |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
+ | 6 COMMAND | 57 | 74 | 24 | 725 | 2000 / 4313 | no |
+-| 7 MOVEMENT | 56 | 163 | 7 | 1107 | 2487 / 7854 | no |
++| 7 MOVEMENT | 56 | 163 | 7 | 1107 | 2491 / 7854 | no |
+ | 8 SHOOTING | 34 | 89 | 6 | 845 | 2507 / 5731 | yes |
+ | 9 CHARGE | 31 | 61 | 0 | 525 | 1638 / 3858 | no |
+ | 10 FIGHT | 38 | 55 | 7 | 547 | 1831 / 3736 | yes |
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index 6f17e6ca7..956d7283b 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -23,7 +23,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | no |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | no |
+ | 6 COMMAND | 57 | 74 | 24 | 725 | 2000 / 4313 | yes |
+-| 7 MOVEMENT | 56 | 163 | 7 | 1107 | 2487 / 7854 | yes |
++| 7 MOVEMENT | 56 | 163 | 7 | 1107 | 2491 / 7854 | yes |
+ | 8 SHOOTING | 34 | 89 | 6 | 845 | 2507 / 5731 | no |
+ | 9 CHARGE | 31 | 61 | 0 | 525 | 1638 / 3858 | yes |
+ | 10 FIGHT | 38 | 55 | 7 | 547 | 1831 / 3736 | no |
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index 98a642f66..35c735c9c 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -56741,7 +56741,7 @@
+   },
+   "phase": 7,
+   "status": "prefix",
+-  "keptSteps": 13,
++  "keptSteps": 14,
+   "asserts": 5,
+   "dropped": [
+    {
+@@ -56825,12 +56825,19 @@
+     "equals": 12,
+     "comment": "M10\" + 2\" Blitzboss",
+     "_i": 13
++   },
++   {
++    "act": "controller_read",
++    "_i": 14,
++    "read": "move_cap_label_begins",
++    "prefix": "Move: 12.0",
++    "equals": true
+    }
+   ],
+   "cut": {
+-   "index": 14,
+-   "act": "execute_script",
+-   "why": "UI script (reaches main), mutates"
++   "index": 16,
++   "act": "drag_board",
++   "why": "drag_board"
+   }
+  },
+  {
+@@ -58358,7 +58365,7 @@
+   },
+   "phase": 7,
+   "status": "prefix",
+-  "keptSteps": 15,
++  "keptSteps": 17,
+   "asserts": 7,
+   "dropped": [],
+   "steps": [
+@@ -58453,12 +58460,25 @@
+     "equals": 8,
+     "comment": "M6\" + 2\" Follow Me Ladz",
+     "_i": 14
++   },
++   {
++    "act": "controller_read",
++    "_i": 15,
++    "read": "move_cap",
++    "equals": 8
++   },
++   {
++    "act": "controller_read",
++    "_i": 16,
++    "read": "move_cap_label_begins",
++    "prefix": "Move: 8.0",
++    "equals": true
+    }
+   ],
+   "cut": {
+-   "index": 15,
+-   "act": "execute_script",
+-   "why": "UI script (reaches main), mutates"
++   "index": 18,
++   "act": "simulate_key",
++   "why": "simulate_key"
+   }
+  },
+  {
+@@ -59847,7 +59867,7 @@
+   },
+   "phase": 7,
+   "status": "prefix",
+-  "keptSteps": 22,
++  "keptSteps": 23,
+   "asserts": 13,
+   "dropped": [
+    {
+@@ -59864,6 +59884,11 @@
+     "index": 15,
+     "act": "expect_node_property",
+     "why": "expect_node_property"
++   },
++   {
++    "index": 27,
++    "act": "execute_script",
++    "why": "UI script (reaches ScenarioRunner)"
+    }
+   ],
+   "steps": [
+@@ -59998,12 +60023,18 @@
+     "_i": 25,
+     "read": "move_active",
+     "equals": "U_WARBIKERS_A"
++   },
++   {
++    "act": "controller_read",
++    "_i": 26,
++    "read": "move_cap",
++    "equals": 14
+    }
+   ],
+   "cut": {
+-   "index": 26,
+-   "act": "execute_script",
+-   "why": "UI script (reaches main), mutates"
++   "index": 29,
++   "act": "simulate_key",
++   "why": "simulate_key"
+   }
+  },
+  {
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 0b0a000d2..6454f3670 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -275,6 +275,10 @@ export function knownScript(src: string): { what: string; map: string; args?: {
+   // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
+   if (src === 'main.movement_controller.active_unit_id' || src === 'str(main.movement_controller.active_unit_id)') return { what: 'MovementController.active_unit_id', map: 'controller_read', args: { read: 'move_active' } };
+   if (src === 'str(main.movement_controller.active_unit_id) != ""') return { what: 'MovementController.active_unit_id != ""', map: 'controller_read', args: { read: 'move_active_set' } };
++  // MovementController.move_cap_inches / move_cap_label.text, as _on_unit_move_begun sets them (harness.ts moveTrack).
++  if (src === 'main.movement_controller.move_cap_inches') return { what: 'MovementController.move_cap_inches', map: 'controller_read', args: { read: 'move_cap' } };
++  const capLabel = /^main\.movement_controller\.move_cap_label\.text\.begins_with\("([^"\\]*)"\)$/.exec(src);
++  if (capLabel) return { what: 'MovementController.move_cap_label.text.begins_with', map: 'controller_read', args: { read: 'move_cap_label_begins', prefix: capLabel[1] } };
+   if (src === 'PhaseManager.get_current_phase_instance().active_shooter_id != "" and PhaseManager.get_current_phase_instance().active_shooter_id == main.shooting_controller.active_shooter_id') return { what: 'ShootingController.active_shooter_id agrees with the phase', map: 'controller_read', args: { read: 'shooter_agrees' } };
+   // CommandRerollDialog Keep Roll found by name (the dialog must be open: [0] of nothing errors).
+   if (src === 'get_tree().root.find_children("KeepRollButton", "", true, false)[0].emit_signal("pressed")') return { what: 'CommandRerollDialog Keep Roll', map: 'keep_roll' };
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index d43a4ba96..8a7be02d4 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -38,6 +38,7 @@ import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSel
+ import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
+ import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
+ import { existsSync, readFileSync } from 'node:fs';
++import { gdFormat } from '../../../src/compat/format.ts';
+ import { fileURLToPath } from 'node:url';
+ import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
+ import type { Action, EngineContext, State } from '../../../src/core/index.ts';
+@@ -834,13 +835,44 @@ export class ScenarioRun {
+   }
+ 
+   /** MovementController.active_unit_id, for the turn it belongs to (Main recreates the controller per phase). */
+-  private moveCtl: { key: string; activeUnit: string; mode: string; locked: boolean; deferredLock: { unit: string; mode: string } | null } = { key: '', activeUnit: '', mode: '', locked: false, deferredLock: null };
++  // cap / capLabel: MovementController.move_cap_inches / move_cap_label.text as _on_unit_move_begun leaves them (null:
++  // not set by a modelled path; a read then is unsupported, never guessed).
++  private moveCtl: { key: string; activeUnit: string; mode: string; locked: boolean; deferredLock: { unit: string; mode: string } | null; cap: number | null; capLabel: string | null } = { key: '', activeUnit: '', mode: '', locked: false, deferredLock: null, cap: null, capLabel: null };
+   private moveCtlActive(): string {
+     const key = `${String(this.state.meta.battle_round)}:${String(this.state.meta.active_player)}:${String(this.state.meta.phase)}`;
+-    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '', mode: '', locked: false, deferredLock: null };
++    if (this.moveCtl.key !== key) this.moveCtl = { key, activeUnit: '', mode: '', locked: false, deferredLock: null, cap: null, capLabel: null };
+     return this.moveCtl.activeUnit;
+   }
+ 
++  /**
++   * MovementController._on_unit_move_begun's move cap (MovementController.gd:2047-2104): the phase's
++   * active_moves[unit].move_cap_inches when > 0 (PRIORITY 1; the phase stores it before it emits unit_move_begun).
++   * PRIORITY 2 (flags.move_cap_inches, which the BEGIN_* writes AFTER the signal, so Godot reads the previous
++   * value) and PRIORITY 3 (the controller's own get_unit_movement, which differs from the phase's) are not
++   * modelled: cap null. Read here after the action (moveTrack); the scenario's own Godot expectations check it. _update_movement_display: "Move: %.1f\"" (a pivot already paid: label null, not modelled).
++   * An ADVANCE with advance_roll > 0 then runs _update_movement_display_with_advance: cap = stats.move (else 6)
++   * + roll, "Move: %.1f\" (Base %d\" + Advance %d\")".
++   */
++  private moveCapOnBegun(uid: string, mode: string): void {
++    const md = ((((this.state.phase_state ?? {}) as Dict).movement?.active_moves ?? {}) as Dict)[uid] as Dict | undefined;
++    const unit = ((this.state.units ?? {}) as Dict)[uid] as Dict | undefined;
++    let cap: number | null = null;
++    const fromMoves = md === undefined ? -1.0 : Number(md.move_cap_inches ?? -1.0);
++    if (fromMoves > 0) cap = fromMoves;
++    let label: string | null = cap === null || (md !== undefined && md.pivot_cost_applied === true) ? null : gdFormat('Move: %.1f"', [cap]);
++    if (mode === 'ADVANCE' && md !== undefined) {
++      const roll = Math.trunc(Number(md.advance_roll ?? 0));
++      if (roll > 0 && unit !== undefined) {
++        const stats = (((unit.meta ?? {}) as Dict).stats ?? {}) as Dict;
++        const base = Object.prototype.hasOwnProperty.call(stats, 'move') ? Number(stats.move) : 6.0;
++        cap = base + roll;
++        label = gdFormat('Move: %.1f" (Base %d" + Advance %d")', [cap, base, roll]);
++      }
++    }
++    this.moveCtl.cap = cap;
++    this.moveCtl.capLabel = label;
++  }
++
+   /**
+    * MovementController._on_unit_move_begun (the phase's unit_move_begun): active_unit_id / active_mode follow the move,
+    * and a mode lock deferred behind a stratagem window (_on_confirm_mode_pressed) is sent now.
+@@ -854,6 +886,7 @@ export class ScenarioRun {
+       this.moveCtlActive();
+       this.moveCtl.activeUnit = uid;
+       this.moveCtl.mode = String(d.mode ?? '');
++      this.moveCapOnBegun(uid, String(d.mode ?? ''));
+       const lock = this.moveCtl.deferredLock;
+       if (lock !== null && lock.unit === uid) {
+         this.moveCtl.deferredLock = null;
+@@ -969,6 +1002,9 @@ export class ScenarioRun {
+       if (Number(unit.status) === 7) not('a reserve unit (reinforcement placement)');
+       this.moveCtl.activeUnit = uid;
+       this.moveCtl.locked = false;
++      // _on_unit_selected sets the cap from an existing move or get_unit_movement (not modelled): unknown until begun.
++      this.moveCtl.cap = null;
++      this.moveCtl.capLabel = null;
+       if (unit.embarked_in !== null && unit.embarked_in !== undefined && unit.embarked_in !== '') not('an embarked unit (disembark flow)');
+       const existing = moves[uid] as Dict | undefined;
+       if (existing && existing.completed !== true) {
+@@ -2147,6 +2183,14 @@ export class ScenarioRun {
+           }
+           if (Number(this.state.meta.phase) !== Phase.MOVEMENT) throw new UnsupportedScript('main.movement_controller outside the Movement phase');
+           const id = this.moveCtlActive();
++          if (s.read === 'move_cap' || s.read === 'move_cap_label_begins') {
++            if (s.read === 'move_cap') {
++              if (this.moveCtl.cap === null) throw new UnsupportedScript('MovementController.move_cap_inches: not set by a modelled path (only _on_unit_move_begun is)');
++              return this.mappedOutcome(s, { status: 'pass' }, this.moveCtl.cap);
++            }
++            if (this.moveCtl.capLabel === null) throw new UnsupportedScript('MovementController.move_cap_label: not set by a modelled path (only _on_unit_move_begun is)');
++            return this.mappedOutcome(s, { status: 'pass' }, this.moveCtl.capLabel.startsWith(String(s.prefix ?? '')));
++          }
+           return this.mappedOutcome(s, { status: 'pass' }, s.read === 'move_active_set' ? id !== '' : id);
+         }
+         case 'click_unit_board':
+-- 
+2.43.0
+

@@ -564,6 +564,7 @@ function ineligible(code: string, reason: string): Ineligibility {
 }
 
 /** RulesEngine.explain_target_ineligibility (see D-TGT-1). */
+// GODOT DEFECT D-TGT-1 (copied; fix plan .llm/defect-fix-plan.md): explain does not mirror get_eligible_targets.
 export function explainTargetIneligibility(actorUnitId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): Ineligibility {
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
