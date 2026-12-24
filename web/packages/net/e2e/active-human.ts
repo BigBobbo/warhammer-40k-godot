@@ -401,8 +401,19 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
   };
   let viaApi = false;
   let apiRefusal = '';
+  // a click on Confirm Deploy the board refuses (out of coherency ...: Z2 b7138ac61 shows a red toast) leaves the unit
+  // placing with its draft — then the confirm did not happen (Z2, g70 seq 101: the arrival never landed and the draft
+  // stayed up into the Charge phase)
+  const landed = async (): Promise<boolean> => {
+    await page.waitForTimeout(300);
+    return page.evaluate((u: string) => (window as unknown as HumanWin).__human.ui.placing !== u, unitId).catch(() => true);
+  };
   const confirm = async (): Promise<boolean> => {
-    if ((await clickInTab(page, '#deploy-confirm', 'controls')) || (await clickInTab(page, `${card} button:text-is("Confirm move")`, 'prompt'))) return true;
+    if ((await clickInTab(page, '#deploy-confirm', 'controls')) || (await clickInTab(page, `${card} button:text-is("Confirm move")`, 'prompt'))) {
+      if (await landed()) return true;
+      apiRefusal = `Confirm clicked but the board kept the draft: ${await page.evaluate(() => (document.querySelector('.toast, .uk-toast, [data-ui="toast"], #board-error, .error')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)).catch(() => '')}`;
+      return false;
+    }
     // every model is down but the panel has no Confirm Deploy at all (Z2 board: the #rapid-ingress panel shows "click to
     // set up" while the per-model arrival draft is active — the #reinforce panel has the controls; the game app's prompt
     // card has its own Confirm move): confirm through the method behind the missing button, reported as a board gap
