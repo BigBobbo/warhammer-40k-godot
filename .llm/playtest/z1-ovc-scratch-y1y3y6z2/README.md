@@ -51,3 +51,14 @@ board gaps: they need Z2's confirmation that the arrival draft completes.
 Note on `REAL_DEPLOY=1`: on claude/w40k-z1-orks's own board (cp18), the real-click deployment had Boyz Confirms refused
 and found no spot for the Battlewagon. On this merge's board it placed every unit. So real-click deployment is opt-in
 there, and the default run keeps the one-call BoardUI.placeAt (13/13 hot-seat).
+
+## Owners' findings (2026-12-24, after the report)
+
+| # | finding | by |
+|---|---|---|
+| R1 | Fixed in Y1's runner, 6da5c223a, adapted from the scratch patch. | Y1 |
+| A1/A2 | Runner side: Z3 44ab9b89d adds a deployDraft branch to placeNear, so an arrival is set down whole at the nearest legal spot. A Lootas Rapid Ingress set-up with no legal whole-unit spot remains (Y1 / Z2). | Y1, Z3 |
+| B1 / Z1 | Not board gaps: the press opened the unit's unit_selected_to_move window (CALISTUS), and only the window's answers are offered until it is answered, as in Godot. After a decline the panel offers BEGIN_ADVANCE, REMAIN_STATIONARY and #end-unit-move (zero move). The runner has to answer the window first. | Y3 |
+| B2 | Godot-faithful: no unit has an enemy within 12", so Godot lists no charger and no Skip Charge. The player ends the phase. Runner: take END_CHARGE. | Y5 |
+| F1 / B4 | Runner bugs on the phone: a panel-button click scrolls the page, so screenAt went off-screen; picks also persisted. Patch: Y6 b0f94fb61 (.llm/patches/y6-active-human-phone-scroll-on-y1-6da5c223a.patch). After it, phone runs: 0 fight gaps, 0 assisted, game end. | Y6 |
+| B3 | Engine offers BATTLE_SHOCK_TEST U_BIG_MEK_B on Y2's tip; the dialog not rendering for the human seat is a UI question (ui-kit BattleShockSequenceDialog / the runner's page), possibly behind the seat-local drawn-missions review. Open with Y5 / Y1. | Y2 |
