@@ -167,6 +167,8 @@ export interface BoardMoveSpec {
 }
 
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
+/** MovementController's per-unit move buttons (#unitMoveHtml), not repeated among the unit's actions. */
+const UNIT_MOVE_BUTTONS = new Set(['UNDO_LAST_MODEL_MOVE', 'RESET_UNIT_MOVE']);
 const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE', 'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE']);
 /** The fight's escape moves (SweepingAdvanceDialog / Acrobatic Escape): drafted by a drag, sent on Confirm (#escapeHtml). */
 const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_advance' | 'acrobatic_escape'; title: string } } = {
@@ -1444,6 +1446,15 @@ export class BoardUI {
 
   /** Dispatch one action as a user step; records dice and the result. */
   run(action: Dict): boolean {
+    // Main._on_phase_action_pressed (MOVEMENT): End Movement auto-confirms every moved-but-unconfirmed unit first
+    if (String(action.type) === 'END_MOVEMENT' && this.session.phase === F.Phase.MOVEMENT) {
+      const pending = F.pendingUnconfirmedMoves(this.state);
+      if (pending.length > 0) {
+        if (!this.#step(() => this.#autoConfirm(pending))) return false;
+        // a confirm that opened a window (Fire Overwatch ...): answer it, then End Movement again (END_MOVEMENT is refused meanwhile)
+        if (F.pendingWindow(this.state)) return true;
+      }
+    }
     // ScoringController's removal button: once the removals restore coherency, the turn the player asked for is finished (#runAutoActions)
     if (String(action.type) === 'REMOVE_MODEL_FOR_COHERENCY') this.#coherencyEndTurn = true;
     // A networked room's open decision for this seat (A Tempting Target / Marked for Death, re-rolls, ...)
@@ -1956,6 +1967,11 @@ export class BoardUI {
       this.error = 'Undo the placed models before switching units';
       this.render();
       return;
+    }
+    // MovementController.select_unit: switching to a different unit auto-confirms the previous unit's staged move
+    if (unitId !== this.selected && this.selected && this.session.phase === F.Phase.MOVEMENT) {
+      const prev = F.actingUnit(this.state, this.selected);
+      if (prev !== F.actingUnit(this.state, unitId) && F.pendingUnconfirmedMove(this.state, prev)) this.#step(() => this.#autoConfirm([prev]));
     }
     if (unitId && unitId !== this.selected) this.routeStepUnit(unitId);
     const changed = unitId !== this.selected;
@@ -2559,7 +2575,9 @@ export class BoardUI {
     if (kind === 'charge') return F.chargeMoveActions(st, unitId, dx, dy, only).filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE');
     if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
-    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only).map((a) => this.#withSkies(a));
+    // MovementController: a drop STAGES the models (BEGIN_* when the unit is not moving yet + STAGE_MODEL_MOVE); the move
+    // ends with "End This Unit's Move" (CONFIRM_UNIT_MOVE, #endUnitMoveHtml), or is auto-confirmed on a unit switch / End Movement
+    return F.unitMoveActions(st, unitId, dx, dy, F.activeMove(st, unitId) ? null : 'BEGIN_NORMAL_MOVE', only, false).map((a) => this.#withSkies(a));
   }
 
   // ------------------------------------------------------------------ Marked for Death (MarkedForDeathDialog)
@@ -4633,6 +4651,51 @@ export class BoardUI {
     return this.session.trial([a]);
   }
 
+  /** The last render showed #unit-move (its Undo / Reset buttons leave the generic unit-action list). */
+  #unitMoveShown = false;
+
+  /**
+   * MovementController's move buttons for `unitId`'s unfinished move (LV2-C1: disabled while no unit is being moved):
+   * "Undo Model" (UNDO_LAST_MODEL_MOVE), "Reset Unit" (RESET_UNIT_MOVE) and "End This Unit's Move" (CONFIRM_UNIT_MOVE —
+   * "not 'Confirm Move', so it is not confused with 'Confirm Movement Mode'"), each enabled when the engine accepts it;
+   * a refused End shows the engine's reason (coherency, engagement range ...).
+   */
+  #unitMoveHtml(unitId: string): string {
+    this.#unitMoveShown = false;
+    const mv = F.activeMove(this.state, unitId);
+    if (!mv || mv.completed === true) return '';
+    const staged = Array.isArray(mv.staged_moves) ? mv.staged_moves.length : 0;
+    const btn = (type: string, id: string, label: string, primary: boolean, extra: Dict = {}): string => {
+      const a = { type, actor_unit_id: unitId, payload: {}, ...extra };
+      const v = this.session.validate(a);
+      const idx = this.#buttons.push(a) - 1;
+      const why = v.valid ? '' : String(v.reason ?? '');
+      return `<button data-ui="act" data-idx="${idx}" id="${id}" data-action-type="${type}" data-unit="${esc(unitId)}"${primary ? ' class="primary"' : ''}${v.valid ? '' : ` disabled title="${esc(why)}"`}>${label}</button>`;
+    };
+    const end = this.session.validate({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId, payload: {} });
+    this.#unitMoveShown = true;
+    return `<div id="unit-move" data-unit="${esc(unitId)}" data-staged="${staged}" data-mode="${esc(String(mv.mode ?? ''))}"><b>${esc(this.#name(unitId))}</b> <span class="hint">${staged ? `${staged} model${staged === 1 ? '' : 's'} staged — drag again to adjust, then End This Unit's Move` : 'Drag the models, then End This Unit\'s Move'}</span> ${btn('UNDO_LAST_MODEL_MOVE', 'undo-model', 'Undo Model', false)} ${btn('RESET_UNIT_MOVE', 'reset-unit', 'Reset Unit', false)} ${btn('CONFIRM_UNIT_MOVE', 'end-unit-move', "End This Unit's Move", true)}${end.valid || staged === 0 ? '' : `<div class="illegal" id="end-unit-move-why">${esc(String(end.reason ?? ''))}</div>`}</div>`;
+  }
+
+  /**
+   * MovementController._auto_confirm_pending_move: a unit moved but not ended with "End This Unit's Move" is confirmed
+   * when the player switches to another unit or ends the phase (_auto_confirm_all_pending_moves). Returns false if a
+   * confirm was refused (the error is shown, as Godot's would be).
+   */
+  #autoConfirm(unitIds: string[]): boolean {
+    for (const uid of unitIds) {
+      if (!F.pendingUnconfirmedMove(this.state, uid)) continue;
+      console.info(`[board] MovementController: auto-confirming the pending move of ${uid} (no explicit End This Unit's Move)`);
+      const r = this.session.dispatch({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, payload: {} });
+      if (!r.success) {
+        this.error = `CONFIRM_UNIT_MOVE: ${r.error ?? 'refused'}`;
+        return false;
+      }
+      this.#record({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid }, (r.result ?? {}) as Dict);
+    }
+    return true;
+  }
+
   #button(a: Dict, label?: string): string {
     const idx = this.#buttons.push(a) - 1;
     return `<button data-ui="act" data-idx="${idx}" data-action-type="${esc(String(a.type))}" data-unit="${esc(actionUnit(a))}">${esc(label ?? describeAction(a))}</button>`;
@@ -4785,6 +4848,9 @@ export class BoardUI {
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
       if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'} (validated live by the engine).</div>`);
+      // MovementController's per-unit move buttons (Undo Model / Reset Unit / End This Unit's Move): the drop only stages
+      const um = kind === 'move' ? this.#unitMoveHtml(F.actingUnit(st, this.selected)) : '';
+      if (um) out.push(um);
       // SHOOTING: a unit that cannot be selected to shoot (no ranged weapon / no target: no SELECT_SHOOTER) but that the
       // engine offers an action instead (PERFORM_SECONDARY_ACTION, START_ACTION, BURN_OBJECTIVE) gets the shooter's
       // "Instead of shooting" buttons too. Godot shows them for the active shooter only, so a unit it cannot select never
@@ -4893,7 +4959,8 @@ export class BoardUI {
         out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? (this.deployDraft ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : start}</div>`);
       }
       // the unit's own actions
-      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
+      const moveBtns = this.#unitMoveShown ? UNIT_MOVE_BUTTONS : new Set<string>();
+      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !moveBtns.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
@@ -4946,7 +5013,7 @@ export class BoardUI {
     // dice / results
     if (this.last) {
       const v = this.last.verdict;
-      out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
+      out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : F.pendingUnconfirmedMove(st, F.actingUnit(st, this.last.unitId)) ? 'Staged' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
     }
     const gameLog = this.session.gameLog !== undefined ? this.session.gameLog.slice(-GAME_LOG_LINES).reverse() : this.gameLog;
     if (gameLog.length) {

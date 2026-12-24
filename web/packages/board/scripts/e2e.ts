@@ -140,6 +140,14 @@ try {
  * range, green back in); Escape cancels the placement through onMoveCancel (DisembarkController.gd:444); the host's
  * Confirm disembarks the unit.
  */
+/** MovementController: a drop STAGES the move; "End This Unit's Move" (#end-unit-move, CONFIRM_UNIT_MOVE) ends it. */
+async function endUnitMove(page: Page): Promise<boolean> {
+  const b = page.locator('#end-unit-move');
+  if ((await b.count()) === 0 || (await b.isDisabled())) return false;
+  await b.click();
+  return true;
+}
+
 async function disembark(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
@@ -821,6 +829,15 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await page.screenshot({ path: join(out, `board-live-legal-drag${SFX}.png`), fullPage: true });
     });
     check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', 'drop dispatched the move');
+    // MovementController: the drop STAGES the models (drawn at the drop); "End This Unit's Move" ends the unit's move
+    const um = page.locator(`#unit-move[data-unit="${LEGAL}"]`);
+    check((await um.count()) === 1 && Number(await um.getAttribute('data-staged')) > 0, `staged move: the unit's move panel lists the staged models (${await um.getAttribute('data-staged')})`);
+    check((await page.locator('#undo-model').count()) === 1 && (await page.locator('#reset-unit').count()) === 1, 'Undo Model / Reset Unit shown');
+    check(!(await page.locator('#end-unit-move').isDisabled()) && /End This Unit's Move/.test(String(await page.locator('#end-unit-move').textContent())), "End This Unit's Move enabled");
+    check((await page.locator(`#board svg g.move-trails[data-unit="${LEGAL}"]`).count()) === 0, 'no trails yet: nothing is confirmed');
+    await page.screenshot({ path: join(out, `board-live-staged-move${SFX}.png`), fullPage: true });
+    await page.locator('#end-unit-move').click();
+    check((await page.locator(`#unit-move[data-unit="${LEGAL}"]`).count()) === 0, "End This Unit's Move: the move panel closes");
     const trails = page.locator(`#board svg g.move-trails[data-unit="${LEGAL}"]`);
     check((await trails.count()) === 1 && Number(await trails.getAttribute('data-count')) > 0, `confirmed move: trails from the original positions (${await trails.getAttribute('data-count')} models)`);
     const h1 = await page.locator('#board').getAttribute('data-hash');
@@ -943,7 +960,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // undo = rebuild from history
   await page.locator('#undo').click();
-  check((await page.locator('#board').getAttribute('data-hash')) === entryHash, 'Undo rebuilds back to the entry hash');
+  await page.locator('#undo').click();
+  check((await page.locator('#board').getAttribute('data-hash')) === entryHash, "Undo (twice: End This Unit's Move, then the staged drop) rebuilds back to the entry hash");
 
   // ================= Phase 5.3 flows (live engine, human seats) =================
   const live = async (q: string): Promise<void> => {
@@ -1441,6 +1459,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(`#window button[data-ui="use-window"][data-stratagem="cus11e_katah_calistus"][data-target="${U}"]`).first().click();
     const y0 = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models[0].position.y, U);
     await drag(U, 0, -80);
+    check(await endUnitMove(page), "Z4-1: End This Unit's Move after the staged drag");
     const s2 = await page.evaluate((u: string) => { const { session } = (window as any).__board; const h = session.history; return { last: h[h.length - 1].action.type, y: session.state.units[u].models[0].position.y, moved: !!session.state.units[u].flags?.moved, err: (window as any).__board.ui.error ?? '' }; }, U);
     check(s2.last === 'CONFIRM_UNIT_MOVE' && Math.abs(s2.y - (y0 - 80)) < 0.5 && s2.err === '', `Z4-1: after CALISTUS the drag moves ${U} 2" (${y0} -> ${s2.y}, last ${s2.last})`);
     await page.screenshot({ path: join(out, `board-z4-1-moved${SFX}.png`), fullPage: true });
@@ -2490,11 +2509,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(begun.type === 'BEGIN_NORMAL_MOVE' && begun.payload?.shw_mobile_gamble === true && (await info.getAttribute('data-shw-mobile')) === 'true' && ((await info.textContent()) ?? '').includes('MOBILE'),
       `BEGIN_NORMAL_MOVE carries shw_mobile_gamble; the move readout says MOBILE`);
     await page.screenshot({ path: join(out, `board-p5-shw-mobile${SFX}.png`), fullPage: true });
-    // the drop sends STAGE_MODEL_MOVE ... CONFIRM_UNIT_MOVE: a 1" drag in the first legal direction
+    // the drop stages STAGE_MODEL_MOVE (a 1" drag in the first legal direction); End This Unit's Move sends CONFIRM_UNIT_MOVE
     const lastType = (): Promise<string> => page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
     for (const [dx, dy] of [[0, 40], [0, -40], [40, 0], [-40, 0]]) {
       if ((await lastType()) === 'CONFIRM_UNIT_MOVE') break;
       await drag(SU, dx, dy);
+      if ((await lastType()) === 'STAGE_MODEL_MOVE') await endUnitMove(page);
     }
     const end = await page.evaluate((u: string) => {
       const s = (window as any).__board.session;
@@ -2503,7 +2523,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, SU);
     const gamble = page.locator('#dice tr[data-context="shw_mobile_gamble"] .die');
     const d6 = (await gamble.count()) === 1 ? Number(await gamble.textContent()) : NaN;
-    check(end.type === 'CONFIRM_UNIT_MOVE' && d6 >= 1 && d6 <= 6 && end.shocked === (d6 === 1), `move end (the drop's CONFIRM_UNIT_MOVE): the MOBILE gamble D6 in the dice panel (${d6}) — battle-shocked: ${end.shocked}`);
+    check(end.type === 'CONFIRM_UNIT_MOVE' && d6 >= 1 && d6 <= 6 && end.shocked === (d6 === 1), `move end (End This Unit's Move: CONFIRM_UNIT_MOVE): the MOBILE gamble D6 in the dice panel (${d6}) — battle-shocked: ${end.shocked}`);
     await page.screenshot({ path: join(out, `board-p5-shw-mobile-roll${SFX}.png`), fullPage: true });
   }
   // Phase 5: Turbo Boostas (Speedwaaagh!) — ork11e_orks_active, Warbikers Alpha. Speedwaaagh! is a removed 10e detachment
@@ -2543,8 +2563,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(Number(await page.locator('#move-info').getAttribute('data-left')) === Number(await page.locator('#move-info').getAttribute('data-cap')), 'nothing spent yet: left = cap');
     check(Number(await page.locator('#board svg g.er-overlay').getAttribute('data-count')) > 0, 'move under way: engagement-range rings around the enemy models');
     await page.screenshot({ path: join(out, `board-p5-move-info${SFX}.png`), fullPage: true });
-    check(await has(`#actions button[data-action-type="RESET_UNIT_MOVE"][data-unit="${MU}"]`), 'RESET_UNIT_MOVE offered once the move began');
-    await press('RESET_UNIT_MOVE', MU);
+    check(await has(`#unit-move[data-unit="${MU}"] #reset-unit[data-action-type="RESET_UNIT_MOVE"]`) && await has(`#unit-move #end-unit-move`) && await has(`#unit-move #undo-model`), "RESET_UNIT_MOVE offered once the move began (the unit's move buttons: Undo Model / Reset Unit / End This Unit's Move)");
+    await page.locator('#reset-unit').click();
     check((await page.locator('#move-info').getAttribute('data-mode')) === '', 'reset: the move is gone (not moved)');
     check((await page.locator('#board svg g.er-overlay').count()) === 0, 'reset: no rings');
     await press('REMAIN_STATIONARY', MU);
@@ -2560,7 +2580,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const gs = page.locator('#group-select');
     check((await gs.count()) === 1 && Number(await gs.getAttribute('data-count')) === 0 && (await gs.locator('button[data-ui="box-select"]').count()) === 1, 'group select: the Models row with Box select, nothing selected');
     type M = { id: string; x: number; y: number };
-    const models = (): Promise<M[]> => page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false).map((m: any) => ({ id: String(m.id), x: m.position.x, y: m.position.y })), GU);
+    // where each model is drawn: its staged spot (STAGE_MODEL_MOVE, before End This Unit's Move), else its position
+    const models = (): Promise<M[]> => page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      const sm: any[] = st.phase_state?.movement?.active_moves?.[u]?.staged_moves ?? [];
+      return st.units[u].models.filter((m: any) => m.alive !== false).map((m: any) => { const d = sm.find((x: any) => String(x.model_id) === String(m.id))?.dest; return { id: String(m.id), x: d ? d.x : m.position.x, y: d ? d.y : m.position.y }; });
+    }, GU);
     const at = (x: number, y: number): Promise<{ x: number; y: number }> =>
       page.evaluate(([bx, by]: [number, number]) => {
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
@@ -2806,8 +2831,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'dragging the Gretchin: green ghost');
     await page.screenshot({ path: join(out, `board-p5-ork-scarper${SFX}.png`), fullPage: true });
     await page.mouse.up();
+    check(await endUnitMove(page), "SCARPER!: End This Unit's Move after the staged drop (MovementController: \"Drag the models, then End This Unit's Move\")");
     const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, rm: s.state.phase_state.movement._ork11e_reactive_move ?? {}, ps: s.state.units.U_GRETCHIN_C.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })) }; });
-    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0 && after.ps.every((p: any, i: number) => Math.abs(p.x - g0[i].x - mv.x) < 1.5 && Math.abs(p.y - g0[i].y - mv.y) < 1.5), `drop: CONFIRM_UNIT_MOVE ends SCARPER!; the Gretchin moved ${(Math.hypot(mv.x, mv.y) / 40).toFixed(1)}" (${after.last})`);
+    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0 && after.ps.every((p: any, i: number) => Math.abs(p.x - g0[i].x - mv.x) < 1.5 && Math.abs(p.y - g0[i].y - mv.y) < 1.5), `End This Unit's Move (CONFIRM_UNIT_MOVE) ends SCARPER!; the Gretchin moved ${(Math.hypot(mv.x, mv.y) / 40).toFixed(1)}" (${after.last})`);
     check((await page.locator('#reactive-move').count()) === 0, 'the banner closes; the phase returns to P1');
   }
 
@@ -2939,7 +2965,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const offered = await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => `${a.type}:${a.actor_unit_id ?? ''}`));
     check(offered.length > 0 && offered.every((x: string) => x.endsWith(':U_CUSTODIAN_WARDENS_A')), `the reactive move holds the phase: only the Wardens' actions (${offered.join(', ')})`);
     await page.screenshot({ path: join(out, `board-p5-reactive-movement-offered${SFX}.png`), fullPage: true });
-    // the Wardens' drag (2" down), as any move: STAGE_MODEL_MOVE ... CONFIRM_UNIT_MOVE on the drop
+    // the Wardens' drag (2" down), as any move: STAGE_MODEL_MOVE on the drop, CONFIRM_UNIT_MOVE on End This Unit's Move
     const w0 = await page.evaluate(() => (window as any).__board.session.state.units.U_CUSTODIAN_WARDENS_A.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })));
     const a = await screenOf('U_CUSTODIAN_WARDENS_A');
     const b = await screenOf('U_CUSTODIAN_WARDENS_A', 0, 80);
@@ -2950,8 +2976,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true' && (await page.locator('#board svg g.move-preview').count()) === 1, 'dragging the Wardens: green ghost + move readouts');
     await page.screenshot({ path: join(out, `board-p5-reactive-movement-drag${SFX}.png`), fullPage: true });
     await page.mouse.up();
+    check(await endUnitMove(page), "reactive move: End This Unit's Move after the staged drop");
     const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, rm: s.state.phase_state.movement._ork11e_reactive_move ?? {}, ps: s.state.units.U_CUSTODIAN_WARDENS_A.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })), active: s.state.meta.active_player }; });
-    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0, `drop: CONFIRM_UNIT_MOVE ends the reactive move (${after.last})`);
+    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0, `End This Unit's Move (CONFIRM_UNIT_MOVE) ends the reactive move (${after.last})`);
     check(after.ps.every((p: any, i: number) => Math.abs(p.y - w0[i].y - 80) < 1.5 && Math.abs(p.x - w0[i].x) < 1.5), 'the Wardens moved 2" (formation kept)');
     check((await page.locator('#reactive-move').count()) === 0 && after.active === 1, 'the phase is back with the Ork player (banner gone)');
     const back = await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => a.type));
@@ -3503,6 +3530,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       check((await page.locator('#board svg g.ghost .ghost-model').count()) === 6, 'ghost shows bodyguard + character (6 models)');
       await page.screenshot({ path: join(out, `board-53-attached-drag${SFX}.png`), fullPage: true });
     });
+    check(await endUnitMove(page), "attached: End This Unit's Move");
     const ch1 = await page.evaluate((c: string) => (window as any).__board.session.state.units[c].models[0].position, CH);
     check(Math.abs(ch1.x - (ch0.x + atd[0])) < 0.1 && Math.abs(ch1.y - (ch0.y + atd[1])) < 0.1, 'the character moved with its bodyguard');
   }

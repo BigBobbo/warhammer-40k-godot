@@ -25,6 +25,7 @@ import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
+import { stagedPositions } from './view.ts';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyChanges } from '@w40k/engine/core';
@@ -71,12 +72,30 @@ export function activeMove(state: Dict, unitId: string): Dict | null {
 }
 
 /**
+ * MovementController._has_pending_unconfirmed_move: `unitId` has an active, unfinished move with a staged (drag flow) or
+ * committed model move that "End This Unit's Move" (CONFIRM_UNIT_MOVE) has not finished yet. A Fall Back / Remain
+ * Stationary that moved no model is not pending.
+ */
+export function pendingUnconfirmedMove(state: Dict, unitId: string): boolean {
+  const m = activeMove(state, unitId);
+  if (!m || m.completed === true) return false;
+  return (Array.isArray(m.staged_moves) && m.staged_moves.length > 0) || (Array.isArray(m.model_moves) && m.model_moves.length > 0);
+}
+
+/** The units with a pending unconfirmed move (MovementController._auto_confirm_all_pending_moves walks active_moves). */
+export function pendingUnconfirmedMoves(state: Dict): string[] {
+  return Object.keys((state.phase_state?.movement?.active_moves ?? {}) as Dict).filter((id) => pendingUnconfirmedMove(state, id));
+}
+
+/**
  * A whole-unit drag: `begin` (none when a move is already in progress), a
  * STAGE_MODEL_MOVE per alive model of the unit and of its attached characters
  * (model_source_unit_id), leading model first (no model is staged onto a
- * team-mate that has not moved yet), then CONFIRM_UNIT_MOVE.
+ * team-mate that has not moved yet), then — with `confirm` — CONFIRM_UNIT_MOVE.
+ * The board's drop stages only (`confirm` false: Godot MovementController stages on the drop and the unit's move
+ * ends with "End This Unit's Move"); the default keeps the whole move for callers that play a move in one step.
  */
-export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter): Dict[] {
+export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter, confirm = true): Dict[] {
   if (!state.units?.[unitId]) return [];
   const beginType: BeginMove | null = begin === true ? 'BEGIN_NORMAL_MOVE' : begin === false ? null : begin;
   const rows: Array<{ src: string; m: Dict }> = [];
@@ -85,12 +104,16 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
   rows.sort((a, b) => proj(b.m) - proj(a.m));
   const out: Dict[] = [];
   if (beginType) out.push({ type: beginType, actor_unit_id: unitId });
+  // a unit already staged moves on from where its models were dropped (MovementPhase stagedPos)
+  const staged = stagedPositions(state);
   for (const { src, m } of rows) {
-    const payload: Dict = { model_id: String(m.id), dest: [Number(m.position.x) + dx, Number(m.position.y) + dy], rotation: Number(m.rotation ?? 0) };
+    const at = staged.get(`${src}:${String(m.id)}`);
+    const from = at ?? { x: Number(m.position.x), y: Number(m.position.y) };
+    const payload: Dict = { model_id: String(m.id), dest: [from.x + dx, from.y + dy], rotation: at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0) };
     if (src !== unitId) payload.model_source_unit_id = src;
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
   }
-  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
+  if (confirm) out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
   return out;
 }
 

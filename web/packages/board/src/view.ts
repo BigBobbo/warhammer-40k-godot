@@ -104,6 +104,28 @@ export interface ModelView {
   typeRing: string;
   /** parity #9: RulesEngine.get_special_weapon_model_ids holds it (ViewOptions.specialWeaponModels) */
   specialWeapon: boolean;
+  /** MOVEMENT: drawn at its staged destination (STAGE_MODEL_MOVE, not yet ended with "End This Unit's Move") */
+  staged?: boolean;
+}
+
+/**
+ * MovementController shows a staged model where it was dropped: the unfinished active moves' staged_moves
+ * (MovementPhase.active_moves[actor].staged_moves {model_id, model_source_unit_id, dest, rotation}), keyed
+ * `${sourceUnitId}:${modelId}`. The engine writes the positions on CONFIRM_UNIT_MOVE.
+ */
+export function stagedPositions(state: Dict): Map<string, { x: number; y: number; rotation: number | null }> {
+  const out = new Map<string, { x: number; y: number; rotation: number | null }>();
+  const moves = isDict(state.phase_state) && isDict(state.phase_state.movement) && isDict(state.phase_state.movement.active_moves) ? state.phase_state.movement.active_moves : {};
+  for (const [actor, md] of Object.entries(moves as Dict)) {
+    if (!isDict(md) || md.completed === true || !Array.isArray(md.staged_moves)) continue;
+    for (const sm of md.staged_moves) {
+      if (!isDict(sm)) continue;
+      const d = pt(sm.dest);
+      if (!d) continue;
+      out.set(`${String(sm.model_source_unit_id ?? actor)}:${String(sm.model_id ?? '')}`, { x: d.x, y: d.y, rotation: sm.rotation === undefined || sm.rotation === null ? null : num(sm.rotation) });
+    }
+  }
+  return out;
 }
 
 export interface UnitView {
@@ -296,6 +318,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
   const units: UnitView[] = [];
   const offBoard: BoardView['offBoard'] = [];
   const all = isDict(state.units) ? state.units : {};
+  const staged = stagedPositions(state);
   for (const id of Object.keys(all)) {
     const u = all[id];
     if (!isDict(u)) continue;
@@ -313,7 +336,8 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
       if (!isDict(m)) continue;
       const alive = m.alive !== false;
       if (!alive && !opts.includeDead) continue;
-      const p = pt(m.position);
+      const st = staged.get(`${id}:${String(m.id ?? '')}`);
+      const p = st ?? pt(m.position);
       if (!p) continue;
       models.push({
         unitId: id,
@@ -321,7 +345,8 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
         owner,
         x: p.x,
         y: p.y,
-        rotationDeg: (num(m.rotation) * 180) / Math.PI,
+        rotationDeg: ((st && st.rotation !== null ? st.rotation : num(m.rotation)) * 180) / Math.PI,
+        ...(st ? { staged: true } : {}),
         base: baseView(m),
         alive,
         wounded: alive && num(m.current_wounds, num(m.wounds, 1)) < num(m.wounds, 1),
