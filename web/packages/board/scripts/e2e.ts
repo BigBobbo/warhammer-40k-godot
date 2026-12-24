@@ -94,7 +94,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -117,6 +117,11 @@ try {
   if (!ONLY || ONLY === 'planner') {
     if (which !== 'phone') { process.stdout.write('--- planner desktop\n'); await planner(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- planner phone (390x844)\n'); await planner(phone, '-phone', true); }
+  }
+  // --only=longpress: a phone's long-press single-model drag (AI2 tutorial gap 14) alone; a touch screen only
+  if ((!ONLY || ONLY === 'longpress') && which !== 'desktop') {
+    process.stdout.write('--- long-press phone (390x844)\n');
+    await longPress(phone, '-phone');
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -326,6 +331,69 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
     check(Number(await page.evaluate(() => (window as any).__board.ui.viewZoom)) > 1.2, 'planner: \'=\' zooms the board camera over the planner');
   }
   await page.screenshot({ path: join(out, `board-p5-planner${SFX}.png`), fullPage: true });
+  await ctx.close();
+}
+
+/**
+ * AI2 tutorial gap 14: on a phone a pile-in could only move the whole unit (one model needed Shift-drag). Now a finger
+ * held still on a model for BoardUI.HOLD_MS before it moves drags that model alone (the touch twin of Shift-drag);
+ * moving at once still drags the whole unit. Real touch events (CDP Input.dispatchTouchEvent) on the host-requested
+ * pile-in draft (the ui-kit 'board' prompt, as the game app shows it), cf_g01 live at the fight.
+ */
+async function longPress(device: object, SFX: string): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Playwright's CDPSession (not in the local Page shape)
+  const cdp: any = await (ctx as any).newCDPSession(page);
+  const touch = (type: string, pts: Array<{ x: number; y: number }>): Promise<unknown> => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : pts.map((q) => ({ x: q.x, y: q.y, id: 1, radiusX: 4, radiusY: 4, force: 1 })) });
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  await page.goto(`${url}?live=fight`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const begin = (): Promise<{ u: string; models: Array<{ k: string; x: number; y: number }> }> =>
+    page.evaluate(() => {
+      const { ui, session } = (window as any).__board;
+      ui.beginMove(null);
+      const p = ui.available().actions.find((a: any) => a.type === 'PILE_IN');
+      const u = String(p.unit_id);
+      const action = (d: any) => ({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: d });
+      ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action });
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      return { u, models: session.state.units[u].models.map((m: any, i: number) => ({ k: String(i), x: m.position?.x ?? 0, y: m.position?.y ?? 0, alive: m.alive !== false })).filter((m: any) => m.alive) };
+    });
+  const screen = (x: number, y: number): Promise<{ x: number; y: number }> =>
+    page.evaluate((q: { x: number; y: number }) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
+  const fingerDrag = async (from: { x: number; y: number }, by: { x: number; y: number }, holdMs: number): Promise<string> => {
+    const a = await screen(from.x, from.y);
+    const b = await screen(from.x + by.x, from.y + by.y);
+    await touch('touchStart', [a]);
+    await sleep(holdMs);
+    const held = await page.evaluate(() => (document.querySelector('#board') as HTMLElement).dataset.held ?? '');
+    for (let i = 1; i <= 6; i++) {
+      await touch('touchMove', [{ x: a.x + ((b.x - a.x) * i) / 6, y: a.y + ((b.y - a.y) * i) / 6 }]);
+      await sleep(20);
+    }
+    await touch('touchEnd', []);
+    await sleep(100);
+    return held;
+  };
+  const moved = (d: { [k: string]: { x: number; y: number } } | null, ms: Array<{ k: string; x: number; y: number }>): string[] =>
+    ms.filter((m) => d && d[m.k] && Math.hypot(d[m.k].x - m.x, d[m.k].y - m.y) > 2).map((m) => m.k);
+  const b0 = await begin();
+  check(b0.models.length >= 2, `long-press: the pile-in unit ${b0.u} has ${b0.models.length} models`);
+  // a long-press on the second model, then a short drag: only it is drafted
+  const m1 = b0.models[1];
+  const held = await fingerDrag(m1, { x: 30, y: 0 }, 700);
+  const d1 = await page.evaluate(() => (window as any).__board.ui.draft());
+  const mv1 = moved(d1, b0.models);
+  check(held !== '' && JSON.stringify(mv1) === JSON.stringify([m1.k]), `long-press: holding model ${m1.k} then dragging moves it alone (held ${held}; moved ${JSON.stringify(mv1)})`);
+  await page.screenshot({ path: join(out, `board-55-longpress-one${SFX}.png`), fullPage: true });
+  // no hold: the whole unit moves
+  const b1 = await begin();
+  const quick = await fingerDrag(b1.models[0], { x: 30, y: 0 }, 0);
+  const d2 = await page.evaluate(() => (window as any).__board.ui.draft());
+  const mv2 = moved(d2, b1.models);
+  check(quick === '' && mv2.length === b1.models.length, `long-press: a drag without the hold moves the whole unit (${mv2.length}/${b1.models.length} drafted)`);
   await ctx.close();
 }
 

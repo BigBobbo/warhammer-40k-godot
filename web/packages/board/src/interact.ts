@@ -285,6 +285,10 @@ export class BoardUI {
   #rdrag: { x0: number; y0: number; onUnit: boolean; dx: number; dy: number; moved: boolean; info: Dict | null } | null = null;
   /** A placed move's (disembark / reinforcement) ghost model picked up after the click placement: its draft key and grab offset. */
   #ghostGrab: { key: string; ox: number; oy: number } | null = null;
+  /** Touch long-press (the touch twin of Shift-drag): a finger held still on a model before dragging moves that model only. */
+  #holdTimer: ReturnType<typeof setTimeout> | null = null;
+  /** How long a finger must rest on a model before its drag is a single-model drag (ms). */
+  static readonly HOLD_MS = 450;
   #drag: Drag | null = null;
   #down: { unitId: string; x: number; y: number; toggle?: { unit: string; key: string }; objective?: string } | null = null;
   #raf = 0;
@@ -922,6 +926,12 @@ export class BoardUI {
     this.render();
     this.opts.onDraft?.({ ...m.draft });
     return m.spec.validate(m.draft);
+  }
+
+  /** Stop waiting for a long-press (the finger moved or lifted first). */
+  #endHold(): void {
+    if (this.#holdTimer !== null) clearTimeout(this.#holdTimer);
+    this.#holdTimer = null;
   }
 
   /** The placed draft's model under board point `p` (a placed move: disembark / reinforcement), or ''. */
@@ -2850,6 +2860,22 @@ export class BoardUI {
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
     const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
+    // touch: no Shift. A finger held on a model before it moves picks that model alone (AI2 tutorial gap 14: a phone
+    // pile-in / move of one model); moving sooner drags the whole unit as before
+    this.#endHold();
+    if (e.pointerType === 'touch' && mg && only === null) {
+      const drag = this.#drag;
+      const held = mg as SVGGElement;
+      this.#holdTimer = setTimeout(() => {
+        this.#holdTimer = null;
+        if (this.#drag !== drag || drag.moved) return;
+        drag.only = new Set([key]);
+        held.setAttribute('data-held', 'true');
+        held.style.filter = 'drop-shadow(0 0 5px #ffd24a) drop-shadow(0 0 2px #ffd24a)';
+        this.opts.board.dataset.held = key;
+        console.info(`[board] long-press: ${key} picked alone`);
+      }, BoardUI.HOLD_MS);
+    }
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
     this.opts.board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
@@ -3014,6 +3040,7 @@ export class BoardUI {
       d.dx = p.x - d.x0;
       d.dy = p.y - d.y0;
       if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
+      this.#endHold();
       d.moved = true;
       this.#move.live = this.#draftWith(d.dx, d.dy, d.only);
       this.#draftGhost();
@@ -3055,6 +3082,7 @@ export class BoardUI {
     d.dx = p.x - d.x0;
     d.dy = p.y - d.y0;
     if (!d.moved && Math.hypot(d.dx, d.dy) < 4) return;
+    this.#endHold();
     d.moved = true;
     this.#measure(d);
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
@@ -3076,6 +3104,8 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    this.#endHold();
+    delete this.opts.board.dataset.held;
     const gg = this.#ghostGrab;
     if (gg) {
       this.#ghostGrab = null;
@@ -4766,7 +4796,7 @@ export class BoardUI {
       out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
       const kind = this.#dragKind(this.selected);
       if (kind && this.session.free) out.push(`<div class="hint" id="drag-hint" data-kind="free">Drag the unit (Shift-drag: one model): free placement (the planner keeps it on the table and clear of other bases).</div>`);
-      else if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'} (validated live by the engine).</div>`);
+      else if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag, or on a touch screen long-press then drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'} (validated live by the engine).</div>`);
       // SHOOTING: a unit that cannot be selected to shoot (no ranged weapon / no target: no SELECT_SHOOTER) but that the
       // engine offers an action instead (PERFORM_SECONDARY_ACTION, START_ACTION, BURN_OBJECTIVE) gets the shooter's
       // "Instead of shooting" buttons too. Godot shows them for the active shooter only, so a unit it cannot select never
