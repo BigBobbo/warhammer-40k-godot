@@ -77,3 +77,7 @@ game as `<user-dir>/start_s<seed>.w40ksave` and plays it from Formations on the 
 as PlanSimulator._seed_everything does. critic.py passes Godot's flags and defaults when --fixture
 is not given, so `critic.py all --seeds 7001` sets up the same game on both runners.
 Not ported: the global GDScript `seed()` channel, which no Node code draws from.
+Rules profile: the start is a NEW game, so it carries this build's rules fixes (`meta.rules_profile` =
+`rulesProfileChange()`, the helper the web app's new games use, Y1 8fb077616). The Godot PlanSimulator plays
+Godot-faithful rules; `buildPlanSimStart({ faithful: true })` gives that game (tools/test/supreme-commander-game
+uses both: AI4-SUPREME fixed reaches round 2, faithful loops in Formations as R1-7 recorded).

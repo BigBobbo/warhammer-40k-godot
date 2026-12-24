@@ -2,12 +2,16 @@
 // deployment zone, a terrain layout, a mission and the 11e Force Dispositions, the way MainMenu's
 // _initialize_game_with_config builds it (@w40k/board/setup buildNewGame: initialize_default_state, the terrain
 // layout, MissionManager.initialize_mission + dispositions, the armies, the secondaries, the faction stratagems).
-// The game starts in Formations, both seats AI, with PlanSimulator's game_config; the caller saves it and plays it
+// The game starts in Formations, both seats AI, with PlanSimulator's game_config and, as every new game of the web app
+// (Y1's app.ts), this build's rules fixes (meta.rules_profile = rulesProfileChange(): C1's defect switch; `faithful`
+// leaves it out, a Godot-faithful game as the Godot PlanSimulator plays). The caller saves it and plays it
 // on the benchmark runner (bench.ts), whose seeding is PlanSimulator._seed_everything's (RulesEngine /
 // SecondaryMissionManager test seed, AIDecisionMaker.set_ai_seed).
 
 import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { applyChanges } from '@w40k/engine/core';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import { engineDataFromJson, ENGINE_DATA_FILES } from '@w40k/engine/engine-context';
 import { buildNewGame, setupOptions } from '@w40k/board/setup';
 import type { SetupTables } from '@w40k/board/setup';
@@ -28,6 +32,8 @@ export interface PlanSimOptions {
   disposition1?: string;
   disposition2?: string;
   layoutVariant?: number;
+  /** Leave meta.rules_profile out: Godot-faithful rules (the Godot PlanSimulator's game). Default: this build's fixes. */
+  faithful?: boolean;
 }
 
 let tables: SetupTables | undefined;
@@ -65,7 +71,7 @@ export function buildPlanSimStart(opts: PlanSimOptions): { state: Dict; problems
   const o: Required<PlanSimOptions> = {
     army1: opts.army1, army2: opts.army2 || opts.army1, zone: opts.zone || 'hammer_anvil', layout: opts.layout ?? '',
     mission: opts.mission || 'take_and_hold', disposition1: opts.disposition1 ?? '', disposition2: opts.disposition2 ?? '',
-    layoutVariant: opts.layoutVariant ?? 1,
+    layoutVariant: opts.layoutVariant ?? 1, faithful: opts.faithful ?? false,
   };
   const T = setupTables();
   let layout = o.layout;
@@ -88,5 +94,7 @@ export function buildPlanSimStart(opts: PlanSimOptions): { state: Dict; problems
   const config = planSimGameConfig(o, layout);
   g.state.meta.game_config = config;
   g.state.meta.from_menu = true;
+  // A new game plays this build's rules fixes, stamped as the web app stamps its new games.
+  if (!o.faithful) applyChanges(g.state as never, rulesProfileChange() as never);
   return { state: g.state, problems: g.problems, config };
 }

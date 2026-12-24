@@ -95,6 +95,11 @@ test('PlanSimulator start: the game from army lists / zone / layout / mission / 
   assert.equal(s.state.board.terrain_layout, 'disruption_vs_purge_the_foe_2');
   assert.deepEqual([gc.player1_type, gc.player2_type, gc.plan_sim, gc.deployment, gc.mission], ['AI', 'AI', true, 'hammer_anvil', 'take_and_hold']);
   assert.equal(s.state.meta.phase, 0); // Formations
+  // a new game: this build's rules fixes, stamped as the web app stamps its new games (faithful: none)
+  const { FIXED_DEFECT_IDS } = await import('@w40k/engine/engine');
+  assert.deepEqual(s.state.meta.rules_profile, { fixed: [...FIXED_DEFECT_IDS].sort() });
+  const f = buildPlanSimStart({ army1: 'custodes_lions', faithful: true });
+  assert.equal(f.state.meta.rules_profile, undefined);
   const owners = new Set(Object.values(s.state.units).map((u) => u.owner));
   assert.deepEqual([...owners].sort(), [1, 2]);
   // Godot's defaults: custodes_lions mirror, hammer_anvil, take_and_hold_mirror_1; played from Formations by the bench.
