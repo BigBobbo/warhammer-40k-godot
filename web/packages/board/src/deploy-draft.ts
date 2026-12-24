@@ -13,7 +13,7 @@
 // formationPositions) stays as the programmatic whole-unit set-up tests and tools use.
 // Pure: no DOM. The engine's own validator judges every model (DEPLOY_UNIT with that one position).
 
-import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance } from '@w40k/engine/geometry';
+import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance, shapeContains } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
 import type { Dict } from './flows.ts';
 import { baseView } from './view.ts';
@@ -205,7 +205,8 @@ export function judgeStep(validate: (a: Dict) => { valid: boolean; reason: strin
   let reason = '';
   const placed: Dict[] = [];
   d.positions.forEach((p, i) => {
-    if (p !== null) placed.push({ ...ms[i], position: p, rotation: d.rotations[i] });
+    // a lifted model (repositioning) is not in its own way: _would_overlap_excluding_self
+    if (p !== null && !step.indices.includes(i)) placed.push({ ...ms[i], position: p, rotation: d.rotations[i] });
   });
   step.indices.forEach((idx, k) => {
     const pos = step.positions[k];
@@ -258,6 +259,39 @@ export function undoLast(d: DeployDraft): DeployDraft | null {
   positions[last] = null;
   rotations[last] = 0;
   return { ...d, positions, rotations, order: d.order.filter((i, k) => !(i === last && k === d.order.lastIndexOf(last))), modelIdx: last };
+}
+
+/** The draft with one model taken off (the lifted one, for the helpers). */
+export function withoutModel(d: DeployDraft, index: number): DeployDraft {
+  const positions = d.positions.slice();
+  positions[index] = null;
+  return { ...d, positions };
+}
+
+/** _get_deployed_model_at_position: the placed model of the draft whose base holds the point (-1: none). */
+export function placedModelAt(state: Dict, d: DeployDraft, at: V): number {
+  const ms = models(state, d);
+  for (let i = 0; i < d.positions.length; i++) {
+    const p = d.positions[i];
+    if (p === null) continue;
+    if (shapeContains(geom(ms[i], p, d.rotations[i]) as never, { x: at.x / PX, y: at.y / PX })) return i;
+  }
+  return -1;
+}
+
+/** The lifted model held at `at` (_update_model_repositioning): a one-model step, judged like a placement minus itself. */
+export function liftStep(d: DeployDraft, index: number, at: V, rotation: number): DeployStep {
+  void d;
+  return { indices: [index], positions: [{ x: at.x, y: at.y }], rotations: [rotation] };
+}
+
+/** _end_model_repositioning, a legal drop: the model's new position and facing (the facing carries over to the next model). */
+export function repositionModel(d: DeployDraft, index: number, at: V, rotation: number): DeployDraft {
+  const positions = d.positions.slice();
+  const rotations = d.rotations.slice();
+  positions[index] = { x: at.x, y: at.y };
+  rotations[index] = rotation;
+  return { ...d, positions, rotations, lastRotation: rotation };
 }
 
 /** set_formation_mode: the rotation resets; back in SINGLE, a stale model_idx moves to the first unplaced model. */
@@ -422,12 +456,15 @@ export function coherencyLabelSvg(ghost: V, inch: number): string {
  * The draft on the board: the placed models (preview tokens), their coherency circles, the ghost(s) of the next click
  * (green / red per model), and for a single ghost the line + distance to the nearest placed model.
  */
-export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step: DeployStep | null, verdict: StepVerdict | null): string {
+export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step: DeployStep | null, verdict: StepVerdict | null, lifted = -1): string {
   const ms = models(state, d);
-  const single = step && step.indices.length === 1 && d.mode === 'SINGLE' ? { index: step.indices[0], pos: step.positions[0], rotation: step.rotations[0] ?? 0 } : null;
-  const circles = circleStates(state, d, single).map((c) => coherencyCircleSvg(c.index, d.positions[c.index] as V, Number(ms[c.index]?.base_mm ?? 32), c.inRange));
+  const single = step && step.indices.length === 1 && (d.mode === 'SINGLE' || lifted >= 0) ? { index: step.indices[0], pos: step.positions[0], rotation: step.rotations[0] ?? 0 } : null;
+  // while a model is lifted the helpers measure against the others only (_update_coherency_distance_display skips it; its circle hides)
+  const others = lifted >= 0 ? withoutModel(d, lifted) : d;
+  const circles = circleStates(state, others, single).map((c) => coherencyCircleSvg(c.index, d.positions[c.index] as V, Number(ms[c.index]?.base_mm ?? 32), c.inRange));
   const deg = (r: number): string => r2((r * 180) / Math.PI);
-  const placed = d.positions.map((p, i) => (p === null ? '' : `<g class="draft-model" data-index="${i}" transform="translate(${r2(p.x)} ${r2(p.y)}) rotate(${deg(d.rotations[i])})">${baseShape(baseView(ms[i]), `fill="${colour}" fill-opacity="0.85" stroke="#fff" stroke-width="2"`)}</g>`));
+  // the lifted model's own token stays where it was, faded (modulate.a = 0.3)
+  const placed = d.positions.map((p, i) => (p === null ? '' : `<g class="draft-model${i === lifted ? ' lifted' : ''}" data-index="${i}"${i === lifted ? ' opacity="0.3"' : ''} transform="translate(${r2(p.x)} ${r2(p.y)}) rotate(${deg(d.rotations[i])})">${baseShape(baseView(ms[i]), `fill="${colour}" fill-opacity="0.85" stroke="#fff" stroke-width="2"`)}</g>`));
   const ghosts: string[] = [];
   if (step) {
     step.indices.forEach((idx, k) => {
@@ -444,7 +481,7 @@ export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step
     helper += `<text class="ghost-reason" data-reason="${esc(verdict.reason)}" x="${r2(a.x)}" y="${r2(a.y - 60)}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke" text-anchor="middle">${esc(reason)}</text>`;
   }
   if (single) {
-    const near = nearestPlaced(state, d, single);
+    const near = nearestPlaced(state, others, single);
     if (near) helper += coherencyLineSvg(single.pos, near.pos, near.inches) + coherencyLabelSvg(single.pos, near.inches);
   }
   return `<g class="coherency-circles">${circles.join('')}</g><g class="draft-models">${placed.join('')}</g><g class="draft-ghosts">${ghosts.join('')}</g>${helper}`;
