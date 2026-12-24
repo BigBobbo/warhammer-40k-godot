@@ -10,6 +10,8 @@ import { gameLogLinesOf } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { getStratagem, useLogText } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
+import { diceRows } from './dice-format.ts';
+import type { DiceRow } from './dice-format.ts';
 import { esc, isDict, mountPanel, unitLabel } from './model.ts';
 import type { Dict, LogEntry, Panel, State, UiEvents, UiModel } from './model.ts';
 
@@ -85,7 +87,20 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
  * GameEventLog would hold, repeats included (two seats can write the same text).
  */
 export function gameLogLines(events: readonly unknown[] | undefined): string[] {
-  return gameLogLinesOf(events).map((l) => l.text);
+  // the passive-ability lines (GameEventLog.add_ability_entry, C1's entry_type 'ability') are their own entries
+  // (abilityLogEntries: GameLogPanel's 'Abilities' filter, hidden by default), not part of the step's text
+  return gameLogLinesOf(events).filter((l) => l.ability !== true).map((l) => l.text);
+}
+
+/**
+ * GameEventLog.add_ability_entry's lines a dispatch emitted (UnitAbilityManager.on_phase_start: "P1: Mad Dok ability
+ * 'Mad Dok' active on … (…)"), one LogEntry each, category 'ability' (GameLogPanel files them under 'Abilities', OFF by
+ * default: LOG_DEFAULT_HIDDEN). `seq` is the step's; the entries read the state after it (the phase they open).
+ */
+export function abilityLogEntries(seq: number, state: State, events: readonly unknown[] | undefined): LogEntry[] {
+  return gameLogLinesOf(events)
+    .filter((l) => l.ability === true)
+    .map((l) => ({ seq, round: Number(state.meta?.battle_round ?? 0), phase: Number(state.meta?.phase ?? 0), player: l.player, type: 'ABILITY', text: `P${l.player}: ${l.text}`, category: 'ability' }));
 }
 
 /** A LogEntry from a recorded bundle action ({action, battle_round, phase, ...}). */
@@ -211,7 +226,7 @@ export function gameLogHtml(v: GameLogView): string {
       (g) => `<li class="uk-log-group"><div class="uk-log-head">${esc(g.label)}</div><ol class="uk-log-list">${g.entries
         .map(
           (e) =>
-            `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}><span class="uk-log-type">${esc(e.type === 'NOTE' ? 'Note' : titleCase(e.type))}</span> <span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <span class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</span>` : ''}</li>`,
+            `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}><span class="uk-log-type">${esc(e.type === 'NOTE' ? 'Note' : titleCase(e.type))}</span> <span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <details class="uk-log-dice"><summary class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</summary>${diceRowsHtml(diceRows(e.dice))}</details>` : ''}</li>`,
         )
         .join('')}</ol></li>`,
     )
@@ -305,7 +320,8 @@ export interface DiceBlockView {
 }
 
 export interface DiceLogView {
-  entries: Array<{ seq: number; text: string; player: number; blocks: DiceBlockView[] }>;
+  /** blocks: the flat per-block view (kept for hosts that read it); rows: Godot's DiceLogFormatter sequence. */
+  entries: Array<{ seq: number; text: string; player: number; blocks: DiceBlockView[]; rows: DiceRow[] }>;
 }
 
 const NUMS = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter((x) => Number.isFinite(x)) : []);
@@ -334,22 +350,38 @@ export function diceBlockView(state: State, d: Dict): DiceBlockView {
 export function diceLogView(model: UiModel, opts: { limit?: number } = {}): DiceLogView {
   const withDice = (model.log ?? []).filter((e) => e.dice && e.dice.length > 0);
   const list = opts.limit ? withDice.slice(-opts.limit) : withDice;
-  return { entries: list.map((e) => ({ seq: e.seq, text: e.text, player: e.player, blocks: (e.dice ?? []).map((d) => diceBlockView(model.state, d)) })) };
+  return { entries: list.map((e) => ({ seq: e.seq, text: e.text, player: e.player, blocks: (e.dice ?? []).map((d) => diceBlockView(model.state, d)), rows: diceRows(e.dice ?? []) })) };
+}
+
+/** DiceLogFormatter.append_dice: one die per distinct value, coloured like Godot's (crit / pass / fail), an "xN" count. */
+export function diceGroupsHtml(groups: ReadonlyArray<{ value: number; count: number; tone: string }>): string {
+  if (groups.length === 0) return '<span class="uk-muted">—</span>';
+  return groups.map((g) => `<span class="uk-die-group"><span class="uk-die uk-die-${esc(g.tone)}">${g.value}</span>${g.count > 1 ? `<span class="uk-die-count">x${g.count}</span>` : ''}</span>`).join('');
+}
+
+/** DiceLogFormatter's rows: ⚔ attack header, ▸ weapon header, numbered step chip + bold result + grouped dice, notes, outcome bands. */
+export function diceRowsHtml(rows: readonly DiceRow[]): string {
+  return rows
+    .map((r) => {
+      switch (r.kind) {
+        case 'header':
+          return `<div class="uk-dice-attack">⚔ ${esc(r.text)}</div>`;
+        case 'weapon':
+          return `<div class="uk-dice-weapon">▸ ${esc(r.text)}</div>`;
+        case 'note':
+          return `<div class="uk-dice-note">· ${esc(r.text)}</div>`;
+        case 'outcome':
+          return `<div class="uk-dice-outcome uk-${r.tone}">${r.tone === 'good' ? '✔' : r.tone === 'bad' ? '✘' : '◆'} ${esc(r.text)}</div>`;
+        default:
+          return `<div class="uk-dice-step" data-uk-step="${esc(r.step)}"><span class="uk-dice-head uk-chip-${esc(r.step)}">${esc(r.chip)}</span><span class="uk-dice-result">${r.summary ? `<b>${esc(r.summary)}</b>` : ''}<span class="uk-dice">${diceGroupsHtml(r.dice)}</span></span></div>`;
+      }
+    })
+    .join('');
 }
 
 export function diceLogHtml(v: DiceLogView): string {
   if (v.entries.length === 0) return '<h3 class="uk-h">Dice</h3><div class="uk-empty">No rolls yet</div>';
-  const blocks = v.entries
-    .map(
-      (e) => `<li class="uk-dice-entry uk-p${e.player}" data-uk-seq="${e.seq}">${e.blocks
-        .map(
-          (b) => `<div class="uk-dice-block${b.failed ? ' uk-failed' : ''}"><div class="uk-dice-head"><b>${esc(b.label)}</b>${b.unit ? ` <span class="uk-muted">${esc(b.unit)}</span>` : ''}</div><div class="uk-dice">${b.rolls
-            .map((r) => `<span class="uk-die${r.hit === true ? ' uk-hit' : r.hit === false ? ' uk-miss' : ''}">${r.value}</span>`)
-            .join('')}</div>${b.summary ? `<div class="uk-tiny uk-muted">${esc(b.summary)}</div>` : ''}</div>`,
-        )
-        .join('')}</li>`,
-    )
-    .join('');
+  const blocks = v.entries.map((e) => `<li class="uk-dice-entry uk-p${e.player}" data-uk-seq="${e.seq}"><div class="uk-dice-block">${diceRowsHtml(e.rows)}</div></li>`).join('');
   return `<h3 class="uk-h">Dice</h3><ol class="uk-dice-log">${blocks}</ol>`;
 }
 

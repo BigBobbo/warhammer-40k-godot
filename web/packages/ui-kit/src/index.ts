@@ -3,6 +3,7 @@
 export * from './model.ts';
 export * from './unit-card.ts';
 export * from './log.ts';
+export * from './dice-format.ts';
 export * from './stratagems.ts';
 export * from './stratagem-panel.ts';
 export * from './secondaries.ts';

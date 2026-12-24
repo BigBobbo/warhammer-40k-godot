@@ -70,6 +70,37 @@ export interface HistoryEntry {
   recorded: Dict;
   /** computeStateHash after it. */
   hash: number;
+  /**
+   * What the Game Log / Dice log show for it, kept with the step (a host that redraws later, e.g. a hot-seat screen
+   * showing the other seat, still has it): the dispatch's engine events, its phase result's dice (ProcessResult.dice)
+   * and the round / phase it left the game in.
+   */
+  log?: StepLog;
+}
+
+/** HistoryEntry.log. */
+export interface StepLog {
+  events: readonly Dict[];
+  dice?: readonly Dict[];
+  round: number;
+  phase: number;
+}
+
+/**
+ * A step's StepLog from its events, phase result and the state after it. Its dice are what Godot's dice log receives:
+ * the phase's dice_rolled signals in order (ShootingController / FightController._on_dice_rolled: the shooting phase's
+ * phase_signal 'dice_rolled', the charge / fight / command phases' dice_rolled events), which carry the defender's
+ * save rolls too; a step that signalled none falls back to its result's `dice` (ProcessResult.dice).
+ */
+export function stepLog(events: readonly unknown[] | undefined, result: unknown, state: Dict): StepLog {
+  const signalled: Dict[] = [];
+  for (const e of (events ?? []) as Dict[]) {
+    if (e === null || typeof e !== 'object') continue;
+    if (e.type === 'dice_rolled' && e.dice !== null && typeof e.dice === 'object') signalled.push(e.dice as Dict);
+    else if (e.type === 'phase_signal' && e.name === 'dice_rolled' && e.data !== null && typeof e.data === 'object') signalled.push(e.data as Dict);
+  }
+  const dice = signalled.length > 0 ? signalled : result !== null && typeof result === 'object' && Array.isArray((result as Dict).dice) ? ((result as Dict).dice as Dict[]) : [];
+  return { events: (events ?? []) as Dict[], ...(dice.length > 0 ? { dice } : {}), round: Number(state.meta?.battle_round ?? 0), phase: Number(state.meta?.phase ?? 0) };
 }
 
 export interface Verdict {
@@ -196,7 +227,7 @@ export class LiveSession implements BoardSession {
     if (r.success) this.lastResults.push({ action, result: (r.result ?? {}) as Dict });
     if (this.#collect) this.lastEvents.push(...(r.events as unknown as Dict[]));
     else this.lastEvents = [...(r.events as unknown as Dict[])];
-    if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash });
+    if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash, log: stepLog(r.events, r.result, this.state) });
     return r;
   }
 

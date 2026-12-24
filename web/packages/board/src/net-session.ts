@@ -16,7 +16,7 @@ import type { EngineContext } from '@w40k/engine/engine';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
-import { engineVerdict } from './session.ts';
+import { engineVerdict, stepLog } from './session.ts';
 import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, TrialState, Verdict } from './session.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -32,7 +32,7 @@ export interface NetClientLike {
 
 /** The server messages the session reacts to (@w40k/net protocol, structurally). */
 export type NetMessage =
-  | { t: 'result'; seq: number; action: Dict; by: number; events?: unknown[] }
+  | { t: 'result'; seq: number; action: Dict; by: number; events?: unknown[]; result?: Dict }
   | { t: 'rejected'; actionType: string; reason: string; ref?: string }
   | { t: 'snapshot' | 'catch_up' | string; [k: string]: unknown };
 
@@ -47,6 +47,8 @@ export class NetBoardSession implements BoardSession {
   readonly tables: EngineTables;
   history: HistoryEntry[] = [];
   lastEvents: Dict[] = [];
+  /** BoardSession.lastResults: the last result's phase result (the room's `result`: dice, log_text, save_data_list; UI only). */
+  lastResults: Array<{ action: Dict; result: Dict }> = [];
   /** The room's last refusal of this seat's action. */
   lastRejection: { actionType: string; reason: string } | null = null;
   #inFlight = 0;
@@ -90,8 +92,9 @@ export class NetBoardSession implements BoardSession {
     this.#ctx = null; // the state may have changed in place
     if (msg.t === 'result') {
       const r = msg as Extract<NetMessage, { t: 'result' }>;
-      this.history.push({ action: r.action, recorded: r.action, hash: this.hash });
+      this.history.push({ action: r.action, recorded: r.action, hash: this.hash, log: stepLog(r.events, r.result, this.state) });
       this.lastEvents = (r.events ?? []) as Dict[];
+      this.lastResults = [{ action: r.action, result: (r.result ?? {}) as Dict }];
       if (r.by === this.player && this.#inFlight > 0) this.#inFlight--;
     } else if (msg.t === 'rejected') {
       const r = msg as Extract<NetMessage, { t: 'rejected' }>;

@@ -316,7 +316,10 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
  * add_combat_* lines).
  */
 export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
-  return gameLogLinesOf(events);
+  // GameEventLog.add_ability_entry lines (C1's entry_type 'ability': the passive abilities UnitAbilityManager re-logs
+  // at every phase start) are left out: this short list has no filter, and Godot's GameLogPanel hides them by
+  // default (DEFAULT_HIDDEN_CATEGORIES). The HUD's Log tab carries them as 'ability' entries (ui-kit abilityLogEntries).
+  return gameLogLinesOf(events).filter((l) => l.ability !== true);
 }
 
 /** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */
