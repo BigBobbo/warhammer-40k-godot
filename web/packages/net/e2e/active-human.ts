@@ -190,21 +190,24 @@ async function modelAt(page: Page, unitId: string): Promise<{ x: number; y: numb
   }, unitId);
 }
 
-/** Tap the unit's token (the board selects it); true when the board's selection is the unit. */
 /**
- * In the Movement phase the press on a unit opens its unit_selected_to_move stratagem window, and until it is answered
+ * The press on a unit opens its unit_selected_to_* stratagem window (Movement, Shooting, Charge), and until it is answered
  * the room offers only the window's answers (Y3 / Z1 play-test: no BEGIN_ADVANCE, REMAIN_STATIONARY timed out, no
  * zero-move confirm): answer it the way the policy does when it moves the unit — decline (No stratagem).
  */
 async function declineSelectWindow(page: Page): Promise<void> {
   const phase = await page.evaluate(() => Number((window as unknown as { __human: { session: { state: { meta?: { phase?: unknown } } } } }).__human.session.state.meta?.phase ?? -1));
-  if (phase !== 7) return;
+  // Movement (unit_selected_to_move), Shooting (unit_selected_to_shoot: a readied Custodes unit's ka'tah window, Z4 W1 —
+  // the policy's clone resolves it inside SELECT_SHOOTER and returns SHOOT, the room keeps waiting on the window, target
+  // assignment and End Shooting are refused) and Charge
+  if (phase !== 7 && phase !== 8 && phase !== 9) return;
   const sel = '#decline-window, .uk-prompt button:text-is("No stratagem")';
-  const seen = await page.waitForSelector(sel, { state: 'visible', timeout: 700 }).then(() => true, () => false);
+  const seen = await page.waitForSelector(sel, { state: 'visible', timeout: phase === 7 ? 700 : 500 }).then(() => true, () => false);
   if (!seen) return;
   if (await clickSel(page, sel)) await page.waitForTimeout(300);
 }
 
+/** Tap the unit's token (the board selects it); true when the board's selection is the unit. */
 /** Why the last tapUnit did not select its unit: the element at the tap point, the selection after it (Z2 asked). */
 let lastTapMiss = '';
 
@@ -812,6 +815,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     if (!(await page.locator(`#shoot-targets`).count()) || (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected)) !== unit) {
       if (!(await clickSel(page, `button[data-action-type="SELECT_SHOOTER"][data-unit="${unit}"]`))) await tapUnit(page, unit);
       if (!(await page.locator('#shoot-targets').count())) await clickSel(page, `#actions button[data-action-type="SELECT_SHOOTER"]`);
+      // the selection opens the unit's unit_selected_to_shoot window (Z4 W1): answer it before assigning targets
+      await declineSelectWindow(page);
     }
     let n = 0;
     const seen = new Set<string>();
