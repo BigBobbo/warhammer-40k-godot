@@ -353,6 +353,7 @@ Y2 / Y5 and outside this defect.
 | 2 | D-VS-1 (#27) | Godot-intended (not a bug) | Y4 | L | keep the gate; count [CLOSE-QUARTERS] as the pistol category | §A |
 | 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
 | 3 | AI4-RI-NULLPOS | rules bug (engine + AI) | AI4 (Y3 engine, AI3 evaluator) | M | RI and PLACE_REINFORCEMENT offers skip units with no alive model; validator refuses a set-up with nothing / an alive model unplaced; AI skips such units | §B |
+| 3 | AI4-RESERVES-WOUNDS | state bug (engine) | AI4 (scoring owner: Y1) | S | Reserves destroyed at the end of round 3 also get current_wounds 0, so a save/load does not revive them | §B |
 | 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
@@ -1125,6 +1126,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**, all with `!godotDefect(ctx,'AI4-RI-NULLPOS')`: `engine/src/phases/movement/end.ts rapidIngressEligibleUnits` skips units with no alive model. `engine/src/phases/movement/reserves.ts validatePlaceRapidIngressReinforcement` refuses a unit with no alive model and any alive model without a position. `ai/src/reactive/evaluators.ts evaluateRapidIngress` (and `ai/src/phases/movement-reactive.ts`) skips a unit with no alive model and requires the formation to place every alive model. PLACE_REINFORCEMENT (own-turn reserves arrival, same Godot gap; Y3 asked to fold it into this switch): `engine/src/phases/movement/available.ts` does not offer a reserve unit with no alive model; `reserves.ts validatePlaceReinforcement` refuses the same two cases (shared `arrivalNullPosErrors`); `ai/src/phases/reserves.ts decideReservesArrivalIn` skips a unit with no alive model and requires every alive model placed. UI side (not engine): the board's reserves tray (`board/src/interact.ts`) still lists a dead reserve unit as a disabled "not now" button, not as destroyed (Z2).
 - **Re-baseline**: faithful: none (bench x4 identical, replay unchanged). Fixed: `ai/test/rapid-ingress-nullpos.test.ts` (Z2's state), `engine/test/movement-rapid-ingress-nullpos.test.ts`, `ai/test/reinforcement-nullpos.test.ts` (own-turn PLACE_REINFORCEMENT on Z2's state, P2's movement).
 - **Owner**: AI4, with Y3 (movement engine) and AI3 (evaluator). **Risk**: M. **Wave**: 3.
+
+#### AI4-RESERVES-WOUNDS: a save/load revives the reserve units destroyed at the end of round 3
+- **Rule**: 20.04 / 24.10: a unit still in Reserves at the end of the third battle round is destroyed. A destroyed model has no wounds left and stays destroyed.
+- **Class**: state bug (engine). Found by Z2 (board fixture of cf_g01 seq 439): ScoringPhase._destroy_remaining_reserves (P1-37) sets only `alive=false` and keeps `current_wounds`; the load repair (StateSerializer.gd:820, `serializer.ts validateUnitData`: "alive=false but current_wounds>0 — setting alive=true") then revives every model on the next load. Godot does the same.
+- **Fix (web)**: `engine/src/phases/scoring/turn-end.ts destroyRemainingReserves`: with `!godotDefect(ctx,'AI4-RESERVES-WOUNDS')` each killed model also gets `current_wounds = 0`. The load repair is unchanged (it is right for every other state).
+- **Re-baseline**: faithful: none (save goldens and replays unchanged). Fixed: `engine/test/scoring-reserves-wounds.test.ts` (END_SCORING closing round 3, both profiles; serializeGameState → loadSave round trip on Z2's state: faithful revives, fixed stays destroyed).
+- **Owner**: AI4 (the coordinator routed it here; scoring is Y1's). **Risk**: S. **Wave**: 3.
 
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
 - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).

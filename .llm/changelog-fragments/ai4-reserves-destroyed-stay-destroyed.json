@@ -1,0 +1,7 @@
+{
+  "summary": "Game: units destroyed in reserves stay destroyed after a save/load, and are no longer offered to arrive",
+  "changes": [
+    "Units still in reserves at the end of battle round 3 are destroyed for good: loading a save no longer brings them back",
+    "A unit destroyed in reserves is no longer offered for Rapid Ingress or to arrive from reserves, and the AI no longer tries to set it up"
+  ]
+}

@@ -9,6 +9,7 @@ import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State, TurnEndingHook } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { UnitStatus } from '../../state/schema.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { enforceCoherency11e } from '../../rules/coherency.ts';
 import { recordUnitDestroyed } from '../../missions/kills.ts';
 import { checkAndReportUnitDestroyedTx } from '../../missions/secondary/events.ts';
@@ -154,8 +155,16 @@ export function destroyRemainingReserves(ctx: EngineContext, state: State, tx: T
     const unitName = String(unit.meta?.name ?? unitId);
     ctx.logger.info(`ScoringPhase: P1-37 — Destroying reserves unit '${unitName}' (player ${owner}) — not arrived by end of Round 3`);
     const models = (unit.models ?? []) as Dict[];
+    // GODOT DEFECT AI4-RESERVES-WOUNDS: Godot marks the models dead (alive=false) but keeps their current_wounds, and the
+    // load repair (StateSerializer.gd:820, serializer.ts) turns "alive=false with wounds left" back into alive=true, so
+    // a save/load revives every unit destroyed here (Z2's cf_g01 seq 439: Deffkoptas B, Warbikers C / D). Fixed behind
+    // the switch: the killed models' current_wounds are set to 0 as well (a destroyed model has no wounds left).
+    const zeroWounds = !godotDefect(ctx, 'AI4-RESERVES-WOUNDS');
     for (let i = 0; i < models.length; i++) {
-      if (truthyGd(models[i].alive ?? true)) changes.push({ op: 'set', path: `units.${unitId}.models.${i}.alive`, value: false });
+      if (truthyGd(models[i].alive ?? true)) {
+        changes.push({ op: 'set', path: `units.${unitId}.models.${i}.alive`, value: false });
+        if (zeroWounds) changes.push({ op: 'set', path: `units.${unitId}.models.${i}.current_wounds`, value: 0 });
+      }
     }
     (names[owner] ??= []).push(unitName);
     // GODOT DEFECT (Y1-1): the alive=false diffs are only returned (applied with
