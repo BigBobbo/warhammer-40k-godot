@@ -865,6 +865,8 @@ const BUILTINS: Record<string, unknown> = {
     return out;
   },
   Vector2: (x = 0, y = 0) => ({ x, y }),
+  // (Z1) PackedVector2Array([Vector2, ...]): the points as an array of {x, y} (board.terrain_features' live polygon form).
+  PackedVector2Array: (pts: unknown[] = []) => (pts ?? []).map((p) => ({ x: Number((p as { x: number }).x), y: Number((p as { y: number }).y) })),
   // typeof(v) / TYPE_* (Variant.Type, Godot 4.4): the types a state value can hold.
   typeof: (v: unknown) => (v === null || v === undefined ? 0 : typeof v === 'boolean' ? 1 : typeof v === 'number' ? (Number.isInteger(v) ? 2 : 3) : typeof v === 'string' ? 4 : Array.isArray(v) ? 28 : isDict(v) ? 27 : 24),
   TYPE_NIL: 0,

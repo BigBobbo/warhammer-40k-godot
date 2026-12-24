@@ -13,7 +13,7 @@
 
 import { ork11eAbMods, ork11eGlowinDakkaApBonus } from '../../../src/attack/faction.ts';
 import { isAssaultDisembarkPending, ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
-import { bumpStateEpoch, enterPipeline, exitPipeline } from '../../../src/core/epoch.ts';
+import { bumpStateEpoch, enterPipeline, exitPipeline, noteStateWrite } from '../../../src/core/epoch.ts';
 import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
 import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
 import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
@@ -34,7 +34,7 @@ import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/wi
 import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
 import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
 import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
-import { chargeTargetsWithin12, eligibleToCharge } from '../../../src/rules/charge.ts';
+import { chargeTargetsWithin12, chargeTerrainKeywords, eligibleToCharge } from '../../../src/rules/charge.ts';
 import { chargeTargetsFromMoves } from '../../../src/preview/charge.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
@@ -99,7 +99,8 @@ import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src
 import { add, dist, divS, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
 import type { V } from '../../../src/compat/f32.ts';
 import { modelDistancePxState, pxModelFromState } from '../../../src/rules/state-geometry.ts';
-import { checkUnitCoherency, modelOutsideBoard, modelOverlapsAnyWall, modelsOverlapPx, shapeWhollyInPolygon, zonePolyPx } from '../../../src/phases/setup/placement.ts';
+import { checkUnitCoherency, modelOutsideBoard, modelOverlapsAnyWall, modelsOverlapPx, shapeWhollyInPolygon, terrainFeatures, zonePolyPx } from '../../../src/phases/setup/placement.ts';
+import { canMoveThrough11e } from '../../../src/geometry/terrain.ts';
 import { deploymentZoneForPlayer } from '../../../src/phases/base.ts';
 import { UnitStatus } from '../../../src/state/schema.ts';
 import { pmOverlapsPolygonPx } from '../../../src/geometry/polygon.ts';
@@ -132,7 +133,7 @@ import { surgeMoveInches, validateConfirmDisembark } from '../../../src/phases/m
 import { positionIntersectsTerrain, positionOverlapsOtherModels, terrainRuleKeywords, toV } from '../../../src/phases/movement/geometry.ts';
 import { missionCoreHooks } from '../../../src/missions/index.ts';
 import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
-import { movementDefaults } from '../../../src/phases/movement/local.ts';
+import { ml as movementLocal, movementDefaults } from '../../../src/phases/movement/local.ts';
 import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
 import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
 import { HitModifier, WoundModifier } from '../../../src/rules/modifiers.ts';
@@ -383,6 +384,58 @@ function transportManagerHost(run: ScenarioRun): HostObject {
         return null;
       }
       throw new UnsupportedScript(`TransportManager.${n}()`);
+    },
+  };
+}
+
+/**
+ * TerrainManager (Z1, ork11e_stomping_juggernaut*): terrain_features is board.terrain_features (px polygons, as the
+ * layout load mirrors TerrainManager's features there); `.append(piece)` puts a scenario's own piece on the board as a
+ * NEW array (the geometry and visibility caches key on the array), terrain_loaded.emit(...) is the redraw signal (no
+ * engine effect), and can_move_through_11e(keywords, from, to, extra, model) is TerrainManager.gd's 13.06 check
+ * (src/geometry/terrain.ts canMoveThrough11e) over those features.
+ */
+function terrainManagerHost(run: ScenarioRun): HostObject {
+  const board = (): Dict => (run.state.board ?? (run.state.board = {})) as Dict;
+  const features = (): Dict[] => (board().terrain_features ?? board().terrain ?? []) as Dict[];
+  const list: HostObject = {
+    __host: 'TerrainManager.terrain_features',
+    getMember: (n: string) => { throw new UnsupportedScript(`TerrainManager.terrain_features.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      if (n === 'append') {
+        board().terrain_features = [...features(), structuredClone(a[0] as Dict)];
+        board().terrain = structuredClone(board().terrain_features);
+        // a board write, as the diff appliers note it: the terrain version moves (core/epoch.ts; the LoS / prepared-terrain caches)
+        noteStateWrite(run.state, 'board');
+        return null;
+      }
+      if (n === 'size') return features().length;
+      throw new UnsupportedScript(`TerrainManager.terrain_features.${n}()`);
+    },
+  };
+  const signal: HostObject = {
+    __host: 'TerrainManager.terrain_loaded',
+    getMember: (n: string) => { throw new UnsupportedScript(`TerrainManager.terrain_loaded.${n}`); },
+    callMethod: (n: string) => {
+      if (n === 'emit') return null;
+      throw new UnsupportedScript(`TerrainManager.terrain_loaded.${n}()`);
+    },
+  };
+  return {
+    __host: 'TerrainManager',
+    getMember: (n: string) => {
+      if (n === 'terrain_features') return list;
+      if (n === 'terrain_loaded') return signal;
+      throw new UnsupportedScript(`TerrainManager.${n}`);
+    },
+    callMethod: (n: string, a: unknown[]) => {
+      if (n === 'can_move_through_11e') {
+        const pt = (v: unknown): { x: number; y: number } => ({ x: Number((v as Dict).x) / 40.0, y: Number((v as Dict).y) / 40.0 });
+        const model = a[4] === undefined || a[4] === null ? null : geomModel(a[4] as Dict);
+        const r = canMoveThrough11e(((a[0] ?? []) as unknown[]).map(String), pt(a[1]), pt(a[2]), terrainFeatures(run.state), ((a[3] ?? []) as unknown[]).map(String), model);
+        return { allowed: r.allowed, blockers: [...r.blockers] };
+      }
+      throw new UnsupportedScript(`TerrainManager.${n}()`);
     },
   };
 }
@@ -2058,6 +2111,12 @@ export class ScenarioRun {
       case 'read_units':
       case 'read_targets': {
         const rows = op === 'read_units' ? this.chargeUnitRows() : c.targets;
+        // one row's metadata (ItemList.get_item_metadata(i); out of range is an error in Godot)
+        if (s.index !== undefined) {
+          const i = Number(s.index);
+          if (!(i >= 0 && i < rows.length)) return { status: 'fail', error: `item index ${i} out of range (count ${rows.length})` };
+          return this.mappedOutcome(s, { status: 'pass' }, rows[i]);
+        }
         if (s.find === undefined) return this.mappedOutcome(s, { status: 'pass' }, rows.join(','));
         const at = rows.indexOf(String(s.find));
         return this.mappedOutcome(s, { status: 'pass' }, s.bool ? at >= 0 : at);
@@ -2071,6 +2130,15 @@ export class ScenarioRun {
       }
       case 'read_selected': return this.mappedOutcome(s, { status: 'pass' }, c.selected.join(','));
       case 'read_active': return this.mappedOutcome(s, { status: 'pass' }, c.active);
+      case 'read_can_roll': return this.mappedOutcome(s, { status: 'pass' }, c.awaitingRoll);
+      case 'pending_check': {
+        const pc = (((this.phaseProperty('pending_charges') ?? {}) as Dict)[String(s.unit_id)] ?? {}) as Dict;
+        if (!Object.prototype.hasOwnProperty.call(pc, 'distance')) return this.mappedOutcome(s, { status: 'pass' }, `FAILED_CHARGE:${gdStr(pc)}`);
+        const targets = ((pc.targets ?? []) as unknown[]).map(String);
+        const want = (s.targets ?? []) as string[];
+        const same = targets.length === want.length && targets.every((t, i) => t === want[i]);
+        return this.mappedOutcome(s, { status: 'pass' }, Math.trunc(Number(pc.distance)) === Number(s.distance) && same && c.awaitingMovement);
+      }
       case 'unit_row': {
         const rows = this.chargeUnitRows();
         const i = Number(s.index);
@@ -4002,6 +4070,11 @@ export class ScenarioRun {
           // ShootingPhase._cus11e_reroll_label(stage) (ShootingPhase.gd:4434; Z4): the dice panel's PRIME TARGET free re-roll header.
           if (ph === Phase.SHOOTING && n === '_cus11e_reroll_label') return cus11eRerollLabel(new ShootingPhase(run.ctx, run.state, null), String(a[0]));
           if (ph === Phase.MOVEMENT && n === 'is_ork11e_assault_disembark_pending') return isAssaultDisembarkPending(run.state, String(a[0]));
+          // (Z1) ChargePhase._charge_terrain_keywords(unit_id): keywords + MOBILE under STOMPING JUGGERNAUT (src/rules/charge.ts).
+          if (ph === Phase.CHARGE && n === '_charge_terrain_keywords') return [...chargeTerrainKeywords(run.state as Dict, String(a[0]))];
+          // (Z1) ChargePhase.get_completed_charges() / get_failed_charge_attempts(): the phase's own arrays (ChargePhase.gd:3118-3122).
+          if (ph === Phase.CHARGE && n === 'get_completed_charges') return [...((run.phaseProperty('completed_charges') ?? []) as unknown[])];
+          if (ph === Phase.CHARGE && n === 'get_failed_charge_attempts') return [...((run.phaseProperty('failed_charge_attempts') ?? []) as unknown[])];
           if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
           if (ph === Phase.MOVEMENT && n === '_terrain_rule_keywords') return terrainRuleKeywords(run.state, String(a[0]), (a[1] ?? {}) as Dict);
           if (ph === Phase.MOVEMENT && n === '_cus11e_lightning_descent_reserves') return lightningDescentReserves(mctx(run.ctx, run.state, new Tx(run.state)), Number(a[0]));
@@ -4578,7 +4651,7 @@ export class ScenarioRun {
         throw new UnsupportedScript(`StateSerializer.${n}()`);
       },
     };
-    return { StateSerializer: stateSerializer, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost() };
+    return { StateSerializer: stateSerializer, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost(), TerrainManager: terrainManagerHost(run) };
   }
 
   /** Run one step. */

@@ -52,6 +52,9 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
   Engine: new Set(['set_meta', 'get_meta', 'has_meta']),
   TransportManager: new Set(['embark_unit']),
+  // (Z1) TerrainManager: a scenario's own terrain piece (terrain_features.append + terrain_loaded.emit) and the 13.06
+  // traversal check (harness.ts terrainManagerHost).
+  TerrainManager: new Set(['terrain_features', 'terrain_loaded', 'can_move_through_11e']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
@@ -522,6 +525,15 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     const meta = /^str\(main\.charge_controller\.unit_selector\.get_item_metadata\((\d+)\)\)$/.exec(t);
     if (meta) return { what: `ChargeController.unit_selector row ${meta[1]} metadata`, map: 'charge_panel', args: { op: 'read_unit_meta', index: Number(meta[1]) } };
     if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
+    // (Z1) one row's metadata: str(main.charge_controller.unit_selector / target_list.get_item_metadata(N)) (ork11e_charge_flags_end_of_turn)
+    // (Z1) the rolled charge as the phase holds it (pending_charges[uid]: distance / targets) and the controller awaiting
+    // movement (ork11e_stomping_juggernaut_charge); "FAILED_CHARGE:<pc>" when no distance was kept.
+    const pend = /^var ph = PhaseManager\.get_current_phase_instance\(\)\nvar pc = ph\.pending_charges\.get\("([A-Z0-9_\-]+)", \{\}\)\nvar cc = tree\.root\.get_node\("Main"\)\.charge_controller\n(?:print\([^\n]*\)\n)?if not pc\.has\("distance"\):\n\treturn "FAILED_CHARGE:" \+ str\(pc\)\nreturn int\(pc\["distance"\]\) == (\d+) and pc\.get\("targets", \[\]\) == \[((?:"[A-Z0-9_\-]+"(?:, )?)+)\] and cc\.awaiting_movement$/.exec(t);
+    if (pend) return { what: `ChargePhase.pending_charges[${pend[1]}] + ChargeController.awaiting_movement`, map: 'charge_panel', args: { op: 'pending_check', unit_id: pend[1], distance: Number(pend[2]), targets: [...pend[3].matchAll(/"([^"]+)"/g)].map((m) => m[1]) } };
+    // (Z1) the Roll Charge button usable: always visible in the Charge phase, enabled = awaiting_roll (ChargeController._update_button_states :1386)
+    if (t === 'main.charge_controller.roll_button.visible and not main.charge_controller.roll_button.disabled') return { what: 'ChargeController.roll_button usable', map: 'charge_panel', args: { op: 'read_can_roll' } };
+    const row = /^str\(main\.charge_controller\.(unit_selector|target_list)\.get_item_metadata\((\d+)\)\)$/.exec(t);
+    if (row) return { what: `ChargeController.${row[1]} row ${row[2]}`, map: 'charge_panel', args: { op: row[1] === 'unit_selector' ? 'read_units' : 'read_targets', index: Number(row[2]) } };
   }
   // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
   if (src === 'main.movement_controller.active_unit_id' || src === 'str(main.movement_controller.active_unit_id)') return { what: 'MovementController.active_unit_id', map: 'controller_read', args: { read: 'move_active' } };
@@ -563,7 +575,7 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   if (s.act === 'click_node' && !s.node && s.button_text === 'Stay Embarked') return r('mapped', 'click_node "Stay Embarked" (DisembarkDialog Cancel)', 'disembark_dialog_cancel');
   // A Movement-phase reinforcement placement (AI3): DeploymentController's board click and the UnitCard Confirm
   // (harness.ts boardClick / unitCardConfirm; unsupported at run time outside such a placement).
-  if (s.act === 'click_board_at') return r('mapped', 'click_board_at (reinforcement placement)', 'board_click', { x: s.x, y: s.y, shift: !!s.shift });
+  if (s.act === 'click_board_at') return r('mapped', 'click_board_at (reinforcement / disembark placement)', 'board_click', { x: s.x, y: s.y, shift: !!s.shift });
   if (s.act === 'click_node' && s.node === '/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton') return r('mapped', 'UnitCard ConfirmButton', 'unit_card_confirm');
   // MovementController's panel (Section3 mode radios + Confirm Movement Mode, Section4 End This Unit's Move), by text or path.
   {

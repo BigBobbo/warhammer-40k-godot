@@ -30,6 +30,11 @@
    "at": 17,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-23 by running the Godot scenario: it fails at the same step 17 with the same message, then at 18 and 21): APPLY_CHARGE_MOVE of the Battlewagon short of base contact is accepted (success true) where the scenario expects a refusal. Reached since the harness binds ChargePhase.get_charge_distance (Z1); before, step 15 was a run-time cut"
   },
+  "charge_over_ruin_corner_succeeds": {
+   "outcome": "fail",
+   "at": 20,
+   "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-24 by running the Godot scenario (Z1): it fails at the same step 20 with the same message 'last_result[success]: expected true, got false', then at 21 and 22; 24 passed / 3 failed): the charge over the ruin corner is refused in both engines. Reached since the harness binds TerrainManager (Z1, ork11e_stomping_juggernaut); before, step 7 was a cut"
+  },
   "infantry_enters_ruin_wall": {
    "outcome": "fail",
    "at": 14,
@@ -44,11 +49,6 @@
    "outcome": "fail",
    "at": 18,
    "cause": "GODOT PARITY (in 40k/tests/scenarios/_known_failures.txt; verified 2026-12-22 by running the Godot scenario: it fails at the same step 18 with the same message): the Battlewagon set-up at (120,500) is refused \"Model m1 cannot be set up overlapping a wall\" (MovementPhase._validate_place_reinforcement wall check, ported as-is); the scenario expects success"
-  },
-  "terrain_scatter_toggle": {
-   "outcome": "unsupported",
-   "at": 8,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (SettingsService.show_terrain_scatter)"
   }
  }
 }

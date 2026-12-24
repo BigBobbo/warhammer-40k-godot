@@ -6835,9 +6835,9 @@
    "disable_ai": true
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 15,
+  "asserts": 9,
   "dropped": [],
   "steps": [
    {
@@ -6856,13 +6856,111 @@
     "path": "meta.active_player",
     "equals": 2,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"injected_wall_ruin\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(980, 1540), Vector2(1120, 1540), Vector2(1120, 1580), Vector2(980, 1580)]), \"height_category\": \"medium\", \"position\": Vector2(1050, 1560), \"size\": Vector2(140, 40), \"rotation\": 0.0, \"can_move_through\": {\"INFANTRY\": true, \"VEHICLE\": false, \"MONSTER\": false}, \"walls\": [{\"id\": \"injected_wall_seg\", \"type\": \"solid\", \"blocks_los\": true, \"start\": Vector2(980, 1560), \"end\": Vector2(1120, 1560), \"blocks_movement\": {\"INFANTRY\": false, \"VEHICLE\": true, \"MONSTER\": true}}]})",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.size()",
+    "expect_min": 1,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._validate_no_wall_overlaps(\"U_WARBOSS_C\", {\"m1\": [[1340, 1440], [1030, 1560]]}).valid",
+    "equals": false,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._validate_no_wall_overlaps(\"U_WARBOSS_C\", {\"m1\": [[1340, 1440], [1030, 1450]]}).valid",
+    "equals": true,
+    "_i": 7
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLARE_CHARGE",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "target_unit_ids": [
+       "U_SHIELD_CAPTAIN_A"
+      ]
+     }
+    },
+    "_i": 8
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 9
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CHARGE_ROLL",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "rng_seed": 99
+     }
+    },
+    "_i": 10
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLINE_COMMAND_REROLL"
+    },
+    "_i": 12
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 13
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "APPLY_CHARGE_MOVE",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "per_model_paths": {
+       "m1": [
+        [
+         1340,
+         1440
+        ],
+        [
+         1030,
+         1560
+        ]
+       ]
+      },
+      "per_model_rotations": {
+       "m1": 0
+      }
+     }
+    },
+    "_i": 14
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 15
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "charge_click_board_target",
@@ -7493,8 +7591,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 2,
+  "keptSteps": 18,
+  "asserts": 6,
   "dropped": [
    {
     "index": 7,
@@ -7505,6 +7603,26 @@
     "index": 8,
     "act": "execute_script",
     "why": "known UI script: redraw only: no engine effect"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
    }
   ],
   "steps": [
@@ -7553,12 +7671,75 @@
     "act": "wait_frames",
     "frames": 8,
     "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"dg_area_1\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(1290, 1240), Vector2(1420, 1240), Vector2(1420, 1360), Vector2(1290, 1360)]), \"height_category\": \"tall\", \"position\": Vector2(1355, 1300), \"size\": Vector2(130, 120), \"rotation\": 0.0, \"can_move_through\": {\"INFANTRY\": true, \"VEHICLE\": false, \"MONSTER\": false}, \"traits\": [\"obscuring\", \"difficult_ground\"]})",
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"dg_area_2\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(1300, 1250), Vector2(1440, 1250), Vector2(1440, 1370), Vector2(1300, 1370)]), \"height_category\": \"tall\", \"position\": Vector2(1370, 1310), \"size\": Vector2(140, 120), \"rotation\": 0.0, \"can_move_through\": {\"INFANTRY\": true, \"VEHICLE\": false, \"MONSTER\": false}, \"traits\": [\"obscuring\", \"difficult_ground\"]})",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"dg_area_3\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(1310, 1230), Vector2(1460, 1230), Vector2(1460, 1350), Vector2(1310, 1350)]), \"height_category\": \"tall\", \"position\": Vector2(1385, 1290), \"size\": Vector2(150, 120), \"rotation\": 0.0, \"can_move_through\": {\"INFANTRY\": true, \"VEHICLE\": false, \"MONSTER\": false}, \"traits\": [\"obscuring\", \"difficult_ground\"]})",
+    "_i": 13
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLARE_CHARGE",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "target_unit_ids": [
+       "U_SHIELD_CAPTAIN_A"
+      ]
+     }
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CHARGE_ROLL",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "rng_seed": 99
+     }
+    },
+    "_i": 21
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_WARBOSS_C\")",
+    "equals": true,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_charge_distance(\"U_WARBOSS_C\")",
+    "expect_min": 7,
+    "_i": 24
    }
   ],
   "cut": {
-   "index": 11,
+   "index": 25,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -7573,10 +7754,21 @@
    "disable_ai": true
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 14,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -7594,13 +7786,86 @@
     "path": "meta.active_player",
     "equals": 2,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"injected_tall_ruin\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(1080, 1475), Vector2(1200, 1475), Vector2(1200, 1595), Vector2(1080, 1595)]), \"height_category\": \"tall\", \"position\": Vector2(1140, 1535), \"size\": Vector2(120, 120), \"rotation\": 0.0, \"can_move_through\": {\"INFANTRY\": true, \"VEHICLE\": false, \"MONSTER\": false}})",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.size()",
+    "expect_min": 1,
+    "_i": 4
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLARE_CHARGE",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "target_unit_ids": [
+       "U_SHIELD_CAPTAIN_A"
+      ]
+     }
+    },
+    "_i": 8
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 9
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CHARGE_ROLL",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "rng_seed": 99
+     }
+    },
+    "_i": 11
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 12
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLINE_COMMAND_REROLL"
+    },
+    "_i": 13
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_charge_distance(\"U_WARBOSS_C\")",
+    "expect_min": 9,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_WARBOSS_C\")",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_failed_charge_attempts().size()",
+    "equals": 0,
+    "_i": 18
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "charge_move_model_rotation_visual",
@@ -7818,10 +8083,21 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 22,
+  "asserts": 12,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 25,
+    "act": "expect_token_visible",
+    "why": "expect_token_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -7859,13 +8135,128 @@
     "act": "execute_script",
     "script": "GameState.state.players[\"2\"].merge({\"cp\": 0}, true)",
     "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"repro_tall_ruin\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(900, 2060), Vector2(940, 2060), Vector2(940, 2155), Vector2(900, 2155)]), \"height_category\": \"tall\", \"position\": Vector2(920, 2107), \"size\": Vector2(40, 95), \"rotation\": 0.0, \"can_move_through\": {\"INFANTRY\": true, \"VEHICLE\": false, \"MONSTER\": false}})",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "Measurement.model_to_model_distance_inches(GameState.state.units[\"U_BATTLEWAGON_G\"].models[0], GameState.state.units[\"U_BLADE_CHAMPION_A\"].models[0])",
+    "expect_max": 2.6,
+    "_i": 8
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DECLARE_CHARGE",
+     "actor_unit_id": "U_BATTLEWAGON_G",
+     "payload": {
+      "target_unit_ids": [
+       "U_BLADE_CHAMPION_A"
+      ]
+     }
+    },
+    "_i": 11
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 12
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CHARGE_ROLL",
+     "actor_unit_id": "U_BATTLEWAGON_G",
+     "payload": {
+      "rng_seed": 15
+     }
+    },
+    "_i": 13
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "expect_action_result",
+    "path": "charge_failed",
+    "equals": false,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_charge(\"U_BATTLEWAGON_G\")",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_failed_charge_attempts().size()",
+    "equals": 0,
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "APPLY_CHARGE_MOVE",
+     "actor_unit_id": "U_BATTLEWAGON_G",
+     "payload": {
+      "per_model_paths": {
+       "m1": [
+        [
+         700,
+         2150
+        ],
+        [
+         799.7716,
+         2150
+        ]
+       ]
+      },
+      "per_model_rotations": {}
+     }
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_G.flags.charged_this_turn",
+    "equals": true,
+    "_i": 21
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_G.flags.fights_first",
+    "equals": true,
+    "_i": 22
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "COMPLETE_UNIT_CHARGE",
+     "actor_unit_id": "U_BATTLEWAGON_G"
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 24
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "charge_overdeclare_fails",
@@ -39398,8 +39789,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 2,
+  "keptSteps": 11,
+  "asserts": 4,
   "dropped": [],
   "steps": [
    {
@@ -39443,12 +39834,31 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"flags\"].merge({\"remained_stationary\": false, \"moved\": true}, true)",
     "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"indirect_default_wall\", \"type\": \"ruins\", \"height_category\": \"tall\", \"polygon\": PackedVector2Array([Vector2(500, 890), Vector2(1500, 890), Vector2(1500, 910), Vector2(500, 910)])})",
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._has_los_to_target_unit(\"U_WITCHSEEKERS_D\", \"U_BOYZ_E\", GameState.state)",
+    "equals": false,
+    "comment": "the Boyz are not visible to the mortar",
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_WITCHSEEKERS_D\", \"U_BOYZ_E\", \"Siege Mortar\", GameState.state)[\"visible\"]",
+    "equals": true,
+    "comment": "but targetable — the [INDIRECT FIRE] affordance",
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 8,
+   "index": 11,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -39464,14 +39874,9 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 6,
-  "asserts": 3,
+  "keptSteps": 7,
+  "asserts": 4,
   "dropped": [
-   {
-    "index": 2,
-    "act": "execute_script",
-    "why": "UI script (reaches TerrainManager)"
-   },
    {
     "index": 4,
     "act": "execute_script",
@@ -39514,6 +39919,12 @@
     "path": "meta.phase",
     "equals": 7,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.size()",
+    "expect_min": 1,
+    "_i": 2
    },
    {
     "act": "dispatch_action",
@@ -39566,10 +39977,31 @@
    "disable_ai": true
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 11,
+  "asserts": 6,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 6,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -39587,13 +40019,67 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"dg_ruin_test\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(150,180),Vector2(250,180),Vector2(250,220),Vector2(150,220)]), \"height_category\": \"low\", \"position\": Vector2(200,200), \"size\": Vector2(100,40), \"rotation\": 0.0, \"can_move_through\": {\"INFANTRY\": true, \"VEHICLE\": false, \"MONSTER\": false}, \"traits\": [\"obscuring\", \"difficult_ground\"]})",
+    "_i": 3
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_NORMAL_MOVE",
+     "actor_unit_id": "U_CUSTODIAN_GUARD_B",
+     "payload": {}
+    },
+    "_i": 9
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_CUSTODIAN_GUARD_B\"][\"move_cap_inches\"]",
+    "equals": 6,
+    "_i": 11
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "STAGE_MODEL_MOVE",
+     "actor_unit_id": "U_CUSTODIAN_GUARD_B",
+     "payload": {
+      "model_id": "m1",
+      "dest": [
+       200,
+       300
+      ],
+      "rotation": 0
+     }
+    },
+    "_i": 12
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "abs(PhaseManager.get_current_phase_instance().active_moves[\"U_CUSTODIAN_GUARD_B\"][\"model_distances\"][\"U_CUSTODIAN_GUARD_B:m1\"] - 5.0) < 0.01",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.pop_back()",
+    "_i": 16
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "infantry_tall_ruin_traversal",
@@ -39742,9 +40228,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 35,
-  "asserts": 22,
+  "status": "converted",
+  "keptSteps": 43,
+  "asserts": 25,
   "dropped": [
    {
     "index": 23,
@@ -39980,13 +40466,74 @@
     "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_BATTLEWAGON_G\"][\"move_cap_inches\"]",
     "equals": 8,
     "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"iss054_wall\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(380, 400), Vector2(410, 400), Vector2(410, 800), Vector2(380, 800)]), \"height_category\": \"tall\"})",
+    "_i": 42
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_MODEL_DEST",
+     "actor_unit_id": "U_BATTLEWAGON_G",
+     "payload": {
+      "model_id": "m1",
+      "dest": [
+       560,
+       600
+      ]
+     }
+    },
+    "_i": 43
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 44
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "BEGIN_NORMAL_MOVE",
+     "actor_unit_id": "U_BATTLEWAGON_G"
+    },
+    "_i": 46
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 47
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SET_MODEL_DEST",
+     "actor_unit_id": "U_BATTLEWAGON_G",
+     "payload": {
+      "model_id": "m1",
+      "dest": [
+       300,
+       600
+      ]
+     }
+    },
+    "_i": 48
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 49
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.pop_back()",
+    "_i": 51
    }
-  ],
-  "cut": {
-   "index": 42,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "iss040b_surge_move_11e",
@@ -40619,9 +41166,9 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 10,
+  "status": "converted",
+  "keptSteps": 20,
+  "asserts": 12,
   "dropped": [],
   "steps": [
    {
@@ -40735,13 +41282,30 @@
     "script": "RulesEngine._check_target_visibility(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", \"U_KOMMANDOS_H\", \"Infernus incinerator\", GameState.state)[\"visible\"]",
     "equals": true,
     "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"iss052_wall\", \"type\": \"ruins\", \"polygon\": PackedVector2Array([Vector2(840, 900), Vector2(870, 900), Vector2(870, 1900), Vector2(840, 1900)]), \"height_category\": \"tall\"})",
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", \"U_KOMMANDOS_H\", \"Infernus incinerator\", GameState.state)[\"visible\"]",
+    "equals": false,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.pop_back()",
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", \"U_KOMMANDOS_H\", \"Infernus incinerator\", GameState.state)[\"visible\"]",
+    "equals": true,
+    "_i": 24
    }
-  ],
-  "cut": {
-   "index": 20,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "iss049_charge_11e",
@@ -41033,10 +41597,46 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 12,
-  "asserts": 3,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 33,
+  "asserts": 10,
+  "dropped": [
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 27,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 35,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -41100,13 +41700,123 @@
     "script": "RulesEngine._check_target_visibility(\"U_CUSTODIAN_GUARD_B\", \"U_KOMMANDOS_H\", \"Guardian spear\", GameState.state)[\"visible\"]",
     "equals": true,
     "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"iss052b_area\", \"type\": \"iss052b_area\", \"category\": \"dense\", \"height_category\": \"low\", \"polygon\": PackedVector2Array([Vector2(1560, 900), Vector2(1760, 900), Vector2(1760, 1100), Vector2(1560, 1100)])})",
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CUSTODIAN_GUARD_B\", \"U_KOMMANDOS_H\", \"Guardian spear\", GameState.state)[\"visible\"]",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"iss052b_strip\", \"type\": \"iss052b_strip\", \"category\": \"dense\", \"height_category\": \"low\", \"polygon\": PackedVector2Array([Vector2(1650, 710), Vector2(1690, 710), Vector2(1690, 730), Vector2(1650, 730)])})",
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CUSTODIAN_GUARD_B\", \"U_KOMMANDOS_H\", \"Guardian spear\", GameState.state)[\"visible\"]",
+    "equals": false,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.pop_back()",
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CUSTODIAN_GUARD_B\", \"U_KOMMANDOS_H\", \"Guardian spear\", GameState.state)[\"visible\"]",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_KOMMANDOS_H\")[\"meta\"][\"abilities\"].append(\"Detection Range 9\\\"\")",
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CUSTODIAN_GUARD_B\", \"U_KOMMANDOS_H\", \"Guardian spear\", GameState.state)[\"visible\"]",
+    "equals": false,
+    "_i": 28
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CUSTODIAN_GUARD_B\")[\"models\"][0].merge({\"position\": {\"x\": 1660.0, \"y\": 620.0}}, true)",
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CUSTODIAN_GUARD_B\")[\"models\"][1].merge({\"position\": {\"x\": 1660.0, \"y\": 620.0}}, true)",
+    "_i": 31
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CUSTODIAN_GUARD_B\")[\"models\"][2].merge({\"position\": {\"x\": 1660.0, \"y\": 620.0}}, true)",
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CUSTODIAN_GUARD_B\", \"U_KOMMANDOS_H\", \"Guardian spear\", GameState.state)[\"visible\"]",
+    "equals": true,
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"iss052b_strip\", \"type\": \"iss052b_strip\", \"category\": \"dense\", \"height_category\": \"low\", \"polygon\": PackedVector2Array([Vector2(1650, 780), Vector2(1690, 780), Vector2(1690, 800), Vector2(1650, 800)])})",
+    "_i": 34
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_CUSTODIAN_GUARD_B\", \"U_KOMMANDOS_H\", \"Guardian spear\", GameState.state)[\"visible\"]",
+    "equals": true,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.pop_back()",
+    "_i": 38
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"models\"][0].merge({\"position\": {\"x\": 1660.0, \"y\": 700.0}}, true)",
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"models\"][1].merge({\"position\": {\"x\": 1660.0, \"y\": 700.0}}, true)",
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"models\"][2].merge({\"position\": {\"x\": 1660.0, \"y\": 700.0}}, true)",
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"models\"][3].merge({\"position\": {\"x\": 1660.0, \"y\": 700.0}}, true)",
+    "_i": 42
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_WITCHSEEKERS_D"
+    },
+    "_i": 43
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 44
    }
-  ],
-  "cut": {
-   "index": 13,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "iss058_disembark_11e",
@@ -44569,10 +45279,41 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 24,
+  "asserts": 6,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 31,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 32,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44610,13 +45351,114 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"models\"][3].merge({\"position\": {\"x\": 823.4, \"y\": 407.4}}, true)",
     "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"iss15_dense\", \"type\": \"ruins\", \"height_category\": \"tall\", \"polygon\": PackedVector2Array([Vector2(763, 347), Vector2(883, 347), Vector2(883, 467), Vector2(763, 467)])})",
+    "_i": 8
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_WITCHSEEKERS_D"
+    },
+    "_i": 12
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 13
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "ASSIGN_TARGET",
+     "actor_unit_id": "U_WITCHSEEKERS_D",
+     "payload": {
+      "weapon_id": "Siege Mortar",
+      "target_unit_id": "U_BOYZ_E",
+      "model_ids": [
+       "m1"
+      ]
+     }
+    },
+    "_i": 14
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_TARGETS"
+    },
+    "_i": 16
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 19,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "saves_confirm",
+    "_i": 22,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 23
+   },
+   {
+    "act": "saves_done",
+    "_i": 24,
+    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 25
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 26,
+    "op": "read",
+    "read": "primary_text",
+    "equals": "Complete Shooting"
+   },
+   {
+    "act": "shooting_dock",
+    "_i": 28,
+    "op": "press"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 29
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WITCHSEEKERS_D.flags.last_shot_idx",
+    "equals": 2,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.pop_back()",
+    "_i": 34
    }
-  ],
-  "cut": {
-   "index": 8,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "iss15_indirect_band_11e",
@@ -44631,10 +45473,16 @@
    "edition": 11
   },
   "phase": 8,
-  "status": "prefix",
-  "keptSteps": 8,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 27,
+  "asserts": 13,
+  "dropped": [
+   {
+    "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44677,13 +45525,132 @@
     "act": "execute_script",
     "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"flags\"].merge({\"remained_stationary\": false, \"moved\": true}, true)",
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"iss15_wall\", \"type\": \"ruins\", \"height_category\": \"tall\", \"polygon\": PackedVector2Array([Vector2(500, 890), Vector2(1500, 890), Vector2(1500, 910), Vector2(500, 910)])})",
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._has_los_to_target_unit(\"U_WITCHSEEKERS_D\", \"U_BOYZ_E\", GameState.state)",
+    "equals": false,
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._check_target_visibility(\"U_WITCHSEEKERS_D\", \"U_BOYZ_E\", \"Siege Mortar\", GameState.state)[\"visible\"]",
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._indirect_hit_fail_band_11e(\"U_WITCHSEEKERS_D\", \"U_BOYZ_E\", GameState.create_snapshot())",
+    "equals": 5,
+    "_i": 12
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_WITCHSEEKERS_D",
+     "payload": {
+      "shooting_type": "indirect"
+     }
+    },
+    "_i": 13
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_shooting_type",
+    "equals": "indirect",
+    "_i": 15
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "ASSIGN_TARGET",
+     "actor_unit_id": "U_WITCHSEEKERS_D",
+     "payload": {
+      "weapon_id": "Siege Mortar",
+      "target_unit_id": "U_BOYZ_E",
+      "model_ids": [
+       "m1"
+      ]
+     }
+    },
+    "_i": 16
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_TARGETS"
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 23,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().dice_log[0][\"context\"]",
+    "equals": "to_hit",
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().dice_log[0][\"successes\"] == PhaseManager.get_current_phase_instance().dice_log[0][\"rolls_raw\"].count(6)",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().dice_log[0][\"indirect_fire_applied\"]",
+    "equals": false,
+    "_i": 27
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_WITCHSEEKERS_D\")[\"flags\"].merge({\"remained_stationary\": true, \"moved\": false}, true)",
+    "_i": 29
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine._indirect_hit_fail_band_11e(\"U_WITCHSEEKERS_D\", \"U_BOYZ_E\", GameState.create_snapshot())",
+    "equals": 3,
+    "_i": 30
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.pop_back()",
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "iss15_smokescreen_reactive_11e",
@@ -51815,7 +52782,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 21,
+  "keptSteps": 20,
   "asserts": 8,
   "dropped": [
    {
@@ -51832,6 +52799,11 @@
     "index": 17,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 23,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -51945,11 +52917,6 @@
     "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_NOBZ_A\")",
     "equals": true,
     "_i": 22
-   },
-   {
-    "act": "disembark_dialog_visible",
-    "_i": 23,
-    "node": "/root/DisembarkDialog"
    },
    {
     "act": "event_log_count",
@@ -59622,7 +60589,7 @@
    {
     "act": "charge_panel",
     "_i": 6,
-    "op": "read_unit_meta",
+    "op": "read_units",
     "index": 0,
     "equals": "U_BATTLEWAGON_A"
    },
@@ -83705,7 +84672,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 41,
+  "keptSteps": 39,
   "asserts": 16,
   "dropped": [
    {
@@ -83722,6 +84689,16 @@
     "index": 17,
     "act": "expect_node_property",
     "why": "expect_node_property"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 39,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -83762,7 +84739,7 @@
     "_i": 6
    },
    {
-    "act": "disembark_dialog_window",
+    "act": "disembark_dialog_root",
     "_i": 7,
     "node": "/root/DisembarkDialog",
     "optional": true
@@ -83852,11 +84829,6 @@
     "_i": 24
    },
    {
-    "act": "disembark_dialog_visible",
-    "_i": 25,
-    "node": "/root/DisembarkDialog"
-   },
-   {
     "act": "execute_script",
     "multiline": true,
     "script": "var D = load(\"res://scripts/rules/movetypes/MoveTypes.gd\")\nreturn D.get_type(\"disembark\").select_mode(\"U_FLASH_GITZ_A\", GameState.state).mode",
@@ -83864,8 +84836,9 @@
     "_i": 26
    },
    {
-    "act": "disembark_dialog_ok",
-    "_i": 28
+    "act": "disembark_dialog_button",
+    "_i": 28,
+    "button": "ok"
    },
    {
     "act": "wait_seconds",
@@ -83932,13 +84905,9 @@
     "_i": 38
    },
    {
-    "act": "disembark_dialog_visible",
-    "_i": 39,
-    "node": "/root/DisembarkDialog"
-   },
-   {
-    "act": "disembark_dialog_cancel",
-    "_i": 41
+    "act": "disembark_dialog_button",
+    "_i": 41,
+    "button": "cancel"
    },
    {
     "act": "wait_seconds",
@@ -85297,10 +86266,26 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 9,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -85317,13 +86302,119 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"factions\"][\"1\"].merge({\"detachment\": \"Dread Mob\"}, true)\nStratagemManager.load_faction_stratagems_for_player(1)\nvar i := 0\nfor m in GameState.state.units[\"U_PROSECUTORS_A\"].models:\n\tm[\"position\"] = {\"x\": 1080.0 + i * 56.0, \"y\": 2000.0}\n\ti += 1\nvar wall := {\"id\": \"ork11e_test_wall\", \"type\": \"ruins\", \"category\": \"dense\", \"height_category\": \"tall\", \"height\": 5.0, \"height_inches\": 5.0, \"piece_class\": \"feature\", \"position\": Vector2(560, 850), \"size\": Vector2(160, 20), \"rotation\": 0.0, \"traits\": [], \"polygon\": PackedVector2Array([Vector2(480, 840), Vector2(640, 840), Vector2(640, 860), Vector2(480, 860)])}\nTerrainManager.terrain_features.append(wall)\nTerrainManager.terrain_loaded.emit(TerrainManager.terrain_features)\ntree.current_scene._recreate_unit_visuals()\nreturn StratagemManager.get_stratagem(\"faction_ork_dread_mob_stomping_juggernaut\").get(\"implemented\", false)",
+    "equals": true,
+    "comment": "setup privilege: Dread Mob; Prosecutors moved away; a 5\" tall dense wall at board y 840-860 across the Dread's path",
+    "_i": 3
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var kw = GameState.get_unit(\"U_DEFF_DREAD_A\").meta.keywords\nvar m = GameState.get_unit(\"U_DEFF_DREAD_A\").models[0]\nvar plain = TerrainManager.can_move_through_11e(kw, Vector2(560, 772.76), Vector2(560, 972.76), [], m)\nvar mobile = TerrainManager.can_move_through_11e(kw, Vector2(560, 772.76), Vector2(560, 972.76), [\"MOBILE\"], m)\nreturn \"%s|%s\" % [str(plain.allowed), str(mobile.allowed)]",
+    "equals": "false|true",
+    "comment": "the wall really blocks a non-MOBILE walker (13.06) and MOBILE passes it",
+    "_i": 5
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 7,
+    "unit_id": "U_DEFF_DREAD_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "window_header",
+    "_i": 10,
+    "lower": false,
+    "equals": "Deff Dread has been selected to move"
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 13,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_dread_mob_stomping_juggernaut/Buttons/Use_faction_ork_dread_mob_stomping_juggernaut_U_DEFF_DREAD_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 14
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 15
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.ork11e_mobile",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "\"MOBILE\" in PhaseManager.get_current_phase_instance()._terrain_rule_keywords(\"U_DEFF_DREAD_A\", PhaseManager.get_current_phase_instance().active_moves[\"U_DEFF_DREAD_A\"])",
+    "equals": true,
+    "_i": 17
+   },
+   {
+    "act": "controller_read",
+    "_i": 18,
+    "read": "move_active",
+    "equals": "U_DEFF_DREAD_A"
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 19,
+    "from_x": 560,
+    "from_y": 772.76,
+    "to_x": 560,
+    "to_y": 972.76,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 20
+   },
+   {
+    "act": "move_panel",
+    "_i": 23,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 24
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_DEFF_DREAD_A.flags.moved",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "float(GameState.get_unit(\"U_DEFF_DREAD_A\").models[0].position.y) > 940.0",
+    "equals": true,
+    "comment": "the Dread stands beyond the wall",
+    "_i": 26
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches PackedVector2Array, TerrainManager, tree), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_stomping_juggernaut_charge",
@@ -85338,10 +86429,36 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 37,
+  "asserts": 11,
+  "dropped": [
+   {
+    "index": 4,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 33,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 36,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -85358,13 +86475,217 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "GameState.state[\"factions\"][\"1\"][\"detachment\"] = \"Dread Mob\"\nStratagemManager.load_faction_stratagems_for_player(1)\nGameState.state.players[\"1\"][\"cp\"] = 1\nGameState.state.players[\"2\"][\"cp\"] = 0\nvar xs = [37.0, 39.6, 42.2]\nvar ms = GameState.get_unit(\"U_KILLA_KANS_A\").models\nfor i in range(ms.size()):\n\tms[i][\"position\"] = {\"x\": xs[i] * 40.0, \"y\": 46.6 * 40.0}\nvar wall := {\"id\": \"ork11e_test_charge_wall\", \"type\": \"ruins\", \"category\": \"dense\", \"height_category\": \"tall\", \"height\": 6.0, \"height_inches\": 6.0, \"piece_class\": \"feature\", \"position\": Vector2(1560, 1786), \"size\": Vector2(480, 20), \"rotation\": 0.0, \"traits\": [], \"polygon\": PackedVector2Array([Vector2(1320, 1776), Vector2(1800, 1776), Vector2(1800, 1796), Vector2(1320, 1796)])}\nTerrainManager.terrain_features.append(wall)\nTerrainManager.terrain_loaded.emit(TerrainManager.terrain_features)\nvar ph = PhaseManager.get_current_phase_instance()\nph.game_state_snapshot = GameState.create_snapshot()\ntree.root.get_node(\"Main\")._recreate_unit_visuals()\nreturn RulesEngine.is_unit_engaged(\"U_KILLA_KANS_A\", GameState.state)",
+    "equals": false,
+    "_i": 3
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 5
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "op": "read_units",
+    "find": "U_KILLA_KANS_A",
+    "bool": false,
+    "equals": 5
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "op": "scroll",
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 8
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 5
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "op": "read_active",
+    "equals": "U_KILLA_KANS_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 12,
+    "op": "read_targets",
+    "equals": "U_BLADE_CHAMPION_C,U_CUSTODIAN_GUARD_E,U_CUSTODIAN_GUARD_F"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
+    "op": "target_row",
+    "index": 1,
+    "ctrl": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 14
+   },
+   {
+    "act": "charge_panel",
+    "_i": 16,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "unit_declares_charge",
+    "_i": 19
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 22,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_dread_mob_stomping_juggernaut/Buttons/Use_faction_ork_dread_mob_stomping_juggernaut_U_KILLA_KANS_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 23
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 0,
+    "_i": 24
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KILLA_KANS_A.flags.ork11e_mobile",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance()._charge_terrain_keywords(\"U_KILLA_KANS_A\").has(\"MOBILE\")",
+    "equals": true,
+    "comment": "r2:F2: the charge phase's terrain checks now see the stratagem's MOBILE",
+    "_i": 26
+   },
+   {
+    "act": "charge_panel",
+    "_i": 27,
+    "op": "read_can_roll",
+    "equals": true
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(17)",
+    "comment": "deterministic dice for the charge roll",
+    "_i": 28
+   },
+   {
+    "act": "charge_panel",
+    "_i": 29,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 30
+   },
+   {
+    "act": "charge_panel",
+    "_i": 31,
+    "op": "pending_check",
+    "unit_id": "U_KILLA_KANS_A",
+    "distance": 9,
+    "targets": [
+     "U_CUSTODIAN_GUARD_E"
+    ],
+    "equals": true
+   },
+   {
+    "act": "charge_panel",
+    "_i": 34,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 35
+   },
+   {
+    "act": "charge_panel",
+    "_i": 37,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 38
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_KILLA_KANS_A.flags.charged_this_turn",
+    "equals": true,
+    "_i": 39
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_KILLA_KANS_A\" in PhaseManager.get_current_phase_instance().get_completed_charges()",
+    "equals": true,
+    "_i": 40
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.check_units_in_engagement_range(GameState.get_unit(\"U_KILLA_KANS_A\"), GameState.get_unit(\"U_CUSTODIAN_GUARD_E\"), GameState.state)",
+    "equals": true,
+    "_i": 41
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var ys = []\nfor m in GameState.get_unit(\"U_KILLA_KANS_A\").models:\n\tys.append(float(m[\"position\"][\"y\"]) / 40.0)\nprint(\"[ork11e SJ charge] Kan y after the charge move: \", ys)\nreturn ys.min() < 44.4",
+    "equals": true,
+    "comment": "the Kans stand on the far side of the wall",
+    "_i": 42
+   },
+   {
+    "act": "decline_tank_shock",
+    "_i": 43,
+    "node": "/root/TankShockDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 44
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches PackedVector2Array, TerrainManager, tree), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_too_arrogant_to_die",
@@ -97117,7 +98438,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 18,
+  "keptSteps": 17,
   "asserts": 9,
   "dropped": [
    {
@@ -97132,6 +98453,11 @@
    },
    {
     "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -97218,11 +98544,6 @@
     "equals": "assault",
     "multiline": true,
     "_i": 17
-   },
-   {
-    "act": "disembark_dialog_visible",
-    "_i": 18,
-    "node": "/root/DisembarkDialog"
    },
    {
     "act": "execute_script",
@@ -97836,7 +99157,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 51,
+  "keptSteps": 50,
   "asserts": 16,
   "dropped": [
    {
@@ -97891,6 +99212,11 @@
    },
    {
     "index": 56,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 63,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -98186,11 +99512,6 @@
     "equals": "assault",
     "multiline": true,
     "_i": 62
-   },
-   {
-    "act": "disembark_dialog_visible",
-    "_i": 63,
-    "node": "/root/DisembarkDialog"
    },
    {
     "act": "event_log_count",
@@ -106362,7 +107683,7 @@
   "cut": {
    "index": 4,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), mutates"
+   "why": "UI script (reaches TerrainManager), mutates"
   }
  },
  {
@@ -106677,7 +107998,7 @@
   "cut": {
    "index": 4,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array), mutates"
+   "why": "UI script (reaches TerrainManager), mutates"
   }
  },
  {
@@ -125092,14 +126413,9 @@
   },
   "phase": 6,
   "status": "converted",
-  "keptSteps": 8,
-  "asserts": 1,
+  "keptSteps": 10,
+  "asserts": 3,
   "dropped": [
-   {
-    "index": 3,
-    "act": "execute_script",
-    "why": "UI script (reaches TerrainManager)"
-   },
    {
     "index": 4,
     "act": "execute_script",
@@ -125109,11 +126425,6 @@
     "index": 9,
     "act": "execute_script",
     "why": "UI script (reaches get_node)"
-   },
-   {
-    "index": 10,
-    "act": "execute_script",
-    "why": "UI script (reaches TerrainManager)"
    },
    {
     "index": 14,
@@ -125144,6 +126455,12 @@
    },
    {
     "act": "execute_script",
+    "script": "TerrainManager.terrain_features.size()",
+    "expect_min": 1,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
     "script": "SettingsService.set_show_terrain_scatter(false)",
     "_i": 6
    },
@@ -125157,6 +126474,12 @@
     "script": "SettingsService.show_terrain_scatter",
     "equals": false,
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.size()",
+    "expect_min": 1,
+    "_i": 10
    },
    {
     "act": "execute_script",
@@ -126425,9 +127748,20 @@
   },
   "phase": 7,
   "status": "needs_ai",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 15,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -126446,12 +127780,86 @@
     "act": "wait_seconds",
     "seconds": 0.5,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "TerrainManager.terrain_features.clear()\nreturn TerrainManager.terrain_features.size()",
+    "equals": 0,
+    "comment": "setup privilege: the board's default terrain layout is cleared. Codex: Orks (11e) removed the Stompa's 10e Stompin' Forward (WP-O6), so it no longer gets the 13.06 step-over and the drag destination below ends on a ruin it cannot cross: the movement panel then reports 'Cannot overlap with walls' first. This scenario is about the VEHICLE model-collision toggle, so the terrain is out of the way.",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SettingsService.disable_vehicle_collision",
+    "equals": false,
+    "_i": 4
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 5,
+    "unit_id": "U_STOMPA_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 6
+   },
+   {
+    "act": "controller_read",
+    "_i": 7,
+    "read": "move_active",
+    "equals": "U_STOMPA_A"
+   },
+   {
+    "act": "move_panel",
+    "_i": 8,
+    "node": "/root/Main/HUD_Right/VBoxContainer/MovementScrollContainer/MovementPanel/Section3_ModeSelection/ModeButtons/FallBackRadio",
+    "button": "fall_back"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 9
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 11,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "str(PhaseManager.get_current_phase_instance().active_moves.get(\"U_STOMPA_A\", {}).get(\"mode\", \"\"))",
+    "equals": "FALL_BACK",
+    "_i": 13
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 14,
+    "from_x": 600,
+    "from_y": 900,
+    "to_x": 775,
+    "to_y": 900,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 15
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), mutates"
+   "index": 18,
+   "act": "mouse_up_board",
+   "why": "mouse_up_board"
   },
   "reason": "AIPlayer plays seat(s) 1 during the steps"
  },
@@ -126507,7 +127915,7 @@
   "cut": {
    "index": 5,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager, PackedVector2Array, Measurement), mutates"
+   "why": "UI script (reaches Measurement), mutates"
   },
   "reason": "AIPlayer plays seat(s) 1 during the steps"
  },

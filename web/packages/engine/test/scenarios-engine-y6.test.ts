@@ -60,5 +60,9 @@ test(`the converted setup / Shooting / Fight / Scoring scenarios (${inScope.leng
   // now plays and fails at step 10 exactly as Godot does (expected-y6.json: Godot scenario defect, _known_failures.txt).
   // 264: engaged_vehicle_confirm_split_11e now plays ShootingController's sole-target auto-assign (Y4) and fails at #13
   // (pending assignments 6 vs 2) exactly as Godot does: Y4 ran run_scenarios.sh, Godot fails at #13 and #18 with 2 vs 6.
-  assert.ok(pass >= 264, `${pass} scenarios pass`);
+  // 262 (Z1): iss052b_gone_to_ground_11e and iss15_hidden_shot_stamp_11e's passes were false: each was cut at a
+  // TerrainManager setup script (the scenario's own terrain piece) before its first assert. With TerrainManager bound
+  // they play on and fail at steps 16 / 22 exactly as Godot does (Z1 ran run_scenarios.sh 2026-12-24: 41/5 and 26/9,
+  // the same first failing asserts; expected-y6.json, _known_failures.txt).
+  assert.ok(pass >= 262, `${pass} scenarios pass`);
 });
