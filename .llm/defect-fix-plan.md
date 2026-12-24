@@ -1167,6 +1167,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/driver/reactive.ts rapidIngress`. With `!godotDefect(ctx,'AI4-RI-PLACE')`, validate the placement on a copy before USE for every seat and decline when it would be refused. This is AI3-RI1's guard without the "human active only" condition. Engine side (refund / decline after USE) is Y3-5 (not in this slice).
 - **Re-baseline**: faithful: cf_g08 (#272, #465) and cf_g02 (#363) are unchanged in ai-replay / parity. USE_RAPID_INGRESS appears in 64 replay files. Fixed-mode: extend `ai/test/rapid-ingress-no-stall.test.ts` (ai3 branch) to AI-vs-AI.
 - **Owner**: AI4 (driver), with AI3 (evaluator). **Risk**: M. **Wave**: 3.
+- **Done (AI4 810b0401f, `claude/w40k-ai4-driver`)**, behind the switch: `rapidIngress` validates the placement on a copy before USE, for every seat, and declines when it would be refused. The id is in FIXED_DEFECT_IDS on that branch. The engine's refund half stays Y3-5. AI4 reports bench / survey / replay unchanged; on that branch it also drops AI4-REROLL-DOUBLE and AI4-AIRCRAFT-MOVE from MARKER_ON_OWNER_BRANCH (marked in its tree).
 
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
 - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).
