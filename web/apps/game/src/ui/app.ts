@@ -147,7 +147,8 @@ export class App {
 
   /** TutorialManager.start_lesson: boot, then the instructor card over the game; Next Lesson chains (course). */
   async startLesson(id: string, course: boolean): Promise<void> {
-    const lesson = Tut.lessons().find((l) => l.id === id);
+    const found = Tut.lessons().find((l) => l.id === id);
+    const lesson = found ? Tut.applyOverrides(found) : undefined;
     if (!lesson) return this.tutorialScreen();
     this.screen('tutorial', '<p class="loading">Loading the lesson…</p>');
     try {

@@ -1,5 +1,6 @@
 // The game app's tutorial (Phase 5 row 9): what app.ts uses.
 export { lessons, nextLesson } from './lessons.ts';
+export { applyOverrides, OVERRIDES } from './overrides.ts';
 export { pickerHtml, wirePicker } from './picker.ts';
 export { bootLessonState, tutorialDevice, tutorialVoice, VOICE_KEY } from './boot.ts';
 export { TutorialController } from './controller.ts';

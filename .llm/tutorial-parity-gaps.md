@@ -13,6 +13,8 @@ the feature and an owner and is an open parity gap. Rows are confirmed with the 
 | 5 | T1 move_grots / confirm_grots, T3 boyz_move_after_disembark / wagon_move / wagon_confirm | Staged move + a separate End This Unit's Move (CONFIRM_UNIT_MOVE) | a drop sends BEGIN + STAGE_MODEL_MOVE + CONFIRM_UNIT_MOVE at once (flows.ts unitMoveActions) | board: Y3 | confirmed missing (Y3, 6d2b1a52) |
 | 6 | T3 wagon_turn (and T2 rotate_wagon) | Rotate a vehicle 15° a tap (Q/E) while moving / placing it | STAGE_MODEL_MOVE keeps the rotation; no rotate keys or buttons | board: Y3 (move) / Z3 (deploy, cp17?) | confirmed missing in movement (Y3) |
 | 7 | T3 disembark_place | Disembark placement one model at a time inside the ring | the whole formation follows the pointer, one click places it | ui-kit: Y5 (disembark flow) | confirmed by Y3; not yet asked of Y5 |
+| 8 | T1 camera (pan / zoom checklist) | Board camera: pan + zoom from real input | not in cp17; Z2's camera (25b2fb64d) is on Z2's tip, which has not merged cp17 yet | board: Z2 (plus a gesture event the tutorial can latch) | exists on Z2's tip; asked Z2 for the gesture hook |
+| 9 | T1 summary bullets | "Forgot a control? The pause menu (Escape …) lists every key" | no in-game pause menu (hotkey help / settings: row 4) | app: Y5 / Y1 | wording follows row 4 |
 
 Not gaps (handled without an override):
 - T1 hint_bar: pad only; skipped on keyboard / touch as in Godot (the web has no pad).
@@ -24,3 +26,11 @@ Y1 hook: PlayDeps.hooks landed in 99d4b3c9d (claude/w40k-y1-missions-scoring).
 
 Pending answers: Z2 (camera hook for
 T1, staged charge + Confirm), Z3 / cp17 (per-model deployment Confirm / Tight / rotate).
+
+## Overrides in use (apps/game/src/ui/tutorial/overrides.ts; each names its row)
+- t1_basics/move_grots (row 5): allow CONFIRM_UNIT_MOVE; done on the Gretchin's move; the prompt says the drop locks it in.
+- t1_basics/confirm_grots (row 5): skipped (no separate End This Unit's Move).
+- Skipped by the player in the walk, no override yet: t1 camera (row 8), t1 controls_reference_open/close (row 4).
+
+## Walk status (scratch worktree: cp17 + this branch + a temporary copy of Y1's hook)
+- T1: plays through on desktop (click token, I / Esc datasheet, Select all + one drag); 2026-12-24.
