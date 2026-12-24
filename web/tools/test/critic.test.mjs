@@ -83,3 +83,25 @@ test('collect writes critic.py\'s run files; verify reloads the cases', () => {
   // The first capture of the game is the decision the AI faces on load: it reproduces.
   assert.equal(res[`ai_case_${bundles[0].id}`].same, true);
 });
+
+test('PlanSimulator start: the game from army lists / zone / layout / mission / dispositions (plan-sim-start.ts)', async () => {
+  const { buildPlanSimStart, resolveArmy } = await import('../ai-lab/plan-sim-start.ts');
+  assert.equal(resolveArmy('no_such_army_xyz'), null);
+  assert.ok('error' in buildPlanSimStart({ army1: 'no_such_army_xyz' }));
+  const s = buildPlanSimStart({ army1: 'custodes_lions', army2: 'orks', layout: '', disposition1: 'disruption', disposition2: 'purge_the_foe', layoutVariant: 2 });
+  assert.ok(!('error' in s));
+  const gc = s.state.meta.game_config;
+  assert.equal(gc.terrain, 'disruption_vs_purge_the_foe_2');
+  assert.equal(s.state.board.terrain_layout, 'disruption_vs_purge_the_foe_2');
+  assert.deepEqual([gc.player1_type, gc.player2_type, gc.plan_sim, gc.deployment, gc.mission], ['AI', 'AI', true, 'hammer_anvil', 'take_and_hold']);
+  assert.equal(s.state.meta.phase, 0); // Formations
+  const owners = new Set(Object.values(s.state.units).map((u) => u.owner));
+  assert.deepEqual([...owners].sort(), [1, 2]);
+  // Godot's defaults: custodes_lions mirror, hammer_anvil, take_and_hold_mirror_1; played from Formations by the bench.
+  const dir = mkdtempSync(join(tmpdir(), 'critic-ps-'));
+  const c = spawnSync('node', ['tools/ai-lab/critic-collect.ts', '--run-dir', join(dir, 'run'), '--user-dir', join(dir, 'user'), '--seed', '7001', '--army1', 'custodes_lions', '--layout', 'take_and_hold_mirror_1', '--max-round', '1', '--max-captures', '2'], { cwd: WEB, encoding: 'utf8' });
+  assert.equal(c.status, 0, c.stderr);
+  assert.match(c.stdout, /=== seed 7001: custodes_lions vs custodes_lions \(hammer_anvil, take_and_hold_mirror_1, take_and_hold/);
+  assert.match(c.stdout, /CAPTURED 2/);
+  assert.ok(existsSync(join(dir, 'user', 'start_s7001.w40ksave')));
+});

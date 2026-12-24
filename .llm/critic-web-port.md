@@ -34,9 +34,8 @@ REPORT.html are produced unchanged.
 
 ## Gaps (named, not hidden)
 
-- **PlanSimulator configs** (army ids, zone, layout, mission, dispositions, layout variant): the Node
-  runner starts from a fixture save or bundle. `--army1/--army2/--zone/--layout/--mission` are
-  ignored with a note. Use `--fixture`.
+- **PlanSimulator configs** — closed (see "PlanSimulator start" below): `--army1/--army2/--zone/
+  --layout/--mission/--disposition1/--disposition2/--layout-variant` build the same game on Node.
 - **Screenshot look**: the web board, not Godot's renderer. The overlay is the board package's
   K-card port (rings, target lines, ghosts, goal), so its legend matches the review prompt. The
   `zoom` shot is a crop of the board shot, not a re-rendered close-up at a higher camera zoom.
@@ -64,3 +63,17 @@ Proof run (2026-12-24, no Godot):
   already handled this phase, is not in a save; Godot's verify reports the same kind of drift).
 - REPORT.md / REPORT.html: the same sections as Godot's (header counts + Load-menu note, proposals,
   per-decision table with Repro, flagged details; HTML cards with both shots, filters, verdict export).
+
+## PlanSimulator start (follow-up)
+
+`web/tools/ai-lab/plan-sim-start.ts` is PlanSimulator._bootstrap on Node. It builds the game with
+`@w40k/board/setup` buildNewGame, the port of MainMenu._initialize_game_with_config:
+initialize_default_state, the terrain layout, MissionManager.initialize_mission with the
+dispositions, the armies from `40k/armies/<name>.json` (or `<user-data>/armies`, or a path), the
+secondaries, and the faction stratagems. The game_config is PlanSimulator's (both seats AI,
+plan_sim). Without --layout and with both dispositions set, it takes the official layout for that
+pairing, picked by --layout-variant. A blank disposition is take_and_hold. critic-collect saves the
+game as `<user-dir>/start_s<seed>.w40ksave` and plays it from Formations on the bench runner, seeded
+as PlanSimulator._seed_everything does. critic.py passes Godot's flags and defaults when --fixture
+is not given, so `critic.py all --seeds 7001` sets up the same game on both runners.
+Not ported: the global GDScript `seed()` channel, which no Node code draws from.

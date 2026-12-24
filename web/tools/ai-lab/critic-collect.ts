@@ -12,8 +12,15 @@
 //                                               (web/tools/mcp/critic-shots.ts draws its overlay)
 //
 //   node tools/ai-lab/critic-collect.ts --run-dir <dir> --user-dir <dir> --seed 4001
-//     --fixture bundle:cf_g01_..json.gz [--phases MOVEMENT,SHOOTING,CHARGE,FIGHT] [--per-phase 2]
+//     (--fixture <save | bundle:path> | --army1 custodes_lions [--army2 ..] [--zone hammer_anvil]
+//      [--layout take_and_hold_mirror_1] [--mission take_and_hold] [--disposition1 ..] [--disposition2 ..]
+//      [--layout-variant 1])
+//     [--phases MOVEMENT,SHOOTING,CHARGE,FIGHT] [--per-phase 2]
 //     [--stride 2] [--max-captures 40] [--max-round 5] [--seat 0] [--max-seconds 1800]
+//
+// The start: --fixture (a save, or a replay bundle's kick-off), or PlanSimulator's game built from the army
+// lists, zone, layout, mission and dispositions (plan-sim-start.ts: MainMenu's new-game set-up, Formations on,
+// both seats AI), saved as <user-dir>/start_s<seed>.w40ksave and played from there.
 //
 // The due rule is critic.py's: phase in --phases, at most --per-phase captures per (round, active
 // player, phase), at least --stride AI actions apart, at most --max-captures per game; a capture is
@@ -32,6 +39,7 @@ import { createTargetingMemo, unitSightLine } from '@w40k/engine/targeting';
 import { requestDriverSuggestion } from '@w40k/ai/suggest';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import { parseBenchArgs, playBenchGame } from './bench.ts';
+import { buildPlanSimStart } from './plan-sim-start.ts';
 import { snapshot } from './board-snapshot.ts';
 import { describe, FORMAT, gameVersion, localDateTime, mainRecords, rankedOptions, signature, snapped } from './critic-case.ts';
 import type { Dict } from './critic-case.ts';
@@ -52,8 +60,10 @@ function flags(argv: readonly string[]): Dict {
 const f = flags(process.argv.slice(2));
 const runDir = String(f['run-dir'] ?? '');
 const userDir = String(f['user-dir'] ?? '');
-if (runDir === '' || userDir === '' || f.seed === undefined || f.fixture === undefined) {
-  console.error('usage: critic-collect.ts --run-dir <dir> --user-dir <dir> --seed <n> --fixture <save | bundle:path> [...]');
+const hasFixture = typeof f.fixture === 'string' && f.fixture !== '';
+const hasArmy = typeof f.army1 === 'string' && f.army1 !== '';
+if (runDir === '' || userDir === '' || f.seed === undefined || hasFixture === hasArmy) {
+  console.error('usage: critic-collect.ts --run-dir <dir> --user-dir <dir> --seed <n> (--fixture <save | bundle:path> | --army1 <army> [--army2 ..] [--zone ..] [--layout ..] [--mission ..] [--disposition1 ..] [--disposition2 ..] [--layout-variant n]) [...]');
   process.exit(2);
 }
 const seed = Math.trunc(Number(f.seed));
@@ -253,8 +263,25 @@ const seen = new Map<string, [number, number]>(); // (round, active, phase) -> [
 let nGame = 0;
 let haveStatic = false;
 const t0 = Date.now();
-console.log(`=== seed ${seed}: ${String(f.fixture)} (Node runner) ===`);
-const args = parseBenchArgs([`--bench-fixture=${String(f.fixture)}`, `--bench-seed=${seed}`, `--bench-stop-round=${maxRound}`, `--bench-max-seconds=${Number(f['max-seconds'] ?? 1800)}`]);
+let fixture = String(f.fixture ?? '');
+if (hasArmy) {
+  // PlanSimulator._bootstrap: the new game from the menu options, saved as the start.
+  const opt = (k: string): string => (typeof f[k] === 'string' ? (f[k] as string) : '');
+  const start = buildPlanSimStart({
+    army1: opt('army1'), army2: opt('army2'), zone: opt('zone'), layout: opt('layout'), mission: opt('mission'),
+    disposition1: opt('disposition1'), disposition2: opt('disposition2'), layoutVariant: Math.trunc(Number(f['layout-variant'] ?? 1)),
+  });
+  if ('error' in start) {
+    console.error(`PlanSimulator start: ${start.error}`);
+    process.exit(2);
+  }
+  for (const p of start.problems) console.log(`  warning: ${p}`);
+  fixture = join(userDir, `start_s${seed}.w40ksave`);
+  writeFileSync(fixture, serializeGameState(start.state as State, { codec: nodeGzipCodec, timestamp: Math.floor(Date.now() / 1000) }));
+  const c = start.config;
+  console.log(`=== seed ${seed}: ${String(c.player1_army)} vs ${String(c.player2_army)} (${String(c.deployment)}, ${String(c.terrain) || 'no terrain'}, ${String(c.mission)}; dispositions ${String(c.player1_disposition) || 'take_and_hold'} / ${String(c.player2_disposition) || 'take_and_hold'}) (Node runner) ===`);
+} else console.log(`=== seed ${seed}: ${fixture} (Node runner) ===`);
+const args = parseBenchArgs([`--bench-fixture=${fixture}`, `--bench-seed=${seed}`, `--bench-stop-round=${maxRound}`, `--bench-max-seconds=${Number(f['max-seconds'] ?? 1800)}`]);
 const game = playBenchGame(args, {
   beforeStep: (state, drv) => {
     const s = state as Dict;

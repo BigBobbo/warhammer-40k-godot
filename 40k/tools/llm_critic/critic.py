@@ -11,7 +11,8 @@ human to validate.
 Stages (run all, or one at a time against an existing run dir):
   collect     seeded AI-vs-AI game(s); at sampled decision points capture the
               suggestion + board, save the position. --runner node (default,
-              AI_LAB_RUNNER): the Node benchmark runner from --fixture
+              AI_LAB_RUNNER): the Node benchmark runner, PlanSimulator's game
+              from --army1/--army2/--zone/... or --fixture
               (web/tools/ai-lab/critic-collect.ts) + web-game screenshots
               (web/tools/mcp/critic-shots.ts), no Godot. --runner godot:
               PlanSimulator over the MCP bridge, frozen with Engine.time_scale 0
@@ -200,18 +201,22 @@ def collect(args, run_dir):
 
 def collect_node(args, run_dir):
     """collect on Node (.llm/critic-web-port.md): each seed is one game on the Node benchmark
-    runner from --fixture (critic-collect.ts writes bundles.jsonl, the roster / terrain / mission
-    files, the saves and cases); then the web game draws the screenshots (critic-shots.ts)."""
-    ignored = [f"--{k.replace('_', '-')}" for k in ("army1", "army2", "zone", "layout", "mission", "disposition1", "disposition2")
-               if getattr(args, k) != ap_defaults.get(k)]
-    if ignored:
-        print(f"  note: the Node runner starts from --fixture {args.fixture}; ignoring {' '.join(ignored)}", flush=True)
+    runner (critic-collect.ts writes bundles.jsonl, the roster / terrain / mission files, the saves
+    and cases); then the web game draws the screenshots (critic-shots.ts). The start is --fixture
+    when given, else PlanSimulator's game from --army1/--army2/--zone/--layout/--mission/
+    --disposition1/--disposition2/--layout-variant (plan-sim-start.ts), as on Godot."""
     run_name = os.path.basename(run_dir.rstrip("/"))
     user_dir = os.path.join(USERDATA, "llm_critic", run_name)
     n_total = 0
     for seed in parse_seeds(args.seeds):
+        if args.fixture:
+            start = ["--fixture", args.fixture]
+        else:
+            start = ["--army1", args.army1, "--army2", args.army2, "--zone", args.zone, "--layout", args.layout,
+                     "--mission", args.mission, "--disposition1", args.disposition1,
+                     "--disposition2", args.disposition2, "--layout-variant", str(args.layout_variant)]
         cmd = ["node", "tools/ai-lab/critic-collect.ts", "--run-dir", run_dir, "--user-dir", user_dir,
-               "--seed", str(seed), "--fixture", args.fixture, "--phases", args.phases,
+               "--seed", str(seed)] + start + ["--phases", args.phases,
                "--per-phase", str(args.per_phase), "--stride", str(args.stride),
                "--max-captures", str(args.max_captures), "--max-round", str(args.max_round),
                "--seat", str(args.seat), "--max-seconds", str(args.max_seconds)]
@@ -831,8 +836,6 @@ def promote_from_verdicts(args, run_dir, run_name, dest):
 
 # ---------------------------------------------------------------- main
 
-ap_defaults = {}  # argparse defaults, to name the Godot-only collect flags the Node runner ignores
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=["all", "collect", "review", "synthesize", "report", "verify", "promote", "value"])
@@ -842,8 +845,9 @@ def main():
                     help="collect / verify on the Node runner + web game (default) or the live Godot game")
     g = ap.add_argument_group("collect")
     g.add_argument("--seeds", default="7001")
-    g.add_argument("--fixture", default="mirror_custodes_2000_postdeploy",
-                   help="node runner: the start (a .w40ksave name / path, or bundle:<replay bundle>)")
+    g.add_argument("--fixture", default="",
+                   help="node runner: start from this save (name / path) or bundle:<replay bundle> "
+                        "instead of the PlanSimulator game from --army1/--army2/--zone/...")
     g.add_argument("--label", default="run")
     g.add_argument("--army1", default="custodes_lions")
     g.add_argument("--army2", default="custodes_lions")
@@ -881,7 +885,6 @@ def main():
     g.add_argument("--value-horizon", type=int, default=1, help="rounds after the decision round; 0 = full game")
     g.add_argument("--value-lanes", type=int, default=4)
     args = ap.parse_args()
-    ap_defaults.update({k: ap.get_default(k) for k in vars(args)})
 
     if args.stage in ("all", "collect"):
         run_dir = os.path.join(HERE, "runs", time.strftime("%Y%m%d_%H%M%S") + "_" + args.label)
