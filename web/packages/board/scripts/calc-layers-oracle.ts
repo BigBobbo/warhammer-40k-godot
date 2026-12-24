@@ -4,7 +4,7 @@
 // the calc's own geometry (window.__calc.board()) and compares the calc's DOM with the producer's
 // markup parsed by the same browser (outerHTML, element by element).
 //
-// Run: node packages/board/scripts/calc-layers-oracle.ts [--out dir]   (after the app move: node tools/e2e/ensure-built.mjs first; needs server/node_modules)
+// Run: node packages/board/scripts/calc-layers-oracle.ts [--out dir] [--desktop]   (--desktop: a 1440 x 1000 window, not a Pixel 7)   (after the app move: node tools/e2e/ensure-built.mjs first; needs server/node_modules)
 import { existsSync, mkdtempSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -39,7 +39,9 @@ const LAYERS_JS: string = (Array.isArray(built) ? built[0] : built).output[0].co
 const server = await startRelay({ dbPath: join(mkdtempSync(join(tmpdir(), 'w40k-layers-')), 'e2e.db') });
 const browser = await chromium.launch(launchOptions());
 try {
-  const ctx = await browser.newContext({ ...devices['Pixel 7'] });
+  const desktop = process.argv.includes('--desktop');
+  const ctx = await browser.newContext(desktop ? { viewport: { width: 1440, height: 1000 }, hasTouch: true } : { ...devices['Pixel 7'] });
+  console.log(`device: ${desktop ? 'desktop 1440 x 1000' : 'Pixel 7'}`);
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on('pageerror', (e: unknown) => errs.push(String(e)));
