@@ -25,6 +25,7 @@
 //   * stratagem_manager.player_faction_stratagems: StratagemManager.load_state
 //     rebuilds the lists from its faction stratagem registry. Outside the hash.
 
+import { godotDefectOn } from '../engine/defects.ts';
 import { computeStateHash } from './hash.ts';
 import { canonicalizeNumbers, compareCodePoints, godotJsonEscape, godotJsonFloat, godotStringify } from './canonical.ts';
 import type { CanonicalValue } from './canonical.ts';
@@ -429,9 +430,15 @@ export function validateUnitData(data: Obj): ValidationResult {
           model.alive = false;
           v.repairs.push(`${mp}: set alive=false (0 wounds)`);
         } else if (typeof curW === 'number' && curW > 0 && alive === false) {
-          v.warnings.push(`${mp}: alive=false but current_wounds=${curW} — setting alive=true`);
-          model.alive = true;
-          v.repairs.push(`${mp}: set alive=true (${curW} wounds remaining)`);
+          // GODOT DEFECT R1-8: a model can be saved dead with wounds left — e.g. a unit destroyed in reserves at the end
+          // of Round 3 (ScoringPhase._destroy_remaining_reserves writes only alive=false) — and Godot's loader brings it
+          // back to life on every load. Fixed: a destroyed model stays destroyed across save/load (alive and
+          // current_wounds left as saved), whatever rule killed it.
+          if (godotDefectOn(data, 'R1-8')) {
+            v.warnings.push(`${mp}: alive=false but current_wounds=${curW} — setting alive=true`);
+            model.alive = true;
+            v.repairs.push(`${mp}: set alive=true (${curW} wounds remaining)`);
+          } else v.warnings.push(`${mp}: alive=false with current_wounds=${curW} — kept dead (destroyed without damage)`);
         }
 
         let baseMm = get(model, 'base_mm', 0);

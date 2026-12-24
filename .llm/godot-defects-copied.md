@@ -431,6 +431,15 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
   2, no bundle). Predeploy fixtures never hit it (the fixture builder declares formations). R1's round-5
   lists leave the Supreme Commander out (`make_detachment_lists.py --round5`). Fix after Phase 4 with
   AI4-SUPREME's rule in Godot.
+- **R1-8** A model saved dead with wounds left comes back to life on load. `StateSerializer._validate_unit_data`
+  (every `deserialize_game_state`) sets `alive=true` for any dead model with wounds left, and
+  `ScoringPhase._destroy_remaining_reserves` (reserves not arrived by the end of Round 3) writes only `alive=false`,
+  leaving `current_wounds`. Seen in a room game at seq 439 (round 4): three Ork units destroyed in reserves revived on
+  save -> load. Copied in the faithful profile; fixed behind meta.rules_profile `fixed: ['R1-8']` (the loader keeps
+  them dead), `engine/test/save-dead-reserves-r1-8.test.ts`. The other kill paths checked (coherency, hazards,
+  overwatch, combat-disembark hazards, Ork Fight On Death removal) leave wounds 0. Related, opposite direction: a model a
+  Fight On Death roll keeps (`flags.ork11e_fod_pending`) is alive with 0 wounds, and the loader's "alive with 0 wounds
+  -> dead" repair kills it on a save / load during that window (g124 #367: 8 Kommandos -> 0).
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
