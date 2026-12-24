@@ -14,6 +14,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
+import { pressEndPhase } from './end-phase.ts';
 
 type Dict = { [k: string]: unknown };
 interface RoomView { log: Array<{ seq: number; by: number; action: { type?: string } }>; decisions?: unknown; openDecisions(): Array<{ kind: string; player: number }>; currentSeq: number; state: { meta?: { phase?: number; active_player?: number } } }
@@ -112,8 +113,8 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
   await page.waitForTimeout(300);
   await page.mouse.up();
   await page.waitForTimeout(500);
-  const end = page.locator('#phase-actions button[data-action-type="END_MOVEMENT"]').first();
-  if (await end.count()) await end.click({ timeout: 5000 }).catch(() => undefined);
+  // End Movement from the ui-kit phase bar (the board lists no END_* under the host's HUD): end-phase.ts.
+  await pressEndPhase(page);
   await page.waitForTimeout(500);
   const r4 = await room(page);
   check((r4?.log ?? []).some((l) => /END_MOVEMENT/.test(l)), `${name}: the advance goes on (unit dragged) and End Movement is accepted (${JSON.stringify(r4?.log)}, phase ${r4?.phase})`);

@@ -15,7 +15,7 @@
 // Answers are engine actions handed to UiEvents.onAction.
 
 import type { Action, EngineContext } from '@w40k/engine/core';
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { closestHiTarget11e } from '@w40k/engine/phases/charge';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests, secondaryReviewAfterReplace, secondaryReviewRequest } from './missions.ts';
@@ -329,8 +329,11 @@ function heroicInterventionRequest(ctx: EngineContext, state: State, player: num
     const cost = previewCpCost(ctx, state, player, 'heroic_intervention', uid);
     if (cost < base) cheaper = true;
     for (const [mode, label] of [['leap_to_defend', 'Leap to Defend'], ['into_the_fray', 'Into the Fray']] as const) {
-      // Dry run on a copy: ChargePhase refuses an ineligible Into the Fray in process_action, not validate.
-      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action) || !dispatch(ctx, cloneValue(state) as State, { ...a, mode } as unknown as Action).success) continue;
+      // ChargePhase refuses a mode with no target in process_action, not validate: ask its own target query
+      // (_closest_hi_target_11e) rather than dry-run the use, which rolls the 2D6 (a seed drawn from the
+      // game's stream; in live play there may be none to give: AI4 G6/G7).
+      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action)) continue;
+      if (closestHiTarget11e(state, uid, player, mode === 'into_the_fray' ? 6.0 : 12.0, mode !== 'into_the_fray') === '') continue;
       options.push({
         id: `HeroicInterventionDialog:${uid}:${mode}`,
         label: `${label} (${cost} CP)`,
@@ -496,10 +499,18 @@ export function coherencyRemovalRequest(state: State, player?: number, owners?: 
   };
 }
 
-/** CoherencyRemovalDialog per owner of a pending unit (Godot networked: each seat decides for its own units), P1 first. */
-export function coherencyRemovalRequests(state: State): DecisionRequest[] {
+/** CoherencyRemovalDialog: networked, one per owner of a pending unit (each seat decides for its own units), P1 first; not networked (hot-seat / vs AI), one for the active player with every row. */
+export function coherencyRemovalRequests(state: State, opts: { networked?: boolean } = {}): DecisionRequest[] {
   const sc = (state.phase_state?.scoring ?? {}) as Dict;
   const pending = (sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? sc._coherency_removal_pending : []) as Dict[];
+  // Hot-seat / vs AI (not networked): Godot's ONE CoherencyRemovalDialog on the shared screen, every pending unit with its
+  // "(Player N)" row, answered by the active player (the only owner when one player has units pending) (ScoringController.gd:797-811 filters by the local player only when
+  // networked). Networked (default): one request per owner, each seat its own units.
+  if (opts.networked === false) {
+    // (the only owner's when one player has units pending — vs AI: the human's at the end of the AI's turn — else the active player's)
+    const r = pending.length > 0 ? coherencyRemovalRequest(state) : null;
+    return r === null ? [] : [r];
+  }
   const owners = [...new Set(pending.map((e) => Number(e.player ?? 0)))].sort((x, y) => x - y);
   return owners.map((p) => coherencyRemovalRequest(state, p, [p])).filter((r): r is DecisionRequest => r !== null);
 }
@@ -514,7 +525,7 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  return [...(w ? [w] : []), ...coherencyRemovalRequests(state), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  return [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
 }
 
 /**
@@ -765,7 +776,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     body = `${req.options.length > 0 ? optionButtons(req, acts, hl) : ''}<table class="uk-table">${tr}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
   } else body = optionButtons(req, acts, hl);
   if (!theirs && req.options.some((o) => o.board)) {
-    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
+    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn" data-uk-submit="board-stay" style="display:none"></button><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
   const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
   // ReactiveDecisionUI: the "Examine Board" toggle above the answer buttons, the standing no-timer hint, and the
@@ -821,6 +832,15 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
       if (v?.valid) ok.removeAttribute('disabled');
       else ok.setAttribute('disabled', '');
     }
+    // PileInDialog "Skip (No Movement)" / ConsolidateDialog "Confirm (No Models Move)" (PileInDialog.gd:94,
+    // ConsolidateDialog.gd:115): the picked unit's move with no model moving, whatever is drafted
+    // (FightController._on_pile_in_skipped / _on_consolidate_skipped send movements {}; never SKIP_PILE_IN)
+    const sk = p.el.querySelector('[data-uk-submit="board-stay"]') as HTMLElement | null;
+    if (sk) {
+      const on = still();
+      sk.style.display = on ? '' : 'none';
+      sk.textContent = active?.kind === 'consolidate' ? 'Confirm (No Models Move)' : 'Skip (No Movement)';
+    }
   };
   const activate = (m: BoardMove | null): void => {
     active = m;
@@ -860,6 +880,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
+    if (t.getAttribute('data-uk-submit') === 'board-stay') {
+      if (active !== null && still()) events.onAction?.(active.action({}));
+      return;
+    }
     if (t.getAttribute('data-uk-submit') === 'board') {
       if (active === null) return;
       const d = draft ?? (still() ? {} : null);

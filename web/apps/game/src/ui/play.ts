@@ -4,7 +4,7 @@
 // (src/core/online.ts); this file only wires clients to the board and draws overlays.
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { SeedSource } from '@w40k/engine/rng';
-import { PHASE_NAMES, computeStateHash } from '@w40k/engine/state';
+import { PHASE_NAMES, Phase, computeStateHash } from '@w40k/engine/state';
 import { NetBoardSession } from '@w40k/board/net-session';
 import type { SetupTables } from '@w40k/board/setup';
 import { KvRoomStore, wire } from '@w40k/net';
@@ -12,14 +12,18 @@ import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
 import { aiSeatsOf, humanSeatsOf } from '../core/seats.ts';
-import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../core/hud.ts';
-import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
+import { NO_DISCONNECT, SURRENDER_CONFIRM, continueAloneNote, continueAloneSeat, disconnectView, opponentDeciding, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
+import type { DisconnectState, HandoffState, OpponentDecidingView, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
 import { rollOffStepForAi } from '../core/rolloff.ts';
 import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
+import { mountGameSettings } from './settings-screen.ts';
+import { mountHotkeyHelp } from '@w40k/ui-kit';
+import type { HotkeyHelp } from '@w40k/ui-kit';
+import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
@@ -64,6 +68,23 @@ export interface PlayDeps {
   exit: () => void;
   /** Where the game's replay is recorded (Godot ReplayManager; absent: not recorded). */
   replays?: ReplayStore;
+  /** Store settings changed in the game's ⚙ Settings (the menu's record). */
+  saveSettings?: (s: Settings) => void;
+  /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
+  continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => Promise<void>;
+  /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
+  hooks?: PlayHooks;
+}
+
+/** PlayDeps.hooks (local games: hot-seat / vs AI). */
+export interface PlayHooks {
+  /**
+   * Before a human seat's action (or decision answer) reaches the room: a string refuses it — the room never sees it,
+   * and the board shows an ordinary refusal with that text. null lets it through. The AI seat is not gated.
+   */
+  gate?: (seat: number, action: Dict) => string | null;
+  /** After the room applied a result, once per seat client that received it (hot-seat / vs AI: both seats). */
+  onResult?: (seat: number, msg: Extract<ServerMessage, { t: 'result' }>) => void;
 }
 
 /** The seats a human plays here / the AI plays (vs AI: cfg.aiSeat, default P2; watch: both AI; core/seats.ts). */
@@ -110,6 +131,8 @@ export class PlayScreen {
   private code = '';
   private inviteHash = '';
   private ticker = 0;
+  /** Hot-seat: the active player when the handoff was last evaluated (a change of turn is a handoff seam). */
+  private handoffActive = 0;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
   private recorder: ReplayRecorder | null = null;
@@ -155,8 +178,8 @@ export class PlayScreen {
       saveLobby(this.d.kv, this.record);
       await this.openRelay();
     } else {
-      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() }, state as never, config, start);
-      this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
+      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), ...this.gateOpt(), logger: this.logger() }, state as never, config, start);
+      this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: start.continueFrom?.seq ?? 0 };
       saveLobby(this.d.kv, this.record);
       this.local.connect();
       await this.attachAi();
@@ -178,7 +201,7 @@ export class PlayScreen {
       await this.openRelay();
       return true;
     }
-    this.local = LocalGame.resume({ roomId: this.roomId, kv: this.d.kv, ctxFor, localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() });
+    this.local = LocalGame.resume({ roomId: this.roomId, kv: this.d.kv, ctxFor, localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), ...this.gateOpt(), logger: this.logger() });
     if (this.local === null) return false;
     this.local.connect();
     await this.attachAi();
@@ -278,6 +301,12 @@ export class PlayScreen {
     return { info: (m) => this.d.log(m), warn: (m) => this.d.log(`WARN ${m}`) };
   }
 
+  /** LocalOptions.gate from PlayDeps.hooks (none: no gate). */
+  private gateOpt(): { gate?: (seat: number, action: Dict) => string | null } {
+    const gate = this.d.hooks?.gate;
+    return gate ? { gate: (seat, action) => gate(seat, action) } : {};
+  }
+
   // ── messages ─────────────────────────────────────────────────────────
 
   private onMessage(seat: number, m: ServerMessage): void {
@@ -290,7 +319,12 @@ export class PlayScreen {
     }
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
-    if (m.t === 'result' && (this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
+    if (m.t === 'rejected') this.d.log(`P${seat}: ${m.actionType} rejected: ${m.reason}`);
+    if (m.t === 'result' && this.local) this.d.hooks?.onResult?.(seat, m);
+    // the hand-over runs once this delivery is over (a microtask): the room is still inside its step here, so a seat
+    // shown now would dispatch its board's automatic actions into the room's inbox, and a refusal of one would come
+    // back outside the board's guard and be re-sent for ever (G3: P1's screen after P2's saves spun the page)
+    if (m.t === 'result' && (this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) queueMicrotask(() => this.rehandoffAndShow());
     if (m.t === 'result' && this.record && seat === this.seat) {
       this.record = { ...this.record, lastSeq: m.seq, updatedAt: Date.now() };
     }
@@ -309,6 +343,8 @@ export class PlayScreen {
     root.innerHTML = `<div id="game" data-mode="${this.cfg.mode}">
       <header id="topbar">
         <button id="btn-menu" title="Main menu">☰</button>
+        <button id="btn-game-settings" title="Settings">⚙</button>
+        <button id="btn-hotkey-help" title="Keyboard shortcuts (Shift+/ or ?)">?</button>
         <span id="game-label">${esc(this.cfg.label)}</span>
         <span id="turn-info"></span>
         <span id="timer" hidden></span>
@@ -326,10 +362,29 @@ export class PlayScreen {
       if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch' });
     }
     this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p) });
+    // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
+    // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
+    // Settings > Terrain cover labels (Godot SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay; Z4 parity
+    // #12): the board's cover shields (a board without the switch ignores it)
+    (this.mounted.ui as unknown as { setCoverLabels?(on: boolean): void }).setCoverLabels?.(this.d.settings.coverLabels);
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if ((this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
+    // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the
+    // next player has not taken the device yet (Z4 parity #12). A capture listener on the window runs before the
+    // board's document listeners; keys inside the cover itself (its button) still work.
+    window.addEventListener('keydown', this.coverKeys, true);
+    window.addEventListener('keyup', this.coverKeys, true);
+    // Main._run_pause_menu_cascade: Escape with nothing else open toggles the in-game Settings menu (see escSeen / escKey)
+    window.addEventListener('keydown', this.escSeen, true);
+    window.addEventListener('keydown', this.escKey);
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
+    root.querySelector('#btn-game-settings')!.addEventListener('click', () => this.openSettings());
+    // HotkeyHelpOverlay (ui-kit mountHotkeyHelp): Shift+/ (the hotkey_help binding, as rebound in Settings) or "?"
+    // toggles the card, Esc closes it; the ? button is the phone's way in (no keyboard).
+    this.hotkeyHelp?.destroy();
+    this.hotkeyHelp = mountHotkeyHelp(root.querySelector('#game') as HTMLElement, this.d.settings.bindings ?? undefined);
+    root.querySelector('#btn-hotkey-help')!.addEventListener('click', () => this.hotkeyHelp?.toggle());
     root.querySelector('#btn-surrender')?.addEventListener('click', () => {
       this.confirmSurrender = true;
       this.render();
@@ -457,21 +512,89 @@ export class PlayScreen {
       const v = disconnectView(this.disc, Date.now());
       html = `<div class="dialog" id="disconnect-dialog"><h2 class="warn">${esc(v.header)}</h2><p>${esc(v.status)}</p><p class="countdown" data-seconds="${v.secondsLeft}">${esc(v.countdown)}</p>
         <button data-act="dc-save">Save game state</button>
-        <button data-act="dc-ai" disabled title="Not ported yet: the room would need an AI seat for the opponent (NotPortedError: P2-41 continue in single-player)">Continue in single-player</button>
+        <button data-act="dc-ai" title="The AI takes Player ${this.disc.player}'s side; the game goes on on this device">Continue in single-player</button>
         ${this.hosted ? '<button data-act="dc-claim" class="gold">Claim victory (opponent forfeit)</button>' : ''} <button data-act="dc-wait">Keep waiting</button></div>`;
     } else if (this.aiRollOff() !== null) {
       const r = this.aiRollOff() as RollOffStep;
       html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
     } else if (this.handoff.pending !== 0) {
       html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p>Player ${this.handoff.pending}'s move.</p><button data-act="handoff" class="seat${this.handoff.pending}">I'm Player ${this.handoff.pending}</button></div>`;
+    } else if (this.opponentDeciding() !== null) {
+      // MA-42: the other seat answers a reactive decision; this board waits (Godot's input-blocking overlay)
+      const w = this.opponentDeciding() as OpponentDecidingView;
+      html = `<div class="blocker" id="opponent-deciding" data-kind="${esc(w.kind)}" data-player="${w.player}"><div class="banner"><b>${esc(w.title)}</b><br><span>${esc(w.detail)}</span></div></div>`;
     } else if (this.hosted && (c.presence.get(2) !== true)) {
       const link = `${location.origin}${location.pathname}${this.inviteHash}`;
       html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
     } else if (this.guest?.link.hostGone) {
-      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>.</div>';
+      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>. Or <button data-act="dc-ai" title="The AI takes the host\'s side; the game goes on on this device">Continue in single-player</button></div>';
     }
     ov.innerHTML = html;
     ov.dataset.open = html ? '1' : '';
+  }
+
+  /** Online: the other seat's reactive decision this board waits on (core/hud.ts opponentDeciding), else null. */
+  private opponentDeciding(): OpponentDecidingView | null {
+    if (this.cfg.mode !== 'host' && this.cfg.mode !== 'join') return null;
+    const c = this.client();
+    if (c === null || this.ended() !== null) return null;
+    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values());
+  }
+
+  /** The window key listeners this screen adds in mount(). */
+  private detachKeys(): void {
+    window.removeEventListener('keydown', this.coverKeys, true);
+    window.removeEventListener('keyup', this.coverKeys, true);
+    window.removeEventListener('keydown', this.escSeen, true);
+    window.removeEventListener('keydown', this.escKey);
+  }
+
+  /**
+   * Main._run_pause_menu_cascade, Escape's state BEFORE the page's own handlers run (capture phase): whether something
+   * that closes on Escape was open — the hotkey card (HotkeyHelpOverlay), the Settings menu (it closes itself), the
+   * board's datasheet / measuring tape / model multi-selection — or a shooter is active in the Shooting phase
+   * (Godot leaves Escape to ShootingController then). escKey (bubble phase, after them) opens Settings only if not.
+   */
+  private escBusy = false;
+  private readonly escSeen = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape') return;
+    const ui = this.mounted?.ui as unknown as { datasheetUnit?: string; tape?: { measureModeActive?: boolean }; group?: { size: number }; selected?: string; suggestion?: unknown } | undefined;
+    const phase = Number(this.client()?.state?.meta?.phase ?? 0);
+    this.escBusy = this.hotkeyHelp?.isOpen() === true || this.settingsUi !== null || (ui?.suggestion ?? null) !== null || (ui?.datasheetUnit ?? '') !== '' || ui?.tape?.measureModeActive === true || (ui?.group?.size ?? 0) > 0
+      || (phase === Phase.SHOOTING && (ui?.selected ?? '') !== '');
+  };
+  private readonly escKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || e.repeat) return;
+    // a text field (the game log's note box, a filter, ...): Escape leaves the field first
+    const t = e.target;
+    if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
+      t.blur();
+      return;
+    }
+    // something else took it (a dialog, the board's drag, the hotkey card), it was open before, or a modal is up
+    if (e.defaultPrevented || this.escBusy || this.handoff.pending !== 0 || (this.d.root.querySelector('#overlay') as HTMLElement | null)?.dataset.open === '1') return;
+    this.d.log('Escape: in-game Settings (Main._run_pause_menu_cascade)');
+    this.openSettings();
+  };
+
+  /** Keys while the hot-seat cover is up go no further than the cover (see mount). */
+  private readonly coverKeys = (e: KeyboardEvent): void => {
+    if (this.handoff.pending === 0) return;
+    const cover = this.d.root.querySelector('#handoff');
+    if (cover !== null && e.target instanceof Node && cover.contains(e.target)) return;
+    e.stopImmediatePropagation();
+    e.stopPropagation();
+  };
+
+  /** rehandoff after a result: the seat shown, and the cover, drawn at once. */
+  private rehandoffAndShow(): void {
+    if (this.mounted === null) return;
+    const before = { ...this.handoff };
+    this.rehandoff();
+    if (before.showing !== this.handoff.showing || before.pending !== this.handoff.pending) {
+      this.mounted.refresh();
+      this.render();
+    }
   }
 
   /** Hot-seat: the seat the game waits on gets the screen (covered first, or at once with the cover off). */
@@ -479,7 +602,13 @@ export class PlayScreen {
     if (!this.local || this.editor !== null) return; // the Plan Editor: Player 1 only, Player 2 is absent
     const before = this.handoff.showing;
     // watch mode: the board follows the seat the game waits on, never covered
-    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.cfg.mode === 'watch' ? false : this.d.settings.hotseatHandoff);
+    // a reactive decision (the other player's window, saves, ...) and the way back from it: no cover (Godot HandoffManager)
+    const meta = (this.local.room.state.meta ?? {}) as Dict;
+    const active = Math.trunc(Number(meta.active_player ?? 0));
+    const reactive = reactiveSeatChange(Number(meta.phase), active, this.handoffActive);
+    this.handoffActive = active;
+    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.cfg.mode === 'watch' ? false : this.d.settings.hotseatHandoff, reactive);
+    if (this.handoff.showing !== before || this.handoff.pending !== 0) this.d.log(`hot-seat: waiting on P${this.local.waitingOn()} (${reactive ? 'reactive, no cover' : 'cover'}): showing P${before} -> P${this.handoff.showing}${this.handoff.pending ? `, covered for P${this.handoff.pending}` : ''}`);
     if (this.handoff.showing !== before) this.mounted?.setSession(this.sessions[this.seat], this.seat);
   }
 
@@ -501,6 +630,9 @@ export class PlayScreen {
       // the room is in localStorage already (host / local); a guest keeps its invite to rejoin
       this.disc = { ...this.disc, resolved: 'save' };
       this.leave();
+      return;
+    } else if (act === 'dc-ai') {
+      void this.continueAlone();
       return;
     } else if (act === 'dc-claim') {
       this.disc = { ...this.disc, resolved: 'claim_victory' };
@@ -616,6 +748,8 @@ export class PlayScreen {
   close(): void {
     window.clearInterval(this.ticker);
     void this.saveReplay();
+    this.hotkeyHelp?.destroy();
+    this.hotkeyHelp = null;
     for (const a of this.ais.values()) a.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();
@@ -623,7 +757,65 @@ export class PlayScreen {
     void this.guest?.close();
   }
 
+  /**
+   * P2-41 "Continue in single-player" (Main.gd _on_disconnect_continue_single_player + NetworkManager
+   * finalize_disconnect_as_single_player): the online game stops here (relay closed, the record ended) and the
+   * game goes on on this device as a vs-AI game from the current state, the AI on the departed player's seat.
+   * The host's dialog names the departed seat (presence); a guest whose host left continues against the host's seat.
+   */
+  private async continueAlone(): Promise<void> {
+    const st = this.client()?.state;
+    if (!st || this.cfg.mode === 'hotseat' || this.cfg.mode === 'vs_ai' || this.cfg.mode === 'watch') return;
+    const gone = this.disc.player; // (0 on a guest's host-left panel: continueAloneSeat takes the seat that is not mine)
+    const aiSeat = continueAloneSeat(this.seat, gone);
+    // a host hands over its Room as it is (result number, open decisions, dice stream: Godot's game goes on, only
+    // OFFLINE); a guest has its replica of the state and its own open decisions (its dice go on from a new seed)
+    const room = this.hosted?.room ?? null;
+    const state = JSON.parse(JSON.stringify(room !== null ? room.state : st)) as Dict;
+    const mine = [...(this.client()?.decisions.values() ?? [])].filter((x) => x.player === this.seat);
+    const from = { roomId: this.roomId, seq: room !== null ? room.currentSeq : (this.client()?.seq ?? 0), roomState: room !== null ? room.roomState() : mine.length > 0 ? { decisions: mine } : {} };
+    const seed = room !== null ? this.cfg.seed : Math.floor(Math.random() * 1e9);
+    const cfg: GameConfig = { mode: 'vs_ai', label: `${this.cfg.label} (vs AI)`, seed, aiSeed: this.cfg.aiSeed ?? seed + 1, inActionSeed: this.cfg.inActionSeed ?? seed + 2, aiSeat };
+    this.disc = { ...this.disc, resolved: 'continue_ai' };
+    if (this.record) {
+      this.record = { ...this.record, ended: { winner: 0, reason: 'continued_single_player' }, updatedAt: Date.now() };
+      saveLobby(this.d.kv, this.record);
+    }
+    const meta = (state.meta ?? {}) as Dict;
+    this.d.log(`${continueAloneNote(aiSeat)} (from ${this.cfg.mode} room ${this.roomId} at seq ${from.seq}, R${String(meta.battle_round ?? '?')} phase ${String(meta.phase ?? '?')}, seed ${seed})`);
+    this.detachKeys();
+    this.close();
+    await this.d.continueVsAi(state, cfg, from);
+  }
+
+  // Godot's in-game SettingsMenu (ui-kit mountSettings, inGame): the changes apply at once (cover labels on the board,
+  // the hot-seat cover from the next hand-over) and are stored as the menu's settings; Return to Main Menu leaves.
+  private settingsUi: GameSettings | null = null;
+  private hotkeyHelp: HotkeyHelp | null = null;
+  private openSettings(): void {
+    if (this.settingsUi !== null) return;
+    this.settingsUi = mountGameSettings(this.d.root.querySelector('#game') as HTMLElement, {
+      inGame: true,
+      get: () => this.d.settings,
+      save: (s) => {
+        this.d.settings = s;
+        this.d.saveSettings?.(s);
+        (this.mounted?.ui as unknown as { setCoverLabels?(on: boolean): void } | undefined)?.setCoverLabels?.(s.coverLabels);
+      },
+      close: () => {
+        this.settingsUi?.destroy();
+        this.settingsUi = null;
+      },
+      returnToMenu: () => {
+        this.settingsUi?.destroy();
+        this.settingsUi = null;
+        this.leave();
+      },
+    });
+  }
+
   private leave(): void {
+    this.detachKeys();
     this.close();
     this.d.exit();
   }

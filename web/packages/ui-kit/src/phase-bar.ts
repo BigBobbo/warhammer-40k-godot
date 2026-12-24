@@ -14,7 +14,7 @@ import { scoringAvailableActions } from '@w40k/engine/phases/scoring';
 import { commandAvailableActions } from '@w40k/engine/phases/command';
 import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvailableActions, rollOffAvailableActions } from '@w40k/engine/phases/setup';
 import { phaseActionLabel } from './endphase.ts';
-import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './model.ts';
+import { ActionList, actionButton, esc, gameOverWinner, isDict, isGameOver, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
 
 const TURN_PHASES: ReadonlyArray<[number, string]> = [
@@ -69,8 +69,10 @@ export interface PhaseBarView {
   /** The phase-ending action the handler offers (END_CHARGE, END_MOVEMENT, ...), if any. */
   endAction: Action | null;
   endLabel: string;
-  /** meta.game_ended: the End button stays, disabled (Main: "Game is complete, cannot advance phase"). */
+  /** The game is over (model.ts isGameOver): the End button stays, disabled (Main: "Game is complete, cannot advance phase"); the strip says so. */
   gameOver: boolean;
+  /** With gameOver: the winner (0 = draw / unknown). */
+  winner: number;
 }
 
 export function phaseBarView(model: UiModel): PhaseBarView {
@@ -93,7 +95,8 @@ export function phaseBarView(model: UiModel): PhaseBarView {
     endAction: end === null ? null : ({ ...end, player: Number(end.player ?? active) } as Action),
     // Main._get_phase_action_label: "End Shooting Phase", "End Turn", "Finish Pile Ins", "Pass (Unable to Fight)".
     endLabel: end === null ? '' : phaseActionLabel(s, end as Action),
-    gameOver: s.meta?.game_ended === true,
+    gameOver: isGameOver(model),
+    winner: isGameOver(model) ? gameOverWinner(model) : 0,
   };
 }
 
@@ -106,7 +109,7 @@ export function phaseBarHtml(v: PhaseBarView): { html: string; actions: Action[]
     .map((p) => `<div class="uk-score uk-p${p.player}${p.player === v.activePlayer ? ' uk-active' : ''}" data-uk-player="${p.player}" title="${esc(p.faction)}"><span class="uk-score-p">P${p.player}${p.player === v.viewer ? '·you' : ''}</span><span class="uk-vp">${p.vp} VP</span><span class="uk-cp">${p.cp} CP</span></div>`)
     .join('');
   const end = v.endAction !== null && v.yourTurn ? actionButton(acts.push(v.endAction), v.endLabel || 'End phase', { cls: 'uk-primary uk-end', disabled: v.gameOver, title: v.gameOver ? 'Game is complete' : undefined }) : '';
-  const html = `<div class="uk-bar-round">Round <b>${v.round}</b>/${v.maxRounds}</div>${steps}<div class="uk-bar-turn${v.yourTurn ? ' uk-yours' : ''}">${v.yourTurn ? 'Your turn' : `Player ${v.activePlayer}'s turn`}</div><div class="uk-scores">${players}</div>${end}`;
+  const html = `<div class="uk-bar-round">Round <b>${v.round}</b>/${v.maxRounds}</div>${steps}<div class="uk-bar-turn${v.gameOver ? ' uk-over' : v.yourTurn ? ' uk-yours' : ''}">${v.gameOver ? `Game over — ${v.winner > 0 ? `Player ${v.winner} wins` : 'draw'}` : v.yourTurn ? 'Your turn' : `Player ${v.activePlayer}'s turn`}</div><div class="uk-scores">${players}</div>${end}`;
   return { html, actions: acts.list };
 }
 

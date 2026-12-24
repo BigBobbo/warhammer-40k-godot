@@ -39,7 +39,14 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 #net-strip { font: 12px monospace; color: var(--muted); padding: 0 0.6em; }
 #overlay[data-open="1"] .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 50; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
 #overlay .dialog.cover { box-shadow: 0 0 0 100vmax rgba(10, 10, 12, 0.97); text-align: center; }
+/* a dialog is modal (Godot's exclusive AcceptDialog): the overlay takes every tap / click around it, so the
+   board and top bar under the shade (the hot-seat cover hides the other seat's board) cannot be touched */
+#overlay[data-open="1"]:has(> .dialog) { position: fixed; inset: 0; z-index: 49; }
 #overlay .dialog h2 { margin-top: 0; }
+/* MA-42: the other seat is deciding (online) — the board waits under a see-through, input-blocking layer */
+#overlay .blocker { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, 0.35); display: flex; justify-content: center; align-items: flex-start; padding-top: 5em; cursor: wait; }
+#overlay .blocker .banner { background: #1f140d; border: 3px solid var(--gold); border-radius: 8px; padding: 0.8em 1.2em; text-align: center; max-width: min(92vw, 34em); }
+#overlay .blocker .banner b { font-size: 1.25em; }
 #overlay .dialog h2.warn { color: orange; }
 #overlay .dialog button { margin: 0.25em 0.2em; }
 #overlay .countdown { color: #b0d0ff; }
@@ -136,3 +143,9 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 .army-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 0.6em 0; }
 .army-lists #cloud-status { flex-basis: 100%; opacity: 0.8; }
 .army-lists #cloud-status:empty { display: none; }
+
+/* In-game ⚙ Settings (settings-screen.ts): Godot's SettingsMenu over the game. */
+#settings-screen.settings-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); padding: 8px; }
+/* ui-kit's .uk-settings is a fixed, centred dialog (in the game, over the backdrop above); on the menu's Settings
+   screen it sits in the page under the Online fields instead. */
+#settings-screen:not(.settings-overlay) .uk-settings { position: static; transform: none; width: auto; height: auto; margin-top: 12px; }

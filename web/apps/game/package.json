@@ -30,7 +30,10 @@
     "test:e2e:rolloff": "node e2e/rolloff.ts",
     "test:e2e:replays": "node e2e/replays.ts",
     "test:e2e:plans": "node e2e/plans.ts",
-    "test:e2e:plan-editor": "node e2e/plan-editor.ts"
+    "test:e2e:plan-editor": "node e2e/plan-editor.ts",
+    "test:e2e:opponent-deciding": "node e2e/opponent-deciding.ts",
+    "test:e2e:hud-extras": "node e2e/hud-extras.ts",
+    "test:e2e:new-game": "node e2e/new-game.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",

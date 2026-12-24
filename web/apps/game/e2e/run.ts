@@ -21,6 +21,8 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BrowserContext, ConsoleMessage, Page } from 'playwright';
 import { LegacyRelay } from '@w40k/net/test-support/legacy-relay';
+import { FIXED_DEFECT_IDS } from '@w40k/engine/engine';
+import { pressEndPhase } from './end-phase.ts';
 
 /** What the page exposes to tests (main.ts: window.__game = the App), as read inside page.evaluate. */
 interface GameWindow {
@@ -40,9 +42,22 @@ const check = (ok: boolean, what: string): void => {
   say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
   if (!ok) for (const pg of logPages) void pg.evaluate(() => ((window as unknown as GameWindow).__game?.lines ?? []).slice(-25).join('\n')).then((l: string) => say(`app log:\n${l}`), () => undefined);
 };
+/** Godot's SettingsMenu (ui-kit mountSettings) on the Settings screen: open `tab`, set the `key` checkbox (saved on the change). */
+async function menuCheck(page: Page, tab: string, key: string, on: boolean): Promise<void> {
+  await page.click(`[data-uk-set-tab="${tab}"]`);
+  const box = page.locator(`[data-uk-set="${key}"]`);
+  if (on) await box.check();
+  else await box.uncheck();
+}
 /** The seat's next move through the board: the phase-moving buttons first (confirm / end), then a room decision. */
 async function advance(page: Page): Promise<boolean> {
-  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
+  if (await page.locator('button[data-action-type="CONFIRM_FORMATIONS"]').count()) {
+    await page.locator('button[data-action-type="CONFIRM_FORMATIONS"]').first().click({ timeout: 3000 }).catch(() => undefined);
+    return true;
+  }
+  // END_*: the ui-kit phase bar's End (and its End-Phase gate), not a board button (end-phase.ts).
+  if ((await pressEndPhase(page)) !== '') return true;
+  for (const sel of ['.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
     const b = page.locator(sel).first();
     if (await b.count()) {
       await b.click({ timeout: 3000 }).catch(() => undefined);
@@ -133,6 +148,13 @@ const overHud = async (page: Page): Promise<{ ok: boolean; info: string; timer: 
   const surrender = await page.locator('#btn-surrender').isVisible();
   return { ok: /Game over — (Player \d wins|draw)/.test(info) && !/your move|waiting for/.test(info) && !timer && !surrender, info, timer, surrender };
 };
+/** ui-kit's HUD after an online game over (UiModel.gameOver from the room): the phase bar's strip says so, End is off, no stratagem Use. */
+const overKit = async (page: Page): Promise<{ ok: boolean; strip: string; endOn: number; stratOn: number }> => {
+  const strip = ((await page.locator('.uk-phase-bar .uk-bar-turn').first().textContent().catch(() => '')) ?? '').trim();
+  const endOn = await page.locator('.uk-phase-bar .uk-end:not([disabled])').count();
+  const stratOn = await page.locator('[data-uk-tabpane="stratagems"] [data-uk-action]:not([disabled])').count();
+  return { ok: /^Game over — (Player [12] wins|draw)$/.test(strip) && endOn === 0 && stratOn === 0, strip, endOn, stratOn };
+};
 
 try {
   // ── desktop: menu, settings ────────────────────────────────────────────
@@ -158,6 +180,14 @@ try {
   await ready(d);
   await d.click('#btn-settings');
   check((await d.inputValue('#set-relay')) === relayUrl && (await d.inputValue('#set-timer')) === '90', 'settings persist across a reload');
+  // Settings > Visual > Terrain Cover Labels (Godot's SettingsMenu, ui-kit mountSettings: saved on the change; Z4
+  // parity #12): on for the hot-seat game below
+  await menuCheck(d, 'Visual', 'show_terrain_cover_labels', true);
+  await d.reload();
+  await ready(d);
+  await d.click('#btn-settings');
+  await d.click('[data-uk-set-tab="Visual"]');
+  check(await d.isChecked('[data-uk-set="show_terrain_cover_labels"]'), 'settings: Terrain cover labels is kept');
   await shot(d, 'desktop-2-settings');
   await d.click('#btn-back');
 
@@ -168,6 +198,13 @@ try {
   await d.click('#btn-start');
   await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
   check(true, 'hot-seat game started: board mounted inside the HUD');
+  // a NEW game plays this build's rules fixes (C1 defect switch: meta.rules_profile; absent when the build has none)
+  const profile = (pg: Page): Promise<unknown> => pg.evaluate(() => (window as unknown as { __game: { play: { mounted: { ui: { session: { state: { meta?: { rules_profile?: unknown } } } } } } } }).__game.play.mounted.ui.session.state.meta?.rules_profile ?? null);
+  const expectProfile = FIXED_DEFECT_IDS.length ? { fixed: [...FIXED_DEFECT_IDS].sort() } : null;
+  const hsProfile = await profile(d);
+  check(JSON.stringify(hsProfile) === JSON.stringify(expectProfile), `new hot-seat game: meta.rules_profile ${JSON.stringify(hsProfile)} (this build's fixes: ${JSON.stringify(expectProfile)})`);
+  const shields = await d.locator('#board-host svg g.cover-shields g.cover-shield').count();
+  check(shields > 0, `hot-seat: Terrain cover labels on -> ${shields} cover shields on the board`);
   await d.waitForFunction(() => Number(document.getElementById('net-strip')?.dataset.seq) >= 1, null, { timeout: 30000 });
   // Battle Formations: P1's FormationsDeclarationDialog (a leader attached by a dropdown pick, Confirm Formations)
   const f1 = await declareFormations(d, 'desktop-3a-formations');
@@ -189,9 +226,19 @@ try {
   check(handoff, 'hot-seat: the board is covered when the other player is to move');
   if (handoff) {
     await shot(d, 'desktop-3-hotseat-handoff');
+    // the board's keys do nothing behind the cover (Shift+L: the vision map panel), and work again once it is taken
+    await d.locator('#board-host svg').first().hover().catch(() => undefined);
+    await d.keyboard.press('Shift+L');
+    await d.waitForTimeout(200);
+    const behind = await d.locator('#vision-map-panel').count();
     const who = await d.locator('#handoff button').textContent();
     await d.click('#handoff button');
     check((await strip(d, 'seat')) !== '' && !(await d.locator('#handoff').count()), `handoff taken (${who})`);
+    await d.keyboard.press('Shift+L');
+    await d.waitForTimeout(200);
+    const after = await d.locator('#vision-map-panel').count();
+    if (after) await d.keyboard.press('Shift+L');
+    check(behind === 0 && after === 1, `hot-seat: board keys are blocked behind the cover (Shift+L vision map: ${behind} panel(s) behind the cover, ${after} after the handoff)`);
   }
   await shot(d, 'desktop-4-hotseat-board');
   const seqBefore = await strip(d, 'seq');
@@ -214,8 +261,7 @@ try {
 
   // ── hot-seat with the cover OFF (Settings): the waiting seat gets the screen at once ─────────
   await d.click('#btn-settings');
-  await d.uncheck('#set-handoff');
-  await d.click('#btn-save-settings');
+  await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', false);
   await d.click('#btn-back');
   await d.click('#btn-new');
   await d.waitForSelector('#btn-start', { timeout: 60000 });
@@ -232,10 +278,28 @@ try {
   const nc2 = (await roomActions(d, 2, 'CONFIRM_FORMATIONS')).length;
   check(n1.shown && n2.shown && covered === 0 && seatNow === '2' && nc2 === 1,
     `hot-seat, cover off: after P1 confirms, P2 is shown at once (no cover: ${covered === 0}, seat ${seatNow}) and confirms its own formations ("${n2.title}"; P1 form ${n1.shown}, P2 confirms ${nc2}, problem "${await d.locator('.uk-hud-prompt [data-uk-problem]').textContent().catch(() => '')}")`);
+  // Main._run_pause_menu_cascade: Escape with nothing else open opens the in-game Settings menu, Escape again closes it;
+  // with the keyboard-shortcuts card open, Escape closes only the card (the top overlay first)
+  await d.locator('#game #board-host').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
+  await d.keyboard.press('Escape');
+  const escMenu = d.locator('#settings-screen.settings-overlay .uk-settings');
+  await escMenu.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  const escOpened = await escMenu.isVisible();
+  const escReturn = await escMenu.locator('[data-uk-set-menu]').count();
+  await shot(d, 'desktop-5b-esc-settings');
+  await d.keyboard.press('Escape');
+  await d.waitForTimeout(250);
+  const escClosed = (await d.locator('#settings-screen').count()) === 0;
+  await d.keyboard.press('?');
+  const helpOpen = await d.locator('.uk-hotkey-help').isVisible().catch(() => false);
+  await d.keyboard.press('Escape');
+  await d.waitForTimeout(250);
+  const helpThenEsc = { help: await d.locator('.uk-hotkey-help').isVisible().catch(() => false), settings: await d.locator('#settings-screen').count() };
+  check(escOpened && escReturn === 1 && escClosed && helpOpen && !helpThenEsc.help && helpThenEsc.settings === 0,
+    `Escape: opens the in-game Settings (Return to Main Menu ${escReturn}), Escape closes it (${escClosed}); with the hotkey card open (${helpOpen}) Escape closes only the card (card ${helpThenEsc.help}, settings ${helpThenEsc.settings})`);
   await d.click('#btn-menu');
   await d.click('#btn-settings');
-  await d.check('#set-handoff');
-  await d.click('#btn-save-settings');
+  await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', true);
   await d.click('#btn-back');
 
   // ── vs AI ──────────────────────────────────────────────────────────────
@@ -279,6 +343,19 @@ try {
     if (!resumed) await d.waitForTimeout(250);
   }
   check(resumed && (await d.locator('#btn-ai-pause').textContent()) === 'Pause AI', `vs AI: Resume AI resumes it (${(await aiStatus()).text})`);
+  // Main._setup_ai_suggestion_button (AI4, Phase 5 row 10): "Suggest (K)" asks the AI what it would do for the seat that
+  // owes the decision; the card shows it (nothing is dispatched); Escape closes the card (and does not open Settings)
+  const sq0 = await strip(d, 'seq');
+  const sugBtn = await d.locator('#ai-suggest').count();
+  await d.keyboard.press('k');
+  await d.waitForSelector('#ai-suggestion', { timeout: 30000 }).catch(() => undefined);
+  const card = await d.evaluate(() => { const e = document.getElementById('ai-suggestion'); return e ? { type: e.dataset.type ?? '', player: e.dataset.player ?? '', candidates: e.dataset.candidates ?? '' } : null; });
+  await shot(d, 'desktop-6b-vs-ai-suggest-k');
+  const sameSeq = (await strip(d, 'seq')) === sq0;
+  await d.keyboard.press('Escape');
+  await d.waitForTimeout(250);
+  check(sugBtn === 1 && card !== null && card.type !== '' && sameSeq && (await d.locator('#ai-suggestion').count()) === 0 && (await d.locator('#settings-screen').count()) === 0,
+    `vs AI: Suggest (K) — button ${sugBtn}, K shows the AI's suggestion ${JSON.stringify(card)} without acting (seq unchanged ${sameSeq}); Escape closes the card, not into Settings`);
   await shot(d, 'desktop-6-vs-ai');
   await d.click('#btn-menu');
 
@@ -348,6 +425,8 @@ try {
   check((await strip(p, 'mode')) === 'join' && (await strip(p, 'seat')) === '2', 'the phone joined from the invite link as P2');
   await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
   check(await d.locator('#lobby-panel').count() === 0 && /P2 online/.test(String(await d.locator('#presence').textContent())), 'the host sees P2 online (lobby panel closed)');
+  const onProfiles = [await profile(d), await profile(p)];
+  check(onProfiles.every((x) => JSON.stringify(x) === JSON.stringify(expectProfile)), `new online game: meta.rules_profile on host ${JSON.stringify(onProfiles[0])}, phone ${JSON.stringify(onProfiles[1])}`);
   // Battle Formations over the relay: the host (P1) confirms its form, then the PHONE (P2) gets its own and declares
   const fh = await declareFormations(d, 'desktop-7b-host-formations');
   const f2 = await declareFormations(p, 'phone-0-formations');
@@ -418,14 +497,189 @@ try {
   for (const [who, pg] of [['host', d], ['phone', p2]] as const) {
     const o = await overHud(pg);
     check(o.ok, `online game over (${who}): the header reads "${o.info}", timer shown ${o.timer}, Surrender shown ${o.surrender}`);
+    const k = await overKit(pg);
+    check(k.ok, `online concede (${who}): the phase bar reads "${k.strip}", End enabled ${k.endOn}, stratagem Use enabled ${k.stratOn}`);
   }
   await shot(p2, 'phone-2-game-over');
   await shot(d, 'desktop-10-game-over');
   await p2.click('#game-over button[data-act="menu"]');
   await shot(p2, 'phone-3-menu');
 
-  // ── PWA: manifest, service worker, offline ─────────────────────────────
+  // ── online turn timeout: a 3 s turn timer and nobody acts — the room ends the game ('turn_timeout', two consecutive
+  // timeouts of the seat waited on); the HUD goes inert as on a concede (UiModel.gameOver)
   await d.click('#game-over button[data-act="menu"]');
+  await d.click('#btn-settings');
+  await d.fill('#set-timer', '3');
+  await d.click('#btn-save-settings');
+  await d.click('#btn-back');
+  await d.click('#btn-new');
+  await d.waitForSelector('#btn-start', { timeout: 60000 });
+  await d.selectOption('#mode', 'host');
+  await d.click('#btn-start');
+  await d.waitForSelector('#lobby-code', { timeout: 30000 });
+  const invite3 = await d.inputValue('#invite-link');
+  await p2.goto(invite3.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+  await p2.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await d.waitForSelector('#game-over', { timeout: 90000 }).catch(() => undefined);
+  await p2.waitForSelector('#game-over', { timeout: 15000 }).catch(() => undefined);
+  const why = [String(await d.locator('#game-over').textContent().catch(() => '')), String(await p2.locator('#game-over').textContent().catch(() => ''))];
+  check(why.every((t) => /on turn timeouts/.test(t)), `online turn timeout ends the game on both seats (host "${why[0].trim()}", phone "${why[1].trim()}")`);
+  for (const [who, pg] of [['host', d], ['phone', p2]] as const) {
+    const o = await overHud(pg);
+    const k = await overKit(pg);
+    check(o.ok && k.ok, `online turn timeout (${who}): header "${o.info}", timer shown ${o.timer}, Surrender shown ${o.surrender}; phase bar "${k.strip}", End enabled ${k.endOn}, stratagem Use enabled ${k.stratOn}`);
+  }
+  await shot(p2, 'phone-4-timeout-game-over');
+  await p2.click('#game-over button[data-act="menu"]');
+  await d.click('#game-over button[data-act="menu"]');
+  await d.click('#btn-settings');
+  await d.fill('#set-timer', '90');
+  await d.click('#btn-save-settings');
+  await d.click('#btn-back');
+
+  // ── P2-41 "Continue in single-player" (AI1 audit row 4): (a) the guest leaves, the HOST continues vs the AI (AI on P2);
+  // (b) the host leaves, the GUEST continues vs the AI on P1, which is to move first (Battle Formations) and must act alone
+  const hostGame = async (): Promise<string> => {
+    await d.click('#btn-new');
+    await d.waitForSelector('#btn-start', { timeout: 60000 });
+    await d.selectOption('#mode', 'host');
+    await d.click('#btn-start');
+    await d.waitForSelector('#lobby-code', { timeout: 30000 });
+    return d.inputValue('#invite-link');
+  };
+  const roomInfo = (page: Page) => page.evaluate(() => {
+    type R = { room?: { log?: Array<{ seq?: number; by?: number; action?: { type?: string } }>; currentSeq?: number } };
+    const g = (window as unknown as { __game?: { play?: { local?: R; hosted?: R; roomId?: string; cfg?: { mode?: string; aiSeat?: number } }; lines?: string[] } }).__game;
+    const room = (g?.play?.local ?? g?.play?.hosted)?.room;
+    return { roomId: g?.play?.roomId ?? '', mode: g?.play?.cfg?.mode ?? '', aiSeat: g?.play?.cfg?.aiSeat ?? 0, local: g?.play?.local !== undefined && g?.play?.local !== null, seq: Number(room?.currentSeq ?? -1), firstSeq: Number(room?.log?.[0]?.seq ?? -1), log: (room?.log ?? []).map((r) => `P${r.by} ${r.action?.type}`), noted: (g?.lines ?? []).filter((l) => /Continuing in single-player/.test(l)) };
+  });
+  {
+    const inv = await hostGame();
+    const guest = await newPage('phone-sp', { ...devices['iPhone 13'] });
+    const g = guest.page;
+    await g.goto(`${base}/`);
+    await ready(g);
+    await g.click('#btn-settings');
+    await g.fill('#set-relay', relayUrl);
+    await g.click('#btn-save-settings');
+    await g.goto(inv.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+    await g.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+    const hostRoom = (await roomInfo(d)).roomId;
+    const seqAtLeave = (await roomInfo(d)).seq;
+    await guest.ctx.close();
+    await d.waitForSelector('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])', { timeout: 15000 }).catch(() => undefined);
+    check(await d.locator('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])').count() === 1, 'host: the disconnect dialog offers "Continue in single-player" (enabled)');
+    await shot(d, 'desktop-11-disconnect-continue-offer');
+    await d.click('#disconnect-dialog button[data-act="dc-ai"]');
+    await d.waitForFunction(() => document.querySelector('#net-strip')?.getAttribute('data-mode') === 'vs_ai', null, { timeout: 60000 }).catch(() => undefined);
+    const hf = await declareFormations(d, 'desktop-11b-continue-formations');
+    for (let i = 0; i < 100 && !(await roomActions(d, 2, 'CONFIRM_FORMATIONS')).length; i++) await d.waitForTimeout(300);
+    const ri = await roomInfo(d);
+    const aiConf = await roomActions(d, 2, 'CONFIRM_FORMATIONS');
+    // the hosted Room goes on (R1 patch c): same room id, the next result follows the online game's last one
+    check((await strip(d, 'mode')) === 'vs_ai' && (await strip(d, 'seat')) === '1' && ri.local && ri.aiSeat === 2 && ri.roomId === hostRoom && ri.firstSeq === seqAtLeave + 1 && (await d.locator('#disconnect-dialog').count()) === 0
+      && hf.shown && aiConf.length === 1 && ri.noted.some((l) => /Continuing in single-player — Player 2 is now AI/.test(l)),
+      `host continues in single-player: mode ${await strip(d, 'mode')}, seat ${await strip(d, 'seat')}, AI seat ${ri.aiSeat}, local room ${ri.local} (${ri.roomId} from ${hostRoom}, first result #${ri.firstSeq} after #${seqAtLeave}); the human's form shown ${hf.shown}, the AI (P2) confirmed its formations ${aiConf.length}x after the human's; dialog ${await d.locator('#disconnect-dialog').count()}; noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
+    await shot(d, 'desktop-12-continued-vs-ai');
+    const seqAtMenu = ri.seq;
+    await d.click('#btn-menu');
+    await d.waitForSelector('#btn-new', { timeout: 15000 });
+    // Resume reopens the continued game (the stored room was replaced: vs AI, P2 the AI, at the same result)
+    const row = d.locator(`#resume [data-resume="${hostRoom}"][data-role="host"]`);
+    check(await row.count() === 1, `the Resume list holds ${hostRoom}, now the continued game`);
+    if (await row.count()) {
+      await row.first().click();
+      await d.waitForSelector('#game #board-host svg', { timeout: 60000 });
+      await d.waitForFunction(() => document.querySelector('#net-strip')?.getAttribute('data-mode') === 'vs_ai', null, { timeout: 30000 }).catch(() => undefined);
+      const rr = await roomInfo(d);
+      check(rr.mode === 'vs_ai' && rr.aiSeat === 2 && rr.roomId === hostRoom && rr.seq >= seqAtMenu, `Resume reopens it as vs AI (mode ${rr.mode}, AI seat ${rr.aiSeat}, seq ${rr.seq} >= #${seqAtMenu})`);
+      await d.click('#btn-menu');
+      await d.waitForSelector('#btn-new', { timeout: 15000 });
+    }
+  }
+  {
+    const inv = await hostGame();
+    const guest = await newPage('phone-sp2', { ...devices['iPhone 13'] });
+    const g = guest.page;
+    logPages = [d, g];
+    await g.goto(`${base}/`);
+    await ready(g);
+    await g.click('#btn-settings');
+    await g.fill('#set-relay', relayUrl);
+    await g.click('#btn-save-settings');
+    await g.goto(inv.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+    await g.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+    await d.click('#btn-menu'); // the host leaves (P1 has not declared its formations yet: P1 is to move)
+    await g.waitForSelector('#overlay button[data-act="dc-ai"]', { timeout: 15000 }).catch(() => undefined);
+    check(await g.locator('#overlay button[data-act="dc-ai"]:not([disabled])').count() >= 1, 'phone: the host left -> "Continue in single-player" offered');
+    await shot(g, 'phone-5-host-gone-continue-offer');
+    await g.locator('#overlay button[data-act="dc-ai"]').first().click();
+    await g.waitForFunction(() => document.querySelector('#net-strip')?.getAttribute('data-mode') === 'vs_ai', null, { timeout: 60000 }).catch(() => undefined);
+    for (let i = 0; i < 100 && !(await roomActions(g, 1, 'CONFIRM_FORMATIONS')).length; i++) await g.waitForTimeout(300);
+    const p1Conf = await roomActions(g, 1, 'CONFIRM_FORMATIONS');
+    const gf = await declareFormations(g, 'phone-5b-continue-formations');
+    await g.waitForTimeout(800);
+    const ri = await roomInfo(g);
+    check((await strip(g, 'mode')) === 'vs_ai' && (await strip(g, 'seat')) === '2' && ri.aiSeat === 1 && ri.firstSeq > 1 && p1Conf.length === 1 && gf.shown && (await roomActions(g, 2, 'CONFIRM_FORMATIONS')).length === 1
+      && ri.noted.some((l) => /Continuing in single-player — Player 1 is now AI/.test(l)),
+      `guest continues in single-player: mode ${await strip(g, 'mode')}, seat ${await strip(g, 'seat')}, AI seat ${ri.aiSeat}; the AI (P1, to move) confirmed its formations with no input (${p1Conf.length}x), then the phone its own (form shown ${gf.shown}); noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
+    await shot(g, 'phone-6-continued-vs-ai');
+    await guest.ctx.close();
+    logPages = [d];
+  }
+
+  // ── hot-seat on a phone: the "Pass the device" cover (AI1 audit row 2: it was asserted on desktop only) ──
+  {
+    const ph = await newPage('phone-hotseat', { ...devices['iPhone 13'] });
+    const q = ph.page;
+    await q.goto(`${base}/`);
+    await ready(q);
+    await q.click('#btn-new');
+    await q.waitForSelector('#btn-start', { timeout: 60000 });
+    await q.selectOption('#mode', 'hotseat');
+    await q.click('#btn-start');
+    await q.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await declareFormations(q, 'phone-hotseat-formations');
+    let covered = false;
+    for (let i = 0; i < 60 && !covered; i++) {
+      covered = (await q.locator('#handoff').count()) > 0;
+      if (!covered) {
+        await advance(q);
+        await q.waitForTimeout(200);
+      }
+    }
+    const btn = q.locator('#handoff button');
+    const box = covered ? await btn.boundingBox() : null;
+    const vp = q.viewportSize();
+    const onScreen = box !== null && vp !== null && box.x >= 0 && box.y >= 0 && box.x + box.width <= vp.width && box.y + box.height <= vp.height;
+    const label = covered ? String(await btn.textContent()) : '';
+    await shot(q, 'phone-hotseat-handoff');
+    check(covered && onScreen && (await q.locator('#handoff').isVisible()), `phone hot-seat: the board is covered for the other player, its button on screen ("${label}", ${box ? `${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}x${Math.round(box.height)}` : 'no box'} in ${vp?.width}x${vp?.height})`);
+    // the cover takes every tap: the screen's corners and centre, the board's centre and the top bar land on it (the shade
+    // alone is a box-shadow, which taps go through)
+    const taps = covered ? await q.evaluate(() => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const bh = document.getElementById('board-host')!.getBoundingClientRect();
+      const pts: Array<[string, number, number]> = [['top-left', 8, 8], ['top-right', w - 8, 8], ['bottom-left', 8, h - 8], ['bottom-right', w - 8, h - 8], ['centre', w / 2, h / 2], ['board', bh.left + bh.width / 2, bh.top + bh.height / 2], ['topbar', 40, 20]];
+      return pts.map(([at, x, y]) => {
+        const el = document.elementFromPoint(x, y);
+        return { at, on: el === null ? 'none' : el.closest('#overlay') ? 'cover' : el.closest('#board-host') ? 'BOARD' : el.closest('#topbar') ? 'TOPBAR' : 'other' };
+      });
+    }) : [];
+    check(covered && taps.every((t) => t.on === 'cover'), `phone hot-seat: every tap lands on the cover, none on the board or top bar (${taps.map((t) => `${t.at} ${t.on}`).join(', ')})`);
+    if (covered) {
+      const before = await strip(q, 'seat');
+      await btn.tap();
+      await q.waitForTimeout(300);
+      check((await q.locator('#handoff').count()) === 0 && (await strip(q, 'seat')) !== before, `phone hot-seat: tapping "${label}" uncovers the board for that player (seat ${before} -> ${await strip(q, 'seat')})`);
+    }
+    await ph.ctx.close();
+  }
+
+  // ── PWA: manifest, service worker, offline ─────────────────────────────
   const man = await d.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
   check(man.display === 'standalone' && man.icons?.length >= 2, 'web app manifest (standalone, icons)');
   await d.reload();

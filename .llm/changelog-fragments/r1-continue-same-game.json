@@ -1,0 +1,6 @@
+{
+  "summary": "Game app: 'Continue in single-player' carries on the same game",
+  "changes": [
+    "After 'Continue in single-player' the host's game goes on exactly where it was (same dice, same pending choices) instead of a copy, and Resume on the main menu reopens it against the AI."
+  ]
+}

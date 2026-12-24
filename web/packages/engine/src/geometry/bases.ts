@@ -281,6 +281,22 @@ function boundable(p: V): boolean {
   return Math.abs(p.x) <= BOUND_REJECT_LIMIT_PX && Math.abs(p.y) <= BOUND_REJECT_LIMIT_PX;
 }
 
+/** boundable() for callers outside this module (the bounding rejects' coordinate domain). */
+export function boundablePx(p: V): boolean {
+  return boundable(p);
+}
+
+/**
+ * The distance beyond which no segment can touch the base at `pos` (shapeHitsSegmentPx is false for
+ * every segment whose distance from `pos` exceeds it): the bounding radius plus BOUND_SLACK_PX. NaN
+ * (= never reject) outside the bounding rejects' domain (an unboundable centre, a reach over the limit,
+ * a NaN dimension), as the rejects in shapeHitsSegmentPx. Perf only.
+ */
+export function segmentRejectReachPx(s: Shape, pos: V): number {
+  const reach = shapeBoundRadiusPx(s) + BOUND_SLACK_PX;
+  return boundable(pos) && reach <= BOUND_REJECT_LIMIT_PX ? reach : NaN;
+}
+
 export function rectWorldCorners(s: { length: number; width: number }, pos: V, rot: number): V[] {
   const hl = s.length / 2;
   const hw = s.width / 2;

@@ -4,6 +4,7 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
+import { loadAiData } from './data.ts';
 import { formationsRequest, logEntryFromDispatch, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
 import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
@@ -12,7 +13,6 @@ import { decisionAnswers, decisionLabel } from '@w40k/board/flows';
 import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
-import { loadAiData } from './data.ts';
 
 type Dict = { [key: string]: unknown };
 
@@ -26,11 +26,18 @@ export interface Mounted {
 }
 
 /**
- * opts.origin: a line pinned at the top of the game log (a game started from a what-if branch: GameConfig.origin).
- * opts.isAiSeat: the game's AI seats (the K card does not re-ask for their decisions).
- * opts.readOnly (the replay viewer, Godot ReplayUI): the board and HUD show the state; no form, prompt or action is offered.
+ * mountBoard options. origin: a line pinned at the top of the game log (a game started from a what-if branch:
+ * GameConfig.origin). isAiSeat: the game's AI seats (AI4's K suggestion does not re-ask for their decisions;
+ * BoardUIOptions.isAiSeat). readOnly (the replay viewer, Godot ReplayUI): the board and HUD show the state; no form,
+ * prompt or action is offered.
  */
-export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: { readOnly?: boolean; origin?: string; isAiSeat?: (player: number) => boolean } = {}): Mounted {
+export interface MountOptions {
+  readOnly?: boolean;
+  origin?: string;
+  isAiSeat?: (player: number) => boolean;
+}
+
+export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: MountOptions = {}): Mounted {
   let s = session;
   let seat = viewer;
   const log: LogEntry[] = [];
@@ -42,7 +49,14 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   const BOARD_DIALOGS: readonly string[] = ['AttackAssignmentDialog'];
   // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
   let ui: BoardUI;
-  const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
+  // The room's verdict (game_over: concede, turn timeout, disconnect; Godot NetworkManager.game_over) for ui-kit's
+  // UiModel.gameOver (Y5 9666c088e): the phase bar, the Stratagems pane and the prompts go inert as on meta.game_ended.
+  const roomGameOver = (): { winner: number; reason: string } | null => (s as unknown as { client?: { gameOver?: { winner: number; reason: string } | null } }).client?.gameOver ?? null;
+  const model = (): UiModel => {
+    const m: UiModel = { ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never };
+    const over = roomGameOver();
+    return over === null ? m : Object.assign(m, { gameOver: over });
+  };
   const syncLog = (): void => {
     log.length = 0;
     if (origin) log.push({ seq: 0, ...originAt, type: 'NOTE', text: origin });
@@ -76,7 +90,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
         hud.prompt(null);
         return;
       }
-      ui.run(a as Dict);
+      // (debug) what a prompt press does: the seat shown, the session's in-flight state, its open room decisions
+      const sd = s as unknown as { pending?: boolean; openDecisions?(): Array<{ kind: string; responses: string[] }> };
+      console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} (player ${String((a as Dict).player ?? '-')}); pending ${String(sd.pending ?? false)}; decisions ${JSON.stringify((sd.openDecisions?.() ?? []).map((d) => `${d.kind}:${d.responses.join('|')}`))}`);
+      const ok = ui.run(a as Dict);
+      if (!ok) console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} not sent (${String(ui.error ?? '')})`);
     },
     onSelectUnit: (u) => ui.select(u ?? ''),
     onHighlight: (ids) => ui.setHighlights(ids),

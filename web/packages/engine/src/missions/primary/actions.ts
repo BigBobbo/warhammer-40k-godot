@@ -29,6 +29,7 @@
 // in its `changes`. Not copied: Godot loses the counts on load and leaks them
 // across games in one process.
 
+import { godotDefectOn } from '../../engine/defects.ts';
 import type { Change } from '../../core/diff.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -169,7 +170,10 @@ export function definitionsFor(state: State, registry: ActionRegistry = EMPTY_AC
   const out = new Map<string, ActionDef>();
   for (const [id, def] of registry.entries()) if (!id.startsWith('mission_')) out.set(id, def);
   for (const def of missionActionDefinitions(state)) out.set(str(def.id), def);
-  if (out.size === 0) out.set('hold_position', HOLD_POSITION_ACTION);
+  // GODOT DEFECT PM1 (fixed mode, defect fix plan): Godot's hold_position is a placeholder "usable ... before a mission
+  // pack is provided" (ActionsManager.gd:35-50); 11e 16.01 takes the actions from the mission pack
+  // (docs/rules/40k_11th_edition_core_rules.txt:2792-2796) and no 11e source defines HOLD POSITION: never registered
+  if (out.size === 0 && godotDefectOn(state, 'PM1')) out.set('hold_position', HOLD_POSITION_ACTION);
   return [...out.entries()];
 }
 

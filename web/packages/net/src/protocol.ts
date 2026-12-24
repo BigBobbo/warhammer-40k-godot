@@ -56,7 +56,9 @@ export type ClientMessage =
   | { t: 'decide'; id: string; action: Dict; ref?: string }
   /** The client's hash disagreed with the room's (desync_detected): send me a snapshot. */
   | { t: 'resync'; reason: string }
-  /** Godot log_note (shared game log text). */
+  /** Godot NetworkManager.send_log_note: a player's note for the shared Game Log (the room sanitizes it). */
+  | { t: 'note'; text: string }
+  /** The older name of `note` (still accepted; the room answers with `note`). */
   | { t: 'log_note'; text: string }
   /** The seat surrenders (Godot's in-game Surrender): the room ends the game, the other seat wins. */
   | { t: 'concede' };
@@ -75,6 +77,13 @@ export type ServerMessage =
   | { t: 'rejected'; actionType: string; reason: string; ref?: string }
   /** A seat (dis)connected (Godot peer_connected / peer_disconnected, grace period is the app's). */
   | { t: 'presence'; player: number; connected: boolean }
+  /**
+   * Godot log_note_received (GameEventLog.add_player_note): a player's note, to every seat and spectator, sender
+   * included; `seq` = the room's result seq when it was posted, `n` = the note's number in the room (1, 2, ...: a
+   * rejoin re-sends the room's notes, the client keeps each `n` once). No state change, no hash.
+   */
+  | { t: 'note'; player: number; text: string; seq: number; n: number }
+  /** The older broadcast (a client still handles it; the room sends `note`). */
   | { t: 'log_note'; player: number; text: string }
   /** A decision this seat must answer (engine decision_required: window, re-roll, when-drawn choice, ...). */
   | { t: 'decision'; decision: Decision }
@@ -146,4 +155,22 @@ export const wireReplacer = (_key: string, v: unknown): unknown => (v instanceof
 /** JSON round trip (what a real transport does), Godot typed values as the hashes read them; used for every message, batch and snapshot. */
 export function wire<T>(msg: T): T {
   return JSON.parse(JSON.stringify(msg, wireReplacer)) as T;
+}
+
+/** GameEventLog.NOTE_MAX_LENGTH (ui-kit's NOTE_MAX_LENGTH). */
+export const NOTE_MAX_LENGTH = 240;
+
+/** GameEventLog.sanitize_note (ui-kit sanitizeNote): one trimmed line, capped at NOTE_MAX_LENGTH. */
+export function sanitizeNote(text: string): string {
+  let clean = String(text).replace(/[\r\n]/g, ' ').trim();
+  if (clean.length > NOTE_MAX_LENGTH) clean = clean.slice(0, NOTE_MAX_LENGTH).trim();
+  return clean;
+}
+
+/** A note as the room keeps it (roomState.notes) and the client lists it. */
+export interface NoteRecord {
+  n: number;
+  player: number;
+  text: string;
+  seq: number;
 }

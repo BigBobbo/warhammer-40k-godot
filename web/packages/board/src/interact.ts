@@ -1713,6 +1713,10 @@ export class BoardUI {
     return `<div id="shoot-all"><button data-ui="shoot-all" id="shoot-all-remaining" title="Auto-shoot all remaining eligible units at their nearest targets">Shoot All Remaining</button>${this.#shootAllNote ? ` <span class="hint">${esc(this.#shootAllNote)}</span>` : ''}</div>`;
   }
 
+  /** The automatic action the room last refused, keyed by the history length it was sent at (see #runAutoActions). */
+  #autoRefused = '';
+  #autoSent = '';
+
   /** The controller's own actions (ShootingController auto-select / single-weapon auto-start), for the local human seat. */
   #runAutoActions(): void {
     if (this.opts.autoActions === false || this.#autoBusy || this.#drag || this.placing || this.session.pending) return;
@@ -1729,8 +1733,24 @@ export class BoardUI {
       for (let i = 0; i < 4; i++) {
         const a = F.shootingAutoAction(s.ctx, this.state, isHuman);
         if (!a || !s.validate(a).valid) return;
+        // an automatic action the room refused (a network session: dispatch only submits; the refusal is its
+        // lastRejection) is not re-sent until the game moves on: each refresh would re-send it for ever (G3 run:
+        // CONTINUE_SEQUENCE refused by an engine error, 16 times a second)
+        const key = `${s.history.length}|${JSON.stringify(a)}`;
+        const refusedNow = (): boolean => (s as { lastRejection?: { actionType: string } | null }).lastRejection?.actionType === String(a.type);
+        if (key === this.#autoRefused) return;
+        // (the refusal of the previous send may come after it — the room was busy and queued it)
+        if (key === this.#autoSent && refusedNow()) {
+          this.#autoRefused = key;
+          return;
+        }
+        this.#autoSent = key;
         const r = s.dispatch(a);
         if (!r.success) return;
+        if (refusedNow()) {
+          this.#autoRefused = key;
+          return;
+        }
         this.#record(a, (r.result ?? {}) as Dict);
         this.#av = null;
         if (r.events) {

@@ -1,0 +1,8 @@
+{
+  "id": "hi_decline_online",
+  "fixture": "audit_370_bgnt_shoot",
+  "edition": 11,
+  "transition_to_phase": 9,
+  "description": "MA-42 online: Godot's iss15_heroic_intervention_decline_11e set-up (the Warboss 2.5\" from the Shield-Captain, so the HI window opens) hosted online; P1 (host) ends the Charge phase, P2 (phone) decides Heroic Intervention while the host's board is blocked.",
+  "test_setup": { "writes": [{ "path": "units.U_WARBOSS_C.models.0.position", "value": { "x": 933.24, "y": 1343.63 } }] }
+}

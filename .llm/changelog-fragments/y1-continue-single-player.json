@@ -1,0 +1,8 @@
+{
+  "summary": "Online: continue against the AI when your opponent disconnects",
+  "changes": [
+    "When your opponent disconnects from an online game, \"Continue in single-player\" now works: the game goes on from where it stopped on your device, with the AI playing your opponent's side",
+    "A guest whose host has left can do the same from the \"host left\" panel; the AI takes over the host's side and moves at once if it is that side's turn",
+    "The online game you left this way no longer appears in the Resume list"
+  ]
+}

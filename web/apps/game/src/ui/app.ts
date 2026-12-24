@@ -4,10 +4,15 @@
 // initializeMission), Join (code / invite link), Resume (games stored in this browser),
 // Settings. The game screen is PlayScreen (play.ts).
 import { buildNewGame, setupOptions } from '@w40k/board/setup';
+import { mountSecondaryModePicker, secondaryChoicesConfig, secondaryChoicesMissing } from '@w40k/ui-kit';
+import { createEngineContext } from '@w40k/engine/engine-context';
+import { applyChanges } from '@w40k/engine/core';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
 import { CloudArmies, addCloudArmies, cloudBaseUrl } from '../core/cloud-armies.ts';
 import type { ArmyOption } from '../core/cloud-armies.ts';
+import { mountGameSettings } from './settings-screen.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
@@ -30,6 +35,7 @@ import type { ReplayMeta, ReplaySource, ReplayStore } from '../core/replay.ts';
 import { idbReplayStore } from './replay-store.ts';
 import { ReplayViewer } from './replay-viewer.ts';
 
+type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', watch: 'Watch AI vs AI', host: 'Host an online game', join: 'Join an online game' };
 
@@ -251,25 +257,33 @@ export class App {
         <label>Terrain layout <select id="terrain"></select></label>
         <label>Deployment ${sel('deployment', opts.deployments, ng.deployment)}</label>
         <label>Seed <input id="seed" type="number" min="0" value="${ng.seed}"></label>
+        <div id="secondaries-host"></div>
         <div class="buttons"><button id="btn-start" class="primary">Start</button> <button id="btn-back">Back</button></div>
         <p id="setup-problems" class="warn"></p>
       </form>`);
     const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
     const v = (id: string): string => ($(id) as HTMLInputElement | HTMLSelectElement).value;
-    const fillLayouts = (): void => {
+    // a disposition / layout change snaps the deployment to the layout's recommended one; opening the form keeps
+    // the last game's deployment (picked by hand or not) unless its layout is not offered any more
+    const fillLayouts = (initial = false): void => {
       const ls = opts.layoutsFor(v('p1-disp'), v('p2-disp'));
       $('terrain').innerHTML = ls.map((l) => `<option value="${esc(l.id)}" data-deployments="${esc(l.deployments.join(','))}"${l.id === ng.terrain ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
-      syncDeployment();
+      if (!initial || !ls.some((l) => l.id === ng.terrain)) syncDeployment();
     };
     const syncDeployment = (): void => {
       const o = ($('terrain') as HTMLSelectElement).selectedOptions[0];
       const rec = (o?.dataset.deployments ?? '').split(',').filter(Boolean);
       if (rec.length && !rec.includes(v('deployment'))) ($('deployment') as HTMLSelectElement).value = rec[0];
     };
-    $('p1-disp').addEventListener('change', fillLayouts);
-    $('p2-disp').addEventListener('change', fillLayouts);
+    $('p1-disp').addEventListener('change', () => fillLayouts());
+    $('p2-disp').addEventListener('change', () => fillLayouts());
     $('terrain').addEventListener('change', syncDeployment);
-    fillLayouts();
+    fillLayouts(true);
+    // MainMenu P2-85 "Secondary Missions:" (ui-kit mountSecondaryModePicker): Tactical / Fixed per player, Fixed opens
+    // FixedMissionSelectionDialog; the choice is kept with the other new-game picks.
+    const picker = mountSecondaryModePicker($('secondaries-host'), createEngineContext(tables as never, { initialState: { meta: {} } as never }) as never, { choices: ng.secondaries }, {
+      onChange: (c) => this.log(`new game: secondaries ${JSON.stringify(c)}`),
+    });
     // PM-7a: the "AI Plan" picker under the AI seat's army (vs AI: seat 2), rebuilt when the army or the
     // deployment changes (MainMenu._refresh_plan_dropdowns), shown only while that seat is the AI's. The AI
     // data loads in the background on the first vs-AI pick: the form (Start included) never waits for it,
@@ -341,7 +355,14 @@ export class App {
     void loadCloud();
     $('btn-start').addEventListener('click', async () => {
       const mode = v('mode') as GameMode;
-      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode };
+      // _on_start_button_pressed: a Fixed player without two missions picks them first (their dialog opens instead)
+      const missing = secondaryChoicesMissing(picker.choices());
+      if (missing !== null) {
+        this.log(`new game: Player ${missing} must select 2 fixed secondary missions before starting`);
+        picker.open(missing);
+        return;
+      }
+      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode, secondaries: picker.choices() };
       this.save();
       ($('btn-start') as HTMLButtonElement).disabled = true;
       try {
@@ -351,8 +372,13 @@ export class App {
         if (isCloud(v('p1-army')) || isCloud(v('p2-army'))) $('btn-start').textContent = 'Downloading armies...';
         const [t1, t2] = await Promise.all([textOf(v('p1-army')), textOf(v('p2-army'))]);
         const seed = this.settings.newGame.seed;
-        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : mode === 'watch' ? { playerTypes: { 1: 'AI' as const, 2: 'AI' as const } } : {}) });
+        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), extraConfig: secondaryChoicesConfig({}, picker.choices()), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : mode === 'watch' ? { playerTypes: { 1: 'AI' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
+        // a NEW game plays the rules fixes this build has (C1's defect switch: meta.rules_profile = { fixed: FIXED_DEFECT_IDS },
+        // nothing when there are none); loads, resumes, joins and what-if branches keep the profile their state carries
+        const profile = rulesProfileChange();
+        applyChanges(state as never, profile as never);
+        if (profile.length) this.log(`rules profile: fixed ${JSON.stringify((profile[0].value as { fixed: string[] }).fixed)}`);
         const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
         // MainMenu's game_config: "player<N>_plan" = _selected_plan_value(N) ("" Auto, "none", or a plan path)
         const gc = (state.meta as { game_config: Record<string, unknown> }).game_config;
@@ -375,7 +401,25 @@ export class App {
   }
 
   private deps() {
-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays };
+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays, saveSettings: (st: Settings) => {
+      this.settings = st;
+      this.save();
+    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from) };
+  }
+
+  /**
+   * P2-41 "Continue in single-player": the online game goes on here as a vs-AI game. `from`: the online room it
+   * continues (same room id, result number and room bookkeeping: StartOptions.continueFrom); else a mid-game start.
+   */
+  private async continueVsAi(state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }): Promise<void> {
+    const roomId = from?.roomId ?? `g-${randomToken(9)}`;
+    try {
+      this.play = new PlayScreen(this.deps(), cfg, roomId);
+      await this.play.startNew(state, undefined, from ? { midGame: true, continueFrom: { seq: from.seq, roomState: from.roomState } } : { midGame: true });
+    } catch (e) {
+      this.log(`continue in single-player failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      this.menu();
+    }
   }
 
   // ── resume / join ────────────────────────────────────────────────────
@@ -559,24 +603,18 @@ export class App {
   }
 
   settingsScreen(): void {
-    const s = this.settings;
-    this.screen('settings', `<h2>Settings</h2>
-      <form id="settings-form" onsubmit="return false">
-        <label>Your name <input id="set-name" maxlength="40" value="${esc(s.playerName)}"></label>
-        <label>Turn timer (seconds, 0 = off; online games you host) <input id="set-timer" type="number" min="0" max="3600" value="${s.turnTimerS}"></label>
-        <label><input id="set-handoff" type="checkbox"${s.hotseatHandoff ? ' checked' : ''}> Hot-seat: cover the board between players</label>
-        <label>Relay server (blank = this site) <input id="set-relay" placeholder="wss://…" value="${esc(s.relayUrl)}"></label>
-        <label><input id="set-debug" type="checkbox"${s.showNetDebug ? ' checked' : ''}> Show sync details (seq, state hash)</label>
-        <div class="buttons"><button id="btn-save-settings" class="primary">Save</button> <button id="btn-back">Back</button></div>
-        <p id="settings-status"></p>
-      </form>`);
-    const $ = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
-    $('btn-back').addEventListener('click', () => this.menu());
-    $('btn-save-settings').addEventListener('click', () => {
-      this.settings = { ...this.settings, playerName: $('set-name').value, turnTimerS: Number($('set-timer').value), hotseatHandoff: $('set-handoff').checked, relayUrl: $('set-relay').value.trim(), showNetDebug: $('set-debug').checked };
-      this.save();
-      this.settings = loadSettings(localStorage);
-      $('settings-status').textContent = 'Saved.';
+    // Godot's SettingsMenu (ui-kit mountSettings) under the web's own Online fields (settings-screen.ts)
+    this.screen('settings', '');
+    mountGameSettings(this.root.querySelector('#settings') as HTMLElement, {
+      inGame: false,
+      get: () => this.settings,
+      save: (s) => {
+        this.settings = s;
+        this.save();
+        this.settings = loadSettings(localStorage);
+      },
+      close: () => this.menu(),
     });
   }
+
 }

@@ -1,0 +1,35 @@
+# human-game --active gap dumps (for Z2)
+
+From `node packages/net/e2e/human-game.ts --active` (cf_g01, human P2, desktop) on Y1's runner d67f0bb1e with Z3's
+per-model reserves 44ab9b89d merged locally. The room had been restored from SQLite (seq 516), so each dump holds
+the room's own state AT the gap (`before.state`, `before.seq`), its open decisions and waitingOn, not a rebuild
+from seq 0.
+
+- `gap-cf_g01-consolidate-seq846.json.gz` — R5 Fight, CONSOLIDATE U_DEFFKOPTAS_B: the AI's end points
+  m4 (323.6, 2145.2), m5 (335.9, 2046.9), m6 (471.1, 2108.1) (AI movements keys 3 / 4 / 5); the board's fight
+  draft took 3/3 drags and judged them invalid ("Model 3 would overlap with U_DEFFKOPTAS_B/4, … with walls").
+- `gap-cf_g01-button-seq826.json.gz` — R5 Charge, SKIP_CHARGE U_DEFFKOPTAS_B (no board button on that tree; Z2's
+  #skip-charge 3743eb96c was not in it).
+- `gap-cf_g01-ai-illegal-move-seq814.json.gz` — another run (runner ec02d1c6a + Z3 44ab9b89d, desktop): R5 Fight, the
+  AI's PILE_IN for U_DEFFKOPTAS_B refused by the engine on that state ("Model 3 would overlap with walls"); the
+  room's own state at #814 (restored room), its open decisions and waitingOn. For AI2's oval pile-in fix.
+
+## Rerun on AI2's AI2-OVAL-CONSOLIDATE fix (0e8efa6f2 + 0385e428b), `--profile fixed`
+
+`node packages/net/e2e/human-game.ts --active --profile fixed [--viewport phone]` on Y1 cd6a2ba8f + Z3 44ab9b89d +
+AI2's two commits (the room's game stamped with every fix of that build: rulesProfileChange()). Both runs PASS
+(game end R5, equal hashes, 0 desyncs, 0 assisted). Desktop: 0 ai-illegal-move. Phone (the game diverges from
+desktop at the board's own moves) — one ai-illegal-move left, a different rule than the oval/wall one:
+
+- `fixed-phone-gap-cf_g01-ai-illegal-move-seq597.json.gz` — the AI's PILE_IN for U_STORMBOYZ_B, refused: "Model 4:
+  each moved model must end closer to the closest pile-in target (12.03)" (AI2). The room's state at #597.
+- `fixed-phone-gap-cf_g01-button-seq661.json.gz` — no SKIP_CHARGE button for U_STOMPA_A on the phone layout (board/app).
+- `fixed-phone-gap-cf_g01-consolidate-seq841.json.gz`, `fixed-phone-gap-cf_g01-pile-in-seq295.json.gz` — the fight
+  draft took 0 model moves toward the AI's end points (board, Z2).
+- `fixed-gap-cf_g01-placement-seq197.json.gz` — the AI's Deffkoptas B reserves set-up is not one the board offers;
+  the runner set up at the nearest legal spot, 16" away (desktop + phone; Z3). Driver-side: the player has legal spots.
+- `fixed-gap-cf_g01-move-drag-seq88.json.gz` — the AI's Stompa move (a path around solid terrain, net 0.1") is not a
+  single drag (desktop + phone; Y3). Driver-side: the player can move or stay stationary.
+- Engine probe at the seq 661 dump: the engine offers APPLY_CHARGE_MOVE for U_STOMPA_A and END_CHARGE, not a
+  SKIP_CHARGE for it — the board shows exactly that (Snap to Contact, End Charge Phase). Driver-side: the AI's
+  SKIP_CHARGE after a rolled charge is not an engine-offered action.

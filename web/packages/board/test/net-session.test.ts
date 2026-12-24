@@ -108,3 +108,12 @@ test('NetBoardSession spectator (watch mode): shows the room, sends nothing, ans
   assert.equal(s2.pending, false);
   assert.deepEqual(s2.openDecisions(), []);
 });
+
+test('NetBoardSession: its context can roll in a dry run (G7: the HI dialog probes USE_HEROIC_INTERVENTION on a copy; an unseeded SeedSource threw "no seed available")', () => {
+  const { net } = rig();
+  // a dry run whose processing draws a seed (ChargePhase's Heroic Intervention 2D6, a phase entry's roll, ...)
+  assert.doesNotThrow(() => net.ctx.seeds.newRng());
+  const a = net.ctx.seeds.newRng();
+  const b = net.ctx.seeds.newRng();
+  assert.ok(a !== null && b !== null, 'a fixed preview seed (the room rolls the real dice)');
+});
