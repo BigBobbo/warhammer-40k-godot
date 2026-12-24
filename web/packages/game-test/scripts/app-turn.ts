@@ -875,6 +875,12 @@ async function play(vp: string): Promise<Dict> {
       await page.mouse.move(to.x, to.y, { steps: 12 });
       await page.mouse.up();
       await driver.idle();
+      // the staged charge (Z2 79a0f60eb): the drag places the models; Confirm Charge Moves makes the charge
+      const confirmCharge = (await controls()).find((c) => c.id === 'confirm-charge' || c.ui === 'charge-confirm');
+      if (confirmCharge && (await panelError()) === '') {
+        await press(confirmCharge, 'confirm charge moves (after the drag)');
+        await driver.idle();
+      }
       return panelError();
     };
 
