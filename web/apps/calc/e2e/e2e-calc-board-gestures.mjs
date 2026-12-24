@@ -85,6 +85,19 @@ async function run(browser, dev, tag) {
   page.on('pageerror', e => errs.push(String(e)));
   const touch = !!dev;
   const tapAt = async (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+  // a double-tap as the player makes it: two taps 60 ms apart by their input times (CDP event timestamps), however
+  // long the page takes over the first (Playwright's taps wait for it, so under load they came out further apart)
+  const doubleTapAt = async (p) => {
+    const cdp = await ctx.newCDPSession(page), t0 = Date.now() / 1000;
+    const steps = [['down', 0], ['up', 0.01], ['down', 0.06], ['up', 0.07]];
+    if (touch) {
+      for (const [k, dt] of steps) await cdp.send('Input.dispatchTouchEvent', { type: k === 'down' ? 'touchStart' : 'touchEnd', touchPoints: k === 'down' ? [{ x: p.x, y: p.y, id: 1 }] : [], timestamp: t0 + dt });
+    } else {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, timestamp: t0 - 0.01 });
+      for (const [k, dt] of steps) await cdp.send('Input.dispatchMouseEvent', { type: k === 'down' ? 'mousePressed' : 'mouseReleased', x: p.x, y: p.y, button: 'left', buttons: k === 'down' ? 1 : 0, clickCount: dt < 0.05 ? 1 : 2, timestamp: t0 + dt });
+    }
+    await cdp.detach();
+  };
   // board points on screen, scrolled into view first (as a player scrolls to them): centred on their midpoint
   const inView = async (pts) => {
     const vh = page.viewportSize().height;
@@ -214,7 +227,7 @@ async function run(browser, dev, tag) {
   d = await dbg();
   const uA = d.units.find(u => u.tk === unitA.tk);
   const [pA] = await inView([baseOf(uA)]);
-  await tapAt(pA); await page.waitForTimeout(60); await tapAt(pA);
+  await doubleTapAt(pA);
   await page.waitForTimeout(300);
   const mOn = (await dbg()).g.modelsOf;
   // the base farthest from the unit's centre, 1" further out (clear of the other bases)

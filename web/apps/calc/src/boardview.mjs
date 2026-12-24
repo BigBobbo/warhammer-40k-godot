@@ -5807,7 +5807,7 @@ function trackUiPointer() {
   trackUiPointer.on = true;
   document.addEventListener('pointerdown', (e) => {
     if (uiPtr?.down) { uiPtr.multi = true; uiPtr.down++; return; } // a second finger: a pinch, not a tap
-    uiPtr = e.target?.closest?.('#board-ui-host') ? { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0, down: 1, multi: false } : null;
+    uiPtr = e.target?.closest?.('#board-ui-host') ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, far: 0, down: 1, multi: false } : null;
   }, true);
   document.addEventListener('pointermove', (e) => { if (uiPtr && e.pointerId === uiPtr.id) uiPtr.far = Math.max(uiPtr.far, Math.abs(e.clientX - uiPtr.x) + Math.abs(e.clientY - uiPtr.y)); }, true);
   const lift = () => { if (uiPtr) uiPtr.down = Math.max(0, uiPtr.down - 1); };
@@ -5935,7 +5935,8 @@ export function plannerHooks() {
     // the target); a double-tap moves its models one by one (again: as a block), as the calc's own board
     tapUnit: (tk) => {
       const b = boardState();
-      if (doubleTap(tk)) {
+      // (timed by the press's input time: uiPtr, the pointer on BoardUI's board)
+      if (doubleTap(tk, uiPtr?.t)) {
         b.sel = tk; b.sel2 = null;
         b.modelsOf = b.modelsOf === tk ? null : tk;
         console.log(`[board] models mode ${b.modelsOf ? 'on' : 'off'}: ${tk} (double-tap)`);
@@ -6118,7 +6119,7 @@ function wireBoard() {
     if (g.kind === 'model') {
       if (!g.moved) {
         // a double-tap on a base: leave models mode
-        if (doubleTap(g.tk)) { b.modelsOf = null; console.log(`[board] models mode off: ${g.tk}`); refreshBoard(); }
+        if (doubleTap(g.tk, ev.timeStamp)) { b.modelsOf = null; console.log(`[board] models mode off: ${g.tk}`); refreshBoard(); }
         return;
       }
       const t = placed().find(x => x.tk === g.tk), c = t ? coherency(t.models) : { ok: true };
@@ -6130,7 +6131,7 @@ function wireBoard() {
     }
     if (g.kind === 'drag') {
       // a double-tap on a unit: move its models one by one (again: back to moving it as a block)
-      if (!g.moved && !g.obj && doubleTap(g.tk)) {
+      if (!g.moved && !g.obj && doubleTap(g.tk, ev.timeStamp)) {
         b.sel = g.tk; b.sel2 = null;
         b.modelsOf = b.modelsOf === g.tk ? null : g.tk;
         console.log(`[board] models mode ${b.modelsOf ? 'on' : 'off'}: ${g.tk} (double-tap)`);
@@ -6154,9 +6155,13 @@ function wireBoard() {
 
 // Two taps on the same unit (or base) within 400 ms
 let lastTap = null;
-function doubleTap(tk) {
-  const now = Date.now();
-  const dbl = !!lastTap && lastTap.tk === tk && now - lastTap.t < 400;
+/**
+ * A second tap on the same unit within 400 ms. `t`: the tap's input time (its pointer event's timeStamp): taps are timed
+ * as the player made them, not as they were handled, so a slow redraw after the first tap does not break a double-tap.
+ */
+function doubleTap(tk, t) {
+  const now = Number.isFinite(t) ? t : performance.now();
+  const dbl = !!lastTap && lastTap.tk === tk && now - lastTap.t >= 0 && now - lastTap.t < 400;
   lastTap = dbl ? null : { tk, t: now };
   return dbl;
 }
