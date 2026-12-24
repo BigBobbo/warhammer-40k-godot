@@ -16,7 +16,7 @@ export async function advance(page: Page): Promise<string> {
   return '';
 }
 
-/** Deploy the human's next unit by pointer placement in its zone (e2e/custodes.ts deployOne). */
+/** Deploy the human's next unit at the first legal spot in its zone (e2e/custodes.ts deployOne). */
 export async function deployOne(page: Page, unitId: string): Promise<void> {
   const btn = page.locator(`#board-host #offboard-units button[data-unit="${unitId}"]`);
   if (!(await btn.count())) return;
@@ -35,12 +35,10 @@ export async function deployOne(page: Page, unitId: string): Promise<void> {
     if (await r.count()) await r.click();
     return;
   }
-  const p = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board-host svg')!.scrollIntoView({ block: 'center' }); const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y] as [number, number]);
-  await page.mouse.move(p.x, p.y, { steps: 4 });
-  await page.waitForFunction(() => document.querySelector('#board-host svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 }).catch(() => undefined);
-  await page.mouse.down();
-  await page.mouse.up();
-  await page.waitForTimeout(250);
+  // the whole unit at the legal spot in one go (BoardUI.placeAt), as e2e/custodes.ts since cp17: the board sets a unit up
+  // model by model (Deploy Formation: Single, Z3's z3-deploy-per-model.ts covers the pointer path); these tests need it down
+  await page.evaluate(([bx, by]: [number, number]) => (window as any).__game.play.mounted.ui.placeAt(bx, by), [spot.x, spot.y] as [number, number]);
+  await page.waitForTimeout(150);
 }
 
 

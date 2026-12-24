@@ -160,12 +160,15 @@ try {
     }
     return [];
   };
+  say('  waiting for the AI seat to install the plan');
   const lines = await installLines(d, 'My Grip Two');
+  say(`  install lines: ${lines.length}`);
   let v = await view(d);
   let shotDeploy = false;
   for (let i = 0; i < 400; i++) {
     v = await view(d);
     const planned = v.ai.filter((a) => a.type === 'DEPLOY_UNIT' && a.desc.includes("from plan 'My Grip Two'"));
+    if (i % 10 === 0) say(`  deploy loop ${i}: phase ${v.phase}, human deploys ${v.deploy || '-'}, AI actions ${v.ai.length}, planned ${planned.length}`);
     if (planned.length >= 3 || v.phase > 4) break;
     if (v.deploy) {
       await deployOne(d, v.deploy);

@@ -4,7 +4,8 @@
 //     banner ("No opponent · deployment stays open", Save as Plan, Exit to Menu) and no Player 2 units
 //   2 the player declares Battle Formations through the board's form; the absent Player 2's confirm and the
 //     deployment roll-off are taken for it (Player 1 deploys first), no hand-over cover
-//   3 the player deploys every unit by pointer; Deployment is held open (the session never advances)
+//   3 the player deploys every unit (BoardUI.placeAt at the first legal spot, as e2e/custodes.ts); Deployment is held
+//     open (the session never advances)
 //   4 INTENTS appears: a unit gets Hold Objective bound by clicking an objective on the board, another Push Centre,
 //     a third Reserve R2; the board shows a badge per unit (a dashed line to the objective for HOLD / PUSH)
 //   5 Save as Plan: an empty name is refused in the dialog ("A plan needs a name"); with a name the recorder + validator
@@ -99,7 +100,7 @@ async function startEditor(page: Page): Promise<void> {
   await page.waitForSelector('#plan-editor-banner', { timeout: 10000 });
 }
 
-/** Formations (the board's form, confirmed as is), the roll-off taken for the sandbox, every unit deployed by pointer. */
+/** Formations (the board's form, confirmed as is), the roll-off taken for the sandbox, every unit deployed (deployOne). */
 async function formationsAndDeploy(page: Page, label: string): Promise<{ v: any; sawHandoff: boolean; formShot: boolean }> {
   let v = await view(page);
   let sawHandoff = false;
