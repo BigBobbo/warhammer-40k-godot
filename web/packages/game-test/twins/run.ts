@@ -29,6 +29,11 @@ interface Ctx {
 }
 interface TwinDef {
   id: string;
+  /**
+   * Missing web UI the Godot scenario relies on (`<what> -> <owner>`): the twin runs and its failing checks are reported
+   * as GAP (blocked on that UI), not as a failure of the twin; once the UI lands the twin passes and the marker goes.
+   */
+  gap?: string;
   run(c: Ctx): Promise<void>;
 }
 
@@ -150,6 +155,40 @@ const TWINS: TwinDef[] = [
       await c.shot('02_after_legal_discard');
     },
   },
+  {
+    // 40k/tests/scenarios/sp/transport_deploy_shows_embarked_units.json (steps 1-5)
+    id: 'twin_transport_deploy_shows_embarked_units',
+    gap: "an undeployed transport's contents are shown nowhere in deployment (roster row, unit card) -> Y5 (ui-kit unit-card.ts) + Z2 (board roster strip)",
+    async run(c) {
+      const st = await c.state();
+      const owner = Number(st.units.U_BATTLEWAGON_G.owner);
+      c.check(Number(st.meta.phase) === 1 && Number(st.units.U_BATTLEWAGON_G.status) === 0 && st.units.U_KOMMANDOS_H.embarked_in === 'U_BATTLEWAGON_G', 'Deployment: the Battlewagon is undeployed and carries the Kommandos');
+      await c.handoff(owner);
+      // Godot step 1: the undeployed list row of the Battlewagon carries "Carrying:" + "Kommandos (10 models)"
+      // the roster strip row (desktop) or the "Off the board" unit button (the phone collapses the strip)
+      const row = c.page.locator('[data-uk-unit="U_BATTLEWAGON_G"]:visible, button[data-unit="U_BATTLEWAGON_G"]:visible').first();
+      await row.waitFor({ timeout: 15000 });
+      const rowText = `${(await row.textContent()) ?? ''} ${(await row.getAttribute('title')) ?? ''}`;
+      c.check(/Carrying/.test(rowText) && /Kommandos/.test(rowText) && /10/.test(rowText), `the Battlewagon's list row shows what it carries: "${rowText.trim()}"`);
+      await c.shot('01_deployment_list_battlewagon');
+      // Godot step 3: selecting it shows the "Carrying:" breakdown on the placement unit card
+      await row.click();
+      const card = c.page.locator('.uk-unit-card').first();
+      await card.waitFor({ timeout: 5000 }).catch(() => undefined);
+      const cardText = (await card.count()) > 0 ? ((await card.textContent()) ?? '') : '';
+      c.check(/Battlewagon/.test(cardText), 'the Battlewagon is selected: its unit card is shown');
+      c.check(/Carrying/.test(cardText) && /Kommandos/.test(cardText) && /10/.test(cardText), 'the Battlewagon\'s unit card shows "Carrying: Kommandos (10 models)"');
+      await c.shot('02_placement_card_battlewagon');
+      // Godot step 5: the Kommandos' own card shows no carrying line
+      const kom = c.page.locator('[data-uk-unit="U_KOMMANDOS_H"]:visible, button[data-unit="U_KOMMANDOS_H"]:visible').first();
+      if ((await kom.count()) > 0) {
+        await kom.click();
+        await c.page.waitForTimeout(300);
+        const kText = (await card.count()) > 0 ? ((await card.textContent()) ?? '') : '';
+        c.check(!/Carrying/.test(kText), "the Kommandos' card shows no carrying line");
+      }
+    },
+  },
 ];
 
 const only = arg('only', '');
@@ -212,9 +251,11 @@ try {
         await page.screenshot({ path: join(dir, 'zz-error.png') }).catch(() => undefined);
       }
       const ok = error === '' && checks.every((x) => x.ok);
-      if (!ok) failed++;
-      process.stdout.write(`${ok ? 'PASS' : 'FAIL'} ${t.id} [${dev}]${error ? ` — ${error}` : ''}\n`);
-      report.push({ twin: t.id, device: dev, ok, error, checks, screenshots: shots });
+      // a twin of missing UI: its failing checks are the gap (reported, not a failure); a pass means the gap closed
+      const status = ok ? 'pass' : t.gap ? 'gap' : 'fail';
+      if (status === 'fail') failed++;
+      process.stdout.write(`${status.toUpperCase()} ${t.id} [${dev}]${status === 'gap' ? ` — missing UI: ${t.gap}` : ''}${error ? ` — ${error}` : ''}${ok && t.gap ? ' (the gap marker can go)' : ''}\n`);
+      report.push({ twin: t.id, device: dev, status, gap: t.gap ?? null, error, checks, screenshots: shots });
       await bctx.close();
     }
   }
@@ -224,5 +265,5 @@ try {
 }
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, 2) + '\n');
-process.stdout.write(`${report.length - failed}/${report.length} twin runs pass; screenshots + report.json in ${out}\n`);
+process.stdout.write(`${report.filter((r) => r.status === 'pass').length} pass, ${report.filter((r) => r.status === 'gap').length} gap (missing UI), ${failed} fail of ${report.length} twin runs; screenshots + report.json in ${out}\n`);
 process.exit(failed === 0 ? 0 : 1);

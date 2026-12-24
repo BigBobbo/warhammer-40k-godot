@@ -31,6 +31,8 @@ interface Twin {
   phase: number | null;
   description: string;
   derive(run: ScenarioRun): { writes: Write[]; check: string };
+  /** false: the Godot step's return value is its UI read (the twin's run checks that), not a set-up check. */
+  compareCheck?: boolean;
 }
 
 /** secondary_score_or_hold_11e step 1: tactical decks, P(active) holds Display of Might + Assassination, its units in No Man's Land, the enemy in its own zone. */
@@ -182,7 +184,27 @@ const discardBackstop: Twin = {
   },
 };
 
-const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop];
+/** transport_deploy_shows_embarked_units step 1: the Battlewagon (carrying the Kommandos) back to UNDEPLOYED, its owner active. */
+const transportDeploy: Twin = {
+  id: 'twin_transport_deploy_shows_embarked_units',
+  godot: 'transport_deploy_shows_embarked_units',
+  setupStep: 1,
+  fixture: 'audit_374_kunnin',
+  // Godot only switches Main.current_phase to DEPLOYMENT for its unit list; the web lists undeployed units in the
+  // Deployment phase, so the twin enters it (TEST SETUP first, then transition_to_phase).
+  phase: 1,
+  compareCheck: false,
+  description: "Twin of transport_deploy_shows_embarked_units in the web game app: in deployment, the undeployed Battlewagon carrying 10 Kommandos must show what it carries, in the unit list and on the placement unit card (Godot: a 'Carrying:' sub-row + 'Kommandos (10 models)', and the card's 'Carrying:' breakdown); the Kommandos' own card shows none.",
+  derive(run) {
+    const st = run.state as Dict;
+    const owner = Number(st.units.U_BATTLEWAGON_G.owner ?? 2);
+    const kom = st.units.U_KOMMANDOS_H as Dict;
+    const n = ((kom.models ?? []) as Dict[]).length;
+    return { writes: [{ path: 'units.U_BATTLEWAGON_G.status', value: 0 }, { path: 'meta.active_player', value: owner }], check: `embarked ${String(kom.embarked_in)} (${n} models)` };
+  },
+};
+
+const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy];
 
 mkdirSync(OUT, { recursive: true });
 for (const t of TWINS) {
@@ -190,7 +212,7 @@ for (const t of TWINS) {
   const run = new ScenarioRun({ id: t.id, fixture: t.fixture, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), rng_seed: g.rng_seed ?? 42, disable_ai: true, edition: 11, steps: [] } as unknown as Scenario, null);
   const { writes, check } = t.derive(run);
   const expect = String(g.steps[t.setupStep]?.equals ?? '');
-  if (expect !== '' && check !== '' && check !== expect) throw new Error(`${t.id}: the ported set-up does not reproduce Godot's step ${t.setupStep}: ${check} vs ${expect}`);
+  if (t.compareCheck !== false && expect !== '' && check !== '' && check !== expect) throw new Error(`${t.id}: the ported set-up does not reproduce Godot's step ${t.setupStep}: ${check} vs ${expect}`);
   const out = { id: t.id, twin_of: `40k/tests/scenarios/sp/${t.godot}.json`, description: t.description, fixture: t.fixture, rng_seed: g.rng_seed ?? 42, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), disable_ai: true, edition: 11, port_note: `TEST SETUP = Godot step ${t.setupStep} re-done by twins/derive.ts${check !== '' ? ` (its own check reproduced: "${check}")` : ''}; the player path is twins/run.ts`, test_setup: { writes }, steps: [] };
   writeFileSync(join(OUT, `${t.id}.json`), JSON.stringify(out, null, 2) + '\n');
   process.stdout.write(`${t.id}: ${writes.length} write(s); set-up check ${check}\n`);
