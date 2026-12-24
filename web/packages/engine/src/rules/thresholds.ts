@@ -274,6 +274,7 @@ export function getMinDistanceToTarget(actorUnit: Dict, targetUnit: Dict, modelI
  * for every attack of the batch, from the CLOSEST model's distance; Conversion is
  * judged per attack (per attacking model).
  */
+// GODOT DEFECT I-6 (copied; fix plan .llm/defect-fix-plan.md): Conversion takes one threshold from the closest model for all attacks (#6).
 export function getCriticalHitThreshold(
   weaponId: string,
   actorUnit: Dict,

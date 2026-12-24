@@ -86,6 +86,9 @@ test('passive Ork datasheet abilities: attack_mods and the per-unit hooks match 
       calls += 1;
       for (const src of (a.mods.sources ?? []) as Obj[]) sources.add(String(src.name ?? ''));
       if (JSON.stringify(norm(got)) !== JSON.stringify(norm(a.mods))) wrong.push(`${a.a} -> ${a.t} ${a.w}: ${JSON.stringify(norm(got))} vs Godot ${JSON.stringify(norm(a.mods))}`);
+      // Godot's attack_mods as a direct caller sees it (with OrkEnhancements11e.merge_attack_mods).
+      const full = C.attackModsWithEnhancements(env, actor, s.units[a.t], weapon, a.melee, {}, []);
+      if (JSON.stringify(norm(full)) !== JSON.stringify(norm(a.mods))) wrong.push(`(with enhancements) ${a.a} -> ${a.t} ${a.w}: ${JSON.stringify(norm(full))} vs Godot ${JSON.stringify(norm(a.mods))}`);
     }
     assert.deepEqual(wrong.slice(0, 5), [], `${v.name}: ${wrong.length} attack_mods answers differ`);
     for (const uid of Object.keys(v.units)) {

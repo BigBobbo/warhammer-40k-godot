@@ -1208,6 +1208,7 @@ function processAbortHeroicInterventionMove(r: Run, action: Action): ProcessResu
   return cus11eHiResult(r, result(true, []));
 }
 
+// GODOT DEFECT Y5-5 (copied; fix plan .llm/defect-fix-plan.md): the end-of-phase Heroic Intervention move is applied after FIGHT entry.
 function processApplyHeroicInterventionMove(r: Run, action: Action): ProcessResult {
   const unitId = str(action.actor_unit_id ?? '');
   const payload = payloadOf(action);
