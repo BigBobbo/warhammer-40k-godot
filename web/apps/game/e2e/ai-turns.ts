@@ -122,8 +122,22 @@ try {
   check(dep?.details.includes('Deployment') === true && dep.details[0] === 'Plan: Orks — Da Free-Grab Grip (assigned)', `its breakdown: ${dep?.details.join(' / ')}`);
   const logged = await d.locator('.uk-log-entry', { hasText: 'AI Turn Summary — Player' }).count();
   check(logged >= 2, `the cards are in the game log (${logged})`);
-  await d.locator('.uk-log-entry', { hasText: 'AI Turn Summary — Player' }).last().scrollIntoViewIfNeeded().catch(() => undefined);
+  // ui-kit LogEntry.details (Y5 1fbef3b7a): GameLogPanel._make_ai_thinking_block_card — gold bold header, body open
+  const card = d.locator('.uk-log-card', { has: d.locator('.uk-log-card-head', { hasText: dep?.text ?? 'AI Turn Summary — Player' }) }).first();
+  const headColor = await card.locator('.uk-log-card-head').evaluate((el) => getComputedStyle(el).color).catch(() => '');
+  const bodyLines = await card.locator('.uk-log-detail').allInnerTexts().catch(() => [] as string[]);
+  check(headColor === 'rgb(212, 150, 74)' && (await card.getAttribute('data-uk-cat')) === 'ai', `the card's header is gold (${headColor}) in category AI`);
+  check(bodyLines.length === (dep?.details.length ?? -1) && bodyLines.some((l) => /Units deployed: \d+/.test(l)) && (await card.locator('details.uk-log-details').getAttribute('open')) !== null, `the card body lists the breakdown, open: ${bodyLines.join(' / ')}`);
+  await card.scrollIntoViewIfNeeded().catch(() => undefined);
+  const headBox = await card.locator('.uk-log-card-head').boundingBox();
+  const bodyBox = await card.locator('details.uk-log-details').boundingBox();
+  check(headBox !== null && bodyBox !== null && bodyBox.y >= headBox.y + headBox.height - 1, `the card body sits under its header, as Godot's card (head bottom ${headBox ? Math.round(headBox.y + headBox.height) : '?'}, body top ${bodyBox ? Math.round(bodyBox.y) : '?'})`);
   await d.screenshot({ path: join(out, 'ai-turns-desktop-1-log-card.png') });
+  await card.locator('summary').click();
+  const closedText = (await card.locator('summary .uk-closed').innerText().catch(() => '')).trim();
+  check((await card.locator('details.uk-log-details').getAttribute('open')) === null && closedText === `${bodyLines.length} details…` && !(await card.locator('.uk-log-detail').first().isVisible()), `clicking the toggle hides the body: "${closedText}"`);
+  await d.screenshot({ path: join(out, 'ai-turns-desktop-1b-log-card-closed.png') });
+  await card.locator('summary').click();
 
   // the replay panel: R
   await d.locator('#board-host svg').click({ position: { x: 5, y: 5 } }).catch(() => undefined);

@@ -161,3 +161,9 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 /* AI thinking cards linked to the board (ai-thoughts-view.ts, GameLogPanel: brighter accent, pointing hand) */
 .uk-log-entry.ai-linked { border-left: 3px solid #73a6e6; cursor: pointer; }
 .uk-log-entry.ai-linked[data-pinned] { background: rgba(115, 166, 230, 0.18); }
+
+/* Game log cards (ui-kit LogEntry.details, Y5 1fbef3b7a): ui-kit's `.uk-log-list > li { display: flex }` (0,1,1)
+   beats its `.uk-log-card { display: block }` (0,1,0), putting the card body beside its header. Godot's
+   _make_ai_thinking_block_card stacks them. Host override until the fix lands in ui-kit (sent to Y5). */
+.uk-log-list > li.uk-log-card { display: block; }
+.uk-log-card .uk-log-details { margin-top: 2px; }

@@ -11,7 +11,7 @@ import type { AiTurn, TurnSummary } from '../core/ai-turns.ts';
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** A game-log entry with Godot's collapsible card body (ui-kit renders `details` where it supports them). */
+/** A game-log entry with Godot's collapsible card body (ui-kit renders `details` as a card: LogEntry.details, Y5 1fbef3b7a). */
 export type SummaryLogEntry = LogEntry & { details: string[] };
 
 export interface AiTurnsHost {
