@@ -4932,7 +4932,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     // the spots: a compact block of rows of 3 (bases 1" apart, so the unit is coherent —
     // a single column of 6 breaks the 9" envelope and Confirm refuses it, as Godot's DeploymentController.confirm does),
     // each model judged by MovementPhase's own arrival validator at that facing
-    const col = await page.evaluate(([u, r]: [string, number]) => {
+    const colFar = await page.evaluate(([u, r]: [string, number]) => {
       const { session } = (window as any).__board;
       const st = session.state;
       const ms = st.units[u].models;
@@ -4945,10 +4945,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       // a block of rows of 3, bases 1" apart, anywhere more than 8" from the enemy (Deep Strike)
       for (let y = 100; y < H - 2 * s; y += 20) for (let x = 100; x < W - 3 * s; x += 20) {
         const spots = Array.from({ length: n }, (_v, i) => ({ x: x + (i % 3) * s, y: y + Math.floor(i / 3) * s }));
-        if (spots.every((p, i) => one(i, p))) return spots;
+        if (!spots.every((p, i) => one(i, p))) continue;
+        // and a spot >9" from the block for the last model, legal on its own (Z3 B3: Confirm out of coherency)
+        const last = spots[n - 1];
+        for (const [ox, oy] of [[0, 480], [0, -480], [480, 0], [-480, 0], [400, 400], [-400, 400], [400, -400], [-400, -400]]) {
+          const far = { x: last.x + ox, y: last.y + oy };
+          if (far.x > 80 && far.y > 80 && far.x < W - 80 && far.y < H - 80 && one(n - 1, far)) return { spots, far };
+        }
       }
       return null;
     }, [RU, rot] as [string, number]);
+    const col = colFar?.spots ?? null;
     check(col !== null && (await page.evaluate(() => !!(window as any).__board.ui.deployDraft?.arrival)), `arrival per model: the Deffkoptas' draft is an arrival (${col?.length} spots in a block, Deep Strike rules)`);
     if (col) {
       const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
@@ -4978,6 +4985,14 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check(!!p0 && Math.hypot(p0.x - heldAt.held.x, p0.y - heldAt.held.y) < 1, `the click places the model where it is held (${JSON.stringify(p0)})`);
         await page.locator('#reinforce #deploy-undo').click();
       }
+      const far = colFar!.far;
+      const putAt = async (p: { x: number; y: number }): Promise<void> => {
+        const q = await toScreen(p.x, p.y);
+        await page.mouse.move(q.x, q.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await dd()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        await page.mouse.down();
+        await page.mouse.up();
+      };
       for (let i = 0; i < col.length; i++) {
         const q = await toScreen(col[i].x, col[i].y);
         await page.mouse.move(q.x, q.y, { steps: 3 });
@@ -4985,6 +5000,18 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         if (i === 0) {
           const d0 = await dd();
           check(d0.valid === 'true' && d0.arrival === 'true' && d0.discs > 0 && d0.placed === 0 && new RegExp(`Models: 0/${col.length}`).test(d0.models), `arrival per model: one green ghost, the no-go discs, "Models: 0/${col.length}" in the reserves panel`);
+        }
+        if (i === col.length - 1 && far) {
+          // Z3 B3 (DeploymentController.confirm): the last model >9" away, Confirm sends nothing; the red error toast says why
+          await putAt(far);
+          const hb = await page.evaluate(() => (window as any).__board.session.history.length);
+          await page.locator('#reinforce #deploy-confirm').click();
+          const b3 = await page.evaluate((h: number) => ({ sent: (window as any).__board.session.history.length - h, tone: document.querySelector<HTMLElement>('#board-toast')?.dataset.tone ?? '', text: document.querySelector('#board-toast')?.textContent ?? '', shown: document.querySelector<HTMLElement>('#board-toast')?.hidden === false }), hb);
+          check(b3.sent === 0 && b3.shown && b3.tone === 'error' && b3.text.startsWith('Cannot deploy: ') && b3.text.includes('out of coherency'), `arrival per model: Confirm out of coherency sends nothing; the red error toast "${b3.text.slice(0, 80)}…"`);
+          await page.screenshot({ path: join(out, `board-arrival-coherency-toast${SFX}.png`), fullPage: !PHONE });
+          await page.locator('#reinforce #deploy-undo').click();
+          await putAt(col[i]);
+          continue;
         }
         await page.mouse.down();
         await page.mouse.up();
@@ -5024,8 +5051,39 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
       check((await page.locator('#board svg g.deploy-draft circle.exclusion').count()) > 0, 'Rapid Ingress: exclusion discs drawn');
       await page.screenshot({ path: join(out, `board-p5-rapid-ingress-place${SFX}.png`), fullPage: true });
-      // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
-      await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placeAt(x, y), [spot.x, spot.y]);
+      // Z3 B1 / Y1: the Rapid Ingress set-up with the #rapid-ingress panel's own controls, model by model by real clicks
+      // (Godot: Main._begin_rapid_ingress_placement -> the deployment controller in reinforcement mode), then its Confirm
+      // Deploy. Setup (not under test): spots along a battlefield edge the phase accepts, at the ghost's facing.
+      const riDraft = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), arrival: g?.getAttribute('data-arrival') ?? '', models: document.querySelector('#rapid-ingress #deploy-models')?.textContent ?? '' }; });
+      const r0 = await riDraft();
+      check(r0.arrival === 'true' && r0.placed === 0 && /Models: 0\/\d+/.test(r0.models) && (await page.locator('#rapid-ingress #deploy-confirm').count()) === 0, `Rapid Ingress: the #rapid-ingress panel shows the arrival draft's controls ("${r0.models.slice(0, 40)}"), no Confirm yet`);
+      const riSpots: Array<{ x: number; y: number }> | null = await page.evaluate((u: string) => {
+        const { session } = (window as any).__board;
+        const ms = session.state.units[u].models;
+        const n = ms.length;
+        const rot = (Number(/rotate\(([-\d.]+)\)/.exec(document.querySelector('#board svg g.deploy-draft g.ghost-model')?.getAttribute('transform') ?? '')?.[1] ?? 0) * Math.PI) / 180;
+        const W = Number(session.state.board?.size?.width ?? 44) * 40;
+        const H = Number(session.state.board?.size?.height ?? 60) * 40;
+        const ok = (ps: any[]): boolean => session.validate({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', unit_id: u, player: 2, model_positions: ps, model_rotations: ps.map(() => rot) }).valid;
+        for (const edge of ['right', 'left', 'top', 'bottom']) for (const inset of [50, 60, 70, 80, 90]) for (const pitch of [130, 140, 150, 160]) for (let t = 100; t < Math.max(W, H) - 100; t += 40) {
+          const ps = Array.from({ length: n }, (_v, i) => (edge === 'right' ? { x: W - inset - (i % 2) * pitch, y: t + Math.floor(i / 2) * pitch } : edge === 'left' ? { x: inset + (i % 2) * pitch, y: t + Math.floor(i / 2) * pitch } : edge === 'top' ? { x: t + Math.floor(i / 2) * pitch, y: inset + (i % 2) * pitch } : { x: t + Math.floor(i / 2) * pitch, y: H - inset - (i % 2) * pitch }));
+          if (ps.some((p) => p.x < 0 || p.y < 0 || p.x > W || p.y > H)) continue;
+          if (ok(ps)) return ps;
+        }
+        return null;
+      }, RIU);
+      check(riSpots !== null, `Rapid Ingress: legal per-model spots along an edge (${JSON.stringify(riSpots?.slice(0, 2))} …)`);
+      for (const p of riSpots ?? []) {
+        const q = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const p2 = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: p2.x, y: p2.y }; }, [p.x, p.y] as [number, number]);
+        await page.mouse.move(q.x, q.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await riDraft()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+      const r1 = await riDraft();
+      check(!!riSpots && r1.placed === riSpots.length && (await page.locator('#rapid-ingress #deploy-confirm').count()) === 1, `Rapid Ingress: every model down by clicks, Confirm Deploy in the #rapid-ingress panel ("${r1.models.slice(0, 48)}")`);
+      await page.screenshot({ path: join(out, `board-ri-confirm${SFX}.png`), fullPage: !PHONE });
+      await page.locator('#rapid-ingress #deploy-confirm').click();
       // (the phase then moves on to SHOOTING, where the controller's auto-select may follow)
       const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? { type: 'none' }; });
       check(last.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT' && last.unit_id === RIU && last.player === 2, `dispatched ${last.type} for ${last.unit_id} (P${last.player})`);

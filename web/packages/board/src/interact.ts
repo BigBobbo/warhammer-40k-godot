@@ -175,6 +175,8 @@ export interface BoardUIOptions {
   aiData?: () => Promise<AiData>;
 }
 
+/** ToastManager.ERROR_DURATION (5 s). */
+const ERROR_TOAST_MS = 5000;
 type DragKind = 'move' | 'charge' | 'hi' | 'PILE_IN' | 'CONSOLIDATE' | 'draft' | 'scout';
 
 /** Model positions a board move proposes, px: `index` (or `charId:index`) -> position; disembark: model order. */
@@ -1257,8 +1259,11 @@ export class BoardUI {
     if (DD.placedCount(d) < d.positions.length) return { valid: false, reason: 'place every model first', failedAt: -1 };
     const st = DD.coherencyStatus(this.state, d);
     if (!DD.draftCoherent(st)) {
+      // DeploymentController.confirm: nothing is sent; _show_toast(_coherency_failure_message(), RED) -> ToastManager.show_error
       this.error = DD.coherencyFailureMessage(st);
+      console.warn(`[board] ${this.error}`);
       this.render();
+      this.#toast(this.error, 'error', ERROR_TOAST_MS);
       return { valid: false, reason: this.error, failedAt: 0 };
     }
     const unit = d.unitId;
@@ -4777,7 +4782,7 @@ export class BoardUI {
   }
 
   /** ToastManager.show_toast: a short message over the board, gone after 2 s. */
-  #toast(text: string, tone: 'info' | 'warn' = 'info'): void {
+  #toast(text: string, tone: 'info' | 'warn' | 'error' = 'info', ms = 2000): void {
     const doc = this.opts.board.ownerDocument;
     if (!this.#toastEl || !this.#toastEl.isConnected) {
       this.#toastEl = doc.createElement('div');
@@ -4788,13 +4793,15 @@ export class BoardUI {
     }
     this.#toastEl.textContent = text;
     this.#toastEl.dataset.tone = tone;
-    this.#toastEl.style.color = tone === 'warn' ? '#ffb4a8' : '#c8c8ff';
-    this.#toastEl.style.border = tone === 'warn' ? '1px solid #e05040' : 'none';
+    // ToastManager.show_error: Color(1.0, 0.3, 0.3)
+    this.#toastEl.style.color = tone === 'error' ? 'rgb(255,77,77)' : tone === 'warn' ? '#ffb4a8' : '#c8c8ff';
+    this.#toastEl.style.border = tone === 'error' || tone === 'warn' ? '1px solid #e05040' : 'none';
+    this.#toastEl.style.maxWidth = '90vw';
     this.#toastEl.hidden = false;
     if (this.#toastTimer) clearTimeout(this.#toastTimer);
     this.#toastTimer = setTimeout(() => {
       if (this.#toastEl) this.#toastEl.hidden = true;
-    }, 2000);
+    }, ms);
   }
 
   /**
@@ -6248,7 +6255,7 @@ export class BoardUI {
     // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
     const ri = F.rapidIngressPending(st);
     if (ri && (!s.seat || s.seat === ri.player)) {
-      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
+      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
     }
 
     // phase-level actions + what the last result asks for
