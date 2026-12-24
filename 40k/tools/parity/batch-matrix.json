@@ -3335,6 +3335,414 @@
     "purge_the_foe"
    ],
    "milestone": "rule_coverage_r5"
+  },
+  {
+   "id": "g213_ovc_purge_the_foe_vs_purge_the_foe_2_5213",
+   "pairing": "coverage",
+   "fixture": "cov5_orkbw_wreckas__cusg_grav_assault_force_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5213,
+   "layout": "purge_the_foe_vs_purge_the_foe_2",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g214_cvo_purge_the_foe_vs_reconnaissance_1_5214",
+   "pairing": "coverage",
+   "fixture": "cov5_cusg_grav_assault_force__orkbw_wreckas_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5214,
+   "layout": "purge_the_foe_vs_reconnaissance_1",
+   "matchup": "purge-the-foe-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "purge_the_foe",
+    "reconnaissance"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g215_ovc_purge_the_foe_vs_priority_assets_1_5215",
+   "pairing": "coverage",
+   "fixture": "cov5_orkbw_blitz_brigade__cusd_might_of_the_moritoi_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5215,
+   "layout": "purge_the_foe_vs_priority_assets_1",
+   "matchup": "purge-the-foe-vs-priority-assets",
+   "variant": 1,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "purge_the_foe",
+    "priority_assets"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g216_cvo_disruption_vs_priority_assets_2_5216",
+   "pairing": "coverage",
+   "fixture": "cov5_cusd_might_of_the_moritoi__orkbw_blitz_brigade_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5216,
+   "layout": "disruption_vs_priority_assets_2",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "priority_assets",
+    "disruption"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g217_ovc_take_and_hold_vs_reconnaissance_1_5217",
+   "pairing": "coverage",
+   "fixture": "cov5_orkmg_madcap_meks__cus_dread_host_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5217,
+   "layout": "take_and_hold_vs_reconnaissance_1",
+   "matchup": "take-and-hold-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "take_and_hold",
+    "reconnaissance"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g218_cvo_disruption_vs_priority_assets_3_5218",
+   "pairing": "coverage",
+   "fixture": "cov5_cus_dread_host__orkmg_madcap_meks_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5218,
+   "layout": "disruption_vs_priority_assets_3",
+   "matchup": "disruption-vs-priority-assets",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "disruption",
+    "priority_assets"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g219_ovc_take_and_hold_vs_disruption_3_5219",
+   "pairing": "coverage",
+   "fixture": "cov5_orkbs_da_big_hunt__cus_emissaries_imperatus_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5219,
+   "layout": "take_and_hold_vs_disruption_3",
+   "matchup": "take-and-hold-vs-disruption",
+   "variant": 3,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "disruption",
+    "take_and_hold"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g220_cvo_take_and_hold_vs_disruption_2_5220",
+   "pairing": "coverage",
+   "fixture": "cov5_cus_emissaries_imperatus__orkbs_da_big_hunt_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5220,
+   "layout": "take_and_hold_vs_disruption_2",
+   "matchup": "take-and-hold-vs-disruption",
+   "variant": 2,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "take_and_hold",
+    "disruption"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g221_ovc_take_and_hold_vs_purge_the_foe_2_5221",
+   "pairing": "coverage",
+   "fixture": "cov5_orkb_green_tide__cus_lions_of_the_emperor_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5221,
+   "layout": "take_and_hold_vs_purge_the_foe_2",
+   "matchup": "take-and-hold-vs-purge-the-foe",
+   "variant": 2,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "take_and_hold",
+    "purge_the_foe"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g222_cvo_purge_the_foe_vs_priority_assets_3_5222",
+   "pairing": "coverage",
+   "fixture": "cov5_cus_lions_of_the_emperor__orkb_green_tide_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5222,
+   "layout": "purge_the_foe_vs_priority_assets_3",
+   "matchup": "purge-the-foe-vs-priority-assets",
+   "variant": 3,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "purge_the_foe",
+    "priority_assets"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g223_ovc_purge_the_foe_vs_reconnaissance_2_5223",
+   "pairing": "coverage",
+   "fixture": "cov5_orkb_war_horde__cusg_grav_assault_force_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5223,
+   "layout": "purge_the_foe_vs_reconnaissance_2",
+   "matchup": "purge-the-foe-vs-reconnaissance",
+   "variant": 2,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "purge_the_foe",
+    "reconnaissance"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g224_cvo_disruption_vs_reconnaissance_3_5224",
+   "pairing": "coverage",
+   "fixture": "cov5_cusg_grav_assault_force__orkb_war_horde_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5224,
+   "layout": "disruption_vs_reconnaissance_3",
+   "matchup": "disruption-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "reconnaissance",
+    "disruption"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g225_ovc_disruption_vs_purge_the_foe_2_5225",
+   "pairing": "coverage",
+   "fixture": "cov5_orkbw_wreckas__cusg_grav_assault_force_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5225,
+   "layout": "disruption_vs_purge_the_foe_2",
+   "matchup": "disruption-vs-purge-the-foe",
+   "variant": 2,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "disruption",
+    "purge_the_foe"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g226_cvo_take_and_hold_vs_priority_assets_2_5226",
+   "pairing": "coverage",
+   "fixture": "cov5_cusg_grav_assault_force__orkbw_wreckas_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5226,
+   "layout": "take_and_hold_vs_priority_assets_2",
+   "matchup": "take-and-hold-vs-priority-assets",
+   "variant": 2,
+   "deployment": "hammer_anvil",
+   "dispositions": [
+    "priority_assets",
+    "take_and_hold"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g227_ovc_priority_assets_vs_reconnaissance_1_5227",
+   "pairing": "coverage",
+   "fixture": "cov5_orkbw_blitz_brigade__cusd_might_of_the_moritoi_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5227,
+   "layout": "priority_assets_vs_reconnaissance_1",
+   "matchup": "priority-assets-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "priority_assets",
+    "reconnaissance"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g228_cvo_disruption_vs_disruption_3_5228",
+   "pairing": "coverage",
+   "fixture": "cov5_cusd_might_of_the_moritoi__orkbw_blitz_brigade_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5228,
+   "layout": "disruption_vs_disruption_3",
+   "matchup": "disruption-vs-disruption",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "disruption",
+    "disruption"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g229_ovc_purge_the_foe_vs_purge_the_foe_1_5229",
+   "pairing": "coverage",
+   "fixture": "cov5_orkmg_madcap_meks__cus_dread_host_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5229,
+   "layout": "purge_the_foe_vs_purge_the_foe_1",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 1,
+   "deployment": "search_and_destroy",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g230_cvo_priority_assets_vs_priority_assets_3_5230",
+   "pairing": "coverage",
+   "fixture": "cov5_cus_dread_host__orkmg_madcap_meks_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5230,
+   "layout": "priority_assets_vs_priority_assets_3",
+   "matchup": "priority-assets-vs-priority-assets",
+   "variant": 3,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "priority_assets",
+    "priority_assets"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g231_ovc_purge_the_foe_vs_purge_the_foe_3_5231",
+   "pairing": "coverage",
+   "fixture": "cov5_orkbs_da_big_hunt__cus_emissaries_imperatus_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5231,
+   "layout": "purge_the_foe_vs_purge_the_foe_3",
+   "matchup": "purge-the-foe-vs-purge-the-foe",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "purge_the_foe",
+    "purge_the_foe"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g232_cvo_disruption_vs_reconnaissance_1_5232",
+   "pairing": "coverage",
+   "fixture": "cov5_cus_emissaries_imperatus__orkbs_da_big_hunt_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5232,
+   "layout": "disruption_vs_reconnaissance_1",
+   "matchup": "disruption-vs-reconnaissance",
+   "variant": 1,
+   "deployment": "tipping_point",
+   "dispositions": [
+    "disruption",
+    "reconnaissance"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g233_ovc_take_and_hold_vs_priority_assets_3_5233",
+   "pairing": "coverage",
+   "fixture": "cov5_orkb_green_tide__cus_lions_of_the_emperor_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5233,
+   "layout": "take_and_hold_vs_priority_assets_3",
+   "matchup": "take-and-hold-vs-priority-assets",
+   "variant": 3,
+   "deployment": "dawn_of_war",
+   "dispositions": [
+    "priority_assets",
+    "take_and_hold"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g234_cvo_disruption_vs_purge_the_foe_3_5234",
+   "pairing": "coverage",
+   "fixture": "cov5_cus_lions_of_the_emperor__orkb_green_tide_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5234,
+   "layout": "disruption_vs_purge_the_foe_3",
+   "matchup": "disruption-vs-purge-the-foe",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "purge_the_foe",
+    "disruption"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g235_ovc_priority_assets_vs_reconnaissance_3_5235",
+   "pairing": "coverage",
+   "fixture": "cov5_orkb_war_horde__cusg_grav_assault_force_preformations",
+   "p1_army": "orks",
+   "p2_army": "custodes",
+   "seed": 5235,
+   "layout": "priority_assets_vs_reconnaissance_3",
+   "matchup": "priority-assets-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "sweeping_engagement",
+   "dispositions": [
+    "priority_assets",
+    "reconnaissance"
+   ],
+   "milestone": "rule_coverage_r5b"
+  },
+  {
+   "id": "g236_cvo_purge_the_foe_vs_reconnaissance_3_5236",
+   "pairing": "coverage",
+   "fixture": "cov5_cusg_grav_assault_force__orkb_war_horde_preformations",
+   "p1_army": "custodes",
+   "p2_army": "orks",
+   "seed": 5236,
+   "layout": "purge_the_foe_vs_reconnaissance_3",
+   "matchup": "purge-the-foe-vs-reconnaissance",
+   "variant": 3,
+   "deployment": "crucible_of_battle",
+   "dispositions": [
+    "purge_the_foe",
+    "reconnaissance"
+   ],
+   "milestone": "rule_coverage_r5b"
   }
  ],
  "rerun_for_determinism_sm_sw": "every g25-g45 row is re-exported with --suffix=.rerun and compared with compare_bundles.py",
