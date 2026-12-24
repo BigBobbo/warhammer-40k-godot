@@ -1,0 +1,436 @@
+From 203b5d318eb5ac89940c98a0262800e19c0772bd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 07:31:05 +0000
+Subject: [PATCH] scenario harness: DatasheetModal + FormationsDialog hide
+ bindings (Custodes run-all sweep)
+
+custodes_lions_vs_recon stopped at Godot step 31: the FormationsDialog hidden
+so the datasheet is on top, then T39's "I" press and the modal's text mirrors.
+DatasheetModal.gd as the scenarios read it (support/scenarios/datasheet.ts):
+open_for / t39_synthesize_i_press (false for an unknown unit), close(),
+visible, current_unit_id, stats_text (_build_stats_row) and weapons_text
+(_build_weapons / _weapon_line over UnitLoadoutResolver.get_equipped_weapons),
+and Escape closing it (Main._run_pause_menu_cascade, after the suggestion
+card and the board-examine return). The FormationsDialog hide is a no-op.
+
+run-all on 3acb0a5c3: custodes_lions_vs_recon cut at 31 -> whole (36/38
+played, stats_text equals Godot's "M 8\"  T 7  Sv 2+  W 5  Ld 5+  OC 3  INV 4+");
+o1b_codex_kits 13 -> 31 played; datasheet_key_all_phases / _movement_phase
+one UI read fewer dropped; no other row changed. converted.json / REPORT.md
+regenerated (scenarios-convert --run --phases=6,7,9 --write-expected).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5UMevhogsYje8JMQne
+---
+ .../engine/test/fixtures/scenarios/REPORT.md  |  4 +-
+ .../test/fixtures/scenarios/converted.json    | 28 +++---
+ .../scenario-harness-z4-datasheet.test.ts     | 77 +++++++++++++++
+ .../engine/test/support/scenarios/classify.ts | 16 ++++
+ .../test/support/scenarios/datasheet.ts       | 95 +++++++++++++++++++
+ .../engine/test/support/scenarios/harness.ts  | 46 +++++++++
+ .../engine/test/support/scenarios/run.ts      |  2 +-
+ 7 files changed, 253 insertions(+), 15 deletions(-)
+ create mode 100644 web/packages/engine/test/scenario-harness-z4-datasheet.test.ts
+ create mode 100644 web/packages/engine/test/support/scenarios/datasheet.ts
+
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index 519f2cb78..5e614c7fa 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -23,8 +23,8 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 2 REDEPLOYMENT | 1 | 0 | 0 | 7 | 13 / 20 | no |
+ | 3 ROLL_OFF | 2 | 0 | 0 | 13 | 21 / 27 | no |
+ | 6 COMMAND | 115 | 19 | 20 | 1044 | 2973 / 4384 | yes |
+-| 7 MOVEMENT | 126 | 88 | 7 | 1545 | 4068 / 7700 | yes |
+-| 8 SHOOTING | 81 | 42 | 6 | 1074 | 4026 / 5731 | no |
++| 7 MOVEMENT | 126 | 88 | 7 | 1545 | 4069 / 7700 | yes |
++| 8 SHOOTING | 81 | 42 | 6 | 1074 | 4027 / 5731 | no |
+ | 9 CHARGE | 63 | 29 | 0 | 720 | 2362 / 3858 | yes |
+ | 10 FIGHT | 68 | 25 | 7 | 641 | 2424 / 3736 | no |
+ | 11 SCORING | 5 | 6 | 15 | 37 | 143 / 324 | no |
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index 6e33e8934..2f09a00f5 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -33877,7 +33877,7 @@
+   },
+   "phase": 8,
+   "status": "prefix",
+-  "keptSteps": 8,
++  "keptSteps": 9,
+   "asserts": 2,
+   "dropped": [
+    {
+@@ -33885,11 +33885,6 @@
+     "act": "expect_token_visible",
+     "why": "expect_token_visible"
+    },
+-   {
+-    "index": 5,
+-    "act": "execute_script",
+-    "why": "UI script (reaches tree)"
+-   },
+    {
+     "index": 10,
+     "act": "execute_script",
+@@ -33924,6 +33919,13 @@
+     "seconds": 0.5,
+     "_i": 3
+    },
++   {
++    "act": "datasheet",
++    "_i": 5,
++    "op": "read",
++    "field": "visible",
++    "equals": false
++   },
+    {
+     "act": "click_unit_board",
+     "_i": 6,
+@@ -34050,7 +34052,7 @@
+   },
+   "phase": 7,
+   "status": "prefix",
+-  "keptSteps": 9,
++  "keptSteps": 10,
+   "asserts": 2,
+   "dropped": [
+    {
+@@ -34058,11 +34060,6 @@
+     "act": "expect_token_visible",
+     "why": "expect_token_visible"
+    },
+-   {
+-    "index": 5,
+-    "act": "execute_script",
+-    "why": "UI script (reaches tree)"
+-   },
+    {
+     "index": 8,
+     "act": "expect_node_visible",
+@@ -34103,6 +34100,13 @@
+     "equals": 7,
+     "_i": 3
+    },
++   {
++    "act": "datasheet",
++    "_i": 5,
++    "op": "read",
++    "field": "visible",
++    "equals": false
++   },
+    {
+     "act": "click_unit_board",
+     "_i": 6,
+diff --git a/web/packages/engine/test/scenario-harness-z4-datasheet.test.ts b/web/packages/engine/test/scenario-harness-z4-datasheet.test.ts
+new file mode 100644
+index 000000000..53195b897
+--- /dev/null
++++ b/web/packages/engine/test/scenario-harness-z4-datasheet.test.ts
+@@ -0,0 +1,77 @@
++// The scenario harness's DatasheetModal bindings (Z4, Custodes run-all sweep: custodes_lions_vs_recon stopped at Godot
++// step 31, the FormationsDialog hidden so the datasheet is on top, then T39's "I" press and the modal's text mirrors).
++// DatasheetModal.gd: open_for / t39_synthesize_i_press (false for an unknown unit), current_unit_id, stats_text
++// (_build_stats_row) and weapons_text (_build_weapons / _weapon_line), read off the engine state as the modal does.
++// The exact Godot text is the scenario's own expectation: custodes_lions_vs_recon step 35 equals
++// "M 8\"  T 7  Sv 2+  W 5  Ld 5+  OC 3  INV 4+" (run-all plays it whole).
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { readFixtureInfo, ScenarioRun } from './support/scenarios/harness.ts';
++import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
++import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
++import { datasheetStatsText, fmtNum } from './support/scenarios/datasheet.ts';
++
++const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
++const scenario = (id: string): Scenario & { steps: ScenarioStep[] } => JSON.parse(readFileSync(SP + id + '.json', 'utf8'));
++
++test('classify: the Lions scenario\'s FormationsDialog hide and DatasheetModal steps are bindings, not cuts', () => {
++  const steps = scenario('custodes_lions_vs_recon').steps;
++  const got = steps.slice(31, 37).map((s) => classifyStep(s));
++  assert.deepEqual(got.map((c) => c.map ?? c.cls), ['formations_hide', 'datasheet', 'neutral', 'datasheet', 'datasheet', 'datasheet']);
++  assert.deepEqual(got[1].args, { op: 'open', unit_id: 'U_CUSTODIAN_GUARD_A' });
++  assert.deepEqual(got[3].args, { op: 'visible' });
++  assert.deepEqual(got[4].args, { op: 'read', field: 'stats_text' });
++  assert.deepEqual(got[5].args, { op: 'read', field: 'weapons_text', contains: 'Guardian Spear' });
++  // the modal's layout (size / position / scroll) stays a UI cut
++  assert.notEqual(classifyStep({ act: 'execute_script', script: 'var d=tree.root.get_node_or_null("Main/DatasheetModal")\nvar vp=d.get_viewport().get_visible_rect().size\nreturn d.size.y <= vp.y - 40.0', equals: true }).map, 'datasheet');
++});
++
++test('DatasheetModal: open_for a unit, its text mirrors; an unknown unit does not open it; closed = not visible', () => {
++  const sc = scenario('blade_champion_in_zone_deploy');
++  const c = convertScenario(sc, 'blade_champion_in_zone_deploy.json', readFixtureInfo(String(sc.fixture)));
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] }, null);
++  const ds = (args: { [k: string]: unknown }) => run.step({ act: 'datasheet', ...args } as ScenarioStep);
++  assert.equal(ds({ op: 'visible' }).status, 'fail', 'not open before any press');
++  assert.equal(ds({ op: 'open', unit_id: 'NOPE_NOT_A_UNIT', equals: false }).status, 'pass', 'open_for an unknown unit is false');
++  assert.equal(ds({ op: 'visible' }).status, 'fail');
++  assert.equal(ds({ op: 'open', unit_id: 'U_CUSTODIAN_GUARD_B', equals: true }).status, 'pass');
++  assert.equal(ds({ op: 'visible' }).status, 'pass');
++  assert.equal(ds({ op: 'read', field: 'current_unit_id', equals: 'U_CUSTODIAN_GUARD_B' }).status, 'pass');
++  const u = (run.state.units as { [k: string]: { meta: { stats: { [k: string]: unknown } } } }).U_CUSTODIAN_GUARD_B;
++  const st = u.meta.stats;
++  const stats = `M ${fmtNum(st.move)}"  T ${fmtNum(st.toughness)}  Sv ${fmtNum(st.save)}+  W ${fmtNum(st.wounds)}  Ld ${fmtNum(st.leadership)}+  OC ${fmtNum(st.objective_control)}`;
++  assert.equal(ds({ op: 'read', field: 'stats_text', equals: stats }).status, 'pass');
++  // a wrong expectation fails (the read is compared, not waved through)
++  assert.equal(ds({ op: 'read', field: 'stats_text', equals: stats + '  INV 9+' }).status, 'fail');
++  assert.equal(ds({ op: 'read', field: 'weapons_text', contains: 'Guardian spear — Rng 24', equals: true }).status, 'pass');
++  assert.equal(ds({ op: 'read', field: 'weapons_text', contains: 'Killkannon', equals: true }).status, 'fail');
++});
++
++test('stats_text: Godot\'s format (whole floats as ints, INV / FNP boxes when present, — for a missing stat)', () => {
++  const unit = { meta: { stats: { move: 8.0, toughness: 7, save: 2, wounds: 5, leadership: 5, objective_control: 3, invuln: 4 } } };
++  assert.equal(datasheetStatsText(unit), 'M 8"  T 7  Sv 2+  W 5  Ld 5+  OC 3  INV 4+');
++  assert.equal(datasheetStatsText({ meta: { stats: { move: 5.5, toughness: 4, wounds: 1, leadership: 7, objective_control: 1, feel_no_pain: '5' } } }), 'M 5.5"  T 4  Sv —  W 1  Ld 7+  OC 1  FNP 5+');
++});
++
++test('DatasheetModal one-line reads (visible / current_unit_id / open_for / close) and Escape closing it (o1b_codex_kits)', () => {
++  const cls = (script: string) => classifyStep({ act: 'execute_script', script, equals: true });
++  assert.deepEqual(cls('tree.root.get_node("Main/DatasheetModal").visible').args, { op: 'read', field: 'visible' });
++  assert.deepEqual(cls('tree.current_scene.get_node("DatasheetModal").current_unit_id').args, { op: 'read', field: 'current_unit_id' });
++  assert.deepEqual(cls('get_node("/root/Main/DatasheetModal").open_for("U_WARBOSS_B")').args, { op: 'open', unit_id: 'U_WARBOSS_B' });
++  assert.deepEqual(cls('get_node("/root/Main/DatasheetModal").close()').args, { op: 'close' });
++  const sc = scenario('blade_champion_in_zone_deploy');
++  const c = convertScenario(sc, 'blade_champion_in_zone_deploy.json', readFixtureInfo(String(sc.fixture)));
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] }, null);
++  const ds = (args: { [k: string]: unknown }) => run.step({ act: 'datasheet', ...args } as ScenarioStep);
++  assert.equal(ds({ op: 'open', unit_id: 'U_BLADE_CHAMPION_A', equals: true }).status, 'pass');
++  assert.equal(ds({ op: 'read', field: 'visible', equals: true }).status, 'pass');
++  // Main._run_pause_menu_cascade: Escape closes the open datasheet
++  assert.equal(run.step({ act: 'key_escape' } as ScenarioStep).status, 'pass');
++  assert.equal(ds({ op: 'read', field: 'visible', equals: false }).status, 'pass');
++  assert.equal(ds({ op: 'read', field: 'current_unit_id', equals: '' }).status, 'pass');
++  assert.equal(ds({ op: 'open', unit_id: 'U_BLADE_CHAMPION_A', equals: true }).status, 'pass');
++  assert.equal(ds({ op: 'close' }).status, 'pass');
++  assert.equal(ds({ op: 'read', field: 'visible', equals: false }).status, 'pass');
++});
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index fd7700c2d..17c50f02f 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -501,6 +501,20 @@ export function knownScript(src: string): { what: string; map: string; args?: {
+   if (d) return { what: `StratagemDialog Decline if the decider is ${d[1]}`, map: 'decline_pending_window', args: { decider: Number(d[1]), returns: true } };
+   const u = DECLINE_UNLESS_CARD.exec(src);
+   if (u) return { what: `StratagemDialog Decline unless ${u[1]} is offered`, map: 'decline_pending_window', args: { unless_card: u[1], returns: true } };
++  // (Z4) FormationsDialog hidden so the DatasheetModal is on top (Godot: the modal formations dialog would cover it). The web
++  // game has no modal over the board at this point: nothing to hide (harness.ts formations_hide).
++  if (/^var (\w+) ?= ?tree\.root\.get_node_or_null\("Main\/FormationsDialog"\)\nif \1 != null:\n\t\1\.hide\(\)\nreturn true$/.test(src.trim())) return { what: 'FormationsDialog.hide()', map: 'formations_hide', args: { returns: true } };
++  // (Z4) DatasheetModal (harness.ts datasheetStep, support/scenarios/datasheet.ts): opened by the T39 "I" press, read back.
++  const dsPress = /^var (\w+) ?= ?tree\.root\.get_node_or_null\("Main\/DatasheetModal"\)\nreturn \1 != null and \1\.t39_synthesize_i_press\("([A-Za-z0-9_\-]+)"\)$/.exec(src.trim());
++  if (dsPress) return { what: `DatasheetModal.t39_synthesize_i_press(${dsPress[2]})`, map: 'datasheet', args: { op: 'open', unit_id: dsPress[2] } };
++  const dsRead = /^var (\w+) ?= ?tree\.root\.get_node(?:_or_null)?\("Main\/DatasheetModal"\)\nreturn \1\.(stats_text|weapons_text|current_unit_id)(?:\.contains\("([^"\\]*)"\))?$/.exec(src.trim());
++  if (dsRead) return { what: `DatasheetModal.${dsRead[2]}${dsRead[3] !== undefined ? ` contains "${dsRead[3]}"` : ''}`, map: 'datasheet', args: { op: 'read', field: dsRead[2], ...(dsRead[3] !== undefined ? { contains: dsRead[3] } : {}) } };
++  const DS_NODE = '(?:tree\\.root\\.get_node(?:_or_null)?\\("Main\\/DatasheetModal"\\)|tree\\.current_scene\\.get_node\\("DatasheetModal"\\)|main\\.get_node\\("DatasheetModal"\\)|get_node\\("\\/root\\/Main\\/DatasheetModal"\\))';
++  const dsOne = new RegExp(`^${DS_NODE}\\.(visible|stats_text|weapons_text|current_unit_id)(?:\\.contains\\("([^"\\\\]*)"\\))?$`).exec(src.trim());
++  if (dsOne) return { what: `DatasheetModal.${dsOne[1]}${dsOne[2] !== undefined ? ` contains "${dsOne[2]}"` : ''}`, map: 'datasheet', args: { op: 'read', field: dsOne[1], ...(dsOne[2] !== undefined ? { contains: dsOne[2] } : {}) } };
++  const dsOpen = new RegExp(`^${DS_NODE}\\.open_for\\("([A-Za-z0-9_\\-]*)"\\)$`).exec(src.trim());
++  if (dsOpen) return { what: `DatasheetModal.open_for(${dsOpen[1]})`, map: 'datasheet', args: { op: 'open', unit_id: dsOpen[1] } };
++  if (new RegExp(`^${DS_NODE}\\.close\\(\\)$`).test(src.trim())) return { what: 'DatasheetModal.close()', map: 'datasheet', args: { op: 'close' } };
+   // The S panel hidden by script (StratagemPanel.hide(), Y5): harness.ts sPanelOpen = false.
+   if (src.trim() === 'var p = tree.root.get_node_or_null("Main/StratagemPanel")\nif p and p.visible:\n\tp.hide()\nreturn true') return { what: 'StratagemPanel.hide()', map: 's_panel_hide', args: { returns: true } };
+   if (src.trim() === 'main.get_node("StratagemPanel").hide()') return { what: 'StratagemPanel.hide()', map: 's_panel_hide' };
+@@ -750,6 +764,8 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
+   if (ENGINE_ACTS.has(s.act)) return r('engine');
+   // expect_node_visible /root/DisembarkDialog (AI3): the emulated dialog's visibility (harness.ts disembarkDialogStep).
+   if (s.act === 'expect_node_visible' && s.node === '/root/DisembarkDialog') return r('mapped', 'expect_node_visible /root/DisembarkDialog', 'disembark_dialog_visible');
++  // (Z4) expect_node_visible /root/Main/DatasheetModal: the emulated modal is open (harness.ts datasheetStep).
++  if (s.act === 'expect_node_visible' && s.node === '/root/Main/DatasheetModal') return r('mapped', 'expect_node_visible /root/Main/DatasheetModal', 'datasheet', { op: 'visible' });
+   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
+   // The DisembarkDialog's own buttons by their text (ConfirmationDialog OK "Disembark" / Cancel "Stay Embarked"; AI3).
+   if (s.act === 'click_node' && !s.node && s.button_text === 'Disembark') return r('mapped', 'click_node "Disembark" (DisembarkDialog OK)', 'disembark_dialog_ok');
+diff --git a/web/packages/engine/test/support/scenarios/datasheet.ts b/web/packages/engine/test/support/scenarios/datasheet.ts
+new file mode 100644
+index 000000000..28dd3a915
+--- /dev/null
++++ b/web/packages/engine/test/support/scenarios/datasheet.ts
+@@ -0,0 +1,95 @@
++// (Z4) DatasheetModal (40k/scripts/DatasheetModal.gd) as the scenarios read it: the unit it is open for and the
++// plain-text mirrors of its stats row (stats_text, _build_stats_row :282-327) and weapon tables (weapons_text,
++// _build_weapons :361-405, one _weapon_line per equipped weapon :557-568). The web game shows the same datasheet in
++// the ui-kit unit card (packages/ui-kit/src/unit-card.ts); the harness reads the engine state as Godot's modal does.
++
++import type { LoadoutResolver } from '../../../src/data/loadout/resolver.ts';
++
++// eslint-disable-next-line @typescript-eslint/no-explicit-any -- engine state is untyped JSON
++type Dict = { [k: string]: any };
++const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
++
++/** DatasheetModal._fmt_num: a whole float prints as an int, others with up to 2 decimals; anything else str(). */
++export function fmtNum(v: unknown): string {
++  if (v === null || v === undefined) return '';
++  if (typeof v === 'number') {
++    if (Math.abs(v - Math.round(v)) < 1e-5) return String(Math.round(v));
++    return v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
++  }
++  return String(v);
++}
++
++/** DatasheetModal._to_int */
++function toInt(v: unknown): number {
++  if (typeof v === 'number') return Math.trunc(v);
++  if (typeof v === 'boolean') return v ? 1 : 0;
++  if (typeof v === 'string') return /^[+-]?\d+$/.test(v.trim()) ? parseInt(v, 10) : 0;
++  return 0;
++}
++
++const STAT_DEFS: ReadonlyArray<[string, string, string]> = [
++  ['move', 'M', '"'],
++  ['toughness', 'T', ''],
++  ['save', 'Sv', '+'],
++  ['wounds', 'W', ''],
++  ['leadership', 'Ld', '+'],
++  ['objective_control', 'OC', ''],
++];
++
++/** DatasheetModal.stats_text (_build_stats_row): "M 8\"  T 7  Sv 2+  W 5  Ld 5+  OC 3  INV 4+". */
++export function datasheetStatsText(unit: Dict): string {
++  const meta = isDict(unit.meta) ? unit.meta : {};
++  const stats = isDict(meta.stats) ? meta.stats : {};
++  const parts: string[] = [];
++  for (const [key, label, suffix] of STAT_DEFS) {
++    const raw = stats[key];
++    const value = raw === null || raw === undefined || String(raw) === '' ? '—' : fmtNum(raw) + suffix;
++    parts.push(`${label} ${value}`);
++  }
++  const invuln = toInt(stats.invuln ?? stats.invulnerable_save ?? 0);
++  if (invuln > 0) parts.push(`INV ${invuln}+`);
++  const fnp = toInt(stats.fnp ?? stats.feel_no_pain ?? 0);
++  if (fnp > 0) parts.push(`FNP ${fnp}+`);
++  return parts.join('  ');
++}
++
++const statOrDash = (w: Dict, key: string): string => {
++  const s = fmtNum(w[key] ?? '');
++  return s === '' || s === 'null' ? '—' : s;
++};
++const skillValue = (w: Dict, key: string): string => {
++  const s = fmtNum(w[key] ?? w.bs ?? '');
++  if (s === '' || s === 'null') return '—';
++  if (s.toUpperCase() === 'N/A') return 'N/A';
++  return s.endsWith('+') ? s : `${s}+`;
++};
++const apValue = (w: Dict): string => {
++  const s = fmtNum(w.ap ?? '');
++  if (s === '' || s === 'null') return '0';
++  if (s.startsWith('-') || s === '0') return s;
++  const n = toInt(s);
++  return n > 0 ? String(-n) : s;
++};
++
++/** DatasheetModal._weapon_line */
++function weaponLine(w: Dict, skill: 'BS' | 'WS'): string {
++  const key = skill === 'WS' ? 'weapon_skill' : 'ballistic_skill';
++  return `  ${String(w.name ?? '?')} — Rng ${skill === 'WS' ? 'Melee' : statOrDash(w, 'range')} · A ${statOrDash(w, 'attacks')} · ${skill} ${skillValue(w, key)} · S ${statOrDash(w, 'strength')} · AP ${apValue(w)} · D ${statOrDash(w, 'damage')}`;
++}
++
++/** DatasheetModal.weapons_text (_build_weapons): "WEAPONS:", the equipped ranged weapons, then the melee ones. */
++export function datasheetWeaponsText(unit: Dict, resolver: LoadoutResolver | undefined): string {
++  const weapons = resolver ? resolver.getEquippedWeapons(unit) : [];
++  const ranged: Dict[] = [];
++  const melee: Dict[] = [];
++  for (const w of weapons) {
++    if (!isDict(w)) continue;
++    if (String(w.type ?? '').toLowerCase() === 'melee' || String(w.range ?? '').toLowerCase() === 'melee') melee.push(w);
++    else ranged.push(w);
++  }
++  const lines = ['WEAPONS:'];
++  if (ranged.length === 0 && melee.length === 0) return [...lines, '  —'].join('\n');
++  for (const w of ranged) lines.push(weaponLine(w, 'BS'));
++  for (const w of melee) lines.push(weaponLine(w, 'WS'));
++  return lines.join('\n');
++}
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 0cfce13b4..6bb5c1b00 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -151,6 +151,7 @@ import { autoAssignSoleTarget, soleAutoAssignTarget, unassignedWeapons } from '.
+ import type { AllocationSession } from '../../../src/damage/allocate-saves.ts';
+ import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-command.ts';
+ import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
++import { datasheetStatsText, datasheetWeaponsText } from './datasheet.ts';
+ import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
+ import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
+ import { surgeMoveInches, validateConfirmDisembark } from '../../../src/phases/movement/transports.ts';
+@@ -2805,6 +2806,12 @@ export class ScenarioRun {
+           this.examining = false;
+           return { status: 'pass' };
+         }
++        // (Z4) Main._run_pause_menu_cascade: an open DatasheetModal closes (after the suggestion card's own _input and the
++        // board-examine return, before the overlays below it).
++        if (this.card === null && this.datasheetUnit !== '') {
++          this.datasheetUnit = '';
++          return { status: 'pass' };
++        }
+         if (this.card === null) throw new UnsupportedScript('Escape with no AI suggestion card open (its other handlers are not modelled)');
+         this.card = null;
+         return { status: 'pass' };
+@@ -3955,6 +3962,41 @@ export class ScenarioRun {
+     return this.windowDispatch(action, `reactive StratagemDialog ${button}`);
+   }
+ 
++  // ── (Z4) DatasheetModal (40k/scripts/DatasheetModal.gd): open_for / t39_synthesize_i_press, visible, its text mirrors ──
++
++  /** DatasheetModal.current_unit_id ('' = closed: open_for sets it and shows the modal, close() hides it). */
++  private datasheetUnit = '';
++
++  /** DatasheetModal: op open (t39_synthesize_i_press(uid) = open_for(uid): false for an unknown unit), visible, read. */
++  private datasheetStep(s: ScenarioStep): StepOutcome {
++    const op = String(s.op ?? '');
++    if (op === 'open') {
++      const uid = String(s.unit_id ?? '');
++      const unit = (this.state.units as Dict)[uid];
++      const ok = uid !== '' && unit !== null && typeof unit === 'object' && Object.keys(unit).length > 0;
++      if (ok) this.datasheetUnit = uid;
++      return this.mappedOutcome(s, { status: 'pass' }, ok);
++    }
++    if (op === 'close') {
++      this.datasheetUnit = '';
++      return this.mappedOutcome(s, { status: 'pass' }, null);
++    }
++    if (op === 'visible') return this.datasheetUnit !== '' ? { status: 'pass' } : { status: 'fail', error: 'expected node /root/Main/DatasheetModal to be visible (the datasheet is not open)' };
++    if (op === 'read') {
++      const field = String(s.field ?? '');
++      const unit = (this.state.units as Dict)[this.datasheetUnit];
++      let text: string;
++      if (field === 'visible') return this.mappedOutcome(s, { status: 'pass' }, this.datasheetUnit !== '');
++      if (field === 'current_unit_id') text = this.datasheetUnit;
++      else if (unit === null || typeof unit !== 'object') return { status: 'fail', error: `DatasheetModal.${field}: the datasheet was never opened` };
++      else if (field === 'stats_text') text = datasheetStatsText(unit);
++      else if (field === 'weapons_text') text = datasheetWeaponsText(unit, this.ctx.data.loadout?.resolver);
++      else throw new UnsupportedScript(`DatasheetModal.${field}`);
++      return this.mappedOutcome(s, { status: 'pass' }, s.contains !== undefined ? text.includes(String(s.contains)) : text);
++    }
++    throw new UnsupportedScript(`DatasheetModal op ${op}`);
++  }
++
+   // ── The S (Stratagem) panel (Y5): StratagemPanelButton -> Use_<sid> -> Main's prompt chain -> StratagemManager.use_stratagem ──
+ 
+   /** Main._stratagem_panel: open / closed (StratagemPanelButton toggles it; the ReviveSetupDialog closes it). */
+@@ -5968,6 +6010,10 @@ export class ScenarioRun {
+         }
+         case 'formations_grant':
+           return this.formationGrantStep(s);
++        case 'formations_hide':
++          return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
++        case 'datasheet':
++          return this.datasheetStep(s);
+         case 'main_unit_list_read':
+           return this.mainUnitListRead(s);
+         case 'sw_doctrine_read':
+diff --git a/web/packages/engine/test/support/scenarios/run.ts b/web/packages/engine/test/support/scenarios/run.ts
+index c5491a853..3843bfe0c 100644
+--- a/web/packages/engine/test/support/scenarios/run.ts
++++ b/web/packages/engine/test/support/scenarios/run.ts
+@@ -28,7 +28,7 @@ export interface RunResult {
+ }
+ 
+ /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
+-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'pile_in_dialog_auto', 'consolidate_dialog_auto', 'pile_in_dialog_read', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'scout_main', 'disembark_dialog_ok', 'disembark_dialog_window', 'disembark_dialog_visible', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm', 'sw_doctrine_button', 'command_end_button', 'sw_howling_button', 'key_shoot_skip', 'decline_text', 'end_consolidation_if', 'examine_board_toggle', 'ai_takeover', 's_panel_use_direct', 'shoot_all_remaining', 'shoot_all_ok', 'shoot_all_confirm_name', 'auto_shoot_read', 'window_use_rename', 'consolidate_dialog_read', 'consolidate_mode_pick', 'skip_overwatch_toggle', 'roll_off_dialog', 'use_heroic_intervention', 'rapid_ingress_dialog', 'coherency_removal', 'card_action_dialog', 'guard_selection_dialog', 'window_dialog_read', 'token_hidden', 'fight_selection_read', 'reroll_header', 'sw_doctrine_read', 'main_unit_list_read', 'disembark_dialog_script', 'formations_grant', 'scout_read']);
++export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'pile_in_dialog_auto', 'consolidate_dialog_auto', 'pile_in_dialog_read', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'scout_main', 'disembark_dialog_ok', 'disembark_dialog_window', 'disembark_dialog_visible', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm', 'sw_doctrine_button', 'command_end_button', 'sw_howling_button', 'key_shoot_skip', 'decline_text', 'end_consolidation_if', 'examine_board_toggle', 'ai_takeover', 's_panel_use_direct', 'shoot_all_remaining', 'shoot_all_ok', 'shoot_all_confirm_name', 'auto_shoot_read', 'window_use_rename', 'consolidate_dialog_read', 'consolidate_mode_pick', 'skip_overwatch_toggle', 'roll_off_dialog', 'use_heroic_intervention', 'rapid_ingress_dialog', 'coherency_removal', 'card_action_dialog', 'guard_selection_dialog', 'window_dialog_read', 'token_hidden', 'fight_selection_read', 'reroll_header', 'sw_doctrine_read', 'main_unit_list_read', 'disembark_dialog_script', 'formations_grant', 'scout_read', 'formations_hide', 'datasheet']);
+ 
+ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
+   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
+-- 
+2.43.0
+
