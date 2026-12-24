@@ -613,6 +613,17 @@ async function gameHalf(): Promise<void> {
           const k = `submit:${s.history}:${s.prompt.title}`;
           repeats.set(k, (repeats.get(k) ?? 0) + 1);
           note(`R${s.round} P${s.active} "${s.prompt.title}": submit -> ${JSON.stringify(why).slice(0, 700)}`);
+          // Battle Formations with a Supreme Commander (Ghazghkull Thraka in the hot-seat 'orks' P2 list, whose file
+          // marks a Warboss as Warlord): the 11e datasheet ability ("If this model is in your army, it must be your
+          // Warlord") makes the engine refuse the Confirm and name the character — the player picks it in the
+          // "Warlord:" select, as rolloff.ts / run.ts do; the next Confirm then submits DESIGNATE_WARLORD first.
+          const warlordSel = page.locator('.uk-hud-prompt select[data-uk-assign="warlord"]');
+          if (/must be your Warlord/.test(why.problem) && (await warlordSel.count())) {
+            const named = why.problem.match(/^(?:[A-Z_]+: )?(.+?) has /)?.[1] ?? '';
+            const opts = await warlordSel.locator('option').evaluateAll((os: any[]) => os.map((o) => ({ v: o.value as string, t: (o.textContent ?? '') as string })));
+            const pick = opts.find((o: { v: string; t: string }) => o.v !== '' && named !== '' && o.t.includes(named));
+            if (pick) { await warlordSel.selectOption(pick.v); note(`R${s.round} P${s.active} formations: Warlord -> ${pick.t} (${named} has Supreme Commander)`); }
+          }
           if ((repeats.get(k) ?? 0) > 3) { check(false, `"${s.prompt.title}" Confirm does nothing (${JSON.stringify(why).slice(0, 300)})`); await shot('submit-stuck'); break; }
           continue;
         }
