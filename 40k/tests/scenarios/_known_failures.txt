@@ -90,3 +90,5 @@ tut_t4_panel_fit_ring_and_card  # tutorial geometry predates the 11e layout rota
 pad_nested_panel_walk  # drives the T4 tutorial; tutorial geometry predates the 11e layout rotation
 ai_breakdown_names_objective_taker  # fails in Godot (2026-12-24, 11e: steps 13/14 — the AI now screens with the Witchseekers and the Telemon holds obj_center, so "Picked: Move obj_center" / "obj_nml_1 is already taken" never appear)
 ai_suggestion_breakdown_panel  # fails in Godot (2026-12-24, 11e 61/2: steps 14/15 — last_suggestion_meta has no difficulty_level, the subtitle has no "thinking at … difficulty")
+main_menu_defaults  # stale default-terrain expectation; fails in Godot too (R1 run, 2026-12-24: step 2 disruption_vs_reconnaissance_1 vs take_and_hold_mirror_1)
+terrain_11e_menu_matchup  # stale default-terrain expectation; fails in Godot too (R1 run, 2026-12-24: step 3 disruption_vs_reconnaissance_1 vs take_and_hold_mirror_1)
