@@ -238,11 +238,15 @@ try {
       if (vp === 'desktop') {
         const plan = (JSON.parse(readFileSync(join(WEB, 'packages/ai/src/data/generated/ai-data.json'), 'utf8')) as Dict).plans['orks_recon_stomps_hammer_anvil.json'] as Dict;
         const started = await page.evaluate(
-          (p: Dict) => (globalThis as unknown as { __game: Dict }).__game.startWatch({ armies: { 1: 'recon_stomps', 2: 'adeptus_custodes' }, deployment: 'hammer_anvil', seed: 3, plans: { 1: p }, speedMs: 0 }),
+          (p: Dict) => (globalThis as unknown as { __game: Dict }).__game.startWatch({ armies: { 1: 'recon_stomps', 2: 'adeptus_custodes' }, deployment: 'hammer_anvil', seed: 3, plans: { 1: p }, gameConfig: { player2_plan: 'none' }, speedMs: 0 }),
           plan,
         );
         step(`startWatch: room ${started.roomId}, problems ${JSON.stringify(started.problems)}; label "${await page.evaluate(() => document.querySelector('#game-label')?.textContent ?? '')}"`);
         await page.waitForSelector('#game #board-host svg', { timeout: 120_000 });
+        // WatchSetup.gameConfig: merged into the game's meta.game_config (Main._apply_configured_plans reads player<N>_plan)
+        const gc = await page.evaluate(() => (globalThis as unknown as { __game: Dict }).__game.play?.local?.room?.state?.meta?.game_config ?? {});
+        step(`startWatch gameConfig: player2_plan ${JSON.stringify(gc.player2_plan)}, player1_type ${gc.player1_type}, player2_type ${gc.player2_type}`);
+        if (gc.player2_plan !== 'none' || gc.player1_type !== 'AI' || gc.player2_type !== 'AI') bad.push(`startWatch gameConfig not in meta.game_config: ${JSON.stringify(gc)}`);
         const attachments = (plan.deployment as Dict).attachments as Array<{ bodyguard: string; character: string }>;
         const planView = (): Promise<{ setPlan: string; attached: string[]; phase: number; seq: number }> =>
           page.evaluate((att: Array<{ bodyguard: string; character: string }>) => {

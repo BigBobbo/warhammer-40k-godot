@@ -30,6 +30,11 @@ export interface WatchSetup {
   /** AI seeds: seat 2's is aiSeed, seat 1's aiSeed + 7919 (default seed + 1); the in-action deciders' (default seed + 2). */
   aiSeed?: number;
   inActionSeed?: number;
+  /**
+   * Extra meta.game_config keys, merged over the new game's (MainMenu's game_config), e.g. { player1_plan, player2_plan }
+   * (a plan path or "none": Main._apply_configured_plans, on the seats AND the room's in-action deciders).
+   */
+  gameConfig?: Dict;
   /** AI plans per seat (an AiPlan dict, as AIPlayer.set_player_plan takes it). */
   plans?: { 1?: Dict; 2?: Dict };
   /** The AI speed preset (0 Fast, 1 Normal (default), 2 Slow, 3 Step-by-step: game_config.ai_speed). */
@@ -76,6 +81,10 @@ export async function startWatch(d: PlayDeps, tables: SetupTables, s: WatchSetup
     createdAt: Date.now(),
     playerTypes: { 1: 'AI', 2: 'AI' },
   });
+  if (s.gameConfig !== undefined) {
+    const meta = ((state as Dict).meta ??= {}) as Dict;
+    meta.game_config = { ...((meta.game_config ?? {}) as Dict), ...s.gameConfig };
+  }
   const plans: { [seat: number]: Dict } = {};
   if (s.plans?.[1] !== undefined) plans[1] = s.plans[1];
   if (s.plans?.[2] !== undefined) plans[2] = s.plans[2];
