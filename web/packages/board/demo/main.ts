@@ -86,6 +86,8 @@ const SAVE_URLS = {
   ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/shw_walker_11e.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // DEPLOYMENT with multi-profile Ork units (Stormboyz: Boss Nob + Stormboy) — the MA-15 model-type picker (parity #11)
+  ...(import.meta.glob('../../../../40k/tests/saves/mirror_orks_2000_predeploy.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   // 03.03 coherency removal (the Ork blobs break the 9" envelope at END_SCORING; Y3's coherency-removal test)
   ...(import.meta.glob('../../../../40k/tests/saves/asym_orks_vs_custodes_postdeploy.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   // a battle-shocked Contemptor-Achillus Dreadnought (Godot scenario battleshock_marker_hover_explains)
