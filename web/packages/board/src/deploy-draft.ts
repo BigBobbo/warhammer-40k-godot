@@ -9,8 +9,8 @@
 //       (DeploymentController._update_coherency_distance_display :1535-1608),
 //   50. a faint 2" circle round every placed model, green / red (CoherencyCircleVisual.gd:47-77; colours from
 //       DeploymentController._update_coherency_circles :1675-1743 and _update_coherency_circles_static :1745-1771).
-// "UNIT" is the board's own one-click whole-unit block (setup.ts formationPositions), which Godot has no
-// equivalent of; it stays the default until the e2es that click it move to ui.placeAt (DEFAULT_DEPLOY_MODE).
+// Godot has no one-click whole-unit placement, so the board offers none either: BoardUI.placeAt(x, y) (setup.ts
+// formationPositions) stays as the programmatic whole-unit set-up tests and tools use.
 // Pure: no DOM. The engine's own validator judges every model (DEPLOY_UNIT with that one position).
 
 import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance } from '@w40k/engine/geometry';
@@ -19,12 +19,11 @@ import type { Dict } from './flows.ts';
 import { baseView } from './view.ts';
 import { baseShape, esc } from './svg.ts';
 
-export type DeployMode = 'UNIT' | 'SINGLE' | 'SPREAD' | 'TIGHT';
-/** The mode a new placement starts in (Godot: SINGLE; the board: its whole-unit block until the click-driven e2es move to ui.placeAt). */
-export const DEFAULT_DEPLOY_MODE: DeployMode = 'UNIT';
-/** Main._setup_formation_ui: Single / Spread (2") / Tight (+ the board's whole-unit block). */
+export type DeployMode = 'SINGLE' | 'SPREAD' | 'TIGHT';
+/** The mode a new placement starts in (Main._setup_formation_ui: Single pressed; reset_unit: "Match UI default"). */
+export const DEFAULT_DEPLOY_MODE: DeployMode = 'SINGLE';
+/** Main._setup_formation_ui: Single / Spread (2") / Tight. */
 export const DEPLOY_MODES: ReadonlyArray<{ mode: DeployMode; label: string }> = [
-  { mode: 'UNIT', label: 'Unit' },
   { mode: 'SINGLE', label: 'Single' },
   { mode: 'SPREAD', label: 'Spread (2")' },
   { mode: 'TIGHT', label: 'Tight' },
@@ -438,9 +437,15 @@ export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step
     });
   }
   let helper = '';
+  if (step && verdict && !verdict.valid && verdict.reason) {
+    // the refusal Godot toasts on the click (_show_toast), shown with the ghost as the board's placement ghost does
+    const a = step.positions[0];
+    const reason = verdict.reason.length > 90 ? `${verdict.reason.slice(0, 88)}…` : verdict.reason;
+    helper += `<text class="ghost-reason" data-reason="${esc(verdict.reason)}" x="${r2(a.x)}" y="${r2(a.y - 60)}" font-family="sans-serif" font-size="26" font-weight="700" fill="#e01e1e" stroke="#fff" stroke-width="5" paint-order="stroke" text-anchor="middle">${esc(reason)}</text>`;
+  }
   if (single) {
     const near = nearestPlaced(state, d, single);
-    if (near) helper = coherencyLineSvg(single.pos, near.pos, near.inches) + coherencyLabelSvg(single.pos, near.inches);
+    if (near) helper += coherencyLineSvg(single.pos, near.pos, near.inches) + coherencyLabelSvg(single.pos, near.inches);
   }
   return `<g class="coherency-circles">${circles.join('')}</g><g class="draft-models">${placed.join('')}</g><g class="draft-ghosts">${ghosts.join('')}</g>${helper}`;
 }
