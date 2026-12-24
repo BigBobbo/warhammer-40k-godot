@@ -1,0 +1,6 @@
+{
+  "summary": "Web game (new games): the Kannonwagon's Big Booms concussive wave now happens.",
+  "changes": [
+    "Big Booms: just after the Kannonwagon picks a target for its supa-kannon, a D6 is rolled for that unit and every other unit within 3\" of it; on a 5+ the unit is struck, and once the Kannonwagon has finished its attacks each struck unit suffers D3 mortal wounds (Feel No Pain applies). Before, the wave never rolled. The Godot game keeps its old behaviour; saved and recorded games replay as before."
+  ]
+}
