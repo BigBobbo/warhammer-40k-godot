@@ -311,3 +311,27 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 /* Main._show_toast: a short notice over the board (the S panel's refusal) */
 .uk-hud-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--uk-accent); background: var(--uk-panel); font-size: 14px; pointer-events: none; }
 .uk-hud-toast[hidden] { display: none; }
+
+/* Save & Load (save-load.ts — SaveLoadDialog.gd; UI_MODAL_Z 2000: above the game log) */
+.uk-save-load { position: fixed; z-index: 2000; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(820px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; border: 2px solid var(--uk-accent); padding: 10px 14px; }
+.uk-save-load[hidden] { display: none; }
+.uk-sl-title { margin: 0 0 6px; text-align: center; color: var(--uk-accent); letter-spacing: 0.05em; }
+.uk-sl-new { display: flex; gap: 6px; } .uk-sl-new input { flex: 1; min-width: 0; }
+.uk-sl-slots { display: grid; gap: 3px; }
+.uk-sl-slot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.uk-sl-slot-num { min-width: 52px; color: var(--uk-accent); }
+.uk-sl-slot-info { flex: 1; min-width: 140px; color: var(--uk-muted); font-size: 12px; }
+.uk-sl-slot[data-filled="true"] .uk-sl-slot-info { color: var(--uk-text); }
+.uk-sl-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.uk-sl-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+@media (max-width: 600px) { .uk-sl-body { grid-template-columns: 1fr; } }
+.uk-sl-list { display: grid; align-content: start; gap: 2px; max-height: 260px; overflow: auto; border: 1px solid var(--uk-line); padding: 3px; }
+.uk-sl-row { text-align: left; background: var(--uk-panel-2); border: 1px solid transparent; color: var(--uk-text); padding: 4px 6px; cursor: pointer; }
+.uk-sl-row.on { border-color: var(--uk-accent); background: #3a3020; }
+.uk-sl-empty, .uk-sl-pv-none { color: var(--uk-muted); padding: 8px; text-align: center; }
+.uk-sl-preview { border: 1px solid var(--uk-line); padding: 6px; font-size: 12px; min-height: 120px; }
+.uk-sl-pv-player { margin-top: 6px; }
+.uk-sl-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.uk-sl-msg { margin-top: 6px; text-align: center; color: var(--uk-accent); }
+.uk-sl-confirm { position: sticky; bottom: 0; margin-top: 8px; padding: 10px; background: var(--uk-panel); border: 2px solid var(--uk-accent); text-align: center; }
+.uk-sl-primary { font-weight: 700; }

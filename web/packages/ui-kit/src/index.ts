@@ -20,3 +20,4 @@ export * from './game-over.ts';
 export * from './settings.ts';
 export * from './mathhammer.ts';
 export * from './missions.ts';
+export * from './save-load.ts';
