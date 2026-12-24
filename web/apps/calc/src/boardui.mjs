@@ -1,5 +1,5 @@
-// The calc's Board on @w40k/board's BoardUI (one board P1, the planner -> BoardUI move; lazy, behind ?board=ui until
-// the whole calc e2e passes on it): a PlannerSession over the calc planner's own hooks (boardview.mjs plannerHooks),
+// The calc's Board on @w40k/board's BoardUI (one board, the planner -> BoardUI move; lazy; the default since P5,
+// ?board=legacy the calc's own board for one release): a PlannerSession over the calc planner's own hooks (boardview.mjs plannerHooks),
 // so every drop, undo and redo is the calc's; the table (terrain, zones, objectives) is the calc's official layout as
 // an engine state (enginegeo.mjs calcEngineState, D2), drawn in the calc's look (calcTheme). The board and its camera
 // (pan, pinch, wheel) are BoardUI's. The calc's own board stays the default meanwhile.

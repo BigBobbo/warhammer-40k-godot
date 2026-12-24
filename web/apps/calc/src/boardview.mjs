@@ -3904,7 +3904,7 @@ export function boardSvg({ forExport = false } = {}) {
   return r ? r.svg : '';
 }
 /**
- * The Board's SVG as its parts (one board P2: the same overlays feed BoardUI's layers on the ?board=ui path):
+ * The Board's SVG as its parts (one board P2: the same overlays feed BoardUI's layers):
  * { svg, parts, under: [i0, i1), tokens: [i1, i2), over: [i2, i3) } - indices into parts after the map. `view`: a
  * viewBox to size labels for (default: the calc's own camera).
  */
@@ -4472,18 +4472,18 @@ function whatIfTheme(l, { boardMap = false } = {}) {
   const { mapGroupId, ...theme } = calcTheme({ C, featureFill, zoneA: zoneOf('A'), pieces: l.pieces });
   return boardMap ? { ...theme, mapGroupId } : theme;
 }
-// ---- One board P1 (the planner -> BoardUI move): ?board=ui hosts the Board on @w40k/board's BoardUI over a
-// PlannerSession (boardui.mjs, lazy); the calc's own board stays the default until the whole calc e2e passes there.
-// The map's quarter turn is BoardUI's view rotation there (USER DECISION, P3: @w40k/board rotate.ts).
-const BOARD_UI = typeof location !== 'undefined' && new URLSearchParams(location.search).get('board') === 'ui';
+// ---- One board (the planner -> BoardUI move): the Board is @w40k/board's BoardUI over a PlannerSession (boardui.mjs,
+// lazy), the default since P5 (the whole calc e2e passes there). ?board=legacy is the calc's own board, kept as a
+// fallback for one release. The map's quarter turn is BoardUI's view rotation (USER DECISION, P3: rotate.ts).
+const BOARD_UI = typeof location !== 'undefined' && new URLSearchParams(location.search).get('board') !== 'legacy';
 let boardUiHooks = null, boardUiP = null, boardUiMod = null;
-/** The board host's contents: the calc's SVG map, or (flag path) the BoardUI mount point; then the map's extras. */
+/** The board host's contents: the BoardUI mount point (or, ?board=legacy, the calc's SVG map); then the map's extras. */
 function boardHostHtml() {
   const extras = `${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}`;
   return BOARD_UI ? `<div id="board-ui-host" class="board-ui-host"></div><div id="board-host-extras">${extras}</div>` : `${boardSvg()}${extras}`;
 }
 /**
- * Flag path: the calc's overlays (zones of danger, arrival, screens, rings, start outline, ghost, Scout ghost, charge
+ * BoardUI's board: the calc's overlays (zones of danger, arrival, screens, rings, start outline, ghost, Scout ghost, charge
  * marks under the units; notes, trails, plan, play-out, hints, objective control, the gap line, sight lines, ruler,
  * base to base over them) as BoardUI layers in inches: the same markup as the calc's own board, labels at full size.
  */
@@ -4514,7 +4514,7 @@ function tableArmies() {
   const a = ctx.state.armies ?? {};
   return { A: a.A ?? a.B, B: a.B ?? a.A };
 }
-/** Flag path: mount / refresh the BoardUI board on the step on screen (needs a layout; the table's units are the planner's:
+/** Mount / refresh the BoardUI board on the step on screen (needs a layout; the table's units are the planner's:
  * a side with no army loaded borrows the other's, so the board mounts with one army loaded). */
 function syncBoardUi() {
   if (!BOARD_UI) return;
@@ -5776,7 +5776,7 @@ function planMoveModel(g, x, y) {
 // gesture's state changes as the pointer moves; the board is redrawn when it ends (a redraw in the middle would drop
 // the board's pointer capture).
 let uiGesture = null;
-/** (flag path) The label of the base being dragged (plannerHooks.dragAt), drawn in #model-drag-layer until the drop. */
+/** (BoardUI's board) The label of the base being dragged (plannerHooks.dragAt), drawn in #model-drag-layer until the drop. */
 let uiDragLabel = '';
 /**
  * A tap on the map, clear of the units (x, y inches): "place by tapping" puts the unit named in the update card there
@@ -5799,7 +5799,7 @@ function mapTapAt(p) {
   if (b.danger && b.dangerKinds?.heat) b.heatAt = { x: Math.max(0, Math.min(BOARD.w, p.x)), y: Math.max(0, Math.min(BOARD.h, p.y)) };
   refreshBoard();
 }
-// (flag path) the pointer on screen through a gesture on BoardUI's board: its pan keeps the board point under the
+// (BoardUI's board) the pointer on screen through a gesture on BoardUI's board: its pan keeps the board point under the
 // finger, so a tap on the map is told from a pan by how far the pointer went on screen (the calc's board: 0.3")
 let uiPtr = null, uiTap = null;
 function trackUiPointer() {
@@ -6646,7 +6646,7 @@ export function boardAction(action, el) {
       return null;
     }
     case 'board-zoom': {
-      // (?board=ui: BoardUI's camera, about the selected unit when zooming in)
+      // (BoardUI's camera, about the selected unit when zooming in)
       const z = Number(el.dataset.z), sp = b.sel && stepTokens()[b.sel];
       // (⤢ fits and redraws the board's hosts, as zoomBoard(0) on the calc's own board)
       if (BOARD_UI && boardUiMod?.zoomBoardUi(z, sp ? { x: sp.x, y: sp.y } : null)) { if (!z) refreshBoard(); return null; }

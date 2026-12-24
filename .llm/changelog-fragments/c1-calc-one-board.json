@@ -1,0 +1,8 @@
+{
+  "summary": "The Combat Calc's Board now runs on the same board as the game",
+  "changes": [
+    "The Plan board uses the game's board: the same zoom, pan, turn and touch handling as the game, with everything the calculator's board had (names with ⏩ ↩ ⚔, letters on each base, rings, ruler, base to base, sight, Scout moves, models one by one, the table photo, notes, plans and the Coach)",
+    "Dragging the map now follows your finger exactly",
+    "Something wrong? Add ?board=legacy to the address to use the old board for one more release"
+  ]
+}
