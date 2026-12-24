@@ -85,6 +85,8 @@ let aiDataP: Promise<AiData> | null = null;
 const loadAiData = (): Promise<AiData> => (aiDataP ??= fetch(AI_DATA_URL).then(async (r) => aiDataFrom(await r.json())));
 
 const SAVE_URLS = {
+  // the board's own state fixtures (e.g. z2_dead_reserves_seq439: cf_g01 seq 439, three Ork units destroyed in reserves, P2 active)
+  ...(import.meta.glob('../test/fixtures/*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/shw_walker_11e.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),

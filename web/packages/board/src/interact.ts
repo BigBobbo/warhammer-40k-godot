@@ -6478,9 +6478,12 @@ export class BoardUI {
     if (tray) {
       out.push(`<div id="reserves"><b>Reserves</b> ${reserves
         .map(([id, u]) => {
-          const now = av.actions.some((a) => REINFORCE.has(String(a.type)) && actionUnit(a) === id);
+          // destroyed while in reserves (every model dead; Godot's ReservesPanel row reads "— 0 models"): never arrives
+          const ms = (u.models ?? []) as Dict[];
+          const wiped = ms.length > 0 && ms.every((m) => m.alive === false);
+          const now = !wiped && av.actions.some((a) => REINFORCE.has(String(a.type)) && actionUnit(a) === id);
           const kind = String(u.reserve_type ?? '').replace(/_/g, ' ') || 'reserves';
-          return `<button data-ui="select" data-unit="${esc(id)}" data-reserve="${esc(String(u.reserve_type ?? ''))}" data-can-arrive="${now}" class="p${u.owner}${id === this.selected ? ' on' : ''}"${now ? '' : ' disabled'}>${esc(this.#name(id))} <small>(${esc(kind)}${now ? '' : ', not now'})</small></button>`;
+          return `<button data-ui="select" data-unit="${esc(id)}" data-reserve="${esc(String(u.reserve_type ?? ''))}" data-can-arrive="${now}" data-destroyed="${wiped}" class="p${u.owner}${wiped ? ' destroyed' : ''}${id === this.selected ? ' on' : ''}"${now ? '' : ' disabled'}${wiped ? ' style="text-decoration:line-through;opacity:0.6"' : ''}>${esc(this.#name(id))} <small>(${esc(kind)}${wiped ? ', destroyed — 0 models' : now ? '' : ', not now'})</small></button>`;
         })
         .join(' ')}</div>`);
     }
@@ -6492,7 +6495,7 @@ export class BoardUI {
       if (lines === null) return '';
       return `<div class="carrying" data-transport="${esc(id)}"><span class="hint">⤷ Carrying:${lines.length ? '' : ' (empty)'}</span>${lines.map((l) => `<div class="carrying-line hint">• ${esc(l)}</div>`).join('')}</div>`;
     };
-    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>${carrying(o.id)}`).join(' ')}</div>`);
+    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" data-why="${esc(o.why)}" title="${esc(o.why)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}${o.why === 'destroyed in reserves' ? ' <small>(destroyed in reserves)</small>' : ''}</button>${carrying(o.id)}`).join(' ')}</div>`);
 
     // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
     const ri = F.rapidIngressPending(st);

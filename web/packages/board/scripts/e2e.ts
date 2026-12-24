@@ -5081,6 +5081,20 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // AI4 / coordinator (Z2's cf_g01 seq-439 run): units destroyed while in reserves (Deffkoptas B, Warbikers C and D: every
+  // model dead, status still IN_RESERVES as Godot leaves it) read "destroyed — 0 models" in the reserves tray (Godot's
+  // ReservesPanel row: "— 0 models"), struck through and never arrivable, instead of "(strategic reserves, not now)"
+  {
+    await page.goto(`${url}?save=z2_dead_reserves_seq439&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const dead = ['U_DEFFKOPTAS_B', 'U_WARBIKERS_C', 'U_WARBIKERS_D'];
+    const rows = await page.evaluate((ids: string[]) => ids.map((u) => { const b = document.querySelector(`#reserves button[data-unit="${u}"]`) as HTMLButtonElement | null; return { u, on: !!b, destroyed: b?.getAttribute('data-destroyed'), arrive: b?.getAttribute('data-can-arrive'), disabled: !!b?.disabled, text: b?.textContent ?? '' }; }), dead);
+    check(rows.every((r) => r.on && r.destroyed === 'true' && r.arrive === 'false' && r.disabled && /destroyed — 0 models/.test(r.text) && !/not now/.test(r.text)), `reserves tray: units destroyed in reserves read "destroyed — 0 models", disabled (${rows.map((r) => `${r.u}: ${r.text.trim()}`).join(' | ')})`);
+    const live = await page.evaluate(() => [...document.querySelectorAll('#reserves button[data-destroyed="false"]')].map((b) => b.textContent ?? ''));
+    check(live.every((t) => !/destroyed/.test(t)), `reserves tray: no live reserve unit is marked destroyed (${live.length} live)`);
+    await page.screenshot({ path: join(out, `board-p5-reserves-destroyed${SFX}.png`), fullPage: true });
+  }
+
   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
   {
     await page.goto(`${url}?live=reserves`);
