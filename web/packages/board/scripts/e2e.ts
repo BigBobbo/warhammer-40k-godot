@@ -2842,7 +2842,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   await clickUnit(TGT);
   check(await has('#assignments li'), 'weapons assigned (ASSIGN_TARGET from the engine quick-assign plan)');
   await press('CONFIRM_TARGETS');
-  await press('RESOLVE_SHOOTING', SHOOTER);
+  // the weapon order (several weapon types): Godot's WeaponOrderDialog "Fast Roll All" (RESOLVE_WEAPON_SEQUENCE);
+  // RESOLVE_SHOOTING is no longer offered as a button there (Godot's ShootingController never sends it, Y4-16)
+  check((await page.locator('#weapon-order li').count()) > 0, 'WeaponOrderDialog: the firing order listed');
+  await page.locator('#weapon-order-fast').click();
   check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
   for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {
     await press('ALLOCATE_SAVES');
@@ -2884,7 +2887,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   const g0 = await alive('U_GRETCHIN_A');
   await clickUnit('U_GRETCHIN_A');
   await press('CONFIRM_TARGETS');
-  await press('RESOLVE_SHOOTING', 'U_ALLARUS_CUSTODIANS_A');
+  // the recording's seats were AI: Godot's AIPlayer answered the weapon order with RESOLVE_SHOOTING (a player has no
+  // button for it: Y4-16), so it is sent as the AI did, for the recorded dice
+  check((await page.locator('#weapon-order li').count()) > 0, 'WeaponOrderDialog shown at the weapon order');
+  await page.evaluate((u: string) => (window as any).__board.ui.run({ type: 'RESOLVE_SHOOTING', actor_unit_id: u }), 'U_ALLARUS_CUSTODIANS_A');
   await press('ALLOCATE_SAVES');
   check(await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]'), 'sequence dialog: Complete shooting');
   await press('COMPLETE_SHOOTING_FOR_UNIT');

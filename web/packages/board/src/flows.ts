@@ -1307,6 +1307,43 @@ export function shooterList(ctx: EngineContext, state: Dict, showAll: boolean): 
   return { rows, hidden };
 }
 
+/**
+ * WeaponOrderDialog for a board that shows its own prompts (the kit host shows ui-kit's weaponOrderRequest): the
+ * phase waits for the weapon order (resolution_state.phase awaiting_weapon_order) -> one row per weapon type in the
+ * confirmed order ("<weapon> (xN) → <targets>"), "Start Sequence" (one weapon at a time), "Fast Roll All" (all at once;
+ * RESOLVE_WEAPON_SEQUENCE fast_roll) and "Change Targets" (CANCEL_WEAPON_ORDER). null when the order is not asked.
+ */
+export function weaponOrderDialog(state: Dict, unitName: (id: string) => string, weaponName: (id: string) => string): { shooter: string; hint: string; rows: { weaponId: string; text: string }[]; buttons: { id: string; label: string; tooltip: string; action: Dict }[] } | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const L = (state.phase_state?.shooting ?? {}) as Dict;
+  const rs = (L.resolution_state ?? {}) as Dict;
+  if (String(rs.phase ?? '') !== 'awaiting_weapon_order') return null;
+  const shooter = String(L.active_shooter_id ?? '');
+  const assignments = (Array.isArray(rs.assignments) ? rs.assignments : []) as Dict[];
+  if (shooter === '' || assignments.length === 0) return null;
+  const groups = new Map<string, { count: number; targets: string[] }>();
+  for (const a of assignments) {
+    const w = String(a.weapon_id ?? '');
+    const g = groups.get(w) ?? { count: 0, targets: [] };
+    g.count += ((a.model_ids ?? []) as unknown[]).length;
+    const t = String(a.target_unit_id ?? '');
+    if (!g.targets.includes(t)) g.targets.push(t);
+    groups.set(w, g);
+  }
+  const rows = [...groups].map(([w, g]) => ({ weaponId: w, text: `${weaponName(w)} (x${g.count}) → ${g.targets.map(unitName).join(', ')}` }));
+  const mk = (fast: boolean): Dict => ({ type: 'RESOLVE_WEAPON_SEQUENCE', actor_unit_id: shooter, payload: { weapon_order: structuredClone(assignments), fast_roll: fast } });
+  return {
+    shooter,
+    hint: 'Weapons resolve in the order shown.',
+    rows,
+    buttons: [
+      { id: 'weapon-order-sequence', label: 'Start Sequence', tooltip: 'Resolve weapons one at a time in the order shown', action: mk(false) },
+      { id: 'weapon-order-fast', label: 'Fast Roll All', tooltip: 'Resolve all weapons simultaneously (skip ordering)', action: mk(true) },
+      { id: 'weapon-order-cancel', label: 'Change Targets', tooltip: 'Back to the target assignments', action: { type: 'CANCEL_WEAPON_ORDER', actor_unit_id: shooter } },
+    ],
+  };
+}
+
 /** _count_unassigned_weapons: the "Apply to N Remaining Weapons" count (0 = the button stays hidden) */
 export function applyToAllCount(ctx: EngineContext, state: Dict, shooterId: string): number {
   return shooterId === '' ? 0 : unassignedWeapons(ctx, state, shooterId);

@@ -2442,6 +2442,11 @@ export class BoardUI {
       }
     } else if (ui === 'undo-assignment') this.undoLastAssignment();
     else if (ui === 'apply-all') this.applyToAll();
+    else if (ui === 'weapon-order') {
+      const wo = F.weaponOrderDialog(st, (id) => this.#name(id), (wid) => wid);
+      const b = wo?.buttons[Number(t.dataset.i)];
+      if (b) this.run(b.action);
+    }
     else if (ui === 'show-all-shooters') {
       this.#showAllShooters = (t as HTMLInputElement).checked === true;
       try {
@@ -3830,6 +3835,12 @@ export class BoardUI {
       const c = this.#abilityChoice;
       out.push(`<div id="AbilityChoiceDialog" style="margin:4px 0;padding:6px;border:1px solid #6b5a2e;border-radius:6px"><b>Attacker Choices — ${esc(c.weapon)}</b><div><label><input type="checkbox" id="DevastatingCheck" data-ui="ability-toggle" data-k="dw"${c.dw ? ' checked' : ''}> [DEVASTATING WOUNDS] (24.10): convert critical wounds to mortal wounds</label></div>${c.lethal ? `<div><label><input type="checkbox" id="LethalCheck" data-ui="ability-toggle" data-k="lh"${c.lh ? ' checked' : ''}> [LETHAL HITS] (24.23): auto-wound critical hits (forfeits their Devastating trigger)</label></div>` : ''}<button data-ui="ability-confirm" id="ability-confirm">Confirm</button> <button data-ui="ability-cancel" id="ability-cancel" title="Assign with the default choices">Cancel</button></div>`);
     } else if (this.#abilityChoice) this.#abilityChoice = null;
+    // WeaponOrderDialog (a board showing its own prompts; the kit host shows ui-kit's): CONFIRM_TARGETS asked for the
+    // weapon order -> Start Sequence / Fast Roll All (RESOLVE_WEAPON_SEQUENCE), or back to the targets
+    if (prompts && av.phase === F.Phase.SHOOTING && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+      const wo = F.weaponOrderDialog(st, (id) => this.#name(id), (wid) => weaponRows(s.ctx, st, F.activeShooter(st)).find((r) => r.weapon_id === wid)?.name ?? wid);
+      if (wo) out.push(`<div id="weapon-order" data-shooter="${esc(wo.shooter)}"><b>FIRING ORDER</b> <span class="hint">${esc(wo.hint)}</span><ol>${wo.rows.map((r) => `<li data-weapon="${esc(r.weaponId)}">${esc(r.text)}</li>`).join('')}</ol>${wo.buttons.map((b, i) => `<button data-ui="weapon-order" data-i="${i}" id="${b.id}" title="${esc(b.tooltip)}">${esc(b.label)}</button>`).join(' ')}</div>`);
+    }
     // SELECT SHOOTER (_refresh_unit_list): the acting player's shooters, tagged; the "Show all units" filter
     if (av.phase === F.Phase.SHOOTING && !stagePause && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
       const sl = this.#shooterListHtml();
