@@ -198,6 +198,28 @@ async function desktop(): Promise<void> {
   await page.waitForSelector('#replays #replay-list', { timeout: 30000 });
   check(true, 'Esc exits the viewer to the replay list');
 
+  // App.watchReplay (the Battle Simulator's "Watch game k"): a StoredReplay handed in by code, not from the list;
+  // Esc goes to the caller's onExit (here: the main menu)
+  await page.evaluate(async () => {
+    type A = { replays: { list(): Promise<Array<{ id: string }>>; load(id: string): Promise<Record<string, unknown> | null> }; watchReplay(r: unknown, o: { onExit(): void }): Promise<void>; menu(): void };
+    const g = (window as unknown as { __game: { app: A } }).__game.app;
+    const r = await g.replays.load((await g.replays.list())[0].id);
+    const sim = { ...r, meta: { ...(r!.meta as object), id: 'sim-1', mode: 'plan_sim', label: 'Simulator game 1 · seed 1000' } };
+    (window as unknown as { __exited?: boolean }).__exited = false;
+    await g.watchReplay(sim, { onExit: () => { (window as unknown as { __exited?: boolean }).__exited = true; g.menu(); } });
+  });
+  await page.waitForSelector('#replay #replay-board svg', { timeout: 60000 });
+  const wTotal = Number((await pos(page)).split('/')[1]) - 1;
+  await page.keyboard.press('End');
+  const wHash = await hashShown(page);
+  check(wTotal === total && (await step(page)) === total && wHash === roomHash, `App.watchReplay plays a handed-in recording to the same end (${wTotal} steps, hash ${wHash} vs room ${roomHash})`);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('#menu #btn-replays', { timeout: 30000 }).catch(() => undefined);
+  const exited = await page.evaluate(() => (window as unknown as { __exited?: boolean }).__exited === true);
+  const listed = await page.evaluate(async () => (await (window as unknown as { __game: { app: { replays: { list(): Promise<unknown[]> } } } }).__game.app.replays.list()).length);
+  check(exited && (await page.locator('#menu #btn-replays').count()) === 1 && listed === 1, `Esc goes to the caller's onExit (menu shown: ${exited}); the watched recording is not stored (${listed} replay listed)`);
+  await openReplays(page);
+
   // a recording file (R1's parity bundle)
   await page.setInputFiles('#replay-file', BUNDLE);
   await page.waitForSelector('#replay #replay-board svg', { timeout: 90000 });

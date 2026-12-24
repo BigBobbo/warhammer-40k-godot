@@ -18,7 +18,7 @@ vs AI = a local seat + `src/ui/ai-seat.ts` (AI4's driver over a lockstep replica
 
 - `npm test` — core (settings, What's New, lobby, HUD models, online/local games incl. a host reload).
 - `npm run typecheck` (also part of `tsc -b` at web/) — core, UI, tests, e2e.
-- `node e2e/replays.ts` (from `web/`, `npm run test:e2e:replays -w apps/game`) — Replays: record a hot-seat game, list, watch with every control (desktop + iPhone 13), the last step hashes as the room; a parity bundle file plays to Godot's final hash.
+- `node e2e/replays.ts` (from `web/`, `npm run test:e2e:replays -w apps/game`) — Replays: record a hot-seat game, list, watch with every control (desktop + iPhone 13), the last step hashes as the room; a parity bundle file plays to Godot's final hash. `App.watchReplay(r, { onExit })` (the Battle Simulator's "Watch game k") plays a handed-in StoredReplay without storing it.
 - `node e2e/run.ts` (from `web/`) — production build + Chromium desktop and iPhone 13: menu, settings,
   hot-seat with handoff / resume / surrender, vs AI, host + phone guest over a relay (timer, disconnect
   dialog, reconnect, surrender), PWA manifest / service worker / offline. Screenshots: `web/test-results/game/`.

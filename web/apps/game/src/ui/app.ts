@@ -35,7 +35,7 @@ import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, wit
 import type { WhatIfHandoff } from '../core/handoff.ts';
 import type { GameConfig, PlayHooks } from './play.ts';
 import { bundleSource, isBundle, isStoredReplay, memoryReplayStore, PHASE_NAMES as REPLAY_PHASE_NAMES, replaySource } from '../core/replay.ts';
-import type { ReplayMeta, ReplaySource, ReplayStore } from '../core/replay.ts';
+import type { ReplayMeta, ReplaySource, ReplayStore, StoredReplay } from '../core/replay.ts';
 import { idbReplayStore } from './replay-store.ts';
 import { ReplayViewer } from './replay-viewer.ts';
 import { mountSaveLoad } from './save-load.ts';
@@ -652,12 +652,21 @@ export class App {
     }
   }
 
-  private async watch(source: ReplaySource): Promise<void> {
+  /**
+   * Watch a recording made elsewhere in the app (the Battle Simulator's "Watch game k": a StoredReplay built in
+   * its worker; not stored). `onExit`: where the viewer's Exit / Esc goes (default: the Replays screen).
+   */
+  async watchReplay(r: StoredReplay, opts: { onExit?: () => void } = {}): Promise<void> {
+    if (!isStoredReplay(r)) throw new Error('watchReplay: not a w40k-web-replay recording');
+    await this.watch(replaySource(r), opts.onExit);
+  }
+
+  private async watch(source: ReplaySource, onExit?: () => void): Promise<void> {
     this.screen('replay-viewer', '<p class="loading">Loading the replay…</p>');
     const tables = await this.getTables();
     this.log(`replay: watching "${source.title}" (${source.count} events, ${REPLAY_PHASE_NAMES[Number(source.stateAt(0).meta?.phase)] ?? '?'} start)`);
     const host = this.root.querySelector('#replay-viewer') as HTMLElement;
-    this.viewer = new ReplayViewer({ root: host, source, tables: tables as never, onExit: () => void this.replaysScreen(), log: (l) => this.log(l) });
+    this.viewer = new ReplayViewer({ root: host, source, tables: tables as never, onExit: onExit ?? (() => void this.replaysScreen()), log: (l) => this.log(l) });
   }
 
   // ── settings ─────────────────────────────────────────────────────────
