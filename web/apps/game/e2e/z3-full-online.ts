@@ -782,6 +782,29 @@ async function gameHalf(): Promise<void> {
         if (assigning && await ft.count() && !(await page.locator('#board-host #fight-targets button[data-ui="fight-target"].on').count())) { await ft.first().click().catch(() => undefined); await page.waitForTimeout(200); continue; }
         const wpn = page.locator('#board-host #weapons button[data-ui="attack"]').first();
         if (assigning && await wpn.count()) { note(`R${s.round} P${s.active} attack with ${String(await wpn.textContent()).trim()}`); await wpn.click().catch(() => undefined); await page.waitForTimeout(250); continue; }
+        // the board panel's own attack form (FightController's AttackAssignmentDialog in the Controls pane, board/
+        // attack-dialog.ts, with no HUD prompt): "Fight!" sends the assignments; "Best Weapons ✨" first when Fight!
+        // alone does nothing (the builder driver's step, e2e-custodes-codex-game.ts)
+        if (assigning && fav.includes('ASSIGN_ATTACKS_UI')) {
+          const fightBtn = page.locator('#board-host button:not([disabled])', { hasText: /^\s*Fight!\s*$/ }).first();
+          if (await fightBtn.count() && await fightBtn.isVisible().catch(() => false)) {
+            const fk = `${s.round}:${s.history}:fight!`;
+            const fn = (repeats.get(fk) ?? 0) + 1;
+            repeats.set(fk, fn);
+            if (fn <= 4) {
+              if (fn >= 2) {
+                const best = page.locator('#board-host button:not([disabled])', { hasText: /Best Weapons/ }).first();
+                if (await best.count()) await best.click().catch(() => undefined);
+                await page.waitForTimeout(150);
+              }
+              await fightBtn.click().catch(() => undefined);
+              await page.waitForTimeout(300);
+              const h1 = (await info(page)).history;
+              note(`R${s.round} P${s.active} board attack form: pressed "Fight!"${fn >= 2 ? ' (after Best Weapons)' : ''} -> ${h1 > s.history ? 'sent' : 'no action'}`);
+              continue;
+            }
+          }
+        }
         const step = await clickFirstAction(page, ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_MELEE_SAVES', 'END_PILE_IN', 'END_CONSOLIDATION', 'PILE_IN', 'SELECT_FIGHTER']);
         if (step) {
           const rk = `${s.history}:${step}`;
