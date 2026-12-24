@@ -8,6 +8,7 @@
 // reactive driver; it calls evaluateCommandRerollAdvance for "advance_roll".
 
 import { gdFormat, str } from '@w40k/engine/compat';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { get, isEmpty, stableSort, type Dict } from '../gd.ts';
 import { addThinkingStep } from '../records.ts';
@@ -134,8 +135,10 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
           mp = resolveFormationCollisions(c, mp, baseMm, deployed, bounds, baseType, baseDims);
           let valid = true;
           for (const p of mp) {
-            // GODOT DEFECT AI3-1: the alternates are validated with the unit's own reserve_type, not the type being tried.
-            if (!isValidReinforcementPosition(c, p, baseMm, enemyModelPositions, reserveType, bounds, snapshot, defendingPlayer, battleRound)) {
+            // GODOT DEFECT AI3-1: Godot validates the alternates with the unit's own reserve_type, not the type being
+            // tried; fixed (24.09 DEEP STRIKE vs 20.04 INGRESS MOVE): each alternate is judged by the rules it is placed under.
+            const altType = godotDefect(c.engine, 'AI3-1') ? reserveType : tryType;
+            if (!isValidReinforcementPosition(c, p, baseMm, enemyModelPositions, altType, bounds, snapshot, defendingPlayer, battleRound)) {
               valid = false;
               break;
             }

@@ -21,7 +21,7 @@
 import { isTrackedState, stateEpoch, type EngineContext, type State } from '@w40k/engine/core';
 import { setupQueries, placement } from '@w40k/engine/phases/setup';
 import { modelOverlapsAnyWallMemo } from '@w40k/engine/rules/wall-overlap';
-import { gapToObjectiveRangePx, makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
+import { makeShape, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import {
   modelInRangeOfHosts,
   objectivePosPx,
@@ -29,8 +29,7 @@ import {
   modelWithinInchesOfObjective,
   modelOc,
   modelEdgeToPointPx,
-  geomModel,
-  geomObjective,
+  modelGapToObjectiveRangePx as missionsModelGapPx,
   objectiveHostAreas11e,
   objectiveIdsByDesignation,
   isObjectiveSecured,
@@ -313,6 +312,11 @@ export function engineGameState(engine: EngineContext, state: State): GameStateP
   };
 }
 
+/** missions/util isDict for a model: a non-null, non-array object (geomModel reads nothing from anything else). */
+function isMissionsDict(v: unknown): v is Dict {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
 function sameItems(a: readonly unknown[] | null, b: readonly unknown[] | null): boolean {
   if (a === null || b === null) return a === b;
   if (a.length !== b.length) return false;
@@ -350,11 +354,62 @@ export function engineMissions(engine: EngineContext, state: State): MissionPort
     hostMemo.set(objective, { features: f, id, x: p.x, y: p.y, sp: sp === null ? null : sp.slice(), hosts: out });
     return out;
   };
+  // Per model: its in-range / gap answers per objective (perf, exact). Both are pure functions of
+  // the fields geomModel reads (position x / y, base_type, base_mm, base_dimensions' length and
+  // width, rotation) and of the objective's host areas and marker centre. A hit re-checks every
+  // model field (Object.is on the raw values the geometry converts) and is keyed by the host
+  // array `hosts(objective)` returns, which hostMemo replaces whenever the features or the
+  // objective's id / position / source_pieces change. Models whose position is not an {x, y}
+  // object are not cached. Most models do not move between two AI decisions, so the answers
+  // carry over (the reserves arrival asks every model x objective once per decision).
+  interface ModelGeo { x: unknown; y: unknown; bt: unknown; mm: unknown; dl: unknown; dw: unknown; rot: unknown; inRange: Map<HostArea[], boolean>; gap: Map<HostArea[], number> }
+  const MISSING = Symbol('missing');
+  const own = (m: Dict, k: string): unknown => (Object.hasOwn(m, k) ? m[k] : MISSING);
+  const geoMemo = new WeakMap<object, ModelGeo>();
+  const geoOf = (model: Dict): ModelGeo | null => {
+    if (!isMissionsDict(model)) return null;
+    const pos = own(model, 'position');
+    if (pos === null || typeof pos !== 'object' || !('x' in pos) || !('y' in pos)) return null;
+    const x = (pos as Dict).x;
+    const y = (pos as Dict).y;
+    const bt = own(model, 'base_type');
+    const mm = own(model, 'base_mm');
+    const d = own(model, 'base_dimensions');
+    const dims = (d === MISSING || d === null || d === undefined ? {} : d) as Dict;
+    const dl = dims.length;
+    const dw = dims.width;
+    const rot = own(model, 'rotation');
+    const hit = geoMemo.get(model);
+    if (hit !== undefined && Object.is(hit.x, x) && Object.is(hit.y, y) && Object.is(hit.bt, bt) && Object.is(hit.mm, mm)
+      && Object.is(hit.dl, dl) && Object.is(hit.dw, dw) && Object.is(hit.rot, rot)) return hit;
+    const e: ModelGeo = { x, y, bt, mm, dl, dw, rot, inRange: new Map(), gap: new Map() };
+    geoMemo.set(model, e);
+    return e;
+  };
   return {
     // = missions.modelInObjectiveRange(model, objective, features()) with the host areas hoisted per objective.
-    modelInObjectiveRange: (model, objective) => modelInRangeOfHosts(model, objectivePosPx(objective), hosts(objective)),
-    // Not missions.modelGapToObjectiveRangePx: that one returns inches * 40, an ulp off Godot's px on some inputs.
-    modelGapToObjectiveRangePx: (model, objective) => gapToObjectiveRangePx(geomModel(model), geomObjective(objective), features(), 11),
+    modelInObjectiveRange: (model, objective) => {
+      const h = hosts(objective);
+      const g = geoOf(model);
+      if (g === null) return modelInRangeOfHosts(model, objectivePosPx(objective), h);
+      let v = g.inRange.get(h);
+      if (v === undefined) {
+        v = modelInRangeOfHosts(model, objectivePosPx(objective), h);
+        g.inRange.set(h, v);
+      }
+      return v;
+    },
+    modelGapToObjectiveRangePx: (model, objective) => {
+      const g = geoOf(model);
+      if (g === null) return missionsModelGapPx(model, objective, features());
+      const h = hosts(objective);
+      let v = g.gap.get(h);
+      if (v === undefined) {
+        v = missionsModelGapPx(model, objective, features());
+        g.gap.set(h, v);
+      }
+      return v;
+    },
     modelWithinInchesOfObjective: (model, objective, inches) => modelWithinInchesOfObjective(model, objective, inches, features()),
     modelOc: modelOcMemo(engine, state),
     objectiveHostAreaPolygons: (objective) => objectiveHostAreas11e(objective, features()).map((a) => a.poly),

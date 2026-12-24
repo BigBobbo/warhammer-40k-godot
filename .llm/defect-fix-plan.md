@@ -125,6 +125,13 @@ Wave 1 owner items were sent to their owners on 2026-12-23:
 - AI2: AI2-F3
 - AI3: AI3-1 and AI3-RI1
 
+Wave 1, AI3 items (landed with claude/w40k-ai3-movement 60c0d5c9d, behind their switches, listed in `FIXED_DEFECT_IDS`):
+
+| ID | fix | test |
+|---|---|---|
+| AI3-1 | Rapid Ingress alternates validated with `tryType` | `ai/test/rapid-ingress-fixed-ai3-1.test.ts` |
+| AI3-RI1 | the human-active Rapid Ingress guard (validate on a copy, decline) | `ai/test/rapid-ingress-no-stall.test.ts` |
+
 ## 1. The defect switch (wave 0, C1, landed): fix without losing the Godot oracle
 
 Godot stays **frozen** as the oracle. Every exactness gate keeps comparing against it, in **Godot-faithful mode**:

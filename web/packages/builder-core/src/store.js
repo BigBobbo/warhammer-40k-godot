@@ -352,7 +352,63 @@ export function loadoutBounds(ru) {
 export function loadoutViolations(ru) {
   const data = unitData(ru.ref.id, ru._unit_faction_id);
   if (!data) return [];
-  return DC.validateLoadout(data.raw, ru.model_count, data.options, countsOf(ru), data.comp?.models);
+  return [
+    ...DC.validateLoadout(data.raw, ru.model_count, data.options, countsOf(ru), data.comp?.models),
+    ...unreplacedRemovals(data, ru.model_count, countsOf(ru)),
+  ];
+}
+
+// Wargear ids of a datasheet's options and of its loadout are not always spelled alike
+// ("kustom-choppa" in an option, "kustom-choppa-boyz" in the loadout): an id matches the
+// other when equal or when one is the other plus a "-suffix".
+const sameItem = (a, b) => a === b || a.startsWith(`${b}-`) || b.startsWith(`${a}-`);
+
+/**
+ * The datasheet's wargear options are swaps: "replace X with Y" lets X go only when Y comes in
+ * (core rules, Wargear Options). A default item the loadout has fewer of than the datasheet's
+ * default must be covered by an option that replaces it, through the replacement (or one of
+ * its replacement_choice branches; a bundled branch counts once per complete bundle) the
+ * loadout gained over the default. An option that replaces X with nothing lets X go freely.
+ * Otherwise a model is left without its weapon (e.g. a Custodian Wardens squad whose Guardian
+ * Spears were stepped down to 0 without taking Castellan Axes): a loadout violation.
+ * Deliberately narrow: only a loadout that gained nothing over the default is checked (a
+ * replacement taken anywhere in the unit passes), so it never refuses a loadout the builder's
+ * own swap balancing produces, whatever shape the data gives an option.
+ */
+export function unreplacedRemovals(data, modelCount, counts) {
+  const base = DC.baseLoadout(data.raw, modelCount, data.options, data.comp?.models).counts;
+  const keys = new Set([...base.keys(), ...counts.keys()]);
+  const gained = (id) => {
+    let n = 0;
+    for (const k of keys) if (sameItem(k, id)) n += (counts.get(k) ?? 0) - (base.get(k) ?? 0);
+    return n;
+  };
+  // Lenient on the data's swap shapes (an option replacing two items with one, bundles, ids the
+  // options spell differently, the builder's own swap balancing): an uncovered drop is only a
+  // violation while the loadout gained nothing at all over the default, i.e. an item was stepped
+  // down with no replacement taken.
+  for (const k of keys) if ((counts.get(k) ?? 0) > (base.get(k) ?? 0)) return [];
+  const out = [];
+  for (const [id, had] of base) {
+    const deficit = had - (counts.get(id) ?? 0);
+    if (deficit <= 0) continue;
+    let cover = 0;
+    for (const o of data.options ?? []) {
+      if (!(o.replaces ?? []).some(r => sameItem(r, id))) continue;
+      const branches = (o.replacement ?? []).length ? [o.replacement] : (o.replacement_choice ?? []).filter(b => b.length);
+      if (!branches.length) { cover = Infinity; break; }
+      for (const b of branches) cover += Math.max(0, Math.min(...b.map(gained)));
+    }
+    if (cover >= deficit) continue;
+    const name = loadoutItemName(data.raw, data.factionId, id);
+    const missing = deficit - cover;
+    out.push({
+      id,
+      code: 'removed-without-replacement',
+      message: `${name}: ${missing} removed without a replacement (the datasheet only lets it go when the wargear that replaces it is taken)`,
+    });
+  }
+  return out;
 }
 
 /**
@@ -918,6 +974,15 @@ export function repriceAll() {
 export function legality() {
   try {
     const res = DC.checkRoster(state.roster, ds);
+    // Wargear swaps the package checker does not enforce (unreplacedRemovals).
+    state.roster.units.forEach((ru, unitIndex) => {
+      const data = unitData(ru.ref?.id, ru._unit_faction_id);
+      const extra = data ? unreplacedRemovals(data, ru.model_count, countsOf(ru)) : [];
+      if (!extra.length) return;
+      let ul = res.units.find(u => u.unitIndex === unitIndex);
+      if (!ul) res.units.push(ul = { unitId: ru.ref.id, unitIndex, modelCount: ru.model_count, violations: [] });
+      ul.violations.push(...extra);
+    });
     // Core rules the package checker does not know (lib/detachment-rules.mjs):
     // a lone 3 DP detachment is legal at Incursion; detachments sharing a tag
     // ("Unique: Shield Host") cannot be combined.

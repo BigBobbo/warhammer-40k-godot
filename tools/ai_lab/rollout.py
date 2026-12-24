@@ -47,10 +47,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 PROJECT = os.path.join(REPO, "40k")
 GODOT_BIN = "/root/.cache/godot/Godot_v4.4.1-stable_linux.x86_64"
-# Phase 7: AI_LAB_RUNNER=node uses the Node runner (web/tools/ai-lab/bench-game.ts).
-# Rollouts pass --bench-override, which the Node runner refuses (not ported yet):
-# keep the default (godot) for rollouts until it is.
-AI_LAB_RUNNER = os.environ.get("AI_LAB_RUNNER", "godot")
+# Phase 7: the lab's default runner is Node (run_lanes.py). The Node runner honours
+# --bench-override (AIDecisionMaker rollout overrides): the critic case p7_lone_flip
+# (3 seeds, horizon 1) gives the same summary on both runners. AI_LAB_RUNNER=godot
+# runs the rollout on Godot.
+AI_LAB_RUNNER = os.environ.get("AI_LAB_RUNNER", "node")
 NODE_BENCH = os.path.join(REPO, "web", "tools", "ai-lab", "bench-game.ts")
 sys.path.insert(0, HERE)
 from run_lanes import userdata_dir  # noqa: E402
