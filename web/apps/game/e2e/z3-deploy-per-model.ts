@@ -20,6 +20,8 @@ const which = arg('device', 'both');
 SCENARIOS.z3_deploy_per_model = { id: 'z3_deploy_per_model', fixture: 'asym_2000_predeploy', rng_seed: 42 };
 // bw_load_deploy_pretrigger: P2's Lootas Alpha lead by Big Mek Beta (declared in Formations), undeployed; P1 to deploy first
 SCENARIOS.z3_deploy_combined = { id: 'z3_deploy_combined', fixture: 'bw_load_deploy_pretrigger', rng_seed: 42 };
+// cus11e_c5_active at MOVEMENT (R2, P1): the Custodian Wardens put in Strategic Reserves (prep), to arrive
+SCENARIOS.z3_arrival_per_model = { id: 'z3_arrival_per_model', fixture: 'cus11e_c5_active', prep: { status: { U_CUSTODIAN_WARDENS_A: 7 }, model_fields: { U_CUSTODIAN_WARDENS_A: { position: null } } }, transition_to_phase: 7, rng_seed: 4242 };
 
 /**
  * An Attached unit set up as one (DeploymentController.setup_placement_models, combined_models; 11e 24.10): P2's Lootas
@@ -109,6 +111,67 @@ async function combined(dev: string, opts: object): Promise<void> {
   check(res.types[0] === 'COMPOSITE_DEPLOY' && !!res.cd?.[C] && res.us === 2 && res.cs === 2 && JSON.stringify(res.cpos) === JSON.stringify(want[0]) && JSON.stringify(res.upos) === JSON.stringify(want.slice(1)), `${dev} combined: Confirm sends ONE COMPOSITE_DEPLOY (combined_char_data); the Big Mek and every Loota stand where they were clicked`);
   check(errors.length === 0, `${dev} combined: no page errors (${errors.slice(0, 2).join(' | ')})`);
   for (const k of ['combined-leader', 'combined']) copyFileSync(join(OUT, `game-app-11-deploy-${k}-${dev}.png`), join(EVIDENCE, `11-deploy-per-model-${k}-app-${dev}.png`));
+}
+
+/**
+ * A reserves arrival set up model by model (Main._place_reinforcement_unit -> DeploymentController reinforcement mode):
+ * the reserves tray, Arrive, a click per model along the edge (each judged by MovementPhase), Confirm Deploy -> ONE
+ * PLACE_REINFORCEMENT with every model where it was clicked.
+ */
+async function arrival(dev: string, opts: object): Promise<void> {
+  const page = await (await browser.newContext(opts)).newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e: unknown) => errors.push(String(e)));
+  await page.goto(`${srv.base}/?scenario=z3_arrival_per_model`);
+  await page.waitForFunction(() => !!(window as any).__game?.play?.mounted?.ui, undefined, { timeout: 90000 });
+  const controls = async (): Promise<void> => {
+    const tab = page.locator('[data-uk-hud-tab="controls"]:visible');
+    if (dev === 'phone' && (await tab.count()) > 0 && (await tab.first().getAttribute('aria-selected')) !== 'true') await tab.first().click({ force: true });
+  };
+  const U = 'U_CUSTODIAN_WARDENS_A';
+  await controls();
+  await page.locator(`#board-host #reserves button[data-unit="${U}"]`).click();
+  await controls();
+  const how = page.locator('#board-host #reinforce #place-strategic-reserves');
+  await ((await how.count()) ? how : page.locator('#board-host #reinforce #place-reserve')).click();
+  const col = await page.evaluate((u: string) => {
+    const ui = (window as any).__game.play.mounted.ui;
+    const ms = ui.session.state.units[u].models;
+    const step = Math.max((Math.max(...ms.map((m: any) => Number(m.base_mm ?? 32))) * 40) / 25.4, 32) + 16;
+    // a side edge: the board's arrival is one column; the top / bottom edge: one row (setup.ts arrivalPositions)
+    for (let y = 60; y < 2400; y += 40) for (const x of [50, 1710]) if (ui.placementVerdict(x, y).valid) return ms.map((_m: any, i: number) => ({ x, y: y + (i - (ms.length - 1) / 2) * step }));
+    for (let x = 120; x < 1640; x += 40) for (const y of [50, 2350]) if (ui.placementVerdict(x, y).valid) return ms.map((_m: any, i: number) => ({ x: x + (i - (ms.length - 1) / 2) * step, y }));
+    (window as any).__z3dbg = { placing: ui.placing, phase: ui.session.state.meta.phase, round: ui.session.state.meta.battle_round, active: ui.session.state.meta.active_player, status: ui.session.state.units[u].status, v: ui.placementVerdict(50, 1200) };
+    return null;
+  }, U);
+  if (!col) say(`  debug ${JSON.stringify(await page.evaluate(() => (window as any).__z3dbg))}`);
+  check(col !== null && (await page.evaluate(() => !!(window as any).__game.play.mounted.ui.deployDraft?.arrival)), `${dev} arrival: the Wardens' set-up is a per-model arrival (${col?.length} spots along an edge)`);
+  if (!col) return;
+  const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; }, [x, y] as [number, number]);
+  const dd = () => page.evaluate(() => { const g = document.querySelector('#board-host svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), discs: g?.querySelectorAll('circle.exclusion').length ?? 0 }; });
+  await page.evaluate(([x, y]: [number, number]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); window.scrollBy(0, q.y - window.innerHeight / 2); }, [col[0].x, col[0].y] as [number, number]);
+  for (let i = 0; i < col.length; i++) {
+    const q = await toScreen(col[i].x, col[i].y);
+    await page.mouse.move(q.x, q.y, { steps: 3 });
+    for (let k = 0; k < 40 && (await dd()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+    if (i === 0) {
+      const d0 = await dd();
+      check(d0.valid === 'true' && d0.discs > 0 && d0.placed === 0, `${dev} arrival: a green ghost model with the no-go discs (${d0.discs})`);
+    }
+    await page.mouse.down();
+    await page.mouse.up();
+  }
+  const d1 = await dd();
+  const status = await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.session.state.units[u].status, U);
+  check(d1.placed === col.length && status === 7 && (await page.locator('#board-host #reinforce #deploy-confirm').count()) === 1, `${dev} arrival: all ${col.length} down one by one, still in reserves until Confirm`);
+  await page.screenshot({ path: join(OUT, `game-app-11-arrival-${dev}.png`) });
+  const h0 = await page.evaluate(() => (window as any).__game.play.mounted.ui.session.history.length);
+  await controls();
+  await page.locator('#board-host #reinforce #deploy-confirm').click();
+  const res = await page.evaluate(([u, h]: [string, number]) => { const s = (window as any).__game.play.mounted.ui.session; const a = s.history.slice(h).map((x: any) => x.action); return { types: a.map((x: any) => x.type), status: s.state.units[u].status, pos: s.state.units[u].models.map((m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]) }; }, [U, h0] as [string, number]);
+  check(res.types[0] === 'PLACE_REINFORCEMENT' && res.status !== 7 && JSON.stringify(res.pos) === JSON.stringify(col.map((p: any) => [Math.round(p.x), Math.round(p.y)])), `${dev} arrival: Confirm sends ONE PLACE_REINFORCEMENT; every model where it was clicked (${res.types.join(',')})`);
+  check(errors.length === 0, `${dev} arrival: no page errors (${errors.slice(0, 2).join(' | ')})`);
+  copyFileSync(join(OUT, `game-app-11-arrival-${dev}.png`), join(EVIDENCE, `11-arrival-per-model-app-${dev}.png`));
 }
 
 const srv = await startApp();
@@ -247,6 +310,7 @@ try {
     check(errors.length === 0, `${dev}: no page errors (${errors.slice(0, 2).join(' | ')})`);
     for (const k of ['coherency', 'coherency-zoom', 'coherency-far', 'lift', 'confirm', 'done']) copyFileSync(join(OUT, `game-app-11-deploy-${k}-${dev}.png`), join(EVIDENCE, `11-deploy-per-model-${k}-app-${dev}.png`));
     await combined(dev, opts);
+    await arrival(dev, opts);
   }
 } finally {
   await browser.close();

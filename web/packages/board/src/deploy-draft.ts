@@ -28,11 +28,8 @@ export const DEPLOY_MODES: ReadonlyArray<{ mode: DeployMode; label: string }> = 
   { mode: 'SPREAD', label: 'Spread (2")' },
   { mode: 'TIGHT', label: 'Tight' },
 ];
-/**
- * Reserves arrivals (Main._place_reinforcement_unit -> DeploymentController in reinforcement mode) set up model by model
- * too. Off until the e2es that click a whole arrival down move to ui.placeAt (then on, as Godot).
- */
-export const ARRIVAL_PER_MODEL = false;
+/** Reserves arrivals (Main._place_reinforcement_unit -> DeploymentController in reinforcement mode) set up model by model too. */
+export const ARRIVAL_PER_MODEL = true;
 /** DeploymentController.formation_size */
 export const FORMATION_SIZE = 5;
 /** GameConstants.coherency_distance_inches() */
