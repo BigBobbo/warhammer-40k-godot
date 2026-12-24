@@ -30,7 +30,11 @@ test('WAAAGH! (g03, P2 Command phase): Godot\'s block — heading, 11e descripti
   assert.equal(WAAAGH_TEXT, 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.');
   assert.deepEqual(r.options.map((o) => o.label), ['CALL DA WAAAGH!']);
   assert.equal(r.options[0].detail, 'Declare a Waaagh! — all Ork units gain riled up: 5+ invuln, ranged [ASSAULT], advance and charge');
-  assert.equal(r.decline, undefined, 'Godot has no decline button: the phase simply ends');
+  // Godot's block is a Command-panel button (the player who does not press it just ends the phase): here a seat-local
+  // "Not now" that only closes the prompt — no engine action (the board's WAAAGH! section keeps the button).
+  assert.deepEqual(r.decline, { id: 'not_now', label: 'Not now', tone: 'decline', action: { type: '__UI_CANCEL__' } });
+  assert.equal(r.panel, true, 'a Godot side-panel section: queued after the modal dialogs');
+  assert.equal(r.key, `codex:ork:waaagh:2:${Number(st.meta.battle_round)}`, 'keyed per battle round: the next Command phase asks again');
   // The core no longer drops the offer silently, nor lists it elsewhere.
   assert.equal(pendingRequests(human, st).filter((x) => x.options.some((o) => o.action.type === 'CALL_WAAAGH')).length, 1);
   const res = dispatch(human, st, r.options[0].action);
@@ -100,4 +104,21 @@ test('Prompt order (AI2 tutorial gap 12): the WAAAGH! block is a Command-panel b
   assert.equal(dialogs[0], 'CondemnChoiceDialog', 'the HUD raises the Condemn choice, not the WAAAGH! button');
   // the WAAAGH! button is still offered once the dialog is answered
   assert.ok(request(st, 'OrkWaaaghBox'));
+});
+
+test('tutorial gap #12 (T7): a modal mission dialog (Burden of Trust GuardDialog) comes before the WAAAGH! panel prompt, which can be put off', () => {
+  const st = scenario('ork_waaagh');
+  const p = String(st.meta.active_player);
+  // P2 holds Burden of Trust with its guards prompt pending (CommandController._show_guard_dialog, a modal popup)
+  const sm = (st.secondary_missions ??= {}) as State;
+  const ps = ((sm.player_state ??= {}) as State);
+  const mine = (ps[p] ??= {}) as State;
+  mine.active = [...((mine.active ?? []) as State[]), { id: 'burden_of_trust', name: 'Burden of Trust', mission_data: { guards_prompt_pending: true, guards: {} } }];
+  const order = pendingRequests(human, st).filter((r) => r.player === Number(p)).map((r) => r.dialog);
+  assert.ok(order.includes('GuardDialog'), `the guards dialog is pending (${order.join(', ')})`);
+  assert.ok(order.indexOf('GuardDialog') < order.indexOf('OrkWaaaghBox'), `GuardDialog before OrkWaaaghBox: ${order.join(', ')}`);
+  // "Not now" sends nothing to the engine; CALL_WAAAGH is still offered for the board's WAAAGH! section
+  const r = request(st, 'OrkWaaaghBox')!;
+  assert.equal(r.decline?.action.type, '__UI_CANCEL__');
+  assert.ok(ORKS_PROMPTS.consumes?.includes('CALL_WAAAGH'));
 });
