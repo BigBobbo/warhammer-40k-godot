@@ -21,7 +21,7 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { generateWeaponId } from '@w40k/engine/data';
 import { firingDeck, shootingFor } from '@w40k/engine/phases/shooting';
-import { consolidationContext, fightConsolidationDistance } from '@w40k/engine/phases/fight';
+import { checkConsolidationModelMove, consolidationContext, fightConsolidationDistance } from '@w40k/engine/phases/fight';
 import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
@@ -80,6 +80,11 @@ export interface BoardMove {
   objective?: string;
   validate(draft: BoardDraft): { valid: boolean; errors: string[] };
   action(draft: BoardDraft): Action;
+  /**
+   * Switching to this move from another of the same unit (the ConsolidateDialog mode picker): the drafted models still
+   * legal under it (FightController.set_consolidate_mode_11e keeps them; the illegal ones go back to where they stood).
+   */
+  keepLegal?(draft: BoardDraft): { kept: BoardDraft; reverted: string[] };
 }
 
 const units = (state: State): Dict[] => Object.values((state.units ?? {}) as Dict) as Dict[];
@@ -735,6 +740,27 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
   return opts.length === 0 ? req : { ...req, body: 'Objective Consolidation: end within range of the chosen objective (12.08).', options: opts };
 }
 
+/**
+ * FightController.set_consolidate_mode_11e (:3474-3502): each drafted model is judged under the new mode's context
+ * (check_consolidation_model_move_11e); a model whose move is illegal there goes back (leaves the draft).
+ */
+export function keepLegalConsolidation(ctx: EngineContext, state: State, unitId: string, draft: BoardDraft, modeContext: Dict): { kept: BoardDraft; reverted: string[] } {
+  const kept: BoardDraft = {};
+  const reverted: string[] = [];
+  for (const [key, pos] of Object.entries(draft)) {
+    let ok = false;
+    try {
+      ok = checkConsolidationModelMove(ctx, state as never, unitId, key, pos, modeContext).allowed === true;
+    } catch (e) {
+      console.warn(`[ui-kit consolidate] check_consolidation_model_move_11e(${unitId}, ${key}) failed:`, e);
+    }
+    if (ok) kept[key] = pos;
+    else reverted.push(key);
+  }
+  console.info(`[ui-kit consolidate] mode ${String(modeContext.mode ?? '?')}: kept ${Object.keys(kept).length}, reverted ${reverted.length} (${reverted.join(', ')})`);
+  return { kept, reverted };
+}
+
 const CONSOLIDATION_MODE_LABELS: Dict = { ongoing: 'Ongoing', engaging: 'Engaging', objective: 'Objective' };
 
 /**
@@ -763,13 +789,13 @@ function consolidateModeRequest(ctx: EngineContext, state: State, unitId: string
       for (const o of (cm.objective_options ?? []) as Dict[]) {
         const action = { ...base.action, chosen_mode: m, chosen_objective: String(o.id) };
         const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id));
-        options.push({ ...base, id: `mode:${m}:${String(o.id)}`, label: `${label}: ${name} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: { ...board, maxInches: reach } });
+        options.push({ ...base, id: `mode:${m}:${String(o.id)}`, label: `${label}: ${name} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: { ...board, maxInches: reach, keepLegal: (d) => keepLegalConsolidation(ctx, state, unitId, d, cm) } });
       }
       continue;
     }
     const action = { ...base.action, chosen_mode: m };
     const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08)`]);
-    options.push({ ...base, id: `mode:${m}`, label: `${label}: ${name}`, action, board: { ...board, maxInches: reach } });
+    options.push({ ...base, id: `mode:${m}`, label: `${label}: ${name}`, action, board: { ...board, maxInches: reach, keepLegal: (d) => keepLegalConsolidation(ctx, state, unitId, d, cm) } });
   }
   if (options.length === 0) return req;
   return { ...req, body: `${source} — mode: pick any consolidation mode whose own condition holds (engaged / enemy within 3" / objective within 3"). Move up to ${reach.toFixed(1)}".`, options };

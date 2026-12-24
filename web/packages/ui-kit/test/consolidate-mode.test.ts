@@ -91,3 +91,59 @@ test('Consolidate prompt, UNSTOPPABLE DESTROYER: one move per available 12.08 mo
   // the same move under the default (Ongoing) option is refused (12.08: end closer to the closest enemy)
   assert.equal(req.options[0].board!.validate(moves).valid, false);
 });
+
+test('mode switch keeps the drafted models still legal under the new mode, reverts the illegal ones (FightController.set_consolidate_mode_11e, sweep row 58)', async () => {
+  const { Window } = await import('happy-dom');
+  const { mountPrompt } = await import('../src/prompt.ts');
+  const { checkConsolidationModelMove, consolidationContext } = await import('@w40k/engine/phases/fight');
+  const { ctx, state, godot } = atConsolidate();
+  const req = consolidateRequest(state, U, ctx)!;
+  const objective = req.options.find((o) => o.id.startsWith('mode:objective'))!;
+  const ongoing = req.options.find((o) => o.id === 'mode:ongoing')!;
+  // Godot's objective moves (illegal under Ongoing as a whole) ...
+  const draft = Object.fromEntries(Object.entries<Obj>(godot.movements).map(([key, v]) => [key, { x: Number(v.x), y: Number(v.y) }]));
+  // ... with one model stepped 0.5" toward the closest enemy model instead (a move Ongoing allows)
+  const units = (state as Obj).units as Obj;
+  const me = units[U];
+  // (Godot moved every model: one of them gets the enemy-ward step instead)
+  const idx = (me.models as Obj[]).findIndex((m) => m.alive !== false && m.position);
+  const m0 = (me.models as Obj[])[idx];
+  let best: { x: number; y: number; d: number } | null = null;
+  for (const u of Object.values<Obj>(units)) {
+    if (u.owner === me.owner) continue;
+    for (const e of (u.models ?? []) as Obj[]) {
+      if (e.alive === false || !e.position) continue;
+      const d = Math.hypot(e.position.x - m0.position.x, e.position.y - m0.position.y);
+      if (best === null || d < best.d) best = { x: e.position.x, y: e.position.y, d };
+    }
+  }
+  const step = { x: m0.position.x + ((best!.x - m0.position.x) / best!.d) * 0.5 * PX, y: m0.position.y + ((best!.y - m0.position.y) / best!.d) * 0.5 * PX };
+  const mixed = { ...draft, [String(idx)]: step };
+  // the engine's per-model verdicts under Ongoing
+  const cOngoing = consolidationContext(ctx, state, U, '', 'ongoing');
+  const legal = Object.keys(mixed).filter((k) => checkConsolidationModelMove(ctx, state as never, U, k, mixed[k], cOngoing).allowed);
+  const illegal = Object.keys(mixed).filter((k) => !legal.includes(k));
+  assert.ok(legal.includes(String(idx)), `the step toward the enemy is legal under Ongoing (${legal})`);
+  assert.ok(illegal.length > 0, 'some of Godot\'s objective moves are illegal under Ongoing');
+  // through the prompt: draft on Objective, switch to Ongoing -> the board gets only the legal models
+  const win = new Window({ width: 1200, height: 900 });
+  const host = win.document.createElement('div');
+  win.document.body.appendChild(host);
+  const shown: Obj[] = [];
+  const p = mountPrompt(host as unknown as HTMLElement, { ctx, state, viewer: req.player }, { onMoveDraft: (d) => shown.push(d) }, req);
+  const btn = (id: string) => p.el.querySelector(`[data-uk-board="${req.options.findIndex((o) => o.id === id)}"]`) as unknown as HTMLElement;
+  btn(objective.id).click();
+  p.setDraft(mixed);
+  btn(ongoing.id).click();
+  assert.equal(p.boardMove(), ongoing.board);
+  assert.deepEqual(Object.keys(shown[shown.length - 1]).sort(), [...legal].sort(), 'kept = the legal models');
+  for (const k of illegal) assert.ok(!(k in shown[shown.length - 1]), `${k} reverted`);
+  // a switch with nothing drafted shows nothing
+  const shown2: Obj[] = [];
+  const p2 = mountPrompt(host as unknown as HTMLElement, { ctx, state, viewer: req.player }, { onMoveDraft: (d) => shown2.push(d) }, req);
+  (p2.el.querySelector(`[data-uk-board="${req.options.findIndex((o) => o.id === objective.id)}"]`) as unknown as HTMLElement).click();
+  (p2.el.querySelector(`[data-uk-board="${req.options.findIndex((o) => o.id === ongoing.id)}"]`) as unknown as HTMLElement).click();
+  assert.equal(shown2.length, 0);
+  p.destroy();
+  p2.destroy();
+});

@@ -917,10 +917,23 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
   };
   const activate = (m: BoardMove | null): void => {
+    const prev = active;
+    const prevDraft = draft;
     active = m;
     draft = null;
     for (const b of p.el.querySelectorAll('[data-uk-board]')) b.classList.toggle('uk-active', current?.options[Number(b.getAttribute('data-uk-board'))]?.board === m && m !== null);
     events.onBoardMove?.(m);
+    // ConsolidateDialog's mode picker (FightController.set_consolidate_mode_11e): switching mode for the same unit keeps
+    // the drafted models still legal under the new mode; only the illegal ones go back.
+    if (m !== null && prev !== null && m !== prev && m.keepLegal && prev.unitId === m.unitId && prev.kind === m.kind && prevDraft !== null && Object.keys(prevDraft).length > 0) {
+      const { kept } = m.keepLegal(prevDraft);
+      if (Object.keys(kept).length > 0) {
+        draft = { ...kept };
+        events.onMoveDraft?.({ ...kept });
+        status(m.validate(draft));
+        return;
+      }
+    }
     status(null);
   };
   // Examine Board (ReactiveDecisionUI.set_examining): kept while the same request is up; a new request ends it.
