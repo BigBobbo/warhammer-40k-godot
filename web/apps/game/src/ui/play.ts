@@ -4,7 +4,7 @@
 // (src/core/online.ts); this file only wires clients to the board and draws overlays.
 import { createEngineContext } from '@w40k/engine/engine-context';
 import { SeedSource } from '@w40k/engine/rng';
-import { PHASE_NAMES, computeStateHash } from '@w40k/engine/state';
+import { PHASE_NAMES, Phase, computeStateHash } from '@w40k/engine/state';
 import { NetBoardSession } from '@w40k/board/net-session';
 import type { SetupTables } from '@w40k/board/setup';
 import { KvRoomStore, wire } from '@w40k/net';
@@ -295,6 +295,9 @@ export class PlayScreen {
     // board's document listeners; keys inside the cover itself (its button) still work.
     window.addEventListener('keydown', this.coverKeys, true);
     window.addEventListener('keyup', this.coverKeys, true);
+    // Main._run_pause_menu_cascade: Escape with nothing else open toggles the in-game Settings menu (see escSeen / escKey)
+    window.addEventListener('keydown', this.escSeen, true);
+    window.addEventListener('keydown', this.escKey);
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
     root.querySelector('#btn-game-settings')!.addEventListener('click', () => this.openSettings());
     // HotkeyHelpOverlay (ui-kit mountHotkeyHelp): Shift+/ (the hotkey_help binding, as rebound in Settings) or "?"
@@ -445,6 +448,42 @@ export class PlayScreen {
     return opponentDeciding(this.seat, c.waitingOn, c.waiting.values());
   }
 
+  /** The window key listeners this screen adds in mount(). */
+  private detachKeys(): void {
+    window.removeEventListener('keydown', this.coverKeys, true);
+    window.removeEventListener('keyup', this.coverKeys, true);
+    window.removeEventListener('keydown', this.escSeen, true);
+    window.removeEventListener('keydown', this.escKey);
+  }
+
+  /**
+   * Main._run_pause_menu_cascade, Escape's state BEFORE the page's own handlers run (capture phase): whether something
+   * that closes on Escape was open — the hotkey card (HotkeyHelpOverlay), the Settings menu (it closes itself), the
+   * board's datasheet / measuring tape / model multi-selection — or a shooter is active in the Shooting phase
+   * (Godot leaves Escape to ShootingController then). escKey (bubble phase, after them) opens Settings only if not.
+   */
+  private escBusy = false;
+  private readonly escSeen = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape') return;
+    const ui = this.mounted?.ui as unknown as { datasheetUnit?: string; tape?: { measureModeActive?: boolean }; group?: { size: number }; selected?: string } | undefined;
+    const phase = Number(this.client()?.state?.meta?.phase ?? 0);
+    this.escBusy = this.hotkeyHelp?.isOpen() === true || this.settingsUi !== null || (ui?.datasheetUnit ?? '') !== '' || ui?.tape?.measureModeActive === true || (ui?.group?.size ?? 0) > 0
+      || (phase === Phase.SHOOTING && (ui?.selected ?? '') !== '');
+  };
+  private readonly escKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape' || e.repeat) return;
+    // a text field (the game log's note box, a filter, ...): Escape leaves the field first
+    const t = e.target;
+    if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
+      t.blur();
+      return;
+    }
+    // something else took it (a dialog, the board's drag, the hotkey card), it was open before, or a modal is up
+    if (e.defaultPrevented || this.escBusy || this.handoff.pending !== 0 || (this.d.root.querySelector('#overlay') as HTMLElement | null)?.dataset.open === '1') return;
+    this.d.log('Escape: in-game Settings (Main._run_pause_menu_cascade)');
+    this.openSettings();
+  };
+
   /** Keys while the hot-seat cover is up go no further than the cover (see mount). */
   private readonly coverKeys = (e: KeyboardEvent): void => {
     if (this.handoff.pending === 0) return;
@@ -575,8 +614,7 @@ export class PlayScreen {
     }
     const meta = (state.meta ?? {}) as Dict;
     this.d.log(`${continueAloneNote(aiSeat)} (from ${this.cfg.mode} room ${this.roomId} at seq ${from.seq}, R${String(meta.battle_round ?? '?')} phase ${String(meta.phase ?? '?')}, seed ${seed})`);
-    window.removeEventListener('keydown', this.coverKeys, true);
-    window.removeEventListener('keyup', this.coverKeys, true);
+    this.detachKeys();
     this.close();
     await this.d.continueVsAi(state, cfg, from);
   }
@@ -608,8 +646,7 @@ export class PlayScreen {
   }
 
   private leave(): void {
-    window.removeEventListener('keydown', this.coverKeys, true);
-    window.removeEventListener('keyup', this.coverKeys, true);
+    this.detachKeys();
     this.close();
     this.d.exit();
   }

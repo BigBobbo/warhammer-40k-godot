@@ -1,0 +1,6 @@
+{
+  "summary": "Web game: Escape opens the in-game Settings, as in the desktop game",
+  "changes": [
+    "In a game, Escape with nothing else open opens the Settings menu (with Return to Main Menu); Escape again closes it. An open keyboard-shortcuts card, datasheet or measuring tape is closed first, and while a shooter is selected Escape still cancels the shot"
+  ]
+}

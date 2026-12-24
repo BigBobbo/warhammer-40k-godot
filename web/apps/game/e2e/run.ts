@@ -277,6 +277,25 @@ try {
   const nc2 = (await roomActions(d, 2, 'CONFIRM_FORMATIONS')).length;
   check(n1.shown && n2.shown && covered === 0 && seatNow === '2' && nc2 === 1,
     `hot-seat, cover off: after P1 confirms, P2 is shown at once (no cover: ${covered === 0}, seat ${seatNow}) and confirms its own formations ("${n2.title}"; P1 form ${n1.shown}, P2 confirms ${nc2}, problem "${await d.locator('.uk-hud-prompt [data-uk-problem]').textContent().catch(() => '')}")`);
+  // Main._run_pause_menu_cascade: Escape with nothing else open opens the in-game Settings menu, Escape again closes it;
+  // with the keyboard-shortcuts card open, Escape closes only the card (the top overlay first)
+  await d.locator('#game #board-host').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
+  await d.keyboard.press('Escape');
+  const escMenu = d.locator('#settings-screen.settings-overlay .uk-settings');
+  await escMenu.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  const escOpened = await escMenu.isVisible();
+  const escReturn = await escMenu.locator('[data-uk-set-menu]').count();
+  await shot(d, 'desktop-5b-esc-settings');
+  await d.keyboard.press('Escape');
+  await d.waitForTimeout(250);
+  const escClosed = (await d.locator('#settings-screen').count()) === 0;
+  await d.keyboard.press('?');
+  const helpOpen = await d.locator('.uk-hotkey-help').isVisible().catch(() => false);
+  await d.keyboard.press('Escape');
+  await d.waitForTimeout(250);
+  const helpThenEsc = { help: await d.locator('.uk-hotkey-help').isVisible().catch(() => false), settings: await d.locator('#settings-screen').count() };
+  check(escOpened && escReturn === 1 && escClosed && helpOpen && !helpThenEsc.help && helpThenEsc.settings === 0,
+    `Escape: opens the in-game Settings (Return to Main Menu ${escReturn}), Escape closes it (${escClosed}); with the hotkey card open (${helpOpen}) Escape closes only the card (card ${helpThenEsc.help}, settings ${helpThenEsc.settings})`);
   await d.click('#btn-menu');
   await d.click('#btn-settings');
   await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', true);
