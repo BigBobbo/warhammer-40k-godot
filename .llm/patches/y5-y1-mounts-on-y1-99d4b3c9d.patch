@@ -1,90 +1,4 @@
-From 205c2751e816100ab3f193e2b02e4e60290e27c7 Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Thu, 24 Dec 2026 02:24:06 +0000
-Subject: [PATCH] game: the HUD's Mathhammer tab (ui-kit mountHud simulate; H),
- the Combat Calc's engine through a @w40k/calc-engine alias
-
-An app may not import another app (check-boundaries rule 4): vite.config
-aliases @w40k/calc-engine to apps/calc/src/engine.mjs, as the ui-kit
-demo does; mount.ts loads it on its own chunk and passes simulate.
-
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
----
- web/apps/game/src/ui/mount.ts | 16 ++++++++++++++--
- web/apps/game/tsconfig.json   |  2 +-
- web/apps/game/vite.config.mjs |  5 ++++-
- 3 files changed, 19 insertions(+), 4 deletions(-)
-
-diff --git a/web/apps/game/src/ui/mount.ts b/web/apps/game/src/ui/mount.ts
-index f6169eba..fb034ec9 100644
---- a/web/apps/game/src/ui/mount.ts
-+++ b/web/apps/game/src/ui/mount.ts
-@@ -5,7 +5,7 @@
- // session. Over the net the session is a NetBoardSession (the seat this screen plays);
- // hot-seat swaps the session when the device changes hands.
- import { formationsRequest, logEntryFromDispatch, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
--import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
-+import type { DecisionRequest, Hud, LogEntry, Simulate, UiModel } from '@w40k/ui-kit';
- import { Phase } from '@w40k/engine/state';
- import { availableActionsFor } from '@w40k/board/actions';
- import { BoardUI } from '@w40k/board/interact';
-@@ -65,6 +65,13 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
-     seenSteps = n;
-     cpBefore = structuredClone((s.state.players ?? {}) as Dict);
-   };
-+  // The web Combat Calc's attack math (vite alias @w40k/calc-engine -> apps/calc/src/engine.mjs), loaded on its own
-+  // chunk so the board does not wait for it.
-+  let calc: { simulate: Simulate } | null = null;
-+  void import('@w40k/calc-engine').then((m) => {
-+    calc = m;
-+    console.info('[game] Mathhammer: calc engine loaded');
-+  }, (e) => console.info(`[game] Mathhammer: calc engine failed to load: ${String(e)}`));
-   const hud = mountHud(host, model(), {
-     onAction: (a) => {
-       if (String((a as Dict).type ?? '').startsWith('__UI_')) {
-@@ -80,7 +87,12 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
-     onSelectUnit: (u) => ui.select(u ?? ''),
-     onHighlight: (ids) => ui.setHighlights(ids),
-     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
--  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS });
-+  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: (sc) => {
-+    // Main._setup_mathhammer_ui: the HUD's Mathhammer tab (H). The calc engine loads with the page (below); a Run
-+    // before it has arrived says so rather than failing silently.
-+    if (calc === null) throw new Error('Mathhammer: the calc engine is still loading');
-+    return calc.simulate(sc);
-+  } });
-   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
-   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
-   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
-diff --git a/web/apps/game/tsconfig.json b/web/apps/game/tsconfig.json
-index efc7748a..aa3fabae 100644
---- a/web/apps/game/tsconfig.json
-+++ b/web/apps/game/tsconfig.json
-@@ -7,5 +7,5 @@
-     "types": [],
-     "lib": ["ES2023", "DOM", "DOM.Iterable"]
-   },
--  "include": ["../../packages/net/types/*.d.ts", "../../packages/net/test/support/cf-opening.ts", "../../packages/net/test/support/legacy-relay.ts", "src/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"]
-+  "include": ["../../packages/net/types/*.d.ts", "../../packages/ui-kit/types/calc-engine.d.ts", "../../packages/net/test/support/cf-opening.ts", "../../packages/net/test/support/legacy-relay.ts", "src/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"]
- }
-diff --git a/web/apps/game/vite.config.mjs b/web/apps/game/vite.config.mjs
-index 06f43a4d..fff75916 100644
---- a/web/apps/game/vite.config.mjs
-+++ b/web/apps/game/vite.config.mjs
-@@ -28,4 +28,7 @@ function releasesPlugin(n = 8) {
- 
- const { base: at, outSub, sw, devPort } = appById('game');
- const base = appConfig({ app: 'game', base: at, outSub, sw, devPort, appDir: APP_DIR });
--export default { ...base, plugins: [releasesPlugin(), ...base.plugins], server: { ...base.server, host: '127.0.0.1' } };
-+// The HUD's Mathhammer tab (ui-kit mountHud opts.simulate) runs the web Combat Calc's attack math: an app may not
-+// import another app (check-boundaries rule 4), so it is reached by this alias, as the ui-kit demo does.
-+const CALC_ENGINE = fileURLToPath(new URL('../calc/src/engine.mjs', import.meta.url));
-+export default { ...base, resolve: { ...(base.resolve ?? {}), alias: [...((base.resolve ?? {}).alias ?? []), { find: /^@w40k\/calc-engine$/, replacement: CALC_ENGINE }] }, plugins: [releasesPlugin(), ...base.plugins], server: { ...base.server, host: '127.0.0.1' } };
--- 
-2.43.0
-
-From 127986967bb868690ab2ebc3d4892bcbc17ceb4a Mon Sep 17 00:00:00 2001
+From 69ffa2648174b45177005c652f391d80749e2628 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 02:27:20 +0000
 Subject: [PATCH] board buildNewGame: extraConfig, more game_config keys
@@ -148,7 +62,7 @@ index 6ca481b9..d159df5b 100644
 -- 
 2.43.0
 
-From 62f79ef919acf9f513cef622858b0c0bf83e1498 Mon Sep 17 00:00:00 2001
+From e721021ae342335c6aaff26ff385e5be31e9bea2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 02:27:20 +0000
 Subject: [PATCH] =?UTF-8?q?game:=20Godot's=20SettingsMenu=20(ui-kit=20moun?=
@@ -394,7 +308,7 @@ index 90088951..67ee7a83 100644
 +
  }
 diff --git a/web/apps/game/src/ui/play.ts b/web/apps/game/src/ui/play.ts
-index fd4793b5..e049e5d2 100644
+index 3bd8cc5d..0b5595d9 100644
 --- a/web/apps/game/src/ui/play.ts
 +++ b/web/apps/game/src/ui/play.ts
 @@ -20,6 +20,8 @@ import type { RollOffStep } from '../core/rolloff.ts';
@@ -414,8 +328,8 @@ index fd4793b5..e049e5d2 100644
 +  saveSettings?: (s: Settings) => void;
    /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
    continueVsAi: (state: Dict, cfg: GameConfig) => Promise<void>;
- }
-@@ -238,6 +242,7 @@ export class PlayScreen {
+   /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
+@@ -258,6 +262,7 @@ export class PlayScreen {
      root.innerHTML = `<div id="game" data-mode="${this.cfg.mode}">
        <header id="topbar">
          <button id="btn-menu" title="Main menu">☰</button>
@@ -423,7 +337,7 @@ index fd4793b5..e049e5d2 100644
          <span id="game-label">${esc(this.cfg.label)}</span>
          <span id="turn-info"></span>
          <span id="timer" hidden></span>
-@@ -268,6 +273,7 @@ export class PlayScreen {
+@@ -288,6 +293,7 @@ export class PlayScreen {
      window.addEventListener('keydown', this.coverKeys, true);
      window.addEventListener('keyup', this.coverKeys, true);
      root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
@@ -431,7 +345,7 @@ index fd4793b5..e049e5d2 100644
      root.querySelector('#btn-surrender')!.addEventListener('click', () => {
        this.confirmSurrender = true;
        this.render();
-@@ -528,6 +534,31 @@ export class PlayScreen {
+@@ -548,6 +554,31 @@ export class PlayScreen {
      await this.d.continueVsAi(state, cfg);
    }
  
@@ -585,7 +499,7 @@ index e349e71b..f8415ba0 100644
 -- 
 2.43.0
 
-From 28b574d84d9cafb2ce9a300f202d72669f30662a Mon Sep 17 00:00:00 2001
+From 864a3178c09ce5ab9120a8400d9ca90c45f83d58 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 02:28:24 +0000
 Subject: [PATCH] game: the new-game form's "Secondary Missions:" (ui-kit
@@ -727,49 +641,125 @@ index f8415ba0..2717878e 100644
 -- 
 2.43.0
 
-From 23df41ef3631138212d6816f42d9e9b630ecfb46 Mon Sep 17 00:00:00 2001
+From b42a1b15c1ac74f62ec41d675e35982e38900702 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Thu, 24 Dec 2026 02:33:00 +0000
-Subject: [PATCH] =?UTF-8?q?game=20e2e=20hud-extras:=20Settings,=20the=20ne?=
- =?UTF-8?q?w-game=20secondaries,=20the=20Mathhammer=20tab,=20=E2=9A=99=20i?=
- =?UTF-8?q?n=20the=20game=20and=20the=20phone=20layout,=20desktop=20+=20iP?=
- =?UTF-8?q?hone=2013?=
-MIME-Version: 1.0
-Content-Type: text/plain; charset=UTF-8
-Content-Transfer-Encoding: 8bit
+Date: Thu, 24 Dec 2026 03:08:28 +0000
+Subject: [PATCH] game: in-game hotkey help (ui-kit mountHotkeyHelp;
+ HotkeyHelpOverlay): Shift+/ or ?, a ? button for phones
 
-Real clicks on the production build: the SettingsMenu under the Online
-fields (a Visual change kept across a reload); P1 Fixed -> Start opens
-FixedMissionSelectionDialog -> 'A + B' -> the game starts with the two
-fixed missions; H / the tab opens Mathhammer and Run Simulation shows
-the calc's results; ⚙ opens the SettingsMenu over the game; on the
-phone the board frame ends above the tab bar and the panel's first
-line. The menu screen shows ui-kit's .uk-settings in the page (it is a
-fixed dialog in the game). 23/23.
+Mounted with the game screen on the player's bindings (Settings >
+Controls), destroyed when the game closes. AI2's tutorial T1 opens it
+(.uk-hotkey-help).
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
 ---
- web/apps/game/e2e/hud-extras.ts | 176 ++++++++++++++++++++++++++++++++
+ web/apps/game/src/ui/play.ts | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/web/apps/game/src/ui/play.ts b/web/apps/game/src/ui/play.ts
+index 0b5595d9..7a28f745 100644
+--- a/web/apps/game/src/ui/play.ts
++++ b/web/apps/game/src/ui/play.ts
+@@ -21,6 +21,8 @@ import { availableActionsFor } from '@w40k/board/actions';
+ import type { OnlineGame } from '../core/lobby.ts';
+ import type { Settings } from '../core/settings.ts';
+ import { mountGameSettings } from './settings-screen.ts';
++import { mountHotkeyHelp } from '@w40k/ui-kit';
++import type { HotkeyHelp } from '@w40k/ui-kit';
+ import type { GameSettings } from './settings-screen.ts';
+ import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
+ import type { AiSeatStatus } from './ai-seat.ts';
+@@ -263,6 +265,7 @@ export class PlayScreen {
+       <header id="topbar">
+         <button id="btn-menu" title="Main menu">☰</button>
+         <button id="btn-game-settings" title="Settings">⚙</button>
++        <button id="btn-hotkey-help" title="Keyboard shortcuts (Shift+/ or ?)">?</button>
+         <span id="game-label">${esc(this.cfg.label)}</span>
+         <span id="turn-info"></span>
+         <span id="timer" hidden></span>
+@@ -294,6 +297,11 @@ export class PlayScreen {
+     window.addEventListener('keyup', this.coverKeys, true);
+     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
+     root.querySelector('#btn-game-settings')!.addEventListener('click', () => this.openSettings());
++    // HotkeyHelpOverlay (ui-kit mountHotkeyHelp): Shift+/ (the hotkey_help binding, as rebound in Settings) or "?"
++    // toggles the card, Esc closes it; the ? button is the phone's way in (no keyboard).
++    this.hotkeyHelp?.destroy();
++    this.hotkeyHelp = mountHotkeyHelp(root.querySelector('#game') as HTMLElement, this.d.settings.bindings ?? undefined);
++    root.querySelector('#btn-hotkey-help')!.addEventListener('click', () => this.hotkeyHelp?.toggle());
+     root.querySelector('#btn-surrender')!.addEventListener('click', () => {
+       this.confirmSurrender = true;
+       this.render();
+@@ -520,6 +528,8 @@ export class PlayScreen {
+   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
+   close(): void {
+     window.clearInterval(this.ticker);
++    this.hotkeyHelp?.destroy();
++    this.hotkeyHelp = null;
+     this.ai?.stop();
+     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
+     this.local?.close();
+@@ -557,6 +567,7 @@ export class PlayScreen {
+   // Godot's in-game SettingsMenu (ui-kit mountSettings, inGame): the changes apply at once (cover labels on the board,
+   // the hot-seat cover from the next hand-over) and are stored as the menu's settings; Return to Main Menu leaves.
+   private settingsUi: GameSettings | null = null;
++  private hotkeyHelp: HotkeyHelp | null = null;
+   private openSettings(): void {
+     if (this.settingsUi !== null) return;
+     this.settingsUi = mountGameSettings(this.d.root.querySelector('#game') as HTMLElement, {
+-- 
+2.43.0
+
+From 7c5bbe180eda5d2ef903207cbede3b477b2bb9b3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 03:14:47 +0000
+Subject: [PATCH] =?UTF-8?q?game=20e2e=20hud-extras:=20Settings=20(+=20Cont?=
+ =?UTF-8?q?rols),=20the=20new-game=20secondaries,=20the=20Formations=20pro?=
+ =?UTF-8?q?mpt=20fit,=20=E2=9A=99=20and=20hotkey=20help=20in=20the=20game,?=
+ =?UTF-8?q?=20the=20phone=20layout;=20desktop=20+=20iPhone=2013?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Real clicks on the production build:
+- the SettingsMenu under the Online fields (a Visual change kept across
+  a reload) and its Controls tab;
+- P1 Fixed -> Start opens FixedMissionSelectionDialog -> 'A + B' -> the
+  game starts with the two fixed missions; its Battle Formations prompt
+  fits the screen with Confirm in view;
+- ⚙ opens the SettingsMenu over the game; Shift+/ / ? / the ? button show
+  the hotkey card;
+- on the phone the board frame ends above the tab bar and the board
+  panel's first line.
+24/24. Run: npm run test:e2e:hud-extras.
+style.css: on the menu's Settings screen ui-kit's .uk-settings (a fixed dialog in the game)
+sits in the page under the Online fields.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/e2e/hud-extras.ts | 189 ++++++++++++++++++++++++++++++++
  web/apps/game/package.json      |   3 +-
  web/apps/game/src/style.css     |   5 +-
- 3 files changed, 181 insertions(+), 3 deletions(-)
+ 3 files changed, 194 insertions(+), 3 deletions(-)
  create mode 100644 web/apps/game/e2e/hud-extras.ts
 
 diff --git a/web/apps/game/e2e/hud-extras.ts b/web/apps/game/e2e/hud-extras.ts
 new file mode 100644
-index 00000000..1dd0de15
+index 00000000..b831d968
 --- /dev/null
 +++ b/web/apps/game/e2e/hud-extras.ts
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,189 @@
 +// The game app's Godot panels mounted from ui-kit, by real clicks on desktop and iPhone 13 (production build):
 +//   1 Settings (main menu): Godot's SettingsMenu under the Online fields; a Visual change is saved at once and kept
-+//     across a reload
++//     across a reload; the Controls tab rebinds keys
 +//   2 New game > "Secondary Missions:" (MainMenu P2-85): P1 Fixed; Start is held and opens P1's
-+//     FixedMissionSelectionDialog; two picks -> "A + B"; the game starts with P1's two fixed missions active
-+//   3 In the game: the HUD's Mathhammer tab (H on desktop) runs the Combat Calc on the live game
++//     FixedMissionSelectionDialog; two picks -> "A + B"; the game starts with P1's two fixed missions active, and its
++//     Battle Formations prompt fits the screen with Confirm in view
++//   3 (a scenario game in its Movement phase for the in-game checks)
 +//   4 In the game: ⚙ opens the SettingsMenu over the board (Return to Main Menu, no Save / Load); Terrain Cover
 +//     Labels is stored
++//   4b Hotkey help: Shift+/ or ? (the ? button on a phone) shows the shortcuts card, Esc closes it
 +//   5 Phone: the board frame does not cover the sheet's tab bar or the board panel's first line (Z2's overlap)
 +//   node apps/game/e2e/hud-extras.ts   (screenshots: web/test-results/game/hud-extras-*.png)
 +import { existsSync, mkdirSync } from 'node:fs';
@@ -830,6 +820,10 @@ index 00000000..1dd0de15
 +  const kept = (await page.locator('[data-uk-set="terrain_debug_labels"]').isChecked()) === !before;
 +  const st1 = await stored(page);
 +  check(online === 1 && kept && (st1.godot as Dict | undefined)?.terrain_debug_labels === !before, `${name}: Settings shows Godot's SettingsMenu under the Online fields; a Visual change is saved at once and kept across a reload (godot ${JSON.stringify(st1.godot)})`);
++  // Settings > Controls: KeybindingManager's rebinding rows (Z5 twin: the old form had no Controls tab)
++  await page.click('[data-uk-set-tab="Controls"]');
++  const binds = await page.locator('[data-uk-bind-key]').count();
++  check(binds > 20, `${name}: Settings has the Controls tab with its key rebinding rows (${binds})`);
 +  await page.click('#btn-back');
 +
 +  // ── 2 New game: secondaries ──────────────────────────────────────────
@@ -859,38 +853,26 @@ index 00000000..1dd0de15
 +    return { mode: p1?.mode, active: (p1?.active ?? []).map((m) => m.id).sort() };
 +  });
 +  check(sec.mode === 'fixed' && JSON.stringify(sec.active) === JSON.stringify(['assassination', 'bring_it_down']), `${name}: the game starts with P1's two fixed missions active (${JSON.stringify(sec)})`);
++  // The Battle Formations form (taller than the prompt box): the box stays on screen, the form scrolls in it and its
++  // Confirm stays in view (Z5 twin: the prompt ran 355-977px on a 900px viewport)
++  const submit = page.locator('.uk-hud-prompt [data-uk-submit="assign"]');
++  await submit.waitFor({ state: 'attached', timeout: 20000 });
++  const fit = await page.evaluate(() => {
++    const panel = document.querySelector('.uk-hud-prompt > .uk-panel') as HTMLElement;
++    const sub = document.querySelector('.uk-hud-prompt [data-uk-submit="assign"]') as HTMLElement;
++    const pb = panel.getBoundingClientRect();
++    const sb = sub.getBoundingClientRect();
++    const hit = document.elementFromPoint(sb.left + sb.width / 2, sb.top + sb.height / 2);
++    return { panelTop: Math.round(pb.top), panelBottom: Math.round(pb.bottom), subTop: Math.round(sb.top), subBottom: Math.round(sb.bottom), vh: innerHeight, scrolls: panel.scrollHeight > panel.clientHeight, hitIsSubmit: hit === sub || sub.contains(hit) };
++  });
++  check(fit.panelBottom <= fit.vh && fit.subBottom <= fit.panelBottom && fit.subTop >= fit.panelTop && fit.hitIsSubmit, `${name}: the Battle Formations prompt fits the screen (box ${fit.panelTop}-${fit.panelBottom} of ${fit.vh}px, scrolls ${fit.scrolls}) and its Confirm is in view and takes the click (${fit.subTop}-${fit.subBottom})`);
++  await page.screenshot({ path: join(out, `hud-extras-${name}-2b-formations-fit.png`) });
 +
-+  // ── 3 Mathhammer tab ─────────────────────────────────────────────────
-+  // (in a game past its set-up dialogs: scenario movement_lock_mode, P1's Movement phase, no prompt over the HUD;
-+  // the Battle Formations form above would cover a phone's sheet tabs, as Godot's modal dialog does)
++  // ── 3 a game past its set-up dialogs (scenario movement_lock_mode, P1's Movement phase, no prompt over the HUD) ──
 +  await page.goto(`${srv.url}?scenario=movement_lock_mode`);
 +  await ready(page);
 +  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
 +  await takeHandoff(page);
-+  const tab = page.locator('.uk-tab[data-uk-hud-tab="calc"]');
-+  check((await tab.count()) === 1 && (await tab.isVisible()), `${name}: the HUD shows the Mathhammer tab`);
-+  if (phone) {
-+    await tab.click({ timeout: 8000 });
-+  }
-+  else {
-+    await page.locator('#board-host svg').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
-+    await page.keyboard.press('h');
-+  }
-+  await page.waitForFunction(() => document.querySelector('.uk-hud')?.getAttribute('data-uk-tab-active') === 'calc', null, { timeout: 5000 }).catch(() => undefined);
-+  const pane = page.locator('[data-uk-tabpane="calc"]');
-+  const units = await pane.locator('[data-uk-mh-attacker] option').count();
-+  check((await pane.isVisible()) && units > 2, `${name}: ${phone ? 'the tab' : 'H'} opens the Mathhammer pane (attacker / defender of ${units} units)`);
-+  // Run Simulation (the calc engine loads on its own chunk: retry until it answers)
-+  let summary = '';
-+  for (let i = 0; i < 20 && summary === ''; i++) {
-+    await pane.locator('[data-uk-mh-trials]').fill('500').catch(() => undefined);
-+    await pane.locator('[data-uk-mh-run]').click();
-+    await page.waitForTimeout(300);
-+    summary = String(await pane.locator('[data-uk-mh-results]').textContent().catch(() => '')).trim();
-+    if (/Run a simulation/.test(summary)) summary = '';
-+  }
-+  check(summary !== '' && (await pane.locator('[data-uk-mh-bar]').count()) > 0, `${name}: Run Simulation shows the calc's results and the Damage Distribution ("${summary.slice(0, 60)}")`);
-+  await page.screenshot({ path: join(out, `hud-extras-${name}-3-mathhammer.png`), fullPage: !phone });
 +
 +  // ── 4 ⚙ in the game ──────────────────────────────────────────────────
 +  await page.click('#btn-game-settings');
@@ -905,6 +887,25 @@ index 00000000..1dd0de15
 +  check(menuBtn === 1 && saveLoad === 0 && st4.coverLabels === true, `${name}: ⚙ opens the SettingsMenu over the game (Return to Main Menu, no Save / Load); Terrain Cover Labels is stored (coverLabels ${String(st4.coverLabels)})`);
 +  await overlay.locator('[data-uk-set-close]').click();
 +  check((await page.locator('#settings-screen').count()) === 0 && (await page.locator('#game #board-host svg').count()) === 1, `${name}: Close returns to the game`);
++
++  // ── 4b hotkey help (HotkeyHelpOverlay): Shift+/ on desktop, the ? button on a phone; Esc / again closes ──
++  const help = page.locator('.uk-hotkey-help');
++  if (phone) await page.click('#btn-hotkey-help');
++  else await page.keyboard.press('Shift+Slash');
++  await help.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
++  const rows = await help.locator('.uk-hk-row').count();
++  const shownHelp = await help.isVisible();
++  await page.screenshot({ path: join(out, `hud-extras-${name}-4b-hotkey-help.png`) });
++  if (phone) await page.click('#btn-hotkey-help');
++  else await page.keyboard.press('Escape');
++  await page.waitForTimeout(200);
++  check(shownHelp && rows > 10 && !(await help.isVisible()), `${name}: ${phone ? 'the ? button' : 'Shift+/'} shows the hotkey card (${rows} rows) and ${phone ? 'a second tap' : 'Esc'} closes it`);
++  if (!phone) {
++    await page.keyboard.press('?');
++    const q = await help.isVisible();
++    await page.keyboard.press('?');
++    check(q && !(await help.isVisible()), `${name}: "?" toggles the hotkey card too`);
++  }
 +
 +  // ── 5 phone layout ───────────────────────────────────────────────────
 +  if (phone) {

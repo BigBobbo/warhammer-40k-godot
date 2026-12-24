@@ -33,6 +33,8 @@
     "New game: a \"Secondary Missions\" choice per player (Tactical or Fixed); Fixed opens the mission picker and the button then shows your two missions",
     "Unit card: a transport shows what it carries (\"Carrying: Kommandos (10 models)\"), as in the desktop game",
     "Settings: the full settings menu (Audio, Visual, Gameplay, Controls with key rebinding) on the Settings screen and in a game from the ⚙ button; changes are saved straight away",
-    "Phone: the board no longer covers the tab bar and the first line of the panel below it"
+    "Phone: the board no longer covers the tab bar and the first line of the panel below it",
+    "Battle Formations (and other long forms): the Confirm button stays in view at the bottom of the prompt on smaller screens and phones; the form scrolls above it",
+    "In a game: a keyboard shortcuts card (Shift+/ or ?, and a ? button for phones)"
   ]
 }
