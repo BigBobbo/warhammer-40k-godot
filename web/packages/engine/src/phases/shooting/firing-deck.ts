@@ -86,6 +86,7 @@ export function computeFiringDeckPlan(sp: ShootingPhase, transportId: string, el
     const embarked = sp.getUnit(embarkedId);
     if (Object.keys(embarked).length === 0) continue;
     const kws = arrOf(dictOf(embarked.meta ?? {}).keywords ?? []);
+    // GODOT DEFECT Y4-7 (copied; fix plan .llm/defect-fix-plan.md): the auto plan charges MEGA ARMOUR / JUMP PACK 2 firing-deck slots; 24.14 counts models.
     let slotCost = 1;
     for (const mk of multiKeywords) {
       if (kws.includes(mk)) {
@@ -124,6 +125,7 @@ export function computeFiringDeckPlan(sp: ShootingPhase, transportId: string, el
  * already averaged it to an int (RulesEngine.gd:8852, ceil((min+max)/2)), so
  * "D6" ranks as 4 and "D3" as 2. Behaviour is reproduced, not the comment.
  */
+// GODOT DEFECT Y4-6 (copied; fix plan .llm/defect-fix-plan.md): _fd_numeric_rank ranks the averaged damage int, not the dice string.
 export function pickFiringDeckWeapon(sp: ShootingPhase, weaponIds: readonly unknown[], board: Dict = sp.state): string {
   const tables = sp.env.tables;
   const eligible: string[] = [];

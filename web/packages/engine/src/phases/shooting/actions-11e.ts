@@ -111,6 +111,8 @@ export const DEFAULT_MISSION_ACTIONS: MissionActionsPort = Object.freeze({
   is_terraform_mission: (_c: EngineContext, state: State): boolean => (currentMission(state).id ?? '') === 'terraform' || (currentMission(state).scoring_type ?? '') === 'terraform',
   has_on_mission_action_started_11e: (): boolean => true,
   on_mission_action_started_11e: (ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number): void => missionActionStartedHook(ctx, sp, actionId, unitId, player),
+  // GODOT DEFECT R1-5 (copied; fix plan .llm/defect-fix-plan.md): Scorched Earth BURN_OBJECTIVE never offered (MissionManager lost the burn functions).
+  // GODOT DEFECT Y4-10 (copied; fix plan .llm/defect-fix-plan.md): 10e mission actions call MissionManager functions that do not exist (Godot crashes; TS throws).
   get_burnable_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_burnable_objectives_for_unit'),
   register_burn_action: (): boolean => unported(MM_10E_DEFECT, 'MissionManager.register_burn_action'),
   get_ritual_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_ritual_objectives_for_unit'),

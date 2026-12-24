@@ -1,0 +1,12 @@
+{
+  "summary": "Rules fixes: games can now play six copied rules mistakes fixed",
+  "changes": [
+    "New games can opt into rules fixes for mistakes the web game copied from the original game; saved games, replays and online rooms keep the rules they were started with",
+    "CRUSHING IMPACT rolls its Toughness dice once: a roll that does nothing no longer rolls again",
+    "EXPLOSIVES is paid with its own cost",
+    "A unit's own datasheet weapon is used even when an old built-in weapon has the same name",
+    "Weapon abilities are matched by their full name (a rule called \"Blasting charge\" no longer counts as [BLAST])",
+    "XENOS HUNTER now adds +1 to hit when the whole unit's shooting is resolved at once, as it already did when the attacks are rolled step by step",
+    "The web game no longer stops with an error when a CRUSHING IMPACT does no damage; it plays on as the original game does"
+  ]
+}
