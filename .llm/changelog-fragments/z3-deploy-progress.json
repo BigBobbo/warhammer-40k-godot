@@ -1,0 +1,6 @@
+{
+  "summary": "Deployment: a progress strip shows how many units each player has deployed",
+  "changes": [
+    "During deployment the board panel shows \"Player 1 (Attacker): 3/11 units deployed (1 in reserves)\" and a bar for each player, as in the desktop game"
+  ]
+}

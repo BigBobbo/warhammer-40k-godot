@@ -3977,6 +3977,8 @@ export class BoardUI {
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
 
+    // Main's deployment progress indicator (Deployment only): both players' "x/y units deployed" and a bar
+    if (av.phase === 1) out.push(DD.deploymentProgressHtml(st)); // Phase.DEPLOYMENT
     // units off the board that can act (FORMATIONS, DEPLOYMENT, reserves): the board cannot be clicked for them
     const offActors = new Set(av.actions.map(actionUnit).filter((u) => u !== ''));
     const off = boardView(st).offBoard.filter((o) => offActors.has(o.id));

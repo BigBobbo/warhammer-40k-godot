@@ -325,8 +325,17 @@ try {
     const hist1 = await page.evaluate(() => (window as any).__game.play.mounted.ui.session.history.length);
     check(d.placed === n && d.circles.every((c: string | null) => c === 'true') && hist1 === hist0 && (await page.locator('#board-host #deploy-confirm').count()) === 1, `${dev}: all ${n} down (the circles all green), still nothing dispatched; Confirm Deploy offered`);
     await page.screenshot({ path: join(OUT, `game-app-11-deploy-confirm-${dev}.png`) });
+    // Main's deployment progress indicator (gap-sweep row 91): "Player N (role): x/y units deployed" per player
+    const prog = () => page.evaluate(() => [...document.querySelectorAll('#board-host #deploy-progress .deploy-progress-row')].map((r) => ({ p: Number(r.getAttribute('data-player')), deployed: Number(r.getAttribute('data-deployed')), total: Number(r.getAttribute('data-total')), text: r.querySelector('.deploy-progress-label')?.textContent ?? '' })));
+    const pr0 = await prog();
     await controls();
     await page.locator('#board-host #deploy-confirm').click();
+    await page.waitForTimeout(300);
+    const pr1 = await prog();
+    const owner = await page.evaluate((u: string) => Number((window as any).__game.play.mounted.ui.session.state.units[u].owner), U);
+    const me0 = pr0.find((r) => r.p === owner);
+    const me1 = pr1.find((r) => r.p === owner);
+    check(pr0.length === 2 && /^Player 1 \((Defender|Attacker)\): \d+\/\d+ units deployed/.test(pr0[0].text) && /^Player 2 \((Defender|Attacker)\): /.test(pr0[1].text) && !!me0 && !!me1 && me1.deployed === me0.deployed + 1 && me1.total === me0.total, `${dev}: the deployment progress strip ("${pr0.map((r) => r.text).join(' | ')}") counts the confirmed unit ("${me1?.text}")`);
     const res = await page.evaluate(([u, h]: [string, number]) => { const s = (window as any).__game.play.mounted.ui.session; const acts = s.history.slice(h).map((x: any) => x.action); return { types: acts.map((a: any) => a.type), a: acts[0] ?? {}, status: s.state.units[u].status, pos: s.state.units[u].models.map((m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]) }; }, [U, hist1] as [string, number]);
     const want = spots.map((p: any) => [Math.round(p.x), Math.round(p.y)]);
     check(res.types[0] === 'DEPLOY_UNIT' && res.a.unit_id === U && res.a.model_positions?.length === n && res.status === 2 && JSON.stringify(res.pos) === JSON.stringify(want), `${dev}: Confirm Deploy sends ONE DEPLOY_UNIT; every model stands where it was clicked (${res.types.join(',')})`);

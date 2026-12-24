@@ -463,3 +463,41 @@ test('exclusion clamp on a real arrival: a spot inside an enemy bubble is held a
   }
   assert.ok(done, 'an aim inside a bubble that the clamp holds');
 });
+
+test('deployment progress (Main._update_deployment_progress): live Godot on audit_367_warlord reads "Player 1 (Defender): 0/9" / "Player 2 (Attacker): 0/17"; reserves count as deployed; roles from meta', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { loadSave } = await import('@w40k/engine/state');
+  const { nodeGzipCodec } = await import('@w40k/engine/state/node');
+  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/audit_367_warlord.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, r.error);
+  const st = r.state as Dict;
+  // the roll-off Godot played in the live check (P1 wins, deploys first): P1 Defender, P2 Attacker
+  st.meta.defender = 1;
+  st.meta.attacker = 2;
+  assert.equal(DD.deploymentProgressLabel(st, 1), 'Player 1 (Defender): 0/9 units deployed');
+  assert.equal(DD.deploymentProgressLabel(st, 2), 'Player 2 (Attacker): 0/17 units deployed');
+  // one P1 unit deployed, one in reserves, one attached (not counted), one embarked (not counted)
+  const p1 = Object.entries(st.units as Dict).filter(([, u]) => Number((u as Dict).owner) === 1 && (u as Dict).attached_to == null && (u as Dict).embarked_in == null).map(([id]) => id);
+  st.units[p1[0]].status = 2;
+  st.units[p1[1]].status = 7;
+  st.units[p1[2]].attached_to = p1[3];
+  st.units[p1[4]].embarked_in = p1[5];
+  assert.deepEqual(DD.deploymentProgress(st, 1), { deployed: 2, total: 7, inReserves: 1 });
+  assert.equal(DD.deploymentProgressLabel(st, 1), 'Player 1 (Defender): 2/7 units deployed (1 in reserves)');
+  // the roles follow meta (the header's role), not Godot's hard-coded "Player 1 (Defender)"
+  st.meta.defender = 2;
+  st.meta.attacker = 1;
+  assert.match(DD.deploymentProgressLabel(st, 1), /^Player 1 \(Attacker\): /);
+  // no roll-off roles: Godot's header rule (asym_2000_predeploy: first_turn_player 1 -> "P1 ... (Attacker)" in live Godot)
+  delete st.meta.defender;
+  delete st.meta.attacker;
+  st.meta.first_turn_player = 1;
+  assert.match(DD.deploymentProgressLabel(st, 1), /^Player 1 \(Attacker\): /);
+  assert.match(DD.deploymentProgressLabel(st, 2), /^Player 2 \(Defender\): /);
+  st.meta.first_turn_player = 0;
+  assert.match(DD.deploymentProgressLabel(st, 1), /^Player 1 \(Defender\): /);
+  const html = DD.deploymentProgressHtml(st);
+  assert.match(html, /id="deploy-progress"/);
+  assert.match(html, /data-player="1" data-deployed="2" data-total="7" data-reserves="1"/);
+  assert.match(html, /aria-valuenow="2"/);
+});
