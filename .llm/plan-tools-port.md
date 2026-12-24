@@ -1,0 +1,108 @@
+# Plan tools port: Plan Editor, AI Plans browser, Battle Simulator (design note, AI1, 2026-12-24)
+
+Audit row 11 (`.llm/phase5-7-exit-audit.md`): "Plan editor, browser and simulator: not met". The
+user's direction is a straight transfer of the Godot feature. Orks first (Da Free-Grab Grip, PR #902).
+Sources: `40k/docs/PLAN_FORMAT.md` (813 lines, format + every screen), `40k/docs/AI_PLANS_GUIDE.md`
+(player view), `.llm/plan-authoring-playbook.md` (entry points, engine facts).
+
+## 1. What Godot has (the screens to transfer)
+
+| # | Godot screen / piece | Source | What it does |
+|---|---|---|---|
+| G1 | Main menu: **Plan Editor** button + its own **army** and **zone** pickers | `MainMenu.gd` (`_setup_plan_editor_controls`, `_on_plan_editor_button_pressed`) | starts a solo session: `meta.game_config.plan_editor = true`, P1 = the chosen army, no opponent |
+| G2 | The editor session (Main + banner) | `Main.gd:10907-11xxx` (`PlanEditorBanner`: title, subtitle, **Save as Plan**, **Exit**), `PhaseManager.is_plan_editor_session` | normal FORMATIONS declarations (attach, embark, reserves), roll-off auto-resolved, normal DEPLOYMENT; the session is **held open** at the end of deployment; a placed unit cannot be picked up again |
+| G3 | **INTENTS** panel + board badges | `IntentPainter.gd` (449), `IntentOverlay.gd` | pick a unit, pick one of five verbs (HOLD_OBJECTIVE: click the objective to bind; PUSH_CENTER; SCREEN; HUNT_CHARACTERS; RESERVE_UNTIL round N); writes `meta.plan_earmarks`; non-fading badges on the tokens |
+| G4 | **Save as Plan** dialog | `Main.gd` `_on_plan_editor_save_pressed` → `PlanRecorder.record_and_save` (467) | name / author / description; validates with `PlanValidator` and stays open with the error instead of saving a broken plan; writes `user://ai_plans/<name>.json` |
+| G5 | Setup: per-AI-seat **AI Plan** picker | `MainMenu.gd:629-` (PM-7a) | lists plans for that seat's army + zone (near misses listed with the reason), "None (no plan)" |
+| G6 | **AI Plans** screen (browser) | `dialogs/PlanBrowserDialog.gd` (304) | table: name, army, zone, layout, status (valid / invalid / notes: coherency, impossible attachment), source (shipped / user); detail pane; rename / delete (confirm) user plans; shipped are read-only |
+| G7 | **Battle Simulator** (config overlay + results) | `autoloads/PlanSimulator.gd` (605), `PlanSimulatorUI.gd` (578) | two armies, plan per side (or none), zone, layout, mission, games N, seed base; runs N seeded AI-vs-AI games one after another (on screen), per-game rows (winner, VP, rounds, plan adherence), summary (wins, mean margin P1−P2, sd, stalls / timeouts), time estimate after game 1, Cancel keeps partial results, summary JSON to `user://plan_sim_results/` |
+
+## 2. Data format (unchanged: `wh40k_ai_plan` v1)
+
+The format stays byte-compatible, so a plan written in either app works in both and the shipped files
+are reused as-is:
+- `keys`: army file, faction, deployment zone id, optional `terrain_layout_id`, mission;
+- `deployment`: `order`, `placements` (per unit, model positions in **inches**, player-1 frame;
+  seat 2 mirrors `[44 − x, 60 − y]`), `reserves` (type + arrival round), `embarkations`,
+  `attachments`;
+- `earmarks`: the five verbs, with `target` for HOLD_OBJECTIVE and `round` for RESERVE_UNTIL;
+- `profile_fragment`; `name`, `author`, `description`.
+
+Storage in the web game:
+- **Shipped:** `40k/data/ai_plans/*.json` (3 Ork plans), already bundled in
+  `web/packages/ai/src/data/generated/ai-data.json` → `plans`.
+- **User:** one KV store (the app's existing `KvRoomStore` style, IndexedDB / localStorage),
+  key = file name. Plus **Import / Export JSON**, which replaces "copy the file into user://"; shipping a
+  plan stays "commit the JSON into `40k/data/ai_plans/`".
+
+## 3. What the TS AI already reads (consumer side: done)
+
+`web/packages/ai/src/plans/`:
+- `match.ts`: PlanManager listing, identity, ranking, auto-match; `userPlans` before `plans`, as Godot;
+- `consume.ts`: `setPlayerPlan` / suppress / resolve, deployment order and placements (seat-2 mirror),
+  formations, reserves retrofit, earmarks, profile fragment;
+- `validate.ts`: PlanValidator.
+
+Memory: `config.playerPlans`, `planAutoMatchAttempted`, `planLoggedOnce`, `planReleasedEarmarks`.
+
+These are already exercised by the AI parity suites. **Missing**: the producer and tooling side, i.e.
+the PlanRecorder, the intent painter, the browser, the per-seat picker and the simulator.
+
+## 4. Web layout
+
+Everything lives in the game app (`web/apps/game`, same build, same `@w40k/board` + `@w40k/ui-kit`
+HUD; no second board).
+
+| Web piece | Where | Built from |
+|---|---|---|
+| W1 `recordPlan(state, info, terrain)` = PlanRecorder.build_plan (+ default name, order from phase_log, anchors) | `packages/ai/src/plans/record.ts` (pure) | port of `PlanRecorder.gd`, golden-tested (§5) |
+| W2 Plan store (shipped + user, import / export) and `listPlans` over it | `apps/game/src/core/plans.ts` | `match.listPlans` with `userPlans` from the store |
+| W3 Main-menu entries: **Plan Editor** (army + zone pickers), **AI Plans**, **Battle Simulator** | `apps/game/src/ui/app.ts` (new screens) | G1, G6, G7 |
+| W4 Editor session = a new-game mode `plan_editor`: one human seat, `game_config.plan_editor = true` (the engine already holds DEPLOYMENT open: `core/phase-machine.ts:143` `phase_completion_held`, `queries.ts:46`), roll-off auto-resolved, no opponent | `apps/game/src/ui/play.ts` + `core/online.ts` local room | G2; the formations / deployment flows are the board's existing ones |
+| W5 Editor banner (Save as Plan, Exit) + Save dialog (name / author / description, `validate.ts` errors inline) | ui-kit form in the game HUD | G2, G4 |
+| W6 **INTENTS** panel (unit list, 5 verbs, HOLD binds by tapping an objective) + badges | game HUD panel + a `@w40k/board` layer (badge text per unit) | G3; writes `meta.plan_earmarks` through a local editor-only state write, as Godot's painter does (the painter is not an engine action in Godot either) |
+| W7 Per-AI-seat **AI Plan** picker in New game (vs AI; and both seats in the simulator) | `app.ts` setup form | G5; the AI seat worker calls `setPlayerPlan` (or suppresses plans for "None") |
+| W8 **AI Plans** browser: table, detail, status notes (validate.ts + coverage), rename / delete (confirm) user plans, import / export | `apps/game/src/ui/plans-browser.ts` | G6 |
+| W9 **Battle Simulator**: configure (armies, plans, zone, layout, mission, games, seed base), run N AI-vs-AI games, per-game rows + summary (wins, mean margin P1−P2, sd, adherence, stalls / timeouts), Cancel keeps partial results, download summary JSON | `apps/game/src/ui/simulator.ts` over `@w40k/sim` (Web Worker pool; the AI-vs-AI full-game runner is the one the what-if and bench already use) | G7. One deliberate difference: games run headless in workers (seconds, not minutes) instead of on screen; a "Watch game k" button replays its seed in the normal board (AI vs AI) once replays / watch mode land |
+
+PlanSimulator's "reset list between games" does not port: each web game is a fresh engine state and
+a fresh AI memory, so nothing leaks between games. The simulator's determinism check replaces it
+(same seeds → identical summary at W=1 and W=4).
+
+## 5. Tests and the gate
+
+- **Unit:**
+  - **`record.ts` against Godot.** A new exporter `40k/tools/parity/export_plan_recorder_goldens.gd`
+    runs `PlanRecorder.build_plan` on the deployed fixture states, including the Grip's
+    `hammer_anvil` deployment, and the TS port must produce the same JSON.
+  - **Round trip.** A recorded plan, given back to the AI's `consume.ts`, reproduces the placements
+    within the format's 0.5" tolerance.
+  - **Store / browser models.** List, filter by army / zone with reasons, rename / delete, read-only
+    shipped plans, import validation.
+  - **Simulator summary maths.** Wins, mean, sd, adherence; determinism at W=1 vs W=4.
+- **Game e2e** (desktop + iPhone 13, screenshots in `web/test-results/game-plans/`): menu → Plan
+  Editor (Orks, hammer_anvil) → formations → deploy all → INTENTS (HOLD on `obj_home_1` by tapping the
+  objective, PUSH_CENTER) → Save → AI Plans lists it with status → New game vs AI with that plan on
+  the AI seat → the AI deploys from it (placements on the board) → Battle Simulator 2 games
+  Grip-vs-none → results table.
+- `window.__game` (game-test API) hooks for the e2e; no engine changes expected.
+
+## 6. Order of work (each step its own commit + gate)
+
+1. W1 recorder + golden exporter; W2 store.
+2. W8 browser + W7 per-seat picker (a shipped Ork plan driving an AI seat is the first visible win).
+3. W4–W6 editor (sandbox, banner, save, INTENTS).
+4. W9 simulator.
+
+## 7. Touch points and questions for the coordinator
+
+- **The game app shell is Y1's** (app.ts, play.ts, settings). I would add screens and a mode there.
+  Board badges are a `@w40k/board` layer (Z2). The save dialog and INTENTS panel are ui-kit-style
+  components (Y5). Proposal: I write them in `apps/game` (plans-specific) and ask Y1 / Z2 / Y5 to
+  review; no changes to their existing components.
+- **User plans storage:** local only (plus import / export JSON) for now. Cloud would ride on the
+  save/load cloud work, which is not there yet.
+- **Simulator on screen vs headless:** headless in workers, with per-game "watch" deferred to the
+  replay / AI-vs-AI watch rows. Is that acceptable, or must games play on screen as in Godot?
+- **Orks-first scope:** the Grip plan (`orks_free_grab_grip_hammer_anvil.json`) drives the e2e;
+  Custodes / SM / SW plans need no extra code, only data.
