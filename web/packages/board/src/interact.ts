@@ -44,7 +44,7 @@ import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
 import type { LosLine } from './hotkeys.ts';
-import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
+import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, cardBoardSignature, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
@@ -245,6 +245,9 @@ export class BoardUI {
   suggestion: Suggestion | null = null;
   suggestionStatus = '';
   #suggestionHash = -1;
+  /** Main._ai_card_pick_signature: the board signature the card was drawn for. */
+  #suggestionSig = '';
+  #suggestionRefreshing = false;
   #aiData: AiData | null = null;
   /** The AI driver suggestions run on (over the session's context and live state; rebuilt when either is replaced). */
   #aiDriver: AiDriver | null = null;
@@ -2150,8 +2153,8 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
-    // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
-    if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
+    // an action landed since the card was drawn: Main._on_action_for_ai_suggestion_card re-asks once the board settles
+    if (this.suggestion && this.#suggestionHash !== this.session.hash) this.#refreshSuggestionAfterAction();
     this.#runAutoActions();
     this.#pumpShootAll();
     this.#av = null;
@@ -2305,8 +2308,40 @@ export class BoardUI {
     const acting = String(mo.acting_unit_id ?? '');
     if (mo.focused !== true || !this.#cycle.includes(acting) || ids.length !== this.#cycle.length) this.#cycle = ids;
     this.#suggestionHash = this.session.hash;
+    if (this.session.ctx) this.#suggestionSig = cardBoardSignature(this.session.ctx, this.state).sig;
     this.render();
     return this.suggestion;
+  }
+
+  /**
+   * Main._refresh_ai_suggestion_after_action: an action landed while the card is open. Never while a unit is mid-action
+   * or the pick set is unchanged (the card stays as drawn); never for another seat's decision (Godot: the AI's own pick,
+   * about to act; here also a networked opponent). Otherwise re-ask: the focused unit if it can still act, else the
+   * AI's next pick, with "updated after <unit> acted" (meta.refreshed_after).
+   */
+  #refreshSuggestionAfterAction(): void {
+    this.#suggestionHash = this.session.hash;
+    const ctx = this.session.ctx;
+    if (!ctx || !this.suggestion || this.#suggestionRefreshing) return;
+    const bs = cardBoardSignature(ctx, this.state);
+    const seat = Number(this.session.seat ?? 0);
+    if (bs.busy || bs.sig === this.#suggestionSig || (seat > 0 && bs.decider !== seat)) return;
+    let focus = String(this.suggestion.meta.focus_unit_id ?? '');
+    if (!bs.ids.includes(focus)) focus = ''; // the viewed unit has acted (or left the phase): the AI's next pick
+    const last = this.session.history.at(-1) as Dict | undefined;
+    const act = ((last?.recorded ?? last?.action ?? {}) as Dict);
+    const uid = String(act.actor_unit_id ?? act.unit_id ?? '');
+    const uname = uid === '' ? '' : String((this.state.units as Dict | undefined)?.[uid]?.meta?.name ?? uid);
+    this.#suggestionRefreshing = true;
+    void this.suggest(focus).then((sg) => {
+      this.#suggestionRefreshing = false;
+      if (sg && uname !== '') {
+        sg.meta.refreshed_after = uname;
+        this.render();
+      }
+    }, () => {
+      this.#suggestionRefreshing = false;
+    });
   }
 
   /** The card's ◀ (-1) / ▶ (+1): the plan for the previous / next unit in the AI's order. */

@@ -24,7 +24,8 @@
     "test:e2e:s-panel": "node scripts/s-panel.ts",
     "test:e2e:suggest": "node scripts/suggest.ts",
     "test:e2e:watch": "node scripts/watch.ts",
-    "test:e2e:setup-order": "node scripts/setup-order.ts"
+    "test:e2e:setup-order": "node scripts/setup-order.ts",
+    "test:e2e:suggest-scenarios": "node scripts/suggest-scenarios.ts"
   },
   "dependencies": {
     "@w40k/engine": "*"

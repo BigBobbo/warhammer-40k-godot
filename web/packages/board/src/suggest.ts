@@ -11,6 +11,9 @@ import type { EngineContext } from '@w40k/engine/core';
 import { aiDataFrom, configLayers, createAiMemory, loadConfigOverrides } from '@w40k/ai';
 import type { AiData } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
+import { fightSelectingPlayer } from '@w40k/ai/driver/gates';
+import { hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { availableActionsFor } from './actions.ts';
 import { acceptDriverFor, acceptSuggestion as aiAccept, canAcceptSuggestion as aiCanAccept, requestDriverSuggestion } from '@w40k/ai/suggest';
 import type { Dict } from './flows.ts';
 import { baseShape, esc } from './svg.ts';
@@ -49,6 +52,43 @@ export function suggestionDriver(ctx: EngineContext, state: Dict, data: AiData, 
       const r = dispatch(a as Dict) as unknown as Dict;
       return (Array.isArray(r.events) ? r : { ...r, events: [] }) as never;
     } });
+}
+
+/** Main.AI_CARD_PICK_TYPES: the offers that pick a unit (the card's suggestion is one of them). */
+export const AI_CARD_PICK_TYPES: ReadonlySet<string> = new Set(['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK', 'REMAIN_STATIONARY',
+  'PLACE_REINFORCEMENT', 'SELECT_SHOOTER', 'DECLARE_CHARGE', 'SKIP_CHARGE', 'SELECT_FIGHTER', 'DEPLOY_UNIT', 'BEGIN_SCOUT_MOVE']);
+/** Main.AI_CARD_BUSY_TYPES: a unit is mid-action (the card must not flip to "confirm move" / "apply saves" under the player). */
+export const AI_CARD_BUSY_TYPES: ReadonlySet<string> = new Set(['CONFIRM_UNIT_MOVE', 'CONFIRM_SCOUT_MOVE', 'APPLY_SAVES', 'CONTINUE_SEQUENCE',
+  'CONFIRM_TARGETS', 'RESOLVE_SHOOTING', 'CHARGE_ROLL', 'APPLY_CHARGE_MOVE', 'COMPLETE_UNIT_CHARGE', 'USE_COMMAND_REROLL', 'ROLL_DICE',
+  'CONFIRM_AND_RESOLVE_ATTACKS', 'ASSIGN_ATTACKS', 'APPLY_MELEE_SAVES', 'PILE_IN', 'SELECT_MELEE_WEAPON']);
+
+/**
+ * Main._ai_card_board_signature: which units the AI could pick from right now (per phase and deciding player), and
+ * whether a unit is mid-action. The card refreshes itself when the signature changes (Main._refresh_ai_suggestion_after_action).
+ */
+export function cardBoardSignature(ctx: EngineContext, state: Dict): { sig: string; busy: boolean; ids: string[]; decider: number } {
+  let offers: Dict[] = [];
+  try {
+    offers = availableActionsFor(ctx, state as never).actions as unknown as Dict[];
+  } catch {
+    return { sig: '', busy: true, ids: [], decider: 0 };
+  }
+  const ids: string[] = [];
+  let busy = false;
+  for (const a of offers) {
+    const t = String(a.type ?? '');
+    if (AI_CARD_BUSY_TYPES.has(t)) busy = true;
+    else if (AI_CARD_PICK_TYPES.has(t)) {
+      const uid = String(a.actor_unit_id ?? a.unit_id ?? '');
+      if (uid !== '' && !ids.includes(uid)) ids.push(uid);
+    }
+  }
+  if (hasPendingStratagemWindow(state as never)) busy = true;
+  ids.sort();
+  const active = Math.trunc(Number((state.meta as Dict | undefined)?.active_player ?? 0));
+  const sel = fightSelectingPlayer(ctx, state as never);
+  const decider = sel > 0 ? sel : active;
+  return { sig: `${Number((state.meta as Dict | undefined)?.phase ?? -1)}|${active}|${ids.join(',')}`, busy, ids, decider };
 }
 
 /** AIPlayer.request_suggestion(focus_unit_id) over the driver. */
