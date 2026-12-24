@@ -52782,7 +52782,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 20,
+  "keptSteps": 21,
   "asserts": 8,
   "dropped": [
    {
@@ -52799,11 +52799,6 @@
     "index": 17,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 23,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -52917,6 +52912,11 @@
     "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_NOBZ_A\")",
     "equals": true,
     "_i": 22
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 23,
+    "node": "/root/DisembarkDialog"
    },
    {
     "act": "event_log_count",
@@ -60589,7 +60589,7 @@
    {
     "act": "charge_panel",
     "_i": 6,
-    "op": "read_units",
+    "op": "read_unit_meta",
     "index": 0,
     "equals": "U_BATTLEWAGON_A"
    },
@@ -84672,7 +84672,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 39,
+  "keptSteps": 41,
   "asserts": 16,
   "dropped": [
    {
@@ -84689,16 +84689,6 @@
     "index": 17,
     "act": "expect_node_property",
     "why": "expect_node_property"
-   },
-   {
-    "index": 25,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
-   },
-   {
-    "index": 39,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -84739,7 +84729,7 @@
     "_i": 6
    },
    {
-    "act": "disembark_dialog_root",
+    "act": "disembark_dialog_window",
     "_i": 7,
     "node": "/root/DisembarkDialog",
     "optional": true
@@ -84829,6 +84819,11 @@
     "_i": 24
    },
    {
+    "act": "disembark_dialog_visible",
+    "_i": 25,
+    "node": "/root/DisembarkDialog"
+   },
+   {
     "act": "execute_script",
     "multiline": true,
     "script": "var D = load(\"res://scripts/rules/movetypes/MoveTypes.gd\")\nreturn D.get_type(\"disembark\").select_mode(\"U_FLASH_GITZ_A\", GameState.state).mode",
@@ -84836,9 +84831,8 @@
     "_i": 26
    },
    {
-    "act": "disembark_dialog_button",
-    "_i": 28,
-    "button": "ok"
+    "act": "disembark_dialog_ok",
+    "_i": 28
    },
    {
     "act": "wait_seconds",
@@ -84905,9 +84899,13 @@
     "_i": 38
    },
    {
-    "act": "disembark_dialog_button",
-    "_i": 41,
-    "button": "cancel"
+    "act": "disembark_dialog_visible",
+    "_i": 39,
+    "node": "/root/DisembarkDialog"
+   },
+   {
+    "act": "disembark_dialog_cancel",
+    "_i": 41
    },
    {
     "act": "wait_seconds",
@@ -98438,7 +98436,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 17,
+  "keptSteps": 18,
   "asserts": 9,
   "dropped": [
    {
@@ -98453,11 +98451,6 @@
    },
    {
     "index": 12,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
-   },
-   {
-    "index": 18,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -98544,6 +98537,11 @@
     "equals": "assault",
     "multiline": true,
     "_i": 17
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 18,
+    "node": "/root/DisembarkDialog"
    },
    {
     "act": "execute_script",
@@ -99157,7 +99155,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 50,
+  "keptSteps": 51,
   "asserts": 16,
   "dropped": [
    {
@@ -99212,11 +99210,6 @@
    },
    {
     "index": 56,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
-   },
-   {
-    "index": 63,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -99512,6 +99505,11 @@
     "equals": "assault",
     "multiline": true,
     "_i": 62
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 63,
+    "node": "/root/DisembarkDialog"
    },
    {
     "act": "event_log_count",
