@@ -33,6 +33,7 @@ export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   DeclareChargeButton: '#declare-charge',
   RollChargeButton: '#actions [data-action-type="CHARGE_ROLL"]',
   SnapToContactButton: '#snap-to-contact',
+  ConfirmChargeButton: '#confirm-charge', // Z2's staged charge (79a0f60eb); absent before it
   'PileInStepPanel/UnitList': '.uk-prompt[data-uk-dialog="PileInDialog"]',
   'FightSelectionPanel/UnitList': '#actions [data-action-type="SELECT_FIGHTER"]',
   FightSelectionPanel: '#actions [data-action-type="SELECT_FIGHTER"]',
@@ -212,7 +213,9 @@ export const SNIPPETS: { [key: string]: Snippet } = {
   // T4 dice_log: the Dice tab is the active log tab
   [scriptKey('t4_dakka', 'dice_log', 'done')]: (v) => v.root().querySelector('.uk-hud[data-uk-tab-active="dice"], .uk-tab[data-uk-hud-tab="dice"][aria-selected="true"]') !== null,
   // T5 move_in: a charge move made (the web drop commits it)
-  [scriptKey('t5_ere_we_go', 'move_in', 'done:any.0')]: (_v, st) => walkPath(st, 'units.U_BOYZ_T.flags.charged_this_turn') === true,
+  // T5 move_in: ChargeController.moved_models non-empty. Z2's staged charge (79a0f60eb) keeps placed models as ghosts
+  // and enables Confirm Charge Moves once one is down; before it, a drop / Snap charges at once (charged_this_turn).
+  [scriptKey('t5_ere_we_go', 'move_in', 'done:any.0')]: (v, st) => walkPath(st, 'units.U_BOYZ_T.flags.charged_this_turn') === true || first(v.root(), '#confirm-charge:not([disabled])') !== null,
   // T6 pile_in: the pile-in step reached / done
   [scriptKey('t6_krumpin', 'pile_in', 'done:any.2')]: (_v, st) => Number(phaseState(st, 'fight').pile_in_step_11e ?? 0) === 2,
   [scriptKey('t6_krumpin', 'pile_in_move', 'anchor_when:0')]: (v) => first(v.root(), '.uk-prompt[data-uk-dialog="PileInDialog"] [data-uk-submit="board"]:not([disabled])') !== null,

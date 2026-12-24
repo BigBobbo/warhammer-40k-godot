@@ -265,6 +265,8 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await click(c, '[data-ui="snap-contact"], #snap-to-contact', 1800);
       await shot(c, 'charged');
     }
+    // Z2's staged charge (gap 10): Snap leaves ghosts, Confirm Charge Moves makes the move
+    if ((await step(c)) === 'confirm' && (await visible(c, '#confirm-charge:not([disabled])'))) await click(c, '#confirm-charge', 1800);
     if (await on(c, 'end_phase', 'Snap to Contact')) await endPhase(c, /End Charge Phase/);
   },
 
