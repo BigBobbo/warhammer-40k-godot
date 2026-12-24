@@ -183,10 +183,17 @@ export interface BoardUIOptions {
    */
   aiData?: () => Promise<AiData>;
   /**
-   * The view's rotation (a web addition: Godot has no board rotation), clockwise: 0 | 90 | 180 | 270. View only - the
+   * The view's rotation (Godot's Main.rotate_board_view), clockwise: 0 | 90 | 180 | 270. View only - the
    * state, actions, saves and sync never see it. Change it with setRotation().
    */
   rotation?: number;
+  /** Board -> host: the player turned the view (the Board button / V): the new rotation, e.g. to keep it for next time. */
+  onRotate?: (deg: number) => void;
+  /**
+   * The Board turn button (Godot's TouchInputAdapter "Board": rotate_board_view(PI / 2)) in the panel's view controls
+   * on a desktop (the touch toolbar has it on a touch screen). Default true.
+   */
+  rotateButton?: boolean;
 }
 
 /** ToastManager.ERROR_DURATION (5 s). */
@@ -639,7 +646,7 @@ export class BoardUI {
     this.opts.board.dataset.zoom = this.#zoom.toFixed(2);
   }
 
-  // ------------------------------------------------------------------ view rotation (web addition; rotate.ts)
+  // ------------------------------------------------------------------ view rotation (Main.rotate_board_view; rotate.ts)
 
   /** The view's rotation, clockwise (0 / 90 / 180 / 270): view only. */
   #rot: BoardRotation = 0;
@@ -667,6 +674,20 @@ export class BoardUI {
     if (!this.#rot) return { x, y };
     const turned = this.#rot % 180 !== 0;
     return boardToView(this.#rot, turned ? this.#boardH : this.#boardW, turned ? this.#boardW : this.#boardH, x, y);
+  }
+
+  /**
+   * The player's turn (Main.rotate_board_view(PI / 2): +90° clockwise, snapped to a quarter; the Board button, the
+   * rotate_board key V): the view turns and the host hears it (onRotate).
+   */
+  rotateBoard(): void {
+    this.setRotation(this.#rot + 90);
+    this.opts.onRotate?.(this.#rot);
+  }
+
+  /** An action's key as bound now (a host's Settings may rebind it), e.g. 'V'; '' when unbound. */
+  #keyName(id: string): string {
+    return this.#keys.binding(id)?.key ?? '';
   }
 
   /** Where the board is drawn (and overlays go): the turned group, or the SVG itself at rotation 0. */
@@ -871,6 +892,8 @@ export class BoardUI {
       ['zoom-in', '+', 'Zoom in', false, this.#zoom >= BoardUI.MAX_ZOOM],
       ['zoom-out', '−', 'Zoom out', false, this.#zoom <= 1],
       ['fit', 'Fit', 'Fit the whole board on screen', false, false],
+      // TouchInputAdapter._build_toolbar: "Board" (rotate_board_view(PI / 2)), after Fit
+      ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90° (${this.#keyName('rotate_board')})`, false, false] as (typeof tools)[number]]),
       ['tape', 'Tape', 'Measuring tape (tap again to close)', this.tape.measureModeActive, false],
       ['los', 'LoS', 'Line-of-sight overview (tap again to close)', this.losHeld, false],
       ['info', 'Info', "Open the selected unit's datasheet", this.datasheetUnit !== '', false],
@@ -894,7 +917,10 @@ export class BoardUI {
     if (id === 'zoom-in') this.zoomAt(1.25);
     else if (id === 'zoom-out') this.zoomAt(1 / 1.25);
     else if (id === 'fit') this.fitBoard();
-    else if (id === 'tape') this.tape.toggleMeasureMode();
+    else if (id === 'board-rotate') {
+      this.rotateBoard();
+      return;
+    } else if (id === 'tape') this.tape.toggleMeasureMode();
     else if (id === 'los') this.setLosOverview(!this.losHeld);
     else if (id === 'info') this.datasheetUnit = this.datasheetUnit !== '' ? '' : this.selected && this.state.units?.[this.selected] ? this.selected : '';
     else if (id === 'esc') this.opts.board.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -4469,6 +4495,7 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'board-rotate') this.rotateBoard();
     else if (ui === 'fight-draft') this.startFightDraft(String(t.dataset.unit ?? ''));
     else if (ui === 'fight-draft-confirm') this.confirmFightDraft();
     else if (ui === 'fight-draft-cancel') this.cancelFightDraft();
@@ -4729,6 +4756,13 @@ export class BoardUI {
     } else if (!e.repeat && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'fit_view_board')) {
       this.fitBoard();
       this.#cameraEvent('fit');
+      return true;
+    }
+    // Main rotate_board (V): the view +90°. (Godot also binds V to toggle_vp_timeline, which Main._input checks first,
+    // so in Godot the key opens the VP timeline; the web has no VP-timeline key, so V turns the board as its binding says)
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'rotate_board')) {
+      this.rotateBoard();
+      this.#cameraEvent('rotate');
       return true;
     }
     if (this.#toggleKeyDown(e, plain)) return true;
@@ -6209,6 +6243,8 @@ export class BoardUI {
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     const touchTools = this.#touchToolsHtml();
     if (touchTools) out.push(touchTools);
+    // a desktop: the Board turn in the panel's view controls (on a touch screen the toolbar above has it)
+    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90° (${esc(this.#keyName('rotate_board'))})">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);

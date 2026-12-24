@@ -1,4 +1,5 @@
-// The board's view rotation (a web addition: Godot has no board rotation; USER DECISION 2026-12-24, C1). View only:
+// The board's view rotation: Godot's Main.rotate_board_view (Main.gd:8085: +90° per press, snapped to a quarter turn;
+// the rotate_board key V, the touch toolbar's "Board"), on the web board (USER DECISION 2026-12-24, C1). View only:
 // the state, the actions, saves, replays and online sync never see it; each player / tab turns its own view.
 // The board markup (renderBoardSvg) goes inside one group, <g class="w40k-rot" transform="matrix(…)">, and the SVG's
 // viewBox takes the turned size, so the camera (zoom / pan on the viewBox) works in VIEW coordinates unchanged and

@@ -51,9 +51,20 @@ not, and every engine change would have re-downloaded it on each release.
 
 Everything else in the calc (and every file of the other apps: their `swLazy` is empty) is still precached whole.
 
-## Board view rotation (C1, USER DECISION 2026-12-24; a web addition: Godot has no board rotation)
+## Board view rotation (C1, USER DECISION 2026-12-24): Godot's rotate_board_view, on the web board
 
-| What | Web behaviour | Why | Tested by |
-|---|---|---|---|
-| The shared board (`@w40k/board` BoardUI): `rotation` option, `setRotation(deg)`, `viewRotation` (0 / 90 / 180 / 270, clockwise) | The view turns a quarter at a time. View only: the state, actions, saves, replays and online sync never see it; each player / tab turns its own view. Pointers map to board coordinates through the turned group's CTM, so tap / drag / pinch / wheel / pan, rulers, base to base, sight, ghosts and staged moves behave as unturned. Texts stay upright; the HUD caption stays at the view's top-left. The camera starts fitted after a turn. | A landscape screen shows the long table sideways (the calc has had its 🔄 since 1.1xx); the user asked for it on the game board too. | `packages/board/test/rotation.test.ts` (matrices, board <-> view, markup), the whole board e2e suite run turned (`node scripts/e2e.ts --rot 90`, desktop + phone), `apps/calc/e2e/e2e-calc-board-gestures.mjs` with `CALC_ROT=90` (every calc gesture turned, both board paths, `fixtures/board-gestures-90.golden.json`) |
-| The calc's ?board=ui path | The calc's 🔄 is BoardUI's view rotation (it was hidden there while P3 was open). | One board: the calc's turn and the game board's are the same feature. | the same gesture e2e (`CALC_BOARD=ui CALC_ROT=90`) |
+Godot turns the board view: Main.rotate_board_view(PI / 2) (Main.gd:8085: +90° per press, snapped to a quarter turn,
+about the board centre), from the rotate_board key (V, KeybindingManager.gd:40) and the touch toolbar's "Board" button
+(TouchInputAdapter.gd:942); labels stay upright (DeploymentZoneVisual / GhostVisual). The web board does the same
+(`@w40k/board` rotate.ts; BoardUIOptions.rotation, setRotation, viewRotation, rotateBoard, onRotate). Where it differs:
+
+| What | Godot | Web | Why | Tested by |
+|---|---|---|---|---|
+| The V key | Bound to rotate_board AND toggle_vp_timeline; Main._input checks the VP timeline first, so V opens the VP timeline and never turns the board (TouchInputAdapter.gd:981 says so) | V (rotate_board, rebindable through BoardUIOptions.bindings) turns the board | the web has no VP-timeline key; the binding's own name says rotate | `apps/game/e2e/rotate.ts` (desktop: V -> 180°) |
+| The Board button on a desktop | only the touch toolbar has it | also in the board panel's view controls ("Rotate board"); the touch toolbar has "Board" after Fit as in Godot | a desktop player has no other button for it | `apps/game/e2e/rotate.ts` (desktop + phone) |
+| Kept between games | no (view_rotation resets) | the game app keeps this device's turn (localStorage `w40k-board-rot`) | a phone held sideways wants it every game | `apps/game/e2e/rotate.ts` (a reload comes back turned) |
+| The calc | its own 🔄 since long before | on ?board=ui the calc's 🔄 is BoardUI's rotation | one board | `apps/calc/e2e/e2e-calc-board-gestures-90.mjs` (`CALC_BOARD=ui`) |
+
+View only, as in Godot: the state, actions, saves, replays and online sync never see it; each player turns their own
+view. Pointers map through the turned group's CTM; the camera works in view coordinates. Proof beyond the rows: the whole
+board e2e suite runs turned (`node scripts/e2e.ts --rot 90`, desktop + phone), `packages/board/test/rotation.test.ts`.
