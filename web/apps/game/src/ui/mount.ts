@@ -49,10 +49,29 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   const named = new Map<number, string>();
   const notes: Array<{ after: number; entry: LogEntry }> = [];
   const startMeta = { round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0) };
+  // A room's notes (Y1, @w40k/net: NetClient.sendNote / notes; Godot NetworkManager.send_log_note -> log_note_received,
+  // every seat, kept for a rejoin): each placed after the step it followed (its room seq, against the client's last
+  // seq). Duck-typed: a client without sendNote keeps the local path.
+  type NoteClient = { sendNote(text: string): boolean; notes?: ReadonlyArray<{ player: number; text: string; seq: number; n: number }>; seq?: number };
+  const noteClient = (): NoteClient | null => {
+    const c = (s as unknown as { client?: Partial<NoteClient> }).client;
+    return c !== undefined && typeof c.sendNote === 'function' ? (c as NoteClient) : null;
+  };
+  const roomNotes = (): Array<{ after: number; entry: LogEntry }> => {
+    const c = noteClient();
+    if (c === null || !Array.isArray(c.notes)) return [];
+    const last = Number(c.seq ?? -1);
+    return c.notes.flatMap((n) => {
+      const after = Math.max(0, Math.min(s.history.length, s.history.length - (last - Number(n.seq))));
+      const entry = noteEntry(after, s.state as never, Number(n.player), String(n.text));
+      return entry === null ? [] : [{ after, entry }];
+    });
+  };
   const syncLog = (): void => {
     log.length = 0;
+    const all = [...notes, ...roomNotes()];
     const pushNotes = (after: number): void => {
-      for (const n of notes) if (n.after === after) log.push(n.entry);
+      for (const n of all) if (n.after === after) log.push(n.entry);
     };
     pushNotes(0);
     let before = s.history.length > 0 && s.history[0].log === undefined ? { round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0) } : startMeta;
@@ -110,6 +129,12 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     // GameLogPanel's note box -> Main._on_log_note_submitted -> GameEventLog.add_player_note ("P<n> note: …"): the
     // note goes in after the last step, from the seat at this screen
     onNote: (text) => {
+      // a room: send it (the room broadcasts it back to every seat, this one included); else the local Game Log
+      const c = noteClient();
+      if (c !== null) {
+        c.sendNote(text);
+        return;
+      }
       const entry = noteEntry(s.history.length, s.state as never, seat, text);
       if (entry === null) return;
       notes.push({ after: s.history.length, entry });
