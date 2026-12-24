@@ -18,6 +18,7 @@
 
 import { dispatch, startPhase, type Action, type DispatchObserver, type DispatchResult, type EngineContext, type State } from '@w40k/engine/core';
 import { queries } from '@w40k/engine/core';
+import { godotDefect } from '@w40k/engine/engine';
 import { Phase, PHASE_NAMES } from '@w40k/engine/state';
 import type { LoadoutContext } from '@w40k/engine/data';
 import { createAiContext, type AiContext, type AiContextOptions } from '../context.ts';
@@ -371,6 +372,18 @@ export class AiDriver implements ScoutDriver {
   submitReactive(player: number, decision: Dict): void {
     this.defer(() => {
       if (this.gameOver()) return;
+      // GODOT DEFECT AI4-REROLL-DOUBLE: a Command Re-roll answer queued by command_reroll_opportunity can be stale by
+      // the time it runs (the movement retry's synchronous DECLINE answered first): Godot sends it anyway and the
+      // engine refuses it ("Not awaiting a Command Re-roll decision"). Fixed behind the switch: a stale answer is dropped.
+      const rt = String(get(decision, 'type', ''));
+      if ((rt === 'USE_COMMAND_REROLL' || rt === 'DECLINE_COMMAND_REROLL') && !godotDefect(this.engine, 'AI4-REROLL-DOUBLE')) {
+        const handler = this.engine.registry.get(Number(this.state.meta?.phase));
+        const v = handler?.validate(this.engine, this.state, decision as Action);
+        if (v !== undefined && !v.valid && ((v.errors ?? []) as unknown[]).some((e) => String(e).includes('Not awaiting a Command Re-roll decision'))) {
+          this.c.log(`AIPlayer: Reactive ${rt} for ${String(get(decision, 'actor_unit_id', '?'))} dropped — the re-roll was already answered (AI4-REROLL-DOUBLE fixed)`);
+          return;
+        }
+      }
       // _execute_reactive_action_deferred (AIPlayer.gd:1806-1812): the decision goes into
       // _action_log (the game record's action_log, actions_taken) before it is routed.
       appendActionLog(this.mem.driver, { phase: Number(this.state.meta?.phase), action_type: get(decision, 'type', ''), description: get(decision, '_ai_description', String(get(decision, 'type', 'unknown'))), player });
