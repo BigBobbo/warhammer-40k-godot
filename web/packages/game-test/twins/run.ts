@@ -26,6 +26,8 @@ interface Ctx {
   prompt(dialog: string): Page;
   /** Hot-seat "Pass the device": tap "I'm Player N" when the app asks (the seat that must act next). */
   handoff(player: number): Promise<void>;
+  /** The HUD tab (log, dice, unit, ...): clicked when its tab button is shown (the phone), else its pane is already on screen. */
+  tab(name: string): Promise<void>;
 }
 interface TwinDef {
   id: string;
@@ -40,6 +42,32 @@ interface TwinDef {
 const secondaries = (st: Dict, p: number): Dict => st.secondary_missions?.player_state?.[String(p)] ?? {};
 const activeIds = (st: Dict, p: number): string[] => ((secondaries(st, p).active ?? []) as Dict[]).map((m) => String(m.id));
 const pending = (st: Dict, p: number): Dict[] => ((secondaries(st, p).active ?? []) as Dict[]).filter((m) => Number(m.pending_score_vp ?? 0) > 0).map((m) => ({ mission_id: m.id, vp: Number(m.pending_score_vp), held: m.score_held === true }));
+
+/** Shoot All Remaining as the players play it (the board's T5-UX3 button, its confirmation, every hot-seat handoff and the defender's Roll saves), until no shooter is left. Returns the clicks made. */
+async function playShootAll(c: Ctx): Promise<string[]> {
+  const clicks: string[] = [];
+  const page = c.page;
+  for (let i = 0; i < 80; i++) {
+    const hand = page.getByRole('button', { name: /I'm Player \d/ });
+    if ((await hand.count()) > 0) { clicks.push(String(await hand.textContent())); await hand.click(); await page.waitForTimeout(250); continue; }
+    const go = page.locator('#shoot-all-go:visible');
+    if ((await go.count()) > 0) { clicks.push('Shoot All'); await go.click(); await page.waitForTimeout(400); continue; }
+    const sa = page.locator('#shoot-all-remaining:visible');
+    if ((await sa.count()) > 0 && (await sa.isEnabled())) { clicks.push('Shoot All Remaining'); await sa.click(); await page.waitForTimeout(250); continue; }
+    const pr = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)').first();
+    if ((await pr.count()) > 0) {
+      const b = pr.locator('button:not([disabled])', { hasText: /^Roll saves|^No stratagem|^Decline/ }).first();
+      const btn = (await b.count()) > 0 ? b : pr.locator('button:not([disabled])').first();
+      clicks.push(`${String(await pr.locator('h3').textContent())}: ${String(await btn.textContent())}`);
+      await btn.click();
+      await page.waitForTimeout(350);
+      continue;
+    }
+    if ((await page.locator('#shoot-all[data-running="true"]').count()) > 0) { await page.waitForTimeout(300); continue; }
+    break;
+  }
+  return clicks;
+}
 
 const TWINS: TwinDef[] = [
   {
@@ -189,6 +217,100 @@ const TWINS: TwinDef[] = [
       }
     },
   },
+  {
+    // dice_grouped_log_render / dice_icons_simple_cards / dice_log_structured_steps / inline_dice_log_render / resolution_log_dice_icons
+    id: 'twin_dice_log',
+    gap: "the app's Game Log is built from the session history without the dispatch results' dice (apps/game src/ui/mount.ts), so the Dice tab stays 'No rolls yet' and no log entry carries dice -> apps/game (Y1); then Godot's grouped value xN icons, numbered attack steps and dice inside the combat entry -> ui-kit log.ts (Y5)",
+    async run(c) {
+      const before = Object.values((await c.state()).units as Dict).filter((u: Dict) => Number(u.owner) === 2).reduce((n: number, u: Dict) => n + (u.models as Dict[]).filter((m) => m.alive !== false).length, 0);
+      const clicks = await playShootAll(c);
+      const st = await c.state();
+      const after = Object.values(st.units as Dict).filter((u: Dict) => Number(u.owner) === 2).reduce((n: number, u: Dict) => n + (u.models as Dict[]).filter((m) => m.alive !== false).length, 0);
+      c.check(clicks.includes('Shoot All') && after < before, `real rolls were made: ${clicks.length} clicks (${[...new Set(clicks)].join(' | ')}), P2 models ${before} -> ${after}`);
+      await c.tab('log');
+      const combat = c.page.locator('.uk-log-entry', { hasText: /hits?, \d+ wounds?/ });
+      c.check((await combat.count()) > 0, `the Game Log has the combat result lines (${await combat.count()})`);
+      await c.shot('01_game_log_after_shooting');
+      // inline_dice_log_render / dice_icons_simple_cards: the dice inside the game-log entry
+      c.check((await combat.locator('.uk-die, .uk-chip[title="dice"]').count()) > 0, 'the combat entry in the Game Log carries its dice (inline_dice_log_render)');
+      await c.tab('dice');
+      const pane = c.page.locator('[data-uk-tabpane="dice"]').first();
+      const dice = pane.locator('.uk-die');
+      // resolution_log_dice_icons: the rolls are drawn as dice, not number arrays
+      c.check((await dice.count()) > 0, `the Dice tab shows the rolls as dice (${await dice.count()} die faces; pane: "${((await pane.textContent()) ?? '').slice(0, 60)}")`);
+      // dice_log_structured_steps: hit / wound / save steps
+      const heads = ((await pane.locator('.uk-dice-head').allTextContents()) ?? []).join(' | ');
+      c.check(/hit/i.test(heads) && /wound/i.test(heads) && /save/i.test(heads), `the Dice tab shows the attack as steps (hit, wound, save): "${heads.slice(0, 120)}"`);
+      // dice_grouped_log_render: one die per distinct value + an xN count
+      c.check(/[x×]\s?\d/.test((await pane.textContent()) ?? ''), 'equal dice are grouped (one die per value with an xN count)');
+      await c.shot('02_dice_tab_after_shooting');
+    },
+  },
+  {
+    // game_log_ability_filter (steps 2-25)
+    id: 'twin_game_log_ability_filter',
+    gap: "no passive-ability Game Log entries: Godot's UnitAbilityManager.on_phase_start logs always-on abilities through GameEventLog.add_ability_entry (type 'ability'); the engine emits none, so the web 'Abilities' filter never has entries -> engine game log (C1) + ui-kit log category (Y5)",
+    async run(c) {
+      const st0 = await c.state();
+      await c.handoff(Number(st0.meta.active_player));
+      await c.tab('log');
+      const pane = c.page.locator('[data-uk-tabpane="log"]').first();
+      await pane.locator('[data-uk-logfilters]').click();
+      const chip = pane.locator('[data-uk-logfilter="ability"]');
+      await chip.waitFor({ timeout: 5000 });
+      c.check((await chip.textContent()) === 'Abilities' && (await chip.getAttribute('aria-pressed')) === 'false', "the Filter bar has an 'Abilities' chip, OFF by default (DEFAULT_HIDDEN_CATEGORIES)");
+      await c.shot('01_filter_bar_abilities_chip_off');
+      // Godot step 21: UnitAbilityManager.on_phase_start(SHOOTING) -> the always-on abilities re-applied are logged as 'ability'
+      await c.game('transitionToPhase', 8);
+      await c.handoff(Number((await c.state()).meta.active_player));
+      await c.tab('log');
+      const chip2 = c.page.locator('[data-uk-tabpane="log"] [data-uk-logfilter="ability"]');
+      if ((await chip2.count()) === 0) await c.page.locator('[data-uk-tabpane="log"] [data-uk-logfilters]').click();
+      c.check((await c.page.locator('[data-uk-tabpane="log"] .uk-log-entry[data-uk-cat="ability"]').count()) === 0, 'ability entries are hidden while the chip is off');
+      await c.page.locator('[data-uk-tabpane="log"] [data-uk-logfilter="ability"]').click();
+      c.check((await c.page.locator('[data-uk-tabpane="log"] [data-uk-logfilter="ability"]').getAttribute('aria-pressed')) === 'true', "the 'Abilities' chip turns on");
+      const n = await c.page.locator('[data-uk-tabpane="log"] .uk-log-entry[data-uk-cat="ability"]').count();
+      c.check(n >= 1, `entering the Shooting phase logged the units' always-on abilities as ability entries, shown once the chip is on (${n})`);
+      await c.shot('02_abilities_chip_on');
+    },
+  },
+  {
+    // game_log_long_entry_expandable
+    id: 'twin_game_log_long_entry',
+    gap: "the Game Log's note box is not wired in the app: Enter / Add clears the box but UiEvents.onNote has no handler (apps/game src/ui/mount.ts, board), so the note never reaches the log (GameEventLog.add_player_note) -> apps/game (Y1)",
+    async run(c) {
+      const st0 = await c.state();
+      await c.handoff(Number(st0.meta.active_player));
+      // the fixture's Command phase first shows the drawn secondaries (SecondaryMissionReviewDialog): the player keeps them
+      const review = c.prompt('SecondaryMissionReviewDialog');
+      if ((await review.count()) > 0) await review.getByRole('button', { name: /^Continue/ }).click();
+      await c.tab('log');
+      const pane = c.page.locator('[data-uk-tabpane="log"]').first();
+      const input = pane.locator('.uk-log-note-input');
+      const max = Number(await input.getAttribute('maxlength'));
+      const words = 'Prosecutors moves toward obj_center to contest it while screening the Shield-Captain from the Ork mob on the right flank, keeping 2 inches of coherency';
+      let note = '';
+      while (note.length < max) note += (note ? ' ' : '') + words;
+      note = note.slice(0, max).trim();
+      await input.fill(note);
+      await input.press('Enter');
+      const entry = pane.locator('.uk-log-entry[data-uk-cat="note"] .uk-log-text').last();
+      await entry.waitFor({ timeout: 5000 }).catch(() => undefined);
+      c.check((await input.inputValue()) === '', 'Enter sent the note (the box cleared, as GameLogPanel._on_note_text_submitted)');
+      const added = (await entry.count()) > 0;
+      c.check(added, 'the note is added to the Game Log (GameEventLog.add_player_note)');
+      if (!added) {
+        await c.shot('01_note_sent_but_not_in_log');
+        return;
+      }
+      const shown = (await entry.textContent()) ?? '';
+      c.check(shown.endsWith(note), `the ${note.length}-character note is in the log whole (${shown.length} chars)`);
+      const clipped = await entry.evaluate((el: HTMLElement) => { const cs = getComputedStyle(el); return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 || cs.textOverflow === 'ellipsis' || cs.webkitLineClamp !== 'none' && cs.webkitLineClamp !== ''; });
+      c.check(!clipped, 'the long entry is not cut off on screen (no overflow, no ellipsis / line clamp)');
+      await entry.scrollIntoViewIfNeeded();
+      await c.shot('01_long_note_shown_whole');
+    },
+  },
 ];
 
 const only = arg('only', '');
@@ -228,6 +350,11 @@ try {
         state: () => page.evaluate(() => (window as any).__game.getState()),
         game: (fn, ...args) => page.evaluate(([f, a]: [string, unknown[]]) => (window as any).__game[f](...a), [fn, args]),
         prompt: (dialog) => page.locator(`.uk-prompt[data-uk-dialog="${dialog}"]:not(.uk-theirs)`).first(),
+        tab: async (name) => {
+          const b = page.locator(`[data-uk-hud-tab="${name}"]:visible`).first();
+          if ((await b.count()) > 0) await b.click();
+          await page.locator(`[data-uk-tabpane="${name}"]`).first().scrollIntoViewIfNeeded().catch(() => undefined);
+        },
         handoff: async (player) => {
           const b = page.getByRole('button', { name: `I'm Player ${player}` });
           await b.waitFor({ timeout: 5000 }).catch(() => undefined);

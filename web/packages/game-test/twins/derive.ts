@@ -25,7 +25,8 @@ const PX = 40; // Measurement.inches_to_px
 interface Twin {
   id: string;
   godot: string;
-  setupStep: number;
+  /** The Godot set-up step this ports, or null (the fixture as is). */
+  setupStep: number | null;
   fixture: string;
   /** transition_to_phase, or null to stay in the fixture's saved phase. */
   phase: number | null;
@@ -204,16 +205,45 @@ const transportDeploy: Twin = {
   },
 };
 
-const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy];
+/** The dice-log rendering group (dice_grouped_log_render, dice_icons_simple_cards, dice_log_structured_steps, inline_dice_log_render, resolution_log_dice_icons): real rolls from play. */
+const diceLog: Twin = {
+  id: 'twin_dice_log',
+  godot: 'dice_log_structured_steps',
+  setupStep: null,
+  fixture: 'audit_370_bgnt_shoot',
+  phase: 8,
+  description: "Twin of the Godot dice-log rendering scenarios (dice_grouped_log_render, dice_icons_simple_cards, dice_log_structured_steps, inline_dice_log_render, resolution_log_dice_icons) in the web game app: real rolls from play (Shoot All Remaining, the defender's Roll saves), then the Dice tab and the Game Log are checked for what those scenarios assert: the rolls shown as dice, grouped by value (xN), as attack steps (hit / wound / save), and inside the game-log combat entry.",
+  derive: () => ({ writes: [], check: '' }),
+};
+const abilityFilter: Twin = {
+  id: 'twin_game_log_ability_filter',
+  godot: 'game_log_ability_filter',
+  setupStep: null,
+  fixture: 'shooting_phase',
+  phase: null,
+  description: "Twin of game_log_ability_filter in the web game app: the Game Log's Filter opens chips with an 'Abilities' chip OFF by default; entering the Shooting phase logs the units' always-on abilities as ability entries (UnitAbilityManager.on_phase_start -> add_ability_entry), hidden until the chip is turned on.",
+  derive: () => ({ writes: [], check: '' }),
+};
+const longEntry: Twin = {
+  id: 'twin_game_log_long_entry',
+  godot: 'game_log_long_entry_expandable',
+  setupStep: null,
+  fixture: 'custodian_guard_dupes',
+  phase: null,
+  description: "Twin of game_log_long_entry_expandable in the web game app: a long game-log entry is never silently cut off. A long note typed into the log's note box (the longest the box keeps) is shown whole in the Game Log.",
+  derive: () => ({ writes: [], check: '' }),
+};
+
+const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry];
 
 mkdirSync(OUT, { recursive: true });
 for (const t of TWINS) {
   const g = JSON.parse(readFileSync(join(GODOT, `${t.godot}.json`), 'utf8')) as Dict;
   const run = new ScenarioRun({ id: t.id, fixture: t.fixture, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), rng_seed: g.rng_seed ?? 42, disable_ai: true, edition: 11, steps: [] } as unknown as Scenario, null);
   const { writes, check } = t.derive(run);
-  const expect = String(g.steps[t.setupStep]?.equals ?? '');
+  const expect = t.setupStep === null ? '' : String(g.steps[t.setupStep]?.equals ?? '');
   if (t.compareCheck !== false && expect !== '' && check !== '' && check !== expect) throw new Error(`${t.id}: the ported set-up does not reproduce Godot's step ${t.setupStep}: ${check} vs ${expect}`);
-  const out = { id: t.id, twin_of: `40k/tests/scenarios/sp/${t.godot}.json`, description: t.description, fixture: t.fixture, rng_seed: g.rng_seed ?? 42, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), disable_ai: true, edition: 11, port_note: `TEST SETUP = Godot step ${t.setupStep} re-done by twins/derive.ts${check !== '' ? ` (its own check reproduced: "${check}")` : ''}; the player path is twins/run.ts`, test_setup: { writes }, steps: [] };
+  const out = { id: t.id, twin_of: `40k/tests/scenarios/sp/${t.godot}.json`, description: t.description, fixture: t.fixture, rng_seed: g.rng_seed ?? 42, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), disable_ai: true, edition: 11, port_note: t.setupStep === null ? 'no TEST SETUP: the fixture as is; the player path is twins/run.ts' : `TEST SETUP = Godot step ${t.setupStep} re-done by twins/derive.ts${check !== '' ? ` (its own check reproduced: "${check}")` : ''}; the player path is twins/run.ts`, ...(writes.length > 0 ? { test_setup: { writes } } : {}), steps: [] };
   writeFileSync(join(OUT, `${t.id}.json`), JSON.stringify(out, null, 2) + '\n');
   process.stdout.write(`${t.id}: ${writes.length} write(s); set-up check ${check}\n`);
 }
