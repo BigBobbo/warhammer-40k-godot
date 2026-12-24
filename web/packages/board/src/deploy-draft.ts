@@ -104,7 +104,11 @@ export function newDeployDraft(state: Dict, unitId: string, mode: DeployMode = D
   const combined = chars.length > 0 && Boolean(state.meta?.formations_declared);
   if (combined) for (const c of chars) ((state.units[c].models ?? []) as Dict[]).forEach((_m, i) => slots.push({ unitId: c, modelIdx: i, type: `char_${c}` }));
   const n = slots.length;
-  const picker = combined && new Set(slots.map((sl) => sl.type)).size > 1;
+  // setup_model_type_picker: MA-19 (combined) two or more slot types; MA-15 (the unit alone) more than one model_profiles
+  // entry and more than one model_type among its models
+  const profiles = Object.keys((u.meta?.model_profiles ?? {}) as Dict).length;
+  const typed = new Set(((u.models ?? []) as Dict[]).map((m) => String(m.model_type ?? '')).filter((t) => t !== '')).size;
+  const picker = combined ? new Set(slots.map((sl) => sl.type)).size > 1 : profiles > 1 && typed > 1;
   return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: picker ? n : 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: '', arrival: null };
 }
 
@@ -225,7 +229,7 @@ export function ghostRotation(state: Dict, d: DeployDraft): number {
 }
 
 /** max(bounds.size.x, bounds.size.y) of Measurement.create_base_shape(md), px */
-const extentPx = (m: Dict): number => {
+export const extentPx = (m: Dict): number => {
   const b = baseBounds(m as never);
   return Math.max(b.w, b.h) * PX;
 };
@@ -640,4 +644,152 @@ export function deployDraftSvg(state: Dict, d: DeployDraft, colour: string, step
     if (near) helper += coherencyLineSvg(single.pos, near.pos, near.inches) + coherencyLabelSvg(single.pos, near.inches);
   }
   return `<g class="coherency-circles">${circles.join('')}</g><g class="draft-models">${placed.join('')}</g><g class="draft-ghosts">${ghosts.join('')}</g>${helper}`;
+}
+
+// ------------------------------------------------------------------ exclusion-zone placement clamp
+// DeploymentController._clamped_placement_position / _clamped_formation_anchor (:2953-3170) with PlacementClamp.gd:
+// a reserves arrival / Infiltrators placement aimed inside a stand-off bubble is held on its boundary (when that spot
+// is legal), so a set-up at exactly 8" does not mean hitting an invisible line by hand. Only ever moves a position the
+// click would refuse, and only to one the validator accepts.
+
+/** PlacementClamp.make_bubble: a disc the placed model's CENTRE must stay out of (stand-off + both base radii). */
+export interface Bubble {
+  center: V;
+  radius_px: number;
+}
+
+/** EXCLUSION_CLAMP_MARGIN_INCHES */
+export const CLAMP_MARGIN_PX = 0.05 * PX;
+const CLAMP_SIDE_STEPS = [1, -1, 2, -2, 3, -3, 4, -4];
+const CLAMP_BACK_STEPS = [1, 2];
+const CLAMP_STEP_BASES = 1.05;
+const CLAMP_MAX_TESTS = 12;
+const ESCAPE_ITERATIONS = 16;
+
+/** PlacementClamp.penetration_px: how deep `pos` is inside the deepest bubble (0 = clear). */
+export function penetration(pos: V, bubbles: readonly Bubble[]): number {
+  let worst = 0;
+  for (const b of bubbles) {
+    const pen = b.radius_px - Math.hypot(pos.x - b.center.x, pos.y - b.center.y);
+    if (pen > worst) worst = pen;
+  }
+  return worst;
+}
+
+/** PlacementClamp.escape: push `pos` out of the deepest bubble, radially, until it clears all (or the iterations run out). */
+export function escape(pos: V, bubbles: readonly Bubble[], margin = 0): V {
+  let p = { x: pos.x, y: pos.y };
+  for (let it = 0; it < ESCAPE_ITERATIONS; it++) {
+    let wi = -1;
+    let wp = 0;
+    bubbles.forEach((b, j) => {
+      const pen = b.radius_px + margin - Math.hypot(p.x - b.center.x, p.y - b.center.y);
+      if (pen > wp) {
+        wp = pen;
+        wi = j;
+      }
+    });
+    if (wi < 0) return p;
+    const c = bubbles[wi].center;
+    let dx = p.x - c.x;
+    let dy = p.y - c.y;
+    if (dx * dx + dy * dy < 0.000001) {
+      dx = pos.x - c.x;
+      dy = pos.y - c.y;
+      if (dx * dx + dy * dy < 0.000001) {
+        dx = 0;
+        dy = -1; // Vector2.UP
+      }
+    }
+    const l = Math.hypot(dx, dy);
+    const r = bubbles[wi].radius_px + margin;
+    p = { x: c.x + (dx / l) * r, y: c.y + (dy / l) * r };
+  }
+  return p;
+}
+
+/**
+ * _clamped_placement_position: `pos` held outside the bubbles at the nearest legal spot — straight out, else stepped along
+ * the ring / backed away (EXCLUSION_CLAMP_SIDE_STEPS / _BACK_STEPS, re-escaped, nearest first, at most 12 tests). `pos`
+ * itself when it is already clear or nothing legal is reachable (the ghost then stays red under the pointer).
+ */
+export function clampedPosition(pos: V, bubbles: readonly Bubble[], extentPx: number, legal: (p: V) => boolean): V {
+  if (bubbles.length === 0 || penetration(pos, bubbles) <= 0) return pos;
+  const pushed = escape(pos, bubbles, CLAMP_MARGIN_PX);
+  if (legal(pushed)) return pushed;
+  const vx = pushed.x - pos.x;
+  const vy = pushed.y - pos.y;
+  const vl = Math.hypot(vx, vy);
+  if (vl * vl < 0.000001) return pos;
+  const out = { x: vx / vl, y: vy / vl };
+  const along = { x: -out.y, y: out.x };
+  const step = Math.max(extentPx * CLAMP_STEP_BASES, 12);
+  const cands: V[] = [];
+  for (const sd of CLAMP_SIDE_STEPS) cands.push({ x: pushed.x + along.x * sd * step, y: pushed.y + along.y * sd * step });
+  for (const bk of CLAMP_BACK_STEPS) cands.push({ x: pushed.x + out.x * bk * step, y: pushed.y + out.y * bk * step });
+  const escaped = cands.map((c) => escape(c, bubbles, CLAMP_MARGIN_PX));
+  escaped.sort((a, b) => Math.hypot(a.x - pos.x, a.y - pos.y) - Math.hypot(b.x - pos.x, b.y - pos.y));
+  let tests = 0;
+  for (const c of escaped) {
+    if (tests >= CLAMP_MAX_TESTS) break;
+    tests++;
+    if (legal(c)) return c;
+  }
+  return pos;
+}
+
+/**
+ * _clamped_formation_anchor: shift a whole formation (a pure translation of its anchor) just far enough that every model
+ * clears the bubbles; all-or-nothing — the anchor itself unless the shifted block is legal in full.
+ */
+export function clampedShift(positions: readonly V[], bubblesFor: (i: number) => readonly Bubble[], legalAll: (shifted: V[]) => boolean): V {
+  let sx = 0;
+  let sy = 0;
+  for (let it = 0; it < ESCAPE_ITERATIONS; it++) {
+    let wx = 0;
+    let wy = 0;
+    let wl = 0;
+    positions.forEach((q, i) => {
+      const bs = bubblesFor(i);
+      if (bs.length === 0) return;
+      const p = { x: q.x + sx, y: q.y + sy };
+      if (penetration(p, bs) <= 0) return;
+      const e = escape(p, bs, CLAMP_MARGIN_PX);
+      const l = Math.hypot(e.x - p.x, e.y - p.y);
+      if (l > wl) {
+        wl = l;
+        wx = e.x - p.x;
+        wy = e.y - p.y;
+      }
+    });
+    if (wl <= 0) break;
+    sx += wx;
+    sy += wy;
+  }
+  if (sx === 0 && sy === 0) return { x: 0, y: 0 };
+  return legalAll(positions.map((q) => ({ x: q.x + sx, y: q.y + sy }))) ? { x: sx, y: sy } : { x: 0, y: 0 };
+}
+
+/** _placement_exclusion_bubbles for Infiltrators: one disc per enemy model, the 11e 8" (else 9") stand-off + both radii. */
+export function infiltratorBubbles(state: Dict, player: number, baseMm: number, standoffInches: number): Bubble[] {
+  const myR = baseMm / 2 / 25.4;
+  const out: Bubble[] = [];
+  for (const u of Object.values((state.units ?? {}) as Dict)) {
+    if (Number((u as Dict).owner) === player) continue;
+    for (const m of ((u as Dict).models ?? []) as Dict[]) {
+      if (m.alive === false || !m.position) continue;
+      out.push({ center: { x: Number(m.position.x), y: Number(m.position.y) }, radius_px: (standoffInches + myR + Number(m.base_mm ?? 32) / 2 / 25.4) * PX });
+    }
+  }
+  return out;
+}
+
+/** GhostVisual._draw_clamp_tether: dashed line (7 / 5, 1.5 px) from the held ghost to the pointer, a 5 px ring at the pointer, the caption ("held at 8\""). */
+export function clampTetherSvg(held: V, pointer: V, label: string): string {
+  const l = Math.hypot(pointer.x - held.x, pointer.y - held.y);
+  if (l < 2) return '';
+  const col = 'rgb(255,166,51)'; // CLAMP_TETHER_COLOR (1.0, 0.65, 0.2, 0.85)
+  const mid = { x: (held.x + pointer.x) / 2, y: (held.y + pointer.y) / 2 };
+  const w = label.length * 7 + 8;
+  return `<g class="clamp-tether" data-label="${esc(label)}"><animate attributeName="opacity" values="1;0.7;1" dur="0.4s" repeatCount="indefinite"/><line x1="${r2(held.x)}" y1="${r2(held.y)}" x2="${r2(pointer.x)}" y2="${r2(pointer.y)}" stroke="${col}" stroke-opacity="0.85" stroke-width="1.5" stroke-dasharray="7 5"/><circle cx="${r2(pointer.x)}" cy="${r2(pointer.y)}" r="5" fill="none" stroke="${col}" stroke-opacity="0.85" stroke-width="1.5"/>${label ? `<rect x="${r2(mid.x - w / 2)}" y="${r2(mid.y - 19)}" width="${w}" height="17" fill="#000" fill-opacity="0.55"/><text x="${r2(mid.x)}" y="${r2(mid.y - 6)}" font-family="sans-serif" font-size="13" fill="${col}" text-anchor="middle">${esc(label)}</text>` : ''}</g>`;
 }

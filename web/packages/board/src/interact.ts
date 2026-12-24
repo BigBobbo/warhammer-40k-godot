@@ -47,7 +47,7 @@ import { coherencyMarkers, coherencyWarningSvg } from './coherency-warning.ts';
 import * as DD from './deploy-draft.ts';
 import { specialWeaponModels } from './token-markers.ts';
 import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
-import { infiltratorExclusion, infiltratorLineSvg } from './infiltrator-line.ts';
+import { infiltratorExclusion, infiltratorLineSvg, infiltratorsDistanceInches } from './infiltrator-line.ts';
 import { disembarkRangePoints, disembarkRangeSvg } from './disembark-range.ts';
 import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
@@ -216,6 +216,13 @@ export class BoardUI {
   #draftStep: { step: DD.DeployStep; verdict: DD.StepVerdict | null } | null = null;
   /** A placed model of the draft picked up to move (DeploymentController repositioning_model / reposition_model_index). */
   #lift: { index: number; rot: number } | null = null;
+  /** The pointer while the ghost is held outside the exclusion zone (GhostVisual clamp_origin_world), null when it tracks the pointer. */
+  #clampOrigin: DD.V | null = null;
+  /**
+   * SettingsService.placement_clamp_to_exclusion (default on): a reserves arrival / Infiltrators placement aimed inside a
+   * stand-off bubble is held on its boundary (DeploymentController._clamped_placement_position).
+   */
+  placementClamp = true;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   /**
@@ -664,7 +671,7 @@ export class BoardUI {
   placeModelAt(x: number, y: number): Verdict {
     const d = this.deployDraft;
     if (!d) return { valid: false, reason: 'no per-model placement in progress', failedAt: -1 };
-    const step = DD.nextStep(this.state, d, { x, y });
+    const { step } = this.#stepAt(d, x, y);
     const v = DD.judgeStep((a) => this.session.validate(a), this.state, d, step);
     if (!v.valid) {
       this.#draftStep = { step, verdict: v };
@@ -825,7 +832,7 @@ export class BoardUI {
     const d = this.deployDraft;
     const l = this.#lift;
     if (!d || !l) return { valid: false, reason: 'no model lifted', failedAt: -1 };
-    const step = DD.liftStep(d, l.index, { x, y }, l.rot);
+    const { step } = this.#stepAt(d, x, y);
     const v = DD.judgeStep((a) => this.session.validate(a), this.state, d, step);
     this.#lift = null;
     this.#draftStep = null;
@@ -850,9 +857,54 @@ export class BoardUI {
     const d = this.deployDraft;
     if (!d) return;
     const l = this.#lift;
-    const step = l ? DD.liftStep(d, l.index, { x, y }, l.rot) : DD.nextStep(this.state, d, { x, y });
+    void l;
+    const { step, origin } = this.#stepAt(d, x, y);
+    this.#clampOrigin = origin;
     this.#draftStep = { step, verdict: step.indices.length ? DD.judgeStep((a) => this.session.validate(a), this.state, d, step) : null };
     this.#draftOverlay();
+  }
+
+  /**
+   * What a click at (x, y) places — the lifted model, the next model or the next formation — held outside the exclusion
+   * zone when the clamp applies (DeploymentController._process / try_place_at / try_place_formation_at /
+   * _end_model_repositioning all go through the same clamp, so preview and drop agree). `origin`: the pointer when held.
+   */
+  #stepAt(d: DD.DeployDraft, x: number, y: number): { step: DD.DeployStep; origin: DD.V | null } {
+    const l = this.#lift;
+    const step = l ? DD.liftStep(d, l.index, { x, y }, l.rot) : DD.nextStep(this.state, d, { x, y });
+    const bubbles = this.#clampBubbles(d);
+    if (!bubbles || step.indices.length === 0) return { step, origin: null };
+    const judge = (st: DD.DeployStep): boolean => DD.judgeStep((a) => this.session.validate(a), this.state, d, st).valid;
+    const ms = d.slots.map((sl) => (this.state.units?.[sl.unitId]?.models ?? [])[sl.modelIdx] ?? {});
+    if (step.indices.length === 1) {
+      const m = ms[step.indices[0]];
+      const held = DD.clampedPosition(step.positions[0], bubbles(Number(m.base_mm ?? 32)), DD.extentPx(m), (p) => judge({ ...step, positions: [p] }));
+      if (held.x === step.positions[0].x && held.y === step.positions[0].y) return { step, origin: null };
+      return { step: { ...step, positions: [held] }, origin: { x, y } };
+    }
+    // a formation: the whole block shifted (_clamped_formation_anchor), all-or-nothing
+    const shift = DD.clampedShift(step.positions, (i) => bubbles(Number(ms[step.indices[i]]?.base_mm ?? 32)), (shifted) => judge({ ...step, positions: shifted }));
+    if (shift.x === 0 && shift.y === 0) return { step, origin: null };
+    return { step: { ...step, positions: step.positions.map((p) => ({ x: p.x + shift.x, y: p.y + shift.y })) }, origin: { x, y } };
+  }
+
+  /** _placement_exclusion_bubbles for the draft (by the placed model's base), or null when no clamp applies. */
+  #clampBubbles(d: DD.DeployDraft): ((baseMm: number) => DD.Bubble[]) | null {
+    if (!this.placementClamp) return null;
+    const edition = Number(this.session.ctx?.edition ?? 11);
+    if (d.arrival) return (mm) => reinforcementExclusionBubbles(this.state as never, d.unitId, mm).map((b) => ({ center: { x: b.center.x, y: b.center.y }, radius_px: b.radius_px }));
+    if (this.#hasInfiltrators(d.unitId)) {
+      const owner = Number(this.state.units?.[d.unitId]?.owner ?? 1);
+      return (mm) => DD.infiltratorBubbles(this.state, owner, mm, infiltratorsDistanceInches(edition));
+    }
+    return null;
+  }
+
+  /** _placement_clamp_label: "held at 8\"" (the stand-off holding the ghost). */
+  #clampLabel(d: DD.DeployDraft): string {
+    const edition = Number(this.session.ctx?.edition ?? 11);
+    const standoff = d.arrival ? (edition >= 11 ? 8 : 9) : infiltratorsDistanceInches(edition);
+    return `held at ${standoff}"`;
   }
 
   /** The draft on the board: placed models, coherency circles, ghost(s), the nearest-model line and distance. */
@@ -877,7 +929,9 @@ export class BoardUI {
     g.setAttribute('data-arrival', String(!!d.arrival));
     // a reserves arrival: the no-go discs (DeploymentController._placement_exclusion_bubbles), as the formation ghost shows them
     const discs = d.arrival ? reinforcementExclusionBubbles(this.state as never, d.unitId).map((b) => `<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`).join('') : '';
-    g.innerHTML = discs + DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
+    const tether = this.#clampOrigin && ds?.step.positions[0] ? DD.clampTetherSvg(ds.step.positions[0], this.#clampOrigin, this.#clampLabel(d)) : '';
+    g.setAttribute('data-held', String(!!this.#clampOrigin));
+    g.innerHTML = discs + tether + DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
     svg.appendChild(g);
   }
 
