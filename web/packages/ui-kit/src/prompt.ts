@@ -310,6 +310,10 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
       options,
       decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action },
       dice,
+      // Godot's battle-shock tests are a Command-panel section (CommandController: "▶ RESOLVE BATTLE-SHOCK" + a button per
+      // unit), not a dialog opened at the phase start: a side-panel section, queued after the modal mission dialogs and,
+      // among the panel sections, in phase order (the WAAAGH! block first, as before the panel ordering) — Z1, tutorial gap #12
+      ...(spec.id === 'BattleShockSequenceDialog' ? { panel: true } : {}),
     });
   }
   return out;
