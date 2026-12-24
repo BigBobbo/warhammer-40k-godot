@@ -1243,6 +1243,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful replays that use the grant stay as they are: replay-coverage g111 / g124, replay-extra g68 (Custodes PRIME TARGET), replay-astartes g27 / g45 and replay-ai-parity g54 (Gladiator Lancer grant). Y6's `export_shooting_goldens.gd` goldens (y6 branch) also stay. Fixed mode changes those games and the sim / what-if hashes. Add a fixed-mode test: a failed hit is re-rolled on SHOOT.
 - **Owner**: Y4 (with Z4 for the Custodes hook). **Risk**: M. **Wave**: 3.
 
+#### Y4-18: a staged weapon left with no eligible models crashes the wound stage; the shooter is stuck
+- **Rule**: 10.07 / 13 SELECT TARGETS: a model that cannot see or reach the target makes no attacks; the unit's other weapons still resolve. Godot re-validates at resolve time (`RulesEngine._resolve_assignment_hits` SPLIT-FIRE filter, RulesEngine.gd:2216-2228) and returns `hit_context {}` with "No eligible models in range/LoS".
+- **Class**: rules bug (crash). In the staged dock path `_staged_roll_hits` stashes that empty context and (Fast roll) `_staged_continue_to_wounds` calls `resolve_shoot_wounds({})`; `_resolve_assignment_wounds` reads `hit_context["assignment"]` off the empty dict (a GDScript runtime error). The port throws reading `actor.id` (Custodes `merge_attack_mods`), so CONTINUE_SEQUENCE / CONTINUE_TO_WOUNDS are rejected: app-turn gap G12 ("Next weapon (N left)" does nothing; only Complete shooting moves on), on cp15 the board's auto-continue retry loop (G13).
+- **Fix (web)**: `engine/src/attack/ranged.ts resolveShootWounds`. With `!godotDefect(ctx,'Y4-18')` (env.ctx), an empty hit context resolves as no wounds (`save_data_list: []`), so the shared no-wounds tail goes on to the next weapon. In FIXED_DEFECT_IDS (new games).
+- **Re-baseline**: none faithful (the faithful path still throws). Godot's recorded games never reach it (their AI uses the atomic SHOOT, whose `resolveShootUntilWounds` returns on an empty context). Repro: `.llm/repro/g12-g13-continue-sequence-cp15.json.gz`; the AI4 strict app gate (`game-test/scripts/app-turn.ts --strict --rules-profile fixed`) on desktop T1 P1 (the Caladius's third weapon). Pinned by `engine/test/shooting-staged-resolve-defect.test.ts` (Y4-18 tests).
+- **Owner**: Y4 (fixed at checkpoint 21). **Risk**: L. **Wave**: 2.
+
 #### Summary
 
 ### §C: Z2, targeting findings, Y1 secondaries / primary missions, Y1b turn timer, Y5 charge, Z1 Orks, Y2 command, Y3-4/5, Z1-M1

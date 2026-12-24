@@ -13,7 +13,7 @@
 // Saves, allocation, FNP and damage are session Q's src/damage; eligibility,
 // LoS and half range are session O's src/rules/targeting.
 
-import { godotDefectOn } from '../engine/defects.ts';
+import { godotDefect, godotDefectOn } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { str, gdFormat } from '../compat/format.ts';
@@ -1450,6 +1450,15 @@ export function resolveShootHits(env: AttackEnv, action: Dict, board: Dict, rng:
 
 /** RulesEngine.resolve_shoot_wounds (staged, RulesEngine.gd:1033): the wound roll of a paused hit_context; returns save_data_list + wound_context. */
 export function resolveShootWounds(env: AttackEnv, hitContext: Dict, board: Dict, rng: DiceRng): Dict {
+  // GODOT DEFECT Y4-18 (copied; fix plan .llm/defect-fix-plan.md): a staged weapon whose models all
+  // dropped out of range / LoS at resolve time ("No eligible models in range/LoS", hit_context {})
+  // reaches RulesEngine._resolve_assignment_wounds, which reads hit_context["assignment"] off the
+  // empty dict (a GDScript error; the port throws reading actor.id), so CONTINUE_SEQUENCE /
+  // CONTINUE_TO_WOUNDS fail and the shooter is stuck ("Next weapon" does nothing: app-turn G12).
+  // Fixed: the weapon made no attacks, so no wounds: the no-wounds tail moves on to the next weapon.
+  if (isEmpty(hitContext) && !godotDefect(env.ctx, 'Y4-18')) {
+    return { success: true, phase: 'SHOOTING', dice: [], log_text: '', no_wounds: true, save_data_list: [] };
+  }
   const w = resolveAssignmentWounds(env, hitContext, board, rng, 'staged');
   const result: Dict = { success: true, phase: 'SHOOTING', dice: w.dice, log_text: w.log_text, no_wounds: w.no_wounds, save_data_list: [] };
   if (!w.no_wounds) {

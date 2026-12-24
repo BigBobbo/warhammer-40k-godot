@@ -22,6 +22,8 @@ import { loadSave } from '../src/state/serializer.ts';
 import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { availableActions } from '../src/phases/shooting/queries.ts';
 import { shootingFor } from '../src/phases/shooting/phase.ts';
+import { gunzipSync } from 'node:zlib';
+import { withGodotDefectsFixed } from '../src/engine/defects.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON
 type Obj = { [k: string]: any };
@@ -79,4 +81,42 @@ test('GODOT DEFECT Y4-16: RESOLVE_SHOOTING at the staged hit pause re-resolves, 
   const again = go({ type: 'SHOOT', actor_unit_id: U, player: 1, payload: { assignments: [assign] } });
   assert.ok(again.success, `the unit shoots a second time (copied): ${again.error}`);
   assert.equal(L().resolution_state.mode, 'ai_atomic');
+});
+
+// GODOT DEFECT Y4-18: the Caladius's third weapon (twin lastrum bolt cannon -> Boyz Alpha) has no model
+// left in range / LoS when the staged Fast-roll sequence reaches it, so resolve_shoot_hits returns
+// hit_context {} and the wound stage reads keys off the empty dict (Godot: a GDScript error; the port
+// throws). The room rejects CONTINUE_SEQUENCE and the shooter is stuck (app-turn gap G12; on cp15 the
+// board's auto-continue retried it forever, G13). State: the page's room at that point
+// (.llm/repro/g12-g13-continue-sequence-cp15.json.gz, copied to test/fixtures).
+function noEligibleGame(fixed: boolean): { ctx: ReturnType<typeof createEngineContext>; state: Obj } {
+  const files: Obj = {};
+  for (const f of ENGINE_DATA_FILES) files[f] = JSON.parse(readFileSync(GENERATED_DIR + f, 'utf8'));
+  const state: Obj = JSON.parse(gunzipSync(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures/staged-no-eligible-models-cp15.json.gz'))).toString('utf8'));
+  const ctx = createEngineContext(engineDataFromJson(files as never), { initialState: state }, { seeds: new SeedSource({ testModeSeed: 1, counter: 10 }), seats: { isAi: () => false, networked: false } });
+  if (fixed) withGodotDefectsFixed(ctx, 'Y4-18');
+  return { ctx, state };
+}
+
+test('GODOT DEFECT Y4-18 (faithful): CONTINUE_SEQUENCE onto a weapon with no eligible models throws in the wound stage (as Godot errors)', () => {
+  const { ctx, state } = noEligibleGame(false);
+  const rs = state.phase_state.shooting.resolution_state;
+  assert.equal(rs.mode, 'sequential_staged');
+  assert.equal(rs.auto_continue, true);
+  assert.equal(rs.current_index, 2);
+  assert.throws(() => dispatch(ctx, state as never, { type: 'CONTINUE_SEQUENCE', player: 1 } as never), /Cannot read properties of undefined/);
+});
+
+test('Y4-18 fixed: the weapon with no eligible models makes no attacks and the sequence moves on to its end', () => {
+  const { ctx, state } = noEligibleGame(true);
+  const r = dispatch(ctx, state as never, { type: 'CONTINUE_SEQUENCE', player: 1 } as never) as Obj;
+  assert.ok(r.success, r.error);
+  const rs = state.phase_state.shooting.resolution_state;
+  assert.equal(rs.current_index, 3, 'past the third (last) weapon');
+  assert.equal(r.result.weapons_remaining, 0);
+  assert.equal(r.result.last_weapon_result.weapon_id, 'twin_lastrum_bolt_cannon_ranged');
+  assert.deepEqual(state.phase_state.shooting.pending_save_data ?? [], [], 'no saves: no wounds');
+  // the unit can now complete shooting (the dock's "Complete shooting")
+  const done = dispatch(ctx, state as never, { type: 'COMPLETE_SHOOTING_FOR_UNIT', player: 1, actor_unit_id: 'U_CALADIUS_GRAV-TANK_E' } as never) as Obj;
+  assert.ok(done.success, done.error);
 });

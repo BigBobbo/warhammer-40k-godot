@@ -1,0 +1,7 @@
+{
+  "summary": "Shooting: a weapon whose models can no longer see or reach the target no longer gets the shooter stuck (new games)",
+  "changes": [
+    "When a later weapon in a unit's sequence has no model left in range or line of sight (e.g. the visible models were destroyed by the earlier weapons), it now makes no attacks and \"Next weapon\" moves on, instead of doing nothing until you pressed Complete shooting",
+    "Games loaded from Godot saves keep Godot's behaviour"
+  ]
+}
