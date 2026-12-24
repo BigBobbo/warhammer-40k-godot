@@ -12,7 +12,7 @@ import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
 import { aiSeatsOf, humanSeatsOf } from '../core/seats.ts';
-import { NO_DISCONNECT, SURRENDER_CONFIRM, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
+import { NO_DISCONNECT, SURRENDER_CONFIRM, continueAloneNote, continueAloneSeat, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
 import { rollOffStepForAi } from '../core/rolloff.ts';
@@ -50,6 +50,8 @@ export interface PlayDeps {
   log: (line: string) => void;
   /** Back to the main menu. */
   exit: () => void;
+  /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
+  continueVsAi: (state: Dict, cfg: GameConfig) => Promise<void>;
 }
 
 /** The seats a human plays here / the AI plays (vs AI: cfg.aiSeat, default P2; core/seats.ts). */
@@ -180,7 +182,7 @@ export class PlayScreen {
       aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1,
       inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
       humanSeats: humanSeats(this.cfg),
-      started: room.currentSeq > 0,
+      started: this.local.started,
       toRoom: (msg) => room.receive(seat, wire(msg) as never),
       onStatus: () => this.renderAiStatus(),
       log: (l) => this.d.log(`[ai] ${l}`),
@@ -380,7 +382,7 @@ export class PlayScreen {
       const v = disconnectView(this.disc, Date.now());
       html = `<div class="dialog" id="disconnect-dialog"><h2 class="warn">${esc(v.header)}</h2><p>${esc(v.status)}</p><p class="countdown" data-seconds="${v.secondsLeft}">${esc(v.countdown)}</p>
         <button data-act="dc-save">Save game state</button>
-        <button data-act="dc-ai" disabled title="Not ported yet: the room would need an AI seat for the opponent (NotPortedError: P2-41 continue in single-player)">Continue in single-player</button>
+        <button data-act="dc-ai" title="The AI takes Player ${this.disc.player}'s side; the game goes on on this device">Continue in single-player</button>
         ${this.hosted ? '<button data-act="dc-claim" class="gold">Claim victory (opponent forfeit)</button>' : ''} <button data-act="dc-wait">Keep waiting</button></div>`;
     } else if (this.aiRollOff() !== null) {
       const r = this.aiRollOff() as RollOffStep;
@@ -391,7 +393,7 @@ export class PlayScreen {
       const link = `${location.origin}${location.pathname}${this.inviteHash}`;
       html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
     } else if (this.guest?.link.hostGone) {
-      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>.</div>';
+      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>. Or <button data-act="dc-ai" title="The AI takes the host\'s side; the game goes on on this device">Continue in single-player</button></div>';
     }
     ov.innerHTML = html;
     ov.dataset.open = html ? '1' : '';
@@ -450,6 +452,9 @@ export class PlayScreen {
       this.disc = { ...this.disc, resolved: 'save' };
       this.leave();
       return;
+    } else if (act === 'dc-ai') {
+      void this.continueAlone();
+      return;
     } else if (act === 'dc-claim') {
       this.disc = { ...this.disc, resolved: 'claim_victory' };
       this.hosted?.claimVictory();
@@ -494,6 +499,33 @@ export class PlayScreen {
     this.local?.close();
     void this.hosted?.close();
     void this.guest?.close();
+  }
+
+  /**
+   * P2-41 "Continue in single-player" (Main.gd _on_disconnect_continue_single_player + NetworkManager
+   * finalize_disconnect_as_single_player): the online game stops here (relay closed, the record ended) and the
+   * game goes on on this device as a vs-AI game from the current state, the AI on the departed player's seat.
+   * The host's dialog names the departed seat (presence); a guest whose host left continues against the host's seat.
+   */
+  private async continueAlone(): Promise<void> {
+    const st = this.client()?.state;
+    if (!st || this.cfg.mode === 'hotseat' || this.cfg.mode === 'vs_ai') return;
+    const gone = this.disc.player; // (0 on a guest's host-left panel: continueAloneSeat takes the seat that is not mine)
+    const aiSeat = continueAloneSeat(this.seat, gone);
+    const state = JSON.parse(JSON.stringify(st)) as Dict;
+    const seed = Math.floor(Math.random() * 1e9);
+    const cfg: GameConfig = { mode: 'vs_ai', label: `${this.cfg.label} (vs AI)`, seed, aiSeed: seed + 1, inActionSeed: seed + 2, aiSeat };
+    this.disc = { ...this.disc, resolved: 'continue_ai' };
+    if (this.record) {
+      this.record = { ...this.record, ended: { winner: 0, reason: 'continued_single_player' }, updatedAt: Date.now() };
+      saveLobby(this.d.kv, this.record);
+    }
+    const meta = (state.meta ?? {}) as Dict;
+    this.d.log(`${continueAloneNote(aiSeat)} (from ${this.cfg.mode} room ${this.roomId}, R${String(meta.battle_round ?? '?')} phase ${String(meta.phase ?? '?')}, seed ${seed})`);
+    window.removeEventListener('keydown', this.coverKeys, true);
+    window.removeEventListener('keyup', this.coverKeys, true);
+    this.close();
+    await this.d.continueVsAi(state, cfg);
   }
 
   private leave(): void {

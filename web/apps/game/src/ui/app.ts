@@ -16,6 +16,7 @@ import { RELEASES, armyList, armyText, loadTables } from './data.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig } from './play.ts';
 
+type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', host: 'Host an online game', join: 'Join an online game' };
 
@@ -196,7 +197,19 @@ export class App {
   }
 
   private deps() {
-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu() };
+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
+  }
+
+  /** P2-41 "Continue in single-player": the online game's state goes on here as a vs-AI game (a mid-game start). */
+  private async continueVsAi(state: Dict, cfg: GameConfig): Promise<void> {
+    const roomId = `g-${randomToken(9)}`;
+    try {
+      this.play = new PlayScreen(this.deps(), cfg, roomId);
+      await this.play.startNew(state, undefined, { midGame: true });
+    } catch (e) {
+      this.log(`continue in single-player failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      this.menu();
+    }
   }
 
   // ── resume / join ────────────────────────────────────────────────────

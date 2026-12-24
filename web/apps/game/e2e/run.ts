@@ -491,6 +491,85 @@ try {
   await d.click('#btn-save-settings');
   await d.click('#btn-back');
 
+  // ── P2-41 "Continue in single-player" (AI1 audit row 4): (a) the guest leaves, the HOST continues vs the AI (AI on P2);
+  // (b) the host leaves, the GUEST continues vs the AI on P1, which is to move first (Battle Formations) and must act alone
+  const hostGame = async (): Promise<string> => {
+    await d.click('#btn-new');
+    await d.waitForSelector('#btn-start', { timeout: 60000 });
+    await d.selectOption('#mode', 'host');
+    await d.click('#btn-start');
+    await d.waitForSelector('#lobby-code', { timeout: 30000 });
+    return d.inputValue('#invite-link');
+  };
+  const roomInfo = (page: Page) => page.evaluate(() => {
+    type R = { room?: { log?: Array<{ by?: number; action?: { type?: string } }>; currentSeq?: number } };
+    const g = (window as unknown as { __game?: { play?: { local?: R; hosted?: R; roomId?: string; cfg?: { mode?: string; aiSeat?: number } }; lines?: string[] } }).__game;
+    const room = (g?.play?.local ?? g?.play?.hosted)?.room;
+    return { roomId: g?.play?.roomId ?? '', mode: g?.play?.cfg?.mode ?? '', aiSeat: g?.play?.cfg?.aiSeat ?? 0, local: g?.play?.local !== undefined && g?.play?.local !== null, log: (room?.log ?? []).map((r) => `P${r.by} ${r.action?.type}`), noted: (g?.lines ?? []).filter((l) => /Continuing in single-player/.test(l)) };
+  });
+  {
+    const inv = await hostGame();
+    const guest = await newPage('phone-sp', { ...devices['iPhone 13'] });
+    const g = guest.page;
+    await g.goto(`${base}/`);
+    await ready(g);
+    await g.click('#btn-settings');
+    await g.fill('#set-relay', relayUrl);
+    await g.click('#btn-save-settings');
+    await g.goto(inv.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+    await g.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+    const hostRoom = (await roomInfo(d)).roomId;
+    await guest.ctx.close();
+    await d.waitForSelector('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])', { timeout: 15000 }).catch(() => undefined);
+    check(await d.locator('#disconnect-dialog button[data-act="dc-ai"]:not([disabled])').count() === 1, 'host: the disconnect dialog offers "Continue in single-player" (enabled)');
+    await shot(d, 'desktop-11-disconnect-continue-offer');
+    await d.click('#disconnect-dialog button[data-act="dc-ai"]');
+    await d.waitForFunction(() => document.querySelector('#net-strip')?.getAttribute('data-mode') === 'vs_ai', null, { timeout: 60000 }).catch(() => undefined);
+    const hf = await declareFormations(d, 'desktop-11b-continue-formations');
+    for (let i = 0; i < 100 && !(await roomActions(d, 2, 'CONFIRM_FORMATIONS')).length; i++) await d.waitForTimeout(300);
+    const ri = await roomInfo(d);
+    const aiConf = await roomActions(d, 2, 'CONFIRM_FORMATIONS');
+    check((await strip(d, 'mode')) === 'vs_ai' && (await strip(d, 'seat')) === '1' && ri.local && ri.aiSeat === 2 && ri.roomId !== hostRoom && (await d.locator('#disconnect-dialog').count()) === 0
+      && hf.shown && aiConf.length === 1 && ri.noted.some((l) => /Continuing in single-player — Player 2 is now AI/.test(l)),
+      `host continues in single-player: mode ${await strip(d, 'mode')}, seat ${await strip(d, 'seat')}, AI seat ${ri.aiSeat}, local room ${ri.local} (${ri.roomId} from ${hostRoom}); the human's form shown ${hf.shown}, the AI (P2) confirmed its formations ${aiConf.length}x after the human's; dialog ${await d.locator('#disconnect-dialog').count()}; noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
+    await shot(d, 'desktop-12-continued-vs-ai');
+    await d.click('#btn-menu');
+    await d.waitForSelector('#btn-new', { timeout: 15000 });
+    check(await d.locator(`#resume [data-resume="${hostRoom}"][data-role="host"]`).count() === 0, `the hosted game ${hostRoom} left the Resume list (ended: continued in single-player)`);
+  }
+  {
+    const inv = await hostGame();
+    const guest = await newPage('phone-sp2', { ...devices['iPhone 13'] });
+    const g = guest.page;
+    logPages = [d, g];
+    await g.goto(`${base}/`);
+    await ready(g);
+    await g.click('#btn-settings');
+    await g.fill('#set-relay', relayUrl);
+    await g.click('#btn-save-settings');
+    await g.goto(inv.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
+    await g.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
+    await d.click('#btn-menu'); // the host leaves (P1 has not declared its formations yet: P1 is to move)
+    await g.waitForSelector('#overlay button[data-act="dc-ai"]', { timeout: 15000 }).catch(() => undefined);
+    check(await g.locator('#overlay button[data-act="dc-ai"]:not([disabled])').count() >= 1, 'phone: the host left -> "Continue in single-player" offered');
+    await shot(g, 'phone-5-host-gone-continue-offer');
+    await g.locator('#overlay button[data-act="dc-ai"]').first().click();
+    await g.waitForFunction(() => document.querySelector('#net-strip')?.getAttribute('data-mode') === 'vs_ai', null, { timeout: 60000 }).catch(() => undefined);
+    for (let i = 0; i < 100 && !(await roomActions(g, 1, 'CONFIRM_FORMATIONS')).length; i++) await g.waitForTimeout(300);
+    const p1Conf = await roomActions(g, 1, 'CONFIRM_FORMATIONS');
+    const gf = await declareFormations(g, 'phone-5b-continue-formations');
+    await g.waitForTimeout(800);
+    const ri = await roomInfo(g);
+    check((await strip(g, 'mode')) === 'vs_ai' && (await strip(g, 'seat')) === '2' && ri.aiSeat === 1 && p1Conf.length === 1 && gf.shown && (await roomActions(g, 2, 'CONFIRM_FORMATIONS')).length === 1
+      && ri.noted.some((l) => /Continuing in single-player — Player 1 is now AI/.test(l)),
+      `guest continues in single-player: mode ${await strip(g, 'mode')}, seat ${await strip(g, 'seat')}, AI seat ${ri.aiSeat}; the AI (P1, to move) confirmed its formations with no input (${p1Conf.length}x), then the phone its own (form shown ${gf.shown}); noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
+    await shot(g, 'phone-6-continued-vs-ai');
+    await guest.ctx.close();
+    logPages = [d];
+  }
+
   // ── hot-seat on a phone: the "Pass the device" cover (AI1 audit row 2: it was asserted on desktop only) ──
   {
     const ph = await newPage('phone-hotseat', { ...devices['iPhone 13'] });

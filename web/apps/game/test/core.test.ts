@@ -9,7 +9,7 @@ import { compareVersions, latestReleases, unseenReleases, versionBadge } from '.
 import type { VersionHistory } from '../src/core/whats-new.ts';
 import { CODE_CHARS, LOBBY_KEY, formatCode, forgetGame, inviteToHash, loadGames, normalizeCode, parseInvite, randomToken, resumable, saveGame } from '../src/core/lobby.ts';
 import type { OnlineGame } from '../src/core/lobby.ts';
-import { NO_DISCONNECT, RECONNECT_GRACE_S, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../src/core/hud.ts';
+import { NO_DISCONNECT, RECONNECT_GRACE_S, continueAloneNote, continueAloneSeat, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../src/core/hud.ts';
 
 class MapKv {
   readonly m = new Map<string, string>();
@@ -172,4 +172,13 @@ test('seats: vs AI is human P1 / AI P2 unless the game says aiSeat 1 (a what-if 
   for (const mode of ['hotseat', 'host', 'join'] as const) {
     assert.deepEqual([humanSeatsOf(mode, 1), aiSeatsOf(mode, 1)], [[1, 2], []], `${mode}: no AI seat (aiSeat ignored)`);
   }
+});
+
+test('P2-41 continue in single-player: the AI takes the departed seat (Main.gd _on_disconnect_continue_single_player)', () => {
+  assert.equal(continueAloneSeat(1, 2), 2); // the host's guest left
+  assert.equal(continueAloneSeat(2, 1), 1); // a guest whose host left
+  assert.equal(continueAloneSeat(2, 0), 1); // the departed seat unknown: the one that is not mine
+  assert.equal(continueAloneSeat(1, 0), 2);
+  assert.throws(() => continueAloneSeat(1, 1), /this player's own/);
+  assert.equal(continueAloneNote(2), 'Continuing in single-player — Player 2 is now AI');
 });

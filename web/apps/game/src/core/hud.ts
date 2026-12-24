@@ -89,6 +89,22 @@ export function graceExpired(d: DisconnectState, now: number): boolean {
   return d.player !== 0 && d.resolved === null && now - d.since >= RECONNECT_GRACE_S * 1000;
 }
 
+/**
+ * P2-41 "Continue in single-player" (Main.gd _on_disconnect_continue_single_player): the AI takes the departed
+ * player's seat (AIPlayer.ai_players[disconnected] = true, the other false) and the game goes on offline.
+ * `gone` 0 or unknown: the seat that is not mine. Throws if it names my own seat.
+ */
+export function continueAloneSeat(mySeat: number, gone: number): 1 | 2 {
+  const ai = gone === 1 || gone === 2 ? gone : mySeat === 1 ? 2 : 1;
+  if (ai === mySeat) throw new Error(`continue in single-player: the departed seat ${gone} is this player's own (P${mySeat})`);
+  return ai;
+}
+
+/** Main.gd's toast after the switch. */
+export function continueAloneNote(aiSeat: number): string {
+  return `Continuing in single-player — Player ${aiSeat} is now AI`;
+}
+
 export interface HandoffState {
   /** The seat currently shown (whose eyes are on the board). */
   showing: number;
