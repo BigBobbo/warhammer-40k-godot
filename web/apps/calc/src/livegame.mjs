@@ -12,12 +12,12 @@ const randomSeed = () => (globalThis.crypto?.getRandomValues ? globalThis.crypto
  * Open the live game in `board` / `panel` (elements) on engine `state`. `caption`: the board's caption; `seed`: the
  * dice seed (default random). Returns { ui, session, seed }.
  */
-export async function openLiveGame({ board, panel, state, caption = 'Live game', seed = randomSeed(), onChange }) {
+export async function openLiveGame({ board, panel, state, caption = 'Live game', seed = randomSeed(), onChange, theme }) {
   const data = await loadEngineTables();
   const entry = structuredClone(state);
   const make = () => createEngineContext(data, { initialState: entry, rng: { testModeSeed: seed, counter: 0 } });
   const session = new LiveSession(entry, make);
-  const ui = new BoardUI({ board, panel, session, caption: () => caption, onChange, surface: 'flat', scatter: false });
+  const ui = new BoardUI({ board, panel, session, caption: () => caption, onChange, surface: 'flat', scatter: false, ...(theme ? { theme } : {}) });
   console.log(`[livegame] started: round ${entry.meta?.battle_round}, player ${entry.meta?.active_player}, phase ${entry.meta?.phase}, seed ${seed}`);
   return { ui, session, seed };
 }

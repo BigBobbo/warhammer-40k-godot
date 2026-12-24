@@ -76,8 +76,14 @@ async function run(browser, dev, tag) {
     grass: document.querySelectorAll('#whatif-board [data-surface="grass"]').length,
     flat: document.querySelectorAll('#whatif-board rect.battlefield').length,
     text: document.querySelector('#whatif-board')?.textContent ?? '',
+    // the calc's map look (calcTheme): its mat colour, the features by category (data-cat), one #board-map only
+    mat: document.querySelector('#whatif-board rect.battlefield')?.getAttribute('fill'),
+    calcMat: document.querySelector('#board-svg rect.battlefield, #board-svg [data-battlefield]')?.getAttribute('fill') ?? null,
+    cats: document.querySelectorAll('#whatif-board [data-cat]').length,
+    mapIds: document.querySelectorAll('#board-map').length,
   }));
   check(`${tag}: the option builder's board draws the calc's flat mat (no grass)`, builderLook.grass === 0 && builderLook.flat >= 1, JSON.stringify({ grass: builderLook.grass, flat: builderLook.flat }));
+  check(`${tag}: the option builder's board in the calc's map look (mat ${builderLook.mat}, ${builderLook.cats} features by category, one #board-map)`, !!builderLook.mat && builderLook.mat === builderLook.calcMat && builderLook.cats > 0 && builderLook.mapIds === 1, JSON.stringify({ mat: builderLook.mat, calcMat: builderLook.calcMat, cats: builderLook.cats, mapIds: builderLook.mapIds }));
   check(`${tag}: the option builder's board is captioned with the start`, /what-if option · Turn 1 · /.test(builderLook.text), builderLook.text.slice(0, 120));
   await page.screenshot({ path: join(SHOTS, `calc_simulate_0_${tag}_builder.png`) });
   await tap('[data-wi="cancel-option"]');
@@ -100,6 +106,7 @@ async function run(browser, dev, tag) {
     panel: document.querySelector('#calc-live-panel')?.textContent ?? '',
   }));
   check(`${tag}: the live board draws the calc's flat mat (no grass)`, (await page.locator('#calc-live-board [data-surface="grass"]').count()) === 0);
+  check(`${tag}: the live board in the calc's map look (features by category)`, (await page.locator('#calc-live-board [data-cat]').count()) > 0);
   check(`${tag}: both armies on the live board`, JSON.stringify(live.owners) === '["1","2"]', JSON.stringify(live.owners));
   check(`${tag}: the calc's own objectives (the official layout: ${calc.objectives.length})`, JSON.stringify(live.objectives) === JSON.stringify([...calc.objectives].sort()), JSON.stringify({ live: live.objectives, calc: calc.objectives }));
   check(`${tag}: the game is at round 1, player 1, Command`, /Round 1 · COMMAND · P1/.test(live.panel), live.panel.slice(0, 120));

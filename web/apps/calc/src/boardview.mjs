@@ -28,7 +28,7 @@ import { nextTurn, myTurn, moveCandidates, bestMoves, keepMoves, worthOf, riskAf
 import { playOut, turnMoves } from './playout.mjs';
 import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES } from './gamelog.mjs';
 import { CALC_VERSION } from './version.mjs';
-import { calcMapSvg } from './calcmap.mjs';
+import { calcMapSvg, calcTheme } from './calcmap.mjs';
 import { liveTable } from './livetable.mjs';
 // one board, S4 (.llm/one-board-plan.md): the overlays drawn by @w40k/board's layer producers (the calc's own markup)
 import { rangeRingsLayer, detectRingLayer, startOutlineLayer, screenLayer, trailsLayer, shapeSvg, seeLayer, measureLayer, arriveLayer, heatLayer, dangerLayer, sightLinesLayer, sightShadeLayer, shadeBody as layerShadeBody } from '@w40k/board/layers';
@@ -4393,6 +4393,12 @@ async function loadOnDemand(load, what) {
     ? 'you are offline, and Simulate has not been opened on this device with a connection yet (it is kept for offline use once opened online)'
     : `its code did not load (${err?.message ?? 'no module'}); check the connection and try again`);
 }
+/** The what-if's and the live game's board in the calc's look (calcmap.mjs calcTheme, @w40k/board BoardUIOptions.theme). */
+function whatIfTheme(l) {
+  // (no #board-map group id: the calc's own board, under the overlay, already has one)
+  const { mapGroupId: _id, ...theme } = calcTheme({ C, featureFill, zoneA: zoneOf('A'), pieces: l.pieces });
+  return theme;
+}
 let whatIfOpen = null;
 async function openWhatIfOverlay() {
   if (whatIfOpen) return;
@@ -4415,7 +4421,7 @@ async function openWhatIfOverlay() {
     if (whatIfOpen !== state) return;
     body.innerHTML = '';
     const r = await W.openWhatIf(body, {
-      table, label,
+      table, label, theme: whatIfTheme(l),
       onPlayBranch: (after, option) => openLiveFromBranch(ov, body, state, after, option),
     });
     state.handle = r.handle;
@@ -4437,7 +4443,7 @@ async function openLiveFromBranch(ov, body, state, after, option) {
     return;
   }
   body.innerHTML = '<div class="calc-live"><div id="calc-live-board" class="calc-live-board"></div><div id="calc-live-panel" class="calc-live-panel"></div></div>';
-  state.live = await L.openLiveGame({ board: body.querySelector('#calc-live-board'), panel: body.querySelector('#calc-live-panel'), state: after, caption: `live game · from the what-if (${option?.label ?? option?.id ?? 'option'})` });
+  state.live = await L.openLiveGame({ board: body.querySelector('#calc-live-board'), panel: body.querySelector('#calc-live-panel'), state: after, theme: whatIfTheme(currentLayout()), caption: `live game · from the what-if (${option?.label ?? option?.id ?? 'option'})` });
   console.log(`[whatif] play this branch: ${option?.label ?? option?.id ?? '?'} -> live game`);
 }
 

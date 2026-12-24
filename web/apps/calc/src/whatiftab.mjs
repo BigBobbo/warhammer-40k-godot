@@ -19,9 +19,10 @@ export const CALC_BOARD_LOOK = Object.freeze({ surface: 'flat', scatter: false }
 
 /**
  * Mount the what-if in `el` on `table` (a CalcLiveTable). `label`: the start's name; `onPlayBranch(state, option)`;
- * `n`: play-outs per option (default 10); `workers`: pool size (default: the pool's). Returns { handle, state, warnings }.
+ * `n`: play-outs per option (default 10); `workers`: pool size (default: the pool's); `theme`: the board's BoardTheme
+ * (the calc's map look). Returns { handle, state, warnings }.
  */
-export async function openWhatIf(el, { table, label, onPlayBranch, n = 10, workers, storage = null }) {
+export async function openWhatIf(el, { table, label, onPlayBranch, n = 10, workers, storage = null, theme }) {
   const { state, warnings } = calcEngineState(table, 'calc-whatif');
   for (const w of warnings) console.warn(`[whatif] table: ${w}`);
   const scenario = await mainScenario();
@@ -35,7 +36,7 @@ export async function openWhatIf(el, { table, label, onPlayBranch, n = 10, worke
     onPlayBranch,
     defaultN: n,
     storage,
-    boardOptions: { ...CALC_BOARD_LOOK, caption: () => `what-if option · ${label}` },
+    boardOptions: { ...CALC_BOARD_LOOK, ...(theme ? { theme } : {}), caption: () => `what-if option · ${label}` },
   });
   console.log(`[whatif] opened on ${label}: ${Object.keys(state.units ?? {}).length} engine units, round ${state.meta?.battle_round}, player ${state.meta?.active_player} (${warnings.length} warning(s))`);
   return { handle, state, warnings };
