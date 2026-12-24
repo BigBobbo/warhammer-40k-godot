@@ -776,6 +776,15 @@ try {
           const cont = from < 0 || to < 0 ? -1 : hist.slice(from, to).filter((h: { type: string }) => h.type === 'CONTINUE_SEQUENCE').length;
           check(cont === n - 1, `${id}: ${u}'s ${n} weapons all resolved before Complete Shooting (${cont} of ${n - 1} CONTINUE_SEQUENCE accepted${from < 0 ? '; no RESOLVE_WEAPON_SEQUENCE' : to < 0 ? '; no COMPLETE_SHOOTING_FOR_UNIT' : ''})`);
         }
+        // expect_fought [unit]: the unit's attacks were sent from the AttackAssignmentDialog (a BATCH_FIGHT_ACTIONS with
+        // its ASSIGN_ATTACKS) and resolved (a ROLL_DICE after it)
+        const fhist = await page.evaluate(() => ((window as any).__game.play.mounted.ui.session.history ?? []).map((h: any) => { const a = h.action ?? h; return { type: String(a.type ?? ''), subs: ((a.sub_actions ?? a.payload?.sub_actions ?? []) as any[]).map((x) => ({ type: String(x.type ?? ''), unit: String(x.unit_id ?? x.actor_unit_id ?? ''), weapon: String(x.weapon_id ?? x.payload?.weapon_id ?? '') })) }; }));
+        for (const u of (sc.expect_fought ?? []) as string[]) {
+          const i = fhist.findIndex((h: { type: string; subs: Array<{ type: string; unit: string }> }) => h.type === 'BATCH_FIGHT_ACTIONS' && h.subs.some((x) => x.type === 'ASSIGN_ATTACKS' && x.unit === u));
+          const rolled = i >= 0 && (fhist[i].subs.some((x: { type: string }) => x.type === 'ROLL_DICE') || fhist.slice(i + 1).some((h: { type: string }) => h.type === 'ROLL_DICE'));
+          const weapons = i >= 0 ? [...new Set(fhist[i].subs.filter((x: { type: string; unit: string }) => x.type === 'ASSIGN_ATTACKS' && x.unit === u).map((x: { weapon: string }) => x.weapon))] : [];
+          check(i >= 0 && rolled, `${id}: ${u} fought from the AttackAssignmentDialog (Fight! sent ${weapons.join(', ') || 'nothing'}${i >= 0 && !rolled ? '; never rolled' : ''})`);
+        }
         // the cards the scenario exists for (its Godot set-up's card): offered AND used through the UI
         for (const want of (sc.expect_used ?? []) as string[]) {
           const u = r.used.find((x) => x.id === want);

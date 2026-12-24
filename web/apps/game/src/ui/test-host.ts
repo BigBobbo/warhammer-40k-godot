@@ -83,6 +83,9 @@ async function bootScenario(app: AppInside, id: string, mode: 'hotseat' | 'host'
   const tables = await app.getTables();
   const state = loaded.state as Dict;
   prepareLoadedState(state as never, sc, tables as never);
+  // a scenario that plays rules fixes (defect fix plan §1: meta.rules_profile = { fixed: [ids] }): set before the game
+  // is created, since the room's engine context takes its Godot-defect set from the initial state's profile
+  if (sc.rules_profile !== undefined) (state.meta as Dict).rules_profile = sc.rules_profile;
   const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 1;
   const cfg: GameConfig = { mode, label: `scenario ${sc.id}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
   const play = new PlayScreen(app.deps(), cfg, `scenario-${sc.id}-${Date.now().toString(36)}`);
