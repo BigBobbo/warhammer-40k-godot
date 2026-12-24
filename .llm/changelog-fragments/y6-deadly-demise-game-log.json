@@ -1,6 +1,6 @@
 {
   "summary": "Fight phase: the Deadly Demise roll is shown in the Game Log",
   "changes": [
-    "New games: when a unit with Deadly Demise is destroyed in the Fight phase, the Game Log shows the roll — whether it triggered and the mortal wounds it dealt, or \"roll of N — did not trigger (needed 6)\""
+    "New games: when a unit with Deadly Demise is destroyed in the Fight phase, the Game Log shows the roll in one line, e.g. \"Battlewagon destroyed — Deadly Demise D6: rolled 2, needed 6, no effect\" or \"…: rolled 6 — 4 mortal wounds to 2 units within 6\"\""
   ]
 }

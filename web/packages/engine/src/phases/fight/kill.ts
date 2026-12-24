@@ -77,18 +77,28 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
   // debug log in Godot (_check_kill_diffs -> _resolve_deadly_demise_if_applicable -> log_phase_message); fixed: the
   // Game Log too, credited to the owner of the unit the "triggered for <unit>!" line names
   const showDd = !godotDefect(rt.ctx, 'Y6-17'); // GODOT DEFECT Y6-17 fixed: the roll in the Game Log
-  let ddOwner = 0;
+  // one Game Log line per roll, in a player's wording (the debug-log lines above stay Godot's): a "triggered for <unit>!"
+  // line opens a roll, its "roll of N" / "N mortal wound(s)" line closes it (none: rolled 6, no wounds landed)
+  let open: { name: string; v: string; owner: number } | null = null;
+  const close = (roll: number, mw: number, units: number): void => {
+    if (open !== null) gameLog(rt.ctx, open.owner || rt.activePlayer(), deadlyDemiseGameLogText(open.name, open.v, roll, mw, units));
+    open = null;
+  };
   for (const line of res.log) {
     rt.log(line);
-    if (!showDd || !line.startsWith('Deadly Demise ')) continue;
-    const named = / triggered for (.+)!$/.exec(line)?.[1];
-    if (named !== undefined) {
+    if (!showDd) continue;
+    const trig = /^Deadly Demise (.+) triggered for (.+)!$/.exec(line);
+    const miss = /^Deadly Demise .+: roll of (\d+) — did not trigger/.exec(line);
+    const hit = /^Deadly Demise .+: (\d+) mortal wound\(s\) dealt to (\d+) unit\(s\)$/.exec(line);
+    if (trig !== null) {
+      close(6, 0, 0);
       const nameOf = (u: string): string => String(get(get(rt.unit(u), 'meta', {}), 'display_name', get(get(rt.unit(u), 'meta', {}), 'name', u)));
-      const uid = res.destroyed.find((u) => nameOf(u) === named) ?? '';
-      ddOwner = uid !== '' ? gdInt(get(rt.unit(uid), 'owner', 0)) : rt.activePlayer();
-    }
-    gameLog(rt.ctx, ddOwner || rt.activePlayer(), line);
+      const uid = res.destroyed.find((u) => nameOf(u) === trig[2]) ?? '';
+      open = { name: trig[2]!, v: trig[1]!, owner: uid !== '' ? gdInt(get(rt.unit(uid), 'owner', 0)) : 0 };
+    } else if (miss !== null) close(Number(miss[1]), 0, 0);
+    else if (hit !== null) close(6, Number(hit[1]), Number(hit[2]));
   }
+  close(6, 0, 0);
   for (const uid of res.destroyed) rt.tx.emit({ type: 'unit_destroyed', unitId: uid, player: gdInt(get(rt.unit(uid), 'owner', 0)), by: null });
   return res;
 }
@@ -160,11 +170,7 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
   // Game Log (GameEventLog.add_player_entry, core gameLog), credited to the destroyed unit's owner.
   const shown = !godotDefect(rt.ctx, 'Y6-17'); // GODOT DEFECT Y6-17 fixed: the roll in the Game Log
   const owner = gdInt(get(rt.unit(unitId), 'owner', 0));
-  const say = (text: string): void => {
-    rt.log(() => text);
-    if (shown) gameLog(rt.ctx, owner, text);
-  };
-  say(`Deadly Demise ${v} triggered for ${name}!`);
+  rt.log(() => `Deadly Demise ${v} triggered for ${name}!`);
   const careen: Change[] = [];
   const dd = resolveDeadlyDemise(rt.env, unitId, v, rt.state, rt.makeRng(), careen);
   if (dd.triggered) {
@@ -172,10 +178,20 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
     fodIntercept(rt, diffs);
     if (diffs.length > 0) {
       rt.apply(diffs);
-      say(`Deadly Demise ${v}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
+      rt.log(() => `Deadly Demise ${v}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
+      if (shown) gameLog(rt.ctx, owner, deadlyDemiseGameLogText(name, v, 6, dd.total_mortal_wounds, dd.per_target.length));
       checkKillDiffs(rt, diffs);
-    }
+    } else if (shown) gameLog(rt.ctx, owner, deadlyDemiseGameLogText(name, v, 6, 0, 0));
   } else {
-    say(`Deadly Demise ${v}: roll of ${dd.trigger_roll} — did not trigger (needed 6)`);
+    rt.log(() => `Deadly Demise ${v}: roll of ${dd.trigger_roll} — did not trigger (needed 6)`);
+    if (shown) gameLog(rt.ctx, owner, deadlyDemiseGameLogText(name, v, dd.trigger_roll, 0, 0));
   }
+}
+
+/** Y6-17 fixed: one Deadly Demise roll as the Game Log shows it (Godot's debug-log lines are unchanged). */
+export function deadlyDemiseGameLogText(name: string, v: string, roll: number, mw: number, units: number): string {
+  const head = `${name} destroyed — Deadly Demise ${v}`;
+  if (roll !== 6) return `${head}: rolled ${roll}, needed 6, no effect`;
+  if (mw <= 0) return `${head}: rolled 6, no effect`;
+  return `${head}: rolled 6 — ${mw} mortal wound${mw === 1 ? '' : 's'} to ${units} unit${units === 1 ? '' : 's'} within 6"`;
 }

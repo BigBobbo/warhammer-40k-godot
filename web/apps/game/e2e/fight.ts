@@ -822,13 +822,16 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
           }
           const txt = (await page.locator('#board-host #dice, #board-host #results, #board-host .dice, .uk-log, [data-uk-panel="log"], .uk-hud-log, [data-uk-tabpane="log"]').allTextContents().catch(() => [])).join(' ');
           await shot('deadly-demise');
-          const shown = /deadly demise/i.test(txt);
+          // the row in a player's wording (Y6-17 fixed): "Battlewagon destroyed — Deadly Demise D6: rolled N, needed 6, no
+          // effect" / "…: rolled 6 — N mortal wounds to M units within 6\"" (not the debug log's "triggered for …!")
+          const ddText = (await ddRow.textContent().catch(() => '')) ?? '';
+          const shown = /Battlewagon destroyed — Deadly Demise D6: rolled \d/.test(ddText) && !/triggered for/.test(ddText);
           const lines = await page.evaluate(() => ((window as any).__game.lines ?? []).filter((l: string) => /deadly demise/i.test(l)).slice(-3));
           const dl = ((await roomState(page)).phase_state?.fight?.dice_log ?? []).filter((d: Obj) => /demise/i.test(JSON.stringify(d)));
           if (lines.length || dl.length) ev.push(`app log: ${lines.join(' / ')}; dice_log: ${JSON.stringify(dl).slice(0, 200)}`);
           const engineLog = r.console.slice(-3).join(' / ');
           const rolled = ev.length > 0 || engineLog !== '';
-          row('Deadly Demise: the destroyed Battlewagon rolls; the roll is shown', rolled && shown ? 'PASS' : rolled ? 'FAIL' : 'BLOCKED', `Battlewagon destroyed at #${seen.ddKilled}; engine: ${ev.slice(0, 2).join(' || ').slice(0, 400) || `no Deadly Demise in the results up to #${s.lastSeq}`}; on screen (dice / log panels): ${shown ? 'a "Deadly Demise" line' : 'no "Deadly Demise" text'}; engine debug log (browser console): ${engineLog || 'nothing'}`, rolled ? (shown ? undefined : 'engine fight kill.ts:57-77 (the roll only reaches ctx.logger: no dice_log block / event) -> Y5 / Z2 cannot show it') : 'engine (see report)');
+          row('Deadly Demise: the destroyed Battlewagon rolls; the roll is shown', rolled && shown ? 'PASS' : rolled ? 'FAIL' : 'BLOCKED', `Battlewagon destroyed at #${seen.ddKilled}; engine: ${ev.slice(0, 2).join(' || ').slice(0, 400) || `no Deadly Demise in the results up to #${s.lastSeq}`}; on screen (Game Log row): ${shown ? `"${ddText.replace(/\s+/g, ' ').trim().slice(0, 160)}"` : /deadly demise/i.test(txt) ? `wrong wording "${ddText.replace(/\s+/g, ' ').trim().slice(0, 160)}"` : 'no "Deadly Demise" text'}; engine debug log (browser console): ${engineLog || 'nothing'}`, rolled ? (shown ? undefined : 'engine fight kill.ts:57-77 (the roll only reaches ctx.logger: no dice_log block / event) -> Y5 / Z2 cannot show it') : 'engine (see report)');
           break;
         }
       }

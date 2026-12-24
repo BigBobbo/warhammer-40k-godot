@@ -1,6 +1,7 @@
 // GODOT DEFECT Y6-17: FightPhase._resolve_deadly_demise_if_applicable writes its lines (the roll included) only to the
-// debug log, so Godot's player never sees the Deadly Demise roll. Fixed profile: the same lines go to the Game Log
-// (core gameLog -> game_log events), credited to the destroyed unit's owner; the game state is the same either way.
+// debug log, so Godot's player never sees the Deadly Demise roll. Fixed profile: one line per roll goes to the Game Log
+// (core gameLog -> game_log events) in a player's wording ("<unit> destroyed — Deadly Demise D6: rolled 2, needed 6, no
+// effect"), credited to the destroyed unit's owner; the debug-log text and the game state are the same either way.
 // Boards: the allocation goldens' Deadly Demise inputs (as phase-deadly-demise.test.ts), in the Fight phase.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,11 +47,12 @@ test('Y6-17: the Deadly Demise roll reaches the Game Log only in the fixed profi
       const x = run(input, seed, true);
       assert.deepEqual(f.lines, [], `${key} seed ${seed}: faithful writes nothing to the Game Log`);
       assert.deepEqual(x.units, f.units, `${key} seed ${seed}: same state in both profiles`);
-      assert.match(x.lines[0]?.text ?? '', /^Deadly Demise .+ triggered for .+!$/, `${key} seed ${seed}: ${JSON.stringify(x.lines)}`);
+      assert.match(x.lines[0]?.text ?? '', /^.+ destroyed — Deadly Demise \S+: rolled \d(, needed 6, no effect| — \d+ mortal wounds? to \d+ units? within 6"|, no effect)$/, `${key} seed ${seed}: ${JSON.stringify(x.lines)}`);
+      assert.ok(!x.lines.some((l) => / triggered for |roll of \d+ — did not trigger|mortal wound\(s\) dealt/.test(l.text)), `${key} seed ${seed}: no debug-log wording in the Game Log`);
       const owner = Number((input.units as O).U_TANK.owner);
       assert.ok(x.lines.every((l) => l.player === owner), 'credited to the destroyed unit\'s owner');
-      if (x.lines.some((l) => /roll of \d+ — did not trigger \(needed 6\)$/.test(l.text))) rolled++;
-      if (x.lines.some((l) => /mortal wound\(s\) dealt to \d+ unit\(s\)$/.test(l.text))) triggered++;
+      if (x.lines.some((l) => /: rolled [1-5], needed 6, no effect$/.test(l.text))) rolled++;
+      if (x.lines.some((l) => /: rolled 6 — \d+ mortal wounds? to \d+ units? within 6"$/.test(l.text))) triggered++;
     }
   }
   assert.ok(rolled > 0 && triggered > 0, `both outcomes shown (not triggered ${rolled}, triggered ${triggered})`);
@@ -88,7 +90,7 @@ test('Y6-17: the kill scan\'s Deadly Demise (a unit destroyed by an attack) reac
   }
   assert.equal(out[0].tankAlive, false, 'the attack destroys the Wagon');
   assert.deepEqual(out[0].lines, [], 'faithful: nothing in the Game Log');
-  assert.match(out[1].lines[0] ?? '', /^Deadly Demise D6 triggered for Wagon!$/, JSON.stringify(out[1].lines));
-  assert.ok(out[1].lines.some((l) => /roll of \d+ — did not trigger|mortal wound\(s\) dealt/.test(l)), JSON.stringify(out[1].lines));
+  assert.equal(out[1].lines.length, 1, `one Game Log line per roll: ${JSON.stringify(out[1].lines)}`);
+  assert.match(out[1].lines[0] ?? '', /^Wagon destroyed — Deadly Demise D6: rolled (\d, needed 6, no effect|6 — \d+ mortal wounds? to \d+ units? within 6"|6, no effect)$/, JSON.stringify(out[1].lines));
   assert.ok(out[1].players.every((p) => p === 2), 'credited to the Wagon\'s owner');
 });
