@@ -231,13 +231,32 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
 
     if (choice) {
       if (choice.diceSeed !== undefined && !choice.diceCounter) seeds.setBase(choice.diceSeed);
-      for (const a of choice.actions) {
-        const action = structuredClone(a) as Action;
-        if (!step(action, true, null)) {
-          stop = 'choice_failed';
-          error = `choice ${choice.id}: ${String(a.type)} rejected: ${lastRejection}`;
-          break;
+      // An option recorded on a board where every seat answers its own stratagem windows (the what-if builder's
+      // @w40k/board BoardUI) carries those answers (USE_ / DECLINE_WINDOW_STRATAGEM). Replay it the same way: while
+      // its actions run no seat is an AI, so each window waits for the recorded answer instead of the AI deciding it
+      // (WindowQueue: ctx.seats.isAi(player) decides at once). The play-out's AI seats come back after it.
+      const answersWindows = choice.actions.some((a) => /^(USE|DECLINE)_WINDOW_STRATAGEM$/.test(String(a.type)));
+      const seats = (ctx as { seats?: { isAi?: (p: number) => boolean } }).seats;
+      const aiSeat = answersWindows && seats && typeof seats.isAi === 'function' ? seats.isAi : null;
+      if (aiSeat && seats) seats.isAi = () => false;
+      try {
+        for (const a of choice.actions) {
+          const action = structuredClone(a) as Action;
+          if (!step(action, true, null)) {
+            stop = 'choice_failed';
+            error = `choice ${choice.id}: ${String(a.type)} rejected: ${lastRejection}`;
+            break;
+          }
         }
+      } finally {
+        if (aiSeat && seats) seats.isAi = aiSeat;
+      }
+      // a window the option's last action opened and left unanswered (the player stopped there): the play-out passes
+      // it (DECLINE_WINDOW_STRATAGEM, the "no" a human gives by moving on) so the AI seats can play on
+      for (let i = 0; aiSeat && stop !== 'choice_failed' && i < 8; i++) {
+        const pend = ((state.phase_state as { base?: { _window_pending?: { window_id?: unknown; player?: unknown } } } | undefined)?.base?._window_pending) ?? null;
+        if (!pend || !pend.window_id) break;
+        if (!step({ type: 'DECLINE_WINDOW_STRATAGEM', player: Number(pend.player ?? 0), window_id: String(pend.window_id) } as Action, true, null)) break;
       }
       seeds.setBase(seed);
     }
