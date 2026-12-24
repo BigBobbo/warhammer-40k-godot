@@ -1060,6 +1060,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: every AI consolidation in the replays and `ai/test/charge-move-oracle.test.ts` / cf-decision-oracle are unchanged. Add a fixed-mode test: the first wrap slot lies beyond the enemy.
 - **Owner**: AI2. **Risk**: M (every AI consolidation moves). **Wave**: 4.
 
+#### AI2-C1: the AI's charge formation coherency pre-check is weaker than the charge phase's
+- **Rule**: 03.03 UNIT COHERENCY (within 2" of a mate AND within 9" of every other model), over the attached unit (04.01: CHARACTERs included).
+- **Class**: AI decision quality (lost charges in AI-vs-AI play).
+- **Fix (web)**: `ai/src/move/charge-move.ts computeChargeMove`. With `!godotDefect(c.engine,'AI2-C1')`, place the attached CHARACTER models too (path keys `<char unit>:<model>`), require each endpoint within the 9" span of every placed model, and judge the formation with the engine's `checkUnitCoherency`; still incoherent: SKIP_CHARGE as before.
+- **Measured** (AI2, 2026-12-24): refused formations then SKIP_CHARGE: ironhands-vs-wolves 7/90 declared charges, orks-vs-custodes 10/88, g20 8/383; 23 of the 25 refusals were coherency.
+- **Re-baseline**: faithful: none. Fixed: AI-vs-AI play changes (wave 3 second baselines). Fixed-mode test: `ai/test/charge-move-fixed-ai2-c1.test.ts`.
+- **Owner**: AI2. **Risk**: M. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.

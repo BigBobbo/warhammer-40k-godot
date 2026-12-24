@@ -20,6 +20,9 @@ import { getModelPosition, modelRadiusTowardPx } from '../eval/damage.ts';
 import { ENGAGEMENT_RANGE_INCHES, getAliveModelsWithPositions } from '../eval/melee.ts';
 import { engineCfGeometry, type CfGeometry } from '../eval/cf-geometry.ts';
 import { BARRICADE_ENGAGEMENT_RANGE_INCHES, engagementRangeInches } from '@w40k/engine/geometry';
+import { godotDefect } from '@w40k/engine/engine';
+import { attachedCharacterIds } from '@w40k/engine/rules';
+import { checkUnitCoherency } from '@w40k/engine/rules/coherency';
 
 const BASE_MARGIN_PX: number = AI_CONSTS.BASE_MARGIN_PX.value;
 
@@ -41,7 +44,16 @@ interface CmCtx {
   start_min: Map<Dict, Map<string, number>>;
   /** cmObstacleDisc per obstacle model dict. */
   obstacle_discs: Map<Dict, ObstacleDisc>;
+  /**
+   * GODOT DEFECT AI2-C1 fixed (11e 03.03 UNIT COHERENCY): the formation is built for the whole attached unit (its
+   * CHARACTER models placed too) under the 9" span as well as the 2" mate, and judged by the engine's own
+   * checkUnitCoherency, as ChargePhase validates it. false = Godot's own-models 2"-mate check.
+   */
+  full_coherency: boolean;
 }
+
+/** AI2-C1 fixed: every endpoint within 9" (less a margin for the edge-measure difference) of every placed model. */
+const CM_SPAN_IN = 8.9;
 
 interface Candidate { pos?: V; edge_in?: number; kind?: string }
 
@@ -150,6 +162,7 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
   const pe = getModelPosition(meEnd);
   let re: number | undefined;
   for (const ob of ctx.obstacles) {
+    if (ctx.full_coherency && str(get(ob, 'id', '')).includes(':') && get(ob, 'id', null) === get(model, 'id', undefined)) continue; // AI2-C1 fixed: a rider's own start (rider keys hold ':')
     const od = cmObstacleDisc(ctx, ob);
     if (pe === null || od.p === null) continue;
     re ??= modelBoundingRadiusPx(gdInt(bmm(meEnd)), btype(meEnd), bdims(meEnd));
@@ -168,6 +181,8 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
       }
     }
     if (!coherent) return res;
+    // GODOT DEFECT AI2-C1 fixed: the 9" span to every model already placed (so the whole formation keeps it).
+    if (ctx.full_coherency) for (const pl of ctx.placed) if (cmEdgeIn(ctx.g, meEnd, pl) > CM_SPAN_IN) return res;
   }
   // Perf (not in Godot, which asks for the terrain penalty right after the straight-line test):
   // every check here only rejects, with the same result, and the penalty query is pure (the AI's
@@ -298,6 +313,11 @@ function cmUpdateCoverage(ctx: CmCtx, placed: Dict, covered: Map<string, boolean
  * models riding the first model's delta). Formations that pass here can be refused by the phase; the driver then
  * skips the charge. Copied (Godot's AI has the same check).
  */
+/** The final coherency test: Godot's (cmUnitCoherent), or with AI2-C1 fixed the engine's 11e check over the attached unit. */
+function cmFormationCoherent(ctx: CmCtx, placed: Dict[]): boolean {
+  return ctx.full_coherency ? checkUnitCoherency({ models: placed }).coherent : cmUnitCoherent(ctx.g, placed);
+}
+
 function cmUnitCoherent(g: CfGeometry, placed: Dict[]): boolean {
   if (placed.length < 2) return true;
   for (let i = 0; i < placed.length; i++) {
@@ -363,7 +383,7 @@ function cmRepairCloseObligation(c: AiContext, ctx: CmCtx, paths: Dict, mds: Mod
         }
       }
       if (!still) continue;
-      if (!cmUnitCoherent(ctx.g, trialPlaced)) continue;
+      if (!cmFormationCoherent(ctx, trialPlaced)) continue;
       paths[mid] = [[sp.x, sp.y], [band.pos.x, band.pos.y]];
       ctx.placed[selfIdx] = trial;
       changed = true;
@@ -397,9 +417,16 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
     pen_memo: new Map(),
     start_min: new Map(),
     obstacle_discs: new Map(),
+    // GODOT DEFECT AI2-C1: Godot checks only the unit's own models for a 2" mate (and never places the attached
+    // CHARACTERs, which then ride the first model's delta); the charge phase applies 03.03 to the attached unit.
+    full_coherency: actionType === 'APPLY_CHARGE_MOVE' && !godotDefect(c.engine, 'AI2-C1'),
   };
+  // AI2-C1 fixed: the attached CHARACTERs charge with the unit (11e 04.01), placed like its own models under
+  // their charge path keys "<character unit>:<model>" (the phase then skips their auto-ride).
+  const riders = ctx.full_coherency ? attachedCharacterIds(unitId, snapshot as never).map(String).filter((cid) => cid !== unitId) : [];
   for (const uid of Object.keys(units)) {
     if (uid === unitId) continue;
+    const rider = riders.includes(uid);
     const u = units[uid] as Dict;
     const st = gdInt(get(u, 'status', 0));
     if (st === UnitStatus.UNDEPLOYED || st === UnitStatus.IN_RESERVES) continue;
@@ -408,7 +435,9 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
     for (const m of get(u, 'models', []) as Dict[]) {
       if (!truthy(get(m, 'alive', true))) continue;
       if (getModelPosition(m) === null) continue;
-      const dup = { ...m };
+      // AI2-C1 fixed: a rider's start stays an obstacle (the bodyguard must not land on it), under its path key so
+      // the rider itself can leave it (cmFeasible skips a model's own start).
+      const dup = rider ? { ...m, id: `${uid}:${str(get(m, 'id', ''))}` } : { ...m };
       ctx.obstacles.push(dup);
       if (isEnemy && isTarget) ctx.target_models.push({ model: dup, unit_id: uid });
       else if (isEnemy) ctx.non_target_models.push(dup);
@@ -416,14 +445,19 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
   }
   if (ctx.target_models.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no target positions)` };
 
+  const movers: Dict[] = alive.slice();
+  for (const cid of riders) for (const m of getAliveModelsWithPositions(get(units, cid, {}) as Dict)) movers.push({ ...m, id: `${cid}:${str(get(m, 'id', ''))}` });
   const mds: ModelDist[] = [];
-  for (const model of alive) {
+  for (const model of movers) {
     const mpos = getModelPosition(model) as V;
     let bestEdge = Infinity;
     for (const te of ctx.target_models) bestEdge = Math.min(bestEdge, cmEdgeIn(ctx.g, model, te.model));
     mds.push({ model, id: get(model, 'id', ''), pos: mpos, dist: bestEdge });
   }
   stableSort(mds, (a, b) => a.dist < b.dist);
+  // AI2-C1 fixed: the bodyguard's models first, then the CHARACTERs, so a character never takes a spot a
+  // bodyguard model later stays on (it is placed around the whole bodyguard formation).
+  if (riders.length > 0) stableSort(mds, (a, b) => !str(a.id).includes(':') && str(b.id).includes(':'));
 
   const covered = new Map<string, boolean>();
   for (const tid of targetIds) covered.set(str(tid), false);
@@ -468,7 +502,7 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
 
   cmRepairCloseObligation(c, ctx, paths, mds, targetIds);
 
-  if (actionType === 'APPLY_CHARGE_MOVE' && !cmUnitCoherent(ctx.g, ctx.placed)) {
+  if (actionType === 'APPLY_CHARGE_MOVE' && !cmFormationCoherent(ctx, ctx.placed)) {
     c.log(`AIDecisionMaker: Charge placement for ${unitName} breaks unit coherency — failing the charge`);
     return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `${unitName} cannot complete the charge move in coherency — charge fails` };
   }
