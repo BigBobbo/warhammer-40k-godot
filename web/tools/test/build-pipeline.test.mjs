@@ -167,7 +167,7 @@ test('check-dist LAZY: a chunk reached only by import() may be left to first use
 });
 
 test('check-dist LAZY: a file the page needs up front (new URL worker) may not', () => {
-  assert.match(withLazy(['worker'], ['worker']), /files the page loads up front need LAZY files .*: \.\/assets\/app-.* -> \.\/assets\/worker-.*new URL/);
+  assert.match(withLazy(['worker'], ['worker']), /files the page loads up front need LAZY files .*: \.\/assets\/app-.*new URL.* -> \.\/assets\/worker-/);
 });
 
 test('check-dist LAZY: sw.js must match the swLazy names, and every name must match a file', () => {

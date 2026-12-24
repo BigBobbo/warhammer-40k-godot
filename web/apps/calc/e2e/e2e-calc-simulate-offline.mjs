@@ -103,9 +103,11 @@ try {
 
   // online: the first open caches what it loads
   await simulateAndPlay(page, 'online', { setUp: true });
+  // (Simulate's files: every LAZY file but the Board-on-BoardUI chunk, which only ?board=ui loads, one board P1)
+  const SIMULATE = LAZY.filter(u => !/\/boardui-/.test(u));
   const kept = await lazyCached(page);
-  check(`online first open: the Simulate files it loaded are in the cache now (${kept.length} of ${LAZY.length})`,
-    LAZY.every(u => kept.includes(u)), `missing ${LAZY.filter(u => !kept.includes(u)).join(', ')}`);
+  check(`online first open: the Simulate files it loaded are in the cache now (${SIMULATE.filter(u => kept.includes(u)).length} of ${SIMULATE.length})`,
+    SIMULATE.every(u => kept.includes(u)), `missing ${SIMULATE.filter(u => !kept.includes(u)).join(', ')}`);
 
   // offline: a reload, then Simulate again, all from the service worker's cache. The browser's own HTTP cache is
   // emptied and turned off first: only the service worker can serve the files then (a cache-less probe: deleting the

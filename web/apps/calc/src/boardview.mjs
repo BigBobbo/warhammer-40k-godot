@@ -4378,7 +4378,7 @@ function whatIfTable() {
 /** The 🔮 Simulate button: on the map under 🧊 3D (it takes no row, so the board does not move), once both armies are on the board. */
 function whatIfChipHtml() {
   if (!whatIfReady()) return '';
-  return '<button class="chip board-3d-btn board-whatif-btn" data-action="board-whatif" id="board-whatif" title="Simulate from this table: the engine plays the game on from here many times (the AI on both seats); compare options, then play a branch on">🔮 Simulate</button>';
+  return '<button class="chip board-3d-btn board-whatif-btn" data-action="board-whatif" id="board-whatif" aria-label="Simulate" title="Simulate from this table: the engine plays the game on from here many times (the AI on both seats); compare options, then play a branch on">🔮<span class="lbl"> Simulate</span></button>';
 }
 /**
  * A Simulate module (whatiftab / livegame): loaded on demand and, offline, only from the service worker's cache, which
@@ -4398,6 +4398,32 @@ function whatIfTheme(l) {
   // (no #board-map group id: the calc's own board, under the overlay, already has one)
   const { mapGroupId: _id, ...theme } = calcTheme({ C, featureFill, zoneA: zoneOf('A'), pieces: l.pieces });
   return theme;
+}
+// ---- One board P1 (the planner -> BoardUI move): ?board=ui hosts the Board on @w40k/board's BoardUI over a
+// PlannerSession (boardui.mjs, lazy); the calc's own board stays the default until the whole calc e2e passes there.
+// The map's quarter turn is not on that path (parked for the user, one board P3).
+const BOARD_UI = typeof location !== 'undefined' && new URLSearchParams(location.search).get('board') === 'ui';
+let boardUiHooks = null, boardUiP = null, boardUiMod = null;
+/** The board host's contents: the calc's SVG map, or (flag path) the BoardUI mount point; then the map's extras. */
+function boardHostHtml() {
+  const extras = `${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}`;
+  return BOARD_UI ? `<div id="board-ui-host" class="board-ui-host"></div><div id="board-host-extras">${extras}</div>` : `${boardSvg()}${extras}`;
+}
+/** Flag path: mount / refresh the BoardUI board on the step on screen (needs a layout; the table's units are the planner's). */
+function syncBoardUi() {
+  if (!BOARD_UI) return;
+  const host = document.getElementById('board-ui-host'), l = currentLayout();
+  if (!host || !l) return;
+  boardUiHooks ??= plannerHooks();
+  const key = `${l.id}|${l.deployment}|${zoneOf('A')}`;
+  // built already for this table: re-attach and redraw at once (a re-render must not leave the board out for a frame)
+  if (boardUiMod?.attachBoardUi(host, key)) { boardUiMod.refreshBoardUi(); return; }
+  boardUiP = (boardUiP ?? Promise.resolve()).then(async () => {
+    const M = boardUiMod = await loadOnDemand(() => import('./boardui.mjs'), 'boardui');
+    const inst = await M.mountBoardUi({ host, key, hooks: boardUiHooks, table: liveTable({ layout: l.id, deployment: l.deployment, round: 1, active: 'A', armies: ctx.state.armies ?? {}, placed: [], embarked: {}, out: [], shock: [] }), theme: whatIfTheme(l) });
+    M.refreshBoardUi();
+    return inst;
+  }).catch((e) => console.error('[board-ui] could not mount:', e));
 }
 let whatIfOpen = null;
 async function openWhatIfOverlay() {
@@ -4511,13 +4537,13 @@ export function boardView() {
   // Play › Table: the map keeps one size; the live table's cards (they change height) go under it
   const cardsNarrow = `<div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>`;
-  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}</div>
+  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardHostHtml()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or use ± to zoom · drag empty space to pan</span>
         <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
-        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
+        ${BOARD_UI ? '' : `<button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button>`}</div>
       <div id="board-sight-info-host">${sightInfoHtml()}</div>`;
   return `<div id="board-dock" class="board-dock">${dockHtml()}</div><div class="blay${st.view === 'table' ? ' live-view' : ''}"><div class="col map">
     <section class="section b-steps">
@@ -4594,13 +4620,13 @@ function triView() {
       <div id="board-live-host">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host">${modelsBar()}</div>
 `;
-  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}</div>
+  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardHostHtml()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
         <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
-        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
+        ${BOARD_UI ? '' : `<button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button>`}</div>
       <div id="board-sight-info-host">${sightInfoHtml()}</div>
 `;
   return `<div class="tri ${onDeploy ? 'deploy' : ''}${live ? ' live-view' : ''}${live && livePlan() ? ' coached' : ''}${b.byTurn && curSteps().length > 1 ? ' byturn' : ''}" id="board-tri" data-me="${me}">
@@ -5507,7 +5533,12 @@ function threatHtml(s1, toks) {
 
 export function refreshBoard() {
   const host = document.getElementById('board-host');
-  if (host) host.innerHTML = boardSvg() + terrainKeyHtml() + view3dBtn() + whatIfChipHtml();
+  if (BOARD_UI) {
+    // (the BoardUI board keeps its element: only the extras are redrawn, and the board from the planner)
+    const ex = document.getElementById('board-host-extras');
+    if (ex) ex.innerHTML = terrainKeyHtml() + view3dBtn() + whatIfChipHtml();
+    syncBoardUi();
+  } else if (host) host.innerHTML = boardSvg() + terrainKeyHtml() + view3dBtn() + whatIfChipHtml();
   refreshUndo();
   const mb = document.getElementById('board-models-host');
   if (mb) mb.innerHTML = modelsBar();
@@ -7119,6 +7150,7 @@ export function boardChange(el) {
 let coachPhaseShown = null;
 export function afterRender() {
   wireBoard();
+  syncBoardUi();
   const sb = boardState();
   if (sb.scrollBoard) { sb.scrollBoard = false; document.getElementById('board-host')?.scrollIntoView({ block: 'start' }); }
   revealSelected();
@@ -7443,6 +7475,8 @@ export function _boardDebug() {
   return {
     // practice: the game plan's score (scoreCardHtml) and where the objectives are
     planner: plannerHooks,
+    // one board P0 (the planner -> BoardUI move): the board's gesture state, the same on either board path
+    gestures: (() => { const b = boardState(); const mi = b.meas ? measInfo(b.meas) : null; return { sel: b.sel ?? null, sel2: b.sel2 ?? null, mode: b.mode, modelsOf: b.modelsOf ?? null, ruler: b.ruler ?? null, meas: mi ? { edge: mi.edge, centre: mi.centre } : null, measAt: b.meas ? { a: b.meas.a ?? null, b: b.meas.b ?? null } : null, sight: b.sight ?? null, view: b.view ?? null, rot: boardRot() }; })(),
     score: practiceScore(), objectives: (currentLayout()?.objectives ?? []).map(o => ({ id: o.id, x: o.x, y: o.y })),
     // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
     showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),

@@ -14,7 +14,7 @@ export const APPS = Object.freeze([
   // calc: 🔮 Simulate (one-board S6) loads the engine, the AI and the sim worker on demand: ~3 MiB gzip kept out of the
   // install (.llm/web-deviations.md "Calc Simulate offline after one online open")
   Object.freeze({ id: 'calc', base: '/calc/', outSub: 'calc', sw: true, devPort: 5174, data40kdc: true,
-    swLazy: Object.freeze(['whatiftab', 'livegame', 'enginedata', 'sim.worker', 'abilities-tables', 'ai-data', 'leaders-pairings', 'loadout-index',
+    swLazy: Object.freeze(['whatiftab', 'livegame', 'boardui', 'enginedata', 'sim.worker', 'abilities-tables', 'ai-data', 'leaders-pairings', 'loadout-index',
       'loadout-legacy-weapons', 'missions-cards', 'stratagems-core', 'stratagems-faction', 'terrain-layouts', 'zones-deployment']) }),
   Object.freeze({ id: 'terrain', base: '/terrain/', outSub: 'terrain', sw: true, devPort: 5175, data40kdc: false }),
   Object.freeze({ id: 'game', base: '/game/', outSub: 'game', sw: true, devPort: 5176, data40kdc: false }),

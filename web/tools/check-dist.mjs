@@ -17,9 +17,9 @@
 //   - sw.js has `const CACHE = 'w40k-<app>-<version>';`, the activate filter on its own prefix, the /api/ bypass
 //     and cache:'reload'; it never names another app's prefix.
 //   - SHELL ∪ LAZY = {'./'} ∪ files(dist/<app>) − {sw.js, *.map}, disjoint; no entry starts with '/'. LAZY = exactly
-//     the ./assets/<name>-<hash> files of the app's swLazy names (tools/vite/apps.mjs), each name matching a file; no
-//     file outside LAZY needs a LAZY file except through a dynamic import() (or its preload list): what the page
-//     loads before the player asks for it is all precached.
+//     the ./assets/<name>-<hash> files of the app's swLazy names (tools/vite/apps.mjs), each name matching a file;
+//     no LAZY file is reached from index.html without a dynamic import() (or its preload list): what the page loads
+//     before the player asks for it is all precached.
 //   - (A4) a crawl from index.html over the emitted HTML, JS and CSS (static and dynamic imports, Vite's preload
 //     dependency list, new URL(…, import.meta.url) incl. workers, modulepreload/stylesheet/manifest/icon links,
 //     CSS url(), literal fetch('…') paths) finds only same-origin URLs that exist on disk under dist/<app>, are in
@@ -332,22 +332,28 @@ export function checkDist({ dist = join(WEB, 'dist'), version = changelogHead(),
     if (lazyMismatch.length) fail(`${id}: LAZY differs from tools/vite/apps.mjs swLazy: ${lazyMismatch.join(', ')}`);
     const noFile = lazyNames.filter(n => !wantLazy.some(f => isLazyAsset(f, [n])));
     if (noFile.length) fail(`${id}: swLazy name(s) ${noFile.join(', ')} match no ./assets/<name>-<hash> file`);
-    // nothing loaded before the player asks for it needs a LAZY file: a LAZY file is reached from outside LAZY only
-    // through a dynamic import() (or the preload list of one)
+    // a LAZY file is only ever loaded by a dynamic import() of it: walking from index.html through every reference
+    // (a boot-time import() of the app included) but stopping at an import() of a LAZY file, no other reference may
+    // reach a LAZY file. (Vite's preload lists are not walked: each belongs to an import() and its targets are reached
+    // through that chunk's own imports. A chunk only lazy code loads, e.g. one rolldown splits out between two lazy
+    // chunks, may stay in SHELL: precaching more is safe.)
     if (lazy.length) {
       const origin = 'http://app.invalid';
-      const eagerNeeds = [];
-      for (const f of appFiles) {
-        if (lazySet.has(f) || !/\.(html|js|mjs|css)$/.test(f) || f === './sw.js') continue;
+      const eager = new Map([['./index.html', null]]);   // file -> the file that reaches it
+      const queue = ['./index.html'], eagerNeeds = [];
+      while (queue.length) {
+        const f = queue.shift();
+        if (!/\.(html|js|mjs|css)$/.test(f) || !existsSync(join(appDir, f))) continue;
         const text = readFileSync(join(appDir, f), 'utf8');
         const refs = f.endsWith('.html') ? refsOfHtml(text) : f.endsWith('.css') ? refsOfCss(text) : refsOfJs(text);
         const docUrl = new URL(app.base + f.slice(2), origin);
         for (const r of refs) {
-          if (SKIP.test(r.url) || r.how === 'import()' || r.how === 'vite preload deps') continue;
+          if (SKIP.test(r.url) || r.how === 'vite preload deps') continue;
           const url = new URL(r.url, r.baseRelative ? new URL(app.base, origin) : docUrl);
           if (url.origin !== origin || !url.pathname.startsWith(app.base)) continue;
           const rel = './' + decodeURIComponent(url.pathname.slice(app.base.length));
-          if (lazySet.has(rel)) eagerNeeds.push(`${f} -> ${rel} (${r.how})`);
+          if (lazySet.has(rel)) { if (r.how !== 'import()') eagerNeeds.push(`${f} (${r.how}) -> ${rel}`); continue; }
+          if (!eager.has(rel)) { eager.set(rel, f); queue.push(rel); }
         }
       }
       if (eagerNeeds.length) fail(`${id}: files the page loads up front need LAZY files (precache them or load them with import()): ${eagerNeeds.join(', ')}`);
