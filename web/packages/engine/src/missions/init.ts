@@ -118,14 +118,26 @@ export function godotBootMissionDump(ctx: EngineContext): Dict {
 /**
  * GameState.load_from_snapshot (GameState.gd:1790): MissionManager.load_state runs only when the save
  * has a "mission_manager" section, so a save without one keeps the process's MissionManager state —
- * in a fresh process, the boot mission (godotBootMissionDump). Applied to a state just loaded from such
- * a save; a state with the section is left alone. Returns whether the boot dump was attached.
+ * in a fresh process, the boot mission (godotBootMissionDump). And load_state itself
+ * (MissionManager.gd:3587) reads every key with a fixed default except current_mission
+ * (`data.get("current_mission", current_mission)`): a section without it keeps the process's (boot)
+ * current mission (Y1's review). Applied to a state just loaded from a save; returns whether anything
+ * was filled in.
  */
 export function applyBootMissionManager(ctx: EngineContext, state: State): boolean {
-  if (Object.prototype.hasOwnProperty.call(state, 'mission_manager')) return false;
-  (state as Dict).mission_manager = godotBootMissionDump(ctx);
-  ctx.logger.info('MissionManager: the save has no mission_manager section — the boot mission (take_and_hold, Battlefield Dominance for both players) stays');
-  return true;
+  const st = state as Dict;
+  if (!Object.prototype.hasOwnProperty.call(st, 'mission_manager')) {
+    st.mission_manager = godotBootMissionDump(ctx);
+    ctx.logger.info('MissionManager: the save has no mission_manager section — the boot mission (take_and_hold, Battlefield Dominance for both players) stays');
+    return true;
+  }
+  const mm = st.mission_manager;
+  if (mm !== null && typeof mm === 'object' && !Array.isArray(mm) && !Object.prototype.hasOwnProperty.call(mm, 'current_mission')) {
+    (mm as Dict).current_mission = godotBootMissionDump(ctx).current_mission;
+    ctx.logger.info('MissionManager: the mission_manager section has no current_mission — load_state keeps the boot mission (take_and_hold)');
+    return true;
+  }
+  return false;
 }
 
 /**

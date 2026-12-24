@@ -45,8 +45,16 @@ test(`every committed fixture without the section (${fixtures.length}) loads wit
   }
 });
 
-test('a save with the section is left alone', () => {
-  const state = { meta: {}, mission_manager: { player_primary_missions: {} } } as Dict;
+test('a save with a full section is left alone', () => {
+  const state = { meta: {}, mission_manager: { current_mission: { id: 'x' }, player_primary_missions: {} } } as Dict;
   assert.equal(applyBootMissionManager(ctx(), state as never), false);
-  assert.deepEqual(state.mission_manager, { player_primary_missions: {} });
+  assert.deepEqual(state.mission_manager, { current_mission: { id: 'x' }, player_primary_missions: {} });
+});
+
+test('a section without current_mission keeps the boot mission there only (load_state: data.get("current_mission", current_mission))', () => {
+  const state = { meta: {}, mission_manager: { player_primary_missions: {} } } as Dict;
+  assert.equal(applyBootMissionManager(ctx(), state as never), true);
+  assert.equal(canon(state.mission_manager.current_mission), canon(GOLD.boot_mission_manager.current_mission));
+  assert.deepEqual(Object.keys(state.mission_manager).sort(), ['current_mission', 'player_primary_missions']);
+  assert.deepEqual(state.mission_manager.player_primary_missions, {}, 'every other key keeps load_state\'s own default');
 });
