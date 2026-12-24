@@ -31,6 +31,8 @@ import { actionCount, actionLabel, availableActionsFor, boardView, flows, liveSe
 import type { BundleLike } from '../src/index.ts';
 import { BoardUI } from '../src/interact.ts';
 import { mountKit } from './kit.ts';
+import { fakePlanner } from './fake-planner.ts';
+import { PlannerSession } from '../src/planner-session.ts';
 import '@w40k/ui-kit/ui-kit.css';
 import { attachForScenario } from '../src/scenario.ts';
 import { liveSessionFromRecipe, loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
@@ -86,6 +88,16 @@ const SAVE_URLS = {
   ...(import.meta.glob('../../../../40k/tests/saves/{cus11e,ork11e,sw11e,sm11e}_*.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/*_pretrigger.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   ...(import.meta.glob('../../../../40k/tests/saves/shw_walker_11e.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // DEPLOYMENT with multi-profile Ork units (Stormboyz: Boss Nob + Stormboy) — the MA-15 model-type picker (parity #11)
+  ...(import.meta.glob('../../../../40k/tests/saves/mirror_orks_2000_predeploy.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // 03.03 coherency removal (the Ork blobs break the 9" envelope at END_SCORING; Y3's coherency-removal test)
+  ...(import.meta.glob('../../../../40k/tests/saves/asym_orks_vs_custodes_postdeploy.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // a Battlewagon carrying Kommandos (Godot scenario transport_deploy_shows_embarked_units: &undeploy=U_BATTLEWAGON_G)
+  ...(import.meta.glob('../../../../40k/tests/saves/audit_374_kunnin.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // Kommandos / Lootas embarked in Battlewagons (P1): the disembark placement fit + ghost drag (parity gap 7, AI2 T3)
+  ...(import.meta.glob('../../../../40k/tests/saves/grenade_dupes.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // a battle-shocked Contemptor-Achillus Dreadnought (Godot scenario battleshock_marker_hover_explains)
+  ...(import.meta.glob('../../../../40k/tests/saves/audit_383_battleshock_shoot.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
 };
 const ARMY_TABLES_URL = new URL('../../engine/src/data/generated/army-40kdc.json', import.meta.url);
 
@@ -156,6 +168,21 @@ async function runSave(name: string): Promise<void> {
     const [dx, dy] = d.split(',').map(Number);
     for (const m of entry.units?.[uid]?.models ?? []) if (m.position) { m.position.x += dx; m.position.y += dy; }
   }
+  // &scouts=UNIT:N — TEST SETUP (a datasheet edit, as Godot's scout_confirm_persists_to_state scenario): UNIT gains
+  // "Scouts N\"" before the phase is entered, so the Scout phase (phase=4) lists it
+  const scouts = params.get('scouts');
+  if (scouts) {
+    const [uid, n] = scouts.split(':');
+    const meta = entry.units?.[uid]?.meta;
+    if (meta) meta.abilities = [...(Array.isArray(meta.abilities) ? meta.abilities : []), { name: `Scouts ${n}"`, type: 'Core', parameter: `${n}"` }];
+  }
+  // &undeploy=UNIT — TEST SETUP (as Godot's transport_deploy_shows_embarked_units): UNIT back to UNDEPLOYED and its
+  // owner the active player, for the deployment list (with phase=1)
+  const undeploy = params.get('undeploy');
+  if (undeploy && entry.units?.[undeploy]) {
+    entry.units[undeploy].status = 0;
+    entry.meta.active_player = Number(entry.units[undeploy].owner ?? 1);
+  }
   const det = params.get('detachments');
   if (det) {
     const [p, names] = det.split(':');
@@ -163,7 +190,7 @@ async function runSave(name: string): Promise<void> {
     flows.addDetachments(probe.ctx, entry, Number(p), names.split('|'));
   }
   const session = liveSessionFromRecipe(tables, recipe(entry));
-  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}`;
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}${scouts ? ` · test setup: ${scouts.split(':')[0]} has Scouts ${scouts.split(':')[1]}"` : ''}`;
   $('label').textContent = label;
   if (params.has('seat')) {
     // &seat=N: seat N of a real @w40k/net Room over an InProcessLink (the game app's LocalGame wiring), so
@@ -203,7 +230,18 @@ async function runSave(name: string): Promise<void> {
     };
     return;
   }
+  // &planner: the board over a PlannerSession (one-board S5) fed by a stand-in for the calc planner's hooks over this
+  // save's units: free drags of either side, the planner told every move, its undo / redo
+  if (params.has('planner')) {
+    const hooks = fakePlanner(session.state);
+    const planner = new PlannerSession(hooks, session.ctx, session.state);
+    const pui = new BoardUI({ board: $('board'), panel: $('panel'), session: planner, caption: () => `${label} · planner (free placement)`, autoActions: false });
+    (window as unknown as { __board: unknown }).__board = { ui: pui, session: planner, hooks, F: flows };
+    return;
+  }
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });
+  // &ai=2: seat 2's actions are the AI's (the game app's vs AI sets this): the board parity #10 highlight
+  if (params.has('ai')) ui.aiSeats = String(params.get('ai')).split(',').map(Number);
   (window as unknown as { __board: unknown }).__board = { ui, session, F: flows };
   quickSaveKeys(tables, () => ui);
 }
@@ -401,7 +439,7 @@ if (params.has('live')) {
     // window.__room.play(action) is the other seat acting.
     const seat = Number(params.get('seat')) || 1;
     const room = session;
-    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map<string, unknown>(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a };
+    const client = { state: structuredClone(room.state) as { [k: string]: unknown } | null, decisions: new Map<string, unknown>(), submit: (a: { [k: string]: unknown }) => void a, decide: (_id: string, a: { [k: string]: unknown }) => void a, gameOver: null as { winner: number; reason: string } | null };
     const net = new NetBoardSession(client as never, await loadTables(), seat);
     let seq = 0;
     let ui: BoardUI | null = null;
@@ -424,7 +462,13 @@ if (params.has('live')) {
     ui = new BoardUI({ board: $('board'), panel: $('panel'), session: net, caption: () => `seat P${seat} (networked) from #${k}` });
     $('label').textContent += ` · networked seat P${seat}`;
     (window as unknown as { __board: unknown }).__board = { ui, session: net, unitMoveActions, k, F: flows, recorded, anchor };
-    (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions };
+    // __room.endGame(winner, reason): the room ends the game outside the engine (@w40k/net Room.endGame: a `game_over` message)
+    const endGame = (winner: number, reason: string): void => {
+      client.gameOver = { winner, reason };
+      net.received({ t: 'game_over', winner, reason } as never);
+      ui?.render();
+    };
+    (window as unknown as { __room: unknown }).__room = { room, play: apply, seq: () => seq, offered: () => availableActionsFor(room.ctx, room.state).actions, endGame };
   } else {
     // &auto=0: no ShootingController auto-actions (replaying an AI-seated recording's dice: its controller made none)
     const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `live from #${k}`, autoActions: params.get('auto') !== '0' });

@@ -23,7 +23,7 @@ import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
-import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
+import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
@@ -39,7 +39,7 @@ import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/e
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
-export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
+export const Phase = { SCOUT: 4, COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
 
 /** Restrict a drag to some models: keys `${unitId}/${modelId}` (Shift-drag = the grabbed model only). */
 export type ModelFilter = ReadonlySet<string> | null | undefined;
@@ -91,6 +91,46 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
   }
   out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
+  return out;
+}
+
+/** ScoutPhase.active_scout_moves[unitId] (the move begun, its staged models), else null. */
+export function activeScoutMove(state: Dict, unitId: string): Dict | null {
+  const mv = state.phase_state?.scout?.active_scout_moves?.[unitId] ?? state.phase_state?.active_scout_moves?.[unitId];
+  return mv && typeof mv === 'object' ? (mv as Dict) : null;
+}
+
+/**
+ * The Scout move of a whole-unit drag (ScoutController: the unit's models dragged by (dx, dy), 24.32): BEGIN_SCOUT_MOVE
+ * when none is begun, SET_SCOUT_MODEL_DEST for each model (the farthest along the drag first, so none lands on a
+ * sibling's old spot), CONFIRM_SCOUT_MOVE. The phase checks the distance, the 9" from enemies and the overlaps.
+ */
+export function scoutMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: boolean, only?: ModelFilter): Dict[] {
+  const u = state.units?.[unitId];
+  if (!u) return [];
+  const ms = alive(u).filter((m) => pick(only, unitId, m));
+  ms.sort((a, b) => (Number(b.position.x) * dx + Number(b.position.y) * dy) - (Number(a.position.x) * dx + Number(a.position.y) * dy));
+  const out: Dict[] = [];
+  if (begin) out.push({ type: 'BEGIN_SCOUT_MOVE', unit_id: unitId });
+  for (const m of ms) out.push({ type: 'SET_SCOUT_MODEL_DEST', unit_id: unitId, model_id: String(m.id), destination: { x: Number(m.position.x) + dx, y: Number(m.position.y) + dy } });
+  out.push({ type: 'CONFIRM_SCOUT_MOVE', unit_id: unitId });
+  return out;
+}
+
+/**
+ * Main._get_transport_contents_lines: one line per unit embarked in a transport, "Name (N models)" (1 model: "model");
+ * null when the unit is no transport (no transport_data), [] when it carries nothing.
+ */
+export function transportContentsLines(state: Dict, unitId: string): string[] | null {
+  const u = state.units?.[unitId];
+  if (!u || !u.transport_data || typeof u.transport_data !== 'object') return null;
+  const out: string[] = [];
+  for (const id of (Array.isArray(u.transport_data.embarked_units) ? u.transport_data.embarked_units : []) as unknown[]) {
+    const e = state.units?.[String(id)];
+    if (!e) continue;
+    const n = Array.isArray(e.models) ? e.models.length : 0;
+    out.push(`${String(e.meta?.name ?? id)} (${n} ${n === 1 ? 'model' : 'models'})`);
+  }
   return out;
 }
 
@@ -307,14 +347,25 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
   return state;
 }
 
+/** A Game Log line: a player entry ("P<player>: text"), or with `entry` a combat / info line shown as Godot adds it. */
+export interface GameLogLine {
+  player: number;
+  text: string;
+  /** GameEventLog.add_combat_header / add_combat_detail / add_combat_result / add_info_entry: no player prefix. */
+  entry?: string;
+}
+
 /**
- * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
- * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
+ * The Game Log lines of a dispatch's events, in the order Godot writes them: player entries
+ * (GameEventLog.add_player_entry) from the core 'game_log' event {player, text} (C1) and the charge phase's
+ * 'game_event_log' phase signal {data: {player, text}}; the combat lines (add_combat_*, Z1) from the core
+ * 'game_log_entry' event {entry, text}.
  */
-export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
-  const out: Array<{ player: number; text: string }> = [];
+export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
+  const out: GameLogLine[] = [];
   for (const e of events ?? []) {
     if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+    else if (e?.type === 'game_log_entry' && typeof e.text === 'string') out.push({ player: 0, text: e.text, entry: String(e.entry ?? 'info') });
     else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
   }
   return out;
@@ -647,6 +698,17 @@ export function shootingAssignActions(ctx: EngineContext, state: Dict, shooterId
 /** FIGHT actions that carry neither a player nor a unit but belong to the active fighter's owner (the room's FIGHTER_OWNED_ACTIONS). */
 const FIGHTER_OWNED_ACTIONS = ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'USE_FIGHT_REROLL', 'CANCEL_FIGHTER_SELECTION', 'ASSIGN_ATTACKS_UI', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES'];
 
+/** The saves actions that name neither a player nor a unit: the shooting / melee defender's. */
+const SAVE_ACTIONS = new Set(['APPLY_SAVES', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES']);
+
+/** The player who rolls the pending saves (SHOOTING pending_save_data / FIGHT pending_melee_save_data): the owner of the first batch's target; 0 = none. */
+export function pendingSavesDefender(state: Dict): number {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  const target = Array.isArray(pending) && pending.length > 0 ? String(pending[0]?.target_unit_id ?? '') : '';
+  return target !== '' && state.units?.[target] ? Number(state.units[target].owner ?? 0) : 0;
+}
+
 export function seatActions(state: Dict, actions: readonly Dict[], seat: number | undefined): Dict[] {
   if (seat === undefined || seat === 0) return [...actions];
   const units = state.units ?? {};
@@ -660,6 +722,7 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
   const assignment = revealing ? ((staged.assignments ?? []) as Dict[])[Number(staged.current_index ?? 0)] : undefined;
   const target = String(assignment?.target ?? assignment?.target_unit_id ?? assignment?.target_id ?? '');
   const defender = target !== '' && units[target] ? Number(units[target].owner) : 0;
+  const saveDefender = pendingSavesDefender(state);
   return actions.filter((a) => {
     // an action that names its player is that player's (END_CONSOLIDATION "End Player 1's consolidation")
     if (a.player !== undefined && a.player !== null && a.player !== '') return Number(a.player) === seat;
@@ -669,6 +732,9 @@ export function seatActions(state: Dict, actions: readonly Dict[], seat: number 
     // the staged reveal (hits / wounds shown before the next step): the fighter's owner or the defender continues
     // (the room's stagedRevealDefender: an AI attacker's reveal waits on the human defender)
     if (revealing && (t === 'CONTINUE_TO_WOUNDS' || t === 'CONTINUE_TO_SAVES')) return seat === fighterOwner || seat === defender || (fighterOwner === 0 && defender === 0);
+    // the saves (no player, no unit): the defender's (the owner of the unit the pending saves are for; Y6's hot-seat
+    // fight e2e: APPLY_MELEE_SAVES went to the active player, so the defender's screen offered nothing)
+    if (SAVE_ACTIONS.has(t) && saveDefender !== 0) return seat === saveDefender;
     // the active fighter's own steps go to its owner
     if (fighterOwner !== 0 && FIGHTER_OWNED_ACTIONS.includes(t)) return seat === fighterOwner;
     // phase-level (END_SHOOTING, ...): the active player's
@@ -747,8 +813,10 @@ export function chargeTargets(ctx: EngineContext, state: Dict, unitId: string): 
 export function chargeMoveActions(state: Dict, unitId: string, dx: number, dy: number, only?: ModelFilter): Dict[] {
   const paths: Dict = {};
   for (const m of alive(state.units?.[unitId])) if (pick(only, unitId, m)) paths[String(m.id)] = [[Number(m.position.x), Number(m.position.y)], [Number(m.position.x) + dx, Number(m.position.y) + dy]];
+  // 11e (ChargeController ISS-049 _infer_11e_targets_from_moves): the targets the models end engaged with
+  const inferred = chargeTargetsFromMoves(state as never, unitId, paths);
   return [
-    { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } },
+    { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths, ...(inferred.length ? { target_unit_ids: inferred } : {}) } },
     { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId },
   ];
 }
@@ -839,11 +907,15 @@ export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): 
       else out.unplaced.push(row.key);
     }
     if (at) {
+      // the spot exactly as checked (as Godot sends it): rounding a base-contact spot can push it into the target's base,
+      // which the phase then refuses as an overlap (taktikal_brigade: 0.005 px)
       paths[row.key] = [[from.x, from.y], [at.x, at.y]];
       m.position = { ...m.position, x: at.x, y: at.y };
     }
   }
-  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
+  // 11e: the move carries the targets its models end engaged with (_infer_11e_targets_from_moves, ISS-049)
+  const inferred = chargeTargetsFromMoves(state as never, unitId, paths);
+  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths, ...(inferred.length ? { target_unit_ids: inferred } : {}) } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
   return out;
 }
 
@@ -1132,6 +1204,9 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
     ];
   }
   if (d.kind === 'rapid_ingress' && Array.isArray(d.data.eligible_units)) {
+    // once a unit is chosen (USE_RAPID_INGRESS), a room keeps the decision open until its PLACE: the engine refuses
+    // USE / DECLINE then ("Not awaiting Rapid Ingress decision"), so the #rapid-ingress "Set up" is the only control (Y1)
+    if (state && rapidIngressPending(state)) return [];
     // Rapid Ingress (end of the opponent's Movement phase): one button per eligible reserve unit, and decline
     const rows = d.data.eligible_units as Dict[];
     return [

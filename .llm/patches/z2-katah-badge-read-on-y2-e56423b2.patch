@@ -1,0 +1,535 @@
+From 35ff52a5cc839e8097a9cf96bd8d64169717c7f7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 21:15:46 +0000
+Subject: [PATCH] scenario harness: TokenLayer katah_readied_marker reads over
+ the board's tokens (Z2)
+
+The two TokenLayer scripts of cus11e_katah_readied_marker map to token_badges
+(katah_units: units with a badged token not owned by N + N's badges;
+katah_unit: a unit's tokens / badges + another unit's badges), evaluated over
+ScenarioUiHooks.boardTokens, which run-all injects from the board's boardView
+(UnitView.katahReadied, the TokenVisual._draw_katah_readied_indicator port;
+board view.ts / svg.ts as Z2 d81c8f852).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5UG1bvndFYjLUUVmjA
+---
+ web/packages/board/src/svg.ts                 |  20 +-
+ web/packages/board/src/view.ts                |   4 +-
+ .../test/fixtures/scenarios/REPORT-y6.md      |   6 +-
+ .../engine/test/fixtures/scenarios/REPORT.md  |   6 +-
+ .../test/fixtures/scenarios/converted.json    | 199 +++++++++++++++++-
+ .../engine/test/support/scenarios/classify.ts |   9 +
+ .../engine/test/support/scenarios/harness.ts  |  41 ++++
+ .../engine/test/support/scenarios/run.ts      |   2 +-
+ web/packages/game-test/scripts/run-all.ts     |   3 +
+ .../test/scenario-katah-badge.test.ts         |  36 ++++
+ 10 files changed, 306 insertions(+), 20 deletions(-)
+ create mode 100644 web/packages/game-test/test/scenario-katah-badge.test.ts
+
+diff --git a/web/packages/board/src/svg.ts b/web/packages/board/src/svg.ts
+index 8f82b6f1a..6a999eb31 100644
+--- a/web/packages/board/src/svg.ts
++++ b/web/packages/board/src/svg.ts
+@@ -89,7 +89,20 @@ export function baseShape(b: BaseView, attrs: string): string {
+   }
+ }
+ 
+-function modelSvg(m: ModelView, col: { fill: string; stroke: string }): string {
++/**
++ * TokenVisual._draw_katah_readied_indicator (Codex: Adeptus Custodes MARTIAL KA'TAH, WP-C3): a gold diamond with a
++ * "K" up and left of the base, in the token's own (rotated) frame, on every live model of a readied unit.
++ */
++function katahReadiedBadge(b: BaseView): string {
++  const r = b.type === 'circular' ? b.r : b.type === 'oval' ? Math.min(b.rx, b.ry) : Math.min(b.length, b.width) / 2;
++  const cx = -r - 14;
++  const cy = -r + 4;
++  const s = 18;
++  const pts = [[cx, cy - s], [cx + s, cy], [cx, cy + s], [cx - s, cy]].map(([x, y]) => `${n(x)},${n(y)}`).join(' ');
++  return `<g class="katah-readied" pointer-events="none"><polygon points="${pts}" fill="rgb(219,173,56)" stroke="rgb(26,18,5)" stroke-width="3" stroke-linejoin="round"/><text x="${n(cx)}" y="${n(cy + 8.5)}" text-anchor="middle" font-family="sans-serif" font-weight="700" font-size="24" fill="rgb(26,18,5)">K</text></g>`;
++}
++
++function modelSvg(m: ModelView, col: { fill: string; stroke: string }, katahReadied = false): string {
+   const rot = m.rotationDeg !== 0 ? ` rotate(${n(m.rotationDeg)})` : '';
+   const cls = `model${m.alive ? '' : ' dead'}${m.wounded ? ' wounded' : ''}`;
+   const fill = m.alive ? col.fill : '#cccccc';
+@@ -98,7 +111,8 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }): string {
+   const reach = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? m.base.rx : m.base.length / 2;
+   const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"/>`;
+   const wound = m.wounded ? `<circle r="4" fill="#ffd23f" stroke="#000" stroke-width="1"/>` : '';
+-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}" transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}</g>`;
++  const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
++  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''} transform="translate(${n(m.x)} ${n(m.y)})${rot}">${shape}${tick}${wound}${badge}</g>`;
+ }
+ 
+ /** SVG markup of an engine State (or a BoardView already built). */
+@@ -155,7 +169,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+   out.push('<g class="units">');
+   for (const u of v.units) {
+     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}">`);
+-    for (const m of u.models) out.push(modelSvg(m, col(u.owner)));
++    for (const m of u.models) out.push(modelSvg(m, col(u.owner), u.katahReadied));
+     out.push('</g>');
+   }
+   out.push('</g>');
+diff --git a/web/packages/board/src/view.ts b/web/packages/board/src/view.ts
+index 069ec7009..e561ef7fd 100644
+--- a/web/packages/board/src/view.ts
++++ b/web/packages/board/src/view.ts
+@@ -54,6 +54,8 @@ export interface UnitView {
+   cx: number;
+   cy: number;
+   battleShocked: boolean;
++  /** Codex: Adeptus Custodes MARTIAL KA'TAH: flags.cus11e_readied (TokenVisual._draw_katah_readied_indicator) */
++  katahReadied: boolean;
+   models: ModelView[];
+ }
+ 
+@@ -208,7 +210,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
+     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
+     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
+     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
+-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, models });
++    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, models });
+   }
+ 
+   const m = isDict(state.meta) ? state.meta : {};
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+index 2966ca17a..3025384a3 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+@@ -6,10 +6,10 @@ Generated by `node scripts/scenarios-convert.ts --run --phases=0,1,2,3,8,10,11,1
+ 
+ | status | count | meaning |
+ |---|---|---|
+-| converted | 320 | every step is engine-portable (UI reads / waits dropped) |
++| converted | 321 | every step is engine-portable (UI reads / waits dropped) |
+ | needs_ai | 34 | a live AI seat plays during the steps (Godot AIPlayer; AI1-4) |
+ | ui_only | 71 | the first state-changing UI step comes before any engine assertion |
+-| prefix | 392 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
++| prefix | 391 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
+ | out_of_scope | 89 | 10e, multi-peer, no fixture, Army Builder e2e |
+ 
+ ## Per phase
+@@ -22,7 +22,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 5 | 22 | 6 | 58 | 107 / 987 | yes |
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | yes |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
+-| 6 COMMAND | 65 | 66 | 24 | 767 | 2109 / 4313 | no |
++| 6 COMMAND | 66 | 65 | 24 | 773 | 2132 / 4313 | no |
+ | 7 MOVEMENT | 79 | 139 | 7 | 1261 | 3177 / 7839 | no |
+ | 8 SHOOTING | 71 | 52 | 6 | 1018 | 3782 / 5731 | yes |
+ | 9 CHARGE | 41 | 51 | 0 | 570 | 1843 / 3858 | no |
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index 9df484d97..e150ada2e 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -6,10 +6,10 @@ Generated by `node scripts/scenarios-convert.ts --run --phases=6,7,9`. Source: `
+ 
+ | status | count | meaning |
+ |---|---|---|
+-| converted | 320 | every step is engine-portable (UI reads / waits dropped) |
++| converted | 321 | every step is engine-portable (UI reads / waits dropped) |
+ | needs_ai | 34 | a live AI seat plays during the steps (Godot AIPlayer; AI1-4) |
+ | ui_only | 71 | the first state-changing UI step comes before any engine assertion |
+-| prefix | 392 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
++| prefix | 391 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
+ | out_of_scope | 89 | 10e, multi-peer, no fixture, Army Builder e2e |
+ 
+ ## Per phase
+@@ -22,7 +22,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 5 | 22 | 6 | 58 | 107 / 987 | no |
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | no |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | no |
+-| 6 COMMAND | 65 | 66 | 24 | 767 | 2109 / 4313 | yes |
++| 6 COMMAND | 66 | 65 | 24 | 773 | 2132 / 4313 | yes |
+ | 7 MOVEMENT | 79 | 139 | 7 | 1261 | 3177 / 7839 | yes |
+ | 8 SHOOTING | 71 | 52 | 6 | 1018 | 3782 / 5731 | no |
+ | 9 CHARGE | 41 | 51 | 0 | 570 | 1843 / 3858 | yes |
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index 672d25493..ae120fb07 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -24186,9 +24186,9 @@
+    "edition": 11
+   },
+   "phase": 6,
+-  "status": "prefix",
+-  "keptSteps": 4,
+-  "asserts": 1,
++  "status": "converted",
++  "keptSteps": 27,
++  "asserts": 7,
+   "dropped": [
+    {
+     "index": 2,
+@@ -24199,6 +24199,61 @@
+     "index": 4,
+     "act": "execute_script",
+     "why": "known UI script: camera framing (view transform only): no engine effect"
++   },
++   {
++    "index": 7,
++    "act": "hover_unit",
++    "why": "hover_unit"
++   },
++   {
++    "index": 9,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 11,
++    "act": "hover_board_at",
++    "why": "hover_board_at"
++   },
++   {
++    "index": 17,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 19,
++    "act": "expect_node_property",
++    "why": "expect_node_property"
++   },
++   {
++    "index": 25,
++    "act": "execute_script",
++    "why": "UI script (reaches ScenarioRunner)"
++   },
++   {
++    "index": 27,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 33,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 35,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 40,
++    "act": "hover_unit",
++    "why": "hover_unit"
++   },
++   {
++    "index": 42,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
+    }
+   ],
+   "steps": [
+@@ -24221,13 +24276,139 @@
+     "act": "wait_seconds",
+     "seconds": 0.5,
+     "_i": 5
++   },
++   {
++    "act": "token_badges",
++    "_i": 6,
++    "op": "katah_units",
++    "owner": 2,
++    "units": 9,
++    "ownerBadges": 0,
++    "equals": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.2,
++    "_i": 8
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.4,
++    "_i": 12
++   },
++   {
++    "act": "phase_action",
++    "_i": 13,
++    "node": "/root/Main/PhaseActionButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 14
++   },
++   {
++    "act": "phase_end_text",
++    "_i": 15,
++    "text": "End Command Phase"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 16
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
++    "equals": "command_phase_main",
++    "_i": 18
++   },
++   {
++    "act": "use_window_offer",
++    "_i": 21,
++    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_cus11e_katah_conservai/Buttons/Use_cus11e_katah_conservai_U_CUSTODIAN_GUARD_B"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 22
++   },
++   {
++    "act": "expect_state",
++    "path": "units.U_CUSTODIAN_GUARD_B.flags.cus11e_katah_conservai",
++    "equals": true,
++    "_i": 23
++   },
++   {
++    "act": "execute_script",
++    "script": "GameState.get_unit(\"U_CUSTODIAN_GUARD_B\").flags.get(\"cus11e_readied\", false)",
++    "equals": false,
++    "_i": 24
++   },
++   {
++    "act": "token_badges",
++    "_i": 26,
++    "op": "katah_unit",
++    "unit": "U_CUSTODIAN_GUARD_B",
++    "other": "U_SHIELD_CAPTAIN_A",
++    "tokens": 3,
++    "badges": 0,
++    "otherBadges": 1,
++    "equals": true
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 29,
++    "node": "/root/StratagemDialog/Content/DeclineButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 30
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 31,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.2,
++    "_i": 32
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
++    "equals": "phase_end",
++    "_i": 34
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 36,
++    "node": "/root/StratagemDialog/Content/DeclineButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.2,
++    "_i": 37
++   },
++   {
++    "act": "expect_phase",
++    "equals": 7,
++    "_i": 38
++   },
++   {
++    "act": "expect_state",
++    "path": "units.U_CUSTODIAN_GUARD_B.flags.cus11e_katah_conservai",
++    "equals": true,
++    "_i": 39
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.2,
++    "_i": 41
+    }
+-  ],
+-  "cut": {
+-   "index": 6,
+-   "act": "execute_script",
+-   "why": "UI script (reaches tree), mutates"
+-  }
++  ]
+  },
+  {
+   "id": "cus11e_katah_rendax_selected_to_fight",
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 152e6c3d0..7f13c0cb6 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -315,6 +315,15 @@ const WINDOW_HEADER = /^(?:var main = tree\.current_scene\nvar H = load\("res:\/
+ const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[tree\.root\]\nwhile not q\.is_empty\(\):\n\tvar c = q\.pop_front\(\)\n\tif c is Button and c\.is_visible_in_tree\(\) and not c\.disabled and str\(c\.text\) in want:\n\t\tc\.pressed\.emit\(\)\n\t\treturn str\(c\.text\)\n\tfor ch in c\.get_children\(\):\n\t\tq\.append\(ch\)\nreturn "none"$/;
+ 
+ export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
++  // TokenVisual.katah_readied_marker over the TokenLayer's tokens (Z2, cus11e_katah_readied_marker): the badged units
++  // (and the badges on an owner's models) / one unit's tokens + badges against another unit's badges.
++  {
++    const KL = 'var layer = tree\\.root\\.get_node\\("Main"\\)\\.get_node\\("BoardRoot/TokenLayer"\\)\\n';
++    const a = new RegExp(`^${KL}var marked := \\{\\}\\nvar ork_marked := 0\\nfor c in layer\\.get_children\\(\\):\\n\\tif not c\\.has_meta\\("unit_id"\\):\\n\\t\\tcontinue\\n\\tvar uid := str\\(c\\.get_meta\\("unit_id"\\)\\)\\n\\tvar u = GameState\\.get_unit\\(uid\\)\\n\\tif bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\tif int\\(u\\.get\\("owner", 0\\)\\) == (\\d)\\:\\n\\t\\t\\tork_marked \\+= 1\\n\\t\\telse:\\n\\t\\t\\tmarked\\[uid\\] = true\\n(?:print\\([^\\n]*\\)\\n)?return marked\\.size\\(\\) == (\\d+) and ork_marked == (\\d+)$`).exec(src);
++    if (a) return { what: 'TokenLayer katah_readied_marker: badged units / the other owner\'s badges', map: 'token_badges', args: { op: 'katah_units', owner: Number(a[1]), units: Number(a[2]), ownerBadges: Number(a[3]) } };
++    const b = new RegExp(`^${KL}var cg_marked := 0\\nvar cg_tokens := 0\\nvar sc_marked := 0\\nfor c in layer\\.get_children\\(\\):\\n\\tif not c\\.has_meta\\("unit_id"\\):\\n\\t\\tcontinue\\n\\tvar uid := str\\(c\\.get_meta\\("unit_id"\\)\\)\\n\\tif uid == "([A-Z0-9_\\-]+)":\\n\\t\\tcg_tokens \\+= 1\\n\\t\\tif bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\t\\tcg_marked \\+= 1\\n\\telif uid == "([A-Z0-9_\\-]+)" and bool\\(c\\.get\\("katah_readied_marker"\\)\\):\\n\\t\\tsc_marked \\+= 1\\n(?:print\\([^\\n]*\\)\\n)?return cg_tokens == (\\d+) and cg_marked == (\\d+) and sc_marked == (\\d+)$`).exec(src);
++    if (b) return { what: 'TokenLayer katah_readied_marker: one unit\'s tokens / badges, another\'s badges', map: 'token_badges', args: { op: 'katah_unit', unit: b[1], other: b[2], tokens: Number(b[3]), badges: Number(b[4]), otherBadges: Number(b[5]) } };
++  }
+   // The FightPanel step's end button by its text ("End Pile In (Player N)" / "End Consolidation (Player N)", FightController).
+   {
+     const pb = PRESS_BUTTON_BY_TEXT.exec(src);
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 22709e7e9..17667a537 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -244,6 +244,12 @@ export interface ScenarioUiHooks {
+    * the tightest member's remaining move — the board's move-preview groupDragPreview. `members` are `${source unit}/${model}`.
+    */
+   groupDragClamp?: (state: State, unitId: string, members: readonly string[], dx: number, dy: number) => { dx: number; dy: number };
++  /**
++   * Main's BoardRoot/TokenLayer as the board draws it: one entry per token (live model on the board) with what its
++   * TokenVisual shows — katah_readied_marker (Codex: Adeptus Custodes Martial Ka'tah, the gold K badge). The board's
++   * view (boardView) as run-all injects it.
++   */
++  boardTokens?: (state: State) => Array<{ unitId: string; modelId: string; katahReadied: boolean }>;
+   /**
+    * MovementController._commit_model_drag_at for a single model (drag_clamp_to_max_range on by default): the release
+    * point clamped to the model's budget (_clamp_move_to_budget) and the controller's rejection (_compute_move_rejection,
+@@ -1669,6 +1675,39 @@ export class ScenarioRun {
+     throw new Error(`attackDialogStep: ${op}`);
+   }
+ 
++  /**
++   * Reads of TokenVisual.katah_readied_marker over Main's TokenLayer (Z2): the board's tokens (ui.boardTokens), evaluated
++   * as the scenario's GDScript does — 'katah_units': the units with a badged token not owned by `owner`, and the badges on
++   * `owner`'s tokens; 'katah_unit': `unit`'s tokens and badges, and `other`'s badges.
++   */
++  private tokenBadges(s: ScenarioStep): StepOutcome {
++    if (!this.ui.boardTokens) throw new UnsupportedScript('TokenLayer read: no board token model injected (run-all injects @w40k/board/view boardView)');
++    const tokens = this.ui.boardTokens(this.state);
++    const units = (this.state.units ?? {}) as Dict;
++    if (s.op === 'katah_units') {
++      const marked = new Set<string>();
++      let ownerBadges = 0;
++      for (const t of tokens) {
++        if (!t.katahReadied) continue;
++        if (Number(units[t.unitId]?.owner ?? 0) === Number(s.owner)) ownerBadges++;
++        else marked.add(t.unitId);
++      }
++      this.ctx.logger.info(`[scenario harness] TokenLayer katah badges: units ${[...marked].join(',')}; owner ${String(s.owner)} badges ${ownerBadges}`);
++      return this.mappedOutcome(s, { status: 'pass' }, marked.size === Number(s.units) && ownerBadges === Number(s.ownerBadges));
++    }
++    let tok = 0;
++    let marks = 0;
++    let other = 0;
++    for (const t of tokens) {
++      if (t.unitId === s.unit) {
++        tok++;
++        if (t.katahReadied) marks++;
++      } else if (t.unitId === s.other && t.katahReadied) other++;
++    }
++    this.ctx.logger.info(`[scenario harness] TokenLayer ${String(s.unit)}: tokens ${tok}, badges ${marks}; ${String(s.other)} badges ${other}`);
++    return this.mappedOutcome(s, { status: 'pass' }, tok === Number(s.tokens) && marks === Number(s.badges) && other === Number(s.otherBadges));
++  }
++
+   /**
+    * ShootingController._handle_board_click (Z2): a click _try_click_select_shooter declines — on the active shooter's own
+    * token (the controller's active_shooter_id is the phase's: a loaded save's shooter is re-selected by set_phase's
+@@ -3316,6 +3355,8 @@ export class ScenarioRun {
+           return this.clickUnit(s);
+         case 'select_all_models':
+           return this.selectAllModels();
++        case 'token_badges':
++          return this.tokenBadges(s);
+         case 'charge_panel':
+           return this.chargePanel(s);
+         case 'drag_board_controller':
+diff --git a/web/packages/engine/test/support/scenarios/run.ts b/web/packages/engine/test/support/scenarios/run.ts
+index fea89f791..41fb3e938 100644
+--- a/web/packages/engine/test/support/scenarios/run.ts
++++ b/web/packages/engine/test/support/scenarios/run.ts
+@@ -28,7 +28,7 @@ export interface RunResult {
+ }
+ 
+ /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
+-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab']);
++export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'token_badges']);
+ 
+ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
+   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
+diff --git a/web/packages/game-test/scripts/run-all.ts b/web/packages/game-test/scripts/run-all.ts
+index 1bf5b6419..1d268a40a 100644
+--- a/web/packages/game-test/scripts/run-all.ts
++++ b/web/packages/game-test/scripts/run-all.ts
+@@ -27,10 +27,13 @@ import { harnessHost } from '../src/harness-host.ts';
+ import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
+ import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
+ import { snapToContact } from '@w40k/board/flows';
++import { boardView } from '@w40k/board/view';
+ import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
+ 
+ /** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
+ const UI_HOOKS: ScenarioUiHooks = {
++  // Main's TokenLayer as the board draws it (Z2): one token per live model on the board, with its ka'tah readied badge
++  boardTokens: (state) => boardView(state as never).units.flatMap((u) => u.models.filter((m) => m.alive).map((m) => ({ unitId: u.id, modelId: m.modelId, katahReadied: u.katahReadied }))),
+   attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
+   // MovementController._clamp_group_drag_vector (the board's port, Z2): drag_board's group drag
+   groupDragClamp: (state, unitId, members, dx, dy) => {
+diff --git a/web/packages/game-test/test/scenario-katah-badge.test.ts b/web/packages/game-test/test/scenario-katah-badge.test.ts
+new file mode 100644
+index 000000000..6a9092dfb
+--- /dev/null
++++ b/web/packages/game-test/test/scenario-katah-badge.test.ts
+@@ -0,0 +1,36 @@
++// The scenario harness's TokenLayer read of TokenVisual.katah_readied_marker (Z2) with the board's tokens injected as
++// run-all does: cus11e_katah_readied_marker plays through — the 9 readied units badged on load (step 6), the Custodian
++// Guard's badges gone after CONSERVAI while the Shield-Captain keeps its own (step 26).
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { convertScenario, readFixtureInfo, ScenarioRun } from '@w40k/engine/testing/scenarios';
++import type { Scenario } from '@w40k/engine/testing/scenarios';
++import { boardView } from '@w40k/board/view';
++
++const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
++
++test('cus11e_katah_readied_marker: every converted step passes, the badge reads included', () => {
++  const sc = JSON.parse(readFileSync(SP + 'cus11e_katah_readied_marker.json', 'utf8')) as Scenario;
++  const c = convertScenario(sc as never, 'cus11e_katah_readied_marker.json', readFixtureInfo(String(sc.fixture)));
++  assert.equal(c.cut, undefined, `no cut: ${JSON.stringify(c.cut)}`);
++  const reads = c.steps.filter((s) => s.act === 'token_badges');
++  assert.equal(reads.length, 2, 'steps 6 and 26 are the badge reads');
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as Scenario, null, {
++    boardTokens: (state) => boardView(state as never).units.flatMap((u) => u.models.filter((m) => m.alive).map((m) => ({ unitId: u.id, modelId: m.modelId, katahReadied: u.katahReadied }))),
++  });
++  for (const s of c.steps) {
++    const o = run.step(s);
++    assert.equal(o.status, 'pass', `step ${String(s._i)} ${String(s.act)}: ${o.error ?? ''}`);
++  }
++});
++
++test('a badge read with the wrong expectation fails (the read is not a no-op)', () => {
++  const sc = JSON.parse(readFileSync(SP + 'cus11e_katah_readied_marker.json', 'utf8')) as Scenario;
++  const c = convertScenario(sc as never, 'cus11e_katah_readied_marker.json', readFixtureInfo(String(sc.fixture)));
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as Scenario, null, { boardTokens: () => [] });
++  const at = c.steps.findIndex((s) => s.act === 'token_badges');
++  for (const s of c.steps.slice(0, at)) assert.equal(run.step(s).status, 'pass');
++  assert.equal(run.step(c.steps[at]).status, 'fail', 'no badged token: 0 units, not 9');
++});
+-- 
+2.43.0
+

@@ -142,3 +142,19 @@ test('decisionAnswers: Beacon (drawer_selects_unit) = one RESOLVE_BEACON_UNIT pe
   assert.ok(rows.length > 0 && rows.every((a) => a.type === 'RESOLVE_BEACON_UNIT' && a.player === 1 && /^Beacon: /.test(String(a.description))));
   assert.deepEqual(rows.map((a) => a.unit_id).sort(), mine.sort());
 });
+
+test('seatActions: the melee / shooting saves (no player, no unit) go to the defender, not the active player (Y6 hot-seat fight e2e)', () => {
+  const units = { A: { owner: 1 }, D: { owner: 2 } };
+  const fight = { meta: { phase: F.Phase.FIGHT, active_player: 1 }, units, phase_state: { fight: { awaiting_melee_saves: true, pending_melee_save_data: [{ target_unit_id: 'D' }], active_fighter_id: 'A' } } };
+  const offer = [{ type: 'APPLY_MELEE_SAVES', description: 'Apply melee saves (interactive wound allocation)' }];
+  assert.equal(F.pendingSavesDefender(fight), 2);
+  assert.deepEqual(F.seatActions(fight, offer, 2).map((a) => a.type), ['APPLY_MELEE_SAVES'], 'the defender (seat 2) rolls them');
+  assert.deepEqual(F.seatActions(fight, offer, 1), [], 'not the active player / fighter owner');
+  const shooting = { meta: { phase: F.Phase.SHOOTING, active_player: 1 }, units, phase_state: { shooting: { pending_save_data: [{ target_unit_id: 'D' }] } } };
+  assert.deepEqual(F.seatActions(shooting, [{ type: 'ALLOCATE_SAVES', payload: {} }], 2).length, 1);
+  assert.deepEqual(F.seatActions(shooting, [{ type: 'ALLOCATE_SAVES', payload: {} }], 1).length, 0);
+  // no saves pending: the old rule (phase-level -> the active player)
+  const none = { meta: { phase: F.Phase.FIGHT, active_player: 1 }, units, phase_state: { fight: {} } };
+  assert.equal(F.pendingSavesDefender(none), 0);
+  assert.deepEqual(F.seatActions(none, offer, 1).length, 1);
+});
