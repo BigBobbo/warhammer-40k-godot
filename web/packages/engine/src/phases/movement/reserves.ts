@@ -113,7 +113,12 @@ function validateSetupOverlaps(m: MCtx, groups: ArrivalGroup[]): Dict {
   return { valid: errors.length === 0, errors };
 }
 
-/** MovementPhase._validate_place_reinforcement (11e branch: the 20.04 ingress template). */
+/**
+ * MovementPhase._validate_place_reinforcement (11e branch: the 20.04 ingress template).
+ * GODOT DEFECT Z3-6: the 11e branch checks no unit coherency (IngressMove.validate_setup has no coherency test; the
+ * 10e branch's _check_models_coherency is never reached) — only Godot's UI Confirm stops an incoherent arrival.
+ * Copied as-is.
+ */
 export function validatePlaceReinforcement(m: MCtx, action: Action): Dict {
   const errors: string[] = [];
   for (const f of ['unit_id', 'model_positions']) if (!has(action, f)) errors.push('Missing required field: ' + f);
