@@ -202,7 +202,17 @@ async function backout(c: Case, dev: string, page: Page, tag: string, s0: Dict, 
   await page.screenshot({ path: join(OUT, `${c.id}-${dev}-1-placed.png`) });
   if (n === 0) return;
   const h0 = (await st(page)).history;
-  await cancel.first().click({ timeout: 5000 });
+  if (via === 'board') {
+    // a real tap / click where the panel's button is on screen; log which element is on top there (on the phone the
+    // prompt sheet can cover the panel)
+    await cancel.first().scrollIntoViewIfNeeded();
+    const bb = await cancel.first().boundingBox();
+    const top = await page.evaluate(([x, y]: [number, number]) => { const e = document.elementFromPoint(x, y) as HTMLElement | null; return e ? `${e.tagName.toLowerCase()}${e.id ? '#' + e.id : ''}.${String(e.className).replace(/\s+/g, '.')} "${(e.textContent ?? '').trim().slice(0, 50)}"` : 'nothing'; }, [bb!.x + bb!.width / 2, bb!.y + bb!.height / 2] as [number, number]);
+    say(`   board panel Cancel at (${Math.round(bb!.x + bb!.width / 2)}, ${Math.round(bb!.y + bb!.height / 2)}); on top there: ${top}`);
+    if (await touch(page)) await page.touchscreen.tap(bb!.x + bb!.width / 2, bb!.y + bb!.height / 2);
+    else await page.mouse.click(bb!.x + bb!.width / 2, bb!.y + bb!.height / 2);
+    check(true, `${tag}: (info) the tap at the panel's Cancel lands on: ${top}`);
+  } else await cancel.first().click({ timeout: 5000 });
   say('   clicked Cancel Rapid Ingress');
   await page.waitForTimeout(600);
   const sent = (await page.evaluate((h: number) => ((window as any).__game.play.local?.room ?? (window as any).__game.play.hosted?.room).log.slice(h).map((e: any) => e.action?.type), h0)) as string[];
