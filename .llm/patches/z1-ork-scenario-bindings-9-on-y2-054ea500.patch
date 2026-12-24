@@ -1,0 +1,113 @@
+From b865d01ce0a9ba62cabe3b118f0398135f3968f3 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 23:09:03 +0000
+Subject: [PATCH] engine: Godot's shooting combat headers in the Game Log (Z1,
+ batch 9)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+"P<n>: X shoots at Y with W" (ShootingPhase.gd:1841-1852), the sequential and
+staged "P<n>: X → Y with W (weapon i/n)" headers (:4057-4066, :4465-4474) and the
+forced shoot's header / no-weapon entry (:5793, :5800); weapon names on the live
+state, as get_weapon_profile(id). Same as claude/w40k-z1-orks 22b9fff5a.
+ork11e_enh_da_krunch @71 and ork11e_enh_targetin_squigs @121 now COMPLETE.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../engine/src/phases/shooting/interactive.ts  | 18 ++++++++++++++++++
+ .../engine/src/phases/shooting/phase.ts        | 10 +++++++---
+ 2 files changed, 25 insertions(+), 3 deletions(-)
+
+diff --git a/web/packages/engine/src/phases/shooting/interactive.ts b/web/packages/engine/src/phases/shooting/interactive.ts
+index 46d1138c8..8ec48a573 100644
+--- a/web/packages/engine/src/phases/shooting/interactive.ts
++++ b/web/packages/engine/src/phases/shooting/interactive.ts
+@@ -21,6 +21,7 @@
+ //   * NetworkManager.is_networked() is ctx.seats.networked.
+ 
+ import { emitVerboseCombatLog } from './combat-log.ts';
++import { gameLogEntry } from '../../core/game-log.ts';
+ import type { Change } from '../../core/diff.ts';
+ import type { Action, ProcessResult, Validation } from '../../core/registry.ts';
+ import { str as gdStr, gdFormat } from '../../compat/format.ts';
+@@ -72,6 +73,11 @@ function weaponName(sp: ShootingPhase, weaponId: string): string {
+   return gdStr(weaponProfile(sp, weaponId).name ?? weaponId);
+ }
+ 
++/** RulesEngine.get_weapon_profile(weapon_id).name with no board: the live GameState (an enhancement's weapon, e.g. Da Krunch, is on the unit). */
++function liveWeaponName(sp: ShootingPhase, weaponId: string): string {
++  return gdStr(dictOf(getWeaponProfile(weaponId, sp.state, sp.env.tables)).name ?? weaponId);
++}
++
+ function unitMetaName(sp: ShootingPhase, unitId: string): string {
+   return gdStr(dictOf(sp.getUnit(unitId).meta).name ?? unitId);
+ }
+@@ -379,6 +385,9 @@ export function processResolveShooting(sp: ShootingPhase, action: Dict): Process
+     rsWeaponName = weaponName(sp, wid);
+     const tid = gdStr(first.target_unit_id ?? '');
+     rsTargetName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[tid]).meta).name ?? tid);
++    // VERBOSE COMBAT LOG: the combat header before resolution (ShootingPhase.gd:1841-1852)
++    const shooterName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[L.active_shooter_id]).meta).name ?? L.active_shooter_id);
++    gameLogEntry(sp.ctx, 'combat_header', `P${sp.currentPlayer()}: ${shooterName} shoots at ${rsTargetName} with ${liveWeaponName(sp, wid)}`);
+   }
+   const resolutionStart = { context: 'resolution_start', message: rsWeaponName !== '' ? `${rsWeaponName} → ${rsTargetName}` : 'Beginning attack resolution...' };
+   sp.emit('dice_rolled', resolutionStart);
+@@ -649,6 +658,12 @@ export function resolveNextWeapon(sp: ShootingPhase): ProcessResult {
+   const current = weaponOrder[currentIndex] as Dict;
+   const weaponId = gdStr(current.weapon_id ?? '');
+   if (gdStr(rs.mode ?? '') === 'sequential_staged') return stagedRollHits(sp, current, weaponId, currentIndex);
++  // VERBOSE COMBAT LOG: the weapon's header before resolution (ShootingPhase.gd:4057-4066)
++  {
++    const shooterName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[L.active_shooter_id]).meta).name ?? L.active_shooter_id);
++    const tid = gdStr(current.target_unit_id ?? '');
++    gameLogEntry(sp.ctx, 'combat_header', `P${sp.currentPlayer()}: ${shooterName} → ${gdStr(dictOf(sp.getUnit(tid).meta).name ?? tid)} with ${liveWeaponName(sp, weaponId)} (weapon ${currentIndex + 1}/${weaponOrder.length})`);
++  }
+   const progress = {
+     context: 'weapon_progress',
+     message: `Resolving weapon ${currentIndex + 1} of ${weaponOrder.length}`,
+@@ -803,6 +818,9 @@ export function stagedRollHits(sp: ShootingPhase, current: Dict, weaponId: strin
+   const wname = weaponName(sp, weaponId);
+   const tid = gdStr(current.target_unit_id ?? '');
+   const targetName = gdStr(dictOf(sp.getUnit(tid).meta).name ?? tid);
++  // GameEventLog.add_combat_header (ShootingPhase.gd:4465-4474)
++  const shooterName = gdStr(dictOf(dictOf(dictOf(sp.state.units)[L.active_shooter_id]).meta).name ?? L.active_shooter_id);
++  gameLogEntry(sp.ctx, 'combat_header', `P${sp.currentPlayer()}: ${shooterName} → ${targetName} with ${liveWeaponName(sp, weaponId)} (weapon ${currentIndex + 1}/${weaponOrder.length})`);
+   const progress = { context: 'weapon_progress', message: `Weapon ${currentIndex + 1} of ${weaponOrder.length} — ${wname} → ${targetName}`, weapon_name: wname, target_name: targetName, target_unit_id: tid, current_index: currentIndex, total_weapons: weaponOrder.length, stage: 'hits' };
+   sp.emit('dice_rolled', progress);
+   const shootAction = { type: 'SHOOT', actor_unit_id: L.active_shooter_id, payload: { assignments: [current], shooting_type: L.active_shooting_type } };
+diff --git a/web/packages/engine/src/phases/shooting/phase.ts b/web/packages/engine/src/phases/shooting/phase.ts
+index 67e97673e..6348db056 100644
+--- a/web/packages/engine/src/phases/shooting/phase.ts
++++ b/web/packages/engine/src/phases/shooting/phase.ts
+@@ -26,7 +26,7 @@
+ //     counter in phase_state (transport concern, §5.1).
+ 
+ import { emitVerboseCombatLog } from './combat-log.ts';
+-import { gameLog } from '../../core/game-log.ts';
++import { gameLog, gameLogEntry } from '../../core/game-log.ts';
+ import type { Change } from '../../core/diff.ts';
+ import { owned } from '../../core/diff.ts';
+ import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
+@@ -1999,11 +1999,15 @@ export class ShootingPhase {
+     };
+     const assignments = forcedShootAssignments(host, unitId, targetId, board);
+     if (assignments.length === 0) {
+-      this.log(`${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`);
++      const noneMsg = `${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`;
++      this.log(noneMsg);
++      gameLog(this.ctx, player, noneMsg, () => `GameEventLog: P${player}: ${noneMsg}`); // add_player_entry (ShootingPhase.gd:5793)
+       return;
+     }
+     const weaponNames = assignments.map((a) => gdStr(dictOf(getWeaponProfile(gdStr(a.weapon_id), board, { legacy: loadout.legacy })).name ?? a.weapon_id));
+-    this.log(`${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`);
++    const header = `${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`;
++    this.log(header);
++    gameLogEntry(this.ctx, 'combat_header', `P${player}: ${header}`); // add_combat_header (ShootingPhase.gd:5800)
+     const res = resolveShoot(createAttackEnv(this.ctx, board, loadout), { type: 'SHOOT', actor_unit_id: unitId, payload: { assignments } }, board, this.ctx.seeds.make()) as Dict;
+     const diffs = (res.diffs ?? []) as Change[];
+     let hits = 0;
+-- 
+2.43.0
+
