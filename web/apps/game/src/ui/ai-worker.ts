@@ -22,6 +22,8 @@ export interface WorkerInit {
   inActionSeed: number;
   humanSeats: number[];
   started: boolean;
+  /** The seat's AI plan (set_player_plan; watch mode's per-seat plans). */
+  plan?: Dict;
 }
 export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stop' };
 
@@ -53,6 +55,7 @@ function startSeat(): void {
     inActionSeed: o.inActionSeed,
     humanSeats: o.humanSeats,
     started: o.started,
+    plan: o.plan,
     localEffect: (s: State) => void stampTokenLoadouts(s as never, (tables as Dict).loadout as never),
     log,
     now: () => performance.now(),

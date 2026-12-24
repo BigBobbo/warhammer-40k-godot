@@ -6,13 +6,16 @@
 //   2. Pause: no new action for 3 s, the status reads "Paused", Step is enabled;
 //   3. Step: exactly one more action (by the seat the game waits on), then paused again;
 //   4. a board action from the watcher is refused (spectator), the room unchanged;
-//   5. Speed Slow + Resume: the AIs play on.
+//   5. Speed Slow + Resume: the AIs play on;
+//   6. (desktop) AI1's API: __game.startWatch({ armies, deployment, seed, plans: { 1: <recon_stomps plan> }, speedMs })
+//      starts a watch game from a setup; P1's AI logs "Set plan ..." and plays the plan's formations (its two
+//      Deffkilla Wartrikes lead the Warbikers it names).
 //
 // Screenshots + report: web/test-results/game-test-watch/<viewport>/ (git-ignored).
 //
 //   node packages/game-test/scripts/watch.ts [--viewport desktop|phone|both] [--out DIR]
 
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
 import type { PageLike } from '../src/playwright.ts';
@@ -33,6 +36,7 @@ type Page = PageLike & {
   selectOption(selector: string, v: string): Promise<unknown>;
   waitForSelector(selector: string, o?: { timeout?: number; state?: string }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  on(event: 'console', f: (m: { text(): string }) => void): void;
 };
 interface Browser {
   newContext(o?: unknown): Promise<{ newPage(): Promise<Page>; close(): Promise<void> }>;
@@ -78,6 +82,12 @@ try {
     const bad: string[] = [];
     try {
       const page = await ctx.newPage();
+      // the app's log keeps its last 400 lines; the plan line is caught from the console as it is written
+      const planLines: string[] = [];
+      page.on('console', (m) => {
+        const t = m.text();
+        if (/Set plan/.test(t)) planLines.push(t);
+      });
       const d = new GameDriver(page);
       const step = (s: string): void => {
         r.steps.push(s);
@@ -155,6 +165,29 @@ try {
       const s3 = await room(page);
       step(`resumed (Slow): seq ${s2.seq} -> ${s3.seq}, last ${s3.last}; status "${(await status(page)).text}"`);
       await shot('resumed_slow');
+      // 6. AI1's watch API: a setup + a plan per seat
+      if (vp === 'desktop') {
+        const plan = (JSON.parse(readFileSync(join(WEB, 'packages/ai/src/data/generated/ai-data.json'), 'utf8')) as Dict).plans['orks_recon_stomps_hammer_anvil.json'] as Dict;
+        const started = await page.evaluate(
+          (p: Dict) => (globalThis as unknown as { __game: Dict }).__game.startWatch({ armies: { 1: 'recon_stomps', 2: 'adeptus_custodes' }, deployment: 'hammer_anvil', seed: 3, plans: { 1: p }, speedMs: 0 }),
+          plan,
+        );
+        step(`startWatch: room ${started.roomId}, problems ${JSON.stringify(started.problems)}; label "${await page.evaluate(() => document.querySelector('#game-label')?.textContent ?? '')}"`);
+        await page.waitForSelector('#game #board-host svg', { timeout: 120_000 });
+        const attachments = (plan.deployment as Dict).attachments as Array<{ bodyguard: string; character: string }>;
+        const planView = (): Promise<{ setPlan: string; attached: string[]; phase: number; seq: number }> =>
+          page.evaluate((att: Array<{ bodyguard: string; character: string }>) => {
+            const g = (globalThis as unknown as { __game: Dict }).__game;
+            const st = g.play?.local?.room?.state ?? {};
+            return { setPlan: '', attached: att.filter((a) => st.units?.[a.character]?.attached_to === a.bodyguard).map((a) => `${a.character}->${a.bodyguard}`), phase: Number(st.meta?.phase ?? -1), seq: Number(g.play?.local?.room?.currentSeq ?? -1) };
+          }, attachments);
+        await until('the plan\'s attachments', async () => (await planView()).attached.length === attachments.length, 240_000);
+        const pv = await planView();
+        pv.setPlan = planLines.find((l) => /\[ai P1\]/.test(l)) ?? planLines.join(' | ');
+        step(`plan: "${pv.setPlan.replace(/^.*Set plan/, 'Set plan')}"; attached ${pv.attached.join(', ') || 'none'} (phase ${pv.phase}, seq ${pv.seq})`);
+        if (!/Set plan 'Orks — Recon Stomps on Hammer and Anvil' for player 1/.test(pv.setPlan)) bad.push('P1\'s AI did not log its plan');
+        await shot('start_watch_plan');
+      }
       const v = await d.verify({ sinceMarker: marker });
       r.verify = v.verdict;
       if (v.verdict !== 'PASS') bad.push(`verify: ${v.checks.filter((x) => !x.ok).map((x) => `${x.name}: ${x.detail}`).join(' | ')}`);

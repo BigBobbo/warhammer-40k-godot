@@ -15,6 +15,7 @@ import { AiWindowDecider } from '@w40k/ai/reactive/window-decider';
 import { AiDecider } from '@w40k/ai/reactive/decider';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
 import { Replica } from '@w40k/net';
+import { setPlayerPlan } from '@w40k/ai/plans/consume';
 
 type Dict = { [key: string]: unknown };
 export type EngineTables = Parameters<typeof createEngineContext>[0];
@@ -79,6 +80,8 @@ export interface AiSeatOptions {
   humanSeats?: number[];
   /** The room's seq-0 state is already a game in progress (no START_GAME to wait for). */
   started?: boolean;
+  /** The seat's AI plan (AIPlayer.set_player_plan): placements, earmarks, profile fragment. */
+  plan?: Dict;
   localEffect: (s: State) => void;
   log?: (line: string) => void;
   debug?: boolean;
@@ -153,6 +156,8 @@ export class AiSeat {
         o.log?.(line);
       },
     });
+    // AIPlayer.set_player_plan(seat, plan): an explicit plan, so the auto-match is skipped
+    if (o.plan !== undefined && Object.keys(o.plan).length > 0) setPlayerPlan(this.driver.c, o.seat, o.plan as never);
     this.replica.hooks.replay = (a) => void this.driver.submit(a);
     this.replica.hooks.start = () => this.driver.start();
     this.replica.hooks.resynced = () => {
@@ -342,6 +347,8 @@ export interface WorkerAiSeatOptions {
   inActionSeed: number;
   humanSeats: number[];
   started: boolean;
+  /** The seat's AI plan (AiSeatOptions.plan). */
+  plan?: Dict;
   /** Deliver one ClientMessage from the worker's NetClient to the room (room.receive(seat, wire(msg)) in the page). */
   toRoom: (msg: Dict) => void;
   onStatus?: (s: AiSeatStatus) => void;
@@ -381,7 +388,7 @@ export class WorkerAiSeat {
       } else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
-    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started });
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, ...(o.plan !== undefined ? { plan: o.plan } : {}) });
   }
 
   /** A ServerMessage the room sent the seat. */

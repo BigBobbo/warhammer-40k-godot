@@ -33,6 +33,8 @@ import type { App } from './app.ts';
 import { PlayScreen } from './play.ts';
 import { randomToken } from '../core/lobby.ts';
 import type { GameConfig } from './play.ts';
+import { startWatch } from './watch.ts';
+import type { WatchSetup } from './watch.ts';
 
 type Dict = { [key: string]: unknown };
 
@@ -181,6 +183,29 @@ export function installAppTestHost(app: App, win: Window = window): GameTestApi 
   Object.defineProperty(api, 'lines', { get: () => a.lines, enumerable: false });
   Object.defineProperty(api, 'play', { get: () => a.play, enumerable: false });
   Object.setPrototypeOf(api, app);
+  // AI1's watch API: __game.startWatch(setup) starts an AI-vs-AI game (armies, dispositions, layout,
+  // deployment, mission, seed, a plan per seat, speed, paused) in the app; resolves with the room id once
+  // the board is mounted. The topbar's Pause / Step / Speed drive it (as __game.watch.*).
+  Object.defineProperty(api, 'startWatch', {
+    enumerable: false,
+    value: async (setup: WatchSetup): Promise<{ roomId: string; problems: string[] }> => {
+      a.play?.close();
+      const w = await startWatch(a.deps(), (await a.getTables()) as never, setup);
+      a.play = w.play;
+      return { roomId: w.roomId, problems: w.problems };
+    },
+  });
+  // the watch controls as calls (the topbar buttons' handlers)
+  const watchCtl = (): { watchPauseToggle(): void; watchStep(): void; watchSpeed(ms: number): void } | null =>
+    (a.play as unknown as { cfg?: GameConfig } | null)?.cfg?.mode === 'watch' ? (a.play as never) : null;
+  Object.defineProperty(api, 'watch', {
+    enumerable: false,
+    value: {
+      pauseToggle: (): boolean => (watchCtl()?.watchPauseToggle(), watchCtl() !== null),
+      step: (): boolean => (watchCtl()?.watchStep(), watchCtl() !== null),
+      speed: (ms: number): boolean => (watchCtl()?.watchSpeed(ms), watchCtl() !== null),
+    },
+  });
 
   const id = new URLSearchParams(win.location.search).get('scenario');
   void appStarted()

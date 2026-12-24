@@ -36,6 +36,11 @@ export interface GameConfig {
   seed: number;
   aiSeed?: number;
   inActionSeed?: number;
+  /** AI seats' plans (AIPlayer.set_player_plan per seat; watch mode). Stored with the game: a resume keeps them. */
+  plans?: { [seat: number]: Dict };
+  /** Watch mode: the speed (ms after each action) and whether it starts paused. */
+  watchDelayMs?: number;
+  watchPaused?: boolean;
 }
 
 export interface PlayDeps {
@@ -97,6 +102,7 @@ export class PlayScreen {
     this.d = d;
     this.cfg = cfg;
     this.roomId = roomId;
+    if (cfg.watchDelayMs !== undefined) this.watchDelay = Math.max(0, cfg.watchDelayMs);
   }
 
   /** The seat this screen shows (hot-seat: whoever holds the device). */
@@ -189,11 +195,15 @@ export class PlayScreen {
         inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
         humanSeats: [...HUMAN_SEATS[this.cfg.mode]],
         started: room.currentSeq > 0,
+        ...(this.cfg.plans?.[seat] !== undefined ? { plan: this.cfg.plans[seat] } : {}),
         toRoom: (msg) => room.receive(seat, wire(msg) as never),
         onStatus: () => this.renderAiStatus(),
         log: (l) => this.d.log(`[ai P${seat}] ${l}`),
       });
-      if (this.cfg.mode === 'watch') ai.setDelay(this.watchDelay);
+      if (this.cfg.mode === 'watch') {
+        ai.setDelay(this.watchDelay);
+        if (this.cfg.watchPaused === true) ai.pause();
+      }
       this.ais.set(seat, ai);
     }
   }
