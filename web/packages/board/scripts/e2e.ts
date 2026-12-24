@@ -42,6 +42,7 @@ interface Loc {
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
   click(): Promise<void>;
+  tap(): Promise<void>;
   locator(s: string, o?: { hasText?: string }): Loc;
   allTextContents(): Promise<string[]>;
   evaluateAll<T>(f: (els: any[]) => T): Promise<T>;
@@ -3488,6 +3489,20 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(vis > 0 && lines === vis && x1 !== x0, `parity #12: X held probes the cursor — ${vis} model(s) see it, and it follows the cursor (${x0} -> ${x1})`);
     await page.keyboard.up('x');
     check((await probe.count()) === 0, 'parity #12: released, the probe goes');
+    // the phone has no Tab key: the board panel's touch row has Threat (Z4, AI1 audit row 13 — WEB DEVIATION: Godot's
+    // phone toolbar has no button for it), a toggle that stays on
+    if (PHONE) {
+      const tb = page.locator('#touch-tools button[data-touch="threat"]');
+      check((await tb.count()) === 1, 'threat view (phone): the touch row has Threat');
+      await tb.tap();
+      const tvKinds = await tv.locator('g.threat-ring').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-kind')));
+      const tvViewer = Number((await tv.getAttribute('data-viewer')) ?? 0);
+      check((await tv.count()) === 1 && tvViewer === viewer && tvKinds.length === kinds.length && (await tb.getAttribute('aria-pressed')) === 'true',
+        `threat view (phone): a Threat tap paints the same view as Tab held (P${tvViewer}, ${tvKinds.length} rings) and stays on`);
+      await page.screenshot({ path: join(out, `board-threat-touch${SFX}.png`), fullPage: true });
+      await tb.tap();
+      check((await tv.count()) === 0, 'threat view (phone): Threat again hides it');
+    }
     // cover shields (Settings > Visual > Terrain Cover Labels: a setting, no key)
     await page.evaluate(() => (window as any).__board.ui.setCoverLabels(true));
     const shields = await page.locator('#board svg g.cover-shields g.cover-shield').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-cover')));
