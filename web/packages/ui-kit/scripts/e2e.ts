@@ -324,6 +324,27 @@ try {
     check((await page.locator('.uk-hud-prompt [data-uk-dialog="StratagemDialog"]').count()) === 0, `${vp.name} Skip Overwatch on: no overwatch prompt left`);
     await shot('skip-overwatch-on');
 
+    // Online Fight, both seats (Y6 / Z3: the non-piling seat's "Finish Pile Ins" sent the other player's END_PILE_IN and
+    // the room refused it): the piling player's screen has the End (outside its turn); the active player's does not.
+    await page.goto(`${url}#online_pile_in`);
+    await page.waitForFunction('window.__ukReady === true');
+    const pileSeat = await page.locator('#demo-viewer').inputValue();
+    const endBtn = page.locator('.uk-phase-bar .uk-end');
+    const endText = ((await endBtn.first().textContent().catch(() => '')) ?? '').trim();
+    check((await endBtn.count()) === 1 && /^Finish (Pile Ins|Consolidations)$/.test(endText), `${vp.name} online: P${pileSeat} (the piling player) has "${endText}"`);
+    await shot('online-pile-in-own-seat');
+    const otherSeat = pileSeat === '1' ? '2' : '1';
+    await page.locator('#demo-viewer').selectOption(otherSeat);
+    await page.waitForFunction('window.__ukReady === true');
+    check((await page.locator('.uk-phase-bar .uk-end').count()) === 0, `${vp.name} online: P${otherSeat} (the active player, not piling) has no End button`);
+    await shot('online-pile-in-other-seat');
+    await page.locator('#demo-viewer').selectOption(pileSeat);
+    await page.locator('.uk-phase-bar .uk-end').click();
+    const gateOrSent = await page.locator('.uk-hud-prompt [data-uk-dialog]').first().getAttribute('data-uk-dialog').catch(() => null);
+    if (gateOrSent) await page.locator('.uk-hud-prompt .uk-primary[data-uk-action]').first().click();
+    st = await status();
+    check(st.ok === 'true' && /^END_(PILE_IN|CONSOLIDATION): ok/.test(st.text), `${vp.name} online: the piling player's End is accepted (${st.text})`);
+
     // TANK SHOCK (g39): use it from the TankShockDialog; Godot's TankShockResultDialog follows (dice, mortal wounds,
     // Toughness) from the phase's tank_shock_result signal; OK closes it with no engine action (Z2 sweep row 50).
     await page.goto(`${url}#tank_shock`);
