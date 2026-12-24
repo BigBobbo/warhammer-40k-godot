@@ -4587,14 +4587,14 @@
   },
   "phase": 11,
   "status": "ui_only",
-  "keptSteps": 3,
+  "keptSteps": 4,
   "asserts": 0,
   "dropped": [],
   "steps": [],
   "cut": {
-   "index": 3,
+   "index": 4,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches GameEventLog), no expectation (side effect)"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },
@@ -10009,7 +10009,7 @@
   },
   "phase": 10,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 3,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -10023,12 +10023,17 @@
     "path": "meta.phase",
     "equals": 10,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.load_terrain_layout(\"take_and_hold_mirror_1\")",
+    "_i": 2
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 3,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
+   "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
  },
  {
@@ -39237,9 +39242,35 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 11,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -39267,12 +39298,48 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"burden_of_trust\"], \"active\": []}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 7
+   },
+   {
+    "act": "expect_phase",
+    "equals": 6,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var m = SecondaryMissionManager._player_state[\"2\"][\"active\"][0]\nreturn m[\"mission_data\"].get(\"guards\", {}).size() > 0",
+    "equals": true,
+    "comment": "the regression: with nobody standing on a marker the auto-assign used to produce {}",
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var m = SecondaryMissionManager._player_state[\"2\"][\"active\"][0]\nvar guards = m[\"mission_data\"].get(\"guards\", {})\nvar units = GameState.state.get(\"units\", {})\nfor obj_id in guards:\n\tvar u = units.get(str(guards[obj_id]), {})\n\tif u.is_empty() or int(u.get(\"owner\", 0)) != 2:\n\t\treturn false\nreturn true",
+    "equals": true,
+    "comment": "every auto-picked guard is a real unit the drawing player owns",
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "index": 17,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -42947,55 +43014,9 @@
   },
   "phase": 6,
   "status": "converted",
-  "keptSteps": 2,
-  "asserts": 1,
-  "dropped": [
-   {
-    "index": 2,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 3,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 4,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 5,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 6,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 8,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 9,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 11,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   },
-   {
-    "index": 12,
-    "act": "execute_script",
-    "why": "UI script (reaches SecondaryMissionManager)"
-   }
-  ],
+  "keptSteps": 11,
+  "asserts": 10,
+  "dropped": [],
   "steps": [
    {
     "act": "wait_seconds",
@@ -43007,6 +43028,60 @@
     "path": "meta.phase",
     "equals": 6,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"deck\"].size() + SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"active\"].size() + SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"discard\"].size()",
+    "equals": 18,
+    "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"discard\"].size() - SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"discard\"].count(\"a_grievous_blow\") - SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"discard\"].count(\"bring_it_down\")",
+    "equals": 0,
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"active\"].size()",
+    "equals": 2,
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "str(SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"deck\"]) .contains(\"plunder\") or str(SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"active\"]).contains(\"plunder\")",
+    "equals": true,
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "str(SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"deck\"]).contains(\"area_denial\")",
+    "equals": false,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.draw_missions_to_hand(GameState.get_active_player()).size()",
+    "equals": 2,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"active\"].size()",
+    "equals": 4,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager.voluntary_discard(GameState.get_active_player(), 0)[\"success\"]",
+    "equals": true,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[str(GameState.get_active_player())][\"active\"].size()",
+    "equals": 3,
+    "_i": 12
    }
   ]
  },
@@ -43130,8 +43205,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 7,
-  "asserts": 2,
+  "keptSteps": 19,
+  "asserts": 6,
   "dropped": [
    {
     "index": 6,
@@ -43140,6 +43215,11 @@
    },
    {
     "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 10,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
    }
@@ -43181,10 +43261,76 @@
     "act": "execute_script",
     "script": "MissionManager.check_all_objectives()",
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.on_turn_start_11e(2)",
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CALADIUS_GRAV-TANK_E\")[\"models\"][0].merge({\"position\": {\"x\": 200.0, \"y\": 300.0}}, true)",
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\")[\"models\"][0].merge({\"position\": {\"x\": 320.0, \"y\": 300.0}}, true)",
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][0].merge({\"position\": {\"x\": 900.0, \"y\": 1180.0}}, true)",
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][1].merge({\"position\": {\"x\": 860.0, \"y\": 1220.0}}, true)",
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BOYZ_K\")[\"models\"][2].merge({\"position\": {\"x\": 910.0, \"y\": 1230.0}}, true)",
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.objective_control_state[\"obj_center\"]",
+    "equals": 2,
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_COMMAND"
+    },
+    "_i": 19
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 20
+   },
+   {
+    "act": "expect_state",
+    "path": "players.2.primary_vp",
+    "equals": 8,
+    "_i": 21
+   },
+   {
+    "act": "expect_state",
+    "path": "players.1.primary_vp",
+    "equals": 0,
+    "_i": 22
    }
   ],
   "cut": {
-   "index": 9,
+   "index": 23,
    "act": "execute_script",
    "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
@@ -43203,7 +43349,7 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 3,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -43217,12 +43363,17 @@
     "path": "meta.phase",
     "equals": 11,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_dispositions_11e(\"priority_assets\", \"purge_the_foe\")",
+    "_i": 2
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 3,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -43239,13 +43390,43 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 2,
+  "keptSteps": 16,
+  "asserts": 3,
   "dropped": [
    {
     "index": 6,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -43300,12 +43481,47 @@
     "act": "execute_script",
     "script": "MissionManager.check_all_objectives()",
     "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.on_turn_start_11e(2)",
+    "_i": 11
+   },
+   {
+    "act": "phase_action",
+    "_i": 15,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 16,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "END_TURN"
+    },
+    "_i": 23
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 24
    }
   ],
   "cut": {
-   "index": 11,
-   "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "index": 25,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -43322,13 +43538,43 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 10,
+  "keptSteps": 14,
   "asserts": 3,
   "dropped": [
    {
     "index": 5,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 17,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 18,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 19,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 20,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 21,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -43384,12 +43630,34 @@
     "script": "MissionManager.objective_control_state[\"obj_center\"]",
     "equals": 2,
     "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.on_turn_start_11e(2)",
+    "_i": 11
+   },
+   {
+    "act": "phase_action",
+    "_i": 14,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 15,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
    }
   ],
   "cut": {
-   "index": 11,
+   "index": 23,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -43534,13 +43802,23 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 6,
+  "keptSteps": 10,
   "asserts": 2,
   "dropped": [
    {
     "index": 5,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -43575,12 +43853,34 @@
     "act": "execute_script",
     "script": "MissionManager.check_all_objectives()",
     "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.on_turn_start_11e(2)",
+    "_i": 7
+   },
+   {
+    "act": "phase_action",
+    "_i": 8,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 9,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 10
    }
   ],
   "cut": {
-   "index": 7,
-   "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "index": 14,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -43597,13 +43897,18 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 5,
+  "keptSteps": 9,
   "asserts": 1,
   "dropped": [
    {
     "index": 4,
     "act": "execute_script",
     "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -43632,12 +43937,34 @@
     "act": "execute_script",
     "script": "MissionManager.check_all_objectives()",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.on_turn_start_11e(2)",
+    "_i": 6
+   },
+   {
+    "act": "phase_action",
+    "_i": 7,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 8,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 6,
-   "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "index": 11,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -43767,9 +44094,50 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 1,
-  "dropped": [],
+  "keptSteps": 11,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 7,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 8,
+    "act": "execute_script",
+    "why": "UI script (reaches MissionManager)"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -43786,12 +44154,60 @@
     "act": "execute_script",
     "script": "GameState.state[\"meta\"].merge({\"game_config\": {\"deployment\": \"sweeping_engagement\", \"player1_disposition\": \"take_and_hold\", \"player2_disposition\": \"disruption\"}}, true)",
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "TerrainManager.load_terrain_layout(\"take_and_hold_vs_disruption_1\")\nMissionManager.check_all_objectives()\nvar areas = 0\nvar feats = 0\nfor p in TerrainManager.terrain_features:\n\tif str(p.get(\"piece_class\", \"\")) == \"area\":\n\t\tareas += 1\n\telse:\n\t\tfeats += 1\nreturn \"%d areas / %d features\" % [areas, feats]",
+    "equals": "16 areas / 28 features",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.initialize_mission(\"take_and_hold\")",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var want = [\"area-large-9\", \"area-medium-15\"]\nvar centres = {}\nfor p in TerrainManager.terrain_features:\n\tvar pid = str(p.get(\"id\", \"\"))\n\tif pid in want:\n\t\tvar poly = p.get(\"polygon\", PackedVector2Array())\n\t\tvar acc = Vector2.ZERO\n\t\tfor v in poly:\n\t\t\tacc += v\n\t\tcentres[pid] = acc / max(1, poly.size())\nvar picked = []\nfor uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) != 2:\n\t\tcontinue\n\tif u.get(\"embarked_in\", null) != null and str(u.get(\"embarked_in\", \"\")) != \"\":\n\t\tcontinue\n\tvar live = false\n\tfor m in u.get(\"models\", []):\n\t\tif m.get(\"alive\", true) and m.get(\"position\") != null:\n\t\t\tlive = true\n\tif live:\n\t\tpicked.append(str(uid))\n\tif picked.size() >= 2:\n\t\tbreak\nvar moved = 0\nfor i in range(min(picked.size(), want.size())):\n\tvar c = centres.get(want[i], null)\n\tif c == null:\n\t\tcontinue\n\tfor m in GameState.state.units[picked[i]][\"models\"]:\n\t\tif m.get(\"alive\", true):\n\t\t\tm[\"position\"] = {\"x\": c.x, \"y\": c.y}\n\tmoved += 1\nreturn moved",
+    "equals": 2,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.on_turn_start_11e(2)",
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "GameState.state[\"meta\"][\"active_player\"] = 2\nreturn int(GameState.state[\"meta\"][\"active_player\"])",
+    "equals": 2,
+    "_i": 10
+   },
+   {
+    "act": "phase_action",
+    "_i": 11,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "phase_end_ok",
+    "_i": 12,
+    "guarded": true,
+    "returns": true,
+    "equals": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 19,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), mutates"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -43808,8 +44224,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 16,
-  "asserts": 2,
+  "keptSteps": 19,
+  "asserts": 3,
   "dropped": [
    {
     "index": 5,
@@ -43899,12 +44315,31 @@
     "act": "execute_script",
     "script": "MissionManager.check_all_objectives()",
     "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.on_turn_start_11e(2)",
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_BOYZ_K"
+    },
+    "_i": 18
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 19
    }
   ],
   "cut": {
-   "index": 17,
+   "index": 20,
    "act": "execute_script",
-   "why": "UI script (reaches MissionManager), no expectation (side effect)"
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -44007,8 +44442,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
+  "keptSteps": 8,
+  "asserts": 3,
   "dropped": [],
   "steps": [
    {
@@ -44037,12 +44472,28 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"a_tempting_target\"], \"active\": []}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"deck\"].size()",
+    "equals": 1,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"meta\"][\"game_config\"].merge({\"player2_type\": \"AI\"}, true)",
+    "_i": 7
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 8,
    "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "why": "UI script (reaches AIPlayer), no expectation (side effect)"
   }
  },
  {
@@ -44058,9 +44509,25 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 15,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 16,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44088,12 +44555,68 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [], \"active\": [SecondaryMissionManager._create_active_mission(SecondaryMissionManager.SecondaryMissionData.get_mission_by_id(\"plunder\"))]}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"id\"]",
+    "equals": "plunder",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.apply_state_changes([{\"op\": \"set\", \"path\": \"units.U_WARBOSS_B.models.0.position\", \"value\": Vector2(500, 1000)}])",
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.append({\"id\": \"ruins_plunder_test\", \"type\": \"ruins\", \"height_category\": \"low\", \"polygon\": PackedVector2Array([Vector2(400, 900), Vector2(600, 900), Vector2(600, 1100), Vector2(400, 1100)])})",
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(8)",
+    "_i": 9
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 10
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 8,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.current_phase_instance._get_secondary_action_options(\"U_WARBOSS_B\").size()",
+    "equals": 1,
+    "_i": 12
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "SELECT_SHOOTER",
+     "actor_unit_id": "U_WARBOSS_B"
+    },
+    "_i": 13
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 14
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "index": 19,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -44108,8 +44631,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
+  "keptSteps": 8,
+  "asserts": 3,
   "dropped": [],
   "steps": [
    {
@@ -44138,12 +44661,28 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"a_tempting_target\"], \"active\": []}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"deck\"].size()",
+    "equals": 1,
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"meta\"][\"game_config\"].merge({\"player2_type\": \"AI\"}, true)",
+    "_i": 7
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 8,
    "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "why": "UI script (reaches AIPlayer), no expectation (side effect)"
   }
  },
  {
@@ -44159,9 +44698,30 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 10,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44189,12 +44749,39 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"beacon\"], \"active\": []}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 7
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"pending_interaction\"]",
+    "equals": true,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "index": 15,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -44210,9 +44797,40 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 12,
+  "asserts": 5,
+  "dropped": [
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 15,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -44245,12 +44863,45 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"burden_of_trust\"], \"active\": []}, true)",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 7
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 8
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "str(SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"].get(\"guards\", {}).get(\"obj_center\", \"\"))",
+    "equals": "U_WARBOSS_B",
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"][\"active\"][0][\"mission_data\"].get(\"guards_prompt_pending\", false)",
+    "equals": true,
+    "_i": 11
    }
   ],
   "cut": {
-   "index": 6,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "index": 19,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -46121,9 +46772,40 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 9,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 9,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 10,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -46151,12 +46833,33 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"beacon\"], \"active\": []}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 6
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 7
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 8
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "index": 16,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -46747,8 +47450,8 @@
   },
   "phase": 6,
   "status": "prefix",
-  "keptSteps": 5,
-  "asserts": 1,
+  "keptSteps": 7,
+  "asserts": 2,
   "dropped": [],
   "steps": [
    {
@@ -46776,12 +47479,24 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"1\"].merge({\"deck\": [\"a_tempting_target\", \"centre_ground\", \"outflank\", \"plunder\"], \"active\": []}, true)",
+    "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var cfg = GameState.state[\"meta\"].get(\"game_config\", {})\ncfg[\"player2_type\"] = \"AI\"\nGameState.state[\"meta\"][\"game_config\"] = cfg\nreturn str(cfg.get(\"player2_type\", \"\"))",
+    "equals": "AI",
+    "_i": 6
    }
   ],
   "cut": {
-   "index": 5,
+   "index": 7,
    "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "why": "UI script (reaches AIPlayer), no expectation (side effect)"
   }
  },
  {
@@ -46797,7 +47512,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 7,
+  "keptSteps": 8,
   "asserts": 2,
   "dropped": [
    {
@@ -46848,12 +47563,17 @@
     "act": "wait_seconds",
     "seconds": 0.3,
     "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"1\"].merge({\"active\": [{\"id\": \"a_tempting_target\", \"mission_data\": {}, \"pending_interaction\": true}]}, true)",
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 9,
+   "index": 10,
    "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "why": "UI script (reaches SceneRefs), no expectation (side effect)"
   }
  },
  {
@@ -46869,9 +47589,70 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 10,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches option_button_has_metadata)"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches option_button_has_metadata)"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches option_button_text_for_metadata)"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches option_button_text_for_metadata)"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches option_button_text_for_metadata)"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches option_button_text_for_metadata)"
+   },
+   {
+    "index": 21,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -46904,12 +47685,33 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"burden_of_trust\"], \"active\": []}, true)",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 7
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 8
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 6,
+   "index": 22,
    "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "why": "UI script (reaches get_tree), no expectation (side effect)"
   }
  },
  {
@@ -46925,9 +47727,35 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 10,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 12,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches get_tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -46960,12 +47788,33 @@
     "act": "execute_script",
     "script": "SecondaryMissionManager.setup_tactical_deck(2)",
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "SecondaryMissionManager._player_state[\"2\"].merge({\"deck\": [\"burden_of_trust\"], \"active\": []}, true)",
+    "_i": 6
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(6)",
+    "_i": 7
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 8
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 6,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 6,
-   "act": "execute_script",
-   "why": "UI script (reaches SecondaryMissionManager), no expectation (side effect)"
+   "index": 15,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -48566,7 +49415,7 @@
   },
   "phase": 8,
   "status": "needs_ai",
-  "keptSteps": 13,
+  "keptSteps": 15,
   "asserts": 2,
   "dropped": [
    {
@@ -48657,12 +49506,22 @@
     "act": "wait_frames",
     "frames": 2,
     "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.load_terrain_layout(\"disruption_vs_purge_the_foe_1\")",
+    "_i": 19
+   },
+   {
+    "act": "wait_frames",
+    "frames": 8,
+    "_i": 20
    }
   ],
   "cut": {
-   "index": 19,
+   "index": 21,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
+   "why": "UI script (reaches MissionManager), no expectation (side effect)"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },
@@ -48712,7 +49571,7 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 4,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -48726,12 +49585,22 @@
     "path": "meta.phase",
     "equals": 8,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.load_terrain_layout(\"disruption_vs_purge_the_foe_1\")",
+    "_i": 3
+   },
+   {
+    "act": "wait_frames",
+    "frames": 8,
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 5,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
+   "why": "UI script (reaches MissionManager), no expectation (side effect)"
   }
  },
  {
@@ -126765,9 +127634,15 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
+  "keptSteps": 11,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 11,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -126785,12 +127660,54 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.load_terrain_layout(\"take_and_hold_mirror_1\")",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_SHIELD_CAPTAIN_JETBIKE_A\"][\"models\"][0].merge({\"position\": {\"x\": 1220.0, \"y\": 1140.0}}, true)",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().game_state_snapshot[\"units\"][\"U_SHIELD_CAPTAIN_JETBIKE_A\"][\"models\"][0].merge({\"position\": {\"x\": 1220.0, \"y\": 1140.0}}, true)",
+    "_i": 5
+   },
+   {
+    "act": "recreate_unit_visuals",
+    "_i": 6
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 7
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 8,
+    "unit_id": "U_SHIELD_CAPTAIN_JETBIKE_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 9
+   },
+   {
+    "act": "controller_read",
+    "_i": 10,
+    "read": "move_active",
+    "equals": "U_SHIELD_CAPTAIN_JETBIKE_A"
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 12,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -126806,9 +127723,20 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "keptSteps": 15,
+  "asserts": 4,
+  "dropped": [
+   {
+    "index": 13,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -126826,12 +127754,81 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.load_terrain_layout(\"take_and_hold_mirror_1\")",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_SHIELD_CAPTAIN_JETBIKE_A\"][\"models\"][0].merge({\"position\": {\"x\": 540.0, \"y\": 1140.0}}, true)",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().game_state_snapshot[\"units\"][\"U_SHIELD_CAPTAIN_JETBIKE_A\"][\"models\"][0].merge({\"position\": {\"x\": 540.0, \"y\": 1140.0}}, true)",
+    "_i": 5
+   },
+   {
+    "act": "recreate_unit_visuals",
+    "_i": 6
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 7
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 9,
+    "unit_id": "U_SHIELD_CAPTAIN_JETBIKE_A",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "controller_read",
+    "_i": 11,
+    "read": "move_active",
+    "equals": "U_SHIELD_CAPTAIN_JETBIKE_A"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().active_moves[\"U_SHIELD_CAPTAIN_JETBIKE_A\"][\"took_to_skies\"]",
+    "equals": false,
+    "_i": 12
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 15,
+    "from_x": 540,
+    "from_y": 1140,
+    "to_x": 760,
+    "to_y": 1120,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "abs(GameState.get_unit(\"U_SHIELD_CAPTAIN_JETBIKE_A\").get(\"models\")[0].get(\"position\").get(\"x\") - 540.0) < 0.5",
+    "equals": true,
+    "_i": 18
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
+   "index": 20,
+   "act": "click_node",
+   "why": "click_node"
   }
  },
  {
@@ -126888,13 +127885,33 @@
   },
   "phase": 8,
   "status": "needs_ai",
-  "keptSteps": 4,
-  "asserts": 2,
+  "keptSteps": 22,
+  "asserts": 13,
   "dropped": [
    {
     "index": 4,
     "act": "execute_script",
     "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 17,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   },
+   {
+    "index": 28,
+    "act": "execute_script",
+    "why": "known UI script: redraw only: no engine effect"
    }
   ],
   "steps": [
@@ -126919,12 +127936,113 @@
     "script": "MissionManager.objective_control_state.get(\"obj_center\", -1)",
     "equals": 1,
     "_i": 5
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.load_terrain_layout(\"disruption_vs_purge_the_foe_1\")",
+    "_i": 6
+   },
+   {
+    "act": "wait_frames",
+    "frames": 8,
+    "_i": 7
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features.size()",
+    "equals": 44,
+    "_i": 8
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"board\"][\"terrain\"].size()",
+    "equals": 44,
+    "_i": 9
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features[0][\"piece_class\"]",
+    "equals": "area",
+    "_i": 10
+   },
+   {
+    "act": "execute_script",
+    "script": "int(round(TerrainManager.terrain_features[0][\"polygon\"][0].x))",
+    "equals": 680,
+    "_i": 11
+   },
+   {
+    "act": "execute_script",
+    "script": "int(round(TerrainManager.terrain_features[0][\"polygon\"][0].y))",
+    "equals": 970,
+    "_i": 12
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.terrain_features[0][\"traits\"].has(\"obscuring\")",
+    "equals": true,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.get_eligible_targets(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.create_snapshot()).has(\"U_KOMMANDOS_H\")",
+    "equals": true,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.get_eligible_targets(\"U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H\", GameState.create_snapshot()).has(\"U_BOYZ_E\")",
+    "equals": false,
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "Vector2(GameState.state[\"units\"][\"U_SHIELD_CAPTAIN_A\"][\"models\"][0][\"position\"][\"x\"], GameState.state[\"units\"][\"U_SHIELD_CAPTAIN_A\"][\"models\"][0][\"position\"][\"y\"]).distance_to(Vector2(880, 1200))",
+    "expect_max": 151.6,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_SHIELD_CAPTAIN_A\"][\"flags\"].get(\"battle_shocked\", false)",
+    "equals": false,
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_TELEMON_HEAVY_DREADNOUGHT_I\"][\"models\"][0].merge({\"position\": Vector2(80.0, 1200.0)}, true)",
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_CALADIUS_GRAV-TANK_E\"][\"models\"][0].merge({\"position\": Vector2(1680.0, 1200.0)}, true)",
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.check_all_objectives()",
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "MissionManager.objective_control_state.get(\"obj_center\", -1)",
+    "equals": 0,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_KOMMANDOS_H\"][\"models\"][1].merge({\"position\": Vector2(940.0, 2260.0)}, true)",
+    "_i": 26
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_KOMMANDOS_H\"][\"models\"][2].merge({\"position\": Vector2(1000.0, 2260.0)}, true)",
+    "_i": 27
    }
   ],
   "cut": {
-   "index": 6,
+   "index": 29,
    "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
+   "why": "UI script (reaches MissionManager), no expectation (side effect)"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },
@@ -128473,10 +129591,26 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 20,
+  "asserts": 6,
+  "dropped": [
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 26,
+    "act": "execute_script",
+    "why": "UI script (reaches TerrainManager)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -128494,13 +129628,112 @@
     "path": "meta.active_player",
     "equals": 1,
     "_i": 2
+   },
+   {
+    "act": "execute_script",
+    "script": "TerrainManager.load_terrain_layout(\"take_and_hold_mirror_1\")",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.state[\"units\"][\"U_TELEMON_HEAVY_DREADNOUGHT_I\"][\"models\"][0].merge({\"position\": {\"x\": 540.0, \"y\": 1140.0}}, true)",
+    "_i": 4
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().game_state_snapshot[\"units\"][\"U_TELEMON_HEAVY_DREADNOUGHT_I\"][\"models\"][0].merge({\"position\": {\"x\": 540.0, \"y\": 1140.0}}, true)",
+    "_i": 5
+   },
+   {
+    "act": "recreate_unit_visuals",
+    "_i": 6
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 7
+   },
+   {
+    "act": "click_unit_board",
+    "_i": 9,
+    "unit_id": "U_TELEMON_HEAVY_DREADNOUGHT_I",
+    "ctrl": false,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 10
+   },
+   {
+    "act": "controller_read",
+    "_i": 11,
+    "read": "move_active",
+    "equals": "U_TELEMON_HEAVY_DREADNOUGHT_I"
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 13,
+    "from_x": 540,
+    "from_y": 1140,
+    "to_x": 616,
+    "to_y": 1120,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "abs(GameState.get_unit(\"U_TELEMON_HEAVY_DREADNOUGHT_I\").get(\"models\")[0].get(\"position\").get(\"x\") - 540.0) < 0.5",
+    "equals": true,
+    "_i": 16
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 18,
+    "from_x": 540,
+    "from_y": 1140,
+    "to_x": 548,
+    "to_y": 1112,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 19
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "CONFIRM_UNIT_MOVE",
+     "actor_unit_id": "U_TELEMON_HEAVY_DREADNOUGHT_I"
+    },
+    "_i": 22
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_TELEMON_HEAVY_DREADNOUGHT_I.flags.moved",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_TELEMON_HEAVY_DREADNOUGHT_I\").get(\"models\")[0].get(\"position\").get(\"y\") < 1139.0",
+    "equals": true,
+    "_i": 25
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches TerrainManager), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "version_display_at_bottom",

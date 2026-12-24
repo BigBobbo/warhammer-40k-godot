@@ -78,7 +78,7 @@ import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/p
 import { doctrineAvailable as swDoctrineAvailable, selectionOpen as swSelectionOpen, showCommandUi as swShowCommandUi } from '../../../src/codex/astartes/doctrines.ts';
 import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive as swHowlingActive, howlingOnslaughtAvailable as swHowlingAvailable } from '../../../src/codex/space_wolves/detachments.ts';
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
-import { canVoluntarilyDiscard, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
+import { canVoluntarilyDiscard, createActiveMission, drawMissionsToHandTx, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized, missionById, playerSecondaryState, SmmWork, voluntaryDiscardTx } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
 import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
@@ -93,7 +93,7 @@ import { disembarkSelectMode, disembarkSetupDistanceInches } from '../../../src/
 import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
 import { withGameLogSink } from '../../../src/core/game-log.ts';
 import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
-import { initializeDispositions11e } from '../../../src/missions/primary/lifecycle.ts';
+import { initializeDispositions11e, onTurnStart11e } from '../../../src/missions/primary/lifecycle.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
 import { add, dist, divS, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
@@ -408,6 +408,8 @@ function terrainManagerHost(run: ScenarioRun): HostObject {
   const list: HostObject = {
     __host: 'TerrainManager.terrain_features',
     getMember: (n: string) => { throw new UnsupportedScript(`TerrainManager.terrain_features.${n}`); },
+    // (AI3) `for p in TerrainManager.terrain_features`: the board's pieces.
+    items: () => features(),
     callMethod: (n: string, a: unknown[]) => {
       if (n === 'append') {
         board().terrain_features = [...features(), structuredClone(a[0] as Dict)];
@@ -417,6 +419,15 @@ function terrainManagerHost(run: ScenarioRun): HostObject {
         return null;
       }
       if (n === 'size') return features().length;
+      // (AI3) pop_back() / clear(): a scenario removing the layout's pieces (a new array, as append).
+      if (n === 'pop_back' || n === 'clear') {
+        const f = features();
+        const last = f.length > 0 ? f[f.length - 1] : null;
+        board().terrain_features = n === 'clear' ? [] : f.slice(0, -1);
+        board().terrain = structuredClone(board().terrain_features);
+        noteStateWrite(run.state, 'board');
+        return n === 'pop_back' ? last : null;
+      }
       throw new UnsupportedScript(`TerrainManager.terrain_features.${n}()`);
     },
   };
@@ -441,6 +452,25 @@ function terrainManagerHost(run: ScenarioRun): HostObject {
         const model = a[4] === undefined || a[4] === null ? null : geomModel(a[4] as Dict);
         const r = canMoveThrough11e(((a[0] ?? []) as unknown[]).map(String), pt(a[1]), pt(a[2]), terrainFeatures(run.state), ((a[3] ?? []) as unknown[]).map(String), model);
         return { allowed: r.allowed, blockers: [...r.blockers] };
+      }
+      // (AI3) load_terrain_layout(name) (TerrainManager.gd:158): the layout's pieces become the features, mirrored into
+      // board.terrain; the board names the layout (what a snapshot records: current_layout). An unknown layout (Godot's
+      // legacy fallback) is not modelled.
+      if (n === 'load_terrain_layout') {
+        const layouts = (nodeEngineData() as Dict).terrainLayouts as { load(name: string): { terrain_features: Dict[]; current_layout?: string } };
+        const name = String(a[0] ?? '');
+        let loaded: { terrain_features: Dict[]; current_layout?: string };
+        try {
+          loaded = layouts.load(name);
+        } catch (e) {
+          throw new UnsupportedScript(`TerrainManager.load_terrain_layout(${name}): ${(e as Error).message}`);
+        }
+        if (String(loaded.current_layout ?? name) !== name) throw new UnsupportedScript(`TerrainManager.load_terrain_layout(${name}): the legacy fallback layout`);
+        board().terrain_features = loaded.terrain_features;
+        board().terrain = structuredClone(loaded.terrain_features);
+        board().terrain_layout = name;
+        noteStateWrite(run.state, 'board');
+        return null;
       }
       throw new UnsupportedScript(`TerrainManager.${n}()`);
     },
@@ -4568,15 +4598,66 @@ export class ScenarioRun {
           return null;
         }
         if (n === 'model_oc') return modelOc((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, run.ctx, run.state as Dict);
+        // (AI3) on_turn_start_11e(player) (src/missions/primary/lifecycle.ts onTurnStart11e) and
+        // initialize_dispositions_11e(p1, p2) (initializeDispositions11e): a scenario's own primary set-up.
+        if (n === 'on_turn_start_11e') {
+          onTurnStart11e(run.ctx, run.state, new Tx(run.state), Number(a[0]));
+          return null;
+        }
+        if (n === 'initialize_dispositions_11e') {
+          initializeDispositions11e(run.ctx, run.state, new Tx(run.state), String(a[0] ?? ''), String(a[1] ?? ''));
+          return null;
+        }
         throw new UnsupportedScript(`MissionManager.${n}()`);
       },
     };
     // SecondaryMissionManager.initialize_for_game() (SMM.gd:89-99; Y1, src/missions/init.ts smmInitializeForGame): the
     // per-game reset alone, no fixed set-up, the deck RNG untouched.
+    // (AI3) _player_state[p]: the player's secondary state; .merge(dict, overwrite) writes it as Dictionary.merge does
+    // (through SmmWork, as the manager's own writes), its keys read. SecondaryMissionData.get_mission_by_id(id): the card.
+    const smmPlayer = (pk: string): HostObject => ({
+      __host: `SecondaryMissionManager._player_state[${pk}]`,
+      getMember: (k) => structuredClone((playerSecondaryState(run.state as Dict, Number(pk)) as Dict)[k]),
+      callMethod: (m, a) => {
+        if (m === 'merge') {
+          const w = new SmmWork(run.ctx, run.state, new Tx(run.state));
+          const ps = w.ps(pk) as Dict;
+          const src = (a[0] ?? {}) as Dict;
+          for (const k of Object.keys(src)) if (a[1] === true || !Object.prototype.hasOwnProperty.call(ps, k)) ps[k] = structuredClone(src[k]);
+          w.commit();
+          return null;
+        }
+        throw new UnsupportedScript(`SecondaryMissionManager._player_state[${pk}].${m}()`);
+      },
+    });
+    const smmPlayerState: HostObject = {
+      __host: 'SecondaryMissionManager._player_state',
+      getMember: (k) => {
+        if (k !== '1' && k !== '2') throw new UnsupportedScript(`SecondaryMissionManager._player_state[${k}]`);
+        return smmPlayer(k);
+      },
+    };
+    const smmCards: HostObject = {
+      __host: 'SecondaryMissionData',
+      getMember: (n) => { throw new UnsupportedScript(`SecondaryMissionData.${n}`); },
+      callMethod: (n, a) => {
+        if (n === 'get_mission_by_id') return structuredClone(missionById(run.ctx, String(a[0] ?? '')));
+        throw new UnsupportedScript(`SecondaryMissionData.${n}()`);
+      },
+    };
     const secondaryMissionManager: HostObject = {
       __host: 'SecondaryMissionManager',
-      getMember: (n) => { throw new UnsupportedScript(`SecondaryMissionManager.${n}`); },
+      getMember: (n) => {
+        if (n === '_player_state') return smmPlayerState;
+        if (n === 'SecondaryMissionData') return smmCards;
+        throw new UnsupportedScript(`SecondaryMissionManager.${n}`);
+      },
       callMethod: (n, a) => {
+        if (n === '_create_active_mission') return createActiveMission((a[0] ?? {}) as Dict);
+        // (AI3) draw_missions_to_hand(player[, count]) (SMM:214-279) and voluntary_discard(player, index) (SMM:604-652):
+        // the engine's own deck code (src/missions/secondary/deck.ts), as the Command phase calls it.
+        if (n === 'draw_missions_to_hand') return drawMissionsToHandTx(run.ctx, run.state, new Tx(run.state), Number(a[0]), a.length > 1 ? Number(a[1]) : 0);
+        if (n === 'voluntary_discard') return voluntaryDiscardTx(run.ctx, run.state, new Tx(run.state), Number(a[0]), Number(a[1]));
         if (n === 'initialize_for_game') {
           smmInitializeForGame(run.ctx, run.state);
           return null;

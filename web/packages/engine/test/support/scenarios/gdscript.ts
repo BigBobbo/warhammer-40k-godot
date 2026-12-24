@@ -14,6 +14,8 @@
 // the caller binds (GameState, PhaseManager, ...); anything else is an
 // `UnsupportedScript` (the classifier turns that into "UI / not portable").
 
+import { GodotPackedVector2Array } from '../../../src/state/schema.ts';
+
 export class UnsupportedScript extends Error {}
 
 /** `x is T` for the builtin Variant types (JSON numbers are float unless integral, as the harness reads them). */
@@ -469,6 +471,8 @@ export interface HostObject {
   callMethod?(name: string, args: unknown[]): unknown;
   /** `"name" in object` (Object: whether the script declares the property); absent: `in` on this host is unsupported. */
   hasMember?(name: string): boolean;
+  /** `for x in host` (an Array-like host, e.g. TerrainManager.terrain_features); absent: not iterable. */
+  items?(): unknown[];
 }
 const isHost = (v: unknown): v is HostObject => v !== null && typeof v === 'object' && '__host' in (v as object);
 
@@ -558,8 +562,9 @@ export class Interpreter {
         }
         return;
       case 'for': {
-        const it = this.eval(st.e, scope);
-        const items: unknown[] = typeof it === 'number' ? [...Array(Math.max(0, Math.trunc(it))).keys()] : Array.isArray(it) ? [...it] : isDict(it) ? Object.keys(it) : typeof it === 'string' ? [...it] : (() => { throw new ScriptRuntimeError(`cannot iterate ${gdStr(it)}`); })();
+        const it0 = this.eval(st.e, scope);
+        const it = it0 instanceof GodotPackedVector2Array ? it0.data : it0;
+        const items: unknown[] = typeof it === 'number' ? [...Array(Math.max(0, Math.trunc(it))).keys()] : Array.isArray(it) ? [...it] : isDict(it) ? Object.keys(it) : typeof it === 'string' ? [...it] : isHost(it) && it.items !== undefined ? [...it.items()] : (() => { throw new ScriptRuntimeError(`cannot iterate ${gdStr(it)}`); })();
         for (const x of items) {
           scope.set(st.n, x);
           try { this.execBlock(st.body, scope); } catch (e) {
@@ -744,6 +749,8 @@ export class Interpreter {
   }
 
   callMethod(o: unknown, n: string, args: unknown[]): unknown {
+    // (AI3) a loaded layout polygon (the engine's GodotPackedVector2Array): a PackedVector2Array is its points.
+    if (o instanceof GodotPackedVector2Array) o = o.data;
     if (isHost(o)) {
       if (!o.callMethod) throw new UnsupportedScript(`${o.__host}.${n}() is not supported`);
       return o.callMethod(n, args);

@@ -32,12 +32,13 @@ export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration'
 export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
-  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc']),
+  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc', 'on_turn_start_11e', 'initialize_dispositions_11e']),
   // (Z5) EffectPrimitivesData (EffectPrimitives.gd's class_name): the effect queries (src/effects/query.ts).
   EffectPrimitivesData: new Set(['get_effect_minus_damage', 'get_effect_worsen_ap']),
   // (Z5) InputDeviceManager: the keyboard-and-mouse mode the harness plays (harness.ts inputDeviceManagerHost).
   InputDeviceManager: new Set(['input_mode', 'InputMode', 'is_pad_active']),
-  SecondaryMissionManager: new Set(['initialize_for_game', 'setup_tactical_deck']),
+  // (AI3) a scenario's own secondary set-up: _player_state[p].merge(...), _create_active_mission, SecondaryMissionData.get_mission_by_id.
+  SecondaryMissionManager: new Set(['initialize_for_game', 'setup_tactical_deck', '_player_state', '_create_active_mission', 'SecondaryMissionData', 'draw_missions_to_hand', 'voluntary_discard']),
   AIDecisionMaker: new Set(['_compute_charge_move']),
   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
   // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
@@ -54,7 +55,8 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   TransportManager: new Set(['embark_unit']),
   // (Z1) TerrainManager: a scenario's own terrain piece (terrain_features.append + terrain_loaded.emit) and the 13.06
   // traversal check (harness.ts terrainManagerHost).
-  TerrainManager: new Set(['terrain_features', 'terrain_loaded', 'can_move_through_11e']),
+  // (AI3) load_terrain_layout(name): a scenario's layout swap (harness.ts terrainManagerHost).
+  TerrainManager: new Set(['terrain_features', 'terrain_loaded', 'can_move_through_11e', 'load_terrain_layout']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
