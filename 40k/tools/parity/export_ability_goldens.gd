@@ -13,7 +13,9 @@ extends SceneTree
 #             final); the TS test reads the state from the bundle.
 # For each case the same op script runs from an empty manager state:
 #   start(8) end(8) start(9) end(9) start(10) end(10) move_start move_end
-# and after each op every unit's flags and the manager dump are recorded.
+# and after each op every unit's flags and the manager dump are recorded, plus
+# "log": the GameEventLog entries of type 'ability' the op added
+# (add_ability_entry, "P<n>: " prefix included), in order.
 #
 # Usage (refuses a dirty 40k/ unless --allow-dirty):
 #   godot --headless --path 40k -s tools/parity/export_ability_goldens.gd -- \
@@ -202,8 +204,10 @@ func _script(src: Dictionary) -> Array:
 	_gs.state = st
 	_uam.reset_for_new_game()
 	_mm.load_state(st.get("mission_manager", {}).duplicate(true) if st.get("mission_manager", {}) is Dictionary else {})
+	var gel = root.get_node("GameEventLog")
 	var steps: Array = []
 	for op in OPS:
+		gel.clear()
 		match str(op[0]):
 			"start":
 				_uam.on_phase_start(int(op[1]))
@@ -218,7 +222,11 @@ func _script(src: Dictionary) -> Array:
 			var f: Dictionary = _gs.state.units[uid].get("flags", {})
 			if not f.is_empty():
 				flags[str(uid)] = f.duplicate(true)
-		steps.append({"flags": flags, "dump": _uam.get_state_for_save()})
+		var log: Array = []
+		for e in gel.entries:
+			if str(e.get("type", "")) == "ability":
+				log.append(str(e.get("text", "")))
+		steps.append({"flags": flags, "dump": _uam.get_state_for_save(), "log": log})
 	return steps
 
 func _read_gz_json(path: String):
