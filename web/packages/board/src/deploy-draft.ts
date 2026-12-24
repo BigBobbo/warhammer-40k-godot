@@ -15,6 +15,7 @@
 
 import { DISTANCE_TOLERANCE_INCHES, baseBounds, baseRadiusPx, modelDistance, shapeContains } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
+import { isPositionWithinDisembarkRange } from '@w40k/engine/rules/transports';
 import type { Dict } from './flows.ts';
 import { baseView } from './view.ts';
 import { baseShape, esc } from './svg.ts';
@@ -65,6 +66,11 @@ export interface DeployDraft {
   pickedType: string;
   /** a reserves arrival (is_reinforcement_mode; reinforcement_placement_type), null for deployment */
   arrival: { placementType?: string } | null;
+  /**
+   * a disembark (DisembarkController: one model per click, each wholly within the set-up range of the transport's hull,
+   * clear of other models, out of Engagement Range unless a Combat Disembark), null otherwise
+   */
+  disembark?: { transportId: string; range: number; combat: boolean } | null;
 }
 
 export interface DeploySlot {
@@ -109,7 +115,7 @@ export function newDeployDraft(state: Dict, unitId: string, mode: DeployMode = D
   const profiles = Object.keys((u.meta?.model_profiles ?? {}) as Dict).length;
   const typed = new Set(((u.models ?? []) as Dict[]).map((m) => String(m.model_type ?? '')).filter((t) => t !== '')).size;
   const picker = combined ? new Set(slots.map((sl) => sl.type)).size > 1 : profiles > 1 && typed > 1;
-  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: picker ? n : 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: '', arrival: null };
+  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: picker ? n : 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: '', arrival: null, disembark: null };
 }
 
 /**
@@ -129,6 +135,51 @@ export function newArrivalDraft(state: Dict, unitId: string, placementType?: str
   const n = slots.length;
   const picker = new Set(slots.map((sl) => sl.type)).size > 1;
   return { unitId, mode: 'SINGLE', positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: picker ? slots[0].type : '', arrival: { placementType } };
+}
+
+/**
+ * DisembarkController.begin_placement: the empty per-model draft of a disembarking unit (its alive models, one per
+ * click). `combat`: a Combat Disembark (the transport is in Engagement Range), whose engagement rule the engine judges.
+ */
+export function newDisembarkDraft(state: Dict, unitId: string, rangeInches = 3): DeployDraft {
+  const u = state.units?.[unitId] ?? {};
+  const slots: DeploySlot[] = ((u.models ?? []) as Dict[]).map((m, i) => ({ m, i })).filter(({ m }) => m.alive !== false).map(({ m, i }) => ({ unitId, modelIdx: i, type: String(m.model_type || `bg_${unitId}`) }));
+  const n = slots.length;
+  const transportId = String(u.embarked_in ?? '');
+  const combat = state.units?.[transportId]?.flags?.is_engaged === true;
+  return { unitId, mode: 'SINGLE', positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: 0, formationRotation: 0, lastRotation: null, slots, picker: false, pickedType: '', arrival: null, disembark: { transportId, range: rangeInches, combat } };
+}
+
+/**
+ * DisembarkController._validate_disembark_position for one model at `pos` (px): wholly within the range of the hull,
+ * on the board, clear of every model on the table, out of Engagement Range of the enemy (not judged for a Combat
+ * Disembark: the engine's CONFIRM_DISEMBARK check decides it). '' = legal.
+ */
+export function disembarkModelProblem(state: Dict, d: DeployDraft, idx: number, pos: V, rot: number): string {
+  const dm = d.disembark;
+  if (!dm) return '';
+  const m = models(state, d)[idx] ?? {};
+  const t = state.units?.[dm.transportId];
+  if (!t) return 'Transport not found';
+  const rr = isPositionWithinDisembarkRange(pos, m, t, dm.range);
+  if (!rr.within_range) return `Model must be set up wholly within ${dm.range.toFixed(0)}" of transport (its base reaches ${Number(rr.farthest_inches ?? rr.distance_inches).toFixed(1)}" from the hull)`;
+  const W = Number(state.board?.size?.width ?? 44) * PX;
+  const H = Number(state.board?.size?.height ?? 60) * PX;
+  const r = extentPx(m) / 2;
+  if (pos.x - r < 0 || pos.y - r < 0 || pos.x + r > W || pos.y + r > H) return 'Cannot disembark beyond the board edge';
+  const me = { ...m, position: pos, rotation: rot };
+  const owner = Number(state.units?.[d.unitId]?.owner ?? 1);
+  const inch = (q: Dict): Dict => ({ ...q, position: { x: Number(q.position.x) / PX, y: Number(q.position.y) / PX } });
+  for (const [uid, u] of Object.entries((state.units ?? {}) as Dict)) {
+    if (uid === d.unitId) continue;
+    const enemy = Number(u.owner ?? 0) !== owner;
+    for (const om of (u.models ?? []) as Dict[]) {
+      if (om.alive === false || !om.position) continue;
+      if (placement.modelsOverlapPx(me, om)) return 'Cannot overlap with existing models';
+      if (enemy && !dm.combat && modelDistance(inch(me) as never, inch(om) as never) <= 1 + DISTANCE_TOLERANCE_INCHES) return 'Cannot disembark within Engagement Range of enemy';
+    }
+  }
+  return '';
 }
 
 /**
@@ -335,6 +386,18 @@ export function judgeStep(validate: (a: Dict) => { valid: boolean; reason: strin
   step.indices.forEach((idx, k) => {
     const pos = step.positions[k];
     const rot = step.rotations[k] ?? 0;
+    if (d.disembark) {
+      const why = disembarkModelProblem(state, d, idx, pos, rot);
+      let ok = why === '';
+      if (!ok && reason === '') reason = why;
+      const me = { ...ms[idx], position: pos, rotation: rot };
+      if (ok && (placed.some((o) => placement.modelsOverlapPx(me, o)) || step.indices.some((j, q) => q < k && placement.modelsOverlapPx(me, { ...ms[j], position: step.positions[q], rotation: step.rotations[q] ?? 0 })))) {
+        ok = false;
+        if (reason === '') reason = 'Cannot overlap with existing models';
+      }
+      each.push(ok);
+      return;
+    }
     if (d.arrival) {
       // MovementPhase's own validator (PLACE_REINFORCEMENT / Rapid Ingress) on this one model: the stand-off, the 6" edge
       // band, overlaps, walls, the board (_validate_reinforcement_position)

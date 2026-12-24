@@ -87,7 +87,7 @@
 | 60 | Carried-model coherency ring (MovementController.gd:6907-6930) | R | partial | via coherency lines |
 | 61-63 | Staged paths, planning arrows, confirmed trails (HumanMovementPathVisual.gd:79-271) | R | partial | move-trails, no arrowheads |
 | 64 | Multi-select box + rings (MovementController.gd:6599-6646) | S | yes | select-box / group-ring |
-| 65 | Disembark 3"/6" range outline (DisembarkController.gd:173-300) | S | partial | draft ghost only |
+| 65 | Disembark 3"/6" range outline (DisembarkController.gd:173-300) | S | partial | drawn under the per-model disembark draft (f4534911a) |
 | 66 | Scout move visuals (Main.gd:16960-17560) | S | partial | as movement |
 
 ## E. Shooting
@@ -134,14 +134,15 @@ Model" (#undo-charge-model) sends the last placed model back (one model per pres
 models already placed keeps them and snaps only the rest; the two web fallbacks run only when nothing is placed. When nothing the board tries is accepted, Snap says "No legal charge
 move found for this roll" next to Skip Charge (G5 desktop t8: the spots in range were all taken).
 
-**Web deviation — disembark placement (Z2, AI2 tutorial gaps 7 + 11).** Godot's DisembarkController
-places one model per click (right-click undoes, Escape cancels). The web keeps its one-click squad
-placement, but `src/disembark-fit.ts` fits it: the legal slots of the 2x5 click grid stay, the others
-move to the nearest legal ring spot round the hull (wholly within 3", clear of bases, out of
-Engagement Range, 2" of a placed mate first). A placed ghost model can then be dragged alone (red
-past range). Escape (or the host's `cancelMove()`, for a unit switch) ends the placement and calls
-`onMoveCancel(spec)`: the host closes its prompt and, for READIED BRAWLERS, sends
-SKIP_ASSAULT_DISEMBARK, as MovementController._on_disembark_canceled does.
+**Disembark placement (Z2, f4534911a; was a web deviation, AI2 tutorial gaps 7 + 11).** As Godot's
+DisembarkController: the host's 'disembark' board move runs the board's per-model draft, one model per
+click, each judged as `_validate_disembark_position` does (wholly within the set-up range of the hull,
+on the board, clear of every model, out of Engagement Range unless a Combat Disembark), with Undo, the
+range outline and the "Models: p/t" counter in `#disembark-place`; each draft goes to the host
+(`onDraft`), whose Confirm sends CONFIRM_DISEMBARK. Escape (or the host's `cancelMove()`, for a unit
+switch) ends the placement and calls `onMoveCancel(spec)`: the host closes its prompt and, for READIED
+BRAWLERS, sends SKIP_ASSAULT_DISEMBARK, as MovementController._on_disembark_canceled does. The one-click
+fitted squad placement (`src/disembark-fit.ts`) is no longer used by the host move.
 
 ## G. Fight / engagement
 
