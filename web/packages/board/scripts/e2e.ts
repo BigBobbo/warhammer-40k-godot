@@ -288,6 +288,10 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
     if (shift) await page.keyboard.up('Shift');
   };
   const calls = (): Promise<string[]> => page.evaluate(() => [...(window as any).__board.hooks.calls]);
+  // the panel tells the planner's free placement apart from an engine move (no move budget readout)
+  await page.evaluate((id: string) => (window as any).__board.ui.select(id), info.two);
+  const hint = await page.evaluate(() => ({ kind: document.querySelector('#drag-hint')?.getAttribute('data-kind') ?? '', info: !!document.querySelector('#move-info') }));
+  check(hint.kind === 'free' && !hint.info, `planner: the panel says free placement and shows no move budget (${JSON.stringify(hint)})`);
   // the P2 unit (not the active player's): free placement drags it 3" down
   const p0 = (await pos(info.two))[0];
   await drag(p0, { x: p0.x, y: p0.y + 120 });
