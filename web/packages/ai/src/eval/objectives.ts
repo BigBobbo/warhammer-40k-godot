@@ -9,6 +9,7 @@
 // board objective entries are read from the LIVE state for _objective_at_pos,
 // from the snapshot elsewhere, exactly as Godot does.
 
+import { logf } from '../memory.ts';
 import { dist, gdFormat, str, strFloat, snapped, vec, normalized, sub, add, mulS, type V } from '@w40k/engine/compat';
 import { godotSort } from '@w40k/engine/compat';
 import { groupBattleShocked } from '@w40k/engine/missions';
@@ -543,7 +544,7 @@ export function evaluateAllObjectives(c: AiContext, snapshot: Dict, objectives: 
     }
   }
   if (saOldX !== 0 || saOldY !== 0) {
-    c.log(gdFormat('AIDecisionMaker: [FIX_SECURED_AWARE] P%d objective holds (mine/theirs) old=%d/%d new=%d/%d', [player, myHolds + saOldX, theirHolds + saOldY, myHolds, theirHolds]));
+    logf(c.log, () => gdFormat('AIDecisionMaker: [FIX_SECURED_AWARE] P%d objective holds (mine/theirs) old=%d/%d new=%d/%d', [player, myHolds + saOldX, theirHolds + saOldY, myHolds, theirHolds]));
   }
   const vpStakeNotes: Dict[] = [];
   const minMoves = (units: Dict): Map<string, number> => {

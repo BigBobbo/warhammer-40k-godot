@@ -26,7 +26,7 @@ import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
-import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
+import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
@@ -42,7 +42,7 @@ import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/e
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
-export const Phase = { COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
+export const Phase = { SCOUT: 4, COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
 
 /** Restrict a drag to some models: keys `${unitId}/${modelId}` (Shift-drag = the grabbed model only). */
 export type ModelFilter = ReadonlySet<string> | null | undefined;
@@ -94,6 +94,46 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
   }
   out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
+  return out;
+}
+
+/** ScoutPhase.active_scout_moves[unitId] (the move begun, its staged models), else null. */
+export function activeScoutMove(state: Dict, unitId: string): Dict | null {
+  const mv = state.phase_state?.scout?.active_scout_moves?.[unitId] ?? state.phase_state?.active_scout_moves?.[unitId];
+  return mv && typeof mv === 'object' ? (mv as Dict) : null;
+}
+
+/**
+ * The Scout move of a whole-unit drag (ScoutController: the unit's models dragged by (dx, dy), 24.32): BEGIN_SCOUT_MOVE
+ * when none is begun, SET_SCOUT_MODEL_DEST for each model (the farthest along the drag first, so none lands on a
+ * sibling's old spot), CONFIRM_SCOUT_MOVE. The phase checks the distance, the 9" from enemies and the overlaps.
+ */
+export function scoutMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: boolean, only?: ModelFilter): Dict[] {
+  const u = state.units?.[unitId];
+  if (!u) return [];
+  const ms = alive(u).filter((m) => pick(only, unitId, m));
+  ms.sort((a, b) => (Number(b.position.x) * dx + Number(b.position.y) * dy) - (Number(a.position.x) * dx + Number(a.position.y) * dy));
+  const out: Dict[] = [];
+  if (begin) out.push({ type: 'BEGIN_SCOUT_MOVE', unit_id: unitId });
+  for (const m of ms) out.push({ type: 'SET_SCOUT_MODEL_DEST', unit_id: unitId, model_id: String(m.id), destination: { x: Number(m.position.x) + dx, y: Number(m.position.y) + dy } });
+  out.push({ type: 'CONFIRM_SCOUT_MOVE', unit_id: unitId });
+  return out;
+}
+
+/**
+ * Main._get_transport_contents_lines: one line per unit embarked in a transport, "Name (N models)" (1 model: "model");
+ * null when the unit is no transport (no transport_data), [] when it carries nothing.
+ */
+export function transportContentsLines(state: Dict, unitId: string): string[] | null {
+  const u = state.units?.[unitId];
+  if (!u || !u.transport_data || typeof u.transport_data !== 'object') return null;
+  const out: string[] = [];
+  for (const id of (Array.isArray(u.transport_data.embarked_units) ? u.transport_data.embarked_units : []) as unknown[]) {
+    const e = state.units?.[String(id)];
+    if (!e) continue;
+    const n = Array.isArray(e.models) ? e.models.length : 0;
+    out.push(`${String(e.meta?.name ?? id)} (${n} ${n === 1 ? 'model' : 'models'})`);
+  }
   return out;
 }
 
@@ -761,8 +801,10 @@ export function chargeTargets(ctx: EngineContext, state: Dict, unitId: string): 
 export function chargeMoveActions(state: Dict, unitId: string, dx: number, dy: number, only?: ModelFilter): Dict[] {
   const paths: Dict = {};
   for (const m of alive(state.units?.[unitId])) if (pick(only, unitId, m)) paths[String(m.id)] = [[Number(m.position.x), Number(m.position.y)], [Number(m.position.x) + dx, Number(m.position.y) + dy]];
+  // 11e (ChargeController ISS-049 _infer_11e_targets_from_moves): the targets the models end engaged with
+  const inferred = chargeTargetsFromMoves(state as never, unitId, paths);
   return [
-    { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } },
+    { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths, ...(inferred.length ? { target_unit_ids: inferred } : {}) } },
     { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId },
   ];
 }
@@ -859,7 +901,9 @@ export function snapToContact(ctx: EngineContext, state: Dict, unitId: string): 
       m.position = { ...m.position, x: at.x, y: at.y };
     }
   }
-  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
+  // 11e: the move carries the targets its models end engaged with (_infer_11e_targets_from_moves, ISS-049)
+  const inferred = chargeTargetsFromMoves(state as never, unitId, paths);
+  if (Object.keys(paths).length) out.actions = [{ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths, ...(inferred.length ? { target_unit_ids: inferred } : {}) } }, { type: 'COMPLETE_UNIT_CHARGE', actor_unit_id: unitId }];
   return out;
 }
 
@@ -1148,6 +1192,9 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
     ];
   }
   if (d.kind === 'rapid_ingress' && Array.isArray(d.data.eligible_units)) {
+    // once a unit is chosen (USE_RAPID_INGRESS), a room keeps the decision open until its PLACE: the engine refuses
+    // USE / DECLINE then ("Not awaiting Rapid Ingress decision"), so the #rapid-ingress "Set up" is the only control (Y1)
+    if (state && rapidIngressPending(state)) return [];
     // Rapid Ingress (end of the opponent's Movement phase): one button per eligible reserve unit, and decline
     const rows = d.data.eligible_units as Dict[];
     return [

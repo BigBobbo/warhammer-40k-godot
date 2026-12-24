@@ -222,6 +222,9 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
     const rebegin = io.submit({ type: moveType, actor_unit_id: unitId, player });
     if (!rebegin.success) break;
     if (get(rebegin, 'awaiting_reroll', false)) {
+      // GODOT DEFECT AI4-REROLL-DOUBLE (copied): the re-begin's command_reroll_opportunity has
+      // already queued the reactive handler's deferred answer; this synchronous decline answers
+      // first, so the deferred one is refused later ("Not awaiting a Command Re-roll decision").
       drv.currentPhaseActions += 1;
       const declined = io.submit({ type: 'DECLINE_COMMAND_REROLL', actor_unit_id: unitId, player, _ai_description: `${unitName} keeps its advance roll (movement retry)` });
       if (!declined.success) break;

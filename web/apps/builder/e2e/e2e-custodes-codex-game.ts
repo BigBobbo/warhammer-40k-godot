@@ -274,6 +274,7 @@ async function gameHalf(): Promise<void> {
   const { build, preview: vitePreview } = (await import('vite')) as any;
   const configFile = join(web, 'apps', 'game', 'vite.config.mjs');
   const outDir = join(web, '.build', 'game-e2e-custodes-cloud');
+  process.env.VITE_W40K_TEST_HOOK = '1'; // window.__game is installed only in dev or with this flag (AI4 be38c4e7b)
   if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
   preview = await vitePreview({ configFile, logLevel: 'warn', build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
   const url0 = preview!.resolvedUrls.local[0];
@@ -760,7 +761,7 @@ async function gameHalf(): Promise<void> {
         const step = await clickFirstAction(page, ['CHARGE_ROLL', 'COMPLETE_UNIT_CHARGE']);
         if (step) { note(`R${s.round} P${s.active} ${step}`); await page.waitForTimeout(250); continue; }
         const snap = page.locator('#board-host #snap-to-contact').first();
-        if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); continue; }
+        if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); const conf = page.locator('#board-host #confirm-charge:not([disabled])').first(); if (await conf.count()) { await conf.click().catch(() => undefined); note(`R${s.round} P${s.active} Confirm Charge Moves`); await page.waitForTimeout(400); } continue; }
         const cands: string[] = await page.evaluate(() => [...new Set((window as any).__game.play.mounted.ui.available().actions.filter((a: any) => a.type === 'DECLARE_CHARGE').map((a: any) => String(a.actor_unit_id ?? a.unit_id ?? '')))].filter(Boolean) as string[]);
         const cu = cands.find((u) => !chargeTried.has(`${s.round}:${u}`));
         if (cu) {

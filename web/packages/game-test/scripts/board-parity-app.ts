@@ -1,4 +1,4 @@
-// Board parity #1 and #2 in the REAL game app (web/apps/game at /game/, built and served by game-test's startAppServer):
+// Board parity #1, #2 and #3 in the REAL game app (web/apps/game at /game/, built and served by game-test's startAppServer):
 // the unit-state outlines the board SVG carries (svg.ts BOARD_STATE_CSS, Godot TokenVisual / Shooting- / Charge- /
 // FightController colours) and TokenVisual's battle-shock marker. Scenario shooting_with_saves (fixture
 // audit_383_battleshock_shoot, Shooting phase, P1 Custodes; the Contemptor-Achillus Dreadnought is battle-shocked).
@@ -123,6 +123,18 @@ try {
     check(cal.tot > 1 && cal.green === Math.min(cal.cur, 12) && cal.green + cal.lost === Math.min(cal.tot, 12) && Math.abs(Number(cal.bar) - cal.cur / cal.tot) < 0.01 && cal.text.includes(`${cal.cur}/${cal.tot}`), `${dev}: #2 the Caladius at ${cal.cur}/${cal.tot}: ${cal.green} green pips, ${cal.lost} lost, the bar at ${cal.bar} ("${cal.text.split('|')[0]}")`);
     const cbox = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.unit[data-unit="U_CALADIUS_GRAV-TANK_E"]'); g?.scrollIntoView({ block: 'center', inline: 'center' }); const r = g!.getBoundingClientRect(); const pad = Math.max(r.width, r.height) * 0.9; return { x: Math.max(0, r.x - pad), y: Math.max(0, r.y - pad), width: r.width + 2 * pad, height: r.height + 2 * pad }; });
     await page.screenshot({ path: join(OUT, `game-app-2-wounds-${dev}.png`), clip: cbox });
+
+    // parity #3: the action tick of every unit follows its flags (TokenDrawUtils.gd:163-191); dim = T09 exhaustion
+    const ticks = await page.evaluate(() => {
+      const st = (window as unknown as { __game: GameApi }).__game.getState() as unknown as { units: { [id: string]: { flags?: { [k: string]: unknown } } } };
+      const tickOf = (f: { [k: string]: unknown }): string => (f.has_fought ? 'fought' : f.has_charged || f.charged_this_turn ? 'charged' : f.performed_action ? 'action' : f.has_shot ? 'shot' : f.moved || f.advanced || f.fell_back ? 'moved' : '');
+      return [...document.querySelectorAll('#board-host svg g.unit')].filter((g) => g.querySelector('g.model:not(.dead)')).map((g) => {
+        const u = g.getAttribute('data-unit') ?? '';
+        return { u, want: tickOf(st.units[u]?.flags ?? {}), got: g.querySelector('g.model:not(.dead) g.marks rect.status-tick')?.getAttribute('data-tick') ?? '' };
+      });
+    });
+    const ticked = ticks.filter((t) => t.got !== '');
+    check(ticks.length > 0 && ticks.every((t) => t.got === t.want) && ticked.length > 0, `${dev}: #3 every unit's action tick follows its flags (${ticked.length} ticked: ${[...new Set(ticked.map((t) => t.got))].join(', ')})`);
 
     // shooting targets: SELECT_SHOOTER through the app's test API (the HUD's Select button path is ui-kit's)
     const r = await page.evaluate((u: string) => (window as unknown as { __game: GameApi }).__game.dispatch({ type: 'SELECT_SHOOTER', actor_unit_id: u }), pick);

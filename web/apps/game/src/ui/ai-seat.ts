@@ -19,6 +19,7 @@ import { applyConfiguredPlans } from '@w40k/ai/plans/apply';
 import { getPlayerPlan } from '@w40k/ai/plans/consume';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
 import { Replica } from '@w40k/net';
+import { setPlayerPlan } from '@w40k/ai/plans/consume';
 
 type Dict = { [key: string]: unknown };
 export type EngineTables = Parameters<typeof createEngineContext>[0];
@@ -92,6 +93,8 @@ export interface AiSeatOptions {
   humanSeats?: number[];
   /** The room's seq-0 state is already a game in progress (no START_GAME to wait for). */
   started?: boolean;
+  /** The seat's AI plan (AIPlayer.set_player_plan): placements, earmarks, profile fragment. */
+  plan?: Dict;
   localEffect: (s: State) => void;
   log?: (line: string) => void;
   debug?: boolean;
@@ -135,6 +138,10 @@ export class AiSeat {
   readonly ring: string[] = [];
   /** Paused (cancel): the seat takes no step until resume(). */
   paused = false;
+  /** Watch mode's speed: ms the seat waits after each action it took (0: at once). */
+  delayMs = 0;
+  /** Watch mode's Step: actions the paused seat may still take (then it stays paused). */
+  #stepBudget = 0;
   #status: AiSeatStatus = { status: 'waiting', since: null, lastThinkMs: 0, lastActions: 0, steps: 0, resyncs: 0 };
   #streak = 0;
 
@@ -172,6 +179,8 @@ export class AiSeat {
     });
     // Main._apply_configured_plans after AIPlayer.configure: the seat's "AI Plan" choice (game_config.player<N>_plan)
     for (const line of applyConfiguredPlans(this.driver.c, gameConfigOf(this.replica.state))) o.log?.(line);
+    // AIPlayer.set_player_plan(seat, plan): an explicit plan, so the auto-match is skipped
+    if (o.plan !== undefined && Object.keys(o.plan).length > 0) setPlayerPlan(this.driver.c, o.seat, o.plan as never);
     this.replica.hooks.replay = (a) => void this.driver.submit(a);
     this.replica.hooks.start = () => this.driver.start();
     this.replica.hooks.resynced = () => {
@@ -241,7 +250,21 @@ export class AiSeat {
 
   resume(): void {
     this.paused = false;
+    this.#stepBudget = 0;
     this.#set({ status: 'waiting' });
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  /** Watch mode's Step: a paused seat takes one action, then stays paused (a running seat: no-op). */
+  step(): void {
+    if (!this.paused) return;
+    this.#stepBudget = 1;
+    for (const f of this.#waiters.splice(0)) f();
+  }
+
+  /** Watch mode's speed: wait `ms` after each action (wakes a seat sleeping on the old delay). */
+  setDelay(ms: number): void {
+    this.delayMs = Math.max(0, Math.trunc(ms));
     for (const f of this.#waiters.splice(0)) f();
   }
 
@@ -271,7 +294,7 @@ export class AiSeat {
     // the room starts the game (START_GAME result): nothing to decide before it
     while (!this.stopped && (this.o.client.state === null || (!this.o.started && this.o.client.seq < 1))) await this.#next(500);
     while (!this.stopped && !this.gameEnded()) {
-      if (this.paused) {
+      if (this.paused && this.#stepBudget <= 0) {
         await this.#next(500);
         continue;
       }
@@ -295,6 +318,7 @@ export class AiSeat {
         this.#lastProgress = Date.now();
       }
       let acted = false;
+      const sent0 = this.driver.accepted;
       if (this.#status.status !== 'thinking') this.#set({ status: 'thinking', since: this.#now() });
       try {
         if (this.pendingRederive) this.reraiseOpenDecisions();
@@ -315,7 +339,13 @@ export class AiSeat {
       this.steps += 1;
       if (acted) {
         this.#streak += 1;
-        await new Promise((r) => setTimeout(r, 0));
+        if (this.paused && this.driver.accepted > sent0) {
+          // Step: one action the room took (a decision queued for later, 'deferred', is sent next time); back to paused
+          this.#stepBudget -= 1;
+          if (this.#stepBudget <= 0) this.#endThought('paused');
+        }
+        if (this.delayMs > 0 && !this.paused) await this.#next(this.delayMs);
+        else await new Promise((r) => setTimeout(r, 0));
       } else {
         this.#endThought('waiting');
         await this.#next(500);
@@ -343,6 +373,8 @@ export interface WorkerAiSeatOptions {
   started: boolean;
   /** The player's own plans (AiData.userPlans: the page's localStorage; a worker has none). */
   userPlans?: Record<string, unknown>;
+  /** The seat's AI plan (AiSeatOptions.plan). */
+  plan?: Dict;
   /** Deliver one ClientMessage from the worker's NetClient to the room (room.receive(seat, wire(msg)) in the page). */
   toRoom: (msg: Dict) => void;
   onStatus?: (s: AiSeatStatus) => void;
@@ -385,7 +417,7 @@ export class WorkerAiSeat {
       else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
-    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, userPlans: o.userPlans ?? {} });
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}) });
   }
 
   /** A ServerMessage the room sent the seat. */
@@ -403,6 +435,16 @@ export class WorkerAiSeat {
 
   resume(): void {
     this.worker.postMessage({ t: 'resume' });
+  }
+
+  /** AiSeat.step (watch mode). */
+  step(): void {
+    this.worker.postMessage({ t: 'step' });
+  }
+
+  /** AiSeat.setDelay (watch mode's speed). */
+  setDelay(ms: number): void {
+    this.worker.postMessage({ t: 'speed', ms });
   }
 
   stop(): void {

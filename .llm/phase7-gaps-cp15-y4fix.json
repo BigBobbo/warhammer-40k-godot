@@ -1,0 +1,18 @@
+{
+  "desktop": {
+    "G1-coherency-removal-prompt": 1,
+    "G2-aircraft-normal-move": 4,
+    "G5-snap-to-contact-invalid": 5,
+    "G6-heroic-intervention-prompt": 2,
+    "G7-seed-heroic-intervention": 4,
+    "HELD-charge": 4
+  },
+  "phone": {
+    "G1-coherency-removal-prompt": 1,
+    "G2-aircraft-normal-move": 4,
+    "G5-snap-to-contact-invalid": 4,
+    "G6-heroic-intervention-prompt": 2,
+    "G7-seed-heroic-intervention": 3,
+    "HELD-charge": 4
+  }
+}

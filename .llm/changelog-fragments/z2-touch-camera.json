@@ -1,0 +1,8 @@
+{
+  "summary": "Zoom and pan the battlefield; touch controls on phones and tablets",
+  "changes": [
+    "Zoom the board with the mouse wheel or a two-finger pinch, and pan it with two fingers (or by dragging empty board while zoomed in)",
+    "On a touchscreen the board panel shows + / − / Fit / Tape / LoS / Info / Esc buttons for the keyboard shortcuts a phone does not have",
+    "Putting a second finger down cancels a model drag instead of moving the model"
+  ]
+}
