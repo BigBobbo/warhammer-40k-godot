@@ -253,6 +253,9 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
     return { done, emb: session.state.units[u].embarked_in ?? null, onTable: session.state.units[u].models.filter((m: any) => m.position).length };
   }, U);
   check(!!ok.done && ok.emb === null && ok.onTable === 10, `disembark: Confirm disembarks the unit (${ok.onTable} models on the table)`);
+  // MovementController._announce_post_disembark_move: the unit can still move (its transport has not moved) — selected + told
+  const note = String(await page.locator('#move-note').textContent().catch(() => '')).trim();
+  check(/disembarked — it can still move\. Pick Move, Advance, or Stay Still in the movement panel\./.test(note) && (await page.locator('#sel').getAttribute('data-unit')) === U, `disembark: "${note}" and the unit is selected`);
   await page.screenshot({ path: join(out, `board-p5-disembark-done${SFX}.png`), fullPage: true });
   await ctx.close();
 }
@@ -2706,6 +2709,52 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `BEGIN_ADVANCE carries turbo_boost: no roll, cap ${await info.getAttribute('data-cap')}" (flat 24")`);
     check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('(locked)') && (await page.locator('#turbo-boost').count()) === 0, 'the Advance is locked: the turbo toggle is gone, the readout says turbo');
     await page.screenshot({ path: join(out, `board-p5-turbo${SFX}.png`), fullPage: true });
+  }
+
+  // Phase 5: MovementController's UNITS (MOVE / DISEMBARK) list and UnitSwitchConfirmDialog (cf_g01 live movement): a
+  // board click on another unit while one has a staged move asks "Switch Unit?" (Keep / Switch to: auto-confirm);
+  // a pick from the list switches without asking
+  {
+    await live('live=movement');
+    const listRow = (u: string) => page.locator(`#move-units button[data-unit="${u}"]`);
+    check((await page.locator('#move-units').count()) === 1 && /UNITS \(MOVE \/ DISEMBARK\)/.test(String(await page.locator('#move-units').textContent())), 'the UNITS (MOVE / DISEMBARK) list is shown');
+    const A = 'U_PROSECUTORS_A', Bu = 'U_CUSTODIAN_GUARD_C';
+    check(/\[YET TO MOVE\]/.test(String(await listRow(A).textContent())) && /\[YET TO MOVE\]/.test(String(await listRow(Bu).textContent())), 'both units listed [YET TO MOVE]');
+    await listRow(A).click();
+    const dA = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [40, 80, 120]) for (let k = 0; k < 16; k++) { const dx = Math.round(r * Math.cos((k * Math.PI) / 8)), dy = Math.round(r * Math.sin((k * Math.PI) / 8)); if (session.trial(F.unitMoveActions(session.state, u, dx, dy, F.activeMove(session.state, u) ? null : 'BEGIN_NORMAL_MOVE', null, false)).valid) return [dx, dy]; }
+      return null;
+    }, A);
+    if (dA) {
+      await drag(A, dA[0], dA[1]);
+      check(/\[CURRENTLY MOVING\]/.test(String(await listRow(A).textContent())), `the staged unit is listed [CURRENTLY MOVING] ("${String(await listRow(A).textContent()).trim()}")`);
+      await page.screenshot({ path: join(out, `board-p5-move-units${SFX}.png`), fullPage: true });
+      await clickUnit(Bu);
+      const sw = page.locator('#unit-switch');
+      check((await sw.count()) === 1 && /SWITCH UNIT\?/.test(String(await sw.textContent())) && /Do you want to switch to /.test(String(await sw.textContent())) && /'s unconfirmed move will be confirmed\./.test(String(await sw.textContent())), `a board click on ${Bu} asks first ("${String(await sw.textContent()).replace(/\s+/g, ' ').trim()}")`);
+      await page.screenshot({ path: join(out, `board-p5-unit-switch${SFX}.png`), fullPage: true });
+      await page.locator('#unit-switch-no').click();
+      const keep = await page.evaluate((u: string) => ({ sel: (window as any).__board.ui.selected, pending: (window as any).__board.F.pendingUnconfirmedMove((window as any).__board.session.state, u) }), A);
+      check((await sw.count()) === 0 && keep.sel === A && keep.pending, `Keep: ${A} stays selected, its move still staged`);
+      await clickUnit(Bu);
+      await page.locator('#unit-switch-yes').click();
+      const sw2 = await page.evaluate(([a, b]: [string, string]) => { const st = (window as any).__board.session.state; return { sel: (window as any).__board.ui.selected, moved: st.units[a].flags?.moved === true, b }; }, [A, Bu]);
+      check(sw2.sel === Bu && sw2.moved, `Switch to: ${A}'s move confirmed (flags.moved), ${Bu} selected`);
+      // a list pick while staged switches without asking (auto-confirm)
+      const dB = await page.evaluate((u: string) => {
+        const { session, F } = (window as any).__board;
+        for (const r of [40, 80, 120]) for (let k = 0; k < 16; k++) { const dx = Math.round(r * Math.cos((k * Math.PI) / 8)), dy = Math.round(r * Math.sin((k * Math.PI) / 8)); if (session.trial(F.unitMoveActions(session.state, u, dx, dy, F.activeMove(session.state, u) ? null : 'BEGIN_NORMAL_MOVE', null, false)).valid) return [dx, dy]; }
+        return null;
+      }, Bu);
+      const other = await page.evaluate((b: string) => [...document.querySelectorAll('#move-units button[data-status="not_moved"]')].map((x) => x.getAttribute('data-unit')).find((u) => u && u !== b) ?? '', Bu);
+      if (dB && other) {
+        await drag(Bu, dB[0], dB[1]);
+        await listRow(other).click();
+        const l = await page.evaluate(([b]: [string]) => ({ sel: (window as any).__board.ui.selected, moved: (window as any).__board.session.state.units[b].flags?.moved === true, dlg: !!document.querySelector('#unit-switch') }), [Bu]);
+        check(!l.dlg && l.moved && l.sel === other, `a list pick (${other}) switches without asking and confirms ${Bu}'s staged move`);
+      }
+    }
   }
 
   // Phase 5: rotation (MovementController Q / E, 15° — rotate_left / rotate_right) on a vehicle's base, ork11e_orks_active

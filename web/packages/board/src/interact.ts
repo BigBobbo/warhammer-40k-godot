@@ -1521,8 +1521,86 @@ export class BoardUI {
       this.decisions = this.decisions.filter((d) => !F.answersDecision(d, action) || (d.kind === 'coherency_removal' && stillIncoherent));
       // an accepted Advance waits for its move (the player answers the Command Re-roll): the driver stages it on unit_move_begun
       if (this.#aiDriver && hasDeferredMove(this.#aiDriver)) observeHumanAction(this.#aiDriver, r as unknown as Dict);
+      if (String(action.type) === 'CONFIRM_DISEMBARK') this.#afterDisembark(String(action.actor_unit_id ?? ''));
       return true;
     });
+  }
+
+  /**
+   * MovementController._post_disembark_ui_update: a disembarked unit that may still move (no flags.cannot_move: its
+   * transport has not moved) is selected, and _announce_post_disembark_move says so for 6 s ("X disembarked — it can
+   * still move. Pick Move, Advance, or Stay Still in the movement panel.").
+   */
+  #afterDisembark(unitId: string): void {
+    const u = this.state.units?.[unitId];
+    if (!u || u.flags?.cannot_move === true) {
+      console.info(`[board] MovementController: Disembarked unit ${unitId} cannot move (transport already moved)`);
+      return;
+    }
+    this.selected = unitId;
+    const name = String(u.meta?.display_name ?? u.meta?.name ?? unitId);
+    this.showMoveNote(`${String(u.meta?.name ?? name)} disembarked — it can still move. Pick Move, Advance, or Stay Still in the movement panel.`);
+  }
+
+  /** A movement notice (Godot ToastManager.show_toast, 6 s). */
+  moveNote = '';
+  #moveNoteTimer: ReturnType<typeof setTimeout> | null = null;
+  showMoveNote(text: string, ms = 6000): void {
+    this.moveNote = text;
+    console.info(`[board] toast: ${text}`);
+    if (this.#moveNoteTimer) clearTimeout(this.#moveNoteTimer);
+    this.#moveNoteTimer = setTimeout(() => {
+      this.#moveNoteTimer = null;
+      this.moveNote = '';
+      this.render();
+    }, ms);
+  }
+
+  /**
+   * MovementController._show_unit_switch_dialog (UnitSwitchConfirmDialog): a board click on another friendly unit while
+   * the selected unit has an unconfirmed (staged) move asks first — "Switch to X" (the switch auto-confirms the move)
+   * or "Keep Y". A pick from the units list switches without asking (_on_unit_selected auto-confirms).
+   */
+  switchAsk: { from: string; to: string } | null = null;
+
+  /** The UNITS (MOVE / DISEMBARK) list (MovementController._refresh_unit_list) for the seat that moves. */
+  #moveUnitsHtml(av: AvailableActions): string {
+    if (av.phase !== F.Phase.MOVEMENT || this.session.free) return '';
+    const st = this.state;
+    const seatP = this.session.seat || Number(st.meta?.active_player ?? 0);
+    if (seatP !== Number(st.meta?.active_player ?? 0)) return '';
+    const rows: string[] = [];
+    const added = new Set<string>();
+    const name = (id: string): string => this.#name(id);
+    const reinf = av.actions.filter((a) => a.type === 'PLACE_REINFORCEMENT' && String(a.unit_id ?? '') !== '');
+    for (const a of reinf) {
+      const id = String(a.unit_id);
+      if (added.has(id)) continue;
+      if (added.size === 0) rows.push('<li class="hdr">--- REINFORCEMENTS (Click to Deploy) ---</li>');
+      added.add(id);
+      rows.push(`<li><button data-ui="select" data-unit="${esc(id)}" data-status="reinforcement" class="${id === this.selected ? 'on' : ''}">${esc(String(a.description ?? name(id)))}</button></li>`);
+    }
+    if (added.size > 0) rows.push('<li class="hdr">--- DEPLOYED UNITS ---</li>');
+    const moving = this.selected ? F.actingUnit(st, this.selected) : '';
+    for (const a of av.actions) {
+      const id = String(a.actor_unit_id ?? '');
+      if (id === '' || added.has(id)) continue;
+      added.add(id);
+      const u = st.units?.[id] ?? {};
+      const md = F.activeMove(st, id);
+      let status = !md ? 'not_moved' : md.completed === true ? 'completed' : id === moving ? 'moving' : 'not_moved';
+      let tag = status === 'moving' ? ' [CURRENTLY MOVING]' : status === 'completed' ? ' [COMPLETED MOVING]' : ' [YET TO MOVE]';
+      if (u.embarked_in != null && String(u.embarked_in) !== '') {
+        const t = String(st.units?.[String(u.embarked_in)]?.meta?.name ?? u.embarked_in);
+        tag = a.type === 'DISEMBARK_UNIT' ? ` [Embarked in ${t} — Click to Disembark]` : a.type === 'DISEMBARK_BLOCKED' ? ` [Embarked in ${t} — Cannot Disembark]` : ` [Embarked in ${t}]`;
+        status = a.type === 'DISEMBARK_BLOCKED' ? 'blocked' : 'embarked';
+      }
+      const leaders = ((u.attachment_data?.attached_characters ?? []) as string[]).map((c) => String(st.units?.[c]?.meta?.name ?? c));
+      const label = `${name(id)}${leaders.length ? ` + ${leaders.join(', ')}` : ''}${tag}`;
+      rows.push(`<li><button data-ui="select" data-unit="${esc(id)}" data-status="${status}" class="${id === moving ? 'on' : ''}"${status === 'blocked' ? ' disabled' : ''}>${esc(label)}</button></li>`);
+    }
+    if (rows.length === 0) return '';
+    return `<div id="move-units"><b>UNITS (MOVE / DISEMBARK)</b><ul class="move-units">${rows.join('')}</ul></div>`;
   }
 
   /** Dispatch a sequence as one user step (all or nothing). */
@@ -1858,7 +1936,20 @@ export class BoardUI {
       this.render();
       return;
     }
-    this.select(F.actingUnit(st, clicked));
+    // MovementController._try_select_unit_from_board: switching away from a unit with an unconfirmed move asks first
+    const to = F.actingUnit(st, clicked);
+    if (phase === F.Phase.MOVEMENT && !this.session.free && this.selected) {
+      const from = F.actingUnit(st, this.selected);
+      const own = Number(st.units?.[to]?.owner ?? 0) === Number(st.meta?.active_player ?? -1);
+      const listed = this.available().actions.some((a) => actionUnit(a) === to);
+      if (from !== to && own && listed && F.pendingUnconfirmedMove(st, from)) {
+        console.info(`[board] MovementController: Click-to-select ${to} while ${from} has an unconfirmed move — asking player`);
+        this.switchAsk = { from, to };
+        this.render();
+        return;
+      }
+    }
+    this.select(to);
   }
 
   /**
@@ -3610,6 +3701,15 @@ export class BoardUI {
     }
     else if (ui === 'group-all') this.selectAllModels();
     else if (ui === 'rotate') this.rotate(t.dataset.dir === '-1' ? -1 : 1);
+    else if (ui === 'switch-yes' && this.switchAsk) {
+      const to = this.switchAsk.to;
+      console.info(`[board] MovementController: Unit switch confirmed — selecting ${to}`);
+      this.switchAsk = null;
+      this.select(to);
+    } else if (ui === 'switch-no') {
+      this.switchAsk = null;
+      this.render();
+    }
     else if (ui === 'group-clear') this.clearGroup();
     else if (ui === 'select') this.select(String(t.dataset.unit));
     else if (ui === 'room-decide') {
@@ -5163,6 +5263,16 @@ export class BoardUI {
     const aad = w ? null : this.#attackDialog();
     if (aad) out.push(attackDialogHtml(aad.model, { mine: !s.seat || s.seat === aad.player, breakdownOpen: aad.breakdown }));
 
+    // MovementController toasts (post-disembark) and the UnitSwitchConfirmDialog
+    if (this.moveNote) out.push(`<div id="move-note" class="hint toast">${esc(this.moveNote)}</div>`);
+    const sw = this.switchAsk;
+    if (sw && (this.session.phase !== F.Phase.MOVEMENT || !F.pendingUnconfirmedMove(st, sw.from))) this.switchAsk = null;
+    else if (sw) {
+      const cur = this.#name(sw.from);
+      const tgt = this.#name(sw.to);
+      out.push(`<div id="unit-switch" class="decision" data-from="${esc(sw.from)}" data-to="${esc(sw.to)}"><b>SWITCH UNIT?</b> <div>Do you want to switch to ${esc(tgt)}?</div><div class="hint">${esc(cur)}'s unconfirmed move will be confirmed.</div> <button data-ui="switch-yes" id="unit-switch-yes">Switch to ${esc(tgt)}</button> <button data-ui="switch-no" id="unit-switch-no">Keep ${esc(cur)}</button></div>`);
+    }
+
     // selected unit
     if (this.selected && st.units?.[this.selected]) {
       const u = st.units[this.selected];
@@ -5287,6 +5397,10 @@ export class BoardUI {
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
     } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
+
+    // MOVEMENT: the UNITS (MOVE / DISEMBARK) list — a pick there switches without asking (auto-confirm)
+    const moveUnits = w ? '' : this.#moveUnitsHtml(av);
+    if (moveUnits) out.push(moveUnits);
 
     // units off the board that can act (FORMATIONS, DEPLOYMENT, reserves): the board cannot be clicked for them
     const offActors = new Set(av.actions.map(actionUnit).filter((u) => u !== ''));
