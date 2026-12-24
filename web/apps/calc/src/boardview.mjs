@@ -5652,6 +5652,65 @@ export function zoomBoard(factor) {
   setView({ x: cx - w / 2, y: cy - (w * (fullView().h / fullView().w)) / 2, w });
 }
 
+// ---- One board, S5 (.llm/one-board-plan.md): the planner's own operations, shared by the board's gestures below and
+// a @w40k/board PlannerSession (plannerHooks). Inches, the board's coordinates; free placement (no rules check: the
+// rings, trails and labels show what a move means).
+/** Move a unit as a block (facing and formation kept) to (x, y), clamped to the board. `obj`: a scout position. */
+function planMoveUnit(tk, x, y, obj = null) {
+  const pos = obj ?? stepTokens()[tk];
+  const cx = Math.max(0, Math.min(BOARD.w, x)), cy = Math.max(0, Math.min(BOARD.h, y));
+  if (pos) Object.assign(pos, { x: cx, y: cy });
+  return { x: cx, y: cy };
+}
+/** After a unit's move: its move type (Advanced past M, automatically) and, for a charge, the log line. Not saved. */
+function planMovedUnit(tk) {
+  autoHow(tk);
+  if (chargeOf(tk)) { const c = unitTrails().find(r => r.tk === tk)?.charge; if (c) console.log(`[board] charge: ${tk} charged ${c.dist.toFixed(1)}" from the end of its move (needs ${c.need}+${c.over ? ', more than 12"' : ''})`); }
+}
+/** One base of a unit, taken to be moved on its own: its unit, its token, every other base on the board (it may not overlap them). */
+function planModelGrip(tk, i) {
+  const pos = stepTokens()[tk], t = placed().find(x => x.tk === tk), m = t?.models[i];
+  if (!pos || !m) return null;
+  // every other base on the board (its own unit's and the other units'): the dragged base may not overlap them
+  const others = [];
+  for (const u of placed()) u.models.forEach((o, j) => { if (!(u.tk === tk && j === i)) others.push({ x: u.x + o.dx, y: u.y + o.dy, fp: o.fp, rot: o.rot ?? 0 }); });
+  return { tk, i, pos, t, m, others, last: [pos.x + m.dx, pos.y + m.dy], from: turnStart(t) };
+}
+/** Move a gripped base towards (x, y): clear of every other base (it slides along their edges), else it stays put. */
+function planMoveModel(g, x, y) {
+  const pos = g.pos;
+  const free = clearOfBases(g, Math.max(0, Math.min(BOARD.w, x)), Math.max(0, Math.min(BOARD.h, y)));
+  const [ax, ay] = free ?? g.last;     // wedged in: it stays at its last free spot
+  g.last = [ax, ay];
+  (pos.mo ??= {})[g.i] = [Math.round((ax - pos.x) * 100) / 100, Math.round((ay - pos.y) * 100) / 100];
+  return { x: ax, y: ay };
+}
+/**
+ * The planner as a BoardUI PlannerSession drives it (callbacks; inches): the units on the board, select, move a
+ * unit / one base (live), end a move (move type, saved for undo, redrawn), undo / redo, and each unit's reach.
+ */
+export function plannerHooks() {
+  let grip = null;
+  return {
+    board: { w: BOARD.w, h: BOARD.h },
+    units: () => placed().map(t => ({ tk: t.tk, side: t.side, x: t.x, y: t.y, rot: t.rot, models: t.models.map(m => ({ dx: m.dx, dy: m.dy, rot: m.rot ?? 0, fp: { ...m.fp }, label: m.label })) })),
+    selected: () => boardState().sel ?? null,
+    // a tap on a unit, as on the map: selects it (a second tap lets go; with a unit of the other army selected, picks the target)
+    tapUnit: (tk) => { selectToken(tk); refreshBoard(); },
+    moveUnit: (tk, x, y) => (stepTokens()[tk] ? planMoveUnit(tk, x, y) : null),
+    endMove: (tk) => { planMovedUnit(tk); persistBoard(); refreshBoard(); },
+    moveModel: (tk, i, x, y) => {
+      if (!grip || grip.tk !== tk || grip.i !== i) grip = planModelGrip(tk, i);
+      return grip ? planMoveModel(grip, x, y) : null;
+    },
+    endModelMove: (tk) => { grip = null; autoHow(tk); persistBoard(); refreshBoard(); },
+    undo: () => { const ok = undoBoard(); if (ok) ctx.rerender?.(); return ok; },
+    redo: () => { const ok = redoBoard(); if (ok) ctx.rerender?.(); return ok; },
+    reach: (tk) => { const u = unitInfo(...tk.split(':')); return u ? { move: ringRadius(u, 'move'), advance: ringRadius(u, 'advance'), charge: ringRadius(u, 'charge') } : null; },
+    trail: (tk) => { const r = unitTrails().find(x => x.tk === tk); return r ? { dist: r.dist, how: howOf(tk) ?? null, charge: r.charge ? { dist: r.charge.dist, need: r.charge.need } : null } : null; },
+  };
+}
+
 let gesture = null;
 function wireBoard() {
   const svg = document.getElementById('board-svg');
@@ -5702,12 +5761,10 @@ function wireBoard() {
     } else if (tokEl?.dataset.models && ev.target.closest?.('[data-model]')) {
       // models mode: this base only
       const tk = tokEl.dataset.tok, i = Number(ev.target.closest('[data-model]').dataset.model);
-      const pos = stepTokens()[tk], t = placed().find(x => x.tk === tk), m = t?.models[i];
-      if (!pos || !m) return;
-      // every other base on the board (its own unit's and the other units'): the dragged base may not overlap them
-      const others = [];
-      for (const u of placed()) u.models.forEach((o, j) => { if (!(u.tk === tk && j === i)) others.push({ x: u.x + o.dx, y: u.y + o.dy, fp: o.fp, rot: o.rot ?? 0 }); });
-      gesture = { kind: 'model', tk, i, el: ev.target.closest('[data-model]'), pos, t, m, others, last: [pos.x + m.dx, pos.y + m.dy], from: turnStart(t), dx: p.x - (pos.x + m.dx), dy: p.y - (pos.y + m.dy), start: p, moved: false };
+      const grip = planModelGrip(tk, i);
+      if (!grip) return;
+      const { pos, m } = grip;
+      gesture = { kind: 'model', ...grip, el: ev.target.closest('[data-model]'), dx: p.x - (pos.x + m.dx), dy: p.y - (pos.y + m.dy), start: p, moved: false };
     } else if (tokEl) {
       const tk = tokEl.dataset.tok;
       const pos = stepTokens()[tk];
@@ -5733,17 +5790,13 @@ function wireBoard() {
     const p = toBoard(svg, ev.clientX, ev.clientY);
     if (gesture.kind === 'drag') {
       if (Math.hypot(p.x - gesture.start.x, p.y - gesture.start.y) > 0.2) gesture.moved = true;
-      const x = Math.max(0, Math.min(BOARD.w, p.x - gesture.dx)), y = Math.max(0, Math.min(BOARD.h, p.y - gesture.dy));
-      Object.assign(gesture.obj ?? stepTokens()[gesture.tk], { x, y }); // keep facing and formation
+      const { x, y } = planMoveUnit(gesture.tk, p.x - gesture.dx, p.y - gesture.dy, gesture.obj); // keep facing and formation
       gesture.el.setAttribute('transform', `translate(${f2(x)},${f2(y)})`);
     } else if (gesture.kind === 'model') {
       const g = gesture, pos = g.pos;
       if (Math.hypot(p.x - g.start.x, p.y - g.start.y) > 0.15) g.moved = true;
       if (!g.moved) return;
-      const free = clearOfBases(g, Math.max(0, Math.min(BOARD.w, p.x - g.dx)), Math.max(0, Math.min(BOARD.h, p.y - g.dy)));
-      const [ax, ay] = free ?? g.last;     // wedged in: it stays at its last free spot
-      g.last = [ax, ay];
-      (pos.mo ??= {})[g.i] = [Math.round((ax - pos.x) * 100) / 100, Math.round((ay - pos.y) * 100) / 100];
+      planMoveModel(g, p.x - g.dx, p.y - g.dy);
       g.el.setAttribute('transform', `translate(${f2(pos.mo[g.i][0])},${f2(pos.mo[g.i][1])})`);
       const layer = svg.querySelector('#model-drag-layer');
       if (layer) layer.innerHTML = modelDragLabel(g);
@@ -5817,8 +5870,7 @@ function wireBoard() {
       if (!g.moved && !g.obj) { selectToken(g.tk); if (b.modelsOf && b.modelsOf !== b.sel) b.modelsOf = null; }
       if (g.obj && g.moved) { scoutToTurn1(g.tk, g.from, g.obj); console.log(`[board] scout move ${g.tk} -> ${g.obj.x.toFixed(1)},${g.obj.y.toFixed(1)}`); }
       if (g.obj && !g.moved) { b.sel = g.tk; b.sel2 = null; }
-      if (g.moved && !g.obj) autoHow(g.tk);
-      if (g.moved && !g.obj && chargeOf(g.tk)) { const c = unitTrails().find(r => r.tk === g.tk)?.charge; if (c) console.log(`[board] charge: ${g.tk} charged ${c.dist.toFixed(1)}" from the end of its move (needs ${c.need}+${c.over ? ', more than 12"' : ''})`); }
+      if (g.moved && !g.obj) planMovedUnit(g.tk);
       persistBoard();
       refreshBoard();
     } else if (g.kind === 'pan' && !g.moved && b.placing && livePlan() && stepTokens()[b.placing] && !stepTokens()[b.placing].in) {
@@ -7441,6 +7493,7 @@ export function boardContext() {
 export function _boardDebug() {
   return {
     // practice: the game plan's score (scoreCardHtml) and where the objectives are
+    planner: plannerHooks,
     score: practiceScore(), objectives: (currentLayout()?.objectives ?? []).map(o => ({ id: o.id, x: o.x, y: o.y })),
     // test hook: show a given 💡 line (e.g. a combination the test armies never produce) on the current matchup
     showHints: (best) => { if (!oddsMemo.spec) return false; oddsMemo.hints = { state: 'done', best }; for (const el of document.querySelectorAll('[data-hint-host]')) el.innerHTML = hintBody(); return true; }, moveNoise: (seeds) => moveNoise(seeds), live: (() => { const root = planRoot(), i = liveIndex(root), lv = i >= 0 ? root.variants[i] : null; return lv ? { on: !!livePlan(), steps: lv.steps.map(x => x.name), cur: lv.cur, stamp: lv.stamp, shock: lv.shock, secured: lv.secured ?? {}, out: lv.out ?? {}, snaps: (lv.snaps ?? []).map(x => ({ round: x.round, turn: x.turn, units: Object.keys(x.tokens).length })), from: lv.liveFrom } : null; })(),
