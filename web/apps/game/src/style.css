@@ -64,6 +64,33 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 #plans .plan-status { color: var(--muted); min-height: 1.4em; }
 #plans .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 50; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
 #plans .dialog h2 { margin-top: 0; }
+/* Plan Editor (Main.gd PM-4..6) */
+#plan-editor-banner { display: flex; align-items: center; gap: 0.8em; flex-wrap: wrap; padding: 0.3em 0.7em; background: rgba(41, 26, 10, 0.94); border: 2px solid var(--gold); border-radius: 4px; margin: 0.25em 0.6em; }
+#plan-editor-banner .pe-title { color: #ffd659; font-size: 1.1em; letter-spacing: 0.04em; }
+#plan-editor-banner .pe-sub { color: #d9d1b8; font-size: 0.85em; flex: 1; }
+#plan-editor-banner button { min-height: 32px; }
+#intent-painter { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0.6em; width: min(940px, 96vw); max-height: 42vh; overflow: auto; background: rgba(26, 20, 13, 0.96); border: 2px solid rgba(255, 214, 89, 0.85); border-radius: 4px; padding: 0.6em 0.8em; z-index: 30; }
+#intent-painter[data-dock="top"] { bottom: auto; top: 6.5em; }
+#intent-painter.binding .ip-title, #intent-painter.binding #intent-unit-list, #intent-painter.binding .ip-grid, #intent-painter.binding [data-verb-button="IntentVerbClear"] { display: none; }
+#intent-painter.binding { width: auto; max-width: 96vw; top: 0.3em; bottom: auto; padding: 0.3em 0.6em; } /* clear of the board while an objective is picked */
+#intent-painter.binding .ip-verbs { flex-direction: row; align-items: center; }
+#intent-painter .ip-title { color: #ffd659; font-weight: 600; margin-bottom: 0.4em; }
+#intent-painter .ip-body { display: flex; gap: 0.8em; }
+#intent-unit-list { list-style: none; margin: 0; padding: 0; min-width: 16em; max-height: 30vh; overflow: auto; border: 1px solid #444; border-radius: 4px; flex: 1; }
+#intent-unit-list li { padding: 0.3em 0.5em; cursor: pointer; border-bottom: 1px solid #333; }
+#intent-unit-list li:hover { background: #2b2e35; }
+#intent-unit-list li.selected { background: #3a3420; outline: 1px solid var(--gold); }
+#intent-painter .ip-verbs { flex: 1; display: flex; flex-direction: column; gap: 0.4em; }
+#intent-painter .ip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4em; }
+#intent-painter .ip-grid button.armed { outline: 2px solid var(--gold); }
+#intent-status { color: #d9d1b8; margin: 0.2em 0; min-height: 2.6em; }
+#plan-dialog-host .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 560px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 60; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
+#plan-dialog-host .dialog h2 { margin-top: 0; }
+#plan-dialog-host label { display: flex; gap: 0.6em; align-items: center; margin: 0.4em 0; }
+#plan-dialog-host label input { flex: 1; }
+.pe-blurb { color: var(--muted); }
+.pe-ok { color: #7ccb6b; margin: 0.2em 0; }
+#plan-save-feedback .plan-error { color: #e06c6c; margin: 0.2em 0; } #plan-save-feedback .plan-note { color: #d9b44a; margin: 0.2em 0; }
 @media (max-width: 760px) {
   body { font-size: 14px; }
   .screen { padding: 0.7em; }
@@ -74,4 +101,11 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
   #plans .plan-actions label:first-child { flex: 1 1 100%; }
   #plans .plan-actions input { width: 100%; }
   #plans .plan-table td:first-child { white-space: normal; min-width: 11em; }
+  #intent-painter .ip-body { flex-direction: column; }
+  #intent-painter .ip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #intent-unit-list { max-height: 12vh; }
+  #intent-painter { max-height: 36vh; padding: 0.4em 0.5em; }
+  #intent-painter button, #plan-editor-banner button { min-height: 32px; padding: 0.2em 0.6em; }
+  #intent-painter .ip-title { display: none; }
+  #plan-editor-banner .pe-sub { display: none; }
 }

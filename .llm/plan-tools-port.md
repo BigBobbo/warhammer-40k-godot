@@ -109,6 +109,17 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
   output (byte-identical for `orks_recon_stomps_hammer_anvil.json`), but hand-edited integer literals in a
   shipped file (`[11, 7.0]` in the Grip) come back as `11.0`: the content is equal, not the bytes.
 
+- **Deviation (editor intents):** Godot's painter writes `meta.plan_earmarks` into the game state.
+  - The web room's state is shared with its clients and checked by hash, so the editor keeps the intents in its own
+    store: `IntentModel`, persisted per room in localStorage `w40k.plan_editor.earmarks/<roomId>`.
+  - It hands them to the recorder as `meta.plan_earmarks` at save time, so the recorded plan is the same.
+    `apps/game/test/plan-editor.test.ts` checks this against the Godot PlanRecorder goldens' painted cases.
+- **Deviation (editor layout):**
+  - The INTENTS panel docks over the half of the board without Player 1's zone, as Godot's does.
+  - While a HOLD waits for its objective, the panel shrinks to its status line + Cancel at the top of the screen,
+    so every objective is clickable (Godot's panel can sit over one). Cancel is web-only.
+  - The badges are sized in board px for the fitted board (Godot draws 15 px text at the editor camera's zoom).
+
 ## 8. Progress
 
 - **Step 1 (done):**
@@ -153,6 +164,38 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
       this.local.started`); checked with `git merge-tree`.
     - The picker stays on P2 (in newGame vs-AI the AI is still P2). AI4's watch mode will need a P1 row:
       `planOptions(entries, armyId, zoneId)` is per seat.
+
+- **Step 3 (done): the Plan Editor.**
+  - Main menu **Plan Editor** opens its own army / zone / terrain pickers (MainMenu PM-4).
+  - The session is a local hot-seat game with `game_config.plan_editor`:
+    - Player 2's units are removed (`prepareEditorState`);
+    - the engine already holds DEPLOYMENT open.
+  - `apps/game/src/plans/editor-model.ts` (pure):
+    - `editorAutoAction`: the absent Player 2's CONFIRM_FORMATIONS, and the roll-off with Player 1 deploying first
+      (`_plan_editor_confirm_absent_opponent`, `_plan_editor_auto_roll_off`);
+    - `paintingReady`;
+    - `IntentModel` (IntentPainter: rows, the 5 verbs, HOLD by clicking an objective, Clear, statuses, badges);
+    - `recordAndSave` (PlanSaveDialog → PlanRecorder.record_and_save).
+  - `apps/game/src/plans/editor.ts` (view):
+    - the banner (PLAN EDITOR, Save as Plan, Exit to Menu);
+    - the Save dialog (a refused save stays open with the validator's errors);
+    - the INTENTS panel;
+    - the badges as a `@w40k/board` host layer through the existing `BoardUI.setLayers`: no board change, units px,
+      slot over-units.
+  - `play.ts` hooks:
+    - `mountEditor()` at the end of `mount()`;
+    - `editor.update()` at the end of `onMessage` (a microtask);
+    - `rehandoff()` returns early in the editor (no cover for the absent Player 2).
+  - Tests:
+    - `apps/game/test/plan-editor.test.ts` (7);
+    - e2e `apps/game/e2e/plan-editor.ts` (`npm run test:e2e:plan-editor`), 27/27 on desktop + iPhone 13.
+  - The e2e drives the whole flow:
+    - Formations through the form; the P2 confirm and the roll-off taken for P2;
+    - every unit deployed by pointer; Deployment held after End Deployment;
+    - HOLD bound by clicking `obj_home_1` on the board; PUSH; Reserve R2; badges drawn;
+    - an empty name refused, then the plan saved;
+    - AI Plans lists it; a vs-AI game on it, where the AI's placements match the editor's (seat-2 mirrored, 3/3).
+  - Existing e2e still pass: `plans.ts` 22/22, `run.ts` 37/37.
 
 ## 9. Touch points and questions for the coordinator (answered in §7)
 

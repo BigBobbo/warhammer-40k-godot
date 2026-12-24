@@ -17,6 +17,7 @@ import { keepSelection, planOptions } from '../plans/model.ts';
 import type { PlanBrowserModel } from '../plans/model.ts';
 import type { AiData } from '@w40k/ai/data';
 import { browserPlanFiles } from '../plans/storage.ts';
+import { prepareEditorState } from '../plans/editor-model.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig } from './play.ts';
 
@@ -107,6 +108,7 @@ export class App {
         <button id="btn-new" class="primary">New game</button>
         <button id="btn-join">Join online game</button>
         <button id="btn-plans">AI Plans</button>
+        <button id="btn-plan-editor" title="Set an army up on the board with no opponent — a sandbox for writing an AI plan. Stays in Deployment when you are done.">Plan Editor</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
       </nav>
@@ -121,6 +123,7 @@ export class App {
     on('btn-new', () => void this.newGame());
     on('btn-join', () => this.joinScreen());
     on('btn-plans', () => void this.plansScreen());
+    on('btn-plan-editor', () => void this.planEditorScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
       this.settings.lastSeenVersion = latest?.version ?? '';
@@ -290,6 +293,56 @@ export class App {
   }
 
   // ── settings ─────────────────────────────────────────────────────────
+
+  // ── Plan Editor (MainMenu PM-4: its own army and zone pickers) ───────
+
+  async planEditorScreen(): Promise<void> {
+    this.screen('plan-editor-setup', '<p class="loading">Loading the game data…</p>');
+    const tables = await this.getTables();
+    if (document.getElementById('plan-editor-setup') === null) return;
+    const opts = setupOptions(tables);
+    const ng = this.settings.newGame;
+    const armies = armyList().map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' ') }));
+    const sel = (id: string, items: Array<{ id: string; name: string }>, v: string): string => `<select id="${id}">${items.map((x) => `<option value="${esc(x.id)}"${x.id === v ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+    const layouts = opts.layoutsFor(ng.dispositions[1], ng.dispositions[2]);
+    this.screen('plan-editor-setup', `<h2>Plan Editor</h2>
+      <p class="pe-blurb">Set the army chosen below up on the board with no opponent — a sandbox for writing an AI plan. Declare its Battle Formations, deploy it, give its units intents, then Save as Plan. It stays in Deployment when you are done.</p>
+      <form id="plan-editor-form" onsubmit="return false">
+        <label>Plan Editor Army ${sel('pe-army', armies, ng.armies[1])}</label>
+        <label>Plan Editor Zone ${sel('pe-zone', opts.deployments, ng.deployment)}</label>
+        <label>Terrain layout ${sel('pe-terrain', layouts.map((l) => ({ id: l.id, name: l.name })), ng.terrain)}</label>
+        <div class="buttons"><button id="btn-pe-start" class="primary">Start Plan Editor</button> <button id="btn-back">Back</button></div>
+        <p id="pe-problems" class="warn"></p>
+      </form>`);
+    const v = (id: string): string => (document.getElementById(id) as HTMLSelectElement).value;
+    document.getElementById('btn-back')!.addEventListener('click', () => this.menu());
+    document.getElementById('btn-pe-start')!.addEventListener('click', async () => {
+      (document.getElementById('btn-pe-start') as HTMLButtonElement).disabled = true;
+      const army = v('pe-army');
+      const zone = v('pe-zone');
+      try {
+        const text = await armyText(army);
+        const seed = ng.seed;
+        // _on_plan_editor_button_pressed: the Start Game config with the plan_editor flag, both seats HUMAN, the
+        // chosen army on both seats (Player 2's units are removed straight after loading) and the explicit zone
+        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: army, text }, 2: { name: army, text } }, dispositions: { 1: ng.dispositions[1], 2: ng.dispositions[2] }, terrain: v('pe-terrain'), deployment: zone, seed, gameId: `plan-editor-${Date.now()}`, createdAt: Date.now() });
+        if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
+        const removed = prepareEditorState(state);
+        this.log(`MainMenu: Plan Editor — cleared ${removed} Player 2 units (solo sandbox); army ${army}, zone ${zone}, terrain ${v('pe-terrain')}`);
+        const label = `Plan Editor · ${army.replace(/_/g, ' ')} · ${(document.getElementById('pe-zone') as HTMLSelectElement).selectedOptions[0]?.textContent ?? zone}`;
+        const cfg: GameConfig = { mode: 'hotseat', label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+        this.play = new PlayScreen(this.deps(), cfg, `pe-${randomToken(9)}`);
+        await this.play.startNew(state);
+      } catch (e) {
+        this.log(`plan editor failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+        const el = document.getElementById('pe-problems');
+        if (el) {
+          el.textContent = `Could not start: ${String(e)}`;
+          (document.getElementById('btn-pe-start') as HTMLButtonElement).disabled = false;
+        }
+      }
+    });
+  }
 
   // ── AI plans (PlanBrowserDialog) ────────────────────────────────────
 
