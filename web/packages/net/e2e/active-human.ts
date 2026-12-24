@@ -141,6 +141,10 @@ export class ShadowPolicy {
 interface UiView {
   selected: string;
   placing: string;
+  /** the per-model deployment draft while a unit is deployed (null for a reserves arrival) */
+  deployDraft: unknown;
+  placementVerdict(x: number, y: number): { valid: boolean };
+  placeAt(x: number, y: number): { valid: boolean; reason: string };
   session: { state: StateView };
   select(id: string): void;
 }
@@ -271,6 +275,30 @@ async function placeNear(page: Page, unitId: string, c: { x: number; y: number }
   if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return { ok: false, why: `no Place / select button for ${unitId}` };
   const placing = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.placing);
   if (placing !== unitId && !(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"]`))) return { ok: false, why: `the board did not enter placing for ${unitId} (placing "${placing}")` };
+  // deployment: the board sets a unit up model by model (Deploy Formation: Single, Godot's DeploymentController). The AI's
+  // set-up goes down whole, at the legal spot nearest its centroid (BoardUI.placeAt: the same formation the board's
+  // placement preview judges), so the game goes on as recorded; a reserves arrival is still placed with the pointer below
+  if (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.deployDraft !== null)) {
+    const at = await page.evaluate(([cx, cy]: [number, number]) => {
+      const ui = (window as unknown as HumanWin).__human.ui;
+      for (let r = 0; r <= 2400; r += r < 80 ? 20 : 80) {
+        for (let k = 0; k < (r === 0 ? 1 : 16); k++) {
+          const x = cx + Math.cos((k * Math.PI) / 8) * r;
+          const y = cy + Math.sin((k * Math.PI) / 8) * r;
+          if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
+          try {
+            if (ui.placementVerdict(x, y).valid) return { d: r, v: ui.placeAt(x, y) };
+          } catch {
+            // a spot the preview cannot judge
+          }
+        }
+      }
+      return null;
+    }, [c.x, c.y] as [number, number]);
+    if (at?.v.valid) return { ok: true, why: at.d === 0 ? '' : `set up at the nearest legal spot, ${(at.d / 40).toFixed(1)}" away` };
+    await clickSel(page, 'button[data-ui="cancel-place"]');
+    return { ok: false, why: at ? `placeAt refused: ${at.v.reason}` : 'no legal spot for the whole unit' };
+  }
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const R = 40; // px per inch
   const spots: Array<[number, number]> = [[0, 0]];

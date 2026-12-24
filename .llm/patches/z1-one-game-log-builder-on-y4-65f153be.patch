@@ -1,0 +1,283 @@
+From c14b369d9e3e02fedb80e0e5d22372a3e5ecb2e4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:19:52 +0000
+Subject: [PATCH] one Game Log builder (Z1, for Y4 on 65f153be): engine core
+ gameLogLinesOf, read by board #game-log and the HUD Log tab
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Coordinator: keep both views, but they show the same thing (Godot has one
+GameEventLog).
+- engine events.ts: the 'game_log_entry' event {entry, text} (Godot's
+  add_combat_* / add_info_entry lines) and GameLogEntryType; core/game-log.ts:
+  gameLogEntry, gameLogLinesOf(events) -> GameLogLine[] (game_log player
+  entries, game_log_entry lines, the charge phase's game_event_log signal; in
+  order; empty texts skipped) and gameLogLineText. Same file as
+  claude/w40k-z1-orks ff3f4be93.
+- board flows.gameLogLines and ui-kit log gameLogLines return it (ui-kit as
+  texts, so logEntryFromDispatch's Log-tab entry lists the same lines). The
+  ui-kit builder keeps repeats now (GameEventLog keeps every entry; the board
+  lists them): log-game-log.test updated. BoardUI renders a combat line as
+  written (no "P<n>:", data-entry).
+- test/game-log-shared.test.ts: cf_g01's charge step — the board's lines equal
+  the HUD's and the Log-tab entry shows each; a combat line in both.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ web/packages/board/src/flows.ts               | 17 ++++---
+ web/packages/board/src/interact.ts            |  4 +-
+ .../board/test/game-log-shared.test.ts        | 38 ++++++++++++++++
+ web/packages/engine/src/core/game-log.ts      | 45 +++++++++++++++++++
+ web/packages/engine/src/core/index.ts         |  3 +-
+ web/packages/engine/src/engine/events.ts      | 10 ++++-
+ web/packages/ui-kit/src/log.ts                | 11 +++--
+ web/packages/ui-kit/test/log-game-log.test.ts |  4 +-
+ 8 files changed, 113 insertions(+), 19 deletions(-)
+ create mode 100644 web/packages/board/test/game-log-shared.test.ts
+
+diff --git a/web/packages/board/src/flows.ts b/web/packages/board/src/flows.ts
+index eef656acc..0e027442b 100644
+--- a/web/packages/board/src/flows.ts
++++ b/web/packages/board/src/flows.ts
+@@ -14,6 +14,9 @@
+ //   results   dice rows from dispatch results; the follow-up a result asks for
+ 
+ import type { EngineContext } from '@w40k/engine/engine';
++import { gameLogLinesOf } from '@w40k/engine/core';
++import type { GameLogLine } from '@w40k/engine/core';
++export type { GameLogLine } from '@w40k/engine/core';
+ import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
+ import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
+ import { shootingFor } from '@w40k/engine/phases/shooting';
+@@ -308,16 +311,12 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number,
+ }
+ 
+ /**
+- * The player log lines of a dispatch's events (Godot GameEventLog.add_player_entry): the core 'game_log' event
+- * {player, text} (C1) and the charge phase's 'game_event_log' phase signal {data: {player, text}}.
++ * The Game Log lines of a dispatch's events: the engine's one builder (core gameLogLinesOf), which the HUD's Log tab
++ * reads too, so both views list the same lines (player entries, the charge phase's game_event_log signal, the
++ * add_combat_* lines).
+  */
+-export function gameLogLines(events: ReadonlyArray<Dict> | undefined): Array<{ player: number; text: string }> {
+-  const out: Array<{ player: number; text: string }> = [];
+-  for (const e of events ?? []) {
+-    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+-    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
+-  }
+-  return out;
++export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
++  return gameLogLinesOf(events);
+ }
+ 
+ /** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */
+diff --git a/web/packages/board/src/interact.ts b/web/packages/board/src/interact.ts
+index 15cba80af..f754d4a50 100644
+--- a/web/packages/board/src/interact.ts
++++ b/web/packages/board/src/interact.ts
+@@ -176,7 +176,7 @@ export class BoardUI {
+   /** Recent dice / results, newest first. */
+   dice: DiceEntry[] = [];
+   /** GameEventLog lines from the dispatches (game_log events), newest first. */
+-  gameLog: Array<{ player: number; text: string }> = [];
++  gameLog: F.GameLogLine[] = [];
+   /** Last drag outcome. */
+   last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null; preview?: MovePreview | null } | null = null;
+   /** Last refusal of a button / click (the engine's reason). */
+@@ -3101,7 +3101,7 @@ export class BoardUI {
+       const v = this.last.verdict;
+       out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
+     }
+-    if (this.gameLog.length) out.push(`<div id="game-log"><b>Game log</b>${this.gameLog.map((l) => `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`).join('')}</div>`);
++    if (this.gameLog.length) out.push(`<div id="game-log"><b>Game log</b>${this.gameLog.map((l) => (l.entry !== undefined ? `<div class="log-line" data-entry="${esc(l.entry)}" style="white-space:pre-wrap">${esc(l.text)}</div>` : `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`)).join('')}</div>`);
+     if (this.dice.length) {
+       out.push('<div id="dice"><b>Dice &amp; results</b>');
+       for (const d of this.dice.slice(0, 4)) {
+diff --git a/web/packages/board/test/game-log-shared.test.ts b/web/packages/board/test/game-log-shared.test.ts
+new file mode 100644
+index 000000000..7b16a26eb
+--- /dev/null
++++ b/web/packages/board/test/game-log-shared.test.ts
+@@ -0,0 +1,38 @@
++// One Game Log, two views (coordinator, 2026-12-23): the board's #game-log (flows.gameLogLines) and the HUD's Log tab
++// (ui-kit gameLogLines / logEntryFromDispatch) both read the engine's one builder, core gameLogLinesOf, as Godot has
++// one GameEventLog. A cf_g01 step lists the same lines in both.
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { gameLogLineText } from '@w40k/engine/core';
++import { gameLogLines as uiGameLogLines, logEntryFromDispatch } from '@w40k/ui-kit';
++import { gameLogLines } from '../src/flows.ts';
++import type { Dict } from '../src/flows.ts';
++import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
++import { B, engineTables } from './support/cf-g01.ts';
++
++test("cf_g01 charge step: the board's #game-log lines and the HUD Log tab's lines are the same", () => {
++  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'charge'), { seats: 'human' });
++  const U = 'U_CUSTODIAN_GUARD_C';
++  let seen = 0;
++  for (const a of [
++    { type: 'DECLARE_CHARGE', actor_unit_id: U, payload: { target_unit_ids: ['U_WAZDAKKA_GUTSMEK_A'] } },
++    { type: 'CHARGE_ROLL', actor_unit_id: U },
++    { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: U },
++  ]) {
++    const before = structuredClone(s.state);
++    const r = s.dispatch(a);
++    assert.ok(r.success, `${a.type}: ${String(r.error ?? '')}`);
++    const events = s.lastEvents as Dict[];
++    const board = gameLogLines(events).map((l) => l.text);
++    assert.deepEqual(board, uiGameLogLines(events), `${a.type}: both views list the same lines`);
++    // the HUD's Log-tab entry for the step carries each of them (after the stratagem line, if any)
++    const entry = logEntryFromDispatch(1, s.state as never, { success: true, phase: Number(s.state.meta?.phase ?? 0), action: a as never, events }, a as never, { ctx: s.ctx, before: before as never });
++    for (const l of board) assert.ok(entry!.text.includes(l), `${a.type}: the Log tab shows "${l}"`);
++    seen += board.length;
++  }
++  assert.ok(seen >= 2, `the charge step wrote its Game Log lines (${seen})`);
++  // a combat line (add_combat_*) is listed by both, as written
++  const combat = [{ type: 'game_log', player: 1, text: 'X shoots' }, { type: 'game_log_entry', entry: 'combat_result', text: '  Result: No models destroyed' }];
++  assert.deepEqual(gameLogLines(combat).map((l) => l.text), uiGameLogLines(combat));
++  assert.deepEqual(gameLogLines(combat).map(gameLogLineText), ['P1: X shoots', '  Result: No models destroyed']);
++});
+diff --git a/web/packages/engine/src/core/game-log.ts b/web/packages/engine/src/core/game-log.ts
+index 54d01c96d..e1aa0106c 100644
+--- a/web/packages/engine/src/core/game-log.ts
++++ b/web/packages/engine/src/core/game-log.ts
+@@ -13,6 +13,7 @@
+ import type { LogMessage } from '../engine/context.ts';
+ import type { EngineContext } from './registry.ts';
+ import type { Tx } from './tx.ts';
++import type { GameLogEntryType } from '../engine/events.ts';
+ 
+ const SINKS: Tx[] = [];
+ 
+@@ -32,3 +33,47 @@ export function gameLog(ctx: Pick<EngineContext, 'logger'>, player: number, text
+   const tx = SINKS[SINKS.length - 1];
+   if (tx !== undefined) tx.emit({ type: 'game_log', player, text });
+ }
++
++/**
++ * GameEventLog.add_combat_header / add_combat_detail / add_combat_result / add_info_entry(text): a Game Log line with
++ * no player prefix (the text exactly as Godot adds it, its leading spaces included). The logger line is
++ * GameEventLog._add_entry's DebugLogger line; a game_log_entry event goes to the run in progress.
++ */
++export function gameLogEntry(ctx: Pick<EngineContext, 'logger'>, entry: GameLogEntryType, text: string): void {
++  ctx.logger.info(() => `GameEventLog: ${text}`);
++  const tx = SINKS[SINKS.length - 1];
++  if (tx !== undefined) tx.emit({ type: 'game_log_entry', entry, text });
++}
++
++/** One Game Log line: a player entry (add_player_entry: P<player>), or with `entry` a combat / info line (no player). */
++export interface GameLogLine {
++  player: number;
++  text: string;
++  /** add_combat_header / add_combat_detail / add_combat_result / add_info_entry: shown as written, no "P<n>:". */
++  entry?: GameLogEntryType;
++}
++
++const isObj = (v: unknown): v is { [k: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v);
++
++/**
++ * THE Game Log builder (Godot has one GameEventLog): a run's events -> its Game Log lines, in the order Godot writes
++ * them. Every view of the log reads it (the board's #game-log, the HUD's Log tab), so they list the same lines:
++ * the 'game_log' player entries (gameLog above), the 'game_log_entry' combat / info lines (gameLogEntry), and the
++ * charge phase's own add_player_entry calls (its 'game_event_log' phase signal).
++ */
++export function gameLogLinesOf(events: readonly unknown[] | undefined): GameLogLine[] {
++  const out: GameLogLine[] = [];
++  for (const e of events ?? []) {
++    if (!isObj(e)) continue;
++    if (typeof e.text === 'string' && e.text === '') continue;
++    if (e.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
++    else if (e.type === 'game_log_entry' && typeof e.text === 'string') out.push({ player: 0, text: e.text, entry: (e.entry ?? 'info') as GameLogEntryType });
++    else if (e.type === 'phase_signal' && e.name === 'game_event_log' && isObj(e.data) && typeof e.data.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: e.data.text });
++  }
++  return out;
++}
++
++/** How a line reads in the log: "P<n>: text" for a player entry, the text as written for a combat / info line. */
++export function gameLogLineText(l: GameLogLine): string {
++  return l.entry !== undefined ? l.text : `P${l.player}: ${l.text}`;
++}
+diff --git a/web/packages/engine/src/core/index.ts b/web/packages/engine/src/core/index.ts
+index 9cc642796..3284cd300 100644
+--- a/web/packages/engine/src/core/index.ts
++++ b/web/packages/engine/src/core/index.ts
+@@ -19,7 +19,8 @@ export type {
+   Validation,
+ } from './registry.ts';
+ export { Tx } from './tx.ts';
+-export { gameLog } from './game-log.ts';
++export { gameLog, gameLogLinesOf, gameLogLineText } from './game-log.ts';
++export type { GameLogLine } from './game-log.ts';
+ export { boardShare, boardShareShared, boardSource } from './board-share.ts';
+ export { stateEpoch, bumpStateEpoch, trackState, isTrackedState, isPipelineState, isContentTracked, terrainVersion, enterPipeline, exitPipeline, withEpochCaches, setEpochAuditHooks } from './epoch.ts';
+ export type { EpochAuditHooks } from './epoch.ts';
+diff --git a/web/packages/engine/src/engine/events.ts b/web/packages/engine/src/engine/events.ts
+index 679b74b4b..22debb9cd 100644
+--- a/web/packages/engine/src/engine/events.ts
++++ b/web/packages/engine/src/engine/events.ts
+@@ -33,7 +33,15 @@ export type CoreEvent =
+   /** Anything a phase handler or hook reports that has no typed event yet (e.g. PhaseManager.turn_ending). */
+   | { type: 'phase_signal'; name: string; data?: unknown }
+   /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed). */
+-  | { type: 'game_log'; player: number; text: string };
++  | { type: 'game_log'; player: number; text: string }
++  /**
++   * GameEventLog's lines without a player prefix (add_combat_header / add_combat_detail / add_combat_result /
++   * add_info_entry): the text as Godot adds it (core/game-log.ts gameLogEntry; not state, not hashed).
++   */
++  | { type: 'game_log_entry'; entry: GameLogEntryType; text: string };
++
++/** GameEventLog entry types of the lines that carry no player prefix. */
++export type GameLogEntryType = 'combat_header' | 'combat_detail' | 'combat_result' | 'info';
+ 
+ // ---------------------------------------------------------------- rules (typed for Phase 2)
+ 
+diff --git a/web/packages/ui-kit/src/log.ts b/web/packages/ui-kit/src/log.ts
+index 50670ca02..47b644196 100644
+--- a/web/packages/ui-kit/src/log.ts
++++ b/web/packages/ui-kit/src/log.ts
+@@ -6,6 +6,7 @@
+ // Dice blocks are the dispatch result's `dice` (ProcessResult.dice), shown as
+ // recorded: context, rolls, threshold / successes / total.
+ 
++import { gameLogLinesOf } from '@w40k/engine/core';
+ import type { Action, EngineContext } from '@w40k/engine/core';
+ import { getStratagem, useLogText } from '@w40k/engine/stratagems';
+ import { phaseName } from '@w40k/engine/state';
+@@ -76,11 +77,13 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
+   };
+ }
+ 
+-/** The Game Log lines a dispatch emitted (core gameLog: {type: 'game_log', player, text}), in order, without repeats. */
++/**
++ * The Game Log lines a dispatch emitted: the engine's one builder (core gameLogLinesOf: player entries, the charge
++ * phase's game_event_log signal, the add_combat_* lines), as the board's #game-log lists them. Every line Godot's
++ * GameEventLog would hold, repeats included (two seats can write the same text).
++ */
+ export function gameLogLines(events: readonly unknown[] | undefined): string[] {
+-  const out: string[] = [];
+-  for (const e of events ?? []) if (isDict(e) && e.type === 'game_log' && typeof e.text === 'string' && e.text !== '' && !out.includes(e.text)) out.push(e.text);
+-  return out;
++  return gameLogLinesOf(events).map((l) => l.text);
+ }
+ 
+ /** A LogEntry from a recorded bundle action ({action, battle_round, phase, ...}). */
+diff --git a/web/packages/ui-kit/test/log-game-log.test.ts b/web/packages/ui-kit/test/log-game-log.test.ts
+index 3137ded00..b5440cb56 100644
+--- a/web/packages/ui-kit/test/log-game-log.test.ts
++++ b/web/packages/ui-kit/test/log-game-log.test.ts
+@@ -19,7 +19,7 @@ test('a free ability use: its game_log line is the entry text (not the action ty
+   assert.notEqual(bare.text, surge);
+ });
+ 
+-test('gameLogLines: in order, repeats dropped, non-log events ignored', () => {
+-  assert.deepEqual(gameLogLines([{ type: 'game_log', player: 1, text: 'a' }, { type: 'stratagem_used' }, { type: 'game_log', player: 1, text: 'b' }, { type: 'game_log', player: 2, text: 'a' }, { type: 'game_log', text: '' }]), ['a', 'b']);
++test('gameLogLines: in order, every line (GameEventLog keeps repeats: the board lists the same), non-log events and empty texts ignored', () => {
++  assert.deepEqual(gameLogLines([{ type: 'game_log', player: 1, text: 'a' }, { type: 'stratagem_used' }, { type: 'game_log', player: 1, text: 'b' }, { type: 'game_log', player: 2, text: 'a' }, { type: 'game_log', text: '' }]), ['a', 'b', 'a']);
+   assert.deepEqual(gameLogLines(undefined), []);
+ });
+-- 
+2.43.0
+

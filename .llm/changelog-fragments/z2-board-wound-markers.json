@@ -1,0 +1,7 @@
+{
+  "summary": "Multi-wound models show their wounds on the game board",
+  "changes": [
+    "Every model with more than one wound shows green pips for the wounds it has left and dark red pips for those lost",
+    "A health bar above the model goes from green to yellow to red as it loses wounds, with the count (e.g. 11/14) on models with more than 3 wounds"
+  ]
+}

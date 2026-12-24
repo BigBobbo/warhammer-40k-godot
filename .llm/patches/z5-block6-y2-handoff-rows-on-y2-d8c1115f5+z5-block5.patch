@@ -1,0 +1,1297 @@
+From 97f4e03e1e1aa48911b0aaccca0ffe6aaac719c4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 22:44:55 +0000
+Subject: [PATCH 2/4] scenarios harness (Z5, cuts block 6): Y2's handed-off
+ rows; ShootingPhase _window_exempt_action (engine)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Engine (src/engine/windows, src/phases/shooting; Y4's area, noted): BasePhase._window_exempt_action's override
+(ShootingPhase.gd:1449) — while the auto-selected shooter's deferred unit_selected_to_shoot window is pending, a burst
+of the player's ASSIGN_TARGETs continues (held in _sts_held_actions). The window gate exempted only DEBUG_*:
+WindowPhaseSpec.windowExempt, SHOOTING_WINDOW_SPEC's from stsDeferredHoldActive.
+
+Harness:
+- RulesEngine.eligible_to_charge (src/rules/charge.ts);
+- the conditional End Consolidation press (end_consolidation_if);
+- click_node "Decline": the one showing dialog's Decline (Epic Challenge / Counter-Offensive / StratagemDialog);
+- N: ShootingController shoot_skip_unit (SKIP_UNIT, then the unit list's auto-select);
+- the Examine Board toggle (the StratagemDialog hides; Escape returns);
+- Main._on_disconnect_continue_single_player(N) (ai_takeover, a needs_ai run). AIPlayer's AI-01 follow-up case
+  (AIPlayer.gd:1925, the taken-over seat finishes an owed reactive / surge move) is not in the @w40k/ai driver: a run
+  reaching it is blocked (UnportedRuleError, AI4) instead of hanging.
+- test/scenario-harness-z5-bindings.test.ts rows.
+
+On 2cdef7ab5 + block 5: Orks/Custodes complete 203 -> 210 (cus11e_ab_mobile_hunter, ork11e_grab_it,
+ork11e_det_brute_bosses, ork11e_flyin_headbutt_ai_attacker_defender_saves, ork11e_ai_takeover_pending_window,
+ork11e_deferred_window_panel_refresh, ork11e_det_war_horde); cus11e_enh_unstoppable_destroyer plays to the Consolidate
+dialog; ork11e_ai_takeover_pending_followup blocked (AI4). Same fails.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SfMjnn8AoFT6abrFR
+---
+ .../engine/src/engine/windows/handler.ts      |   2 +-
+ .../engine/src/engine/windows/state.ts        |   2 +
+ .../engine/src/phases/shooting/phase.ts       |   3 +
+ .../test/fixtures/scenarios/converted.json    | 776 ++++++++++++++++--
+ .../test/scenario-harness-z5-bindings.test.ts |  27 +
+ .../engine/test/support/scenarios/classify.ts |  22 +
+ .../engine/test/support/scenarios/harness.ts  |  82 +-
+ .../engine/test/support/scenarios/run.ts      |   2 +-
+ 8 files changed, 856 insertions(+), 60 deletions(-)
+
+diff --git a/web/packages/engine/src/engine/windows/handler.ts b/web/packages/engine/src/engine/windows/handler.ts
+index 07a554ad4..a2d6224b2 100644
+--- a/web/packages/engine/src/engine/windows/handler.ts
++++ b/web/packages/engine/src/engine/windows/handler.ts
+@@ -72,7 +72,7 @@ export function withStratagemWindows(handler: PhaseHandler, phaseSpec: WindowPha
+     validate(ctx: EngineContext, state: State, action: Action) {
+       const type = String(action.type ?? '');
+       if (WINDOW_ACTION_TYPES.includes(type)) return validateWindowAction(state, action);
+-      if (hasPendingStratagemWindow(state) && !exempt(type)) {
++      if (hasPendingStratagemWindow(state) && !exempt(type) && !(phaseSpec.windowExempt?.(ctx, state, type) ?? false)) {
+         const msg = `Waiting for Player ${Number(getPendingStratagemWindow(state).player ?? 0)} to decide on a stratagem`;
+         return { valid: false, errors: [msg], reason: msg };
+       }
+diff --git a/web/packages/engine/src/engine/windows/state.ts b/web/packages/engine/src/engine/windows/state.ts
+index 4619c2336..2b84bd723 100644
+--- a/web/packages/engine/src/engine/windows/state.ts
++++ b/web/packages/engine/src/engine/windows/state.ts
+@@ -51,6 +51,8 @@ export interface WindowPhaseSpec {
+   resolvesDeadlyDemise?: boolean;
+   /** BasePhase._resolve_deadly_demise_if_applicable override. Default: the generic version (needs 2.5 Deadly Demise). */
+   resolveDeadlyDemise?(w: WindowCtx, unitId: string): void;
++  /** BasePhase._window_exempt_action override (ShootingPhase.gd:1449): true = `type` stays legal while a window is pending. */
++  windowExempt?(ctx: EngineContext, state: State, type: string): boolean;
+ }
+ 
+ /** Per-dispatch locals (Godot members that never survive an action). */
+diff --git a/web/packages/engine/src/phases/shooting/phase.ts b/web/packages/engine/src/phases/shooting/phase.ts
+index 67e97673e..46390a950 100644
+--- a/web/packages/engine/src/phases/shooting/phase.ts
++++ b/web/packages/engine/src/phases/shooting/phase.ts
+@@ -2408,4 +2408,7 @@ export const SHOOTING_WINDOW_SPEC: WindowPhaseSpec = {
+   attackingUnitId: (w) => gdStr(shootingFor(w.ctx, w.state, w.tx).L.active_shooter_id ?? ''),
+   resolvesDeadlyDemise: true,
+   resolveDeadlyDemise: (w, unitId) => shootingFor(w.ctx, w.state, w.tx).resolveDeadlyDemiseAfterWindow(unitId),
++  // _window_exempt_action (ShootingPhase.gd:1449): a burst of player assignments continues while its first action's
++  // deferred unit_selected_to_shoot window is pending (held in _sts_held_actions).
++  windowExempt: (ctx, state, type) => type === 'ASSIGN_TARGET' && new ShootingPhase(ctx, state, null).stsDeferredHoldActive(),
+ };
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index 41e4edf1d..056727bf7 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -21588,8 +21588,8 @@
+   },
+   "phase": 10,
+   "status": "prefix",
+-  "keptSteps": 17,
+-  "asserts": 4,
++  "keptSteps": 22,
++  "asserts": 5,
+   "dropped": [
+    {
+     "index": 5,
+@@ -21600,6 +21600,36 @@
+     "index": 18,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 22,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 25,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 26,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 27,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 28,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 29,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
+    }
+   ],
+   "steps": [
+@@ -21699,10 +21729,38 @@
+     "property": "consolidation_step_11e",
+     "equals": 1,
+     "_i": 17
++   },
++   {
++    "act": "end_consolidation_if",
++    "_i": 19,
++    "player": 2,
++    "returns": true,
++    "equals": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 20
++   },
++   {
++    "act": "expect_phase_property",
++    "property": "consolidating_player_11e",
++    "equals": 1,
++    "_i": 21
++   },
++   {
++    "act": "consolidation_step_unit",
++    "_i": 23,
++    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/ConsolidationStepPanel/UnitList/Consolidate_U_BLADE_CHAMPION_A"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 24
+    }
+   ],
+   "cut": {
+-   "index": 19,
++   "index": 31,
+    "act": "execute_script",
+    "why": "UI script (reaches tree), mutates"
+   }
+@@ -57830,9 +57888,9 @@
+    "edition": 11
+   },
+   "phase": 7,
+-  "status": "prefix",
+-  "keptSteps": 25,
+-  "asserts": 10,
++  "status": "needs_ai",
++  "keptSteps": 34,
++  "asserts": 14,
+   "dropped": [
+    {
+     "index": 4,
+@@ -58007,13 +58065,74 @@
+     "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+     "equals": 2,
+     "_i": 30
++   },
++   {
++    "act": "ai_takeover",
++    "_i": 32,
++    "player": 2,
++    "returns": true,
++    "equals": true
++   },
++   {
++    "act": "wait_for_script",
++    "timeout_s": 30,
++    "poll_s": 0.5,
++    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn p._ork11e_reactive_move.is_empty() and p.get_pending_stratagem_window_decider() == 0",
++    "comment": "the AI (now Player 2) ends the Gretchin's SCARPER! move",
++    "_i": 33
++   },
++   {
++    "act": "event_log_count",
++    "_i": 34,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "took over Player 2",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "expect_state",
++    "path": "units.U_GRETCHIN_C.flags.moved",
++    "equals": true,
++    "_i": 35
++   },
++   {
++    "act": "execute_script",
++    "script": "GameState.get_current_phase()",
++    "equals": 7,
++    "_i": 36
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "END_MOVEMENT",
++     "player": 1
++    },
++    "_i": 37
++   },
++   {
++    "act": "expect_action_result",
++    "path": "success",
++    "equals": true,
++    "_i": 38
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 39
++   },
++   {
++    "act": "ai_all_human",
++    "_i": 41,
++    "returns": true,
++    "equals": true
+    }
+   ],
+-  "cut": {
+-   "index": 32,
+-   "act": "execute_script",
+-   "why": "UI script (reaches SceneRefs), mutates"
+-  }
++  "reason": "AIPlayer plays seat(s)  during the steps"
+  },
+  {
+   "id": "ork11e_ai_takeover_pending_window",
+@@ -58028,9 +58147,9 @@
+    "edition": 11
+   },
+   "phase": 7,
+-  "status": "prefix",
+-  "keptSteps": 20,
+-  "asserts": 7,
++  "status": "needs_ai",
++  "keptSteps": 29,
++  "asserts": 11,
+   "dropped": [
+    {
+     "index": 4,
+@@ -58056,6 +58175,16 @@
+     "index": 22,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
++   },
++   {
++    "index": 29,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 30,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
+    }
+   ],
+   "steps": [
+@@ -58177,13 +58306,75 @@
+     "path": "success",
+     "equals": false,
+     "_i": 24
++   },
++   {
++    "act": "ai_takeover",
++    "_i": 26,
++    "player": 2,
++    "returns": true,
++    "equals": true
++   },
++   {
++    "act": "wait_for_script",
++    "timeout_s": 30,
++    "poll_s": 0.5,
++    "script": "var p = PhaseManager.get_current_phase_instance()\nreturn p.get_pending_stratagem_window_decider() == 0",
++    "comment": "the AI (now Player 2) answers the SCARPER! window and finishes its move",
++    "_i": 27
++   },
++   {
++    "act": "event_log_count",
++    "_i": 28,
++    "mode": "count",
++    "clauses": [
++     {
++      "needle": "took over Player 2",
++      "min": 1
++     }
++    ],
++    "wait": false,
++    "expect_min": 1
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance()._ork11e_reactive_move.is_empty()",
++    "equals": true,
++    "_i": 31
++   },
++   {
++    "act": "execute_script",
++    "script": "GameState.get_current_phase()",
++    "equals": 7,
++    "_i": 32
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "END_MOVEMENT",
++     "player": 1
++    },
++    "_i": 33
++   },
++   {
++    "act": "expect_action_result",
++    "path": "success",
++    "equals": true,
++    "comment": "the human Custodes player has the phase back",
++    "_i": 34
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 35
++   },
++   {
++    "act": "ai_all_human",
++    "_i": 37,
++    "returns": true,
++    "equals": true
+    }
+   ],
+-  "cut": {
+-   "index": 26,
+-   "act": "execute_script",
+-   "why": "UI script (reaches SceneRefs), mutates"
+-  }
++  "reason": "AIPlayer plays seat(s)  during the steps"
+  },
+  {
+   "id": "ork11e_armed_to_da_teef",
+@@ -61289,9 +61480,9 @@
+    "edition": 11
+   },
+   "phase": 8,
+-  "status": "prefix",
+-  "keptSteps": 25,
+-  "asserts": 8,
++  "status": "converted",
++  "keptSteps": 52,
++  "asserts": 16,
+   "dropped": [
+    {
+     "index": 4,
+@@ -61322,6 +61513,36 @@
+     "index": 19,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 37,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 40,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 49,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 50,
++    "act": "expect_node_property",
++    "why": "expect_node_property"
++   },
++   {
++    "index": 51,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
++   },
++   {
++    "index": 52,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
+    }
+   ],
+   "steps": [
+@@ -61469,13 +61690,164 @@
+     "equals": "U_DAKKAJET_A",
+     "comment": "the next shooter (Dakkajet) is auto-selected",
+     "_i": 32
++   },
++   {
++    "act": "key_shoot_skip",
++    "_i": 33
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 34
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
++    "equals": "U_DEFF_DREAD_A",
++    "comment": "the Deff Dread is auto-selected (deferred window)",
++    "_i": 35
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
++    "equals": 0,
++    "_i": 36
++   },
++   {
++    "act": "quick_assign",
++    "_i": 38,
++    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_PROSECUTORS_A"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 39
++   },
++   {
++    "act": "window_header",
++    "_i": 41,
++    "lower": false,
++    "equals": "Deff Dread has been selected to shoot"
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance()._sts_held_actions.size()",
++    "equals": 1,
++    "comment": "the burst's second ASSIGN_TARGET is held too",
++    "_i": 42
++   },
++   {
++    "act": "use_window_offer",
++    "_i": 44,
++    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_war_horde_close_range_dakka/Buttons/Use_faction_ork_war_horde_close_range_dakka_U_DEFF_DREAD_A"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.2,
++    "_i": 45
++   },
++   {
++    "act": "expect_cp",
++    "player": 1,
++    "delta_from_start": -1,
++    "comment": "1 CP spent on CLOSE-RANGE DAKKA",
++    "_i": 46
++   },
++   {
++    "act": "expect_state",
++    "path": "units.U_DEFF_DREAD_A.flags.ork11e_close_range_dakka",
++    "equals": true,
++    "_i": 47
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "script": "var p = PhaseManager.get_current_phase_instance()\nif p.pending_assignments.size() != 2:\n\treturn \"pending %d\" % p.pending_assignments.size()\nfor a in p.pending_assignments:\n\tif str(a.get(\"target_unit_id\", \"\")) != \"U_PROSECUTORS_A\":\n\t\treturn str(a)\nreturn \"ok\"",
++    "equals": "ok",
++    "comment": "both held assignments applied after Use",
++    "_i": 48
++   },
++   {
++    "act": "confirm_targets_button",
++    "_i": 54,
++    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/TargetButtonRow/ConfirmTargetsButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 55
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 56,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 57
++   },
++   {
++    "act": "shooting_dock_fast",
++    "_i": 58,
++    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockFastButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.5,
++    "_i": 59
++   },
++   {
++    "act": "saves_done",
++    "_i": 60,
++    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 61
++   },
++   {
++    "act": "saves_done",
++    "_i": 62,
++    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 63
++   },
++   {
++    "act": "shooting_dock_button",
++    "_i": 64,
++    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/ResolutionDock/DockPrimaryButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1.2,
++    "_i": 65
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().units_that_shot.has(\"U_DEFF_DREAD_A\")",
++    "equals": true,
++    "comment": "the Deff Dread's burst resolved",
++    "_i": 66
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and str(d.get(\"context\", \"\")) == \"to_hit\" and str(d.get(\"target_unit_id\", \"\")) == \"U_PROSECUTORS_A\" and int(d.get(\"rapid_fire_value\", 0)) == 3:\n\t\treturn true\nreturn false",
++    "equals": true,
++    "comment": "the big shoota hit roll used RAPID FIRE 3",
++    "_i": 67
+    }
+-  ],
+-  "cut": {
+-   "index": 33,
+-   "act": "simulate_key",
+-   "why": "simulate_key"
+-  }
++  ]
+  },
+  {
+   "id": "ork11e_delicious_eating_squigs",
+@@ -62378,9 +62750,9 @@
+    "edition": 11
+   },
+   "phase": 9,
+-  "status": "prefix",
+-  "keptSteps": 40,
+-  "asserts": 8,
++  "status": "converted",
++  "keptSteps": 52,
++  "asserts": 9,
+   "dropped": [
+    {
+     "index": 14,
+@@ -62406,6 +62778,11 @@
+     "index": 41,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 48,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
+    }
+   ],
+   "steps": [
+@@ -62637,13 +63014,72 @@
+     "act": "wait_seconds",
+     "seconds": 0.5,
+     "_i": 45
++   },
++   {
++    "act": "decline_text",
++    "_i": 46
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.6,
++    "_i": 47
++   },
++   {
++    "act": "aad_all",
++    "_i": 49,
++    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
++   },
++   {
++    "act": "aad_confirm",
++    "_i": 50,
++    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 51
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 52,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 53
++   },
++   {
++    "act": "fight_dock",
++    "_i": 54,
++    "op": "click_through",
++    "max": 12
++   },
++   {
++    "act": "wait_frames",
++    "frames": 4,
++    "_i": 55
++   },
++   {
++    "act": "fight_dock_button",
++    "_i": 56,
++    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 57
++   },
++   {
++    "act": "execute_script",
++    "script": "bool(GameState.get_unit(\"U_WARBOSS_A\").models[0].get(\"alive\", true))",
++    "equals": false,
++    "comment": "removed once its unit has fought",
++    "_i": 58
+    }
+-  ],
+-  "cut": {
+-   "index": 46,
+-   "act": "click_node",
+-   "why": "click_node"
+-  }
++  ]
+  },
+  {
+   "id": "ork11e_det_bully_boyz",
+@@ -65731,9 +66167,9 @@
+    "edition": 11
+   },
+   "phase": 10,
+-  "status": "prefix",
+-  "keptSteps": 13,
+-  "asserts": 3,
++  "status": "converted",
++  "keptSteps": 26,
++  "asserts": 5,
+   "dropped": [
+    {
+     "index": 5,
+@@ -65744,6 +66180,11 @@
+     "index": 10,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 17,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
+    }
+   ],
+   "steps": [
+@@ -65816,13 +66257,79 @@
+     "act": "wait_seconds",
+     "seconds": 0.5,
+     "_i": 14
++   },
++   {
++    "act": "decline_text",
++    "_i": 15
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.6,
++    "_i": 16
++   },
++   {
++    "act": "aad_all",
++    "_i": 18,
++    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
++   },
++   {
++    "act": "aad_confirm",
++    "_i": 19,
++    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 20
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 21,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 22
++   },
++   {
++    "act": "fight_dock",
++    "_i": 23,
++    "op": "click_through",
++    "max": 12
++   },
++   {
++    "act": "wait_frames",
++    "frames": 4,
++    "_i": 24
++   },
++   {
++    "act": "fight_dock_button",
++    "_i": 25,
++    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 26
++   },
++   {
++    "act": "execute_script",
++    "script": "\"U_BOYZ_B\" in PhaseManager.get_current_phase_instance().units_that_fought",
++    "equals": true,
++    "_i": 27
++   },
++   {
++    "act": "execute_script",
++    "script": "var p = PhaseManager.get_current_phase_instance()\nfor d in p.dice_log:\n\tif typeof(d) == TYPE_DICTIONARY and (str(d.get(\"context\", \"\")) == \"hit_roll_melee\" and int(d.get(\"sustained_hits_value\", 0)) == 1):\n\t\treturn true\nreturn false",
++    "multiline": true,
++    "equals": true,
++    "comment": "Get Stuck In: [SUSTAINED HITS 1] on the Boyz' melee hit roll",
++    "_i": 28
+    }
+-  ],
+-  "cut": {
+-   "index": 15,
+-   "act": "click_node",
+-   "why": "click_node"
+-  }
++  ]
+  },
+  {
+   "id": "ork11e_det_wreckas",
+@@ -73441,9 +73948,9 @@
+    "edition": 11
+   },
+   "phase": 8,
+-  "status": "prefix",
+-  "keptSteps": 19,
+-  "asserts": 8,
++  "status": "converted",
++  "keptSteps": 42,
++  "asserts": 13,
+   "dropped": [
+    {
+     "index": 6,
+@@ -73464,6 +73971,26 @@
+     "index": 22,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 28,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
++   },
++   {
++    "index": 33,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 40,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
++   },
++   {
++    "index": 47,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
+    }
+   ],
+   "steps": [
+@@ -73574,13 +74101,133 @@
+     "script": "PhaseManager.get_current_phase_instance().pending_save_data.size()",
+     "equals": 1,
+     "_i": 21
++   },
++   {
++    "act": "examine_board_toggle",
++    "_i": 24,
++    "node": "/root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.4,
++    "_i": 25
++   },
++   {
++    "act": "saves_confirm",
++    "_i": 26,
++    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.4,
++    "_i": 27
++   },
++   {
++    "act": "execute_script",
++    "script": "RulesEngine.count_alive_models(GameState.get_unit(\"U_GRETCHIN_C\"))",
++    "equals": 10,
++    "comment": "nothing rolled, nothing applied",
++    "_i": 29
++   },
++   {
++    "act": "key_escape",
++    "_i": 31
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 32
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 34,
++    "node": "/root/StratagemDialog/Content/DeclineButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 35
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance()._ev_dd_released.has(\"U_DAKKAJET_A\")",
++    "equals": true,
++    "comment": "declined: the held Deadly Demise resolved",
++    "_i": 36
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
++    "equals": false,
++    "_i": 37
++   },
++   {
++    "act": "saves_confirm",
++    "_i": 38,
++    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ConfirmButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.6,
++    "_i": 39
++   },
++   {
++    "act": "saves_keep_rolls",
++    "_i": 41,
++    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/RerollPanel/KeepRollsButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 42
++   },
++   {
++    "act": "saves_auto_pick",
++    "_i": 43,
++    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/AutoPickButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 44
++   },
++   {
++    "act": "saves_confirm_removal",
++    "_i": 45,
++    "node": "/root/Main/AllocationGroupOverlay/PickPanel/PickVBox/PickButtons/ConfirmRemovalButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 46
++   },
++   {
++    "act": "saves_done",
++    "_i": 48,
++    "node": "/root/Main/AllocationGroupOverlay/Center/Panel/Row/DecisionCol/ResultPanel/DoneButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 1,
++    "_i": 49
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().pending_save_data.size()",
++    "equals": 0,
++    "_i": 50
++   },
++   {
++    "act": "execute_script",
++    "script": "\"U_CUSTODIAN_GUARD_F\" in PhaseManager.get_current_phase_instance().units_that_shot",
++    "equals": true,
++    "comment": "the AI activation completed",
++    "_i": 51
+    }
+-  ],
+-  "cut": {
+-   "index": 24,
+-   "act": "click_node",
+-   "why": "click_node"
+-  }
++  ]
+  },
+  {
+   "id": "ork11e_flyin_headbutt_defender_saves",
+@@ -123899,7 +124546,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 4,
++  "keptSteps": 6,
+   "asserts": 2,
+   "dropped": [
+    {
+@@ -123916,6 +124563,11 @@
+     "index": 6,
+     "act": "execute_script",
+     "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 10,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
+    }
+   ],
+   "steps": [
+@@ -123940,10 +124592,20 @@
+     "equals": 1,
+     "comment": "the decider is the ACTIVE human player — no 'waiting for opponent' block should ever be up",
+     "_i": 5
++   },
++   {
++    "act": "examine_board_toggle",
++    "_i": 8,
++    "node": "/root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 9
+    }
+   ],
+   "cut": {
+-   "index": 8,
++   "index": 12,
+    "act": "click_node",
+    "why": "click_node"
+   }
+diff --git a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+index 76bec47c5..7914c027a 100644
+--- a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
++++ b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+@@ -136,3 +136,30 @@ for (const id of ['sm11e_ab_a_drop_pod', 'sm11e_ab_a_movement_cards', 'sm11e_det
+     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+   });
+ }
++
++// Block 6 (Y2's handed-off rows): RulesEngine.eligible_to_charge, the conditional End Consolidation press, a bare
++// "Decline", ShootingController's N (SKIP_UNIT), the Examine Board toggle, Main's disconnect AI takeover; and the engine's
++// _window_exempt_action override (ShootingPhase.gd:1449: an ASSIGN_TARGET burst continues while its deferred
++// unit_selected_to_shoot window waits).
++test('block 6 mappings', () => {
++  assert.equal(cls('cus11e_enh_unstoppable_destroyer', 19).map, 'end_consolidation_if');
++  assert.deepEqual(cls('cus11e_enh_unstoppable_destroyer', 19).args, { player: 2, returns: true });
++  assert.equal(cls('ork11e_det_brute_bosses', 46).map, 'decline_text');
++  assert.equal(cls('ork11e_deferred_window_panel_refresh', 33).map, 'key_shoot_skip');
++  assert.equal(cls('ork11e_flyin_headbutt_ai_attacker_defender_saves', 24).map, 'examine_board_toggle');
++  assert.equal(cls('ork11e_ai_takeover_pending_window', 26).map, 'ai_takeover');
++  assert.equal(cls('cus11e_ab_mobile_hunter', 67).cls, 'engine');
++  const conv = convertScenario(scenario('ork11e_ai_takeover_pending_window'), 'sp/ork11e_ai_takeover_pending_window.json', readFixtureInfo(String(scenario('ork11e_ai_takeover_pending_window').fixture)));
++  assert.equal(conv.status, 'needs_ai', 'the takeover gives a seat to the AI');
++});
++
++for (const id of ['cus11e_ab_mobile_hunter', 'ork11e_deferred_window_panel_refresh', 'ork11e_flyin_headbutt_ai_attacker_defender_saves', 'ork11e_grab_it']) {
++  test(`${id}: plays with no cut`, () => {
++    const sc = scenario(id);
++    const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
++    assert.equal(c.status, 'converted', `${id}: ${c.status}`);
++    const r = runConverted(c);
++    assert.equal(r.outcome, 'pass', `${id}: ${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
++    assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
++  });
++}
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 1266d0eaf..6fadaa0a8 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -103,6 +103,8 @@ export function windowDialogClick(node: string): string | null {
+   if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
+   // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
+   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton') return 'battle_shock_roll_call';
++  // (Z5) The reactive dialogs' Examine Board toggle (ReactiveDecisionUI.add_examine_toggle): hides the StratagemDialog.
++  if (node === '/root/StratagemDialog/Content/ExamineBoard/ExamineBoardToggle') return 'examine_board_toggle';
+   // (Z5) The CommandPanel's own End Command Phase button (CommandController._on_end_command_pressed: END_COMMAND) and
+   // the Saga of the Great Wolf HOWLING ONSLAUGHT button (SWDetachments11e.build_command_ui).
+   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton') return 'command_end_button';
+@@ -386,6 +388,15 @@ const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[
+ /** Main._get_phase_action_label's labels (the phase-end confirm's ok_button_text; the fight steps' own labels). */
+ const PHASE_ACTION_LABELS: ReadonlySet<string> = new Set(['End Deployment', 'End Redeployment', 'End Scout Moves', 'End Command Phase', 'End Movement Phase', 'End Shooting Phase', 'End Charge Phase', 'Finish Pile Ins', 'Finish Consolidations', 'Pass (Unable to Fight)', 'End Fight Phase', 'End Turn']);
+ 
++/**
++ * (Z5) Main._on_disconnect_continue_single_player(N) (Main.gd:12632): the departed seat goes to the AI, the other stays
++ * human; then the script reads AIPlayer.enabled / is_ai_player back.
++ */
++const AI_TAKEOVER = /^SceneRefs\.main\(\)\._on_disconnect_continue_single_player\(([12])\)\nreturn AIPlayer\.enabled and AIPlayer\.is_ai_player\(([12])\) and not AIPlayer\.is_ai_player\(([12])\)$/;
++
++/** (Z5) The FightPanel's End Consolidation button pressed only while player N consolidates (FightController). */
++const END_CONSOLIDATION_IF = /^var ph = PhaseManager\.get_current_phase_instance\(\)\nif int\(ph\.consolidating_player_11e\) == ([12]):\n\ttree\.root\.get_node\("Main\/HUD_Right\/VBoxContainer\/FightScrollContainer\/FightPanel\/ConsolidationStepPanel\/EndConsolidationButton"\)\.pressed\.emit\(\)\nreturn true$/;
++
+ export function knownScript(src: string): { what: string; map: string; args?: { [k: string]: unknown } } | null {
+   // TokenVisual.katah_readied_marker over the TokenLayer's tokens (Z2, cus11e_katah_readied_marker): the badged units
+   // (and the badges on an owner's models) / one unit's tokens + badges against another unit's badges.
+@@ -436,6 +447,10 @@ export function knownScript(src: string): { what: string; map: string; args?: {
+   // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
+   // drag_board / click coordinates are board px, so later steps do not depend on it.
+   if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
++  const tk = AI_TAKEOVER.exec(src);
++  if (tk && tk[2] === tk[1] && Number(tk[3]) === 3 - Number(tk[1])) return { what: `AI takes over player ${tk[1]} (disconnect, continue single-player)`, map: 'ai_takeover', args: { player: Number(tk[1]), returns: true } };
++  const ec = END_CONSOLIDATION_IF.exec(src);
++  if (ec) return { what: `End Consolidation if player ${ec[1]} consolidates`, map: 'end_consolidation_if', args: { player: Number(ec[1]), returns: true } };
+   const rc = rollCallRead(src);
+   if (rc) return { what: `BattleShockSequenceDialog read (${String(rc.path ?? rc.read)})`, map: 'roll_call_read', args: rc };
+   const dt = DICE_TRAY_LABEL.exec(src);
+@@ -552,6 +567,8 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
+   if (s.act === 'click_node' && !s.node && /^Confirm \(\d+ weapons(, \d+ unassigned)?\)$/.test(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'confirm_targets_text', { text: s.button_text });
+   // click_node {button_text: the dock's primary label} (ShootingResolutionDock primary_button by its text; harness.ts dockPrimaryText)
+   if (s.act === 'click_node' && !s.node && ['Roll to Hit ▶', 'Roll to Wound ▶', 'Continue to Saving Throws ▶', 'Next Weapon ▶', 'Complete Shooting'].includes(String(s.button_text ?? ''))) return r('mapped', `click_node "${String(s.button_text)}"`, 'dock_primary_text', { text: s.button_text });
++  // (Z5) click_node {button_text: "Decline"}: the one visible dialog whose Decline button reads so (harness.ts declineText).
++  if (s.act === 'click_node' && !s.node && s.button_text === 'Decline') return r('mapped', 'click_node "Decline"', 'decline_text');
+   if (s.act === 'click_if_visible' || s.act === 'click_node') {
+     const m = MAPPED_CLICKS[String(s.node ?? '')] ?? windowDialogClick(String(s.node ?? ''));
+     if (m) return r('mapped', String(s.node), m);
+@@ -560,6 +577,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
+   }
+   // Main's K hotkey (ai_suggestion -> _on_ai_suggestion_pressed) and Escape on the open suggestion card (harness.ts suggestStep).
+   if (s.act === 'simulate_key' && !s.ctrl && !s.shift && !s.alt && (s.keycode === 'K' || s.keycode === 'Escape')) return r('mapped', `simulate_key ${String(s.keycode)}`, s.keycode === 'K' ? 'key_suggest' : 'key_escape');
++  // (Z5) N: in the Shooting phase ShootingController's shoot_skip_unit (_keyboard_skip_unit: SKIP_UNIT for the active
++  // shooter); elsewhere Main's toggle_unit_labels (a view toggle). harness.ts keyShootSkip.
++  if (s.act === 'simulate_key' && !s.ctrl && !s.shift && !s.alt && s.keycode === 'N') return r('mapped', 'simulate_key N', 'key_shoot_skip');
+   // MovementController select_all (KeybindingManager default Ctrl+A -> _select_all_unit_models) and ScenarioRunner
+   // drag_board (a real press / motion / release in board px, read by the phase's controller): harness.ts selectAllModels /
+   // dragBoard (Z2: the MovementController group drag; other branches stop the run as unsupported).
+@@ -734,6 +754,8 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
+       return true;
+     }
+     if (c.cls === 'engine' && (s.act === 'execute_script' || s.act === 'wait_for_script')) aiConfigured = AI_SEAT.test(String(s.script ?? '')) || aiConfigured;
++    // (Z5) the disconnect takeover gives a seat to the AI too.
++    if (c.cls === 'mapped' && c.map === 'ai_takeover') aiConfigured = true;
+     switch (c.cls) {
+       case 'neutral':
+         // Waits are kept: they are the time AIPlayer seats act in (harness.ts); a no-op without them.
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index d6e9d8338..3c57a7be7 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -34,7 +34,7 @@ import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/wi
+ import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
+ import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
+ import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
+-import { chargeTargetsWithin12 } from '../../../src/rules/charge.ts';
++import { chargeTargetsWithin12, eligibleToCharge } from '../../../src/rules/charge.ts';
+ import { chargeTargetsFromMoves } from '../../../src/preview/charge.ts';
+ import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
+ import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
+@@ -46,6 +46,7 @@ import { existsSync, readFileSync } from 'node:fs';
+ import { gdFormat } from '../../../src/compat/format.ts';
+ import { gunzipSync } from 'node:zlib';
+ import { fileURLToPath } from 'node:url';
++import { UnportedRuleError } from '../../../src/phases/unported.ts';
+ import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
+ import type { Action, EngineContext, State } from '../../../src/core/index.ts';
+ import type { DispatchResult } from '../../../src/core/pipeline.ts';
+@@ -2266,6 +2267,8 @@ export class ScenarioRun {
+    * (_on_action_for_ai_suggestion_card): reads after one are not modelled. Escape closes an open card.
+    */
+   private card: { card: SuggestionCard; cycle: string[]; stamp: number } | null = null;
++  /** (Z5) ReactiveDecisionUI examining: the StratagemDialog hidden by its Examine Board toggle. */
++  private examining = false;
+   private actionCount = 0;
+ 
+   private suggestStep(s: ScenarioStep): StepOutcome {
+@@ -2284,6 +2287,11 @@ export class ScenarioRun {
+         return { status: 'pass' };
+       }
+       case 'key_escape':
++        // (Z5) Escape while examining the board returns to the held decision (ReactiveDecisionUI: "press Escape to return").
++        if (this.examining) {
++          this.examining = false;
++          return { status: 'pass' };
++        }
+         if (this.card === null) throw new UnsupportedScript('Escape with no AI suggestion card open (its other handlers are not modelled)');
+         this.card = null;
+         return { status: 'pass' };
+@@ -2321,6 +2329,27 @@ export class ScenarioRun {
+     return this.mappedOutcome(s, this.windowDispatch({ type: 'DECLINE_EPIC_CHALLENGE', unit_id: String(pending.unit_id), player: Number(pending.player) }, 'Epic Challenge Decline'), value(true));
+   }
+ 
++  /**
++   * click_node {button_text: "Decline"} (Z5; ScenarioRunner._find_visible_button_by_text): the Decline of the one emulated
++   * dialog showing — EpicChallengeDialog (fight._epic_challenge_pending), CounterOffensiveDialog (awaiting_counter_offensive)
++   * or StratagemDialog (a pending window / the reactive prompt). None: no such button (the click fails); more than one: the
++   * tree-walk order between them is not modelled (unsupported).
++   */
++  private declineText(s: ScenarioStep): StepOutcome {
++    const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
++    const fight = Number(this.state.meta.phase) === Phase.FIGHT;
++    const epic = fight && Object.keys((L?._epic_challenge_pending ?? {}) as Dict).length > 0;
++    const counter = fight && L?.awaiting_counter_offensive === true;
++    const reactive = !hasPendingStratagemWindow(this.state) && Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true;
++    const window = hasPendingStratagemWindow(this.state) || reactive;
++    const shown = [epic && 'epic', counter && 'counter', window && 'window'].filter(Boolean);
++    if (shown.length === 0) return { status: 'fail', error: 'click_node "Decline": no visible Button reads "Decline"' };
++    if (shown.length > 1) throw new UnsupportedScript(`click_node "Decline": several dialogs show a Decline (${shown.join(', ')})`);
++    if (epic) return this.declineEpicChallenge({ ...s, returns: undefined });
++    if (counter) return this.declineCounterOffensive(false);
++    return this.declineDialog({ ...s, returns: undefined });
++  }
++
+   /**
+    * CounterOffensiveDialog Decline (FightController._on_counter_offensive_declined): DECLINE_COUNTER_OFFENSIVE {player}.
+    * FightPhase shows the dialog (counter_offensive_opportunity) while it awaits the offer's answer
+@@ -3851,6 +3880,8 @@ export class ScenarioRun {
+         // (Z5) RulesEngine.get_unit_fnp(unit) (:16699, src/damage/fnp.ts), _get_model_effective_invuln(model, unit, default)
+         // (:7659, src/rules/model-stats.ts), has_effect_precision_melee(unit) (:9628 -> EffectPrimitivesData, src/effects/query.ts).
+         if (n === 'get_unit_fnp') return getUnitFnp((a[0] ?? {}) as Dict, { ctx: run.ctx, state: run.state as Dict });
++        // (Z5) RulesEngine.eligible_to_charge(unit_id, board) (:12057, src/rules/charge.ts) over the phases' move environment.
++        if (n === 'eligible_to_charge') return eligibleToCharge(fightMoveEnv(run.ctx, run.state), String(a[0]), (a[1] ?? run.state) as Dict);
+         if (n === '_get_model_effective_invuln') return getModelEffectiveInvuln((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, Math.trunc(Number(a[2] ?? 0)));
+         if (n === 'has_effect_precision_melee') return hasEffectPrecisionMelee((a[0] ?? {}) as Dict);
+         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
+@@ -4330,6 +4361,33 @@ export class ScenarioRun {
+           return this.rollCallButton(s);
+         case 'sw_doctrine_button':
+           return this.swDoctrineButton(s);
++        case 'key_shoot_skip': {
++          // ShootingController._unhandled_input shoot_skip_unit (ShootingController.gd:5345, _keyboard_skip_unit): SKIP_UNIT for
++          // the active shooter, then the unit list refreshes (auto-select). Outside the Shooting phase N is Main's
++          // toggle_unit_labels: a view toggle.
++          if (Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.isAi(Number(this.state.meta.active_player))) return { status: 'pass' };
++          const active = String(new ShootingPhase(this.ctx, this.state, null).L.active_shooter_id ?? '');
++          if (active === '') return { status: 'pass' };
++          this.controllerDispatch({ type: 'SKIP_UNIT', actor_unit_id: active }, 0, true);
++          return { status: 'pass' };
++        }
++        case 'decline_text':
++          return this.declineText(s);
++        case 'examine_board_toggle':
++          // ReactiveDecisionUI.set_examining (ReactiveDecisionUI.gd:147): the StratagemDialog hides while the player looks at
++          // the board; nothing is decided. Escape (or the toggle again) brings it back. The dialog shows while a window waits.
++          if (!hasPendingStratagemWindow(this.state)) return s.optional ? { status: 'pass' } : { status: 'fail', error: 'ExamineBoardToggle: no StratagemDialog' };
++          this.examining = !this.examining;
++          return { status: 'pass' };
++        case 'end_consolidation_if': {
++          // The script presses End Consolidation only while player N consolidates; it returns true either way.
++          const L = ((this.state.phase_state ?? {}) as Dict).fight as Dict | undefined;
++          if (Number(this.state.meta.phase) === Phase.FIGHT && Number(L?.consolidating_player_11e ?? 0) === Number(s.player)) {
++            const o = this.endFightStep('consolidation', false);
++            if (o.status !== 'pass') return o;
++          }
++          return this.mappedOutcome(s, { status: 'pass' }, true);
++        }
+         case 'command_end_button':
+           // CommandController._on_end_command_pressed: END_COMMAND through Main._on_command_action_requested (a refusal is a
+           // log line there, the click itself still lands). The panel exists in the Command phase only.
+@@ -4410,6 +4468,28 @@ export class ScenarioRun {
+           const owner = Number(((this.state.units ?? {}) as Dict)[uid]?.owner ?? this.state.meta.active_player);
+           return this.windowDispatch({ type: 'SELECT_FIGHTER', unit_id: uid, player: owner }, `Fight_${uid}`);
+         }
++        case 'ai_takeover': {
++          // Main._on_disconnect_continue_single_player(N) (Main.gd:12632): NetworkManager.finalize_disconnect_as_single_player,
++          // AIPlayer.ai_players[N] = true / [other] = false, enabled, _request_evaluation (the AI answers what the departed
++          // player owes between the next steps).
++          const p = Number(s.player);
++          this.ctx.seats = { ...this.ctx.seats, isAi: (q: number) => q === p };
++          if (this.ai === null) {
++            if (this.aiFactory === null) throw new UnsupportedScript('Main._on_disconnect_continue_single_player needs the AI driver (a needs_ai run)');
++            this.ai = this.aiFactory(this.ctx, this.state, this.aiHooks);
++          }
++          this.ctx.logger.info(`[scenario harness] Main: AI enabled for Player ${p} (disconnect: continuing in single-player)`);
++          // AIPlayer AI-01 case 2 (AIPlayer.gd:1925-1980): the AI finishes a follow-up the departed seat owes (a Movement reactive
++          // move / assault disembark, a Shooting reactive or surge move). The @w40k/ai driver answers only case 1 (a pending
++          // window, loop.ts answerAiOwnedPendingWindow): isolate the gap instead of letting the follow-up hang.
++          {
++            const ps = (this.state.phase_state ?? {}) as Dict;
++            const owed = [((ps.movement ?? {}) as Dict)._ork11e_reactive_move, ((ps.movement ?? {}) as Dict)._ork11e_assault_disembark, ((ps.shooting ?? {}) as Dict)._ork11e_followup]
++              .some((f) => f !== null && typeof f === 'object' && Object.keys(f as Dict).length > 0 && Number((f as Dict).player ?? 0) === p);
++            if (owed) throw new UnportedRuleError('AI4 driver: AIPlayer AI-01 follow-up', 'AIPlayer._ai01 pending follow-up (AIPlayer.gd:1925)', `player ${p}'s seat owes a follow-up move`);
++          }
++          return this.mappedOutcome(s, { status: 'pass' }, true);
++        }
+         case 'ai_all_human':
+           // AIPlayer.configure({1: HUMAN, 2: HUMAN}) / enabled = false: is_ai_player() is false for every seat.
+           this.ai = null;
+diff --git a/web/packages/engine/test/support/scenarios/run.ts b/web/packages/engine/test/support/scenarios/run.ts
+index e7478ec5c..ae33e0a3f 100644
+--- a/web/packages/engine/test/support/scenarios/run.ts
++++ b/web/packages/engine/test/support/scenarios/run.ts
+@@ -28,7 +28,7 @@ export interface RunResult {
+ }
+ 
+ /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
+-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm', 'sw_doctrine_button', 'command_end_button', 'sw_howling_button']);
++export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm', 'sw_doctrine_button', 'command_end_button', 'sw_howling_button', 'key_shoot_skip', 'decline_text', 'end_consolidation_if', 'examine_board_toggle', 'ai_takeover']);
+ 
+ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
+   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
+-- 
+2.43.0
+
