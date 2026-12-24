@@ -58,7 +58,7 @@ interface SeatWindow {
 }
 /** The human page's test handle (e2e/human-game: window.__human), as read inside page.evaluate. */
 interface HumanWindow {
-  __human: { seat: number; session: { state: StateView }; ui: { select(id: string): void; availableActions?(): unknown }; link: { client: { rejections: unknown[] } } };
+  __human: { seat: number; session: { state: StateView }; ui: { select(id: string): void; availableActions?(): unknown }; link: { client: { rejections: unknown[]; submit(a: unknown): unknown } } };
 }
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
@@ -438,6 +438,31 @@ try {
           }
         })();
         if (Date.now() - t0p > 10000) say(`slow board step (${((Date.now() - t0p) / 1000).toFixed(0)} s) at seq ${seq0}: ${String(a0.type)} -> ${r.what}`);
+        // the Rapid Ingress set-up the board cannot express (its reinforcement placement is one fixed formation, no
+        // rotation and no per-model placement as Godot's DeploymentController has — cf_g01 seq 349: no legal spot for it
+        // anywhere): after USE the engine takes no decline and the room keeps waiting on the human, so playing passively
+        // would stall. The AI's own set-up goes through the human page's client (counted as assisted) and the board gap is
+        // reported (dump + screenshot)
+        if (!r.done && riPlace !== null && a0 === riPlace) {
+          const kind = 'rapid-ingress-placement';
+          if (!act.gaps.has(kind)) {
+            act.gaps.set(kind, `${kind}: ${r.gap ?? r.what} — repro: --bundle ${BUNDLE} --root ${ROOT} --human ${H} --active, seq ${seq0} R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}; AI action ${JSON.stringify(a0).slice(0, 300)}`);
+            say(`board gap: ${act.gaps.get(kind)}`);
+            await shot(`gap-${kind}`, [H]);
+            dumpRoom(`gap-${ROOT}-${kind}-seq${seq0}`, 0);
+          }
+          const rej0a = await pages[H].evaluate(() => (window as unknown as HumanWindow).__human.link.client.rejections.length);
+          await pages[H].evaluate((a: unknown) => void (window as unknown as HumanWindow).__human.link.client.submit(a), a0 as unknown);
+          await pages[H].waitForFunction((b: { seq: number; rej: number }) => { const n = document.getElementById('net')!; return Number(n.dataset.seq) > b.seq || Number(n.dataset.rejections) > b.rej; }, { seq: seq0, rej: rej0a }, { timeout: 5000 }).catch(() => undefined);
+          stats.assisted += 1;
+          stats.trace.push(`#${seq0} assisted ${String(a0.type)} ${String(a0.unit_id ?? '')} (board gap: ${kind})`);
+          if (room.currentSeq > seq0) {
+            act.riPlace = null;
+            continue;
+          }
+          say(`assisted Rapid Ingress set-up refused at seq ${seq0}: ${await pages[H].evaluate(() => JSON.stringify((window as unknown as HumanWindow).__human.link.client.rejections.at(-1) ?? null)).catch(() => '?')}`);
+          act.riPlace = null;
+        }
         if (r.gap !== undefined && !offered) {
           act.stale += 1;
           if (act.stale <= 5) say(`policy step not offered by the engine at seq ${seq0} (played passively): ${r.gap}`);

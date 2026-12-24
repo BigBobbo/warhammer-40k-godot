@@ -289,24 +289,36 @@ async function placeNear(page: Page, unitId: string, c: { x: number; y: number }
   // nothing legal near the AI's spot (it may use rules the board does not offer, e.g. Deep Strike for a unit in Strategic
   // Reserves): a player sets the unit up wherever the board's placement allows — the legal spot nearest the AI's, found
   // with the board's own placement preview (BoardUI.placementVerdict), then clicked
-  const spot = await page.evaluate(([cx, cy]: [number, number]) => {
-    const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } } } }).__human.ui;
+  const search = await page.evaluate(([cx, cy]: [number, number]) => {
+    const ui = (window as unknown as { __human: { ui: { placing: string; placementVerdict(x: number, y: number): { valid: boolean; reason?: string } } } }).__human.ui;
     let best: { x: number; y: number; d: number } | null = null;
-    // rings around the AI's spot, 2" apart, 16 directions: the first legal one is (about) the nearest
-    for (let r = 80; r <= 2400 && best === null; r += 80) {
-      for (let k = 0; k < 16 && best === null; k++) {
-        const x = cx + Math.cos((k * Math.PI) / 8) * r;
-        const y = cy + Math.sin((k * Math.PI) / 8) * r;
-        if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
-        try {
-          if (ui.placementVerdict(x, y).valid) best = { x, y, d: r };
-        } catch {
-          // a spot the preview cannot judge
+    let tried = 0;
+    const reasons = new Map<string, number>();
+    // every 1" grid point of the board (inside 0.5" of the edges), nearest the AI's spot first: the first legal one is the
+    // nearest (a 2"-ring search with 16 directions missed every legal spot when the AI's spot sat in a crowded deployment zone)
+    const pts: Array<{ x: number; y: number; d: number }> = [];
+    for (let x = 20; x <= 1740; x += 40) for (let y = 20; y <= 2380; y += 40) pts.push({ x, y, d: Math.hypot(x - cx, y - cy) });
+    pts.sort((a, b) => a.d - b.d);
+    for (const p of pts) {
+      if (best !== null) break;
+      tried += 1;
+      try {
+        const v = ui.placementVerdict(p.x, p.y);
+        if (v.valid) best = p;
+        else {
+          const k = String(v.reason ?? '').split(';')[0].replace(/Model m\d+/, 'Model').slice(0, 120);
+          reasons.set(k, (reasons.get(k) ?? 0) + 1);
         }
+      } catch (e) {
+        // a spot the preview cannot judge
+        const k = `threw: ${String(e).slice(0, 100)}`;
+        reasons.set(k, (reasons.get(k) ?? 0) + 1);
       }
     }
-    return best;
+    return { best, tried, placing: ui.placing, reasons: [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10) };
   }, [c.x, c.y] as [number, number]);
+  const spot = search.best;
+  if (spot === null) why += `; no legal spot found by the board's own placement preview either (${search.tried} spots, every 1" of the board, placing "${search.placing}"; ${search.reasons.map(([k, n]) => `${n}x ${k}`).join(' | ')})`;
   if (spot !== null) {
     const p = await screenAt(page, spot.x, spot.y);
     await page.mouse.move(p.x, p.y, { steps: 3 });
