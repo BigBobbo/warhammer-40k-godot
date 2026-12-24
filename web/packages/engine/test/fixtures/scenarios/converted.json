@@ -1528,9 +1528,9 @@
    "edition": 11
   },
   "phase": 11,
-  "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 14,
+  "asserts": 2,
   "dropped": [
    {
     "index": 2,
@@ -1546,6 +1546,11 @@
     "index": 8,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
   "steps": [
@@ -1580,13 +1585,61 @@
     "act": "wait_frames",
     "frames": 3,
     "_i": 7
+   },
+   {
+    "act": "key_suggest",
+    "_i": 9,
+    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 10
+   },
+   {
+    "act": "suggest_read",
+    "_i": 11,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 12,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "MOVEMENT · Witchseekers",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 13,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Picked: Move obj_center",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 14,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "obj_nml_1 is already taken by Telemon Heavy Dreadnought",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 15,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "a plan, a rule or a separate scoring step",
+    "equals": false
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 17
    }
-  ],
-  "cut": {
-   "index": 9,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "ai_capture_race_lone_unit",
@@ -2045,7 +2098,7 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 4,
+  "keptSteps": 7,
   "asserts": 1,
   "dropped": [
    {
@@ -2075,12 +2128,28 @@
     "script": "GameState.get_current_phase()",
     "equals": 7,
     "_i": 4
+   },
+   {
+    "act": "key_suggest",
+    "_i": 5,
+    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 6
+   },
+   {
+    "act": "suggest_read",
+    "_i": 7,
+    "read": "open",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 5,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 8,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -2095,9 +2164,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "ui_only",
-  "keptSteps": 5,
-  "asserts": 0,
+  "status": "converted",
+  "keptSteps": 12,
+  "asserts": 1,
   "dropped": [
    {
     "index": 2,
@@ -2113,14 +2182,83 @@
     "index": 7,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
    }
   ],
-  "steps": [],
-  "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  "steps": [
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 0
+   },
+   {
+    "act": "ai_all_human",
+    "_i": 1,
+    "returns": null
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.set_active_player(1)",
+    "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(7)",
+    "_i": 4
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 6
+   },
+   {
+    "act": "key_suggest",
+    "_i": 8,
+    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 9
+   },
+   {
+    "act": "suggest_read",
+    "_i": 10,
+    "read": "open",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 11,
+    "read": "text",
+    "field": "full_text"
+   },
+   {
+    "act": "suggest_read",
+    "_i": 12,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "racing for it (enemy can have ~",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 13,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "advance",
+    "equals": true
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 15
+   }
+  ]
  },
  {
   "id": "ai_pile_in_attached_char_token_sync",
@@ -2825,7 +2963,7 @@
   },
   "phase": 11,
   "status": "ui_only",
-  "keptSteps": 6,
+  "keptSteps": 10,
   "asserts": 0,
   "dropped": [
    {
@@ -2842,13 +2980,18 @@
     "index": 8,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 13,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
    }
   ],
   "steps": [],
   "cut": {
-   "index": 9,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 14,
+   "act": "execute_script",
+   "why": "UI script (reaches main), mutates"
   },
   "reason": "AIPlayer plays seat(s) 2 during the steps"
  },
@@ -2942,7 +3085,7 @@
   },
   "phase": 11,
   "status": "ui_only",
-  "keptSteps": 5,
+  "keptSteps": 8,
   "asserts": 0,
   "dropped": [
    {
@@ -2959,13 +3102,18 @@
     "index": 7,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main, NodePath)"
    }
   ],
   "steps": [],
   "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 12,
+   "act": "execute_script",
+   "why": "UI script (reaches main), no expectation (side effect)"
   }
  },
  {
@@ -2981,8 +3129,8 @@
   },
   "phase": 11,
   "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 1,
+  "keptSteps": 21,
+  "asserts": 3,
   "dropped": [
    {
     "index": 2,
@@ -3001,6 +3149,36 @@
    },
    {
     "index": 9,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 12,
+    "act": "execute_script",
+    "why": "UI script (reaches main, NodePath)"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 19,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 22,
+    "act": "execute_script",
+    "why": "UI script (reaches AIPlayer)"
+   },
+   {
+    "index": 26,
     "act": "execute_script",
     "why": "UI script (reaches main)"
    }
@@ -3036,12 +3214,117 @@
     "script": "AIPlayer.is_ai_player(1) or AIPlayer.is_ai_player(2)",
     "equals": false,
     "_i": 7
+   },
+   {
+    "act": "key_suggest",
+    "_i": 10,
+    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 5,
+    "_i": 11
+   },
+   {
+    "act": "suggest_read",
+    "_i": 13,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== THE AI WOULD ==",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 15,
+    "read": "contains",
+    "field": "subtitle",
+    "needle": "thinking at Competitive difficulty",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 16,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "All options",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 17,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "== AI'S NOTES",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 20,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Picked: ",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 21,
+    "read": "meta",
+    "key": "player",
+    "equals": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_active_player()",
+    "equals": 1,
+    "_i": 23
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 24
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 25
+   },
+   {
+    "act": "suggest_read",
+    "_i": 27,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "Why not",
+    "equals": true
+   },
+   {
+    "act": "suggest_read",
+    "_i": 28,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "objective_priority",
+    "equals": false
+   },
+   {
+    "act": "suggest_read",
+    "_i": 29,
+    "read": "contains",
+    "field": "breakdown_text",
+    "needle": "WEIGHT_",
+    "equals": false
+   },
+   {
+    "act": "suggest_read",
+    "_i": 30,
+    "read": "contains",
+    "field": "full_text",
+    "needle": "tuning settings read",
+    "equals": true
    }
   ],
   "cut": {
-   "index": 10,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 32,
+   "act": "execute_script",
+   "why": "UI script (reaches main, AIPlayer), no expectation (side effect)"
   }
  },
  {

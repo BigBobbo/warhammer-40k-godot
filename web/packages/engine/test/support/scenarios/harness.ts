@@ -84,7 +84,7 @@ import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
 import { canVoluntarilyDiscard, createActiveMission, drawMissionsToHandTx, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized, missionById, playerSecondaryState, SmmWork, voluntaryDiscardTx } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
-import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
+import { applyBootMissionManager, initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
 import { checkObjectiveControl, newControlWork } from '../../../src/missions/control.ts';
 import { modelOc, unitOcInRange } from '../../../src/missions/oc.ts';
@@ -692,22 +692,11 @@ export class ScenarioRun {
     // with no "mission_manager" section (GameState.gd:1790) leaves those cards in place; the load replaces
     // GameState.state, so the init's meta.dispositions_11e write does not survive (AI4's note, mirrored in their
     // suggestion goldens).
-    if (!Object.prototype.hasOwnProperty.call(state, 'mission_manager')) {
-      const meta = state.meta as Dict;
-      const had = Object.prototype.hasOwnProperty.call(meta, 'dispositions_11e');
-      const before = meta.dispositions_11e;
-      initializeDispositions11e(this.ctx, state, new Tx(state), 'take_and_hold', 'take_and_hold');
-      if (had) meta.dispositions_11e = before;
-      else delete meta.dispositions_11e;
-      // The same _ready's initialize_mission -> _setup_objectives_for_deployment leaves objective_control_state
-      // {obj.id: 0} for every objective (MissionManager.gd:252-257); the save's load does not touch it. Only that
-      // map is carried over (a script reading .get(id, -1) sees 0, as in Godot): the init runs on a copy.
-      const boot = structuredClone(state);
-      initializeMission(this.ctx, boot, new Tx(boot), 'take_and_hold');
-      const control = structuredClone(missionState(boot).objective_control_state ?? {});
-      this.ctx.logger.info(`[scenario harness] no mission_manager section: MissionManager boot objective_control_state ${JSON.stringify(control)}`);
-      state.mission_manager = { objective_control_state: control };
-    }
+    // (AI3) The whole boot dump, as Godot's MissionManager keeps it (godotBootMissionDump, checked against Godot by
+    // test/boot-mission.test.ts): the primary cards (the AI's primary awareness / VP stakes read them), the 11e state,
+    // the control map in the boot layout's order. The init's meta writes (dispositions_11e, mission_type) land on the
+    // boot state, which the load replaces, so the loaded meta is left as saved.
+    if (applyBootMissionManager(this.ctx, state)) this.ctx.logger.info(`[scenario harness] no mission_manager section: MissionManager's boot mission kept (control map ${JSON.stringify(missionState(state).objective_control_state ?? {})})`);
     const entered = startPhase(this.ctx, state).events;
     this.logEvents(entered);
     this.applyKatah(entered);

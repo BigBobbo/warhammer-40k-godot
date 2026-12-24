@@ -1,5 +1,10 @@
 {
  "strict": {
+  "ai_objective_race_long_trip": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
+  },
   "ai_suggestion_charge_breakdown": {
    "outcome": "unsupported",
    "at": 4,
