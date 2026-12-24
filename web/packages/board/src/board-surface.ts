@@ -21,5 +21,26 @@ export function grassSurfaceSvg(widthPx: number, heightPx: number): string {
 /** BoardVisual._draw's frame over the surface: the dark wood border (4 px) and the inner gold accent (2 px, inset 4). */
 export function boardFrameSvg(widthPx: number, heightPx: number): string {
   return `<g class="board-frame" pointer-events="none"><rect x="0" y="0" width="${widthPx}" height="${heightPx}" fill="none" stroke="rgb(89,71,38)" stroke-width="4"/>`
-    + `<rect x="4" y="4" width="${widthPx - 8}" height="${heightPx - 8}" fill="none" stroke="rgb(212,150,97)" stroke-opacity="0.6" stroke-width="2"/></g>`;
+    + `<rect x="4" y="4" width="${widthPx - 8}" height="${heightPx - 8}" fill="none" stroke="rgb(212,150,97)" stroke-opacity="0.6" stroke-width="2"/></g>`
+    + gothicBorderSvg(widthPx, heightPx);
+}
+
+/**
+ * Main._setup_board_border (Main.gd:15278-15376, parity #31): the gothic border — gold edge lines (WH_GOLD a 0.35,
+ * 2 px), L-brackets in the corners (40 px, a 0.6, 3 px) with an inner line 6 px in (a 0.15, 1 px), and a 12 px
+ * tick at each edge's midpoint (a 0.45, 2 px).
+ */
+export function gothicBorderSvg(widthPx: number, heightPx: number): string {
+  const W = widthPx;
+  const H = heightPx;
+  const C = 40;
+  const gold = 'rgb(212,150,96)';
+  const line = (x1: number, y1: number, x2: number, y2: number, a: number, w: number): string => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${gold}" stroke-opacity="${a}" stroke-width="${w}"/>`;
+  const out: string[] = [line(0, 0, W, 0, 0.35, 2), line(0, H, W, H, 0.35, 2), line(0, 0, 0, H, 0.35, 2), line(W, 0, W, H, 0.35, 2)];
+  for (const [ox, oy, dx, dy] of [[0, 0, 1, 1], [W, 0, -1, 1], [0, H, 1, -1], [W, H, -1, -1]]) {
+    out.push(line(ox, oy, ox + C * dx, oy, 0.6, 3), line(ox, oy, ox, oy + C * dy, 0.6, 3));
+    out.push(line(ox + 6 * dx, oy + 6 * dy, ox + (C - 6) * dx, oy + 6 * dy, 0.15, 1), line(ox + 6 * dx, oy + 6 * dy, ox + 6 * dx, oy + (C - 6) * dy, 0.15, 1));
+  }
+  for (const [ox, oy, dx, dy] of [[W / 2, 0, 0, 1], [W / 2, H, 0, -1], [0, H / 2, 1, 0], [W, H / 2, -1, 0]]) out.push(line(ox, oy, ox + dx * 12, oy + dy * 12, 0.45, 2));
+  return `<g class="gothic-border" pointer-events="none">${out.join('')}</g>`;
 }

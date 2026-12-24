@@ -143,6 +143,9 @@ export interface TerrainView {
   category: string;
   heightCategory: string;
   points: Array<{ x: number; y: number }>;
+  /** TerrainManager's position (the piece's centre) and size (its bounding box), px — the scatter props' footprint (#34) */
+  position: { x: number; y: number };
+  size: { x: number; y: number };
   /** parity #33: the piece's walls (TerrainManager terrain.walls: start / end in px, type solid / window / door) */
   walls: Array<{ a: { x: number; y: number }; b: { x: number; y: number }; type: string }>;
 }
@@ -252,7 +255,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     if (points.length < 3) continue;
     const pt = (v: unknown): { x: number; y: number } => (Array.isArray(v) ? { x: num(v[0]), y: num(v[1]) } : isDict(v) ? { x: num(v.x), y: num(v.y) } : { x: 0, y: 0 });
     const walls = (Array.isArray(t.walls) ? t.walls : []).filter(isDict).map((w) => ({ a: pt(w.start), b: pt(w.end), type: String(w.type ?? 'solid') }));
-    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls });
+    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls, position: pt(t.position), size: pt(t.size) });
   }
 
   const mm = isDict(state.mission_manager) ? state.mission_manager : {};

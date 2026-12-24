@@ -1,6 +1,8 @@
 // Board parity #13 (cosmetic) in the REAL game app (web/apps/game, built and served by startAppServer):
 //   #4  TokenVisual T15 unit-type silhouettes: every live token carries its category glyph, tinted with the base
 //       fill's contrast colour (FactionPalettes.get_contrast_text_color), white on the dark faction fills;
+//   #31 Main._setup_board_border's gothic border;
+//   #34 TerrainVisual's scatter props (crates / sandbags in the ruins, Godot's seeded positions);
 //   #29 BoardVisual's default grass surface: the battlefield is filled with the tiled grass texture, the 6" grid in
 //       Godot's green and the wood / gold frame drawn over it.
 // (#33 terrain walls: only legacy saves carry walls, and the app's scenarios load the 11e layouts, which have none;
@@ -89,6 +91,20 @@ try {
         pattern: svg.querySelector('pattern#w40k-grass image') !== null,
         grid: grid ? `${grid.getAttribute('stroke')} ${grid.getAttribute('stroke-opacity')}` : '',
         frame: svg.querySelectorAll('g.board-frame rect').length,
+        gothic: svg.querySelectorAll('g.gothic-border line').length,
+        // #34: TerrainVisual's scatter on every ruins piece (clampi(area / 6, 3, 8) props, inside its footprint, under the walls)
+        scatter: (() => {
+          const st2 = (window as unknown as { __game: GameApi }).__game.getState() as { board?: { terrain_features?: Array<{ id: string; type: string; size: { x: number; y: number } }> } };
+          const ruins = (st2.board?.terrain_features ?? []).filter((t) => t.type === 'ruins');
+          const bad = ruins.filter((t) => {
+            const want = Math.max(3, Math.min(8, Math.trunc(((t.size.x / 40) * (t.size.y / 40)) / 6)));
+            const got = svg.querySelectorAll(`g.terrain-scatter[data-terrain="${t.id}"] image.scatter-prop`).length;
+            return got > want || got === 0;
+          });
+          const g = svg.querySelector('g.terrain-scatter');
+          const order = g ? !!(g.compareDocumentPosition(svg.querySelector('g.terrain polygon.terrain-piece')!) & Node.DOCUMENT_POSITION_PRECEDING) : false;
+          return { ruins: ruins.length, groups: svg.querySelectorAll('g.terrain-scatter').length, props: svg.querySelectorAll('image.scatter-prop').length, bad: bad.length, overFills: order };
+        })(),
       };
     });
     check(r.uses === r.live && r.live > 0, `${dev}: #4 every live token carries a silhouette (${r.uses}/${r.live}: ${r.cats.join(', ')})`);
@@ -98,6 +114,8 @@ try {
     check(r.tankGlyph, `${dev}: #4 the ${r.tanks} VEHICLE unit(s) without a WALKER / AIRCRAFT / MOUNTED keyword show the tank glyph`);
     check(r.surface === 'grass' && r.fill === 'url(#w40k-grass)' && r.pattern, `${dev}: #29 the battlefield is the grass texture (${r.fill})`);
     check(r.grid === 'rgb(51,115,51) 0.2' && r.frame === 2, `${dev}: #29 Godot's grid colour (${r.grid}) and the wood + gold frame (${r.frame} rects)`);
+    check(r.gothic === 24, `${dev}: #31 the gothic border: edges, corner brackets and midpoint ticks (${r.gothic} lines)`);
+    check(r.scatter.ruins > 0 && r.scatter.groups === r.scatter.ruins && r.scatter.bad === 0 && r.scatter.overFills, `${dev}: #34 every ruin carries its scatter props over its fill (${r.scatter.props} props on ${r.scatter.groups} ruins)`);
     check(errors.length === 0, `${dev}: no page errors (${errors.join(' | ')})`);
     await page.screenshot({ path: join(OUT, `cosmetic-board-${dev}.png`) });
     // the Ork corner, close up: the glyphs and the grass under them

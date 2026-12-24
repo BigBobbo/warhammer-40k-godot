@@ -47,10 +47,10 @@
 |---|---|---|---|---|
 | 29 | Board background + shader (BoardBackground.gd:30-33) | R | yes | `board-surface.ts` (Z2 #13): the grass texture tiled 20 x 20, Godot's grid colour, the wood + gold frame (BoardUI default; renderBoardSvg stays flat unless `surface: 'grass'`); not ported: the shader's +/-0.02 colour noise and normal map; evidence `13-silhouettes-grass-*.png` |
 | 30 | Frame + 6" grid (BoardVisual.gd:110-131) | R | yes | 6" grid lines |
-| 31 | Gothic ornaments (Main.gd:15278-15376) | R | missing | cosmetic |
+| 31 | Gothic ornaments (Main.gd:15278-15376) | R | yes | `board-surface.ts` gothicBorderSvg (Z2 #13): edges, corner brackets, midpoint ticks, with BoardUI's grass frame; evidence `13-silhouettes-grass-*.png` |
 | 32 | Terrain pieces (TerrainVisual.gd:175-205) | R | partial | polygons, no texture shaders |
 | 33 | Terrain walls (TerrainVisual.gd:247-268) | R | yes | `svg.ts` g.walls (Z2 #13): solid / window / door in TerrainVisual's colours and widths, over the pieces. Only legacy saves carry walls: the 11e layouts have `walls: []` (their walls are thin pieces), so the app's scenarios show none; board e2e on save audit_383; evidence `13-walls-*.png` |
-| 34 | Terrain scatter (TerrainVisual.gd:328-563) | R | missing | cosmetic |
+| 34 | Terrain scatter (TerrainVisual.gd:328-563) | R | yes | `terrain-scatter.ts` (Z2 #13): _add_terrain_decorations, Godot's seeded props draw for draw (hash(id) + PCG32; checked against Godot 4.4.1 headless), the tilepack PNGs embedded; BoardUI default on (show_terrain_scatter); evidence `13-silhouettes-grass-*.png` |
 | 36 | Terrain cover shields (TerrainCoverOverlay.gd:167-220) | S | missing | off by default |
 | 37 | Objective control area, controller colour (ObjectiveVisual.gd:135-175, 269-310) | R | yes | objective + objective-range, data-controller fill |
 | 38 | Terrain-hosted objective areas (ObjectiveVisual.gd:105-130) | R* | missing | layout-dependent |

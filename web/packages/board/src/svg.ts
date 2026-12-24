@@ -16,6 +16,7 @@ import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-marker
 import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
 import type { SilhouetteCategory } from './silhouettes.ts';
 import { boardFrameSvg, grassSurfaceSvg } from './board-surface.ts';
+import { terrainDecorationsSvg } from './terrain-scatter.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -45,6 +46,8 @@ export interface SvgOptions extends ViewOptions {
    * wood / gold frame; 'flat' (default) = the plain sand colour and grid.
    */
   surface?: 'grass' | 'flat';
+  /** TerrainVisual's scatter props on the terrain (parity #34; SettingsService.show_terrain_scatter). Default false here; BoardUI turns it on. */
+  scatter?: boolean;
   /** TokenVisual's T15 unit-type silhouette in each token (parity #4, Godot's default letter style). Default true. */
   silhouettes?: boolean;
   /** Host overlay layers (none by default: the output is then unchanged). */
@@ -349,6 +352,8 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     const op = t.category === 'dense' || t.heightCategory === 'tall' ? 0.75 : 0.5;
     out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
   }
+  // parity #34: the scatter props (z 1: over the terrain fills, under the walls)
+  if (opts.scatter) for (const t of v.terrain) out.push(terrainDecorationsSvg({ id: t.id, type: t.type, position: t.position, size: t.size, polygon: t.points }));
   // parity #33: TerrainVisual's wall lines over the pieces (z 2), in its tactical-map colours and widths
   const walls = v.terrain.flatMap((t) => t.walls.map((w) => ({ ...w, id: t.id })));
   if (walls.length > 0) {

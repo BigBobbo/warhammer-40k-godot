@@ -69,3 +69,36 @@ test('parity #33: the terrain walls are drawn over the pieces in TerrainVisual\'
   }
   assert.ok(svg.indexOf('class="walls"') > svg.lastIndexOf('class="terrain-piece"'), 'over the terrain fills');
 });
+
+test('parity #34: the scatter props are Godot\'s, draw for draw (TerrainVisual._scatter_props), from the tilepack PNGs', async () => {
+  const { TILEPACK, scatterProps, terrainDecorationsSvg } = await import('../src/terrain-scatter.ts');
+  for (const [name, t] of Object.entries(TILEPACK)) assert.equal(t.png, readFileSync(new URL(`../../../../40k/assets/tilepack/${name}.png`, import.meta.url)).toString('base64'), name);
+  // Godot 4.4.1 headless, the same loop for "ruins_1" at (720, 200), 240 x 160 (no polygon): texture index, x, y, rotation, scale
+  const GODOT = [[3, 734.703, 160.775, 2.8313, 0.6298], [3, 658.023, 158.278, 3.8588, 0.5494], [3, 733.826, 194.033, 1.5697, 0.5204], [3, 747.669, 163.017, 3.9787, 0.503]];
+  const pool = ['crateWood', 'crateMetal', 'sandbagBrown', 'sandbagBeige'];
+  const ours = scatterProps({ id: 'ruins_1', type: 'ruins', position: { x: 720, y: 200 }, size: { x: 240, y: 160 }, polygon: [] }, pool, 4).map((s) => {
+    const m = /data-prop="(\w+)".*translate\(([\d.]+) ([\d.]+)\) rotate\(([\d.-]+)\) scale\(([\d.]+)\)/.exec(s)!;
+    return [pool.indexOf(m[1]), Number(m[2]), Number(m[3]), (Number(m[4]) * Math.PI) / 180, Number(m[5])];
+  });
+  for (const [i, g] of GODOT.entries()) {
+    assert.equal(ours[i][0], g[0], `prop ${i} texture`);
+    for (const k of [1, 2]) assert.ok(Math.abs(ours[i][k] - g[k]) < 0.01, `prop ${i} position ${ours[i][k]} vs ${g[k]}`);
+    assert.ok(Math.abs(ours[i][3] - g[3]) < 0.002 && Math.abs(ours[i][4] - g[4]) < 0.006, `prop ${i} rotation / scale`);
+  }
+  // a ruins piece gets clampi(area / 6, 3, 8) props, inside its polygon; scatter off by default in renderBoardSvg
+  const sq = [{ x: 600, y: 120 }, { x: 840, y: 120 }, { x: 840, y: 280 }, { x: 600, y: 280 }];
+  const svg = terrainDecorationsSvg({ id: 'ruins_1', type: 'ruins', position: { x: 720, y: 200 }, size: { x: 240, y: 160 }, polygon: sq });
+  assert.equal((svg.match(/class="scatter-prop"/g) ?? []).length, 4);
+  const st = stateAtAction(B, resolveAnchor(B, 'first-turn'));
+  assert.ok(!renderBoardSvg(st).includes('terrain-scatter') && renderBoardSvg(st, { scatter: true }).includes('class="terrain-scatter"'));
+});
+
+test('parity #31: the gothic border (Main._setup_board_border) comes with the grass frame', async () => {
+  const { gothicBorderSvg } = await import('../src/board-surface.ts');
+  const g = gothicBorderSvg(1760, 2400);
+  assert.equal((g.match(/<line /g) ?? []).length, 4 + 4 * 4 + 4, '4 edges, 4 corners x (2 brackets + 2 inner lines), 4 midpoint ticks');
+  assert.ok(g.includes('x1="0" y1="0" x2="40" y2="0" stroke="rgb(212,150,96)" stroke-opacity="0.6" stroke-width="3"'), 'the top-left bracket');
+  assert.ok(g.includes('x1="880" y1="0" x2="880" y2="12"'), 'the top midpoint tick');
+  const st = stateAtAction(B, resolveAnchor(B, 'first-turn'));
+  assert.ok(renderBoardSvg(st, { surface: 'grass' }).includes('class="gothic-border"') && !renderBoardSvg(st).includes('gothic-border'));
+});
