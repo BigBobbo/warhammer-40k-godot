@@ -16,7 +16,7 @@ test('stepLog: dice_rolled signals in order (both forms), the round / phase afte
   ];
   const sl = stepLog(events, { dice: [{ context: 'to_hit' }] }, { meta: { battle_round: 2, phase: 8 } });
   assert.deepEqual(sl.dice?.map((d) => d.context), ['to_hit', 'charge_roll', 'save_roll']);
-  assert.deepEqual([sl.round, sl.phase, sl.events.length], [2, 8, 4]);
+  assert.deepEqual([sl.round, sl.phase, sl.events.length], [2, 8, 1], 'only the Game Log events are kept (the dice are in `dice`)');
 });
 
 test('stepLog: no signal -> the result dice; none at all -> no dice', () => {

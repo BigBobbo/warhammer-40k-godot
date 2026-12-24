@@ -240,6 +240,16 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       const pg = await actingPage(on);
       if (pg === null) { await on.pages[0].waitForTimeout(200); stuck++; if (stuck <= 25) continue; }
       else page = pg;
+      // Y1's MA-42 layer (Main.show_reactive_stratagem_waiting): while the room waits on the OTHER seat's reactive
+      // decision this page's board is covered by #opponent-deciding; act only once it is gone (the other page answers)
+      if ((await page.locator('#opponent-deciding').count()) > 0) {
+        const other = on.pages.find((p) => p !== page);
+        if (other && (await view(other))?.prompt) { page = other; }
+        else {
+          await page.waitForFunction(() => !document.getElementById('opponent-deciding'), null, { timeout: 15000 }).catch(() => run.notes.push('#opponent-deciding stayed up 15 s'));
+          continue;
+        }
+      }
     }
     let v = await view(page);
     if (!v) { await page.waitForTimeout(200); continue; }
