@@ -809,8 +809,18 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         }, seen.ddKilled);
         if (ev.length || s.lastSeq - seen.ddKilled > 12) {
           seen.dd = true;
-          // what the player sees: the dice / results panel and the game log (not the unit cards' ability text)
-          const txt = (await page.locator('#board-host #dice, #board-host #results, #board-host .dice, .uk-log, [data-uk-panel="log"], .uk-hud-log').allTextContents().catch(() => [])).join(' ');
+          // what the player sees: the dice / results panel and the game log (not the unit cards' ability text); the HUD's
+          // Log tab opened first, so the screenshot shows it
+          await page.locator('[data-uk-hud-tab="log"]').first().click().catch(() => undefined);
+          await page.waitForTimeout(250);
+          // the Deadly Demise row scrolled into view and outlined, so the screenshot shows the row itself
+          const ddRow = page.locator('[data-uk-tabpane="log"] .uk-log-entry', { hasText: /deadly demise/i }).last();
+          if (await ddRow.count().catch(() => 0)) {
+            await ddRow.scrollIntoViewIfNeeded().catch(() => undefined);
+            await ddRow.evaluate((el: Element) => { (el as HTMLElement).style.outline = '3px solid #f5c542'; }).catch(() => undefined);
+            await page.waitForTimeout(150);
+          }
+          const txt = (await page.locator('#board-host #dice, #board-host #results, #board-host .dice, .uk-log, [data-uk-panel="log"], .uk-hud-log, [data-uk-tabpane="log"]').allTextContents().catch(() => [])).join(' ');
           await shot('deadly-demise');
           const shown = /deadly demise/i.test(txt);
           const lines = await page.evaluate(() => ((window as any).__game.lines ?? []).filter((l: string) => /deadly demise/i.test(l)).slice(-3));
@@ -1122,6 +1132,8 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         p.notes.push(key);
         const first = core && !seen.assign;
         if (tgt && !tgt.on) await clickBoardPanel(r, `button[data-ui="aad-target"][data-target="${tgt.id}"]`);
+        // Deadly Demise: every section of the fighter at the Battlewagon (All to Target), else each keeps its default target
+        if (dd && tgt?.id === 'U_BATTLEWAGON_A') await clickBoardPanel(r, 'button[data-ui="aad-all"]:not([disabled])');
         if (first) await shot('attack-dialog');
         const before = s.lastSeq;
         // a fighter with no regular melee weapon, only Extra Attacks ones (11e Kill Rig): the dialog lists no weapon row

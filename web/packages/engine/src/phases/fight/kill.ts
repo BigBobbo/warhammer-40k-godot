@@ -73,7 +73,22 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
     transport: { terrainBlocks: (m: Dict, kw: readonly unknown[]) => modelOverlapsAnyWall(rt.ctx, rt.state, m, coercePos(m.position), Number(m.rotation ?? 0), kw) },
   });
   for (const k of Object.keys(reported)) (rt.L._kill_reported_units as Dict)[k] = true;
-  for (const line of res.log) rt.log(line);
+  // GODOT DEFECT Y6-17 (as resolveDeadlyDemiseIfApplicable below): the cascade's Deadly Demise lines reach only the
+  // debug log in Godot (_check_kill_diffs -> _resolve_deadly_demise_if_applicable -> log_phase_message); fixed: the
+  // Game Log too, credited to the owner of the unit the "triggered for <unit>!" line names
+  const showDd = !godotDefect(rt.ctx, 'Y6-17'); // GODOT DEFECT Y6-17 fixed: the roll in the Game Log
+  let ddOwner = 0;
+  for (const line of res.log) {
+    rt.log(line);
+    if (!showDd || !line.startsWith('Deadly Demise ')) continue;
+    const named = / triggered for (.+)!$/.exec(line)?.[1];
+    if (named !== undefined) {
+      const nameOf = (u: string): string => String(get(get(rt.unit(u), 'meta', {}), 'display_name', get(get(rt.unit(u), 'meta', {}), 'name', u)));
+      const uid = res.destroyed.find((u) => nameOf(u) === named) ?? '';
+      ddOwner = uid !== '' ? gdInt(get(rt.unit(uid), 'owner', 0)) : rt.activePlayer();
+    }
+    gameLog(rt.ctx, ddOwner || rt.activePlayer(), line);
+  }
   for (const uid of res.destroyed) rt.tx.emit({ type: 'unit_destroyed', unitId: uid, player: gdInt(get(rt.unit(uid), 'owner', 0)), by: null });
   return res;
 }

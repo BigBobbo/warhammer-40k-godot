@@ -1808,8 +1808,8 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 #### Y6-17 — the Deadly Demise roll goes only to the debug log
 - **Rule**: n/a (presentation). A Deadly Demise roll is a game roll the players see.
 - **Class**: UI-only. `FightPhase._resolve_deadly_demise_if_applicable` (FightPhase.gd:519-557) reports "Deadly Demise X triggered for <unit>!", "... roll of N — did not trigger (needed 6)" and "... N mortal wound(s) dealt to M unit(s)" through `log_phase_message`, which is `DebugLogger.info` only (BasePhase.gd:468): no dice log entry, no GameEventLog line, so the player never sees the roll. Reported by Y4 / Z1 from the fight e2e's Deadly Demise case.
-- **Fix (web)**: `phases/fight/kill.ts resolveDeadlyDemiseIfApplicable`: with `!godotDefect(ctx,'Y6-17')` the same three lines also go to the Game Log (`core/game-log.ts gameLog`, Godot's GameEventLog.add_player_entry), credited to the destroyed unit's owner. No state change. In FIXED_DEFECT_IDS.
-- **Re-baseline**: none (game_log events are not state). `engine/test/fight-deadly-demise-log-y6-17.test.ts` pins both profiles; the fight e2e's Deadly Demise case plays it fixed.
+- **Fix (web)**: `phases/fight/kill.ts resolveDeadlyDemiseIfApplicable`: with `!godotDefect(ctx,'Y6-17')` the same three lines also go to the Game Log (`core/game-log.ts gameLog`, Godot's GameEventLog.add_player_entry), credited to the destroyed unit's owner. The usual path (no unit_destroyed window held) is the kill scan: `checkKillDiffs` relays `damage/destruction.ts killScan`'s `res.log`, and with the switch off its "Deadly Demise …" lines also go to the Game Log, credited to the destroyed unit's owner (found by name in `res.destroyed`). No state change. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (game_log events are not state). `engine/test/fight-deadly-demise-log-y6-17.test.ts` pins both profiles on both paths (held window; kill scan); the fight e2e's Deadly Demise case plays it fixed (All to Target on the 1-wound Battlewagon) and shows the Game Log row on desktop and phone.
 - **Owner**: Y6. **Risk**: L. **Wave**: 2.
 
 ### §E: R1-1..6 recordings, SIM-1
