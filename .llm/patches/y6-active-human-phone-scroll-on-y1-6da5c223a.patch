@@ -1,0 +1,66 @@
+From 8edd7792c14bc757a690545dc475f03d97db6dad Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 08:30:33 +0000
+Subject: [PATCH] net e2e active-human: scroll the board point into view before
+ a tap / drag; un-pick a touch-dragged model (Z1 play-test F1 / B4)
+
+On a phone the board panel is under the board, and clicking a panel button (Pick models, Move models one by one)
+scrolls the page to it. screenAt then returned a point outside the viewport, and the touchscreen tap / drag there hit
+nothing: "the fight draft took 0/N model move(s)" (draft moved 0, count 0, armed false) and, the same way, a unit tap
+that selected nothing (no SELECT_FIGHTER button). screenAt now brings the point back into view (#board scrollIntoView,
+then a window scroll) before it returns. The touch fight draft also un-picks each model after its drag (Pick models,
+tap the token, Pick models): picks persist, so the next drag moved the earlier models again and the draft ended invalid.
+
+Reproduced with a board-demo probe (live=317, iPhone 13): without the scroll, moved 0 / count 0 / armed false; with
+it, 3/3 models placed and the draft valid. Runner, g70 --human 1 --viewport phone --active on Y1 6da5c223a: before,
+4 fight-draft gaps; after, none, 246 clicks, 0 assisted, game end R5. Also run: --human 2 phone (434 clicks, 0
+assisted, game end), --human 1 desktop (no fight gaps).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S7iiTtmDTmbJxDziQ
+---
+ web/packages/net/e2e/active-human.ts | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/web/packages/net/e2e/active-human.ts b/web/packages/net/e2e/active-human.ts
+index 87b188135..9e516d7c6 100644
+--- a/web/packages/net/e2e/active-human.ts
++++ b/web/packages/net/e2e/active-human.ts
+@@ -154,7 +154,19 @@ const unitOf = (a: Dict): string => String(a.actor_unit_id ?? a.unit_id ?? a.pay
+ async function screenAt(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+   return page.evaluate(([bx, by]: [number, number]) => {
+     const svg = document.querySelector('#board svg') as SVGSVGElement;
+-    const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
++    const at = (): DOMPoint => new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
++    let q = at();
++    // a panel click scrolls the page to its button (on a phone the panel is under the board): bring the point back
++    // into the viewport first, else a tap / drag there lands on nothing (Z1 play-test F1 / B4: the fight draft took
++    // 0 moves, no Select button after tapping the unit)
++    if (q.y < 0 || q.y > innerHeight || q.x < 0 || q.x > innerWidth) {
++      document.querySelector('#board')?.scrollIntoView({ block: 'start' });
++      q = at();
++      if (q.y < 0 || q.y > innerHeight) {
++        window.scrollBy(0, q.y - innerHeight / 2);
++        q = at();
++      }
++    }
+     return { x: q.x, y: q.y };
+   }, [x, y] as [number, number]);
+ }
+@@ -539,6 +551,13 @@ export async function perform(page: Page, d: Decision, state: StateView, hint =
+           placed += 1;
+           done.add(x);
+         }
++        if (onTouch) {
++          // un-pick it (Pick models, tap its token again — the token stays at the start, the draft is a ghost — Pick
++          // models): picks stay, and the next drag would move it again
++          await clickSel(page, '#pick-models');
++          await press(page, await screenAt(page, from.x, from.y));
++          await clickSel(page, '#pick-models');
++        }
+       }
+       if (placed > 0 && (await clickSel(page, '#fight-draft-confirm:not([disabled])'))) return { done: true, what: `${type} draft ${unit}: ${placed}/${moving.length} model(s)` };
+       // a dragged model cannot land on the AI's point (Z2: the pile-in magnetic snap, Godot FightController
+-- 
+2.43.0
+
