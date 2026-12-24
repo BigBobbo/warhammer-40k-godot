@@ -28,6 +28,7 @@
 //
 //   node apps/game/e2e/fight.ts [--device desktop|phone] [--only <id,id>] [--list]   (from web/; SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks, golden JSON and in-page state are untyped JSON */
+import { pressEndPhase } from './end-phase.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1180,6 +1181,29 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
     // ── the Controls panel: dice steps, phase steps ──
     let pressed = false;
     for (const t of ['ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES', 'SWEEPING_ADVANCE', 'END_PILE_IN', 'END_CONSOLIDATION', 'END_FIGHT']) {
+      // the step / phase ends: Godot ends them from the phase bar only (Main's phase-action button; the board lists no
+      // END_* under the app's HUD), so ui-kit's phase bar End + its End-Phase gate (end-phase.ts, Y5 f026718c)
+      if (t.startsWith('END_')) {
+        if (!s.avail.some((a: Obj) => a.type === t)) continue;
+        const before = s.lastSeq;
+        const label = await pressEndPhase(page);
+        await page.waitForTimeout(400);
+        const log = await roomLog(page, before);
+        if (log.some((e) => String(e.action.type).startsWith('END_'))) {
+          if (!seen[`bar:${t}`]) {
+            seen[`bar:${t}`] = true;
+            row(`Phase bar: ${t} from the End button ("${label}")`, 'PASS', `recorded ${log.map((e) => e.action.type).join(', ')}`);
+          }
+          pressed = true;
+          break;
+        }
+        if (s.phaseActions.includes(t) && (await clickPhaseAction(r, t))) {
+          BYPASSES.push(`${r.dev}: ${t} from the board's Controls button (the phase bar End "${label}" recorded nothing; ${spec.id})`);
+          pressed = true;
+          break;
+        }
+        continue;
+      }
       if (!s.phaseActions.includes(t)) continue;
       const before = s.lastSeq;
       r.coveredClick = '';
