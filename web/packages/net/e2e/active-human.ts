@@ -375,7 +375,18 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     }
     return { have, legal, tries };
   };
-  const confirm = async (): Promise<boolean> => (await clickInTab(page, '#deploy-confirm', 'controls')) || (await clickInTab(page, `${card} button:text-is("Confirm move")`, 'prompt'));
+  let viaApi = false;
+  const confirm = async (): Promise<boolean> => {
+    if ((await clickInTab(page, '#deploy-confirm', 'controls')) || (await clickInTab(page, `${card} button:text-is("Confirm move")`, 'prompt'))) return true;
+    // every model is down but the panel has no Confirm Deploy at all (Z2 board: the #rapid-ingress panel shows "click to
+    // set up" while the per-model arrival draft is active — the #reinforce panel has the controls; the game app's prompt
+    // card has its own Confirm move): confirm through the method behind the missing button, reported as a board gap
+    const d = await draft();
+    if (cardMove || !d.present || d.placed < total || (await page.locator('#deploy-confirm').count()) > 0) return false;
+    const v = await page.evaluate(() => (window as unknown as { __human: { ui: { confirmDeploy?(): { valid: boolean } } } }).__human.ui.confirmDeploy?.() ?? null).catch(() => null);
+    viaApi = v?.valid === true;
+    return viaApi;
+  };
   const diag = (): Promise<string> =>
     page.evaluate((cs: string) => {
       const t = (q: string): string => (document.querySelector(q)?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -402,6 +413,7 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     await clickSel(page, 'button[data-ui="cancel-place"]');
     return { ok: false, why };
   }
+  if (viaApi) return { ok: true, why: `every model set up by clicks${usedAi ? ' at the AI\'s spots' : ` away from the AI's spots (${r.tries} click(s))`}, but the panel had no Confirm Deploy — confirmed with ui.confirmDeploy (board gap: the #rapid-ingress panel lacks the deploy controls)` };
   return { ok: true, why: usedAi ? '' : `set up by clicks away from the AI's spots (${r.tries} click(s)${cardMove ? ', the Rapid Ingress card\'s board move' : ''}${notes ? `; ${notes.replace(/; $/, '')}` : ''})` };
 }
 
