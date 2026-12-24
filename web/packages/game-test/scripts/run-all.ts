@@ -195,10 +195,10 @@ const NEUTRAL_ACTS = new Set(['wait_seconds', 'wait_frames', 'wait_for_tweens', 
 function menuOwner(r: Row): string {
   const id = r.id;
   if (/^tut_/.test(id)) return 'tutorial (AI2: the web tutorial and its e2e)';
-  if (/^pm(\d|_)/.test(id)) return 'Plan Editor / Simulator (AI3)';
-  if (/builder/.test(id)) return 'Army Builder (builder e2e)';
-  if (r.file.startsWith('visual/')) return 'app visuals (Y1, Playwright screenshots)';
-  return 'MainMenu model (R1) / app shell (Y1)';
+  if (/^pm(\d|_)/.test(id)) return 'Plan Editor / PlanManager (AI1: the plan-tools port)';
+  if (/builder/.test(id)) return 'Army Builder (Z1: builder e2e)';
+  if (r.file.startsWith('visual/')) return 'visual / menu layout (Y1 / Z5 twins)';
+  return 'menu UI (Y1 / Z5 twins); MainMenu model (R1)';
 }
 
 async function runFromMenu(base: Row, sc: HarnessScenario): Promise<Row> {
