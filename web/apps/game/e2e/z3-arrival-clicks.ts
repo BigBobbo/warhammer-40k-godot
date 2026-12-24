@@ -154,9 +154,11 @@ async function candidates(page: Page, c: Case, n: number): Promise<Array<[number
   }, [c.unit, n] as [string, number]);
   // no board placement in progress (the prompt card's board move): spots along the battlefield edges, the side edges
   // first (a click puts the whole formation there; MovementPhase judges it)
+  // (k spots per anchor, 60 px apart along the edge: whole-unit moves take the first, a per-model draft takes them in
+  // turn and stays coherent)
   const edge: Array<[number, number]> = [];
-  for (let y = 400; y <= 2000; y += 80) edge.push([120, y], [1640, y]);
-  for (let x = 200; x <= 1560; x += 80) edge.push([x, 120], [x, 2280]);
+  for (let y = 400; y <= 2000; y += 80) for (const x of [120, 1640]) for (let i = 0; i < n; i++) edge.push([x, y + i * 60]);
+  for (let x = 200; x <= 1560; x += 80) for (const y of [120, 2280]) for (let i = 0; i < n; i++) edge.push([x + i * 60, y]);
   return out.concat(found, found.length ? [] : edge);
 }
 
@@ -312,8 +314,10 @@ async function runCase(c: Case, dev: string, opts: object, base: string): Promis
       await page.mouse.up();
     }
     await page.waitForTimeout(200);
-    have = Math.max(have, (await draft(page)).placed);
-    if (have < total && (await legalMove(page))) {
+    const dn = await draft(page);
+    have = Math.max(have, dn.placed);
+    // the card's whole-unit move (no per-model counter on the board): one legal click sets the unit up
+    if (have < total && dn.total < 0 && (await legalMove(page))) {
       whole = true;
       break;
     }
