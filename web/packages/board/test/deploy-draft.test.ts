@@ -1,0 +1,199 @@
+// Per-model deployment (deploy-draft.ts, Godot DeploymentController temp_positions + Confirm) and its coherency
+// helpers (parity rows 46 / 49 / 50), on a real new game in DEPLOYMENT judged by the engine.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { availableActionsFor } from '../src/index.ts';
+import type { LiveSession } from '../src/index.ts';
+import * as S from '../src/setup.ts';
+import * as DD from '../src/deploy-draft.ts';
+import { armyText, setupTables } from './support/tables.ts';
+import type { Dict } from '../src/flows.ts';
+
+function deploymentGame(): LiveSession {
+  const T = setupTables();
+  const lay = S.setupOptions(T).layoutsFor('take_and_hold', 'disruption')[0];
+  const { session: s } = S.newGameSession(T, {
+    armies: { 1: { name: 'adeptus_custodes', text: armyText('adeptus_custodes') }, 2: { name: 'orks', text: armyText('orks') } },
+    dispositions: { 1: 'take_and_hold', 2: 'disruption' },
+    deployment: lay.deployments[0],
+    terrain: lay.id,
+    seed: 4242,
+  });
+  for (let i = 0; i < 20 && s.phase !== 1; i++) {
+    const av = availableActionsFor(s.ctx, s.state).actions;
+    let act: Dict | undefined = av.find((a) => /CONFIRM|ROLL|CHOOSE/.test(a.type));
+    if (act?.type === 'CONFIRM_FORMATIONS' && !s.trial([act]).valid) act = av.filter((a) => a.type === 'DESIGNATE_WARLORD').find((w) => s.trial([w, act!]).valid) ?? act;
+    const { description: _d, ...clean } = act!;
+    assert.ok(s.dispatch(clean).success);
+  }
+  assert.equal(s.phase, 1, 'DEPLOYMENT');
+  return s;
+}
+
+const judge = (s: LiveSession) => (a: Dict) => s.validate(a);
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** The active player's deployable unit with the most models (>= 3), the zone's bounding box in px. */
+function pickUnit(s: LiveSession): { u: string; box: { x0: number; y0: number; x1: number; y1: number } } {
+  const ids = availableActionsFor(s.ctx, s.state).actions.filter((a) => a.type === 'DEPLOY_UNIT').map((a) => String(a.unit_id));
+  const u = ids.sort((a, b) => s.state.units[b].models.length - s.state.units[a].models.length)[0];
+  assert.ok(s.state.units[u].models.length >= 3, `a multi-model unit (${u}: ${s.state.units[u].models.length})`);
+  const poly = (s.state.board.deployment_zones as Dict[]).find((z) => z.player === s.state.units[u].owner)!.poly as Dict[];
+  const xs = poly.map((p) => p.x * 40);
+  const ys = poly.map((p) => p.y * 40);
+  return { u, box: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) } };
+}
+
+test('formations: Spread puts bases 2" apart edge to edge in rows of 5, Tight 1 px; elongated Tight bases turn 90°', () => {
+  const round = Array.from({ length: 7 }, () => ({ base_type: 'circular', base_mm: 32 }));
+  const ext = (32 / 25.4) * 40;
+  const sp = DD.spreadFormation({ x: 1000, y: 1000 }, round);
+  assert.equal(sp.length, 7);
+  assert.equal(r2(sp[1].x - sp[0].x), r2(ext + 80), 'centre to centre = extent + 2"');
+  assert.equal(r2((sp[0].x + sp[4].x) / 2), 1000, 'the first row centred on the anchor');
+  assert.equal(r2(sp[5].y - sp[0].y), r2(ext + 80), 'the next row one step down');
+  assert.equal(r2((sp[5].x + sp[6].x) / 2), 1000, 'a short row centred too');
+  const ti = DD.tightFormation({ x: 0, y: 0 }, round.slice(0, 3));
+  assert.equal(r2(ti.positions[1].x - ti.positions[0].x), r2(ext + 1));
+  assert.deepEqual(ti.rotations, [0, 0, 0]);
+  const ov = DD.tightFormation({ x: 0, y: 0 }, [{ base_type: 'oval', base_mm: 90, base_dimensions: { length: 90, width: 52 } }, { base_type: 'oval', base_mm: 90, base_dimensions: { length: 90, width: 52 } }]);
+  assert.equal(r2(ov.positions[1].x - ov.positions[0].x), r2((52 / 25.4) * 40 + 1), 'side by side on the short axis');
+  assert.deepEqual(ov.rotations.map(r2), [r2(Math.PI / 2), r2(Math.PI / 2)]);
+  const rot = DD.spreadFormation({ x: 0, y: 0 }, round.slice(0, 2), Math.PI / 2);
+  assert.equal(r2(rot[1].y - rot[0].y), r2(ext + 80), 'formation_rotation turns the row');
+});
+
+test('Single: model by model into the draft (engine-judged), the coherency line / distance / circles, undo, Confirm -> one DEPLOY_UNIT', () => {
+  const s = deploymentGame();
+  const { u, box } = pickUnit(s);
+  const ms = s.state.units[u].models as Dict[];
+  let d = DD.newDeployDraft(s.state, u, 'SINGLE');
+  assert.equal(DD.placedCount(d), 0);
+  // the default facing points at the enemy zone (BoardState.get_default_facing_for_player)
+  const face = DD.ghostRotation(s.state, d);
+  assert.ok(Number.isFinite(face));
+  // outside the zone: the engine's own reason
+  const off = DD.judgeStep(judge(s), s.state, d, DD.nextStep(s.state, d, { x: 880, y: 1200 }));
+  assert.equal(off.valid, false);
+  assert.match(off.reason, /deployment zone|exclusion|Infiltrators/i);
+  // the first legal spot in the zone
+  let first: { x: number; y: number } | null = null;
+  for (let y = box.y0 + 60; y < box.y1 && !first; y += 40) for (let x = box.x0 + 40; x < box.x1 - 200 && !first; x += 40) if (DD.judgeStep(judge(s), s.state, d, DD.nextStep(s.state, d, { x, y })).valid) first = { x, y };
+  assert.ok(first, 'a legal spot for model 0');
+  d = DD.placeStep(d, DD.nextStep(s.state, d, first!));
+  assert.equal(DD.placedCount(d), 1);
+  assert.equal(d.modelIdx, 1);
+  assert.equal(d.lastRotation, face, 'the next ghost carries the placed facing');
+  // on top of the placed model: refused (overlap with the draft)
+  const on = DD.judgeStep(judge(s), s.state, d, DD.nextStep(s.state, d, first!));
+  assert.equal(on.valid, false);
+  assert.match(on.reason, /overlap/i);
+  // ghost 1" edge to edge from model 0: green line + "1.0\"" label + a green circle round model 0
+  const rad = (Number(ms[0].base_mm) / 25.4) * 20;
+  const near = { x: first!.x + rad * 2 + 40, y: first!.y };
+  const ghost = { index: 1, pos: near, rotation: DD.ghostRotation(s.state, d) };
+  const np = DD.nearestPlaced(s.state, d, ghost)!;
+  assert.equal(np.index, 0);
+  assert.equal(r2(np.inches), 1);
+  assert.deepEqual(DD.circleStates(s.state, d, ghost), [{ index: 0, inRange: true }]);
+  const far = { ...ghost, pos: { x: first!.x + rad * 2 + 200, y: first!.y } };
+  assert.deepEqual(DD.circleStates(s.state, d, far), [{ index: 0, inRange: false }], '5" away: red');
+  const svg = DD.deployDraftSvg(s.state, d, '#2e6bd6', DD.nextStep(s.state, d, near), null);
+  assert.match(svg, /class="coherency-line" data-in-range="true"/);
+  assert.match(svg, /class="coherency-distance" data-inches="1.00" data-in-range="true"/);
+  assert.match(svg, />1\.0&quot;</);
+  assert.match(svg, /class="coherency-circle" data-index="0" data-in-range="true"/);
+  // every remaining model 1" to the right of the last, then the unit is coherent and Confirm deploys it
+  for (let i = 1; i < ms.length; i++) {
+    const prev = d.positions[i - 1]!;
+    let placed = false;
+    for (const dy of [0, 40, -40, 80, -80]) {
+      const step = DD.nextStep(s.state, d, { x: prev.x + rad * 2 + 40, y: prev.y + dy });
+      if (DD.judgeStep(judge(s), s.state, d, step).valid) {
+        d = DD.placeStep(d, step);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      // wrap to a new row under the first model
+      const step = DD.nextStep(s.state, d, { x: d.positions[0]!.x + (i % 2) * (rad * 2 + 40), y: d.positions[0]!.y + rad * 2 + 40 });
+      assert.ok(DD.judgeStep(judge(s), s.state, d, step).valid, `model ${i} placed`);
+      d = DD.placeStep(d, step);
+    }
+  }
+  assert.equal(DD.placedCount(d), ms.length);
+  // undo takes the last one back and makes it the next model
+  const back = DD.undoLast(d)!;
+  assert.equal(DD.placedCount(back), ms.length - 1);
+  assert.equal(back.modelIdx, ms.length - 1);
+  assert.equal(back.positions[ms.length - 1], null);
+  const st = DD.coherencyStatus(s.state, d);
+  assert.equal(st.placed, ms.length);
+  assert.deepEqual(st.incoherent, [], 'placed 1" apart: coherent');
+  {
+    assert.ok(DD.draftCoherent(st));
+    const a = DD.draftAction(d);
+    assert.equal(a.type, 'DEPLOY_UNIT');
+    assert.equal(a.model_positions.length, ms.length);
+    assert.deepEqual(a.model_rotations, d.rotations);
+    const v = s.trial([a]);
+    assert.ok(v.valid, v.reason);
+    // the static circles (no ghost): every model green
+    assert.ok(DD.circleStates(s.state, d, null).every((c) => c.inRange));
+  }
+});
+
+test('coherency status / banner / Confirm gate: a model left 5" away is reported, and the unit cannot be confirmed', () => {
+  const s = deploymentGame();
+  const { u } = pickUnit(s);
+  const ms = s.state.units[u].models as Dict[];
+  const rad = (Number(ms[0].base_mm) / 25.4) * 20;
+  let d = DD.newDeployDraft(s.state, u, 'SINGLE');
+  // draft positions written directly (the geometry only): rows of 3, bases 1" apart; the last model 3" below the block
+  const step = rad * 2 + 40;
+  const rows = Math.ceil((ms.length - 1) / 3);
+  d = { ...d, positions: ms.map((_m, i) => (i < ms.length - 1 ? { x: 400 + (i % 3) * step, y: 300 + Math.floor(i / 3) * step } : { x: 400, y: 300 + (rows - 1) * step + rad * 2 + 120 })), order: ms.map((_m, i) => i) };
+  const st = DD.coherencyStatus(s.state, d);
+  assert.equal(st.placed, ms.length);
+  assert.ok(st.incoherent.includes(ms.length - 1), `the straggler is out (${st.incoherent.join()})`);
+  assert.equal(st.isolation, true);
+  assert.equal(DD.draftCoherent(st), false);
+  assert.match(DD.coherencyWarning(st), /^Coherency warning: \d+ model\(s\) out of coherency — some are >2" from any mate$/);
+  assert.match(DD.coherencyFailureMessage(st), /^Cannot deploy: \d+ model\(s\) out of coherency\. Every model must be within 2" of at least one other model in the unit AND within 9" of every other model in the unit\. Some models are more than 2" from their nearest mate\.$/);
+  assert.deepEqual(DD.circleStates(s.state, d, null).filter((c) => !c.inRange).map((c) => c.index), st.incoherent.slice().sort((a, b) => a - b));
+  // a partial draft is not gated (enforced once every model is down)
+  assert.ok(DD.draftCoherent({ ...st, placed: st.total - 1 }));
+});
+
+test('Spread / Tight place up to 5 models a click; mode switch back to Single picks the first unplaced model', () => {
+  const s = deploymentGame();
+  const { u, box } = pickUnit(s);
+  const n = s.state.units[u].models.length;
+  let d = DD.newDeployDraft(s.state, u, 'SPREAD');
+  let step: DD.DeployStep | null = null;
+  for (let y = box.y0 + 100; y < box.y1 && !step; y += 40) for (let x = box.x0 + 40; x < box.x1 - 40 && !step; x += 20) {
+    const t = DD.nextStep(s.state, d, { x, y });
+    if (DD.judgeStep(judge(s), s.state, d, t).valid) step = t;
+  }
+  assert.ok(step, 'a legal spread spot');
+  assert.equal(step!.indices.length, Math.min(5, n));
+  d = DD.placeStep(d, step!);
+  assert.equal(DD.placedCount(d), Math.min(5, n));
+  assert.equal(DD.coherencyStatus(s.state, d).incoherent.length, 0, 'a spread group is coherent by construction');
+  const single = DD.withMode(d, 'SINGLE');
+  assert.equal(single.modelIdx, n > 5 ? 5 : n);
+  assert.equal(DD.rotateGhost(s.state, DD.withMode(d, 'TIGHT'), DD.ROTATE_STEP).formationRotation, DD.ROTATE_STEP);
+});
+
+test('svg: the 2" circle (base radius + 80 px, faint, dashed 8/6), line colours, label', () => {
+  const c = DD.coherencyCircleSvg(3, { x: 100, y: 200 }, 32, false);
+  assert.match(c, /data-index="3" data-in-range="false" data-r="105.2"/);
+  assert.match(c, /fill="rgb\(230,51,51\)" fill-opacity="0.08" stroke="rgb\(230,51,51\)" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="8 6"/);
+  assert.match(DD.coherencyCircleSvg(0, { x: 0, y: 0 }, 32, true), /rgb\(51,217,77\)/);
+  assert.match(DD.coherencyLineSvg({ x: 0, y: 0 }, { x: 100, y: 0 }, 2.04), /stroke="rgb\(51,230,51\)" stroke-opacity="0.4" stroke-width="1.5" stroke-dasharray="6 4"/);
+  assert.match(DD.coherencyLineSvg({ x: 0, y: 0 }, { x: 100, y: 0 }, 2.2), /stroke="rgb\(230,51,51\)"/);
+  assert.equal(DD.coherencyLineSvg({ x: 0, y: 0 }, { x: 0.5, y: 0 }, 0), '');
+  const l = DD.coherencyLabelSvg({ x: 100, y: 100 }, 3.14159);
+  assert.match(l, /x="120" y="70" dominant-baseline="hanging" font-family="sans-serif" font-size="18" fill="rgb\(230,51,51\)">3\.1&quot;</);
+});
