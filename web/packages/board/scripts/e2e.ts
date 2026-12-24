@@ -42,9 +42,6 @@ interface Loc {
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
   click(): Promise<void>;
-  tap(): Promise<void>;
-  boundingBox(): Promise<{ x: number; y: number; width: number; height: number } | null>;
-  scrollIntoViewIfNeeded(): Promise<void>;
   locator(s: string, o?: { hasText?: string }): Loc;
   allTextContents(): Promise<string[]>;
   evaluateAll<T>(f: (els: any[]) => T): Promise<T>;
@@ -96,7 +93,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'touch') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -109,11 +106,6 @@ try {
   if (!ONLY || ONLY === 'melee') {
     if (which !== 'phone') { process.stdout.write('--- melee dialog desktop\n'); await melee(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- melee dialog phone (390x844)\n'); await melee(phone, '-phone', true); }
-  }
-  // --only=touch: the touch path (TouchInputAdapter: toolbar, pinch / two-finger pan, the board tools by tap)
-  if (!ONLY || ONLY === 'touch') {
-    if (which !== 'phone') { process.stdout.write('--- touch desktop (no toolbar)\n'); await touch(desktop, '', false); }
-    if (which !== 'desktop') { process.stdout.write('--- touch phone (390x844)\n'); await touch(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -508,219 +500,6 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
  * recorded on the unit (engine flag) and the window closes. Then the same window again, answered by
  * declining.
  */
-/**
- * The touch path (Godot autoloads/TouchInputAdapter.gd; board src/touch.ts): on the phone the toolbar over the board
- * (Godot's ▾ + − Fit Tape Info ? Esc, plus the documented web additions for the keyboard-only tools: Clear (Y), Sight
- * (L held), Vision (Shift+L), Rings (A), Grid (G), Threat (Tab held), LoS (X held), Hint (K)), a two-finger pinch
- * (zoom about the fingers) and pan, a one-finger pan of the zoomed view, and each tool driven by taps. Multi-touch
- * goes through CDP Input.dispatchTouchEvent (Chromium's real touch pipeline: pointer events with pointerType touch).
- * Desktop: no toolbar (Godot shows it in touch mode only). Godot save custodes_lions_pretrigger (deployed, Command).
- */
-async function touch(device: object, SFX: string, PHONE: boolean): Promise<void> {
-  const ctx = await browser.newContext({ ...device });
-  const page = await ctx.newPage();
-  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
-  page.on('console', (m) => {
-    if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
-    else if (process.env.E2E_TOUCH_LOG && m.text().includes('[board]')) process.stdout.write(`  log: ${m.text()}\n`);
-  });
-  await page.goto(`${url}?save=custodes_lions_pretrigger&seed=1&auto=0`);
-  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
-  const bar = page.locator('#board .board-touch-toolbar');
-  if (process.env.E2E_TOUCH_LOG) await page.evaluate(() => { for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'click']) document.addEventListener(t, (e: any) => console.info(`[board] ev ${t} ${e.pointerType ?? ''} ${(e.target as Element)?.tagName}.${(e.target as Element)?.getAttribute?.('data-tool') ?? (e.target as Element)?.getAttribute?.('class') ?? ''} at ${Math.round(e.clientX)},${Math.round(e.clientY)}`), true); });
-  if (!PHONE) {
-    check((await bar.count()) === 0, 'touch desktop: no touch toolbar on a fine pointer (Godot: touch mode only)');
-    await ctx.close();
-    return;
-  }
-  await page.evaluate(() => document.querySelector('#board')!.scrollIntoView({ block: 'start' }));
-  const toolIds = (sel: string): Promise<string[]> => bar.locator(`${sel} button[data-tool]`).evaluateAll((bs) => bs.map((b) => `${b.getAttribute('data-tool')}:${b.getAttribute('data-godot')}`));
-  const strip = await toolIds('.board-touch-bar');
-  check(strip.join() === 'collapse:true,zoom-in:true,zoom-out:true,fit:true,tape:true,more:false',
-    `touch: the toolbar in the board's corner — ▾ + − Fit Tape (Godot's) + ⋯ (${strip.map((t) => t.split(':')[0]).join(' ')})`);
-  const tapBox = async (b: Loc): Promise<void> => {
-    const r = (await b.boundingBox())!;
-    await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
-  };
-  await tapBox(bar.locator('button[data-tool="more"]'));
-  const panel = await toolIds('.board-touch-more');
-  check(panel.join() === 'clear:false,sight:false,vision:false,probe:false,rings:false,grid:false,threat:false,hint:false,info:true,help:true,esc:true' && (await bar.locator('button[data-tool="more"]').getAttribute('aria-pressed')) === 'true',
-    `touch: ⋯ opens the other tools — Godot's Info ? Esc + the web additions for the keyboard-only tools (${panel.map((t) => t.split(':')[0]).join(' ')})`);
-  await page.screenshot({ path: join(out, `touch-toolbar-more${SFX}.png`), fullPage: true });
-  await tapBox(bar.locator('button[data-tool="more"]'));
-  check((await bar.locator('.board-touch-more').count()) === 0, 'touch: ⋯ again closes the panel');
-  // a tool in the ⋯ panel: open it first (a pick closes it again)
-  const toolTap = async (id: string): Promise<void> => {
-    if ((await bar.locator(`button[data-tool="${id}"]`).count()) === 0) await tapBox(bar.locator('button[data-tool="more"]'));
-    await tapBox(bar.locator(`button[data-tool="${id}"]`));
-  };
-  const pressed = async (id: string): Promise<string | null> => {
-    if ((await bar.locator(`button[data-tool="${id}"]`).count()) > 0) return bar.locator(`button[data-tool="${id}"]`).getAttribute('aria-pressed');
-    await tapBox(bar.locator('button[data-tool="more"]'));
-    const v = await bar.locator(`button[data-tool="${id}"]`).getAttribute('aria-pressed');
-    await tapBox(bar.locator('button[data-tool="more"]'));
-    return v;
-  };
-  const cam = (): Promise<{ zoom: number; x: number; y: number; vb: number[] }> => page.evaluate(() => {
-    const ui = (window as any).__board.ui;
-    return { zoom: ui.viewZoom, x: ui.viewOrigin.x, y: ui.viewOrigin.y, vb: document.querySelector('#board svg')!.getAttribute('viewBox')!.split(/\s+/).map(Number) };
-  });
-  const rect = await page.evaluate(() => { const r = document.querySelector('#board svg')!.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; });
-  const toBoard = (cx: number, cy: number): Promise<{ x: number; y: number }> => page.evaluate(([x, y]: number[]) => {
-    const p = new DOMPoint(x, y).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!.inverse());
-    return { x: p.x, y: p.y };
-  }, [cx, cy]);
-  await page.screenshot({ path: join(out, `touch-toolbar${SFX}.png`), fullPage: true });
-
-  // ---- two-finger pinch: zoom about the fingers (TouchInputAdapter._update_gesture); the board point between them stays put
-  const cdp = await (ctx as any).newCDPSession(page);
-  const touchEv = async (type: string, pts: Array<[number, number]>): Promise<void> => {
-    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i, radiusX: 4, radiusY: 4, force: 1 })) });
-  };
-  const c0 = { x: rect.x + rect.w / 2, y: rect.y + rect.h * 0.45 };
-  const anchor = await toBoard(c0.x, c0.y);
-  await touchEv('touchStart', [[c0.x - 30, c0.y], [c0.x + 30, c0.y]]);
-  for (let k = 1; k <= 6; k++) await touchEv('touchMove', [[c0.x - 30 - k * 15, c0.y], [c0.x + 30 + k * 15, c0.y]]);
-  await touchEv('touchEnd', []);
-  const z1 = await cam();
-  const after = await toBoard(c0.x, c0.y);
-  check(z1.zoom > 3.5 && z1.zoom < 4.5 && z1.vb[2] < 1760 / 2 && Math.hypot(after.x - anchor.x, after.y - anchor.y) < 4 && (await page.locator('#board').getAttribute('data-zoom')) === z1.zoom.toFixed(2),
-    `touch: a two-finger pinch (60 -> 240 px apart) zooms ${z1.zoom.toFixed(2)}x about the fingers (the board point there moved ${Math.hypot(after.x - anchor.x, after.y - anchor.y).toFixed(1)} px; viewBox ${z1.vb.map(Math.round).join(' ')})`);
-  check((await bar.locator('button[data-tool="zoom-out"]').isDisabled()) === false, 'touch: zoomed in, − is enabled');
-  await page.screenshot({ path: join(out, `touch-pinch-zoom${SFX}.png`), fullPage: true });
-  const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
-  // ---- two-finger drag: pans the camera (the zoom stays)
-  await touchEv('touchStart', [[c0.x - 40, c0.y], [c0.x + 40, c0.y]]);
-  for (let k = 1; k <= 5; k++) await touchEv('touchMove', [[c0.x - 40 + k * 12, c0.y + k * 16], [c0.x + 40 + k * 12, c0.y + k * 16]]);
-  await touchEv('touchEnd', []);
-  const z2 = await cam();
-  check(Math.abs(z2.zoom - z1.zoom) < 0.02 && z2.x < z1.x - 10 && z2.y < z1.y - 10, `touch: a two-finger drag pans the view (origin ${Math.round(z1.x)},${Math.round(z1.y)} -> ${Math.round(z2.x)},${Math.round(z2.y)}), zoom kept`);
-  // ---- one finger on empty board while zoomed: pans too (nothing is dispatched)
-  const empty = await page.evaluate(([x0, y0, w, h]: number[]) => {
-    for (let fy = 0.2; fy < 0.8; fy += 0.05) for (let fx = 0.2; fx < 0.8; fx += 0.05) {
-      const x = x0 + w * fx;
-      const y = y0 + h * fy;
-      const el = document.elementFromPoint(x, y);
-      if (el && el.closest('#board svg') && !el.closest('g.unit') && !el.closest('[data-objective]')) return { x, y };
-    }
-    return null;
-  }, [rect.x, rect.y, rect.w, rect.h]);
-  check(empty !== null, 'touch: an empty spot of the board to pan from');
-  if (empty) {
-    await touchEv('touchStart', [[empty.x, empty.y]]);
-    for (let k = 1; k <= 5; k++) await touchEv('touchMove', [[empty.x - k * 14, empty.y - k * 10]]);
-    await touchEv('touchEnd', []);
-    const z3 = await cam();
-    check(Math.abs(z3.zoom - z2.zoom) < 0.02 && z3.x > z2.x + 10 && z3.y > z2.y + 10, `touch: one finger on empty board pans the zoomed view (${Math.round(z2.x)},${Math.round(z2.y)} -> ${Math.round(z3.x)},${Math.round(z3.y)})`);
-  }
-  check((await page.evaluate(() => (window as any).__board.session.history.length)) === n0, 'touch: the gestures dispatched nothing');
-  // ---- Fit / + / −
-  await toolTap('fit');
-  const f = await cam();
-  check(f.zoom === 1 && f.vb[2] === 1760 && f.vb[3] === 2400 && (await bar.locator('button[data-tool="zoom-out"]').isDisabled()), `touch: Fit — the whole board again (viewBox ${f.vb.join(' ')}), − disabled`);
-  await toolTap('zoom-in');
-  const zi = await cam();
-  await toolTap('zoom-out');
-  const zo = await cam();
-  check(Math.abs(zi.zoom - 1.25) < 1e-6 && zo.zoom === 1, `touch: + zooms one notch (${zi.zoom}x), − back to the fit view (${zo.zoom}x)`);
-
-  // ---- Tape (T): tap a start, tap an end — a persisted measurement; Clear (Y) removes it
-  await toolTap('tape');
-  check((await pressed('tape')) === 'true' && (await page.locator('#board').getAttribute('data-measuring')) === 'armed', 'touch: Tape arms the measuring tape (pressed)');
-  await page.touchscreen.tap(rect.x + rect.w * 0.3, rect.y + rect.h * 0.4);
-  await page.touchscreen.tap(rect.x + rect.w * 0.7, rect.y + rect.h * 0.6);
-  const tape = await page.evaluate(() => { const t = (window as any).__board.ui.tape; return { n: t.measurements.length, d: t.measurements[0]?.distance ?? 0, g: !!document.querySelector('#board svg g.measuring-tape') }; });
-  check(tape.n === 1 && tape.d > 5 && tape.g, `touch: tap, tap — one measurement of ${tape.d.toFixed(1)}" drawn`);
-  await page.screenshot({ path: join(out, `touch-tape${SFX}.png`), fullPage: true });
-  await toolTap('clear');
-  const cleared = await page.evaluate(() => (window as any).__board.ui.tape.measurements.length);
-  await toolTap('tape');
-  check(cleared === 0 && (await pressed('tape')) === 'false' && (await page.locator('#board').getAttribute('data-measuring')) === '', 'touch: Clear removes the measurements, Tape again closes the tool');
-
-  // ---- Sight (L held): the sight-line overview, on until tapped off
-  await toolTap('sight');
-  const los = Number((await page.locator('#board').getAttribute('data-los')) ?? 0);
-  check((await pressed('sight')) === 'true' && los > 0 && (await page.locator('#board svg g.los-overview').count()) === 1, `touch: Sight shows the sight-line overview (${los} lines) and stays on`);
-  await page.screenshot({ path: join(out, `touch-sight${SFX}.png`), fullPage: true });
-  await toolTap('sight');
-  check((await page.locator('#board svg g.los-overview').count()) === 0, 'touch: Sight again hides it');
-
-  // ---- Vision (Shift+L): the vision map panel; a unit row shades what it sees
-  await toolTap('vision');
-  const vrow = await page.evaluate(() => [...document.querySelectorAll('#vision-units button[data-unit]')].map((b) => b.getAttribute('data-unit') ?? '').find((u) => u !== '') ?? '');
-  check((await pressed('vision')) === 'true' && (await page.locator('#vision-map-panel').count()) === 1 && vrow !== '', `touch: Vision opens the vision map panel (${vrow})`);
-  if (vrow) {
-    const vb = page.locator(`#vision-units button[data-unit="${vrow}"]`);
-    await vb.scrollIntoViewIfNeeded();
-    const r = (await vb.boundingBox())!;
-    await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
-    await page.waitForSelector('#board svg g.vision-map', { timeout: 15000 });
-    await page.evaluate(() => document.querySelector('#board')!.scrollIntoView({ block: 'start' }));
-    check((await page.locator('#board svg g.vision-map').getAttribute('data-unit')) === vrow, `touch: tapping ${vrow} shades its vision map`);
-    await page.screenshot({ path: join(out, `touch-vision${SFX}.png`), fullPage: true });
-  }
-  await toolTap('vision');
-  check((await page.locator('#vision-map-panel').count()) === 0 && (await page.locator('#board svg g.vision-map').count()) === 0, 'touch: Vision again closes it and drops the shading');
-
-  // ---- Rings (A), Grid (G), Threat (Tab held)
-  await toolTap('rings');
-  const rings = await page.locator('#board svg g.aura-rings g.aura-ring').count();
-  await toolTap('grid');
-  const grid = await page.locator('#board svg g.tactical-grid').count();
-  await toolTap('threat');
-  const threat = await page.locator('#board svg g.threat-overlay g.threat-ring').count();
-  check(rings > 0 && grid === 1 && threat > 0 && (await pressed('rings')) === 'true' && (await pressed('grid')) === 'true' && (await pressed('threat')) === 'true',
-    `touch: Rings (${rings} aura rings), Grid and Threat (${threat} rings) on together`);
-  await page.screenshot({ path: join(out, `touch-rings-grid-threat${SFX}.png`), fullPage: true });
-  for (const t of ['rings', 'grid', 'threat']) await toolTap(t);
-  check((await page.locator('#board svg g.aura-rings, #board svg g.tactical-grid, #board svg g.threat-overlay').count()) === 0, 'touch: tapped again, all three go');
-
-  // ---- LoS (X held): the probe at the middle of the view; a tap on the board moves it there
-  await toolTap('probe');
-  const probe = page.locator('#board svg g.los-probe');
-  const px0 = await probe.getAttribute('data-x');
-  const tapAt = { x: rect.x + rect.w * 0.5, y: rect.y + rect.h * 0.3 };
-  await page.touchscreen.tap(tapAt.x, tapAt.y);
-  const want = await toBoard(tapAt.x, tapAt.y);
-  const px1 = Number(await probe.getAttribute('data-x'));
-  const py1 = Number(await probe.getAttribute('data-y'));
-  const vis = Number(await probe.getAttribute('data-visible'));
-  check(px0 !== null && Math.abs(px1 - want.x) < 2 && Math.abs(py1 - want.y) < 2 && vis >= 0 && (await page.evaluate(() => (window as any).__board.session.history.length)) === n0,
-    `touch: LoS probes the view's middle, then the tapped point (${Math.round(px1)},${Math.round(py1)}: ${vis} models see it); the tap dispatched nothing`);
-  await page.screenshot({ path: join(out, `touch-los-probe${SFX}.png`), fullPage: true });
-  await toolTap('probe');
-  check((await probe.count()) === 0, 'touch: LoS again ends the probe');
-
-  // ---- Info (I): the selected unit's datasheet; Esc closes it
-  const unit = await page.evaluate(() => { const st = (window as any).__board.session.state; return Object.keys(st.units).find((u) => Number(st.units[u].owner) === Number(st.meta.active_player) && st.units[u].models.some((m: any) => m.alive !== false && m.position)) ?? ''; });
-  await page.evaluate((u: string) => (window as any).__board.ui.select(u), unit);
-  await toolTap('info');
-  check((await page.locator('#datasheet-modal').getAttribute('data-unit')) === unit, `touch: Info opens ${unit}'s datasheet`);
-  await page.screenshot({ path: join(out, `touch-info${SFX}.png`), fullPage: true });
-  await page.locator('#datasheet-modal #datasheet-close').tap();
-  check((await page.locator('#datasheet-modal').count()) === 0, 'touch: the datasheet closes');
-
-  // ---- Hint (K): the AI suggestion card
-  if (panel.some((t) => t.startsWith('hint:'))) {
-    await toolTap('hint');
-    await page.waitForSelector('#ai-suggestion', { timeout: 60000 });
-    check((await page.locator('#ai-suggestion').count()) === 1, `touch: Hint asks the AI — its suggestion card (${await page.locator('#ai-suggestion').getAttribute('data-type')})`);
-    await page.screenshot({ path: join(out, `touch-hint${SFX}.png`), fullPage: true });
-  } else check(false, 'touch: the demo has the AI data, so the toolbar has Hint');
-
-  // ---- ? cheat sheet; Esc closes it; ▾ hides the strip, ▴ brings it back
-  await toolTap('help');
-  check((await page.locator('#board .board-touch-help').count()) === 1, 'touch: ? opens the touch cheat sheet');
-  await page.screenshot({ path: join(out, `touch-help${SFX}.png`), fullPage: true });
-  await toolTap('esc');
-  check((await page.locator('#board .board-touch-help').count()) === 0, 'touch: Esc closes it');
-  await toolTap('collapse');
-  const collapsed = await bar.locator('button').count();
-  await toolTap('collapse');
-  check(collapsed === 1 && (await bar.locator('button').count()) === 6, 'touch: ▾ hides the toolbar to one ▴ button, ▴ brings it back');
-  await ctx.close();
-}
-
 async function custodes(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
@@ -870,9 +649,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   check(((await page.locator('#where').textContent()) ?? '').includes('MOVEMENT'), 'live engine: R1 P1 MOVEMENT');
   check((await page.locator('#hud .hud-player').count()) === 2, 'score HUD shown');
   if (PHONE) {
-    // the touch toolbar has a column of its own at the right (touch.ts TOOLBAR_COLUMN_PX): the board + that column fill the width
-    const geo = await page.evaluate(() => { const b = document.querySelector('#board svg')!.getBoundingClientRect(); const p = document.querySelector('#panel')!.getBoundingClientRect(); const t = document.querySelector('#board .board-touch-bar')?.getBoundingClientRect(); return { bw: b.width, vw: window.innerWidth, bBottom: b.bottom + window.scrollY, pTop: p.top + window.scrollY, col: t ? 48 : 0, barLeft: t ? t.left : Infinity, bRight: b.right }; });
-    check(geo.bw + geo.col <= geo.vw && geo.bw + geo.col > geo.vw * 0.9 && geo.barLeft >= geo.bRight - 0.5, `phone: board + the touch toolbar's column fill the width (${Math.round(geo.bw)} + ${geo.col} of ${geo.vw}px; the strip at x ${geo.barLeft.toFixed(1)}, the board ends at ${geo.bRight.toFixed(1)})`);
+    const geo = await page.evaluate(() => { const b = document.querySelector('#board svg')!.getBoundingClientRect(); const p = document.querySelector('#panel')!.getBoundingClientRect(); return { bw: b.width, vw: window.innerWidth, bBottom: b.bottom + window.scrollY, pTop: p.top + window.scrollY }; });
+    check(geo.bw <= geo.vw && geo.bw > geo.vw * 0.9, `phone: board fills the width (${Math.round(geo.bw)} of ${geo.vw}px)`);
     check(geo.pTop >= geo.bBottom - 1, 'phone: panel below the board');
   }
   check(/#\d+ \S+ — R1 P1 MOVEMENT/.test((await page.locator('#label').textContent()) ?? ''), 'live from before the first MOVEMENT action');

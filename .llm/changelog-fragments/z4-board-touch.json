@@ -1,8 +1,0 @@
-{
-  "summary": "Phone controls on the web board: pinch to zoom, two-finger pan and a touch toolbar for the board tools",
-  "changes": [
-    "Pinch the board with two fingers to zoom in about them; drag with two fingers to pan (one finger on empty board pans too while zoomed in)",
-    "A touch toolbar at the board's right edge: hide, zoom in / out, Fit (the whole board) and the measuring tape",
-    "Its ⋯ button opens the tools a phone had no key for: clear measurements, sight lines, vision map, line-of-sight probe (tap the board to move it), aura rings, grid, threat view, AI hint, datasheet, a touch cheat sheet and Esc"
-  ]
-}
