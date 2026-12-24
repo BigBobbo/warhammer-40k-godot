@@ -6,7 +6,7 @@ import { convertScenario, readFixtureInfo } from '@w40k/engine/testing/scenarios
 const ROOT = join(import.meta.dirname, '../../../../40k/tests/scenarios');
 const run = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const sha = process.argv[3];
-type RunRow = { id: string; outcome: string; cut: string; dropped: number; detail?: string; reason?: string };
+type RunRow = { id: string; outcome: string; cut: string; dropped: number; detail?: string; reason?: string; focus?: string };
 const byId = new Map<string, RunRow>((run.rows as RunRow[]).map((r) => [r.id, r]));
 const walk = (d: string): string[] => readdirSync(d).flatMap((f) => statSync(join(d, f)).isDirectory() ? walk(join(d, f)) : f.endsWith('.json') ? [join(d, f)] : []);
 type Row = { id: string; fac: string; outcome: string; status: string; step: string; kind: string; need: string; owner: string };
@@ -80,15 +80,21 @@ L.push('| **pass** | every step the harness played passed (it may stop early at 
 L.push('| **complete** | pass AND no cut: the scenario played to its last step. UI-only reads (a dialog label, a screenshot-only check) may have been dropped — they have no engine meaning |');
 L.push('| **whole** | complete AND nothing dropped: every step, UI reads included, was played or emulated |');
 L.push('| **cut** | pass, but stopped at a step the harness cannot play (the step + reason below). Fixing that step is the work |', '');
-L.push('Report: `<faction> total / pass / complete / whole` over the ids starting `ork11e_` / `cus11e_`. Headline = **complete**.', '');
+L.push('Report BOTH (coordinator, 2026-12-24): `<faction> total / pass / complete / whole` over the ids starting `ork11e_` / `cus11e_` (prefix), and over run-all\'s `focus` column (every scenario whose focus is the faction, prefixed or not). Headline = **complete**.', '');
 L.push('| faction | total | pass | complete | whole | cut | fail |', '|---|---|---|---|---|---|---|');
 for (const f of ['orks', 'custodes']) {
   const all = rows.filter((r) => r.fac === f);
-  L.push(`| ${f} | ${all.length} | ${count(f, ['complete', 'whole', 'cut'])} | ${count(f, ['complete', 'whole'])} | ${count(f, ['whole'])} | ${count(f, ['cut'])} | ${all.filter((r) => r.status === 'fail').length} |`);
+  L.push(`| ${f} (prefix) | ${all.length} | ${count(f, ['complete', 'whole', 'cut'])} | ${count(f, ['complete', 'whole'])} | ${count(f, ['whole'])} | ${count(f, ['cut'])} | ${all.filter((r) => r.status === 'fail').length} |`);
+}
+for (const [f, re] of [['orks', /\bork/i], ['custodes', /custodes/i]] as const) {
+  const all = (run.rows as RunRow[]).filter((r) => re.test(String(r.focus ?? '')));
+  const pass = all.filter((r) => r.outcome === 'pass');
+  const complete = pass.filter((r) => !r.cut);
+  L.push(`| ${f} (focus) | ${all.length} | ${pass.length} | ${complete.length} | ${complete.filter((r) => !r.dropped).length} | ${pass.length - complete.length} | ${all.filter((r) => r.outcome === 'fail').length} |`);
 }
 L.push('', '## How to run one scenario', '');
 L.push('```bash', 'cd web/packages/game-test', 'node scripts/run-all.ts --only <id-substring> --json /tmp/x.json   # row: outcome, played, cut "<step> <act>", dropped', '# the engine-only pin (no injected UI/AI models):', 'cd ../engine && node scripts/scenarios-convert.ts --run --phases=0,1,2,3,8,10,11,13 --suffix=y6   # or --phases=6,7,9 (expected.json)', '```', '');
-L.push('After a change: regenerate pins (`--write-expected` on both phase sets, and `cd ../sim && node scripts/scenarios-ai.ts --write-expected`), hand-triage any `UNTRIAGED` cause, and check that `node --test test/scenarios-engine*.test.ts` passes (floors: y6 `pass >= 265`).', '');
+L.push('After a change: regenerate pins (`--write-expected` on both phase sets, and `cd ../sim && node scripts/scenarios-ai.ts --write-expected`), hand-triage any `UNTRIAGED` cause, and check that `node --test test/scenarios-engine*.test.ts` passes (floors: y6 `pass >= 261`).', '');
 L.push('## Where to hook (harness files; Y2 is the only editor — send PATCHES)', '');
 L.push('| what | file : function |', '|---|---|');
 L.push('| step → kind (engine / ui_read / mapped / cut) | `engine/test/support/scenarios/classify.ts` `classifyStep` |');
