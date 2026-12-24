@@ -11,14 +11,18 @@
 //      full-game equivalence as the remaining phases land).
 //   2. SCHEMA: the result has every AIBenchmarkRunner._collect_result key; the record
 //      passes AIGameRecord.validate; decision batches have AIPlayer's shape.
+//   1b. KICK-OFF: from the *_predeploy SAVE with the bundle's own --bench-11e /
+//      --bench-dispositions / --bench-layout (one game per save fixture), the same game as
+//      from the bundle's recorded kick-off (actions, state hashes, result, decision records).
 //   3. CONSUMERS: run_ai_benchmark.sh's own Python aggregation and the Node port write
 //      the same report JSON / MD from the same result files; tools/ai_lab/build_index.py
 //      indexes a Node-made season.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, cpSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { stateHash } from '@w40k/engine/replay';
@@ -104,6 +108,51 @@ test('equivalence: from every recorded Godot benchmark kick-off, the Node runner
   assert.ok(totalMatched > 0);
 });
 
+test('equivalence: the 11e kick-off on a save fixture (Godot\'s own --bench-11e / --bench-dispositions / --bench-layout) = the recorded kick-off', () => {
+  // Every replay bundle was played by AIBenchmarkRunner from a *_predeploy save with these flags;
+  // its kick-off (_apply_bench_layout, initialize_for_game, initialize_dispositions_11e, the
+  // faction stratagem reload) now runs in the Node runner. One bundle per save fixture: the game
+  // played from the SAVE must be the game played from the bundle's recorded kick-off (Godot's
+  // state), action for action with the same state hash after each, the same result and record;
+  // and, as far as that game matches Godot's recording (the test above), Godot's hashes.
+  const seen = new Set();
+  let games = 0;
+  let godotActions = 0;
+  for (const path of BUNDLES) {
+    const bundle = readBundle(path);
+    const bargs = (bundle.bench_args ?? []).map(String);
+    const b = parseBenchArgs(bargs);
+    if (!b.bench11e || b.layout === '' || seen.has(b.fixture)) continue;
+    seen.add(b.fixture);
+    const trace = (argv) => {
+      const t = [];
+      const tap = (st, action) => t.push(`${action.type}|${stateHash(st)}`);
+      const game = playBenchGame(parseBenchArgs([...argv, '--bench-out=test_results/bench/k.json']), { observer: { actionTaken: tap, unroutedActionTaken: tap } });
+      return { t, game };
+    };
+    const flags = bargs.filter((a) => !a.startsWith('--bench-out=') && !a.startsWith('--bench-max-seconds='));
+    const fromSave = trace(flags);
+    const fromBundle = trace([`--bench-fixture=bundle:${path}`]);
+    const label = `${path.split('/').pop()} (from ${b.fixture})`;
+    assert.equal(fromSave.game.result.rules, '11e', label);
+    const k = fromSave.t.findIndex((x, n) => x !== fromBundle.t[n]);
+    assert.equal(k, -1, `${label}: first difference at action #${k}: save ${fromSave.t[k]} vs recorded kick-off ${fromBundle.t[k]}`);
+    assert.equal(fromSave.t.length, fromBundle.t.length, `${label}: actions`);
+    const strip = (r) => ({ ...r, wall_seconds: 0, fixture: '' });
+    assert.deepEqual(strip(fromSave.game.result), strip(fromBundle.game.result), `${label}: result`);
+    assert.deepEqual(fromSave.game.record.decisions, fromBundle.game.record.decisions, `${label}: decision records`);
+    // Godot's own hashes, up to where the recorded kick-off's game leaves Godot's recording.
+    const recorded = (bundle.actions ?? []).map((a) => `${a.action?.type}|${Number(a.state_hash_after)}`);
+    let n = 0;
+    while (n < recorded.length && n < fromSave.t.length && fromSave.t[n] === recorded[n]) n += 1;
+    assert.ok(n >= 100, `${label}: ${n} actions equal to Godot's recording`);
+    godotActions += n;
+    games += 1;
+  }
+  assert.ok(games >= 10, `save fixtures covered: ${games}`);
+  assert.ok(godotActions > 0);
+});
+
 test('schema: the result has every _collect_result key, the record passes AIGameRecord.validate, decision batches have AIPlayer\'s shape', () => {
   const path = BUNDLES[0];
   const ud = tmp();
@@ -131,7 +180,11 @@ test('schema: the result has every _collect_result key, the record passes AIGame
     assert.equal(game.record.decision_batches_total, game.record.decisions.length);
     assert.equal(game.record.decision_batches_dropped, 0);
     assert.equal(game.result.actions_taken, game.record.action_log.length, 'actions_taken = _action_log.size()');
-    for (const e of game.record.action_log) assert.deepEqual(Object.keys(e), ['phase', 'action_type', 'description', 'player']);
+    // _append_action_log's shape; record_window_stratagem_use's entries add stratagem_id / window_id (AIPlayer.gd:756-763).
+    for (const e of game.record.action_log) {
+      const keys = e.action_type === 'USE_WINDOW_STRATAGEM' ? ['phase', 'action_type', 'description', 'player', 'stratagem_id', 'window_id'] : ['phase', 'action_type', 'description', 'player'];
+      assert.deepEqual(Object.keys(e), keys);
+    }
     const { resultPath, recordPath } = writeBenchGame(args, game);
     assert.equal(resultPath, join(ud, 'test_results', 'bench', 's_game_1.json'), 'user:// = the user-data dir');
     assert.equal(recordPath, join(ud, 'test_results', 'bench', 's_game_1.record.json'));
@@ -147,14 +200,26 @@ test('set-up errors are fatal and named (AIBenchmarkRunner._finish_with_error)',
   assert.deepEqual([g.result.status, g.exitCode], ['error', 2]);
   assert.match(g.result.note, /fixture load failed: no_such_fixture/);
   assert.deepEqual(Object.keys(g.result), ['status', 'note', 'fixture', 'seed'], 'the minimal error dict');
-  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-11e');
-  assert.match(g.result.note, /unported kick-off .*--bench-11e/);
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-11e', '--bench-layout=take_and_hold_mirror_1');
+  assert.match(g.result.note, /--bench-layout needs a predeploy fixture; U_\S+ has placed models/, '_apply_bench_layout on placed models');
+  g = play('--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=1', '--bench-layout=no_such_layout');
+  assert.match(g.result.note, /--bench-layout: unknown 11e layout 'no_such_layout'/);
+  g = play('--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=1', '--bench-layout=take_and_hold_mirror_1', '--bench-deployment=no_such_deployment');
+  assert.match(g.result.note, /--bench-deployment: unknown deployment type 'no_such_deployment'/);
+  g = play('--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=1', '--bench-dispositions=take_and_hold');
+  assert.match(g.result.note, /bad --bench-dispositions: take_and_hold/);
   g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-p1-profile=missing/profile.json');
   assert.match(g.result.note, /profile for P1 could not be resolved/);
   g = play('--bench-fixture=mirror_custodes_2000_postdeploy');
   assert.match(g.result.note, /needs --bench-seed/);
-  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-override=/tmp/o.json');
-  assert.match(g.result.note, /not supported by the Node runner yet: --bench-override=/, 'rollout overrides asked for and not honoured: fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-override=/no/such/override.json');
+  assert.match(g.result.note, /--bench-override: \/no\/such\/override.json is not a JSON array/, 'AIBenchmarkRunner._kick_off: an unreadable override is fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--bench-p1-ai=V0');
+  assert.match(g.result.note, /AI version for P1 could not be loaded: V0 \(not found\)/, 'AIBenchmarkRunner._kick_off: a seat version that cannot be loaded is fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', `--bench-p2-ai=${tmp()}`);
+  assert.match(g.result.note, /AI version for P2 could not be loaded: .* \(no decide.ts in it/, 'a directory that is not a copy of @w40k/ai: fatal');
+  g = play('--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=1', '--exam=x.json');
+  assert.match(g.result.note, /not supported by the Node runner yet: --exam=x.json/, 'B4 exams asked for and not honoured: fatal');
   assert.deepEqual(validateRecord(g.record), [], 'an errored game still writes a valid record');
 });
 
@@ -172,6 +237,117 @@ test('a save fixture plays from its loaded state (both seats AI, profiles inline
   assert.equal(g.record.provenance.p1_profile.inline.parameters.WEIGHT_CONTESTED_OBJ, 9.0, 'the profile inline in the provenance');
   assert.equal(g.record.provenance.fixture, 'mirror_custodes_2000_predeploy');
   assert.ok(g.record.provenance.fixture_path.endsWith('mirror_custodes_2000_predeploy.w40ksave'));
+});
+
+test('plan-game.ts (the LLM commander on Node): a SNAPSHOT per commanded round, the PLAN reaches the AI, VERIFY counts it', () => {
+  const ud = tmp();
+  const plan = { name: 't', earmarks: [{ unit: 'U_CUSTODIAN_GUARD_A', verb: 'HOLD_OBJECTIVE', target: 'obj_center' }, { unit: 'U_ALLARUS_CUSTODIANS_A', verb: 'PUSH_CENTER' }] };
+  const r = spawnSync('node', [join(REPO, 'web', 'tools', 'ai-lab', 'plan-game.ts'), '--command-seat=1', '--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=5001',
+    '--bench-11e', '--bench-layout=take_and_hold_mirror_1', '--bench-dispositions=take_and_hold,take_and_hold', '--bench-out=test_results/bench/pg.json'],
+  { input: `PLAN ${JSON.stringify(plan)}\n`.repeat(6), env: { ...process.env, AI_LAB_USERDATA: ud }, encoding: 'utf8', maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, r.stderr);
+  const lines = r.stdout.split('\n');
+  const snaps = lines.filter((l) => l.startsWith('SNAPSHOT ')).map((l) => JSON.parse(l.slice(9)));
+  assert.deepEqual(snaps.map((s) => s.round), [1, 2, 3, 4, 5], 'one snapshot per battle round');
+  for (const s of snaps) {
+    assert.deepEqual(Object.keys(s), ['round', 'phase', 'active_player', 'vp', 'cp', 'objectives', 'units'], 'snapshot.gd keys');
+    assert.equal(s.phase, 'COMMAND');
+    assert.equal(s.active_player, 1);
+    assert.ok(s.objectives.length > 0 && s.units.length > 0);
+  }
+  const verify = JSON.parse(lines.find((l) => l.startsWith('VERIFY ')).slice(7));
+  assert.ok(verify.with_earmark > 0 && verify.bias_terms > 0, `the plan's earmarks reach the movement decisions: ${JSON.stringify(verify)}`);
+  assert.deepEqual(verify.rounds_commanded, [1, 2, 3, 4, 5]);
+});
+
+test('loop_match.ts (the AI loops on Node): the GAME: line is the result file\'s', () => {
+  const ud = tmp();
+  const r = spawnSync('node', [join(REPO, 'tools', 'ai_lab', 'loop_match.ts'), '--bench-fixture=mirror_custodes_2000_predeploy', '--bench-seed=5002',
+    '--bench-11e', '--bench-layout=take_and_hold_mirror_1', `--log=${join(ud, 'm.log')}`], { env: { ...process.env, AI_LAB_USERDATA: ud }, encoding: 'utf8', maxBuffer: 1 << 28 });
+  assert.equal(r.status, 0, r.stderr);
+  const game = r.stdout.trim().split('\n').pop();
+  const res = JSON.parse(readFileSync(join(ud, 'test_results', 'bench', 'loop_5002.json'), 'utf8'));
+  const w = res.winner === 1 ? 'P1' : res.winner === 2 ? 'P2' : 'DRAW';
+  assert.match(game, new RegExp(`^GAME: winner=${w} p1_vp=${res.vp.player1.total} p2_vp=${res.vp.player2.total} kills=\\d+ p1_secondaries=\\d+ p2_secondaries=\\d+$`));
+  assert.ok(readFileSync(join(ud, 'm.log'), 'utf8').trimEnd().endsWith(game), 'the log ends with the GAME line');
+});
+
+test('--bench-override: the rollout override forces the decision, is marked used and is reported (AIDecisionMaker ROLLOUT)', () => {
+  const dir = tmp();
+  const ov = join(dir, 'override.json');
+  // critic case s7454 (round 3, P2 Movement): Gamma advances to the centre instead of flipping obj_nml_1 alone.
+  writeFileSync(ov, JSON.stringify([{ kind: 'move', unit: 'U_CUSTODIAN_GUARD_C_P2', objective: 'obj_center', mode: 'advance', round: 3, player: 2 }]));
+  const run = (extra) => playBenchGame(parseBenchArgs(['--bench-fixture=critic_lone_flip_s7454_r3', '--bench-seed=5001', '--bench-stop-round=4', '--bench-out=test_results/bench/ro.json', ...extra]));
+  const a = run([]);
+  const b = run([`--bench-override=${ov}`]);
+  assert.deepEqual(a.result.rollout_overrides, [], 'none armed: [] (AIDecisionMaker._rollout_overrides)');
+  assert.equal(b.result.status, 'completed', b.result.note);
+  assert.equal(b.result.rollout_overrides.length, 1);
+  assert.equal(b.result.rollout_overrides[0].used, true, 'the override fired');
+  const gamma = (g) => g.record.action_log.find((e) => e.player === 2 && String(e.description).startsWith('Custodian Guard Sodality Gamma'));
+  assert.match(gamma(b).description, /obj_center/, `B: ${gamma(b).description}`);
+  assert.doesNotMatch(gamma(a).description, /obj_center/, `A (the AI's own choice): ${gamma(a).description}`);
+});
+
+test('postdeploy save start = the Godot game (the saved Command phase entered twice; Rapid Ingress in the action log)', () => {
+  // Godot reference: AIBenchmarkRunner at d3ed05750, mirror_custodes_2000_postdeploy --bench-11e
+  // (tools/ai_lab/ai_versions.py run, AI_LAB_RUNNER=godot): action log fingerprint
+  // sha256(JSON of {phase, action_type, description, player}), length and VP margin per seed.
+  // Main._ready restores the saved COMMAND phase (a CommandPhase node: make_rng()), then
+  // _kick_off transitions to it again; one entry left the dice one RNG behind from round 1
+  // (the first advance roll 3, Godot's 4). The AI's Rapid Ingress USE + placement
+  // (_execute_rapid_ingress_sequence's _append_action_log) were missing from the log.
+  const godot = { 9101: [712, -28, '5b1f0dd82db5d57a49fae1a1cbebc2a4f91dfcf801df033aee96acdb7daac45b'], 9102: [683, 16, '006cf91d56ebb1415e983c2b748065f3fcabe0778deb106eddbbdb5c25519941'] };
+  for (const [seed, [n, margin, sha]] of Object.entries(godot)) {
+    const g = playBenchGame(parseBenchArgs(['--bench-fixture=mirror_custodes_2000_postdeploy', `--bench-seed=${seed}`, '--bench-11e', `--bench-out=test_results/bench/postdeploy_${seed}.json`]));
+    assert.equal(g.result.status, 'completed', g.result.note);
+    const al = g.record.action_log;
+    if (seed === '9101') {
+      assert.deepEqual(al[9], { phase: 7, action_type: 'USE_COMMAND_REROLL', description: 'AI uses Command Re-roll on advance_roll', player: 1 }, 'the re-roll on the advance Godot rolled 2');
+      assert.deepEqual(al.slice(109, 111).map((e) => e.action_type), ['USE_RAPID_INGRESS', 'PLACE_RAPID_INGRESS_REINFORCEMENT']);
+    }
+    assert.equal(al.length, n, `seed ${seed}: actions`);
+    assert.equal(g.result.vp_diff_p2_minus_p1 ?? g.record.outcome.vp_diff_p2_minus_p1, margin, `seed ${seed}: margin`);
+    const fp = createHash('sha256').update(JSON.stringify(al.map((e) => ({ phase: e.phase, action_type: e.action_type, description: e.description, player: e.player })))).digest('hex');
+    assert.equal(fp, sha, `seed ${seed}: the action log is Godot's`);
+  }
+});
+
+test('AB-SEAT --bench-p2-ai: P2 decides with the copy (decide + window stratagems, never for P1); a copy of the current code plays the same game', () => {
+  // A copy of @w40k/ai's src under ai_versions/ (gitignored; the copy's bare imports resolve to
+  // the current engine, as ai_versions.py extract lays it out), instrumented to count its calls.
+  const dir = join(REPO, 'web', 'tools', 'ai-lab', 'ai_versions', `_test_${process.pid}`);
+  rmSync(dir, { recursive: true, force: true });
+  cpSync(join(REPO, 'web', 'packages', 'ai', 'src'), join(dir, 'src'), { recursive: true });
+  try {
+    const dec = join(dir, 'src', 'decide.ts');
+    const head = 'export function decide(c: AiContext, phase: number, snapshot: Dict, available: readonly Dict[], player: number): Dict {';
+    const src = readFileSync(dec, 'utf8');
+    assert.ok(src.includes(head), 'decide() signature');
+    writeFileSync(dec, src.replace(head, `${head}\n  const g = globalThis as { abSeat?: number[] }; (g.abSeat ??= []).push(player);`));
+    const win = join(dir, 'src', 'reactive', 'window.ts');
+    const whead = 'codexAi: WindowCodexAi = defaultWindowCodexAi()): Dict {';
+    const wsrc = readFileSync(win, 'utf8');
+    assert.ok(wsrc.includes(whead), 'decideWindowStratagem() signature');
+    writeFileSync(win, wsrc.replace(whead, `${whead}\n  const g = globalThis as { abSeatWin?: number[] }; (g.abSeatWin ??= []).push(player);`));
+    const run = (extra) => playBenchGame(parseBenchArgs(['--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=9101', '--bench-11e', '--bench-stop-round=2', '--bench-out=test_results/bench/abseat.json', ...extra]));
+    const base = run([]);
+    assert.equal(globalThis.abSeat, undefined, 'no seat version: the copy is never called');
+    const lines = [];
+    const seat = playBenchGame(parseBenchArgs(['--bench-fixture=mirror_custodes_2000_postdeploy', '--bench-seed=9101', '--bench-11e', '--bench-stop-round=2', '--bench-out=test_results/bench/abseat.json', `--bench-p2-ai=${dir}`]), { log: (m) => lines.push(m) });
+    assert.equal(seat.result.status, 'completed', seat.result.note);
+    assert.ok(lines.some((l) => l === `AIPlayer: AB-SEAT P2 plays with ${join(dir, 'src')}`), 'AIPlayer.set_seat_decision_maker log line');
+    assert.ok(globalThis.abSeat.length > 50, `P2's decisions go through the copy (${globalThis.abSeat.length})`);
+    assert.deepEqual([...new Set(globalThis.abSeat)], [2], 'only P2 decides with the copy');
+    assert.ok((globalThis.abSeatWin ?? []).length > 0, "P2's window stratagem decisions go through the copy (BasePhase._ai_dm / AIPlayer._dm)");
+    assert.deepEqual([...new Set(globalThis.abSeatWin)], [2]);
+    assert.deepEqual(seat.record.action_log, base.record.action_log, 'the same code in a copy (own memory, RNG seeded with the game seed) plays the same game');
+    assert.deepEqual(seat.result.final_vp ?? null, base.result.final_vp ?? null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    delete globalThis.abSeat;
+    delete globalThis.abSeatWin;
+  }
 });
 
 /** run_ai_benchmark.sh's embedded aggregation (its python3 heredoc), run as written. */

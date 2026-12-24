@@ -67,6 +67,8 @@ export interface StratagemRules {
   resolve_explosives_11e(enemyUnitId: string, board: Dict, rng: StratagemRng): DamageResult;
   /** RulesEngine.resolve_crushing_impact_11e(unit_id, enemy_unit_id, board, rng) (2.4). */
   resolve_crushing_impact_11e(unitId: string, enemyUnitId: string, board: Dict, rng: StratagemRng): DamageResult;
+  /** RulesEngine.resolve_krunchin_descent(unit_id, enemy_unit_id, board, rng, threshold) (the sweep's CRUSHING IMPACT, GODOT DEFECT D-STRAT-3). */
+  resolve_krunchin_descent(unitId: string, enemyUnitId: string, board: Dict, rng: StratagemRng, threshold: number): DamageResult;
   /** RulesEngine.resolve_overwatch_shooting(shooter, target, board, rng) (2.6). */
   resolve_overwatch_shooting(shooterUnitId: string, targetUnitId: string, board: Dict, rng: StratagemRng): DamageResult;
   /** MissionManager.find_nearest_controlled_objective(unit_id) (2.3 mission core; sticky objective stratagems). */
@@ -90,6 +92,7 @@ export const UNPORTED_STRATAGEM_RULES: StratagemRules = Object.freeze({
   apply_mortal_wounds: () => unported(T24, 'RulesEngine.apply_mortal_wounds'),
   resolve_explosives_11e: () => unported(T24, 'RulesEngine.resolve_explosives_11e'),
   resolve_crushing_impact_11e: () => unported(T24, 'RulesEngine.resolve_crushing_impact_11e'),
+  resolve_krunchin_descent: () => unported(T24, 'RulesEngine.resolve_krunchin_descent'),
   resolve_overwatch_shooting: () => unported('2.6 attack pipeline', 'RulesEngine.resolve_overwatch_shooting'),
   find_nearest_controlled_objective: () => unported('2.3 missions', 'MissionManager.find_nearest_controlled_objective'),
   lock_objective_via_stratagem: () => unported('2.3 missions', 'MissionManager.lock_objective_via_stratagem'),

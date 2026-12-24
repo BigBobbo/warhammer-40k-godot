@@ -99,6 +99,8 @@ export type RulesEvent =
   | { type: 'stratagem_window_closed'; player: number; windowId: string; used: boolean }
   /** PhaseManager.ai_window_decision (BasePhase._ai_decide_window): an AI seat answered a stratagem window inside an action (bundle v2 ai_window_decisions). */
   | { type: 'ai_window_decision'; player: number; windowId: string; phaseType: number; offers: unknown[]; ctx: { [key: string]: unknown }; decision: { [key: string]: unknown } }
+  /** BasePhase -> AIPlayer.record_window_stratagem_use: an AI seat used a stratagem window inside the phase (its action log entry). */
+  | { type: 'ai_window_stratagem_used'; player: number; windowId: string; stratagemId: string; stratagemName: string; targetUnitId: string; secondaryId: string; cpCost: number; phaseType: number }
   /** StratagemManager.stratagem_used (autoloads/StratagemManager.gd:14) */
   | { type: 'stratagem_used'; player: number; stratagemId: string; targetUnitId: string }
   /** BasePhase event detection (_ev_destroyed_open, phases/BasePhase.gd:52-59): a unit was destroyed; `by` = the attacking unit, if any. */
