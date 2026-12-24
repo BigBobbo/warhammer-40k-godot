@@ -213,7 +213,7 @@ Each goes into the next defect wave behind the switch, with the usual gates.
 
 | ID | decision | owner |
 |---|---|---|
-| D-STRAT-1 | keep Godot (01.07 bars it); delete the dead exemption (no behaviour change, no switch needed) | Y2 |
+| D-STRAT-1 | keep Godot (01.07 bars it); delete the dead exemption (no behaviour change, no switch needed). **Done**: Y2 3ea301bf | Y2 |
 | D-VS-1 | keep the 24.07 exclusivity; in fixed mode count [CLOSE-QUARTERS] (incl. codex grants) as the pistol category (24.27); skip it in close-quarters shooting | Y4 |
 | Y4-7 | fixed: every model costs 1 firing-deck slot (24.14) | Y4 |
 | PM1 | fixed: no home-made HOLD POSITION (16.01: actions come from mission packs) | Y1 |
@@ -791,6 +791,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/stratagems/validate.ts:303-315`: either compare the resolved 11e id (restore the exemption) or delete the dead exemption; gate on the switch.
 - **Re-baseline**: faithful `test/stratagems-godot-ports.test.ts` unchanged. insane_bravery appears in 95 fixtures (replay-coverage etc.); allowing it on shocked units changes offers → AI recordings need fixed-mode re-record if the exemption is restored.
 - **Owner**: Y2. **Risk**: M — rules interpretation. **Wave**: 3
+- **Done (Y2 3ea301bf)**: no switch. The two dead `insane_bravery` exemptions are removed (resolveCoreId always gives `insane_bravery_11e`), with a 01.07 comment recording the ruling. D-STRAT-1 leaves GODOT_DEFECT_IDS on Y2's branch.
 
 #### D-STRAT-2 — CRUSHING IMPACT recorded under `tank_shock` with the 10e cost
 - **Rule**: 15.01 "Each player cannot use the same stratagem more than once in the same phase" (txt:2495-2499); 15.06 1CP (txt:2673-2697).
