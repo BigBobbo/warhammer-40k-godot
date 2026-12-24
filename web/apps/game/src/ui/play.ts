@@ -24,6 +24,8 @@ import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
+import { mountSaveLoad } from './save-load.ts';
+import type { MountedSaveLoad } from './save-load.ts';
 
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -47,6 +49,8 @@ export interface PlayDeps {
   log: (line: string) => void;
   /** Back to the main menu. */
   exit: () => void;
+  /** Replace this game with a new local one from a loaded save (Save & Load; absent: loading is off). */
+  loadGame?: (state: Dict, cfg: GameConfig) => Promise<void>;
 }
 
 const HUMAN_SEATS = { hotseat: [1, 2], vs_ai: [1], host: [1, 2], join: [1, 2] } as const;
@@ -83,6 +87,7 @@ export class PlayScreen {
   private ticker = 0;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
+  private saveLoad: MountedSaveLoad | null = null;
 
   constructor(d: PlayDeps, cfg: GameConfig, roomId: string) {
     this.d = d;
@@ -228,6 +233,7 @@ export class PlayScreen {
         <span id="timer" hidden></span>
         <span id="presence"></span>
         ${this.cfg.mode === 'vs_ai' ? '<span id="ai-status" data-status="waiting"></span><button id="btn-ai-pause" title="Pause / resume the AI">Pause AI</button>' : ''}
+        <button id="btn-save-load" title="Save / Load game ([ quick save, ] quick load)">Save/Load</button>
         <button id="btn-surrender">Surrender</button>
       </header>
       <div id="board-host"></div>
@@ -253,6 +259,19 @@ export class PlayScreen {
       else this.ai.pause();
     });
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
+    // Save & Load (Godot's SaveLoadDialog + Main's quick save / load hotkeys): a load is a new local game
+    const online = this.cfg.mode === 'host' || this.cfg.mode === 'join';
+    this.saveLoad = mountSaveLoad({
+      root: root.querySelector('#game') as HTMLElement,
+      current: () => this.gameState(),
+      config: this.cfg,
+      canLoad: () => !online && this.d.loadGame !== undefined,
+      loadRefusedText: this.cfg.mode === 'host' ? 'Loading a save into an online game is not supported yet' : undefined,
+      startLoaded: (st, cfg) => this.d.loadGame!(st, cfg),
+      mainMenu: () => this.leave(),
+      log: (l) => this.d.log(l),
+    });
+    root.querySelector('#btn-save-load')!.addEventListener('click', () => void this.saveLoad?.dialog.show());
     this.ticker = window.setInterval(() => this.tick(), 500);
     this.mounted.refresh();
     this.render();
@@ -432,6 +451,11 @@ export class PlayScreen {
     }
   }
 
+  /** The game's state now: the room's (local / host), else this seat's mirror (guest); null before it starts. */
+  gameState(): Dict | null {
+    return ((this.local?.room.state ?? this.hosted?.room.state ?? this.client()?.state ?? null) as Dict | null) ?? null;
+  }
+
   /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
   awaitingNewCode(): boolean {
     return this.guest?.link.hostGone === true;
@@ -440,6 +464,8 @@ export class PlayScreen {
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
   close(): void {
     window.clearInterval(this.ticker);
+    this.saveLoad?.destroy();
+    this.saveLoad = null;
     this.ai?.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();

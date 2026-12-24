@@ -13,6 +13,7 @@ import type { OnlineGame } from '../core/lobby.ts';
 import { RELEASES, armyList, armyText, loadTables } from './data.ts';
 import { PlayScreen } from './play.ts';
 import type { GameConfig } from './play.ts';
+import { mountSaveLoad } from './save-load.ts';
 
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', host: 'Host an online game', join: 'Join an online game' };
@@ -95,6 +96,7 @@ export class App {
       <div id="version" title="${esc(latest?.summary ?? '')}">${esc(versionBadge(RELEASES))}</div>
       <nav class="menu-buttons">
         <button id="btn-new" class="primary">New game</button>
+        <button id="btn-load">Load game</button>
         <button id="btn-join">Join online game</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
@@ -108,6 +110,7 @@ export class App {
       </div>`);
     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
     on('btn-new', () => void this.newGame());
+    on('btn-load', () => void this.loadMenu());
     on('btn-join', () => this.joinScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
@@ -189,7 +192,23 @@ export class App {
   }
 
   private deps() {
-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu() };
+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg) };
+  }
+
+  // ── save & load (save-load.ts) ───────────────────────────────────────
+
+  /** MainMenu._on_load_button_pressed: the Save & Load dialog over the menu (no game: load only). */
+  private async loadMenu(): Promise<void> {
+    const sl = mountSaveLoad({ root: this.root, current: () => null, canLoad: () => true, startLoaded: (st, cfg) => this.startLoaded(st, cfg), log: (l) => this.log(l) }, { hotkeys: false });
+    await sl.dialog.show();
+  }
+
+  /** A loaded save replaces the running game (if any) with a new local game from its state. */
+  private async startLoaded(state: { [k: string]: unknown }, cfg: GameConfig): Promise<void> {
+    await this.getTables();
+    this.play?.close();
+    this.play = new PlayScreen(this.deps(), cfg, `g-${randomToken(9)}`);
+    await this.play.startNew(state);
   }
 
   // ── resume / join ────────────────────────────────────────────────────
