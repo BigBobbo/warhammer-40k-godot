@@ -28,6 +28,7 @@ import { nextTurn, myTurn, moveCandidates, bestMoves, keepMoves, worthOf, riskAf
 import { playOut, turnMoves } from './playout.mjs';
 import { newRecord, addTurn, finish, review, calibration, uploadBody, KEEP_GAMES } from './gamelog.mjs';
 import { CALC_VERSION } from './version.mjs';
+import { calcMapSvg } from './calcmap.mjs';
 // one board, S4 (.llm/one-board-plan.md): the overlays drawn by @w40k/board's layer producers (the calc's own markup)
 import { rangeRingsLayer, detectRingLayer, startOutlineLayer, screenLayer, trailsLayer, shapeSvg, seeLayer, measureLayer, arriveLayer, heatLayer, dangerLayer, sightLinesLayer, sightShadeLayer, shadeBody as layerShadeBody } from '@w40k/board/layers';
 import { objectiveSides } from '@w40k/geometry/board';
@@ -49,6 +50,8 @@ const C = {
   dense: '#2e8b57', light: '#d4ad1c',
 };
 const featureFill = (p) => C[p.cat] ?? C.feature;
+/** The Board's palette and a terrain feature's colour (calcmap.mjs's theme; its tests). */
+export { C as BOARD_COLORS, featureFill };
 // the map's key to those colours (the cards show no labels for it: the colour is the category)
 export const terrainKeyHtml = () => `<div class="terrain-key" id="terrain-key" title="Terrain categories, coloured as in the Event Companion's layout key">`
   + `<span><i style="background:${C.dense}"></i>Dense</span><span><i style="background:${C.light}"></i>Light</span></div>`;
@@ -3850,27 +3853,10 @@ export function boardSvg({ forExport = false } = {}) {
   const rot = boardRot(forExport);
   const vb = forExport || !b.view ? fullView(rot) : b.view;
   const parts = [];
-  parts.push(`<rect x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" fill="${C.mat}" stroke="${C.edge}" stroke-width="0.12"/>`);
   const photo = currentPhoto();
   const photoMode = photo ? (b.settings.photoMap ?? 'both') : 'map';
-  if (photo && photoMode !== 'map') parts.push(`<image id="board-photo" href="${forExport ? photo.dataUrl : photo.url}" x="0" y="0" width="${BOARD.w}" height="${BOARD.h}" preserveAspectRatio="none"/>`);
-  parts.push(`<g id="board-map" opacity="${MAP_OVER_PHOTO[photoMode] ?? 1}">`);
-  for (const z of dep?.zones ?? []) {
-    const side = zoneOf('A') === z.player ? 'A' : 'B';
-    parts.push(`<polygon points="${z.poly.map(p => p.join(',')).join(' ')}" fill="${C[side]}" fill-opacity="0.13" stroke="${C[side]}" stroke-opacity="0.55" stroke-width="0.08"/>`);
-  }
-  for (const p of l.pieces) {
-    const tall = (p.h ?? 0) >= 5;
-    parts.push(`<polygon points="${p.poly.map(q => q.join(',')).join(' ')}" fill="${p.cls === 'area' ? C.area : featureFill(p)}" fill-opacity="${p.cls === 'area' ? 1 : (tall ? 0.9 : 0.75)}" stroke="${C.areaEdge}" stroke-width="0.06" data-cat="${p.cls === 'area' ? '' : (p.cat ?? '')}"/>`);
-  }
-  // objectives: hosted -> outline the hosting area; open ground -> 3.79" range
-  for (const o of l.objectives) {
-    const hosts = l.pieces.filter(p => o.host.includes(p.id) && p.cls === 'area');
-    if (hosts.length) for (const h of hosts) parts.push(`<polygon points="${h.poly.map(q => q.join(',')).join(' ')}" fill="none" stroke="${C.objEdge}" stroke-width="0.18" stroke-dasharray="0.7 0.4"/>`);
-    else parts.push(`<circle cx="${o.x}" cy="${o.y}" r="${f2(OBJECTIVE_RANGE)}" fill="${C.objRing}" stroke="${C.objEdge}" stroke-width="0.08"/>`);
-    parts.push(`<circle cx="${o.x}" cy="${o.y}" r="0.79" fill="${C.obj}" stroke="${C.objEdge}" stroke-width="0.12"/>`);
-  }
-  parts.push('</g>');
+  // the map (battlefield, table photo, zones, terrain, objectives): @w40k/board's renderer under the calc's theme (calcmap.mjs)
+  parts.push(calcMapSvg(l, { C, featureFill, zoneA: zoneOf('A'), photo: photo ? { href: forExport ? photo.dataUrl : photo.url, mode: photoMode } : null }));
   if (b.measure && !forExport) parts.push(measureSvg(l, fontK0(vb)));
   if (!forExport || b.danger) parts.push(dangerSvg(b));
   if (b.arrive) parts.push(arriveSvg(b));
