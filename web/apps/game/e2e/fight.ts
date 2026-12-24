@@ -383,7 +383,7 @@ async function snap(page: Page): Promise<Obj> {
           targets: [...document.querySelectorAll('#board-host button[data-ui="aad-target"]')].map((b) => ({ id: (b as HTMLElement).dataset.target ?? '', on: b.classList.contains('on'), text: (b.textContent ?? '').trim() })),
         };
       })(),
-      phaseActions: [...document.querySelectorAll('#board-host #phase-actions button')].filter((b) => !(b as HTMLButtonElement).disabled).map((b) => (b as HTMLElement).dataset.actionType ?? ''),
+      phaseActions: [...document.querySelectorAll('#board-host #phase-actions button, #board-host #fight-stage button')].filter((b) => !(b as HTMLButtonElement).disabled).map((b) => (b as HTMLElement).dataset.actionType ?? ''),
       avail: (ui?.available?.().actions ?? []).map((a: any) => ({ type: String(a.type), unit: String(a.unit_id ?? a.actor_unit_id ?? ''), player: a.player ?? null, d: String(a.description ?? '') })),
       fight: { active: String(F.active_fighter_id ?? ''), pile: Number(F.pile_in_step_11e ?? 0), cons: Number(F.consolidation_step_11e ?? 0), fought: [...(F.units_that_fought ?? [])] },
       lastSeq: room?.currentSeq ?? 0,
@@ -492,15 +492,16 @@ async function clickFoot(r: Run): Promise<boolean> {
   await r.page.waitForTimeout(350);
   return true;
 }
-/** A button of the board's Controls panel (#phase-actions; on the phone the panel is the HUD's Controls tab). */
+/** A button of the board's Controls panel (#phase-actions, and the fight resolution dock #fight-stage, which owns the staged
+ *  CONTINUE_TO_WOUNDS / CONTINUE_TO_SAVES / USE_FIGHT_REROLL: Y4; on the phone the panel is the HUD's Controls tab). */
 async function clickPhaseAction(r: Run, type: string): Promise<boolean> {
-  let b = r.page.locator(`#board-host #phase-actions button[data-action-type="${type}"]:not([disabled])`).first();
+  let b = r.page.locator(`#board-host :is(#phase-actions, #fight-stage) button[data-action-type="${type}"]:not([disabled])`).first();
   if (!(await b.count())) return false;
   if (!(await b.isVisible())) {
     const tab = r.page.locator('.uk-hud [data-uk-tab="controls"], .uk-hud button', { hasText: /^Controls$/ }).first();
     if (await tab.count()) await tab.click().catch(() => undefined);
     await r.page.waitForTimeout(200);
-    b = r.page.locator(`#board-host #phase-actions button[data-action-type="${type}"]:not([disabled])`).first();
+    b = r.page.locator(`#board-host :is(#phase-actions, #fight-stage) button[data-action-type="${type}"]:not([disabled])`).first();
   }
   await b.scrollIntoViewIfNeeded().catch(() => undefined);
   try {
@@ -1297,7 +1298,8 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       const stepName = (/\((\w+) step/.exec(sf[0].d) ?? [])[1] ?? '';
       await tapUnit(r, pick);
       await page.waitForTimeout(250);
-      const b = page.locator('#board-host button[data-action-type="SELECT_FIGHTER"]:not([disabled])').first();
+      // the tapped unit's own Select (the unit actions): the fighter-selection panel (#fight-select, Y4) lists every fighter too
+      const b = page.locator(`#board-host #actions button[data-action-type="SELECT_FIGHTER"][data-unit="${pick}"]:not([disabled])`).first();
       if (!(await b.count())) {
         await shot('no-select-button');
         row(`Fight selection: tap ${pick}, then Select`, 'FAIL', `no SELECT_FIGHTER button after tapping ${pick} (offered ${can.join(',')})`, 'Z2 (board)');
