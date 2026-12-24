@@ -22,7 +22,8 @@
     "./layers": "./src/layers.ts",
     "./attack-dialog": "./src/attack-dialog.ts",
     "./suggest": "./src/suggest.ts",
-    "./hotkeys": "./src/hotkeys.ts"
+    "./hotkeys": "./src/hotkeys.ts",
+    "./planner-session": "./src/planner-session.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

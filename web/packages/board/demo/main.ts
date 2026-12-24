@@ -31,6 +31,8 @@ import { actionCount, actionLabel, availableActionsFor, boardView, flows, liveSe
 import type { BundleLike } from '../src/index.ts';
 import { BoardUI } from '../src/interact.ts';
 import { mountKit } from './kit.ts';
+import { fakePlanner } from './fake-planner.ts';
+import { PlannerSession } from '../src/planner-session.ts';
 import '@w40k/ui-kit/ui-kit.css';
 import { attachForScenario } from '../src/scenario.ts';
 import { liveSessionFromRecipe, loadGame, newGameSession, saveGame, setupOptions } from '../src/setup.ts';
@@ -226,6 +228,15 @@ async function runSave(name: string): Promise<void> {
         return m.confirmAction(p);
       },
     };
+    return;
+  }
+  // &planner: the board over a PlannerSession (one-board S5) fed by a stand-in for the calc planner's hooks over this
+  // save's units: free drags of either side, the planner told every move, its undo / redo
+  if (params.has('planner')) {
+    const hooks = fakePlanner(session.state);
+    const planner = new PlannerSession(hooks, session.ctx, session.state);
+    const pui = new BoardUI({ board: $('board'), panel: $('panel'), session: planner, caption: () => `${label} · planner (free placement)`, autoActions: false });
+    (window as unknown as { __board: unknown }).__board = { ui: pui, session: planner, hooks, F: flows };
     return;
   }
   const ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });

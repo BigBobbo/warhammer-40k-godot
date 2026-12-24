@@ -94,7 +94,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -112,6 +112,11 @@ try {
   if (!ONLY || ONLY === 'disembark') {
     if (which !== 'phone') { process.stdout.write('--- disembark desktop\n'); await disembark(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- disembark phone (390x844)\n'); await disembark(phone, '-phone', true); }
+  }
+  // --only=planner: BoardUI over a PlannerSession (one-board S5) alone
+  if (!ONLY || ONLY === 'planner') {
+    if (which !== 'phone') { process.stdout.write('--- planner desktop\n'); await planner(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- planner phone (390x844)\n'); await planner(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -236,6 +241,87 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
   }, U);
   check(!!ok.done && ok.emb === null && ok.onTable === 10, `disembark: Confirm disembarks the unit (${ok.onTable} models on the table)`);
   await page.screenshot({ path: join(out, `board-p5-disembark-done${SFX}.png`), fullPage: true });
+  await ctx.close();
+}
+
+/**
+ * One-board S5: BoardUI over a PlannerSession (src/planner-session.ts) fed by the demo's stand-in for the calc planner's
+ * hooks (demo/fake-planner.ts, C1's plannerHooks() contract, inches). Real drags: a unit of the side NOT to move (free
+ * placement) goes 3" down -> moveUnit + endMove and the token is there; Shift-drag of one model -> moveModel +
+ * endModelMove, the others stay; Undo (the panel's button) -> the planner's undo; the board camera zooms (wheel).
+ */
+async function planner(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  page.on('console', (m) => {
+    if (m.type?.() === 'error') failures.push(`console error: ${m.text()}`);
+  });
+  await page.goto(`${url}?save=grenade_dupes&phase=7&seed=1&auto=0&planner`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const info = await page.evaluate(() => {
+    const { session } = (window as any).__board;
+    document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+    const st = session.state;
+    const ids = Object.keys(st.units);
+    const two = ids.find((id) => st.units[id].owner === 2 && st.units[id].models.length === 1)!;
+    const one = ids.find((id) => st.units[id].owner === 1 && st.units[id].models.length >= 5)!;
+    return { active: st.meta.active_player, two, one, tkTwo: session.tokenOf(two), tkOne: session.tokenOf(one), units: ids.length };
+  });
+  check(info.units > 10 && info.active === 1 && !!info.two && !!info.one, `planner: the board draws the planner's ${info.units} tokens (P1 active; a P2 unit ${info.tkTwo}, a P1 squad ${info.tkOne})`);
+  const pos = (u: string): Promise<Array<{ x: number; y: number }>> => page.evaluate((id: string) => (window as any).__board.session.state.units[id].models.map((m: any) => ({ x: m.position.x, y: m.position.y })), u);
+  const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
+    page.evaluate((q: { x: number; y: number }) => {
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, { x, y });
+  const drag = async (from: { x: number; y: number }, to: { x: number; y: number }, shift = false): Promise<void> => {
+    const a = await toScreen(from.x, from.y);
+    const b = await toScreen(to.x, to.y);
+    if (shift) await page.keyboard.down('Shift');
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+    await page.mouse.move(b.x, b.y, { steps: 4 });
+    await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
+  };
+  const calls = (): Promise<string[]> => page.evaluate(() => [...(window as any).__board.hooks.calls]);
+  // the P2 unit (not the active player's): free placement drags it 3" down
+  const p0 = (await pos(info.two))[0];
+  await drag(p0, { x: p0.x, y: p0.y + 120 });
+  const p1 = (await pos(info.two))[0];
+  const c1 = await calls();
+  check(c1.some((c) => c.startsWith(`moveUnit ${info.tkTwo} `)) && c1.includes(`endMove ${info.tkTwo}`) && Math.abs(p1.y - p0.y - 120) < 3 && Math.abs(p1.x - p0.x) < 3,
+    `planner: dragging the P2 unit 3" calls moveUnit + endMove and the token moves (${Math.round(p0.x)},${Math.round(p0.y)} -> ${Math.round(p1.x)},${Math.round(p1.y)}; ${c1.slice(-2).join(' | ')})`);
+  await page.screenshot({ path: join(out, `board-p5-planner-unit${SFX}.png`), fullPage: true });
+  // Shift-drag one model of the P1 squad: only it moves
+  if (!PHONE) {
+    const s0 = await pos(info.one);
+    await drag(s0[0], { x: s0[0].x - 60, y: s0[0].y }, true);
+    const s1 = await pos(info.one);
+    const c2 = await calls();
+    const others = s1.slice(1).every((p, i) => Math.hypot(p.x - s0[i + 1].x, p.y - s0[i + 1].y) < 0.5);
+    check(c2.some((c) => c.startsWith(`moveModel ${info.tkOne} 0 `)) && c2.includes(`endModelMove ${info.tkOne}`) && Math.abs(s1[0].x - s0[0].x + 60) < 3 && others,
+      `planner: Shift-dragging one model calls moveModel + endModelMove; only it moves (${Math.round(s0[0].x)} -> ${Math.round(s1[0].x)})`);
+    // Undo (the panel's button): the planner's undo puts the model back
+    await page.locator('#panel button[data-ui="undo"]').click();
+    const s2 = await pos(info.one);
+    check((await calls()).includes('undo') && Math.hypot(s2[0].x - s0[0].x, s2[0].y - s0[0].y) < 0.5, 'planner: Undo calls the planner\'s undo and the model is back');
+  }
+  await page.locator('#panel button[data-ui="undo"]').click();
+  const p2 = (await pos(info.two))[0];
+  check(Math.hypot(p2.x - p0.x, p2.y - p0.y) < 0.5, 'planner: Undo again puts the P2 unit back');
+  // the board's own camera (BoardUI): zoom in over the planner
+  if (!PHONE) {
+    const b = await page.evaluate(() => { const r = document.querySelector('#board svg')!.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + Math.min(r.height, 700) / 2 }; });
+    await page.mouse.move(b.x, b.y);
+    await page.keyboard.press('Equal');
+    await page.keyboard.press('Equal');
+    check(Number(await page.evaluate(() => (window as any).__board.ui.viewZoom)) > 1.2, 'planner: \'=\' zooms the board camera over the planner');
+  }
+  await page.screenshot({ path: join(out, `board-p5-planner${SFX}.png`), fullPage: true });
   await ctx.close();
 }
 

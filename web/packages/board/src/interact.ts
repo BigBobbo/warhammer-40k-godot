@@ -1431,7 +1431,7 @@ export class BoardUI {
    */
   available(): AvailableActions {
     if (this.#av) return this.#av;
-    const av = availableActionsFor(this.session.ctx, this.state);
+    const av = this.session.availableActions?.() ?? availableActionsFor(this.session.ctx, this.state);
     // the game is over: Main's exclusive GameOverDialog takes every input (the phase still lists END_SCORING / DISCARD)
     if (gameOverView(this.state, 0, this.session.gameOver?.() ?? null)) return (this.#av = { ...av, actions: [] });
     let actions = F.seatActions(this.state, av.actions, this.session.seat);
@@ -2498,6 +2498,8 @@ export class BoardUI {
     if (!u) return null;
     if (this.#move) return !placedKind(this.#move.spec.kind) && this.#move.spec.unitId === unitId ? 'draft' : null;
     const phase = this.session.phase;
+    // a free-placement session (the calc planner): any unit on the table drags, either side
+    if (this.session.free) return phase === F.Phase.MOVEMENT && ((u.models ?? []) as Dict[]).some((m) => m.alive !== false && m.position) ? 'move' : null;
     const acts = this.#unitActions(unitId);
     if (phase === F.Phase.MOVEMENT) {
       // a reactive normal move (SWIFT AS THE EAGLE, SCARPER!, ...): only its unit moves, by its owner — often not the active player
