@@ -307,7 +307,7 @@ export class BoardUI {
    * the last placed model back to where it stands (one model per press, _moved_model_order.pop_back(), also after a Snap). Each placement must pass the per-model checks (preview chargeModelDrop: distance, overlap, terrain, board);
    * the whole formation (coherency, every target engaged, 11.04) is judged at Confirm, as in Godot.
    */
-  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; order: string[] } | null = null;
+  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; order: string[]; rot?: { [k: string]: number } } | null = null;
   /** Touch long-press (the touch twin of Shift-drag): a finger held still on a model before dragging moves that model only. */
   #holdTimer: ReturnType<typeof setTimeout> | null = null;
   /** How long a finger must rest on a model before its drag is a single-model drag (ms). */
@@ -470,7 +470,7 @@ export class BoardUI {
         this.selectAllModels();
       }
       // MovementController rotate_left / rotate_right (Q / E, 15°)
-      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && this.session.phase === F.Phase.MOVEMENT && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && (this.session.phase === F.Phase.MOVEMENT || this.#drag?.kind === 'charge') && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
         if (this.rotate(e.key.toLowerCase() === 'q' ? -1 : 1)) e.preventDefault();
       }
       // MovementController toggle_take_to_skies (default J)
@@ -2500,13 +2500,35 @@ export class BoardUI {
   }
 
   /** APPLY_CHARGE_MOVE for staged end points (paths from where each model stands), with the inferred targets. */
-  #chargeApply(unitId: string, ends: { [k: string]: { x: number; y: number } }): Dict {
+  #chargeApply(unitId: string, ends: { [k: string]: { x: number; y: number } }, rot: { [k: string]: number } = this.#chargeRots(unitId, false)): Dict {
     const paths: Dict = {};
+    // ChargeController._on_confirm_charge_moves: per_model_rotations beside the paths (a Q/E turn of a placed model)
+    const rots: Dict = {};
     for (const { key, m } of this.#chargeRows(unitId)) {
       const e = ends[key];
-      if (e) paths[key] = [[Number(m.position.x), Number(m.position.y)], [e.x, e.y]];
+      if (!e) continue;
+      paths[key] = [[Number(m.position.x), Number(m.position.y)], [e.x, e.y]];
+      if (key in rot) rots[key] = rot[key];
     }
-    return withInferredTargets(this.state, { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload: { per_model_paths: paths } });
+    const payload: Dict = { per_model_paths: paths };
+    if (Object.keys(rots).length > 0) payload.per_model_rotations = rots;
+    return withInferredTargets(this.state, { type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, payload });
+  }
+
+  /**
+   * The charge-stage rotations (charge key -> absolute rotation): the staged turns, plus (withDrag) the Q/E turn of the
+   * model being dragged now (ChargeController._rotate_dragging_model).
+   */
+  #chargeRots(unitId: string, withDrag = true): { [k: string]: number } {
+    const st = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const out = { ...(st?.rot ?? {}) };
+    if (!withDrag || this.#dragTurn.size === 0) return out;
+    for (const { key, src, m } of this.#chargeRows(unitId)) {
+      const turn = this.#dragTurn.get(`${src}/${String(m.id)}`);
+      if (turn === undefined || turn === 0) continue;
+      out[key] = (out[key] ?? Number(m.rotation ?? 0)) + turn;
+    }
+    return out;
   }
 
   /** The per-model check of a placement (staged models where they are placed), '' when every moved model passes. */
@@ -2533,6 +2555,7 @@ export class BoardUI {
   #stageChargeDrag(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): Verdict {
     const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
     const ends = this.#stageEnds(unitId, dx, dy, only);
+    const rot = this.#chargeRots(unitId);
     const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
     const why = this.#stageProblem(unitId, ends, moved);
     if (why !== '') {
@@ -2542,7 +2565,7 @@ export class BoardUI {
       this.render();
       return v;
     }
-    this.#setStage(unitId, ends);
+    this.#setStage(unitId, ends, rot);
     this.last = null;
     this.selected = unitId;
     this.chargeNote = `${Object.keys(ends).length} model(s) placed — Confirm Charge Moves to make the charge`;
@@ -2562,19 +2585,22 @@ export class BoardUI {
     return Object.keys(ends).length;
   }
 
-  #setStage(unitId: string, ends: { [k: string]: { x: number; y: number } }): void {
+  #setStage(unitId: string, ends: { [k: string]: { x: number; y: number } }, rot?: { [k: string]: number }): void {
     const cur = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const prevRot = cur?.rot ?? {};
+    const nextRot: { [k: string]: number } = {};
+    for (const [k, r] of Object.entries(rot ?? prevRot)) if (k in ends) nextRot[k] = r;
     const prev = cur?.ends ?? {};
     const from: { [k: string]: { x: number; y: number } } = {};
     for (const { key, m } of this.#chargeRows(unitId)) from[key] = { x: Number(m.position.x), y: Number(m.position.y) };
     // ChargeController._moved_model_order: each model placed (or placed again) goes to the end, one key per model
     let order = [...(cur?.order ?? [])];
     for (const k of Object.keys(ends)) {
-      if (prev[k] && prev[k].x === ends[k].x && prev[k].y === ends[k].y) continue;
+      if (prev[k] && prev[k].x === ends[k].x && prev[k].y === ends[k].y && prevRot[k] === nextRot[k]) continue;
       order = order.filter((x) => x !== k);
       order.push(k);
     }
-    this.#chargeStage = { unitId, from, ends, order };
+    this.#chargeStage = { unitId, from, ends, order, ...(Object.keys(nextRot).length > 0 ? { rot: nextRot } : {}) };
   }
 
   /** The staged charge of the selected (or any) unit, for the panel and tests: the APPLY it would send, its verdict. */
@@ -2608,8 +2634,12 @@ export class BoardUI {
     if (!s) return;
     const key = s.order.pop();
     const ends = { ...s.ends };
-    if (key !== undefined) delete ends[key];
-    this.#chargeStage = Object.keys(ends).length ? { ...s, ends, order: s.order } : null;
+    const rot = { ...(s.rot ?? {}) };
+    if (key !== undefined) {
+      delete ends[key];
+      delete rot[key];
+    }
+    this.#chargeStage = Object.keys(ends).length ? { ...s, ends, order: s.order, rot } : null;
     this.chargeNote = '';
     this.render();
   }
@@ -2621,14 +2651,17 @@ export class BoardUI {
     svg?.querySelector('g.ghost.charge-stage')?.remove();
     if (!svg || !s) return;
     const at = ends ?? s.ends;
-    const valid = this.session.trial([this.#chargeApply(s.unitId, at)]).valid;
+    const rot = this.#chargeRots(s.unitId, ends !== undefined);
+    const valid = this.session.trial([this.#chargeApply(s.unitId, at, rot)]).valid;
     const colour = valid ? '#1ea84a' : '#f0a020';
     const parts: string[] = [];
     for (const { key, m } of this.#chargeRows(s.unitId)) {
       const e = at[key];
       if (!e) continue;
       parts.push(`<line x1="${m.position.x}" y1="${m.position.y}" x2="${e.x}" y2="${e.y}" stroke="${colour}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
-      parts.push(`<g class="ghost-model" data-key="${esc(key)}" transform="translate(${e.x} ${e.y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.5" stroke="${colour}" stroke-width="3"`)}</g>`);
+      const deg = ((rot[key] ?? Number(m.rotation ?? 0)) * 180) / Math.PI;
+      const turned = key in rot ? ` data-rot="${deg.toFixed(0)}"` : '';
+      parts.push(`<g class="ghost-model" data-key="${esc(key)}"${turned} transform="translate(${e.x} ${e.y}) rotate(${deg.toFixed(2)})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.5" stroke="${colour}" stroke-width="3"`)}</g>`);
     }
     const g = document.createElementNS(SVGNS, 'g');
     g.setAttribute('class', `ghost charge-stage ${valid ? 'legal' : 'pending'}`);
@@ -2952,7 +2985,7 @@ export class BoardUI {
   #dragActions(kind: DragKind, unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null = null): Dict[] {
     const st = this.state;
     if (kind === 'scout') return F.scoutMoveActions(st, unitId, dx, dy, !F.activeScoutMove(st, unitId), only);
-    if (kind === 'charge') return [this.#chargeApply(unitId, this.#stageEnds(unitId, dx, dy, only))];
+    if (kind === 'charge') return [this.#chargeApply(unitId, this.#stageEnds(unitId, dx, dy, only), this.#chargeRots(unitId))];
     if (kind === 'hi') return [F.heroicInterventionMoveAction(st, unitId, dx, dy, only)];
     if (kind === 'PILE_IN' || kind === 'CONSOLIDATE') return [F.fightMoveAction(st, kind, unitId, dx, dy, only)];
     // MovementController: a drop STAGES the models (BEGIN_* when the unit is not moving yet + STAGE_MODEL_MOVE); the move
@@ -3031,6 +3064,18 @@ export class BoardUI {
       console.info(`[board] MovementController: rotate ${key} ${dir > 0 ? '+' : '-'}15° during the drag (turn ${(((this.#dragTurn.get(key) ?? 0) * 180) / Math.PI).toFixed(0)}°)`);
       d.verdict = this.#trial(d.kind, d.unitId, d.dx, d.dy, d.only);
       this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
+      return true;
+    }
+    if (d && d.kind === 'charge') {
+      // ChargeController._rotate_dragging_model: Q / E turn the dragged model 15° (non-circular bases only)
+      const row = this.#chargeRows(d.unitId).find((r) => r.key === d.chargeKey);
+      if (!row || String(row.m.base_type ?? 'circular') === 'circular') return false;
+      const key = `${row.src}/${String(row.m.id)}`;
+      this.#dragTurn.set(key, (this.#dragTurn.get(key) ?? 0) + dir * F.ROTATE_STEP);
+      console.info(`[board] ChargeController: rotate ${row.key} ${dir > 0 ? '+' : '-'}15° during the charge drag (turn ${(((this.#dragTurn.get(key) ?? 0) * 180) / Math.PI).toFixed(0)}°)`);
+      d.verdict = this.#trial(d.kind, d.unitId, d.dx, d.dy, d.only);
+      if (this.#chargeStage?.unitId === d.unitId) this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      else this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
       return true;
     }
     if (this.session.phase !== F.Phase.MOVEMENT || !this.selected) return false;

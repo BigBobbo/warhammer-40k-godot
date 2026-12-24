@@ -3606,6 +3606,57 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Phase 5: Q / E during the charge move (ChargeController._rotate_dragging_model, Z2 gap rows 46 / 66) — ork11e_ab_move
+  // P1 Charge: Warbuggies (one model, oval base) charge Custodian Guard B (roll 10). Mid-drag E E turns the ghost 30°; the
+  // drop stages the turn; Confirm Charge Moves sends per_model_rotations and the buggy ends turned
+  {
+    await page.goto(`${url}?save=ork11e_ab_move&phase=9&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const CB = 'U_WARBUGGIES_A', CT = 'U_CUSTODIAN_GUARD_B';
+    await clickUnit(CB);
+    await clickUnit(CT);
+    await page.locator('#declare-charge').click();
+    await press('CHARGE_ROLL', CB);
+    if (await has('#panel button[data-action-type="DECLINE_COMMAND_REROLL"]')) await press('DECLINE_COMMAND_REROLL');
+    const plan = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      const m = session.state.units[u].models.find((q: any) => q.alive !== false);
+      const ap = F.snapToContact(session.ctx, session.state, u).actions?.[0];
+      const path = ap?.payload?.per_model_paths?.[String(m.id)];
+      if (!path) return null;
+      const end = path[path.length - 1];
+      return { id: String(m.id), rot0: Number(m.rotation ?? 0), base: String(m.base_type), dx: Number(end[0]) - m.position.x, dy: Number(end[1]) - m.position.y };
+    }, CB);
+    check(plan !== null && plan.base !== 'circular', `charge rolled: a contact end for the ${plan?.base} buggy (${JSON.stringify(plan)})`);
+    if (plan) {
+      const a = await screenOf(CB);
+      const b = await screenOf(CB, plan.dx, plan.dy);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps: 10 });
+      await page.keyboard.press('e');
+      await page.keyboard.press('e');
+      const turn = await page.evaluate(() => document.querySelector('#board svg g.ghost g.ghost-model[data-turn]')?.getAttribute('data-turn') ?? '');
+      check(turn === '30', `E E while dragging the charging buggy turns its ghost 30° (data-turn ${turn})`);
+      await page.screenshot({ path: join(out, `board-p5-charge-rotate${SFX}.png`), fullPage: true });
+      await page.mouse.up();
+      const st = await page.evaluate((id: string) => { const cs = (window as any).__board.ui.chargeStage(); return { rot: cs?.apply.payload.per_model_rotations?.[id] ?? null, valid: !!cs?.verdict.valid, ghost: document.querySelector('#board svg g.ghost.charge-stage g.ghost-model[data-rot]')?.getAttribute('data-rot') ?? '' }; }, plan.id);
+      check(st.rot !== null && Math.abs(st.rot - (plan.rot0 + Math.PI / 6)) < 1e-6 && st.valid && st.ghost !== '', `the drop stages the turn: per_model_rotations ${plan.id} = ${st.rot === null ? 'none' : ((st.rot * 180) / Math.PI).toFixed(0)}°, staged ghost turned (data-rot ${st.ghost}), the phase takes it`);
+      await page.keyboard.press('q');
+      const still = await page.evaluate((id: string) => (window as any).__board.ui.chargeStage()?.apply.payload.per_model_rotations?.[id] ?? null, plan.id);
+      check(still !== null && Math.abs(still - st.rot) < 1e-9, 'Q with no model being dragged does not turn the staged model (Godot: rotation only while dragging)');
+      await page.locator('#confirm-charge').click();
+      for (let i = 0; i < 4; i++) {
+        if (await has('#panel button[data-action-type="DECLINE_TANK_SHOCK"]')) await press('DECLINE_TANK_SHOCK');
+        else if (await has('#decline-window')) await page.locator('#decline-window').click();
+        else break;
+      }
+      const after = await page.evaluate(([u, id]: [string, string]) => { const { session } = (window as any).__board; const m = session.state.units[u].models.find((q: any) => String(q.id) === id); return { rot: Number(m.rotation ?? 0), charged: !!session.state.units[u].flags?.charged_this_turn, types: session.history.map((h: any) => h.action.type).filter((t: string) => t === 'APPLY_CHARGE_MOVE') }; }, [CB, plan.id] as [string, string]);
+      check(after.types.length === 1 && Math.abs(after.rot - (plan.rot0 + Math.PI / 6)) < 1e-6, `Confirm Charge Moves: the buggy ends turned ${((after.rot * 180) / Math.PI).toFixed(0)}° (APPLY_CHARGE_MOVE per_model_rotations)`);
+      await page.screenshot({ path: join(out, `board-p5-charge-rotated${SFX}.png`), fullPage: true });
+    }
+  }
+
   // Phase 5: Snap to Contact (ChargeController T-092) — cf_g01 R1 P1 charge, Custodian Guard Gamma into Wazdakka Gutsmek
   {
     await live('live=charge');
