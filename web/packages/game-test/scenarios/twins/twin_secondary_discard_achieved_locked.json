@@ -1,0 +1,571 @@
+{
+  "id": "twin_secondary_discard_achieved_locked",
+  "twin_of": "40k/tests/scenarios/sp/secondary_discard_after_scoring.json",
+  "description": "Twin of secondary_discard_after_scoring part 3 (steps 23-35) in the web game app: a Tactical card carrying a this-turn VP tally (No Prisoners, 3 VP) is listed with its Discard locked (\"Already scored 3 VP this turn ...\") while Assassination is still discardable through the real prompt; discarding it leaves only No Prisoners.",
+  "fixture": "audit_374_kunnin",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "TEST SETUP = Godot step 23 re-done by twins/derive.ts; the player path is twins/run.ts",
+  "test_setup": {
+    "writes": [
+      {
+        "path": "secondary_missions.player_state.2",
+        "value": {
+          "mode": "tactical",
+          "deck": [
+            "overwhelming_force",
+            "behind_enemy_lines",
+            "defend_stronghold",
+            "cleanse",
+            "bring_it_down",
+            "a_grievous_blow",
+            "centre_ground",
+            "engage_on_all_fronts",
+            "display_of_might",
+            "outflank",
+            "no_prisoners",
+            "secure_no_mans_land",
+            "forward_position",
+            "beacon",
+            "burden_of_trust",
+            "assassination",
+            "a_tempting_target",
+            "plunder"
+          ],
+          "active": [
+            {
+              "id": "no_prisoners",
+              "name": "No Prisoners",
+              "number": 14,
+              "category": "Purge the Enemy",
+              "scoring": {
+                "when": "end_of_either_turn",
+                "conditions": [
+                  {
+                    "check": "enemy_units_destroyed_this_turn",
+                    "per_count": true,
+                    "params": {},
+                    "vp": 2,
+                    "vp_max": 5
+                  }
+                ]
+              },
+              "requires_action": false,
+              "action": {},
+              "vp_scored": 3,
+              "vp_scored_this_turn": 3,
+              "achieved": false,
+              "pending_interaction": false,
+              "interaction_type": "",
+              "interaction_details": {},
+              "mission_data": {}
+            },
+            {
+              "id": "assassination",
+              "name": "Assassination",
+              "number": 10,
+              "category": "Purge the Enemy",
+              "scoring": {
+                "when": "end_of_either_turn",
+                "conditions": [
+                  {
+                    "check": "enemy_character_models_destroyed_this_turn",
+                    "per_count": true,
+                    "params": {},
+                    "vp": 3,
+                    "mode": "fixed"
+                  },
+                  {
+                    "check": "enemy_character_models_destroyed_this_turn",
+                    "per_count": true,
+                    "params": {
+                      "min_wounds": 4
+                    },
+                    "vp": 1,
+                    "cumulative": true,
+                    "mode": "fixed"
+                  },
+                  {
+                    "check": "character_models_destroyed_this_turn",
+                    "params": {
+                      "count": 1
+                    },
+                    "vp": 5,
+                    "mode": "tactical"
+                  }
+                ]
+              },
+              "requires_action": false,
+              "action": {},
+              "vp_scored": 0,
+              "vp_scored_this_turn": 0,
+              "achieved": false,
+              "pending_interaction": false,
+              "interaction_type": "",
+              "interaction_details": {},
+              "mission_data": {}
+            }
+          ],
+          "discard": [],
+          "secondary_vp": 0,
+          "secondary_vp_this_turn": 0,
+          "vp_by_mission": {},
+          "initialized": true
+        }
+      },
+      {
+        "path": "units.U_BATTLEWAGON_G.models.0.position",
+        "value": {
+          "x": 264,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BATTLEWAGON_G.models.0.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.0.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.0.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.1.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.1.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.2.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.2.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.3.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.3.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.4.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.4.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.5.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.5.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.6.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.6.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.7.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.7.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.8.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.8.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.9.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.9.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.10.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.10.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.11.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.11.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.12.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.12.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.13.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.13.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.14.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.14.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.15.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.15.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.16.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.16.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.17.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.17.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.18.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.18.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_E.models.19.position",
+        "value": {
+          "x": 1496,
+          "y": 360
+        }
+      },
+      {
+        "path": "units.U_BOYZ_E.models.19.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.0.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.0.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.1.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.1.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.2.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.2.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.3.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.3.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.4.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.4.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.5.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.5.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.6.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.6.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.7.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.7.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.8.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.8.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.9.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.9.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.10.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.10.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.11.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.11.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.12.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.12.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.13.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.13.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.14.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.14.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.15.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.15.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.16.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.16.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.17.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.17.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.18.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.18.alive",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_F.models.19.position",
+        "value": {
+          "x": 264,
+          "y": 2040
+        }
+      },
+      {
+        "path": "units.U_BOYZ_F.models.19.alive",
+        "value": true
+      }
+    ]
+  },
+  "steps": []
+}

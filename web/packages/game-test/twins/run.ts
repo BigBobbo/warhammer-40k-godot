@@ -80,6 +80,76 @@ const TWINS: TwinDef[] = [
       await c.shot('04_held_card_scored_5vp_on_opponent_turn');
     },
   },
+  {
+    // 40k/tests/scenarios/sp/secondary_discard_after_scoring.json part 1 (steps 2-15): a Fixed card scores and stays; nothing discardable
+    id: 'twin_secondary_discard_fixed',
+    async run(c) {
+      const p = Number((await c.state()).meta.active_player);
+      await c.game('transitionToPhase', 11);
+      let st = await c.state();
+      const first = (secondaries(st, p).active ?? [])[0] ?? {};
+      c.check(`${first.id}:${Number(first.vp_scored_this_turn ?? 0)}` === 'engage_on_all_fronts:4', `the Fixed card scored at the end of the turn: ${first.id}:${first.vp_scored_this_turn}`);
+      await c.handoff(p);
+      const end = c.page.locator('button:not([disabled])', { hasText: /^End Turn$/ }).first();
+      await end.waitFor({ timeout: 15000 });
+      c.check((await c.prompt('MissionDiscardDialog').count()) === 0, 'no end-of-turn discard prompt: every card is locked (Fixed: never discardable)');
+      await c.shot('01_fixed_card_scored_no_discard_prompt');
+      await end.click();
+      await c.page.waitForFunction((pl: number) => Number((window as any).__game.getState().meta.active_player) !== pl, p, { timeout: 15000 });
+      st = await c.state();
+      const offers = ((await c.game<Dict[]>('availableActions')) ?? []).filter((a) => a.type === 'DISCARD_SECONDARY').length;
+      c.check(activeIds(st, p).join(',') === 'engage_on_all_fronts,assassination' && offers === 0, `End Turn: both cards kept (${activeIds(st, p)}), discard offers ${offers}`);
+      await c.shot('02_turn_ended_fixed_card_kept');
+    },
+  },
+  {
+    // part 2 (steps 17-22): a met Tactical card left on Score is scored at End Turn and discarded as achieved
+    id: 'twin_secondary_discard_tactical',
+    async run(c) {
+      const p = Number((await c.state()).meta.active_player);
+      await c.game('transitionToPhase', 11);
+      let st = await c.state();
+      const pend = pending(st, p);
+      c.check(`${pend.length}:${pend[0]?.mission_id ?? '-'}:${String(pend[0]?.held ?? '-')}` === '1:engage_on_all_fronts:false', `offered, not scored: ${JSON.stringify(pend)}`);
+      await c.handoff(p);
+      const dlg = c.prompt('MissionDiscardDialog');
+      await dlg.waitFor({ timeout: 15000 });
+      const score = dlg.getByRole('button', { name: /^Score \d+ VP/ });
+      c.check((await score.count()) === 1 && (await score.isDisabled()), 'Engage on All Fronts: "Score N VP" is the selected side (the default)');
+      await c.shot('01_tactical_card_offered_left_on_score');
+      await dlg.getByRole('button', { name: /^End Turn/ }).click();
+      await c.page.waitForFunction((pl: number) => Number((window as any).__game.getState().meta.active_player) !== pl, p, { timeout: 15000 });
+      st = await c.state();
+      const discard = ((secondaries(st, p).discard ?? []) as unknown[]).filter((x) => x === 'engage_on_all_fronts').length;
+      c.check(activeIds(st, p).join(',') === 'assassination' && discard === 1 && pending(st, p).length === 0, `scored and discarded as achieved: active ${activeIds(st, p)}, in discard ${discard}x`);
+      await c.shot('02_scored_card_discarded_as_achieved');
+    },
+  },
+  {
+    // part 3 (steps 23-35): an achieved card (this-turn VP tally) is locked in the prompt; the other card is discarded through it
+    id: 'twin_secondary_discard_achieved_locked',
+    async run(c) {
+      const p = Number((await c.state()).meta.active_player);
+      await c.game('transitionToPhase', 11);
+      let st = await c.state();
+      const first = (secondaries(st, p).active ?? [])[0] ?? {};
+      c.check(first.id === 'no_prisoners' && Number(first.vp_scored_this_turn) === 3, `No Prisoners carries its this-turn tally: ${first.id} ${first.vp_scored_this_turn}`);
+      await c.handoff(p);
+      const dlg = c.prompt('MissionDiscardDialog');
+      await dlg.waitFor({ timeout: 15000 });
+      const discards = dlg.getByRole('button', { name: /^Discard/ });
+      const states: boolean[] = [];
+      for (let i = 0; i < (await discards.count()); i++) states.push(await discards.nth(i).isDisabled());
+      c.check(JSON.stringify(states) === '[true,false]', `Discard buttons (No Prisoners, Assassination) disabled: ${JSON.stringify(states)} — one discardable, as Godot's dialog has 1 discard button`);
+      c.check(((await dlg.textContent()) ?? '').includes('Already scored 3 VP this turn'), 'the locked card shows why: "Already scored 3 VP this turn ..."');
+      await c.shot('01_achieved_card_discard_locked');
+      await discards.nth(1).click();
+      await c.page.waitForFunction((pl: number) => { const s = (window as any).__game.getState(); return (s.secondary_missions?.player_state?.[String(pl)]?.active ?? []).length === 1; }, p, { timeout: 15000 });
+      st = await c.state();
+      c.check(activeIds(st, p).join(',') === 'no_prisoners', `after the legal discard: ${activeIds(st, p)}`);
+      await c.shot('02_after_legal_discard');
+    },
+  },
 ];
 
 const only = arg('only', '');

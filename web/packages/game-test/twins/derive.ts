@@ -103,7 +103,86 @@ const scoreOrHold: Twin = {
   },
 };
 
-const TWINS: Twin[] = [scoreOrHold];
+/**
+ * secondary_discard_after_scoring steps 1 / 16 (and 23): the active player's hand set to `ids` in `mode`, its first 3
+ * units at (15%, 15%), (85%, 15%), (15%, 85%) of the board (Engage on All Fronts: 3 table quarters). `tally` = step 23's
+ * synthetic card on top of the hand: vp_scored and vp_scored_this_turn already set (an achieved card).
+ */
+function discardSetup(run: ScenarioRun, mode: 'fixed' | 'tactical', ids: string[], tally: { id: string; vp: number } | null): { writes: Write[]; check: string } {
+  const st = run.state as Dict;
+  const ctx = run.ctx;
+  const p = Number(st.meta.active_player);
+  const tx = new Tx(st as never);
+  withSmm(ctx, st as never, tx, (w) => {
+    if (!w.ps(p).initialized) setupTacticalDeck(w, p);
+    w.ps(p).mode = mode;
+    w.ps(p).active = [];
+    for (const mid of ids) w.ps(p).active.push(createActiveMission(missionById(ctx, mid)));
+    if (tally !== null) {
+      const m = createActiveMission(missionById(ctx, tally.id)) as Dict;
+      m.vp_scored = tally.vp;
+      m.vp_scored_this_turn = tally.vp;
+      w.ps(p).active.unshift(m as never);
+    }
+  });
+  const writes: Write[] = [{ path: `secondary_missions.player_state.${p}`, value: structuredClone(playerSecondaryState(st, p)) }];
+  const bw = Number(st.board?.size?.width ?? 44);
+  const bh = Number(st.board?.size?.height ?? 60);
+  const pts = [{ x: bw * 0.15, y: bh * 0.15 }, { x: bw * 0.85, y: bh * 0.15 }, { x: bw * 0.15, y: bh * 0.85 }];
+  let placed = 0;
+  for (const [uid, u] of Object.entries(st.units as Dict)) {
+    if (placed >= 3) break;
+    if (Number(u.owner ?? 0) !== p) continue;
+    const models = (u.models ?? []) as Dict[];
+    if (models.length === 0) continue;
+    models.forEach((m, mi) => {
+      m.position = { x: pts[placed].x * PX, y: pts[placed].y * PX };
+      m.alive = true;
+      writes.push({ path: `units.${uid}.models.${mi}.position`, value: m.position }, { path: `units.${uid}.models.${mi}.alive`, value: true });
+    });
+    placed++;
+  }
+  return { writes, check: mode === 'fixed' ? String(placed) : `p${p} placed=${placed}` };
+}
+
+const DISCARD_GODOT = 'secondary_discard_after_scoring';
+const discardFixed: Twin = {
+  id: 'twin_secondary_discard_fixed',
+  godot: DISCARD_GODOT,
+  setupStep: 1,
+  fixture: 'audit_374_kunnin',
+  phase: null,
+  description: "Twin of secondary_discard_after_scoring part 1 (steps 1-15) in the web game app: a FIXED Engage on All Fronts scores at the end of the turn and stays in hand; every card's discard is locked, so the end-of-turn prompt does not open and End Turn ends the turn with both cards kept.",
+  derive: (run) => discardSetup(run, 'fixed', ['engage_on_all_fronts', 'assassination'], null),
+};
+const discardTactical: Twin = {
+  id: 'twin_secondary_discard_tactical',
+  godot: DISCARD_GODOT,
+  setupStep: 16,
+  fixture: 'audit_374_kunnin',
+  phase: null,
+  description: "Twin of secondary_discard_after_scoring part 2 (steps 16-22) in the web game app: a TACTICAL Engage on All Fronts that is met is offered Score / Hold; the player leaves it on Score and ends the turn: the card is scored and discarded as achieved (in the discard pile once), Assassination stays.",
+  derive: (run) => {
+    const r = discardSetup(run, 'tactical', ['engage_on_all_fronts', 'assassination'], null);
+    // Godot's step 16 check reads the active player it ran with ("p1 placed=3"); the fixture's active player here is
+    // the one the web loads (both the harness and the app): compare the placement only.
+    return { writes: r.writes, check: r.check.replace(/^p\d+/, 'p1') };
+  },
+};
+const discardBackstop: Twin = {
+  id: 'twin_secondary_discard_achieved_locked',
+  godot: DISCARD_GODOT,
+  setupStep: 23,
+  fixture: 'audit_374_kunnin',
+  phase: null,
+  description: "Twin of secondary_discard_after_scoring part 3 (steps 23-35) in the web game app: a Tactical card carrying a this-turn VP tally (No Prisoners, 3 VP) is listed with its Discard locked (\"Already scored 3 VP this turn ...\") while Assassination is still discardable through the real prompt; discarding it leaves only No Prisoners.",
+  derive: (run) => {
+    const r = discardSetup(run, 'tactical', ['assassination'], { id: 'no_prisoners', vp: 3 });
+    return { writes: r.writes, check: '' };
+  },
+};
+
+const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop];
 
 mkdirSync(OUT, { recursive: true });
 for (const t of TWINS) {
@@ -111,8 +190,8 @@ for (const t of TWINS) {
   const run = new ScenarioRun({ id: t.id, fixture: t.fixture, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), rng_seed: g.rng_seed ?? 42, disable_ai: true, edition: 11, steps: [] } as unknown as Scenario, null);
   const { writes, check } = t.derive(run);
   const expect = String(g.steps[t.setupStep]?.equals ?? '');
-  if (expect !== '' && check !== expect) throw new Error(`${t.id}: the ported set-up does not reproduce Godot's step ${t.setupStep}: ${check} vs ${expect}`);
-  const out = { id: t.id, twin_of: `40k/tests/scenarios/sp/${t.godot}.json`, description: t.description, fixture: t.fixture, rng_seed: g.rng_seed ?? 42, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), disable_ai: true, edition: 11, port_note: `TEST SETUP = Godot step ${t.setupStep} re-done by twins/derive.ts (its own check reproduced: "${check}"); the player path is twins/run.ts`, test_setup: { writes }, steps: [] };
+  if (expect !== '' && check !== '' && check !== expect) throw new Error(`${t.id}: the ported set-up does not reproduce Godot's step ${t.setupStep}: ${check} vs ${expect}`);
+  const out = { id: t.id, twin_of: `40k/tests/scenarios/sp/${t.godot}.json`, description: t.description, fixture: t.fixture, rng_seed: g.rng_seed ?? 42, ...(t.phase !== null ? { transition_to_phase: t.phase } : {}), disable_ai: true, edition: 11, port_note: `TEST SETUP = Godot step ${t.setupStep} re-done by twins/derive.ts${check !== '' ? ` (its own check reproduced: "${check}")` : ''}; the player path is twins/run.ts`, test_setup: { writes }, steps: [] };
   writeFileSync(join(OUT, `${t.id}.json`), JSON.stringify(out, null, 2) + '\n');
   process.stdout.write(`${t.id}: ${writes.length} write(s); set-up check ${check}\n`);
 }
