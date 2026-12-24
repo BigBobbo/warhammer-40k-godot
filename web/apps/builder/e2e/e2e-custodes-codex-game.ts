@@ -29,7 +29,8 @@ type Page = any;
 const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, '../../..');
 const ARMY_NAME = process.env.E2E_ARMY_NAME || 'Z4_E2E_Custodes_Game';
-const ARMY_LABEL = `${ARMY_NAME.replace(/_/g, ' ')} (Cloud)`;
+// MainMenu's cloud label: formatArmyName (each '_' word capitalised) + " (Cloud)".
+const ARMY_LABEL = `${ARMY_NAME.split('_').filter((w) => w !== '').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} (Cloud)`;
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const MODE = process.env.MODE ?? 'hotseat';
 // MODE=online: P1 hosts on a desktop, P2 joins from the invite link on a phone, over the real relay; each seat plays
@@ -323,12 +324,15 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     let best: any = null;
     for (const id of Object.keys(st.units)) { if (Number(st.units[id].owner) === owner) continue; const c = cen(id); if (!c) continue; const d = Math.hypot(c.x - me.x, c.y - me.y); if (!best || d < best.d) best = { id, d, c }; }
     if (!best) return null;
-    const m = st.units[u].models.find((q: any) => q.alive !== false && q.position);
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    // grab a model the pointer can actually hit (model 0 can sit under the board's title overlay at the table edge)
+    const alive = st.units[u].models.filter((q: any) => q.alive !== false && q.position);
+    const hits = (q: any): boolean => { const p = new DOMPoint(q.position.x, q.position.y).matrixTransform(svg.getScreenCTM()!); const el = document.elementFromPoint(p.x, p.y); return el?.closest('[data-unit]')?.getAttribute('data-unit') === u; };
+    const m = alive.find(hits) ?? alive[0];
     const k = Math.min(inch * 40, Math.max(0, best.d - 3 * 40)) / best.d;
     const rad = (dg * Math.PI) / 180;
     const vx = (best.c.x - me.x) * k, vy = (best.c.y - me.y) * k;
     const rx = vx * Math.cos(rad) - vy * Math.sin(rad), ry = vx * Math.sin(rad) + vy * Math.cos(rad);
-    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
     // scroll the dragged MODEL into view (centring the svg can leave the board's top / bottom rows off-screen)
     let a0 = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
     if (a0.y < 120 || a0.y > window.innerHeight - 120) { window.scrollBy(0, a0.y - window.innerHeight / 2); a0 = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); }
