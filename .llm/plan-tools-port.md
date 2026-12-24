@@ -147,6 +147,8 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
     the armies, layout, zone, mission, seed, and the seats' plans as `GameConfig.plans` (AIPlayer.set_player_plan).
     Exit returns to the simulator. A seat set to "None" plays live with no plan (the e2e reads the seats' status:
     P1 '', P2 the Grip). The in-action deciders take the plans from `game_config`, which startWatch leaves unset.
+    For the same reason the AI Turn Summary's plan line reads "(auto-matched)" where the simulator's game_config
+    would make it "(assigned)". The AI turn cards take each seat's own plan (play.ts planOf: `this.ais.get(p)`).
 
 ## 8. Progress
 
@@ -251,7 +253,7 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
     Watch game 2's recording ends at the row's 50 - 73, round 5.
   - Left, once in a checkpoint here:
     - open the recording in R1's viewer (`app.watchReplay(r)` or equivalent, agreed with R1);
-    - ~~show "Play again live" through AI4's `startWatch`~~ done after the cp19 merge: e2e `plan-simulator.ts` 26/26
+    - ~~show "Play again live" through AI4's `startWatch`~~ done after the cp19 merge: e2e `plan-simulator.ts` 27/27
       (the row's setup as a watch game, P2 deploys from the Grip, Exit back to the 2 rows).
 
 ## 9. Touch points and questions for the coordinator (answered in §7)

@@ -137,6 +137,11 @@ try {
   check(deployedLive && (await d.locator('#btn-watch-pause').isVisible()), 'the live game plays: P2 deploys from the Grip plan (game log), the watch controls are on the topbar');
   const seatPlans = await d.evaluate(() => Object.fromEntries([...((window as any).__game.app.play?.ais ?? new Map()).entries()].map(([seat, a]: [number, any]) => [seat, a.status?.plan ?? '?'])));
   check(seatPlans[1] === '' && seatPlans[2] === 'Orks — Da Free-Grab Grip', `the live seats play the run's plans: P1 none, P2 the Grip (${JSON.stringify(seatPlans)})`);
+  const liveCards: Array<{ player: number; text: string; plan: string }> = await d.evaluate(() => ((window as any).__game.play?.aiTurns?.cards ?? []).map((c: any) => ({ player: c.player, text: c.text, plan: (c.details as string[]).find((l) => l.startsWith('Plan: ')) ?? '' })));
+  // AITurnSummaryPanel's plan line per seat (play.ts planOf: each seat's own AI, not the last one). 'auto-matched', not
+  // 'assigned': startWatch sets no game_config.player<N>_plan (plan-tools-port.md §7; asked AI4 for WatchSetup.gameConfig).
+  const p2Cards = liveCards.filter((c) => c.player === 2);
+  check(p2Cards.length > 0 && p2Cards.every((c) => c.plan.startsWith('Plan: Orks — Da Free-Grab Grip')) && liveCards.filter((c) => c.player === 1).every((c) => c.plan === ''), `the live AI turn cards name each seat's own plan: ${liveCards.map((c) => `P${c.player} ${c.plan || '(no plan line)'}`).join(' | ')}`);
   await planned.scrollIntoViewIfNeeded().catch(() => undefined);
   await d.screenshot({ path: join(out, 'sim-desktop-4-play-again-live.png') });
   await d.click('#btn-menu');

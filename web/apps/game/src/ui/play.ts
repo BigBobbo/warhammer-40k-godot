@@ -583,7 +583,7 @@ export class PlayScreen {
     const view = new AiTurnsView({
       root: game,
       state: () => ((this.local?.room.state ?? this.client()?.state) ?? {}) as Dict,
-      planOf: (p) => (this.ai !== null && gc[`player${p}_type`] === 'AI' ? this.ai.status.plan ?? '' : ''),
+      planOf: (p) => (gc[`player${p}_type`] === 'AI' ? this.ais.get(p)?.status.plan ?? '' : ''),
       log: (l) => this.d.log(l),
       refreshLog: () => mounted.refresh(),
       historyLength: () => this.sessions[this.seat]?.history.length ?? 0,
