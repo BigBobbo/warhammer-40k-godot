@@ -4414,7 +4414,7 @@ function whatIfTheme(l) {
 }
 // ---- One board P1 (the planner -> BoardUI move): ?board=ui hosts the Board on @w40k/board's BoardUI over a
 // PlannerSession (boardui.mjs, lazy); the calc's own board stays the default until the whole calc e2e passes there.
-// The map's quarter turn is not on that path (parked for the user, one board P3).
+// The map's quarter turn is BoardUI's view rotation there (USER DECISION, P3: @w40k/board rotate.ts).
 const BOARD_UI = typeof location !== 'undefined' && new URLSearchParams(location.search).get('board') === 'ui';
 let boardUiHooks = null, boardUiP = null, boardUiMod = null;
 /** The board host's contents: the calc's SVG map, or (flag path) the BoardUI mount point; then the map's extras. */
@@ -4443,11 +4443,11 @@ function syncBoardUi() {
   boardUiHooks ??= plannerHooks();
   const key = `${l.id}|${l.deployment}|${zoneOf('A')}`;
   // built already for this table: re-attach and redraw at once (a re-render must not leave the board out for a frame)
-  if (boardUiMod?.attachBoardUi(host, key)) { boardUiMod.refreshBoardUi(boardUiLayers()); return; }
+  if (boardUiMod?.attachBoardUi(host, key)) { boardUiMod.refreshBoardUi(boardUiLayers(), boardRot()); return; }
   boardUiP = (boardUiP ?? Promise.resolve()).then(async () => {
     const M = boardUiMod = await loadOnDemand(() => import('./boardui.mjs'), 'boardui');
-    const inst = await M.mountBoardUi({ host, key, hooks: boardUiHooks, table: liveTable({ layout: l.id, deployment: l.deployment, round: 1, active: 'A', armies: ctx.state.armies ?? {}, placed: [], embarked: {}, out: [], shock: [] }), theme: whatIfTheme(l) });
-    M.refreshBoardUi(boardUiLayers());
+    const inst = await M.mountBoardUi({ host, key, rotation: boardRot(), hooks: boardUiHooks, table: liveTable({ layout: l.id, deployment: l.deployment, round: 1, active: 'A', armies: ctx.state.armies ?? {}, placed: [], embarked: {}, out: [], shock: [] }), theme: whatIfTheme(l) });
+    M.refreshBoardUi(boardUiLayers(), boardRot());
     return inst;
   }).catch((e) => console.error('[board-ui] could not mount:', e));
 }
@@ -4569,7 +4569,7 @@ export function boardView() {
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
-        ${BOARD_UI ? '' : `<button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button>`}</div>
+        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
       <div id="board-sight-info-host">${sightInfoHtml()}</div>`;
   return `<div id="board-dock" class="board-dock">${dockHtml()}</div><div class="blay${st.view === 'table' ? ' live-view' : ''}"><div class="col map">
     <section class="section b-steps">
@@ -4652,7 +4652,7 @@ function triView() {
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
         <button class="icon-btn" data-action="board-zoom" data-z="1.4" aria-label="Zoom out">－</button>
         <button class="icon-btn" data-action="board-zoom" data-z="0" aria-label="Fit board">⤢</button>
-        ${BOARD_UI ? '' : `<button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button>`}</div>
+        <button class="icon-btn" data-action="board-turn-map" id="board-turn-map" data-rot="${boardRot()}" aria-label="Turn the map a quarter turn" title="Turn the map a quarter turn (now ${boardRot()}°): sideways for a landscape screen">🔄</button></div>
       <div id="board-sight-info-host">${sightInfoHtml()}</div>
 `;
   return `<div class="tri ${onDeploy ? 'deploy' : ''}${live ? ' live-view' : ''}${live && livePlan() ? ' coached' : ''}${b.byTurn && curSteps().length > 1 ? ' byturn' : ''}" id="board-tri" data-me="${me}">

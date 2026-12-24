@@ -8,6 +8,7 @@
     "./view": "./src/view.ts",
     "./svg": "./src/svg.ts",
     "./svg-map": "./src/svg-map.ts",
+    "./rotate": "./src/rotate.ts",
     "./bundle": "./src/bundle.ts",
     "./actions": "./src/actions.ts",
     "./move": "./src/move.ts",

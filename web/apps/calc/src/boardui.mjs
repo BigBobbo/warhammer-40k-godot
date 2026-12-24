@@ -14,9 +14,9 @@ let inst = null;   // { key, ui, session, boardEl, panelEl }
 /**
  * Mount (or re-attach) the BoardUI board in `host`. `key`: what the table depends on (layout + deployment); a new key
  * builds a new table. `hooks`: plannerHooks(); `table`: a CalcLiveTable of the step (its units are replaced by the
- * planner's); `theme`: the BoardTheme. Returns the instance.
+ * planner's); `theme`: the BoardTheme; `rotation`: the calc's quarter turn (0 / 90 / 180 / 270). Returns the instance.
  */
-export async function mountBoardUi({ host, key, hooks, table, theme }) {
+export async function mountBoardUi({ host, key, hooks, table, theme, rotation = 0 }) {
   if (!inst || inst.key !== key) {
     inst?.ui?.destroy?.();
     const data = await loadEngineTables();
@@ -30,7 +30,7 @@ export async function mountBoardUi({ host, key, hooks, table, theme }) {
     const panelEl = document.createElement('div');
     panelEl.id = 'board-ui-panel';
     panelEl.hidden = true;   // the calc's own panels (selection, tools, undo) stay; BoardUI's is not shown
-    const ui = new BoardUI({ board: boardEl, panel: panelEl, session, caption: () => '', hud: false, phaseEnds: 'panel', surface: 'flat', scatter: false, prompts: false, autoActions: false, ...(theme ? { theme } : {}) });
+    const ui = new BoardUI({ board: boardEl, panel: panelEl, session, caption: () => '', hud: false, phaseEnds: 'panel', surface: 'flat', scatter: false, prompts: false, autoActions: false, rotation, ...(theme ? { theme } : {}) });
     inst = { key, ui, session, boardEl, panelEl };
     console.log(`[board-ui] mounted: ${hooks.units().length} units, layout ${key}`);
   }
@@ -49,11 +49,13 @@ export function attachBoardUi(host, key) {
  * The calc's table changed (a move, an undo, a step, a selection): redraw from the planner, with the calc's overlays
  * (`layers`: @w40k/board BoardLayers, the calc's markup in inches) when given.
  */
-export function refreshBoardUi(layers = null) {
+export function refreshBoardUi(layers = null, rotation = null) {
   if (!inst) return false;
   inst.session.refresh();
   if (layers) inst.ui.setLayers(layers);
-  inst.ui.render();
+  // the calc's quarter turn (🔄) = BoardUI's view rotation (a turn re-renders and fits the view again)
+  if (rotation !== null && inst.ui.viewRotation !== rotation) inst.ui.setRotation(rotation);
+  else inst.ui.render();
   return true;
 }
 

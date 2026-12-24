@@ -26,6 +26,8 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
+import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
+import type { BoardRotation } from './rotate.ts';
 import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
 import { BoardKeys } from './key-bindings.ts';
@@ -179,6 +181,11 @@ export interface BoardUIOptions {
    * suggestion: turns on Godot's on-demand AI suggestion (K / "Suggest (K)", Main._on_ai_suggestion_pressed).
    */
   aiData?: () => Promise<AiData>;
+  /**
+   * The view's rotation (a web addition: Godot has no board rotation), clockwise: 0 | 90 | 180 | 270. View only - the
+   * state, actions, saves and sync never see it. Change it with setRotation().
+   */
+  rotation?: number;
 }
 
 /** ToastManager.ERROR_DURATION (5 s). */
@@ -480,6 +487,8 @@ export class BoardUI {
     this.#keys = new BoardKeys(opts.bindings ?? []);
     this.opts = opts;
     this.#layers = opts.layers ?? [];
+    this.#rot = normRotation(opts.rotation ?? 0);
+    if (this.#rot) opts.board.dataset.rot = String(this.#rot);
     // TouchInputAdapter: the board owns its touches (no browser pinch / scroll over it); two fingers pan and pinch-zoom
     // the camera, the wheel zooms it (capture: a gesture never reaches the one-finger handlers below)
     opts.board.style.touchAction = 'none';
@@ -623,6 +632,41 @@ export class BoardUI {
     else svg.setAttribute('viewBox', `0 ${this.#pan} ${W} ${H}`);
     this.opts.board.dataset.pan = String(Math.round(this.#pan));
     this.opts.board.dataset.zoom = this.#zoom.toFixed(2);
+  }
+
+  // ------------------------------------------------------------------ view rotation (web addition; rotate.ts)
+
+  /** The view's rotation, clockwise (0 / 90 / 180 / 270): view only. */
+  #rot: BoardRotation = 0;
+
+  get viewRotation(): BoardRotation {
+    return this.#rot;
+  }
+
+  /** Turn the view (view only: the state, actions and sync never see it); the camera starts fitted again. */
+  setRotation(deg: number): void {
+    const r = normRotation(deg);
+    if (r === this.#rot) return;
+    this.#rot = r;
+    this.#zoom = 1;
+    this.#pan = 0;
+    this.#userPan = '';
+    this.opts.board.dataset.rot = String(r);
+    this.render();
+    this.#queueFit();
+    console.log(`[board] view rotation ${r}°`);
+  }
+
+  /** A board point (px) in view coordinates (the camera's): the turned board's viewBox, or itself at rotation 0. */
+  #toView(x: number, y: number): { x: number; y: number } {
+    if (!this.#rot) return { x, y };
+    const turned = this.#rot % 180 !== 0;
+    return boardToView(this.#rot, turned ? this.#boardH : this.#boardW, turned ? this.#boardW : this.#boardH, x, y);
+  }
+
+  /** Where the board is drawn (and overlays go): the turned group, or the SVG itself at rotation 0. */
+  #drawRoot(svg: Element): SVGGraphicsElement {
+    return ((this.#rot ? svg.querySelector('g.w40k-rot') : null) ?? svg) as SVGGraphicsElement;
   }
 
   // ------------------------------------------------------------------ camera zoom (BoardCamera: wheel / pinch, +/- / Fit)
@@ -858,7 +902,7 @@ export class BoardUI {
       this.#probeByTap = on;
       const svg = this.opts.board.querySelector('svg') as SVGSVGElement | null;
       const r = svg?.getBoundingClientRect();
-      const m = svg?.getScreenCTM();
+      const m = svg ? this.#drawRoot(svg).getScreenCTM() : null;
       const mid = on && r && m ? new DOMPoint(r.left + r.width / 2, r.top + r.height / 2).matrixTransform(m.inverse()) : null;
       this.setProbe(on, mid ? { x: mid.x, y: mid.y } : null);
     } else if (id === 'rings') this.setAuraRings(!this.auraOn);
@@ -971,9 +1015,11 @@ export class BoardUI {
       for (const id of [u, ...F.attachedCharacters(this.state, u)]) for (const m of (this.state.units?.[id]?.models ?? []) as Dict[]) {
         if (!m || m.alive === false || !m.position) continue;
         const rad = (Number(m.base_mm ?? 32) / 2) * (40 / 25.4);
-        const x = r.left + offX + Number(m.position.x) * scale;
+        // (a turned view: the model's place in view coordinates)
+        const vp = this.#toView(Number(m.position.x), Number(m.position.y));
+        const x = r.left + offX + vp.x * scale;
         if (x < r.left || x > r.right) continue;
-        const need = Number(m.position.y) + rad + margin - (visibleAt(x) - boardTop) / scale;
+        const need = vp.y + rad + margin - (visibleAt(x) - boardTop) / scale;
         pan = Math.max(pan, need);
       }
     }
@@ -1153,7 +1199,7 @@ export class BoardUI {
     g.setAttribute('data-valid', String(v.valid));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   // ------------------------------------------------------------------ deployment
@@ -1472,7 +1518,7 @@ export class BoardUI {
     const tether = this.#clampOrigin && ds?.step.positions[0] ? DD.clampTetherSvg(ds.step.positions[0], this.#clampOrigin, this.#clampLabel(d)) : '';
     g.setAttribute('data-held', String(!!this.#clampOrigin));
     g.innerHTML = discs + tether + DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null, this.#lift?.index ?? -1);
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   /** The placed unit arrives from reserves (PLACE_REINFORCEMENT / PLACE_RAPID_INGRESS_REINFORCEMENT offered), else it deploys. */
@@ -2386,7 +2432,7 @@ export class BoardUI {
     out.push('</g>');
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = out.join('');
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
@@ -2497,7 +2543,7 @@ export class BoardUI {
     const el = g.firstElementChild;
     if (el) {
       if (d.chargeSnap) el.setAttribute('data-snapped', d.chargeSnap.target);
-      svg.appendChild(el);
+      this.#drawRoot(svg).appendChild(el);
     }
   }
 
@@ -2723,7 +2769,7 @@ export class BoardUI {
     g.setAttribute('data-placed', String(Object.keys(at).length));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   // ------------------------------------------------------------------ Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog)
@@ -2962,7 +3008,7 @@ export class BoardUI {
     if (cand.length + picked.length === 0) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="save-picks" data-candidates="${cand.length}" data-picked="${picked.length}" pointer-events="none">${this.#ringsSvg(cand, '#ffd400')}${this.#ringsSvg(picked, '#e01e1e')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** Back-compat (5.2): a MOVEMENT drag. */
@@ -3313,7 +3359,8 @@ export class BoardUI {
 
   #point(e: PointerEvent): { x: number; y: number } | null {
     const svg = this.opts.board.querySelector('svg') as SVGSVGElement | null;
-    const m = svg?.getScreenCTM();
+    // (turned: the w40k-rot group's CTM maps the screen to board coordinates)
+    const m = svg ? this.#drawRoot(svg).getScreenCTM() : null;
     if (!svg || !m) return null;
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     return { x: p.x, y: p.y };
@@ -4445,7 +4492,7 @@ export class BoardUI {
     if (this.rosterStripOn) this.#rosterStrip();
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
-    board.innerHTML = renderBoardSvg(this.state, { unitVisuals: true, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() });
+    board.innerHTML = rotateBoardMarkup(renderBoardSvg(this.state, { unitVisuals: true, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() }), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -4662,8 +4709,10 @@ export class BoardUI {
     const f = this.#frame();
     const ms = ((this.state.units?.[unitId]?.models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position);
     if (!f || ms.length === 0) return false;
-    const xs = ms.map((m) => Number(m.position.x));
-    const ys = ms.map((m) => Number(m.position.y));
+    // (a turned view: the models' places in view coordinates, where the camera works)
+    const vps = ms.map((m) => this.#toView(Number(m.position.x), Number(m.position.y)));
+    const xs = vps.map((p) => p.x);
+    const ys = vps.map((p) => p.y);
     const w = Math.max(...xs) - Math.min(...xs) + 240;
     const h = Math.max(...ys) - Math.min(...ys) + 240;
     const z = Math.max(1, Math.min(BoardUI.MAX_ZOOM, f.r.width / (w * f.s0), f.r.height / (h * f.s0)));
@@ -5080,7 +5129,7 @@ export class BoardUI {
     if (!html) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = html;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** board parity #6: FightController._create_pile_in_visuals / _update_pile_in_visuals (+ PileInMovementVisual) over the tokens. */
@@ -5100,7 +5149,7 @@ export class BoardUI {
     if (!html) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = html;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** The measuring tape and the held-L overview over the board (re-run after every render while held). */
@@ -5155,7 +5204,7 @@ export class BoardUI {
         const begin = (typeof svg.getCurrentTime === 'function' ? svg.getCurrentTime() : 0) - (Date.now() - Math.min(...this.#aiShots.map((a) => a.at))) / 1000;
         const sh = document.createElementNS(SVGNS, 'g');
         sh.innerHTML = aiShotsSvg(this.#aiShots, begin);
-        if (sh.firstElementChild) svg.appendChild(sh.firstElementChild);
+        if (sh.firstElementChild) this.#drawRoot(svg).appendChild(sh.firstElementChild);
       }
     }
     if (this.#objFlashes.length > 0) {
@@ -5166,7 +5215,7 @@ export class BoardUI {
       fh.innerHTML = objectiveFlashSvg(this.#objFlashes, begin);
       const units = svg.querySelector('g.units');
       if (fh.firstElementChild && units?.parentNode) units.parentNode.insertBefore(fh.firstElementChild, units);
-      else if (fh.firstElementChild) svg.appendChild(fh.firstElementChild);
+      else if (fh.firstElementChild) this.#drawRoot(svg).appendChild(fh.firstElementChild);
     }
     if (rebuild && this.losHeld) this.losLines = losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '');
     const holder = document.createElementNS(SVGNS, 'g');
@@ -5183,7 +5232,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (vh.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(vh.firstElementChild, first);
-        else svg.appendChild(vh.firstElementChild);
+        else this.#drawRoot(svg).appendChild(vh.firstElementChild);
       }
     }
     // board parity #12: the G grid (z 1), A aura rings (z 1), cover shields (z 2) and the held threat view (z 4) under the tokens
@@ -5202,7 +5251,7 @@ export class BoardUI {
         const first = svg.querySelector('g.unit');
         while (th.firstElementChild) {
           if (first?.parentNode) first.parentNode.insertBefore(th.firstElementChild, first);
-          else svg.appendChild(th.firstElementChild);
+          else this.#drawRoot(svg).appendChild(th.firstElementChild);
         }
       }
     }
@@ -5224,7 +5273,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (uh.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(uh.firstElementChild, first);
-        else svg.appendChild(uh.firstElementChild);
+        else this.#drawRoot(svg).appendChild(uh.firstElementChild);
       }
     }
     // board parity #6: the persistent engaged rings + the active fighter's pulsing ER rings under the tokens
@@ -5236,7 +5285,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (eh.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(eh.firstElementChild, first);
-        else svg.appendChild(eh.firstElementChild);
+        else this.#drawRoot(svg).appendChild(eh.firstElementChild);
       }
     }
     this.#fightMoveLayer();
@@ -5248,7 +5297,7 @@ export class BoardUI {
       const first = svg.querySelector('g.unit');
       if (ch.firstElementChild) {
         if (first?.parentNode) first.parentNode.insertBefore(ch.firstElementChild, first);
-        else svg.appendChild(ch.firstElementChild);
+        else this.#drawRoot(svg).appendChild(ch.firstElementChild);
       }
     }
     const sl = this.session.phase === F.Phase.SHOOTING ? shotLines(this.session.ctx, this.state) : null;
@@ -5262,7 +5311,7 @@ export class BoardUI {
     if (this.#shotFx && fxAge >= SHOT_EFFECT_MS) this.#shotFx = null;
     const over = shootingAidsOverSvg(aids, this.#scale) + (this.#shotFx ? shotEffectSvg(this.#shotFx, fxAge) : '');
     holder.innerHTML = over + ca.over + (this.probeHeld ? losProbeSvg(this.#probeTarget, this.#probeSights) : '') + (this.suggestion ? suggestionOverlaySvg(this.state, this.suggestion.decision, this.#aiHover) : '') + coherencyWarningSvg(coh) + damageFeedbackSvg(this.fx, now) + (this.losHeld ? losOverviewSvg(this.losLines) : '') + measuringTapeSvg(this.tape);
-    while (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    while (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
     this.opts.board.dataset.measuring = this.tape.measureModeActive ? (this.tape.isMeasuring ? 'line' : 'armed') : '';
     this.opts.board.dataset.los = this.losHeld ? String(this.losLines.length) : '';
   }
@@ -5596,7 +5645,7 @@ export class BoardUI {
     // under the unit tokens, so they stay clickable and readable
     const units = svg.querySelector('g.units');
     if (units) units.before(g);
-    else svg.appendChild(g);
+    else this.#drawRoot(svg).appendChild(g);
   }
 
   /** MovementController._show_confirmed_movement_paths: the unit whose move the last user step confirmed, original -> final positions, fading out. */
@@ -5614,7 +5663,7 @@ export class BoardUI {
     const g = holder.firstElementChild;
     if (g) {
       g.setAttribute('data-unit', unit);
-      svg.appendChild(g);
+      this.#drawRoot(svg).appendChild(g);
     }
   }
 
@@ -5628,7 +5677,7 @@ export class BoardUI {
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = movePreviewSvg(p);
     const g = holder.firstElementChild;
-    if (g) svg.appendChild(g);
+    if (g) this.#drawRoot(svg).appendChild(g);
     // group drag (MovementController._update_group_drag): Group Max Used / Min Left, "k of N models can be placed here"
     const gp = d?.group ? d.groupPreview : null;
     if (!gp || !d?.only) return;
@@ -5646,7 +5695,7 @@ export class BoardUI {
     }
     out.push('</g>');
     holder.innerHTML = out.join('');
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** MovementController._update_drag_box_visual / _update_drag_box_preview: the box and rings on the models inside it. */
@@ -5661,7 +5710,7 @@ export class BoardUI {
     const x = Math.min(b.x0, b.x1), y = Math.min(b.y0, b.y1);
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="select-box" data-count="${keys.length}" pointer-events="none"><rect x="${x}" y="${y}" width="${Math.abs(b.x1 - b.x0)}" height="${Math.abs(b.y1 - b.y0)}" fill="#3399ff" fill-opacity="0.12" stroke="#3399ff" stroke-width="3" stroke-dasharray="10 6"/>${this.#ringsSvg(keys, '#3399ff')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /** Selection rings (MovementController._create_selection_ring_indicator) around the given models. */
@@ -5683,7 +5732,7 @@ export class BoardUI {
     if (!svg || this.group.size === 0) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="group-select" data-unit="${esc(this.groupUnit)}" data-count="${this.group.size}" pointer-events="none">${this.#ringsSvg([...this.group], '#ffd400')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   #ghost(unitId: string, dx: number, dy: number, v: Verdict | null, only: ReadonlySet<string> | null = null, placeable: ReadonlySet<string> | null = null): void {
@@ -5738,7 +5787,7 @@ export class BoardUI {
       text.setAttribute('data-reason', v.reason);
       g.appendChild(text);
     }
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   /** The placed unit's formation at the pointer: green / red (+ the engine's reason). */
@@ -5774,7 +5823,7 @@ export class BoardUI {
     g.setAttribute('data-valid', v === null ? '' : String(v.valid));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
-    svg.appendChild(g);
+    this.#drawRoot(svg).appendChild(g);
   }
 
   /**
@@ -5947,7 +5996,7 @@ export class BoardUI {
     if (units.length === 0) return;
     const holder = document.createElementNS(SVGNS, 'g');
     holder.innerHTML = `<g class="banner-eligible" data-units="${esc(units.join(','))}" pointer-events="none">${units.map((u) => this.#ringsSvg(F.allGroupKeys(this.state, u), '#33cc33')).join('')}</g>`;
-    if (holder.firstElementChild) svg.appendChild(holder.firstElementChild);
+    if (holder.firstElementChild) this.#drawRoot(svg).appendChild(holder.firstElementChild);
   }
 
   /**

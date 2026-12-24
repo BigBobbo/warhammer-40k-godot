@@ -24,13 +24,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-calc-gestures-'));
 const SHOTS = shotDir('CALC_SHOTS', { fallback: WEB_SHOT_DIR });
 const fx = (n) => readFileSync(join(here, '..', 'fixtures', n), 'utf8');
-const GOLDEN = join(here, '..', 'fixtures', 'board-gestures.golden.json');
 const PATH = process.env.CALC_BOARD === 'ui' ? 'ui' : 'calc';
+// CALC_ROT=90: every gesture on the map turned a quarter (the 🔄 button first), against its own golden
+const ROT = Number(process.env.CALC_ROT ?? 0);
+const GOLDEN = join(here, '..', 'fixtures', ROT ? `board-gestures-${ROT}.golden.json` : 'board-gestures.golden.json');
 const UPDATE = process.argv.includes('--update');
 if (UPDATE && PATH !== 'calc') throw new Error('--update writes the golden from the calc\'s own board (CALC_BOARD unset)');
 
-// What the BoardUI path cannot do yet, with the reason (each is listed as PENDING, not compared)
-const PENDING = PATH === 'ui' ? { rotate: 'map rotation: parked for the user (one board P3); the turn-map button stays hidden on this path' } : {};
+// What the BoardUI path cannot do yet, with the reason (each is listed as PENDING, not compared). The map rotation is
+// BoardUI's view rotation since the user's P3 decision (nothing pending there).
+const PENDING = {};
 
 let failures = 0, pending = 0;
 function check(label, cond, detail = '') {
@@ -59,9 +62,9 @@ const geo = {
   // one board P1: BoardUI over PlannerSession (boardui.mjs) draws in board px (40 / inch), camera = the viewBox
   ui: {
     svg: '#board-ui svg.w40k-board',
-    toScreen: async (page, x, y) => (await page.waitForSelector('#board-ui svg.w40k-board'), page.evaluate(([bx, by]) => { const svg = document.querySelector('#board-ui svg.w40k-board'); const pt = svg.createSVGPoint(); pt.x = bx * 40; pt.y = by * 40; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y])),
+    toScreen: async (page, x, y) => (await page.waitForSelector('#board-ui svg.w40k-board'), page.evaluate(([bx, by]) => { const svg = document.querySelector('#board-ui svg.w40k-board'); const g = svg.querySelector('g.w40k-rot') ?? svg; const pt = svg.createSVGPoint(); pt.x = bx * 40; pt.y = by * 40; const q = pt.matrixTransform(g.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y])),
     region: (page) => page.evaluate(() => {
-      const svg = document.querySelector('#board-ui svg.w40k-board'), r = svg.getBoundingClientRect(), m = svg.getScreenCTM().inverse();
+      const svg = document.querySelector('#board-ui svg.w40k-board'), r = svg.getBoundingClientRect(), m = (svg.querySelector('g.w40k-rot') ?? svg).getScreenCTM().inverse();
       const at = (cx, cy) => { const pt = svg.createSVGPoint(); pt.x = cx; pt.y = cy; const q = pt.matrixTransform(m); return [q.x / 40, q.y / 40]; };
       const pts = [at(r.left, r.top), at(r.right, r.top), at(r.left, r.bottom), at(r.right, r.bottom)];
       const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
@@ -113,6 +116,14 @@ async function run(browser, dev, tag) {
   await tapSel('button[data-action="view"][data-value="board"]');
   await page.waitForSelector(G.svg);
   for (const X of ['A', 'B']) if (await page.locator(`button[data-action="board-place-all"][data-side="${X}"]`).count()) await tapSel(`button[data-action="board-place-all"][data-side="${X}"]`);
+  // a turned map: 🔄 once per quarter, then every gesture as on that map
+  for (let q = 0; q < ROT / 90; q++) { await press('#board-turn-map'); await page.waitForTimeout(250); }
+  if (ROT) {
+    await page.waitForSelector(G.svg);
+    const rot = (await page.evaluate(() => window.__calc.board().gestures.rot));
+    const viewRot = PATH === 'ui' ? await page.evaluate(() => Number(document.querySelector('#board-ui svg.w40k-board')?.getAttribute('data-rot') ?? 0)) : rot;
+    check(`${tag}: the map is turned ${ROT}° (the calc: ${rot}°, the board's view: ${viewRot}°)`, rot === ROT && viewRot === ROT);
+  }
   await page.locator(G.svg).scrollIntoViewIfNeeded();
 
   // scout ghost (Deploy step): select a unit with Scouts, ▶ its Scout move (a dashed ghost), drag the ghost 1" on:
@@ -282,7 +293,9 @@ async function run(browser, dev, tag) {
     await page.mouse.up();
   }
   const reg2 = await G.region(page);
-  const pxPerIn = box.width / (reg1.x1 - reg1.x0);
+  // screen px per board inch now (any turn: two board points an inch apart)
+  const inch0 = await G.toScreen(page, 10, 10), inch1 = await G.toScreen(page, 11, 10);
+  const pxPerIn = Math.hypot(inch1.x - inch0.x, inch1.y - inch0.y);
   out.pan = { dx: r1((reg1.x0 - reg2.x0) * pxPerIn / 100), dy: r1((reg1.y0 - reg2.y0) * pxPerIn / 100) };   // map moved with the finger: 1.0 = exactly
 
   // the ＋ / ⤢ buttons: zoom in, then fit the whole board again
@@ -305,7 +318,7 @@ async function run(browser, dev, tag) {
     await press('#board-turn-map'); await press('#board-turn-map'); await press('#board-turn-map');   // back to 0
   } else out.rotate = 'no turn-map button';
 
-  await page.screenshot({ path: join(SHOTS, `calc_gestures_${PATH}_${tag}.png`) });
+  await page.screenshot({ path: join(SHOTS, `calc_gestures_${PATH}${ROT ? `_rot${ROT}` : ''}_${tag}.png`) });
   check(`${tag}: no console errors`, errs.length === 0, errs.join(' | '));
   await ctx.close();
   return out;
@@ -334,8 +347,9 @@ try {
     check(`${tag}: models mode moves one base 1" out, the unit stays`, t.model.on && t.model.moved === 1 && JSON.stringify(t.model.unitStays) === '[0,0]', JSON.stringify(t.model));
     check(`${tag}: the Scout ghost moves 1", the unit stays where it deployed`, !!t.scout && t.scout.moved === 1 && JSON.stringify(t.scout.unit) === '[0,0]', JSON.stringify(t.scout));
     check(`${tag}: ＋ zooms in, ⤢ fits the board again`, t.buttons.in < 1 && t.buttons.fit === 1, JSON.stringify(t.buttons));
-    check(`${tag}: the camera zooms in and pans with the finger / mouse`, Object.values(t.zoom)[0] < 1 && t.pan.dx > 0.5, JSON.stringify([t.zoom, t.pan]));
+    check(`${tag}: the camera zooms in and pans with the finger / mouse`, Object.values(t.zoom)[0] < 1 && Math.hypot(t.pan.dx, t.pan.dy) > 0.5, JSON.stringify([t.zoom, t.pan]));
     check(`${tag}: the ruler measures 12"`, t.ruler === 12, String(t.ruler));
+    check(`${tag}: 🔄 turns the map a further quarter (${(ROT + 90) % 360}°)`, t.rotate === (ROT + 90) % 360, String(t.rotate));
     check(`${tag}: base to base gives the gap between the two bases`, !!t.meas && t.meas.edge > 0 && t.meas.edge < t.meas.centre, JSON.stringify(t.meas));
   }
 } catch (err) {
