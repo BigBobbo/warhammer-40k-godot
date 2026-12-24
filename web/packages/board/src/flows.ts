@@ -29,7 +29,8 @@ import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
 import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
-import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { grenadeEligibleUnits, isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { getGrenadeEligibleTargets } from '@w40k/engine/rules/grenade-targets';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
 import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
@@ -691,6 +692,28 @@ export function fightStagePause(ctx: EngineContext, state: Dict): FightStagePaus
     rows,
     progress,
   };
+}
+
+// ------------------------------------------------------------------ SHOOTING: the GRENADE stratagem button
+
+/**
+ * ShootingController._update_grenade_button_visibility: "Use GRENADE (1 CP) — N units" for the active player when
+ * StratagemManager.get_grenade_eligible_units has units and the player has a CP (at 11e "grenade" resolves to
+ * EXPLOSIVES: the engine's canUseStratagem gate); null otherwise (no window pending: the phase refuses it then).
+ */
+export function grenadeOffer(ctx: EngineContext, state: Dict): { player: number; cp: number; units: Array<{ id: string; name: string }>; label: string } | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING || hasPendingStratagemWindow(state as never)) return null;
+  const player = Number(state.meta?.active_player ?? 0);
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  if (cp < 1) return null;
+  const units = grenadeEligibleUnits(ctx, state as never, player).map((u) => ({ id: String(u.unit_id), name: String(u.unit_name ?? u.unit_id) }));
+  if (units.length === 0) return null;
+  return { player, cp, units, label: `Use GRENADE (1 CP) — ${units.length} unit${units.length !== 1 ? 's' : ''}` };
+}
+
+/** GrenadeTargetDialog step 2: RulesEngine.get_grenade_eligible_targets (enemies within 8"), each with its USE_GRENADE_STRATAGEM. */
+export function grenadeTargets(state: Dict, grenadeUnitId: string): Array<{ id: string; name: string; models: number; action: Dict }> {
+  return getGrenadeEligibleTargets(grenadeUnitId, state).map((t) => ({ id: t.unit_id, name: String(t.unit_name ?? t.unit_id), models: t.model_count, action: { type: 'USE_GRENADE_STRATAGEM', grenade_unit_id: grenadeUnitId, target_unit_id: t.unit_id } }));
 }
 
 /** While the fight dock is up it owns the staged steps (Godot: the dock's primary button and chips, no other control). */

@@ -1,0 +1,7 @@
+{
+  "summary": "Shooting: the GRENADE stratagem button",
+  "changes": [
+    "New: in the Shooting phase, 'Use GRENADE (1 CP) — N units' lists your GRENADES units; pick one, then an enemy within 8\", and it rolls 6D6 (each 4+ is a mortal wound)",
+    "The result shows the six dice, the mortal wounds dealt and the models destroyed; OK closes it"
+  ]
+}

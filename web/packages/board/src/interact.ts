@@ -708,6 +708,10 @@ export class BoardUI {
    * _fast_finishing) and the terminal `complete` summary ("Melee attacks resolved — N enemy models destroyed.", Done ✔)
    * after the activation ended engine-side (staged_fight_state cleared; the casualties from its attacks_resolved).
    */
+  /** GrenadeTargetDialog: open (step 1: the GRENADES unit; with `unit`: step 2, the enemy within 8"); null = closed. */
+  #grenade: { unit: string } | null = null;
+  /** GrenadeResultDialog acknowledged (OK) for the history length it was shown at. */
+  #grenadeAck = -1;
   #fightFast = '';
   #fightDock: { fighterId: string; header: string; rows: F.FightDockRow[]; spectating: boolean; player: number } | null = null;
   #fightDone: { header: string; rows: F.FightDockRow[]; casualties: number; player: number } | null = null;
@@ -2185,7 +2189,26 @@ export class BoardUI {
     else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
-    else if (ui === 'fight-fast') {
+    else if (ui === 'grenade-open') {
+      this.#grenade = { unit: '' };
+      this.render();
+    } else if (ui === 'grenade-unit') {
+      this.#grenade = { unit: String(t.dataset.unit ?? '') };
+      this.render();
+    } else if (ui === 'grenade-back') {
+      this.#grenade = { unit: '' };
+      this.render();
+    } else if (ui === 'grenade-cancel') {
+      this.#grenade = null;
+      this.render();
+    } else if (ui === 'grenade-throw') {
+      const a = this.#buttons[Number(t.dataset.idx)];
+      this.#grenade = null;
+      if (a) this.run(a);
+    } else if (ui === 'grenade-ok') {
+      this.#grenadeAck = this.session.history.length;
+      this.render();
+    } else if (ui === 'fight-fast') {
       // FightResolutionDock._on_fast_pressed: this and every later staged pause of the activation auto-continue
       const p = F.fightStagePause(this.session.ctx, this.state);
       if (!p || !p.primary) return;
@@ -2921,6 +2944,61 @@ export class BoardUI {
   }
 
   /**
+   * ShootingController's GRENADE stratagem: the "Use GRENADE (1 CP) — N units" button (_update_grenade_button_visibility),
+   * GrenadeTargetDialog (Step 1: the GRENADES unit — Pick_<uid>; Step 2: an enemy within 8" — Target_<uid>; Back,
+   * Cancel) and, after USE_GRENADE_STRATAGEM, GrenadeResultDialog (the 6D6, 4+ = mortal wound, mortal wounds and
+   * models destroyed; OK). The active player's seat only.
+   */
+  #grenadeHtml(): string {
+    const s = this.session;
+    const st = this.state;
+    const active = Number(st.meta?.active_player ?? 0);
+    if (s.seat && s.seat !== active) return '';
+    const out: string[] = [];
+    // the result of the step just made (GrenadeResultDialog), until OK
+    const last = s.history[s.history.length - 1];
+    if (last && String(last.action.type) === 'USE_GRENADE_STRATAGEM' && this.#grenadeAck !== s.history.length) {
+      const gr = ((s.lastResults ?? []).find((x) => x.action.type === 'USE_GRENADE_STRATAGEM')?.result?.grenade_result ?? null) as Dict | null;
+      if (gr) {
+        const rolls = ((gr.dice_rolls ?? []) as unknown[]).map(Number);
+        const mw = Number(gr.mortal_wounds ?? 0);
+        const cas = Number(gr.casualties ?? 0);
+        out.push(`<div id="grenade-result" style="margin:4px 0;padding:6px;border:1px solid #c47a2c;border-radius:6px"><b style="color:#e8a050">GRENADE</b><div>${esc(this.#name(String(gr.grenade_unit_id ?? '')))} threw a grenade at ${esc(this.#name(String(gr.target_unit_id ?? '')))}</div><div>Roll 6D6 (4+ = mortal wound):</div><div id="grenade-dice">${rolls.map((v) => `<span class="die ${v >= 4 ? 'pass' : 'fail'}" title="Rolled ${v}" style="display:inline-block;min-width:1.6em;text-align:center;margin:1px;border-radius:4px;background:${v >= 4 ? '#3c8a3c' : '#8a3c3c'};color:#fff">${v}</span>`).join('')}</div><div id="grenade-mw"><b>${mw > 0 ? `${mw} mortal wound${mw !== 1 ? 's' : ''} dealt!` : 'No mortal wounds dealt.'}</b></div>${cas > 0 ? `<div id="grenade-cas">${cas} model${cas !== 1 ? 's' : ''} destroyed</div>` : ''}<button data-ui="grenade-ok" id="grenade-ok">OK</button></div>`);
+      }
+    }
+    const offer = F.grenadeOffer(s.ctx, st);
+    if (offer === null) {
+      this.#grenade = null;
+      return out.join('');
+    }
+    if (this.#grenade === null) {
+      out.push(`<div id="grenade"><button data-ui="grenade-open" id="grenade-button" title="GRENADES unit: Roll 6D6, each 4+ = 1 mortal wound to enemy within 8&quot;">${esc(offer.label)}</button></div>`);
+      return out.join('');
+    }
+    const g = this.#grenade;
+    const head = `<b style="color:#e8a050">GRENADE</b> <small>Core – Wargear Stratagem (1 CP)</small><div id="grenade-cp">CP Available: ${offer.cp}</div><div class="hint">Select a GRENADES unit, then an enemy within 8". Roll 6D6: each 4+ = 1 mortal wound.</div>`;
+    const rows: string[] = [];
+    let step = 'Step 1: Select GRENADES unit';
+    let back = false;
+    if (g.unit === '' || !offer.units.some((u) => u.id === g.unit)) {
+      for (const u of offer.units) rows.push(`<button data-ui="grenade-unit" data-unit="${esc(u.id)}" id="Pick_${esc(u.id)}">${esc(u.name)}</button>`);
+    } else {
+      const targets = F.grenadeTargets(st, g.unit);
+      back = true;
+      if (targets.length === 0) step = 'No enemy units within 8" of this unit!';
+      else {
+        step = 'Step 2: Select enemy target (within 8")';
+        for (const t of targets) {
+          const ok = s.validate(t.action).valid;
+          rows.push(`<button data-ui="grenade-throw" data-idx="${this.#buttons.push(t.action) - 1}" data-action-type="USE_GRENADE_STRATAGEM" data-target="${esc(t.id)}" id="Target_${esc(t.id)}"${ok ? '' : ' disabled'}>${esc(t.name)} (${t.models} model${t.models !== 1 ? 's' : ''})</button>`);
+        }
+      }
+    }
+    out.push(`<div id="grenade-dialog" data-step="${back ? 2 : 1}" data-unit="${esc(g.unit)}" style="margin:4px 0;padding:6px;border:1px solid #c47a2c;border-radius:6px">${head}<div id="grenade-step"><b>${esc(step)}</b></div><div id="grenade-list">${rows.join(' ')}</div><div>${back ? '<button data-ui="grenade-back" id="grenade-back">Back</button> ' : ''}<button data-ui="grenade-cancel" id="grenade-cancel">Cancel</button></div></div>`);
+    return out.join('');
+  }
+
+  /**
    * Godot's FightSelectionPanel (FightController._populate_fight_selection_panel): the whose-turn banner, the current
    * subphase, the units by subphase (FIGHTS_FIRST / REMAINING_COMBATS / FIGHTS_LAST, the current one highlighted) and
    * player, a Fight_<uid> button each (disabled: fought, not eligible, or not this seat's pick), the instructions, and
@@ -3341,6 +3419,11 @@ export class BoardUI {
     if (ork) out.push(ork);
     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
     if (shootAll) out.push(shootAll);
+    // the GRENADE stratagem (ShootingController's declaration box button / dialogs); not while a shot is paused
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w) {
+      const gr = this.#grenadeHtml();
+      if (gr) out.push(gr);
+    }
     const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 

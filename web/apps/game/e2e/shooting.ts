@@ -197,7 +197,7 @@ async function actingPage(on: Online): Promise<Page | null> {
   return j >= 0 ? on.pages[j] : null;
 }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -253,6 +253,47 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
     }
     let v = await view(page);
     if (!v) { await page.waitForTimeout(200); continue; }
+    // ShootingController's GRENADE stratagem (Z2 sweep row 26): the button, GrenadeTargetDialog's two steps, the result
+    if (opts.grenade && !run.dialogs.has('grenade:done')) {
+      const gb = page.locator('#grenade-button');
+      if (!((await gb.count()) > 0 && (await gb.isVisible()))) { if (i > 30) { check(false, `${id}: no "Use GRENADE" button`); break; } await page.waitForTimeout(250); continue; }
+      const label = String(await gb.textContent());
+      check(/^Use GRENADE \(1 CP\) — \d+ units?$/.test(label), `${id}: the GRENADE button ("${label}")`);
+      await shot('grenade-button');
+      await gb.click();
+      const dlg = page.locator('#grenade-dialog');
+      const picks = await dlg.locator('#grenade-list button[data-ui="grenade-unit"]').evaluateAll((bs: HTMLElement[]) => bs.map((b) => b.dataset.unit ?? ''));
+      check(String(await dlg.locator('#grenade-step').textContent()) === 'Step 1: Select GRENADES unit' && picks.length > 0 && /CP Available: \d+/.test(String(await dlg.locator('#grenade-cp').textContent())), `${id}: GrenadeTargetDialog step 1 — ${picks.length} GRENADES unit(s): ${picks.join(', ')}`);
+      await shot('grenade-step1');
+      // the first unit with an enemy within 8"
+      let thrown = false;
+      for (const u of picks) {
+        await page.locator(`#Pick_${u}`).click();
+        const step = String(await page.locator('#grenade-step').textContent());
+        const targets = await page.locator('#grenade-list button[data-action-type="USE_GRENADE_STRATAGEM"]:not([disabled])').evaluateAll((bs: HTMLElement[]) => bs.map((b) => b.dataset.target ?? ''));
+        if (targets.length === 0) { check(step === 'No enemy units within 8" of this unit!', `${id}: ${u} has no enemy within 8" ("${step}"): Back`); await page.locator('#grenade-back').click(); continue; }
+        check(step === 'Step 2: Select enemy target (within 8")', `${id}: step 2 for ${u}: ${targets.join(', ')}`);
+        await shot('grenade-step2');
+        const before = await page.evaluate(() => { const st = (window as any).__game.play.mounted.ui.session.state; return { cp: st.players[String(st.meta.active_player)].cp, h: (window as any).__game.play.mounted.ui.session.history.length }; });
+        await page.locator(`#Target_${targets[0]}`).click();
+        await page.waitForFunction((h: number) => (window as any).__game.play.mounted.ui.session.history.length > h, before.h, { timeout: 10000 }).catch(() => undefined);
+        await page.waitForTimeout(400);
+        const res = page.locator('#grenade-result');
+        const txt = (await res.count()) ? String(await res.textContent()) : '';
+        const dice = await res.locator('#grenade-dice .die').count();
+        const after = await page.evaluate((u: string) => { const st = (window as any).__game.play.mounted.ui.session.state; return { cp: st.players[String(st.meta.active_player)].cp, shot: st.units[u]?.flags?.has_shot === true }; }, u);
+        check(dice === 6 && /threw a grenade at/.test(txt) && /mortal wounds? dealt!|No mortal wounds dealt\./.test(txt) && after.cp === before.cp - 1 && after.shot, `${id}: GrenadeResultDialog — 6 dice, "${txt.replace(/\s+/g, ' ').slice(0, 120)}"; CP ${before.cp} -> ${after.cp}; ${u} has shot`);
+        await shot('grenade-result');
+        await page.locator('#grenade-ok').click();
+        await page.waitForTimeout(250);
+        check((await page.locator('#grenade-result').count()) === 0, `${id}: OK closes the result`);
+        thrown = true;
+        break;
+      }
+      if (!thrown) check(false, `${id}: no GRENADES unit had an enemy within 8"`);
+      run.dialogs.set('grenade:done', 1);
+      break;
+    }
     if (fastAll !== null && !fastAllChecked) {
       const f = await page.evaluate((u: string) => { const sh = (window as any).__game.play.mounted.ui.session.state.phase_state?.shooting ?? {}; const rs = sh.resolution_state ?? {}; return { shot: (sh.units_that_shot ?? []).includes(u), auto: rs.auto_continue === true, done: (rs.completed_weapons ?? []).length }; }, fastAll.shooter);
       if (f.auto && v.buttons.includes('CONTINUE_SEQUENCE')) fastAll.stopped = true;
@@ -838,7 +879,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);
