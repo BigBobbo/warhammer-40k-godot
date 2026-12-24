@@ -21,7 +21,7 @@ Status legend: DONE (sha) · TAKE (order) · ROUTE (another owner, why) · DROP 
 | 104 | Hotkey help (Shift+/ ?) | DONE | mountHotkeyHelp + the app mount in Y5's Y1 series (patch v2), lands with Y1. |
 | 76 | U / S / M panel keys | TAKE 11 | |
 | 82 | Unit list filter | TAKE 12 | |
-| 79 | VP timeline panel (V) | TAKE 13 | |
+| 79 | VP timeline panel (V) | TAKE 13 | V clash with rotate_board (Godot binds both to V; Main._input takes the timeline first). Agreed with C1: switchable defect Y5-UI-V — faithful: V = timeline, the app passes rotate_board unbound (key ''), the Board / Rotate board buttons still turn; fixed: rotate_board = Shift+V (BoardUIOptions.bindings). Timeline handler must check !shiftKey. Ping C1 before mounting (rotate.ts V step follows the profile). |
 | 85 | AI turn summary card | TAKE 14 | |
 | 88, 90 | Phase banner, CP float | TAKE 15 (cosmetic) | |
 | 105 | Deployment controls card | TAKE 16 (cosmetic) | |
