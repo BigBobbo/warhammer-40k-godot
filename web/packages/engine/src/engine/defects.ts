@@ -46,7 +46,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
 export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
 
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'AI4-AIRCRAFT-MOVE', 'AI4-RI-PLACE', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'D-VS-1', 'PM1', 'X1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y3-1', 'Y3-3', 'Y3-4', 'Y3-5', 'Y4-10', 'Y4-13', 'Y4-18', 'Y4-7', 'Y5-2', 'Y6-16', 'Y6-17', 'Z1-E1', 'Z1-KR1', 'Z1-P1'];
+export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'AI4-AIRCRAFT-MOVE', 'AI4-RI-PLACE', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'D-VS-1', 'PM1', 'X1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y3-1', 'Y3-3', 'Y3-4', 'Y3-5', 'Y4-10', 'Y4-13', 'Y4-18', 'Y4-7', 'Y5-2', 'Y6-16', 'Y6-17', 'Z1-E1', 'Z1-KR1', 'Z1-P1', 'Z4-5', 'Z4-6', 'Z4-7'];
 
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {

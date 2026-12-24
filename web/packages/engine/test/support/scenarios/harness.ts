@@ -44,6 +44,7 @@ import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, figh
 import { fightReactiveMoveInfo } from '../../../src/phases/fight/preview.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { gdFormat } from '../../../src/compat/format.ts';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
 import type { Action, EngineContext, State } from '../../../src/core/index.ts';
@@ -3428,6 +3429,13 @@ export class ScenarioRun {
         throw new UnsupportedScript(`FileAccess.${n}`);
       },
       callMethod: (n, a) => {
+        // FileAccess.get_file_as_string on a test save (res://tests/saves / res://saves): the file's text (Z4).
+        if (n === 'get_file_as_string') {
+          const m = /^res:\/\/(tests\/saves|saves)\/([\w.-]+\.w40ksave)$/.exec(String(a[0]));
+          if (!m) throw new UnsupportedScript(`FileAccess.get_file_as_string(${gdStr(a[0])})`);
+          const fp = REPO + '40k/' + m[1] + '/' + m[2];
+          return existsSync(fp) ? readFileSync(fp, 'utf8') : '';
+        }
         if (n !== 'open' || String(a[0]) !== LOG_PATH || Number(a[1]) !== 1) throw new UnsupportedScript(`FileAccess.${n}(${gdStr(a[0])})`);
         // A snapshot of the file as written so far: the lines, then eof (DebugLogger ends each entry with "\n").
         const lines = run.debugLogLines();
@@ -3448,7 +3456,30 @@ export class ScenarioRun {
         return file;
       },
     };
-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run) };
+    // StateSerializer._decompress_json (StateSerializer.gd:1008: base64 -> gzip -> utf8) and JSON.parse_string (Z4).
+    const stateSerializer: HostObject = {
+      __host: 'StateSerializer',
+      getMember: (n) => { throw new UnsupportedScript(`StateSerializer.${n}`); },
+      callMethod: (n, a) => {
+        if (n === '_decompress_json') return new TextDecoder().decode(gunzipSync(Uint8Array.from(atob(String(a[0] ?? '')), (c) => c.charCodeAt(0))));
+        throw new UnsupportedScript(`StateSerializer.${n}()`);
+      },
+    };
+    const json: HostObject = {
+      __host: 'JSON',
+      getMember: (n) => { throw new UnsupportedScript(`JSON.${n}`); },
+      callMethod: (n, a) => {
+        if (n === 'parse_string') {
+          try {
+            return JSON.parse(String(a[0] ?? ''));
+          } catch {
+            return null;
+          }
+        }
+        throw new UnsupportedScript(`JSON.${n}()`);
+      },
+    };
+    return { StateSerializer: stateSerializer, JSON: json, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run) };
   }
 
   /** Run one step. */

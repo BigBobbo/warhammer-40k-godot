@@ -1,0 +1,38 @@
+From 60e65766e8ffc6600039a861c546c9040937a96d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 10:42:56 +0000
+Subject: [PATCH] fight e2e: answer the StratagemTargetDialog after a
+ Stratagems-panel Use (HONOURED INTERRED)
+
+Use on a stratagem with several eligible units opens "Select your unit"
+(Main._on_stratagem_panel_use -> StratagemTargetDialog), as in Godot; the
+case now picks the tapped unit there. honoured-interred: desktop + phone
+4 PASS / 0 FAIL (USE_STRATAGEM on U_CONTEMPTOR_A, CP 8 -> 7, flag set).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5UMevhogsYje8JMQne
+---
+ web/apps/game/e2e/fight.ts | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/web/apps/game/e2e/fight.ts b/web/apps/game/e2e/fight.ts
+index e1dc57c64..4afb3b8e1 100644
+--- a/web/apps/game/e2e/fight.ts
++++ b/web/apps/game/e2e/fight.ts
+@@ -1133,6 +1133,13 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
+       const before = s.lastSeq;
+       await use.first().click();
+       await page.waitForTimeout(500);
++      // Main._on_stratagem_panel_use: a stratagem with several eligible units opens StratagemTargetDialog ("Select your unit")
++      const pickBtn = page.locator('.uk-prompt button', { hasText: unitName(st, tu) }).first();
++      if (await pickBtn.count()) {
++        await shot('target-prompt');
++        await pickBtn.click();
++        await page.waitForTimeout(500);
++      }
+       const log = await roomLog(page, before);
+       const u2 = log.find((e) => e.action.type === 'USE_STRATAGEM' && e.action.stratagem_id === spec.use!.sid);
+       const st2 = await roomState(page);
+-- 
+2.43.0
+

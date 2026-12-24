@@ -255,18 +255,19 @@ async function clickFirstAction(page: Page, types: string[]): Promise<string> {
   return '';
 }
 
-async function tapUnit(page: Page, unitId: string): Promise<void> {
-  const p = await page.evaluate((u: string) => {
+async function tapUnit(page: Page, unitId: string, nth = 0): Promise<boolean> {
+  const p = await page.evaluate(([u, k]: [string, number]) => {
     const st = (window as any).__game.play.mounted.ui.session.state;
-    const m = (st.units[u]?.models ?? []).find((q: any) => q.alive !== false && q.position);
+    const m = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position)[k];
     if (!m) return null;
     const svg = document.querySelector('#board-host svg') as SVGSVGElement;
     svg.scrollIntoView({ block: 'center' });
     const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
     return { x: q.x, y: q.y };
-  }, unitId);
+  }, [unitId, nth] as [string, number]);
   if (p) await page.mouse.click(p.x, p.y);
   await showControls(page);
+  return p !== null;
 }
 /** Phone layout: the board's control panel (its action buttons) is the HUD's "Controls" tab — tap it if another tab is open. */
 async function showControls(page: Page): Promise<void> {
@@ -474,7 +475,7 @@ async function gameHalf(): Promise<void> {
       const ho = page.locator('#handoff button[data-act="handoff"]').first();
       if (await ho.count()) { await ho.click().catch(() => undefined); await page.waitForTimeout(100); continue; }
       const s = await info(page);
-      if (s.over) { note(`VP after battle round ${s.round} (final): P1 ${s.vp1} · P2 ${s.vp2}`); note(`game over (${s.turn}): ${(await page.locator('#game-over').textContent().catch(() => '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)}`); await shot('game-over'); break; }
+      if (s.over) { note(`VP after battle round ${s.round} (final): P1 ${s.vp1} · P2 ${s.vp2}`); note(`game over (${s.turn}): ${(await page.locator('#game-over').textContent().catch(() => '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)}`); await shot('game-over'); const left = await page.locator('#board-host #phase-actions button').allTextContents().catch(() => [] as string[]); check(left.length === 0, `[game] after game over the board panel offers no more actions (Godot: "Game is complete")${left.length ? `: ${left.slice(0, 4).join(' | ')}` : ''}`); break; }
       if (s.history > logged) {
         const add = await page.evaluate((from: number) => {
           const ui = (window as any).__game.play.mounted.ui; const st = ui.session.state;
@@ -852,12 +853,18 @@ async function gameHalf(): Promise<void> {
         if (!step) {
           // SELECT_FIGHTER is a unit action: tap the fighter, then its button
           const fu: string = await page.evaluate(() => String((window as any).__game.play.mounted.ui.available().actions.find((a: any) => a.type === 'SELECT_FIGHTER')?.unit_id ?? ''));
-          if (fu && !fighterTapped.has(`${s.round}:${s.history}:${fu}`)) {
-            fighterTapped.add(`${s.round}:${s.history}:${fu}`);
-            await tapUnit(page, fu);
-            await page.waitForTimeout(200);
-            const sel = await clickFirstAction(page, ['SELECT_FIGHTER']);
-            note(`R${s.round} P${s.active} tapped fighter ${fu}: ${sel || 'no SELECT_FIGHTER button'}`);
+          if (fu && !fighterTapped.has(`${s.round}:${s.history}:${fu}:${s.turn}`)) {
+            fighterTapped.add(`${s.round}:${s.history}:${fu}:${s.turn}`);
+            // a model under another unit's token selects that unit instead: try each of the fighter's models in turn
+            let sel = '';
+            let tried = 0;
+            for (let mi = 0; mi < 8 && !sel; mi++) {
+              if (!(await tapUnit(page, fu, mi))) break;
+              tried++;
+              await page.waitForTimeout(200);
+              sel = await clickFirstAction(page, ['SELECT_FIGHTER']);
+            }
+            note(`R${s.round} P${s.active} tapped fighter ${fu}${tried > 1 ? ` (${tried} models tried)` : ''}: ${sel || 'no SELECT_FIGHTER button'}`);
             await page.waitForTimeout(250);
             continue;
           }

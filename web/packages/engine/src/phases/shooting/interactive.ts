@@ -793,6 +793,7 @@ export function cus11ePrimeTargetReroll(sp: ShootingPhase, stage: string): boole
   return sp.ctx.codex.any('single_reroll_available', { ctx: sp.ctx, state: sp.state }, sp.getUnit(sp.L.active_shooter_id) as never, st as never);
 }
 
+/** _cus11e_reroll_label (ShootingPhase.gd:4434): the staged dock's re-roll row label (PRIME TARGET), '' when none. */
 export function cus11eRerollLabel(sp: ShootingPhase, stage: string): string {
   if (cus11ePrimeTargetReroll(sp, stage)) return `PRIME TARGET (free) — click a ${stage === 'hits' ? 'hit' : 'wound'} die to re-roll it:`;
   return '';
