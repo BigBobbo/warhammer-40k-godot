@@ -47,3 +47,7 @@ repro line is in `<run>/run.log`.
 
 A1/A2/R1 decide whether the game is playable end-to-end by a person. R1 is the runner. A1/A2 are not yet proven to be
 board gaps: they need Z2's confirmation that the arrival draft completes.
+
+Note on `REAL_DEPLOY=1`: on claude/w40k-z1-orks's own board (cp18), the real-click deployment had Boyz Confirms refused
+and found no spot for the Battlewagon. On this merge's board it placed every unit. So real-click deployment is opt-in
+there, and the default run keeps the one-call BoardUI.placeAt (13/13 hot-seat).
