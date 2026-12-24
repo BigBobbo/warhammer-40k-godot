@@ -13,7 +13,9 @@
 // prompts (Waaagh!, Unleash the Lions, Neutronium Cascade Mine, Sweeping Advance)
 // the human page showed / the human used, with a screenshot of each.
 //   node packages/net/e2e/human-game.ts [--out DIR] [--bundle replay/<file>.json.gz] [--root NAME]
-//        [--human 1|2] [--viewport desktop|phone] [--use REGEX] [--active]
+//        [--human 1|2] [--viewport desktop|phone] [--use REGEX] [--active] [--profile faithful|fixed]
+//   --profile fixed: the room's game plays every fix this build has (meta.rules_profile = rulesProfileChange(), as a
+//   new game in the app is stamped); default faithful (a recorded game carries no profile: Godot-faithful).
 //   --active: the human plays like the AI would (active-human.ts): it asks the AI policy (AiDriver, seeded,
 //   on a clone of the room's state) what to do and performs that through the board with real pointer input
 //   (taps, drags, placement clicks, charge / fight / shooting buttons); what the board cannot express is
@@ -31,6 +33,7 @@ import type { State } from '@w40k/engine/core';
 import { fromBundle, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import { computeStateHash } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
 import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { Room, stateHashes, syncHashes } from '../src/index.ts';
@@ -77,6 +80,8 @@ const A = 3 - H;
 const VIEWPORT = arg('viewport', 'desktop');
 const USE = arg('use', '');
 const ACTIVE = process.argv.includes('--active');
+const PROFILE = arg('profile', 'faithful');
+if (PROFILE !== 'faithful' && PROFILE !== 'fixed') throw new Error(`--profile ${PROFILE}: faithful or fixed`);
 /** The codex prompts whose presence the run reports (seen on the human page / used by a click). */
 const CODEX_PROMPTS = ['Waaagh', 'Unleash the Lions', 'Neutronium', 'Sweeping Advance'];
 const codexSeen = new Map<string, string>();
@@ -97,6 +102,8 @@ const k = firstActionInPhase(bundle, 6);
 const step = source.steps.findIndex((s) => s.kind === 'action' && s.actionIndex === k - 1);
 const counter0 = (step > 0 ? source.steps[step - 1].rngCounterAfter : undefined) ?? source.rng?.counter ?? 0;
 const entry = stateBeforeAction(bundle, k);
+// --profile fixed: stamp the profile before the room (and every page's replica) is built from this state
+if (PROFILE === 'fixed') for (const c of rulesProfileChange()) (entry.meta as Record<string, unknown>).rules_profile = c.value;
 const tables = nodeEngineData();
 const aiData = aiDataFrom(JSON.parse(readFileSync(join(web, 'packages/ai/src/data/generated/ai-data.json'), 'utf8')));
 const IN_ACTION = { aiData, seed: 777 };
@@ -113,7 +120,7 @@ const ROOM_ID = `${ROOT}_h`;
 /** The room's state at seq 0 (the Room mutates `entry`): stall dumps rebuild any later state from it. */
 const entry0 = structuredClone(entry);
 let room = Room.create({ room: ROOM_ID, ctx: lockstepContext(tables, entry, rng0, IN_ACTION, HUMAN), state: entry, tokens: TOKENS, store, config: { root: ROOT, human: HUMAN }, ...roomOpts });
-say(`${ROOT} (${BUNDLE}): room at action #${k} (R${entry.meta.battle_round} phase ${entry.meta.phase}, active P${entry.meta.active_player}), seed counter ${counter0}; P${H} human (${VIEWPORT}), P${A} AI${USE ? `; the human uses /${USE}/` : ''}`);
+say(`${ROOT} (${BUNDLE}): room at action #${k} (R${entry.meta.battle_round} phase ${entry.meta.phase}, active P${entry.meta.active_player}), seed counter ${counter0}; P${H} human (${VIEWPORT}), P${A} AI${USE ? `; the human uses /${USE}/` : ''}; rules profile ${PROFILE}${PROFILE === 'fixed' ? ` (${JSON.stringify((entry.meta as Record<string, unknown>).rules_profile)})` : ''}`);
 let host = new WsRoomHost({ rooms: (c) => (c === room.id ? room : null) });
 const port = await host.start();
 const ws = encodeURIComponent(`ws://127.0.0.1:${port}/net/v1`);
