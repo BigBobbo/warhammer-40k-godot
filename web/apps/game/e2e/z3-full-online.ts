@@ -374,6 +374,7 @@ async function gameHalf(): Promise<void> {
     const snapped = new Set<string>();
     const fighterTapped = new Set<string>();
     const repeats = new Map<string, number>();
+    const finishPresses: Array<{ where: string; label: string; otherHas: number }> = [];
     const fightProbe = new Set<string>();
     const promptRepeats = new Map<string, number>();
     const usedKatah = new Set<string>();
@@ -484,6 +485,11 @@ async function gameHalf(): Promise<void> {
         const fin = page.locator('.uk-phase-bar button:not([disabled])', { hasText: /^\s*Finish (Pile Ins?|Consolidat\w*)\s*$/ }).first();
         if (s.mine && (await fin.count()) && (await fin.isVisible().catch(() => false))) {
           const label = String((await fin.textContent()) ?? '').trim();
+          // online: the other screen must not offer the same End (Godot FightController: the half's End is on the
+          // piling / consolidating player's client only; Y5 6f6cb0935)
+          const other = ONLINE && dev2 ? (page === dev1.page ? dev2.page : dev1.page) : null;
+          const otherHas = other ? await other.locator('.uk-phase-bar button:not([disabled])', { hasText: /^\s*Finish (Pile Ins?|Consolidat\w*)\s*$/ }).count() : 0;
+          finishPresses.push({ where: `R${s.round} P${s.active}`, label, otherHas });
           await fin.click().catch(() => undefined);
           const gate = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) .uk-primary[data-uk-action]:not([disabled])').first();
           await gate.waitFor({ state: 'visible', timeout: 1500 }).then(() => gate.click()).catch(() => undefined);
@@ -885,6 +891,10 @@ async function gameHalf(): Promise<void> {
     writeFileSync(join(SHOT_DIR, 'actions.log'), actLog.join('\n'));
     writeFileSync(join(SHOT_DIR, 'journal.json'), JSON.stringify({ mode: MODE + (NETWORKED_BASELINE ? '+networked' : ''), seed: process.env.SEED ?? '', deploy: process.env.DEPLOY ?? '', vpByRound, finalVp, windows: Object.fromEntries([...windowsSeen].map(([k, v]) => [k, [...v]])), uses, notes: journal, errors }, null, 1));
     say(`--- VP by battle round: ${JSON.stringify(vpByRound)} final ${finalVp}`);
+    if (ONLINE) {
+      say(`--- phase-bar Finish presses: ${finishPresses.map((f) => `${f.where} "${f.label}" (other screen offers it: ${f.otherHas})`).join('; ') || 'none'}`);
+      check(finishPresses.every((f) => f.otherHas === 0), `[online] "Finish Pile Ins / Consolidations" is on the owning seat's screen only (${finishPresses.length} press(es), the other screen never offered it)`);
+    }
     if (process.env.COMPARE && existsSync(process.env.COMPARE)) {
       const base = JSON.parse(readFileSync(process.env.COMPARE, 'utf8'));
       check(JSON.stringify(base.vpByRound) === JSON.stringify(vpByRound) && base.finalVp === finalVp, `[compare] VP by round equal to the ${base.mode} run of SEED ${base.seed} (${JSON.stringify(base.vpByRound)} vs ${JSON.stringify(vpByRound)})`);
