@@ -19,7 +19,7 @@ test('gameOverView: Godot GameOverDialog lines', () => {
   assert.equal(gameOverView(st({ battle_round: 6, winner: 2 }))!.rounds, 'Battle Rounds: 5 / 5', 'past round 5 is over too; shown as 5 / 5');
   assert.equal(gameOverView(st({ game_ended: true, winner: 2, game_end_reason: 'tabled' }))!.reason, 'Player 1 has no models remaining');
   const html = gameOverHtml(g);
-  assert.ok(html.includes('id="game-over"') && html.includes('class="game-over-title p1"') && html.includes('FINAL SCORE'));
+  assert.ok(html.includes('id="board-game-over"') && html.includes('class="game-over-title p1"') && html.includes('FINAL SCORE'));
 });
 
 test('gameOverView: a room ended the game outside the engine (turn timeout, concede) while the state still plays on', () => {
