@@ -28,7 +28,10 @@ import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/engine/preview/charge';
 import { engagementRangeInches } from '@w40k/engine/geometry';
-import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
+import { stagedPositions } from './view.ts';
+import { PX_PER_INCH } from './markup.ts';
+import { buildAttachedAllocationUnit11e, buildGroups, defaultOrder, failedRollIndices, rerollSave, startAllocation, validateOrder } from '@w40k/engine/damage';
+import type { AllocGroup } from '@w40k/engine/damage';
 import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
@@ -42,7 +45,7 @@ import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/e
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
-export const Phase = { SCOUT: 4, COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
+export const Phase = { DEPLOYMENT: 1, REDEPLOYMENT: 2, SCOUT: 4, SCOUT_MOVES: 5, COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10, SCORING: 11 } as const;
 
 /** Restrict a drag to some models: keys `${unitId}/${modelId}` (Shift-drag = the grabbed model only). */
 export type ModelFilter = ReadonlySet<string> | null | undefined;
@@ -74,12 +77,106 @@ export function activeMove(state: Dict, unitId: string): Dict | null {
 }
 
 /**
+ * MovementController._stage_drag_path: a drag with SHIFT corners (waypoints) staged leg by leg. `legs` are the
+ * translations of the corners and of the drop from where the models started (staged spot, else position), in order; each
+ * leg stages every model at origin + leg (leading model first along that leg), so the engine sums the path (T-082).
+ */
+export function unitPathActions(state: Dict, unitId: string, legs: ReadonlyArray<{ dx: number; dy: number }>, begin: BeginMove | null, only?: ModelFilter, turn?: ReadonlyMap<string, number>): Dict[] {
+  const out: Dict[] = [];
+  let prev = { dx: 0, dy: 0 };
+  legs.forEach((leg, i) => {
+    const acts = unitMoveActions(state, unitId, leg.dx, leg.dy, i === 0 ? begin : null, only, false, i === legs.length - 1 ? turn : undefined);
+    const ld = { x: leg.dx - prev.dx, y: leg.dy - prev.dy };
+    const stage = acts.filter((a) => a.type === 'STAGE_MODEL_MOVE');
+    const dest = (a: Dict): number => Number(a.payload.dest[0]) * ld.x + Number(a.payload.dest[1]) * ld.y;
+    stage.sort((a, b) => dest(b) - dest(a));
+    out.push(...acts.filter((a) => a.type !== 'STAGE_MODEL_MOVE'), ...stage);
+    prev = leg;
+  });
+  return out;
+}
+
+/** MovementController._snap_to_grid: a board point held to the 0.5" grid (Ctrl while dragging). */
+export function snapHalfInch(p: { x: number; y: number }): { x: number; y: number } {
+  const step = PX_PER_INCH / 2;
+  return { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step };
+}
+
+/** One Q/E press: MovementController._rotate_model_by_angle(±PI/12). */
+export const ROTATE_STEP = Math.PI / 12;
+
+/**
+ * MovementController._model_can_pivot: a base with a facing worth turning — any non-circular base, plus a round base
+ * over 32mm on a flying stem.
+ */
+export function modelCanPivot(model: Dict | null | undefined): boolean {
+  if (!model) return false;
+  if (String(model.base_type ?? 'circular') !== 'circular') return true;
+  return Number(model.base_mm ?? 32) > 32 && model.flying_stem === true;
+}
+
+/**
+ * MovementController._check_and_apply_pivot_cost: the first turn of a move pays the unit's pivot value
+ * (APPLY_PIVOT_COST) — `move` is the unit's active move (after its BEGIN_*); null when nothing is owed.
+ */
+export function pivotCostAction(move: Dict | null, unitId: string): Dict | null {
+  if (!move || move.pivot_cost_applied === true || !(Number(move.pivot_value ?? 0) > 0)) return null;
+  return { type: 'APPLY_PIVOT_COST', actor_unit_id: unitId };
+}
+
+/**
+ * MovementController.pad_rotate_model_in_place: turn models where they stand (staged spot, else position) by `angle`,
+ * as STAGE_MODEL_MOVE {dest unchanged, rotation + angle}; `keys` (`${src}/${model}`) are the pivotable models to turn.
+ */
+export function rotateInPlaceActions(state: Dict, unitId: string, keys: readonly string[], angle: number): Dict[] {
+  const staged = stagedPositions(state);
+  const out: Dict[] = [];
+  for (const key of keys) {
+    const [src, mid] = key.split('/');
+    const m = ((state.units?.[src]?.models ?? []) as Dict[]).find((x) => String(x.id) === mid && x.alive !== false);
+    if (!m || !m.position) continue;
+    const at = staged.get(`${src}:${mid}`);
+    const pos = at ?? { x: Number(m.position.x), y: Number(m.position.y) };
+    const rot0 = at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0);
+    const payload: Dict = { model_id: mid, dest: [pos.x, pos.y], rotation: rot0 + angle };
+    if (src !== unitId) payload.model_source_unit_id = src;
+    out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
+  }
+  return out;
+}
+
+/** The unit's (and its attached characters') alive models that can pivot, as `${src}/${model}` keys. */
+export function pivotableKeys(state: Dict, unitId: string): string[] {
+  const out: string[] = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) for (const m of alive(state.units?.[id])) if (modelCanPivot(m)) out.push(`${id}/${String(m.id)}`);
+  return out;
+}
+
+/**
+ * MovementController._has_pending_unconfirmed_move: `unitId` has an active, unfinished move with a staged (drag flow) or
+ * committed model move that "End This Unit's Move" (CONFIRM_UNIT_MOVE) has not finished yet. A Fall Back / Remain
+ * Stationary that moved no model is not pending.
+ */
+export function pendingUnconfirmedMove(state: Dict, unitId: string): boolean {
+  const m = activeMove(state, unitId);
+  if (!m || m.completed === true) return false;
+  return (Array.isArray(m.staged_moves) && m.staged_moves.length > 0) || (Array.isArray(m.model_moves) && m.model_moves.length > 0);
+}
+
+/** The units with a pending unconfirmed move (MovementController._auto_confirm_all_pending_moves walks active_moves). */
+export function pendingUnconfirmedMoves(state: Dict): string[] {
+  return Object.keys((state.phase_state?.movement?.active_moves ?? {}) as Dict).filter((id) => pendingUnconfirmedMove(state, id));
+}
+
+/**
  * A whole-unit drag: `begin` (none when a move is already in progress), a
  * STAGE_MODEL_MOVE per alive model of the unit and of its attached characters
  * (model_source_unit_id), leading model first (no model is staged onto a
- * team-mate that has not moved yet), then CONFIRM_UNIT_MOVE.
+ * team-mate that has not moved yet), then — with `confirm` — CONFIRM_UNIT_MOVE.
+ * The board's drop stages only (`confirm` false: Godot MovementController stages on the drop and the unit's move
+ * ends with "End This Unit's Move"); the default keeps the whole move for callers that play a move in one step.
  */
-export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter): Dict[] {
+export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter, confirm = true, turn?: ReadonlyMap<string, number>): Dict[] {
   if (!state.units?.[unitId]) return [];
   const beginType: BeginMove | null = begin === true ? 'BEGIN_NORMAL_MOVE' : begin === false ? null : begin;
   const rows: Array<{ src: string; m: Dict }> = [];
@@ -88,12 +185,18 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
   rows.sort((a, b) => proj(b.m) - proj(a.m));
   const out: Dict[] = [];
   if (beginType) out.push({ type: beginType, actor_unit_id: unitId });
+  // a unit already staged moves on from where its models were dropped (MovementPhase stagedPos)
+  const staged = stagedPositions(state);
   for (const { src, m } of rows) {
-    const payload: Dict = { model_id: String(m.id), dest: [Number(m.position.x) + dx, Number(m.position.y) + dy], rotation: Number(m.rotation ?? 0) };
+    const at = staged.get(`${src}:${String(m.id)}`);
+    const from = at ?? { x: Number(m.position.x), y: Number(m.position.y) };
+    // `turn`: radians added to the model's (staged) rotation (MovementController Q/E: ±15° on the carried model)
+    const rot0 = at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0);
+    const payload: Dict = { model_id: String(m.id), dest: [from.x + dx, from.y + dy], rotation: rot0 + (turn?.get(`${src}/${String(m.id)}`) ?? 0) };
     if (src !== unitId) payload.model_source_unit_id = src;
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
   }
-  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
+  if (confirm) out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
   return out;
 }
 
@@ -528,6 +631,45 @@ export function shootingHiddenActions(state: Dict, paused: boolean): Set<string>
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
+/** One 05.03 allocation group as AllocationGroupOverlay lists it (_group_label without its "N. " position). */
+export interface AllocationGroupRow {
+  id: string;
+  /** "CHARACTER — 1 model(s)  W6  Sv2+  InSv4+  [wounded]" */
+  label: string;
+  character: boolean;
+}
+
+/** AllocationGroupOverlay._group_label: the row text after its "N. " position. */
+export function allocationGroupLabel(g: AllocGroup): string {
+  return `${g.character ? 'CHARACTER — ' : ''}${g.model_indices.length} model(s)  W${g.w}  Sv${g.sv < 7 ? `${g.sv}+` : '-'}  InSv${g.insv > 0 ? `${g.insv}+` : '-'}${g.has_wounded ? '  [wounded]' : ''}`;
+}
+
+/**
+ * AllocationGroupOverlay step 1 (setup -> Allocation.build_groups / default_order): the pending save batches' groups
+ * (the attached-unit virtual target, 19.03) and their default 05.03 order, before any die is rolled. SHOOTING: the
+ * first pending batch (ALLOCATE_SAVES answers one); FIGHT: every pending melee batch.
+ */
+export function allocationGroups(ctx: EngineContext, state: Dict): Array<{ targetId: string; groups: AllocationGroupRow[]; order: string[] }> {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  if (!Array.isArray(pending)) return [];
+  const env = { ctx, state } as never;
+  return (phase === Phase.SHOOTING ? pending.slice(0, 1) : pending).map((sd) => {
+    const targetId = String(sd.target_unit_id ?? '');
+    const groups = buildGroups(buildAttachedAllocationUnit11e(env, targetId, state).unit);
+    return { targetId, groups: groups.map((g) => ({ id: g.id, label: allocationGroupLabel(g), character: g.character })), order: defaultOrder(groups) };
+  });
+}
+
+/** AllocationGroupOverlay._validate_order (Allocation.validate_order, 05.03) for batch `bi`'s proposed `order`. */
+export function allocationOrderCheck(ctx: EngineContext, state: Dict, bi: number, order: readonly string[]): { valid: boolean; errors: string[] } {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : state.phase_state?.fight?.pending_melee_save_data) as Dict[] | null;
+  const sd = Array.isArray(pending) ? pending[bi] : null;
+  if (!sd) return { valid: false, errors: ['no pending saves'] };
+  return validateOrder(buildGroups(buildAttachedAllocationUnit11e({ ctx, state } as never, String(sd.target_unit_id ?? ''), state).unit), order);
+}
+
 export interface SavesBatchPreview {
   targetId: string;
   defender: number;
@@ -558,6 +700,8 @@ export interface SavesPreview {
   batches: SavesBatchPreview[];
   /** the re-roll decision this preview was built with: undefined = not yet made, null = Keep Rolls, n = re-roll die n */
   rerollDecision?: number | null;
+  /** the defender's 05.03 group order per batch (AllocationGroupOverlay step 1); absent / null = the default order */
+  orders?: ReadonlyArray<readonly string[] | null>;
 }
 
 /**
@@ -567,7 +711,7 @@ export interface SavesPreview {
  * one GodotRng(seed) drawn through every pending melee batch in order on the unchanged state (processApplyMeleeSaves).
  * The defender's picks then go in casualty_picks (shooting) / allocations[i].casualty_picks (fight). null: no saves.
  */
-export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null): SavesPreview | null {
+export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null, orders?: ReadonlyArray<readonly string[] | null>): SavesPreview | null {
   const phase = Number(state.meta?.phase);
   const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
   if (!Array.isArray(pending) || pending.length === 0) return null;
@@ -580,7 +724,8 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rero
     const defender = Number(work.units?.[targetId]?.owner ?? 0);
     // ShootingPhase allocateSavesSummaries offers the save Command Re-roll (AllocationGroupOverlay step 2); the fight does not.
     const commandRerollAvailable = phase === Phase.SHOOTING && isCommandRerollAvailable(ctx, state as never, defender, targetId).available;
-    const st = startAllocation(env, sd as never, defender, {}, work, rng, { commandRerollAvailable });
+    const order = orders?.[batches.length] ?? null;
+    const st = startAllocation(env, sd as never, defender, order ? { order: [...order] } : {}, work, rng, { commandRerollAvailable });
     if (!st.session || !st.batch) return null;
     let batch = st.batch;
     const failedDice = st.session.step === 'reroll' ? failedRollIndices(batch, st.session.current_rolls) : [];
@@ -604,12 +749,13 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rero
       required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
     });
   }
-  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}) };
+  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}), ...(orders ? { orders } : {}) };
 }
 
 /** ALLOCATE_SAVES for a preview: the picks per batch (null / auto = the engine's Auto-pick), with the preview's seed. */
 export function manualSavesAction(p: SavesPreview, picks: ReadonlyArray<readonly number[] | null>): Dict {
   const one = (i: number): Dict => ({
+    ...(p.orders?.[i] ? { order: [...p.orders[i]!] } : {}),
     ...(p.batches[i]?.reroll ? { command_reroll: { die_index: p.batches[i].reroll!.die } } : {}),
     ...(p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {}),
   });
@@ -1087,7 +1233,7 @@ const DECISION_LABELS: { [kind: string]: string } = {
   tank_shock: 'Tank Shock?',
   saves: 'Saves to roll',
   secondary_interaction: 'Secondary mission choice',
-  coherency_removal: 'Remove models for coherency',
+  coherency_removal: 'Out of Coherency — Remove Models (03.03)',
   acrobatic_escape: 'Acrobatic Escape?',
   end_turn_redeploy: 'Redeploy at the end of the turn?',
   card_action: 'Card action',
@@ -1202,6 +1348,7 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
     ];
   }
+  if (d.kind === 'coherency_removal') return coherencyRemovalAnswers(state ?? {}, d);
   // Marked for Death: a two-step pick (the board's #mfd panel, MarkedForDeathDialog), not one button per answer
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'marked_for_death') return [];
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'beacon' && state) {
@@ -1217,6 +1364,35 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
     return objs.map((o) => ({ type: 'RESOLVE_TEMPTING_TARGET', player, objective_id: String(o.id), description: `A Tempting Target: ${String(o.name ?? o.id)}` }));
   }
   return null;
+}
+
+/**
+ * CoherencyRemovalDialog's buttons (ScoringController._show_coherency_removal_dialog, ScoringController.gd:869-947;
+ * 03.03): one REMOVE_MODEL_FOR_COHERENCY {unit_id, model_id} per offender of every unit the phase still lists —
+ * the live ScoringPhase._coherency_removal_pending (re-computed after each removal; the decision event's copy goes
+ * stale), else the event's. Most isolated model first: "Remove <model> — X.X\" from nearest", the rest
+ * "Remove <model>"; the unit's "<name> (Player N)" leads each label (Godot's per-unit row label; the board's display name, as the Boyz Alpha / Beta / Gamma rows share their datasheet name). No player: the
+ * dialog's button sends none (the host stamps the seat).
+ */
+export function coherencyRemovalAnswers(state: Dict, d?: Decision): Dict[] {
+  const sc = (state?.phase_state?.scoring ?? {}) as Dict;
+  const live = sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? (sc._coherency_removal_pending as Dict[]) : null;
+  // the decision's units only: the room asks the active player for every entry, or each owner for its own (Godot networked)
+  const owners = new Set(((d?.data?.pending ?? []) as Dict[]).map((e) => Number(e?.player ?? 0)).filter((p) => p > 0));
+  const pending = (live ?? (state?.phase_state?.scoring ? [] : ((d?.data?.pending ?? []) as Dict[]))).filter((e) => owners.size === 0 || owners.has(Number(e.player ?? 0)));
+  const out: Dict[] = [];
+  for (const entry of pending) {
+    const uid = String(entry.unit_id ?? '');
+    const gaps = new Map<string, number>();
+    for (const det of (entry.offender_details ?? []) as Dict[]) gaps.set(String(det.model_id ?? ''), Number(det.nearest_inches ?? -1));
+    ((entry.offenders ?? []) as unknown[]).forEach((m, i) => {
+      const mid = String(m);
+      const gap = gaps.get(mid) ?? -1;
+      const button = i === 0 && gap >= 0 ? `Remove ${mid} — ${gap.toFixed(1)}" from nearest` : `Remove ${mid}`;
+      out.push({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: uid, model_id: mid, description: `${String(state?.units?.[uid]?.meta?.display_name ?? entry.unit_name ?? uid)} (Player ${Number(entry.player ?? 0)}): ${button}` });
+    });
+  }
+  return out;
 }
 
 /**

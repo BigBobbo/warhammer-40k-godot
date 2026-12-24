@@ -860,3 +860,36 @@ test('movement allowsCrossTurnAction: RAPID INGRESS player and a pre-existing re
   ml0.active_moves = { U_A: { is_reactive_move: true, completed: false } };
   assert.equal(x({ type: 'STAGE_MODEL_MOVE', actor_unit_id: 'U_A', player: 2 }), false, "a unit the claimed player doesn't own");
 });
+
+// ─────────── USE_STRATAGEM context (Godot's S panel: StratagemManager.use_stratagem(player, sid, unit, context)) ──
+// Main._on_stratagem_panel_use_requested prompts for a stratagem's extra choice (the enemy target, the ability, push
+// it) and calls use_stratagem with it as `context`; the web panel sends that as USE_STRATAGEM.context, which the
+// Movement phase forwards. Without a context the use is _process_use_stratagem's ({}). A stub codex card records
+// what use_stratagem received.
+test('Movement USE_STRATAGEM forwards the panel context to use_stratagem ({} without one)', () => {
+  const ctx = makeCtx();
+  const seen: Dict[] = [];
+  ctx.codex.register('handles_id', ((_e: unknown, id: string) => id === 'y3_test_ctx_card') as never, 'test');
+  ctx.codex.register('use', ((_e: unknown, _p: number, id: string, target: string, context: Dict) => {
+    if (id !== 'y3_test_ctx_card') return null;
+    seen.push({ target, context });
+    return { success: true, diffs: [], stratagem_name: 'Test card' };
+  }) as never, 'test');
+  const st = baseState(board040(5));
+  const withCtx = processDirect(ctx, st, { type: 'USE_STRATAGEM', stratagem_id: 'y3_test_ctx_card', target_unit_id: 'U_ME', player: 1, context: { enemy_unit_id: 'U_FOE', push_it: true } } as Action);
+  assert.ok(withCtx.success, String(withCtx.error));
+  const without = processDirect(ctx, st, { type: 'USE_STRATAGEM', stratagem_id: 'y3_test_ctx_card', target_unit_id: 'U_ME', player: 1 } as Action);
+  assert.ok(without.success, String(without.error));
+  assert.deepEqual(seen.slice(), [{ target: 'U_ME', context: { enemy_unit_id: 'U_FOE', push_it: true } }, { target: 'U_ME', context: {} }]);
+  // an AI seat's use stays _process_use_stratagem's (no context), as in the Fight phase
+  const aiCtx = makeCtx();
+  aiCtx.seats = { ...aiCtx.seats, isAi: (p: number) => p === 1 } as never;
+  aiCtx.codex.register('handles_id', ((_e: unknown, id: string) => id === 'y3_test_ctx_card') as never, 'test');
+  aiCtx.codex.register('use', ((_e: unknown, _p: number, id: string, target: string, context: Dict) => {
+    if (id !== 'y3_test_ctx_card') return null;
+    seen.push({ target, context, ai: true });
+    return { success: true, diffs: [], stratagem_name: 'Test card' };
+  }) as never, 'test');
+  assert.ok(processDirect(aiCtx, baseState(board040(5)), { type: 'USE_STRATAGEM', stratagem_id: 'y3_test_ctx_card', target_unit_id: 'U_ME', player: 1, context: { enemy_unit_id: 'U_FOE' } } as Action).success);
+  assert.deepEqual(seen[2], { target: 'U_ME', context: {}, ai: true }, "the AI seat's context is not forwarded");
+});

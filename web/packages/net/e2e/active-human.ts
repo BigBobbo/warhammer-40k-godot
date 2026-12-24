@@ -178,7 +178,15 @@ async function modelAt(page: Page, unitId: string): Promise<{ x: number; y: numb
   return page.evaluate((u: string) => {
     const st = (window as unknown as HumanWin).__human.session.state;
     const m = (st.units?.[u]?.models ?? []).find((q) => q.alive !== false && q.position);
-    return m?.position ? { x: Number(m.position.x), y: Number(m.position.y) } : null;
+    if (!m?.position) return null;
+    // a staged model is drawn at its staged spot (STAGE_MODEL_MOVE before End This Unit's Move): tap / grab it there
+    const moves = ((st as { phase_state?: { movement?: { active_moves?: Record<string, { completed?: boolean; staged_moves?: Array<{ model_id?: unknown; model_source_unit_id?: unknown; dest?: { x?: unknown; y?: unknown } }> }> } } }).phase_state?.movement?.active_moves ?? {});
+    for (const [actor, md] of Object.entries(moves)) {
+      if (md?.completed === true) continue;
+      const sm = (md?.staged_moves ?? []).find((x) => String(x.model_id) === String(m.id) && String(x.model_source_unit_id ?? actor) === u);
+      if (sm?.dest) return { x: Number(sm.dest.x), y: Number(sm.dest.y) };
+    }
+    return { x: Number(m.position.x), y: Number(m.position.y) };
   }, unitId);
 }
 
@@ -199,13 +207,13 @@ export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
 }
 
 /** Click the first enabled visible element matching `sel` (false: none). */
-async function clickSel(page: Page, sel: string): Promise<boolean> {
+async function clickSel(page: Page, sel: string, modifiers: Array<'Control' | 'Shift'> = []): Promise<boolean> {
   const loc = page.locator(sel).filter({ visible: true });
   const n = await loc.count();
   for (let i = 0; i < n; i++) {
     const b = loc.nth(i);
     if (await b.isDisabled().catch(() => true)) continue;
-    const ok = await b.click({ timeout: 2000 }).then(() => true, () => false);
+    const ok = await b.click({ timeout: 2000, modifiers }).then(() => true, () => false);
     if (ok) return true;
   }
   return false;
@@ -385,7 +393,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   const unit = unitOf(a);
   const same = (b: Dict): boolean => unitOf(b) === unit;
 
-  // a unit's move: one drag (the board begins a normal move itself and confirms on the drop)
+  // a unit's move: one drag (the board begins a normal move itself and STAGES the models on the drop), then the
+  // MovementController's "End This Unit's Move" (#end-unit-move: CONFIRM_UNIT_MOVE) when the AI's step ends the move
   if (type === 'BEGIN_NORMAL_MOVE' || type === 'STAGE_MODEL_MOVE' || type === 'CONFIRM_UNIT_MOVE') {
     const dest = new Map<string, { x: number; y: number }>();
     for (const b of d.actions) {
@@ -402,11 +411,16 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     if (!(await tapUnit(page, unit))) return { done: false, what: `move ${unit}`, gap: `select-unit: ${unit} could not be selected by tapping its token` };
     if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
       // a move of no distance: the board's confirm / remain-stationary button
-      if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
+      if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }
     const f = await dragUnit(page, unit, sh.dx, sh.dy);
-    if (f > 0) return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}` };
+    if (f > 0) {
+      const ends = d.actions.some((b) => same(b) && b.type === 'CONFIRM_UNIT_MOVE');
+      if (ends) await page.waitForSelector('#unit-move #end-unit-move:not([disabled])', { timeout: 3000 }).catch(() => undefined);
+      const ended = ends && (await clickSel(page, '#unit-move #end-unit-move:not([disabled])'));
+      return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}${ended ? ", End This Unit's Move" : ends ? ' (End This Unit\'s Move refused: left staged)' : ''}` };
+    }
     return { done: false, what: `drag ${unit}`, gap: `move-drag: no legal spot along the AI's ${(Math.hypot(sh.dx, sh.dy) / 40).toFixed(1)}" translation of ${unit} (per-model destinations are not a single drag)` };
   }
   if (MOVE_BEGIN.has(type)) {
@@ -445,7 +459,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'DECLARE_CHARGE') {
     if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
     const targets = ((a.payload?.target_unit_ids ?? []) as unknown[]).map(String);
-    for (const t of targets) if (!(await clickSel(page, `#charge-targets button[data-ui="charge-target"][data-target="${t}"]:not(.on)`))) {
+    // Z2 row 35 (Godot ChargeController): a plain click picks one target alone; Ctrl+click adds the others
+    for (const [i, t] of targets.entries()) if (!(await clickSel(page, `#charge-targets button[data-ui="charge-target"][data-target="${t}"]:not(.on)`, i > 0 ? ['Control'] : []))) {
       const on = await page.locator(`#charge-targets button[data-target="${t}"].on`).count();
       if (!on) return { done: false, what: type, gap: `charge-target: ${t} is not offered as a charge target of ${unit}` };
     }
@@ -529,13 +544,12 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
           await press(page, await screenAt(page, from.x, from.y));
           await clickSel(page, '#pick-models');
         }
-        // a plain drag to the AI's point (Shift on desktop: that model only); the draft panel judges it (data-moved / data-valid)
+        // a plain drag to the AI's point: in the fight draft it moves the one model pressed (FightController's per-model
+        // drag; Shift would move the whole unit); the draft panel judges it (data-moved / data-valid)
         const p0 = await screenAt(page, from.x, from.y);
         const p1 = await screenAt(page, from.x + v.dx, from.y + v.dy);
         await page.mouse.move(p0.x, p0.y);
-        if (!onTouch) await page.keyboard.down('Shift');
         await page.mouse.down();
-        if (!onTouch) await page.keyboard.up('Shift');
         await page.mouse.move(p1.x, p1.y, { steps: 8 });
         await page.mouse.up();
         await page.waitForTimeout(200);

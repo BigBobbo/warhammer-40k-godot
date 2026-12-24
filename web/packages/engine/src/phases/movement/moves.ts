@@ -259,8 +259,12 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   }
   const moveData = activeMoves(m.state)[unitId] as Dict;
   const destV = vec(Number(dest[0]), Number(dest[1]));
-  const { model, owner } = stageModelOwner(m.state, unitId, modelId, gdStr(payload.model_source_unit_id ?? ''));
-  if (isEmpty(model)) return invalid('Model not found in unit');
+  const { model: stored, owner } = stageModelOwner(m.state, unitId, modelId, gdStr(payload.model_source_unit_id ?? ''));
+  if (isEmpty(stored)) return invalid('Model not found in unit');
+  // The base is checked at the staged rotation: Godot's MovementController writes a Q/E / right-drag rotation into the
+  // GameState model (_apply_rotation_to_model) before it sends STAGE_MODEL_MOVE, so _validate_stage_model_move reads
+  // the turned base. Here the turn travels in payload.rotation (the state is written on CONFIRM_UNIT_MOVE).
+  const model = Object.prototype.hasOwnProperty.call(payload, 'rotation') && Number.isFinite(Number(payload.rotation)) ? { ...stored, rotation: Number(payload.rotation) } : stored;
   const key = `${owner}:${modelId}`;
   let current = stagedPos(moveData, unitId, modelId, owner);
   if (current === null) current = modelPos(model);

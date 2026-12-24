@@ -13,6 +13,7 @@
 import type { Change } from '../../core/diff.ts';
 import type { Action, ProcessResult } from '../../core/registry.ts';
 import { completePhase } from '../../core/phase-machine.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
@@ -606,8 +607,44 @@ export function validateUseRapidIngress(m: MCtx, action: Action): Dict {
 export function validateDeclineRapidIngress(m: MCtx): Dict {
   // GODOT DEFECT Y3-5: after USE (_awaiting_rapid_ingress false, the unit selected) DECLINE is refused and only a
   // valid placement clears the selection: a refused human set-up has no exit (test/movement-rapid-ingress-stuck.test.ts).
-  if (!ml(m.state)._awaiting_rapid_ingress) return { valid: false, errors: ['Not awaiting Rapid Ingress decision'] };
+  // Fixed (15.07 / 20.04 / 15.01): DECLINE also backs out of a selected unit not yet set up (rapidIngressBackOut).
+  if (!ml(m.state)._awaiting_rapid_ingress && !(rapidIngressBackOut(m) && !godotDefect(m.ctx, 'Y3-5'))) return { valid: false, errors: ['Not awaiting Rapid Ingress decision'] };
   return { valid: true, errors: [] };
+}
+
+/** A Rapid Ingress unit was selected (USE) and is still in reserves: the set-up was not made (Y3-5 fixed mode). */
+function rapidIngressBackOut(m: MCtx): boolean {
+  const l = ml(m.state);
+  const uid = gdStr(l._rapid_ingress_unit_id ?? '');
+  return !l._awaiting_rapid_ingress && uid !== '' && (getUnit(m.state, uid).status ?? 0) == UnitStatus.IN_RESERVES;
+}
+
+/**
+ * GODOT DEFECT Y3-5 fixed: backing out of an unplaced Rapid Ingress unit gives the stratagem back — the CP its use cost
+ * (the use's STRATAGEM_USED phase-log entry) and its usage record — so the unit simply stays in reserves (15.01: CP are
+ * spent to use a stratagem; this use never resolved). Then the decline ends the phase as usual.
+ */
+/** 'rapid_ingress' as used, recorded under its resolved core id (11e: rapid_ingress_11e). */
+const isRapidIngressId = (id: unknown): boolean => id === 'rapid_ingress' || id === 'rapid_ingress_11e';
+
+function refundRapidIngress(m: MCtx, player: number, unitId: string): void {
+  const log = (m.state.phase_log ?? []) as Dict[];
+  let cost = 0;
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i];
+    if (e?.type === 'STRATAGEM_USED' && isRapidIngressId(e.stratagem_id) && gdInt(e.player) === player && gdStr(e.target_unit_id ?? '') === unitId) {
+      cost = gdInt(e.cp_cost ?? 0);
+      break;
+    }
+  }
+  const sm = (m.state.stratagem_manager ?? {}) as Dict;
+  const hist = ((sm.usage_history ?? {})[String(player)] ?? []) as Dict[];
+  let idx = -1;
+  for (let i = hist.length - 1; i >= 0; i--) if (isRapidIngressId(hist[i]?.stratagem_id) && gdStr(hist[i]?.target_unit_id ?? '') === unitId) { idx = i; break; }
+  const changes: Change[] = [{ op: 'set', path: `players.${player}.cp`, value: gdInt(m.state.players?.[String(player)]?.cp ?? 0) + cost }];
+  if (idx >= 0) changes.push({ op: 'set', path: `stratagem_manager.usage_history.${player}`, value: hist.filter((_, i) => i !== idx) });
+  m.tx.apply('mid_action', changes);
+  logPhase(m, () => `Player ${player} backs out of RAPID INGRESS — ${unitId} stays in reserves (${cost} CP refunded)`);
 }
 
 /** MovementPhase._process_use_rapid_ingress: CP + usage; the placement follows (PLACE_RAPID_INGRESS_REINFORCEMENT). */
@@ -627,6 +664,8 @@ export function processUseRapidIngress(m: MCtx, action: Action): ProcessResult {
 /** MovementPhase._process_decline_rapid_ingress: then the phase ends. */
 export function processDeclineRapidIngress(m: MCtx, action: Action): ProcessResult {
   const player = Object.prototype.hasOwnProperty.call(action, 'player') ? gdInt(action.player) : gdInt(ml(m.state)._rapid_ingress_player);
+  // GODOT DEFECT Y3-5 fixed: a decline after USE backs out of the unplaced unit (validateDeclineRapidIngress).
+  if (rapidIngressBackOut(m) && !godotDefect(m.ctx, 'Y3-5')) refundRapidIngress(m, gdInt(ml(m.state)._rapid_ingress_player) || player, gdStr(ml(m.state)._rapid_ingress_unit_id ?? ''));
   logPhase(m, () => `Player ${player} declined RAPID INGRESS`);
   setMl(m.tx, '_awaiting_rapid_ingress', false);
   setMl(m.tx, '_rapid_ingress_player', 0);

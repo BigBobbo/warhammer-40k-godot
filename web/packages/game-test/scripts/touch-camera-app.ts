@@ -260,6 +260,37 @@ try {
       await page.keyboard.press('Minus');
       await page.keyboard.press('Minus');
       check((await cam(page)).zoom === 1, `${dev}: '-' zooms back out to the fit view`);
+      // gap sweep rows 62-64 (Main: camera_pan_* held, fit_view_board F, fit_view_selection Shift+F)
+      await page.keyboard.press('Equal');
+      await page.keyboard.press('Equal');
+      await page.keyboard.press('Equal');
+      const p0 = await cam(page);
+      await page.keyboard.down('ArrowRight');
+      await page.waitForTimeout(400);
+      await page.keyboard.up('ArrowRight');
+      await page.keyboard.down('KeyS');
+      await page.waitForTimeout(300);
+      await page.keyboard.up('KeyS');
+      const p1 = await cam(page);
+      check(p1.vb[0] > p0.vb[0] + 5 && p1.vb[1] > p0.vb[1] + 5, `${dev}: holding → / S pans the zoomed camera right / down (x ${p0.vb[0].toFixed(0)} -> ${p1.vb[0].toFixed(0)}, y ${p0.vb[1].toFixed(0)} -> ${p1.vb[1].toFixed(0)})`);
+      await page.keyboard.press('KeyF');
+      check((await cam(page)).zoom === 1, `${dev}: F fits the whole board again (fit_view_board)`);
+      const uid = await page.evaluate(() => {
+        const ui = (window as unknown as { __game: { play: { mounted: { ui: { select(u: string): void; state: { units: Record<string, { owner: number; models: Array<{ alive?: boolean; position?: unknown }> }> } } } } } }).__game.play.mounted.ui;
+        const id = Object.keys(ui.state.units).find((k) => ui.state.units[k].models.some((m) => m.alive !== false && m.position)) ?? '';
+        ui.select(id);
+        return id;
+      });
+      await page.keyboard.press('Shift+KeyF');
+      const sf = await cam(page);
+      const centred = await page.evaluate((u: string) => {
+        const g = document.querySelector(`#board-host svg g.unit[data-unit="${CSS.escape(u)}"]`)?.getBoundingClientRect();
+        const r = document.querySelector('#board-host svg')!.getBoundingClientRect();
+        return g ? { dx: Math.abs(g.x + g.width / 2 - (r.x + r.width / 2)) / r.width, dy: Math.abs(g.y + g.height / 2 - (r.y + r.height / 2)) / r.height } : null;
+      }, uid);
+      check(sf.zoom > 1 && !!centred && centred.dx < 0.15 && centred.dy < 0.15, `${dev}: Shift+F frames the selected unit ${uid} (zoom ${sf.zoom}; off-centre ${centred ? `${(centred.dx * 100).toFixed(0)}% / ${(centred.dy * 100).toFixed(0)}%` : 'unit not drawn'})`);
+      await page.screenshot({ path: join(OUT, `camera-keys-fit-selection-${dev}.png`) });
+      await page.keyboard.press('KeyF');
     }
     check(errors.length === 0, `${dev}: no page errors (${errors.join(' | ')})`);
   }

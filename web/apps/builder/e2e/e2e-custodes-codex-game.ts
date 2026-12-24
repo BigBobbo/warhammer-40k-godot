@@ -222,6 +222,12 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
   const reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
   await page.mouse.up();
   await page.waitForTimeout(300);
+  // MovementController: the drop stages the move; "End This Unit's Move" ends it (Godot parity)
+  const end = page.locator('#board-host #end-unit-move:not([disabled])').first();
+  if (await end.count()) {
+    await end.click().catch(() => undefined);
+    await page.waitForTimeout(250);
+  }
   const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0]);
   return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}, moved ${moved.toFixed(1)}"`;
 }

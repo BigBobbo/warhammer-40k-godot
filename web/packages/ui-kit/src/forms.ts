@@ -59,7 +59,8 @@ export function engineValidate(ctx: EngineContext, state: State, a: Action): { v
 }
 
 /** A model placement the board drafts: model index -> {x, y} in px (PILE_IN / CONSOLIDATE `movements`). */
-export type BoardDraft = { [modelIndex: string]: { x: number; y: number } };
+/** `rotation`: a pile-in / consolidate model's new facing when it was turned (FightController current_model_rotations). */
+export type BoardDraft = { [modelIndex: string]: { x: number; y: number; rotation?: number } };
 
 /**
  * The board-move contract (agreed with @w40k/board): a 'board' prompt option
@@ -640,6 +641,22 @@ function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], un
       // A set-up from reserves: model_positions in model order (null for a model not placed).
       const models = (state.units?.[unitId]?.models ?? []) as unknown[];
       return { ...base, model_positions: models.map((_m, i) => draft[String(i)] ?? null) };
+    }
+    if (kind === 'pile_in' || kind === 'consolidate') {
+      // FightController get_pile_in_movements / get_pile_in_rotations: a turned model's facing goes in `rotations`; a
+      // model only turned where it stands is no movement
+      const movements: Dict = {};
+      const rotations: Dict = {};
+      for (const [k, e] of Object.entries(draft)) {
+        const turned = typeof e.rotation === 'number';
+        if (turned) rotations[k] = e.rotation;
+        const sep = k.indexOf(':');
+        const m = ((state.units?.[sep < 0 ? unitId : k.slice(0, sep)] as Dict | undefined)?.models as Dict[] | undefined)?.[Number(sep < 0 ? k : k.slice(sep + 1))];
+        const p = m?.position as Dict | undefined;
+        const still = !!p && Math.hypot(Number(e.x) - Number(p.x), Number(e.y) - Number(p.y)) <= 0.01;
+        if (!(turned && still)) movements[k] = { x: e.x, y: e.y };
+      }
+      return { ...base, movements, ...(Object.keys(rotations).length > 0 ? { rotations } : {}) };
     }
     return { ...base, movements: { ...draft } };
   };

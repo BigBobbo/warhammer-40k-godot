@@ -12,9 +12,9 @@
 import { boardView } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
 import { DEFAULT_COLORS, NEUTRAL, layerSlotSvg, mapSvgParts, n } from './svg-map.ts';
-import type { BoardLayer, BoardLayerSlot, BoardTheme } from './svg-map.ts';
+import type { BoardLayer, BoardLayerSlot, BoardTheme, ZoneLook } from './svg-map.ts';
 export { DEFAULT_COLORS, LAYER_SLOTS, n, paintAttrs, renderMapSvg } from './svg-map.ts';
-export type { BoardLayer, BoardLayerSlot, BoardTheme, MapSvgOptions, ThemePaint } from './svg-map.ts';
+export type { BoardLayer, BoardLayerSlot, BoardTheme, MapSvgOptions, ThemePaint, ZoneLook } from './svg-map.ts';
 export { esc } from './markup.ts';
 import { esc } from './markup.ts';
 import { objectiveLabelsSvg } from './objective-markers.ts';
@@ -60,6 +60,8 @@ export interface SvgOptions extends ViewOptions {
   colors?: { [player: number]: { fill: string; stroke: string; zone: string } };
   /** The map's look (BoardTheme; D3). Default: none, the output unchanged. */
   theme?: BoardTheme;
+  /** Each deployment zone's look (MapSvgOptions.zoneLook). Default: none, the output unchanged. */
+  zoneLook?: { [player: number]: ZoneLook };
 }
 
 const PHASES: { [p: number]: string } = { 0: 'Formations', 1: 'Deployment', 2: 'Redeployment', 3: 'Roll-off', 4: 'Scout', 5: 'Scout moves', 6: 'Command', 7: 'Movement', 8: 'Shooting', 9: 'Charge', 10: 'Fight', 11: 'Scoring', 12: 'Morale', 13: 'First-turn roll-off' };

@@ -54,8 +54,8 @@ interface Keyboard {
 }
 interface Mouse {
   move(x: number, y: number, o?: unknown): Promise<void>;
-  down(): Promise<void>;
-  up(): Promise<void>;
+  down(o?: { button?: string }): Promise<void>;
+  up(o?: { button?: string }): Promise<void>;
 }
 interface Download {
   path(): Promise<string | null>;
@@ -94,7 +94,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'pivot') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -123,6 +123,11 @@ try {
     process.stdout.write('--- long-press phone (390x844)\n');
     await longPress(phone, '-phone');
   }
+  // --only=pivot: the PileInDialog board move's pivots (ui-kit's prompt in the kit HUD, FightController parity)
+  if (!ONLY || ONLY === 'pivot') {
+    if (which !== 'phone') { process.stdout.write('--- pile-in pivots (kit) desktop\n'); await pilePivots(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- pile-in pivots (kit) phone (390x844)\n'); await pilePivots(phone, '-phone', true); }
+  }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
     if (which !== 'phone') { process.stdout.write('--- custodes desktop\n'); await custodes(desktop, '', false); }
@@ -150,6 +155,14 @@ try {
  * range, green back in); Escape cancels the placement through onMoveCancel (DisembarkController.gd:444); the host's
  * Confirm disembarks the unit.
  */
+/** MovementController: a drop STAGES the move; "End This Unit's Move" (#end-unit-move, CONFIRM_UNIT_MOVE) ends it. */
+async function endUnitMove(page: Page): Promise<boolean> {
+  const b = page.locator('#end-unit-move');
+  if ((await b.count()) === 0 || (await b.isDisabled())) return false;
+  await b.click();
+  return true;
+}
+
 async function disembark(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
@@ -245,6 +258,9 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
     return { done, emb: session.state.units[u].embarked_in ?? null, onTable: session.state.units[u].models.filter((m: any) => m.position).length };
   }, U);
   check(!!ok.done && ok.emb === null && ok.onTable === 10, `disembark: Confirm disembarks the unit (${ok.onTable} models on the table)`);
+  // MovementController._announce_post_disembark_move: the unit can still move (its transport has not moved) — selected + told
+  const note = String(await page.locator('#move-note').textContent().catch(() => '')).trim();
+  check(/disembarked — it can still move\. Pick Move, Advance, or Stay Still in the movement panel\./.test(note) && (await page.locator('#sel').getAttribute('data-unit')) === U, `disembark: "${note}" and the unit is selected`);
   await page.screenshot({ path: join(out, `board-p5-disembark-done${SFX}.png`), fullPage: true });
   await ctx.close();
 }
@@ -340,6 +356,76 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
  * moving at once still drags the whole unit. Real touch events (CDP Input.dispatchTouchEvent) on the host-requested
  * pile-in draft (the ui-kit 'board' prompt, as the game app shows it), cf_g01 live at the fight.
  */
+/**
+ * Godot's PileInDialog pivots (FightController _rotate_pile_in_model_by_angle / _start_model_rotation_pile_in ..
+ * _end_model_rotation_pile_in / _enforce_effective_cap_after_pivot), through the game app's composition: the save
+ * sm11e_m3a_active in @w40k/ui-kit's HUD (&kit), FIGHT pile-in step, P1. Checked against live Godot on the same save
+ * (2026-12-24): a drag of bike m2 0.98" toward the enemy, E E (+30°) and a right-drag (+48°) -> Confirm Move sends
+ * PILE_IN {movements: {"1": …}, rotations: {"1": 1.368}}. Here: ui-kit's "Pile in: Outrider Squad" board move, bike m2
+ * Shift-dragged 2.5", E E pulls it back to 1" (3" less the 2" pivot cost), a right-drag turns it 45° more, ui-kit's
+ * Confirm move sends PILE_IN with `rotations`, and the bike ends turned.
+ */
+async function pilePivots(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  await page.goto(`${url}?save=sm11e_m3a_active&phase=10&seed=1&auto=0&kit`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const FU = 'U_OUTRIDER_SQUAD_A', K = '1';
+  const svgSel = '.uk-board-slot svg.w40k-board';
+  check((await page.locator('[data-uk-dialog="PileInDialog"]').count()) === 1, 'kit: ui-kit\'s PileInDialog is up for P1\'s pile-in step');
+  await page.locator('[data-uk-dialog="PileInDialog"] button', { hasText: 'Pile in: Outrider Squad' }).click();
+  check((await page.evaluate(() => (window as any).__board.ui.draft() !== null)), '"Pile in: Outrider Squad" starts the board move');
+  const scr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([px, py, sel]: [number, number, string]) => {
+    const svg = document.querySelector(sel) as SVGSVGElement;
+    svg.scrollIntoView({ block: 'center' });
+    const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+    return { x: q.x, y: q.y };
+  }, [x, y, svgSel] as [number, number, string]);
+  const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
+  const a = await scr(m0.x, m0.y);
+  const b = await scr(m0.x, m0.y - 100);
+  await page.mouse.move(a.x, a.y);
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 8 });
+  await page.mouse.up();
+  const ghost = () => page.evaluate(([u, k, sel]: [string, string, string]) => {
+    const g = document.querySelector(`${sel} g.ghost.draft g.ghost-model[data-key="${k}"]`);
+    const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(g?.getAttribute('transform') ?? '');
+    const m = (window as any).__board.session.state.units[u].models[Number(k)];
+    const st = document.querySelector('[data-uk-board-status]');
+    return { d: t ? Math.hypot(Number(t[1]) - m.position.x, Number(t[2]) - m.position.y) / 40 : -1, x: Number(t?.[1]), y: Number(t?.[2]), rot: g?.getAttribute('data-rot') ?? '', status: st?.textContent ?? '', valid: st?.getAttribute('data-uk-valid') ?? '', confirm: !(document.querySelector('[data-uk-submit="board"]') as HTMLButtonElement | null)?.disabled };
+  }, [FU, K, svgSel] as [string, string, string]);
+  const g1 = await ghost();
+  check(g1.d > 1.5, `bike m2 (${m0.base}) dragged ${g1.d.toFixed(2)}" toward the enemy in the PileInDialog move`);
+  await page.keyboard.press('e');
+  await page.keyboard.press('e');
+  const g2 = await ghost();
+  check(g2.rot === String(Math.round((m0.rot * 180) / Math.PI + 30)) && Math.abs(g2.d - 1) < 0.03, `E E turn the last-touched bike 30° (data-rot ${g2.rot}); the 2" pivot cost pulls it back to ${g2.d.toFixed(2)}"`);
+  check(g2.valid === 'true' && g2.confirm, `ui-kit re-validates with the turn: "${g2.status}", Confirm move on`);
+  await page.screenshot({ path: join(out, `kit-pile-pivot-qe${SFX}.png`), fullPage: true });
+  const r0 = Math.hypot(m0.x - g2.x, m0.y - g2.y);
+  const ang0 = Math.atan2(m0.y - g2.y, m0.x - g2.x);
+  const p0 = await scr(m0.x, m0.y);
+  const p1 = await scr(g2.x + Math.cos(ang0 + Math.PI / 4) * r0, g2.y + Math.sin(ang0 + Math.PI / 4) * r0);
+  await page.mouse.move(p0.x, p0.y);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(p1.x, p1.y, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  const g3 = await ghost();
+  check(g3.rot === String(Math.round((m0.rot * 180) / Math.PI + 75)) && Math.abs(g3.d - 1) < 0.03 && g3.valid === 'true', `right-drag turns the bike 45° more round its drafted centre (data-rot ${g3.rot}); "${g3.status}"`);
+  await page.screenshot({ path: join(out, `kit-pile-pivot-rdrag${SFX}.png`), fullPage: true });
+  const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+  await page.locator('[data-uk-submit="board"]').click();
+  const r = await page.evaluate(([u, k, n]: [string, string, number]) => { const s = (window as any).__board.session; const h = s.history; const m = s.state.units[u].models[Number(k)]; return { n: h.length - n, last: h[h.length - 1]?.action ?? null, rot: Number(m.rotation ?? 0), d: 0 }; }, [FU, K, n0] as [string, string, number]);
+  const want = m0.rot + (75 * Math.PI) / 180;
+  check(r.n === 1 && r.last?.type === 'PILE_IN' && Math.abs(Number(r.last.rotations?.[K]) - r.rot) < 1e-9 && Math.abs(r.rot - want) < 0.02 && Object.keys(r.last.movements ?? {}).join() === K,
+    `Confirm move: PILE_IN {movements: {${Object.keys(r.last?.movements ?? {}).join()}}, rotations: {${K}: ${((r.rot * 180) / Math.PI).toFixed(1)}°}} (Godot's shape); the bike ends turned`);
+  await page.screenshot({ path: join(out, `kit-pile-pivot-done${SFX}.png`), fullPage: true });
+  void PHONE;
+  await ctx.close();
+}
+
 async function longPress(device: object, SFX: string): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
@@ -350,16 +436,20 @@ async function longPress(device: object, SFX: string): Promise<void> {
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
   await page.goto(`${url}?live=fight`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
-  const begin = (): Promise<{ u: string; models: Array<{ k: string; x: number; y: number }> }> =>
+  // the pile-in unit with the most models; models in base contact are locked (gap sweep row 61, Godot T4-5): they never
+  // move, so the hold / drag checks use the free ones
+  const begin = (): Promise<{ u: string; models: Array<{ k: string; x: number; y: number }>; locked: string[] }> =>
     page.evaluate(() => {
       const { ui, session } = (window as any).__board;
       ui.beginMove(null);
-      const p = ui.available().actions.find((a: any) => a.type === 'PILE_IN');
+      const alive = (u: string): number => session.state.units[u].models.filter((m: any) => m.alive !== false).length;
+      const p = ui.available().actions.filter((a: any) => a.type === 'PILE_IN').sort((a: any, b: any) => alive(String(b.unit_id)) - alive(String(a.unit_id)))[0];
       const u = String(p.unit_id);
       const action = (d: any) => ({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: d });
       ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action });
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
-      return { u, models: session.state.units[u].models.map((m: any, i: number) => ({ k: String(i), x: m.position?.x ?? 0, y: m.position?.y ?? 0, alive: m.alive !== false })).filter((m: any) => m.alive) };
+      const locked = [...document.querySelectorAll('#board svg g.b2b[data-key]')].map((g) => g.getAttribute('data-key') ?? '');
+      return { u, locked, models: session.state.units[u].models.map((m: any, i: number) => ({ k: String(i), x: m.position?.x ?? 0, y: m.position?.y ?? 0, alive: m.alive !== false })).filter((m: any) => m.alive && !locked.includes(m.k)) };
     });
   const screen = (x: number, y: number): Promise<{ x: number; y: number }> =>
     page.evaluate((q: { x: number; y: number }) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
@@ -380,20 +470,22 @@ async function longPress(device: object, SFX: string): Promise<void> {
   const moved = (d: { [k: string]: { x: number; y: number } } | null, ms: Array<{ k: string; x: number; y: number }>): string[] =>
     ms.filter((m) => d && d[m.k] && Math.hypot(d[m.k].x - m.x, d[m.k].y - m.y) > 2).map((m) => m.k);
   const b0 = await begin();
-  check(b0.models.length >= 2, `long-press: the pile-in unit ${b0.u} has ${b0.models.length} models`);
-  // a long-press on the second model, then a short drag: only it is drafted
+  check(b0.models.length >= 2, `long-press: the pile-in unit ${b0.u} has ${b0.models.length} free models (locked in base contact: ${JSON.stringify(b0.locked)})`);
+  // a pile-in move drags the ONE model pressed (FightController._start_model_drag_pile_in): a quick drag of the second
+  // free model drafts it alone; a long-press (the touch twin of the Shift modifier, web-only: .llm/web-deviations.md)
+  // then a drag moves the whole unit
   const m1 = b0.models[1];
-  const held = await fingerDrag(m1, { x: 30, y: 0 }, 700);
+  const quick = await fingerDrag(m1, { x: 30, y: 0 }, 0);
   const d1 = await page.evaluate(() => (window as any).__board.ui.draft());
   const mv1 = moved(d1, b0.models);
-  check(held !== '' && JSON.stringify(mv1) === JSON.stringify([m1.k]), `long-press: holding model ${m1.k} then dragging moves it alone (held ${held}; moved ${JSON.stringify(mv1)})`);
+  check(quick === '' && JSON.stringify(mv1) === JSON.stringify([m1.k]), `pile-in: a drag (no hold) of model ${m1.k} moves it alone, as Godot's per-model drag (moved ${JSON.stringify(mv1)})`);
   await page.screenshot({ path: join(out, `board-55-longpress-one${SFX}.png`), fullPage: true });
-  // no hold: the whole unit moves
   const b1 = await begin();
-  const quick = await fingerDrag(b1.models[0], { x: 30, y: 0 }, 0);
+  const held = await fingerDrag(b1.models[0], { x: 30, y: 0 }, 700);
   const d2 = await page.evaluate(() => (window as any).__board.ui.draft());
   const mv2 = moved(d2, b1.models);
-  check(quick === '' && mv2.length === b1.models.length, `long-press: a drag without the hold moves the whole unit (${mv2.length}/${b1.models.length} drafted)`);
+  check(held !== '' && mv2.length === b1.models.length && b1.locked.every((k) => !(d2 && d2[k])), `pile-in: a long-press then a drag moves the whole unit (held ${held}; ${mv2.length}/${b1.models.length} free models drafted; locked ${JSON.stringify(b1.locked)} stay)`);
+  await page.screenshot({ path: join(out, `board-55-longpress-unit${SFX}.png`), fullPage: true });
   await ctx.close();
 }
 
@@ -938,15 +1030,18 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       },
       [unit, dx, dy],
     );
-  const drag = async (unit: string, dx: number, dy: number, during?: () => Promise<void>): Promise<void> => {
+  /** `shift`: hold Shift (one model in most moves; the whole unit in a pile-in / consolidate move, where a plain drag is one model). */
+  const drag = async (unit: string, dx: number, dy: number, during?: () => Promise<void>, shift = false): Promise<void> => {
     const a = await screenOf(unit);
     const b = await screenOf(unit, dx, dy);
+    if (shift) await page.keyboard.down('Shift');
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 12 });
     await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
     if (during) await during();
     await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
   };
 
   // select -> highlight + available actions (MOVEMENT has none in the engine yet unless the handler carries them)
@@ -979,6 +1074,15 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await page.screenshot({ path: join(out, `board-live-legal-drag${SFX}.png`), fullPage: true });
     });
     check((await page.locator('#move-result').getAttribute('data-dispatched')) === 'true', 'drop dispatched the move');
+    // MovementController: the drop STAGES the models (drawn at the drop); "End This Unit's Move" ends the unit's move
+    const um = page.locator(`#unit-move[data-unit="${LEGAL}"]`);
+    check((await um.count()) === 1 && Number(await um.getAttribute('data-staged')) > 0, `staged move: the unit's move panel lists the staged models (${await um.getAttribute('data-staged')})`);
+    check((await page.locator('#undo-model').count()) === 1 && (await page.locator('#reset-unit').count()) === 1, 'Undo Model / Reset Unit shown');
+    check(!(await page.locator('#end-unit-move').isDisabled()) && /End This Unit's Move/.test(String(await page.locator('#end-unit-move').textContent())), "End This Unit's Move enabled");
+    check((await page.locator(`#board svg g.move-trails[data-unit="${LEGAL}"]`).count()) === 0, 'no trails yet: nothing is confirmed');
+    await page.screenshot({ path: join(out, `board-live-staged-move${SFX}.png`), fullPage: true });
+    await page.locator('#end-unit-move').click();
+    check((await page.locator(`#unit-move[data-unit="${LEGAL}"]`).count()) === 0, "End This Unit's Move: the move panel closes");
     const trails = page.locator(`#board svg g.move-trails[data-unit="${LEGAL}"]`);
     check((await trails.count()) === 1 && Number(await trails.getAttribute('data-count')) > 0, `confirmed move: trails from the original positions (${await trails.getAttribute('data-count')} models)`);
     const h1 = await page.locator('#board').getAttribute('data-hash');
@@ -1101,7 +1205,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // undo = rebuild from history
   await page.locator('#undo').click();
-  check((await page.locator('#board').getAttribute('data-hash')) === entryHash, 'Undo rebuilds back to the entry hash');
+  await page.locator('#undo').click();
+  check((await page.locator('#board').getAttribute('data-hash')) === entryHash, "Undo (twice: End This Unit's Move, then the staged drop) rebuilds back to the entry hash");
 
   // ================= Phase 5.3 flows (live engine, human seats) =================
   const live = async (q: string): Promise<void> => {
@@ -1118,6 +1223,24 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(unit ? `#panel button[data-action-type="${type}"][data-unit="${unit}"]` : `#panel button[data-action-type="${type}"]`).first().click();
   };
   const has = async (sel: string): Promise<boolean> => (await page.locator(sel).count()) > 0;
+  // Y5's host hook (BoardUIOptions.beforeRun): an action-list button's action goes to the host first; true = the host
+  // took it (e.g. DISEMBARK_UNIT -> the ui-kit disembark dialog) and the board runs nothing; false = the board runs it.
+  // C1's BoardUIOptions.theme: passed through to renderBoardSvg (none = today's output).
+  {
+    await live('live=fall-back');
+    const FU = 'U_DEFFKOPTAS_A';
+    await clickUnit(FU);
+    const h0 = await page.evaluate(() => { const { ui, session } = (window as any).__board; (window as any).__taken = []; ui.opts.beforeRun = (a: any) => ((window as any).__taken.push(String(a.type)), true); return session.history.length; });
+    await press('BEGIN_NORMAL_MOVE', FU);
+    const r1 = await page.evaluate(() => ({ taken: (window as any).__taken, h: (window as any).__board.session.history.length }));
+    check(JSON.stringify(r1.taken) === '["BEGIN_NORMAL_MOVE"]' && r1.h === h0, `beforeRun: the host took ${r1.taken.join(',')}; the board ran nothing (history ${h0} -> ${r1.h})`);
+    await page.evaluate(() => { (window as any).__board.ui.opts.beforeRun = (a: any) => ((window as any).__taken.push(String(a.type)), false); });
+    await press('BEGIN_NORMAL_MOVE', FU);
+    const r2 = await page.evaluate(() => ({ taken: (window as any).__taken, h: (window as any).__board.session.history.length }));
+    check(r2.taken.length === 2 && r2.h === h0 + 1, `beforeRun false: the board runs it (history ${h0} -> ${r2.h})`);
+    const th = await page.evaluate(() => { const { ui } = (window as any).__board; ui.opts.beforeRun = undefined; const grid0 = document.querySelectorAll('#board svg g.grid').length; ui.opts.theme = { grid: false }; ui.render(); const grid1 = document.querySelectorAll('#board svg g.grid').length; ui.opts.theme = undefined; ui.render(); return { grid0, grid1, grid2: document.querySelectorAll('#board svg g.grid').length }; });
+    check(th.grid0 === 1 && th.grid1 === 0 && th.grid2 === 1, `theme: BoardUIOptions.theme reaches renderBoardSvg ({grid:false} drops the grid: ${JSON.stringify(th)})`);
+  }
   // Phase 5: Take to the skies (21.03, FLY): R2 P2, Deffkoptas Alpha
   {
     await live('live=fall-back');
@@ -1529,7 +1652,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
     if (c.press) {
       await clickUnit(c.unit);
-      if (c.press !== 'SELECT') await press(c.press, c.unit);
+      // (a click on a unit that can shoot already sends SELECT_SHOOTER: gap sweep row 27)
+      if (c.press !== 'SELECT' && (await has(`#panel button[data-action-type="${c.press}"][data-unit="${c.unit}"]`))) await press(c.press, c.unit);
     }
     const card = page.locator(`#window button[data-ui="use-window"][data-stratagem="${c.sid}"][data-target="${c.unit}"]`);
     const n = await card.count();
@@ -1562,13 +1686,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const a = await toScr(from.x, from.y);
     const b = await toScr(dest.x, dest.y);
     await page.mouse.move(a.x, a.y);
-    await page.keyboard.down('Shift');
     await page.mouse.down();
-    await page.keyboard.up('Shift');
     await page.mouse.move(b.x, b.y, { steps: 8 });
     await page.mouse.up();
     const fd = await page.evaluate(() => ({ ...(document.getElementById('fight-draft') as HTMLElement | null)?.dataset }));
-    check(fd.moved === '1' && fd.valid === 'true', `Shift-drag of the attached Blade Champion's model: drafted (${JSON.stringify(fd)})`);
+    check(fd.moved === '1' && fd.valid === 'true', `a drag of the attached Blade Champion's model (one model, as Godot): drafted (${JSON.stringify(fd)})`);
     await page.screenshot({ path: join(out, `board-draft-attached-character${SFX}.png`), fullPage: true });
     if (fd.valid === 'true') await page.locator('#fight-draft-confirm').click();
     const r = await page.evaluate(([, c]: string[]) => { const s = (window as any).__board.session; const h = s.history; const x = h[h.length - 1].action; return { type: x.type, keys: Object.keys(x.movements ?? x.payload?.movements ?? {}), pos: s.state.units[c].models[0].position, hash: s.hash }; }, [GU, BC]);
@@ -1599,6 +1721,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(`#window button[data-ui="use-window"][data-stratagem="cus11e_katah_calistus"][data-target="${U}"]`).first().click();
     const y0 = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models[0].position.y, U);
     await drag(U, 0, -80);
+    check(await endUnitMove(page), "Z4-1: End This Unit's Move after the staged drag");
     const s2 = await page.evaluate((u: string) => { const { session } = (window as any).__board; const h = session.history; return { last: h[h.length - 1].action.type, y: session.state.units[u].models[0].position.y, moved: !!session.state.units[u].flags?.moved, err: (window as any).__board.ui.error ?? '' }; }, U);
     check(s2.last === 'CONFIRM_UNIT_MOVE' && Math.abs(s2.y - (y0 - 80)) < 0.5 && s2.err === '', `Z4-1: after CALISTUS the drag moves ${U} 2" (${y0} -> ${s2.y}, last ${s2.last})`);
     await page.screenshot({ path: join(out, `board-z4-1-moved${SFX}.png`), fullPage: true });
@@ -1653,7 +1776,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(reached.ok === true, `${c.name}: setup reached ${c.trigger}${c.unit ? ` for ${c.unit}` : ''} (${JSON.stringify(reached)})`);
     if (!reached.ok) continue;
     if (!reached.early) {
-      if (c.unit) { await clickUnit(c.unit); await press(c.trigger, c.unit); } else await press(c.trigger);
+      // (a click on a unit that can shoot already sends SELECT_SHOOTER: gap sweep row 27)
+      if (c.unit) { await clickUnit(c.unit); if (await has(`#panel button[data-action-type="${c.trigger}"][data-unit="${c.unit}"]`)) await press(c.trigger, c.unit); } else await press(c.trigger);
       // windows the step opens before the card's are declined (setup)
       await page.evaluate((sid: string) => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes(sid)) return; ui.run(F.declineWindowAction(w)); } }, c.sid);
       // the window may come later in the step (fight_phase_end: after both players' consolidations) — setup plays on
@@ -2141,6 +2265,99 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     });
     check(c.row && c.after && c.head === '⤷ Carrying:' && JSON.stringify(c.lines) === JSON.stringify(['• Kommandos (10 models)']), `deployment list: the undeployed Battlewagon's row carries "${c.head}" ${c.lines.join(' ')}`);
     await page.screenshot({ path: join(out, `board-p5-transport-carrying${SFX}.png`), fullPage: true });
+    // Z2 gap sweep row 71 (Main.update_deployment_zone_visibility): in Deployment the active player's zone is bright, the
+    // opponent's dimmed, and Z changes nothing (_toggle_deployment_zones: "always visible during deployment")
+    const looks = () => page.evaluate(() => {
+      const ap = Number((window as any).__board.session.state.meta.active_player);
+      const z = [...document.querySelectorAll('#board svg polygon.zone')].map((p) => ({ p: Number(p.getAttribute('data-player')), look: p.getAttribute('data-look') ?? '', shown: getComputedStyle(p).display !== 'none' }));
+      return { ap, z };
+    });
+    const d0 = await looks();
+    check(d0.z.length === 2 && d0.z.every((z) => z.shown && z.look === (z.p === d0.ap ? 'active' : 'dimmed')), `row 71: in Deployment P${d0.ap}'s zone is active, the other dimmed (${JSON.stringify(d0.z)})`);
+    await page.keyboard.press('z');
+    const d1 = await looks();
+    check(JSON.stringify(d1) === JSON.stringify(d0), `row 71: Z in Deployment leaves the zones as they are`);
+  }
+
+  // Z2 gap sweep rows 70 / 71 (Main.gd:7424 toggle_unit_labels N, 12358 _toggle_deployment_zones Z): after deployment
+  // the zones are hidden until Z shows them (toast), Z again hides them; N hides / shows the unit name plates.
+  {
+    await page.goto(`${url}?live=r3-fight&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const view = () => page.evaluate(() => ({
+      zones: [...document.querySelectorAll('#board svg polygon.zone')].map((p) => `${p.getAttribute('data-look')}:${getComputedStyle(p).display !== 'none'}`).join(','),
+      plates: document.querySelectorAll('#board svg g.labels > *').length,
+      objLabels: document.querySelectorAll('#board svg g.objective-labels').length,
+      toast: (() => { const t = document.querySelector<HTMLElement>('#board-toast'); return t && !t.hidden ? t.textContent ?? '' : ''; })(),
+    }));
+    const v0 = await view();
+    check(v0.zones === 'hidden:false,hidden:false', `row 71: in the Fight phase both zones are hidden (${v0.zones})`);
+    await page.keyboard.press('z');
+    const v1 = await view();
+    check(v1.zones === 'active:true,active:true' && v1.toast === 'Deployment zones shown (Z to hide)', `row 71: Z shows both zones with the toast (${v1.zones}; "${v1.toast}")`);
+    await page.screenshot({ path: join(out, `board-z-zones-shown${SFX}.png`), fullPage: !PHONE });
+    await page.keyboard.press('z');
+    const v2 = await view();
+    check(v2.zones === 'hidden:false,hidden:false' && v2.toast === 'Deployment zones hidden (Z to show)', `row 71: Z again hides them (${v2.zones}; "${v2.toast}")`);
+    check(v0.plates > 0, `row 70: name plates drawn by default (${v0.plates})`);
+    await page.keyboard.press('n');
+    const v3 = await view();
+    check(v3.plates === 0 && v3.objLabels === v0.objLabels && v0.objLabels > 0, `row 70: N hides the unit name plates (${v3.plates} left), the objective labels stay (${v3.objLabels})`);
+    await page.screenshot({ path: join(out, `board-n-labels-hidden${SFX}.png`), fullPage: !PHONE });
+    await page.keyboard.press('n');
+    const v4 = await view();
+    check(v4.plates === v0.plates, `row 70: N again shows them (${v4.plates})`);
+  }
+
+  // Z2 gap sweep row 89 (PlayerTurnBorder): a screen-edge frame in the active player's faction border colour; a turn
+  // swap flashes it. r3-fight: P1 (Custodes: Color(0.85, 0.7, 0.2)); END_FIGHT .. the next turn gives P2 (Orks: (0.2, 0.5, 0.15)).
+  {
+    const tb = async (): Promise<{ player: string; color: string; flash: string; shadow: string }> => page.evaluate(() => { const el = document.querySelector<HTMLElement>('#turn-border'); return { player: el?.dataset.player ?? '', color: el?.dataset.color ?? '', flash: el?.dataset.flash ?? '', shadow: el ? getComputedStyle(el).boxShadow : '' }; });
+    const b0 = await tb();
+    const fac = await page.evaluate(() => { const s = (window as any).__board.session.state; return { ap: Number(s.meta.active_player), f1: String(s.factions?.['1']?.name ?? ''), f2: String(s.factions?.['2']?.name ?? '') }; });
+    // FactionPalettes.get_player_border_color: custodes (0.85, 0.7, 0.2), orks (0.2, 0.5, 0.15), else per seat
+    const rgb = (name: string, p: number): string => { const c = /custode/i.test(name) ? [0.85, 0.7, 0.2] : /ork/i.test(name) ? [0.2, 0.5, 0.15] : p === 1 ? [0.83, 0.59, 0.38] : [0.85, 0.8, 0.65]; return `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`; };
+    check(b0.player === String(fac.ap) && b0.color === rgb(fac.ap === 1 ? fac.f1 : fac.f2, fac.ap) && /6px/.test(b0.shadow) && b0.flash === '', `row 89: the edge frame is P${fac.ap}'s colour ${b0.color} (${fac.ap === 1 ? fac.f1 : fac.f2}), 6 px, no flash at load`);
+    // the next turn: the active player changes -> flash (END_FIGHT, then the scoring / command steps as offered)
+    const swapped = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const ap0 = Number(ui.session.state.meta.active_player);
+      for (let i = 0; i < 40 && Number(ui.session.state.meta.active_player) === ap0; i++) {
+        const w = F.pendingWindow(ui.session.state);
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const acts = ui.available().actions as any[];
+        const end = acts.find((a) => /^END_|^CONFIRM_FIRST_TURN|^SKIP_/.test(String(a.type)));
+        if (!end) break;
+        ui.run(F.asDispatchable(end) ?? end);
+      }
+      return Number(ui.session.state.meta.active_player) !== ap0;
+    });
+    const b1 = await tb();
+    check(swapped && b1.player !== b0.player && b1.flash === '1' && b1.color !== b0.color, `row 89: the turn swap recolours the frame (${b0.color} -> ${b1.color}) and flashes it`);
+    await page.screenshot({ path: join(out, `board-row89-turn-border${SFX}.png`), fullPage: false });
+  }
+  // Z2 gap sweep row 67 (Main._check_token_hover / _show_token_hover, Godot live: the Gretchin card): a mouse resting
+  // 0.55 s on a token shows the unit's stats card; not before the dwell; gone when the mouse leaves. Touch: no card.
+  {
+    const U = 'U_WAZDAKKA_GUTSMEK_A';
+    const at = await page.evaluate((u: string) => { document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model`)!.scrollIntoView({ block: 'center', inline: 'center' }); const r = document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model`)!.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, U);
+    if (!PHONE) {
+      await page.mouse.move(at.x - 1, at.y);
+      await page.mouse.move(at.x, at.y);
+      await new Promise((r) => setTimeout(r, 200));
+      const early = await page.locator('#token-hover').count();
+      await new Promise((r) => setTimeout(r, 700));
+      const card = await page.evaluate(() => { const el = document.querySelector<HTMLElement>('#token-hover'); const u = (window as any).__board.ui.tokenHoverShown; return { shown: !!el, unit: el?.dataset.unit ?? '', text: el?.textContent ?? '', stats: u?.stats ?? '', models: u?.models ?? '' }; });
+      check(early === 0 && card.shown && card.unit === U && card.text.startsWith('Wazdakka Gutsmek') && /^M:\d+"  T:\d+  Sv:\d\+  W:\d+  OC:\d+/.test(card.stats) && card.text.includes(card.models) && /^Models: 1\/1  Wounds: \d+\/\d+$/.test(card.models), `row 67: after the dwell (none at 0.2 s) the card shows ${U}: "${card.stats}" / "${card.models}"`);
+      await page.screenshot({ path: join(out, `board-row67-hover-card${SFX}.png`), fullPage: false });
+      await page.mouse.move(2, 2);
+      await new Promise((r) => setTimeout(r, 100));
+      check((await page.locator('#token-hover').count()) === 0, 'row 67: the card goes when the mouse leaves the token');
+    } else {
+      await page.touchscreen.tap(at.x, at.y);
+      await new Promise((r) => setTimeout(r, 900));
+      check((await page.locator('#token-hover').count()) === 0, 'row 67: no hover card on touch (no hover; the unit card shows the stats)');
+    }
   }
 
   // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
@@ -2419,7 +2636,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // Per-model fight draft (Y1: an AI pile-in that moves 2+ models by DIFFERENT amounts): cf_g01 #317 PILE_IN
   // U_CUSTODIAN_GUARD_C moves its three models by three different vectors. "Move models one by one", then each model
-  // Shift-dragged to its recorded end point (the draft adds up), then Confirm: one PILE_IN with every model's own move.
+  // dragged to its recorded end point (a plain drag moves the one model pressed, as Godot) (the draft adds up), then Confirm: one PILE_IN with every model's own move.
   if (!PHONE) {
     await page.goto(`${url}?live=317&warm=1`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -2438,15 +2655,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         const b = new DOMPoint(tx, ty).matrixTransform(svg.getScreenCTM()!);
         return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } };
       }, [U, m.k, m.to.x, m.to.y]);
-      await page.keyboard.down('Shift');
-      await page.mouse.move(pts.a.x, pts.a.y);
+        await page.mouse.move(pts.a.x, pts.a.y);
       await page.mouse.down();
       await page.mouse.move(pts.b.x, pts.b.y, { steps: 8 });
       await page.mouse.up();
-      await page.keyboard.up('Shift');
-    }
+      }
     const fd = await page.evaluate(() => { const e = document.querySelector('#fight-draft'); return { moved: Number(e?.getAttribute('data-moved') ?? 0), valid: e?.getAttribute('data-valid') === 'true' }; });
-    check(fd.moved === moves.length && fd.valid, `each model Shift-dragged into the draft: ${fd.moved} placed, the engine accepts the whole move`);
+    check(fd.moved === moves.length && fd.valid, `each model dragged into the draft: ${fd.moved} placed, the engine accepts the whole move`);
     await page.screenshot({ path: join(out, `board-fight-draft${SFX}.png`), fullPage: true });
     const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
     await page.locator('#fight-draft-confirm').click();
@@ -2455,6 +2670,59 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const deltas = new Set(moves.map((m) => `${Math.round(m.to.x)},${Math.round(m.to.y)}`));
     check(r.n === 1 && r.last.type === 'PILE_IN' && Object.keys(r.last.movements ?? {}).length === moves.length && err < 3 && deltas.size === moves.length && !(await has('#fight-draft')),
       `Confirm: one PILE_IN with ${moves.length} models moved by different amounts, each within ${err.toFixed(1)} px of the recorded move`);
+  }
+
+  // Z2 gap row 59: pile-in pivots in the fight draft (FightController _rotate_pile_in_model_by_angle /
+  // _start_model_rotation_pile_in .. _end_model_rotation_pile_in, _enforce_effective_cap_after_pivot) — sm11e_m3a_active
+  // FIGHT: Outrider Squad A (oval bikes). Bike m2 dragged 2.5" toward the enemy, then E E: the turn costs 2" of the 3"
+  // cap, so the bike is pulled back to 1"; a right-drag on it turns it 45° more; Confirm sends PILE_IN with `rotations`
+  {
+    await page.goto(`${url}?save=sm11e_m3a_active&phase=10&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    for (let i = 0; i < 4 && (await has('#decline-window')); i++) await page.locator('#decline-window').click();
+    const FU = 'U_OUTRIDER_SQUAD_A', K = '1';
+    await clickUnit(FU);
+    await page.locator('#fight-draft-start').click();
+    check(await has('#fight-draft[data-kind="pile_in"]'), `"Move models one by one" opens the pile-in draft for ${FU}`);
+    const scr = (x: number, y: number) => page.evaluate(([px, py]: [number, number]) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    }, [x, y] as [number, number]);
+    const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
+    const a = await scr(m0.x, m0.y);
+    const b = await scr(m0.x, m0.y - 100);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.mouse.up();
+    const draftAt = () => page.evaluate(([u, k]: [string, string]) => { const g = document.querySelector(`#board svg g.ghost.draft g.ghost-model[data-key="${k}"]`); const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(g?.getAttribute('transform') ?? ''); const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { d: t ? Math.hypot(Number(t[1]) - m.position.x, Number(t[2]) - m.position.y) / 40 : -1, rot: g?.getAttribute('data-rot') ?? '', fd: { ...(document.getElementById('fight-draft') as HTMLElement | null)?.dataset } }; }, [FU, K] as [string, string]);
+    const d1 = await draftAt();
+    check(d1.d > 1.5 && d1.fd.moved === '1', `bike m2 drafted ${d1.d.toFixed(2)}" toward the enemy (${m0.base} base)`);
+    await page.keyboard.press('e');
+    await page.keyboard.press('e');
+    const d2 = await draftAt();
+    check(d2.rot === String(Math.round((m0.rot * 180) / Math.PI + 30)) && d2.fd.turned === '1' && Math.abs(d2.d - 1) < 0.03, `E E turn the last-touched bike 30° (data-rot ${d2.rot}) and the 2" pivot cost pulls it back to ${d2.d.toFixed(2)}" (cap 3" - 2")`);
+    await page.screenshot({ path: join(out, `board-fight-pivot${SFX}.png`), fullPage: true });
+    // right-drag: press on the bike's token (where it stands), turn 45° round its drafted centre
+    const c = await page.evaluate(([k]: [string]) => { const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(document.querySelector(`#board svg g.ghost.draft g.ghost-model[data-key="${k}"]`)?.getAttribute('transform') ?? ''); return { x: Number(t?.[1]), y: Number(t?.[2]) }; }, [K] as [string]);
+    const r0 = Math.hypot(m0.x - c.x, m0.y - c.y);
+    const ang0 = Math.atan2(m0.y - c.y, m0.x - c.x);
+    const p0 = await scr(m0.x, m0.y);
+    const p1 = await scr(c.x + Math.cos(ang0 + Math.PI / 4) * r0, c.y + Math.sin(ang0 + Math.PI / 4) * r0);
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(p1.x, p1.y, { steps: 8 });
+    await page.mouse.up({ button: 'right' });
+    const d3 = await draftAt();
+    check(d3.rot === String(Math.round((m0.rot * 180) / Math.PI + 75)) && Math.abs(d3.d - 1) < 0.03 && d3.fd.valid === 'true', `right-drag turns the bike 45° more round its drafted centre (data-rot ${d3.rot}); the draft is still legal`);
+    await page.screenshot({ path: join(out, `board-fight-pivot-rdrag${SFX}.png`), fullPage: true });
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await page.locator('#fight-draft-confirm').click();
+    const r = await page.evaluate(([u, k, n]: [string, string, number]) => { const s = (window as any).__board.session; const h = s.history; const m = s.state.units[u].models[Number(k)]; return { n: h.length - n, last: h[h.length - 1].action, rot: Number(m.rotation ?? 0) }; }, [FU, K, n0] as [string, string, number]);
+    const want = m0.rot + (75 * Math.PI) / 180;
+    check(r.n === 1 && r.last.type === 'PILE_IN' && Math.abs(Number(r.last.rotations?.[K]) - r.rot) < 1e-9 && Math.abs(r.rot - want) < 0.02, `Confirm: PILE_IN with rotations {${K}: ${((r.rot * 180) / Math.PI).toFixed(1)}°}; the bike ends turned`);
   }
 
   // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
@@ -2502,7 +2770,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
     const PU = 'U_PROSECUTORS_A';
-    await clickUnit(PU);
+    // (selected through the API, not a click: a click would make it the shooter at once, row 27; this keeps the
+    // panel's SELECT_SHOOTER button covered)
+    await page.evaluate((u: string) => (window as any).__board.ui.select(u), PU);
     await press('SELECT_SHOOTER', PU);
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w || JSON.stringify(w).includes('purity')) return; ui.run(F.declineWindowAction(w)); } });
     const opts = await page.locator('#window button[data-ui="use-window"][data-stratagem="cus11e_ab_purity_of_execution"]').evaluateAll((els: Element[]) => els.map((e) => e.getAttribute('data-secondary')));
@@ -2556,7 +2826,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     // Z1's 19bb3392a save: every Kommandos base clear of the other units' (Measurement.models_overlap), so a real click selects them
     await clickUnit(KU);
     check((await page.evaluate(() => (window as any).__board.ui.selected)) === KU, 'a click on the Kommandos selects them');
-    await press('SELECT_SHOOTER', KU);
+    // Z2 gap sweep row 27 (ShootingController._try_click_select_shooter): the click made them the shooter (no button press)
+    check((await page.evaluate(() => (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '')) === KU, 'row 27: the click made the Kommandos the active shooter');
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
     const use = page.locator(`#panel button[data-action-type="USE_THROAT_SLITTAS"][data-unit="${KU}"]`);
     const dec = page.locator(`#panel button[data-action-type="DECLINE_THROAT_SLITTAS"][data-unit="${KU}"]`);
@@ -2648,11 +2919,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(begun.type === 'BEGIN_NORMAL_MOVE' && begun.payload?.shw_mobile_gamble === true && (await info.getAttribute('data-shw-mobile')) === 'true' && ((await info.textContent()) ?? '').includes('MOBILE'),
       `BEGIN_NORMAL_MOVE carries shw_mobile_gamble; the move readout says MOBILE`);
     await page.screenshot({ path: join(out, `board-p5-shw-mobile${SFX}.png`), fullPage: true });
-    // the drop sends STAGE_MODEL_MOVE ... CONFIRM_UNIT_MOVE: a 1" drag in the first legal direction
+    // the drop stages STAGE_MODEL_MOVE (a 1" drag in the first legal direction); End This Unit's Move sends CONFIRM_UNIT_MOVE
     const lastType = (): Promise<string> => page.evaluate(() => { const h = (window as any).__board.session.history; return h[h.length - 1].action.type; });
     for (const [dx, dy] of [[0, 40], [0, -40], [40, 0], [-40, 0]]) {
       if ((await lastType()) === 'CONFIRM_UNIT_MOVE') break;
       await drag(SU, dx, dy);
+      if ((await lastType()) === 'STAGE_MODEL_MOVE') await endUnitMove(page);
     }
     const end = await page.evaluate((u: string) => {
       const s = (window as any).__board.session;
@@ -2661,7 +2933,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, SU);
     const gamble = page.locator('#dice tr[data-context="shw_mobile_gamble"] .die');
     const d6 = (await gamble.count()) === 1 ? Number(await gamble.textContent()) : NaN;
-    check(end.type === 'CONFIRM_UNIT_MOVE' && d6 >= 1 && d6 <= 6 && end.shocked === (d6 === 1), `move end (the drop's CONFIRM_UNIT_MOVE): the MOBILE gamble D6 in the dice panel (${d6}) — battle-shocked: ${end.shocked}`);
+    check(end.type === 'CONFIRM_UNIT_MOVE' && d6 >= 1 && d6 <= 6 && end.shocked === (d6 === 1), `move end (End This Unit's Move: CONFIRM_UNIT_MOVE): the MOBILE gamble D6 in the dice panel (${d6}) — battle-shocked: ${end.shocked}`);
     await page.screenshot({ path: join(out, `board-p5-shw-mobile-roll${SFX}.png`), fullPage: true });
   }
   // Phase 5: Turbo Boostas (Speedwaaagh!) — ork11e_orks_active, Warbikers Alpha. Speedwaaagh! is a removed 10e detachment
@@ -2688,6 +2960,187 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p5-turbo${SFX}.png`), fullPage: true });
   }
 
+  // Phase 5: MovementController's UNITS (MOVE / DISEMBARK) list and UnitSwitchConfirmDialog (cf_g01 live movement): a
+  // board click on another unit while one has a staged move asks "Switch Unit?" (Keep / Switch to: auto-confirm);
+  // a pick from the list switches without asking
+  {
+    await live('live=movement');
+    const listRow = (u: string) => page.locator(`#move-units button[data-unit="${u}"]`);
+    check((await page.locator('#move-units').count()) === 1 && /UNITS \(MOVE \/ DISEMBARK\)/.test(String(await page.locator('#move-units').textContent())), 'the UNITS (MOVE / DISEMBARK) list is shown');
+    const A = 'U_PROSECUTORS_A', Bu = 'U_CUSTODIAN_GUARD_C';
+    check(/\[YET TO MOVE\]/.test(String(await listRow(A).textContent())) && /\[YET TO MOVE\]/.test(String(await listRow(Bu).textContent())), 'both units listed [YET TO MOVE]');
+    await listRow(A).click();
+    const dA = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      for (const r of [40, 80, 120]) for (let k = 0; k < 16; k++) { const dx = Math.round(r * Math.cos((k * Math.PI) / 8)), dy = Math.round(r * Math.sin((k * Math.PI) / 8)); if (session.trial(F.unitMoveActions(session.state, u, dx, dy, F.activeMove(session.state, u) ? null : 'BEGIN_NORMAL_MOVE', null, false)).valid) return [dx, dy]; }
+      return null;
+    }, A);
+    if (dA) {
+      await drag(A, dA[0], dA[1]);
+      check(/\[CURRENTLY MOVING\]/.test(String(await listRow(A).textContent())), `the staged unit is listed [CURRENTLY MOVING] ("${String(await listRow(A).textContent()).trim()}")`);
+      await page.screenshot({ path: join(out, `board-p5-move-units${SFX}.png`), fullPage: true });
+      await clickUnit(Bu);
+      const sw = page.locator('#unit-switch');
+      check((await sw.count()) === 1 && /SWITCH UNIT\?/.test(String(await sw.textContent())) && /Do you want to switch to /.test(String(await sw.textContent())) && /'s unconfirmed move will be confirmed\./.test(String(await sw.textContent())), `a board click on ${Bu} asks first ("${String(await sw.textContent()).replace(/\s+/g, ' ').trim()}")`);
+      await page.screenshot({ path: join(out, `board-p5-unit-switch${SFX}.png`), fullPage: true });
+      await page.locator('#unit-switch-no').click();
+      const keep = await page.evaluate((u: string) => ({ sel: (window as any).__board.ui.selected, pending: (window as any).__board.F.pendingUnconfirmedMove((window as any).__board.session.state, u) }), A);
+      check((await sw.count()) === 0 && keep.sel === A && keep.pending, `Keep: ${A} stays selected, its move still staged`);
+      await clickUnit(Bu);
+      await page.locator('#unit-switch-yes').click();
+      const sw2 = await page.evaluate(([a, b]: [string, string]) => { const st = (window as any).__board.session.state; return { sel: (window as any).__board.ui.selected, moved: st.units[a].flags?.moved === true, b }; }, [A, Bu]);
+      check(sw2.sel === Bu && sw2.moved, `Switch to: ${A}'s move confirmed (flags.moved), ${Bu} selected`);
+      // a list pick while staged switches without asking (auto-confirm)
+      const dB = await page.evaluate((u: string) => {
+        const { session, F } = (window as any).__board;
+        for (const r of [40, 80, 120]) for (let k = 0; k < 16; k++) { const dx = Math.round(r * Math.cos((k * Math.PI) / 8)), dy = Math.round(r * Math.sin((k * Math.PI) / 8)); if (session.trial(F.unitMoveActions(session.state, u, dx, dy, F.activeMove(session.state, u) ? null : 'BEGIN_NORMAL_MOVE', null, false)).valid) return [dx, dy]; }
+        return null;
+      }, Bu);
+      const other = await page.evaluate((b: string) => [...document.querySelectorAll('#move-units button[data-status="not_moved"]')].map((x) => x.getAttribute('data-unit')).find((u) => u && u !== b) ?? '', Bu);
+      if (dB && other) {
+        await drag(Bu, dB[0], dB[1]);
+        await listRow(other).click();
+        const l = await page.evaluate(([b]: [string]) => ({ sel: (window as any).__board.ui.selected, moved: (window as any).__board.session.state.units[b].flags?.moved === true, dlg: !!document.querySelector('#unit-switch') }), [Bu]);
+        check(!l.dlg && l.moved && l.sel === other, `a list pick (${other}) switches without asking and confirms ${Bu}'s staged move`);
+      }
+    }
+  }
+
+  // Phase 5: MovementController drag keys (T03): SHIFT mid-drag drops a corner (the path is staged leg by leg and the
+  // engine sums it), ENTER drops the model at the ghost; Ctrl held while dragging snaps the carried model to the 0.5" grid
+  {
+    await live('live=movement');
+    const WU = 'U_CUSTODIAN_GUARD_C';
+    const legs = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      const dirs = [[0, -1], [0, 1], [1, 0], [-1, 0]];
+      for (const [ax, ay] of dirs) for (const [bx, by] of dirs) {
+        if (ax === bx && ay === by) continue;
+        const l1 = { dx: ax * 40, dy: ay * 40 }, l2 = { dx: (ax + bx) * 40, dy: (ay + by) * 40 };
+        if (l2.dx === 0 && l2.dy === 0) continue;
+        if (session.trial(F.unitPathActions(session.state, u, [l1, l2], 'BEGIN_NORMAL_MOVE')).valid) return [l1, l2];
+      }
+      return null;
+    }, WU);
+    check(legs !== null, `a legal two-leg path for ${WU} (${JSON.stringify(legs)})`);
+    if (legs) {
+      const a = await screenOf(WU);
+      const c = await screenOf(WU, legs[0].dx, legs[0].dy);
+      const b = await screenOf(WU, legs[1].dx, legs[1].dy);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(c.x, c.y, { steps: 8 });
+      await page.keyboard.press('Shift');
+      await page.mouse.move(b.x, b.y, { steps: 8 });
+      await page.waitForFunction(() => !!document.querySelector('#board svg g.ghost g.drag-waypoints'), undefined, { timeout: 5000 }).catch(() => undefined);
+      check((await page.locator('#board svg g.ghost g.drag-waypoints[data-count="1"] circle.waypoint').count()) === 1, 'SHIFT mid-drag: one corner on the path (drag-waypoints)');
+      await page.screenshot({ path: join(out, `board-p5-drag-waypoint${SFX}.png`), fullPage: true });
+      await page.keyboard.press('Enter');
+      await page.mouse.up();
+      const sm = await page.evaluate((u: string) => { const md = (window as any).__board.session.state.phase_state.movement.active_moves[u]; return { n: (md?.staged_moves ?? []).length, used: Number(md?.staged_moves?.[0]?.total_distance ?? -1) }; }, WU);
+      const want = (Math.hypot(legs[0].dx, legs[0].dy) + Math.hypot(legs[1].dx - legs[0].dx, legs[1].dy - legs[0].dy)) / 40;
+      check(sm.n > 0 && Math.abs(sm.used - want) < 0.15, `ENTER dropped at the ghost; the path is staged via the corner (${sm.used.toFixed(2)}" used, path ${want.toFixed(2)}")`);
+      // Ctrl snap: reset, then a drag with Ctrl held (after the press: Ctrl at the press is the multi-select toggle)
+      await page.locator('#reset-unit').click();
+      const s0 = await screenOf(WU);
+      const s1 = await screenOf(WU, 13, -27);
+      await page.mouse.move(s0.x, s0.y);
+      await page.mouse.down();
+      await page.mouse.move(s1.x, s1.y, { steps: 6 });
+      await page.keyboard.down('Control');
+      await page.mouse.move(s1.x + 1, s1.y, { steps: 2 });
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+      const snap = await page.evaluate((u: string) => { const md = (window as any).__board.session.state.phase_state.movement.active_moves[u]; return (md?.staged_moves ?? []).map((x: any) => [x.dest.x, x.dest.y]); }, WU);
+      const onGrid = (v: number) => Math.abs(v - Math.round(v / 20) * 20) < 0.02; // the drop rounds dx / dy to 0.01px
+      check(snap.length > 0 && snap.some(([x, y]: number[]) => onGrid(x) && onGrid(y)), `Ctrl while dragging: the carried model lands on the 0.5" grid (${JSON.stringify(snap.map(([x, y]: number[]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]))})`);
+      await page.locator('#reset-unit').click();
+    }
+  }
+
+  // Phase 5: rotation (MovementController Q / E, 15° — rotate_left / rotate_right) on a vehicle's base, ork11e_orks_active
+  // P1 Movement: Q/E while the model is carried turns the ghost and the drop stages the turn; ⟲ / ⟳ (or Q/E) on the
+  // staged unit turn it in place (pad_rotate_model_in_place); a round base without a flying stem has no turn
+  {
+    await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const pick = await page.evaluate(() => {
+      const { session, F, ui } = (window as any).__board;
+      const st = session.state;
+      for (const a of ui.available().actions) {
+        if (a.type !== 'BEGIN_NORMAL_MOVE') continue;
+        const u = String(a.actor_unit_id);
+        const keys: string[] = F.pivotableKeys(st, u);
+        if (keys.length === 1 && F.allGroupKeys(st, u).length === 1) return { u, key: keys[0], rot0: Number(st.units[u].models.find((m: any) => m.alive !== false).rotation ?? 0) };
+      }
+      return null;
+    });
+    check(pick !== null, `a single-model unit on a pivotable base can move (${JSON.stringify(pick)})`);
+    if (pick) {
+      const RU = pick.u;
+      await clickUnit(RU);
+      if (await has('#decline-window')) await page.locator('#decline-window').click();
+      const d = await page.evaluate(([u, key]: [string, string]) => {
+        const { session, F } = (window as any).__board;
+        const st = session.state;
+        for (const r of [40, 80, 120])
+          for (let k = 0; k < 16; k++) {
+            const dx = Math.round(r * Math.cos((k * Math.PI) / 8)), dy = Math.round(r * Math.sin((k * Math.PI) / 8));
+            const acts = F.unitMoveActions(st, u, dx, dy, F.activeMove(st, u) ? null : 'BEGIN_NORMAL_MOVE', null, false, new Map([[key, F.ROTATE_STEP]]));
+            if (session.trial(acts).valid) return [dx, dy];
+          }
+        return null;
+      }, [RU, pick.key]);
+      check(d !== null, `a legal turned 1-3" drag for ${RU} (${JSON.stringify(d)})`);
+      if (d) {
+        await drag(RU, d[0], d[1], async () => {
+          await page.keyboard.press('e');
+          await page.waitForFunction(() => !!document.querySelector('#board svg g.ghost .ghost-model[data-turn="15"]'), undefined, { timeout: 5000 }).catch(() => undefined);
+          check((await page.locator('#board svg g.ghost .ghost-model[data-turn="15"]').count()) === 1, 'E while carrying: the ghost base turns 15°');
+          await page.screenshot({ path: join(out, `board-p5-rotate-drag${SFX}.png`), fullPage: true });
+        });
+        const rotOf = (): Promise<number> => page.evaluate((u: string) => { const sm = (window as any).__board.session.state.phase_state.movement.active_moves[u]?.staged_moves ?? []; return sm.length ? Number(sm[0].rotation) : NaN; }, RU);
+        const deg = (r: number): number => Math.round(((r - pick.rot0) * 180) / Math.PI);
+        check(deg(await rotOf()) === 15, `the drop staged the turn (+${deg(await rotOf())}°)`);
+        check(await has(`#unit-move[data-unit="${RU}"][data-pivot="true"] #rotate-left`) && await has('#unit-move #rotate-right'), 'the staged vehicle shows ⟲ 15° / ⟳ 15°');
+        await page.locator('#rotate-left').click();
+        await page.locator('#rotate-left').click();
+        check(deg(await rotOf()) === -15, `⟲ twice turns it in place to ${deg(await rotOf())}°`);
+        await page.keyboard.press('e');
+        check(deg(await rotOf()) === 0, `E (not carrying) turns the staged unit in place (${deg(await rotOf())}°)`);
+        await page.locator('#rotate-right').click();
+        await page.screenshot({ path: join(out, `board-p5-rotate-in-place${SFX}.png`), fullPage: true });
+        // right-drag (MovementController._start_model_rotation / _update_model_rotation): the mouse angle round the model
+        // turns it freely; the release stages the turn where it stands
+        const scr = await page.evaluate((u: string) => {
+          const st = (window as any).__board.session.state;
+          const sm = st.phase_state.movement.active_moves[u]?.staged_moves?.[0];
+          const m = st.units[u].models.find((q: any) => q.alive !== false);
+          const c = sm ? sm.dest : m.position;
+          const svg = document.querySelector('#board svg') as SVGSVGElement;
+          document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+          const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; };
+          const r = 30;
+          return { a: at(c.x + r, c.y), b: at(c.x + r * Math.cos(Math.PI / 6), c.y + r * Math.sin(Math.PI / 6)) };
+        }, RU);
+        const r0 = deg(await rotOf());
+        await page.mouse.move(scr.a.x, scr.a.y);
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.move(scr.b.x, scr.b.y, { steps: 6 });
+        check((await page.locator('#board svg g.ghost .ghost-model[data-turn]').count()) === 1, `right-drag: the ghost base turns (${await page.locator('#board svg g.ghost .ghost-model').getAttribute('data-turn').catch(() => '?')}°)`);
+        await page.screenshot({ path: join(out, `board-p5-rotate-right-drag${SFX}.png`), fullPage: true });
+        await page.mouse.up({ button: 'right' });
+        const r1 = deg(await rotOf());
+        check(Math.abs(r1 - r0 - 30) <= 2, `right-drag: the release staged a ${r1 - r0}° turn (30° asked)`);
+        // back to +15° so the confirm check below holds
+        await page.evaluate(([u, rot]: [string, number]) => { const { ui, F } = (window as any).__board; const st = ui.session.state; ui.runAll(F.rotateInPlaceActions(st, u, F.pivotableKeys(st, u), rot)); }, [RU, (-(r1 - 15) * Math.PI) / 180] as [string, number]);
+        check(await endUnitMove(page), "End This Unit's Move after the turn");
+        const fin = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].models.find((m: any) => m.alive !== false).rotation ?? 0), RU);
+        check(deg(fin) === 15, `CONFIRM_UNIT_MOVE wrote the turn (${deg(fin)}°)`);
+      }
+    }
+  }
+
   // Phase 5: the unit's move readout + mode buttons (BEGIN_* / REMAIN_STATIONARY / RESET_UNIT_MOVE)
   {
     await live('live=movement');
@@ -2701,8 +3154,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(Number(await page.locator('#move-info').getAttribute('data-left')) === Number(await page.locator('#move-info').getAttribute('data-cap')), 'nothing spent yet: left = cap');
     check(Number(await page.locator('#board svg g.er-overlay').getAttribute('data-count')) > 0, 'move under way: engagement-range rings around the enemy models');
     await page.screenshot({ path: join(out, `board-p5-move-info${SFX}.png`), fullPage: true });
-    check(await has(`#actions button[data-action-type="RESET_UNIT_MOVE"][data-unit="${MU}"]`), 'RESET_UNIT_MOVE offered once the move began');
-    await press('RESET_UNIT_MOVE', MU);
+    check(await has(`#unit-move[data-unit="${MU}"] #reset-unit[data-action-type="RESET_UNIT_MOVE"]`) && await has(`#unit-move #end-unit-move`) && await has(`#unit-move #undo-model`), "RESET_UNIT_MOVE offered once the move began (the unit's move buttons: Undo Model / Reset Unit / End This Unit's Move)");
+    await page.locator('#reset-unit').click();
     check((await page.locator('#move-info').getAttribute('data-mode')) === '', 'reset: the move is gone (not moved)');
     check((await page.locator('#board svg g.er-overlay').count()) === 0, 'reset: no rings');
     await press('REMAIN_STATIONARY', MU);
@@ -2718,7 +3171,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const gs = page.locator('#group-select');
     check((await gs.count()) === 1 && Number(await gs.getAttribute('data-count')) === 0 && (await gs.locator('button[data-ui="box-select"]').count()) === 1, 'group select: the Models row with Box select, nothing selected');
     type M = { id: string; x: number; y: number };
-    const models = (): Promise<M[]> => page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false).map((m: any) => ({ id: String(m.id), x: m.position.x, y: m.position.y })), GU);
+    // where each model is drawn: its staged spot (STAGE_MODEL_MOVE, before End This Unit's Move), else its position
+    const models = (): Promise<M[]> => page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      const sm: any[] = st.phase_state?.movement?.active_moves?.[u]?.staged_moves ?? [];
+      return st.units[u].models.filter((m: any) => m.alive !== false).map((m: any) => { const d = sm.find((x: any) => String(x.model_id) === String(m.id))?.dest; return { id: String(m.id), x: d ? d.x : m.position.x, y: d ? d.y : m.position.y }; });
+    }, GU);
     const at = (x: number, y: number): Promise<{ x: number; y: number }> =>
       page.evaluate(([bx, by]: [number, number]) => {
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
@@ -2964,8 +3422,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'dragging the Gretchin: green ghost');
     await page.screenshot({ path: join(out, `board-p5-ork-scarper${SFX}.png`), fullPage: true });
     await page.mouse.up();
+    check(await endUnitMove(page), "SCARPER!: End This Unit's Move after the staged drop (MovementController: \"Drag the models, then End This Unit's Move\")");
     const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, rm: s.state.phase_state.movement._ork11e_reactive_move ?? {}, ps: s.state.units.U_GRETCHIN_C.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })) }; });
-    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0 && after.ps.every((p: any, i: number) => Math.abs(p.x - g0[i].x - mv.x) < 1.5 && Math.abs(p.y - g0[i].y - mv.y) < 1.5), `drop: CONFIRM_UNIT_MOVE ends SCARPER!; the Gretchin moved ${(Math.hypot(mv.x, mv.y) / 40).toFixed(1)}" (${after.last})`);
+    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0 && after.ps.every((p: any, i: number) => Math.abs(p.x - g0[i].x - mv.x) < 1.5 && Math.abs(p.y - g0[i].y - mv.y) < 1.5), `End This Unit's Move (CONFIRM_UNIT_MOVE) ends SCARPER!; the Gretchin moved ${(Math.hypot(mv.x, mv.y) / 40).toFixed(1)}" (${after.last})`);
     check((await page.locator('#reactive-move').count()) === 0, 'the banner closes; the phase returns to P1');
   }
 
@@ -3097,7 +3556,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const offered = await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => `${a.type}:${a.actor_unit_id ?? ''}`));
     check(offered.length > 0 && offered.every((x: string) => x.endsWith(':U_CUSTODIAN_WARDENS_A')), `the reactive move holds the phase: only the Wardens' actions (${offered.join(', ')})`);
     await page.screenshot({ path: join(out, `board-p5-reactive-movement-offered${SFX}.png`), fullPage: true });
-    // the Wardens' drag (2" down), as any move: STAGE_MODEL_MOVE ... CONFIRM_UNIT_MOVE on the drop
+    // the Wardens' drag (2" down), as any move: STAGE_MODEL_MOVE on the drop, CONFIRM_UNIT_MOVE on End This Unit's Move
     const w0 = await page.evaluate(() => (window as any).__board.session.state.units.U_CUSTODIAN_WARDENS_A.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })));
     const a = await screenOf('U_CUSTODIAN_WARDENS_A');
     const b = await screenOf('U_CUSTODIAN_WARDENS_A', 0, 80);
@@ -3108,8 +3567,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true' && (await page.locator('#board svg g.move-preview').count()) === 1, 'dragging the Wardens: green ghost + move readouts');
     await page.screenshot({ path: join(out, `board-p5-reactive-movement-drag${SFX}.png`), fullPage: true });
     await page.mouse.up();
+    check(await endUnitMove(page), "reactive move: End This Unit's Move after the staged drop");
     const after = await page.evaluate(() => { const s = (window as any).__board.session; const h = s.history; return { last: h[h.length - 1].action.type, rm: s.state.phase_state.movement._ork11e_reactive_move ?? {}, ps: s.state.units.U_CUSTODIAN_WARDENS_A.models.filter((m: any) => m.alive !== false).map((m: any) => ({ ...m.position })), active: s.state.meta.active_player }; });
-    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0, `drop: CONFIRM_UNIT_MOVE ends the reactive move (${after.last})`);
+    check(after.last === 'CONFIRM_UNIT_MOVE' && Object.keys(after.rm).length === 0, `End This Unit's Move (CONFIRM_UNIT_MOVE) ends the reactive move (${after.last})`);
     check(after.ps.every((p: any, i: number) => Math.abs(p.y - w0[i].y - 80) < 1.5 && Math.abs(p.x - w0[i].x) < 1.5), 'the Wardens moved 2" (formation kept)');
     check((await page.locator('#reactive-move').count()) === 0 && after.active === 1, 'the phase is back with the Ork player (banner gone)');
     const back = await page.evaluate(() => (window as any).__board.ui.available().actions.map((a: any) => a.type));
@@ -3187,8 +3647,27 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const SH = 'U_DEFFKILLA_WARTRIKE_B';
     const TG = 'U_CUSTODIAN_GUARD_B';
     await clickUnit(SH);
-    await press('SELECT_SHOOTER', SH);
+    // Z2 gap sweep row 27 (ShootingController._try_click_select_shooter): a click on a friendly unit that can shoot makes
+    // it the shooter at once (SELECT_SHOOTER), no panel button
+    check((await page.evaluate(() => (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '')) === SH, `row 27: a click on ${SH} made it the active shooter`);
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
+    // Z2 gap sweep row 29 (ShootingController: click on an ineligible enemy -> RulesEngine.get_target_ineligibility_reason
+    // toast + red dice-log line): the click names why, and nothing else changes
+    {
+      const bad = await page.evaluate((sh: string) => {
+        const st = (window as any).__board.session.state;
+        const ok = new Set([...document.querySelectorAll('#shoot-targets button[data-target]')].map((b) => b.getAttribute('data-target')));
+        return Object.keys(st.units).filter((u) => Number(st.units[u].owner) !== Number(st.units[sh].owner) && !ok.has(u) && !st.units[u].attached_to && st.units[u].models.some((m: any) => m.alive !== false && m.position)).sort((x, y) => x.localeCompare(y))[0] ?? '';
+      }, SH);
+      check(bad !== '', `row 29 setup: an enemy the shooter cannot target (${bad})`);
+      if (bad) {
+        const h = await page.evaluate(() => (window as any).__board.session.history.length);
+        await clickUnit(bad);
+        const r = await page.evaluate(() => ({ warn: (window as any).__board.ui.clickWarning, toast: (() => { const t = document.querySelector<HTMLElement>('#board-toast'); return t && !t.hidden ? `${t.dataset.tone}:${t.textContent}` : ''; })(), log: document.querySelector('#dice .roll[data-type="CLICK_REFUSED"] .rt')?.textContent ?? '', sel: (window as any).__board.ui.selected, h: (window as any).__board.session.history.length }));
+        check(r.warn.length > 5 && r.toast === `warn:${r.warn}` && r.log.includes(r.warn) && r.sel === SH && r.h === h, `row 29: a click on ${bad} warns "${r.warn}" (toast + dice log), the shooter stays selected, nothing sent`);
+        await page.screenshot({ path: join(out, `board-row29-shoot-ineligible${SFX}.png`), fullPage: !PHONE });
+      }
+    }
     const tree = page.locator('#weapon-tree');
     const rows = tree.locator('.weapon-row');
     const n = await rows.count();
@@ -3204,6 +3683,34 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(`#shoot-targets button[data-target="${TG}"]`).click();
     let p = await pending();
     check(p.length === 1 && p[0].w === first && p[0].t === TG && p[0].n > 0, `the target click aims only the picked weapon (${JSON.stringify(p)})`);
+    // row 27: with staged assignments a click on another shooter does not switch (Godot asks first: UnitSwitchConfirmDialog)
+    {
+      const other = await page.evaluate((sh: string) => { const { ui } = (window as any).__board; return String(ui.available().actions.find((a: any) => a.type === 'SELECT_SHOOTER' && String(a.actor_unit_id ?? a.unit_id) !== sh)?.actor_unit_id ?? ''); }, SH);
+      if (other) {
+        await clickUnit(other);
+        const st27 = await page.evaluate(() => ({ active: (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '', n: ((window as any).__board.session.state.phase_state.shooting.pending_assignments ?? []).length }));
+        check(st27.active === SH && st27.n === 1, `row 27: with an assignment staged, a click on ${other} does not switch the shooter (${JSON.stringify(st27)})`);
+        // row 28 (ShootingController._show_unit_switch_dialog, UnitSwitchConfirmDialog): it asks first
+        const dlg = page.locator('#unit-switch[data-kind="shoot"]');
+        const txt = ((await dlg.textContent()) ?? '').replace(/\s+/g, ' ');
+        check((await dlg.count()) === 1 && /SWITCH UNIT\?/.test(txt) && /staged target assignments will be discarded\./.test(txt) && (await page.locator('#unit-switch-yes').textContent())?.startsWith('Switch to ') === true && (await page.locator('#unit-switch-no').textContent())?.startsWith('Keep ') === true,
+          `row 28: "SWITCH UNIT?" asks first — "${txt.trim()}"`);
+        await page.screenshot({ path: join(out, `board-p5-shoot-switch${SFX}.png`), fullPage: true });
+        await page.locator('#unit-switch-no').click();
+        const kept = await page.evaluate(() => ({ active: (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '', n: ((window as any).__board.session.state.phase_state.shooting.pending_assignments ?? []).length, dlg: !!document.querySelector('#unit-switch') }));
+        check(kept.active === SH && kept.n === 1 && !kept.dlg, `row 28: Keep — the shooter and its staged assignment stay (${JSON.stringify(kept)})`);
+        await clickUnit(other);
+        await page.locator('#unit-switch-yes').click();
+        const sw28 = await page.evaluate(() => ({ active: (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '', n: ((window as any).__board.session.state.phase_state.shooting.pending_assignments ?? []).length, dlg: !!document.querySelector('#unit-switch') }));
+        check(sw28.active === other && sw28.n === 0 && !sw28.dlg, `row 28: Switch — the staged assignments are discarded (CLEAR_ALL_ASSIGNMENTS) and ${other} is the shooter (${JSON.stringify(sw28)})`);
+        // back to the first shooter (nothing staged now: the click switches at once) and stage the weapon again
+        await clickUnit(SH);
+        await rows.first().locator('button[data-ui="weapon"]').click();
+        await page.locator(`#shoot-targets button[data-target="${TG}"]`).click();
+        p = await pending();
+        check((await page.evaluate(() => (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '')) === SH && p.length === 1 && p[0].w === first, `back to ${SH} at once (nothing staged) and its weapon staged again`);
+      } else check(false, 'row 27 setup: another unit that can shoot');
+    }
     check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').startsWith('→ ') && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "→ target", the others "(Click to Select)"');
     await page.screenshot({ path: join(out, `board-p5-weapon-tree${SFX}.png`), fullPage: true });
     // Godot labels its panel buttons; no action id shows ("SELECT_SHOOTER: …", "Next END_SHOOTING: …"); the target
@@ -3243,7 +3750,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await live('live=smokescreen&auto=0');
     const PU = 'U_CUSTODIAN_GUARD_D';
     await clickUnit(PU);
-    await press('SELECT_SHOOTER', PU);
+    if (await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${PU}"]`)) await press('SELECT_SHOOTER', PU);
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
     const pa = page.locator('#perform-action');
     check((await pa.count()) === 1 && ((await pa.textContent()) ?? '').startsWith('Plunder ') && (await pa.getAttribute('title')) === 'Give up shooting to perform a secondary mission action', `Perform Action: "${await pa.textContent()}"`);
@@ -3282,7 +3789,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await live('live=shooting-kill&auto=0');
     const AU = 'U_CUSTODIAN_GUARD_B';
     await clickUnit(AU);
-    await press('SELECT_SHOOTER', AU);
+    if (await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${AU}"]`)) await press('SELECT_SHOOTER', AU);
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } });
     const sa = page.locator('#start-action-0');
     check((await sa.count()) === 1 && (await sa.textContent()) === 'Start Action: Hold Position', `the shooter offers "${await sa.textContent()}"`);
@@ -3353,19 +3860,77 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Phase 5: Q / E during the charge move (ChargeController._rotate_dragging_model, Z2 gap rows 46 / 66) — ork11e_ab_move
+  // P1 Charge: Warbuggies (one model, oval base) charge Custodian Guard B (roll 10). Mid-drag E E turns the ghost 30°; the
+  // drop stages the turn; Confirm Charge Moves sends per_model_rotations and the buggy ends turned
+  {
+    await page.goto(`${url}?save=ork11e_ab_move&phase=9&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const CB = 'U_WARBUGGIES_A', CT = 'U_CUSTODIAN_GUARD_B';
+    await clickUnit(CB);
+    await clickUnit(CT);
+    await page.locator('#declare-charge').click();
+    await press('CHARGE_ROLL', CB);
+    if (await has('#panel button[data-action-type="DECLINE_COMMAND_REROLL"]')) await press('DECLINE_COMMAND_REROLL');
+    const plan = await page.evaluate((u: string) => {
+      const { session, F } = (window as any).__board;
+      const m = session.state.units[u].models.find((q: any) => q.alive !== false);
+      const ap = F.snapToContact(session.ctx, session.state, u).actions?.[0];
+      const path = ap?.payload?.per_model_paths?.[String(m.id)];
+      if (!path) return null;
+      const end = path[path.length - 1];
+      return { id: String(m.id), rot0: Number(m.rotation ?? 0), base: String(m.base_type), dx: Number(end[0]) - m.position.x, dy: Number(end[1]) - m.position.y };
+    }, CB);
+    check(plan !== null && plan.base !== 'circular', `charge rolled: a contact end for the ${plan?.base} buggy (${JSON.stringify(plan)})`);
+    if (plan) {
+      const a = await screenOf(CB);
+      const b = await screenOf(CB, plan.dx, plan.dy);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps: 10 });
+      await page.keyboard.press('e');
+      await page.keyboard.press('e');
+      const turn = await page.evaluate(() => document.querySelector('#board svg g.ghost g.ghost-model[data-turn]')?.getAttribute('data-turn') ?? '');
+      check(turn === '30', `E E while dragging the charging buggy turns its ghost 30° (data-turn ${turn})`);
+      await page.screenshot({ path: join(out, `board-p5-charge-rotate${SFX}.png`), fullPage: true });
+      await page.mouse.up();
+      const st = await page.evaluate((id: string) => { const cs = (window as any).__board.ui.chargeStage(); return { rot: cs?.apply.payload.per_model_rotations?.[id] ?? null, valid: !!cs?.verdict.valid, ghost: document.querySelector('#board svg g.ghost.charge-stage g.ghost-model[data-rot]')?.getAttribute('data-rot') ?? '' }; }, plan.id);
+      check(st.rot !== null && Math.abs(st.rot - (plan.rot0 + Math.PI / 6)) < 1e-6 && st.valid && st.ghost !== '', `the drop stages the turn: per_model_rotations ${plan.id} = ${st.rot === null ? 'none' : ((st.rot * 180) / Math.PI).toFixed(0)}°, staged ghost turned (data-rot ${st.ghost}), the phase takes it`);
+      await page.keyboard.press('q');
+      const still = await page.evaluate((id: string) => (window as any).__board.ui.chargeStage()?.apply.payload.per_model_rotations?.[id] ?? null, plan.id);
+      check(still !== null && Math.abs(still - st.rot) < 1e-9, 'Q with no model being dragged does not turn the staged model (Godot: rotation only while dragging)');
+      await page.locator('#confirm-charge').click();
+      for (let i = 0; i < 4; i++) {
+        if (await has('#panel button[data-action-type="DECLINE_TANK_SHOCK"]')) await press('DECLINE_TANK_SHOCK');
+        else if (await has('#decline-window')) await page.locator('#decline-window').click();
+        else break;
+      }
+      const after = await page.evaluate(([u, id]: [string, string]) => { const { session } = (window as any).__board; const m = session.state.units[u].models.find((q: any) => String(q.id) === id); return { rot: Number(m.rotation ?? 0), charged: !!session.state.units[u].flags?.charged_this_turn, types: session.history.map((h: any) => h.action.type).filter((t: string) => t === 'APPLY_CHARGE_MOVE') }; }, [CB, plan.id] as [string, string]);
+      check(after.types.length === 1 && Math.abs(after.rot - (plan.rot0 + Math.PI / 6)) < 1e-6, `Confirm Charge Moves: the buggy ends turned ${((after.rot * 180) / Math.PI).toFixed(0)}° (APPLY_CHARGE_MOVE per_model_rotations)`);
+      await page.screenshot({ path: join(out, `board-p5-charge-rotated${SFX}.png`), fullPage: true });
+    }
+  }
+
   // Phase 5: Snap to Contact (ChargeController T-092) — cf_g01 R1 P1 charge, Custodian Guard Gamma into Wazdakka Gutsmek
   {
     await live('live=charge');
     const SU = 'U_CUSTODIAN_GUARD_C';
     await clickUnit(SU);
     await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+    // a second target adds with Ctrl (ChargeController: a plain click picks one alone, row 35; a phone tap adds)
+    if (!PHONE) await page.keyboard.down('Control');
     await clickUnit('U_STORMBOYZ_C');
+    if (!PHONE) await page.keyboard.up('Control');
+    // row 37, two targets: "to reach ALL 2 targets (farthest: …)", a line per target, the every-target rule
+    const req2 = await page.evaluate(() => ({ v: document.querySelector('#charge-requirement .charge-req-verdict')?.textContent ?? '', lines: document.querySelector('#charge-requirement .charge-req-lines')?.textContent ?? '' }));
+    check(/^Needs 2D6 ≥ \d+\.\d" to reach ALL 2 targets \(farthest: .+\)/.test(req2.v) && (req2.lines.match(/needs roll ≥/g) ?? []).length === 2 && req2.lines.includes('EVERY declared target'), `row 37: two targets: "${req2.v}"`);
     await page.locator('#declare-charge').click();
     await press('CHARGE_ROLL', SU);
     if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
     const sb = page.locator('#snap-to-contact');
     check((await sb.count()) === 1 && ((await sb.getAttribute('title')) ?? '').startsWith('Place all remaining models in base-to-base contact'), 'charge move awaited: Snap to Contact button');
     check((await page.locator('#confirm-charge[disabled]').count()) === 1, 'staged charge: Confirm Charge Moves is off until a model is placed');
+    check((await page.locator('#confirm-charge[data-pulse]').count()) === 0 && (await page.locator('#snap-to-contact[disabled]').count()) === 0, 'row 49: nothing placed: Confirm does not pulse, Snap is on');
     const before = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].models.map((m: any) => ({ ...m.position })), SU);
     const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
     // AI3: Godot's Snap snaps only models_to_move (the unplaced ones). Setup, not under test: one model placed 1" toward
@@ -3395,6 +3960,19 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const staged = await page.evaluate(() => ({ n: (window as any).__board.session.history.length, ghost: document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-valid') ?? '', placed: Number(document.querySelector('#board svg g.ghost.charge-stage')?.getAttribute('data-placed') ?? 0), note: document.querySelector('#charge-note')?.textContent ?? '' }));
     check(staged.n === h0 && staged.ghost === 'true' && staged.placed > 0 && /Confirm Charge Moves/.test(staged.note), `Snap stages ${staged.placed} model(s) (green ghosts, nothing sent): "${staged.note}"`);
     await page.screenshot({ path: join(out, `board-p5-charge-staged${SFX}.png`), fullPage: true });
+    // Z2 gap sweep row 49 (ChargeController._update_confirm_button_emphasis / _refresh_charge_buttons): the enabled Confirm
+    // pulses; with every model placed (models_to_move empty) Snap to Contact is disabled
+    const emph = await page.evaluate(() => {
+      const c = document.querySelector<HTMLButtonElement>('#confirm-charge');
+      const sn = document.querySelector<HTMLButtonElement>('#snap-to-contact');
+      const { ui, session } = (window as any).__board;
+      const unit = session.state.units.U_CUSTODIAN_GUARD_C;
+      return { pulse: c?.dataset.pulse ?? '', anim: c ? getComputedStyle(c).animationName : '', disabled: !!c?.disabled, snapOff: !!sn?.disabled, placed: ui.chargeStage()?.placed ?? 0, alive: unit.models.filter((m: any) => m.alive !== false).length };
+    });
+    check(emph.pulse === '1' && emph.anim === 'w40k-confirm-pulse' && !emph.disabled, `row 49: with a staged move Confirm Charge Moves pulses (${JSON.stringify(emph)})`);
+    check(emph.placed >= emph.alive && emph.snapOff, `row 49: every model placed (${emph.placed}/${emph.alive}): Snap to Contact is disabled`);
+    await page.locator('#undo-charge-model').click();
+    check((await page.locator('#snap-to-contact[disabled]').count()) === 0, 'row 49: after Undo Last Model one model is left to place, Snap is on again');
     for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
     check((await page.locator('#board svg g.ghost.charge-stage').count()) === 0 && (await page.locator('#confirm-charge[disabled]').count()) === 1, `Undo Last Model, once per placed model (${staged.placed}), takes the snapped placement back`);
     await sb.click();
@@ -3410,6 +3988,182 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, SU);
     check(contact >= 1 && staged.note.startsWith('Snapped ') && ((await page.locator('#charge-note').textContent()) ?? '') === 'Charge move made', `${contact} model(s) in base contact (≤ 0.9"): "${staged.note}" -> "${await page.locator('#charge-note').textContent()}"`);
     await page.screenshot({ path: join(out, `board-p5-snap-contact${SFX}.png`), fullPage: true });
+  }
+
+  // Gap sweep rows 41-44 (ChargeController): after the roll, per-model reach rings + the targets' ER rings; a charge drag is
+  // clamped to the roll (Used / Left readout) and the grabbed model snaps magnetically to base contact within 1.5".
+  // cf_g01 R1 P1, Custodian Guard Gamma into Wazdakka Gutsmek (as the Snap to Contact block above).
+  {
+    await live('live=charge');
+    const SU = 'U_CUSTODIAN_GUARD_C';
+    await clickUnit(SU);
+    // Z2 gap sweep row 36 (ChargeController charge_info_label): the step line follows the charge
+    const step0 = (await page.locator('#charge-step').textContent()) ?? '';
+    check(step0.startsWith('Step 2: Click a target'), `row 36: charger selected -> "${step0}"`);
+    // Z2 gap sweep row 38 (ChargeController._refresh_target_list): each target row reads "Name (x.x\")"
+    const rows38 = await page.locator('#charge-targets button[data-ui="charge-target"]').allTextContents();
+    check(rows38.length > 0 && rows38.every((t) => /\(\d+\.\d"\)$/.test(t)), `row 38: the charge targets show their distance (${rows38.join(' | ')})`);
+    // row 34 (ChargeController._try_click_select_target): a click on an enemy the charger cannot charge says why
+    {
+      const far = await page.evaluate((u: string) => {
+        const st = (window as any).__board.session.state;
+        const ok = new Set([...document.querySelectorAll('#charge-targets button[data-target]')].map((b) => b.getAttribute('data-target')));
+        const c = st.units[u].models.find((m: any) => m.alive !== false).position;
+        const cand = Object.keys(st.units).filter((x) => Number(st.units[x].owner) !== Number(st.units[u].owner) && !ok.has(x) && !st.units[x].attached_to && st.units[x].models.some((m: any) => m.alive !== false && m.position));
+        cand.sort((x, y) => { const d = (k: string): number => { const p = st.units[k].models.find((m: any) => m.alive !== false && m.position).position; return Math.hypot(p.x - c.x, p.y - c.y); }; return d(y) - d(x); });
+        return cand[0] ?? '';
+      }, SU);
+      check(far !== '', `row 34 setup: an enemy out of charge reach (${far})`);
+      if (far) {
+        await clickUnit(far);
+        const r = await page.evaluate(() => ({ warn: (window as any).__board.ui.clickWarning, toast: (() => { const t = document.querySelector<HTMLElement>('#board-toast'); return t && !t.hidden ? `${t.dataset.tone}:${t.textContent}` : ''; })(), sel: (window as any).__board.ui.selected, chosen: [...(window as any).__board.ui.chosen] }));
+        check(/12"|not in this unit's target list|cannot|can't/i.test(r.warn) && r.toast === `warn:${r.warn}` && r.sel === SU && r.chosen.length === 0, `row 34: a click on ${far} warns "${r.warn}"; the charger stays selected, no target picked`);
+        await page.screenshot({ path: join(out, `board-row34-charge-ineligible${SFX}.png`), fullPage: !PHONE });
+      }
+    }
+    await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+    // Z2 gap sweep row 37 (ChargeController._update_charge_requirement_hint, 11e): "Needs 2D6 ≥ X" to reach <target>", the
+    // need = the target's distance (11.04), coloured by the odds, plus the 11.04 note
+    const req = await page.evaluate(() => ({ v: document.querySelector('#charge-requirement .charge-req-verdict')?.textContent ?? '', need: Number(document.querySelector('#charge-requirement')?.getAttribute('data-need') ?? -1), colour: document.querySelector('#charge-requirement')?.getAttribute('data-colour') ?? '', note: document.querySelector('#charge-requirement')?.textContent ?? '', row: [...document.querySelectorAll('#charge-targets button[data-target="U_WAZDAKKA_GUTSMEK_A"]')].map((b) => b.textContent ?? '')[0] ?? '' }));
+    const rowDist = Number((/\((\d+\.\d)"\)$/.exec(req.row) ?? [])[1] ?? -2);
+    const wantColour = req.need > 12 ? '#f25a5a' : req.need >= 11 ? '#f0803c' : req.need >= 8 ? '#f0d84a' : '#5fe36a';
+    check(req.v.startsWith(`Needs 2D6 ≥ ${rowDist.toFixed(1)}" to reach `) && req.need === rowDist && req.colour === wantColour && req.note.includes('11.04: a target must be within the roll itself'), `row 37: "${req.v}" (${req.colour}), the need = the row's distance ${rowDist}"`);
+    await page.screenshot({ path: join(out, `board-row37-charge-requirement${SFX}.png`), fullPage: !PHONE });
+    // Z2 gap sweep row 35 (ChargeController._try_click_select_target / select_target_by_id): on desktop a plain click
+    // on another target picks it ALONE, Ctrl+click adds; a phone tap adds (no modifier key: web deviation)
+    {
+      await clickUnit('U_STORMBOYZ_C');
+      const c1 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+      check(PHONE ? JSON.stringify(c1) === '["U_STORMBOYZ_C","U_WAZDAKKA_GUTSMEK_A"]' : JSON.stringify(c1) === '["U_STORMBOYZ_C"]', `row 35: ${PHONE ? 'a tap adds' : 'a plain click picks one alone'} (${JSON.stringify(c1)})`);
+      if (!PHONE) {
+        await page.keyboard.down('Control');
+        await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+        await page.keyboard.up('Control');
+        const c2 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+        check(JSON.stringify(c2) === '["U_STORMBOYZ_C","U_WAZDAKKA_GUTSMEK_A"]', `row 35: Ctrl+click adds (${JSON.stringify(c2)})`);
+        await page.locator('#charge-targets button[data-ui="charge-target"][data-target="U_WAZDAKKA_GUTSMEK_A"]').click();
+        const c3 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+        check(JSON.stringify(c3) === '["U_WAZDAKKA_GUTSMEK_A"]', `row 35: a plain click on a target row picks it alone (${JSON.stringify(c3)})`);
+      } else {
+        await clickUnit('U_STORMBOYZ_C');
+        const c3 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+        check(JSON.stringify(c3) === '["U_WAZDAKKA_GUTSMEK_A"]', `row 35: a second tap takes it out again (${JSON.stringify(c3)})`);
+      }
+    }
+    const step1 = (await page.locator('#charge-step').textContent()) ?? '';
+    check(step1 === "Step 3: Click 'Declare Charge' to proceed", `row 36: one target picked -> "${step1}"`);
+    await page.locator('#declare-charge').click();
+    const step2 = (await page.locator('#charge-step').textContent()) ?? '';
+    check(step2 === "Click 'Roll 2D6' for charge distance", `row 36: declared -> "${step2}"`);
+    await press('CHARGE_ROLL', SU);
+    if (await has('#panel button[data-action-type="USE_COMMAND_REROLL"]')) await press('USE_COMMAND_REROLL');
+    {
+      const tot = await page.evaluate((u: string) => { const log = (window as any).__board.session.state.phase_state?.charge?.dice_log ?? []; const d = [...log].reverse().find((x: any) => x.context === 'charge_roll' && x.unit_id === u); return d && d.charge_failed !== true ? Number(d.total) : -1; }, SU);
+      const step3 = (await page.locator('#charge-step').textContent()) ?? '';
+      check(tot > 0 && step3 === `Rolled ${tot}": drag models into engagement range, or click 'Snap to Contact' (max ${tot}" each)`, `row 36: rolled -> "${step3}"`);
+      // row 38: after the roll the target rows stay; the ones the roll left out read "— beyond roll" (11.04)
+      const rolled = await page.evaluate(() => [...document.querySelectorAll('#charge-rolled-targets .charge-row')].map((r) => ({ t: r.getAttribute('data-target'), beyond: r.getAttribute('data-beyond') === 'true', text: r.textContent ?? '' })));
+      const dist = (x: { text: string }): number => Number((/\((\d+\.\d)"\)/.exec(x.text) ?? [])[1] ?? -1);
+      check(rolled.length >= 2 && rolled.every((r) => r.beyond === dist(r) > tot && r.text.endsWith('— beyond roll') === r.beyond) && rolled.some((r) => r.beyond), `row 38: after the ${tot}" roll: ${rolled.map((r) => r.text).join(' | ')}`);
+      await page.screenshot({ path: join(out, `board-row38-beyond-roll${SFX}.png`), fullPage: !PHONE });
+    }
+    const info = await page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      return { roll: Number(st.phase_state.charge.pending_charges[u]?.distance ?? 0), n: st.units[u].models.filter((m: any) => m.alive !== false).length };
+    }, SU);
+    const rings = await page.evaluate(() => ({ reach: document.querySelectorAll('#board svg g.charge-move-rings circle.charge-reach').length, er: document.querySelectorAll('#board svg g.charge-move-rings circle.charge-target-er').length, label: document.querySelector('#board svg g.charge-move-rings text.charge-reach-label')?.textContent ?? '' }));
+    check(info.roll > 0 && rings.reach === info.n && rings.er >= 1 && rings.label === `Charge: ${info.roll}"`, `rows 81/82: after the roll (${info.roll}"), ${rings.reach} reach rings (one per model) and ${rings.er} target ER ring(s), "${rings.label}"`);
+    await page.screenshot({ path: join(out, `board-p5-charge-rings${SFX}.png`), fullPage: true });
+    // the board point of the first model, and the target
+    const geo = await page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      const t = st.units.U_WAZDAKKA_GUTSMEK_A.models[0];
+      // the model nearest the target (the one a roll can bring into the 1.5" snap zone)
+      const m = st.units[u].models.filter((q: any) => q.alive !== false).sort((a: any, b: any) => Math.hypot(a.position.x - t.position.x, a.position.y - t.position.y) - Math.hypot(b.position.x - t.position.x, b.position.y - t.position.y))[0];
+      return { id: String(m.id), x: m.position.x, y: m.position.y, tx: t.position.x, ty: t.position.y };
+    }, SU);
+    const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
+    const dragTo = async (bx: number, by: number, during?: () => Promise<void>): Promise<void> => {
+      // the grabbed model mid-screen first (the phone's panel pushes the board below the fold after the roll)
+      await page.evaluate(([u, id]: string[]) => document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model[data-model="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center' }), [SU, geo.id]);
+      const a = await toScreen(geo.x, geo.y);
+      const b = await toScreen(bx, by);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+      await page.mouse.move(b.x, b.y, { steps: 4 });
+      if (during) await during();
+      await page.mouse.up();
+    };
+    // 1) far past the roll, straight at the target: the drag stops at the roll (Left never below 0)
+    const len = Math.hypot(geo.tx - geo.x, geo.ty - geo.y);
+    const far = { x: geo.x + ((geo.tx - geo.x) / len) * (info.roll + 8) * 40, y: geo.y + ((geo.ty - geo.y) / len) * (info.roll + 8) * 40 };
+    let ro = { used: -1, left: -1 };
+    await dragTo(far.x, far.y, async () => {
+      ro = await page.evaluate(() => { const g = document.querySelector('#board svg g.charge-readout'); return { used: Number(g?.getAttribute('data-used') ?? -1), left: Number(g?.getAttribute('data-left') ?? -1) }; });
+    });
+    check(ro.used > 0 && ro.used <= info.roll + 0.01 && ro.left >= -0.01, `row 41/43: dragging ${info.roll + 8}" toward the target, the readout holds at the roll (Used ${ro.used.toFixed(2)}", Left ${ro.left.toFixed(2)}")`);
+    // the drop is staged (a path) or refused (the board keeps the dropped delta in ui.last): either way it is the clamped one
+    const drop1 = await page.evaluate((id: string) => {
+      const ui = (window as any).__board.ui;
+      const p = ui.chargeStage()?.apply.payload.per_model_paths[id] ?? null;
+      if (p) return { staged: true, inches: Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) / 40 };
+      return ui.last ? { staged: false, inches: Math.hypot(ui.last.dx, ui.last.dy) / 40 } : null;
+    }, geo.id);
+    check(!!drop1 && drop1.inches > 0 && drop1.inches <= info.roll + 0.02, `row 41: the drop is clamped too (model ${geo.id} ${drop1?.staged ? 'placed' : 'dropped (refused)'} ${drop1?.inches.toFixed(2)}" of the ${info.roll}" roll, the cursor went ${info.roll + 8}")`);
+    for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
+    // 2) to 1" short of base contact with the target: the grabbed model snaps into contact (cyan lock in Godot)
+    const rr = (mm: number): number => (mm * 40) / 25.4 / 2;
+    const tb = await page.evaluate(() => (window as any).__board.session.state.units.U_WAZDAKKA_GUTSMEK_A.models[0]);
+    const mb = await page.evaluate(([u, id]: string[]) => (window as any).__board.session.state.units[u].models.find((q: any) => String(q.id) === id), [SU, geo.id]);
+    const tR = tb.base_type === 'oval' && tb.base_dimensions ? (Math.min(tb.base_dimensions.length, tb.base_dimensions.width) * 40) / 25.4 / 2 : rr(Number(tb.base_mm ?? 32));
+    // 0.7" short of contact along the line (the oval's half-width faces it: 0.7" to ~1.25" short whichever axis does)
+    const stop = len - tR - rr(Number(mb.base_mm ?? 40)) - 0.7 * 40;
+    check(stop / 40 <= info.roll, `row 42 setup: model ${geo.id} can reach 0.7" short of the target on the ${info.roll}" roll (${(stop / 40).toFixed(2)}")`);
+    {
+      let snapped = '';
+      await dragTo(geo.x + ((geo.tx - geo.x) / len) * stop, geo.y + ((geo.ty - geo.y) / len) * stop, async () => {
+        snapped = (await page.locator('#board svg g.charge-readout').getAttribute('data-snapped')) ?? '';
+      });
+      const gap = await page.evaluate((id: string) => (window as any).__board.ui.chargeStage()?.apply.payload.per_model_paths[id]?.[1] ?? null, geo.id);
+      check(snapped === 'U_WAZDAKKA_GUTSMEK_A' && gap !== null, `row 42: a drop 0.7" short of contact snaps the grabbed model into base contact with the target (snap ${snapped || 'none'}; placed ${JSON.stringify(gap)})`);
+      await page.screenshot({ path: join(out, `board-p5-charge-magnet${SFX}.png`), fullPage: true });
+    }
+    // Z2 gap sweep row 47 (ChargeController: a placed model is picked up where it now stands and continues; each hop is a
+    // waypoint of its per_model_paths, the distance adds up over the hops): hop 1 is 4" toward the target from the
+    // token, hop 2 starts on the placed ghost and is dragged 6" further: it stops where the path totals the roll
+    {
+      for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
+      const ux = (geo.tx - geo.x) / len;
+      const uy = (geo.ty - geo.y) / len;
+      // (a Shift-drag: this one model; a plain drag moves the whole unit, here into Custodian Guard Delta)
+      await page.keyboard.down('Shift');
+      await dragTo(geo.x + ux * 160, geo.y + uy * 160);
+      await page.keyboard.up('Shift');
+      const p1 = await page.evaluate((id: string) => (window as any).__board.ui.chargeStage()?.apply.payload.per_model_paths[id] ?? null, geo.id);
+      check(!!p1 && p1.length === 2 && Math.abs(Math.hypot(p1[1][0] - p1[0][0], p1[1][1] - p1[0][1]) / 40 - 4) < 0.05, `row 47 setup: hop 1 places model ${geo.id} 4" toward the target (${JSON.stringify(p1)})`);
+      if (p1 && p1.length === 2) {
+        const end1 = { x: p1[1][0], y: p1[1][1] };
+        const c = Math.cos(0.45);
+        const sn = Math.sin(0.45);
+        const vx = ux * c - uy * sn;
+        const vy = ux * sn + uy * c;
+        const a = await toScreen(end1.x, end1.y);
+        const b = await toScreen(end1.x + vx * 240, end1.y + vy * 240);
+        let used2 = -1;
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+        await page.mouse.move(b.x, b.y, { steps: 4 });
+        used2 = Number((await page.locator('#board svg g.charge-readout').getAttribute('data-used')) ?? -1);
+        await page.mouse.up();
+        const r = await page.evaluate((id: string) => { const ui = (window as any).__board.ui; const p = ui.chargeStage()?.apply.payload.per_model_paths[id] ?? ui.last; return { p, last: ui.last ? { dx: ui.last.dx, dy: ui.last.dy, why: ui.last.verdict?.reason ?? '' } : null }; }, geo.id);
+        const p2 = r.p as number[][] | null;
+        const total = p2 && Array.isArray(p2) ? p2.slice(1).reduce((t: number, q: number[], i: number) => t + Math.hypot(q[0] - p2[i][0], q[1] - p2[i][1]) / 40, 0) : -1;
+        check(!!p2 && Array.isArray(p2) && p2.length === 3 && Math.hypot(p2[1][0] - end1.x, p2[1][1] - end1.y) < 0.5 && total <= info.roll + 0.05 && total >= info.roll - 0.3 && used2 >= info.roll - 0.3 && used2 <= info.roll + 0.01, `row 47: the placed model, picked up from its ghost, moves on: path ${p2 ? JSON.stringify(p2.map((q: number[]) => q.map((v) => Math.round(v)))) : 'none'} (3 points: origin, hop 1, hop 2), held at ${total.toFixed(2)}" of the ${info.roll}" roll over both hops (Used ${used2.toFixed(2)}")${r.last ? `; refused: ${r.last.why}` : ''}`);
+        await page.screenshot({ path: join(out, `board-row47-charge-hops${SFX}.png`), fullPage: !PHONE });
+      }
+    }
   }
 
   // Phase 5: Heroic Intervention (15.11) on the board — the Godot fixture hi_pretrigger (R? P2 Orks' Charge phase ends):
@@ -3471,6 +4225,22 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 1; });
     await am.click();
     const ms = page.locator('#manual-saves');
+    // Z2 gap row 108, AllocationGroupOverlay step 1: Gretchin Alpha has two groups (the W2 Runtherd, ten W1 Gretchin), so
+    // the defender declares the 05.03 order first: ▲ / ▼ reorder (validated live), then "Confirm Order & Roll Saves"
+    {
+      const rowsTxt = async (): Promise<string[]> => (await ms.locator('.alloc-row').allTextContents()).map((t) => t.replace(/[▲▼]/g, '').replace(/\s+/g, ' ').trim());
+      const r0 = await rowsTxt();
+      check((await ms.getAttribute('data-step')) === 'order' && r0.length === 2 && /^1\. 1 model\(s\) W2 /.test(r0[0]) && /^2\. 10 model\(s\) W1 /.test(r0[1]) && (await ms.locator('.alloc-row').first().locator('button[data-ui="alloc-up"]').isDisabled()) && (await ms.locator('.alloc-row').last().locator('button[data-ui="alloc-down"]').isDisabled()),
+        `row 108: ALLOCATION ORDER first — ${r0.join(' | ')}`);
+      check((await page.locator('#confirm-order').textContent()) === 'Confirm Order & Roll Saves' && !(await page.locator('#confirm-order').isDisabled()) && (await ms.locator('.die').count()) === 0, 'row 108: no die rolled yet; "Confirm Order & Roll Saves" on');
+      await ms.locator('.alloc-row').first().locator('button[data-ui="alloc-down"]').click();
+      const r1 = await rowsTxt();
+      check(/^1\. 10 model\(s\) W1 /.test(r1[0]) && /^2\. 1 model\(s\) W2 /.test(r1[1]) && (await ms.locator('.alloc-order').getAttribute('data-valid')) === 'true', `row 108: ▼ moves the Runtherd's group down (${r1.join(' | ')}), still a legal order`);
+      await page.screenshot({ path: join(out, `board-p5-alloc-order${SFX}.png`), fullPage: true });
+      await ms.locator('.alloc-row').last().locator('button[data-ui="alloc-up"]').click();
+      check(/^1\. 1 model\(s\) W2 /.test((await rowsTxt())[0]), 'row 108: ▲ moves it back');
+      await page.locator('#confirm-order').click();
+    }
     // AllocationGroupOverlay step 2: the defender (3 CP) is offered the Command Re-roll on a failed save die
     const cp0 = await page.evaluate(() => Number((window as any).__board.session.state.players['2'].cp));
     const failedDice = ms.locator('button.die.failed[data-ui="save-reroll"]');
@@ -3520,6 +4290,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       return { payload: a.payload, cp: Number(s.state.players['2'].cp), dead: ms.map((m: any) => s.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).alive === false) };
     }, [...realPicked, sparedModel]);
     check(after.payload.command_reroll?.die_index === rerollDie && after.cp === cp0 - 1, `ALLOCATE_SAVES carries command_reroll {die_index: ${rerollDie}}; the defender paid 1 CP (${cp0} → ${after.cp})`);
+    check(Array.isArray(after.payload.order) && after.payload.order.length === 2, `row 108: ALLOCATE_SAVES carries the declared order (${JSON.stringify(after.payload.order)})`);
     check(!picked.includes(spared), 'the first candidate is not picked');
     check(after.payload.rng_seed === 1 && JSON.stringify(after.payload.casualty_picks) === JSON.stringify([...picked].sort((a, b) => a - b)), `ALLOCATE_SAVES {rng_seed: 1, casualty_picks: ${JSON.stringify(after.payload.casualty_picks)}}`);
     check(after.dead.slice(0, -1).every(Boolean) && after.dead[after.dead.length - 1] === false, `exactly the picked models are removed (${realPicked.map((m: any) => m.label).join(', ')}); ${sparedModel.label}, not picked, survives`);
@@ -3561,6 +4332,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { (window as any).__board.ui.nextSavesSeed = 7; });
     await page.locator('#allocate-manually').click();
     const ms = page.locator('#manual-saves');
+    // row 108: a target with more than one 05.03 group asks for the order first (the default order is kept here)
+    if ((await ms.getAttribute('data-step')) === 'order') await page.locator('#confirm-order').click();
     const rolls = (await ms.locator('.save-batch').first().locator('.die').allTextContents()).map(Number);
     const lastRolls = (await ms.locator('.save-batch').last().locator('.die').allTextContents()).map(Number);
     check(Number(await ms.getAttribute('data-batches')) === owed.length && rolls.length > 0, `fight: every pending melee batch rolled ahead (${owed.length}; first ${rolls.join(' ')})`);
@@ -3696,6 +4469,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       check((await page.locator('#board svg g.ghost .ghost-model').count()) === 6, 'ghost shows bodyguard + character (6 models)');
       await page.screenshot({ path: join(out, `board-53-attached-drag${SFX}.png`), fullPage: true });
     });
+    check(await endUnitMove(page), "attached: End This Unit's Move");
     const ch1 = await page.evaluate((c: string) => (window as any).__board.session.state.units[c].models[0].position, CH);
     check(Math.abs(ch1.x - (ch0.x + atd[0])) < 0.1 && Math.abs(ch1.y - (ch0.y + atd[1])) < 0.1, 'the character moved with its bodyguard');
   }
@@ -3852,7 +4626,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   });
   check(SHOOTER !== '', `a shooter with eligible targets (${SHOOTER})`);
   await clickUnit(SHOOTER);
-  await press('SELECT_SHOOTER', SHOOTER);
+  if (await has(`#panel button[data-action-type="SELECT_SHOOTER"][data-unit="${SHOOTER}"]`)) await press('SELECT_SHOOTER', SHOOTER);
   const tcount = Number(await page.locator('#shoot-targets').getAttribute('data-count'));
   check(tcount > 0, `eligible targets listed (${tcount})`);
   const tgts = ((await page.locator('#board').getAttribute('data-targets')) ?? '').split(',').filter(Boolean);
@@ -3934,7 +4708,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   // recording's seats were AI: their ShootingController made no auto-selection, so none here (&auto=0).
   await live('live=shooting-kill&auto=0');
   await clickUnit('U_ALLARUS_CUSTODIANS_A');
-  await press('SELECT_SHOOTER', 'U_ALLARUS_CUSTODIANS_A');
+  if (await has('#panel button[data-action-type="SELECT_SHOOTER"][data-unit="U_ALLARUS_CUSTODIANS_A"]')) await press('SELECT_SHOOTER', 'U_ALLARUS_CUSTODIANS_A');
   const g0 = await alive('U_GRETCHIN_A');
   await clickUnit('U_GRETCHIN_A');
   await press('CONFIRM_TARGETS');
@@ -4000,7 +4774,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-parity-7-envelope${SFX}.png`), fullPage: true });
   }
   await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+  // a second target adds with Ctrl (ChargeController: a plain click picks one alone, row 35; a phone tap adds)
+  if (!PHONE) await page.keyboard.down('Control');
   await clickUnit('U_STORMBOYZ_C');
+  if (!PHONE) await page.keyboard.up('Control');
   check((await page.locator('#board svg g.unit.chosen').count()) === 2, 'two targets chosen on the board');
   {
     const tr = page.locator(`#board svg g.charge-trajectories[data-unit="${CU}"]`);
@@ -4023,6 +4800,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const states = await page.locator(`#board svg g.charge-arrows[data-unit="${CU}"] g.charge-arrow`).evaluateAll((gs) => gs.map((g) => g.getAttribute('data-state')));
     check(r !== null && labels.length === 2 && labels.some((t) => t === `Charge: ${r.total}" - ${want}`) && states.includes(r.failed ? 'failed' : 'success'), `parity #7: the roll recolours the arrows (${states.join(', ')}) with "${labels.join(' | ')}"`);
     check((await page.locator('#board svg g.charge-envelope').count()) === 0, 'parity #7: the 12" envelope is gone once the roll is made');
+    // row 36: the roll's verdict in the step line (11.04 failure reasons, or the success line)
+    const stepR = (await page.locator('#charge-step').textContent()) ?? '';
+    check(r !== null && (r.failed ? /^Failed! Rolled \d+"(:| but) the nearest target/.test(stepR) : stepR.startsWith(`Rolled ${r.total}": drag models into engagement range`)), `row 36: after the roll (${r?.failed ? 'failed' : 'success'}) -> "${stepR}"`);
     await page.screenshot({ path: join(out, `board-parity-7-charge-roll${SFX}.png`), fullPage: true });
   }
   // the player Game log (GameEventLog.add_player_entry: the charge phase's game_event_log lines)
@@ -4577,20 +5357,109 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     });
     check(unit !== '' && (await page.locator('#board').getAttribute('data-move')) === 'pile_in', `beginMove: the board drafts a pile-in for ${unit}`);
     const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
-    // illegal draft: 10" away
-    await drag(unit, 0, -400, async () => {
-      check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'false', 'draft too far: red (engine validate)');
-    });
+    // Z2 gap sweep rows 60 / 61 (FightController._update_model_drag_pile_in / _detect_locked_base_contact_models): a 10"
+    // Shift-drag of the unit (in a pile-in move a plain drag is ONE model, as Godot; Shift = the whole unit) is held at the 3" cap while dragging (Godot no longer previews an over-range spot), and the model
+    // already in base contact stays where it is
+    const lockInfo = await page.evaluate((u: string) => [...document.querySelectorAll('#board svg g.b2b')].length + ':' + String((window as any).__board.session.state.units[u].models.filter((m: any) => m.alive !== false).length), unit);
+    await drag(unit, 0, -400, undefined, true);
+    const far = await page.evaluate((u: string) => {
+      const { ui, session } = (window as any).__board;
+      const models = session.state.units[u].models;
+      const d = ui.draft();
+      return { adj: ui.fightDrag ? { clamped: ui.fightDrag.clamped, locked: ui.fightDrag.locked } : null, moved: Object.entries(d).map(([k, p]: [string, any]) => ({ k, inches: Math.hypot(p.x - models[Number(k)].position.x, p.y - models[Number(k)].position.y) / 40 })) };
+    }, unit);
+    check(!!far.adj && far.adj.clamped && far.moved.length > 0 && far.moved.every((m) => m.inches <= 3.01), `row 60: a 10" drag is held at the 3" cap (${far.moved.map((m) => `${m.k}: ${m.inches.toFixed(2)}"`).join(', ')})`);
+    check(!!far.adj && far.adj.locked.length >= 1 && far.adj.locked.every((k: string) => !far.moved.some((m) => m.k === k)), `row 61: the model(s) in base contact stay put (locked ${JSON.stringify(far.adj?.locked)}; B2B markers:models ${lockInfo})`);
+    await page.screenshot({ path: join(out, `board-55-draft-clamped-locked${SFX}.png`), fullPage: true });
+    // illegal draft: 2" straight away from the closest enemy (a pile-in must end closer): red with the engine's reason
+    await page.evaluate(() => (window as any).__board.ui.loadMoveDraft({}));
+    const away = await page.evaluate((u: string) => {
+      const st = (window as any).__board.session.state;
+      const mine = st.units[u].models.filter((m: any) => m.alive !== false);
+      const c = { x: mine.reduce((a: number, m: any) => a + m.position.x, 0) / mine.length, y: mine.reduce((a: number, m: any) => a + m.position.y, 0) / mine.length };
+      let best: any = null;
+      for (const v of Object.values(st.units) as any[]) if (Number(v.owner) !== Number(st.units[u].owner)) for (const m of v.models) if (m.alive !== false && m.position) { const d = Math.hypot(m.position.x - c.x, m.position.y - c.y); if (!best || d < best.d) best = { d, p: m.position }; }
+      return [Math.round(((c.x - best.p.x) / best.d) * 80), Math.round(((c.y - best.p.y) / best.d) * 80)];
+    }, unit);
+    await drag(unit, away[0], away[1], async () => {
+      check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'false', 'draft away from the enemy: red (engine validate)');
+    }, true);
     const r1 = (await page.locator('#board svg g.ghost.draft text.ghost-reason').getAttribute('data-reason')) ?? '';
     check(r1.length > 5, `draft refused with the engine reason ("${r1.slice(0, 70)}")`);
     await page.screenshot({ path: join(out, `board-55-draft-illegal${SFX}.png`), fullPage: true });
+    // row 60: a drag (one model in a pile-in move) of the free model to 0.4" short of its closest enemy snaps it into base contact (0.6" zone)
+    await page.evaluate(() => (window as any).__board.ui.loadMoveDraft({}));
+    // edge gap (board px) between a circular model at `p` and an enemy base (circle, or an oval sampled on its rim)
+    const sn = await page.evaluate(([u, locked]: [string, string[]]) => {
+      const st = (window as any).__board.session.state;
+      const mm = (v: number): number => (v * 40) / 25.4;
+      const rOf = (m: any): number => mm(Number(m.base_mm ?? 32)) / 2;
+      const gapAt = (p: { x: number; y: number }, r: number, e: any): number => {
+        if (!e.base_type || e.base_type === 'circular' || !e.base_dimensions) return Math.hypot(e.position.x - p.x, e.position.y - p.y) - r - rOf(e);
+        const a = mm(Number(e.base_dimensions.length)) / 2;
+        const b = mm(Number(e.base_dimensions.width)) / 2;
+        const rot = Number(e.rotation ?? 0);
+        let best = Infinity;
+        for (let i = 0; i < 720; i++) {
+          const t = (i / 720) * Math.PI * 2;
+          const lx = a * Math.cos(t);
+          const ly = b * Math.sin(t);
+          const x = e.position.x + lx * Math.cos(rot) - ly * Math.sin(rot);
+          const y = e.position.y + lx * Math.sin(rot) + ly * Math.cos(rot);
+          best = Math.min(best, Math.hypot(x - p.x, y - p.y));
+        }
+        return best - r;
+      };
+      let pick: any = null;
+      st.units[u].models.forEach((m: any, i: number) => {
+        if (m.alive === false || locked.includes(String(i)) || (m.base_type && m.base_type !== 'circular')) return;
+        for (const v of Object.values(st.units) as any[]) if (Number(v.owner) !== Number(st.units[u].owner)) for (const e of v.models) if (e.alive !== false && e.position) {
+          const gap = gapAt(m.position, rOf(m), e) / 40;
+          if (gap > 0.4 && (!pick || gap < pick.gap)) pick = { i, m, e, gap };
+        }
+      });
+      if (!pick) return null;
+      // walk the centre line toward the enemy until the edge gap is 0.4" (binary search), within the 3" cap
+      const cd = Math.hypot(pick.e.position.x - pick.m.position.x, pick.e.position.y - pick.m.position.y);
+      const ux = (pick.e.position.x - pick.m.position.x) / cd;
+      const uy = (pick.e.position.y - pick.m.position.y) / cd;
+      let lo = 0;
+      let hi = Math.min(cd, 3 * 40);
+      for (let k = 0; k < 40; k++) {
+        const mid = (lo + hi) / 2;
+        if (gapAt({ x: pick.m.position.x + ux * mid, y: pick.m.position.y + uy * mid }, rOf(pick.m), pick.e) / 40 > 0.4) lo = mid;
+        else hi = mid;
+      }
+      const at = { x: pick.m.position.x + ux * lo, y: pick.m.position.y + uy * lo };
+      const left = gapAt(at, rOf(pick.m), pick.e) / 40;
+      return { i: pick.i, from: pick.m.position, at, left, step: lo / 40, enemy: pick.e.id, oval: !!pick.e.base_type && pick.e.base_type !== 'circular' };
+    }, [unit, far.adj?.locked ?? []] as [string, string[]]);
+    check(!!sn && Math.abs(sn.left - 0.4) < 0.02, `row 60 setup: a free model can get 0.4" short of an enemy base on its 3" (${JSON.stringify(sn)})`);
+    if (sn && Math.abs(sn.left - 0.4) < 0.02) {
+      const a = await page.evaluate((q: any) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.from);
+      const b = await page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.at);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(b.x, b.y, { steps: 10 });
+      await page.mouse.up();
+      const res = await page.evaluate(([u, k, eid]: string[]) => {
+        const { ui, session } = (window as any).__board;
+        const st = session.state;
+        const p = ui.draft()[k];
+        const e = Object.values(st.units).flatMap((v: any) => v.models).find((m: any) => String(m.id) === eid && m.alive !== false && Number(st.units[u].owner) !== 0) as any;
+        return { snapped: ui.fightDrag?.snapped ?? '', p, keys: Object.keys(ui.draft()), e: e ? e.position : null };
+      }, [unit, String(sn.i), String(sn.enemy)]);
+      const moved = res.p ? Math.hypot(res.p.x - sn.at.x, res.p.y - sn.at.y) / 40 : -1;
+      check(res.snapped !== '' && res.keys.length === 1 && moved > 0.3 && moved < 0.5, `row 60: the dragged model ${sn.i}, dropped 0.4" short, snaps into base contact with ${res.snapped} (pulled ${moved.toFixed(2)}" further${sn.oval ? ', oval base' : ''})`);
+      await page.screenshot({ path: join(out, `board-55-draft-snap${SFX}.png`), fullPage: true });
+    }
     // a legal draft (search from the original positions)
     await page.evaluate(() => (window as any).__board.ui.beginMove(null));
     const dd = await legal(unit, 'pile', '', [20, 30, 40, 60]);
     await page.evaluate((u: string) => { const { ui, session } = (window as any).__board; const action = (window as any).__spec.action; ui.beginMove({ kind: 'pile_in', unitId: u, player: 1, maxInches: 3, notes: [], validate: (d: any) => { const v = session.validate(action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; }, action }); }, unit);
     check(dd !== null, `a legal pile-in delta (${JSON.stringify(dd)})`);
     if (dd) {
-      await drag(unit, dd[0], dd[1]);
+      await drag(unit, dd[0], dd[1], undefined, true);
       check((await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) === 'true', 'legal draft: green');
       const n = await page.evaluate(() => (window as any).__drafts.filter((d: any) => d && Object.keys(d).length > 0).length);
       check(n >= 1, `onDraft reported the draft (${n}x)`);

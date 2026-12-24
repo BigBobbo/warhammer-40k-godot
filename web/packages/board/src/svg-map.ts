@@ -100,7 +100,14 @@ export interface MapSvgOptions {
   theme?: BoardTheme;
   /** Rendered width attribute (renderMapSvg). */
   width?: number;
+  /**
+   * Main.update_deployment_zone_visibility / _toggle_deployment_zones: each player's zone 'active' (bright), 'dimmed'
+   * (the opponent's while a player deploys) or 'hidden' (after deployment until Z). A player left out keeps the plain look.
+   */
+  zoneLook?: { [player: number]: ZoneLook };
 }
+
+export type ZoneLook = 'active' | 'dimmed' | 'hidden';
 
 /** What renderBoardSvg adds to the map (svg.ts): its grass surface, frame, scatter and objective labels. */
 export interface MapHooks {
@@ -144,8 +151,12 @@ export function mapSvgParts(v: BoardView, opts: MapSvgOptions, slot: (where: Boa
   if (hooks.frame) out.push(hooks.frame(v.widthPx, v.heightPx));
   out.push('<g class="zones">');
   for (const z of v.zones) {
-    if (th.zone) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}"${paintAttrs(th.zone(z))}/>`);
-    else out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
+    const look = opts.zoneLook?.[z.player];
+    // hidden zones stay in the DOM (display none) so a host can still read them
+    const lookAttrs = look === undefined ? '' : ` data-look="${look}"${look === 'hidden' ? ' display="none"' : look === 'dimmed' ? ' opacity="0.4"' : ''}`;
+    if (th.zone) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}"${paintAttrs(th.zone(z))}${lookAttrs}/>`);
+    else if (look === 'active') out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.2" stroke="${col(z.player).zone}" stroke-opacity="1" stroke-width="4" stroke-dasharray="12 8"${lookAttrs}/>`);
+    else out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"${lookAttrs}/>`);
   }
   out.push('</g>');
   slot('under-terrain', out);

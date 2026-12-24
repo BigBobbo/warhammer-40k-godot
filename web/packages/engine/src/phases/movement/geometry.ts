@@ -5,12 +5,14 @@
 // terrain. Statement order and Godot quirks kept:
 //   * GODOT DEFECT Y3-1: `if pos:` on a Vector2 is false for (0, 0): a model
 //     standing exactly at the board origin is skipped by the engagement /
-//     base-crossing checks (isZeroV callers);
+//     base-crossing checks (the unplaced() callers; fixed behind ifPosFaithful:
+//     only a model with no position is skipped);
 //   * path sampling: max(2, int(|from-to| / 10)) + 1 float32 lerp samples.
 // State positions are float32 px; the geometry kernels are src/geometry's
 // bit-exact ports (inch wrappers round-trip px exactly, placement.ts).
 
 import type { EngineContext, State } from '../../core/registry.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import { dist, f, lerp, vec, ZERO, polyToPx } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { baseRadiusPx, makeShape, shapeBoundRadiusPx, shapeBounds } from '../../geometry/bases.ts';
@@ -40,6 +42,21 @@ const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== f
 export const alive = (m: Dict): boolean => (m?.alive ?? true) !== false;
 export const keywordsOf = (u: Dict): unknown[] => (u?.meta?.keywords ?? []) as unknown[];
 export const isZeroV = (v: V): boolean => v.x === 0 && v.y === 0;
+
+/**
+ * GODOT DEFECT Y3-1 switch for the `if pos:` sites (read once per call: the board's rules profile). True: Godot's
+ * `if pos:`, false on a Vector2 at (0, 0), so a model standing exactly at the board origin is skipped as unplaced.
+ * Fixed: only a model with no position is unplaced (03.02: every model on the battlefield has a position).
+ */
+export function ifPosFaithful(state: State): boolean {
+  // GODOT DEFECT Y3-1
+  return godotDefectOn(state, 'Y3-1');
+}
+
+/** The model counts as unplaced (skipped): Godot `not pos` (GODOT DEFECT Y3-1) or, fixed, no position at all. */
+export function unplaced(faithful: boolean, model: Dict, p: V): boolean {
+  return faithful ? isZeroV(p) : model?.position === null || model?.position === undefined;
+}
 
 /** Vector2(pos) from a state position (dict / Vector2-like), float32. */
 export function toV(p: unknown): V {
@@ -104,13 +121,14 @@ export function isPositionInEngagementRange(state: State, unitId: string, modelI
   const px = pxIn ?? pxModelCache();
   const cp = checkPlayer(state);
   const units = state.units ?? {};
+  const y31 = ifPosFaithful(state);
   for (const eid of Object.keys(units)) {
     const eu = units[eid] as Dict;
     if ((eu.owner ?? 0) == cp) continue;
     for (const em of (eu.models ?? []) as Dict[]) {
       if (!alive(em)) continue;
       const ep = modelPos(em);
-      if (isZeroV(ep)) continue;
+      if (unplaced(y31, em, ep)) continue;
       if (inErShapeAware(atPos, em, effectiveEr(), px)) return true;
     }
   }
@@ -133,12 +151,13 @@ export function isUnitEngagedMp(state: State, unitId: string): boolean {
   const px = pxModelCache();
   const cp = checkPlayer(state);
   const units = state.units ?? {};
+  const y31 = ifPosFaithful(state);
   const enemies: Dict[] = [];
   for (const eid of Object.keys(units)) {
     const eu = units[eid] as Dict;
     if ((eu.owner ?? 0) == cp) continue;
     for (const em of (eu.models ?? []) as Dict[]) {
-      if (alive(em) && !isZeroV(modelPos(em))) enemies.push(em);
+      if (alive(em) && !unplaced(y31, em, modelPos(em))) enemies.push(em);
     }
   }
   const radii: number[] = [];
@@ -146,7 +165,7 @@ export function isUnitEngagedMp(state: State, unitId: string): boolean {
   for (const m of (getUnit(state, unitId).models ?? []) as Dict[]) {
     if (!alive(m)) continue;
     const p = modelPos(m);
-    if (isZeroV(p)) continue;
+    if (unplaced(y31, m, p)) continue;
     // = isPositionInEngagementRange(state, unitId, m.id, p, px)
     const atPos = modelAt(getModelInUnit(state, unitId, String(m.id ?? '')), p);
     const am = px(atPos);
@@ -410,6 +429,7 @@ export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V,
   // unit, then model; the filters do not depend on the sample, so the first hit is the same).
   const enemies: PxModel[] = [];
   const cull = pathCull(model, from, to); // models too far from the whole path are left out (pathCull)
+  const y31 = ifPosFaithful(state);
   for (const eid of Object.keys(units)) {
     const eu = units[eid] as Dict;
     if ((eu.owner ?? 0) == cp) continue;
@@ -417,7 +437,7 @@ export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V,
     for (const em of (eu.models ?? []) as Dict[]) {
       if (!alive(em)) continue;
       const ep = modelPos(em);
-      if (isZeroV(ep)) continue;
+      if (unplaced(y31, em, ep)) continue;
       if (farFromPath(cull, em, ep)) continue;
       enemies.push(prepStateModelPx(em));
     }
@@ -438,6 +458,7 @@ export function pathCrossesMonsterVehicleBases(ctx: EngineContext, state: State,
   // The MONSTER / VEHICLE models, prepared once (same loop order and first hit as Godot's).
   const others: Array<{ cid: string; m: PxModel }> = [];
   const cull = pathCull(model, from, to); // models too far from the whole path are left out (pathCull)
+  const y31 = ifPosFaithful(state);
   for (const cid of Object.keys(units)) {
     if (cid === unitId) continue;
     const cu = units[cid] as Dict;
@@ -450,7 +471,7 @@ export function pathCrossesMonsterVehicleBases(ctx: EngineContext, state: State,
     for (const cm of (cu.models ?? []) as Dict[]) {
       if (!alive(cm)) continue;
       const cp = modelPos(cm);
-      if (isZeroV(cp)) continue;
+      if (unplaced(y31, cm, cp)) continue;
       if (farFromPath(cull, cm, cp)) continue;
       others.push({ cid, m: prepStateModelPx(cm) });
     }
@@ -500,8 +521,13 @@ export function isTouchingWithinTolerance(a: Dict, b: Dict): boolean {
  * breaks there); an owner whose match has a null dest lets the search go on to the next owner.
  * Nested maps, so distinct id pairs can never share a key.
  */
-function stagedDestinations(moves: Dict): Map<string, Map<string, unknown>> {
+/**
+ * The staged models' destinations by source unit and model (the first staged entry of each, as Godot's lookup), and
+ * their staged rotations (`${src}:${model}` -> radians: Godot's MovementController had written them into the models).
+ */
+function stagedDestinations(moves: Dict): { dest: Map<string, Map<string, unknown>>; rotation: Map<string, number> } {
   const staged = new Map<string, Map<string, unknown>>();
+  const rotation = new Map<string, number>();
   for (const owner of Object.keys(moves)) {
     const seen = new Map<string, Set<string>>();
     for (const sm of (moves[owner].staged_moves ?? []) as Dict[]) {
@@ -514,9 +540,10 @@ function stagedDestinations(moves: Dict): Map<string, Map<string, unknown>> {
       let byModel = staged.get(src);
       if (byModel === undefined) staged.set(src, (byModel = new Map()));
       if (!byModel.has(mid) || byModel.get(mid) === null) byModel.set(mid, sm.dest);
+      if (sm.rotation !== undefined && sm.rotation !== null && Number.isFinite(Number(sm.rotation))) rotation.set(`${src}:${mid}`, Number(sm.rotation));
     }
   }
-  return staged;
+  return { dest: staged, rotation };
 }
 
 export function positionOverlapsOtherModels(ctx: EngineContext, state: State, unitId: string, modelId: string, pos: V, modelData: Dict = {}): boolean {
@@ -525,7 +552,7 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
   if (unitSkipsCollision(ctx, state, unitId)) return false;
   const units = state.units ?? {};
   const moves = activeMoves(state);
-  let staged: Map<string, Map<string, unknown>> | null = null;
+  let staged: ReturnType<typeof stagedDestinations> | null = null;
   for (const cid of Object.keys(units)) {
     if (unitSkipsCollision(ctx, state, cid)) continue;
     const models = (units[cid].models ?? []) as Dict[];
@@ -535,10 +562,11 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
       if (cid === unitId && omId === modelId) continue;
       if (!alive(om)) continue;
       staged ??= stagedDestinations(moves);
-      const byModel = staged.get(cid);
+      const byModel = staged.dest.get(cid);
       let other: unknown = byModel !== undefined && byModel.has(omId) ? byModel.get(omId) : null;
       if (other === null) other = posDict(modelPos(om));
-      const otherCheck = { ...om, position: other };
+      const rot = staged.rotation.get(`${cid}:${omId}`);
+      const otherCheck = rot === undefined ? { ...om, position: other } : { ...om, position: other, rotation: rot };
       if (modelsOverlapPx(check, otherCheck)) {
         if (isTouchingWithinTolerance(check, otherCheck)) continue;
         const op = toV(other);

@@ -1,0 +1,6 @@
+{
+  "summary": "Shooting: switching shooter with targets already assigned asks first",
+  "changes": [
+    "Clicking another of your units while the current shooter has targets assigned opens \"Switch Unit?\": Keep stays put, Switch clears the assignments and selects the new unit"
+  ]
+}
