@@ -12,8 +12,8 @@ import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
 import { aiSeatsOf, humanSeatsOf } from '../core/seats.ts';
-import { NO_DISCONNECT, SURRENDER_CONFIRM, continueAloneNote, continueAloneSeat, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
-import type { DisconnectState, HandoffState, TimerMsg } from '../core/hud.ts';
+import { NO_DISCONNECT, SURRENDER_CONFIRM, continueAloneNote, continueAloneSeat, disconnectView, opponentDeciding, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
+import type { DisconnectState, HandoffState, OpponentDecidingView, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
 import { rollOffStepForAi } from '../core/rolloff.ts';
 import type { RollOffStep } from '../core/rolloff.ts';
@@ -409,6 +409,10 @@ export class PlayScreen {
       html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
     } else if (this.handoff.pending !== 0) {
       html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p>Player ${this.handoff.pending}'s move.</p><button data-act="handoff" class="seat${this.handoff.pending}">I'm Player ${this.handoff.pending}</button></div>`;
+    } else if (this.opponentDeciding() !== null) {
+      // MA-42: the other seat answers a reactive decision; this board waits (Godot's input-blocking overlay)
+      const w = this.opponentDeciding() as OpponentDecidingView;
+      html = `<div class="blocker" id="opponent-deciding" data-kind="${esc(w.kind)}" data-player="${w.player}"><div class="banner"><b>${esc(w.title)}</b><br><span>${esc(w.detail)}</span></div></div>`;
     } else if (this.hosted && (c.presence.get(2) !== true)) {
       const link = `${location.origin}${location.pathname}${this.inviteHash}`;
       html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
@@ -417,6 +421,14 @@ export class PlayScreen {
     }
     ov.innerHTML = html;
     ov.dataset.open = html ? '1' : '';
+  }
+
+  /** Online: the other seat's reactive decision this board waits on (core/hud.ts opponentDeciding), else null. */
+  private opponentDeciding(): OpponentDecidingView | null {
+    if (this.cfg.mode !== 'host' && this.cfg.mode !== 'join') return null;
+    const c = this.client();
+    if (c === null || this.ended() !== null) return null;
+    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values());
   }
 
   /** Keys while the hot-seat cover is up go no further than the cover (see mount). */

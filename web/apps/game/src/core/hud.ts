@@ -105,6 +105,40 @@ export function continueAloneNote(aiSeat: number): string {
   return `Continuing in single-player — Player ${aiSeat} is now AI`;
 }
 
+/** The other seat's reactive decisions Godot covers the board for (MA-42 show_reactive_stratagem_waiting), by room decision kind. */
+export const REACTIVE_WAIT_LABELS: { readonly [kind: string]: string } = {
+  stratagem_window: 'stratagem',
+  reactive_stratagem: 'Reactive Stratagem',
+  fire_overwatch: 'Fire Overwatch',
+  rapid_ingress: 'Rapid Ingress',
+  heroic_intervention: 'Heroic Intervention',
+  counter_offensive: 'Counter-Offensive',
+};
+
+export interface OpponentDecidingView {
+  player: number;
+  kind: string;
+  title: string;
+  detail: string;
+}
+
+/**
+ * Online only (Main._on_stratagem_window_opened: a networked game whose window belongs to the other seat; the reactive
+ * dialogs' MA-42 calls): the board is blocked while the seat the room waits on answers one of its reactive decisions
+ * ("Waiting for opponent's <name> decision..."). null: nothing to block. `waiting` = the client's decisions another
+ * seat is making (NetClient.waiting).
+ */
+export function opponentDeciding(mySeat: number, waitingOn: number, waiting: Iterable<{ kind: string; player: number }>): OpponentDecidingView | null {
+  if (waitingOn <= 0 || waitingOn === mySeat) return null;
+  for (const w of waiting) {
+    if (w.player !== waitingOn || w.player === mySeat) continue;
+    const name = REACTIVE_WAIT_LABELS[w.kind];
+    if (name === undefined) continue;
+    return { player: w.player, kind: w.kind, title: `Waiting for opponent's ${name} decision...`, detail: 'Your opponent is deciding — the game continues when they respond.' };
+  }
+  return null;
+}
+
 export interface HandoffState {
   /** The seat currently shown (whose eyes are on the board). */
   showing: number;

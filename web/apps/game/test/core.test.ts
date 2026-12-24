@@ -9,7 +9,7 @@ import { compareVersions, latestReleases, unseenReleases, versionBadge } from '.
 import type { VersionHistory } from '../src/core/whats-new.ts';
 import { CODE_CHARS, LOBBY_KEY, formatCode, forgetGame, inviteToHash, loadGames, normalizeCode, parseInvite, randomToken, resumable, saveGame } from '../src/core/lobby.ts';
 import type { OnlineGame } from '../src/core/lobby.ts';
-import { NO_DISCONNECT, RECONNECT_GRACE_S, continueAloneNote, continueAloneSeat, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../src/core/hud.ts';
+import { NO_DISCONNECT, RECONNECT_GRACE_S, continueAloneNote, continueAloneSeat, disconnectView, opponentDeciding, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../src/core/hud.ts';
 
 class MapKv {
   readonly m = new Map<string, string>();
@@ -181,4 +181,15 @@ test('P2-41 continue in single-player: the AI takes the departed seat (Main.gd _
   assert.equal(continueAloneSeat(1, 0), 2);
   assert.throws(() => continueAloneSeat(1, 1), /this player's own/);
   assert.equal(continueAloneNote(2), 'Continuing in single-player — Player 2 is now AI');
+});
+
+test('MA-42 opponentDeciding: online, the board waits while the seat the room waits on answers a reactive decision', () => {
+  const ow = [{ kind: 'fire_overwatch', player: 2 }];
+  assert.deepEqual(opponentDeciding(1, 2, ow), { player: 2, kind: 'fire_overwatch', title: "Waiting for opponent's Fire Overwatch decision...", detail: 'Your opponent is deciding — the game continues when they respond.' });
+  assert.equal(opponentDeciding(1, 2, [{ kind: 'stratagem_window', player: 2 }])?.title, "Waiting for opponent's stratagem decision...");
+  assert.equal(opponentDeciding(2, 2, ow), null, 'my own decision: my dialog, no block');
+  assert.equal(opponentDeciding(1, 1, ow), null, 'the room waits on me');
+  assert.equal(opponentDeciding(1, 0, ow), null, 'waiting on nobody known');
+  assert.equal(opponentDeciding(1, 2, [{ kind: 'secondary_interaction', player: 2 }]), null, 'not a reactive window (Godot has no MA-42 overlay for it)');
+  assert.equal(opponentDeciding(1, 2, [{ kind: 'fire_overwatch', player: 1 }]), null, 'the waiting decision is not the decider the room waits on');
 });
