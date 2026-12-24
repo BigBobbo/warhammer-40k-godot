@@ -481,9 +481,11 @@ async function play(vp: string): Promise<Dict> {
       if (decline) return pressed(decline, 'prompt decline');
       // a choice the prompt requires (an objective, a unit, a mode...): its first option
       // (each choice once per phase: some are toggles, e.g. HOLD_SECONDARY's Score / Hold, where End Turn goes on)
-      const choice = inPrompt.find((c) => !/^(Choose another|Change targets|Skip|Keep playing|Cancel|Details|Datasheet|Use$)/.test(c.text) && !choicesDone.has(`${turn}:${phaseName}:${c.text}`));
+      // keyed by the option's group too (Y3): the coherency removal dialog repeats "Remove m1" ... in every unit's row
+      const choiceKey = (c: { group: string; text: string }): string => `${turn}:${phaseName}:${c.group}:${c.text}`;
+      const choice = inPrompt.find((c) => !/^(Choose another|Change targets|Skip|Keep playing|Cancel|Details|Datasheet|Use$)/.test(c.text) && !choicesDone.has(choiceKey(c)));
       if (choice) {
-        choicesDone.add(`${turn}:${phaseName}:${choice.text}`);
+        choicesDone.add(choiceKey(choice));
         return pressed(choice, 'prompt choice');
       }
       return false;
