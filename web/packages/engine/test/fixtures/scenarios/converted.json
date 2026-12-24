@@ -47944,8 +47944,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
+  "keptSteps": 3,
+  "asserts": 2,
   "dropped": [],
   "steps": [
    {
@@ -47958,12 +47958,20 @@
     "path": "meta.phase",
     "equals": 8,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "The hot-seat handoff screen is a full-screen CanvasLayer that eats input; acknowledge it the way the player's [Enter] does before driving anything.",
+    "script": "if HandoffManager._visible:\n\tHandoffManager._on_ready_pressed()\nreturn HandoffManager._visible",
+    "equals": false,
+    "_i": 2
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 3,
    "act": "execute_script",
-   "why": "UI script (reaches HandoffManager), mutates"
+   "why": "UI script (reaches tree), mutates"
   }
  },
  {
@@ -48089,8 +48097,8 @@
   },
   "phase": 8,
   "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
+  "keptSteps": 3,
+  "asserts": 2,
   "dropped": [],
   "steps": [
    {
@@ -48103,12 +48111,20 @@
     "path": "meta.phase",
     "equals": 8,
     "_i": 1
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "The hot-seat handoff screen is a full-screen CanvasLayer that eats input; acknowledge it the way the player's [Enter] does before driving anything.",
+    "script": "if HandoffManager._visible:\n\tHandoffManager._on_ready_pressed()\nreturn HandoffManager._visible",
+    "equals": false,
+    "_i": 2
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 3,
    "act": "execute_script",
-   "why": "UI script (reaches HandoffManager), mutates"
+   "why": "UI script (reaches tree, GameStateData), mutates"
   }
  },
  {

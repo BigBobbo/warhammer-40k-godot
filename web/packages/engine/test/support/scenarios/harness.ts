@@ -33,7 +33,7 @@ import { getAllWindowOffers, getWindowOffers } from '../../../src/stratagems/off
 import { reactiveHeaderText, windowHeaderText } from '../../../src/stratagems/window-header.ts';
 import { grenadeEligibleUnits, stratagemEnemyTargets } from '../../../src/stratagems/core/shooting-command.ts';
 import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core/charge-fight.ts';
-import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
+import { fireOverwatchOfferTargets11e, getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
 import { chargeTargetsWithin12, chargeTerrainKeywords, eligibleToCharge } from '../../../src/rules/charge.ts';
 import { chargeTargetsFromMoves } from '../../../src/preview/charge.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
@@ -114,7 +114,10 @@ import { mctx } from '../../../src/phases/movement/context.ts';
 import { unitMovement } from '../../../src/phases/movement/moves.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
-import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
+import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets, getLoneOperativeRange, hasLoneOperative } from '../../../src/rules/targeting.ts';
+import { indirectHitFailBand11e } from '../../../src/rules/thresholds.ts';
+import { eligibleMeleeModelIndices } from '../../../src/rules/fight.ts';
+import { createTargetingMemo, hasLosToTargetUnit } from '../../../src/rules/visibility.ts';
 import type { TargetingDeps } from '../../../src/rules/targeting.ts';
 import { createAttackEnv, profileOf } from '../../../src/attack/env.ts';
 import { resolveMeleeAssignmentHits, resolveMeleeAttacks } from '../../../src/attack/melee.ts';
@@ -473,6 +476,28 @@ function terrainManagerHost(run: ScenarioRun): HostObject {
         return null;
       }
       throw new UnsupportedScript(`TerrainManager.${n}()`);
+    },
+  };
+}
+
+/**
+ * HandoffManager (AI3): the hot-seat "PASS THE DEVICE" screen. A scenario run is ScenarioRunner's (_scenario_mode), so
+ * handoff_enabled() is false and the screen never shows (_visible false; _on_ready_pressed returns at once:
+ * HandoffManager.gd:126) — unless a script forces it for a test (force_enabled_for_test: the screen is not modelled).
+ */
+function handoffManagerHost(): HostObject {
+  return {
+    __host: 'HandoffManager',
+    getMember: (n: string) => {
+      if (n === '_visible') return false;
+      if (n === 'force_enabled_for_test') return false;
+      throw new UnsupportedScript(`HandoffManager.${n}`);
+    },
+    setMember: (n: string) => { throw new UnsupportedScript(`HandoffManager.${n} = ... (the handoff screen is not modelled)`); },
+    callMethod: (n: string) => {
+      if (n === '_on_ready_pressed') return null;
+      if (n === 'handoff_enabled') return false;
+      throw new UnsupportedScript(`HandoffManager.${n}()`);
     },
   };
 }
@@ -4174,6 +4199,15 @@ export class ScenarioRun {
         }
         // CommandPhase.battle_shock_step_window_opened() (Z1): the Battle-shock step's window has been offered this phase.
         if (Number(run.state.meta.phase) === Phase.COMMAND && n === 'battle_shock_step_window_opened') return battleShockStepWindowOpened(run.state);
+        // (AI3) BasePhase.enter_phase(snapshot) on the current phase (a scenario re-entering it after its set-up): the
+        // engine's phase entry without an exit step (core startPhase -> enterPhase), its log lines and frame as a transition's.
+        if (n === 'enter_phase') {
+          const r = startPhase(run.ctx, run.state);
+          run.logEvents(r.events ?? []);
+          run.applyKatah((r.events ?? []) as Array<{ type: string; phase?: number }>);
+          run.endOfFrame();
+          return null;
+        }
         throw new UnsupportedScript(`phase.${n}() has no engine equivalent`);
       },
     };
@@ -4231,6 +4265,10 @@ export class ScenarioRun {
           }
           // GameState.get_eligible_bodyguards_for_character (src/phases/setup/queries.ts eligibleBodyguardsForCharacter).
           case 'get_eligible_bodyguards_for_character': return setupQueries.eligibleBodyguardsForCharacter(run.ctx, run.state, String(a[0]));
+          // (AI3) GameState.get_deployment_zone_poly_px(player) (:365): the zone's inch points x 40.
+          // (AI3) GameState.ingress_opponent_dz_ban_applies(round, is_deep_strike) (:385).
+          case 'ingress_opponent_dz_ban_applies': return Number(a[0]) < 3 && !a[1];
+          case 'get_deployment_zone_poly_px': return zonePolyPx(deploymentZoneForPlayer(run.state, Number(a[0]))).map((v) => ({ x: v.x, y: v.y }));
         }
         throw new UnsupportedScript(`GameState.${n}() has no engine equivalent here`);
       },
@@ -4258,6 +4296,13 @@ export class ScenarioRun {
       getMember: (n) => {
         if (n === 'edition') return 11;
         throw new UnsupportedScript(`GameConstants.${n}`);
+      },
+      // (AI3) the 11e distances (GameConstants.gd:32, :49, :60).
+      callMethod: (n) => {
+        if (n === 'engagement_range_inches') return engagementRangeInches();
+        if (n === 'reinforcement_min_enemy_distance_inches') return 8.0;
+        if (n === 'infiltrators_min_enemy_distance_inches') return 8.0;
+        throw new UnsupportedScript(`GameConstants.${n}() is not supported`);
       },
       setMember: (n, v) => {
         if (n === 'edition' && Number(v) === 11) return;
@@ -4395,6 +4440,21 @@ export class ScenarioRun {
         if (n === 'eligible_to_charge') return eligibleToCharge(fightMoveEnv(run.ctx, run.state), String(a[0]), (a[1] ?? run.state) as Dict);
         if (n === '_get_model_effective_invuln') return getModelEffectiveInvuln((a[0] ?? {}) as Dict, (a[1] ?? {}) as Dict, Math.trunc(Number(a[2] ?? 0)));
         if (n === 'has_effect_precision_melee') return hasEffectPrecisionMelee((a[0] ?? {}) as Dict);
+        // (AI3) RulesEngine._has_los_to_target_unit(actor, target, board) (src/rules/visibility.ts, the codex hooks over the
+        // live state) and get_lone_operative_range(unit) (src/rules/targeting.ts).
+        if (n === '_has_los_to_target_unit') {
+          const board = (a[2] ?? run.state) as Dict;
+          return hasLosToTargetUnit(String(a[0]), String(a[1]), board, { memo: createTargetingMemo(), env: { ctx: run.ctx, state: run.state } });
+        }
+        if (n === 'get_lone_operative_range') return getLoneOperativeRange((a[0] ?? {}) as Dict);
+        // (AI3) has_lone_operative(unit), _indirect_hit_fail_band_11e(actor, target, board) (src/rules/targeting.ts,
+        // thresholds.ts) and get_eligible_melee_model_indices(unit, board) (src/rules/fight.ts), over the targeting deps.
+        if (n === 'has_lone_operative') return hasLoneOperative((a[0] ?? {}) as Dict, targetingDeps(run.state));
+        if (n === '_indirect_hit_fail_band_11e') {
+          const board = (a[2] ?? run.state) as Dict;
+          return indirectHitFailBand11e(String(a[0]), String(a[1]), board, targetingDeps(board));
+        }
+        if (n === 'get_eligible_melee_model_indices') return eligibleMeleeModelIndices((a[0] ?? {}) as Dict, (a[1] ?? run.state) as Dict);
         throw new UnsupportedScript(`RulesEngine.${n}() (rules queries are checked by the engine's own tests)`);
       },
     };
@@ -4452,6 +4512,8 @@ export class ScenarioRun {
           return null;
         }
         if (n === 'get_stratagem') return structuredClone(getStratagem(run.ctx, run.state, String(a[0])));
+        // (AI3) StratagemManager.get_fire_overwatch_offer_targets_11e(player) (src/stratagems/core/overwatch.ts).
+        if (n === 'get_fire_overwatch_offer_targets_11e') return structuredClone(fireOverwatchOfferTargets11e(run.ctx, run.state, Number(a[0])));
         // StratagemManager.use_stratagem(player, id, target = "", context = {}) (Z5, src/stratagems/use.ts useStratagem): the
         // manager's own use, called directly (no phase action); its writes land on the state as Godot's do.
         if (n === 'use_stratagem') {
@@ -4762,7 +4824,7 @@ export class ScenarioRun {
         throw new UnsupportedScript(`StateSerializer.${n}()`);
       },
     };
-    return { StateSerializer: stateSerializer, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost(), TerrainManager: terrainManagerHost(run) };
+    return { StateSerializer: stateSerializer, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost(), TerrainManager: terrainManagerHost(run), HandoffManager: handoffManagerHost() };
   }
 
   /** Run one step. */

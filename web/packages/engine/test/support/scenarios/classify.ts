@@ -57,6 +57,8 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   // traversal check (harness.ts terrainManagerHost).
   // (AI3) load_terrain_layout(name): a scenario's layout swap (harness.ts terrainManagerHost).
   TerrainManager: new Set(['terrain_features', 'terrain_loaded', 'can_move_through_11e', 'load_terrain_layout']),
+  // (AI3) HandoffManager: no handoff screen in a scenario run (harness.ts handoffManagerHost).
+  HandoffManager: new Set(['_visible', '_on_ready_pressed', 'handoff_enabled']),
 };
 const partlyBoundOk = (name: string, src: string): boolean =>
   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
