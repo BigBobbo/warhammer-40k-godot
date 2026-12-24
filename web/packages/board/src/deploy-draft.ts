@@ -52,15 +52,76 @@ export interface DeployDraft {
   formationRotation: number;
   /** _last_deploy_rotation: the next ghost starts at the last placed model's facing (null: the default facing) */
   lastRotation: number | null;
+  /**
+   * combined_models: the slot each position is for — the unit's own models, then (is_combined_deployment) its attached
+   * CHARACTERs' (11e 24.10: an Attached unit is set up as one), each with its model type for the picker.
+   */
+  slots: DeploySlot[];
+  /** MA-19 has_model_type_picker: more than one model type to place (a bodyguard + its leader) */
+  picker: boolean;
+  /** selected_model_type ('' = none: placement waits for a pick) */
+  pickedType: string;
 }
 
-/** begin_deploy: every model unplaced, the first one next. */
+export interface DeploySlot {
+  unitId: string;
+  modelIdx: number;
+  /** model_type, or Godot's synthetic bg_<unit> / char_<unit> */
+  type: string;
+}
+
+/** The model types of a draft, in slot order, with their labels (_combined_profiles). */
+export function draftTypes(state: Dict, d: DeployDraft): Array<{ type: string; label: string; total: number; placed: number }> {
+  const out: Array<{ type: string; label: string; total: number; placed: number }> = [];
+  d.slots.forEach((sl, i) => {
+    let t = out.find((x) => x.type === sl.type);
+    if (!t) {
+      const u = state.units?.[sl.unitId] ?? {};
+      const prof = (u.meta?.model_profiles ?? {}) as Dict;
+      const label = String(prof[sl.type]?.label ?? u.meta?.name ?? sl.unitId);
+      t = { type: sl.type, label, total: 0, placed: 0 };
+      out.push(t);
+    }
+    t.total++;
+    if (d.positions[i] !== null) t.placed++;
+  });
+  return out;
+}
+
+/**
+ * begin_deploy + setup_placement_models (DeploymentController.gd:257-477): every model unplaced; with attached
+ * characters (formations declared) their models join the session after the unit's own. Two or more model types
+ * open the picker and placement waits for a pick (MA-19; _try_auto_select_model_type finds no single type).
+ */
 export function newDeployDraft(state: Dict, unitId: string, mode: DeployMode = DEFAULT_DEPLOY_MODE): DeployDraft {
-  const n = ((state.units?.[unitId]?.models ?? []) as Dict[]).length;
-  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: 0, formationRotation: 0, lastRotation: null };
+  const u = state.units?.[unitId] ?? {};
+  const slots: DeploySlot[] = ((u.models ?? []) as Dict[]).map((m, i) => ({ unitId, modelIdx: i, type: String(m.model_type || `bg_${unitId}`) }));
+  const chars = ((u.attachment_data?.attached_characters ?? []) as unknown[]).map(String).filter((c) => state.units?.[c]);
+  const combined = chars.length > 0 && Boolean(state.meta?.formations_declared);
+  if (combined) for (const c of chars) ((state.units[c].models ?? []) as Dict[]).forEach((_m, i) => slots.push({ unitId: c, modelIdx: i, type: `char_${c}` }));
+  const n = slots.length;
+  const picker = combined && new Set(slots.map((sl) => sl.type)).size > 1;
+  return { unitId, mode, positions: new Array<V | null>(n).fill(null), rotations: new Array<number>(n).fill(0), order: [], modelIdx: picker ? n : 0, formationRotation: 0, lastRotation: null, slots, picker, pickedType: '' };
 }
 
-const models = (state: Dict, d: DeployDraft): Dict[] => (state.units?.[d.unitId]?.models ?? []) as Dict[];
+const models = (state: Dict, d: DeployDraft): Dict[] => d.slots.map((sl) => (state.units?.[sl.unitId]?.models ?? [])[sl.modelIdx] ?? {});
+
+/** _on_model_type_selected: the first unplaced model of that type is next. */
+export function pickType(d: DeployDraft, type: string): DeployDraft {
+  const i = d.slots.findIndex((sl, k) => sl.type === type && d.positions[k] === null);
+  if (i < 0) return d;
+  return { ...d, pickedType: type, modelIdx: i };
+}
+
+/** _advance_model_type_placement: the next of the same type; else the one type left; else wait for a pick. */
+function advanceType(d: DeployDraft): DeployDraft {
+  const next = d.slots.findIndex((sl, k) => sl.type === d.pickedType && d.positions[k] === null);
+  if (next >= 0) return { ...d, modelIdx: next };
+  const left = [...new Set(d.slots.filter((_sl, k) => d.positions[k] === null).map((sl) => sl.type))];
+  if (left.length === 0) return { ...d, modelIdx: d.positions.length };
+  if (left.length === 1) return pickType({ ...d, pickedType: left[0] }, left[0]);
+  return { ...d, pickedType: '', modelIdx: d.positions.length };
+}
 
 /** get_placed_count */
 export function placedCount(d: DeployDraft): number {
@@ -211,11 +272,14 @@ export function judgeStep(validate: (a: Dict) => { valid: boolean; reason: strin
   step.indices.forEach((idx, k) => {
     const pos = step.positions[k];
     const rot = step.rotations[k] ?? 0;
-    const model_positions: Array<V | null> = d.positions.map(() => null);
-    const model_rotations = d.positions.map(() => 0);
-    model_positions[idx] = pos;
-    model_rotations[idx] = rot;
-    const v = validate({ type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions, model_rotations });
+    // the slot's own unit judges it (an attached CHARACTER's model by the character's unit)
+    const sl = d.slots[idx];
+    const n = ((state.units?.[sl.unitId]?.models ?? []) as Dict[]).length;
+    const model_positions: Array<V | null> = new Array<V | null>(n).fill(null);
+    const model_rotations = new Array<number>(n).fill(0);
+    model_positions[sl.modelIdx] = pos;
+    model_rotations[sl.modelIdx] = rot;
+    const v = validate({ type: 'DEPLOY_UNIT', unit_id: sl.unitId, model_positions, model_rotations });
     let ok = v.valid;
     if (!ok && reason === '') reason = v.reason;
     const me = { ...ms[idx], position: pos, rotation: rot };
@@ -241,6 +305,7 @@ export function placeStep(d: DeployDraft, step: DeployStep): DeployDraft {
   const next = { ...d, positions, rotations, order };
   if (d.mode === 'SINGLE') {
     next.lastRotation = step.rotations[0] ?? d.lastRotation;
+    if (d.picker) return advanceType(next);
     next.modelIdx = d.modelIdx + 1;
   } else {
     const rest = unplacedIndices(next);
@@ -258,7 +323,8 @@ export function undoLast(d: DeployDraft): DeployDraft | null {
   const rotations = d.rotations.slice();
   positions[last] = null;
   rotations[last] = 0;
-  return { ...d, positions, rotations, order: d.order.filter((i, k) => !(i === last && k === d.order.lastIndexOf(last))), modelIdx: last };
+  // MA-15/MA-19: the undone model's type is the picked one again
+  return { ...d, positions, rotations, order: d.order.filter((i, k) => !(i === last && k === d.order.lastIndexOf(last))), modelIdx: last, pickedType: d.picker ? d.slots[last].type : d.pickedType };
 }
 
 /** The draft with one model taken off (the lifted one, for the helpers). */
@@ -379,7 +445,18 @@ export function coherencyWarning(st: CoherencyStatus): string {
 
 /** _complete_deployment: one DEPLOY_UNIT with every model's position and rotation. */
 export function draftAction(d: DeployDraft): Dict {
-  return { type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions: d.positions.map((p) => (p ? { x: p.x, y: p.y } : null)), model_rotations: d.rotations.slice() };
+  const own = d.slots.map((sl, i) => (sl.unitId === d.unitId ? i : -1)).filter((i) => i >= 0);
+  const model_positions = own.map((i) => (d.positions[i] ? { x: d.positions[i]!.x, y: d.positions[i]!.y } : null));
+  const model_rotations = own.map((i) => d.rotations[i]);
+  if (own.length === d.slots.length) return { type: 'DEPLOY_UNIT', unit_id: d.unitId, model_positions, model_rotations };
+  // P2-43: the bodyguard and its characters in ONE atomic COMPOSITE_DEPLOY (combined_char_data: x, y, rotation, model_idx)
+  const combined_char_data: Dict = {};
+  d.slots.forEach((sl, i) => {
+    if (sl.unitId === d.unitId) return;
+    const p = d.positions[i];
+    (combined_char_data[sl.unitId] ??= []).push({ x: p?.x ?? 0, y: p?.y ?? 0, rotation: d.rotations[i], model_idx: sl.modelIdx });
+  });
+  return { type: 'COMPOSITE_DEPLOY', unit_id: d.unitId, model_positions, model_rotations, phase: 1, combined_char_data };
 }
 
 const inCoherency = (inch: number): boolean => inch <= COHERENCY_INCHES + DISTANCE_TOLERANCE_INCHES;

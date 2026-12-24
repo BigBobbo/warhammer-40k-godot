@@ -236,3 +236,60 @@ test('repositioning (Shift+click): hit a placed model, judge the lift without it
   assert.match(svg, /class="coherency-circle" data-index="0"/);
   assert.match(svg, /class="coherency-distance"/);
 });
+
+test('combined: a bodyguard + its attached leader are one set-up (picker, char validated as its own unit, COMPOSITE_DEPLOY)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { loadSave } = await import('@w40k/engine/state');
+  const { nodeGzipCodec } = await import('@w40k/engine/state/node');
+  const { liveSessionFromRecipe } = await import('../src/setup.ts');
+  const { engineTables } = await import('./support/cf-g01.ts');
+  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/bw_load_deploy_pretrigger.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as Dict;
+  assert.ok(r.ok, r.error);
+  // TEST SETUP: P2 to deploy (the save is at P1's turn; the board e2e reaches P2 by deploying P1's unit)
+  r.state.meta.active_player = 2;
+  const s = liveSessionFromRecipe(engineTables() as never, { entry: r.state, testModeSeed: 1, rngCounter: 0, windowCursor: 0, seats: 'human', prologue: 'reenter' } as never);
+  const U = 'U_LOOTAS_A';
+  const C = 'U_BIG_MEK_B';
+  assert.deepEqual(s.state.units[U].attachment_data.attached_characters, [C]);
+  const n = s.state.units[U].models.length;
+  let d = DD.newDeployDraft(s.state, U);
+  assert.equal(d.slots.length, n + 1, 'the leader joins the set-up');
+  assert.deepEqual(d.slots[n], { unitId: C, modelIdx: 0, type: `char_${C}` });
+  assert.ok(d.picker, 'two model types: the picker');
+  assert.equal(d.modelIdx, n + 1, 'placement waits for a pick (the sentinel past the last slot)');
+  assert.deepEqual(DD.nextStep(s.state, d, { x: 500, y: 500 }).indices, []);
+  assert.deepEqual(DD.draftTypes(s.state, d).map((t) => [t.type, t.total]), [[`bg_${U}`, n], [`char_${C}`, 1]]);
+  // the leader first (the picker), in P2's zone, judged as the Big Mek's own unit
+  d = DD.pickType(d, `char_${C}`);
+  assert.equal(d.modelIdx, n);
+  const zone = (s.state.board.deployment_zones as Dict[]).find((z) => z.player === 2)!.poly as Dict[];
+  const xs = zone.map((p) => p.x * 40), ys = zone.map((p) => p.y * 40);
+  const step = (Number(s.state.units[U].models[0].base_mm) / 25.4) * 40 + 40;
+  let row: Array<{ x: number; y: number }> | null = null;
+  for (let y = Math.min(...ys) + 80; y < Math.max(...ys) - 80 && !row; y += 40) for (let x = Math.min(...xs) + 80; x < Math.max(...xs) - 80 && !row; x += 40) {
+    // rows of 5, bases 1" apart (an 11-model line would break the 9" envelope)
+    const spots = Array.from({ length: n + 1 }, (_v, i) => ({ x: x + (i % 5) * step, y: y + Math.floor(i / 5) * step }));
+    const probe = DD.newDeployDraft(s.state, U);
+    if (spots.every((p, i) => DD.judgeStep(judge(s), s.state, probe, { indices: [i === 0 ? n : i - 1], positions: [p], rotations: [0] }).valid)) row = spots;
+  }
+  assert.ok(row, 'a legal row for the leader + bodyguard');
+  d = DD.placeStep(d, DD.nextStep(s.state, d, row![0]));
+  assert.equal(d.pickedType, `bg_${U}`, 'the leader down: the one type left is picked (_advance_model_type_placement)');
+  assert.equal(d.modelIdx, 0);
+  for (let i = 1; i <= n; i++) d = DD.placeStep(d, DD.nextStep(s.state, d, row![i]));
+  assert.equal(DD.placedCount(d), n + 1);
+  assert.deepEqual(DD.coherencyStatus(s.state, d).incoherent, [], 'the Attached unit is coherent as one');
+  const a = DD.draftAction(d);
+  assert.equal(a.type, 'COMPOSITE_DEPLOY');
+  assert.equal(a.model_positions.length, n);
+  assert.deepEqual(a.combined_char_data, { [C]: [{ x: row![0].x, y: row![0].y, rotation: d.rotations[n], model_idx: 0 }] });
+  const v = s.trial([a]);
+  assert.ok(v.valid, v.reason);
+  assert.ok(s.dispatch(a).success);
+  assert.equal(s.state.units[C].status, 2);
+  assert.equal(s.state.units[U].status, 2);
+  assert.deepEqual([Math.round(s.state.units[C].models[0].position.x), Math.round(s.state.units[C].models[0].position.y)], [Math.round(row![0].x), Math.round(row![0].y)], 'the leader stands where it was placed');
+  // undo picks the undone model's type again
+  const u = DD.undoLast(d)!;
+  assert.equal(u.pickedType, `bg_${U}`);
+});

@@ -3953,6 +3953,73 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator('#deploy button[data-ui="cancel-place"]').click();
   }
 
+  // parity #11 (combined set-up): an Attached unit is set up as one (DeploymentController.setup_placement_models, 11e 24.10):
+  // Godot save bw_load_deploy_pretrigger, P2's Lootas Alpha lead by Big Mek Beta; the model-type picker (MA-19) waits for
+  // a pick, the Big Mek is placed by hand, then the Lootas; Confirm Deploy -> ONE COMPOSITE_DEPLOY (combined_char_data)
+  {
+    await page.goto(`${url}?save=bw_load_deploy_pretrigger&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
+    // TEST SETUP to reach P2: P1 puts one unit down whole (BoardUI.placeAt)
+    const p1 = await page.evaluate(() => {
+      const { ui } = (window as any).__board;
+      const u = ui.available().actions.find((a: any) => a.type === 'DEPLOY_UNIT')?.unit_id;
+      if (!u) return 'no P1 unit';
+      ui.startPlacing(String(u));
+      for (let y = 2; y < 58; y += 1) for (let x = 2; x < 42; x += 1) if (ui.placementVerdict(x * 40, y * 40).valid) return ui.placeAt(x * 40, y * 40).valid ? '' : 'refused';
+      return 'no spot';
+    });
+    check(p1 === '', `combined set-up: P1's unit down first (test setup) ${p1}`);
+    const U = 'U_LOOTAS_A';
+    const C = 'U_BIG_MEK_B';
+    const pm = await page.evaluate(([u, c]: [string, string]) => {
+      const { session } = (window as any).__board;
+      const st = session.state;
+      const n = st.units[u].models.length;
+      const step = (Number(st.units[u].models[0].base_mm) / 25.4) * 40 + 40;
+      const poly = st.board.deployment_zones.find((z: any) => z.player === 2).poly;
+      const cx = (poly.reduce((t: number, q: any) => t + q.x, 0) / poly.length) * 40;
+      const cy = (poly.reduce((t: number, q: any) => t + q.y, 0) / poly.length) * 40;
+      const one = (unit: string, i: number, p: any): boolean => { const ms = st.units[unit].models; return session.validate({ type: 'DEPLOY_UNIT', unit_id: unit, model_positions: ms.map((_m: any, j: number) => (j === i ? p : null)), model_rotations: ms.map(() => 0) }).valid; };
+      const cands: any[] = [];
+      for (let y = 80; y < 2360; y += 20) for (let x = 80; x < 1700; x += 20) cands.push({ x, y });
+      cands.sort((a, b) => Math.hypot(a.x + 2 * step - cx, a.y + step - cy) - Math.hypot(b.x + 2 * step - cx, b.y + step - cy));
+      for (const { x, y } of cands) {
+        const spots = Array.from({ length: n + 1 }, (_v, i) => ({ x: x + (i % 5) * step, y: y + Math.floor(i / 5) * step }));
+        if (one(c, 0, spots[0]) && spots.slice(1).every((p, i) => one(u, i, p))) return { n, spots, active: st.meta.active_player };
+      }
+      return { n, spots: null as any, active: st.meta.active_player };
+    }, [U, C] as [string, string]);
+    check(pm.active === 2 && !!pm.spots, `combined set-up: P2 to deploy; legal spots for the Big Mek + ${pm.n} Lootas`);
+    if (pm.spots) {
+      const draft = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { placed: Number(g?.getAttribute('data-placed') ?? -1), valid: g?.getAttribute('data-valid') ?? null, ghosts: g?.querySelectorAll('g.draft-ghosts g.ghost-model').length ?? 0, types: [...document.querySelectorAll('#deploy-types button')].map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}${(b as HTMLButtonElement).disabled ? '!' : ''}`) }; });
+      const click = async (x: number, y: number): Promise<void> => {
+        const q = await toScreen(x, y);
+        await page.mouse.move(q.x, q.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await draft()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        await page.mouse.down();
+        await page.mouse.up();
+      };
+      await page.locator(`#offboard-units button[data-unit="${U}"]`).click();
+      await page.locator('#place').click();
+      const q0 = await toScreen(pm.spots[0].x, pm.spots[0].y);
+      await page.mouse.move(q0.x, q0.y, { steps: 3 });
+      let d = await draft();
+      check(d.types.length === 2 && /^Lootas.* 0\/\d+$/.test(d.types[0]) && /^Big Mek.* 0\/1$/.test(d.types[1]) && d.ghosts === 0, `combined set-up: the picker [${d.types.join(' | ')}], no ghost until a pick`);
+      await page.locator(`#deploy-types button[data-type="char_${C}"]`).click();
+      await click(pm.spots[0].x, pm.spots[0].y);
+      d = await draft();
+      check(d.placed === 1 && d.types[1].endsWith('1/1!') && d.types[0].endsWith('*'), `combined set-up: the Big Mek placed by hand, the Lootas picked next (${d.types.join(' | ')})`);
+      await page.screenshot({ path: join(out, `board-parity-11-deploy-combined${SFX}.png`), fullPage: true });
+      for (let i = 1; i <= pm.n; i++) await click(pm.spots[i].x, pm.spots[i].y);
+      const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
+      await page.locator('#deploy-confirm').click();
+      const res = await page.evaluate(([u, c, h]: [string, string, number]) => { const s = (window as any).__board.session; const a = s.history.slice(h).map((x: any) => x.action); const r = (m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]; return { types: a.map((x: any) => x.type), cd: a[0]?.combined_char_data ?? null, us: s.state.units[u].status, cs: s.state.units[c].status, cpos: r(s.state.units[c].models[0]), upos: s.state.units[u].models.map(r) }; }, [U, C, h0] as [string, string, number]);
+      const want = pm.spots.map((p: any) => [Math.round(p.x), Math.round(p.y)]);
+      check(res.types[0] === 'COMPOSITE_DEPLOY' && !!res.cd?.[C] && res.us === 2 && res.cs === 2 && JSON.stringify(res.cpos) === JSON.stringify(want[0]) && JSON.stringify(res.upos) === JSON.stringify(want.slice(1)), `combined set-up: ONE COMPOSITE_DEPLOY; the Big Mek and the Lootas stand where they were clicked (${res.types.join(',')})`);
+    }
+  }
+
   // ================= Phase 5.4: game setup + save / load =================
   {
     const go = async (q: string): Promise<void> => {

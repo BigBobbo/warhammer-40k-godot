@@ -18,6 +18,98 @@ mkdirSync(OUT, { recursive: true });
 mkdirSync(EVIDENCE, { recursive: true });
 const which = arg('device', 'both');
 SCENARIOS.z3_deploy_per_model = { id: 'z3_deploy_per_model', fixture: 'asym_2000_predeploy', rng_seed: 42 };
+// bw_load_deploy_pretrigger: P2's Lootas Alpha lead by Big Mek Beta (declared in Formations), undeployed; P1 to deploy first
+SCENARIOS.z3_deploy_combined = { id: 'z3_deploy_combined', fixture: 'bw_load_deploy_pretrigger', rng_seed: 42 };
+
+/**
+ * An Attached unit set up as one (DeploymentController.setup_placement_models, combined_models; 11e 24.10): P2's Lootas
+ * Alpha and their leader Big Mek Beta in ONE session, the model-type picker (MA-19: placement waits for a pick), the
+ * leader placed by hand, then the Lootas; Confirm Deploy -> ONE COMPOSITE_DEPLOY with combined_char_data.
+ */
+async function combined(dev: string, opts: object): Promise<void> {
+  const page = await (await browser.newContext(opts)).newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e: unknown) => errors.push(String(e)));
+  await page.goto(`${srv.base}/?scenario=z3_deploy_combined`);
+  await page.waitForFunction(() => !!(window as any).__game?.play?.mounted?.ui, undefined, { timeout: 90000 });
+  const controls = async (): Promise<void> => {
+    const tab = page.locator('[data-uk-hud-tab="controls"]:visible');
+    if (dev === 'phone' && (await tab.count()) > 0 && (await tab.first().getAttribute('aria-selected')) !== 'true') await tab.first().click({ force: true });
+  };
+  // TEST SETUP to reach P2's turn: P1 puts one unit down whole (BoardUI.placeAt), then the hot-seat cover hands over
+  const p1 = await page.evaluate(() => {
+    const ui = (window as any).__game.play.mounted.ui;
+    const u = ui.available().actions.find((a: any) => a.type === 'DEPLOY_UNIT')?.unit_id;
+    if (!u) return 'no P1 unit to deploy';
+    ui.startPlacing(String(u));
+    for (let y = 2; y < 58; y += 1) for (let x = 2; x < 42; x += 1) if (ui.placementVerdict(x * 40, y * 40).valid) return ui.placeAt(x * 40, y * 40).valid ? '' : 'placeAt refused';
+    return 'no legal spot';
+  });
+  check(p1 === '', `${dev} combined: P1 sets a unit down (test setup) ${p1}`);
+  if (await page.locator('#handoff button').count()) await page.locator('#handoff button').first().click();
+  const U = 'U_LOOTAS_A';
+  const C = 'U_BIG_MEK_B';
+  const pm = await page.evaluate(([u, c]: [string, string]) => {
+    const ui = (window as any).__game.play.mounted.ui;
+    const st = ui.session.state;
+    const n = st.units[u].models.length;
+    const poly = st.board.deployment_zones.find((z: any) => z.player === 2).poly;
+    const cx = (poly.reduce((t: number, q: any) => t + q.x, 0) / poly.length) * 40;
+    const cy = (poly.reduce((t: number, q: any) => t + q.y, 0) / poly.length) * 40;
+    const step = (Number(st.units[u].models[0].base_mm) / 25.4) * 40 + 40;
+    const one = (unit: string, i: number, p: { x: number; y: number }): boolean => { const ms = st.units[unit].models; return ui.session.validate({ type: 'DEPLOY_UNIT', unit_id: unit, model_positions: ms.map((_m: any, j: number) => (j === i ? p : null)), model_rotations: ms.map(() => 0) }).valid; };
+    const cands: Array<{ x: number; y: number }> = [];
+    for (let y = 80; y < 2360; y += 20) for (let x = 80; x < 1700; x += 20) cands.push({ x, y });
+    cands.sort((a, b) => Math.hypot(a.x + 2 * step - cx, a.y + step - cy) - Math.hypot(b.x + 2 * step - cx, b.y + step - cy));
+    for (const { x, y } of cands) {
+      // slot 0 = the Big Mek, then the Lootas, rows of 5 bases 1" apart
+      const spots = Array.from({ length: n + 1 }, (_v, i) => ({ x: x + (i % 5) * step, y: y + Math.floor(i / 5) * step }));
+      if (one(c, 0, spots[0]) && spots.slice(1).every((p, i) => one(u, i, p))) return { n, spots, active: st.meta.active_player, attached: st.units[u].attachment_data?.attached_characters ?? [] };
+    }
+    return { n, spots: null as any, active: st.meta.active_player, attached: st.units[u].attachment_data?.attached_characters ?? [] };
+  }, [U, C] as [string, string]);
+  check(pm.active === 2 && JSON.stringify(pm.attached) === JSON.stringify([C]) && !!pm.spots, `${dev} combined: P2 to deploy, ${U} lead by ${C}, legal spots for both (${pm.n} + 1)`);
+  if (!pm.spots) return;
+  const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; }, [x, y] as [number, number]);
+  const draft = () => page.evaluate(() => { const g = document.querySelector('#board-host svg g.deploy-draft'); return { placed: Number(g?.getAttribute('data-placed') ?? -1), valid: g?.getAttribute('data-valid') ?? null, ghosts: g?.querySelectorAll('g.draft-ghosts g.ghost-model').length ?? 0, types: [...document.querySelectorAll('#board-host #deploy-types button')].map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}${(b as HTMLButtonElement).disabled ? '!' : ''}`), hint: document.querySelector('#board-host #deploy-models')?.textContent ?? '' }; });
+  const hover = async (x: number, y: number, want: (d: Awaited<ReturnType<typeof draft>>) => boolean) => {
+    const q = await toScreen(x, y);
+    await page.mouse.move(q.x, q.y, { steps: 3 });
+    let d = await draft();
+    for (let k = 0; k < 40 && !want(d); k++) { await new Promise((r) => setTimeout(r, 50)); d = await draft(); }
+    return d;
+  };
+  const click = async (x: number, y: number): Promise<void> => {
+    await hover(x, y, (d) => d.valid === 'true');
+    await page.mouse.down();
+    await page.mouse.up();
+  };
+  await controls();
+  await page.locator(`#board-host #offboard-units button[data-unit="${U}"]`).click();
+  await controls();
+  await page.locator('#board-host #place').click();
+  await page.evaluate(([x, y]: [number, number]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); window.scrollBy(0, q.y - window.innerHeight / 2); }, [pm.spots[0].x, pm.spots[0].y] as [number, number]);
+  let d = await hover(pm.spots[0].x, pm.spots[0].y, () => true);
+  check(d.types.length === 2 && /^Lootas.* 0\/\d+$/.test(d.types[0]) && /^Big Mek.* 0\/1$/.test(d.types[1]) && d.ghosts === 0 && /pick which models/.test(d.hint), `${dev} combined: one set-up for both, the picker [${d.types.join(' | ')}]; no ghost until a pick`);
+  await controls();
+  await page.locator(`#board-host #deploy-types button[data-type="char_${C}"]`).click();
+  await click(pm.spots[0].x, pm.spots[0].y);
+  d = await draft();
+  check(d.placed === 1 && d.types[1].endsWith('1/1!') && d.types[0].endsWith('*'), `${dev} combined: the Big Mek placed by hand; the Lootas picked next (${d.types.join(' | ')})`);
+  await page.screenshot({ path: join(OUT, `game-app-11-deploy-combined-leader-${dev}.png`) });
+  for (let i = 1; i <= pm.n; i++) await click(pm.spots[i].x, pm.spots[i].y);
+  d = await draft();
+  check(d.placed === pm.n + 1 && (await page.locator('#board-host #deploy-confirm').count()) === 1, `${dev} combined: all ${pm.n + 1} models down, Confirm Deploy offered`);
+  await page.screenshot({ path: join(OUT, `game-app-11-deploy-combined-${dev}.png`) });
+  const h0 = await page.evaluate(() => (window as any).__game.play.mounted.ui.session.history.length);
+  await controls();
+  await page.locator('#board-host #deploy-confirm').click();
+  const res = await page.evaluate(([u, c, h]: [string, string, number]) => { const s = (window as any).__game.play.mounted.ui.session; const acts = s.history.slice(h).map((x: any) => x.action); const r = (m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]; return { types: acts.map((a: any) => a.type), cd: acts[0]?.combined_char_data ?? null, us: s.state.units[u].status, cs: s.state.units[c].status, cpos: r(s.state.units[c].models[0]), upos: s.state.units[u].models.map(r) }; }, [U, C, h0] as [string, string, number]);
+  const want = pm.spots.map((p: any) => [Math.round(p.x), Math.round(p.y)]);
+  check(res.types[0] === 'COMPOSITE_DEPLOY' && !!res.cd?.[C] && res.us === 2 && res.cs === 2 && JSON.stringify(res.cpos) === JSON.stringify(want[0]) && JSON.stringify(res.upos) === JSON.stringify(want.slice(1)), `${dev} combined: Confirm sends ONE COMPOSITE_DEPLOY (combined_char_data); the Big Mek and every Loota stand where they were clicked`);
+  check(errors.length === 0, `${dev} combined: no page errors (${errors.slice(0, 2).join(' | ')})`);
+  for (const k of ['combined-leader', 'combined']) copyFileSync(join(OUT, `game-app-11-deploy-${k}-${dev}.png`), join(EVIDENCE, `11-deploy-per-model-${k}-app-${dev}.png`));
+}
 
 const srv = await startApp();
 const { browser, devices } = await launchBrowser();
@@ -154,6 +246,7 @@ try {
     await page.screenshot({ path: join(OUT, `game-app-11-deploy-done-${dev}.png`) });
     check(errors.length === 0, `${dev}: no page errors (${errors.slice(0, 2).join(' | ')})`);
     for (const k of ['coherency', 'coherency-zoom', 'coherency-far', 'lift', 'confirm', 'done']) copyFileSync(join(OUT, `game-app-11-deploy-${k}-${dev}.png`), join(EVIDENCE, `11-deploy-per-model-${k}-app-${dev}.png`));
+    await combined(dev, opts);
   }
 } finally {
   await browser.close();
