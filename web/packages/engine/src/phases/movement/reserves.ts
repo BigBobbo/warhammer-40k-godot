@@ -118,6 +118,16 @@ function validateSetupOverlaps(m: MCtx, groups: ArrivalGroup[]): Dict {
   return { valid: errors.length === 0, errors };
 }
 
+/** AI4-RI-NULLPOS fixed: the refusal for an arrival that does not set up every alive model (null when it does). */
+function arrivalNullPosErrors(unit: Dict, unitId: string, posArr: readonly unknown[]): { valid: false; errors: string[] } | null {
+  const models = (unit.models ?? []) as Dict[];
+  if (!models.some((mo) => (mo.alive ?? true) !== false)) return { valid: false, errors: [`${unitId} has no models left to set up`] };
+  const missing: number[] = [];
+  for (let i = 0; i < models.length; i++) if ((models[i].alive ?? true) !== false && posToVec(posArr[i]) === null) missing.push(i);
+  if (missing.length > 0) return { valid: false, errors: [`Every model must be set up: no position for model(s) ${missing.join(', ')} of ${unitId}`] };
+  return null;
+}
+
 /**
  * MovementPhase._validate_place_reinforcement (11e branch: the 20.04 ingress template).
  * GODOT DEFECT Z3-6: the 11e branch checks no unit coherency (IngressMove.validate_setup has no coherency test; the
@@ -147,6 +157,13 @@ export function validatePlaceReinforcement(m: MCtx, action: Action): Dict {
     return { valid: false, errors: ['Unit does not have Deep Strike ability — cannot use Deep Strike placement rules'] };
   }
   const posArr = Array.isArray(positions) ? positions : [];
+  // GODOT DEFECT AI4-RI-NULLPOS: the own-turn arrival has the same gap as Rapid Ingress: Godot skips a null position and
+  // checks the placed models only, so a unit with no alive model (or an alive model with no position) "arrives". Fixed
+  // behind the switch: every alive model of the arriving unit needs a position, and a unit with none cannot arrive.
+  if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS')) {
+    const np = arrivalNullPosErrors(unit, unitId, posArr);
+    if (np !== null) return np;
+  }
   const groups = collectArrivalGroups(m, unit, unitId, posArr, (action.model_rotations ?? []) as unknown[], action);
   if (Array.isArray(positions)) {
     const ov = validateSetupOverlaps(m, groups);
@@ -444,6 +461,14 @@ export function validatePlaceRapidIngressReinforcement(m: MCtx, action: Action):
     return { valid: false, errors: ['Unit does not have Deep Strike ability — cannot use Deep Strike placement rules'] };
   }
   const posArr = Array.isArray(positions) ? positions : [];
+  // GODOT DEFECT AI4-RI-NULLPOS: Godot skips a null position (`if pos == null: continue`) and checks coherency over
+  // the placed models only, so a set-up that places none of the unit (every model_positions entry null) is accepted
+  // and the unit "arrives" with no model on the table (Z2 human-game, g70 seq 439: Deffkoptas B). Fixed behind the
+  // switch: every alive model of the arriving unit needs a position (20.04 / 24.10: the unit is set up).
+  if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS')) {
+    const np = arrivalNullPosErrors(unit, unitId, posArr);
+    if (np !== null) return np;
+  }
   const groups = collectArrivalGroups(m, unit, unitId, posArr, (action.model_rotations ?? []) as unknown[], action);
   if (Array.isArray(positions)) {
     const ov = validateSetupOverlaps(m, groups);

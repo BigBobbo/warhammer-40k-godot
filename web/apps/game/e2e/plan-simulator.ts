@@ -129,12 +129,12 @@ try {
 
   // "Play again live": game 2's setup, seed and plans as a live AI-vs-AI watch game on the board (AI4's startWatch)
   await d.click('button[data-live="2"]');
-  await d.waitForSelector('#watch-controls', { timeout: 30_000 });
+  await d.waitForSelector('#ai-controls', { timeout: 30_000 });
   const live = await d.evaluate(() => { const c = (window as any).__game.app.play?.cfg; return { mode: c?.mode, seed: c?.seed, p1: c?.plans?.[1]?.name ?? null, p2: c?.plans?.[2]?.name ?? null, label: c?.label }; });
   check(live.mode === 'watch' && live.seed === 1001 && live.p1 === null && live.p2 === 'Orks — Da Free-Grab Grip' && live.label === 'Simulator game 2 · seed 1001', `Play again live starts game 2's setup as a watch game (${JSON.stringify(live)})`);
   const planned = d.locator('.uk-log-entry', { hasText: "chose plan 'Orks — Da Free-Grab Grip'" }).first();
   const deployedLive = await planned.waitFor({ timeout: 90_000 }).then(() => true, () => false);
-  check(deployedLive && (await d.locator('#btn-watch-pause').isVisible()), 'the live game plays: P2 deploys from the Grip plan (game log), the watch controls are on the topbar');
+  check(deployedLive && (await d.locator('#btn-ai-pause').isVisible()), 'the live game plays: P2 deploys from the Grip plan (game log), the AI controls are on the topbar');
   const seatPlans = await d.evaluate(() => Object.fromEntries([...((window as any).__game.app.play?.ais ?? new Map()).entries()].map(([seat, a]: [number, any]) => [seat, a.status?.plan ?? '?'])));
   check(seatPlans[1] === '' && seatPlans[2] === 'Orks — Da Free-Grab Grip', `the live seats play the run's plans: P1 none, P2 the Grip (${JSON.stringify(seatPlans)})`);
   const liveCards: Array<{ player: number; text: string; plan: string }> = await d.evaluate(() => ((window as any).__game.play?.aiTurns?.cards ?? []).map((c: any) => ({ player: c.player, text: c.text, plan: (c.details as string[]).find((l) => l.startsWith('Plan: ')) ?? '' })));

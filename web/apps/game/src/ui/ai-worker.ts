@@ -26,8 +26,10 @@ export interface WorkerInit {
   userPlans?: Record<string, unknown>;
   /** The seat's AI plan (set_player_plan; watch mode's per-seat plans). */
   plan?: Dict;
+  /** Every AI seat's plan (the lockstep context's in-action deciders). */
+  plans?: { [seat: number]: Dict };
 }
-export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stop' };
+export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stepmode'; on: boolean } | { t: 'continue' } | { t: 'stop' };
 
 declare const self: { postMessage(m: unknown): void; addEventListener(t: 'message', f: (ev: { data: ToWorker }) => void): void };
 
@@ -44,6 +46,7 @@ let init: WorkerInit | null = null;
 // pause / speed sent before the seat started (watch mode starts paused or slowed): applied when it starts
 let startPaused = false;
 let startDelay = 0;
+let startStepMode = false;
 
 function startSeat(): void {
   if (seat !== null || client === null || client.state === null || init === null) return;
@@ -58,6 +61,7 @@ function startSeat(): void {
     humanSeats: o.humanSeats,
     started: o.started,
     plan: o.plan,
+    plans: o.plans,
     localEffect: (s: State) => void stampTokenLoadouts(s as never, (tables as Dict).loadout as never),
     log,
     now: () => performance.now(),
@@ -66,6 +70,7 @@ function startSeat(): void {
   });
   if (startDelay > 0) seat.setDelay(startDelay);
   if (startPaused) seat.pause();
+  if (startStepMode) seat.setStepByStep(true);
   void seat.run();
 }
 
@@ -92,6 +97,10 @@ handle = (m) => {
     startDelay = m.ms;
     seat?.setDelay(m.ms);
   }
+  else if (m.t === 'stepmode') {
+    startStepMode = m.on;
+    seat?.setStepByStep(m.on);
+  } else if (m.t === 'continue') seat?.continueStep();
   else if (m.t === 'stop') seat?.stop();
 };
 for (const m of queue.splice(0)) handle(m);

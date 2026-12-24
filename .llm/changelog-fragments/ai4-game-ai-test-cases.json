@@ -1,0 +1,8 @@
+{
+  "summary": "Game: save a reviewed AI suggestion as a test case (Good call / Bad call)",
+  "changes": [
+    "The AI suggestion card (K) has a review row: type an optional note, then press Good call or Bad call",
+    "The position and the AI's choice are saved in the browser as an AI test case; Download case files gets them out to re-check with the desktop game's AI test runner",
+    "Typing a K in the note no longer re-asks the AI"
+  ]
+}

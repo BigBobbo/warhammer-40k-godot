@@ -227,15 +227,32 @@ export function installAppTestHost(app: App, win: Window = window): GameTestApi 
       return { roomId: w.roomId, problems: w.problems };
     },
   });
-  // the watch controls as calls (the topbar buttons' handlers)
-  const watchCtl = (): { watchPauseToggle(): void; watchStep(): void; watchSpeed(ms: number): void } | null =>
-    (a.play as unknown as { cfg?: GameConfig } | null)?.cfg?.mode === 'watch' ? (a.play as never) : null;
+  // the AI controls as calls (the topbar's handlers): __game.watch (AI1's watch API, AI-vs-AI games only) and
+  // __game.ai (any game with an AI seat: vs AI and watch)
+  type AiCtl = { aiPauseToggle(): void; aiStep(): void; setAiDelayMs(ms: number): void; setAiSpeed(p: number): void; readonly aiSpeedPreset: number };
+  const aiCtl = (mode?: string): AiCtl | null => {
+    const m = (a.play as unknown as { cfg?: GameConfig } | null)?.cfg?.mode;
+    return (mode === undefined ? m === 'vs_ai' || m === 'watch' : m === mode) ? (a.play as never) : null;
+  };
   Object.defineProperty(api, 'watch', {
     enumerable: false,
     value: {
-      pauseToggle: (): boolean => (watchCtl()?.watchPauseToggle(), watchCtl() !== null),
-      step: (): boolean => (watchCtl()?.watchStep(), watchCtl() !== null),
-      speed: (ms: number): boolean => (watchCtl()?.watchSpeed(ms), watchCtl() !== null),
+      pauseToggle: (): boolean => (aiCtl('watch')?.aiPauseToggle(), aiCtl('watch') !== null),
+      step: (): boolean => (aiCtl('watch')?.aiStep(), aiCtl('watch') !== null),
+      speed: (ms: number): boolean => (aiCtl('watch')?.setAiDelayMs(ms), aiCtl('watch') !== null),
+    },
+  });
+  Object.defineProperty(api, 'ai', {
+    enumerable: false,
+    value: {
+      pauseToggle: (): boolean => (aiCtl()?.aiPauseToggle(), aiCtl() !== null),
+      /** Step (paused) / Continue (step-by-step). */
+      step: (): boolean => (aiCtl()?.aiStep(), aiCtl() !== null),
+      /** The AI speed preset (0 Fast, 1 Normal, 2 Slow, 3 Step-by-step). */
+      setSpeed: (p: number): boolean => (aiCtl()?.setAiSpeed(p), aiCtl() !== null),
+      get speed(): number | null {
+        return aiCtl()?.aiSpeedPreset ?? null;
+      },
     },
   });
 

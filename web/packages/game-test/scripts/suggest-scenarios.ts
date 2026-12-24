@@ -10,13 +10,16 @@
 //
 //   node packages/game-test/scripts/suggest-scenarios.ts [--only <id,...>] [--out DIR]
 //
-// Report + screenshots: web/test-results/game-test-suggest-scenarios/<id>/ (git-ignored). Desktop (the K hotkey).
+// Report + screenshots: web/test-results/game-test-suggest-scenarios/<id>/ (git-ignored). Desktop (the K hotkey);
+// a twin with `viewports` also runs on a phone (Pixel 7: the Suggest (K) button), output <id>/<viewport>/.
 
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
 import type { PageLike } from '../src/playwright.ts';
 import { declinePendingWindows } from '../src/moves.ts';
+import { createActiveMission, missionById } from '@w40k/engine/missions/secondary';
+import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { startAppServer, WEB } from './host-server.ts';
 
 type Dict = { [key: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state dicts
@@ -35,6 +38,7 @@ type Page = PageLike & {
   hover(selector: string, o?: { timeout?: number }): Promise<void>;
   waitForSelector(selector: string, o?: { timeout?: number; state?: string }): Promise<unknown>;
   waitForTimeout(ms: number): Promise<void>;
+  fill(selector: string, value: string, o?: { timeout?: number }): Promise<void>;
   keyboard: { press(key: string): Promise<void> };
 };
 interface Browser {
@@ -66,10 +70,73 @@ class Ctx {
   readonly steps: string[] = [];
   readonly problems: string[] = [];
   readonly shots: string[] = [];
-  constructor(page: Page, d: GameDriver, out: string) {
+  /** The run's viewport ('desktop' | 'phone'). */
+  readonly viewport: string;
+  constructor(page: Page, d: GameDriver, out: string, viewport = 'desktop') {
     this.page = page;
     this.d = d;
     this.out = out;
+    this.viewport = viewport;
+  }
+  /** DirAccess.get_files_at("user://ai_test_cases/"): the browser's ai_test_cases files (IndexedDB w40k-ai-test-cases). */
+  caseFiles(): Promise<string[]> {
+    return this.page.evaluate(
+      () =>
+        new Promise<string[]>((resolve, reject) => {
+          const req = indexedDB.open('w40k-ai-test-cases', 1);
+          req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains('files')) req.result.createObjectStore('files');
+          };
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const r = req.result.transaction('files', 'readonly').objectStore('files').getAllKeys();
+            r.onsuccess = () => {
+              req.result.close();
+              resolve((r.result as IDBValidKey[]).map(String).sort());
+            };
+            r.onerror = () => reject(r.error);
+          };
+        }),
+    );
+  }
+  /** A stored case file's text ('' when missing). */
+  caseFile(path: string): Promise<string> {
+    return this.page.evaluate(
+      (p: string) =>
+        new Promise<string>((resolve, reject) => {
+          const req = indexedDB.open('w40k-ai-test-cases', 1);
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const r = req.result.transaction('files', 'readonly').objectStore('files').get(p);
+            r.onsuccess = () => {
+              req.result.close();
+              resolve(String((r.result as { text?: string } | undefined)?.text ?? ''));
+            };
+            r.onerror = () => reject(r.error);
+          };
+        }),
+      path,
+    );
+  }
+  /** Delete stored case files (the scenario's cleanup: only the ones it created). */
+  deleteCaseFiles(paths: string[]): Promise<number> {
+    return this.page.evaluate(
+      (ps: string[]) =>
+        new Promise<number>((resolve, reject) => {
+          const req = indexedDB.open('w40k-ai-test-cases', 1);
+          req.onerror = () => reject(req.error);
+          req.onsuccess = () => {
+            const t = req.result.transaction('files', 'readwrite');
+            for (const p of ps) t.objectStore('files').delete(p);
+            t.oncomplete = () => {
+              req.result.close();
+              resolve(ps.length);
+            };
+            t.onerror = () => reject(t.error);
+          };
+        }),
+      paths,
+    );
   }
   log(s: string): void {
     this.steps.push(s);
@@ -199,6 +266,8 @@ interface Twin {
   writes?: (st: Dict) => Array<{ path: string; value: unknown }>;
   /** Not portable (what Godot checks has no web counterpart yet): the reason, reported as SKIP. */
   skip?: string;
+  /** The viewports it runs on (default desktop only). */
+  viewports?: Array<'desktop' | 'phone'>;
   run(c: Ctx): Promise<void>;
 }
 
@@ -251,13 +320,24 @@ function unitOrderTwin(id: string, fixture: string, phase: number, head: string,
  * the fight order (the card the scenario is about), carry it out (the 11e Pile In step's PILE_INs, both players).
  */
 async function playToFightOrder(c: Ctx): Promise<void> {
-  for (let i = 0; i < 7; i++) {
+  return playUntil(c, (types) => types.includes('fight_order'));
+}
+
+/** Godot's fight set-up loop, stopping where `stop(records, description)` holds (the card the scenario is about). */
+async function playUntil(c: Ctx, stop: (types: string[], description: string) => boolean, max = 7): Promise<void> {
+  for (let i = 0; i < max; i++) {
     await declineWindows(c);
+    // (EpicChallengeDialog._on_decline_pressed: the Epic Challenge prompt for the selected fighter)
+    const epic = (await c.d.available()).find((a) => a.type === 'DECLINE_EPIC_CHALLENGE');
+    if (epic) {
+      const er = await c.dispatch(epic);
+      c.log(`set-up: DECLINE_EPIC_CHALLENGE -> ${er.success ? 'ok' : String(er.error)}`);
+    }
     const a = await c.ask();
     const dec = await c.decision();
     const types = ((dec._ai_decision_records ?? []) as Dict[]).map((r) => String(r.decision_type ?? ''));
     await c.close();
-    if (types.includes('fight_order')) {
+    if (stop(types, String(dec._ai_description ?? ''))) {
       c.log(`set-up: FIGHT_RECORD ${String(dec._ai_description ?? '')}`);
       return;
     }
@@ -292,6 +372,69 @@ const TWINS: Twin[] = [
       c.check((await c.history()) === h0, 'nothing executed (AIPlayer.get_action_log().size() == 0)');
       c.check((await c.d.phase()).phase === 7, 'still Movement');
       await c.shot('02_hotkey_suggestion');
+    },
+  },
+  {
+    // ai_suggestion_save_test_case: K, type a note ('k' in the note is a letter, not the hotkey), 'Bad call' saves the
+    // position (.w40ksave) + a wh40k_ai_test_case JSON (verdict, note, the suggestion's signature) into ai_test_cases/
+    // (Godot user://; the browser's IndexedDB), the card says so, nothing runs; 'Good call' saves a second case. The
+    // files this scenario made are removed at the end (it must not litter the player's ai_test_cases).
+    id: 'ai_suggestion_save_test_case',
+    fixture: 'audit_382_cp_grant',
+    phase: 7,
+    active: 1,
+    viewports: ['desktop', 'phone'],
+    async run(c) {
+      const before = await c.caseFiles();
+      const h0 = await c.history();
+      // phone: no keyboard to press K on — the Suggest (K) button (Godot's AI Suggestion button)
+      const a = c.viewport === 'phone' ? await c.askButton() : await c.ask();
+      c.check(a.open && a.type !== '', `the card is open (${a.type} ${a.actor})`);
+      await c.page.waitForSelector('#ai-bad-call', { timeout: 2_000, state: 'visible' });
+      c.check(true, 'Bad call is visible (Body/Review/Col/Row/BadCallButton)');
+      // count re-asks while typing: K in the note must not ask the AI again
+      await c.page.evaluate(() => {
+        const ui = (globalThis as unknown as { __game: Dict }).__game.play.mounted.ui;
+        const orig = ui.suggest.bind(ui);
+        (globalThis as unknown as { __asks: number }).__asks = 0;
+        ui.suggest = (...args: unknown[]) => {
+          (globalThis as unknown as { __asks: number }).__asks++;
+          return orig(...args);
+        };
+      });
+      await c.page.click('#ai-note', { timeout: 10_000 });
+      await c.page.keyboard.press('s');
+      await c.page.keyboard.press('k');
+      await c.d.idle();
+      const note = await c.page.evaluate(() => (document.querySelector('#ai-note') as HTMLInputElement | null)?.value ?? '');
+      c.check(note === 'sk', `typing 'k' in the note must not trigger the K hotkey (note "${note}")`);
+      c.check((await c.page.evaluate(() => (globalThis as unknown as { __asks: number }).__asks)) === 0, 'no re-ask while typing');
+      await c.page.fill('#ai-note', 'should stay on the home objective');
+      await c.page.click('#ai-bad-call', { timeout: 10_000 });
+      await c.page.waitForSelector('#ai-review-status[data-ok="true"], #ai-review-status[data-ok="false"]', { timeout: 10_000 });
+      const status = await c.page.evaluate(() => document.querySelector('#ai-review-status')?.textContent?.trim() ?? '');
+      c.check(status.startsWith('Saved test case'), `ReviewStatus: "${status.slice(0, 90)}"`);
+      const afterBad = await c.caseFiles();
+      const made1 = afterBad.filter((f) => !before.includes(f));
+      c.check(made1.length >= 2, `files written: ${made1.length} (${made1.join(', ')})`);
+      const js = made1.find((f) => f.endsWith('.json')) ?? '';
+      const cs = JSON.parse((await c.caseFile(js)) || '{}') as Dict;
+      c.check(cs.format === 'wh40k_ai_test_case' && cs.verdict === 'bad' && cs.note === 'should stay on the home objective', `the case: format ${cs.format}, verdict ${cs.verdict}, note "${cs.note}"`);
+      c.check(cs.signature?.type === a.type, `the signature names the suggestion (${JSON.stringify(cs.signature)})`);
+      const sv = await c.caseFile(made1.find((f) => f.endsWith('.w40ksave')) ?? '');
+      c.check(sv.length > 0 && (sv.startsWith('{') || /^[A-Za-z0-9+/]+=*\n?$/.test(sv)), `the .w40ksave holds the game state (${sv.length} chars, ${sv.startsWith('{') ? 'JSON' : 'compressed'})`);
+      c.check((await c.page.evaluate(() => (document.querySelector('#ai-note') as HTMLInputElement | null)?.value ?? '')) === '', 'the note is cleared after the save');
+      await c.shot('01_bad_call_saved');
+      c.check((await c.history()) === h0, 'nothing executed (AIPlayer.get_action_log().size() == 0)');
+      c.check((await c.d.phase()).phase === 7, 'still Movement');
+      await c.page.click('#ai-good-call', { timeout: 10_000 });
+      await c.d.idle();
+      for (let i = 0; i < 50 && (await c.caseFiles()).filter((f) => !before.includes(f)).length < 4; i++) await c.page.waitForTimeout(100);
+      const made = (await c.caseFiles()).filter((f) => !before.includes(f));
+      c.check(made.length >= 4, `Good call saves a second case (${made.length} new files)`);
+      c.check(made.some((f) => /_good\.json$/.test(f)), 'a _good case');
+      c.check((await c.deleteCaseFiles(made)) >= 4, 'cleanup: only the files this scenario created');
+      c.check((await c.caseFiles()).length === before.length, 'ai_test_cases back as it was');
     },
   },
   {
@@ -577,33 +720,172 @@ const TWINS: Twin[] = [
       await c.shot('01_window');
     },
   },
+  {
+    // ai_suggestion_fight_order: the fight-order card ('== FIGHT ORDER', 'fights now'), an itemised ledger
+    id: 'ai_suggestion_fight_order',
+    fixture: 'cus11e_c7_fight',
+    phase: 10,
+    async run(c) {
+      await playToFightOrder(c);
+      const h0 = await c.history();
+      const a = await c.ask();
+      c.check(a.text.includes('== FIGHT ORDER'), `"== FIGHT ORDER" (${a.type} ${a.actor})`);
+      c.check(a.text.includes('fights now'), '"fights now"');
+      const full = await c.fullText();
+      c.check(full.includes('read as: ledger'), 'full text: "read as: ledger"');
+      c.check(full.includes('Damage it would deal'), 'full text: "Damage it would deal"');
+      c.check((await c.history()) === h0, 'nothing executed');
+      await c.shot('01_fight_order');
+    },
+  },
+  {
+    // ai_suggestion_fight_breakdown: the attack-target card over the AttackAssignmentDialog ('== FIGHT', the ledger,
+    // an option's 'Score made of:'); Escape closes the card and the dialog stays
+    id: 'ai_suggestion_fight_breakdown',
+    fixture: 'cus11e_c7_fight',
+    phase: 10,
+    async run(c) {
+      await playUntil(c, (types, desc) => types.includes('fight') || desc.includes(' with '), 9);
+      const dialog = (): Promise<boolean> => c.page.evaluate(() => document.querySelector('#AttackAssignmentDialog') !== null);
+      c.check(await dialog(), 'the AttackAssignmentDialog is open');
+      const h0 = await c.history();
+      const a = await c.ask();
+      c.check(a.text.includes('== FIGHT'), `"== FIGHT" (${a.type} ${a.actor})`);
+      c.check(a.text.includes('Damage it deals'), '"Damage it deals"');
+      const full = await c.fullText();
+      c.check(full.includes('read as: ledger'), 'full text: "read as: ledger"');
+      c.check(!full.includes('strategic_value'), 'full text: no raw "strategic_value"');
+      await c.page.click('#ai-suggestion [data-ui="ai-link"][data-key="opt:0:0"]', { timeout: 10_000 });
+      await c.d.idle();
+      c.check((await c.card()).text.includes('Score made of:'), 'opt:0:0 expanded: "Score made of:"');
+      c.check((await c.history()) === h0, 'nothing executed');
+      c.check((await c.d.phase()).phase === 10, 'still Fight');
+      await c.shot('01_fight_breakdown_over_dialog');
+      await c.page.keyboard.press('Escape');
+      await c.d.idle();
+      c.check(!(await c.card()).open, 'Escape closes the card');
+      c.check(await dialog(), 'the AttackAssignmentDialog stays');
+    },
+  },
+  {
+    // ai_suggestion_fight_multi_target: Gretchin C moved beside Trajann (cus11e_c5_scen.move_to: the unit's centroid to
+    // Trajann's centroid + 2.2" x), then Fight entered: the attack card ranks both engaged targets ('Why not' the runner-up)
+    id: 'ai_suggestion_fight_multi_target',
+    fixture: 'cus11e_c7_fight',
+    phase: 10,
+    writes: (st) => {
+      const cen = (uid: string): { x: number; y: number } => {
+        const ms = ((st.units?.[uid]?.models ?? []) as Dict[]).filter((m) => m.position);
+        return { x: ms.reduce((a, m) => a + Number(m.position.x), 0) / Math.max(ms.length, 1), y: ms.reduce((a, m) => a + Number(m.position.y), 0) / Math.max(ms.length, 1) };
+      };
+      const t = cen('U_TRAJANN_A');
+      const g = cen('U_GRETCHIN_C');
+      const dx = t.x + 2.2 * 40 - g.x;
+      const dy = t.y - g.y;
+      const models = ((st.units?.U_GRETCHIN_C?.models ?? []) as Dict[]).map((m) => (m.position ? { ...m, position: { x: Number(m.position.x) + dx, y: Number(m.position.y) + dy } } : m));
+      return [{ path: 'units.U_GRETCHIN_C.models', value: models }];
+    },
+    async run(c) {
+      await playUntil(c, (types, desc) => types.includes('fight') || desc.includes(' with '), 9);
+      c.check(await c.page.evaluate(() => document.querySelector('#AttackAssignmentDialog') !== null), 'the AttackAssignmentDialog is open');
+      const h0 = await c.history();
+      const a = await c.ask();
+      c.check(a.text.includes('== FIGHT'), `"== FIGHT" (${a.type} ${a.actor})`);
+      const cands = await c.page.evaluate(() => Number((document.querySelector('#ai-suggestion') as HTMLElement | null)?.dataset.candidates ?? 0));
+      c.log(`candidates: ${cands}`);
+      c.check(a.text.includes('Why not'), '"Why not" (the runner-up target)');
+      c.check((await c.history()) === h0, 'nothing executed');
+      await c.shot('01_fight_two_targets');
+    },
+  },
+  {
+    // ai_suggestion_secondary_score_11e: 11e Tactical, the active human holds Burden of Trust + Engage on All Fronts;
+    // three of its units wholly in three table quarters (the rest dead): EoAF is MET, so the Scoring phase offers it as
+    // Score-or-Hold and the AI's suggestion (End Turn) scores it — 'Score ... now (3 VP)', 'is MET'.
+    id: 'ai_suggestion_secondary_score_11e',
+    fixture: 'audit_374_kunnin',
+    phase: 11,
+    writes: (st) => {
+      const p = Number(st.meta?.active_player ?? 1);
+      const opp = p === 1 ? 2 : 1;
+      const ctx = { data: nodeEngineData() } as never;
+      const out: Array<{ path: string; value: unknown }> = [];
+      out.push({ path: 'meta.game_config', value: { ...(st.meta?.game_config ?? {}), player1_type: 'HUMAN', player2_type: 'HUMAN' } });
+      for (const k of [p, opp]) {
+        // (Godot: if not mgr.is_initialized(k): mgr.setup_tactical_deck(k) — the deck's order does not matter here)
+        const ps = (st.secondary_missions?.player_state?.[String(k)] ?? {}) as Dict;
+        if (ps.initialized !== true) {
+          for (const [key, v] of [['deck', []], ['discard', []], ['secondary_vp', 0], ['initialized', true]] as const) out.push({ path: `secondary_missions.player_state.${k}.${key}`, value: v });
+        }
+        out.push({ path: `secondary_missions.player_state.${k}.mode`, value: 'tactical' });
+        out.push({ path: `secondary_missions.player_state.${k}.active`, value: k === p ? ['burden_of_trust', 'engage_on_all_fronts'].map((id) => createActiveMission(missionById(ctx, id))) : [] });
+      }
+      // (Godot: three spots at 20% / 70% of a 44" x 60" board; models 1.4" apart, 3 to a row)
+      const bw = 44 * 40;
+      const bh = 60 * 40;
+      const spots = [[bw * 0.2, bh * 0.2], [bw * 0.7, bh * 0.2], [bw * 0.2, bh * 0.7]];
+      let placed = 0;
+      for (const [uid, u] of Object.entries((st.units ?? {}) as Dict)) {
+        const models = (u.models ?? []) as Dict[];
+        if (models.length === 0 || Number(u.owner) !== p) continue;
+        if (placed >= spots.length) {
+          out.push({ path: `units.${uid}.models`, value: models.map((m) => ({ ...m, alive: false })) });
+          continue;
+        }
+        const [cx, cy] = spots[placed];
+        out.push({ path: `units.${uid}.models`, value: models.map((m, mi) => ({ ...m, position: { x: cx + (mi % 3) * 1.4 * 40, y: cy + Math.trunc(mi / 3) * 1.4 * 40 } })) });
+        placed++;
+      }
+      return out;
+    },
+    async run(c) {
+      const st = await c.d.state();
+      const p = Number(st.meta?.active_player ?? 1);
+      const pending = await c.page.evaluate((pl: number) => {
+        const g = (globalThis as unknown as { __game: Dict }).__game;
+        const ps = g.getState().secondary_missions?.player_state?.[String(pl)] ?? {};
+        return JSON.stringify({ mode: ps.mode, active: ((ps.active ?? []) as Dict[]).map((m) => ({ id: m.id, pending_score_vp: m.pending_score_vp ?? 0, held: m.score_held ?? false })), phase: g.getState().meta?.phase });
+      }, p);
+      c.log(`P${p} missions after the Scoring entry: ${pending}`);
+      const h0 = await c.history();
+      const a = await c.ask();
+      const dec = await c.decision();
+      const types = ((dec._ai_decision_records ?? []) as Dict[]).map((r) => String(r.decision_type ?? ''));
+      c.check(a.type === 'END_SCORING' && String(dec._ai_description ?? '') === 'End Turn — scores Engage on All Fronts 3 VP' && types.includes('secondary_score'),
+        `END_SCORING|End Turn — scores Engage on All Fronts 3 VP|secondary_score (got ${a.type}|${String(dec._ai_description ?? '')}|${types.join(',')})`);
+      c.check(a.text.includes("Score 'Engage on All Fronts' now (3 VP)") && a.text.includes('is MET'), '"Score \'Engage on All Fronts\' now (3 VP)" and "is MET"');
+      c.check((await c.history()) === h0, 'nothing executed');
+      await c.shot('01_secondary_score');
+    },
+  },
   unitOrderTwin('ai_suggestion_unit_order_deployment', 'asym_2000_predeploy', -1, 'Deploying next: ', 'would deploy', (c, _f, dec) => c.dispatch(dec)),
   unitOrderTwin('ai_suggestion_unit_order_shooting', 'cus11e_c7_shoot', 8, 'Shooting first: ', 'would shoot with', (c, first) => c.dispatch({ type: 'SKIP_UNIT', actor_unit_id: first, player: 1 })),
   unitOrderTwin('ai_suggestion_unit_order_charge', 'ork11e_ab_charge', 9, 'Charging first: ', 'would charge with', async (c, first) => c.dispatch({ type: 'SKIP_CHARGE', actor_unit_id: first, player: Number((await c.d.state()).meta?.active_player ?? 1) })),
   unitOrderTwin('ai_suggestion_unit_order_fight', 'cus11e_c7_fight', 10, 'Fighting next: ', 'would fight with', undefined, playToFightOrder),
 ];
 
-const pw = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<Browser> } };
+const pw = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<Browser> }; devices: { [name: string]: Record<string, unknown> } };
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await pw.chromium.launch(exe ? { executablePath: exe } : {});
 const server = await startAppServer();
 const results: Dict[] = [];
 try {
-  for (const t of TWINS.filter((x) => ONLY.length === 0 || ONLY.includes(x.id))) {
-    const out = join(OUT, t.id);
+  for (const [t, vp] of TWINS.filter((x) => ONLY.length === 0 || ONLY.includes(x.id)).flatMap((x) => (x.viewports ?? ['desktop']).map((v) => [x, v] as const))) {
+    const multi = (t.viewports ?? ['desktop']).length > 1;
+    const out = multi ? join(OUT, t.id, vp) : join(OUT, t.id);
     mkdirSync(out, { recursive: true });
-    process.stdout.write(`${t.id}\n`);
+    process.stdout.write(`${t.id}${multi ? ` (${vp})` : ''}\n`);
     if (t.skip) {
       results.push({ id: t.id, status: 'skip', reason: t.skip });
       process.stdout.write(`  SKIP ${t.skip}\n`);
       continue;
     }
-    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-    const r: Dict = { id: t.id, status: 'fail' };
+    const ctx = await browser.newContext(vp === 'phone' ? { ...pw.devices['Pixel 7'] } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const r: Dict = { id: multi ? `${t.id}:${vp}` : t.id, status: 'fail' };
     try {
       const page = await ctx.newPage();
       const d = new GameDriver(page);
-      const c = new Ctx(page, d, out);
+      const c = new Ctx(page, d, out, vp);
       const sc: Dict = { id: `twin_${t.id}`, fixture: t.fixture, disable_ai: true, steps: [] };
       if (t.phase >= 0) sc.transition_to_phase = t.phase; // -1: the fixture's own phase
       const writes: Array<{ path: string; value: unknown }> = [];

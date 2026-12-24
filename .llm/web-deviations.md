@@ -122,3 +122,20 @@ not carry over to a browser. Each row names the owner, the status, and what the 
 | 5 | Deployment progress strip labels (gap-sweep row 91) | Main._update_deployment_progress hard-codes "Player 1 (Defender)" / "Player 2 (Attacker)", so a save where P1 is the Attacker shows P1 as Attacker in the header but "Defender" in the strip | Each player's real role: meta.defender / attacker, else Godot's own header rule (Main.update_ui:8913-8919: the first-turn player is the Attacker; none yet: P1 Defender) | Deliberate (the strip agrees with Godot's header) | Z3 |
 | 6 | Deployment progress strip / zone focus when a game is loaded mid-deployment (gap-sweep rows 91, 65) | Godot shows the progress strip and focuses the deploying zone only on a phase change into Deployment: loading a save already in Deployment shows no strip (Main._ready runs update_ui_for_phase before _setup_deployment_progress_indicator builds it) and no zone focus | The strip is shown whenever the phase is Deployment, a loaded game included; the zone focus follows Godot (phase entry and side change only, not on load) | Deliberate for the strip (a Godot load-order bug); faithful for the focus | Z3 |
 | 7 | Deployment camera animation (gap-sweep row 65) | focus_on_deployment_zone tweens 0.6 s; focus_on_position_briefly tweens 0.5 s in, holds 1.5 s, tweens 0.5 s back | The camera jumps (no tween); the brief pan holds 1.5 s + 0.5 s, then jumps back | Deliberate (the web camera has no tween yet) | Z3 |
+
+The section below (AI4) also covers where the web port cannot do what Godot does (a browser has no file system, no
+`user://`, no windowed tool): the mapping used instead, what Godot does, what the web does, and why.
+
+## AI test cases ("Good call" / "Bad call" on the K card) — AI4
+
+| | Godot (`AISuggestionTestCases.save_case`) | Web (`@w40k/board/ai-test-cases` + `storage.ts`) |
+|---|---|---|
+| Files | `<id>.w40ksave` (SaveLoadManager / StateSerializer), `<id>.meta` (`_create_save_metadata`), `<id>.json` (`wh40k_ai_test_case`) | The same three files, same names and formats: `serializeGameState` (gzip + base64 past 50 KB, via the browser's `CompressionStream`), the `.meta` sidecar (incl. the SAVE-11 preview), the case JSON (keys sorted, `"  "` indent) |
+| Where | `user://ai_test_cases/` (a folder on disk) | IndexedDB database `w40k-ai-test-cases`, store `files`, one record `{name, text, savedAt}` per file, keyed `ai_test_cases/<file name>` |
+| Path shown in ReviewStatus | the globalized disk path of the `.json` | `indexeddb://ai_test_cases/<id>.json` |
+| Getting a case into the repo | copy the pair from `user://ai_test_cases/` into `40k/tests/ai_cases/` | the card's **⬇ Download case files** button (after a save) downloads the three files; copy them into `40k/tests/ai_cases/` |
+| Re-checking | `bash 40k/tests/run_ai_test_cases.sh` | the same script on the downloaded files: Godot loads a web-written `.w40ksave` (checked 2026-12-24: a web good case PASS, the matching bad case FAIL, the AI repeating the call). `checkCase` (the TS port of `check_case`) judges a decision in Node |
+| Toast | ToastManager "AI test case saved (good call)" | no toast system on the board: the card's ReviewStatus line (green / red) only; the `Main: AI test case save (...)` log line is kept |
+
+Why: a browser page cannot write files; IndexedDB keeps the case across reloads
+like `user://`, and the files stay byte-compatible so the Godot runner checks them.

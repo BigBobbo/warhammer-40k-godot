@@ -4,7 +4,7 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
-import { loadAiData } from './data.ts';
+import { loadAiData, RELEASES } from './data.ts';
 import { abilityLogEntries, formationsRequest, logEntryFromDispatch, mountHud, noteEntry, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
 import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
@@ -287,6 +287,8 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d),
     // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
     aiData: loadAiData,
+    // an AI test case's game_version (AISuggestionTestCases._game_version: version_history.json releases[0])
+    gameVersion: RELEASES[0]?.version ?? '',
     ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}) });
   refresh();
   return {

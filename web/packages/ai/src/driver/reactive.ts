@@ -159,9 +159,41 @@ const counterOffensive: ReactiveHandler = (drv, _p, data) => {
   const p = gdInt(get(data, 'player', 0));
   if (!drv.isAi(p)) return;
   const dmc = dmOf(drv, p);
-  const d = dmc.dm.evaluateCounterOffensive(dmc.c, p, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
+  let eligible = get(data, 'eligible_units', []) as Dict[];
+  // GODOT DEFECT AI4-CO-ATTACHED (copied): the offer (StratagemManager.get_counter_offensive_eligible_units ->
+  // RulesEngine.is_attached_character, 19.05: only a standing bodyguard keeps a character attached) can list a
+  // character whose bodyguard is destroyed, while FightPhase._validate_use_counter_offensive
+  // (_fight_is_attached_character: any attached_to) refuses it ("... is an attached character — select its
+  // bodyguard"). Godot's AI picks it, the USE is refused and the offer stays open (a web room then waits on it:
+  // Y1 g70 seq 371). Fixed behind the switch: the AI only weighs the units whose USE the phase accepts.
+  if (!godotDefect(drv.c.engine, 'AI4-CO-ATTACHED') && drv.validateOnCopy !== undefined) {
+    const accepted = eligible.filter((e) => drv.validateOnCopy!({ type: 'USE_COUNTER_OFFENSIVE', unit_id: String(get(e, 'unit_id', '')), player: p }, () => {}).valid);
+    if (accepted.length !== eligible.length) {
+      drv.c.log(`AIPlayer: Counter-Offensive — the phase refuses ${eligible.filter((e) => !accepted.includes(e)).map((e) => String(get(e, 'unit_id', '?'))).join(', ')}; weighing ${accepted.length} unit(s) (AI4-CO-ATTACHED fixed)`);
+      eligible = accepted;
+    }
+  }
+  const d = dmc.dm.evaluateCounterOffensive(dmc.c, p, eligible, drv.snapshot());
   flush(drv, p, 'Counteroffensive window (enemy just fought)');
-  drv.submitReactive(p, d);
+  // GODOT DEFECT AI4-CO-ATTACHED (copied): a refused USE leaves the offer open; fixed: decline it (below).
+  if (godotDefect(drv.c.engine, 'AI4-CO-ATTACHED') || String(get(d, 'type', '')) !== 'USE_COUNTER_OFFENSIVE') {
+    drv.submitReactive(p, d);
+    return;
+  }
+  // AI4-CO-ATTACHED fixed (Y6's advice): a refused USE must not leave the offer open (Godot's AI then selects a fighter
+  // under it, Y6-18): it is answered with DECLINE_COUNTER_OFFENSIVE at once.
+  drv.defer(() => {
+    if (drv.gameOver()) return;
+    drv.logAction?.(p, 'USE_COUNTER_OFFENSIVE', String(get(d, '_ai_description', 'AI uses Counter-Offensive')));
+    drv.c.log(`AIPlayer: Reactive stratagem — Player ${p} executing: USE_COUNTER_OFFENSIVE (${String(get(d, '_ai_description', ''))})`);
+    drv.bumpActions();
+    const r = drv.submit(d);
+    if (r.success) return;
+    const why = String(r.error ?? r.errors ?? 'refused');
+    drv.c.log(`AIPlayer: Counter-Offensive USE refused (${why}) — declining the offer (AI4-CO-ATTACHED fixed)`);
+    drv.bumpActions();
+    drv.submit({ type: 'DECLINE_COUNTER_OFFENSIVE', player: p, _ai_description: `AI declines Counter-Offensive (USE refused: ${why})` });
+  });
 };
 
 const epicChallenge: ReactiveHandler = (drv, _p, data) => {
