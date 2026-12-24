@@ -66,6 +66,7 @@ import {
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import { ABILITY_NAMES, ENHANCEMENT_DETACHMENT, ENHANCEMENT_NAMES } from './names.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import {
   F_RILED,
   abilityName,
@@ -306,6 +307,12 @@ function modelsEngaged(ma: Dict, mb: Dict): boolean {
 /** Ab._units_engaged: any model of one Attached unit within engagement range of the other's. */
 function unitsEngaged(state: Dict, aId: string, bId: string): boolean {
   for (const ma of modelsOf(state, aId)) for (const mb of modelsOf(state, bId)) if (modelsEngaged(ma, mb)) return true;
+  return false;
+}
+
+/** unitsEngaged with the models' positions read on `board` (a hypothetical state: the Z1-E1 fix). */
+function unitsEngagedOn(state: Dict, aId: string, bId: string, board: Dict): boolean {
+  for (const ma of modelsOf(state, aId, board)) for (const mb of modelsOf(state, bId, board)) if (modelsEngaged(ma, mb)) return true;
   return false;
 }
 
@@ -640,7 +647,7 @@ function walkersNear(state: Dict, bearerId: string, owner: number): string[] {
   return out;
 }
 
-function wimpKickazUnits(state: Dict, unitId: string, board: Dict = {}): string[] {
+function wimpKickazUnits(state: Dict, unitId: string, board: Dict = {}, faithful = true): string[] {
   const out: string[] = [];
   if (unitId === '') return out;
   const all: Dict = own(board, 'units') ? dictOr(board.units) : units(state);
@@ -652,20 +659,22 @@ function wimpKickazUnits(state: Dict, unitId: string, board: Dict = {}): string[
     if (!isOnBattlefield(o)) continue;
     // GODOT DEFECT Z1-E1: the unit list comes from `board`, but Ab._units_engaged reads the live
     // GameState positions (OrkEnhancements11e.gd:947, OrkAbilities11e.gd:906), so a hypothetical
-    // board (FallBackMove.select_mode / before_moving) is not what the engagement test sees. Copied.
-    if (unitsEngaged(state, oid, unitId)) out.push(oid);
+    // board (FallBackMove.select_mode / before_moving) is not what the engagement test sees. Copied;
+    // fixed (`faithful` false): the engagement is read on the board passed, when it has units.
+    const engaged = faithful || !own(board, 'units') ? unitsEngaged(state, oid, unitId) : unitsEngagedOn(state, oid, unitId, board);
+    if (engaged) out.push(oid);
   }
   return out;
 }
 
 /** Wimp-kickaz: an engaged enemy unit falling back must select desperate escape. */
-export function forcesDesperateEscape(state: Dict, unitId: string, board: Dict = {}): boolean {
-  return wimpKickazUnits(state, unitId, board).length > 0;
+export function forcesDesperateEscape(state: Dict, unitId: string, board: Dict = {}, faithful = true): boolean {
+  return wimpKickazUnits(state, unitId, board, faithful).length > 0;
 }
 
 /** Wimp-kickaz riled up: -1 to that desperate escape's hazard rolls (-1 or 0). */
-export function desperateEscapeHazardModifier(state: Dict, unitId: string, board: Dict = {}): number {
-  for (const nid of wimpKickazUnits(state, unitId, board)) if (groupRiledUp(state, nid)) return -1;
+export function desperateEscapeHazardModifier(state: Dict, unitId: string, board: Dict = {}, faithful = true): number {
+  for (const nid of wimpKickazUnits(state, unitId, board, faithful)) if (groupRiledUp(state, nid)) return -1;
   return 0;
 }
 
@@ -1463,10 +1472,12 @@ export function registerOrkEnhancements(codex: CodexHooks): CodexHooks {
     applyListBuild(armyTables(env), unitId, u, rest[0] ?? '');
     return [];
   }, S + 'apply_list_build');
-  codex.register('desperate_escape_hazard_modifier', (env, unitId, board) => desperateEscapeHazardModifier(env.state, unitId, board ?? {}), S + 'desperate_escape_hazard_modifier');
+  // GODOT DEFECT Z1-E1 (Wimp-kickaz's engagement test on the live state): godotDefect false = fixed
+  codex.register('desperate_escape_hazard_modifier', (env, unitId, board) => desperateEscapeHazardModifier(env.state, unitId, board ?? {}, godotDefect(env.ctx, 'Z1-E1')), S + 'desperate_escape_hazard_modifier');
   codex.register('fall_back_allows_shoot', (env, u) => fallBackAllowsShoot(env.state, u), S + 'fall_back_allows_shoot');
   codex.register('first_round_ingress_units', (env, ids) => firstRoundIngressUnits(env.state, ids), S + 'first_round_ingress_units');
-  codex.register('forces_desperate_escape', (env, unitId, board) => forcesDesperateEscape(env.state, unitId, board ?? {}), S + 'forces_desperate_escape');
+  // GODOT DEFECT Z1-E1 (Wimp-kickaz's engagement test on the live state): godotDefect false = fixed
+  codex.register('forces_desperate_escape', (env, unitId, board) => forcesDesperateEscape(env.state, unitId, board ?? {}, godotDefect(env.ctx, 'Z1-E1')), S + 'forces_desperate_escape');
   codex.register('grants_deep_strike', (env, u) => grantsDeepStrike(env.state, u), S + 'grants_deep_strike');
   codex.register('grants_infiltrators', (env, u) => grantsInfiltrators(env.state, u), S + 'grants_infiltrators');
   codex.register('grants_stealth', (env, u) => grantsStealth(env.state, u), S + 'grants_stealth');

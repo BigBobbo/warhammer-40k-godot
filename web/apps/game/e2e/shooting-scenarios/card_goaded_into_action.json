@@ -1,0 +1,186 @@
+{
+  "id": "card_goaded_into_action",
+  "flow": "shooting",
+  "passes": 1,
+  "description": "Never-offered card e2e: GOADED INTO ACTION (Orks, Da Big Hunt) — the riled-up Beast Snagga Boyz (moved 120px forward) are shot by the Allarus Custodians; P2 is offered the card and uses it. Godot set-up: 40k/tests/scenarios/sp/goaded_into_action set-up (Godot test seed 11). 99-wound models: the Beast Snagga Boyz survive the volley (e2e-only, as above).",
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 11,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "2": "Da Big Hunt"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "writes": [
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.0.position",
+        "value": {
+          "x": 680.787,
+          "y": 1725.197
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.1.position",
+        "value": {
+          "x": 620.394,
+          "y": 1725.197
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.2.position",
+        "value": {
+          "x": 560,
+          "y": 1725.197
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.3.position",
+        "value": {
+          "x": 499.606,
+          "y": 1725.197
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.4.position",
+        "value": {
+          "x": 439.213,
+          "y": 1725.197
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.5.position",
+        "value": {
+          "x": 680.787,
+          "y": 1785.591
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.6.position",
+        "value": {
+          "x": 620.394,
+          "y": 1785.591
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.7.position",
+        "value": {
+          "x": 560,
+          "y": 1785.591
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.8.position",
+        "value": {
+          "x": 499.606,
+          "y": 1785.591
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.9.position",
+        "value": {
+          "x": 439.213,
+          "y": 1785.591
+        }
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.flags.ork11e_riled_up",
+        "value": true
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.0.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.0.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.1.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.1.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.2.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.2.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.3.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.3.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.4.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.4.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.5.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.5.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.6.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.6.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.7.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.7.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.8.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.8.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.9.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_BEAST_SNAGGA_BOYZ_A.models.9.current_wounds",
+        "value": 99
+      }
+    ]
+  },
+  "shooters": [
+    "U_ALLARUS_CUSTODIANS_A"
+  ],
+  "targets": {
+    "U_ALLARUS_CUSTODIANS_A": "U_BEAST_SNAGGA_BOYZ_A"
+  },
+  "expect_used": [
+    "faction_ork_da_big_hunt_goaded_into_action"
+  ],
+  "steps": []
+}

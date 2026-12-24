@@ -1,0 +1,80 @@
+{
+  "id": "card_gun_crazy_show_offs",
+  "flow": "shooting",
+  "passes": 1,
+  "description": "Never-offered card e2e: GUN-CRAZY SHOW-OFFS (Orks, Wreckas) — Custodian Guard C shoots the Tankbustas; P2 is offered the card in the enemy_has_shot window and uses it. Godot set-up: 40k/tests/scenarios/sp/gun_crazy_show_offs set-up. 99-wound models: the Tankbustas survive the volley (e2e-only: the board rolls its own dice, so Godot's seed-42 survival is not reproduced; a destroyed unit cannot use the card).",
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 42,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "2": "Wreckas"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "writes": [
+      {
+        "path": "units.U_TANKBUSTAS_A.models.0.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.0.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.1.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.1.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.2.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.2.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.3.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.3.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.4.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.4.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.5.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.5.current_wounds",
+        "value": 99
+      }
+    ]
+  },
+  "shooters": [
+    "U_CUSTODIAN_GUARD_C"
+  ],
+  "targets": {
+    "U_CUSTODIAN_GUARD_C": "U_TANKBUSTAS_A"
+  },
+  "expect_used": [
+    "faction_ork_wreckas_gun_crazy_show_offs"
+  ],
+  "steps": []
+}

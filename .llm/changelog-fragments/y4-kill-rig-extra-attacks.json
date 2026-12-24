@@ -1,0 +1,6 @@
+{
+  "summary": "Web game (games that play the fixed rules): units whose melee weapons all have Extra Attacks (the Kill Rig) can fight",
+  "changes": [
+    "Fixed: the attack dialog refused to fight with a unit whose every melee weapon has [EXTRA ATTACKS] (the Kill Rig) and asked for a regular weapon it does not have; the unit now fights with those weapons"
+  ]
+}

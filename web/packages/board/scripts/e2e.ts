@@ -3711,7 +3711,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check((await page.evaluate(() => (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '')) === SH && p.length === 1 && p[0].w === first, `back to ${SH} at once (nothing staged) and its weapon staged again`);
       } else check(false, 'row 27 setup: another unit that can shoot');
     }
-    check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').startsWith('→ ') && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "→ target", the others "(Click to Select)"');
+    check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').match(/^\d+→\[A\] /) !== null && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "N→[A] target" (_refresh_weapon_row_split_text: bearer count + chip letter), the others "(Click to Select)"');
     await page.screenshot({ path: join(out, `board-p5-weapon-tree${SFX}.png`), fullPage: true });
     // Godot labels its panel buttons; no action id shows ("SELECT_SHOOTER: …", "Next END_SHOOTING: …"); the target
     // sits in its own column on the weapon's line (ShootingController's Tree), not wrapped under it.
@@ -4670,7 +4670,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await new Promise((r) => setTimeout(r, 450));
     await page.screenshot({ path: join(out, `board-parity-5-shooting-line${SFX}.png`), fullPage: true });
   }
-  await press('RESOLVE_SHOOTING', SHOOTER);
+  // the weapon order (several weapon types): Godot's WeaponOrderDialog "Fast Roll All" (RESOLVE_WEAPON_SEQUENCE);
+  // RESOLVE_SHOOTING is no longer offered as a button there (Godot's ShootingController never sends it, Y4-16)
+  check((await page.locator('#weapon-order li').count()) > 0, 'WeaponOrderDialog: the firing order listed');
+  await page.locator('#weapon-order-fast').click();
   check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
   for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {
     await press('ALLOCATE_SAVES');
@@ -4712,7 +4715,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   const g0 = await alive('U_GRETCHIN_A');
   await clickUnit('U_GRETCHIN_A');
   await press('CONFIRM_TARGETS');
-  await press('RESOLVE_SHOOTING', 'U_ALLARUS_CUSTODIANS_A');
+  // the recording's seats were AI: Godot's AIPlayer answered the weapon order with RESOLVE_SHOOTING (a player has no
+  // button for it: Y4-16), so it is sent as the AI did, for the recorded dice
+  check((await page.locator('#weapon-order li').count()) > 0, 'WeaponOrderDialog shown at the weapon order');
+  await page.evaluate((u: string) => (window as any).__board.ui.run({ type: 'RESOLVE_SHOOTING', actor_unit_id: u }), 'U_ALLARUS_CUSTODIANS_A');
   await press('ALLOCATE_SAVES');
   check(await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]'), 'sequence dialog: Complete shooting');
   await press('COMPLETE_SHOOTING_FOR_UNIT');

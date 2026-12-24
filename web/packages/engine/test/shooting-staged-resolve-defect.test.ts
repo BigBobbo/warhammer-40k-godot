@@ -98,13 +98,19 @@ function noEligibleGame(fixed: boolean): { ctx: ReturnType<typeof createEngineCo
   return { ctx, state };
 }
 
-test('GODOT DEFECT Y4-18 (faithful): CONTINUE_SEQUENCE onto a weapon with no eligible models throws in the wound stage (as Godot errors)', () => {
+// Faithful: Godot logs the SCRIPT ERROR (RulesEngine.gd:3096) and its typed resolve_shoot_wounds answers
+// { dice [], no_wounds false, save_data_list [] } (verified headless, Godot 4.4.1, Y4 4b9e8f86b), so the
+// weapon ends as one that caused no wounds; the port answers the same (it used to throw here).
+test('GODOT DEFECT Y4-18 (faithful): CONTINUE_SEQUENCE onto a weapon with no eligible models answers as Godot (no dice, no saves) and the sequence ends', () => {
   const { ctx, state } = noEligibleGame(false);
   const rs = state.phase_state.shooting.resolution_state;
   assert.equal(rs.mode, 'sequential_staged');
   assert.equal(rs.auto_continue, true);
   assert.equal(rs.current_index, 2);
-  assert.throws(() => dispatch(ctx, state as never, { type: 'CONTINUE_SEQUENCE', player: 1 } as never), /Cannot read properties of undefined/);
+  const r = dispatch(ctx, state as never, { type: 'CONTINUE_SEQUENCE', player: 1 } as never) as Obj;
+  assert.ok(r.success, r.error);
+  assert.equal(state.phase_state.shooting.resolution_state.current_index, 3, 'past the third (last) weapon');
+  assert.deepEqual(state.phase_state.shooting.pending_save_data ?? [], [], 'no saves: no wounds');
 });
 
 test('Y4-18 fixed: the weapon with no eligible models makes no attacks and the sequence moves on to its end', () => {

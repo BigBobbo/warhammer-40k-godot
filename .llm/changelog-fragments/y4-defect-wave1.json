@@ -1,0 +1,7 @@
+{
+  "summary": "Rules fixes (games that play the fixed rules): no re-rolled shooting attacks, no crash on 10e missions",
+  "changes": [
+    "Fixed: after a unit's weapons had resolved, \"Resolve shooting\" could be pressed again and re-rolled the whole attack; it is no longer offered there (each weapon attacks once)",
+    "Fixed: the 10th-edition missions Scorched Earth, The Ritual and Terraform no longer stop the Shooting phase with an error; they offer no burn, ritual or terraform action"
+  ]
+}

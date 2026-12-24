@@ -14,6 +14,7 @@
 // Pure: reads the state (never writes it). The board renders it (attackDialogHtml) and keeps one
 // instance per activation. Not ported: the controller (pad) navigation and the window layout sizing.
 import type { EngineContext } from '@w40k/engine/engine';
+import { godotDefect } from '@w40k/engine/engine';
 import { gdFormat } from '@w40k/engine/compat';
 import { attachedUnitComponentIds, generateWeaponId } from '@w40k/engine/data';
 import { getMeleeWeaponSwingers, unitHasMeleeWeapon } from '@w40k/engine/attack';
@@ -268,6 +269,8 @@ export class AttackAssignmentModel {
   weaponCarriers: { [weaponId: string]: string[] } = {};
   weaponById: { [weaponId: string]: Dict } = {};
   extraAttacksWeapons: Dict[] = [];
+  /** regular (non-Extra-Attacks) melee weapons some eligible model carries: 0 = the unit fights with its Extra Attacks weapons alone */
+  regularWeaponCount = 0;
   groups: AadGroup[] = [];
   focusedGroup = 0;
   assignments: AadAssignment[] = [];
@@ -369,6 +372,7 @@ export class AttackAssignmentModel {
       carried.push(weapon);
     }
     regular = carried;
+    this.regularWeaponCount = regular.length;
     this.buildGroups();
     // ExtraAttacksTargetList: shown with more than one target, first selected
     if (this.extraAttacksWeapons.length > 0 && this.targetIds().length > 1) this.eaTargetIndex = 0;
@@ -1073,7 +1077,11 @@ export class AttackAssignmentModel {
       this.warning = 'No attacks assigned';
       return null;
     }
-    if (this.assignments.length === 0 && this.extraAttacksWeapons.length > 0) {
+    // GODOT DEFECT Z1-KR1 (copied; fix plan .llm/defect-fix-plan.md; ledger Y4-20): Godot's _on_confirmed
+    // (AttackAssignmentDialog.gd:2782, T3-3) refuses Extra Attacks weapons alone, even for a unit with NO other melee
+    // weapon (the Kill Rig), which can then never fight from the dialog. Fixed: 24.11 selects all [EXTRA ATTACKS]
+    // weapons and another melee weapon "if possible" (txt:3705-3720); with none, the unit fights with them.
+    if (this.assignments.length === 0 && this.extraAttacksWeapons.length > 0 && (godotDefect(this.ctx, 'Z1-KR1') || this.regularWeaponCount > 0)) {
       this.warning = 'Extra Attacks weapons must be used IN ADDITION to another weapon — assign a regular weapon first';
       return null;
     }

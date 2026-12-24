@@ -96,6 +96,23 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-die { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; background: #f2efe6; color: #1a1a1a; font-weight: 700; }
 .uk-die.uk-hit { background: var(--uk-good); color: #08130c; }
 .uk-die.uk-miss { background: #5a5f6e; color: #d8dbe4; text-decoration: line-through; }
+/* DiceLogFormatter (dice-format.ts): ⚔ attack band, ▸ weapon band, numbered step chips, grouped dice (xN), notes, outcomes */
+.uk-dice-attack { background: #2a2314; color: #e8c477; font-weight: 700; padding: 2px 6px; border-radius: 4px; margin: 4px 0 2px; }
+.uk-dice-weapon { background: #1d222b; color: #d8e0e8; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin: 2px 0; }
+.uk-dice-step { display: grid; grid-template-columns: 9.5em 1fr; gap: 6px; align-items: center; margin: 2px 0; }
+.uk-dice-step .uk-dice-head { display: block; font-size: 0.78em; font-weight: 700; color: #fff; padding: 2px 6px; border-radius: 4px; background: #525a66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uk-dice-head.uk-chip-hit { background: #295e9e; } .uk-dice-head.uk-chip-wound { background: #a8611f; } .uk-dice-head.uk-chip-save { background: #704da8; }
+.uk-dice-head.uk-chip-fnp { background: #1a8557; } .uk-dice-head.uk-chip-damage { background: #947a1a; } .uk-dice-head.uk-chip-charge { background: #9e8f1a; }
+.uk-dice-head.uk-chip-advance { background: #2e6b9e; } .uk-dice-head.uk-chip-attacks { background: #4d5766; }
+.uk-dice-result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.uk-dice-result .uk-dice { margin: 0; }
+.uk-die-group { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
+.uk-die-count { font-size: 0.8em; color: #cfd6dd; }
+.uk-die.uk-die-crit { background: #e8c477; color: #1a1406; } .uk-die.uk-die-pass { background: var(--uk-good); color: #08130c; }
+.uk-die.uk-die-fail { background: #b04545; color: #fbeaea; } .uk-die.uk-die-neutral { background: #5b7da6; color: #eef3fa; }
+.uk-dice-note { font-size: 0.78em; color: #9aa3ad; padding-left: 1.2em; }
+.uk-dice-outcome { font-weight: 700; } .uk-dice-outcome.uk-good { color: #7ed87e; } .uk-dice-outcome.uk-bad { color: #ff6b6b; } .uk-dice-outcome.uk-neutral { color: #d8c070; }
+.uk-log-dice { display: inline; } .uk-log-dice[open] { display: block; margin-top: 4px; } .uk-log-dice > summary { cursor: pointer; list-style: none; display: inline-block; }
 
 /* stratagems */
 .uk-cpbadge { font-weight: 700; color: var(--uk-accent); }
@@ -188,7 +205,8 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud:not(.uk-phone) .uk-hud-side .uk-tabs { order: 10; }
 .uk-hud:not(.uk-phone) .uk-hud-logs { order: 11; display: none; }
 .uk-hud:not(.uk-phone)[data-uk-tab-active='dice'] .uk-hud-logs[data-uk-tabpane='dice'],
-.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
+.uk-hud:not(.uk-phone)[data-uk-tab-active='calc'] .uk-hud-logs[data-uk-tabpane='calc'],
+.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']):not([data-uk-tab-active='calc']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
 /* Phone: board on top, a bottom sheet with one pane per tab. */
@@ -209,7 +227,8 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone[data-uk-tab-active='stratagems'] [data-uk-tabpane='stratagems'],
 .uk-hud.uk-phone[data-uk-tab-active='missions'] [data-uk-tabpane='missions'],
 .uk-hud.uk-phone[data-uk-tab-active='log'] [data-uk-tabpane='log'],
-.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'] { display: block; }
+.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'],
+.uk-hud.uk-phone[data-uk-tab-active='calc'] [data-uk-tabpane='calc'] { display: block; }
 .uk-hud.uk-phone .uk-phase-bar { gap: 6px; font-size: 12px; }
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
 .uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: 4px; }
@@ -325,3 +344,11 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
    scrolls in the box and its Confirm stays in view at the box's bottom, as Godot's dialog keeps its buttons below
    its ScrollContainer (Z5 twin: the Formations prompt ran 355-977px on a 900px viewport). */
 .uk-hud-prompt > .uk-panel [data-uk-submit="assign"], .uk-hud-prompt > .uk-panel [data-uk-submit="pick"] { position: sticky; bottom: 0; z-index: 2; display: block; width: 100%; margin-top: 6px; box-shadow: 0 6px 0 0 var(--uk-panel, #1b1e27), 0 -10px 12px -2px var(--uk-panel, #1b1e27); }
+
+/* Mathhammer gap controls (mathhammer.ts): Attackers (select multiple), Select Multiple Defenders, Custom Defender Stats, the comparison table */
+.uk-mh-compare { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+.uk-mh-compare th, .uk-mh-compare td { padding: 0.2em 0.3em; border-bottom: 1px solid #3a3d45; text-align: right; }
+.uk-mh-compare td:first-child, .uk-mh-compare th:first-child { text-align: left; }
+.uk-mh-compare .uk-mh-best td { color: var(--uk-gold, #e8c477); }
+.uk-mh-multi, .uk-mh-defenders, .uk-mh-override { display: flex; flex-wrap: wrap; gap: 0.2em 0.8em; margin: 0.2em 0 0.4em; font-size: 0.9em; }
+.uk-mh-override input { width: 4.2em; }
