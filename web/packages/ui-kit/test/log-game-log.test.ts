@@ -19,7 +19,7 @@ test('a free ability use: its game_log line is the entry text (not the action ty
   assert.notEqual(bare.text, surge);
 });
 
-test('gameLogLines: in order, repeats dropped, non-log events ignored', () => {
-  assert.deepEqual(gameLogLines([{ type: 'game_log', player: 1, text: 'a' }, { type: 'stratagem_used' }, { type: 'game_log', player: 1, text: 'b' }, { type: 'game_log', player: 2, text: 'a' }, { type: 'game_log', text: '' }]), ['a', 'b']);
+test('gameLogLines: in order, every line (GameEventLog keeps repeats: the board lists the same), non-log events and empty texts ignored', () => {
+  assert.deepEqual(gameLogLines([{ type: 'game_log', player: 1, text: 'a' }, { type: 'stratagem_used' }, { type: 'game_log', player: 1, text: 'b' }, { type: 'game_log', player: 2, text: 'a' }, { type: 'game_log', text: '' }]), ['a', 'b', 'a']);
   assert.deepEqual(gameLogLines(undefined), []);
 });

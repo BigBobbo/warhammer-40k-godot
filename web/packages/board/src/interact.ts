@@ -181,7 +181,7 @@ export class BoardUI {
   /** Recent dice / results, newest first. */
   dice: DiceEntry[] = [];
   /** GameEventLog lines from the dispatches (game_log events), newest first. */
-  gameLog: Array<{ player: number; text: string }> = [];
+  gameLog: F.GameLogLine[] = [];
   /** Last drag outcome. */
   last: { unitId: string; dx: number; dy: number; verdict: Verdict; dispatched: boolean; only?: ReadonlySet<string> | null; preview?: MovePreview | null } | null = null;
   /** Last refusal of a button / click (the engine's reason). */
@@ -3183,7 +3183,7 @@ export class BoardUI {
       const v = this.last.verdict;
       out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
     }
-    if (this.gameLog.length) out.push(`<div id="game-log"><b>Game log</b>${this.gameLog.map((l) => `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`).join('')}</div>`);
+    if (this.gameLog.length) out.push(`<div id="game-log"><b>Game log</b>${this.gameLog.map((l) => (l.entry !== undefined ? `<div class="log-line" data-entry="${esc(l.entry)}" style="white-space:pre-wrap">${esc(l.text)}</div>` : `<div class="log-line" data-player="${l.player}">P${l.player}: ${esc(l.text)}</div>`)).join('')}</div>`);
     if (this.dice.length) {
       out.push('<div id="dice"><b>Dice &amp; results</b>');
       for (const d of this.dice.slice(0, 4)) {

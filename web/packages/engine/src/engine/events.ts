@@ -33,7 +33,15 @@ export type CoreEvent =
   /** Anything a phase handler or hook reports that has no typed event yet (e.g. PhaseManager.turn_ending). */
   | { type: 'phase_signal'; name: string; data?: unknown }
   /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed). */
-  | { type: 'game_log'; player: number; text: string };
+  | { type: 'game_log'; player: number; text: string }
+  /**
+   * GameEventLog's lines without a player prefix (add_combat_header / add_combat_detail / add_combat_result /
+   * add_info_entry): the text as Godot adds it (core/game-log.ts gameLogEntry; not state, not hashed).
+   */
+  | { type: 'game_log_entry'; entry: GameLogEntryType; text: string };
+
+/** GameEventLog entry types of the lines that carry no player prefix. */
+export type GameLogEntryType = 'combat_header' | 'combat_detail' | 'combat_result' | 'info';
 
 // ---------------------------------------------------------------- rules (typed for Phase 2)
 
