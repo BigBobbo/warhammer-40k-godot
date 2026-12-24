@@ -120,7 +120,10 @@ Also done:
 - Y1-2..5 and PM1 (Y1 a7b50e99f);
 - **rules_profile stamping on every new game** (Y1 8fb077616: hot-seat, online host and phone, asserted by the app e2e). AI3-RI1 can now land in the same wave.
 
-Still open in wave 1: AI4-AIRCRAFT-MOVE (Y3). U2 and I-6 move to wave 4 (approved).
+- AI4-AIRCRAFT-MOVE (Y3 5b3c720ab2266367e530ce8acc4e75678667daf3, `claude/w40k-y3-movement`), behind the switch;
+- Y2-4(b) (Z1 999a45052): the Army Builder warns and drops Razgit's Magik Map on import.
+
+Wave 1 has no open owner items. U2 and I-6 move to wave 4 (approved).
 
 Wave 1 owner items were sent to their owners on 2026-12-23:
 - Y1: Y1-2..5
@@ -232,7 +235,7 @@ Each goes into the next defect wave behind the switch, with the usual gates.
 | Y4-7 | fixed: every model costs 1 firing-deck slot (24.14). **Done**: Y4 dea9bf467 | Y4 |
 | PM1 | fixed: no home-made HOLD POSITION (16.01: actions come from mission packs). **Done**: Y1 a7b50e99f | Y1 |
 | Z1-P1 | fixed: Big Booms as the 11e text below. **Done**: Z1, on C1 as 8c5481121 | Z1 |
-| Y2-4 | **revised**: Razgit's Magik Map is not 11e content (below). (a) fixed: no BEGIN_REDEPLOY offer for Razgit-marked units (**done**: Y2 ab31fceb); (b) the Army Builder does not offer it for 11e rosters (web-only, builder tests + e2e) | (a) Y2, (b) Z1 |
+| Y2-4 | **revised**: Razgit's Magik Map is not 11e content (below). (a) fixed: no BEGIN_REDEPLOY offer for Razgit-marked units (**done**: Y2 ab31fceb); (b) the Army Builder does not offer it for 11e rosters (web-only, builder tests + e2e; **done**: Z1 999a45052, warns and drops it on import) | (a) Y2, (b) Z1 |
 
 Source checks against the 11e source (Wahapedia):
 - **Z1-P1.** https://wahapedia.ru/wh40k11ed/factions/orks/Kannonwagon (Warhammer Legends faction pack, 11e v1.2; the faction page lists the Kannonwagon only as a Legendary Proxy of the Gunwagon). "Big Booms", as Godot quotes it (UnitAbilityManager.gd:2918-2925). The 11e page was read on 2026-12-24 and matches it: same timing, one D6 per unit, 5+, D3 mortal wounds after the attacks, with the phrase "within 3\" of that unit" verbatim.
@@ -1558,7 +1561,8 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI-only` (dead offer; Razgit slot-marking unreachable).
 - **Fix (web)**: `src/phases/setup/redeployment.ts` `redeploymentAvailableActions` (:275): behind `!godotDefect(ctx,'Y2-4')` either drop the offer or let validation accept the Razgit unit (decide which matches the enhancement).
 - **Re-baseline**: `test/setup-available-actions.test.ts:316` faithful unchanged; fixed-mode test. **Owner**: Y2. **Risk**: L. **Wave**: 4.
-- **Done (Y2 ab31fceb)**, per the user's revised decision (§4): in fixed mode `redeploymentAvailableActions` offers no BEGIN_REDEPLOY for a Razgit-marked unit (SEND_TO_STRATEGIC_RESERVES / SKIP_REDEPLOY remain). The Army Builder half is Z1's.
+- **Done (Y2 ab31fceb)**, per the user's revised decision (§4): in fixed mode `redeploymentAvailableActions` offers no BEGIN_REDEPLOY for a Razgit-marked unit (SEND_TO_STRATEGIC_RESERVES / SKIP_REDEPLOY remain).
+- **Done (Z1 999a45052)**, the Army Builder half: importing a roster with Razgit's Magik Map warns and drops the enhancement (screenshots in Z1's evidence).
 
 #### Y2-5 — DESIGNATE_WARLORD offered for every CHARACTER despite a Supreme Commander
 - **Rule**: SUPREME COMMANDER "If this model is in your army, it must be your WARLORD" (.llm/codex_11e_wahapedia/space-marines/SPACE_MARINES_GENERIC.md:411); not in the core txt.
@@ -1847,6 +1851,7 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Fix (web)**: `phases/movement/available.ts`. With `!godotDefect(ctx,'AI4-AIRCRAFT-MOVE')`, skip AIRCRAFT for the BEGIN_* offers; REMAIN_STATIONARY stays. The refusal is in `moves.ts validateBeginNormalMove / validateBeginAdvance`, unchanged. The marker is on `claude/w40k-ai4-driver` (b9cedd999).
 - **Re-baseline**: faithful unchanged. Add a fixed-mode test: an AIRCRAFT unit gets only REMAIN_STATIONARY. SIM's legal-policy play-outs only change on profiled roots.
 - **Owner**: Y3 (entry from AI4). **Risk**: L. **Wave**: 1
+- **Done (Y3 5b3c720ab2266367e530ce8acc4e75678667daf3, `claude/w40k-y3-movement`)**, behind the switch.
 
 #### Y6-13 — a second ROLL_DICE during a paused staged fight activation re-rolls its hits
 - **Rule**: 04.03 / 05: each attack is resolved once. A full re-roll exists only as 15.02 COMMAND RE-ROLL (txt:2651-2673).

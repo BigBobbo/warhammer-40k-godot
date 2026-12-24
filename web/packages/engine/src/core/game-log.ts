@@ -32,3 +32,12 @@ export function gameLog(ctx: Pick<EngineContext, 'logger'>, player: number, text
   const tx = SINKS[SINKS.length - 1];
   if (tx !== undefined) tx.emit({ type: 'game_log', player, text });
 }
+
+/** GameEventLog.add_ability_entry(player, text): a passive / always-on ability line (Godot entry type 'ability', which
+ *  GameLogPanel files under its 'Abilities' filter, hidden by default). The logger line is Godot's _add_entry
+ *  DebugLogger line ("GameEventLog: P<player>: <text>"); the event is a game_log event with entry_type 'ability'. */
+export function gameLogAbility(ctx: Pick<EngineContext, 'logger'>, player: number, text: string): void {
+  ctx.logger.info(() => `GameEventLog: P${player}: ${text}`);
+  const tx = SINKS[SINKS.length - 1];
+  if (tx !== undefined) tx.emit({ type: 'game_log', player, text, entry_type: 'ability' });
+}
