@@ -12,7 +12,8 @@
 // edge, so a mutant without it passes these tests; it stays for the proof, not for a known case.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPairContextPx, lineOfSight11ePx, losShape, samplePointsPx, segmentTouchesPiecePx } from '../src/geometry/los.ts';
+import { buildPairContextPx, lineOfSight11ePx, lineSkipsPieceEdgesPx, losShape, samplePointsPx, segmentTouchesPiecePx } from '../src/geometry/los.ts';
+import { segmentTruthyHitsPolygonEdgePx } from '../src/geometry/godot2d.ts';
 import { checkLineOfSight, createTargetingMemo, enhancedHasLos, losPieceMayBeTouched, prepared } from '../src/rules/visibility.ts';
 
 type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -110,7 +111,7 @@ test('enhancedHasLos with the prefilter == with every piece (random layouts and 
     const b = board(rnd, 14);
     const pt = prepared(b, createTargetingMemo());
     // Reference: every piece near (no segment data: no claim, keep).
-    const all = { ...pt, segs: pt.segs.map(() => null) };
+    const all = { ...pt, segs: pt.segs.map(() => null), discs: null };
     for (let k = 0; k < 25; k++) {
       const m = (id: string): Dict => ({ id, alive: true, base_mm: [25, 32, 40, 60][Math.floor(rnd() * 4)], position: { x: rnd() * 2400, y: rnd() * 1760 }, rotation: rnd() * 6.28 });
       const s = m('s');
@@ -227,4 +228,92 @@ test('enhancedHasLos (per-model point-in-piece tables kept across pairs) == the 
     }
   }
   assert.ok(clear > n * 0.2 && clear < n * 0.95, `${clear}/${n} clear`);
+});
+
+// geometry/los.ts lineClear11ePxShared skips a piece's edge walk when the LINE passes farther than
+// r + pad from a disc holding the polygon's vertices (PreparedTerrain.discs): every vertex is then
+// past the 1e-5 slack band on one side, so no edge can report a segment_intersects_segment hit.
+// Adversarial lines: tangent to the disc (just outside r + pad and just inside), near-collinear with
+// an edge, long and short; for each skipped (line, piece) the full walk must report no hit.
+test('the per-line disc reject skips only edge walks that report no hit (tangent, near-collinear, random lines)', () => {
+  const rnd = lcg(777);
+  let skipped = 0;
+  let walked = 0;
+  let tight = 0;
+  for (let g = 0; g < 60; g++) {
+    const pt = prepared(board(rnd, 8), createTargetingMemo());
+    const discs = pt.discs!;
+    const lines: Array<[V, V]> = [];
+    for (let i = 0; i < pt.px.length; i++) {
+      const cx = discs[3 * i], cy = discs[3 * i + 1], r = discs[3 * i + 2];
+      // Tangent-ish lines: offset from the centre by r + delta, delta from -2 to +4 px, any direction, any length.
+      for (let k = 0; k < 60; k++) {
+        const ang = rnd() * Math.PI * 2;
+        const nx = Math.cos(ang), ny = Math.sin(ang);
+        const off = r + (rnd() * 6 - 2);
+        const t0 = (rnd() - 0.5) * 2400, t1 = (rnd() - 0.5) * 2400;
+        const px0 = cx + off * nx, py0 = cy + off * ny;
+        lines.push([{ x: f(px0 - ny * t0), y: f(py0 + nx * t0) }, { x: f(px0 - ny * t1), y: f(py0 + nx * t1) }]);
+      }
+      // Tangent to the disc at each vertex, at r_v + delta with delta from 0 to 0.1 px (r_v: the vertex's
+      // distance from the centre; a rectangle's corners are all at r): a vertex inside the slack
+      // band of a long line reports a hit near it, so a reject without the pad would be caught here.
+      const poly = pt.px[i].poly;
+      for (const v of poly) {
+        const rv = Math.hypot(v.x - cx, v.y - cy);
+        const nx = (v.x - cx) / rv, ny = (v.y - cy) / rv;
+        for (let k = 0; k < 15; k++) {
+          const off = rv + rnd() * (k < 10 ? 0.1 : 3);
+          const t0 = -rnd() * 2000, t1 = rnd() * 2000;
+          const px0 = cx + off * nx, py0 = cy + off * ny;
+          lines.push([{ x: f(px0 - ny * t0), y: f(py0 + nx * t0) }, { x: f(px0 - ny * t1), y: f(py0 + nx * t1) }]);
+        }
+      }
+      // Near-collinear with each edge (inside and around the 1e-5 slack band), ends far along the line.
+      for (let e = 0; e < poly.length; e++) {
+        const c = poly[e];
+        const d = poly[(e + 1) % poly.length];
+        const len = Math.hypot(d.x - c.x, d.y - c.y);
+        const nx = -(d.y - c.y) / len, ny = (d.x - c.x) / len;
+        for (let k = 0; k < 20; k++) {
+          const t0 = -30 + rnd() * 61, t1 = -30 + rnd() * 61;
+          const o0 = (rnd() - 0.5) * (rnd() < 0.5 ? 2e-4 : 2e-2), o1 = (rnd() - 0.5) * (rnd() < 0.5 ? 2e-4 : 2e-2);
+          lines.push([
+            { x: f(c.x + t0 * (d.x - c.x) + o0 * nx), y: f(c.y + t0 * (d.y - c.y) + o0 * ny) },
+            { x: f(c.x + t1 * (d.x - c.x) + o1 * nx), y: f(c.y + t1 * (d.y - c.y) + o1 * ny) },
+          ]);
+        }
+      }
+    }
+    for (let k = 0; k < 400; k++) lines.push([{ x: f(rnd() * 2400), y: f(rnd() * 1760) }, { x: f(rnd() * 2400), y: f(rnd() * 1760) }]);
+    for (const [a, b] of lines) {
+      for (let i = 0; i < pt.px.length; i++) {
+        if (!lineSkipsPieceEdgesPx(a, b, discs, i)) {
+          walked++;
+          continue;
+        }
+        skipped++;
+        assert.equal(segmentTruthyHitsPolygonEdgePx(a, b, pt.px[i].poly), false, `layout ${g}: line (${a.x}, ${a.y})-(${b.x}, ${b.y}) skipped piece ${i} but an edge reports a hit`);
+        // How close the skips come: the line within r + 5 px of the centre.
+        const len = Math.hypot(b.x - a.x, b.y - a.y);
+        const dist = Math.abs((discs[3 * i] - a.x) * (b.y - a.y) - (discs[3 * i + 1] - a.y) * (b.x - a.x)) / len;
+        if (dist < discs[3 * i + 2] + 5) tight++;
+      }
+    }
+  }
+  assert.ok(skipped > 100000 && walked > 10000, `${skipped} skipped, ${walked} walked`);
+  assert.ok(tight > 1000, `${tight} skips within 5 px of the disc`);
+});
+
+test('PreparedTerrain.discs hold every polygon vertex; no claim for an empty polygon or one beyond +-1e5 px', () => {
+  const rnd = lcg(55);
+  for (let g = 0; g < 20; g++) {
+    const pt = prepared(board(rnd, 10), createTargetingMemo());
+    pt.px.forEach((p, i) => {
+      for (const v of p.poly) assert.ok(Math.hypot(v.x - pt.discs![3 * i], v.y - pt.discs![3 * i + 1]) <= pt.discs![3 * i + 2]);
+    });
+  }
+  const far = prepared({ board: { terrain_features: [{ id: 'p', type: 'ruins', piece_class: 'area', polygon: [{ x: 0, y: 0 }, { x: 3e5, y: 0 }, { x: 3e5, y: 40 }], walls: [] }] } }, createTargetingMemo());
+  assert.ok(Number.isNaN(far.discs![2]));
+  assert.equal(lineSkipsPieceEdgesPx({ x: 0, y: 5000 }, { x: 10, y: 5000 }, far.discs!, 0), false);
 });

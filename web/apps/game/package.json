@@ -28,7 +28,9 @@
     "test:e2e:z3-full-online": "node ../../tools/e2e/ensure-built.mjs && node e2e/z3-full-online.ts",
     "test:e2e:fight": "node e2e/fight.ts",
     "test:e2e:rolloff": "node e2e/rolloff.ts",
-    "test:e2e:replays": "node e2e/replays.ts"
+    "test:e2e:replays": "node e2e/replays.ts",
+    "test:e2e:plans": "node e2e/plans.ts",
+    "test:e2e:plan-editor": "node e2e/plan-editor.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",

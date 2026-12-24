@@ -23,6 +23,9 @@ import type { Settings } from '../core/settings.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
+import { browserPlanFiles, userPlansFrom, withUserPlans } from '../plans/storage.ts';
+import { PlanEditorView } from '../plans/editor.ts';
+import { isPlanEditor } from '../plans/editor-model.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 import { ReplayRecorder, saveCapped } from '../core/replay.ts';
@@ -64,7 +67,8 @@ const aiSeats = (cfg: GameConfig): number[] => aiSeatsOf(cfg.mode, cfg.aiSeat);
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
-  const ai = cfg.mode === 'vs_ai' ? await loadAiData() : null;
+  // the player's own plans join the AI's search path (the worker gets the same ones: attachAi)
+  const ai = cfg.mode === 'vs_ai' ? withUserPlans(await loadAiData(), userPlansFrom(browserPlanFiles(kv))) : null;
   return (config: Dict) => {
     const c = { ...cfg, ...config } as GameConfig;
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
@@ -195,6 +199,8 @@ export class PlayScreen {
       toRoom: (msg) => room.receive(seat, wire(msg) as never),
       onStatus: () => this.renderAiStatus(),
       log: (l) => this.d.log(`[ai] ${l}`),
+      // the player's own plans (AiData.userPlans): the worker cannot read localStorage
+      userPlans: userPlansFrom(browserPlanFiles(this.d.kv)),
     });
   }
 
@@ -236,6 +242,8 @@ export class PlayScreen {
       this.mounted.refresh();
       this.render();
     }
+    // the Plan Editor: the absent opponent's step and the painter, once this delivery is over
+    if (this.editor !== null) queueMicrotask(() => this.editor?.update());
   }
 
   // ── drawing ──────────────────────────────────────────────────────────
@@ -279,6 +287,7 @@ export class PlayScreen {
     this.mounted.refresh();
     this.render();
     document.body.dataset.screen = 'game';
+    this.mountEditor();
   }
 
   /** vs AI: the roll-off step the AI seat owes (the human drives both roll-offs, AIPlayer._ai_suppressed_for_roll_off). */
@@ -403,7 +412,7 @@ export class PlayScreen {
 
   /** Hot-seat: the seat the game waits on gets the screen (covered first, or at once with the cover off). */
   private rehandoff(): void {
-    if (!this.local) return;
+    if (!this.local || this.editor !== null) return; // the Plan Editor: Player 1 only, Player 2 is absent
     const before = this.handoff.showing;
     this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff);
     if (this.handoff.showing !== before) this.mounted?.setSession(this.sessions[this.seat], this.seat);
@@ -462,6 +471,31 @@ export class PlayScreen {
   /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
   awaitingNewCode(): boolean {
     return this.guest?.link.hostGone === true;
+  }
+
+  /** The Plan Editor session (Main.gd PM-4..6; game_config.plan_editor): banner, Save as Plan, INTENTS (plans/editor.ts). */
+  editor: PlanEditorView | null = null;
+
+  private mountEditor(): void {
+    const local = this.local;
+    const game = this.d.root.querySelector('#game') as HTMLElement | null;
+    if (this.editor !== null) return; // mounted once per screen (a re-mount would stack a second banner)
+    if (local === null || game === null || this.mounted === null || !isPlanEditor(local.room.state as Dict)) return;
+    const mounted = this.mounted;
+    this.editor = new PlanEditorView({
+      root: game,
+      roomId: this.roomId,
+      state: () => local.room.state as Dict,
+      offered: () => availableActionsFor(local.room.ctx as never, local.room.state as never).actions as unknown as Dict[],
+      seq: () => local.room.currentSeq,
+      submit: (seat, action) => local.client(seat).submit(action),
+      setLayers: (layers) => mounted.ui.setLayers(layers),
+      aiData: () => loadAiData(),
+      files: browserPlanFiles(this.d.kv),
+      kv: this.d.kv,
+      log: (l) => this.d.log(l),
+      exit: () => this.leave(),
+    });
   }
 
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */

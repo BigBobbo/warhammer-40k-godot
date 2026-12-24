@@ -1,0 +1,7 @@
+{
+  "summary": "Web game: AI Plans screen and a per-seat AI Plan picker",
+  "changes": [
+    "New 'AI Plans' screen on the main menu: lists the shipped and your own AI plans with army, deployment, terrain and a validity badge; shows a plan's description and any problems; rename or delete your own plans; import a plan file (.json, the same format the desktop game's Plan Editor writes) and export any plan.",
+    "New game > Versus the AI: an 'AI Plan' picker under the AI's army — Auto (the AI picks the best match), None, or a specific plan for that army (plans for another deployment are flagged). The AI then sets up its formations, reserves and deployment from the chosen plan."
+  ]
+}

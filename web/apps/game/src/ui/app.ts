@@ -12,7 +12,14 @@ import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
 import type { OnlineGame } from '../core/lobby.ts';
-import { RELEASES, armyList, armyText, loadTables } from './data.ts';
+import { RELEASES, armyList, armyText, loadAiData, loadTables } from './data.ts';
+import { listPlanEntries } from '@w40k/ai/plans/store';
+import { mountPlanBrowser } from '../plans/browser.ts';
+import { keepSelection, planOptions } from '../plans/model.ts';
+import type { PlanBrowserModel } from '../plans/model.ts';
+import type { AiData } from '@w40k/ai/data';
+import { browserPlanFiles } from '../plans/storage.ts';
+import { prepareEditorState } from '../plans/editor-model.ts';
 import { PlayScreen } from './play.ts';
 import { PHASE_NAMES, parseGodotJson } from '@w40k/engine/state';
 import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
@@ -37,6 +44,10 @@ export class App {
   /** Recorded games (Godot ReplayManager's user://replays/): IndexedDB, in memory where the browser has none. */
   readonly replays: ReplayStore = typeof indexedDB === 'undefined' ? memoryReplayStore() : idbReplayStore();
   private viewer: ReplayViewer | null = null;
+  /** The AI Plans screen's model while it is open (tests read it). */
+  plans: PlanBrowserModel | null = null;
+  /** The P2 AI Plan picker's last value (MainMenu keeps the previous selection across refreshes). */
+  private p2Plan = '';
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -184,6 +195,8 @@ export class App {
         <button id="btn-new" class="primary">New game</button>
         <button id="btn-join">Join online game</button>
         <button id="btn-replays">Replays</button>
+        <button id="btn-plans">AI Plans</button>
+        <button id="btn-plan-editor" title="Set an army up on the board with no opponent — a sandbox for writing an AI plan. Stays in Deployment when you are done.">Plan Editor</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
       </nav>
@@ -198,6 +211,8 @@ export class App {
     on('btn-new', () => void this.newGame());
     on('btn-join', () => this.joinScreen());
     on('btn-replays', () => void this.replaysScreen());
+    on('btn-plans', () => void this.plansScreen());
+    on('btn-plan-editor', () => void this.planEditorScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
       this.settings.lastSeenVersion = latest?.version ?? '';
@@ -232,7 +247,7 @@ export class App {
         <label>Mode ${sel('mode', modes, ng.mode === 'join' ? 'hotseat' : ng.mode)}</label>
         <div id="army-lists" class="army-lists"><span>Army Lists:</span> <button type="button" id="btn-army-builder" title="Build or edit army lists in your browser.&#10;Lists saved to the cloud appear in these dropdowns.">Army Builder (browser)</button> <button type="button" id="btn-refresh-cloud" title="Re-fetch the cloud army list (after saving from the Army Builder).">Refresh Cloud Armies</button> <small id="cloud-status" role="status"></small></div>
         <fieldset><legend>Player 1</legend><label>Army ${sel('p1-army', armyItems, ng.armies[1])}</label><label>Disposition ${sel('p1-disp', opts.dispositions, ng.dispositions[1])}</label></fieldset>
-        <fieldset><legend>Player 2</legend><label>Army ${sel('p2-army', armyItems, ng.armies[2])}</label><label>Disposition ${sel('p2-disp', opts.dispositions, ng.dispositions[2])}</label></fieldset>
+        <fieldset><legend>Player 2</legend><label>Army ${sel('p2-army', armyItems, ng.armies[2])}</label><label>Disposition ${sel('p2-disp', opts.dispositions, ng.dispositions[2])}</label><label id="p2-plan-row" title="A saved AI plan for this seat. 'Auto' lets the AI pick the best match for the army and zone; 'None' makes it work everything out from scratch.">AI Plan <select id="p2-plan"></select></label></fieldset>
         <label>Terrain layout <select id="terrain"></select></label>
         <label>Deployment ${sel('deployment', opts.deployments, ng.deployment)}</label>
         <label>Seed <input id="seed" type="number" min="0" value="${ng.seed}"></label>
@@ -255,6 +270,34 @@ export class App {
     $('p2-disp').addEventListener('change', fillLayouts);
     $('terrain').addEventListener('change', syncDeployment);
     fillLayouts();
+    // PM-7a: the "AI Plan" picker under the AI seat's army (vs AI: seat 2), rebuilt when the army or the
+    // deployment changes (MainMenu._refresh_plan_dropdowns), shown only while that seat is the AI's. The AI
+    // data loads in the background on the first vs-AI pick: the form (Start included) never waits for it,
+    // and a Start before it arrives plays Auto.
+    let planData: AiData | null = null;
+    let planLoad: Promise<void> | null = null;
+    const planFiles = browserPlanFiles(localStorage);
+    const fillPlans = (): void => {
+      const vsAi = v('mode') === 'vs_ai';
+      $('p2-plan-row').style.display = vsAi ? '' : 'none'; // (form label's display: block beats [hidden])
+      if (!vsAi) return;
+      if (planData === null) {
+        $('p2-plan').innerHTML = '<option value="">Auto (best match) — loading plans…</option>';
+        planLoad ??= loadAiData().then((d) => {
+          planData = d;
+          if (document.getElementById('p2-plan') !== null) fillPlans();
+        }, (e: unknown) => this.log(`AI plans: could not load the AI data (${String(e)})`));
+        return;
+      }
+      const options = planOptions(listPlanEntries(planData, planFiles), v('p2-army'), v('deployment'));
+      const keep = keepSelection(options, this.p2Plan);
+      $('p2-plan').innerHTML = options.map((o) => `<option value="${esc(o.value)}"${o.value === keep ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+    };
+    for (const id of ['mode', 'p2-army', 'deployment', 'terrain', 'p1-disp', 'p2-disp']) $(id).addEventListener('change', fillPlans);
+    $('p2-plan').addEventListener('change', () => {
+      this.p2Plan = v('p2-plan');
+    });
+    fillPlans();
     $('btn-back').addEventListener('click', () => this.menu());
     // MainMenu._load_cloud_armies / _on_cloud_armies_loaded: on opening the screen and on Refresh Cloud Armies.
     const loadCloud = async (): Promise<void> => {
@@ -311,6 +354,11 @@ export class App {
         const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
         const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
+        // MainMenu's game_config: "player<N>_plan" = _selected_plan_value(N) ("" Auto, "none", or a plan path)
+        const gc = (state.meta as { game_config: Record<string, unknown> }).game_config;
+        gc.player1_plan = '';
+        gc.player2_plan = mode === 'vs_ai' ? v('p2-plan') : '';
+        if (mode === 'vs_ai') this.log(`MainMenu: player2_plan = '${String(gc.player2_plan)}'`);
         const cfg: GameConfig = { mode, label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
         const roomId = `g-${randomToken(9)}`;
         this.play = new PlayScreen(this.deps(), cfg, roomId);
@@ -446,6 +494,69 @@ export class App {
   }
 
   // ── settings ─────────────────────────────────────────────────────────
+
+  // ── Plan Editor (MainMenu PM-4: its own army and zone pickers) ───────
+
+  async planEditorScreen(): Promise<void> {
+    this.screen('plan-editor-setup', '<p class="loading">Loading the game data…</p>');
+    const tables = await this.getTables();
+    if (document.getElementById('plan-editor-setup') === null) return;
+    const opts = setupOptions(tables);
+    const ng = this.settings.newGame;
+    const armies = armyList().map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' ') }));
+    const sel = (id: string, items: Array<{ id: string; name: string }>, v: string): string => `<select id="${id}">${items.map((x) => `<option value="${esc(x.id)}"${x.id === v ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+    const layouts = opts.layoutsFor(ng.dispositions[1], ng.dispositions[2]);
+    this.screen('plan-editor-setup', `<h2>Plan Editor</h2>
+      <p class="pe-blurb">Set the army chosen below up on the board with no opponent — a sandbox for writing an AI plan. Declare its Battle Formations, deploy it, give its units intents, then Save as Plan. It stays in Deployment when you are done.</p>
+      <form id="plan-editor-form" onsubmit="return false">
+        <label>Plan Editor Army ${sel('pe-army', armies, ng.armies[1])}</label>
+        <label>Plan Editor Zone ${sel('pe-zone', opts.deployments, ng.deployment)}</label>
+        <label>Terrain layout ${sel('pe-terrain', layouts.map((l) => ({ id: l.id, name: l.name })), ng.terrain)}</label>
+        <div class="buttons"><button id="btn-pe-start" class="primary">Start Plan Editor</button> <button id="btn-back">Back</button></div>
+        <p id="pe-problems" class="warn"></p>
+      </form>`);
+    const v = (id: string): string => (document.getElementById(id) as HTMLSelectElement).value;
+    document.getElementById('btn-back')!.addEventListener('click', () => this.menu());
+    document.getElementById('btn-pe-start')!.addEventListener('click', async () => {
+      (document.getElementById('btn-pe-start') as HTMLButtonElement).disabled = true;
+      const army = v('pe-army');
+      const zone = v('pe-zone');
+      try {
+        const text = await armyText(army);
+        const seed = ng.seed;
+        // _on_plan_editor_button_pressed: the Start Game config with the plan_editor flag, both seats HUMAN, the
+        // chosen army on both seats (Player 2's units are removed straight after loading) and the explicit zone
+        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: army, text }, 2: { name: army, text } }, dispositions: { 1: ng.dispositions[1], 2: ng.dispositions[2] }, terrain: v('pe-terrain'), deployment: zone, seed, gameId: `plan-editor-${Date.now()}`, createdAt: Date.now() });
+        if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
+        const removed = prepareEditorState(state);
+        this.log(`MainMenu: Plan Editor — cleared ${removed} Player 2 units (solo sandbox); army ${army}, zone ${zone}, terrain ${v('pe-terrain')}`);
+        const label = `Plan Editor · ${army.replace(/_/g, ' ')} · ${(document.getElementById('pe-zone') as HTMLSelectElement).selectedOptions[0]?.textContent ?? zone}`;
+        const cfg: GameConfig = { mode: 'hotseat', label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+        this.play = new PlayScreen(this.deps(), cfg, `pe-${randomToken(9)}`);
+        await this.play.startNew(state);
+      } catch (e) {
+        this.log(`plan editor failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+        const el = document.getElementById('pe-problems');
+        if (el) {
+          el.textContent = `Could not start: ${String(e)}`;
+          (document.getElementById('btn-pe-start') as HTMLButtonElement).disabled = false;
+        }
+      }
+    });
+  }
+
+  // ── AI plans (PlanBrowserDialog) ────────────────────────────────────
+
+  async plansScreen(): Promise<void> {
+    this.screen('plans', '<p class="loading">Loading the AI plans…</p>');
+    const data = await loadAiData();
+    const host = document.getElementById('plans');
+    if (host === null) return; // left the screen while loading
+    this.plans = mountPlanBrowser(host, { data, files: browserPlanFiles(localStorage), log: (l) => this.log(l), close: () => {
+      this.plans = null;
+      this.menu();
+    } });
+  }
 
   settingsScreen(): void {
     const s = this.settings;
