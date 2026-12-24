@@ -9,6 +9,7 @@ import { gdFloat, gdInt, get, truthy, type Dict } from '../gd.ts';
 import { dn } from '../util.ts';
 
 /** _estimate_unit_shooting_value(snapshot, unit_id, player): expected unsaved wounds vs a generic T5 Sv3+ target (no model count; `player` unused in Godot too). */
+// GODOT DEFECT AI1-3 (copied; fix plan .llm/defect-fix-plan.md): BS 4 for everyone, model count ignored, dice case-sensitive.
 export function estimateUnitShootingValue(snapshot: Dict, unitId: string): number {
   const unit = get(get(snapshot, 'units', {}), unitId, {}) as Dict;
   if (Object.keys(unit).length === 0) return 0.0;

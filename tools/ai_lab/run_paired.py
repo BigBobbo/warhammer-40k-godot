@@ -58,6 +58,11 @@ class Args:
         self.__dict__.update(kw)
 
 
+# Phase 7: the rules every arm is played under (run_lanes --bench-11e / --dispositions /
+# --layout), set once from the command line so both arms of a pair always match.
+RULES: dict = {}
+
+
 def play_arm(seeds, fixture, arm, p1, p2, season, difficulty, time_scale,
              max_seconds, lanes, stamp, sha, p1_plan="", p2_plan=""):
     # PM-10: the plan is held CONSTANT across both arms and both seats; what
@@ -67,7 +72,7 @@ def play_arm(seeds, fixture, arm, p1, p2, season, difficulty, time_scale,
     a = Args(fixture=fixture, arm=arm, p1_profile=p1, p2_profile=p2,
              p1_plan=p1_plan, p2_plan=p2_plan,
              difficulty=difficulty, time_scale=time_scale, max_seconds=max_seconds,
-             lanes=lanes, seeds="", season=season, skip_gate=True)
+             lanes=lanes, seeds="", season=season, skip_gate=True, **RULES)
     import concurrent.futures
     ud = run_lanes.userdata_dir()
     out = {}
@@ -185,10 +190,15 @@ def selftest() -> int:
     tmp = tempfile.mkdtemp(prefix="paired_selftest_")
     fails = []
     try:
+        def prof(path):
+            return {"path": path, "inline": {"parameters": {"X": 1.0}}} if path else {"path": ""}
+
         def rec(arm, seed, p1, p2, margin):
             return {"schema": SCHEMA, "schema_version": 1, "game_id": "%s_%d" % (arm, seed),
+                    # A requested profile that loaded is recorded inline (margins_by_seed skips
+                    # games whose path has no inline profile: they played the defaults).
                     "provenance": {"arm": arm, "seed": seed,
-                                   "p1_profile": {"path": p1}, "p2_profile": {"path": p2}},
+                                   "p1_profile": prof(p1), "p2_profile": prof(p2)},
                     "outcome": {"status": "completed", "vp_diff_p2_minus_p1": margin},
                     "vp_events": [], "decisions": [], "action_log": [],
                     "decision_batches_total": 0, "decision_batches_dropped": 0}
@@ -214,6 +224,14 @@ def selftest() -> int:
         base = margins_by_seed(tmp, "M2", "")
         if base:
             fails.append("empty candidate must mean shipped-defaults identity, not match-all: %s" % base)
+
+        # A game whose requested profile did not load (path, no inline) is not evidence.
+        with open(os.path.join(tmp, "g_unloaded.record.json"), "w") as fh:
+            bad = rec("M1", 3, "", cand_a, 50)
+            bad["provenance"]["p2_profile"] = {"path": cand_a}
+            json.dump(bad, fh)
+        if 3 in margins_by_seed(tmp, "M1", cand_a):
+            fails.append("a game whose profile never loaded must be skipped")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     for f in fails:
@@ -246,7 +264,15 @@ def main(argv=None) -> int:
                     help="also play an A/A arm as a live harness guard")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--runner", choices=("node", "godot"), default=run_lanes.AI_LAB_RUNNER,
+                    help="who plays the games: node (default; AI_LAB_RUNNER) or godot")
+    ap.add_argument("--bench-11e", dest="bench_11e", action="store_true",
+                    help="11e rules (see run_lanes.py --bench-11e); needs --layout on a *_predeploy fixture")
+    ap.add_argument("--dispositions", default="")
+    ap.add_argument("--layout", default="")
     args = ap.parse_args(argv)
+    run_lanes.AI_LAB_RUNNER = args.runner
+    RULES.update(bench_11e=args.bench_11e, dispositions=args.dispositions, layout=args.layout)
     if args.selftest:
         return selftest()
     if not args.candidate or not args.season:

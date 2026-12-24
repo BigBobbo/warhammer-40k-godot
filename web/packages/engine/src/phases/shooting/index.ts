@@ -101,6 +101,7 @@ function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx)
  * returned (action_taken and the completion check have run): the kill scan on
  * the result's changes, then the event windows it raised.
  */
+// GODOT DEFECT Y4-4 (copied; fix plan .llm/defect-fix-plan.md): the kill scan runs after the completion check (credits land in CHARGE).
 function afterAction(ctx: EngineContext, state: State, _action: Action, tx: Tx): void {
   const scan = resultChanges.get(tx) ?? [];
   resultChanges.delete(tx);

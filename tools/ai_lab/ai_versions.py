@@ -9,7 +9,10 @@ build, so the comparison isolates the decision maker.
     extract  git show <ref>:40k/scripts/AIDecisionMaker.gd
              -> 40k/scripts/ai_versions/<name>/AIDecisionMaker.gd
              (class_name removed, so it is a separate script with its own
-             static caches and RNG; the dir is gitignored)
+             static caches and RNG; the dir is gitignored), and for the Node
+             runner git archive <ref> web/packages/ai/src
+             -> web/tools/ai-lab/ai_versions/<name>/src (its own module
+             instances, memory and RNG; web/tools/ai-lab/seat-dm.ts; gitignored)
     run      seed-paired, side-swapped arms, same design as run_paired.py:
                arm <tag>_M1: P1 = base, P2 = cand  ->  F + E
                arm <tag>_M2: P1 = cand, P2 = base  ->  F - E
@@ -35,15 +38,63 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 import run_lanes  # noqa: E402
+
+# Phase 7: the lab's default runner (run_lanes.AI_LAB_RUNNER) is Node; AB-SEAT seats are
+# then copies of web/packages/ai/src (--bench-pN-ai=<dir>), on Godot copies of
+# AIDecisionMaker.gd (--bench-pN-ai=res://...). AI_LAB_RUNNER=godot runs on Godot.
 from build_index import find_records, load_record, SCHEMA, _int, _num  # noqa: E402
 from run_paired import Args, stats  # noqa: E402
 
 VERSIONS_DIR = os.path.join(REPO, "40k", "scripts", "ai_versions")
+NODE_VERSIONS_DIR = os.path.join(REPO, "web", "tools", "ai-lab", "ai_versions")
 SRC = "40k/scripts/AIDecisionMaker.gd"
+NODE_SRC = "web/packages/ai/src"
 
 
 def res_path(name: str) -> str:
     return "res://scripts/ai_versions/%s/AIDecisionMaker.gd" % name
+
+
+def node_path(name: str) -> str:
+    return os.path.join(NODE_VERSIONS_DIR, name)
+
+
+def seat_path(name: str) -> str:
+    """--bench-pN-ai for this runner: "" (HEAD), the Node copy's dir or the Godot copy's res:// path."""
+    if name == "HEAD":
+        return ""
+    return node_path(name) if run_lanes.AI_LAB_RUNNER == "node" else res_path(name)
+
+
+def extracted(name: str) -> bool:
+    if run_lanes.AI_LAB_RUNNER == "node":
+        return os.path.exists(os.path.join(node_path(name), "src", "decide.ts"))
+    return os.path.exists(os.path.join(VERSIONS_DIR, name, "AIDecisionMaker.gd"))
+
+
+def extract_node(name: str, ref: str) -> bool:
+    """git archive <ref> web/packages/ai/src -> web/tools/ai-lab/ai_versions/<name>/src."""
+    import io
+    import shutil
+    import tarfile
+    try:
+        blob = subprocess.check_output(["git", "-C", REPO, "archive", "--format=tar", ref, NODE_SRC],
+                                       stderr=subprocess.DEVNULL)
+    except subprocess.CalledProcessError:
+        return False
+    d = node_path(name)
+    shutil.rmtree(d, ignore_errors=True)
+    os.makedirs(d, exist_ok=True)
+    prefix = NODE_SRC + "/"
+    with tarfile.open(fileobj=io.BytesIO(blob)) as tar:
+        for m in tar.getmembers():
+            if not m.name.startswith(prefix) or not m.isfile():
+                continue
+            out = os.path.join(d, "src", m.name[len(prefix):])
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with open(out, "wb") as f:
+                f.write(tar.extractfile(m).read())
+    return True
 
 
 def extract(specs: list[str]) -> None:
@@ -64,7 +115,12 @@ def extract(specs: list[str]) -> None:
         sha = subprocess.check_output(["git", "-C", REPO, "rev-parse", "--short", ref], text=True).strip()
         with open(os.path.join(d, "VERSION.json"), "w") as f:
             json.dump({"name": name, "ref": ref, "sha": sha}, f)
-        print("extracted %s = %s (%s)" % (name, ref, sha))
+        node = extract_node(name, ref)
+        if node:
+            with open(os.path.join(node_path(name), "VERSION.json"), "w") as f:
+                json.dump({"name": name, "ref": ref, "sha": sha}, f)
+        print("extracted %s = %s (%s)%s" % (name, ref, sha, "" if node else
+              "; no %s at that ref: Godot runner only" % NODE_SRC))
 
 
 def play(seeds, args, tag, arm, p1_ai, p2_ai, stamp, sha, p1_profile="", p2_profile=""):
@@ -115,10 +171,10 @@ def cmd_run(args) -> int:
     args.season = os.path.abspath(args.season)
     os.makedirs(args.season, exist_ok=True)
     for v in (args.base, args.cand):
-        if v != "HEAD" and not os.path.exists(os.path.join(VERSIONS_DIR, v, "AIDecisionMaker.gd")):
-            raise SystemExit("version %s not extracted" % v)
-    base = res_path(args.base) if args.base != "HEAD" else ""
-    cand = res_path(args.cand) if args.cand != "HEAD" else ""
+        if v != "HEAD" and not extracted(v):
+            raise SystemExit("version %s not extracted for the %s runner" % (v, run_lanes.AI_LAB_RUNNER))
+    base = seat_path(args.base)
+    cand = seat_path(args.cand)
     tag = args.tag or "%s_vs_%s" % (args.cand, args.base)
     sha, stamp = run_lanes.git_sha(), time.strftime("%Y%m%d_%H%M%S")
     seeds = list(range(args.seed_base + 1, args.seed_base + args.pairs + 1))

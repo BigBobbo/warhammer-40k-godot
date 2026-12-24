@@ -18,7 +18,12 @@
 //
 // Environment-free (no DOM / fs) so node tests can import it.
 
-const RESTRICTION_RE = /^(.+?)\s+(model|unit)s?\s+only(?:\s*\(excluding\s+(.+?)\s+units?\))?\s*\./i;
+// The exclusion names units or models: "(excluding Terminator units)", "(excluding Weirdboy models)"
+// (Supa-glowy Fing, Codex: Orks). Godot's generic EnhancementRules11e.parse_restriction reads only
+// "units", but the game checks codex Ork enhancements with OrkEnhancements11e (the record's
+// keyword_restriction_groups / exclusion_keywords), which refuses a WEIRDBOY bearer: reading
+// "models" too makes the builder's offer match the game (enhancement-bearer-godot.test.mjs).
+const RESTRICTION_RE = /^(.+?)\s+(model|unit)s?\s+only(?:\s*\(excluding\s+(.+?)\s+(?:unit|model)s?\))?\s*\./i;
 
 const fold = (s) => String(s ?? '').replace(/ /g, ' ').replace(/[‘’]/g, "'").trim();
 
