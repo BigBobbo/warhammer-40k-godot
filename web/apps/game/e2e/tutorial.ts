@@ -318,11 +318,11 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     if (await on(c, 'review_missions', 'start')) await press(c, '.uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"] button', /^Continue$/);
     if (await on(c, 'mission_choice', 'review')) {
       // the web shows the Ork WAAAGH! prompt before the guards (gap 12): call it, then Keep Auto Picks
-      if (await visible(c, '.uk-prompt[data-uk-dialog="OrkWaaaghBox"]')) await click(c, '.uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn', 1500);
+      if (await visible(c, '.uk-prompt[data-uk-dialog="OrkWaaaghBox"]')) await click(c, '.uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary', 1500);
       await shot(c, 'guards');
       await click(c, '.uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button', 1500);
     }
-    if ((await step(c)) === 'waaagh') await click(c, '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn', 1500);
+    if ((await step(c)) === 'waaagh') await click(c, '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary', 1500);
     if ((await step(c)) === 'stratagems' && (await visible(c, '.uk-tab[data-uk-hud-tab="stratagems"]'))) await click(c, '.uk-tab[data-uk-hud-tab="stratagems"]');
     if (await on(c, 'end_command', 'stratagems')) {
       await shot(c, 'stratagems');

@@ -22,7 +22,7 @@ const UNIT = (id: string): string => `.uk-board-slot svg.w40k-board g.units > g.
 export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   PhaseActionButton: '.uk-phase-bar .uk-end',
   EndCommandPhaseButton: '.uk-phase-bar .uk-end',
-  CallWaaaghButton: '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn',
+  CallWaaaghButton: '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary',
   MovementUnitList: '.uk-army-strip',
   UnitListPanel: '.uk-army-strip',
   FormationsDialog: '.uk-prompt[data-uk-dialog="FormationsDeclarationDialog"]',

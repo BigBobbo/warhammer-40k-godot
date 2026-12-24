@@ -161,7 +161,7 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       touch: "Army rules and missions both want you now. Tap [b]CALL DA WAAAGH![/b] first — once per battle, every Ork gets meaner. Then the mission card wants a guard on each objective: tap [b]Keep Auto Picks[/b] to take the game's suggestion.",
       touch_orky: "Army rules an' missions both want ya now. Tap [b]CALL DA WAAAGH![/b] first — once per battle, every Ork gets meaner. Den da mission card wants guards: tap [b]Keep Auto Picks[/b] to take da game's suggestion.",
     },
-    anchor: { css: '.uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn, .uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button' },
+    anchor: { css: '.uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary, .uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button' },
   },
   't7_runnin_da_show/waaagh': {
     gap: 12,
