@@ -1224,6 +1224,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
+#### AI3-DOGLEG-WAYPOINT: the TWO-LEG waypoint is checked against terrain only
+- **Rule**: a model cannot end a move (here: the staged waypoint) on top of another model.
+- **Class**: AI quality. AIDecisionMaker._plan_dogleg picks the waypoint around a solid feature with terrain checks only; AIPlayer stages the waypoint first and the engine refuses it when it lands on another model ("Cannot end move on top of another model"), then the straight line, which crosses the dense feature the dogleg was for. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-dogleg-waypoint.json.gz` (Telemon around catwalk-25); every movement refusal left after the other fixes (18 in 200 games) is this one.
+- **Fix (web)**: `ai/src/move/compute.ts planDogleg` + `doglegWaypointOccupied`. With `!godotDefect(ctx,'AI3-DOGLEG-WAYPOINT')` a waypoint where a model of the unit would overlap another model is skipped. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.

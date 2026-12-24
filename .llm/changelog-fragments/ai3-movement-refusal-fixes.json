@@ -5,6 +5,7 @@
     "When a battle-shocked unit is destroyed by its own Fall Back (Desperate Escape), the AI no longer keeps trying to move it.",
     "The AI now plans Normal moves and Advances with the real cost of climbing terrain and routes around dense terrain, so its moves are no longer cut short after being refused.",
     "When the AI Falls Back it now avoids dense terrain, counts the climb cost and keeps the unit in coherency.",
-    "The AI no longer tries to place models partly off the board edge."
+    "The AI no longer tries to place models partly off the board edge.",
+    "When the AI goes around a terrain feature in two legs, it no longer picks a turning point occupied by another model."
   ]
 }

@@ -1,4 +1,4 @@
-// GODOT DEFECT AI3-MOVE-TERRAIN / AI3-FALLBACK-GATES / AI3-EDGE-MARGIN (.llm/defect-fix-plan.md, wave 4):
+// GODOT DEFECT AI3-MOVE-TERRAIN / AI3-FALLBACK-GATES / AI3-EDGE-MARGIN / AI3-DOGLEG-WAYPOINT (.llm/defect-fix-plan.md, wave 4):
 // movement-planner refusals from the AI-vs-AI refusal sweep (orks-vs-custodes, fixed profile; AI2's
 // .llm/evidence/ai2-sweep/ dumps and AI3's re-run). Each fixture is {aiAction, error, before:{state}}, the state
 // the refused action was sent on; the move exists (BEGIN_* accepted). The test re-plans that move with the
@@ -29,10 +29,10 @@ type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-ex
 const DIR = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'refusal-sweep');
 const DATA = loadAiData();
 
-interface Outcome { mode: string; dests: Obj; errors: string[]; confirmed: boolean; logs: string[] }
+interface Outcome { mode: string; dests: Obj; errors: string[]; confirmed: boolean; logs: string[]; waypoints: number }
 
 /** Re-plan the dumped unit's move and send it to the engine (stage each model, then confirm). */
-function replan(name: string, fixedId: GodotDefectId | null): Outcome {
+function replan(name: string, fixedId: GodotDefectId | GodotDefectId[] | null): Outcome {
   const d = JSON.parse(gunzipSync(readFileSync(join(DIR, `${name}.json.gz`))).toString('utf8')) as Obj;
   const state = cloneValue(d.before.state) as Obj;
   const uid = String(d.aiAction.actor_unit_id);
@@ -40,7 +40,7 @@ function replan(name: string, fixedId: GodotDefectId | null): Outcome {
   const am = state.phase_state.movement.active_moves[uid] as Obj;
   am.staged_moves = []; // a dump taken at the confirm still holds the refused staging (the driver resets it)
   const engine = engineContextFor({ initialState: state, rng: { testModeSeed: 1, counter: 0 } } as unknown as ReplaySource, {
-    settings: { godotDefects: fixedId === null ? GODOT_FAITHFUL : godotDefectsWithout(fixedId) },
+    settings: { godotDefects: fixedId === null ? GODOT_FAITHFUL : godotDefectsWithout(...(Array.isArray(fixedId) ? fixedId : [fixedId])) },
   } as never);
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(DATA));
@@ -58,13 +58,20 @@ function replan(name: string, fixedId: GodotDefectId | null): Outcome {
     dests = recomputeDestinationsForCap(c, player, uid, snap.units[uid], decision, Number(am.move_cap_inches), snap);
   }
   const errors: string[] = [];
+  // TWO-LEG: the driver stages a model's waypoint first (AIPlayer._try_stage_and_confirm), then its destination.
+  const waypoints = new Map<string, unknown>();
+  for (const e of (mem.persist.moveWaypointLog.get(uid) ?? []) as Obj[]) waypoints.set(String(e.model_id), [e.wp.x, e.wp.y]);
   for (const [mid, p] of Object.entries(dests)) {
+    if (waypoints.has(mid)) {
+      const w = dispatch(engine, state as State, { type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, player, payload: { model_id: mid, dest: waypoints.get(mid), rotation: 0 } } as Action);
+      if (!w.success) errors.push(`waypoint: ${String(w.error ?? (w.errors ?? []).join(' | '))}`);
+    }
     const r = dispatch(engine, state as State, { type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, player, payload: { model_id: mid, dest: p, rotation: 0 } } as Action);
     if (!r.success) errors.push(String(r.error ?? (r.errors ?? []).join(' | ')));
   }
   const conf = dispatch(engine, state as State, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, player } as Action);
   if (!conf.success) errors.push(String(conf.error ?? (conf.errors ?? []).join(' | ')));
-  return { mode: String(am.mode), dests, errors, confirmed: conf.success, logs };
+  return { mode: String(am.mode), dests, errors, confirmed: conf.success, logs, waypoints: waypoints.size };
 }
 
 function assertAccepted(o: Outcome): void {
@@ -125,6 +132,23 @@ describe('AI3-EDGE-MARGIN: model centres stay a base radius from the board edge 
   test('fixed: m1 is clamped to the base radius + 0.5 px and the move is accepted', () => {
     const o = replan('ai3-stage-board-edge', 'AI3-EDGE-MARGIN');
     assert.ok((o.dests.m1 as number[])[0] >= (40 / 2) * (40 / 25.4));
+    assertAccepted(o);
+  });
+});
+
+describe('AI3-DOGLEG-WAYPOINT: the TWO-LEG waypoint is checked for other models (Telemon around catwalk-25)', () => {
+  test('faithful: the waypoint lands on another model, then the straight line crosses the dense feature', () => {
+    const o = replan('ai3-stage-dogleg-waypoint', null);
+    assert.equal(o.waypoints, 1);
+    assert.ok(o.errors.includes('waypoint: Cannot end move on top of another model'), JSON.stringify(o.errors));
+    assert.ok(o.errors.some((e) => /^Dense terrain blocks this model's path \(rule 13\.06\): catwalk-25/.test(e)), JSON.stringify(o.errors));
+  });
+  test('AI3-MOVE-TERRAIN alone does not help: the occupied waypoint is still planned and refused', () => {
+    const o = replan('ai3-stage-dogleg-waypoint', 'AI3-MOVE-TERRAIN');
+    assert.ok(o.errors.includes('waypoint: Cannot end move on top of another model'), JSON.stringify(o.errors));
+  });
+  test('fixed (with AI3-MOVE-TERRAIN, as in the fixed profile): no occupied waypoint, the move is accepted', () => {
+    const o = replan('ai3-stage-dogleg-waypoint', ['AI3-DOGLEG-WAYPOINT', 'AI3-MOVE-TERRAIN']);
     assertAccepted(o);
   });
 });

@@ -164,6 +164,7 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI3-MOVE-TERRAIN (copied + fixed behind the switch)** FIX_MOVE_TERRAIN_11E ships at 0 (AIDecisionMaker.gd:1928): the Normal/Advance planner uses the charge terrain cost and the legacy path rule, so a climb or a dense feature gets the move refused. Fixed: the param's fix is on. `move/compute.ts moveTerrainFixOn`.
 - **AI3-FALLBACK-GATES (copied + fixed behind the switch)** The fall-back planner checks the path with the legacy polygon rule, the cap without the terrain cost, neither the staging order (a model landing on a mate not moved yet) nor coherency. Fixed: candidates the engine would refuse are skipped. `phases/engaged.ts fallBackGateFailure`.
 - **AI3-EDGE-MARGIN (copied + fixed behind the switch)** BASE_MARGIN_PX (30 px) is the centre margin of the movement planner, inside a 40 mm base (31.5 px). Fixed: at least the bounding radius + 0.5 px. `move/collision.ts edgeMarginPx`.
+- **AI3-DOGLEG-WAYPOINT (copied + fixed behind the switch)** The TWO-LEG waypoint is checked against terrain only, so it can land on another model; the engine refuses it, then the straight line through the solid feature. Fixed: occupied waypoints are skipped. `move/compute.ts planDogleg`.
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
 
 

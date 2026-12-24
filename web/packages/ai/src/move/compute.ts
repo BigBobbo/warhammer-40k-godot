@@ -62,7 +62,7 @@ import { gdFloat, gdInt, get, has, isEmpty, stripEdges, truthy, type Dict } from
 import { getParam } from '../params.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { atan2f } from '../f32math.ts';
-import { dn, PIXELS_PER_INCH, BOARD_WIDTH_PX, BOARD_HEIGHT_PX } from '../util.ts';
+import { dn, PIXELS_PER_INCH, BOARD_WIDTH_PX, BOARD_HEIGHT_PX, positionCollidesWithDeployed, type Obstacle } from '../util.ts';
 import { getModelPosition, getUnitCentroid, lineIntersectsPolygon } from '../eval/damage.ts';
 import { engagementRangePx } from '../eval/turn-plan.ts';
 import { getDeployedModelsExcludingUnit } from '../phases/scout.ts';
@@ -327,8 +327,23 @@ export function doglegLegal(c: AiContext, from: V, wp: V, to: V, baseMm: number,
   return true;
 }
 
+/** AI3-DOGLEG-WAYPOINT (fixed profile): would any alive model of the unit, shifted by `offset`, overlap another model? */
+function doglegWaypointOccupied(aliveModels: readonly Dict[], snapshot: Dict, unitId: string): (offset: V) => boolean {
+  let obstacles: Obstacle[] | null = null;
+  return (offset: V): boolean => {
+    obstacles ??= getDeployedModelsExcludingUnit(snapshot, unitId);
+    for (const m of aliveModels) {
+      const pos = getModelPosition(m);
+      if (pos === null) continue;
+      if (positionCollidesWithDeployed(add(pos, offset), gdInt(get(m, 'base_mm', 32)), obstacles, 1.0, get(m, 'base_type', 'circular'), get(m, 'base_dimensions', {}))) return true;
+    }
+    return false;
+  };
+}
+
 /** _plan_dogleg: best two-leg path toward target_pos; {} when nothing clears. */
-export function planDogleg(c: AiContext, centroid: V, targetPos: V, movePx: number, baseMm: number, baseType: string, baseDimensions: Dict, kw: readonly unknown[], terrainFeatures: readonly unknown[]): Dict {
+export function planDogleg(c: AiContext, centroid: V, targetPos: V, movePx: number, baseMm: number, baseType: string, baseDimensions: Dict, kw: readonly unknown[], terrainFeatures: readonly unknown[],
+  wpOccupied: ((offset: V) => boolean) | null = null): Dict {
   const toT = sub(targetPos, centroid);
   const distT = length(toT);
   if (distT < 1.0) return {};
@@ -342,6 +357,7 @@ export function planDogleg(c: AiContext, centroid: V, targetPos: V, movePx: numb
       const wp = add(centroid, mulS(d1Dir, leg1In * PIXELS_PER_INCH));
       if (wp.x < BASE_MARGIN_PX || wp.y < BASE_MARGIN_PX || wp.x > BOARD_WIDTH_PX - BASE_MARGIN_PX || wp.y > BOARD_HEIGHT_PX - BASE_MARGIN_PX) break;
       if (pathBlockedByTerrain(c, centroid, wp, kw, terrainFeatures) || pathBlockedBySolidTerrainDirect(c, centroid, wp, baseMm, baseType, baseDimensions, kw)) break;
+      if (wpOccupied !== null && wpOccupied(sub(wp, centroid))) continue;
       const leftPx = movePx - leg1In * PIXELS_PER_INCH;
       const wpToT = sub(targetPos, wp);
       const fin = add(wp, mulS(normalized(wpToT), minf(leftPx, length(wpToT))));
@@ -399,8 +415,13 @@ export function computeMovementTowardTargetImpl(c: AiContext, unit: Dict, unitId
   const leadBm = gdInt(get(leadModel, 'base_mm', 0));
   if (leadBm > 0 && !keywordIn(unitKeywords, 'FLY')
     && pathBlockedBySolidTerrainDirect(c, centroid, add(centroid, moveVector), leadBm, str(get(leadModel, 'base_type', 'circular')), get(leadModel, 'base_dimensions', {}) as Dict, unitKeywords)) {
+    // GODOT DEFECT AI3-DOGLEG-WAYPOINT (copied): the TWO-LEG waypoint is checked against terrain only; the
+    // driver stages it first, and the engine refuses a waypoint on another model ("Cannot end move on top of
+    // another model"), then the straight line through the solid feature. Fixed: a waypoint where a model of
+    // the unit would overlap another model is skipped (the next leg length / angle is tried).
+    const wpOccupied = godotDefect(c.engine, 'AI3-DOGLEG-WAYPOINT') ? null : doglegWaypointOccupied(aliveModels, snapshot, unitId);
     const dl = planDogleg(c, centroid, targetPos, moveInches * PIXELS_PER_INCH * 0.95, leadBm, str(get(leadModel, 'base_type', 'circular')), get(leadModel, 'base_dimensions', {}) as Dict,
-      unitKeywords, terrainFeatures);
+      unitKeywords, terrainFeatures, wpOccupied);
     const singleProgress = !veq(finalMoveVector, { x: 0, y: 0 }) ? dist(centroid, targetPos) - dist(add(centroid, finalMoveVector), targetPos) : NEG_INF;
     if (!isEmpty(dl) && gdFloat(dl.progress_px) > singleProgress + PIXELS_PER_INCH * 0.5) {
       c.log(gdFormat('AIDecisionMaker: [TWO-LEG] %s doglegs around solid terrain: %d" at %d°, then on toward target (%.1f" progress vs %.1f" single line)', [
