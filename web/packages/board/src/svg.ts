@@ -9,8 +9,14 @@
 // interactive element carries data-* ids (data-unit, data-model, data-objective,
 // data-terrain) for the Phase 5 controllers and the e2e tests.
 
-import { boardView, PX_PER_INCH } from './view.ts';
+import { boardView } from './view.ts';
 import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
+import { DEFAULT_COLORS, NEUTRAL, layerSlotSvg, mapSvgParts, n } from './svg-map.ts';
+import type { BoardLayer, BoardLayerSlot, BoardTheme } from './svg-map.ts';
+export { DEFAULT_COLORS, LAYER_SLOTS, n, paintAttrs, renderMapSvg } from './svg-map.ts';
+export type { BoardLayer, BoardLayerSlot, BoardTheme, MapSvgOptions, ThemePaint } from './svg-map.ts';
+export { esc } from './markup.ts';
+import { esc } from './markup.ts';
 import { objectiveLabelsSvg } from './objective-markers.ts';
 import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
 import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
@@ -20,25 +26,6 @@ import { terrainDecorationsSvg } from './terrain-scatter.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
-
-/** Where a host overlay layer is drawn (between the board's own layers). */
-export type BoardLayerSlot = 'under-map' | 'under-terrain' | 'under-objectives' | 'under-units' | 'over-units' | 'over-labels';
-export const LAYER_SLOTS: readonly BoardLayerSlot[] = ['under-map', 'under-terrain', 'under-objectives', 'under-units', 'over-units', 'over-labels'];
-
-/**
- * A host overlay: SVG markup drawn in a slot, inside `<g class="layer" data-layer="id">`.
- * `units`: the layer's coordinates — 'px' (board px, the default) or 'in' (inches, as the calc's
- * overlays draw them: wrapped in `transform="scale(PX_PER_INCH)"`).
- * A layer does not take pointer events (`pointer-events="none"`), so a ruler drawn over a unit
- * leaves its token clickable and draggable; `interactive: true` lets the layer take them.
- */
-export interface BoardLayer {
-  id: string;
-  slot: BoardLayerSlot;
-  svg: string | ((v: BoardView) => string);
-  units?: 'px' | 'in';
-  interactive?: boolean;
-}
 
 export interface SvgOptions extends ViewOptions {
   /**
@@ -71,28 +58,11 @@ export interface SvgOptions extends ViewOptions {
   width?: number;
   /** Player colours. */
   colors?: { [player: number]: { fill: string; stroke: string; zone: string } };
+  /** The map's look (BoardTheme; D3). Default: none, the output unchanged. */
+  theme?: BoardTheme;
 }
 
-export const DEFAULT_COLORS: { [player: number]: { fill: string; stroke: string; zone: string } } = {
-  1: { fill: '#3d7bd9', stroke: '#16335f', zone: '#3d7bd9' },
-  2: { fill: '#d9483d', stroke: '#5f1a16', zone: '#d9483d' },
-};
-const NEUTRAL = { fill: '#9a9a9a', stroke: '#444444', zone: '#9a9a9a' };
-
-const TERRAIN_FILL: { [k: string]: string } = { ruins: '#8a8172', woods: '#5d7a4a', crater: '#7a6a55', barricade: '#6b6b6b', container: '#6f7c85', hill: '#8f9a6a' };
 const PHASES: { [p: number]: string } = { 0: 'Formations', 1: 'Deployment', 2: 'Redeployment', 3: 'Roll-off', 4: 'Scout', 5: 'Scout moves', 6: 'Command', 7: 'Movement', 8: 'Shooting', 9: 'Charge', 10: 'Fight', 11: 'Scoring', 12: 'Morale', 13: 'First-turn roll-off' };
-
-/** Number for SVG output: at most 2 decimals, no trailing zeros, no "-0". */
-export function n(v: number): string {
-  const r = Math.round(v * 100) / 100;
-  const s = (Object.is(r, -0) ? 0 : r).toFixed(2).replace(/\.?0+$/, '');
-  return s === '-0' ? '0' : s;
-}
-
-export { esc } from './markup.ts';
-import { esc } from './markup.ts';
-
-const pts = (ps: Array<{ x: number; y: number }>): string => ps.map((p) => `${n(p.x)},${n(p.y)}`).join(' ');
 
 /** SVG markup of one base centred on the origin (local axes). */
 export function baseShape(b: BaseView, attrs: string): string {
@@ -301,12 +271,6 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitM
 }
 
 /** TerrainVisual's wall Line2Ds (TerrainVisual.gd:247-268): colour, opacity, width per wall type. */
-const WALL_STYLE: { [type: string]: [string, number, number] } = {
-  solid: ['rgb(64,64,56)', 1, 6],
-  window: ['rgb(102,128,153)', 0.8, 4],
-  door: ['rgb(115,89,51)', 0.9, 5],
-};
-
 /** SVG markup of an engine State (or a BoardView already built). */
 export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): string {
   const v: BoardView = isView(input) ? input : boardView(input, opts);
@@ -314,14 +278,8 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   const col = (p: number) => colors[p] ?? NEUTRAL;
   const out: string[] = [];
   const layers = opts.layers ?? [];
-  const slot = (where: BoardLayerSlot): void => {
-    for (const l of layers) {
-      if (l.slot !== where) continue;
-      const body = typeof l.svg === 'function' ? l.svg(v) : l.svg;
-      const sc = l.units === 'in' ? ` transform="scale(${n(PX_PER_INCH)})"` : '';
-      const pe = l.interactive === true ? '' : ' pointer-events="none"';
-      out.push(`<g class="layer" data-layer="${esc(l.id)}"${pe}${sc}>${body}</g>`);
-    }
+  const slot = (where: BoardLayerSlot, into: string[] = out): void => {
+    into.push(...layerSlotSvg(v, layers, where));
   };
   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
@@ -330,53 +288,15 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false ? '' : silhouetteCategoryForKeywords(u.keywords));
   out.push(silhouetteDefs(v.units.filter((u) => u.models.some((m) => m.alive)).map(glyphOf).filter((c): c is SilhouetteCategory => c !== '')));
   const grass = opts.surface === 'grass';
-  out.push(grass ? grassSurfaceSvg(v.widthPx, v.heightPx) : `<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
-  slot('under-map');
-  const faded = opts.mapOpacity !== undefined && opts.mapOpacity !== 1;
-  if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
-  // 1" grid every 6" (BoardVisual: Color(0.2, 0.45, 0.2, 0.2) on the grass)
-  out.push(grass ? '<g class="grid" stroke="rgb(51,115,51)" stroke-opacity="0.2" stroke-width="1">' : '<g class="grid" stroke="#b5ae92" stroke-width="1">');
-  for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
-  for (let y = 240; y < v.heightPx; y += 240) out.push(`<line x1="0" y1="${n(y)}" x2="${n(v.widthPx)}" y2="${n(y)}"/>`);
-  out.push('</g>');
-  if (grass) out.push(boardFrameSvg(v.widthPx, v.heightPx));
-  out.push('<g class="zones">');
-  for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
-  out.push('</g>');
-  slot('under-terrain');
-  out.push('<g class="terrain">');
-  for (const t of v.terrain) {
-    const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
-    const op = t.category === 'dense' || t.heightCategory === 'tall' ? 0.75 : 0.5;
-    out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
-  }
-  // parity #34: the scatter props (z 1: over the terrain fills, under the walls)
-  if (opts.scatter) for (const t of v.terrain) out.push(terrainDecorationsSvg({ id: t.id, type: t.type, position: t.position, size: t.size, polygon: t.points }));
-  // parity #33: TerrainVisual's wall lines over the pieces (z 2), in its tactical-map colours and widths
-  const walls = v.terrain.flatMap((t) => t.walls.map((w) => ({ ...w, id: t.id })));
-  if (walls.length > 0) {
-    out.push('<g class="walls" pointer-events="none">');
-    for (const w of walls) {
-      const [c, o, wd] = WALL_STYLE[w.type] ?? WALL_STYLE.solid;
-      out.push(`<line class="wall" data-terrain="${esc(w.id)}" data-wall="${esc(w.type)}" x1="${n(w.a.x)}" y1="${n(w.a.y)}" x2="${n(w.b.x)}" y2="${n(w.b.y)}" stroke="${c}" stroke-opacity="${o}" stroke-width="${wd}"/>`);
-    }
-    out.push('</g>');
-  }
-  out.push('</g>');
-  slot('under-objectives');
-  out.push('<g class="objectives">');
-  for (const o of v.objectives) {
-    const c = o.controller > 0 ? col(o.controller).fill : '#ffffff';
-    out.push(`<circle class="objective-range" data-objective="${esc(o.id)}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.controlR)}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="6 6"/>`);
-  }
-  for (const o of v.objectives) {
-    const c = o.controller > 0 ? col(o.controller).fill : '#f2e6b8';
-    out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
-  }
-  // parity #8: ObjectiveVisual's id / control-state labels and badges (z 2: over the circles, under the tokens' z 10)
-  if ((opts.objectiveLabels ?? opts.labels) !== false) for (const o of v.objectives) out.push(objectiveLabelsSvg(o));
-  out.push('</g>');
-  if (faded) out.push('</g>');
+  out.push(
+    ...mapSvgParts(v, opts, slot, col, {
+      surface: grass ? grassSurfaceSvg : undefined,
+      gridStroke: grass ? 'stroke="rgb(51,115,51)" stroke-opacity="0.2"' : undefined,
+      frame: grass ? boardFrameSvg : undefined,
+      scatter: opts.scatter ? (t: BoardView['terrain'][number]) => terrainDecorationsSvg({ id: t.id, type: t.type, position: t.position, size: t.size, polygon: t.points }) : undefined,
+      objectiveLabels: (opts.objectiveLabels ?? opts.labels) !== false ? objectiveLabelsSvg : undefined,
+    }),
+  );
   slot('under-units');
   out.push('<g class="units">');
   for (const u of v.units) {

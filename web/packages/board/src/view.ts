@@ -171,6 +171,8 @@ export interface TerrainView {
   size: { x: number; y: number };
   /** parity #33: the piece's walls (TerrainManager terrain.walls: start / end in px, type solid / window / door) */
   walls: Array<{ a: { x: number; y: number }; b: { x: number; y: number }; type: string }>;
+  /** the layout's piece class ('area' | 'feature', terrain piece_class), when the state carries it (renderBoardSvg themes) */
+  pieceClass?: string;
 }
 
 export interface ZoneView {
@@ -197,6 +199,8 @@ export interface ObjectiveView {
   lootObjective: number;
   /** MissionManager.refresh_card_action_visuals_11e's badge lines (TRIANGULATED (P1), …) */
   cardBadges: string[];
+  /** the terrain pieces hosting it (objective source_pieces), when the state carries them (renderBoardSvg themes) */
+  hosts?: string[];
 }
 
 export interface BoardView {
@@ -278,7 +282,9 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     if (points.length < 3) continue;
     const pt = (v: unknown): { x: number; y: number } => (Array.isArray(v) ? { x: num(v[0]), y: num(v[1]) } : isDict(v) ? { x: num(v.x), y: num(v.y) } : { x: 0, y: 0 });
     const walls = (Array.isArray(t.walls) ? t.walls : []).filter(isDict).map((w) => ({ a: pt(w.start), b: pt(w.end), type: String(w.type ?? 'solid') }));
-    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls, position: pt(t.position), size: pt(t.size) });
+    const tv: TerrainView = { id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls, position: pt(t.position), size: pt(t.size) };
+    if (t.piece_class !== undefined && t.piece_class !== null) tv.pieceClass = String(t.piece_class);
+    terrain.push(tv);
   }
 
   const mm = isDict(state.mission_manager) ? state.mission_manager : {};
@@ -312,6 +318,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
       temptingTarget: tempting[id] ?? 0,
       lootObjective: lootOf(id),
       cardBadges: getObjectiveBadges11e(state as never, id),
+      ...(Array.isArray(o.source_pieces) ? { hosts: o.source_pieces.map(String) } : {}),
     });
   }
 

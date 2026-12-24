@@ -17,6 +17,7 @@ import type { SegmentEntry, SegmentOptions } from '@w40k/engine/replay/warm-entr
 import { phaseBoundary, stateBeforeAction } from './bundle.ts';
 import type { BundleLike } from './bundle.ts';
 import type { GameLogLine } from './flows.ts';
+import type { AvailableActions } from './actions.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -152,6 +153,13 @@ export interface BoardSession {
   /** A networked room ended the game outside the engine (Godot _broadcast_game_over: a turn timeout, a concede); null while it goes on. */
   gameOver?(): { winner: number; reason: string } | null;
   decide?(id: string, action: Dict): void;
+  /**
+   * A free-placement session (the calc planner, PlannerSession): every unit on the table drags in MOVEMENT, whatever
+   * the active player; there is no move budget readout (no trialState) and the session decides what a drop does.
+   */
+  readonly free?: boolean;
+  /** The actions the panel lists, instead of the engine's availableActions (a planner lists none). */
+  availableActions?(): AvailableActions;
 }
 
 /** A decision a networked room waits on (@w40k/net Decision). */

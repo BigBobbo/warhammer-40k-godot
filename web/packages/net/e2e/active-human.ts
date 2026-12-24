@@ -415,7 +415,9 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'APPLY_CHARGE_MOVE' || type === 'APPLY_HEROIC_INTERVENTION_MOVE') {
     // the Heroic Intervention panel's own select button, else a tap on the unit
     if (!(type === 'APPLY_HEROIC_INTERVENTION_MOVE' && (await clickSel(page, `#hi-move button[data-ui="select"][data-unit="${unit}"]`))) && !(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
-    if (type === 'APPLY_CHARGE_MOVE' && (await clickSel(page, '#snap-to-contact'))) return { done: true, what: `snap-to-contact ${unit}` };
+    // the staged charge (Z2 79a0f60eb, ChargeController): Snap / a drop place the models, Confirm Charge Moves makes the move
+    if (type === 'APPLY_CHARGE_MOVE' && (await clickSel(page, '#snap-to-contact')) && (await clickSel(page, '#confirm-charge'))) return { done: true, what: `snap-to-contact + confirm ${unit}` };
+    if (type === 'APPLY_CHARGE_MOVE') await clickSel(page, '#undo-charge-model');
     const paths = (a.payload?.per_model_paths ?? {}) as Dict;
     const dest = new Map<string, { x: number; y: number }>();
     for (const [k, path] of Object.entries(paths)) {
@@ -424,7 +426,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (c) dest.set(k, c);
     }
     const sh = meanShift(state, unit, dest);
-    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge' : 'heroic-intervention'}-drag ${unit}` };
+    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0 && (type !== 'APPLY_CHARGE_MOVE' || (await clickSel(page, '#confirm-charge')))) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge (+ confirm)' : 'heroic-intervention'}-drag ${unit}` };
     return { done: false, what: type, gap: `${type === 'APPLY_CHARGE_MOVE' ? 'charge-move: neither Snap to Contact nor a drag' : 'hi-move: no drag'} set ${unit}'s move` };
   }
   if (type === 'PILE_IN' || type === 'CONSOLIDATE') {
