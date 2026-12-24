@@ -179,8 +179,14 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/PileInDialog/Content/Buttons/AutoButton') return 'pile_in_dialog_auto';
   if (node === '/root/ConsolidateDialog/Content/Buttons/AutoButton') return 'consolidate_dialog_auto';
   if (node === '/root/ConsolidateDialog/Content/Buttons/ConfirmButton') return 'consolidate_dialog_confirm';
+  // RollOffDialog (Main._show_roll_off_dialog, AI3): Roll / Re-roll, Deploy first / second, Continue (harness.ts rollOffDialog).
+  if (/^\/root\/Main\/RollOffDialog\/Content\/ButtonBar\/(RollButton|RerollButton|DeployFirstButton|DeploySecondButton|ContinueButton)$/.test(node)) return 'roll_off_dialog';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
   if (node === '/root/HeroicInterventionDialog/Content/Buttons/DeclineButton') return 'decline_heroic_intervention';
+  // (AI3) RapidIngressDialog (MovementController._on_rapid_ingress_opportunity): Use_<uid> / Decline.
+  if (/^\/root\/RapidIngressDialog\/Content\/(UnitScroll\/UnitList\/Row_[^/]+\/Use_[^/]+|Buttons\/DeclineButton)$/.test(node)) return 'rapid_ingress_dialog';
+  // (AI3) its 11e per-unit Leap to Defend / Into the Fray buttons: USE_HEROIC_INTERVENTION {unit_id, player, mode}.
+  if (/^\/root\/HeroicInterventionDialog\/Content\/UnitScroll\/UnitList\/Row_[^/]+\/(Leap|Fray)_[^/]+$/.test(node)) return 'use_heroic_intervention';
   // FightSelectionPanel Fight_<uid> (FightController._on_fight_selection_unit_chosen): SELECT_FIGHTER as the unit's owner.
   if (node.startsWith(`${FIGHT}FightSelectionPanel/UnitList/Fight_`)) return 'select_fighter';
   // AllocationGroupOverlay's manual (defender-driven) steps (harness.ts savesOverlayStep): ORDER Confirm (Roll Saves),

@@ -1472,6 +1472,41 @@ export class ScenarioRun {
     return this.windowDispatch({ type: 'DECLINE_TANK_SHOCK', actor_unit_id: '' }, 'Tank Shock Decline');
   }
 
+  /**
+   * (AI3) RapidIngressDialog (MovementController._on_rapid_ingress_opportunity, a human defender while the Movement phase
+   * awaits the decision: _awaiting_rapid_ingress, one row per _rapid_ingress_eligible_units entry): Use_<uid>
+   * (_on_rapid_ingress_used) -> USE_RAPID_INGRESS {unit_id, player, actor_unit_id}; DeclineButton
+   * (_on_rapid_ingress_declined) -> DECLINE_RAPID_INGRESS {player, actor_unit_id: ""}. Not modelled: networked play, the
+   * dialog's countdown.
+   */
+  private rapidIngressDialog(node: string, optional: boolean): StepOutcome {
+    const L = ((this.state.phase_state ?? {}) as Dict).movement as Dict | undefined;
+    const player = Number(L?._rapid_ingress_player ?? 0);
+    const eligible = ((L?._rapid_ingress_eligible_units ?? []) as Dict[]).map((u) => String(u.unit_id ?? ''));
+    const open = Number(this.state.meta.phase) === Phase.MOVEMENT && L?._awaiting_rapid_ingress === true && eligible.length > 0 && !this.ctx.seats.isAi(player);
+    if (this.ctx.seats.networked) throw new UnsupportedScript('RapidIngressDialog in networked play');
+    const use = /\/Row_([^/]+)\/Use_([^/]+)$/.exec(node);
+    const uid = use !== null && use[1] === use[2] ? eligible.find((u) => u.replace(/[.:@/"%]/g, '_') === use[1]) : undefined;
+    if (!open || (use !== null && uid === undefined)) return optional ? { status: 'pass' } : { status: 'fail', error: `no node ${node} (RapidIngressDialog not shown / unit not offered)` };
+    if (use !== null) return this.windowDispatch({ type: 'USE_RAPID_INGRESS', unit_id: uid, player, actor_unit_id: uid }, 'Rapid Ingress Use');
+    return this.windowDispatch({ type: 'DECLINE_RAPID_INGRESS', player, actor_unit_id: '' }, 'Rapid Ingress Decline');
+  }
+
+  /**
+   * (AI3) HeroicInterventionDialog's per-unit buttons (11e 15.11: Leap_<uid> "Leap to Defend" / Fray_<uid> "Into the
+   * Fray", one row per eligible unit the offer listed): _on_use_pressed -> ChargeController._on_heroic_intervention_used
+   * -> USE_HEROIC_INTERVENTION {unit_id, player, mode}.
+   */
+  private useHeroicIntervention(node: string, optional: boolean): StepOutcome {
+    const m = /\/Row_([^/]+)\/(Leap|Fray)_([^/]+)$/.exec(node);
+    const L = ((this.state.phase_state ?? {}) as Dict).charge as Dict | undefined;
+    const player = Number(L?.heroic_intervention_player ?? 0);
+    const shown = m !== null && m[1] === m[3] && Number(this.state.meta.phase) === Phase.CHARGE && L?.awaiting_heroic_intervention === true && !this.ctx.seats.isAi(player)
+      && heroicInterventionEligibleUnits11e(this.ctx, this.state, player).some((u) => String(u.unit_id) === m[1]);
+    if (!shown) return optional ? { status: 'pass' } : { status: 'fail', error: `no node ${node} (HeroicInterventionDialog not shown / unit not offered)` };
+    return this.windowDispatch({ type: 'USE_HEROIC_INTERVENTION', unit_id: m![1], player, mode: m![2] === 'Leap' ? 'leap_to_defend' : 'into_the_fray' }, `Heroic Intervention ${m![2]}`);
+  }
+
   private declineHeroicIntervention(optional: boolean): StepOutcome {
     const L = ((this.state.phase_state ?? {}) as Dict).charge as Dict | undefined;
     const player = Number(L?.heroic_intervention_player ?? 0);
@@ -2853,6 +2888,56 @@ export class ScenarioRun {
    * the engine raises it as the codex_reactive_move decision {kind, unit_id, max_inches}.
    */
   private moveDialog: { kind: string; unitId: string; ctx11?: Dict; movements?: Dict } | null = null;
+
+  /**
+   * Main's RollOffDialog (_setup_roll_off_phase -> _show_roll_off_dialog), for both roll-offs (ROLL_OFF: who deploys
+   * first; FIRST_TURN_ROLLOFF: who takes the first turn) while a human seat drives it (_roll_off_local_human: not
+   * AI-vs-AI). Roll / Re-roll (_on_roll_off_roll_pressed): ROLL_OFF_DEPLOYMENT / ROLL_OFF_FIRST_TURN for the active
+   * player; the phase's roll_off_result shows the tie (Re-roll) or the result once the dice settle (_on_roll_off_result:
+   * "choose" = Deploy first / second for a human winner of the deploy roll-off, else "acknowledge" = Continue). Deploy
+   * first / second (_on_roll_off_choice_made): CHOOSE_DEPLOYMENT {choice} for meta.roll_off_winner; Continue
+   * (_on_roll_off_acknowledged): CONFIRM_FIRST_TURN for the active player, or CHOOSE_DEPLOYMENT "second" for the (AI)
+   * winner. A completion that lands frees the dialog. Not modelled: networked play, the plan editor's auto roll-off.
+   */
+  private rollOff: { key: string; mode: 'awaiting' | 'tie' | 'choose' | 'acknowledge' | 'done' } | null = null;
+
+  private rollOffDialog(button: string, optional: boolean): StepOutcome {
+    const ph = Number(this.state.meta.phase);
+    const firstTurn = ph === Phase.FIRST_TURN_ROLLOFF;
+    const open = (ph === Phase.ROLL_OFF || firstTurn) && (!this.ctx.seats.isAi(1) || !this.ctx.seats.isAi(2));
+    if (this.ctx.seats.networked) throw new UnsupportedScript('RollOffDialog in networked play');
+    const key = `${ph}`;
+    if (open && this.rollOff?.key !== key) this.rollOff = { key, mode: 'awaiting' };
+    const mode = open ? this.rollOff!.mode : 'done';
+    const shown: Record<string, boolean> = {
+      RollButton: mode === 'awaiting', RerollButton: mode === 'tie',
+      DeployFirstButton: mode === 'choose', DeploySecondButton: mode === 'choose', ContinueButton: mode === 'acknowledge',
+    };
+    if (!shown[button]) return optional ? { status: 'pass' } : { status: 'fail', error: `no node RollOffDialog/Content/ButtonBar/${button} (dialog ${mode})` };
+    const d = this.rollOff!;
+    const winner = Number(this.state.meta.roll_off_winner ?? this.state.meta.active_player);
+    let action: Dict;
+    if (button === 'RollButton' || button === 'RerollButton') action = { type: firstTurn ? 'ROLL_OFF_FIRST_TURN' : 'ROLL_OFF_DEPLOYMENT', player: Number(this.state.meta.active_player) };
+    else if (button === 'ContinueButton') action = firstTurn ? { type: 'CONFIRM_FIRST_TURN', player: Number(this.state.meta.active_player) } : { type: 'CHOOSE_DEPLOYMENT', choice: 'second', player: winner };
+    else action = { type: 'CHOOSE_DEPLOYMENT', choice: button === 'DeployFirstButton' ? 'first' : 'second', player: winner };
+    const r = dispatch(this.ctx, this.state, action as Action);
+    this.logDispatch(r);
+    this.applyKatah(r.events as Array<{ type: string; phase?: number }>);
+    this.endOfFrame();
+    if (!r.success && (r.failure === 'unported_action' || r.failure === 'no_handler')) throw new UnsupportedScript(`engine: ${r.error}`);
+    if (!r.success) {
+      this.ctx.logger.info(`[scenario harness] RollOffDialog ${button}: ${String(action.type)} refused (${r.error ?? ''})`);
+      return { status: 'pass' };
+    }
+    if (button === 'RollButton' || button === 'RerollButton') {
+      for (const e of r.events as Array<{ type: string; name?: string; data?: Dict }>) {
+        if (e.type !== 'phase_signal' || e.name !== 'roll_off_result') continue;
+        const w = Number(e.data?.winner ?? 0);
+        d.mode = e.data?.tied === true ? 'tie' : !firstTurn && !this.ctx.seats.isAi(w) ? 'choose' : 'acknowledge';
+      }
+    } else d.mode = 'done'; // _dispatch_roll_off_completion: the dialog is freed
+    return { status: 'pass' };
+  }
 
   /**
    * FightController's pile-in drag mode for the open PileInDialog / ConsolidateDialog of a human seat (_enable_pile_in_mode;
@@ -5878,6 +5963,12 @@ export class ScenarioRun {
           return this.mappedOutcome(s, { status: 'pass' }, Number(this.state.meta.phase) === Phase.COMMAND ? true : 'NO_CONTROLLER');
         case 'decline_heroic_intervention':
           return this.declineHeroicIntervention(!!s.optional);
+        case 'rapid_ingress_dialog':
+          return this.rapidIngressDialog(String(s.node ?? ''), !!s.optional);
+        case 'use_heroic_intervention':
+          return this.useHeroicIntervention(String(s.node ?? ''), !!s.optional);
+        case 'roll_off_dialog':
+          return this.rollOffDialog(String(s.node ?? '').split('/').pop()!, !!s.optional);
         case 'event_log_count':
           return this.eventLogCount(s);
         case 'tempting_target_pick':

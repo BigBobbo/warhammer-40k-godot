@@ -893,9 +893,9 @@
    "disable_ai": true
   },
   "phase": 3,
-  "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 10,
+  "asserts": 5,
   "dropped": [],
   "steps": [
    {
@@ -908,13 +908,52 @@
     "path": "meta.phase",
     "equals": 3,
     "_i": 1
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 3,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.6,
+    "_i": 4
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.roll_off_winner",
+    "equals": 1,
+    "_i": 5
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 7,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/DeploySecondButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.4,
+    "_i": 8
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.attacker",
+    "equals": 1,
+    "_i": 9
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.defender",
+    "equals": 2,
+    "_i": 10
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.first_turn_player",
+    "exists": false,
+    "_i": 11
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "85c_newgame_reaches_rolloff",
@@ -1006,11 +1045,16 @@
   },
   "phase": 0,
   "status": "needs_ai",
-  "keptSteps": 6,
-  "asserts": 1,
+  "keptSteps": 15,
+  "asserts": 6,
   "dropped": [
    {
     "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 12,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -1046,13 +1090,58 @@
     "path": "meta.roll_off_winner",
     "exists": false,
     "_i": 5
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 8,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.6,
+    "_i": 9
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.roll_off_winner",
+    "equals": 2,
+    "_i": 10
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.attacker",
+    "exists": false,
+    "_i": 11
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 14,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/ContinueButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 15
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.attacker",
+    "equals": 2,
+    "_i": 16
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.defender",
+    "equals": 1,
+    "_i": 17
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.first_turn_player",
+    "exists": false,
+    "_i": 18
    }
   ],
-  "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
-  },
   "reason": "AIPlayer plays seat(s)  during the steps"
  },
  {
@@ -1067,12 +1156,17 @@
    "disable_ai": true
   },
   "phase": 13,
-  "status": "prefix",
-  "keptSteps": 2,
-  "asserts": 1,
+  "status": "converted",
+  "keptSteps": 9,
+  "asserts": 4,
   "dropped": [
    {
     "index": 2,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 7,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -1088,13 +1182,46 @@
     "path": "meta.phase",
     "equals": 13,
     "_i": 1
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 4,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.6,
+    "_i": 5
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.first_turn_player",
+    "equals": 1,
+    "_i": 6
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 9,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/ContinueButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 10
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.first_turn_player",
+    "equals": 1,
+    "_i": 11
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "not_equals": 13,
+    "_i": 12
    }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "85f_first_turn_vs_ai",
@@ -1107,11 +1234,16 @@
   },
   "phase": 0,
   "status": "needs_ai",
-  "keptSteps": 6,
-  "asserts": 1,
+  "keptSteps": 13,
+  "asserts": 4,
   "dropped": [
    {
     "index": 6,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -1147,13 +1279,46 @@
     "path": "meta.first_turn_player",
     "exists": false,
     "_i": 5
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 8,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/RollButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.6,
+    "_i": 9
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.first_turn_player",
+    "equals": 2,
+    "_i": 10
+   },
+   {
+    "act": "roll_off_dialog",
+    "_i": 13,
+    "node": "/root/Main/RollOffDialog/Content/ButtonBar/ContinueButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 14
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.first_turn_player",
+    "equals": 2,
+    "_i": 15
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "not_equals": 13,
+    "_i": 16
    }
   ],
-  "cut": {
-   "index": 8,
-   "act": "click_node",
-   "why": "click_node"
-  },
   "reason": "AIPlayer plays seat(s)  during the steps"
  },
  {
@@ -41428,8 +41593,8 @@
   },
   "phase": 9,
   "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 3,
+  "keptSteps": 18,
+  "asserts": 8,
   "dropped": [
    {
     "index": 6,
@@ -41504,12 +41669,54 @@
     "script": "RulesEngine.set_test_seed(42)",
     "comment": "pin the HI charge roll: the next unseeded 2D6 is [6,6] (Into the Fray caps it at 6). Unpinned, a roll of 2 (1 in 36) fails 15.11's within-the-maximum-distance rule against the 2.5\" target and made this scenario flaky",
     "_i": 12
+   },
+   {
+    "act": "use_heroic_intervention",
+    "_i": 13,
+    "node": "/root/HeroicInterventionDialog/Content/UnitScroll/UnitList/Row_U_WARBOSS_C/Fray_U_WARBOSS_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 14
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"mode\"]",
+    "equals": "into_the_fray",
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "script": "str(PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"targets\"])",
+    "equals": "[\"U_SHIELD_CAPTAIN_A\"]",
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"distance\"]",
+    "expect_min": 2,
+    "expect_max": 6,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"distance\"]",
+    "equals": 6,
+    "comment": "the pinned roll (12) capped by Into the Fray",
+    "_i": 19
    }
   ],
   "cut": {
-   "index": 13,
-   "act": "click_node",
-   "why": "click_node"
+   "index": 20,
+   "act": "execute_script",
+   "why": "UI script (reaches main), mutates"
   }
  },
  {
@@ -41524,9 +41731,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 10,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 21,
+  "asserts": 9,
   "dropped": [
    {
     "index": 5,
@@ -41595,13 +41802,82 @@
     "script": "RulesEngine.set_test_seed(42)",
     "comment": "pin the HI charge roll: the next unseeded 2D6 is [6,6] (Into the Fray caps it at 6). Unpinned, a roll of 2 (1 in 36) fails 15.11's within-the-maximum-distance rule against the 2.5\" target and made this scenario flaky",
     "_i": 12
+   },
+   {
+    "act": "use_heroic_intervention",
+    "_i": 13,
+    "node": "/root/HeroicInterventionDialog/Content/UnitScroll/UnitList/Row_U_WARBOSS_C/Fray_U_WARBOSS_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_unit_id",
+    "equals": "U_WARBOSS_C",
+    "comment": "the sub-state that used to be a dead end",
+    "_i": 16
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var acts = PhaseManager.get_available_actions()\nvar types = []\nfor a in acts:\n\ttypes.append(a.get(\"type\", \"\"))\nreturn \"ABORT_HEROIC_INTERVENTION_MOVE\" in types",
+    "equals": true,
+    "comment": "before the fix this sub-state offered ONLY APPLY_HEROIC_INTERVENTION_MOVE, so a move that could not reach engagement range had no legal resolution at all",
+    "_i": 17
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "ABORT_HEROIC_INTERVENTION_MOVE",
+     "actor_unit_id": "U_WARBOSS_C",
+     "payload": {
+      "reason": "could not reach engagement range"
+     }
+    },
+    "_i": 18
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 19
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nif p == null or not (\"heroic_intervention_unit_id\" in p):\n\treturn \"released\"\nreturn \"still_pending\" if p.heroic_intervention_unit_id != \"\" else \"released\"",
+    "equals": "released",
+    "comment": "HI state cleared. Note the phase instance has ALREADY advanced to Fight by this point — which is itself the fix working — so the check has to tolerate a phase that no longer owns the property rather than assuming ChargePhase is still current.",
+    "_i": 21
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_C.flags.charged_this_turn",
+    "not_equals": true,
+    "_i": 22
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_C.flags.heroic_intervention",
+    "not_equals": true,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 10,
+    "comment": "the deferred end-of-phase completion fires — the phase RELEASES instead of hanging",
+    "_i": 24
    }
-  ],
-  "cut": {
-   "index": 13,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "hi_attached_char_not_offered_11e",
@@ -48217,9 +48493,9 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 26,
+  "asserts": 12,
   "dropped": [
    {
     "index": 7,
@@ -48230,6 +48506,11 @@
     "index": 12,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 25,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
    }
   ],
   "steps": [
@@ -48294,13 +48575,100 @@
     "script": "RulesEngine.set_test_seed(42)",
     "comment": "pin the HI charge roll: the next unseeded 2D6 is [6,6] (Into the Fray caps it at 6). Unpinned, a roll of 2 (1 in 36) fails 15.11's within-the-maximum-distance rule against the 2.5\" target and made this scenario flaky",
     "_i": 14
+   },
+   {
+    "act": "use_heroic_intervention",
+    "_i": 15,
+    "node": "/root/HeroicInterventionDialog/Content/UnitScroll/UnitList/Row_U_WARBOSS_C/Fray_U_WARBOSS_C"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 16
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": -1,
+    "_i": 17
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"mode\"]",
+    "equals": "into_the_fray",
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "script": "str(PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"targets\"])",
+    "equals": "[\"U_SHIELD_CAPTAIN_A\"]",
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"distance\"]",
+    "expect_min": 2,
+    "expect_max": 6,
+    "_i": 20
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_pending_charge[\"distance\"]",
+    "equals": 6,
+    "comment": "the pinned roll (12) capped by Into the Fray",
+    "_i": 21
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 23,
+    "from_x": 933,
+    "from_y": 1344,
+    "to_x": 933,
+    "to_y": 1246,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 24
+   },
+   {
+    "act": "charge_panel",
+    "_i": 26,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 27
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_C.flags.charged_this_turn",
+    "equals": true,
+    "_i": 28
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_C.flags.heroic_intervention",
+    "equals": true,
+    "_i": 29
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_WARBOSS_C.flags.fights_first",
+    "not_equals": true,
+    "_i": 30
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.phase",
+    "equals": 10,
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 15,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "iss15_hidden_shot_stamp_11e",
@@ -98041,8 +98409,8 @@
   },
   "phase": 7,
   "status": "prefix",
-  "keptSteps": 17,
-  "asserts": 10,
+  "keptSteps": 28,
+  "asserts": 15,
   "dropped": [
    {
     "index": 9,
@@ -98061,6 +98429,11 @@
    },
    {
     "index": 20,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 28,
     "act": "execute_script",
     "why": "UI script (reaches main)"
    }
@@ -98165,10 +98538,76 @@
     "property": "_rapid_ingress_player",
     "equals": 1,
     "_i": 17
+   },
+   {
+    "act": "rapid_ingress_dialog",
+    "_i": 22,
+    "node": "/root/RapidIngressDialog/Content/UnitScroll/UnitList/Row_U_CALADIUS_GRAV-TANK_E/Use_U_CALADIUS_GRAV-TANK_E"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 23
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "comment": "the NON-active player paid 1 CP (the action now names the unit and the deciding player)",
+    "_i": 24
+   },
+   {
+    "act": "expect_cp",
+    "player": 2,
+    "delta_from_start": 0,
+    "_i": 25
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "comment": "the Movement phase holds for the ingress set-up",
+    "_i": 26
+   },
+   {
+    "act": "expect_phase_property",
+    "property": "_rapid_ingress_unit_id",
+    "equals": "U_CALADIUS_GRAV-TANK_E",
+    "_i": 27
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 29,
+    "op": "unit_id",
+    "equals": "U_CALADIUS_GRAV-TANK_E"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_end_of_phase_prompt()",
+    "equals": true,
+    "comment": "online, GameManager's END_MOVEMENT would not force the phase past this set-up",
+    "_i": 30
+   },
+   {
+    "act": "board_click",
+    "_i": 32,
+    "x": 1400,
+    "y": 100,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 33
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 34,
+    "op": "placed_count",
+    "equals": 1
    }
   ],
   "cut": {
-   "index": 22,
+   "index": 36,
    "act": "click_node",
    "why": "click_node"
   }
@@ -98186,9 +98625,9 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 18,
-  "asserts": 11,
+  "status": "converted",
+  "keptSteps": 26,
+  "asserts": 16,
   "dropped": [
    {
     "index": 9,
@@ -98204,6 +98643,16 @@
     "index": 19,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
+   },
+   {
+    "index": 29,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 30,
+    "act": "execute_script",
+    "why": "UI script (reaches ScenarioRunner)"
    }
   ],
   "steps": [
@@ -98313,13 +98762,59 @@
     "equals": 0,
     "comment": "P1 has no FIRE OVERWATCH row here (no unit within 24\" of an enemy) — so no FO prompt can follow",
     "_i": 21
+   },
+   {
+    "act": "rapid_ingress_dialog",
+    "_i": 22,
+    "node": "/root/RapidIngressDialog/Content/Buttons/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nif p == null or not p.has_pending_stratagem_window():\n\treturn \"none\"\nvar w = p.get_pending_stratagem_window()\nvar ids := []\nfor o in w.get(\"offers\", []):\n\tids.append(str(o.get(\"stratagem_id\", \"\")))\nreturn \"P%d %s: %s\" % [int(w.get(\"player\", 0)), str(w.get(\"window_id\", \"\")), \",\".join(ids)]",
+    "equals": "P2 movement_phase_end: ork11e_ab_da_jump",
+    "comment": "WP-O6: the movement_phase_end window opens for the active Ork player first (11e sequencing) with only the Weirdboy's codex Da Jump — not under test",
+    "_i": 24
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var p = PhaseManager.get_current_phase_instance()\nvar w = p.get_pending_stratagem_window()\nNetworkIntegration.route_action({\"type\": \"DECLINE_WINDOW_STRATAGEM\", \"player\": 2, \"window_id\": str(w.get(\"window_id\", \"\"))})\nreturn true",
+    "equals": true,
+    "comment": "declined (the Ork player's own end-of-phase window)",
+    "_i": 25
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 26
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": 0,
+    "comment": "declined: no CP",
+    "_i": 27
+   },
+   {
+    "act": "expect_phase",
+    "equals": 8,
+    "comment": "the movement_phase_end window had nothing to offer P1 — the Movement phase ended",
+    "_i": 28
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_CALADIUS_GRAV-TANK_E.status",
+    "equals": 7,
+    "comment": "the Caladius stays in reserves",
+    "_i": 31
    }
-  ],
-  "cut": {
-   "index": 22,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "rapid_ingress_formation_guards",
@@ -130993,9 +131488,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 11,
-  "asserts": 4,
+  "status": "converted",
+  "keptSteps": 18,
+  "asserts": 8,
   "dropped": [
    {
     "index": 1,
@@ -131083,13 +131578,57 @@
     "property": "heroic_intervention_player",
     "equals": 1,
     "_i": 12
+   },
+   {
+    "act": "use_heroic_intervention",
+    "_i": 16,
+    "node": "/root/HeroicInterventionDialog/Content/UnitScroll/UnitList/Row_U_ARJAC_ROCKFIST_A/Leap_U_ARJAC_ROCKFIST_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 17
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 1,
+    "_i": 18
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_ARJAC_ROCKFIST_A.flags.sw11e_countercharge_round",
+    "equals": 2,
+    "_i": 19
+   },
+   {
+    "act": "event_log_count",
+    "_i": 20,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Countercharge",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_unit_id",
+    "equals": "U_ARJAC_ROCKFIST_A",
+    "_i": 21
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean log: no ERROR line in this session's debug log",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_log_file_path(), FileAccess.READ)\nif f == null:\n\treturn -1\nvar n = 0\nvar bad = []\nwhile not f.eof_reached():\n\tvar l = f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tbad.append(l)\nprint(\"[sw11e log] \", DebugLogger.get_real_log_file_path(), \" ERROR lines = \", n, \" \", bad.slice(0, 3))\nreturn n",
+    "equals": 0,
+    "_i": 23
    }
-  ],
-  "cut": {
-   "index": 16,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sw11e_det_legendary_slayers",
@@ -131546,9 +132085,9 @@
    "edition": 11
   },
   "phase": 6,
-  "status": "prefix",
-  "keptSteps": 9,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 16,
+  "asserts": 6,
   "dropped": [
    {
     "index": 1,
@@ -131624,13 +132163,57 @@
     "act": "wait_seconds",
     "seconds": 0.8,
     "_i": 9
+   },
+   {
+    "act": "use_heroic_intervention",
+    "_i": 14,
+    "node": "/root/HeroicInterventionDialog/Content/UnitScroll/UnitList/Row_U_ARJAC_ROCKFIST_A/Fray_U_ARJAC_ROCKFIST_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 15
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "equals": 1,
+    "_i": 16
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_ARJAC_ROCKFIST_A.flags.sw11e_grimnars_mark_round",
+    "equals": 2,
+    "_i": 17
+   },
+   {
+    "act": "event_log_count",
+    "_i": 18,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "Grimnar's Mark",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().heroic_intervention_unit_id",
+    "equals": "U_ARJAC_ROCKFIST_A",
+    "_i": 19
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "clean log: no ERROR line in this session's debug log",
+    "script": "DebugLogger._flush_buffer()\nvar f = FileAccess.open(DebugLogger.get_log_file_path(), FileAccess.READ)\nif f == null:\n\treturn -1\nvar n = 0\nvar bad = []\nwhile not f.eof_reached():\n\tvar l = f.get_line()\n\tif l.contains(\"[ERROR\"):\n\t\tn += 1\n\t\tbad.append(l)\nprint(\"[sw11e log] \", DebugLogger.get_real_log_file_path(), \" ERROR lines = \", n, \" \", bad.slice(0, 3))\nreturn n",
+    "equals": 0,
+    "_i": 21
    }
-  ],
-  "cut": {
-   "index": 14,
-   "act": "click_node",
-   "why": "click_node"
-  }
+  ]
  },
  {
   "id": "sw11e_enh_howlmaw",
