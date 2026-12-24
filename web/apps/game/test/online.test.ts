@@ -167,3 +167,21 @@ test('a mid-game state (a what-if branch: StartOptions.midGame) starts as it is 
   assert.equal(viaMid.room.currentSeq, 0, 'midGame: no START_GAME');
   assert.deepEqual(JSON.parse(JSON.stringify(viaMid.room.state)), JSON.parse(JSON.stringify(inCommand)), 'midGame: the whole state (phase locals included) as handed over');
 });
+
+test('LocalOptions.gate (PlayDeps.hooks.gate, the tutorial): a refused action never reaches the room; the seat gets a rejected message; the rest plays on', () => {
+  const s = opening.script;
+  const blocked = String(s[0].action.type);
+  const msgs: Array<[number, string]> = [];
+  let allow = false;
+  const g = LocalGame.create({ roomId: 'g-gate', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2], onMessage: (p, m) => void msgs.push([p, m.t]), gate: (seat, a) => (!allow && String(a.type) === blocked ? `Not that one — P${seat}` : null) }, cloneValue(opening.source.initialState), {});
+  g.begin();
+  const p = Math.trunc(Number(s[0].action.player ?? g.room.state.meta.active_player));
+  const seq0 = g.room.currentSeq;
+  g.client(p).submit(s[0].action, 'ui1');
+  assert.equal(g.room.currentSeq, seq0, 'the room did not see it');
+  assert.deepEqual(g.client(p).rejections.at(-1), { actionType: blocked, reason: `Not that one — P${p}`, ref: 'ui1' });
+  assert.ok(msgs.some(([q, t]) => q === p && t === 'rejected'), 'the seat was told (onMessage)');
+  allow = true;
+  g.client(p).submit(s[0].action);
+  assert.equal(g.room.currentSeq, seq0 + 1, `allowed now: ${JSON.stringify(g.client(p).rejections.at(-1))}`);
+});

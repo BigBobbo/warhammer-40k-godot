@@ -160,6 +160,8 @@ export interface LocalOptions {
   humanSeats: number[];
   /** Every message a seat's client applied. */
   onMessage?: (seat: number, msg: ServerMessage) => void;
+  /** Checked before a seat's action leaves its client (NetClient gate): a string refuses it locally (PlayDeps.hooks.gate). */
+  gate?: (seat: number, action: Dict) => string | null;
   logger?: Logger;
 }
 
@@ -177,7 +179,8 @@ export class LocalGame {
     this.o = o;
     this.room = room;
     for (const p of [1, 2]) {
-      this.links[p] = new InProcessLink(room, { player: p, token: `local-${p}`, localEffect: o.localEffect, onMessage: (m) => o.onMessage?.(p, m) });
+      const gate = o.gate;
+      this.links[p] = new InProcessLink(room, { player: p, token: `local-${p}`, localEffect: o.localEffect, onMessage: (m) => o.onMessage?.(p, m), ...(gate ? { gate: (a: Dict) => gate(p, a) } : {}) });
     }
   }
 

@@ -52,6 +52,19 @@ export interface PlayDeps {
   exit: () => void;
   /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
   continueVsAi: (state: Dict, cfg: GameConfig) => Promise<void>;
+  /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
+  hooks?: PlayHooks;
+}
+
+/** PlayDeps.hooks (local games: hot-seat / vs AI). */
+export interface PlayHooks {
+  /**
+   * Before a human seat's action (or decision answer) reaches the room: a string refuses it — the room never sees it,
+   * and the board shows an ordinary refusal with that text. null lets it through. The AI seat is not gated.
+   */
+  gate?: (seat: number, action: Dict) => string | null;
+  /** After the room applied a result, once per seat client that received it (hot-seat / vs AI: both seats). */
+  onResult?: (seat: number, msg: Extract<ServerMessage, { t: 'result' }>) => void;
 }
 
 /** The seats a human plays here / the AI plays (vs AI: cfg.aiSeat, default P2; core/seats.ts). */
@@ -128,7 +141,7 @@ export class PlayScreen {
       saveLobby(this.d.kv, this.record);
       await this.openRelay();
     } else {
-      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() }, state as never, config, start);
+      this.local = LocalGame.create({ roomId: this.roomId, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), ...this.gateOpt(), logger: this.logger() }, state as never, config, start);
       this.record = { roomId: this.roomId, role: 'host', seat: 1, token: 'local-1', code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
       saveLobby(this.d.kv, this.record);
       this.local.connect();
@@ -150,7 +163,7 @@ export class PlayScreen {
       await this.openRelay();
       return true;
     }
-    this.local = LocalGame.resume({ roomId: this.roomId, kv: this.d.kv, ctxFor, localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), logger: this.logger() });
+    this.local = LocalGame.resume({ roomId: this.roomId, kv: this.d.kv, ctxFor, localEffect, humanSeats: humanSeats(this.cfg), onMessage: (p, m) => this.onMessage(p, m), ...this.gateOpt(), logger: this.logger() });
     if (this.local === null) return false;
     this.local.connect();
     await this.attachAi();
@@ -207,6 +220,12 @@ export class PlayScreen {
     return { info: (m) => this.d.log(m), warn: (m) => this.d.log(`WARN ${m}`) };
   }
 
+  /** LocalOptions.gate from PlayDeps.hooks (none: no gate). */
+  private gateOpt(): { gate?: (seat: number, action: Dict) => string | null } {
+    const gate = this.d.hooks?.gate;
+    return gate ? { gate: (seat, action) => gate(seat, action) } : {};
+  }
+
   // ── messages ─────────────────────────────────────────────────────────
 
   private onMessage(seat: number, m: ServerMessage): void {
@@ -218,6 +237,7 @@ export class PlayScreen {
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
     if (m.t === 'rejected') this.d.log(`P${seat}: ${m.actionType} rejected: ${m.reason}`);
+    if (m.t === 'result' && this.local) this.d.hooks?.onResult?.(seat, m);
     // the hand-over runs once this delivery is over (a microtask): the room is still inside its step here, so a seat
     // shown now would dispatch its board's automatic actions into the room's inbox, and a refusal of one would come
     // back outside the board's guard and be re-sent for ever (G3: P1's screen after P2's saves spun the page)

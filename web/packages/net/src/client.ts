@@ -26,6 +26,11 @@ export interface ClientOptions {
   localEffect?: (state: Dict) => void;
   /** Called for every message after it was handled (UI hook). */
   onMessage?: (msg: ServerMessage, client: NetClient) => void;
+  /**
+   * Checked before an action (submit / decide) leaves this client: a string refuses it here — the room never sees it,
+   * and the client receives an ordinary `rejected` message with that reason (a tutorial's "not that one" gate).
+   */
+  gate?: (action: Dict) => string | null;
 }
 
 export interface DesyncRecord {
@@ -82,12 +87,23 @@ export class NetClient {
 
   /** Godot submit_action: send an action to the room (the result comes back as a broadcast). */
   submit(action: Dict, ref?: string): void {
+    if (this.gated(action, ref)) return;
     this.o.send(ref === undefined ? { t: 'action', action } : { t: 'action', action, ref });
   }
 
   /** Answer an open decision (Room.decide): the room fills in action.player. */
   decide(id: string, action: Dict, ref?: string): void {
+    if (this.gated(action, ref)) return;
     this.o.send(ref === undefined ? { t: 'decide', id, action } : { t: 'decide', id, action, ref });
+  }
+
+  /** ClientOptions.gate refused `action`: a local `rejected` (true), else false. */
+  private gated(action: Dict, ref?: string): boolean {
+    const why = this.o.gate?.(action) ?? null;
+    if (why === null) return false;
+    const actionType = String(action.type ?? '');
+    this.receive(ref === undefined ? { t: 'rejected', actionType, reason: why } : { t: 'rejected', actionType, reason: why, ref });
+    return true;
   }
 
   note(text: string): void {
