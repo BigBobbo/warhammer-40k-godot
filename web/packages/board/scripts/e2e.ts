@@ -4053,8 +4053,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         await page.locator(`#offboard-units button[data-unit="${U}"]`).click();
         await page.locator('#place').click();
         const modes = await page.locator('#deploy-formation button[data-ui="deploy-mode"]').allTextContents();
-        check(modes.join('|') === 'Unit|Single|Spread (2")|Tight' && (await page.locator('#deploy-formation button[aria-pressed="true"]').textContent()) === 'Unit', `"Deploy Formation:" Unit | Single | Spread (2") | Tight (Main._setup_formation_ui), the whole-unit block on (${modes.join('|')})`);
-        await page.locator('#deploy-formation button[data-mode="SINGLE"]').click();
+        check(modes.join('|') === 'Single|Spread (2")|Tight' && (await page.locator('#deploy-formation button[aria-pressed="true"]').textContent()) === 'Single', `"Deploy Formation:" Single | Spread (2") | Tight with Single on (Main._setup_formation_ui) (${modes.join('|')})`);
         let d = await hover(spots[0].x, spots[0].y, (x) => x.valid === 'true');
         check(d.on && d.mode === 'SINGLE' && d.placed === 0 && d.valid === 'true' && /Models: 0\/\d+/.test(d.models), `Single: one green ghost model at the pointer, "Models: 0/${n}" (${d.models.trim().slice(0, 60)})`);
         const deg = (t: string): number => Number(/rotate\(([-\d.]+)\)/.exec(t)?.[1] ?? NaN);
@@ -4113,19 +4112,32 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         continue;
       }
       if (!shotIllegal) {
+        // the first model's ghost (Deploy Formation: Single, the default) outside the zone: red, with the engine's reason
         const bad = await toScreen(880, 1200);
         await page.mouse.move(bad.x, bad.y, { steps: 4 });
-        await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'false', undefined, { timeout: 10000 });
-        const r = (await page.locator('#board svg g.ghost.placement text.ghost-reason').getAttribute('data-reason')) ?? '';
-        check(r.length > 5, `placement outside the zone: red formation + engine reason ("${r.slice(0, 70)}")`);
+        await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'false', undefined, { timeout: 10000 });
+        const r = (await page.locator('#board svg g.deploy-draft text.ghost-reason').getAttribute('data-reason')) ?? '';
+        check(r.length > 5, `placement outside the zone: red ghost + engine reason ("${r.slice(0, 70)}")`);
         await page.screenshot({ path: join(out, `board-54-deploy-illegal${SFX}.png`), fullPage: true });
+        // a spot the engine takes for the first model alone (near the unit's legal spot): the ghost turns green
+        const one = await page.evaluate(([u, x0, y0]: [string, number, number]) => {
+          const { session } = (window as any).__board;
+          const ms = session.state.units[u].models;
+          for (const [dx, dy] of [[0, 0], [-40, 0], [40, 0], [0, -40], [0, 40], [-80, 0], [80, 0], [0, -80], [0, 80]]) {
+            const q = { x: x0 + dx, y: y0 + dy };
+            if (session.validate({ type: 'DEPLOY_UNIT', unit_id: u, model_positions: ms.map((_m: any, j: number) => (j === 0 ? q : null)), model_rotations: ms.map(() => 0) }).valid) return q;
+          }
+          return null;
+        }, [next, spot.x, spot.y] as [string, number, number]);
+        check(one !== null, `a legal spot for ${next}'s first model near ${JSON.stringify(spot)}`);
+        const p = await toScreen(one?.x ?? spot.x, one?.y ?? spot.y);
+        await page.mouse.move(p.x, p.y, { steps: 4 });
+        await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
+        await page.screenshot({ path: join(out, `board-54-deploy-legal${SFX}.png`), fullPage: true });
+        shotIllegal = true;
       }
-      const p = await toScreen(spot.x, spot.y);
-      await page.mouse.move(p.x, p.y, { steps: 4 });
-      await page.waitForFunction(() => document.querySelector('#board svg g.ghost.placement')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
-      if (!shotIllegal) { await page.screenshot({ path: join(out, `board-54-deploy-legal${SFX}.png`), fullPage: true }); shotIllegal = true; }
-      await page.mouse.down();
-      await page.mouse.up();
+      // the whole unit at the legal spot in one go (BoardUI.placeAt; a model-by-model set-up is the parity #11 block above)
+      await page.evaluate(([x, y]: [number, number]) => (window as any).__board.ui.placeAt(x, y), [spot.x, spot.y] as [number, number]);
       const st = await page.evaluate((u: string) => (window as any).__board.session.state.units[u].status, next);
       if (st === 2) deployed++;
       else { check(false, `deploy click did not deploy ${next} (status ${st})`); break; }

@@ -623,10 +623,15 @@ export class BoardUI {
     this.render();
   }
 
-  /** The per-model draft while a unit is being deployed in Single / Spread / Tight (null: the whole-unit block, or a reserves arrival). */
+  /** The per-model draft while a unit is being deployed (null: none, or a reserves arrival, still set up as a formation). */
   get deployDraft(): DD.DeployDraft | null {
-    const d = this.#draft;
-    return d && d.unitId === this.placing && d.mode !== 'UNIT' && !this.placingReinforcement() ? d : null;
+    if (!this.placing || this.placingReinforcement()) return null;
+    // a placement started elsewhere than startPlacing ("Deploy as 10", a host setting placing): a fresh draft
+    if (!this.#draft || this.#draft.unitId !== this.placing) {
+      this.#draft = DD.newDeployDraft(this.state, this.placing);
+      this.#draftStep = null;
+    }
+    return this.#draft;
   }
 
   /** The deploy formation of the unit being placed (Main._on_formation_mode_changed -> set_formation_mode). */

@@ -82,7 +82,8 @@ try {
     await page.locator(`#board-host #offboard-units button[data-unit="${U}"]`).click();
     await controls();
     await page.locator('#board-host #place').click();
-    await page.locator('#board-host #deploy-formation button[data-mode="SINGLE"]').click();
+    const modes = await page.locator('#board-host #deploy-formation button[data-ui="deploy-mode"]').allTextContents();
+    check(modes.join('|') === 'Single|Spread (2")|Tight' && (await page.locator('#board-host #deploy-formation button[aria-pressed="true"]').textContent()) === 'Single', `${dev}: "Deploy Formation:" Single | Spread (2") | Tight, Single on (Godot's default) (${modes.join('|')})`);
     // keep the spots on screen (the board scrolls on a phone)
     await page.evaluate(([x, y]: [number, number]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); window.scrollBy(0, q.y - window.innerHeight / 2); }, [spots[0].x, spots[0].y] as [number, number]);
     let d = await hover(spots[0].x, spots[0].y, (x) => x.valid === 'true');
