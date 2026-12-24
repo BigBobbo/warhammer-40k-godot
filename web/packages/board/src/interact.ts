@@ -63,6 +63,8 @@ import type { ObjectiveFlash } from './objective-markers.ts';
 import { auraRings, auraRingsSvg, boardRectPx, coverIcons, coverIconsSvg, gridSvg, losProbe, losProbeSvg, threatRings, threatSvg, threatViewer } from './toggles.ts';
 import type { AuraRing, ProbeSight } from './toggles.ts';
 import type { LosLine } from './hotkeys.ts';
+import { MAX_ZOOM, MIN_ZOOM, TOOLBAR_COLUMN_PX, TOUCH_CSS, TOUCH_TOOLS, ZOOM_STEP, boardPointAt, clampView, placeAt, touchHelpHtml, touchToolbarHtml, twoFingers, viewBoxOf, viewScale, zoomAbout } from './touch.ts';
+import type { TouchToolId, View } from './touch.ts';
 import { acceptSuggestion, buildBreakdown, canAcceptSuggestion, hasDeferredMove, observeHumanAction, overlaySummary, previewOf, requestSuggestion, suggestionCardHtml, suggestionDriver, suggestionOverlaySvg } from './suggest.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
@@ -104,6 +106,11 @@ export interface BoardUIOptions {
   onSelect?: (unitId: string | null) => void;
   /** Show the score / VP HUD at the top of the panel (default true). */
   hud?: boolean;
+  /**
+   * TouchInputAdapter's on-screen toolbar over the board (touch.ts): true / false, or 'auto' (default): shown on a
+   * touch screen (a coarse pointer), as Godot shows it in touch mode only.
+   */
+  touchToolbar?: boolean | 'auto';
   /** beginMove: every change of the draft (null when the move ends) — the host forwards it to hud.setDraft. */
   onDraft?: (draft: BoardDraft | null) => void;
   /**
@@ -334,8 +341,49 @@ export class BoardUI {
   visionMap: VisionMap | null = null;
   #visionHash = -1;
 
+  // ------------------------------------------------------------------ touch (touch.ts: TouchInputAdapter)
+  /** The camera: zoom 1 = the whole board (the fit view, panned by #pan); > 1 = pinched / + zoomed in. */
+  #view: View = { zoom: 1, x: 0, y: 0 };
+  /** The board's full viewBox size (board px) at the last render. */
+  #full = { w: 0, h: 0 };
+  /** The touch pointers down on the board (client px), for the two-finger gesture. */
+  #touches = new Map<number, { x: number; y: number }>();
+  /** _begin_gesture's baseline: the spread, the zoom and the board point under the centroid at the start. */
+  #pinch: { d0: number; z0: number; anchor: { x: number; y: number } } | null = null;
+  /** After a two-finger gesture the finger left on the board does nothing until every finger is up. */
+  #gestureTail = false;
+  /** The toolbar is hidden (▾) / the cheat sheet is open (?). */
+  toolbarCollapsed = false;
+  touchHelp = false;
+  /** The toolbar's ⋯ panel (the tools a portrait strip has no room for) is open. */
+  touchMore = false;
+  /** The LoS probe was turned on from the toolbar: a tap on the board moves it (no X key / cursor on a phone). */
+  #probeByTap = false;
+  /** The toolbar button pressed (pointerdown) and when one last acted on its release. */
+  #toolDown = '';
+  #toolPressedAt = -Infinity;
+
   constructor(opts: BoardUIOptions) {
     this.opts = opts;
+    // the board owns its gestures (TouchInputAdapter turns Godot's emulation off): no browser pan / zoom of the page over it
+    opts.board.style.touchAction = 'none';
+    if (typeof getComputedStyle === 'function' && getComputedStyle(opts.board).position === 'static') opts.board.style.position = 'relative';
+    const doc = opts.board.ownerDocument;
+    if (doc && !doc.getElementById('w40k-board-touch-css')) {
+      const st = doc.createElement('style');
+      st.id = 'w40k-board-touch-css';
+      st.textContent = TOUCH_CSS;
+      doc.head?.appendChild(st);
+    }
+    opts.board.addEventListener('pointercancel', (e) => this.#touchUp(e));
+    // a toolbar button acts when the press is released on it (Godot's Button); the click that follows is ignored,
+    // so a click alone (the keyboard's Enter / Space on a focused button) still works
+    opts.board.addEventListener('click', (e) => {
+      const b = (e.target as Element).closest?.('[data-tool]');
+      if (!b || !this.opts.board.contains(b)) return;
+      if (performance.now() - this.#toolPressedAt < 800) return;
+      this.touchTool(b.getAttribute('data-tool') as TouchToolId);
+    });
     this.#layers = opts.layers ?? [];
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
@@ -421,7 +469,7 @@ export class BoardUI {
   /** Screen px per board px (the SVG's "meet" scale) at the last fit. */
   #scale = 1;
   #fitQueued = false;
-  #panDrag: { y0: number; p0: number; moved: boolean } | null = null;
+  #panDrag: { y0: number; p0: number; moved: boolean; x0?: number; vx0?: number; vy0?: number } | null = null;
   /** The reveal key a manual pan was made under: the auto-reveal leaves the view alone until the key changes. */
   #userPan = '';
   /** Units a host asked to reveal (reveal()); [] = automatic. */
@@ -443,8 +491,24 @@ export class BoardUI {
     const svg = this.opts.board.querySelector('svg');
     const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (!svg || !vb || vb.length !== 4) return;
-    svg.setAttribute('viewBox', `${vb[0]} ${this.#pan} ${vb[2]} ${vb[3]}`);
+    // the zoomed camera (pinch / + −): the view's own box, in the element's aspect so the board fills it
+    if (this.#view.zoom > MIN_ZOOM && this.#full.w > 0) {
+      const r = svg.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        this.#view = clampView(this.#view, this.#full.w, this.#full.h, r);
+        const [x, y, w, h] = viewBoxOf(this.#view, this.#full.w, this.#full.h, r);
+        svg.setAttribute('viewBox', `${x} ${y} ${w} ${h}`);
+        this.#scale = viewScale(this.#view, this.#full.w, this.#full.h, r);
+        this.opts.board.dataset.zoom = this.#view.zoom.toFixed(2);
+        this.opts.board.dataset.view = `${Math.round(x)},${Math.round(y)},${Math.round(w)},${Math.round(h)}`;
+        return;
+      }
+    }
+    if (this.#full.w > 0) svg.setAttribute('viewBox', `0 ${this.#pan} ${this.#full.w} ${this.#full.h}`);
+    else svg.setAttribute('viewBox', `${vb[0]} ${this.#pan} ${vb[2]} ${vb[3]}`);
     this.opts.board.dataset.pan = String(Math.round(this.#pan));
+    this.opts.board.dataset.zoom = '1.00';
+    delete this.opts.board.dataset.view;
   }
 
   #queueFit(): void {
@@ -485,6 +549,8 @@ export class BoardUI {
   #fitView(): void {
     // never under a drag (the dragged unit / the view would jump); the drop's render fits again
     if (this.#drag || this.#panDrag || this.#rdrag || this.#box) return;
+    // the player's own camera (zoomed in): the automatic reveal leaves it alone until Fit
+    if (this.#view.zoom > MIN_ZOOM || this.#pinch) return;
     const svg = this.opts.board.querySelector('svg');
     const vb = svg?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (!svg || !vb || vb.length !== 4 || typeof document === 'undefined' || !document.elementFromPoint) return;
@@ -504,6 +570,7 @@ export class BoardUI {
       let y = boardBottom - 1;
       while (y > boardTop) {
         const hit = document.elementFromPoint(x, y);
+        // (the touch toolbar covers the board too: the reveal lifts the units to tap above it)
         if (!hit || svg.contains(hit) || hit === this.opts.board) break;
         y -= 6;
       }
@@ -2029,9 +2096,21 @@ export class BoardUI {
   }
 
   #pointerDown(e: PointerEvent): void {
+    if ((e.target as Element).closest?.('.board-touch-toolbar, .board-touch-help')) {
+      this.#toolDown = (e.target as Element).closest('[data-tool]')?.getAttribute('data-tool') ?? '';
+      return;
+    }
+    if (this.#touchDown(e)) return;
     const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
+    // the LoS probe turned on from the toolbar: a tap puts it there (LineOfSightManager at the cursor; a phone has none)
+    if (this.probeHeld && this.#probeByTap) {
+      this.#probeAt(p);
+      this.#down = null;
+      e.preventDefault();
+      return;
+    }
     // the armed measuring tape owns board clicks (Main: MeasuringTapeManager.handle_measure_click); right-click cancels
     if (this.tape.measureModeActive) {
       if (e.button === 2) this.tape.cancelOrExit();
@@ -2081,7 +2160,9 @@ export class BoardUI {
         return;
       }
       // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
-      if (this.#maxPan > 0 && !this.placing && !this.#move) this.#panDrag = { y0: e.clientY, p0: this.#pan, moved: false };
+      // zoomed in: a drag on empty board pans the camera both ways (TouchInputAdapter's pan; a mouse drag too)
+      if (this.#view.zoom > MIN_ZOOM && !this.placing && !this.#move) this.#panDrag = { y0: e.clientY, p0: this.#pan, moved: false, x0: e.clientX, vx0: this.#view.x, vy0: this.#view.y };
+      else if (this.#maxPan > 0 && !this.placing && !this.#move) this.#panDrag = { y0: e.clientY, p0: this.#pan, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -2120,6 +2201,7 @@ export class BoardUI {
   }
 
   #pointerMove(e: PointerEvent): void {
+    if (this.#touchMove(e)) return;
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
     this.#hoverUnit = hover;
@@ -2133,6 +2215,16 @@ export class BoardUI {
     // ShootingController._handle_board_hover: the LoS line follows the cursor over the enemy units (parity #5)
     if (hoverChanged && this.session.phase === F.Phase.SHOOTING && F.activeShooter(this.state)) this.#toolOverlays();
     const pd = this.#panDrag;
+    if (pd && pd.x0 !== undefined) {
+      const dx = e.clientX - pd.x0;
+      const dy = e.clientY - pd.y0;
+      if (!pd.moved && Math.hypot(dx, dy) < 6) return;
+      pd.moved = true;
+      this.#view = { ...this.#view, x: (pd.vx0 ?? 0) - dx / Math.max(1e-6, this.#scale), y: (pd.vy0 ?? 0) - dy / Math.max(1e-6, this.#scale) };
+      this.#applyPan();
+      this.#toolOverlays();
+      return;
+    }
     if (pd) {
       const dy = e.clientY - pd.y0;
       if (!pd.moved && Math.abs(dy) < 6) return;
@@ -2240,6 +2332,16 @@ export class BoardUI {
   }
 
   #pointerUp(e: PointerEvent): void {
+    if (this.#touchUp(e)) return;
+    const tool = (e.target as Element).closest?.('[data-tool]');
+    if (tool && this.#toolDown !== '' && tool.getAttribute('data-tool') === this.#toolDown && !(tool as HTMLButtonElement).disabled) {
+      this.#toolDown = '';
+      this.#toolPressedAt = performance.now();
+      this.touchTool(tool.getAttribute('data-tool') as TouchToolId);
+      return;
+    }
+    this.#toolDown = '';
+    if ((e.target as Element).closest?.('.board-touch-toolbar, .board-touch-help') && !this.#drag && !this.#panDrag && !this.#rdrag && !this.#box && !this.#down) return;
     const pd = this.#panDrag;
     this.#panDrag = null;
     if (pd?.moved) {
@@ -2493,6 +2595,12 @@ export class BoardUI {
       this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
     }
     board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass' });
+    const fullVb = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
+    if (fullVb?.length === 4) this.#full = { w: fullVb[2], h: fullVb[3] };
+    // the strip has a column of its own (touch.ts TOOLBAR_COLUMN_PX): the board is never under it; collapsed, the board takes it back
+    const boardSvg = board.querySelector('svg');
+    if (boardSvg && this.touchToolbarShown && !this.toolbarCollapsed) boardSvg.style.width = `calc(100% - ${TOOLBAR_COLUMN_PX}px)`;
+    if (this.touchToolbarShown) board.insertAdjacentHTML('beforeend', touchToolbarHtml({ collapsed: this.toolbarCollapsed, on: this.#touchToolsOn(), hint: !!this.opts.aiData, zoom: this.#view.zoom, more: this.touchMore }) + (this.touchHelp ? touchHelpHtml() : ''));
     this.#objectiveFlashes();
     this.#aiTurn();
     this.#applyPan();
@@ -2752,6 +2860,241 @@ export class BoardUI {
       console.warn('[board] LoS probe failed', err);
     }
     this.#toolOverlays();
+  }
+
+  // ------------------------------------------------------------------ touch: TouchInputAdapter (touch.ts)
+
+  /** The toolbar is drawn: BoardUIOptions.touchToolbar, 'auto' = a touch screen (a coarse pointer). */
+  get touchToolbarShown(): boolean {
+    const o = this.opts.touchToolbar ?? 'auto';
+    if (o !== 'auto') return o;
+    const w = this.opts.board.ownerDocument?.defaultView;
+    return !!w?.matchMedia?.('(pointer: coarse)').matches;
+  }
+
+  /** The toolbar toggles that are on now. */
+  #touchToolsOn(): Set<TouchToolId> {
+    const on = new Set<TouchToolId>();
+    if (this.tape.measureModeActive) on.add('tape');
+    if (this.losHeld) on.add('sight');
+    if (this.visionPanel) on.add('vision');
+    if (this.auraOn) on.add('rings');
+    if (this.gridOn) on.add('grid');
+    if (this.threatHeld) on.add('threat');
+    if (this.probeHeld) on.add('probe');
+    if (this.datasheetUnit !== '') on.add('info');
+    if (this.touchHelp) on.add('help');
+    return on;
+  }
+
+  /** The camera's zoom (1 = the whole board). */
+  get viewZoom(): number {
+    return this.#view.zoom;
+  }
+
+  /** The zoomed view (board px of the element's top-left corner), for tests. */
+  get viewOrigin(): { x: number; y: number } {
+    return { x: this.#view.x, y: this.#view.y };
+  }
+
+  #boardRect(): DOMRect | null {
+    const r = this.opts.board.querySelector('svg')?.getBoundingClientRect();
+    return r && r.width > 0 && r.height > 0 && this.#full.w > 0 ? r : null;
+  }
+
+  /** The camera at `view` (zoom 1 = Fit: back to the whole board and the automatic reveal). */
+  #setView(view: View): void {
+    if (view.zoom <= MIN_ZOOM + 1e-3) {
+      this.#view = { zoom: 1, x: 0, y: 0 };
+      this.#userPan = '';
+    } else this.#view = view;
+    this.#applyPan();
+    // overlays drawn at a constant screen size (labels, chips) follow the scale
+    this.#toolOverlays();
+    this.#refreshToolbar();
+    if (this.#view.zoom === 1) this.#queueFit();
+  }
+
+  /**
+   * TouchInputAdapter._zoom_step -> Main.zoom_camera_notch: zoom by `factor` about a client point (default the
+   * middle of the board element, Godot's screen centre).
+   */
+  zoomBy(factor: number, at?: { x: number; y: number }): void {
+    const r = this.#boardRect();
+    if (!r) return;
+    const c = at ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    const from: View = this.#view.zoom > MIN_ZOOM ? this.#view : this.#fitViewAsZoomed(r);
+    this.#setView(zoomAbout(from, factor, c, this.#full.w, this.#full.h, r));
+    console.info(`[board] zoom ${this.#view.zoom.toFixed(2)}x`);
+  }
+
+  /** fit_view_board: the whole board again. */
+  fitBoard(): void {
+    this.#setView({ zoom: 1, x: 0, y: 0 });
+    console.info('[board] fit view to board');
+  }
+
+  /** The fit view (zoom 1, centred, panned by #pan) as a View, the start of a zoom. */
+  #fitViewAsZoomed(r: DOMRect): View {
+    const W = this.#full.w;
+    const H = this.#full.h;
+    const s = Math.min(r.width / W, r.height / H);
+    return { zoom: 1, x: (W - r.width / s) / 2, y: (H - r.height / s) / 2 + this.#pan };
+  }
+
+  /** Redraw just the toolbar (its pressed states / zoom), not the whole board. */
+  #refreshToolbar(): void {
+    const old = this.opts.board.querySelector('.board-touch-toolbar');
+    if (!old) return;
+    old.outerHTML = touchToolbarHtml({ collapsed: this.toolbarCollapsed, on: this.#touchToolsOn(), hint: !!this.opts.aiData, zoom: this.#view.zoom, more: this.touchMore });
+  }
+
+  /**
+   * A toolbar button (TouchInputAdapter._build_toolbar's callbacks; the web additions call the key's own handler,
+   * the held keys L / Tab / X as on / off toggles).
+   */
+  touchTool(id: TouchToolId): void {
+    console.info(`[board] touch tool ${id}`);
+    // a pick in the ⋯ panel closes it (the board is seen again)
+    if (id !== 'more' && id !== 'collapse' && TOUCH_TOOLS.some((t) => t.id === id && t.place === 'more')) this.touchMore = false;
+    switch (id) {
+      case 'collapse':
+        this.toolbarCollapsed = !this.toolbarCollapsed;
+        this.touchMore = false;
+        break;
+      case 'more':
+        this.touchMore = !this.touchMore;
+        break;
+      case 'zoom-in':
+        return this.zoomBy(ZOOM_STEP);
+      case 'zoom-out':
+        return this.zoomBy(1 / ZOOM_STEP);
+      case 'fit':
+        return this.fitBoard();
+      case 'tape':
+        this.tape.toggleMeasureMode();
+        break;
+      case 'clear':
+        this.tape.clearAll();
+        break;
+      case 'sight':
+        this.setLosOverview(!this.losHeld);
+        break;
+      case 'vision':
+        this.toggleVisionPanel();
+        break;
+      case 'rings':
+        this.setAuraRings(!this.auraOn);
+        break;
+      case 'grid':
+        this.setGrid(!this.gridOn);
+        break;
+      case 'threat':
+        this.setThreat(!this.threatHeld);
+        break;
+      case 'probe': {
+        const on = !this.probeHeld;
+        this.#probeByTap = on;
+        // the probe starts at the middle of the view; a tap on the board moves it
+        const r = this.#boardRect();
+        const mid = r ? (this.#view.zoom > MIN_ZOOM ? boardPointAt(this.#view, this.#full.w, this.#full.h, r, { x: r.left + r.width / 2, y: r.top + r.height / 2 }) : { x: this.#full.w / 2, y: this.#pan + this.#full.h / 2 }) : null;
+        this.setProbe(on, on ? mid : null);
+        break;
+      }
+      case 'info':
+        if (this.datasheetUnit !== '') this.datasheetUnit = '';
+        else this.datasheetUnit = this.selected && this.state.units?.[this.selected] ? this.selected : '';
+        break;
+      case 'hint':
+        if (this.opts.aiData) void this.suggest();
+        return;
+      case 'help':
+        this.touchHelp = !this.touchHelp;
+        break;
+      case 'esc': {
+        // the back button closes the cheat sheet first (TouchInputAdapter._notification GO_BACK)
+        if (this.touchHelp) {
+          this.touchHelp = false;
+          break;
+        }
+        // _tap_key(KEY_ESCAPE): the board's own Escape handling (key down + up)
+        const doc = this.opts.board.ownerDocument;
+        doc?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        doc?.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', bubbles: true }));
+        break;
+      }
+    }
+    this.render();
+  }
+
+  /** A touch pointer went down: a second finger starts the two-finger gesture (true = consumed). */
+  #touchDown(e: PointerEvent): boolean {
+    if (e.pointerType !== 'touch') return false;
+    this.#touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.#gestureTail) return true;
+    if (this.#touches.size !== 2) return this.#touches.size > 2;
+    // _begin_gesture: abandon whatever the first finger was doing (nothing is dispatched)
+    const r = this.#boardRect();
+    if (this.#drag) this.cancelDrag();
+    this.#down = null;
+    this.#panDrag = null;
+    this.#box = null;
+    this.#rdrag = null;
+    if (!r) return true;
+    const [a, b] = [...this.#touches.values()];
+    const g = twoFingers(a, b);
+    const from: View = this.#view.zoom > MIN_ZOOM ? this.#view : this.#fitViewAsZoomed(r);
+    this.#pinch = { d0: Math.max(1, g.d), z0: from.zoom, anchor: boardPointAt(from, this.#full.w, this.#full.h, r, g.c) };
+    console.info(`[board] two-finger gesture started (zoom ${from.zoom.toFixed(2)})`);
+    e.preventDefault();
+    return true;
+  }
+
+  /** Two fingers move: pinch zooms about them, the centroid pans (the anchor stays under the fingers). */
+  #touchMove(e: PointerEvent): boolean {
+    if (e.pointerType !== 'touch' || !this.#touches.has(e.pointerId)) return false;
+    this.#touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const pg = this.#pinch;
+    if (!pg) return this.#gestureTail;
+    const r = this.#boardRect();
+    if (!r || this.#touches.size < 2) return true;
+    const [a, b] = [...this.#touches.values()];
+    const g = twoFingers(a, b);
+    const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, (pg.z0 * g.d) / pg.d0));
+    const v = placeAt(pg.anchor, g.c, zoom, this.#full.w, this.#full.h, r);
+    // a pinch back to the whole board still pans while the fingers are down; Fit happens when they lift
+    this.#view = { ...v, zoom: Math.max(zoom, MIN_ZOOM + 1e-6) };
+    this.#applyPan();
+    this.#toolOverlays();
+    e.preventDefault();
+    return true;
+  }
+
+  /** A touch pointer lifted / was cancelled: the gesture ends with the second finger (true = consumed). */
+  #touchUp(e: PointerEvent): boolean {
+    if (e.pointerType !== 'touch') return false;
+    const had = this.#touches.delete(e.pointerId);
+    if (this.#pinch) {
+      if (this.#touches.size < 2) {
+        this.#pinch = null;
+        this.#gestureTail = this.#touches.size > 0;
+        console.info(`[board] two-finger gesture ended (zoom ${this.#view.zoom.toFixed(2)})`);
+        this.#setView(this.#view.zoom <= MIN_ZOOM + 0.02 ? { zoom: 1, x: 0, y: 0 } : this.#view);
+      }
+      return true;
+    }
+    if (this.#gestureTail) {
+      if (this.#touches.size === 0) this.#gestureTail = false;
+      return true;
+    }
+    // the browser took the touch away mid-drag: drop the drag, nothing is dispatched
+    if (e.type === 'pointercancel') {
+      if (had && this.#drag) this.cancelDrag();
+      this.#down = null;
+      this.#panDrag = null;
+      return true;
+    }
+    return false;
   }
 
   /** Main._toggle_los_debug -> LoSDebugVisual.show_overview (the selected unit, else every active-player unit) / hide_overview. */

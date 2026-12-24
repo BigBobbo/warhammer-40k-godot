@@ -175,6 +175,7 @@ Only a formation the phase accepts is ever run.
 | 117 | Sight-line overlay, L hold (LoSDebugVisual.gd:104-215) | S | yes | |
 | 118 | Vision map, Shift+L (VisionMapOverlay.gd:715-838) | S | yes | |
 | 119, 120 | Pad reticle; plan-editor intent badges | Rare | n/a | pad / dev tool |
+| touch | Touch path (TouchInputAdapter.gd): pinch zoom / two-finger pan, the on-screen toolbar | S (phone) | yes (Z4) | `board/src/touch.ts` + BoardUI: pinch about the fingers, two-finger pan, one-finger pan of the zoomed view, + / − / Fit; toolbar ▾ + − Fit Tape Info ? Esc as Godot's. **Web deviation**: Godot's phone toolbar has no button for Y, L held, Shift+L, A, G, Tab held, X held or K, so a phone cannot reach them. The web adds them (Clear, Sight, Vision, Rings, Grid, Threat, LoS, Hint) as toggles in a ⋯ panel. The LoS probe follows a tap. The strip is a short column in its own 48 px column at the right, not Godot's long bottom strip (a portrait phone has no room for it, and it would cover the home objectives). Not ported: Board rotate, ⟲ ⟳, All, Multi, Undo, R-tap (the panel has Pick models / Select all / Undo; touch rotate is Z2's row). Board e2e `--only touch` (phone), screenshots `.llm/evidence/board-parity/touch-*` |
 
 Godot-side defects the inventory found (not ported as defects):
 
