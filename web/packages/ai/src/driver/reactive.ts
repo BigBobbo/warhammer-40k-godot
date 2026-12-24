@@ -18,38 +18,41 @@
 // state at that point) and submits through call_deferred (driver.submitReactive).
 
 import { Phase } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
+import { CURRENT_DM, type DmCall } from './decision-maker.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
 import { takeThinkingSteps } from '../records.ts';
-import {
-  aiTakeFreeAdvanceReroll,
-  evaluateCommandRerollAdvance,
-  evaluateCommandRerollBattleshock,
-  evaluateCommandRerollCharge,
-  evaluateCounterOffensive,
-  evaluateEpicChallenge,
-  evaluateFireOverwatch,
-  evaluateRapidIngress,
-  evaluateReactiveStratagem,
-} from '../reactive/evaluators.ts';
+import { aiTakeFreeAdvanceReroll } from '../reactive/evaluators.ts';
 
 /** The driver surface the handlers use. */
 export interface ReactiveDriver {
   readonly c: AiContext;
+  /** AIPlayer._dm(player): the seat's decision maker version and its context (src/driver/decision-maker.ts); absent: the current one. */
+  dm?(player: number): DmCall;
   isAi(player: number): boolean;
   snapshot(): Dict;
   unitName(unitId: string): string;
   submitReactive(player: number, decision: Dict): void;
+  /** AIPlayer._append_action_log({phase: current phase, action_type, description, player}); absent: not logged. */
+  logAction?(player: number, actionType: string, description: string): void;
   defer(fn: () => void): void;
   submit(action: Dict): { success: boolean; error?: string; errors?: string[] };
   bumpActions(): void;
   gameOver(): boolean;
+  /** The phase's validate of `action` on a copy of the live state `prepare` edits first (no writes). */
+  validateOnCopy?(action: Dict, prepare: (s: Dict) => void): { valid: boolean; errors: unknown[] };
 }
 
 export type ReactiveHandler = (drv: ReactiveDriver, player: number, data: Dict) => void;
 
 /** ChargeMove11e.WITHIN_TOLERANCE_INCHES */
 const WITHIN_TOLERANCE_INCHES = 0.02;
+
+/** AIPlayer._dm(player) with its context; a driver without seat versions: the current decision maker. */
+function dmOf(drv: ReactiveDriver, player: number): DmCall {
+  return drv.dm?.(player) ?? { dm: CURRENT_DM, c: drv.c };
+}
 
 /** _flush_reactive_thinking: the steps go to the game log (here: the print sink). */
 function flush(drv: ReactiveDriver, player: number, header: string): void {
@@ -60,7 +63,8 @@ function flush(drv: ReactiveDriver, player: number, header: string): void {
 const reactiveStratagem: ReactiveHandler = (drv, _p, data) => {
   const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
-  let d = evaluateReactiveStratagem(drv.c, dp, get(data, 'available_stratagems', []) as Dict[], get(data, 'target_unit_ids', []) as string[], drv.snapshot());
+  const dmc = dmOf(drv, dp);
+  let d = dmc.dm.evaluateReactiveStratagem(dmc.c, dp, get(data, 'available_stratagems', []) as Dict[], get(data, 'target_unit_ids', []) as string[], drv.snapshot());
   flush(drv, dp, 'Defensive stratagem window (being shot at)');
   if (isEmpty(d)) d = { type: 'DECLINE_REACTIVE_STRATAGEM', player: dp, _ai_description: 'AI declines reactive stratagems' };
   d.player = dp;
@@ -70,16 +74,19 @@ const reactiveStratagem: ReactiveHandler = (drv, _p, data) => {
 const movementFireOverwatch: ReactiveHandler = (drv, _p, data) => {
   const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
-  const d = evaluateFireOverwatch(drv.c, dp, get(data, 'eligible_units', []) as Dict[], String(get(data, 'enemy_unit_id', '')), drv.snapshot());
+  const dmc = dmOf(drv, dp);
+  const d = dmc.dm.evaluateFireOverwatch(dmc.c, dp, get(data, 'eligible_units', []) as Dict[], String(get(data, 'enemy_unit_id', '')), drv.snapshot());
   flush(drv, dp, 'Fire Overwatch window (enemy moved)');
   d.player = dp;
   drv.submitReactive(dp, d);
 };
 
+// GODOT DEFECT AI4-RI-PLACE (copied; fix plan .llm/defect-fix-plan.md): a Rapid Ingress placement refused after USE (CP spent, unit stays in reserves).
 const rapidIngress: ReactiveHandler = (drv, _p, data) => {
   const dp = gdInt(get(data, 'defending_player', get(data, 'player', 0)));
   if (!drv.isAi(dp)) return;
-  let d = evaluateRapidIngress(drv.c, dp, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
+  const dmc = dmOf(drv, dp);
+  let d = dmc.dm.evaluateRapidIngress(dmc.c, dp, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
   flush(drv, dp, 'Rapid Ingress window (end of enemy movement)');
   if (isEmpty(d)) d = { type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: 'AI declines Rapid Ingress' };
   d.player = dp;
@@ -92,6 +99,39 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
   // _execute_rapid_ingress_sequence (call_deferred)
   drv.defer(() => {
     if (drv.gameOver()) return;
+    // GODOT DEFECT AI3-RI1: Godot stalls a human active player on a refused Rapid Ingress placement (fixed here; .llm/defect-fix-plan.md).
+    // Not in Godot (Z4-5, AI3-RI1): once USE_RAPID_INGRESS has selected the unit,
+    // DECLINE_RAPID_INGRESS is refused (not awaiting), so a placement the phase then rejects
+    // (e.g. the formation breaks coherency: evaluate_rapid_ingress never checks it) leaves the
+    // prompt pending (has_pending_end_of_phase_prompt). An AI active player ends its Movement
+    // phase anyway (Godot's recorded games do exactly that: the unit stays in reserves, the CP
+    // is spent), but a HUMAN active player is held waiting on this AI forever. Only then is the
+    // placement first checked against the phase's own validation, as if the unit were selected,
+    // and the AI declines when it would be refused. AI-vs-AI play is Godot's, unchanged.
+    const activePlayer = gdInt(get(get(drv.snapshot(), 'meta', {}) as Dict, 'active_player', 0));
+    // GODOT DEFECT AI3-RI1 (switch): faithful = Godot's sequence for every seat (a refused set-up stalls a human).
+    if (!godotDefect(drv.c.engine, 'AI3-RI1') && drv.validateOnCopy !== undefined && activePlayer !== dp && !drv.isAi(activePlayer)) {
+      const unitId = String(get(placement, 'unit_id', ''));
+      const v = drv.validateOnCopy({ ...placement, player: dp }, (s) => {
+        const ps = (s.phase_state ??= {}) as Dict;
+        const ml = (ps.movement ??= {}) as Dict;
+        ml._rapid_ingress_unit_id = unitId;
+        ml._rapid_ingress_player = dp;
+        ml._awaiting_rapid_ingress = false;
+        ml._rapid_ingress_eligible_units = [];
+      });
+      if (!v.valid) {
+        const why = v.errors.map(String).join('; ');
+        drv.c.log(`AIPlayer: Rapid Ingress placement for ${unitId} would be refused (${why}) — declining instead of stalling`);
+        drv.bumpActions();
+        drv.submit({ type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: `AI declines Rapid Ingress (placement invalid: ${why})` });
+        return;
+      }
+    }
+    // Step 1: USE_RAPID_INGRESS goes into the action log before it is routed.
+    const useDescription = String(get(d, '_ai_description', 'AI uses Rapid Ingress'));
+    drv.logAction?.(dp, String(get(d, 'type', '')), useDescription);
+    drv.c.log(`AIPlayer: Rapid Ingress Step 1 — Player ${dp} executing: ${useDescription}`);
     drv.bumpActions();
     const r = drv.submit(d);
     if (!r.success) {
@@ -99,7 +139,12 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
       drv.submit({ type: 'DECLINE_RAPID_INGRESS', player: dp, _ai_description: `AI declines Rapid Ingress (USE failed: ${String(r.error ?? r.errors ?? 'Unknown error')})` });
       return;
     }
+    drv.c.log('AIPlayer: Rapid Ingress Step 1 succeeded — now placing unit');
+    // Step 2: PLACE_RAPID_INGRESS_REINFORCEMENT, logged the same way.
     placement.player = dp;
+    const placeDescription = String(get(placement, '_ai_description', 'Rapid Ingress placement'));
+    drv.logAction?.(dp, String(get(placement, 'type', '')), placeDescription);
+    drv.c.log(`AIPlayer: Rapid Ingress Step 2 — Player ${dp} executing: ${placeDescription}`);
     drv.bumpActions();
     const pr = drv.submit(placement);
     if (!pr.success) drv.c.log(`AIPlayer: Rapid Ingress PLACEMENT failed: ${String(pr.error ?? pr.errors ?? '')}`);
@@ -109,7 +154,8 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
 const counterOffensive: ReactiveHandler = (drv, _p, data) => {
   const p = gdInt(get(data, 'player', 0));
   if (!drv.isAi(p)) return;
-  const d = evaluateCounterOffensive(drv.c, p, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
+  const dmc = dmOf(drv, p);
+  const d = dmc.dm.evaluateCounterOffensive(dmc.c, p, get(data, 'eligible_units', []) as Dict[], drv.snapshot());
   flush(drv, p, 'Counteroffensive window (enemy just fought)');
   drv.submitReactive(p, d);
 };
@@ -119,7 +165,8 @@ const epicChallenge: ReactiveHandler = (drv, _p, data) => {
   if (!drv.isAi(p)) return;
   const uid = String(get(data, 'unit_id', ''));
   const name = drv.unitName(uid);
-  let d = evaluateEpicChallenge(drv.c, p, uid, drv.snapshot());
+  const dmc = dmOf(drv, p);
+  let d = dmc.dm.evaluateEpicChallenge(dmc.c, p, uid, drv.snapshot());
   flush(drv, p, `Epic Challenge window (${name} selected to fight)`);
   if (isEmpty(d)) d = { type: 'DECLINE_EPIC_CHALLENGE', unit_id: uid, player: p, _ai_description: `AI declines Epic Challenge for ${name}` };
   d.player = p;
@@ -157,20 +204,21 @@ const commandReroll: ReactiveHandler = (drv, eventPlayer, data) => {
     return;
   }
   const snapshot = drv.snapshot();
+  const dmc = dmOf(drv, p);
   let should = false;
   const rt = String(get(rc, 'roll_type', ''));
   switch (rt) {
     case 'charge_roll': {
       const total = get(rc, 'total', 0) as number;
       const needed = Math.max(0.0, gdFloat(get(rc, 'min_distance', 99.0)) - WITHIN_TOLERANCE_INCHES);
-      should = evaluateCommandRerollCharge(drv.c, p, total, Math.trunc(Math.ceil(needed)), snapshot);
+      should = dmc.dm.evaluateCommandRerollCharge(dmc.c, p, total, Math.trunc(Math.ceil(needed)), snapshot);
       break;
     }
     case 'advance_roll':
-      should = evaluateCommandRerollAdvance(drv.c, p, get(rc, 'total', 0) as number, snapshot);
+      should = dmc.dm.evaluateCommandRerollAdvance(dmc.c, p, get(rc, 'total', 0) as number, snapshot);
       break;
     case 'battle_shock_test':
-      should = evaluateCommandRerollBattleshock(drv.c, p, get(rc, 'total', 0) as number, get(rc, 'leadership', 6) as number, snapshot);
+      should = dmc.dm.evaluateCommandRerollBattleshock(dmc.c, p, get(rc, 'total', 0) as number, get(rc, 'leadership', 6) as number, snapshot);
       break;
     default:
       drv.c.log(`AIPlayer: Unknown reroll type '${rt}' — declining`);

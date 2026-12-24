@@ -19,5 +19,11 @@ marks a value owned must keep the gate green.
 No expected failures: the engine suite passes in full under W40K_OWNED_FREEZE=1.
 (The Godot-port tests that used to poke MissionManager / SecondaryMissionManager
 state in place now write through the strict-op applier, Y1 f3d0ed66d.)
-Any freeze-mode failure is a real in-place writer: fix the writer (replace by key
-through the appliers), never the gate.
+Any freeze-mode failure is a real in-place writer: fix the writer (write through the
+appliers: applyChanges / applyStrictOps / tx.apply), never the gate.
+
+Do NOT fix a poke with a hand-made spread of the stored container
+(`state.x = { ...state.x, k: v }`): the copy drops the owned value's copy-on-write mark,
+so its frozen children sit under an unmarked parent and the NEXT applier write below
+them throws (normal mode: it would write the change record's own object in place).
+Only the appliers copy on write correctly (C1, checkpoint-11 new-game-mission poke).

@@ -273,21 +273,36 @@ export function obstacleGrid(obstacles: readonly Obstacle[]): (pos: V, baseMm: n
     else loose.push(i);
   }
   const cell = Math.max(64, 2 * maxR);
-  const cells = new Map<string, number[]>();
+  // Cell (x, y) -> one integer key (perf, exact: the same buckets as the old "x,y" string keys).
+  // Bucketed positions are within ±1e5 px and queried cells within ±(1e5 + reach ≤ 1e5) px, so
+  // |x|, |y| ≤ 2e5 / 64 < 4096 and (x + 8192) * 16384 + (y + 8192) is one-to-one there.
+  const key = (x: number, y: number): number => (x + 8192) * 16384 + (y + 8192);
+  const cells = new Map<number, number[]>();
   for (let i = 0; i < obstacles.length; i++) {
     const p = obstacles[i].position;
     if (!(ok(radii[i]) && ok(p.x) && ok(p.y))) continue;
-    const k = `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
+    const k = key(Math.floor(p.x / cell), Math.floor(p.y / cell));
     const b = cells.get(k);
     if (b === undefined) cells.set(k, [i]);
     else b.push(i);
   }
+  // modelMovementRadiusPx of the querying model, for the last (baseMm, baseType, baseDimensions)
+  // asked (perf, exact: a pure function of those, and the callers ask with the same ones).
+  let lastMm: number = NaN;
+  let lastType: unknown;
+  let lastDims: unknown;
+  let lastMine = 0;
   return (pos, baseMm, minGapPx, baseType, baseDimensions) => {
-    const mine = modelMovementRadiusPx(baseMm, baseType, baseDimensions) * 1.0;
+    if (!(baseMm === lastMm && baseType === lastType && baseDimensions === lastDims)) {
+      lastMine = modelMovementRadiusPx(baseMm, baseType, baseDimensions) * 1.0;
+      lastMm = baseMm;
+      lastType = baseType;
+      lastDims = baseDimensions;
+    }
+    const mine = lastMine;
     const reach = mine + maxR + minGapPx + 1.0;
     if (!(ok(pos.x) && ok(pos.y) && ok(reach))) return positionCollidesWithDeployed(pos, baseMm, obstacles, minGapPx, baseType, baseDimensions);
-    const hits = (i: number): boolean => dist(pos, obstacles[i].position) < mine + radii[i] + minGapPx;
-    for (const i of loose) if (hits(i)) return true;
+    for (const i of loose) if (dist(pos, obstacles[i].position) < mine + radii[i] + minGapPx) return true;
     if (reach < 0) return false;
     const x0 = Math.floor((pos.x - reach) / cell);
     const x1 = Math.floor((pos.x + reach) / cell);
@@ -295,8 +310,8 @@ export function obstacleGrid(obstacles: readonly Obstacle[]): (pos: V, baseMm: n
     const y1 = Math.floor((pos.y + reach) / cell);
     for (let x = x0; x <= x1; x++) {
       for (let y = y0; y <= y1; y++) {
-        const b = cells.get(`${x},${y}`);
-        if (b !== undefined) for (const i of b) if (hits(i)) return true;
+        const b = cells.get(key(x, y));
+        if (b !== undefined) for (const i of b) if (dist(pos, obstacles[i].position) < mine + radii[i] + minGapPx) return true;
       }
     }
     return false;
@@ -305,7 +320,7 @@ export function obstacleGrid(obstacles: readonly Obstacle[]): (pos: V, baseMm: n
 
 /** _resolve_formation_collisions: spiral each colliding / incoherent position to a free coherent spot. */
 export function resolveFormationCollisions(c: AiContext, positions: readonly V[], baseMm: number, deployed: readonly Obstacle[], zone: ZoneBounds,
-  baseType: unknown = 'circular', baseDimensions: unknown = {}): V[] {
+  baseType: unknown = 'circular', baseDimensions: unknown = {}, deployedGrid?: ReturnType<typeof obstacleGrid>): V[] {
   const b = gdInt(baseMm);
   const resolved: V[] = [];
   const placed: Obstacle[] = [];
@@ -331,7 +346,9 @@ export function resolveFormationCollisions(c: AiContext, positions: readonly V[]
     placed.push({ position: p, base_mm: b, base_type: baseType, base_dimensions: baseDimensions });
   };
   // positionCollidesWithDeployed over deployed + placed: the fixed deployed models through the grid.
-  const deployedHits = obstacleGrid(deployed);
+  // `deployedGrid`: obstacleGrid(deployed) built by a caller that resolves many formations
+  // against the same, unchanged `deployed` list (perf, exact).
+  const deployedHits = deployedGrid ?? obstacleGrid(deployed);
   const collides = (p: V): boolean => deployedHits(p, b, 1.0, baseType, baseDimensions) || positionCollidesWithDeployed(p, b, placed, 1.0, baseType, baseDimensions);
   for (const pos of positions) {
     if (!collides(pos) && coherentWith(pos)) {

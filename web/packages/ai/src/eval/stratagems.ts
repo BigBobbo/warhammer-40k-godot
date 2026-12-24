@@ -551,6 +551,7 @@ export function getStratagemCpCost(c: AiContext, stratId: string, dflt = 1): num
 }
 
 /** _score_grenade_target: mortal wounds (avg 3 from 6D6 at 4+) vs remaining wounds, 1W / elite / CHARACTER bonuses. */
+// GODOT DEFECT AI1-4 (copied; fix plan .llm/defect-fix-plan.md): sums the profile wounds, not current_wounds.
 export function scoreGrenadeTarget(target: Dict): number {
   const alive = getAliveModels(target);
   if (alive.length === 0) return 0.0;
@@ -572,6 +573,7 @@ export function scoreGrenadeTarget(target: Dict): number {
 }
 
 /** evaluate_grenade_usage(snapshot, player) -> {should_use, grenade_unit_id, target_unit_id, description}. */
+// GODOT DEFECT AI1-1 (copied; fix plan .llm/defect-fix-plan.md): grenade target list uses model centres only (no LoS, no bases, engaged targets kept).
 export function evaluateGrenadeUsage(c: AiContext, snapshot: Dict, player: number): Dict {
   const eligible = c.stratagems.getGrenadeEligibleUnits(player);
   if (eligible.length === 0) return { should_use: false };
