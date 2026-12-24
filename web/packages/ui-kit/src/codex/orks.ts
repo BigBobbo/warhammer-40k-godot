@@ -36,7 +36,7 @@ const playerOf = (state: State, a: Dict | undefined): number => Number(a?.player
 
 /**
  * Godot's WAAAGH! / banner blocks are Command-panel buttons, not modals: the player who does not press them just ends
- * the phase. Here they are prompts (panel: queued after the modal GuardDialog / Condemn / relic popups), so they take a
+ * the phase. Here they are prompts (queued after the mission dialogs: ui-kit prompt.ts COMMAND_PANEL_BOXES, Y5), so they take a
  * seat-local "Not now" that only closes the prompt (no engine action; HUD __UI_CANCEL__) — the board's own WAAAGH!
  * section (board interact.ts #orkCommandHtml) keeps the button for the rest of the phase. Keyed per battle round: the
  * next Command phase asks again, as Godot's panel shows the button again (tutorial gap #12, T7).
@@ -54,7 +54,7 @@ function waaaghRequest(state: State, offers: readonly Dict[]): DecisionRequest |
   const option: PromptOption = first
     ? { id: 'waaagh', label: 'CALL DA WAAAGH!', detail: `Declare a Waaagh! — all Ork units gain ${orks.orkArmyRules.waaaghEffectsSummary()}`, tone: 'primary', action: a as Action }
     : { id: 'waaagh:boss', label: "DA BOSS IS WATCHIN' — WAAAGH AGAIN!", detail: 'Bully Boyz: call a Waaagh! a second time this battle — only Warboss, Nobz and Meganobz units gain the effects', tone: 'primary', action: a as Action };
-  return { key: `codex:ork:waaagh:${player}:${roundOf(state)}`, dialog: 'OrkWaaaghBox', variant: 'choose', player, title: 'WAAAGH!', body: WAAAGH_TEXT, options: [option], decline: NOT_NOW, panel: true };
+  return { key: `codex:ork:waaagh:${player}:${roundOf(state)}`, dialog: 'OrkWaaaghBox', variant: 'choose', player, title: 'WAAAGH!', body: WAAAGH_TEXT, options: [option], decline: NOT_NOW };
 }
 
 /** The PLANT DA WAAAGH! BANNER block (CommandController.gd:802-826): one button per eligible unit. */
@@ -67,7 +67,7 @@ function bannerRequest(state: State, offers: readonly Dict[]): DecisionRequest |
     const name = String(state.units?.[uid]?.meta?.name ?? uid);
     return { id: `banner:${uid}`, label: `Plant Banner: ${name}`, detail: `Plant the Waaagh! Banner with ${name}`, tone: 'primary', highlight: [uid], action: a as Action };
   });
-  return { key: `codex:ork:banner:${player}:${roundOf(state)}`, dialog: 'OrkPlantBannerBox', variant: 'choose', player, title: 'PLANT DA WAAAGH! BANNER', body: BANNER_TEXT, options, decline: NOT_NOW, panel: true };
+  return { key: `codex:ork:banner:${player}:${roundOf(state)}`, dialog: 'OrkPlantBannerBox', variant: 'choose', player, title: 'PLANT DA WAAAGH! BANNER', body: BANNER_TEXT, options, decline: NOT_NOW };
 }
 
 /** The Throat Slittas text (ShootingController.gd:4040-4054) for the targets within 9" (ShootingPhase._get_throat_slittas_targets). */
