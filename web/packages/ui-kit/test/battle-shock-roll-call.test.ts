@@ -48,9 +48,22 @@ function host(ctx: ReturnType<typeof engineContextFor>, state: State) {
     assert.ok(b, `a "${re}" button in ${hud.panels.prompt.request()?.dialog}`);
     b.click();
   };
-  // the drawn-missions review first, as in the game
+  // the drawn-missions review and g03's Condemn modal first, as in the game (Godot's battle-shock tests are a
+  // Command-panel section, after the modal mission dialogs and the WAAAGH! section: Z1 ad038c288); the Condemn answer is
+  // set-up, not under test
   const pastReview = (): void => {
-    for (let i = 0; i < 3 && hud.panels.prompt.request()?.dialog === 'SecondaryMissionReviewDialog'; i++) click(/^Continue$/);
+    for (let i = 0; i < 6; i++) {
+      const d = hud.panels.prompt.request()?.dialog;
+      if (d === 'SecondaryMissionReviewDialog') click(/^Continue$/);
+      else if (d === 'CondemnChoiceDialog') {
+        click(/^Keep Current Picks$/);
+        sent.splice(sent.findIndex((a) => a.type === 'DISMISS_CONDEMN'), 1);
+      } else if (d === 'OrkWaaaghBox') {
+        // the WAAAGH! section comes before the tests (Godot's panel order); "Not now" closes it, no engine action
+        click(/^Not now$/);
+        assert.ok(!sent.some((a) => String(a.type).startsWith('__UI_')), 'Not now is the HUD\'s own');
+      } else break;
+    }
   };
   return { hud, sent, click, pastReview };
 }
