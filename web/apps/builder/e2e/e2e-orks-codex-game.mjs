@@ -73,6 +73,27 @@ const insidePoly = (poly, x, y) => {
   }
   return c;
 };
+// Ending a phase as a player does (Y5): ui-kit's phase bar End button, then Godot's End-Phase gate when it asks
+// (ui-kit endphase.ts: its primary option; the first footer option, "Go Back", when that option is off). Copied from
+// apps/game/e2e/end-phase.ts (pressEndPhase) — an app's e2e may not import another app's (check-boundaries).
+// Returns the End button's label, '' if none.
+const END_PHASE_GATES = ['PhaseEndConfirm', 'BattleShockConfirmationDialog', 'ChargeConfirmFirstDialog', 'DeploymentSummaryDialog', 'EndFightConfirmationDialog', 'ShootingPhaseSummaryDialog'];
+async function pressEndPhase(page) {
+  const end = page.locator('.uk-phase-bar .uk-end:not([disabled])').first();
+  if (!(await end.count())) return '';
+  const label = String((await end.textContent()) ?? '').trim() || 'End phase';
+  await end.click({ timeout: 3000 }).catch(() => undefined);
+  const gate = page.locator(END_PHASE_GATES.map((d) => `.uk-hud-prompt [data-uk-dialog="${d}"]`).join(', ')).first();
+  await gate.waitFor({ state: 'visible', timeout: 1500 }).catch(() => undefined);
+  if (!(await gate.count())) return label;
+  const yes = gate.locator('.uk-primary[data-uk-action]:not([disabled])').first();
+  if (await yes.count()) {
+    await yes.click({ timeout: 3000 }).catch(() => undefined);
+    return label;
+  }
+  await gate.locator('.uk-prompt-foot [data-uk-action]').first().click({ timeout: 3000 }).catch(() => undefined);
+  return '';
+}
 async function takeHandoff(page) {
   const b = page.locator('#handoff button');
   if (await b.count()) {
@@ -114,11 +135,17 @@ const availOf = (page) => page.evaluate(() => JSON.parse(JSON.stringify(window._
 async function playToOrkStratagem(page, name, errors, stateOf, ko) {
   const errorsBefore = errors.length;
   await takeHandoff(page);
+  // Player 2's Battle Formations: the HUD form's Confirm when it is shown (it covers the phase panel on a phone),
+  // else the phase panel's CONFIRM_FORMATIONS.
+  const p2form = page.locator('.uk-hud-prompt [data-uk-submit="assign"]').first();
   const p2conf = page.locator('#game button[data-action-type="CONFIRM_FORMATIONS"]:visible').first();
-  if (await p2conf.count()) await p2conf.click();
+  if (await p2form.count()) await p2form.click({ timeout: 5000 });
+  else if (await p2conf.count()) await p2conf.click();
   await page.waitForTimeout(500);
   let placed = 0;
   let lastPlaced = '';
+  let splitDeclined = 0;
+  const usedRows = new Map();
   for (let i = 0; i < 40; i++) {
     await takeHandoff(page);
     const ph = await phaseOf(page);
@@ -139,19 +166,52 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
     const p = Number(s.units[uid].owner);
     await page.locator(`#offboard-units button[data-unit="${uid}"]`).click();
     await page.waitForTimeout(200);
-    await page.click('#place');
+    // DeploymentController._maybe_offer_combat_squad_split: the 10-model Kommandos (Taktikal Know-wotz) are offered
+    // "Split Unit?" first; this run keeps them whole ("Deploy as 10"), as the Godot scenario does.
+    const splitNo = page.locator('#board-host #split-no');
+    const placeBtn = page.locator('#board-host #place');
+    const shown = await page.locator('#board-host #place, #board-host #split-no').first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+    if (!shown) {
+      const panel = await page.locator('#board-host').evaluate((h) => h.innerText.slice(0, 1500));
+      throw new Error(`neither "Place on the board" nor "Split Unit?" shown for ${uid} (P${p}); board panel: ${panel}`);
+    }
+    if (await splitNo.count()) {
+      await splitNo.click();
+      await page.waitForTimeout(200);
+      splitDeclined++;
+      // board declineSplit: "Deploy as 10" starts placement itself (no "Place on the board" step).
+    } else {
+      await placeBtn.click({ timeout: 5000 });
+    }
+    // Per-model deployment (Godot's DeploymentController, board 92a4f8149): "Deploy Formation: Single" (the default)
+    // puts one model in the draft per click; Confirm Deploy appears once every model is down and sends ONE DEPLOY_UNIT.
+    // Clicks walk the zone 2.5" apart (an illegal spot is a toast and places nothing).
     const poly = s.board.deployment_zones.find((z) => z.player === p).poly;
+    const confirmBtn = page.locator('#board-host #deploy-confirm');
     let ok = false;
+    // Each unit gets rows of its own (a row an earlier unit used, and the one after it, are skipped): spots an
+    // earlier unit covers are refused, and the gaps they leave would break this unit's coherency.
+    const rowsUsed = usedRows.get(p) ?? new Set();
+    usedRows.set(p, rowsUsed);
+    const rowsNow = new Set();
     for (let y = 3; y < 58 && !ok; y += 2.5) {
+      if (rowsUsed.has(y) || rowsUsed.has(y - 2.5)) continue;
       for (let x = 2; x < 43 && !ok; x += 2.5) {
         if (!insidePoly(poly, x, y)) continue;
+        rowsNow.add(y);
         const sp = await toScreen(page, x, y);
         await page.mouse.move(sp.x, sp.y);
         await page.mouse.click(sp.x, sp.y);
-        await page.waitForTimeout(120);
-        if ((await page.evaluate((id) => window.__game.getState().units[id].status, uid)) !== 0) ok = true;
+        await page.waitForTimeout(80);
+        if (await confirmBtn.count()) {
+          await confirmBtn.click();
+          await page.waitForTimeout(300);
+          ok = (await page.evaluate((id) => window.__game.getState().units[id].status, uid)) !== 0;
+          break;
+        }
       }
     }
+    for (const y of rowsNow) rowsUsed.add(y);
     if (!ok) break;
     placed++;
     lastPlaced = uid;
@@ -159,23 +219,31 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
   const afterDeploy = await phaseOf(page);
   const s1 = await stateOf();
   const undeployed = Object.values(s1.units).filter((u) => u.status === 0).length;
+  check(`${name}: "Split Unit?" offered for the Kommandos (Taktikal Know-wotz) and declined ("Deploy as 10")`, splitDeclined >= 1, `${splitDeclined} declined`);
   check(`${name}: every unit deployed by clicks (${placed} placements; an attached CHARACTER comes with its bodyguard), the last one (${lastPlaced}) ending the phase`, placed >= 2 && undeployed === 0 && afterDeploy.name === 'FIRST_TURN_ROLLOFF', `${placed} placed, ${undeployed} left, phase ${afterDeploy.name}`);
   check(`${name}: no page error while deploying (no "SeedSource: no seed available")`, errors.length === errorsBefore, errors.slice(errorsBefore).join(' | '));
   await page.screenshot({ path: join(SHOT_DIR, `${name}-4-deployed-by-clicks.png`) });
 
   // First-turn roll-off, then end phases / decline windows until Player 1's Movement phase.
   let reached = false;
+  const trace = [];
   for (let i = 0; i < 60 && !reached; i++) {
     await takeHandoff(page);
     const ph = await phaseOf(page);
     const seat = Number(await page.locator('#game').evaluate((g) => (g.textContent.match(/You: P(\d)/) ?? [])[1]));
+    trace.push(`${ph.name}/P${ph.activePlayer}@P${seat}`);
     if (ph.name === 'MOVEMENT' && ph.activePlayer === 1 && seat === 1 && !(await page.locator('button:visible', { hasText: /^No stratagem$/ }).count())) {
       reached = true;
       break;
     }
-    if (await answerPrompt(page, ph.name === 'FIRST_TURN_ROLLOFF')) continue;
+    const promptText = await page.locator('.uk-prompt:visible').first().textContent().catch(() => '');
+    if (await answerPrompt(page, ph.name === 'FIRST_TURN_ROLLOFF')) {
+      trace.push(`prompt(${(promptText ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)})`);
+      continue;
+    }
     const roll = page.locator('#game button[data-action-type^="ROLL_OFF"]:visible, #game button[data-action-type="CONFIRM_FIRST_TURN"]:visible').first();
     if (await roll.count()) {
+      trace.push('roll');
       await roll.click();
       await page.waitForTimeout(500);
       continue;
@@ -186,17 +254,23 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
       await page.waitForTimeout(200);
       const b = page.locator(`#game button[data-action-type="${skip.type}"]:visible`).first();
       if (await b.count()) {
+        trace.push(skip.type);
         await b.click();
         await page.waitForTimeout(400);
         continue;
       }
     }
-    const end = page.locator('button:visible', { hasText: /^End .*Phase$|^End Turn$/ }).first();
-    if (await end.count()) {
-      await end.click();
-      await page.waitForTimeout(400);
-      const ep = page.locator('button:visible', { hasText: /^End phase$/ }).first();
-      if (await ep.count()) await ep.click();
+    const endLabel = await pressEndPhase(page);
+    if (endLabel) {
+      const label = `end(${endLabel})`;
+      if (trace.at(-2) === label && trace.at(-1) === trace.at(-3)) {
+        // The same End button twice in the same phase: it did nothing. Dump what the player sees.
+        await page.screenshot({ path: join(SHOT_DIR, `${name}-end-stuck.png`) });
+        const seen = await page.evaluate(() => ({ text: document.body.innerText.replace(/\s+/g, ' ').slice(-1500), avail: window.__game.availableActions().map((x) => x.type) }));
+        console.log(`  end button did nothing: ${JSON.stringify(seen)}`);
+        break;
+      }
+      trace.push(label);
       await page.waitForTimeout(600);
       continue;
     }
@@ -210,7 +284,7 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
     console.log(`  stuck at ${JSON.stringify(ph)} seat P${seat}: ${JSON.stringify(diag)}`);
     break;
   }
-  check(`${name}: Player 1's Movement phase reached by clicks`, reached, JSON.stringify(await phaseOf(page)));
+  check(`${name}: Player 1's Movement phase reached by clicks`, reached, `${JSON.stringify(await phaseOf(page))}; steps: ${trace.join(' > ')}`);
   if (!reached) return;
   // The stratagem panel lists the Taktikal Brigade cards (Faction) next to Core.
   const panel = await page.locator('#game').evaluate((g) => g.textContent);
@@ -218,7 +292,20 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
   const before = await stateOf();
   await page.evaluate((id) => window.__game.selectUnit(id), ko);
   await page.waitForTimeout(300);
-  await page.locator('#game button[data-action-type="BEGIN_ADVANCE"]:visible').first().click();
+  // Selecting the Kommandos opens their pre-move window first (Intimidating Motivation, Warboss -> Kommandos): pass it,
+  // then Advance; MIND MOSTLY ON THE MISSION is offered once the move is an advance (codex/orks/stratagems/movement.ts).
+  const preMove = page.locator('.uk-prompt:visible', { hasText: 'Intimidating Motivation' }).first();
+  if (await preMove.waitFor({ timeout: 2000 }).then(() => true, () => false)) {
+    await preMove.locator('button', { hasText: /^No stratagem$/ }).first().click();
+    await page.waitForTimeout(500);
+    await takeHandoff(page);
+  }
+  const adv = page.locator('#game button[data-action-type="BEGIN_ADVANCE"]:visible').first();
+  if (!(await adv.waitFor({ timeout: 5000 }).then(() => true, () => false))) {
+    const diag = await page.evaluate(() => ({ selected: window.__game.selectedUnit(), prompts: [...document.querySelectorAll('.uk-prompt')].map((x) => x.textContent.replace(/\s+/g, ' ').trim().slice(0, 300)), buttons: [...document.querySelectorAll('#game button')].filter((b) => b.offsetParent).map((b) => `${b.dataset.actionType ?? ''}:${b.textContent.trim().slice(0, 40)}`).slice(0, 40), avail: window.__game.availableActions().map((x) => `${x.type}:${x.actor_unit_id ?? x.unit_id ?? ''}`) }));
+    throw new Error(`no visible BEGIN_ADVANCE for ${ko}: ${JSON.stringify(diag)}`);
+  }
+  await adv.click();
   await page.waitForTimeout(800);
   await takeHandoff(page);
   const prompt = page.locator('.uk-prompt:visible', { hasText: 'MIND MOSTLY ON THE MISSION' }).first();
@@ -340,14 +427,25 @@ try {
     check(`${name}: Battle Formations offers the Kommandos as a bodyguard for the Warboss`, (await attach.count()) === 1, offered.join(' | '));
     if ((await attach.count()) === 1) {
       await page.screenshot({ path: join(SHOT_DIR, `${name}-2-formations-offer-warboss-kommandos.png`) });
-      await attach.click();
+      // FormationsDeclarationDialog (the HUD form; it covers the phase panel on a phone): the Warboss's leader row is
+      // set to the Kommandos by a real <select> pick, then "Confirm Formations". Without the form, the phase panel's
+      // DECLARE_LEADER_ATTACHMENT button, then CONFIRM_FORMATIONS.
+      const form = page.locator('.uk-hud-prompt [data-uk-submit="assign"]');
+      const row = page.locator(`.uk-hud-prompt select[data-uk-assign="leader:${wb}"]`);
+      const viaForm = (await form.count()) > 0 && (await row.count()) > 0;
+      if (viaForm) {
+        await row.selectOption(ko);
+        await form.click({ timeout: 5000 });
+      } else {
+        await attach.click();
+      }
       await page.waitForFunction((args) => {
         const s = window.__game?.play?.local?.room?.state;
         return s?.phase_state?.formations?.player_formations?.['1']?.leader_attachments?.[args.wb] === args.ko;
       }, { wb, ko }, { timeout: 15000 }).catch(() => undefined);
       const confirm = page.locator('#game button[data-action-type="CONFIRM_FORMATIONS"]');
-      check(`${name}: Confirm Battle Formations is offered`, (await confirm.count()) >= 1);
-      if (await confirm.count()) await confirm.first().click();
+      check(`${name}: Confirm Battle Formations is offered${viaForm ? ' (the Formations form\'s Confirm)' : ''}`, viaForm || (await confirm.count()) >= 1);
+      if (!viaForm && (await confirm.count())) await confirm.first().click();
       await page.waitForTimeout(500);
       const after = await stateOf();
       const la = after?.phase_state?.formations?.player_formations?.['1']?.leader_attachments ?? {};
@@ -370,7 +468,8 @@ try {
   check('no codex Ork enhancement warning (bearers legal, Upgrade on a non-CHARACTER)', orkWarnings.length === 0, JSON.stringify(orkWarnings));
   exitCode = failures === 0 ? 0 : 1;
 } catch (e) {
-  console.error(e);
+  // a throw is a failed check, not a silent stop (Z5: "0 check(s) failed" printed after a TimeoutError)
+  check('the run completed without throwing', false, e instanceof Error ? e.stack ?? e.message : String(e));
   exitCode = 1;
 } finally {
   await browser?.close().catch(() => undefined);
