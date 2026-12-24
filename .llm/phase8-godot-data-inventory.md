@@ -34,6 +34,7 @@ deleted here; decommissioning 40k/ is a human gate. The moves in section 3 and t
 | 〃 | engine / ai / board / builder / calc tests (`data-army`, `sm11e-*`, `sw11e-*`, `transports-audit`, `weapons-gut-ports`, `damage-property`, `formations-supreme-commander`, `codex-builder-parity`, `gameformat`, `orks-not-in-11e`, `calc-gamelists`, `calc-missing-units`, `board/test/support/tables.ts`), builder e2e `e2e-orks-codex.mjs`, board demo / e2e, calc arena tool | test-only | |
 | `40k/data/version_history.json` (814 KB) | `web/packages/version/index.mjs` (JSON import), `web/tools/vite/version-plugin.mjs` (`virtual:w40k-releases`; stubs the file out of the bundles), `web/tools/e2e/build-stamp.mjs`, `server/Dockerfile` (`COPY 40k/data/version_history.json`) | **runtime** + **build** | the one version / What's New source for both the Godot menu and every web app; CLAUDE.md says to edit only via fragments |
 | 〃 | `version/test`, `apps/game/test/core.test.ts`, `apps/{calc,terrain}/tests/dist-contract.test.mjs`, `apps/game/e2e/run.ts`, `tools/test/{check-boundaries,deploy-paths}.test.mjs`, `tools/check-boundaries.mjs` (allow-list entry) | test-only | |
+| `40k/data/tutorials/{lessons/*.json, fixtures/*.w40ksave}` (17 files) | `web/apps/game/src/ui/tutorial/lessons.ts` (two `import.meta.glob`s: the lessons as JSON, the fixtures as dist asset URLs), `web/packages/tutorial/test/tutorial.test.ts` | **runtime** (+ test) | AI2's tutorial (claude/w40k-ai2-charge-fight de70cfaeb), not on this branch yet: in the sync manifest as a *pending* reader |
 | `40k/data/40kdc/*.json` (30 files, 15 MB; read: `detachments`, `enhancements`, `units`, `unitCompositions`, `wargearOptions`, `weapons`, `legacy/*_1.0.19`, `missions`, `missionMatchups`, `forceDispositions`) | `engine/src/data/army/build.ts`, `engine/src/data/loadout/build.ts` | **build** | → `engine/src/data/generated/{army-40kdc,loadout-index,loadout-legacy-weapons}.json` |
 | 〃 | `server/tools/gen-calc-terrain.mjs` (missions, matchups, dispositions) | **build** | → `web/apps/calc/src/data/…` |
 | 〃 | repo-root `scripts/40kdc/*` (bundle-browser, gen_*_builder_patch, extract, wahapedia-import, …) | **build** | they write 40k/data/40kdc (Godot's copy) **and** web/packages/data/src/40kdc (`40kdc-data.mjs` + `chunks/`) + `src/codex/*` |
@@ -60,9 +61,10 @@ deleted here; decommissioning 40k/ is a human gate. The moves in section 3 and t
 
 ## 2. What decommission breaks, by kind
 
-- **Runtime:** 2 paths.
+- **Runtime:** 3 paths.
   1. `40k/armies/*.json`, bundled into the web game.
-  2. `40k/data/version_history.json`: the version source, also COPY'd by the Docker image.
+  2. `40k/data/tutorials/` (AI2's tutorial, on its branch): lessons and fixture saves, bundled into the web game.
+  3. `40k/data/version_history.json`: the version source, also COPY'd by the Docker image.
   The relay's `/api/local-armies` write and its `player_id.txt` read only make sense alongside the Godot app.
 - **Build:** 9 data sets (40kdc, army_allowlist, the leader / stratagem CSVs, Factions.csv, the ai_* files,
   deployment_zones, terrain_layouts, plus armies for the AI plans).
@@ -91,6 +93,7 @@ in the build scripts and tests. The Vite glob in `apps/game/src/ui/data.ts` poin
 |---|---|---|
 | `40k/armies/*.json` | `web/packages/data/godot/armies/` | apps/game data.ts glob, ai build-data, the test readers |
 | `40k/data/version_history.json` | `web/packages/version/version_history.json` (owned by @w40k/version, not the data mirror) | version/index.mjs, vite version-plugin, build-stamp, Dockerfile COPY, check-boundaries allow-list, the dist-contract / deploy-paths tests; the changelog-fragment tooling then writes here |
+| `40k/data/tutorials/` | `web/packages/data/godot/data/tutorials/` | apps/game tutorial/lessons.ts globs, packages/tutorial test |
 | `40k/data/40kdc/` (only the files listed in §1, or the whole dir: 15 MB) | `web/packages/data/godot/data/40kdc/` | engine army/loadout build, gen-calc-terrain, scripts/40kdc (it already writes web/packages/data/src/40kdc; it would read/write the mirror instead of 40k/) |
 | `40k/data/{army_allowlist.json, Datasheets.csv, Datasheets_leader.csv, Stratagems.csv, Factions.csv, Detachments.csv}` | `web/packages/data/godot/data/` | engine leaders/stratagems/army builds, gen-calc-stratagems, the CSV tests |
 | `40k/data/{ai_config.json, ai_profiles/, ai_plans/}` | `web/packages/data/godot/data/` | ai build-data |
@@ -134,6 +137,26 @@ check-boundaries is) once the mirror exists:
 
 Also add the mirror to `tools/e2e/build-stamp.mjs` (it hashes version_history today), so an e2e rebuild follows a
 data change.
+
+## 4b. Status (coordinator decisions, 2026-12-24)
+
+1. **Built now (manifest-only):** `web/tools/check-godot-data-sync.mjs` + `web/tools/godot-data-sync.json` (the 14
+   runtime / build entries of §3, each with its readers) + `web/tools/test/check-godot-data-sync.test.mjs`
+   (temp-tree cases: same / differ / missing / extra, `--write` / `--prune`, `--require-mirror`, `--reverse`, and the
+   real manifest). In `npm run lint` and `npm run check:godot-data`.
+   - Today no mirror is committed, so it checks that every `from` exists in 40k/ and that every reader exists and
+     names the data (or `GODOT_DATA_ROOT`).
+   - A reader on another branch is marked `pending` (the tutorial lessons.ts) and noted, not failed. When it merges,
+     drop `pending` from its manifest entry.
+   - The mirror (about 28 MB) and the reader switch are the Phase 8 change itself, after the user approves
+     decommission: not done, since they would conflict with the active branches.
+2. **`GODOT_DATA_ROOT`:** one export, `@w40k/data/godot-root`. It provides `GODOT_DATA_ROOT` and
+   `godotDataPath(...parts)`, Node-only, and resolves to the repo's 40k/ today. Readers adopt it opportunistically
+   (no mass edit). The sync check accepts a reader that names it instead of the path.
+3. **AI2's tutorial reader** is added above: runtime, with `40k/data/tutorials` in the manifest.
+4. **The two dev-only relay paths** (`/api/local-armies` writing 40k/armies, and the `player_id.txt` read from
+   Godot's user data) are a **user decision for Phase 8**. The coordinator raises it then; they are not in the
+   manifest.
 
 ## 5. Every reader (generated from the scan; kind per file)
 
