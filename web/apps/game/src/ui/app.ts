@@ -8,6 +8,7 @@ import { applyChanges } from '@w40k/engine/core';
 import { rulesProfileChange } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
+import { mountGameSettings } from './settings-screen.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
@@ -197,7 +198,10 @@ export class App {
   }
 
   private deps() {
-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), saveSettings: (st: Settings) => {
+      this.settings = st;
+      this.save();
+    }, continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
   }
 
   /** P2-41 "Continue in single-player": the online game's state goes on here as a vs-AI game (a mid-game start). */
@@ -267,25 +271,18 @@ export class App {
   // ── settings ─────────────────────────────────────────────────────────
 
   settingsScreen(): void {
-    const s = this.settings;
-    this.screen('settings', `<h2>Settings</h2>
-      <form id="settings-form" onsubmit="return false">
-        <label>Your name <input id="set-name" maxlength="40" value="${esc(s.playerName)}"></label>
-        <label>Turn timer (seconds, 0 = off; online games you host) <input id="set-timer" type="number" min="0" max="3600" value="${s.turnTimerS}"></label>
-        <label><input id="set-handoff" type="checkbox"${s.hotseatHandoff ? ' checked' : ''}> Hot-seat: cover the board between players</label>
-        <label>Relay server (blank = this site) <input id="set-relay" placeholder="wss://…" value="${esc(s.relayUrl)}"></label>
-        <label><input id="set-cover" type="checkbox"${s.coverLabels ? ' checked' : ''}> Terrain cover labels (cover shields on the board)</label>
-        <label><input id="set-debug" type="checkbox"${s.showNetDebug ? ' checked' : ''}> Show sync details (seq, state hash)</label>
-        <div class="buttons"><button id="btn-save-settings" class="primary">Save</button> <button id="btn-back">Back</button></div>
-        <p id="settings-status"></p>
-      </form>`);
-    const $ = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
-    $('btn-back').addEventListener('click', () => this.menu());
-    $('btn-save-settings').addEventListener('click', () => {
-      this.settings = { ...this.settings, playerName: $('set-name').value, turnTimerS: Number($('set-timer').value), hotseatHandoff: $('set-handoff').checked, relayUrl: $('set-relay').value.trim(), showNetDebug: $('set-debug').checked, coverLabels: $('set-cover').checked };
-      this.save();
-      this.settings = loadSettings(localStorage);
-      $('settings-status').textContent = 'Saved.';
+    // Godot's SettingsMenu (ui-kit mountSettings) under the web's own Online fields (settings-screen.ts)
+    this.screen('settings', '');
+    mountGameSettings(this.root.querySelector('#settings') as HTMLElement, {
+      inGame: false,
+      get: () => this.settings,
+      save: (s) => {
+        this.settings = s;
+        this.save();
+        this.settings = loadSettings(localStorage);
+      },
+      close: () => this.menu(),
     });
   }
+
 }

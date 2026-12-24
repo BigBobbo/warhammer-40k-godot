@@ -20,6 +20,8 @@ import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
+import { mountGameSettings } from './settings-screen.ts';
+import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
@@ -50,6 +52,8 @@ export interface PlayDeps {
   log: (line: string) => void;
   /** Back to the main menu. */
   exit: () => void;
+  /** Store settings changed in the game's ⚙ Settings (the menu's record). */
+  saveSettings?: (s: Settings) => void;
   /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
   continueVsAi: (state: Dict, cfg: GameConfig) => Promise<void>;
   /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
@@ -258,6 +262,7 @@ export class PlayScreen {
     root.innerHTML = `<div id="game" data-mode="${this.cfg.mode}">
       <header id="topbar">
         <button id="btn-menu" title="Main menu">☰</button>
+        <button id="btn-game-settings" title="Settings">⚙</button>
         <span id="game-label">${esc(this.cfg.label)}</span>
         <span id="turn-info"></span>
         <span id="timer" hidden></span>
@@ -288,6 +293,7 @@ export class PlayScreen {
     window.addEventListener('keydown', this.coverKeys, true);
     window.addEventListener('keyup', this.coverKeys, true);
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
+    root.querySelector('#btn-game-settings')!.addEventListener('click', () => this.openSettings());
     root.querySelector('#btn-surrender')!.addEventListener('click', () => {
       this.confirmSurrender = true;
       this.render();
@@ -558,6 +564,31 @@ export class PlayScreen {
     window.removeEventListener('keyup', this.coverKeys, true);
     this.close();
     await this.d.continueVsAi(state, cfg);
+  }
+
+  // Godot's in-game SettingsMenu (ui-kit mountSettings, inGame): the changes apply at once (cover labels on the board,
+  // the hot-seat cover from the next hand-over) and are stored as the menu's settings; Return to Main Menu leaves.
+  private settingsUi: GameSettings | null = null;
+  private openSettings(): void {
+    if (this.settingsUi !== null) return;
+    this.settingsUi = mountGameSettings(this.d.root.querySelector('#game') as HTMLElement, {
+      inGame: true,
+      get: () => this.d.settings,
+      save: (s) => {
+        this.d.settings = s;
+        this.d.saveSettings?.(s);
+        (this.mounted?.ui as unknown as { setCoverLabels?(on: boolean): void } | undefined)?.setCoverLabels?.(s.coverLabels);
+      },
+      close: () => {
+        this.settingsUi?.destroy();
+        this.settingsUi = null;
+      },
+      returnToMenu: () => {
+        this.settingsUi?.destroy();
+        this.settingsUi = null;
+        this.leave();
+      },
+    });
   }
 
   private leave(): void {

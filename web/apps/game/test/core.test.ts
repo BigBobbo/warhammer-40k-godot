@@ -193,3 +193,26 @@ test('MA-42 opponentDeciding: online, the board waits while the seat the room wa
   assert.equal(opponentDeciding(1, 2, [{ kind: 'secondary_interaction', player: 2 }]), null, 'not a reactive window (Godot has no MA-42 overlay for it)');
   assert.equal(opponentDeciding(1, 2, [{ kind: 'fire_overwatch', player: 1 }]), null, 'the waiting decision is not the decider the room waits on');
 });
+
+test('settings: SettingsMenu values (SettingsService) and key bindings persist; hot-seat cover / cover labels are mirrored, not stored twice', async () => {
+  const { fromSettingsMenu, normalizeSettings, settingsMenuValues, DEFAULT_SETTINGS } = await import('../src/core/settings.ts');
+  const { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } = await import('@w40k/ui-kit');
+  const s0 = normalizeSettings({});
+  assert.deepEqual([s0.godot, s0.bindings], [{}, null], 'defaults: nothing stored');
+  const v0 = settingsMenuValues(s0);
+  assert.equal(v0.hotseat_handoff_enabled, DEFAULT_SETTINGS.hotseatHandoff);
+  assert.equal(v0.show_terrain_cover_labels, DEFAULT_SETTINGS.coverLabels);
+  assert.equal(v0.master_volume, SETTINGS_DEFAULTS.master_volume);
+  // A menu change: only non-default values are kept; the two mirrored keys land in the app fields.
+  const s1 = fromSettingsMenu(s0, { ...v0, master_volume: 0.3, hotseat_handoff_enabled: false, show_terrain_cover_labels: true });
+  assert.deepEqual(s1.godot, { master_volume: 0.3 });
+  assert.deepEqual([s1.hotseatHandoff, s1.coverLabels], [false, true]);
+  // A stored record round-trips; unknown keys and wrong types are dropped field by field.
+  const s2 = normalizeSettings(JSON.parse(JSON.stringify({ ...s1, godot: { ...s1.godot, nope: 1, music_volume: 'loud' } })));
+  assert.deepEqual(s2.godot, { master_volume: 0.3 });
+  assert.equal(settingsMenuValues(s2).master_volume, 0.3);
+  // Bindings: a full table is kept, a partial one falls back to the defaults (null).
+  const rebound = HOTKEY_BINDINGS.map((b) => (b.id === HOTKEY_BINDINGS[0].id ? { ...b, key: 'F9' } : { ...b }));
+  assert.equal(normalizeSettings({ bindings: rebound }).bindings?.[0].key, 'F9');
+  assert.equal(normalizeSettings({ bindings: rebound.slice(1) }).bindings, null);
+});

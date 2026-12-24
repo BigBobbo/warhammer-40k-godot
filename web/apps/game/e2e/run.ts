@@ -42,6 +42,13 @@ const check = (ok: boolean, what: string): void => {
   say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
   if (!ok) for (const pg of logPages) void pg.evaluate(() => ((window as unknown as GameWindow).__game?.lines ?? []).slice(-25).join('\n')).then((l: string) => say(`app log:\n${l}`), () => undefined);
 };
+/** Godot's SettingsMenu (ui-kit mountSettings) on the Settings screen: open `tab`, set the `key` checkbox (saved on the change). */
+async function menuCheck(page: Page, tab: string, key: string, on: boolean): Promise<void> {
+  await page.click(`[data-uk-set-tab="${tab}"]`);
+  const box = page.locator(`[data-uk-set="${key}"]`);
+  if (on) await box.check();
+  else await box.uncheck();
+}
 /** The seat's next move through the board: the phase-moving buttons first (confirm / end), then a room decision. */
 async function advance(page: Page): Promise<boolean> {
   if (await page.locator('button[data-action-type="CONFIRM_FORMATIONS"]').count()) {
@@ -172,13 +179,14 @@ try {
   await ready(d);
   await d.click('#btn-settings');
   check((await d.inputValue('#set-relay')) === relayUrl && (await d.inputValue('#set-timer')) === '90', 'settings persist across a reload');
-  // Settings > Terrain cover labels (Godot Settings > Visual; Z4 parity #12): on for the hot-seat game below
-  await d.check('#set-cover');
-  await d.click('#btn-save-settings');
+  // Settings > Visual > Terrain Cover Labels (Godot's SettingsMenu, ui-kit mountSettings: saved on the change; Z4
+  // parity #12): on for the hot-seat game below
+  await menuCheck(d, 'Visual', 'show_terrain_cover_labels', true);
   await d.reload();
   await ready(d);
   await d.click('#btn-settings');
-  check(await d.isChecked('#set-cover'), 'settings: Terrain cover labels is kept');
+  await d.click('[data-uk-set-tab="Visual"]');
+  check(await d.isChecked('[data-uk-set="show_terrain_cover_labels"]'), 'settings: Terrain cover labels is kept');
   await shot(d, 'desktop-2-settings');
   await d.click('#btn-back');
 
@@ -252,8 +260,7 @@ try {
 
   // ── hot-seat with the cover OFF (Settings): the waiting seat gets the screen at once ─────────
   await d.click('#btn-settings');
-  await d.uncheck('#set-handoff');
-  await d.click('#btn-save-settings');
+  await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', false);
   await d.click('#btn-back');
   await d.click('#btn-new');
   await d.waitForSelector('#btn-start', { timeout: 60000 });
@@ -272,8 +279,7 @@ try {
     `hot-seat, cover off: after P1 confirms, P2 is shown at once (no cover: ${covered === 0}, seat ${seatNow}) and confirms its own formations ("${n2.title}"; P1 form ${n1.shown}, P2 confirms ${nc2}, problem "${await d.locator('.uk-hud-prompt [data-uk-problem]').textContent().catch(() => '')}")`);
   await d.click('#btn-menu');
   await d.click('#btn-settings');
-  await d.check('#set-handoff');
-  await d.click('#btn-save-settings');
+  await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', true);
   await d.click('#btn-back');
 
   // ── vs AI ──────────────────────────────────────────────────────────────
