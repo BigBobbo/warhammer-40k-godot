@@ -10,7 +10,8 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { branch } from '@w40k/sim';
-import { EXIT_FIXTURES, exitRoot } from '../scripts/exit/roots.ts';
+import { EXIT_FIXTURES, TRACKED_ROOTS, exitRoot, trackedRoot } from '../scripts/exit/roots.ts';
+import { bundleStateAt, bundleTimeline } from '../src/bundle.ts';
 import { actor, createScenario, legalActions, rapidIngressAnswers, rerollAnswers, shootingPauseFilter, windowActions } from '../scripts/exit/scenario.ts';
 import { furthest, pointKey, pointLabel, stopGroups } from '../scripts/exit/report.ts';
 
@@ -82,4 +83,18 @@ test('exit legal policy: Movement paused on the opponent\'s Rapid Ingress: that 
   const ctx = { registry: { get: () => ({ availableActions: () => [{ type: 'END_MOVEMENT' }] }) } } as never;
   assert.deepEqual(legalActions(ctx, state), [{ type: 'DECLINE_RAPID_INGRESS', player: 2 }]);
   assert.equal(rapidIngressAnswers({ meta: { phase: 7, active_player: 1 }, phase_state: { movement: { _awaiting_rapid_ingress: false } } } as never), null);
+});
+
+test('tracked root g20-reserves: the recording at R2 · P1 · Movement (6 Ork units in reserves), mid-phase; baseline, End movement now, one unit remains stationary', async () => {
+  const t = TRACKED_ROOTS['g20-reserves'];
+  const b = JSON.parse(gunzipSync(readFileSync(fileURLToPath(new URL(`../../engine/${t.bundle}`, import.meta.url)))).toString());
+  const pt = bundleTimeline(b).find((p) => p.label.startsWith(t.point))!;
+  assert.ok(pt, t.point);
+  const state = bundleStateAt(b, pt.index);
+  const reserves = Object.values(state.units as Record<string, { owner?: number; status?: number }>).filter((u) => u.owner === 1 && u.status === 7).length;
+  assert.equal(reserves, 6, 'P1 has 6 units in reserves');
+  const root = trackedRoot('g20-reserves', state, pt.label, await createScenario({ policy: 'legal' }));
+  assert.equal(root.startPhase, false);
+  assert.equal(root.tracked, true);
+  assert.deepEqual(root.options.map((o) => o.actions.map((a) => String(a.type))), [[], ['END_MOVEMENT'], ['REMAIN_STATIONARY']]);
 });

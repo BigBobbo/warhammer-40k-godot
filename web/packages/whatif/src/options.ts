@@ -21,6 +21,53 @@ export function describeAction(a: Action): string {
   return [String(a.type), ...parts].join(' ');
 }
 
+/** A Movement-phase move's own steps (begin, per-model stages, reset, confirm) of one unit. */
+const MOVE_STEP = /^(BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)|STAGE_MODEL_MOVE|RESET_UNIT_MOVE|CONFIRM_UNIT_MOVE)$/;
+
+/**
+ * An option's actions as lines a player reads (the game log's way, not the engine's fields): each action's
+ * description (the engine's legal-action text, "End Command Phase"); a unit's move (BEGIN … STAGE_MODEL_MOVE … CONFIRM)
+ * as one line, the CONFIRM's description ("Battlewagon: normal move 4.0"", board.ts moveActions) or, for a move without
+ * one, "<unit>: move (N models)".
+ */
+export function describeActions(actions: readonly Action[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < actions.length; i++) {
+    const a = actions[i];
+    const t = String(a.type);
+    if (!MOVE_STEP.test(t)) {
+      out.push(describeAction(a));
+      continue;
+    }
+    const uid = String(a.actor_unit_id ?? '');
+    let j = i, staged = 0, confirm: Action | null = null;
+    while (j < actions.length && MOVE_STEP.test(String(actions[j].type)) && String(actions[j].actor_unit_id ?? '') === uid) {
+      if (actions[j].type === 'STAGE_MODEL_MOVE') staged++;
+      if (actions[j].type === 'CONFIRM_UNIT_MOVE') {
+        confirm = actions[j];
+        j++;
+        break;
+      }
+      if (j > i && String(actions[j].type).startsWith('BEGIN_')) break;
+      j++;
+    }
+    if (confirm === null) {
+      out.push(describeAction(a)); // an unfinished move: as it is
+      continue;
+    }
+    const d = typeof confirm.description === 'string' && confirm.description !== '' ? confirm.description : `${prettyId(uid)}: move (${staged} model${staged === 1 ? '' : 's'})`;
+    out.push(d);
+    i = j - 1;
+  }
+  return out;
+}
+
+/** "U_BATTLEWAGON_A" -> "Battlewagon A" (a unit id when no name is at hand). */
+function prettyId(uid: string): string {
+  const w = uid.replace(/^U_/, '').split('_').filter(Boolean).map((x) => x.toLowerCase());
+  return w.length ? w.map((x, k) => (k === 0 ? x.charAt(0).toUpperCase() + x.slice(1) : x.length === 1 ? x.toUpperCase() : x)).join(' ') : uid;
+}
+
 export interface Replayed {
   ok: boolean;
   state: State;

@@ -160,9 +160,14 @@ export function moveActions(state: State, uid: string, to: Pt, mode: MoveMode, p
   for (const m of models) {
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: uid, player, payload: { model_id: m.id, dest: [Math.round((m.pos.x + dx) * 10) / 10, Math.round((m.pos.y + dy) * 10) / 10] } });
   }
-  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, player, payload: {} });
+  // The option's line in the what-if, as the game log would say it (the move as a whole: describeActions shows
+  // BEGIN … STAGE … CONFIRM as this one line). `description` is a panel-only field: the engine ignores it.
+  const unit = (isDict(state.units) ? state.units[uid] : undefined) as Dict | undefined;
+  const inches = Math.hypot(dx, dy) / PX;
+  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: uid, player, payload: {}, description: `${unitName(unit ?? {}, uid)}: ${MODE_WORD[mode]} ${inches.toFixed(1)}"` });
   return out;
 }
+const MODE_WORD: Record<MoveMode, string> = { NORMAL: 'normal move', ADVANCE: 'advance', FALL_BACK: 'fall back' };
 
 /** The longest distance (inches) any model of `uid` is from where it was in `before`. */
 export function movedInches(before: State, after: State, uid: string): number {
@@ -203,10 +208,19 @@ export function mentionsUnit(a: Action, uid: string): boolean {
   return Object.entries(a).some(([k, v]) => k !== 'description' && seen(v));
 }
 
-/** The actor's units that are placed (the units a board click may select). */
+/**
+ * The actor's units that are placed (the units a board click may select). An attached character
+ * (attached_to its bodyguard) is not one: it moves with its bodyguard unit, and the engine refuses
+ * a move of its own ("Attached character moves with its bodyguard unit").
+ */
 export function ownPlacedUnits(state: State, player: number): Set<string> {
   const out = new Set<string>();
   const units = isDict(state.units) ? state.units : {};
-  for (const uid of Object.keys(units)) if (num((units[uid] as Dict).owner) === player && placedModels(state, uid).length > 0) out.add(uid);
+  for (const uid of Object.keys(units)) {
+    const u = units[uid] as Dict;
+    const bodyguard = typeof u.attached_to === 'string' ? u.attached_to : '';
+    if (bodyguard !== '' && isDict(units[bodyguard])) continue;
+    if (num(u.owner) === player && placedModels(state, uid).length > 0) out.add(uid);
+  }
   return out;
 }
