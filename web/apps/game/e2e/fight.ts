@@ -130,6 +130,7 @@ function prepRoom(spec: Spec): Prepped {
   st.players['1'].cp = 6;
   st.players['2'].cp = 6;
   st.meta.phase = Phase.COMMAND;
+  if (spec.fixed?.length) st.meta.rules_profile = { fixed: [...spec.fixed].sort() };
   const mem = new Map<string, string>();
   const kv = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
   const roomId = `fe2e-${spec.id}-${Date.now().toString(36)}`;
@@ -188,6 +189,8 @@ interface Spec {
   needsChoice?: boolean;
   /** Any target of the offer will do (reactive cards: whichever unit the enemy attacks). */
   anyTarget?: boolean;
+  /** Copied Godot defects this game plays fixed (meta.rules_profile, written before the room and its ctx are built). */
+  fixed?: string[];
 }
 
 function goldenUse(fam: Fam, name: string): Use {
@@ -243,7 +246,8 @@ function specs(): Spec[] {
     O('instinctive-hunters', 'INSTINCTIVE HUNTERS', 'instinctive_hunters', flag('U_BEAST_SNAGGA_BOYZ_A', 'repositioned_to_reserves'), { dice: 'none' }),
     // ── Orks fight-phase windowed abilities ──
     { ...O('rokkit-charge', 'Rokkit Charge (ability)', 'ab_fight_rokkit_charge_warpath', flag('U_STORMBOYZ_A', 'ork11e_ab_rokkit_charge')), use: { type: 'window', sid: 'ork11e_ab_rokkit_charge', window: 'unit_selected_to_fight', target: 'U_STORMBOYZ_A' } },
-    O('warpath', 'Warpath (ability)', 'ab_fight_rokkit_charge_warpath', tFlag(/warpath/)),
+    // Z1-KR1 fixed (Y4 770720765): the Kill Rig (all melee weapons [EXTRA ATTACKS]) fights through the dialog
+    O('warpath', 'Warpath (ability)', 'ab_fight_rokkit_charge_warpath', tFlag(/warpath/), { fixed: ['Z1-KR1'] }),
     { ...O('kunnin-infiltrator', "Kunnin' Infiltrator (ability)", 'ab_fight_end_all', moved('U_BOSS_SNIKROT_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_kunnin_infiltrator', window: 'fight_phase_end', target: 'U_BOSS_SNIKROT_A' } },
     { ...O('aerial-manoover', 'Aerial Manoover (ability)', 'ab_fight_end_all', moved('U_DEFFKOPTAS_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_aerial_manoover', window: 'fight_phase_end', target: 'U_DEFFKOPTAS_A' } },
     { ...O('burna-bomb', 'Burna Bomb (ability, + target choice)', 'ab_fight_end_all', undefined, { dice: 'none', needsChoice: true }), use: { type: 'window', sid: 'ork11e_ab_burna_bomb', window: 'fight_phase_end', target: 'U_BURNA_BOMMER_A', secondary: 'U_CUSTODIAN_GUARD_B' } },
