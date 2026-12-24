@@ -38,8 +38,9 @@ import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacement
 import { setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
-import { weaponRows } from '@w40k/engine/preview/shooting';
-import type { WeaponRow } from '@w40k/engine/preview/shooting';
+import { hoverForecast, weaponRows } from '@w40k/engine/preview/shooting';
+import type { HoverForecast, WeaponRow } from '@w40k/engine/preview/shooting';
+import { HOVER_FORECAST_STYLE, hoverForecastHtml, placeCard } from './hover-forecast.ts';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { AttackAssignmentModel, attackDialogClick, attackDialogHtml } from './attack-dialog.ts';
 import { losOverview, losOverviewSvg, MEASURE_MODE_HINT, MeasuringTape, measuringTapeSvg } from './hotkeys.ts';
@@ -115,6 +116,8 @@ export interface BoardUIOptions {
    * the auto-selected next shooter, the one-weapon RESOLVE_WEAPON_SEQUENCE (flows.shootingAutoAction).
    */
   autoActions?: boolean;
+  /** The Shooting phase's hover forecast card (Godot HoverForecast, T05) beside the cursor over an eligible target (default true). */
+  hoverForecast?: boolean;
   /**
    * The AI data (@w40k/ai aiDataFrom of packages/ai/src/data/generated/ai-data.json), loaded on the first
    * suggestion: turns on Godot's on-demand AI suggestion (K / "Suggest (K)", Main._on_ai_suggestion_pressed).
@@ -324,6 +327,7 @@ export class BoardUI {
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
     opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
+    opts.board.addEventListener('pointerleave', () => this.#hideForecast());
     // Escape cancels a drag in progress (MovementController: the ghost and ruler go, nothing is staged)
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
@@ -2098,10 +2102,84 @@ export class BoardUI {
     e.preventDefault();
   }
 
+  // ------------------------------------------------------------------ hover forecast (HoverForecast.gd, T05)
+
+  /** The forecast on show (ShootingController.current_hover_forecast), null when hidden. */
+  hoverForecastShown: HoverForecast | null = null;
+  #hfKey = '';
+  #hfFc: HoverForecast | null = null;
+  #hfAnchor: { x: number; y: number } | null = null;
+  #hfEl: HTMLDivElement | null = null;
+
+  /**
+   * ShootingController._build_hover_forecast for the unit under the cursor: the active shooter's (this seat's) forecast
+   * against an eligible enemy unit (an attached CHARACTER is shot through its bodyguard, 19.03); null while the
+   * saves or the declared shots are resolving (_hover_forecast_blocked), during a drag or a measurement.
+   */
+  hoverForecastFor(unitId: string): HoverForecast | null {
+    if (this.opts.hoverForecast === false || unitId === '' || this.session.phase !== F.Phase.SHOOTING) return null;
+    if (this.#drag || this.tape.isMeasuring || this.placing) return null;
+    const st = this.state;
+    const shooter = F.activeShooter(st);
+    if (!shooter) return null;
+    const owner = Number(st.units?.[shooter]?.owner ?? 0);
+    if (this.session.seat && this.session.seat !== owner) return null;
+    const body = String(st.units?.[unitId]?.attached_to ?? '');
+    const target = body !== '' && st.units?.[body] ? body : unitId;
+    if (Number(st.units?.[target]?.owner ?? 0) === owner) return null;
+    if (F.shootingStagePause(this.session.ctx, st)) return null;
+    if (this.available().actions.some((a) => a.type === 'APPLY_SAVES' || a.type === 'ALLOCATE_SAVES')) return null;
+    const key = `${shooter}|${target}|${this.selectedWeapon}|${this.session.history.length}`;
+    if (key === this.#hfKey) return this.#hfFc;
+    this.#hfKey = key;
+    this.#hfFc = F.shootingTargets(this.session.ctx, st, shooter).includes(target) ? hoverForecast(this.session.ctx, st, shooter, target, { activeShooterId: shooter, selectedWeaponId: this.selectedWeapon }) : null;
+    if (this.#hfFc) console.info(`[board] T05 hover forecast ${shooter} -> ${target} with ${this.#hfFc.weapon_id} (${this.#hfFc.weapon_choice} of ${this.#hfFc.weapons_in_range}): ${this.#hfFc.expected_damage.toFixed(2)} dmg`);
+    return this.#hfFc;
+  }
+
+  /** HoverForecast.show_forecast / move_to_anchor at the last mouse position, or hide_forecast when there is nothing to show. */
+  #showForecast(): void {
+    const fc = this.#hfAnchor ? this.hoverForecastFor(this.#hoverUnit) : null;
+    if (!fc || !this.#hfAnchor) {
+      this.#hideForecast();
+      return;
+    }
+    const doc = this.opts.board.ownerDocument;
+    if (!this.#hfEl || !this.#hfEl.isConnected) {
+      this.#hfEl = doc.createElement('div');
+      this.#hfEl.id = 'hover-forecast';
+      this.#hfEl.setAttribute('style', HOVER_FORECAST_STYLE);
+      doc.body.appendChild(this.#hfEl);
+    }
+    if (this.hoverForecastShown !== fc) {
+      this.#hfEl.innerHTML = hoverForecastHtml(fc);
+      this.#hfEl.dataset.target = fc.target_id;
+      this.#hfEl.dataset.weapon = fc.weapon_id;
+      this.hoverForecastShown = fc;
+    }
+    const win = doc.defaultView;
+    const at = placeCard(this.#hfAnchor, { w: this.#hfEl.offsetWidth, h: this.#hfEl.offsetHeight }, { w: win?.innerWidth ?? 1280, h: win?.innerHeight ?? 800 });
+    this.#hfEl.style.left = `${at.x}px`;
+    this.#hfEl.style.top = `${at.y}px`;
+  }
+
+  /** HoverForecast.hide_forecast (ShootingController._clear_hover_forecast). */
+  #hideForecast(): void {
+    if (this.#hfEl) this.#hfEl.remove();
+    this.#hfEl = null;
+    if (this.hoverForecastShown) console.info('[board] T05 hover forecast cleared');
+    this.hoverForecastShown = null;
+  }
+
   #pointerMove(e: PointerEvent): void {
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
     this.#hoverUnit = hover;
+    // ShootingController._set_hover_target: the forecast card follows a mouse resting on an eligible enemy unit
+    if (e.pointerType === 'mouse' || e.pointerType === '') {
+      this.#hfAnchor = { x: e.clientX, y: e.clientY };
+      this.#showForecast();
+    }
     // ShootingController._handle_board_hover: the LoS line follows the cursor over the enemy units (parity #5)
     if (hoverChanged && this.session.phase === F.Phase.SHOOTING && F.activeShooter(this.state)) this.#toolOverlays();
     const pd = this.#panDrag;
@@ -2443,6 +2521,8 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    // _hover_forecast_still_valid: a new state (a shot assigned, the saves, the next shooter) re-checks the card
+    if (this.#hfEl) this.#showForecast();
     // an action landed since the card was drawn: its positions are stale (Main clears the overlay); Accept refreshes it
     if (this.suggestion && this.#suggestionHash !== this.session.hash) this.suggestion = null;
     // deferred: a host may call render() while it is still delivering a result (an in-process room broadcasting to
