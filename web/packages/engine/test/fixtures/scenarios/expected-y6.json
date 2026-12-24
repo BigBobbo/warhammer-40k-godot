@@ -7,8 +7,8 @@
   },
   "ai_suggestion_disembark": {
    "outcome": "unsupported",
-   "at": 6,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+   "at": 9,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
   },
   "engaged_vehicle_confirm_split_11e": {
    "outcome": "fail",

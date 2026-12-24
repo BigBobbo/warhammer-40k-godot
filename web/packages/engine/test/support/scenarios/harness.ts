@@ -93,7 +93,8 @@ import { disembarkSelectMode, disembarkSetupDistanceInches } from '../../../src/
 import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
 import { withGameLogSink } from '../../../src/core/game-log.ts';
 import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
-import { initializeDispositions11e, onTurnStart11e } from '../../../src/missions/primary/lifecycle.ts';
+import { initializeDispositions11e, onTurnStart11e, scorePrimaryEot11e } from '../../../src/missions/primary/lifecycle.ts';
+import { setupObjectivesChanges } from '../../../src/missions/objectives.ts';
 import { stampShootingPanel } from '../../../src/replay/token-stamping.ts';
 import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src/geometry/bases.ts';
 import { add, dist, divS, length, mulS, normalized, sub, vec } from '../../../src/compat/f32.ts';
@@ -114,7 +115,14 @@ import { mctx } from '../../../src/phases/movement/context.ts';
 import { unitMovement } from '../../../src/phases/movement/moves.ts';
 import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
 import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
-import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets, getLoneOperativeRange, hasLoneOperative } from '../../../src/rules/targeting.ts';
+import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets, getLoneOperativeRange, hasLoneOperative, minDistanceToTargetRules } from '../../../src/rules/targeting.ts';
+import { unitsRequiringSelection } from '../../../src/phases/movement/end.ts';
+import { verticalClimbCost } from '../../../src/phases/movement/geometry.ts';
+import { meleeTargetsForComponent } from '../../../src/phases/fight/helpers.ts';
+import { phaseShootingSummary } from '../../../src/phases/shooting/queries.ts';
+import { secondaryActionOptions } from '../../../src/phases/shooting/actions-11e.ts';
+import { phaseNoWallOverlaps } from '../../../src/rules/charge.ts';
+import { validateInfiltratorsPosition } from '../../../src/phases/setup/deployment.ts';
 import { indirectHitFailBand11e } from '../../../src/rules/thresholds.ts';
 import { eligibleMeleeModelIndices } from '../../../src/rules/fight.ts';
 import { createTargetingMemo, hasLosToTargetUnit } from '../../../src/rules/visibility.ts';
@@ -4051,6 +4059,12 @@ export class ScenarioRun {
       },
       callMethod: (n, a) => {
         switch (n) {
+          // (AI3) has_method(name): BasePhase's own methods the harness models (every phase has them).
+          case 'has_method': {
+            const m = String(a[0]);
+            if (['has_pending_stratagem_window', 'get_pending_stratagem_window', 'get_pending_stratagem_window_decider', 'execute_action', 'validate_action'].includes(m)) return true;
+            throw new UnsupportedScript(`phase.has_method("${m}"): which phase scripts declare it is not tabled`);
+          }
           case 'has_pending_stratagem_window': return hasPendingStratagemWindow(run.state);
           case 'get_pending_stratagem_window': return hasPendingStratagemWindow(run.state) ? structuredClone(getPendingStratagemWindow(run.state)) : {};
           case 'get_pending_stratagem_window_decider': return run.phaseDecider();
@@ -4147,6 +4161,24 @@ export class ScenarioRun {
           if (ph === Phase.CHARGE && n === 'get_completed_charges') return [...((run.phaseProperty('completed_charges') ?? []) as unknown[])];
           if (ph === Phase.CHARGE && n === 'get_failed_charge_attempts') return [...((run.phaseProperty('failed_charge_attempts') ?? []) as unknown[])];
           if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
+          // (AI3) phase queries a scenario reads directly (the engine's own phase code): MovementPhase
+          // get_units_requiring_selection(player) / _get_vertical_climb_cost(from, to, unit_id), FightPhase
+          // melee_targets_for_component(component, candidates), ShootingPhase get_phase_shooting_summary() /
+          // _get_secondary_action_options(unit_id), ChargePhase _validate_no_wall_overlaps(unit_id, paths),
+          // DeploymentPhase _validate_infiltrators_position(pos, unit, model_index, owner, rotation).
+          if (ph === Phase.MOVEMENT && n === 'get_units_requiring_selection') return unitsRequiringSelection(mctx(run.ctx, run.state, new Tx(run.state)), Number(a[0]));
+          if (ph === Phase.MOVEMENT && n === '_get_vertical_climb_cost') {
+            const v = (x: unknown): V => vec(Number((x as Dict).x), Number((x as Dict).y));
+            return verticalClimbCost(run.state, v(a[0]), v(a[1]), String(a[2] ?? ''));
+          }
+          if (ph === Phase.FIGHT && n === 'melee_targets_for_component') return meleeTargetsForComponent(new FightRt(run.ctx, run.state, new Tx(run.state), FIGHT_SPEC), String(a[0]), ((a[1] ?? []) as unknown[]).map(String));
+          if (ph === Phase.SHOOTING && n === 'get_phase_shooting_summary') return structuredClone(phaseShootingSummary(new ShootingPhase(run.ctx, run.state, null)));
+          if (ph === Phase.SHOOTING && n === '_get_secondary_action_options') return structuredClone(secondaryActionOptions(new ShootingPhase(run.ctx, run.state, null), String(a[0])));
+          if (ph === Phase.CHARGE && n === '_validate_no_wall_overlaps') return phaseNoWallOverlaps(fightMoveEnv(run.ctx, run.state), run.state as Dict, String(a[0]), (a[1] ?? {}) as Dict);
+          if (ph === Phase.DEPLOYMENT && n === '_validate_infiltrators_position') {
+            const errors = validateInfiltratorsPosition(run.ctx, run.state, vec(Number((a[0] as Dict).x), Number((a[0] as Dict).y)), (a[1] ?? {}) as Dict, Number(a[2]), Number(a[3]), Number(a[4] ?? 0.0));
+            return errors.length > 0 ? { valid: false, errors } : { valid: true, errors: [] };
+          }
           if (ph === Phase.MOVEMENT && n === '_terrain_rule_keywords') return terrainRuleKeywords(run.state, String(a[0]), (a[1] ?? {}) as Dict);
           if (ph === Phase.MOVEMENT && n === '_cus11e_lightning_descent_reserves') return lightningDescentReserves(mctx(run.ctx, run.state, new Tx(run.state)), Number(a[0]));
           // max_passable_height (the third argument) is not in the port: only its default 0.0 binds.
@@ -4447,6 +4479,7 @@ export class ScenarioRun {
           return hasLosToTargetUnit(String(a[0]), String(a[1]), board, { memo: createTargetingMemo(), env: { ctx: run.ctx, state: run.state } });
         }
         if (n === 'get_lone_operative_range') return getLoneOperativeRange((a[0] ?? {}) as Dict);
+        if (n === '_get_min_distance_to_target_rules') return minDistanceToTargetRules(String(a[0]), String(a[1]), (a[2] ?? run.state) as Dict);
         // (AI3) has_lone_operative(unit), _indirect_hit_fail_band_11e(actor, target, board) (src/rules/targeting.ts,
         // thresholds.ts) and get_eligible_melee_model_indices(unit, board) (src/rules/fight.ts), over the targeting deps.
         if (n === 'has_lone_operative') return hasLoneOperative((a[0] ?? {}) as Dict, targetingDeps(run.state));
@@ -4666,6 +4699,16 @@ export class ScenarioRun {
           onTurnStart11e(run.ctx, run.state, new Tx(run.state), Number(a[0]));
           return null;
         }
+        // (AI3) _setup_objectives_for_deployment(type) (MM:222; src/missions/objectives.ts: the layout's own markers when
+        // the board's layout has them, else the deployment's) and score_primary_eot_11e(player).
+        if (n === '_setup_objectives_for_deployment') {
+          applyStateChanges(run.state, setupObjectivesChanges(run.state as Dict, run.ctx as never, String(a[0] ?? '')).changes as never);
+          return null;
+        }
+        if (n === 'score_primary_eot_11e') {
+          scorePrimaryEot11e(run.ctx, run.state, new Tx(run.state), Number(a[0]));
+          return null;
+        }
         if (n === 'initialize_dispositions_11e') {
           initializeDispositions11e(run.ctx, run.state, new Tx(run.state), String(a[0] ?? ''), String(a[1] ?? ''));
           return null;
@@ -4736,10 +4779,40 @@ export class ScenarioRun {
     // AIPlayer (Z1): configure(player_types) (AIPlayer.gd:257: ai_players from the types, enabled = any AI seat) re-seats
     // the game (ctx.seats, what is_ai_player answers) and starts the AI driver for an AI seat; the driver evaluates once
     // per action delay of a wait step, which is what _request_evaluation schedules (AIPlayer.gd:212).
+    const reseat = (ai: Set<number>): void => {
+      run.ctx.seats = { ...run.ctx.seats, isAi: (p: number) => ai.has(p) };
+      if (ai.size === 0) { run.ai = null; return; }
+      if (run.ai === null) {
+        if (run.aiFactory === null) throw new UnsupportedScript('an AI seat needs the AI driver (a needs_ai run)');
+        run.ai = run.aiFactory(run.ctx, run.state, run.aiHooks);
+      }
+    };
+    const aiPlayersHost: HostObject = {
+      __host: 'AIPlayer.ai_players',
+      getMember: (k) => run.ctx.seats.isAi(Number(k)),
+      callMethod: (m, a) => {
+        if (m === 'merge') {
+          const ai = new Set([1, 2].filter((p) => run.ctx.seats.isAi(p)));
+          const src = (a[0] ?? {}) as Dict;
+          for (const k of Object.keys(src)) {
+            const p = Number(k);
+            if (p !== 1 && p !== 2) continue;
+            if (a[1] !== true && ai.has(p) !== run.ctx.seats.isAi(p)) continue;
+            if (src[k]) ai.add(p); else ai.delete(p);
+          }
+          reseat(ai);
+          return null;
+        }
+        if (m === 'get') return run.ctx.seats.isAi(Number(a[0])) ? true : (a.length > 1 ? a[1] : null);
+        throw new UnsupportedScript(`AIPlayer.ai_players.${m}()`);
+      },
+    };
     const aiPlayer: HostObject = {
       __host: 'AIPlayer',
       getMember: (n) => {
         if (n === 'enabled') return [1, 2].some((p) => run.ctx.seats.isAi(p));
+        // (AI3) ai_players ({player: bool}): reads, and .merge({p: bool}, true) re-seats as configure does.
+        if (n === 'ai_players') return aiPlayersHost;
         throw new UnsupportedScript(`AIPlayer.${n}`);
       },
       callMethod: (n, a) => {

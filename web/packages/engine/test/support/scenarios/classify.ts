@@ -32,7 +32,7 @@ export const ENGINE_GLOBALS: ReadonlySet<string> = new Set(['NetworkIntegration'
 export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   FactionAbilityManager: new Set(['detect_player_detachment', 'get_player_detachment', 'get_player_detachments', 'is_waaagh_available', 'is_waaagh_active', 'is_boss_watchin_waaagh_available', 'waaagh_melee_bonus_applies']),
   CharacterAttachmentManager: new Set(['attach_character', 'detach_character', 'can_attach', 'attachment_role']),
-  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc', 'on_turn_start_11e', 'initialize_dispositions_11e']),
+  MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc', 'on_turn_start_11e', 'initialize_dispositions_11e', '_setup_objectives_for_deployment', 'score_primary_eot_11e']),
   // (Z5) EffectPrimitivesData (EffectPrimitives.gd's class_name): the effect queries (src/effects/query.ts).
   EffectPrimitivesData: new Set(['get_effect_minus_damage', 'get_effect_worsen_ap']),
   // (Z5) InputDeviceManager: the keyboard-and-mouse mode the harness plays (harness.ts inputDeviceManagerHost).
@@ -49,7 +49,7 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
   StateSerializer: new Set(['_decompress_json']),
   JSON: new Set(['parse_string']),
   // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
-  AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation', 'set_ai_speed_preset']),
+  AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation', 'set_ai_speed_preset', 'ai_players']),
   // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
   Engine: new Set(['set_meta', 'get_meta', 'has_meta']),
   TransportManager: new Set(['embark_unit']),
@@ -818,7 +818,8 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
   let asserts = 0;
   // Z1: after a kept AIPlayer.configure giving the AI a seat, a wait_for_script the harness cannot evaluate (a UI read)
   // is the time the AI plays until its condition holds: dropping it would cut the AI's turn short, so it is a cut.
-  const AI_SEAT = /\bAIPlayer\.configure\(\s*\{[^}]*"AI"/;
+  // An AI seat: configure({.. "AI" ..}) or (AI3) ai_players.merge({p: true}, ..).
+  const AI_SEAT = /\bAIPlayer\.configure\(\s*\{[^}]*"AI"|\bAIPlayer\.ai_players\.merge\(\s*\{[^}]*:\s*true/;
   let aiConfigured = false;
   (sc.steps ?? []).some((s, index) => {
     const c = classifyStep(s);

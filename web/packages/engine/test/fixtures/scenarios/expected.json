@@ -7,8 +7,8 @@
   },
   "ai_suggestion_reserves_arrival": {
    "outcome": "unsupported",
-   "at": 5,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+   "at": 7,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
   },
   "ai_suggestion_rule_based": {
    "outcome": "unsupported",
@@ -17,8 +17,8 @@
   },
   "ai_suggestion_scout_objective": {
    "outcome": "unsupported",
-   "at": 8,
-   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+   "at": 10,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
   },
   "board_grass_texture_loads": {
    "outcome": "unsupported",
@@ -39,6 +39,11 @@
    "outcome": "fail",
    "at": 14,
    "cause": "Godot parity (listed in 40k/tests/scenarios/_known_failures.txt: fails at 10e and 11e): the audit_baseline_postdeploy fixture names board.terrain_layout 'layout_2', which has no terrain_layouts file, so GameState.load_from_snapshot -> TerrainManager.load_terrain_layout falls back to legacy_fallback_mirror_1 (the saved terrain_features are not used); with that terrain there is no wall at (1280, 200) and STAGE_MODEL_MOVE is accepted, as in Godot. Was a pass while the harness used the saved features (Y6 harness: layout reload, 2026-12-22); owner: scenario author (fixture)"
+  },
+  "infantry_tall_ruin_traversal": {
+   "outcome": "fail",
+   "at": 5,
+   "cause": "Godot parity (listed in 40k/tests/scenarios/_known_failures.txt: fails at 10e and 11e, 10 steps passed / 1 failed). The audit_baseline_postdeploy fixture names board.terrain_layout 'layout_2', which has no terrain_layouts file, so TerrainManager.load_terrain_layout falls back to legacy_fallback_mirror_1 in Godot as here; that layout has no tall ruin at (1280, 250), so MovementPhase._get_vertical_climb_cost(..., \"\") is 0 where the scenario expects >= 5.99 (6\" TALL). Traced against MovementPhase.gd:7391 and the layout data, not re-run in Godot (AI3, 2026-12-24). Reached since the harness binds _get_vertical_climb_cost (AI3); before, step 4 was a run-time cut. Owner: scenario author (fixture)"
   },
   "iss074_aircraft_reserve_cycle_11e": {
    "outcome": "fail",
