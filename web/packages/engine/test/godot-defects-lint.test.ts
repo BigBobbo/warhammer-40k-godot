@@ -20,7 +20,6 @@ const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
   'AI4-REROLL-DOUBLE': 'claude/w40k-ai4-driver (ai/src/driver/movement.ts retry decline)',
   'AI4-AIRCRAFT-MOVE': 'claude/w40k-ai4-driver (entry and site pending from AI4)',
   'Y6-13': 'claude/w40k-y6-fight 9373a7169 (phases/fight/validate.ts validateRollDice)',
-  'Z1-KR1': 'claude/w40k-y4-shooting (board attack-dialog.ts, Y4-20)',
   'Z1-GEL-1': 'claude/w40k-z1-orks (phases/fight/flow.ts, staged.ts melee log)',
   'Z4-5': 'claude/w40k-z4-custodes-stratagems (board/src/engagement.ts pathSvg)',
   'Z4-6': 'claude/w40k-z4-custodes-stratagems d3238ce3f (board/src/toggles.ts gridSvg)',
