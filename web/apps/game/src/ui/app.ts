@@ -13,6 +13,7 @@ import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
 import { CloudArmies, addCloudArmies, cloudBaseUrl } from '../core/cloud-armies.ts';
 import type { ArmyOption } from '../core/cloud-armies.ts';
 import { mountGameSettings } from './settings-screen.ts';
+import { dispositionChoice } from '../core/dispositions.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
@@ -312,6 +313,39 @@ export class App {
       this.p2Plan = v('p2-plan');
     });
     fillPlans();
+    // MainMenu._refresh_disposition_options (11e 25.04): each seat's Force Disposition follows its army — the ones its
+    // detachments do not give are greyed out, and a new army defaults the seat to the army's own pick (core/dispositions.ts).
+    // The army JSON is read as Start reads it (a cloud army is downloaded once and cached).
+    const dispArmy: { [p: number]: string } = { 1: '', 2: '' };
+    const dispToken: { [p: number]: number } = { 1: 0, 2: 0 };
+    const refreshDisposition = async (p: 1 | 2): Promise<void> => {
+      const armyId = v(`p${p}-army`);
+      const token = ++dispToken[p];
+      let army: { [k: string]: unknown } | null = null;
+      try {
+        const isCloud = armyOptions.some((o) => o.id === armyId && o.source === 'cloud');
+        army = JSON.parse(await (isCloud ? cloud.armyText(armyId) : armyText(armyId))) as { [k: string]: unknown };
+      } catch (e) {
+        this.log(`P${p} disposition options: army '${armyId}' not readable (${e instanceof Error ? e.message : String(e)}): every disposition stays`);
+      }
+      const dd = document.getElementById(`p${p}-disp`) as HTMLSelectElement | null;
+      if (dd === null || token !== dispToken[p]) return; // the screen was left, or the army changed again meanwhile
+      const changed = dispArmy[p] !== armyId;
+      dispArmy[p] = armyId;
+      const c = dispositionChoice(tables.armyTables, army, opts.dispositions, dd.value, changed);
+      for (const o of Array.from(dd.options)) o.disabled = c.disabled.includes(o.value);
+      dd.title = c.tooltip;
+      this.log(`P${p} disposition options for '${armyId}': allowed ${JSON.stringify(c.allowed)}, declared '${c.declared}' -> ${c.target}`);
+      if (c.target !== dd.value) {
+        dd.value = c.target;
+        fillLayouts();
+        fillPlans(); // a set value fires no change event: the AI-plan picker follows the disposition too
+      }
+    };
+    $('p1-army').addEventListener('change', () => void refreshDisposition(1));
+    $('p2-army').addEventListener('change', () => void refreshDisposition(2));
+    void refreshDisposition(1);
+    void refreshDisposition(2);
     $('btn-back').addEventListener('click', () => this.menu());
     // MainMenu._load_cloud_armies / _on_cloud_armies_loaded: on opening the screen and on Refresh Cloud Armies.
     const loadCloud = async (): Promise<void> => {

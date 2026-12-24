@@ -20,7 +20,7 @@
 // Run (from web/): node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-custodes-codex-game.ts
 //   SKIP_BUILD=1 reuses the last game build; SEED fixes the game seed; ROUNDS (default 2); STUCK.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startRelay, launchOptions } from '../../../tools/e2e/harness.mjs';
@@ -29,13 +29,25 @@ type Page = any;
 const here = dirname(fileURLToPath(import.meta.url));
 const web = resolve(here, '../../..');
 const ARMY_NAME = process.env.E2E_ARMY_NAME || 'Z4_E2E_Custodes_Game';
-const ARMY_LABEL = `${ARMY_NAME.replace(/_/g, ' ')} (Cloud)`;
+// MainMenu's cloud label: formatArmyName (each '_' word capitalised) + " (Cloud)".
+const ARMY_LABEL = `${ARMY_NAME.split('_').filter((w) => w !== '').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} (Cloud)`;
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const MODE = process.env.MODE ?? 'hotseat';
 // MODE=online: P1 hosts on a desktop, P2 joins from the invite link on a phone, over the real relay; each seat plays
 // on its own device; both clients' room sync hash compared after every room step; P2 killed + rejoined in round 2,
 // the host killed + restarted (storage kept, menu Resume) in round 3.
 const ONLINE = MODE === 'online';
+// DEVICE=phone: the hot-seat game on an iPhone 13 (touch: taps instead of clicks), else a 1280x900 desktop
+const PHONE = process.env.DEVICE === 'phone';
+// P1_ARMY=<built-in list id> (e.g. adeptus_custodes): P1 plays that list from the New Game picker instead of the builder's
+// cloud army (no builder half, no cloud refresh, no checks on the cloud army's detachment / enhancement)
+const BUILTIN_P1 = process.env.P1_ARMY ?? '';
+// CLOUD_P1_FILE=<army json>: that army is saved to the relay's cloud as E2E_ARMY_NAME (no builder half) and P1 plays it
+// from Refresh Cloud Armies (e.g. a per-detachment Ork list for the reachability sweep); no Custodes-army checks
+const CLOUD_FILE = process.env.CLOUD_P1_FILE ?? '';
+// CARD_RE=<regex over stratagem / ability ids>: the cards P1 uses when offered (each once, when affordable), instead of
+// the Custodes ones — e.g. CARD_RE='^(faction_ork_|ork11e_)' with P1_ARMY=orks for the Ork UI reachability sweep
+const CARD_RE = process.env.CARD_RE ? new RegExp(process.env.CARD_RE) : null;
 // Cards left unused (declined) until a routed gap is fixed: SWIFT AS THE EAGLE's reactive normal move waits on the wrong seat
 // (the room's waitingOn lacks MovementPhase.get_pending_stratagem_window_decider's follow-up owner). SKIP_SIDS='' uses them.
 const SKIP_SIDS = (process.env.SKIP_SIDS ?? 'swift_as_the_eagle').split(',').filter(Boolean);
@@ -139,12 +151,43 @@ async function clickGroup(page: Page, re: RegExp, nth = 0): Promise<string> {
   return '';
 }
 
-/** The board's phase-moving buttons: confirm / end / decline, in order. */
+// Ending a phase as a player does (Y5): ui-kit's phase bar End button (Main's phase-action button), then Godot's
+// End-Phase gate when it asks (ui-kit endphase.ts: its primary option; the first footer option, "Go Back", when that
+// option is off). Godot ends phases only from the phase bar; the board lists no END_* under the app's HUD. The same
+// helper as apps/game/e2e/end-phase.ts (pressEndPhase, Y5) — copied, not imported: an app's e2e may not import
+// another app's (check-boundaries rules 1 / 4). Returns the End button's label, '' if none.
+const END_PHASE_GATES = ['PhaseEndConfirm', 'BattleShockConfirmationDialog', 'ChargeConfirmFirstDialog', 'DeploymentSummaryDialog', 'EndFightConfirmationDialog', 'ShootingPhaseSummaryDialog'];
+async function pressEndPhase(page: Page): Promise<string> {
+  const end = page.locator('.uk-phase-bar .uk-end:not([disabled])').first();
+  if (!(await end.count())) return '';
+  const label = String((await end.textContent()) ?? '').trim() || 'End phase';
+  await end.click({ timeout: 3000 }).catch(() => undefined);
+  const gate = page.locator(END_PHASE_GATES.map((d) => `.uk-hud-prompt [data-uk-dialog="${d}"]`).join(', ')).first();
+  await gate.waitFor({ state: 'visible', timeout: 1500 }).catch(() => undefined);
+  if (!(await gate.count())) return label;
+  const yes = gate.locator('.uk-primary[data-uk-action]:not([disabled])').first();
+  if (await yes.count()) {
+    await yes.click({ timeout: 3000 }).catch(() => undefined);
+    return label;
+  }
+  await gate.locator('.uk-prompt-foot [data-uk-action]').first().click({ timeout: 3000 }).catch(() => undefined);
+  return '';
+}
+
+/** The board's phase-moving buttons: confirm / end (the phase bar) / decline, in order. */
 async function advance(page: Page): Promise<string> {
   // vs AI: Main.gd's roll-off dialog for the AI seat's roll-off step (the human clicks it, game app core/rolloff.ts)
   const ro = page.locator('#rolloff-ai button[data-act="rolloff-ai"]').first();
   if (await ro.count()) { await ro.click({ timeout: 3000 }).catch(() => undefined); return 'rolloff-ai'; }
-  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+  for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', 'END', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+    // END_*: the ui-kit phase bar's End (and its End-Phase gate), as a player ends a phase — not a board button:
+    // Godot ends phases only from the phase bar, and the board lists no END_* under the app's HUD (Y5;
+    // apps/game/e2e/custodes.ts advance() does the same).
+    if (sel === 'END') {
+      const label = await pressEndPhase(page);
+      if (label !== '') { note(`phase bar: pressed "${label}"`); return label; }
+      continue;
+    }
     const b = page.locator(`#board-host ${sel}`).first();
     if (await b.count()) {
       const t = (await b.getAttribute('data-action-type')) ?? sel;
@@ -155,8 +198,11 @@ async function advance(page: Page): Promise<string> {
   return '';
 }
 
-/** Deploy the next unit by pointer placement inside P1's zone (the board's ghost must be green). */
-async function deployOne(page: Page, unitId: string): Promise<string> {
+/**
+ * The default deployment (as before): the unit's off-board button, then the whole unit at a legal spot in one go through
+ * BoardUI.placeAt (an ASSISTED placement). REAL_DEPLOY=1 uses deployOne (real clicks only) instead.
+ */
+async function deployOneAssisted(page: Page, unitId: string): Promise<string> {
   const btn = page.locator(`#board-host #offboard-units button[data-unit="${unitId}"]`);
   if (!(await btn.count())) return 'no off-board button';
   await btn.click();
@@ -180,6 +226,114 @@ async function deployOne(page: Page, unitId: string): Promise<string> {
   return 'placed';
 }
 
+/** Refused deployments seen (unit -> the board's toast / the engine's refusal), reported as gaps. */
+const deployRefusals: string[] = [];
+const noSpot: string[] = [];
+/**
+ * Deploy the next unit by real input, as a player does (Godot's DeploymentController): its off-board button, "Split
+ * Unit?" answered "Deploy as 10" when offered, "Place on the board", Deploy Formation "Tight" (the whole unit in a
+ * coherent cluster about the clicked point), then a click on a spot of the owner's zone (2" grid, far edge first, a spot
+ * that is refused is a toast and places nothing) until "Confirm Deploy" shows, then Confirm. A Confirm the engine refuses
+ * is logged (its toast) and the draft Reset, and the next spot tried. Reserves when no spot takes the unit. No board API
+ * is called.
+ */
+async function deployOne(page: Page, unitId: string): Promise<string> {
+  const btn = page.locator(`#board-host #offboard-units button[data-unit="${unitId}"]`);
+  if (!(await btn.count())) return 'no off-board button';
+  await btn.click();
+  await page.waitForTimeout(200);
+  const splitNo = page.locator('#board-host #split-no');
+  const place = page.locator('#board-host #place');
+  const confirm = page.locator('#board-host #deploy-confirm');
+  const reset = page.locator('#board-host #deploy-reset');
+  await page.locator('#board-host #place, #board-host #split-no, #board-host #deploy-reset, #board-host button[data-ui="deploy-mode"]').first().waitFor({ timeout: 5000 }).catch(() => undefined);
+  if (await splitNo.count()) await splitNo.click();
+  else if (await place.count()) await place.click();
+  else if (await reset.count()) await reset.click(); // a draft left by an earlier refused Confirm
+  await page.waitForTimeout(200);
+  const tight = page.locator('#board-host button[data-ui="deploy-mode"][data-mode="TIGHT"]').first();
+  // (a one-model unit — a vehicle, a lone character — gets no formation buttons: its one click sets it up)
+  if (await tight.count()) await tight.click();
+  await page.waitForTimeout(100);
+  const z = await page.evaluate((u: string) => {
+    const st = (window as any).__game.play.mounted.ui.session.state;
+    const owner = Number(st.units[u].owner);
+    return { owner, poly: st.board.deployment_zones.find((q: any) => q.player === owner).poly as Array<{ x: number; y: number }> };
+  }, unitId);
+  const inside = (x: number, y: number): boolean => { let c = false; const poly = z.poly; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c; } return c; };
+  const touch = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+  const spots: Array<[number, number]> = [];
+  for (let y = 2; y < 59; y += 2) for (let x = 2; x < 43; x += 2) if (inside(x, y)) spots.push([x, y]);
+  // the deeper half of the zone first (away from the enemy), as a careful player sets up
+  const mid = z.poly.reduce((a, p) => a + p.y, 0) / z.poly.length;
+  spots.sort((a, b) => (mid > 30 ? b[1] - a[1] : a[1] - b[1]) || a[0] - b[0]);
+  let refusals = 0;
+  const clickBoard = async (bx: number, by: number): Promise<void> => {
+    const sp = await page.evaluate(([px, py]: [number, number]) => {
+      const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+      let q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+      if (q.y < 40 || q.y > window.innerHeight - 40) { window.scrollBy(0, q.y - window.innerHeight / 2); q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!); }
+      return { x: q.x, y: q.y };
+    }, [bx, by] as [number, number]);
+    if (touch) await page.touchscreen.tap(sp.x, sp.y);
+    else {
+      await page.mouse.move(sp.x, sp.y);
+      await page.mouse.click(sp.x, sp.y);
+    }
+    await page.waitForTimeout(80);
+  };
+  /** the models the deploy draft has placed so far (BoardUI.deployDraft.positions, board px) */
+  const placedNow = (): Promise<Array<{ x: number; y: number }>> => page.evaluate(() => ((window as any).__game.play.mounted.ui.deployDraft?.positions ?? []).filter((q: any) => q));
+  for (const [x, y] of spots) {
+    await clickBoard(x * 40, y * 40);
+    // Tight / Spread place FORMATION_SIZE (5) models per click (Godot DeploymentController.try_place_formation_at): a bigger unit
+    // needs more clicks, each right beside the blocks already down (within 2" and the whole unit inside 9") — aim one block-width
+    // beside the placed models' bounding box (right, left, below, above; 1" gap); a click that places nothing was refused
+    for (let k = 0; k < 6 && !(await confirm.count()); k++) {
+      const pl = await placedNow();
+      if (pl.length === 0) break;
+      const total = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.deployDraft?.positions ?? []).length || (window as any).__game.play.mounted.ui.session.state.units[u].models.length, unitId);
+      const left = Math.min(5, total - pl.length);
+      // the formation's spacing: the nearest pair of placed models (base + gap); the next block is centred on the click
+      let step = 52;
+      for (let i = 0; i < pl.length; i++) for (let j = i + 1; j < pl.length; j++) step = Math.min(step, Math.hypot(pl[i].x - pl[j].x, pl[i].y - pl[j].y));
+      const half = ((left - 1) / 2) * step;
+      const minX = Math.min(...pl.map((q) => q.x)), maxX = Math.max(...pl.map((q) => q.x)), minY = Math.min(...pl.map((q) => q.y)), maxY = Math.max(...pl.map((q) => q.y));
+      const cx = (minX + maxX) / 2;
+      let took = false;
+      // a row below / above centred on the block first (a 2x5 block keeps every model inside 9"), then beside the last row
+      for (const [nx, ny] of [[cx, maxY + step], [cx, minY - step], [maxX + step + half, maxY], [minX - step - half, maxY], [maxX + step + half, minY], [minX - step - half, minY]] as Array<[number, number]>) {
+        await clickBoard(nx, ny);
+        if ((await placedNow()).length > pl.length || (await confirm.count())) { took = true; break; }
+      }
+      if (!took) break;
+    }
+    if (!(await confirm.count())) {
+      const down = await page.evaluate((u: string) => Number((window as any).__game.play.mounted.ui.session.state.units[u]?.status ?? 0), unitId);
+      if (down !== 0) return 'placed';
+      // a partial draft with no legal follow-up block: start this unit again at the next spot
+      if ((await placedNow()).length > 0 && (await reset.count())) { await reset.click(); await page.waitForTimeout(150); continue; }
+      // a one-click unit not set up: the board's own verdict for that spot (Z2 asked), the first few per unit
+      if (noSpot.filter((q) => q.startsWith(unitId)).length < 4) noSpot.push(`${unitId} at (${x}, ${y}): ${JSON.stringify(await page.evaluate(([bx, by]: [number, number]) => { const ui = (window as any).__game.play.mounted.ui; const v = ui.placementVerdict?.(bx, by); return { reason: v?.reason ?? v?.errors ?? v ?? null, uiError: ui.error ?? '', toast: document.getElementById('board-toast')?.textContent ?? '' }; }, [x * 40, y * 40] as [number, number])).slice(0, 300)}`);
+      continue;
+    }
+    await confirm.click();
+    await page.waitForTimeout(300);
+    const st = await page.evaluate((u: string) => Number((window as any).__game.play.mounted.ui.session.state.units[u]?.status ?? 0), unitId);
+    if (st !== 0) return refusals ? `placed (after ${refusals} refused Confirm(s))` : 'placed';
+    // every refusal text the board can show (Z2 asked for these): the toast, #error, ui.error, the session's last rejection
+    const why = JSON.stringify(await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { toast: document.getElementById('board-toast')?.textContent ?? '', error: document.querySelector('#board-host #error')?.textContent ?? '', uiError: ui.error ?? '', rejection: ui.session.lastRejection ?? null }; })).slice(0, 600);
+    deployRefusals.push(`${unitId} at (${x}, ${y})": ${why}`);
+    refusals++;
+    if (refusals >= 6) break;
+    if (await reset.count()) await reset.click();
+    await page.waitForTimeout(150);
+  }
+  const r = page.locator('#board-host #deploy button[data-action-type="PLACE_IN_RESERVES"]').first();
+  if (await r.count()) { await r.click(); return `reserves (no spot took the unit; ${refusals} refused Confirm(s))`; }
+  return 'no valid spot';
+}
+
 /** Drag a unit toward the nearest enemy (the ghost clamps an over-range drag to the move); true when the engine moved it. */
 async function dragToward(page: Page, unitId: string, inches: number): Promise<string> {
   const tries: string[] = [];
@@ -192,6 +346,7 @@ async function dragToward(page: Page, unitId: string, inches: number): Promise<s
   return tries.length > 1 ? `${tries.length} tries; last: ${tries[tries.length - 1]}` : tries[0];
 }
 
+let dragDebug = 0;
 async function dragOnce(page: Page, unitId: string, inches: number, deg: number): Promise<string> {
   const g = await page.evaluate(([u, inch, dg]: [string, number, number]) => {
     const st = (window as any).__game.play.mounted.ui.session.state;
@@ -202,14 +357,19 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     let best: any = null;
     for (const id of Object.keys(st.units)) { if (Number(st.units[id].owner) === owner) continue; const c = cen(id); if (!c) continue; const d = Math.hypot(c.x - me.x, c.y - me.y); if (!best || d < best.d) best = { id, d, c }; }
     if (!best) return null;
-    const m = st.units[u].models.find((q: any) => q.alive !== false && q.position);
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    // grab a model the pointer can actually hit (model 0 can sit under the board's title overlay at the table edge)
+    const alive = st.units[u].models.filter((q: any) => q.alive !== false && q.position);
+    const hits = (q: any): boolean => { const p = new DOMPoint(q.position.x, q.position.y).matrixTransform(svg.getScreenCTM()!); const el = document.elementFromPoint(p.x, p.y); return el?.closest('[data-unit]')?.getAttribute('data-unit') === u; };
+    const m = alive.find(hits) ?? alive[0];
     const k = Math.min(inch * 40, Math.max(0, best.d - 3 * 40)) / best.d;
     const rad = (dg * Math.PI) / 180;
     const vx = (best.c.x - me.x) * k, vy = (best.c.y - me.y) * k;
     const rx = vx * Math.cos(rad) - vy * Math.sin(rad), ry = vx * Math.sin(rad) + vy * Math.cos(rad);
-    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
-    svg.scrollIntoView({ block: 'center' });
-    const a = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+    // scroll the dragged MODEL into view (centring the svg can leave the board's top / bottom rows off-screen)
+    let a0 = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+    if (a0.y < 120 || a0.y > window.innerHeight - 120) { window.scrollBy(0, a0.y - window.innerHeight / 2); a0 = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); }
+    const a = a0;
     const b = new DOMPoint(m.position.x + rx, m.position.y + ry).matrixTransform(svg.getScreenCTM()!);
     return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40 };
   }, [unitId, inches, deg]);
@@ -219,6 +379,16 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
   await page.mouse.move(g.b.x, g.b.y, { steps: 12 });
   await page.waitForFunction(() => { const q = document.querySelector('#board-host svg g.ghost'); return !!q && (q.getAttribute('data-valid') ?? '') !== ''; }, undefined, { timeout: 8000 }).catch(() => undefined);
   const valid = await page.evaluate(() => document.querySelector('#board-host svg g.ghost')?.getAttribute('data-valid') ?? '');
+  if (valid === '' && process.env.DRAG_DEBUG && dragDebug++ < 3) {
+    const dbg = await page.evaluate(([ax, ay]: [number, number]) => {
+      const el = document.elementFromPoint(ax, ay);
+      const g = document.querySelector('#board-host svg g.ghost');
+      const ui = (window as any).__game.play.mounted.ui;
+      return { under: el ? `${el.tagName}#${el.id}.${(el.getAttribute('class') ?? '')} unit=${el.closest('[data-unit]')?.getAttribute('data-unit') ?? ''}` : 'none', ghost: g ? g.outerHTML.slice(0, 200) : 'none', drag: !!(ui as any).dragging, sel: ui.selected, lastRej: ui.session.lastRejection ?? null, toast: document.getElementById('board-toast')?.textContent ?? '', prompt: document.querySelector('.uk-hud-prompt .uk-prompt')?.textContent?.slice(0, 120) ?? '' };
+    }, [g.b.x, g.b.y] as [number, number]);
+    say(`  DRAG DEBUG ${unitId}: ${JSON.stringify(dbg)}`);
+    await page.screenshot({ path: join(process.env.E2E_SHOT_DIR ?? '.', `drag-debug-${unitId}.png`) });
+  }
   const reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
   await page.mouse.up();
   await page.waitForTimeout(300);
@@ -261,11 +431,15 @@ async function tapUnit(page: Page, unitId: string, nth = 0): Promise<boolean> {
     const m = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position)[k];
     if (!m) return null;
     const svg = document.querySelector('#board-host svg') as SVGSVGElement;
-    svg.scrollIntoView({ block: 'center' });
-    const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+    // scroll the MODEL into view (the board can be taller than the window: centring the svg can leave a corner off-screen)
+    let q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+    if (q.y < 80 || q.y > window.innerHeight - 80) { window.scrollBy(0, q.y - window.innerHeight / 2); q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); }
     return { x: q.x, y: q.y };
   }, [unitId, nth] as [string, number]);
-  if (p) await page.mouse.click(p.x, p.y);
+  if (p) {
+    if (page.context().browser() && (await page.evaluate(() => matchMedia('(pointer: coarse)').matches))) await page.touchscreen.tap(p.x, p.y);
+    else await page.mouse.click(p.x, p.y);
+  }
   await showControls(page);
   return p !== null;
 }
@@ -293,7 +467,7 @@ async function gameHalf(): Promise<void> {
     pg.on('console', (m: any) => { if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource/.test(m.text())) errors.push(`${who} console: ${m.text()}`); });
     return pg;
   };
-  let ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
+  let ctx = await browser.newContext(PHONE && !ONLINE ? { ...devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
   let page: Page = wire(await ctx.newPage(), ONLINE ? 'host' : 'game');
   // online: the host (P1, desktop) and the joiner (P2, phone); `page` is the device of the seat to act
   let hostPage: Page = page;
@@ -359,13 +533,15 @@ async function gameHalf(): Promise<void> {
     await ready();
     await page.click('#btn-new');
     await page.waitForSelector('#btn-start', { timeout: 60000 });
-    await page.click('#btn-refresh-cloud');
-    const option = page.locator(`#p1-army option[value="${ARMY_NAME}"]`);
-    await option.waitFor({ state: 'attached', timeout: 15000 }).catch(() => undefined);
-    const label = (await option.count()) ? String(await option.textContent()) : '';
-    check(label === ARMY_LABEL, `[game] Refresh Cloud Armies lists the Custodes army as "${ARMY_LABEL}" (got "${label}")`);
+    if (!BUILTIN_P1) {
+      await page.click('#btn-refresh-cloud');
+      const option = page.locator(`#p1-army option[value="${ARMY_NAME}"]`);
+      await option.waitFor({ state: 'attached', timeout: 15000 }).catch(() => undefined);
+      const label = (await option.count()) ? String(await option.textContent()) : '';
+      check(label === ARMY_LABEL, `[game] Refresh Cloud Armies lists the Custodes army as "${ARMY_LABEL}" (got "${label}")`);
+    }
     await page.selectOption('#mode', ONLINE ? 'host' : MODE);
-    await page.selectOption('#p1-army', ARMY_NAME);
+    await page.selectOption('#p1-army', BUILTIN_P1 || ARMY_NAME);
     await page.selectOption('#p2-army', process.env.P2_ARMY ?? 'orks');
     if (process.env.SEED) await page.fill('#seed', process.env.SEED);
     await shot('1-new-game-cloud-custodes-vs-orks-ai');
@@ -388,15 +564,31 @@ async function gameHalf(): Promise<void> {
     const st0 = await page.evaluate(() => JSON.parse(JSON.stringify((window as any).__game.play.mounted.ui.session.state)));
     const p1Units = Object.keys(st0.units).filter((id) => Number(st0.units[id].owner) === 1).map((id) => `${id}:${st0.units[id].meta?.name}`);
     note(`P1 units: ${p1Units.join(', ')}; seed ${st0.meta?.game_seed ?? st0.meta?.seed ?? '?'}`);
-    check(String(st0.factions?.['1']?.detachment ?? '') === 'Guardians of the Throne', `[game] P1 detachment Guardians of the Throne (${st0.factions?.['1']?.detachment})`);
-    const p1Strats: string[] = st0.stratagem_manager?.player_faction_stratagems?.['1'] ?? [];
-    check(p1Strats.some((s) => s.startsWith('faction_ac_guardians_of_the_throne')), `[game] P1 faction stratagems loaded (${p1Strats.length}: ${p1Strats.join(', ').slice(0, 300)})`);
-    const scId = Object.keys(st0.units).find((id) => Number(st0.units[id].owner) === 1 && st0.units[id].meta?.name === 'Shield-Captain') ?? '';
-    const enh = st0.units[scId]?.meta?.enhancements ?? [];
-    check(enh.some((e: any) => /Eagle.s Eye/.test(typeof e === 'string' ? e : e?.name ?? '')), `[game] Eagle's Eye on the Shield-Captain in the game (${JSON.stringify(enh)})`);
+    if (!BUILTIN_P1 && !CLOUD_FILE) {
+      check(String(st0.factions?.['1']?.detachment ?? '') === 'Guardians of the Throne', `[game] P1 detachment Guardians of the Throne (${st0.factions?.['1']?.detachment})`);
+      const p1Strats: string[] = st0.stratagem_manager?.player_faction_stratagems?.['1'] ?? [];
+      check(p1Strats.some((s) => s.startsWith('faction_ac_guardians_of_the_throne')), `[game] P1 faction stratagems loaded (${p1Strats.length}: ${p1Strats.join(', ').slice(0, 300)})`);
+      const scId = Object.keys(st0.units).find((id) => Number(st0.units[id].owner) === 1 && st0.units[id].meta?.name === 'Shield-Captain') ?? '';
+      const enh = st0.units[scId]?.meta?.enhancements ?? [];
+      check(enh.some((e: any) => /Eagle.s Eye/.test(typeof e === 'string' ? e : e?.name ?? '')), `[game] Eagle's Eye on the Shield-Captain in the game (${JSON.stringify(enh)})`);
+      // cus11e_enh_builder_cloud_army steps 11-12 (Z1, the Godot row's twin): Eagle's Eye's +1 W from the list-build pass
+      // (CustodesEnhancements.apply_list_build_effects; engine data/army/listbuild/custodes-enhancements.ts): the game W is
+      // the exported (builder) W + 1, the model agrees, and the list-build flag is set (applied once).
+      {
+        const savedArmy = await (await fetch(`${BASE}/api/armies/${encodeURIComponent(ARMY_NAME)}`)).json();
+        const ra = typeof savedArmy.army_data === 'string' ? JSON.parse(savedArmy.army_data) : savedArmy.army_data;
+        const exportedW = Number((Object.values(ra?.units ?? {}) as any[]).find((u) => u?.meta?.name === 'Shield-Captain')?.meta?.stats?.wounds ?? -1);
+        const sc = st0.units[scId] ?? {};
+        const gameW = Number(sc.meta?.stats?.wounds ?? -1);
+        const modelW = Number(sc.models?.[0]?.wounds ?? -1);
+        check(exportedW > 0 && gameW === exportedW + 1 && modelW === gameW && sc.flags?.cus11e_listbuild_eagles_eye === true,
+          `[game] Eagle's Eye +1 W: exported W ${exportedW} -> game W ${gameW}, model W ${modelW}, list-build flag ${String(sc.flags?.cus11e_listbuild_eagles_eye)}`);
+      }
+    }
     const triedShooters = new Set<string>();
     const movesTried = new Set<string>();
     const begun = new Set<string>();
+    const windowRetried = new Set<string>();
     const chargeTried = new Set<string>();
     const snapped = new Set<string>();
     const fighterTapped = new Set<string>();
@@ -412,6 +604,7 @@ async function gameHalf(): Promise<void> {
     let lastBeat = Date.now();
     let phaseH0 = 0;
     let logged = 0;
+    let opponentDeciding = 0; // online: times a seat's board was blocked by the MA-42 "Waiting for opponent's ... decision" layer
     const actLog: string[] = [];
     let stuck = 0;
     let lastPhaseKey = '';
@@ -470,6 +663,16 @@ async function gameHalf(): Promise<void> {
           continue;
         }
         page = (await turnMine(guestPage)) ? guestPage : hostPage;
+        // MA-42 (Y1 f5c2ea53e; Main.show_reactive_stratagem_waiting): while the room waits on the other seat's reactive
+        // decision, this seat's board is under "Waiting for opponent's <name> decision..." and takes no input. Give it a
+        // moment to clear; if it stays, the other device owes the decision, so act there.
+        const blocked = page.locator('#opponent-deciding');
+        if ((await blocked.count()) && !(await blocked.waitFor({ state: 'detached', timeout: 1500 }).then(() => true, () => false))) {
+          const kind = await blocked.getAttribute('data-kind').catch(() => '');
+          opponentDeciding++;
+          say(`  [online] ${page === hostPage ? 'host' : 'phone'} board waits for the opponent's ${kind ?? '?'} decision -> acting on the ${page === hostPage ? 'phone' : 'host'}`);
+          page = page === hostPage ? guestPage : hostPage;
+        }
         await showControls(page);
       }
       const ho = page.locator('#handoff button[data-act="handoff"]').first();
@@ -515,7 +718,7 @@ async function gameHalf(): Promise<void> {
           let a: any = null;
           if (d.kind === 'reactive_stratagem') {
             const usedIds: string[] = (window as any).__z4used ?? ((window as any).__z4used = []);
-            const o = (d.data.available_stratagems ?? []).find((x: any) => /^(faction_ac_|cus11e_)/.test(String(x.stratagem?.id ?? '')) && !usedIds.includes(String(x.stratagem.id)) && (x.eligible_units ?? []).length);
+            const o = (d.data.available_stratagems ?? []).find((x: any) => (CARD_RE ?? /^(faction_ac_|cus11e_)/).test(String(x.stratagem?.id ?? '')) && !usedIds.includes(String(x.stratagem.id)) && (x.eligible_units ?? []).length);
             if (o) usedIds.push(String(o.stratagem.id));
             if (o && useCustodes && Number(st.players[String(d.player)]?.cp ?? 0) >= Number(o.stratagem?.cp_cost ?? 1)) { const u = o.eligible_units[0]; a = { type: 'USE_REACTIVE_STRATAGEM', stratagem_id: String(o.stratagem.id), target_unit_id: typeof u === 'object' ? String(u.unit_id) : String(u), player: d.player }; }
             else a = { type: 'DECLINE_REACTIVE_STRATAGEM', player: d.player };
@@ -534,6 +737,7 @@ async function gameHalf(): Promise<void> {
         if (wa) {
           note(`GAP: room decision ${wa.kind} for the seat to move has no prompt/button — answered by session.decide: ${JSON.stringify(wa).slice(0, 400)}`);
           await shot(`gap-hidden-decision-${wa.kind}-R${s.round}`);
+          writeFileSync(join(SHOT_DIR, `gap-hidden-decision-${wa.kind}-R${s.round}-state.json`), await page.evaluate(() => JSON.stringify((window as any).__game.play.mounted.ui.session.state)));
           continue;
         }
       }
@@ -552,10 +756,13 @@ async function gameHalf(): Promise<void> {
             window: JSON.stringify(st.phase_state?.base?._window_pending ?? {}).slice(0, 400),
             followup: JSON.stringify(st.phase_state?.base?._window_followup ?? st.phase_state?.base?._window_followup_pending ?? null).slice(0, 300),
             // what the engine says about a Beacon pick for the seat to move (a room secondary_interaction left open)
-            beaconValidate: Object.keys(st.units).filter((u) => Number(st.units[u].owner) === Number(st.meta.active_player)).slice(0, 2).map((u) => { try { return `${u}: ${JSON.stringify(ui.session.validate({ type: 'RESOLVE_BEACON_UNIT', player: Number(st.meta.active_player), unit_id: u })).slice(0, 200)}`; } catch (e) { return `${u}: threw ${String(e).slice(0, 120)}`; } }),
+            // (Command phase only: RESOLVE_BEACON_UNIT is a Command-phase action, and in any other phase the engine's
+            // "not ported for this phase" answer reads like an engine bug — Y3)
+            beaconValidate: Number(st.meta.phase) !== 6 ? [] : Object.keys(st.units).filter((u) => Number(st.units[u].owner) === Number(st.meta.active_player)).slice(0, 2).map((u) => { try { return `${u}: ${JSON.stringify(ui.session.validate({ type: 'RESOLVE_BEACON_UNIT', player: Number(st.meta.active_player), unit_id: u })).slice(0, 200)}`; } catch (e) { return `${u}: threw ${String(e).slice(0, 120)}`; } }),
           };
         });
         say(`STUCK dump: ${JSON.stringify(dump, null, 1).slice(0, 5000)}`);
+        writeFileSync(join(SHOT_DIR, `stuck-R${s.round}-ph${s.phase}-state.json`), await page.evaluate(() => JSON.stringify((window as any).__game.play.mounted.ui.session.state)));
         check(false, `no progress at ${sig} (${s.turn})`);
         await shot('stuck');
         break;
@@ -596,7 +803,7 @@ async function gameHalf(): Promise<void> {
           continue;
         }
         // detachment stratagem / Custodes ability not used yet, affordable
-        const card = !p1 ? undefined : offers.find((o: any) => (o.sid.startsWith('faction_ac_') || o.sid.startsWith('cus11e_ab_') || o.sid.startsWith('cus11e_')) && !usedSids.has(o.sid) && o.cp <= s.cp1 && !SKIP_SIDS.some((k) => o.sid.includes(k)));
+        const card = !p1 ? undefined : offers.find((o: any) => (CARD_RE ? CARD_RE.test(o.sid) : (o.sid.startsWith('faction_ac_') || o.sid.startsWith('cus11e_ab_') || o.sid.startsWith('cus11e_'))) && !usedSids.has(o.sid) && o.cp <= s.cp1 && !SKIP_SIDS.some((k) => o.sid.includes(k)));
         if (card) {
           usedSids.add(card.sid);
           const cp = s.cp1;
@@ -619,6 +826,17 @@ async function gameHalf(): Promise<void> {
           const k = `submit:${s.history}:${s.prompt.title}`;
           repeats.set(k, (repeats.get(k) ?? 0) + 1);
           note(`R${s.round} P${s.active} "${s.prompt.title}": submit -> ${JSON.stringify(why).slice(0, 700)}`);
+          // Battle Formations with a Supreme Commander (Ghazghkull Thraka in the hot-seat 'orks' P2 list, whose file
+          // marks a Warboss as Warlord): the 11e datasheet ability ("If this model is in your army, it must be your
+          // Warlord") makes the engine refuse the Confirm and name the character — the player picks it in the
+          // "Warlord:" select, as rolloff.ts / run.ts do; the next Confirm then submits DESIGNATE_WARLORD first.
+          const warlordSel = page.locator('.uk-hud-prompt select[data-uk-assign="warlord"]');
+          if (/must be your Warlord/.test(why.problem) && (await warlordSel.count())) {
+            const named = why.problem.match(/^(?:[A-Z_]+: )?(.+?) has /)?.[1] ?? '';
+            const opts = await warlordSel.locator('option').evaluateAll((os: any[]) => os.map((o) => ({ v: o.value as string, t: (o.textContent ?? '') as string })));
+            const pick = opts.find((o: { v: string; t: string }) => o.v !== '' && named !== '' && o.t.includes(named));
+            if (pick) { await warlordSel.selectOption(pick.v); note(`R${s.round} P${s.active} formations: Warlord -> ${pick.t} (${named} has Supreme Commander)`); }
+          }
           if ((repeats.get(k) ?? 0) > 3) { check(false, `"${s.prompt.title}" Confirm does nothing (${JSON.stringify(why).slice(0, 300)})`); await shot('submit-stuck'); break; }
           continue;
         }
@@ -709,7 +927,7 @@ async function gameHalf(): Promise<void> {
         continue;
       }
       if (s.phase === PH.DEPLOYMENT && s.deploy) {
-        const r = await deployOne(page, s.deploy);
+        const r = await (process.env.REAL_DEPLOY === '1' ? deployOne(page, s.deploy) : deployOneAssisted(page, s.deploy));
         note(`deploy ${s.deploy}: ${r}`);
         await page.waitForTimeout(150);
         continue;
@@ -724,19 +942,30 @@ async function gameHalf(): Promise<void> {
         if (next) {
           const uid = next.split(':')[1];
           // select the unit, then its panel's Normal Move (BEGIN_NORMAL_MOVE: the unit_selected_to_move window, e.g. CALISTUS,
-          // opens before the drag — Godot's drag UI sends it on selection); then drag (a move in progress: no BEGIN in the trial)
-          if (!begun.has(next) && s.active === 1) {
+          // opens before the drag — Godot's drag UI sends it on selection); then drag (a move in progress: no BEGIN in the trial).
+          // Both seats: a P2 Ork drag without it opened the seat's own window (Intimidating Motivation...) mid-drag and the
+          // ghost was refused ("Waiting for Player 2 to decide on a stratagem"), 12x in an online run.
+          if (!begun.has(next)) {
             begun.add(next);
             const inProgress = await page.evaluate((u: string) => !!(window as any).__game.play.mounted.ui.session.state.units[u]?.flags?.movement_active, uid);
             if (!inProgress) {
               await tapUnit(page, uid);
-              await page.waitForTimeout(150);
+              await page.waitForTimeout(250);
+              // Godot: selecting the unit to move opens its unit_selected_to_move window (Intimidating Motivation, Found 'Em,
+              // CALISTUS...): the loop answers that prompt first, then comes back to this unit (begun) for the move
+              if (await page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)').count()) { note(`R${s.round} ${uid}: selecting it opened a window — answered before the move`); continue; }
               const b = page.locator('#board-host button[data-action-type="BEGIN_NORMAL_MOVE"]:not([disabled])').first();
               if (await b.count()) { await b.click().catch(() => undefined); note(`R${s.round} ${uid}: Normal Move clicked (BEGIN_NORMAL_MOVE)`); await page.waitForTimeout(250); continue; }
             }
           }
           movesTried.add(next);
-          note(`R${s.round} move ${uid}: ${await dragToward(page, uid, 6)}`);
+          const res = await dragToward(page, uid, 6);
+          note(`R${s.round} move ${uid}: ${res}`);
+          // the press on the unit opened a window (no drag started): answer it, then try this unit again (once)
+          if (/moved 0\.0"/.test(res) && (await page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)').count()) && !windowRetried.has(next)) {
+            windowRetried.add(next);
+            movesTried.delete(next);
+          }
           continue;
         }
         // every unit tried, but a move is still open (the drag found no legal end point): Confirm it if it staged
@@ -883,10 +1112,13 @@ async function gameHalf(): Promise<void> {
       }
       await page.waitForTimeout(200);
     }
+    if (deployRefusals.length) note(`deployment: ${deployRefusals.length} Confirm Deploy refused: ${deployRefusals.join(' | ').slice(0, 1500)}`);
+    if (noSpot.length) note(`deployment: one-click spots refused: ${noSpot.join(' | ').slice(0, 1500)}`);
     const s = await info(page);
     check(s.round > ROUNDS || s.over, `[game] battle rounds 1-${ROUNDS} played (now ${s.turn})`);
     await shot('9-end');
     if (ONLINE) {
+      note(`online: a seat's board waited on the opponent's reactive decision (MA-42 #opponent-deciding) ${opponentDeciding} time(s); the driver acted on the deciding device`);
       await syncStep('end', true);
       await hostPage.screenshot({ path: join(SHOT_DIR, 'game-over-host.png') });
       await guestPage.screenshot({ path: join(SHOT_DIR, 'game-over-phone.png') });
@@ -901,8 +1133,11 @@ async function gameHalf(): Promise<void> {
     for (const u of uses) say(`  R${u.round} ${u.phase} ${u.window}: ${u.sid} -> ${u.target} CP ${u.cp} flags[${u.flags}]`);
     writeFileSync(join(SHOT_DIR, 'actions.log'), actLog.join('\n'));
     writeFileSync(join(SHOT_DIR, 'journal.json'), JSON.stringify({ windows: Object.fromEntries([...windowsSeen].map(([k, v]) => [k, [...v]])), uses, notes: journal, errors }, null, 1));
-    check(uses.some((u) => u.sid.startsWith('cus11e_katah_')), `[game] a Martial Ka'tah stance was chosen (${uses.filter((u) => u.sid.startsWith('cus11e_katah_')).length})`);
-    check(uses.some((u) => u.sid.startsWith('faction_ac_') && !u.sid.includes('NOT USED')), `[game] a Guardians of the Throne stratagem was used (${uses.filter((u) => u.sid.startsWith('faction_ac_')).map((u) => u.sid).join(', ')})`);
+    if (CARD_RE) check(uses.some((u) => CARD_RE.test(u.sid) && !u.sid.includes('NOT USED')), `[game] a card matching ${CARD_RE} was used (${uses.filter((u) => CARD_RE.test(u.sid)).map((u) => u.sid).join(', ')})`);
+    else {
+      check(uses.some((u) => u.sid.startsWith('cus11e_katah_')), `[game] a Martial Ka'tah stance was chosen (${uses.filter((u) => u.sid.startsWith('cus11e_katah_')).length})`);
+      check(uses.some((u) => u.sid.startsWith('faction_ac_') && !u.sid.includes('NOT USED')), `[game] a Guardians of the Throne stratagem was used (${uses.filter((u) => u.sid.startsWith('faction_ac_')).map((u) => u.sid).join(', ')})`);
+    }
   } catch (e) {
     check(false, `[game] threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
     await shot('threw').catch(() => undefined);
@@ -916,7 +1151,10 @@ async function gameHalf(): Promise<void> {
 }
 
 try {
-  await builderHalf();
+  if (CLOUD_FILE) {
+    const r = await fetch(`${BASE}/api/armies/${encodeURIComponent(ARMY_NAME)}`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-player-id': 'z1-e2e-sweep-player' }, body: JSON.stringify({ army_data: JSON.parse(readFileSync(CLOUD_FILE, 'utf8')) }) });
+    check(r.ok, `[cloud] ${CLOUD_FILE} saved to the cloud as ${ARMY_NAME} (${r.status})`);
+  } else if (!BUILTIN_P1) await builderHalf();
   await gameHalf();
 } catch (e) {
   check(false, `threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);

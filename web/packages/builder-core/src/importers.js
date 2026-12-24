@@ -15,6 +15,7 @@ import {
   applyWeaponDelta, clampLoadoutToBounds,
 } from './store.js';
 import { looseName, normName } from './dckit.mjs';
+import { notIn11eWarning } from './not-in-11e.mjs';
 
 /**
  * Typography the GW app / phones put into exported lists that breaks name
@@ -561,6 +562,11 @@ function resolveRosterEnhancements(roster, notes) {
     }
     if (hit) {
       ru.enhancement = { id: hit.id, raw_name: hit.name, resolved: true, candidates: [] };
+    } else if (notIn11eWarning('', name)) {
+      // not 11e content (Razgit's Magik Map, not-in-11e.mjs): the unit loads without it
+      notes.push(notIn11eWarning(ru.ref?.raw_name ?? '', name));
+      ru.enhancement = null;
+      ru.enhancement_points = null;
     } else {
       notes.push(`enhancement "${name}" is not from a detachment in this list`);
     }
@@ -666,6 +672,8 @@ function resolveEnhancementByName(factionId, detachmentName, name, notes) {
     ? [...conv.detachmentEnhancements(det).values()].find(x => looseName(x.name) === looseName(stripped))
     : null;
   if (e) return { id: e.id, raw_name: e.name, resolved: true, candidates: [] };
+  // not 11e content (Razgit's Magik Map, not-in-11e.mjs): the unit loads without it
+  if (notIn11eWarning('', stripped)) { notes.push(notIn11eWarning('', stripped)); return null; }
   notes.push(`enhancement "${stripped}" not found${det ? ` in ${det.name}` : ''}`);
   return { id: null, raw_name: stripped, resolved: false, candidates: [] };
 }
