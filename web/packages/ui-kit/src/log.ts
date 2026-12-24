@@ -58,10 +58,12 @@ export function logEntryFromDispatch(seq: number, state: State, result: { succes
   const a: Action = (result.action ?? fallback ?? { type: '?' }) as Action;
   const r: Dict = isDict(result.result) ? result.result : {};
   const used = opts.ctx !== undefined ? ((result.events ?? []) as Dict[]).filter((e) => isDict(e) && e.type === 'stratagem_used') : [];
-  const usedText = used.map((e) => stratagemUseText(opts.ctx!, state, e, a, opts.before)).filter((t) => t !== '').join(' · ');
+  const usedTexts = used.map((e) => stratagemUseText(opts.ctx!, state, e, a, opts.before)).filter((t) => t !== '');
+  const usedText = usedTexts.join(' · ');
   // The step's own Game Log lines (GameEventLog.add_player_entry in Godot; the engine's game_log events): a free
   // ability's use ("Vengeful Surge (once per battle): … makes a surge move …"), a codex rule's outcome, …
-  const lines = gameLogLines(result.events);
+  // useStratagem now writes StratagemManager's own "Used X (N CP) on Y" game_log line too (Z1): not twice.
+  const lines = gameLogLines(result.events).filter((l) => !usedTexts.includes(l));
   const text = [usedText, ...lines].filter((t) => t !== '').join(' · ') || String(r.log_text ?? a._log_text ?? a._ai_description ?? '') || describeAction(state, a);
   const dice = Array.isArray(r.dice) ? (r.dice as Dict[]) : undefined;
   return {

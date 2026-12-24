@@ -1,5 +1,25 @@
 {
  "strict": {
+  "ai_suggestion_charge_breakdown": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
+  },
+  "ai_suggestion_reserves_arrival": {
+   "outcome": "unsupported",
+   "at": 5,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+  },
+  "ai_suggestion_rule_based": {
+   "outcome": "unsupported",
+   "at": 4,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
+  },
+  "ai_suggestion_scout_objective": {
+   "outcome": "unsupported",
+   "at": 8,
+   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (phase.has_method() has no engine equivalent)"
+  },
   "board_grass_texture_loads": {
    "outcome": "unsupported",
    "at": 1,
