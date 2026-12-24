@@ -527,6 +527,37 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
       }
       const vb1 = await page.evaluate(() => document.querySelector('#board svg')!.getAttribute('viewBox'));
       check(!!empty && vb1 !== vb0, `planner hooks: a desktop left-drag on empty board pans the camera (viewBox ${vb0} -> ${vb1})`);
+      // BoardUIOptions.panMargin (C1, the calc's boardview setView): drags far to the right stop at the board's left
+      // edge by default; with &panMargin=0.25 the view goes a quarter of its own width past it
+      const panLeft = async (): Promise<{ x: number; w: number }> => {
+        const svg = await page.evaluate(() => { const r = document.querySelector('#board svg')!.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+        for (let i = 0; i < 4; i++) {
+          const spot = await page.evaluate(() => {
+            const svg = document.querySelector('#board svg') as SVGSVGElement;
+            const r = svg.getBoundingClientRect();
+            for (let y = r.y + 40; y < Math.min(r.bottom, 860) - 40; y += 30) for (let x = r.x + 20; x < r.x + r.width / 3; x += 20) {
+              const el = document.elementFromPoint(x, y);
+              if (el && svg.contains(el) && !el.closest('g.unit') && !el.closest('[data-objective]')) return { x, y };
+            }
+            return null;
+          });
+          if (!spot) break;
+          await page.mouse.move(spot.x, spot.y);
+          await page.mouse.down();
+          await page.mouse.move(Math.min(spot.x + svg.w * 0.6, svg.x + svg.w - 5), spot.y, { steps: 6 });
+          await page.mouse.up();
+        }
+        return page.evaluate(() => { const vb = (document.querySelector('#board svg') as SVGSVGElement).viewBox.baseVal; return { x: vb.x, w: vb.width }; });
+      };
+      const edge0 = await panLeft();
+      check(Math.abs(edge0.x) < 0.5, `planner hooks: panMargin 0 (default): the camera stops at the board edge (viewBox x ${edge0.x.toFixed(1)})`);
+      await page.goto(`${url}?save=grenade_dupes&phase=7&seed=1&auto=0&planner&panMargin=0.25`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      await page.evaluate(() => (window as any).__board.ui.fitBoard?.());
+      await page.keyboard.press('Equal');
+      await page.keyboard.press('Equal');
+      const edge1 = await panLeft();
+      check(edge1.x < -0.2 * edge1.w && edge1.x > -0.26 * edge1.w, `planner hooks: panMargin 0.25: the view goes a quarter of its width past the edge (viewBox x ${edge1.x.toFixed(1)}, w ${edge1.w.toFixed(1)})`);
     }
   }
   await page.screenshot({ path: join(out, `board-p5-planner${SFX}.png`), fullPage: true });
@@ -5285,6 +5316,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator('#panel button[data-action-type="USE_RAPID_INGRESS"]', { hasText: 'Warbikers Gamma' }).first().click();
     check((await page.locator('#rapid-ingress').getAttribute('data-player')) === '2', 'the chosen unit waits to be set up by P2');
     const RIU = (await page.locator('#rapid-ingress').getAttribute('data-unit')) ?? '';
+    // the Rapid Ingress back-out (GODOT DEFECT Y3-5) is offered only where the engine accepts DECLINE once a unit is
+    // picked: a Godot-faithful game refuses it, so no Cancel Rapid Ingress button
+    const riBack = await page.evaluate(() => (window as any).__board.session.validate({ type: 'DECLINE_RAPID_INGRESS', player: 2 }).valid as boolean);
+    check((await page.locator('#rapid-ingress #cancel-rapid-ingress').count()) === (riBack ? 1 : 0), `Rapid Ingress: Cancel Rapid Ingress shown only when the engine accepts the back-out (accepted: ${riBack})`);
     await page.locator('#place-rapid-ingress').click();
     const spot = await page.evaluate(() => {
       const { ui } = (window as any).__board;

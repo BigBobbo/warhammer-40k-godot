@@ -235,7 +235,8 @@ async function runSave(name: string): Promise<void> {
   if (params.has('planner')) {
     const hooks = fakePlanner(session.state);
     const planner = new PlannerSession(hooks, session.ctx, session.state);
-    const pui = new BoardUI({ board: $('board'), panel: $('panel'), session: planner, caption: () => `${label} · planner (free placement)`, autoActions: false });
+    // &panMargin=F: the calc's looser camera clamp (BoardUIOptions.panMargin; the calc passes 0.25)
+    const pui = new BoardUI({ board: $('board'), panel: $('panel'), session: planner, caption: () => `${label} · planner (free placement)`, autoActions: false, panMargin: Number(params.get('panMargin') ?? 0) || 0 });
     (window as unknown as { __board: unknown }).__board = { ui: pui, session: planner, hooks, F: flows };
     return;
   }
