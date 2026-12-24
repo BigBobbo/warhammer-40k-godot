@@ -299,6 +299,13 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitM
   return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
 }
 
+/** TerrainVisual's wall Line2Ds (TerrainVisual.gd:247-268): colour, opacity, width per wall type. */
+const WALL_STYLE: { [type: string]: [string, number, number] } = {
+  solid: ['rgb(64,64,56)', 1, 6],
+  window: ['rgb(102,128,153)', 0.8, 4],
+  door: ['rgb(115,89,51)', 0.9, 5],
+};
+
 /** SVG markup of an engine State (or a BoardView already built). */
 export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): string {
   const v: BoardView = isView(input) ? input : boardView(input, opts);
@@ -341,6 +348,16 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
     const op = t.category === 'dense' || t.heightCategory === 'tall' ? 0.75 : 0.5;
     out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
+  }
+  // parity #33: TerrainVisual's wall lines over the pieces (z 2), in its tactical-map colours and widths
+  const walls = v.terrain.flatMap((t) => t.walls.map((w) => ({ ...w, id: t.id })));
+  if (walls.length > 0) {
+    out.push('<g class="walls" pointer-events="none">');
+    for (const w of walls) {
+      const [c, o, wd] = WALL_STYLE[w.type] ?? WALL_STYLE.solid;
+      out.push(`<line class="wall" data-terrain="${esc(w.id)}" data-wall="${esc(w.type)}" x1="${n(w.a.x)}" y1="${n(w.a.y)}" x2="${n(w.b.x)}" y2="${n(w.b.y)}" stroke="${c}" stroke-opacity="${o}" stroke-width="${wd}"/>`);
+    }
+    out.push('</g>');
   }
   out.push('</g>');
   slot('under-objectives');

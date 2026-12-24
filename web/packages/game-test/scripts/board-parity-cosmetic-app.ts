@@ -3,6 +3,8 @@
 //       fill's contrast colour (FactionPalettes.get_contrast_text_color), white on the dark faction fills;
 //   #29 BoardVisual's default grass surface: the battlefield is filled with the tiled grass texture, the 6" grid in
 //       Godot's green and the wood / gold frame drawn over it.
+// (#33 terrain walls: only legacy saves carry walls, and the app's scenarios load the 11e layouts, which have none;
+// the board demo's e2e checks them on save audit_383_battleshock_shoot.)
 // Scenario charge_declare_roll (fixture audit_372_charge_modifier: Orks with vehicles, walkers, characters and
 // mounted units, Custodes): the board as it loads.
 //
@@ -109,6 +111,7 @@ try {
     if (box) await page.screenshot({ path: join(OUT, `cosmetic-zoom-${dev}.png`), clip: box });
     copyFileSync(join(OUT, `cosmetic-board-${dev}.png`), join(PARITY, `13-silhouettes-grass-board-${dev}.png`));
     if (box) copyFileSync(join(OUT, `cosmetic-zoom-${dev}.png`), join(PARITY, `13-silhouettes-grass-zoom-${dev}.png`));
+
   }
 } finally {
   await browser.close();

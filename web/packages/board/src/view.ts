@@ -143,6 +143,8 @@ export interface TerrainView {
   category: string;
   heightCategory: string;
   points: Array<{ x: number; y: number }>;
+  /** parity #33: the piece's walls (TerrainManager terrain.walls: start / end in px, type solid / window / door) */
+  walls: Array<{ a: { x: number; y: number }; b: { x: number; y: number }; type: string }>;
 }
 
 export interface ZoneView {
@@ -248,7 +250,9 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     if (!isDict(t)) continue;
     const points = polygon(t.polygon);
     if (points.length < 3) continue;
-    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points });
+    const pt = (v: unknown): { x: number; y: number } => (Array.isArray(v) ? { x: num(v[0]), y: num(v[1]) } : isDict(v) ? { x: num(v.x), y: num(v.y) } : { x: 0, y: 0 });
+    const walls = (Array.isArray(t.walls) ? t.walls : []).filter(isDict).map((w) => ({ a: pt(w.start), b: pt(w.end), type: String(w.type ?? 'solid') }));
+    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls });
   }
 
   const mm = isDict(state.mission_manager) ? state.mission_manager : {};

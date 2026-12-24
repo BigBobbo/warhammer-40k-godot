@@ -49,7 +49,7 @@
 | 30 | Frame + 6" grid (BoardVisual.gd:110-131) | R | yes | 6" grid lines |
 | 31 | Gothic ornaments (Main.gd:15278-15376) | R | missing | cosmetic |
 | 32 | Terrain pieces (TerrainVisual.gd:175-205) | R | partial | polygons, no texture shaders |
-| 33 | Terrain walls (TerrainVisual.gd:247-268) | R | missing | |
+| 33 | Terrain walls (TerrainVisual.gd:247-268) | R | yes | `svg.ts` g.walls (Z2 #13): solid / window / door in TerrainVisual's colours and widths, over the pieces. Only legacy saves carry walls: the 11e layouts have `walls: []` (their walls are thin pieces), so the app's scenarios show none; board e2e on save audit_383; evidence `13-walls-*.png` |
 | 34 | Terrain scatter (TerrainVisual.gd:328-563) | R | missing | cosmetic |
 | 36 | Terrain cover shields (TerrainCoverOverlay.gd:167-220) | S | missing | off by default |
 | 37 | Objective control area, controller colour (ObjectiveVisual.gd:135-175, 269-310) | R | yes | objective + objective-range, data-controller fill |

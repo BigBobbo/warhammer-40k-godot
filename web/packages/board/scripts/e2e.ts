@@ -1802,6 +1802,27 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p7-battle-shock${SFX}.png`), fullPage: true });
   }
 
+  // parity #13 (cosmetic) on the same save, as loaded (its legacy layout keeps its walls): #33 TerrainVisual's wall
+  // lines (TerrainVisual.gd:247-268), #4 the T15 silhouettes, #29 the grass surface (BoardUI's default)
+  {
+    const w = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const want = (st.board?.terrain_features ?? []).flatMap((t: any) => (t.walls ?? []).map((x: any) => String(x.type ?? 'solid')));
+      const lines = [...document.querySelectorAll('#board svg g.terrain g.walls line.wall')];
+      const styles = [...new Set(lines.map((l) => { const c = getComputedStyle(l); return `${l.getAttribute('data-wall')}:${c.stroke}/${c.strokeOpacity}/${c.strokeWidth}`; }))].sort();
+      const live = document.querySelectorAll('#board svg g.model:not(.dead)').length;
+      const glyphs = document.querySelectorAll('#board svg g.model:not(.dead) use.silhouette').length;
+      const grass = document.querySelector('#board svg rect.battlefield')?.getAttribute('data-surface') ?? '';
+      (lines[0] as Element | undefined)?.scrollIntoView({ block: 'center', inline: 'center' });
+      return { want, got: lines.map((l) => l.getAttribute('data-wall')), styles, live, glyphs, grass };
+    });
+    const WANT: { [k: string]: string } = { solid: 'rgb(64, 64, 56)/1/6px', window: 'rgb(102, 128, 153)/0.8/4px', door: 'rgb(115, 89, 51)/0.9/5px' };
+    check(w.want.length > 0 && JSON.stringify(w.got) === JSON.stringify(w.want), `parity #33: every terrain wall of the save is drawn (${w.got.length}/${w.want.length}: ${[...new Set(w.got)].join(', ')})`);
+    check(w.styles.length > 0 && w.styles.every((x: string) => WANT[x.split(':')[0]] === x.split(':')[1]), `parity #33: TerrainVisual's wall colours and widths (${w.styles.join(' | ')})`);
+    check(w.live > 0 && w.glyphs === w.live && w.grass === 'grass', `parity #4 / #29: ${w.glyphs}/${w.live} tokens carry their silhouette, on the grass (${w.grass})`);
+    await page.screenshot({ path: join(out, `board-p13-walls${SFX}.png`) });
+  }
+
   // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
   // 1383-1400). cf_g01 live at the R3 fight: Wazdakka Gutsmek is on 2 of 10 wounds; everyone else as recorded.
   {

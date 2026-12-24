@@ -50,3 +50,22 @@ test('parity #29: the grass surface is Godot\'s texture, tiled 20 x 20, with its
   const flat = renderBoardSvg(st);
   assert.ok(flat.includes('fill="#c9c2a6"') && !flat.includes('w40k-grass') && !flat.includes('board-frame'));
 });
+
+test('parity #33: the terrain walls are drawn over the pieces in TerrainVisual\'s colours and widths', async () => {
+  const { loadSave } = await import('@w40k/engine/state');
+  const { nodeGzipCodec } = await import('@w40k/engine/state/node');
+  const r = loadSave(readFileSync(new URL('../../../../40k/tests/saves/audit_383_battleshock_shoot.w40ksave', import.meta.url)), { codec: nodeGzipCodec }) as { ok: boolean; error?: string; state: { board: { terrain_features: Array<{ walls?: Array<{ type?: string; start: { x: number; y: number } }> }> } } };
+  assert.ok(r.ok, r.error);
+  const walls = r.state.board.terrain_features.flatMap((t) => t.walls ?? []);
+  assert.ok(walls.length > 0, 'the save has walls');
+  const svg = renderBoardSvg(r.state as never);
+  const lines = [...svg.matchAll(/<line class="wall" [^>]*data-wall="(\w+)" x1="([\d.-]+)" y1="([\d.-]+)"[^>]*stroke="([^"]+)" stroke-opacity="([\d.]+)" stroke-width="(\d+)"/g)];
+  assert.equal(lines.length, walls.length);
+  const want: { [k: string]: string } = { solid: 'rgb(64,64,56) 1 6', window: 'rgb(102,128,153) 0.8 4', door: 'rgb(115,89,51) 0.9 5' };
+  for (const [i, l] of lines.entries()) {
+    assert.equal(l[1], walls[i].type ?? 'solid');
+    assert.equal(`${l[4]} ${l[5]} ${l[6]}`, want[l[1]]);
+    assert.equal(Number(l[2]), walls[i].start.x);
+  }
+  assert.ok(svg.indexOf('class="walls"') > svg.lastIndexOf('class="terrain-piece"'), 'over the terrain fills');
+});
