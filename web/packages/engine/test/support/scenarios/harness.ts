@@ -2721,7 +2721,8 @@ export class ScenarioRun {
     switch (s.act) {
       case 'key_suggest': {
         if (this.ctx.seats.networked) throw new UnsupportedScript('K: networked play');
-        if (this.ctx.seats.isAi(1) && this.ctx.seats.isAi(2)) return { status: 'pass' }; // spectator: the button is hidden
+        // spectator: the button is hidden (refresh_ai_suggestion_button) — the key does nothing, a click on it fails (AI3)
+        if (this.ctx.seats.isAi(1) && this.ctx.seats.isAi(2)) return String(s.node ?? '').endsWith('/AISuggestionButton') ? (s.optional ? { status: 'pass' } : { status: 'fail', error: 'AISuggestionButton not visible (AI-vs-AI)' }) : { status: 'pass' };
         if (!this.ui.suggest) throw new UnsupportedScript('K: no AI suggestion model injected (run-all injects @w40k/board/suggest)');
         const card = this.ui.suggest(this.ctx, this.state, '');
         // AISuggestionBreakdownPanel._update_cycle_order: the AI's unit order

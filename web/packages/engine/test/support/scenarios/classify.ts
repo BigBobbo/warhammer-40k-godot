@@ -179,6 +179,8 @@ export function windowDialogClick(node: string): string | null {
   if (node === '/root/PileInDialog/Content/Buttons/AutoButton') return 'pile_in_dialog_auto';
   if (node === '/root/ConsolidateDialog/Content/Buttons/AutoButton') return 'consolidate_dialog_auto';
   if (node === '/root/ConsolidateDialog/Content/Buttons/ConfirmButton') return 'consolidate_dialog_confirm';
+  // (AI3) Main's AISuggestionButton ("Suggest (K)"): the same _on_ai_suggestion_pressed as the K key (harness.ts suggestStep).
+  if (node === '/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton') return 'key_suggest';
   // RollOffDialog (Main._show_roll_off_dialog, AI3): Roll / Re-roll, Deploy first / second, Continue (harness.ts rollOffDialog).
   if (/^\/root\/Main\/RollOffDialog\/Content\/ButtonBar\/(RollButton|RerollButton|DeployFirstButton|DeploySecondButton|ContinueButton)$/.test(node)) return 'roll_off_dialog';
   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
