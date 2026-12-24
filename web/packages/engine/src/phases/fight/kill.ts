@@ -67,6 +67,9 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
     fodIntercept: (diffs: Change[]) => fodIntercept(rt, diffs),
     reportSecondary: secondaryReporter(rt),
     phaseName: 'FightPhase',
+    // the cascade scans the live state: its writes go through the Tx (tracked: replays / net carry them)
+    apply: (diffs: readonly Change[]) => rt.apply(diffs),
+    applied: (diffs: readonly Change[]) => rt.tx.recordApplied('mid_action', diffs),
     // 18.05 emergency disembark set-up: Measurement.model_overlaps_any_wall (walls + 11e solid-terrain endpoints)
     transport: { terrainBlocks: (m: Dict, kw: readonly unknown[]) => modelOverlapsAnyWall(rt.ctx, rt.state, m, coercePos(m.position), Number(m.rotation ?? 0), kw) },
   });
