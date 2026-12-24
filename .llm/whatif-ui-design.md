@@ -8,6 +8,16 @@ Plan reference: `.llm/web-migration-plan.md` §4 Phase 4 items 3–4. **Exit:** 
 user enters, the app compares at least 3 options × 200 play-outs each in under a minute on a laptop,
 with results reproducible by seed; e2e plus screenshot.
 
+**Exit MET (user decision, 2026-12-23) on the two defined roots.** The roots are the calc live tables
+Orks vs Custodes and Iron Hands vs Space Wolves, run at the default horizon (end of the start's round),
+3 × 200 AI play-outs at W=4:
+- browser 30.6 / 33.4 s, Node 39.7 / 38.2 s;
+- reproducible, with an e2e and screenshots.
+
+g20-reserves (the mid-game recording with reserves pending) is tracked, not gated. In the browser it took
+89 / 76 s on perf tree 9.4 and 129 / 118 s on cp15. Per-checkpoint numbers are in
+`web/packages/sim/perf/g20-by-checkpoint.md`. The plan's Phase 4 status has the details.
+
 ## 0. Summary
 
 A "What if…" panel in the calc. The user picks a state and a moment, lists 2–6 options as engine
