@@ -4191,6 +4191,11 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         d = await hover(spots[0].x + 1, spots[0].y, (x) => deg(x.ghost) !== r0);
         check(Math.abs(deg(d.ghost) - r0 - 15) < 0.01, `E turns the ghost 15° (${r0} -> ${deg(d.ghost)}; the default faces the enemy zone)`);
         await page.keyboard.press('q');
+        // the on-screen ⟳ / ⟲ do the same (a phone has no Q / E)
+        await page.locator('#deploy-rotate-right').click();
+        d = await hover(spots[0].x + 2, spots[0].y, (x) => Math.abs(deg(x.ghost) - r0 - 15) < 0.01);
+        check(Math.abs(deg(d.ghost) - r0 - 15) < 0.01 && (await page.locator('#deploy-rotate-left').textContent()) === '⟲', `the ⟳ button turns the ghost 15° too (${r0} -> ${deg(d.ghost)})`);
+        await page.locator('#deploy-rotate-left').click();
         await click(spots[0].x, spots[0].y);
         d = await draft();
         check(d.placed === 1 && (await page.locator('#deploy-undo').count()) === 1 && (await page.locator('#deploy-reset').count()) === 1 && (await page.locator('#deploy-confirm').count()) === 0 && new RegExp(`Models: 1/${n}`).test(d.models), `a click places model 1 into the draft: Models: 1/${n}, Undo + Reset, no Confirm yet (nothing dispatched)`);

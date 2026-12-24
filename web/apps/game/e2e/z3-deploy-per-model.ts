@@ -243,6 +243,17 @@ try {
     await page.evaluate(([x, y]: [number, number]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); window.scrollBy(0, q.y - window.innerHeight / 2); }, [spots[0].x, spots[0].y] as [number, number]);
     let d = await hover(spots[0].x, spots[0].y, (x) => x.valid === 'true');
     check(d.on && d.mode === 'SINGLE' && d.placed === 0 && d.valid === 'true' && new RegExp(`Models: 0/${n}`).test(d.models), `${dev}: Deploy Formation "Single": a green ghost model at the pointer, "Models: 0/${n}"`);
+    // ⟳ / ⟲ on screen (Godot's rotate_left / rotate_right: Q / E; a phone has no keys)
+    const ghostDeg = () => page.evaluate(() => Number(/rotate\(([-\d.]+)\)/.exec(document.querySelector('#board-host svg g.deploy-draft g.draft-ghosts g.ghost-model')?.getAttribute('transform') ?? '')?.[1] ?? NaN));
+    const g0 = await ghostDeg();
+    await controls();
+    await page.locator('#board-host #deploy-rotate-right').click();
+    await hover(spots[0].x + 1, spots[0].y, () => true);
+    const g1 = await ghostDeg();
+    check(Math.abs(g1 - g0 - 15) < 0.01, `${dev}: the ⟳ button turns the next model 15° (${g0} -> ${g1})`);
+    await controls();
+    await page.locator('#board-host #deploy-rotate-left').click();
+    d = await hover(spots[0].x, spots[0].y, (x) => x.valid === 'true');
     await click(spots[0].x, spots[0].y);
     d = await draft();
     const hist0 = await page.evaluate(() => (window as any).__game.play.mounted.ui.session.history.length);
