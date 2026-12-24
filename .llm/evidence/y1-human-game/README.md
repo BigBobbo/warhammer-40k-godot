@@ -33,3 +33,12 @@ desktop at the board's own moves) — one ai-illegal-move left, a different rule
 - Engine probe at the seq 661 dump: the engine offers APPLY_CHARGE_MOVE for U_STOMPA_A and END_CHARGE, not a
   SKIP_CHARGE for it — the board shows exactly that (Snap to Contact, End Charge Phase). Driver-side: the AI's
   SKIP_CHARGE after a rolled charge is not an engine-offered action.
+
+## g70 select-unit on Z2 40a59d6ac (for Z2)
+
+`z2board-gap-g70-select-unit-seq103.json.gz` — `human-game.ts --bundle replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz
+--root g70 --human 1 --active` (faithful profile) on Z2 40a59d6ac + Y1 runner 96395f83e. The room's state before #103 (R2
+Charge, rebuilt from seq 0, hashes match; `phase_state.charge` empty: no pending / active charge), the AI's DECLARE_CHARGE
+U_BATTLEWAGON_B -> U_ALLARUS_CUSTODIANS_A. The runner's tap: board (1260, 1930) = screen (414, 627) hit `circle in
+g[data-unit=U_BATTLEWAGON_B]`; selected after: "U_DEFFKOPTAS_B" (the unit set up by clicks earlier, in Movement, before
+#103). Phone: screen (275, 414), same hit and selection.
