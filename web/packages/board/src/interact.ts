@@ -2210,6 +2210,15 @@ export class BoardUI {
       this.render();
       return { valid: false, reason: this.chargeNote, failedAt: -1 };
     }
+    // every placement was refused (G5 desktop t8: the spots in engagement range within the roll are taken by other
+    // models): say so and point at Skip Charge, instead of sending a move the phase refuses
+    const sv = this.session.trial(snap);
+    if (!sv.valid) {
+      const canSkip = this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: unitId }).valid;
+      this.chargeNote = `No legal charge move found for this roll (${sv.reason}). Drag the models yourself${canSkip ? ', or Skip Charge' : ''}.`;
+      this.render();
+      return { valid: false, reason: sv.reason, failedAt: sv.failedAt };
+    }
     const v = this.runAll(snap);
     this.chargeNote = v.valid ? `Snapped ${r.contact.length} model(s) into contact${r.closest.length ? `, ${r.closest.length} as close as possible` : ''}${r.unplaced.length ? `, ${r.unplaced.length} could not move` : ''}` : '';
     this.render();
