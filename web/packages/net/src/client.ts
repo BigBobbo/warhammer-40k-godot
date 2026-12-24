@@ -9,7 +9,7 @@
 
 import { applyBatches } from './apply.ts';
 import { sameHashes, stateHashes, syncHashes } from './hash.ts';
-import { PROTOCOL_VERSION } from './protocol.ts';
+import { PROTOCOL_VERSION, sanitizeNote } from './protocol.ts';
 import { FIXED_DEFECT_IDS } from '@w40k/engine/engine';
 import type { ClientMessage, Dict, GameOver, ResultMessage, RngShare, ServerMessage, StateHashes } from './protocol.ts';
 import type { Decision } from './decisions.ts';
@@ -48,7 +48,8 @@ export class NetClient {
   seq = -1;
   readonly desyncs: DesyncRecord[] = [];
   readonly rejections: Array<{ actionType: string; reason: string; ref?: string }> = [];
-  readonly notes: Array<{ player: number; text: string }> = [];
+  /** The Game Log notes the room sent (each `n` once, in order; a legacy `log_note` has n 0 and this client's seq). */
+  readonly notes: Array<{ player: number; text: string; seq: number; n: number }> = [];
   /** Seats the room reported (dis)connected. */
   readonly presence = new Map<number, boolean>();
   errors: string[] = [];
@@ -106,8 +107,20 @@ export class NetClient {
     return true;
   }
 
+  /**
+   * Godot NetworkManager.send_log_note: post a note to the shared Game Log (sanitized here as GameEventLog.sanitize_note;
+   * the room sanitizes again). False when nothing was sent (an empty note). The note comes back as a `note` message.
+   */
+  sendNote(text: string): boolean {
+    const clean = sanitizeNote(text);
+    if (clean === '') return false;
+    this.o.send({ t: 'note', text: clean });
+    return true;
+  }
+
+  /** The older name of sendNote. */
   note(text: string): void {
-    this.o.send({ t: 'log_note', text });
+    this.sendNote(text);
   }
 
   /** Surrender: the room ends the game and the other seat wins (a `game_over` with reason 'concede'). */
@@ -159,8 +172,14 @@ export class NetClient {
       case 'presence':
         this.presence.set(msg.player, msg.connected);
         break;
+      case 'note':
+        if (!this.notes.some((x) => x.n === msg.n)) {
+          this.notes.push({ player: msg.player, text: msg.text, seq: msg.seq, n: msg.n });
+          this.notes.sort((a, b) => a.n - b.n);
+        }
+        break;
       case 'log_note':
-        this.notes.push({ player: msg.player, text: msg.text });
+        this.notes.push({ player: msg.player, text: msg.text, seq: this.seq, n: 0 });
         break;
       case 'error':
         this.errors.push(msg.reason);

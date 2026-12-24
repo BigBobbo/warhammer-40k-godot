@@ -33,8 +33,8 @@ import { Phase } from '@w40k/engine/state';
 import { canPlayRulesProfile, godotDefectsForState, GODOT_FAITHFUL } from '@w40k/engine/engine';
 import { applyBatches, diffStates, toWireBatches } from './apply.ts';
 import { syncHashes } from './hash.ts';
-import { PROTOCOL_VERSION, wire } from './protocol.ts';
-import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
+import { PROTOCOL_VERSION, sanitizeNote, wire } from './protocol.ts';
+import type { ClientMessage, Dict, GameOver, NoteRecord, ResultMessage, ServerMessage } from './protocol.ts';
 import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
 import { reactiveMoveOwner, stagedRevealDefender, validateSeatAction, windowDecider } from './validate.ts';
 import { carriedInteractionEvents, decisionEvents, decisionFromEvent, decisionKey, kindSpec, reevaluatedByOffers, stillOpen } from './decisions.ts';
@@ -106,6 +106,9 @@ export class Room {
   private ended: GameOver | null;
   /** Open decisions, oldest first (see decisions.ts). */
   private decisions: Decision[];
+  /** The Game Log notes (Godot GameEventLog player notes; ReplayManager.record_player_note keeps them too). */
+  private notes: NoteRecord[];
+  static readonly MAX_NOTES = 200;
   /** Results whose dispatch wrote outside the engine Tx (diagnostics; see step()). */
   readonly untrackedLog: Array<{ seq: number; actionType: string; paths: string[] }> = [];
   /** Results applied since the last stored snapshot. */
@@ -128,6 +131,7 @@ export class Room {
     this.spectate = o.spectators === undefined ? null : { token: o.spectators.token, max: Math.max(0, o.spectators.max ?? 32) };
     this.ended = (o.roomState?.gameOver as GameOver | undefined) ?? null;
     this.decisions = Array.isArray(o.roomState?.decisions) ? (structuredClone(o.roomState.decisions) as Decision[]) : [];
+    this.notes = Array.isArray(o.roomState?.notes) ? (structuredClone(o.roomState.notes) as NoteRecord[]) : [];
     if (o.roomState?.seeds !== undefined) this.restoreSeeds(o.roomState.seeds as Dict);
     // The game's rules (meta.rules_profile) and the context the room dispatches with must agree, or every
     // peer replaying the state would play other rules than the room (defect fix plan §1).
@@ -353,6 +357,7 @@ export class Room {
     this.watchers.set(id, sink);
     for (const p of this.sinks.keys()) sink({ t: 'presence', player: p, connected: true });
     sink(this.catchUpOrSnapshot(0, hello.lastSeq));
+    this.sendNotes(sink);
     for (const d of this.decisions) sink({ t: 'waiting', id: d.id, kind: d.kind, player: d.player });
     return true;
   }
@@ -385,6 +390,8 @@ export class Room {
     this.sinks.set(player, sink);
     for (const p of this.sinks.keys()) if (p !== player) this.send(player, { t: 'presence', player: p, connected: true });
     this.send(player, this.catchUpOrSnapshot(player, hello.lastSeq));
+    const seatSink = this.sinks.get(player);
+    if (seatSink !== undefined) this.sendNotes(seatSink);
     for (const d of this.decisions) this.send(player, d.player === player ? { t: 'decision', decision: structuredClone(d) } : { t: 'waiting', id: d.id, kind: d.kind, player: d.player });
     if (!wasConnected) this.broadcast({ t: 'presence', player, connected: true }, player);
     return true;
@@ -451,8 +458,9 @@ export class Room {
       case 'resync':
         this.send(player, this.snapshotMessage(player, 'resync'));
         return;
+      case 'note':
       case 'log_note':
-        this.broadcast({ t: 'log_note', player, text: String(msg.text).slice(0, 2000) });
+        this.postNote(player, String(msg.text ?? ''));
         return;
       case 'concede':
         this.concede(player);
@@ -598,7 +606,34 @@ export class Room {
     const rs: Dict = { stampCounter: this.stampCounter, seeds: this.ctx.seeds.snapshot() };
     if (this.ended !== null) rs.gameOver = { ...this.ended };
     if (this.decisions.length > 0) rs.decisions = structuredClone(this.decisions);
+    if (this.notes.length > 0) rs.notes = structuredClone(this.notes);
     return rs;
+  }
+
+  /** The Game Log notes the room keeps (the newest MAX_NOTES), oldest first. */
+  noteLog(): NoteRecord[] {
+    return structuredClone(this.notes);
+  }
+
+  /**
+   * Godot NetworkManager.send_log_note -> log_note_received on every peer: the seat's note, sanitized
+   * (GameEventLog.sanitize_note; empty = nothing), numbered, kept (a rejoin gets it again; stored with the room's
+   * bookkeeping, a snapshot written at once so a restart keeps it) and broadcast to every seat and spectator.
+   */
+  private postNote(player: number, raw: string): void {
+    const text = sanitizeNote(raw);
+    if (text === '') return;
+    const note: NoteRecord = { n: (this.notes.at(-1)?.n ?? 0) + 1, player, text, seq: this.seq };
+    this.notes.push(note);
+    if (this.notes.length > Room.MAX_NOTES) this.notes.splice(0, this.notes.length - Room.MAX_NOTES);
+    this.ctx.logger.info(`Room ${this.id}: P${player} note #${note.n} at seq ${note.seq}: ${text}`);
+    if (this.store !== null) this.saveSnapshot();
+    this.broadcast({ t: 'note', ...note });
+  }
+
+  /** Every kept note to one sink (a (re)joining seat or spectator, after its snapshot / catch-up). */
+  private sendNotes(sink: Sink): void {
+    for (const note of this.notes) sink({ t: 'note', ...structuredClone(note) });
   }
 
   /** Close the decisions the result resolved, open the ones its events ask for. */
