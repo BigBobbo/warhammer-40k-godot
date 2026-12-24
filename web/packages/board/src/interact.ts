@@ -54,6 +54,7 @@ import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings
 import type { FightMoveDraft } from './engagement.ts';
 import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import type { ChargeArrowEffect } from './charge-aids.ts';
+import * as DD from './deploy-draft.ts';
 import { specialWeaponModels } from './token-markers.ts';
 import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
 import { infiltratorExclusion, infiltratorLineSvg } from './infiltrator-line.ts';
@@ -233,6 +234,9 @@ export class BoardUI {
   /** decision_required prompts raised by the last steps, while the engine still accepts an answer. */
   decisions: F.Decision[] = [];
   #placeAt: { x: number; y: number; verdict: Verdict | null } | null = null;
+  /** Per-model deployment (DeploymentController temp_positions): the placed unit's draft, until Confirm Deploy. */
+  #draft: DD.DeployDraft | null = null;
+  #draftStep: { step: DD.DeployStep; verdict: DD.StepVerdict | null } | null = null;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   /**
@@ -373,6 +377,7 @@ export class BoardUI {
     opts.board.ownerDocument?.addEventListener('keydown', (e) => {
       if (this.#toolKeyDown(e)) return;
       if (this.#shootKeyDown(e)) return;
+      if (this.#deployKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#rdrag) {
@@ -906,8 +911,175 @@ export class BoardUI {
     this.placementType = placementType;
     this.selected = unitId;
     this.#placeAt = null;
+    this.#draft = DD.newDeployDraft(this.state, unitId);
+    this.#draftStep = null;
     this.error = '';
     this.render();
+  }
+
+  /** The per-model draft while a unit is being deployed in Single / Spread / Tight (null: the whole-unit block, or a reserves arrival). */
+  get deployDraft(): DD.DeployDraft | null {
+    const d = this.#draft;
+    return d && d.unitId === this.placing && d.mode !== 'UNIT' && !this.placingReinforcement() ? d : null;
+  }
+
+  /** The deploy formation of the unit being placed (Main._on_formation_mode_changed -> set_formation_mode). */
+  get deployMode(): DD.DeployMode {
+    return this.#draft && this.#draft.unitId === this.placing ? this.#draft.mode : DD.DEFAULT_DEPLOY_MODE;
+  }
+
+  setDeployMode(mode: DD.DeployMode): void {
+    if (!this.placing) return;
+    const d = this.#draft && this.#draft.unitId === this.placing ? this.#draft : DD.newDeployDraft(this.state, this.placing);
+    this.#draft = DD.withMode(d, mode);
+    this.#draftStep = null;
+    this.render();
+  }
+
+  /** try_place_at / try_place_formation_at: the next model(s) at (x, y) board px, into the draft (nothing is dispatched). */
+  placeModelAt(x: number, y: number): Verdict {
+    const d = this.deployDraft;
+    if (!d) return { valid: false, reason: 'no per-model placement in progress', failedAt: -1 };
+    const step = DD.nextStep(this.state, d, { x, y });
+    const v = DD.judgeStep((a) => this.session.validate(a), this.state, d, step);
+    if (!v.valid) {
+      this.#draftStep = { step, verdict: v };
+      this.error = v.reason || 'Formation placement is not legal here';
+      this.render();
+      return { valid: false, reason: this.error, failedAt: 0 };
+    }
+    this.#draft = DD.placeStep(d, step);
+    this.#draftStep = null;
+    this.error = DD.coherencyWarning(DD.coherencyStatus(this.state, this.#draft));
+    this.render();
+    return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /** undo_last_model (Ctrl+Z / Undo): false when nothing is placed. */
+  undoDeployModel(): boolean {
+    const d = this.deployDraft;
+    const u = d ? DD.undoLast(d) : null;
+    if (!u) return false;
+    this.#draft = u;
+    this.#draftStep = null;
+    this.error = '';
+    this.render();
+    return true;
+  }
+
+  /** reset_unit (Reset): every placed model comes back; the unit stays picked, the formation back to the default. */
+  resetDeploy(): void {
+    if (!this.placing) return;
+    this.#draft = DD.newDeployDraft(this.state, this.placing);
+    this.#draftStep = null;
+    this.error = '';
+    this.render();
+  }
+
+  /** _rotate_active_ghost (Q / E): the next model's facing, or the formation's. */
+  rotateDeployGhost(angle: number): void {
+    const d = this.deployDraft;
+    if (!d) return;
+    this.#draft = DD.rotateGhost(this.state, d, angle);
+    if (this.#placeAt) this.#draftHover(this.#placeAt.x, this.#placeAt.y);
+    else this.render();
+  }
+
+  /** confirm() -> _complete_deployment: one DEPLOY_UNIT with every placed model (refused while out of coherency). */
+  confirmDeploy(): Verdict {
+    const d = this.deployDraft;
+    if (!d) return { valid: false, reason: 'no per-model placement in progress', failedAt: -1 };
+    if (DD.placedCount(d) < d.positions.length) return { valid: false, reason: 'place every model first', failedAt: -1 };
+    const st = DD.coherencyStatus(this.state, d);
+    if (!DD.draftCoherent(st)) {
+      this.error = DD.coherencyFailureMessage(st);
+      this.render();
+      return { valid: false, reason: this.error, failedAt: 0 };
+    }
+    const unit = d.unitId;
+    const out = this.runAll([DD.draftAction(d)]);
+    if (out.valid) {
+      this.placing = '';
+      this.#placeAt = null;
+      this.#draft = null;
+      this.#draftStep = null;
+      this.selected = '';
+    }
+    this.last = out.valid ? null : { unitId: unit, dx: 0, dy: 0, verdict: out, dispatched: false };
+    this.render();
+    return out;
+  }
+
+  /**
+   * The unit card while a unit is being placed: Main._setup_formation_ui's "Deploy Formation:" toggles, and in Single /
+   * Spread / Tight update_unit_card_buttons' "Models: p/t" with Undo / Reset (a model is down) and Confirm Deploy (all
+   * are), the amber coherency banner (_on_coherency_warning_changed) and the rotate / undo keys.
+   */
+  #deployingHtml(): string {
+    const mode = this.deployMode;
+    const modes = DD.DEPLOY_MODES.map((m) => `<button data-ui="deploy-mode" data-mode="${m.mode}" aria-pressed="${m.mode === mode}"${m.mode === mode ? ' class="on" style="background:#ffd400;color:#000"' : ''}>${esc(m.label)}</button>`).join(' ');
+    const head = `<div id="deploy-formation">Deploy Formation: ${modes}</div>`;
+    const d = this.deployDraft;
+    if (!d) return `${head}<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>`;
+    const placed = DD.placedCount(d);
+    const total = d.positions.length;
+    const warn = DD.coherencyWarning(DD.coherencyStatus(this.state, d));
+    const btns = [
+      placed > 0 ? '<button data-ui="deploy-undo" id="deploy-undo" title="Undo the last model (Ctrl+Z)">Undo</button>' : '',
+      placed > 0 ? '<button data-ui="deploy-reset" id="deploy-reset">Reset</button>' : '',
+      placed === total ? '<button data-ui="deploy-confirm" id="deploy-confirm">Confirm Deploy</button>' : '',
+      '<button data-ui="cancel-place">Cancel</button>',
+    ].filter(Boolean).join(' ');
+    const hint = placed < total ? (d.mode === 'SINGLE' ? 'click to place the next model (Q / E rotate)' : `click to place ${Math.min(DD.FORMATION_SIZE, total - placed)} models (Q / E rotate)`) : 'every model is down — Confirm Deploy';
+    return `${head}<div id="deploy-models" data-placed="${placed}" data-total="${total}"><b>Placing</b> — Models: ${placed}/${total} · ${esc(hint)}</div>${warn ? `<div id="coherency-banner" class="warn">WARNING ${esc(warn)}</div>` : ''}<div>${btns}</div>`;
+  }
+
+  /** DeploymentController._unhandled_input: rotate_left / rotate_right (Q / E, 15°), undo_deployment (Ctrl+Z) while placing per model. */
+  #deployKeyDown(e: KeyboardEvent): boolean {
+    if (!this.deployDraft || e.altKey || e.repeat) return false;
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey) {
+      if (this.undoDeployModel()) e.preventDefault();
+      return true;
+    }
+    if (e.ctrlKey || e.metaKey) return false;
+    if (k === 'q' || k === 'e') {
+      this.rotateDeployGhost(k === 'q' ? -DD.ROTATE_STEP : DD.ROTATE_STEP);
+      return true;
+    }
+    return false;
+  }
+
+  /** The draft's ghost(s) at the pointer, judged by the engine. */
+  #draftHover(x: number, y: number): void {
+    const d = this.deployDraft;
+    if (!d) return;
+    const step = DD.nextStep(this.state, d, { x, y });
+    this.#draftStep = { step, verdict: step.indices.length ? DD.judgeStep((a) => this.session.validate(a), this.state, d, step) : null };
+    this.#draftOverlay();
+  }
+
+  /** The draft on the board: placed models, coherency circles, ghost(s), the nearest-model line and distance. */
+  #draftOverlay(): void {
+    const svg = this.opts.board.querySelector('svg');
+    svg?.querySelector('g.deploy-draft')?.remove();
+    const d = this.deployDraft;
+    if (!svg || !d) return;
+    svg.querySelector('g.ghost.placement')?.remove();
+    const g = document.createElementNS(SVGNS, 'g');
+    const st = DD.coherencyStatus(this.state, d);
+    g.setAttribute('class', 'deploy-draft');
+    g.setAttribute('data-unit', d.unitId);
+    g.setAttribute('data-mode', d.mode);
+    g.setAttribute('data-placed', String(DD.placedCount(d)));
+    g.setAttribute('data-coherent', String(DD.draftCoherent(st) && st.incoherent.length === 0));
+    const ds = this.#draftStep;
+    g.setAttribute('data-valid', ds?.verdict ? String(ds.verdict.valid) : '');
+    g.setAttribute('pointer-events', 'none');
+    const owner = Number(this.state.units?.[d.unitId]?.owner ?? 1);
+    g.innerHTML = DD.deployDraftSvg(this.state, d, owner === 2 ? '#c0392b' : '#2e6bd6', ds?.step ?? null, ds?.verdict ?? null);
+    svg.appendChild(g);
   }
 
   /** The placed unit arrives from reserves (PLACE_REINFORCEMENT / PLACE_RAPID_INGRESS_REINFORCEMENT offered), else it deploys. */
@@ -1502,6 +1674,13 @@ export class BoardUI {
   }
 
   select(unitId: string): void {
+    // Main._deploy_try_switch_unit: a half-placed unit is not left stranded
+    const dd = this.deployDraft;
+    if (dd && unitId !== this.placing && DD.placedCount(dd) > 0) {
+      this.error = 'Undo the placed models before switching units';
+      this.render();
+      return;
+    }
     if (unitId && unitId !== this.selected) this.routeStepUnit(unitId);
     const changed = unitId !== this.selected;
     if (changed) {
@@ -2532,6 +2711,19 @@ export class BoardUI {
       this.#fightMoveLayer();
       return;
     }
+    if (!d && this.placing && this.deployDraft) {
+      const p = this.#point(e);
+      if (!p) return;
+      this.#placeAt = { x: p.x, y: p.y, verdict: null };
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const at = this.#placeAt;
+          if (at && this.deployDraft) this.#draftHover(at.x, at.y);
+        });
+      }
+      return;
+    }
     if (!d && this.placing) {
       const p = this.#point(e);
       if (!p) return;
@@ -2643,6 +2835,10 @@ export class BoardUI {
       return;
     }
     if (!down) return;
+    if (this.placing && p && this.deployDraft) {
+      this.placeModelAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
+      return;
+    }
     if (this.placing && p) {
       this.placeAt(Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100);
       return;
@@ -2762,8 +2958,14 @@ export class BoardUI {
     else if (ui === 'cancel-place') {
       this.placing = '';
       this.#placeAt = null;
+      this.#draft = null;
+      this.#draftStep = null;
       this.render();
     }
+    else if (ui === 'deploy-mode') this.setDeployMode(String(t.dataset.mode) as DD.DeployMode);
+    else if (ui === 'deploy-undo') this.undoDeployModel();
+    else if (ui === 'deploy-reset') this.resetDeploy();
+    else if (ui === 'deploy-confirm') this.confirmDeploy();
     else if (ui === 'act') {
       const a = this.#buttons[Number(t.dataset.idx)];
       if (!a) return;
@@ -2859,7 +3061,8 @@ export class BoardUI {
     this.#bannerRings();
     this.#savePickRings();
     this.#toolOverlays(true);
-    if (this.placing && this.#placeAt) this.#placementGhost();
+    if (this.deployDraft) this.#draftOverlay();
+    else if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move) this.#draftGhost();
     board.dataset.move = this.#move ? this.#move.spec.kind : '';
     board.dataset.placing = this.placing;
@@ -4265,7 +4468,7 @@ export class BoardUI {
         out.push(`<div id="split-unit" data-unit="${esc(splitOffer)}"><b>Split Unit?</b><div>${esc(this.#name(splitOffer))} can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).<br>Split before deployment?</div><button data-ui="split-unit" id="split-yes">Split</button> <button data-ui="split-decline" id="split-no">Deploy as 10</button></div>`);
       } else if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
         const extras = deploymentExtras(s, st, this.selected);
-        out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? `<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>` : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
+        out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? this.#deployingHtml() : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
       }
       // MOVEMENT: the unit's move (MovementController._update_movement_display): mode, cap, advance roll, pivot, inches left per model
       if (av.phase === F.Phase.MOVEMENT && Number(st.units?.[this.selected]?.status) !== IN_RESERVES) {
