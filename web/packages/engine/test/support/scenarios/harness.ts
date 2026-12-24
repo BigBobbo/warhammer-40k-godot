@@ -84,6 +84,7 @@ import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive
 import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
 import { canVoluntarilyDiscard, createActiveMission, drawMissionsToHandTx, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized, missionById, playerSecondaryState, SmmWork, voluntaryDiscardTx } from '../../../src/missions/secondary/index.ts';
 import { isGameComplete } from '../../../src/core/queries.ts';
+import { applyBootStratagemManager } from '../../../src/stratagems/boot.ts';
 import { applyBootMissionManager, initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
 import { missionState } from '../../../src/missions/state.ts';
 import { pendingGuardChoice } from '../../../src/missions/secondary/interactions.ts';
@@ -676,6 +677,10 @@ export class ScenarioRun {
     // replaced by load_all_faction_stratagems() for the loaded factions, so a save whose lists predate its armies
     // (boot-time defaults, an older detachment) carries no owner-less faction stratagem (Z1).
     if (savedStratagemManager) applyStateChanges(this.state, loadAllFactionStratagemsDiffs(this.ctx, this.state) as never);
+    // (AI3) No section: no load_state, so StratagemManager keeps the boot armies' faction stratagems (definitions and
+    // lists: Kult of Speed / Lions of the Emperor) — GODOT DEFECT AI3-SM-BOOT, stratagems/boot.ts (fixed: rebuilt for the
+    // loaded factions).
+    else applyBootStratagemManager(this.ctx, this.state);
     // The debug log (DebugLogger + FileAccess bindings): set after createContext, which would format every thunk.
     const entries = this.logEntries;
     const keep = (level: string) => (m: LogMessage): void => {
