@@ -63,7 +63,7 @@ test('the plain confirm is Godot\'s "End X Phase?" with the consequence line, an
   assert.equal(phaseActionLabel({ meta: { phase: Phase.COMMAND } }), 'End Command Phase');
 });
 
-test('BattleShockConfirmationDialog: Godot\'s warning, the units with their Ld, "Auto-resolve & end" sends END_COMMAND, "Back" closes', () => {
+test('BattleShockConfirmationDialog: Godot\'s warning, the units with their Ld, "▶  Roll them now" opens the roll call (Z2 sweep row 92), "Auto-resolve & end" sends END_COMMAND, "Back" closes', () => {
   const sc = scenarios().scenarios.find((x) => x.id === 'command')!;
   const ctx = human();
   const s = cloneValue(sc.state) as State;
@@ -71,17 +71,34 @@ test('BattleShockConfirmationDialog: Godot\'s warning, the units with their Ld, 
   assert.ok(untested.length > 0, 'the command scenario has untested units');
   const { hud, sent } = pressEnd(ctx, s);
   const req = hud.panels.prompt.request()!;
-  assert.deepEqual([req.dialog, req.title, req.options.map((o) => o.label), req.decline?.label], ['BattleShockConfirmationDialog', 'End Command Phase?', ['Auto-resolve & end'], 'Back']);
+  assert.deepEqual([req.dialog, req.title, req.options.map((o) => o.label), req.decline?.label], ['BattleShockConfirmationDialog', 'End Command Phase?', ['Auto-resolve & end', '▶  Roll them now'], 'Back']);
   const lines = req.body!.split('\n');
   assert.equal(lines[0], 'WARNING');
   assert.equal(lines[1], `${untested.length} unit(s) have not taken their Battle-shock test.`);
   for (const u of untested) assert.ok(lines.includes(`  P${Number(u.player)} - ${String(u.unit_name)} (Ld ${Number(u.leadership)})`), String(u.unit_name));
   assert.match(hud.panels.prompt.el.textContent ?? '', /Units with untaken Battle-shock tests:/);
-  (hud.panels.prompt.el.querySelector('.uk-opt-row [data-uk-action], .uk-prompt-head ~ * [data-uk-action]') as unknown as HTMLElement).click();
+  // "Auto-resolve & end" (the primary option): END_COMMAND.
+  (hud.panels.prompt.el.querySelector('.uk-primary[data-uk-action]') as unknown as HTMLElement).click();
   assert.equal(sent.length, 1);
   assert.equal(sent[0].type, 'END_COMMAND');
   ok(ctx, cloneValue(s) as State, sent[0]);
   hud.destroy();
+  // "▶  Roll them now": nothing sent; the question closes and the phase's Battle-shock tests are the prompt.
+  const again = pressEnd(ctx, cloneValue(s) as State);
+  const roll = [...again.hud.panels.prompt.el.querySelectorAll('[data-uk-action]')].find((b) => /Roll them now/.test(b.textContent ?? '')) as unknown as HTMLElement;
+  assert.ok(roll, 'the Roll them now button');
+  roll.click();
+  assert.equal(again.sent.length, 0);
+  // (this state still shows the drawn-missions review first, as the HUD orders the state's prompts: Continue past it)
+  for (let i = 0; i < 3 && again.hud.panels.prompt.request()?.dialog === 'SecondaryMissionReviewDialog'; i++) {
+    const cont = [...again.hud.panels.prompt.el.querySelectorAll('[data-uk-action]')].find((b) => /^Continue$/.test((b.textContent ?? '').trim())) as unknown as HTMLElement;
+    cont.click();
+  }
+  assert.equal(again.sent.length, 0);
+  const next = again.hud.panels.prompt.request()!;
+  assert.equal(next.dialog, 'BattleShockSequenceDialog');
+  assert.ok(next.options.some((o) => o.action.type === 'BATTLE_SHOCK_TEST'), 'a BATTLE_SHOCK_TEST per untested unit');
+  again.hud.destroy();
 });
 
 test('ShootingPhaseSummaryDialog: the verdict headline, the subhead, the totals and one line per target from the phase\'s shooting log; "End Shooting Phase"', () => {

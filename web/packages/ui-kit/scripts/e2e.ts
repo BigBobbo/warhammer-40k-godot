@@ -373,10 +373,21 @@ try {
     await page.locator('.uk-phase-bar .uk-end').click();
     check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 1, `${vp.name} End Phase asks about untested battle-shock units`);
     const bsButtons = (await page.locator('.uk-hud-prompt [data-uk-action]').allTextContents()).map((t) => t.trim());
-    check(bsButtons.includes('Auto-resolve & end') && bsButtons.includes('Back'), `${vp.name} Godot's battle-shock buttons (${bsButtons.join(' / ')})`);
+    check(bsButtons.includes('Auto-resolve & end') && bsButtons.includes('Back') && bsButtons.some((b) => /Roll them now/.test(b)), `${vp.name} Godot's battle-shock buttons (${bsButtons.join(' / ')})`);
+    // the primary option is still the phase end (hosts / e2e drivers take it): Auto-resolve & end
+    check(((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"] .uk-primary[data-uk-action]').first().textContent()) ?? '').trim() === 'Auto-resolve & end', `${vp.name} battle-shock gate: the primary option ends the phase`);
     await shot('end-phase-confirm');
     await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
     check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 0, `${vp.name} Back closes the question`);
+    // "▶  Roll them now" (BattleShockConfirmationDialog.gd:84-96, Z2 sweep row 92): the question closes with nothing sent
+    // and the state's prompts resume (the drawn-missions review, then the Battle-shock tests).
+    await page.locator('.uk-phase-bar .uk-end').click();
+    const before92 = await status();
+    await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Roll them now' }).click();
+    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 0 && (await status()).text === before92.text, `${vp.name} Roll them now: the question closes, nothing sent`);
+    for (let i = 0; i < 3 && (await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Continue' }).first().click();
+    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockSequenceDialog"]').count()) === 1, `${vp.name} Roll them now: the Battle-shock tests are the prompt`);
+    await shot('battle-shock-roll-them-now');
 
     // shooting: weapon order -> the resolution dock (staged dice, Command Re-roll), through the live engine.
     await page.goto(`${url}#shooting`);

@@ -39,7 +39,8 @@ export interface PromptOption {
   label: string;
   detail?: string;
   action: Action;
-  tone?: 'primary' | 'decline' | 'danger';
+  /** 'neutral': a plain button (not the primary answer hosts and e2e drivers take). */
+  tone?: 'primary' | 'decline' | 'danger' | 'neutral';
   /** Option group heading (stratagem name, unit) for the stratagem / choose variants. */
   group?: string;
   /** Units the board should highlight while this option is hovered. */
@@ -776,7 +777,7 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
         .map((o) => {
           if (o.highlight?.length) hl[o.id] = o.highlight;
           if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}>${esc(o.label)}</button>`;
-          return actionButton(acts.push(o.action, o.then), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined, disabled: o.disabled });
+          return actionButton(acts.push(o.action, o.then), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : o.tone === 'neutral' ? '' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined, disabled: o.disabled });
         })
         .join('');
       return g ? `<fieldset class="uk-opt-group"><legend>${esc(g)}</legend>${btns}</fieldset>` : `<div class="uk-opt-row">${btns}</div>`;

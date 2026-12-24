@@ -231,7 +231,11 @@ export function endPhaseRequest(ctx: EngineContext, state: State, end: Action, o
           'Units with untaken Battle-shock tests:',
           ...untested.map((u) => `  P${Number(u.player)} - ${String(u.unit_name)} (Ld ${Number(u.leadership)})`),
         ].join('\n');
-        return ask('BattleShockConfirmationDialog', 'End Command Phase?', body, [yes('Auto-resolve & end', end)], player, 'Back');
+        // BattleShockConfirmationDialog.gd:84-96: "▶  Roll them now" steps into the roll call (CommandController
+        // .start_battle_shock_sequence): here it closes the question and the phase's Battle-shock prompt shows (the HUD
+        // raises it from the state). Second and not primary here: hosts and e2e drivers take the first / primary option as "end the phase".
+        const roll: PromptOption = { id: 'roll', label: '▶  Roll them now', detail: 'Step through each test: the dice are rolled on screen.', tone: 'neutral', action: CANCEL };
+        return ask('BattleShockConfirmationDialog', 'End Command Phase?', body, [yes('Auto-resolve & end', end), roll], player, 'Back');
       }
       return plainConfirm(state, end, player);
     }
