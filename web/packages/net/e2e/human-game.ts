@@ -157,12 +157,12 @@ let finalCheck = false;
  * (seq-0 state + localEffect + each result's batches, checked against the room's own hashes), the RNG share at
  * that point, and those results (player, action, RNG after, message). Written to <out>/<name>.json.gz.
  */
-function dumpRoom(name: string, back: number): void {
+function dumpRoom(name: string, back: number, aiAction: Dict | null = null): void {
   const log = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; batches: Parameters<typeof applyBatches>[1]; hashes: { state: number; extended: number }; rng?: unknown; result?: Dict }> }).log;
   const upto = room.currentSeq - back;
   if (back === 0 && (log.length === 0 || log[0].seq !== 1)) {
     // the room was restored (SQLite restart) or its log trimmed: no rebuild from seq 0, but the state NOW is the room's own
-    const dump0 = { bundle: BUNDLE, root: ROOT, human: H, entryAction: k, rng0, inActionSeed: IN_ACTION.seed, aiSeed: Number(bundle.seed?.ai_seed ?? 1) + 1, before: { seq: upto, hashes: syncHashes(room.state as never), rebuiltHashesMatch: null, rng: room.ctx.seeds.snapshot(), state: structuredClone(room.state) }, results: [], openDecisions: room.openDecisions(), waitingOn: room.waitingOn(), note: "the room's state at the gap (restored room: not rebuilt from seq 0)" };
+    const dump0 = { bundle: BUNDLE, root: ROOT, human: H, entryAction: k, rng0, inActionSeed: IN_ACTION.seed, aiSeed: Number(bundle.seed?.ai_seed ?? 1) + 1, before: { seq: upto, hashes: syncHashes(room.state as never), rebuiltHashesMatch: null, rng: room.ctx.seeds.snapshot(), state: structuredClone(room.state) }, results: [], openDecisions: room.openDecisions(), waitingOn: room.waitingOn(), note: "the room's state at the gap (restored room: not rebuilt from seq 0)", aiAction };
     const file0 = join(out, `${name}.json.gz`);
     writeFileSync(file0, gzipSync(JSON.stringify(dump0)));
     say(`dump: ${file0} (the room's state at #${upto}; restored room, no rebuild from seq 0)`);
@@ -186,6 +186,8 @@ function dumpRoom(name: string, back: number): void {
     results: log.filter((r) => r.seq > upto).map((r) => ({ seq: r.seq, by: r.by, action: r.action, rng: r.rng ?? null, message: r.result?.message ?? null, hashes: r.hashes })),
     // the room's open decisions and the seat it waits on, now (= at `before` when back is 0)
     openDecisions: room.openDecisions(),
+    // the AI policy step the human could not play (the gap): the action the board was asked to express
+    aiAction,
     waitingOn: room.waitingOn(),
   };
   const file = join(out, `${name}.json.gz`);
@@ -461,7 +463,7 @@ try {
             act.gaps.set(kind, `${kind}: ${r.gap ?? r.what} — repro: --bundle ${BUNDLE} --root ${ROOT} --human ${H} --active, seq ${seq0} R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}; AI action ${JSON.stringify(a0).slice(0, 300)}`);
             say(`board gap: ${act.gaps.get(kind)}`);
             await shot(`gap-${kind}`, [H]);
-            dumpRoom(`gap-${ROOT}-${kind}-seq${seq0}`, 0);
+            dumpRoom(`gap-${ROOT}-${kind}-seq${seq0}`, 0, a0 as Dict);
           }
           const rej0a = await pages[H].evaluate(() => (window as unknown as HumanWindow).__human.link.client.rejections.length);
           await pages[H].evaluate((a: unknown) => void (window as unknown as HumanWindow).__human.link.client.submit(a), a0 as unknown);
@@ -485,7 +487,7 @@ try {
             say(`board gap: ${act.gaps.get(kind)}`);
             await shot(`gap-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}`, [H]);
             // the state the board was shown (the room's at seq0, rebuilt and hash-checked), with the open decisions
-            dumpRoom(`gap-${ROOT}-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}-seq${seq0}`, 0);
+            dumpRoom(`gap-${ROOT}-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}-seq${seq0}`, 0, a0 as Dict);
           }
         }
         if (r.done) {
