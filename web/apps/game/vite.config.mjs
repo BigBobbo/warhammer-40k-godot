@@ -27,7 +27,7 @@ function releasesPlugin(n = 8) {
 }
 
 // The web Combat Calc's attack math (web/apps/calc/src/engine.mjs) for the in-game Mathhammer panel
-// (src/ui/mathhammer-host.ts): aliased as @w40k/calc-engine, as the ui-kit demo does (demo/vite.config.ts).
+// (the HUD's Mathhammer tab, src/ui/mount.ts): aliased as @w40k/calc-engine, as the ui-kit demo does (demo/vite.config.ts).
 const CALC_ENGINE = fileURLToPath(new URL('../calc/src/engine.mjs', import.meta.url));
 
 const { base: at, outSub, sw, devPort } = appById('game');

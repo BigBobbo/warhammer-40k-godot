@@ -204,7 +204,8 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud:not(.uk-phone) .uk-hud-side .uk-tabs { order: 10; }
 .uk-hud:not(.uk-phone) .uk-hud-logs { order: 11; display: none; }
 .uk-hud:not(.uk-phone)[data-uk-tab-active='dice'] .uk-hud-logs[data-uk-tabpane='dice'],
-.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
+.uk-hud:not(.uk-phone)[data-uk-tab-active='calc'] .uk-hud-logs[data-uk-tabpane='calc'],
+.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']):not([data-uk-tab-active='calc']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
 /* Phone: board on top, a bottom sheet with one pane per tab. */
@@ -223,7 +224,8 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone[data-uk-tab-active='stratagems'] [data-uk-tabpane='stratagems'],
 .uk-hud.uk-phone[data-uk-tab-active='missions'] [data-uk-tabpane='missions'],
 .uk-hud.uk-phone[data-uk-tab-active='log'] [data-uk-tabpane='log'],
-.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'] { display: block; }
+.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'],
+.uk-hud.uk-phone[data-uk-tab-active='calc'] [data-uk-tabpane='calc'] { display: block; }
 .uk-hud.uk-phone .uk-phase-bar { gap: 6px; font-size: 12px; }
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
 .uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: 4px; }
@@ -328,3 +330,11 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 /* Main._show_toast: a short notice over the board (the S panel's refusal) */
 .uk-hud-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--uk-accent); background: var(--uk-panel); font-size: 14px; pointer-events: none; }
 .uk-hud-toast[hidden] { display: none; }
+.uk-bar-turn.uk-over { color: var(--uk-accent); font-weight: 700; }
+/* Mathhammer gap controls (mathhammer.ts): Attackers (select multiple), Select Multiple Defenders, Custom Defender Stats, the comparison table */
+.uk-mh-compare { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+.uk-mh-compare th, .uk-mh-compare td { padding: 0.2em 0.3em; border-bottom: 1px solid #3a3d45; text-align: right; }
+.uk-mh-compare td:first-child, .uk-mh-compare th:first-child { text-align: left; }
+.uk-mh-compare .uk-mh-best td { color: var(--uk-gold, #e8c477); }
+.uk-mh-multi, .uk-mh-defenders, .uk-mh-override { display: flex; flex-wrap: wrap; gap: 0.2em 0.8em; margin: 0.2em 0 0.4em; font-size: 0.9em; }
+.uk-mh-override input { width: 4.2em; }

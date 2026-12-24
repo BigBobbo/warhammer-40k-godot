@@ -41,6 +41,21 @@ export interface UiModel {
   selectedUnitId?: string | null;
   /** The phase's available actions, when the host has its own table (default: the engine's per-phase functions, phase-bar.ts PHASE_AVAILABLE_ACTIONS). */
   available?(ctx: EngineContext, state: State): Dict[];
+  /**
+   * A game the host has ended outside the engine (the room's game_over: concede, turn timeout, disconnect; Godot
+   * NetworkManager.game_over -> Main._on_network_game_over). meta.game_ended covers the engine's own end.
+   */
+  gameOver?: { winner?: number; reason?: string } | null;
+}
+
+/** The game is over: the engine ended it (meta.game_ended) or the host did (UiModel.gameOver). Nothing is asked or offered then. */
+export function isGameOver(model: Pick<UiModel, 'state' | 'gameOver'>): boolean {
+  return model.state?.meta?.game_ended === true || (model.gameOver !== undefined && model.gameOver !== null);
+}
+
+/** The winner of an ended game (0 = draw / unknown): the host's verdict first, else meta.winner. */
+export function gameOverWinner(model: Pick<UiModel, 'state' | 'gameOver'>): number {
+  return Number(model.gameOver?.winner ?? model.state?.meta?.winner ?? 0);
 }
 
 export interface UiEvents {

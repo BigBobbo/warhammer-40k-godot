@@ -34,8 +34,9 @@ import { fromWeapon } from '@w40k/engine/weapons';
 import { attackSummaryFor } from '@w40k/engine/attack';
 import type { AttackSummary } from '@w40k/engine/attack';
 import { generateWeaponId } from '@w40k/engine/data';
+import { Phase } from '@w40k/engine/state';
 import { esc, isDict, unitLabel } from './model.ts';
-import type { Dict, State, UiModel } from './model.ts';
+import type { Dict, Panel, State, UiModel } from './model.ts';
 import { unitCardView } from './unit-card.ts';
 
 export type MathhammerPhase = 'shooting' | 'melee';
@@ -574,13 +575,14 @@ export function mathhammerResultView(r: CalcResult): MathhammerResultView {
 
 export interface Mathhammer {
   el: HTMLElement;
+  /** The panel's current choices (phase, toggles, counts, trials): carried over when the host re-mounts it. */
+  options(): MathhammerOptions;
   build(): MathhammerBuild;
   run(): MathhammerResultView;
   /** Compare Weapons: each selected weapon alone, best first. */
   compareWeapons(): MathhammerComparisonRow[];
   /** Compare Targets: the attack against each defender ticked under Select Multiple Defenders, best first. */
   compareTargets(): MathhammerComparisonRow[];
-  options(): MathhammerOptions;
   destroy(): void;
 }
 
@@ -600,7 +602,11 @@ export function defenderOverrideFrom(state: State, defenderId: string): Defender
 }
 
 /** The "🎲 Mathhammer Analysis" panel: units, phase, weapon counts, rule toggles, trials, Run Simulation, comparisons, results. */
-export function mountMathhammer(host: HTMLElement, model: UiModel, init: MathhammerOptions, deps: { simulate: Simulate }): Mathhammer {
+/**
+ * deps.unitSelection false: the host draws Godot's Unit Selection (attacker / defender selects) itself
+ * (mountMathhammerPanel, the HUD's Mathhammer tab): the panel leaves out its own two selects (one control each).
+ */
+export function mountMathhammer(host: HTMLElement, model: UiModel, init: MathhammerOptions, deps: { simulate: Simulate; unitSelection?: boolean }): Mathhammer {
   const el = host.ownerDocument.createElement('section');
   el.className = 'uk-panel uk-mathhammer';
   host.appendChild(el);
@@ -623,9 +629,9 @@ export function mountMathhammer(host: HTMLElement, model: UiModel, init: Mathham
     const ovInput = (k: keyof DefenderOverride, label: string, min: number, max: number): string => `<label>${label} <input type="number" min="${min}" max="${max}" value="${ov ? ov[k] : 0}" data-uk-mh-ov="${k}"></label>`;
     el.innerHTML =
       `<div class="uk-mh-title">🎲 Mathhammer Analysis</div>` +
-      `<label class="uk-mh-row">Attacker: <select data-uk-mh-attacker>${friends.map((id) => opt(id, id === o.attackerId)).join('')}</select></label>` +
+      (deps.unitSelection === false ? '' : `<label class="uk-mh-row">Attacker: <select data-uk-mh-attacker>${friends.map((id) => opt(id, id === o.attackerId)).join('')}</select></label>`) +
       (friends.length > 1 ? `<details class="uk-mh-multi"${(o.attackerIds ?? []).length ? ' open' : ''}><summary>Attackers (select multiple)</summary>${friends.filter((id) => id !== o.attackerId).map((id) => `<label><input type="checkbox" data-uk-mh-attackers="${esc(id)}"${(o.attackerIds ?? []).includes(id) ? ' checked' : ''}> ${esc(unitLabel(model.state, id))}</label>`).join('')}</details>` : '') +
-      `<label class="uk-mh-row">Defender: <select data-uk-mh-defender>${enemies.map((id) => opt(id, id === o.defenderId)).join('')}</select></label>` +
+      (deps.unitSelection === false ? '' : `<label class="uk-mh-row">Defender: <select data-uk-mh-defender>${enemies.map((id) => opt(id, id === o.defenderId)).join('')}</select></label>`) +
       `<div class="uk-mh-units"><b>${esc(attackers.map((id) => unitLabel(model.state, id)).join(' + '))}</b> → <b>${esc(unitLabel(model.state, o.defenderId))}</b></div>` +
       `<label class="uk-mh-row"><input type="checkbox" data-uk-mh-multidef${multiDef ? ' checked' : ''}> Select Multiple Defenders</label>` +
       (multiDef ? `<div class="uk-mh-defenders">${enemies.map((id) => `<label><input type="checkbox" data-uk-mh-def="${esc(id)}"${defenders.includes(id) ? ' checked' : ''}> ${esc(unitLabel(model.state, id))}</label>`).join('')}<div class="uk-muted uk-tiny">Select 2+ defenders, then press Compare Targets</div></div>` : '') +
@@ -653,6 +659,7 @@ export function mountMathhammer(host: HTMLElement, model: UiModel, init: Mathham
   };
   const api: Mathhammer = {
     el,
+    options: () => ({ ...o, toggles: { ...o.toggles }, counts: { ...o.counts } }),
     build: () => mathhammerScenario(model, o),
     run() {
       result = mathhammerResultView(deps.simulate(mathhammerScenario(model, o).scenario));
@@ -669,7 +676,6 @@ export function mountMathhammer(host: HTMLElement, model: UiModel, init: Mathham
       paint();
       return comparison.rows;
     },
-    options: () => o,
     destroy() {
       el.remove();
     },
@@ -712,4 +718,85 @@ export function mountMathhammer(host: HTMLElement, model: UiModel, init: Mathham
   });
   paint();
   return api;
+}
+
+/** MathhammerUI._populate_unit_selectors: every unit of the game as "<name> (Player N)", attacker and defender lists alike. */
+export function mathhammerUnitOptions(state: State): { id: string; label: string; owner: number }[] {
+  return Object.keys(state.units ?? {}).map((id) => {
+    const u = state.units[id] as Dict;
+    const owner = Number(u.owner ?? 0);
+    return { id, owner, label: `${String(u.meta?.name ?? id)} (Player ${owner})` };
+  });
+}
+
+/** The panel's first pick: the selected unit (else the viewer's first) against the first unit of another player. */
+export function mathhammerDefaults(model: UiModel): MathhammerOptions | null {
+  const units = mathhammerUnitOptions(model.state);
+  const sel = model.selectedUnitId !== null && model.selectedUnitId !== undefined ? units.find((u) => u.id === model.selectedUnitId) : undefined;
+  const attacker = sel ?? units.find((u) => u.owner === model.viewer) ?? units[0];
+  if (attacker === undefined) return null;
+  const defender = units.find((u) => u.owner !== attacker.owner);
+  if (defender === undefined) return null;
+  // Godot's phase toggle starts on Shooting; in the Fight phase the melee weapons are the ones in play.
+  const phase: MathhammerPhase = Number(model.state.meta?.phase) === Phase.FIGHT ? 'melee' : 'shooting';
+  return { attackerId: attacker.id, defenderId: defender.id, phase };
+}
+
+/**
+ * The HUD's Mathhammer pane (Main._setup_mathhammer_ui: MathhammerUI in the HUD, toggled with H): Godot's
+ * "Unit Selection" (attacker and defender lists, "⇅ Swap Attacker / Defender"), then the analysis panel. The panel
+ * is re-mounted on a unit change and on each game update (it reads the live state), keeping its choices.
+ */
+export function mountMathhammerPanel(host: HTMLElement, model: UiModel, deps: { simulate: Simulate }): Panel & { mathhammer(): Mathhammer | null } {
+  const doc = host.ownerDocument;
+  const el = doc.createElement('section');
+  el.className = 'uk-panel uk-mathhammer-pane';
+  host.appendChild(el);
+  let current = model;
+  let o: MathhammerOptions | null = mathhammerDefaults(model);
+  let inner: Mathhammer | null = null;
+  const paint = (): void => {
+    if (inner !== null) o = { ...inner.options(), attackerId: o?.attackerId ?? '', defenderId: o?.defenderId ?? '' };
+    inner?.destroy();
+    inner = null;
+    const units = mathhammerUnitOptions(current.state);
+    if (o === null || !units.some((u) => u.id === o!.attackerId) || !units.some((u) => u.id === o!.defenderId)) o = mathhammerDefaults(current);
+    if (o === null) {
+      el.innerHTML = '<div class="uk-muted">No units to compare.</div>';
+      return;
+    }
+    const sel = (attr: string, pick: string): string => `<select class="uk-sel" ${attr}>${units.map((u) => `<option value="${esc(u.id)}"${u.id === pick ? ' selected' : ''}>${esc(u.label)}</option>`).join('')}</select>`;
+    el.innerHTML = `<div class="uk-mh-head">Unit Selection</div><label class="uk-mh-row">Attacker: ${sel('data-uk-mh-attacker', o.attackerId)}</label><button type="button" class="uk-btn" data-uk-mh-swap title="Swap the current attacker and defender units">⇅ Swap Attacker / Defender</button><label class="uk-mh-row">Defender: ${sel('data-uk-mh-defender', o.defenderId)}</label><div data-uk-mh-slot></div>`;
+    (el.querySelector('[data-uk-mh-attacker]') as HTMLSelectElement).value = o.attackerId;
+    (el.querySelector('[data-uk-mh-defender]') as HTMLSelectElement).value = o.defenderId;
+    inner = mountMathhammer(el.querySelector('[data-uk-mh-slot]') as HTMLElement, current, o, { ...deps, unitSelection: false });
+  };
+  const pick = (next: Partial<MathhammerOptions>): void => {
+    if (o === null) return;
+    o = { ...(inner?.options() ?? o), ...next };
+    inner?.destroy();
+    inner = null;
+    paint();
+  };
+  el.addEventListener('change', (e) => {
+    const t = e.target as HTMLSelectElement;
+    if (t.hasAttribute?.('data-uk-mh-attacker')) pick({ attackerId: t.value, counts: {} });
+    else if (t.hasAttribute?.('data-uk-mh-defender')) pick({ defenderId: t.value });
+  });
+  el.addEventListener('click', (e) => {
+    if ((e.target as HTMLElement).closest?.('[data-uk-mh-swap]') && o !== null) pick({ attackerId: o.defenderId, defenderId: o.attackerId, counts: {} });
+  });
+  paint();
+  return {
+    el,
+    mathhammer: () => inner,
+    update(m) {
+      current = m;
+      paint();
+    },
+    destroy() {
+      inner?.destroy();
+      el.remove();
+    },
+  };
 }

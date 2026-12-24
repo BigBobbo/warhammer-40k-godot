@@ -7,7 +7,7 @@
 
 import type { Action } from '@w40k/engine/core';
 import { canUseStratagem, getStratagemOwner, isFactionStratagem, previewCpCost, registry } from '@w40k/engine/stratagems';
-import { ActionList, actionButton, esc, isDict, mountPanel, unitLabel } from './model.ts';
+import { ActionList, actionButton, esc, isDict, isGameOver, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, UiEvents, UiModel } from './model.ts';
 import { rapidIngressEligible, rapidIngressUse } from './forms.ts';
 
@@ -43,7 +43,7 @@ export function stratagemListView(model: UiModel, opts: { player?: number } = {}
   const { ctx, state } = model;
   const player = opts.player ?? model.viewer;
   const cp = Number(state.players?.[String(player)]?.cp ?? 0);
-  const gameOver = state.meta?.game_ended === true;
+  const gameOver = isGameOver(model);
   const groups: StratagemListView['groups'] = [
     { name: 'Core', rows: [] },
     { name: 'Faction', rows: [] },

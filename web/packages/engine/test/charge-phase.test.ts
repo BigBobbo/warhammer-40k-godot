@@ -10,7 +10,7 @@
 //   40k/tests/unit/test_heroic_intervention.gd (11e parts)
 //   40k/tests/unit/test_tank_shock.gd (11e parts; Godot's verdicts at 11e,
 //     GODOT DEFECT D-STRAT-2 included)
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContext } from '../src/engine/context.ts';
 import type { EngineContext } from '../src/engine/context.ts';
@@ -43,6 +43,7 @@ import { useStratagem } from '../src/stratagems/use.ts';
 import { canUseStratagem } from '../src/stratagems/validate.ts';
 import { getStratagem } from '../src/stratagems/registry.ts';
 import { Tx } from '../src/core/tx.ts';
+import { godotDefectsWithout } from '../src/engine/defects.ts';
 import { add, mulS, vec } from '../src/compat/f32.ts';
 
 type Dict = { [key: string]: any };
@@ -618,4 +619,46 @@ test('CHARGE_PHASE_HANDLER.availableActions is ChargePhase.get_available_actions
   const far = enter(pair(13.0));
   const farTypes = CHARGE_PHASE_HANDLER.availableActions(far.ctx, far.state).map((a) => a.type);
   assert.ok(!farTypes.includes('DECLARE_CHARGE') && farTypes.includes('END_CHARGE'), JSON.stringify(farTypes));
+});
+
+// ───────────────────────────── defect fix Y5-2 (wave 1) ──
+// 15.02 COMMAND RE-ROLL: "WHEN: … just after you make … a Charge roll" (Core Rules txt:2651-2672): the re-roll decision
+// comes before the charge move. Godot's _validate_apply_charge_move has no such check (GODOT DEFECT Y5-2).
+
+describe('fixed: Y5-2', () => {
+  /** A 7" roll vs a target 5" away with effect_reroll_charge: the ability re-roll is offered first; the move is otherwise legal. */
+  function pendingReroll(fixed: boolean): { ctx: EngineContext; state: State; move: Action } {
+    const u = pair(5.0);
+    u.U_CHG.flags.effect_reroll_charge = true;
+    const state = stateWith(u, 3, 2);
+    const ctx = createContext({ registry: new PhaseRegistry([CHARGE_PHASE_HANDLER]), data: engineDataTables(), seeds: new SeedSource(), codex: new CodexHooks(), ...(fixed ? { settings: { godotDefects: godotDefectsWithout('Y5-2') } } : {}) });
+    ctx.stratagemRules = liveStratagemRules(ctx);
+    assert.ok(startPhase(ctx, state).success);
+    const { roll } = declareAndRoll(ctx, state, ['U_TGT'], 7);
+    assert.equal(roll.awaiting_ability_reroll, true, 'the re-roll decision is pending');
+    const move = { type: 'APPLY_CHARGE_MOVE', actor_unit_id: 'U_CHG', payload: { target_unit_ids: ['U_TGT'], per_model_paths: { m1: [ORIGIN, [ORIGIN[0] + 4.95 * PX, ORIGIN[1]]] }, per_model_rotations: {} } } as Action;
+    return { ctx, state, move };
+  }
+
+  test('fixed: APPLY_CHARGE_MOVE waits for the pending re-roll decision; after DECLINE the same move is accepted', () => {
+    const { ctx, state, move } = pendingReroll(true);
+    const v = CHARGE_PHASE_HANDLER.validate(ctx, state, move);
+    assert.equal(v.valid, false);
+    assert.match(JSON.stringify(v), /Awaiting re-roll decision/);
+    assert.equal(dispatch(ctx, state, move).success, false);
+    assert.ok(act(ctx, state, { type: 'DECLINE_ABILITY_REROLL', actor_unit_id: 'U_CHG' }).success);
+    // A Command Re-roll can be offered next (3 CP): it is a pending decision too, and the move waits for it.
+    if (chargeLocal(state).awaiting_reroll_decision) {
+      assert.equal(dispatch(ctx, state, move).success, false, 'still waiting: the Command Re-roll decision');
+      assert.ok(act(ctx, state, { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: 'U_CHG' }).success);
+    }
+    const mv = act(ctx, state, move);
+    assert.ok(mv.success, JSON.stringify(mv.errors ?? mv.error));
+    assert.equal(state.units.U_CHG.flags.charged_this_turn, true);
+  });
+
+  test('faithful (Godot): the same move is accepted while the decision is pending', () => {
+    const { ctx, state, move } = pendingReroll(false);
+    assert.equal(CHARGE_PHASE_HANDLER.validate(ctx, state, move).valid, true);
+  });
 });

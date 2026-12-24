@@ -1,9 +1,10 @@
-// The in-game Mathhammer panel (Godot MathhammerUI: a toggled side panel, hotkey H) end to end in the game app,
+// The in-game Mathhammer (Godot MathhammerUI, hotkey H): the HUD's Mathhammer tab (ui-kit mountHud opts.simulate,
+// Y5's Unit Selection + the analysis panel with the gap controls) end to end in the game app,
 // desktop + phone (Playwright, against the production build with the test hook, as e2e/shooting.ts):
 //   hotkey H opens it on the shooting scenario shoot_orks_attack (Orks P1 in the Shooting phase); Waaagh! Active is
 //   auto-checked for the Ork attacker; Run Simulation shows the Results Summary + Damage Distribution; Compare Weapons
 //   lists every selected weapon; a second attacker joins (Attackers (select multiple)); Custom Defender Stats change
-//   the defender; Select Multiple Defenders + Compare Targets lists both targets; the toggle button closes it.
+//   the defender; Select Multiple Defenders + Compare Targets lists both targets; H (desktop) / another tab (phone) leaves it.
 // Screenshots: web/test-results/game-mathhammer/<device>/*.png.
 //   Run (from web/): node apps/game/e2e/mathhammer.ts [--device desktop|phone] (SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
@@ -76,8 +77,8 @@ async function run(page: Page, dir: string): Promise<void> {
   const shot = async (what: string): Promise<void> => {
     await page.screenshot({ path: join(dir, `${String(n++).padStart(2, '0')}-${what}.png`) });
   };
-  const drawer = page.locator('[data-gm-mh-drawer]');
-  const panel = page.locator('[data-gm-mh-drawer] .uk-mathhammer');
+  const pane = page.locator('[data-uk-tabpane="calc"]').first();
+  const panel = pane;
   const change = async (sel: string, value?: string): Promise<void> => {
     const el = panel.locator(sel).first();
     if (value === undefined) await el.check();
@@ -87,15 +88,18 @@ async function run(page: Page, dir: string): Promise<void> {
   await page.goto(`${base}?scenario=${SCENARIO}`);
   await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
   await page.waitForFunction(() => Number((window as any).__game?.play?.mounted?.ui?.session?.state?.meta?.phase) === 8, undefined, { timeout: 30000 });
-  check((await page.locator('[data-gm-mh-toggle]').count()) === 1, 'the 🎲 Mathhammer toggle is on screen');
+  const tab = page.locator('[data-uk-hud-tab="calc"]');
+  check((await tab.count()) === 1 && (await tab.textContent()) === 'Mathhammer', 'the HUD has one Mathhammer tab');
+  check((await page.locator('[data-gm-mh-toggle], [data-gm-mh-drawer]').count()) === 0, 'no second Mathhammer (the app drawer is gone)');
   await shot('toggle');
-  // hotkey H (Godot "Toggle Mathhammer"); on a touch device the toggle button
+  // hotkey H (Godot "Toggle Mathhammer", bound by the HUD); on a touch device the tab
   if (device === 'desktop') {
     await page.locator('body').click({ position: { x: 2, y: 2 } }).catch(() => undefined);
     await page.keyboard.press('h');
-  } else await page.locator('[data-gm-mh-toggle]').click();
-  await panel.waitFor({ state: 'visible', timeout: 15000 });
-  check(await drawer.isVisible(), `the panel opens (${device === 'desktop' ? 'hotkey H' : 'toggle button'})`);
+  } else await tab.click();
+  await pane.locator('.uk-mathhammer').waitFor({ state: 'visible', timeout: 15000 });
+  check((await page.locator('#app .uk-hud').getAttribute('data-uk-tab-active')) === 'calc' || (await pane.isVisible()), `the Mathhammer tab opens (${device === 'desktop' ? 'hotkey H' : 'tab'})`);
+  check((await pane.locator('[data-uk-mh-attacker]').count()) === 1 && (await pane.locator('[data-uk-mh-defender]').count()) === 1, 'one Unit Selection (one attacker select, one defender select)');
   // an attacker with two ranged weapons or more (Compare Weapons needs two)
   const options = await panel.locator('[data-uk-mh-attacker] option').evaluateAll((os: HTMLOptionElement[]) => os.map((o) => o.value));
   for (const id of options) {
@@ -146,8 +150,11 @@ async function run(page: Page, dir: string): Promise<void> {
   check(tRows === 2 && /Target Comparison/.test(title), `Compare Targets: ${tRows} defenders compared (${title.trim()})`);
   await panel.locator('[data-uk-mh-compare]').scrollIntoViewIfNeeded();
   await shot('compare-targets');
-  await page.locator('[data-gm-mh-close]').click();
-  check(await drawer.isHidden(), 'the close button hides the panel');
+  if (device === 'desktop') {
+    await page.locator('body').click({ position: { x: 2, y: 2 } }).catch(() => undefined);
+    await page.keyboard.press('h');
+  } else await page.locator('[data-uk-hud-tab="log"]').click();
+  check(await pane.isHidden(), `${device === 'desktop' ? 'H again' : 'another tab'} leaves the Mathhammer tab`);
 }
 
 const which = arg('device', 'both');
