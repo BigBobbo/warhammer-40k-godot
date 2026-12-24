@@ -14,6 +14,9 @@ let scenarioP = null;
 /** The main-thread scenario (the option builder's board, option checks, "play this branch"): the same AI game as the workers. */
 const mainScenario = () => (scenarioP ??= calcAiScenario());
 
+/** The option builder's board as the calc draws its own (the flat mat, no scatter props; @w40k/whatif boardOptions). */
+export const CALC_BOARD_LOOK = Object.freeze({ surface: 'flat', scatter: false });
+
 /**
  * Mount the what-if in `el` on `table` (a CalcLiveTable). `label`: the start's name; `onPlayBranch(state, option)`;
  * `n`: play-outs per option (default 10); `workers`: pool size (default: the pool's). Returns { handle, state, warnings }.
@@ -32,6 +35,7 @@ export async function openWhatIf(el, { table, label, onPlayBranch, n = 10, worke
     onPlayBranch,
     defaultN: n,
     storage,
+    boardOptions: { ...CALC_BOARD_LOOK, caption: () => `what-if option · ${label}` },
   });
   console.log(`[whatif] opened on ${label}: ${Object.keys(state.units ?? {}).length} engine units, round ${state.meta?.battle_round}, player ${state.meta?.active_player} (${warnings.length} warning(s))`);
   return { handle, state, warnings };

@@ -4375,6 +4375,11 @@ function whatIfTable() {
     ...(lv && g.started && g.vp ? { vp: { A: g.vp.A ?? 0, B: g.vp.B ?? 0 } } : {}),
   });
 }
+/** The 🔮 Simulate button: on the map under 🧊 3D (it takes no row, so the board does not move), once both armies are on the board. */
+function whatIfChipHtml() {
+  if (!whatIfReady()) return '';
+  return '<button class="chip board-3d-btn board-whatif-btn" data-action="board-whatif" id="board-whatif" title="Simulate from this table: the engine plays the game on from here many times (the AI on both seats); compare options, then play a branch on">🔮 Simulate</button>';
+}
 let whatIfOpen = null;
 async function openWhatIfOverlay() {
   if (whatIfOpen) return;
@@ -4433,7 +4438,6 @@ function stepsRowHtml() {
           : '<button class="chip" data-action="board-live" id="board-live" title="Start the game from this plan: the table starts where this plan has your units now; the table and the tracker are on Play" aria-label="Start the game from this plan">▶ Start the game</button>'}
         ${p && !p.drill && curSteps().length > 1 ? `<button class="chip ${b.byTurn ? 'on' : ''}" data-action="board-by-turn" id="board-by-turn" aria-pressed="${!!b.byTurn}" title="Look at each battle round one player turn at a time">👥 By player turn</button>` : ''}
         <button class="chip" data-action="board-ar" id="board-ar" title="Live AR: this layout and plan over the camera view of your table">🥽 AR</button>
-        ${whatIfReady() ? '<button class="chip" data-action="board-whatif" id="board-whatif" title="Simulate from this table: the engine plays the game on from here many times (the AI on both seats); compare options, then play a branch on">🔮 Simulate</button>' : ''}
         ${layoutChipHtml()}
         <span class="grow"></span>
         <span class="row board-tools"><span class="row undo-host" id="board-undo-host">${undoButtons()}</span>${ctx.seg('board-mode', b.mode, [['move', '✋ Move'], ['ruler', '📏 Ruler'], ['meas', '📐 Bases']], 'compact')}</span>
@@ -4483,7 +4487,7 @@ export function boardView() {
   // Play › Table: the map keeps one size; the live table's cards (they change height) go under it
   const cardsNarrow = `<div id="board-live-host" style="margin-top:8px">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host" style="margin-top:8px">${modelsBar()}</div>`;
-  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
+  const mapNarrow = `<div class="board-wrap card" id="board-host" style="padding:4px;${wideNow ? '' : 'margin-top:8px'}">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or use ± to zoom · drag empty space to pan</span>
         <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -4566,7 +4570,7 @@ function triView() {
       <div id="board-live-host">${liveBarHtml()}${updateCardHtml()}${planBarHtml()}${hintBarHtml()}</div>
       <div id="board-models-host">${modelsBar()}</div>
 `;
-  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}</div>
+  const mapBlock = `      <div class="board-wrap card" id="board-host" style="padding:4px">${boardSvg()}${terrainKeyHtml()}${view3dBtn()}${whatIfChipHtml()}</div>
       <div class="row tiny muted" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow" style="min-width:12em">Pinch or ± to zoom · drag to pan · tap a unit here or in its list</span>
         <span id="board-sight-host">${sightChip()}</span><span id="board-trails-host">${trailsChip()}</span>
         <button class="icon-btn" data-action="board-zoom" data-z="0.7" aria-label="Zoom in">＋</button>
@@ -5479,7 +5483,7 @@ function threatHtml(s1, toks) {
 
 export function refreshBoard() {
   const host = document.getElementById('board-host');
-  if (host) host.innerHTML = boardSvg() + terrainKeyHtml() + view3dBtn();
+  if (host) host.innerHTML = boardSvg() + terrainKeyHtml() + view3dBtn() + whatIfChipHtml();
   refreshUndo();
   const mb = document.getElementById('board-models-host');
   if (mb) mb.innerHTML = modelsBar();
@@ -6645,14 +6649,15 @@ export function boardAction(action, el) {
       refreshScore();
       return null;
     }
+    // 🔮 Simulate (S6): not part of the fall-through below
+    case 'board-whatif': {
+      if (whatIfReady()) openWhatIfOverlay();
+      return null;
+    }
     case 'board-score-add':
       // plan the next battle round: a new turn after the last planned one
       if (plan()) plan().cur = curSteps().length - 1;
       // falls through
-    case 'board-whatif': {
-      openWhatIfOverlay();
-      return null;
-    }
     case 'board-step-add': {
       const p = plan();
       if (!p) return null;

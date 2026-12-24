@@ -47,12 +47,21 @@ async function run(browser, dev, tag) {
   await tap('button[data-action="parse"][data-side="B"]');
   await tap('button[data-action="view"][data-value="board"]');
   await page.waitForSelector('#board-svg');
+  const placeAll = async (X) => { if (await page.locator(`button[data-action="board-place-all"][data-side="${X}"]`).count()) await tap(`button[data-action="board-place-all"][data-side="${X}"]`); };
+  // the board's box on the page (not the viewport: a tap may scroll) and its row of tools
+  const boardBox = () => page.evaluate(() => { const r = document.getElementById('board-host').getBoundingClientRect(); return { y: Math.round(r.top + window.scrollY), height: Math.round(r.height) }; });
+  await placeAll('A');
   check(`${tag}: no 🔮 Simulate while one army is not on the board`, (await page.locator('#board-whatif').count()) === 0);
-  for (const X of ['A', 'B']) if (await page.locator(`button[data-action="board-place-all"][data-side="${X}"]`).count()) await tap(`button[data-action="board-place-all"][data-side="${X}"]`);
+  const box0 = await boardBox();
+  await placeAll('B');
+  const box1 = await boardBox();
+  const onMap = await page.evaluate(() => { const b = document.getElementById('board-whatif')?.getBoundingClientRect(), t = document.getElementById('board-3d').getBoundingClientRect(), m = document.getElementById('board-host').getBoundingClientRect(); return !!b && b.top >= t.bottom && b.right <= m.right && m.right - b.right < 20 && b.top - m.top < 100; });
+  check(`${tag}: 🔮 Simulate appears on the map under 🧊 3D when the second army lands`, onMap);
+  check(`${tag}: the map keeps its size when Simulate appears (it takes no row)`, box1.height === box0.height, JSON.stringify({ box0, box1 }));
   await tap('button[data-action="board-step-add"]');
   const calc = await page.evaluate(() => { const b = window.__calc.board(); return { units: b.units.length, objectives: b.objectives.map(o => o.id) }; });
   check(`${tag}: both armies on the board (${calc.units} units)`, calc.units >= 4);
-  check(`${tag}: 🔮 Simulate offered`, (await page.locator('#board-whatif').count()) === 1);
+  check(`${tag}: 🔮 Simulate offered`, (await page.locator('#board-whatif').count()) === 1 && await page.locator('#board-whatif').isEnabled());
 
   // 🔮 Simulate: the what-if on this table
   await tap('#board-whatif');
@@ -60,6 +69,19 @@ async function run(browser, dev, tag) {
   await page.waitForSelector('#whatif-run', { timeout: 120000 });
   check(`${tag}: the what-if opened on the step (start: round 1, player 1, Command)`, /R1 · P1 · COMMAND/.test(await page.textContent('#whatif-body')), (await page.textContent('#whatif-body')).slice(0, 200));
   check(`${tag}: its start is named after the step and the layout`, /Turn 1 · /.test(await page.textContent('#whatif-source')));
+  // ＋ Option: the builder's board in the calc's look (flat mat, no scatter props; boardOptions) and its caption
+  await tap('#whatif-add');
+  await page.waitForSelector('#whatif-board svg', { timeout: 60000 });
+  const builderLook = await page.evaluate(() => ({
+    grass: document.querySelectorAll('#whatif-board [data-surface="grass"]').length,
+    flat: document.querySelectorAll('#whatif-board rect.battlefield').length,
+    text: document.querySelector('#whatif-board')?.textContent ?? '',
+  }));
+  check(`${tag}: the option builder's board draws the calc's flat mat (no grass)`, builderLook.grass === 0 && builderLook.flat >= 1, JSON.stringify({ grass: builderLook.grass, flat: builderLook.flat }));
+  check(`${tag}: the option builder's board is captioned with the start`, /what-if option · Turn 1 · /.test(builderLook.text), builderLook.text.slice(0, 120));
+  await page.screenshot({ path: join(SHOTS, `calc_simulate_0_${tag}_builder.png`) });
+  await tap('[data-wi="cancel-option"]');
+  await page.waitForSelector('#whatif-add');
   await page.selectOption('#whatif-horizon', '1');
   await page.fill('#whatif-n', '10');
   await tap('#whatif-run');
@@ -77,6 +99,7 @@ async function run(browser, dev, tag) {
     objectives: [...new Set([...document.querySelectorAll('#calc-live-board [data-objective]')].map(e => e.getAttribute('data-objective')))].sort(),
     panel: document.querySelector('#calc-live-panel')?.textContent ?? '',
   }));
+  check(`${tag}: the live board draws the calc's flat mat (no grass)`, (await page.locator('#calc-live-board [data-surface="grass"]').count()) === 0);
   check(`${tag}: both armies on the live board`, JSON.stringify(live.owners) === '["1","2"]', JSON.stringify(live.owners));
   check(`${tag}: the calc's own objectives (the official layout: ${calc.objectives.length})`, JSON.stringify(live.objectives) === JSON.stringify([...calc.objectives].sort()), JSON.stringify({ live: live.objectives, calc: calc.objectives }));
   check(`${tag}: the game is at round 1, player 1, Command`, /Round 1 · COMMAND · P1/.test(live.panel), live.panel.slice(0, 120));

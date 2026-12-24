@@ -850,6 +850,7 @@ body.v3d-on { overflow: hidden; }
 .terrain-key span { display: inline-flex; align-items: center; gap: 4px; }
 .terrain-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .board-3d-btn { position: absolute; top: 8px; right: 8px; z-index: 2; min-height: 32px; padding: 4px 10px; background: rgba(255,255,255,0.92); box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.board-whatif-btn { top: 48px; }
 /* 3D Board: find a unit, the picked unit's panel */
 .v3d-find { max-width: 11em; min-height: 36px; border-radius: 18px; padding: 4px 10px; background: rgba(30,33,38,0.9); color: #f2f2f2; border: 1px solid #555; font: inherit; font-size: 14px; }
 .v3d-sel { position: absolute; left: 8px; right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 40px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border-radius: 12px; background: rgba(20,22,26,0.88); color: #fff; border: 1px solid #fff7c2; max-width: 640px; }

@@ -17,7 +17,7 @@ export async function openLiveGame({ board, panel, state, caption = 'Live game',
   const entry = structuredClone(state);
   const make = () => createEngineContext(data, { initialState: entry, rng: { testModeSeed: seed, counter: 0 } });
   const session = new LiveSession(entry, make);
-  const ui = new BoardUI({ board, panel, session, caption: () => caption, onChange });
+  const ui = new BoardUI({ board, panel, session, caption: () => caption, onChange, surface: 'flat', scatter: false });
   console.log(`[livegame] started: round ${entry.meta?.battle_round}, player ${entry.meta?.active_player}, phase ${entry.meta?.phase}, seed ${seed}`);
   return { ui, session, seed };
 }
