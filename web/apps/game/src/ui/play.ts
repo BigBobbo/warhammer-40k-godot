@@ -451,6 +451,7 @@ export class PlayScreen {
   private mountEditor(): void {
     const local = this.local;
     const game = this.d.root.querySelector('#game') as HTMLElement | null;
+    if (this.editor !== null) return; // mounted once per screen (a re-mount would stack a second banner)
     if (local === null || game === null || this.mounted === null || !isPlanEditor(local.room.state as Dict)) return;
     const mounted = this.mounted;
     this.editor = new PlanEditorView({

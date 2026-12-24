@@ -197,6 +197,11 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
     - AI Plans lists it; a vs-AI game on it, where the AI's placements match the editor's (seat-2 mirrored, 3/3).
   - Existing e2e still pass: `plans.ts` 22/22, `run.ts` 37/37.
 
+- **Pending after the merge with Y1's 8fb077616 (Y1 review):** `planEditorScreen` applies
+  `rulesProfileChange()` after `buildNewGame`, with the same two lines as `newGame()`. It is deferred because
+  Y1's commit adds the same imports to `app.ts`. Y1's cp17 `armyItems()` will replace the editor's `armyList()`
+  call site.
+
 ## 9. Touch points and questions for the coordinator (answered in §7)
 
 - **The game app shell is Y1's** (app.ts, play.ts, settings). I would add screens and a mode there.
