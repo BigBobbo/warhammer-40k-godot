@@ -667,6 +667,30 @@ async function gameHalf(): Promise<void> {
           const k = `${s.round}:${s.history}:${kind}`;
           const n = (promptRepeats.get(k) ?? 0) + 1;
           promptRepeats.set(k, n);
+          // the prompt's own no-move answer (Godot's PileInDialog "Skip (No Movement)" / ConsolidateDialog "Confirm (No
+          // Models Move)", or its Confirm move with nothing dragged — on when the engine accepts empty movements): pick the
+          // prompt's first unit, then that button. (The unit panel's button below is not offered under the app's HUD.)
+          if (n <= 3) {
+            const pr = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)').first();
+            const unitBtn = pr.locator('[data-uk-board]').first();
+            const label = String((await unitBtn.textContent().catch(() => '')) ?? '').trim();
+            if (label) {
+              await unitBtn.click().catch(() => undefined);
+              await page.waitForTimeout(200);
+              const stay = pr.locator('[data-uk-submit="board-stay"]').filter({ visible: true }).first();
+              const conf = pr.locator('[data-uk-submit="board"]:not([disabled])').first();
+              const btn = (await stay.count()) ? stay : conf;
+              if (await btn.count()) {
+                const h0 = s.history;
+                const bl = String((await btn.textContent()) ?? '').trim();
+                await btn.click().catch(() => undefined);
+                await page.waitForTimeout(250);
+                const r = await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { h: ui.session.history.length, rej: ui.session.lastRejection ?? null }; });
+                note(`R${s.round} P${s.active} "${s.prompt.title}": [${label}] then "${bl}" (no model moved) -> ${r.h > h0 ? 'accepted' : `refused ${JSON.stringify(r.rej).slice(0, 200)}`}`);
+                if (r.h > h0) continue;
+              }
+            }
+          }
           if ((await b.count()) && n <= 3) {
             const h0 = s.history;
             await b.click().catch(() => undefined);
