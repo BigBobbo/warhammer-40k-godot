@@ -1,0 +1,16 @@
+==========================================================================
+DETERMINISM CHECK — 4 seed(s) played twice
+==========================================================================
+
+  seed     outcome   trajectory  decisions   actions A/B
+  9001     match     match       match       606/606
+  9002     match     match       match       647/647
+  9003     match     match       match       702/702
+  9004     match     match       match       656/656
+
+==========================================================================
+PASS — 4 seed(s) reproduce EXACTLY: 2611 action lines and 1048 decision
+       records identical across independent runs.
+       Common-random-number pairing is now sound, a stall reproduces
+       from its own seed, and single-rollout counterfactuals are valid.
+==========================================================================
