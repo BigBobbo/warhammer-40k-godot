@@ -227,6 +227,8 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
   // First-turn roll-off, then end phases / decline windows until Player 1's Movement phase.
   let reached = false;
   const trace = [];
+  let waaaghChecked = false;
+  let guardsFirst = false;
   for (let i = 0; i < 60 && !reached; i++) {
     await takeHandoff(page);
     const ph = await phaseOf(page);
@@ -236,7 +238,47 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
       reached = true;
       break;
     }
+    // P1's Command phase: the WAAAGH! prompt (Godot: a Command-panel button) can be put off with "Not now" — the
+    // prompt closes, no action is sent, and the board's WAAAGH! section keeps CALL DA WAAAGH! (tutorial gap #12).
+    if (ph.name === 'COMMAND' && ph.activePlayer === 1 && seat === 1 && !waaaghChecked) {
+      // the drawn-missions review comes first (CommandController opens it at set-up): Continue past it
+      const review = page.locator('.uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]:visible button', { hasText: /^Continue$/ }).first();
+      if (await review.count()) {
+        trace.push('review:Continue');
+        await review.click();
+        await page.waitForTimeout(400);
+        continue;
+      }
+      // the modal mission dialogs (Burden of Trust's GuardDialog here) come before the WAAAGH! panel prompt (Godot: the
+      // popup opens over the Command panel); Keep Auto Picks, then the WAAAGH! prompt shows
+      const guards = page.locator('.uk-prompt[data-uk-dialog="GuardDialog"]:visible').first();
+      if (await guards.count()) {
+        guardsFirst = true;
+        await page.screenshot({ path: join(SHOT_DIR, `${name}-4a-guards-before-waaagh.png`) });
+        trace.push('guards:Keep Auto Picks');
+        await guards.locator('button', { hasText: /^Keep Auto Picks$/ }).first().click();
+        await page.waitForTimeout(400);
+        continue;
+      }
+      const box = page.locator('.uk-prompt[data-uk-dialog="OrkWaaaghBox"]:visible').first();
+      if (await box.count()) {
+        waaaghChecked = true;
+        const hist0 = await page.evaluate(() => window.__game.play.local.room.log.length);
+        await page.screenshot({ path: join(SHOT_DIR, `${name}-4b-waaagh-prompt-not-now.png`) });
+        const notNow = box.locator('button', { hasText: /^Not now$/ });
+        check(`${name}: the WAAAGH! prompt offers "Not now" (Godot's panel button needs no answer), after the modal GuardDialog`, (await notNow.count()) === 1 && guardsFirst);
+        if (await notNow.count()) await notNow.click();
+        await page.waitForTimeout(400);
+        const gone = (await page.locator('.uk-prompt[data-uk-dialog="OrkWaaaghBox"]:visible').count()) === 0;
+        const hist1 = await page.evaluate(() => window.__game.play.local.room.log.length);
+        const panelBtn = await page.locator('#board-host #call-waaagh').count();
+        check(`${name}: "Not now" closes the WAAAGH! prompt without an action; the board's CALL DA WAAAGH! button stays`, gone && hist1 === hist0 && panelBtn === 1, `gone=${gone} log ${hist0}->${hist1} panel button=${panelBtn}`);
+        await page.screenshot({ path: join(SHOT_DIR, `${name}-4c-waaagh-not-now-panel-button-stays.png`) });
+        continue;
+      }
+    }
     const promptText = await page.locator('.uk-prompt:visible').first().textContent().catch(() => '');
+    if (ph.name === 'COMMAND') trace.push(`prompts[${(await page.locator('.uk-prompt:visible').evaluateAll((ps) => ps.map((x) => x.getAttribute('data-uk-dialog')))).join(',')}]`);
     if (await answerPrompt(page, ph.name === 'FIRST_TURN_ROLLOFF')) {
       trace.push(`prompt(${(promptText ?? '').replace(/\s+/g, ' ').trim().slice(0, 80)})`);
       continue;
@@ -284,6 +326,7 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
     console.log(`  stuck at ${JSON.stringify(ph)} seat P${seat}: ${JSON.stringify(diag)}`);
     break;
   }
+  console.log(`  ${name}: steps to P1's Movement: ${trace.join(' > ')}`);
   check(`${name}: Player 1's Movement phase reached by clicks`, reached, `${JSON.stringify(await phaseOf(page))}; steps: ${trace.join(' > ')}`);
   if (!reached) return;
   // The stratagem panel lists the Taktikal Brigade cards (Faction) next to Core.

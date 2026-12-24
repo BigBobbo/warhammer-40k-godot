@@ -71,6 +71,12 @@ export interface DecisionRequest {
    * would otherwise show it over the decision the game is really waiting on).
    */
   local?: boolean;
+  /**
+   * A Godot side-panel section shown as a prompt here (the Ork WAAAGH! / PLANT DA WAAAGH! BANNER blocks of
+   * CommandController._setup_waaagh_subsection: buttons in the Command panel, not a modal): queued after every modal
+   * decision (the GuardDialog / Condemn / relic popups sit over that panel in Godot — tutorial gap #12, T7).
+   */
+  panel?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
   pick?: {
     min: number;
@@ -514,7 +520,9 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  return [...(w ? [w] : []), ...coherencyRemovalRequests(state), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  const all = [...(w ? [w] : []), ...coherencyRemovalRequests(state), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  // Godot side-panel sections (DecisionRequest.panel) last: the modal dialogs open over them.
+  return all.some((r) => r.panel === true) ? [...all.filter((r) => r.panel !== true), ...all.filter((r) => r.panel === true)] : all;
 }
 
 /**
