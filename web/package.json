@@ -33,6 +33,7 @@
     "test:e2e:loadout-swap": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-loadout-swap.mjs",
     "test:e2e:custodes-game": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-custodes-codex-game.ts",
     "test:e2e:orks": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-orks-codex.mjs",
+    "test:e2e:builder-twins": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-builder-game-twins.mjs",
     "test:e2e:orks-game": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-orks-codex-game.mjs",
     "test:e2e:codex": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-codex-datasheets.mjs",
     "test:e2e:multidet": "node tools/e2e/ensure-built.mjs && node apps/builder/e2e/e2e-multi-detachment.mjs",

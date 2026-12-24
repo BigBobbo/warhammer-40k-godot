@@ -417,6 +417,19 @@ async function gameHalf(): Promise<void> {
     const scId = Object.keys(st0.units).find((id) => Number(st0.units[id].owner) === 1 && st0.units[id].meta?.name === 'Shield-Captain') ?? '';
     const enh = st0.units[scId]?.meta?.enhancements ?? [];
     check(enh.some((e: any) => /Eagle.s Eye/.test(typeof e === 'string' ? e : e?.name ?? '')), `[game] Eagle's Eye on the Shield-Captain in the game (${JSON.stringify(enh)})`);
+    // cus11e_enh_builder_cloud_army steps 11-12 (Z1, the Godot row's twin): Eagle's Eye's +1 W from the list-build pass
+    // (CustodesEnhancements.apply_list_build_effects; engine data/army/listbuild/custodes-enhancements.ts): the game W is
+    // the exported (builder) W + 1, the model agrees, and the list-build flag is set (applied once).
+    {
+      const savedArmy = await (await fetch(`${BASE}/api/armies/${encodeURIComponent(ARMY_NAME)}`)).json();
+      const ra = typeof savedArmy.army_data === 'string' ? JSON.parse(savedArmy.army_data) : savedArmy.army_data;
+      const exportedW = Number((Object.values(ra?.units ?? {}) as any[]).find((u) => u?.meta?.name === 'Shield-Captain')?.meta?.stats?.wounds ?? -1);
+      const sc = st0.units[scId] ?? {};
+      const gameW = Number(sc.meta?.stats?.wounds ?? -1);
+      const modelW = Number(sc.models?.[0]?.wounds ?? -1);
+      check(exportedW > 0 && gameW === exportedW + 1 && modelW === gameW && sc.flags?.cus11e_listbuild_eagles_eye === true,
+        `[game] Eagle's Eye +1 W: exported W ${exportedW} -> game W ${gameW}, model W ${modelW}, list-build flag ${String(sc.flags?.cus11e_listbuild_eagles_eye)}`);
+    }
     const triedShooters = new Set<string>();
     const movesTried = new Set<string>();
     const begun = new Set<string>();
