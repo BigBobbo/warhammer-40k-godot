@@ -291,7 +291,13 @@ function cmUpdateCoverage(ctx: CmCtx, placed: Dict, covered: Map<string, boolean
   }
 }
 
-/** _cm_unit_coherent: every model within 2" of at least one other. */
+/**
+ * _cm_unit_coherent: every model within 2" of at least one other.
+ * GODOT DEFECT AI2-C1: weaker than the charge phase's own check (ChargePhase._validate_unit_coherency_for_charge:
+ * 11e 03.03, within 2" of a mate AND within 9" of every other model, over the attached unit with its CHARACTER
+ * models riding the first model's delta). Formations that pass here can be refused by the phase; the driver then
+ * skips the charge. Copied (Godot's AI has the same check).
+ */
 function cmUnitCoherent(g: CfGeometry, placed: Dict[]): boolean {
   if (placed.length < 2) return true;
   for (let i = 0; i < placed.length; i++) {
