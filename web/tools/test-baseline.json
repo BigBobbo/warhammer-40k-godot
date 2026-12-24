@@ -70,6 +70,7 @@
       "e2e-calc-deploylib.mjs": { "cmd": "cd web && npm run test:e2e:calc:deploylib", "ok": 34, "fail": 0 },
       "e2e-calc-kitcopies.mjs": { "cmd": "cd web && npm run test:e2e:calc:kitcopies", "ok": 4, "fail": 0 },
       "e2e-calc-notes.mjs": { "cmd": "cd web && npm run test:e2e:calc:notes", "ok": 20, "fail": 0 },
+      "e2e-calc-planner.mjs": { "cmd": "cd web && npm run test:e2e:calc:planner", "ok": 38, "fail": 0, "note": "one-board S5: boardview.mjs plannerHooks (the callbacks a @w40k/board PlannerSession drives), phone + desktop" },
       "e2e-calc-practice.mjs": { "cmd": "cd web && npm run test:e2e:calc:practice", "ok": 19, "fail": 0 },
       "e2e-calc-review.mjs": { "cmd": "cd web && npm run test:e2e:calc:review", "ok": 40, "fail": 0 },
       "e2e-calc-rings.mjs": { "cmd": "cd web && npm run test:e2e:calc:rings", "ok": 15, "fail": 0 },
