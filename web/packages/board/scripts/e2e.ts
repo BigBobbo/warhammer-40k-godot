@@ -3608,17 +3608,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator(`#reserves button[data-unit="${RU}"]`).click();
     if (await has('#reinforce #place-strategic-reserves')) await page.locator('#reinforce #place-strategic-reserves').click();
     else await page.locator('#reinforce #place-reserve').click();
-    // the spots: a column along an edge where the board's own whole-unit arrival is legal (its formation: setup.ts
-    // arrivalPositions, one column by a side edge), one model per spot
-    const col = await page.evaluate((u: string) => {
-      const { ui, session } = (window as any).__board;
-      const ms = session.state.units[u].models;
+    // the ghost's facing (the default enemy-facing): hover the board once and read it off the ghost
+    await page.mouse.move(200, 200);
+    const q00 = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; svg.scrollIntoView({ block: 'start' }); const q = new DOMPoint(880, 1200).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; });
+    await page.mouse.move(q00.x, q00.y, { steps: 2 });
+    await page.waitForFunction(() => !!document.querySelector('#board svg g.deploy-draft g.ghost-model'), undefined, { timeout: 10000 });
+    const rot = await page.evaluate(() => (Number(/rotate\(([-\d.]+)\)/.exec(document.querySelector('#board svg g.deploy-draft g.ghost-model')?.getAttribute('transform') ?? '')?.[1] ?? 0) * Math.PI) / 180);
+    // the spots: a compact block of rows of 3 along the top or bottom edge (bases 1" apart, so the unit is coherent —
+    // a single column of 6 breaks the 9" envelope and Confirm refuses it, as Godot's DeploymentController.confirm does),
+    // each model judged by MovementPhase's own arrival validator at that facing
+    const col = await page.evaluate(([u, r]: [string, number]) => {
+      const { session } = (window as any).__board;
+      const st = session.state;
+      const ms = st.units[u].models;
+      const n = ms.length;
       const mm = Math.max(...ms.map((m: any) => (m.base_type === 'circular' || !m.base_dimensions ? Number(m.base_mm ?? 32) : Math.max(Number(m.base_dimensions.length ?? 0), Number(m.base_dimensions.width ?? 0)))));
-      const step = Math.max((mm * 40) / 25.4, 32) + 16;
-      for (let y = 60; y < 2400; y += 40) for (const x of [50, 1710]) if (ui.placementVerdict(x, y).valid) return ms.map((_m: any, i: number) => ({ x, y: y + (i - (ms.length - 1) / 2) * step }));
+      const s = (mm * 40) / 25.4 + 40;
+      const one = (i: number, p: any): boolean => session.validate({ type: 'PLACE_REINFORCEMENT', unit_id: u, player: st.meta.active_player, placement_type: 'strategic_reserves', model_positions: ms.map((_m: any, j: number) => (j === i ? p : null)), model_rotations: ms.map(() => r) }).valid;
+      for (let x = 100; x < 1500; x += 20) for (const [y0, dy] of [[50 + s / 2 - 20, s], [2350 - s / 2 + 20, -s]]) {
+        const spots = Array.from({ length: n }, (_v, i) => ({ x: x + (i % 3) * s, y: y0 + Math.floor(i / 3) * dy }));
+        if (spots.every((p, i) => one(i, p))) return spots;
+      }
       return null;
-    }, RU);
-    check(col !== null && (await page.evaluate(() => !!(window as any).__board.ui.deployDraft?.arrival)), `arrival per model: the Deffkoptas' draft is an arrival (${col?.length} spots along the edge)`);
+    }, [RU, rot] as [string, number]);
+    check(col !== null && (await page.evaluate(() => !!(window as any).__board.ui.deployDraft?.arrival)), `arrival per model: the Deffkoptas' draft is an arrival (${col?.length} spots in rows of 3 along an edge)`);
     if (col) {
       const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
       const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), arrival: g?.getAttribute('data-arrival'), discs: g?.querySelectorAll('circle.exclusion').length ?? 0, models: document.querySelector('#reinforce #deploy-models')?.textContent ?? '' }; });
