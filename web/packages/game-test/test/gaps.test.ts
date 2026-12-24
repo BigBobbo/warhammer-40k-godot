@@ -22,6 +22,7 @@ test('gapId: the GAP list ids', () => {
   assert.equal(g('CHARGE', 'no End button in the phase bar'), 'HELD-charge');
   assert.equal(g('COMMAND', 'something new about U_X_A 12 times'), 'GX-something-new-about-u-x-a-n-times'.replace('u-x-a', 'u'));
   assert.equal(g('CHARGE', 'END_CHARGE refused: Error: SeedSource: no seed available — pass a payload.rng_seed'), 'G7-seed-heroic-intervention');
+  assert.equal(g('SHOOTING', 'page hang: the main thread busy > 90 s after handoff: "I\'m Player 1"'), 'G13-page-hang');
   assert.equal(pageErrorId('Error: SeedSource: no seed available — pass a payload.rng_seed'), 'G7-seed-heroic-intervention');
   assert.equal(refusedOfferId({ action: 'BEGIN_NORMAL_MOVE', error: 'AIRCRAFT can only make ingress moves' }), 'G2-aircraft-normal-move');
 });

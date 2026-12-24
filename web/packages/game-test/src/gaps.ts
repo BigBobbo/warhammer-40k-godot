@@ -7,6 +7,7 @@
  */
 export function gapId(g: { phase: string; waiting_on: string; viewport: string; player: number }): string {
   const w = g.waiting_on;
+  if (/^page hang/.test(w)) return 'G13-page-hang';
   if (/coherency_removal/.test(w)) return 'G1-coherency-removal-prompt';
   const win = /^window (\S+) \(P(\d)\)/.exec(w);
   if (win) return Number(win[2]) !== g.player ? 'G3-hotseat-opponent-window' : `GX-window-no-prompt-${win[1]}`;

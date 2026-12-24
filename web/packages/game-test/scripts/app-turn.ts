@@ -64,8 +64,12 @@ type Page = PageLike & {
   waitForTimeout(ms: number): Promise<void>;
   on(event: 'pageerror', fn: (e: Error) => void): void;
 };
+interface Cdp {
+  send(method: string, params?: unknown): Promise<unknown>;
+  on(event: string, fn: (e: Dict) => void): void;
+}
 interface Browser {
-  newContext(o?: unknown): Promise<{ newPage(): Promise<Page>; close(): Promise<void> }>;
+  newContext(o?: unknown): Promise<{ newPage(): Promise<Page>; close(): Promise<void>; newCDPSession(p: Page): Promise<Cdp> }>;
   close(): Promise<void>;
 }
 const pw = (await import('playwright')) as unknown as { chromium: { launch(o?: unknown): Promise<Browser> }; devices: { [name: string]: Record<string, unknown> } };
@@ -108,6 +112,9 @@ const log = (s: string): void => {
   process.stdout.write(`${s}\n`);
 };
 
+let progress = (): void => {};
+let watchdog: ReturnType<typeof setInterval> | null = null;
+
 async function play(vp: string): Promise<Dict> {
   const out = join(OUT, vp);
   mkdirSync(out, { recursive: true });
@@ -116,6 +123,111 @@ async function play(vp: string): Promise<Dict> {
   const ctx = await browser.newContext(CONTEXTS[vp]);
   try {
     const page = await ctx.newPage();
+    // Watchdog (G13): the page's main thread stuck in a loop never answers page.evaluate. No progress for HANG_MS:
+    // pause it through CDP, record the JS stack, close the context (the pending awaits reject) and report it.
+    const HANG_MS = Number(process.env.APP_TURN_HANG_MS ?? 90_000);
+    let lastProgress = Date.now();
+    progress = (): void => {
+      lastProgress = Date.now();
+    };
+    let hangCaptured = false;
+    const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> => Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+    // the session and the debugger are set up now: a page whose main thread spins answers Debugger.pause only
+    // (a V8 interrupt), not a new session's Debugger.enable
+    const cdp = await ctx.newCDPSession(page);
+    let pausedEvent: Dict | null = null;
+    cdp.on('Debugger.paused', (e) => {
+      pausedEvent = e;
+    });
+    await cdp.send('Debugger.enable');
+    watchdog = setInterval(() => {
+      if (hangCaptured || Date.now() - lastProgress < HANG_MS) return;
+      hangCaptured = true;
+      void (async () => {
+        let stack = '';
+        try {
+          await within(cdp.send('Debugger.pause'), 15_000);
+          for (let i = 0; i < 30 && pausedEvent === null; i++) await new Promise((r) => setTimeout(r, 500));
+          const ev = pausedEvent as Dict | null;
+          // a frame with a `this` worth reading (the net Room's drainInbox / stepNow): its seq, inbox and last
+          // actions, twice 5 s apart, so a loop that keeps stepping shows as a growing seq
+          const sample = async (e: Dict | null): Promise<string> => {
+            const fr = ((e?.callFrames ?? []) as Dict[]).find((f) => /^(drainInbox|stepNow|step|apply|submit|handle)$/.test(String(f.functionName)));
+            if (!fr) return '';
+            const r = (await within(
+              cdp.send('Debugger.evaluateOnCallFrame', {
+                callFrameId: fr.callFrameId,
+                expression: `JSON.stringify({ fn: ${JSON.stringify(fr.functionName)}, seq: this.seq, inbox: (this.inbox ?? []).length, queued: (this.inbox ?? []).slice(0, 4).map((x) => x[1].t + ':' + (x[1].action?.type ?? '')), last: (this.log ?? []).slice(-6).map((r) => r.seq + ':' + r.by + ':' + r.action?.type), decisions: (this.decisions ?? []).map((d) => d.kind + '/P' + d.player) })`,
+              }),
+              10_000,
+            )) as Dict | null;
+            return String(r?.result?.value ?? r?.result?.description ?? '');
+          };
+          const s1 = await sample(ev);
+          if (ev !== null) {
+            pausedEvent = null;
+            await within(cdp.send('Debugger.resume'), 10_000);
+            await new Promise((r) => setTimeout(r, 5_000));
+            await within(cdp.send('Debugger.pause'), 15_000);
+            for (let i = 0; i < 30 && pausedEvent === null; i++) await new Promise((r) => setTimeout(r, 500));
+          }
+          const s2 = await sample(pausedEvent as Dict | null);
+          // the room state's shared objects (one walk with a visited map): an object reached from many places is
+          // what makes a copy (cloneValue, no memo) blow up
+          const fr2 = (((pausedEvent as Dict | null)?.callFrames ?? []) as Dict[]).find((f) => /^(stepNow|step|apply)$/.test(String(f.functionName)));
+          if (fr2) {
+            const r = (await within(
+              cdp.send('Debugger.evaluateOnCallFrame', {
+                callFrameId: fr2.callFrameId,
+                expression: `(() => { const seen = new Map(); const walk = (o, p, d) => { if (o === null || typeof o !== 'object' || d > 60) return; const e = seen.get(o); if (e) { e.n++; return; } seen.set(o, { p, n: 1 }); for (const k of Object.keys(o)) walk(o[k], p + '.' + k, d + 1); }; walk(this.state, 'state', 0); const sh = [...seen.values()].filter((e) => e.n > 1).sort((a, b) => b.n - a.n); return JSON.stringify({ objects: seen.size, shared: sh.length, top: sh.slice(0, 12).map((e) => e.p + ' x' + e.n) }); })()`,
+              }),
+              20_000,
+            )) as Dict | null;
+            const sh = String(r?.result?.value ?? r?.result?.description ?? '');
+            report.hang_shared = sh;
+            // the room's state at the hang, for a reproduction outside the browser (out/hang-state.json)
+            const st = (await within(cdp.send('Debugger.evaluateOnCallFrame', { callFrameId: fr2.callFrameId, expression: 'JSON.stringify(this.state)' }), 20_000)) as Dict | null;
+            if (typeof st?.result?.value === 'string') {
+              writeFileSync(join(out, 'hang-state.json'), st.result.value);
+              log(`  room state at the hang: ${join(out, 'hang-state.json')} (${st.result.value.length} bytes)`);
+            }
+            log(`  room state sharing: ${sh}`);
+            // a loop of rejected steps (seq does not move): count the room's rejections over 3 s
+            await within(
+              cdp.send('Debugger.evaluateOnCallFrame', {
+                callFrameId: fr2.callFrameId,
+                expression: `(() => { const room = this; const orig = Object.getPrototypeOf(room).reject; globalThis.__w40kRej = { n: 0, last: [] }; room.reject = function (...a) { globalThis.__w40kRej.n++; globalThis.__w40kRej.last = a.slice(0, 3); return orig.apply(room, a); }; return 'wrapped'; })()`,
+              }),
+              10_000,
+            );
+            pausedEvent = null;
+            await within(cdp.send('Debugger.resume'), 10_000);
+            await new Promise((res) => setTimeout(res, 3_000));
+            await within(cdp.send('Debugger.pause'), 15_000);
+            for (let i = 0; i < 30 && pausedEvent === null; i++) await new Promise((res) => setTimeout(res, 500));
+            const fr3 = (((pausedEvent as Dict | null)?.callFrames ?? []) as Dict[])[0];
+            if (fr3) {
+              const r3 = (await within(cdp.send('Debugger.evaluateOnCallFrame', { callFrameId: fr3.callFrameId, expression: 'JSON.stringify(globalThis.__w40kRej)' }), 10_000)) as Dict | null;
+              const rej = String(r3?.result?.value ?? '');
+              report.hang_rejections = rej;
+              log(`  room rejections in 3 s: ${rej}`);
+            }
+          }
+          report.hang_room = [s1, s2];
+          log(`  room sample 1: ${s1}\n  room sample 2 (+5 s): ${s2}`);
+          stack = ev
+            ? ((ev.callFrames ?? []) as Dict[]).slice(0, 20).map((f) => `${f.functionName || '(anonymous)'} ${String(f.url).split('/').pop()}:${Number(f.location?.lineNumber ?? 0) + 1}:${Number(f.location?.columnNumber ?? 0) + 1}`).join('\n')
+            : 'Debugger.pause did not answer in 30 s';
+        } catch (e) {
+          stack = `capture failed: ${e instanceof Error ? e.message : String(e)}`;
+        }
+        const last = (report.ui as Dict[]).slice(-3).map((u) => u.what);
+        report.hang = { turn, player, phase: phaseName, after: last, stack };
+        report.gaps.push({ id: 'G13-page-hang', viewport: vp, turn, player, phase: phaseName, waiting_on: `page hang: the main thread busy > ${HANG_MS / 1000} s after ${last.at(-1) ?? '?'}`, workaround: 'abort the run', visible_buttons: [], screenshot: '' });
+        log(`  GAP G13-page-hang [${phaseName}] no progress for ${HANG_MS / 1000} s after ${JSON.stringify(last)}; JS stack:\n    ${stack.split('\n').join('\n    ')}`);
+        await within(ctx.close(), 15_000);
+      })();
+    }, 5_000);
     const driver = new GameDriver(page);
     page.on('pageerror', (e: Error) => {
       report.page_error_stacks = [...(report.page_error_stacks ?? []), `${e.message}\n${(e.stack ?? '').split('\n').slice(0, 12).join('\n')}`].slice(0, 5);
@@ -133,7 +245,11 @@ async function play(vp: string): Promise<Dict> {
     let player = start.activePlayer;
     let phaseName = start.name;
     const shotPath = (label: string): string => join(out, `${String(++shot).padStart(3, '0')}_t${turn}p${player}_${label}.png`);
-    const screenshot = (label: string): Promise<string> => driver.screenshot(shotPath(label));
+    const screenshot = async (label: string): Promise<string> => {
+      const pth = await driver.screenshot(shotPath(label));
+      progress();
+      return pth;
+    };
 
     // ── reading the page (what a player sees) ──
     const controls = (): Promise<Control[]> =>
@@ -180,6 +296,7 @@ async function play(vp: string): Promise<Dict> {
       }
       report.ui.push({ turn, player, phase: phaseName, what: `${why}: "${c.text}"` });
       log(`  ui ${why}: "${c.text}"`);
+      progress();
       return true;
     };
     const coveredNow = new Set<string>();
@@ -532,6 +649,7 @@ async function play(vp: string): Promise<Dict> {
           const dx = inches * (ux * Math.cos(rot) - uy * Math.sin(rot));
           const dy = inches * (ux * Math.sin(rot) + uy * Math.cos(rot));
           const r = await moveUnitTo(driver, uid, { dx, dy }, { answer: settle });
+          progress();
           if (r.success || r.steps.length === 1 || r.reset !== true) {
             report.moves.push({ turn, player, unit: uid, inches: Number(inches.toFixed(2)), heading: Math.round((rot * 180) / Math.PI), success: r.success, error: r.error ?? null, reset: r.reset ?? null });
             log(`  moveUnitTo ${uid} ${inches.toFixed(1)}" @${Math.round((rot * 180) / Math.PI)}°: ${r.success ? 'ok' : r.steps.length === 1 ? `BEGIN refused (${r.error})` : `refused (${r.error}), reset FAILED`}`);
@@ -803,7 +921,9 @@ async function play(vp: string): Promise<Dict> {
       }
     })();
   } finally {
-    await ctx.close();
+    if (watchdog !== null) clearInterval(watchdog);
+    watchdog = null;
+    await ctx.close().catch(() => undefined);
   }
   report.status = failure === '' ? 'pass' : 'fail';
   report.failure = failure;
@@ -854,7 +974,9 @@ if (BASELINE !== '' && existsSync(BASELINE)) {
     const fresh = Object.keys(now).filter((k) => !(k in was));
     const fixed = Object.keys(was).filter((k) => !(k in now));
     const changed = Object.keys(now).filter((k) => k in was && was[k] !== now[k]).map((k) => `${k} ${was[k]}→${now[k]}`);
-    log(`\n[${vp}] vs ${BASELINE}: new ${fresh.join(', ') || 'none'}; fixed ${fixed.join(', ') || 'none'}; count changed ${changed.join(', ') || 'none'}`);
+    const rep = reports.find((x) => x.viewport === vp);
+    const partial = rep?.hang ? ` — PARTIAL: the run stopped at T${rep.hang.turn} ${rep.hang.phase} (G13), so "fixed" only means "not reached"` : '';
+    log(`\n[${vp}] vs ${BASELINE}: new ${fresh.join(', ') || 'none'}; fixed ${fixed.join(', ') || 'none'}; count changed ${changed.join(', ') || 'none'}${partial}`);
   }
 }
 const bad = scriptFailed || (STRICT && anyGap);

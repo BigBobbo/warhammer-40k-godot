@@ -177,6 +177,23 @@ cp14 also changed:
 
 The explorer follows both.
 
+### cp15: G13, the page hangs in the first Shooting phase (both viewports)
+
+On cp15 (`e32255f49`), both runs stop at T1 P1 SHOOTING, after the Caladius's second weapon's saves. The page's main thread spins at about 120% CPU. The watchdog (no progress for `APP_TURN_HANG_MS`, default 90 s) pauses it through CDP, records the JS stack and samples the net Room.
+
+The chain:
+1. The engine throws on `CONTINUE_SEQUENCE` (the third weapon, `twin_lastrum_bolt_cannon_ranged` → U_BOYZ_E, staged Fast-roll mode) with "TypeError: Cannot read properties of undefined (reading 'id')". The stack: `uidOf` (engine `codex/custodes/abilities.ts:140`) ← `attackMods` (:288) ← `mergeAttackMods` ← the codex hook ← `ork11eAbMods` (`attack/faction.ts:535`) ← `resolveAssignmentWounds` (`attack/ranged.ts:847`) ← `stagedContinueToWounds` (`phases/shooting/interactive.ts:854`).
+   - The staged path calls the hook with an undefined actor / target. The target is alive (13/20).
+   - This is the likely root of **G12**: on cp14 "Next weapon" did nothing, because the same action was rejected.
+2. The Room rejects it. Then the board's `shootingAutoAction` (`board/src/flows.ts:706`, Godot's `_auto_continue_next_weapon`) sends `CONTINUE_SEQUENCE` again on every refresh, since `validate()` passes and nothing changed: about 30 rejections per second, each copying the state.
+   - Godot's auto-continue fires once (`call_deferred` after the saves).
+   - **G13** = the board retrying a rejected automatic action forever.
+
+Repro, no browser needed:
+- The state is `.llm/repro/g12-g13-continue-sequence-cp15.json.gz` (gunzip).
+- `dispatch(ctx, state, {type: 'CONTINUE_SEQUENCE', player: 1})` throws the TypeError above.
+- Owners: the engine throw → Y4 (+ Z3 for the Custodes hook); the auto-action retry → Z2 / board.
+
 ### What Godot does at each gap (port this, do not invent)
 
 Paths are under `40k/`. The behaviour was traced in code, not run. The key lines were spot-checked: HandoffManager.gd:20-22, ChargeController.gd:1389 and :3568-3574, PileInDialog.gd:94, AttackAssignmentDialog.gd:2837-2840, FightController.gd:4506, and Main.gd (no Heroic Intervention references).
