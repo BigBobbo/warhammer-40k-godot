@@ -11,12 +11,16 @@ import { availableActionsFor } from '@w40k/board/actions';
 import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
+import { mountMathhammerHost } from './mathhammer-host.ts';
+import type { MathhammerHost } from './mathhammer-host.ts';
 
 type Dict = { [key: string]: unknown };
 
 export interface Mounted {
   ui: BoardUI;
   hud: Hud;
+  /** Godot's Mathhammer panel (toggle + hotkey H). */
+  mathhammer: MathhammerHost;
   /** Show another seat's session (hot-seat handoff). */
   setSession(s: BoardSession, viewer: number): void;
   /** Redraw after a server message. */
@@ -155,9 +159,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   };
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d) });
   refresh();
+  const mathhammer = mountMathhammerHost(host, model, () => import('@w40k/calc-engine').then((m) => m.simulate));
   return {
     ui,
     hud,
+    mathhammer,
     setSession(next, v) {
       s = next;
       seat = v;

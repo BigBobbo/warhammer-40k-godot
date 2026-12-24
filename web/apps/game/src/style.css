@@ -54,3 +54,19 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
   #invite-link { width: 100%; }
   #overlay .panel { left: 0.5em; right: 0.5em; transform: none; }
 }
+
+/* Godot's Mathhammer side panel (ui/mathhammer-host.ts): a toggle in the top bar (else at the bottom-left), the panel in a drawer on the
+   right (the whole width on a phone). The panel's own styles are @w40k/ui-kit's (.uk-mathhammer). */
+.gm-mh-toggle { position: fixed; left: 8px; bottom: 8px; z-index: 30; min-height: 34px; padding: 0.2em 0.7em; font-size: 0.9em; opacity: 0.92; }
+#topbar .gm-mh-toggle { position: static; opacity: 1; }
+.gm-mh-toggle[aria-pressed="true"] { border-color: var(--gold); color: var(--gold); }
+.gm-mh-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(460px, 100vw); z-index: 40; overflow-y: auto; background: var(--panel); border-left: 1px solid #444; box-shadow: -6px 0 18px rgba(0, 0, 0, 0.45); padding: 0.6em 0.8em 3em; }
+.gm-mh-drawer[hidden] { display: none; }
+.gm-mh-close { position: sticky; top: 0; float: right; min-height: 30px; padding: 0.1em 0.6em; z-index: 1; }
+.gm-mh-drawer .uk-mh-compare { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+.gm-mh-drawer .uk-mh-compare th, .gm-mh-drawer .uk-mh-compare td { padding: 0.2em 0.3em; border-bottom: 1px solid #3a3d45; text-align: right; }
+.gm-mh-drawer .uk-mh-compare td:first-child, .gm-mh-drawer .uk-mh-compare th:first-child { text-align: left; }
+.gm-mh-drawer .uk-mh-compare .uk-mh-best td { color: var(--gold); }
+.gm-mh-drawer .uk-mh-multi, .gm-mh-drawer .uk-mh-defenders, .gm-mh-drawer .uk-mh-override { display: flex; flex-wrap: wrap; gap: 0.2em 0.8em; margin: 0.2em 0 0.4em; font-size: 0.9em; }
+.gm-mh-drawer .uk-mh-override input { width: 4.2em; }
+@media (max-width: 760px) { .gm-mh-drawer { width: 100vw; border-left: 0; } }

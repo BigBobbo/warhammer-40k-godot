@@ -10,10 +10,10 @@ import { Window } from 'happy-dom';
 import { cloneValue } from '@w40k/engine/core';
 import { attackSummaryFor } from '@w40k/engine/attack';
 import { generateWeaponId } from '@w40k/engine/data';
-import { MATHHAMMER_GAPS, MATHHAMMER_TOGGLES, calcKeywords, distributionLabel, mathhammerScenario, mountMathhammer } from '../src/mathhammer.ts';
+import { MATHHAMMER_GAPS, MATHHAMMER_TOGGLES, calcKeywords, compareTargets, compareWeapons, defenderOverrideFrom, distributionLabel, mathhammerScenario, mathhammerWaaagh, mountMathhammer } from '../src/mathhammer.ts';
 import type { Simulate } from '../src/mathhammer.ts';
 import type { Dict, State, UiModel } from '../src/model.ts';
-import { G28, humanContext, recordedStates } from './codex-scenarios.ts';
+import { G28, G68, humanContext, recordedStates } from './codex-scenarios.ts';
 
 const CALC = fileURLToPath(new URL('../../../apps/calc/src/engine.mjs', import.meta.url));
 const calc = (await import(CALC)) as { simulate: Simulate };
@@ -176,7 +176,8 @@ test("distribution labels follow MathhammerUI.gd:1617-1625 / :1678", () => {
   assert.equal(distributionLabel(0.004, 18), '');
   assert.equal(distributionLabel(0.0004, 10), '');
   assert.equal(distributionLabel(0.256, 25), '25.6%');
-  assert.deepEqual(MATHHAMMER_GAPS.map((g) => g.id), ['waaagh_active', 'compare_weapons', 'compare_targets', 'custom_defender', 'multi_attackers']);
+  // every Godot capability the adapter lacked is covered now (Phase 5 row 12): the list is empty, tested below
+  assert.deepEqual(MATHHAMMER_GAPS.map((g) => g.id), []);
 });
 
 test('mountMathhammer: Run Simulation with the real calc shows the summary and the Damage Distribution; a toggle clears the results', () => {
@@ -202,4 +203,110 @@ test('mountMathhammer: Run Simulation with the real calc shows the summary and t
   phase.dispatchEvent(new win.Event('change', { bubbles: true }) as never);
   assert.equal(mh.el.querySelector('[data-uk-mh-toggle="cover"]'), null, 'melee: no cover toggle');
   mh.destroy();
+});
+
+// ── the gaps Godot's MathhammerUI covers (Phase 5 row 12), on G68 (Custodes vs Orks, recorded) ────────────────
+
+/** The recorded state before the first Ork SHOOT of G68 that has 2+ ranged weapon rows, its shooter and target. */
+function orkShot(): { model: UiModel; st: State; attacker: string; target: string } {
+  const { source, states } = recordedStates(G68);
+  for (let i = 1; i < source.steps.length; i++) {
+    const a = source.steps[i].action as Dict | undefined;
+    if (source.steps[i].kind !== 'action' || a?.type !== 'SHOOT') continue;
+    const st = cloneValue(states[i - 1]) as State;
+    const attacker = String(a.actor_unit_id);
+    if (!((st.units[attacker]?.meta?.keywords ?? []) as string[]).includes('ORKS')) continue;
+    const model: UiModel = { ctx: humanContext(source), state: st, viewer: Number(a.player ?? 1), log: [], selectedUnitId: null };
+    const target = String((a.payload.assignments as Dict[])[0].target_unit_id);
+    if (mathhammerScenario(model, { attackerId: attacker, defenderId: target, phase: 'shooting' }).weapons.length < 2) continue;
+    return { model, st, attacker, target };
+  }
+  throw new Error('no Ork SHOOT with two weapons in G68');
+}
+const friendsOf = (st: State, id: string): string[] => Object.keys(st.units).filter((u) => u !== id && st.units[u].owner === st.units[id].owner && ((st.units[u].models ?? []) as Dict[]).some((m) => m.alive !== false));
+const enemiesOf = (st: State, id: string): string[] => Object.keys(st.units).filter((u) => st.units[u].owner !== st.units[id].owner && ((st.units[u].models ?? []) as Dict[]).some((m) => m.alive !== false));
+
+test('Attackers (select multiple): each selected unit is an attacker of the scenario; the defender never attacks', () => {
+  const { model, st, attacker, target } = orkShot();
+  const other = friendsOf(st, attacker).find((u) => mathhammerScenario(model, { attackerId: u, defenderId: target, phase: 'shooting' }).weapons.length > 0)!;
+  const b = mathhammerScenario(model, { attackerId: attacker, attackerIds: [other, target], defenderId: target, phase: 'shooting' });
+  assert.equal(b.scenario.attackers.length, 2);
+  assert.ok(b.scenario.attackers.every((a) => a.weapons.length > 0));
+  assert.ok(b.weapons.some((w) => w.unitId === other));
+  assert.ok(Number.isFinite(calc.simulate({ ...b.scenario, trials: 500, seed: 1 }).meanWounds));
+});
+
+test('Custom Defender Stats: the defender is one group of the entered stats (starting from its datasheet)', () => {
+  const { model, st, attacker, target } = orkShot();
+  const ov = { ...defenderOverrideFrom(st, target), toughness: 3, save: 6, wounds: 1, models: 10, invuln: 0, fnp: 5 };
+  const b = mathhammerScenario(model, { attackerId: attacker, defenderId: target, phase: 'shooting', defenderOverride: ov });
+  assert.deepEqual(b.scenario.defender.groups.map((g) => [g.count, g.W, g.T, g.Sv, g.InSv, g.fnp]), [[10, 1, 3, 6, 0, 5]]);
+  assert.ok(b.live.some((l) => /^defender: custom stats/.test(l)));
+  const soft = calc.simulate({ ...b.scenario, trials: 2000, seed: 2 }).meanKills;
+  const live = calc.simulate({ ...mathhammerScenario(model, { attackerId: attacker, defenderId: target, phase: 'shooting' }).scenario, trials: 2000, seed: 2 }).meanKills;
+  assert.ok(soft > live, `a T3 6+ defender loses more models (${soft} vs ${live})`);
+});
+
+test('Compare Weapons: every selected weapon simulated alone (counts of the others at 0)', () => {
+  const { model, attacker, target } = orkShot();
+  const o = { attackerId: attacker, defenderId: target, phase: 'shooting' as const, trials: 1000, seed: 4 };
+  const selected = mathhammerScenario(model, o).weapons.filter((w) => w.count > 0);
+  const rows = compareWeapons(model, o, calc.simulate);
+  assert.deepEqual(rows.map((r) => r.key), selected.map((w) => w.key));
+  for (const r of rows) assert.ok(Number.isFinite(r.meanWounds) && r.pKill >= 0 && r.pKill <= 1);
+});
+
+test('Compare Targets: the same attack against each defender, best first', () => {
+  const { model, st, attacker, target } = orkShot();
+  const defs = [target, ...enemiesOf(st, attacker).filter((u) => u !== target).slice(0, 2)];
+  const rows = compareTargets(model, { attackerId: attacker, defenderId: target, phase: 'shooting', trials: 1000, seed: 5 }, defs, calc.simulate);
+  assert.deepEqual(new Set(rows.map((r) => r.key)), new Set(defs));
+  for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].meanWounds >= rows[i].meanWounds);
+});
+
+test('Waaagh! Active: auto-on for ORKS attackers (MathhammerUI.gd:956), off on request; the live state is not touched', () => {
+  const { model, st, attacker, target } = orkShot();
+  const before = JSON.stringify(st.units[attacker].flags ?? {});
+  assert.equal(mathhammerWaaagh(st, { attackerId: attacker, defenderId: target, phase: 'shooting' }), true);
+  const on = mathhammerScenario(model, { attackerId: attacker, defenderId: target, phase: 'shooting' });
+  assert.ok(on.live.includes('Waaagh! active'));
+  assert.equal(JSON.stringify(st.units[attacker].flags ?? {}), before, 'the flag is set on a copy');
+  const off = mathhammerScenario(model, { attackerId: attacker, defenderId: target, phase: 'shooting', waaagh: false });
+  assert.ok(!off.live.includes('Waaagh! active'));
+  // a non-Ork attacker gets no toggle
+  assert.equal(mathhammerWaaagh(st, { attackerId: target, defenderId: attacker, phase: 'shooting' }), false);
+});
+
+test('mountMathhammer: the panel drives the five (attackers, defender stats, both comparisons, Waaagh!)', () => {
+  const { model, st, attacker, target } = orkShot();
+  const win = new Window({ width: 1440, height: 900 });
+  const host = win.document.createElement('div') as unknown as HTMLElement;
+  win.document.body.appendChild(host as never);
+  const mh = mountMathhammer(host, model, { attackerId: attacker, defenderId: target, phase: 'shooting', trials: 500, seed: 3 }, { simulate: calc.simulate });
+  const q = (sel: string) => mh.el.querySelector(sel) as unknown as HTMLInputElement;
+  const change = (el: HTMLElement): void => void el.dispatchEvent(new win.Event('change', { bubbles: true }) as never);
+  assert.ok(q('[data-uk-mh-waaagh]').checked, 'Waaagh! Active auto-checked for ORKS');
+  q('[data-uk-mh-compare-weapons]').click();
+  assert.ok(mh.el.querySelectorAll('[data-uk-mh-compare-row]').length >= 2);
+  const other = friendsOf(st, attacker)[0];
+  const box = q(`[data-uk-mh-attackers="${other}"]`);
+  box.checked = true;
+  change(box);
+  assert.deepEqual(mh.options().attackerIds, [other]);
+  const ov = q('[data-uk-mh-override]');
+  ov.checked = true;
+  change(ov);
+  const tIn = q('[data-uk-mh-ov="toughness"]');
+  tIn.value = '2';
+  change(tIn);
+  assert.equal(mh.build().scenario.defender.groups[0].T, 2);
+  const md = q('[data-uk-mh-multidef]');
+  md.checked = true;
+  change(md);
+  const second = enemiesOf(st, attacker).find((u) => u !== target)!;
+  const d2 = q(`[data-uk-mh-def="${second}"]`);
+  d2.checked = true;
+  change(d2);
+  q('[data-uk-mh-compare-targets]').click();
+  assert.equal(mh.el.querySelectorAll('[data-uk-mh-compare-row]').length, 2);
 });

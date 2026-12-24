@@ -239,6 +239,8 @@ export class PlayScreen {
       if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p);
     }
     this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption());
+    // Godot's Mathhammer toggle sits in the HUD's top bar: the panel's button goes beside Surrender
+    root.querySelector('#topbar')!.insertBefore(this.mounted.mathhammer.button, root.querySelector('#btn-surrender'));
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if (this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
