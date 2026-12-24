@@ -28,8 +28,28 @@ By suggested owner (a row naming two owners counts for both): Z2 36, Y5 35, Y4 1
   (K) button (mount.ts gives BoardUI no aiData), game-log notes (no onNote).
 - Corrections to `.llm/board-visual-parity.md` found by the sweep: rows 36 / 112 / 113 / 115 / 116 say "missing" but
   `board/src/toggles.ts` implements them (Z2 updated the rows in this commit); rows 81 / 82 (charge-drag range circle
-  and ER rings) say "partial" but both overlays only run in MOVEMENT, so a charge drag shows neither (left as is for
-  the owner to confirm).
+  and ER rings) say "partial" but both overlays only run in MOVEMENT, so a charge drag shows neither. Z2 confirmed
+  this and built them (row 44 below); board-visual-parity.md rows 81 / 82 now say yes.
+
+## Z2 progress (each row checked in the running Godot game first, then built with a desktop + phone e2e)
+
+| Row | Godot check (live, 4.4.1 windowed via the MCP bridge) | Web (board) | Evidence |
+|---|---|---|---|
+| 41 / 43 | charge drag clamp + Used / Left readout (ChargeController._update_model_drag) | `#chargeDragAdjust` clamps the delta to roll - spent; `g.charge-readout` | e2e rows 41/43 |
+| 42 | magnetic snap to a target model within 1.5" | snap held while the cursor stays within 2" | e2e row 42 |
+| 44 | reach ring per model + target ER rings after the roll (live: audit_372_charge_modifier) | `chargeMoveRingsSvg` | e2e rows 81/82 |
+| 49 | Confirm Charge Moves pulses; Snap off when models_to_move is empty | `#confirm-charge[data-pulse]`, Snap disabled when all placed | e2e row 49 |
+| 60 | pile-in drag held at the 3" cap (live: `_clamp_pile_in_to_budget` 400 px -> 3.00"), 0.6" B2B snap | `fight-drag.ts` (`fightDragAdjust`) in the draft and the direct drag | test/fight-drag.test.ts, e2e row 60 |
+| 61 | base-contact models locked (live: co_pretrigger, Custodian Guard B `m4` locked) | the same; a unit drag leaves locked models, picking one alone moves nothing | test/fight-drag.test.ts, e2e row 61 |
+| 27 | ShootingController._try_click_select_shooter (code read; live click not driven: the saves at hand have the AI seat shooting) | a click on a friendly unit that can shoot runs SELECT_SHOOTER; with staged assignments it only selects (Godot asks first) | e2e row 27 |
+| 29 | ShootingController: ineligible-enemy click -> get_target_ineligibility_reason toast + dice log (code read) | `#warnClick` (toast + dice-log line), click consumed | e2e row 29 |
+| 34 | ChargeController._try_click_select_target -> charge_target_ineligibility_reason (code read) | same; an attached character is charged through its bodyguard | e2e row 34 |
+| 36 | charge_info_label steps + 11e failure texts (code read) | `#charge-step` | e2e row 36 |
+| 37 | _update_charge_requirement_hint (code read; a live call found no ChargeController while the AI seat charges) | `#charge-requirement` | e2e row 37 |
+| 38 | _refresh_target_list "Name (x.x")" (code read) | target buttons show the distance; the post-roll "— beyond roll" row suffix is NOT built (the board closes the list at the declaration; the red arrow carries it) | e2e row 38 |
+| 62 / 63 / 64 | WASD / arrow pan, F fit, Shift+F frame selection | `#panKeys` / `fitBoard` / `fitSelection` | touch-camera-app (desktop) |
+| 70 | N toggles `SettingsService.show_unit_labels` (live: true -> false) | `unitLabelsOn`, N (after Shooting's Skip Unit) | e2e row 70 |
+| 71 | Z toggles `_deployment_zones_toggled_on` (live: false -> true, zones tinted in Command); hidden after deployment, active / dimmed while deploying | `zoneLook()`, `#board-toast` | e2e row 71; `.llm/evidence/z2-gap-sweep/godot-z-zones-on-n-labels-off.jpg` |
 
 ## Movement, deployment, disembark (MovementController / DeploymentController / DisembarkController) (9)
 
