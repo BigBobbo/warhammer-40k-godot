@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 // Playwright twins (Z5, AI1's Phase 7 audit): Godot scenarios that the browser runner only reaches as "unsupported:
 // UI only", re-played as a PLAYER in the web game app — real clicks / taps on the real prompts, on a desktop viewport
 // and a phone (Pixel 7), screenshots of each visible effect, and the engine state read back through window.__game
@@ -128,6 +129,13 @@ async function clickBoard(c: Ctx, x: number, y: number): Promise<void> {
 }
 /** DeploymentController per-model deploy: the board-side draft (Z3), probed by its Deploy Formation toggles. */
 /** Z3's MA-15 ModelTypePickerPanel (pickDeployType), after per-model deploy itself: claude/w40k-z3b-space-wolves 44ab9b89d. */
+// Y4's Game Log work (claude/w40k-y4-shooting 3c875c391; not in cp17): dice on the log entries, passive-ability entries
+// (room-host's phase change inside withGameLogSink, a new @w40k/engine/core/game-log export), the note box wired. The
+// export is the side-effect-free marker of that tree.
+const NEEDS_Y4_LOG = { what: "Y4's Game Log dice / ability entries / notes (claude/w40k-y4-shooting 3c875c391; not in cp17)", probe: async (): Promise<boolean> => {
+  const spec: string = '@w40k/engine/core/game-log'; // not exported before Y4: resolved at run time, absent = pending
+  return 'withGameLogSink' in ((await import(spec).catch(() => ({}))) as object);
+} };
 const NEEDS_TYPE_PICKER = { what: "Z3's model-type picker (claude/w40k-z3b-space-wolves 44ab9b89d; not in cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.pickDeployType === 'function') };
 const NEEDS_DEPLOY_MODES = { what: "Z3's per-model deployment (claude/w40k-z3b-space-wolves, in cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.deployMode === 'string') };
 
@@ -282,7 +290,7 @@ const TWINS: TwinDef[] = [
   {
     // dice_grouped_log_render / dice_icons_simple_cards / dice_log_structured_steps / inline_dice_log_render / resolution_log_dice_icons
     id: 'twin_dice_log',
-    gap: "the app's Game Log is built from the session history without the dispatch results' dice (apps/game src/ui/mount.ts), so the Dice tab stays 'No rolls yet' and no log entry carries dice -> apps/game (Y1); then Godot's grouped value xN icons, numbered attack steps and dice inside the combat entry -> ui-kit log.ts (Y5)",
+    requires: NEEDS_Y4_LOG,
     async run(c) {
       const before = Object.values((await c.state()).units as Dict).filter((u: Dict) => Number(u.owner) === 2).reduce((n: number, u: Dict) => n + (u.models as Dict[]).filter((m) => m.alive !== false).length, 0);
       const clicks = await playShootAll(c);
@@ -314,7 +322,7 @@ const TWINS: TwinDef[] = [
   {
     // game_log_ability_filter (steps 2-25)
     id: 'twin_game_log_ability_filter',
-    gap: "no passive-ability Game Log entries: Godot's UnitAbilityManager.on_phase_start logs always-on abilities through GameEventLog.add_ability_entry (type 'ability'); the engine emits none, so the web 'Abilities' filter never has entries -> engine game log (C1) + ui-kit log category (Y5)",
+    requires: NEEDS_Y4_LOG,
     async run(c) {
       const st0 = await c.state();
       await c.handoff(Number(st0.meta.active_player));
@@ -342,7 +350,7 @@ const TWINS: TwinDef[] = [
   {
     // game_log_long_entry_expandable
     id: 'twin_game_log_long_entry',
-    gap: "the Game Log's note box is not wired in the app: Enter / Add clears the box but UiEvents.onNote has no handler (apps/game src/ui/mount.ts, board), so the note never reaches the log (GameEventLog.add_player_note) -> apps/game (Y1)",
+    requires: NEEDS_Y4_LOG,
     async run(c) {
       const st0 = await c.state();
       await c.handoff(Number(st0.meta.active_player));

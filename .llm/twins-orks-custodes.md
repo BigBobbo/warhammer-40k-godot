@@ -30,9 +30,9 @@ names the owner and turns into a PASS once that UI lands.
 | secondary_score_or_hold_11e | twin_secondary_score_or_hold_11e | PASS | |
 | secondary_discard_after_scoring | twin_secondary_discard_fixed / _tactical / _achieved_locked | PASS ×3 | |
 | transport_deploy_shows_embarked_units | twin_transport_deploy_shows_embarked_units | GAP | Y5 (ui-kit unit card) + Z2 (roster): a transport's contents are not shown in deployment |
-| dice_grouped_log_render, dice_icons_simple_cards, dice_log_structured_steps, inline_dice_log_render, resolution_log_dice_icons, gamelog_dice_line_height | twin_dice_log | GAP | Y1 (apps/game mount.ts): the app's log is built without the dispatch dice, so the Dice tab stays "No rolls yet"; then Y5 (ui-kit log.ts): grouped ×N icons, step chips, dice in the entry |
-| game_log_ability_filter | twin_game_log_ability_filter | GAP | C1 (engine game log): there is no port of UnitAbilityManager add_ability_entry, so the Abilities chip never has entries |
-| game_log_long_entry_expandable | twin_game_log_long_entry | GAP | Y1: the Game Log note box is not wired (no UiEvents.onNote handler) |
+| dice_grouped_log_render, dice_icons_simple_cards, dice_log_structured_steps, inline_dice_log_render, resolution_log_dice_icons, gamelog_dice_line_height | twin_dice_log | PENDING on cp17; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4's Game Log work (dice on the entries); `requires` NEEDS_Y4_LOG. Evidence .llm/evidence/twins/y4/ |
+| game_log_ability_filter | twin_game_log_ability_filter | PENDING on cp17; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4: passive-ability entries (room-host phase change inside withGameLogSink); `requires` NEEDS_Y4_LOG |
+| game_log_long_entry_expandable | twin_game_log_long_entry | PENDING on cp17; PASS desktop + phone on Y4 3c875c391 (524c778fd) | Y4: the note box wired; `requires` NEEDS_Y4_LOG |
 | handoff_pass_the_device | twin_handoff_pass_the_device | PASS | |
 | mission_discard_dialog_height | twin_mission_discard_dialog_height | PASS | |
 | formations_dialog_full_height | twin_formations_dialog_full_height | GAP | Y5 / Z2: the Formations prompt runs past the screen bottom |

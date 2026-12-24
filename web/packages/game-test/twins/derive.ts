@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- the scenario JSON and the fixture state are untyped */
 // Playwright twins (Z5, AI1's Phase 7 audit): the set-up half. A Godot scenario's set-up execute_script (which the
 // browser runner cannot play: it reaches SecondaryMissionManager / Measurement / Geometry2D internals) is re-done here
 // in Node over the engine's own functions, on the fixture as the engine harness loads it, and written out as the twin's
