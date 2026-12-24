@@ -1,0 +1,6 @@
+{
+  "summary": "Army Builder: stepping a weapon down without taking its replacement is now flagged",
+  "changes": [
+    "Army Builder: wargear options are swaps — lowering a unit's default weapon (e.g. a Custodian Wardens squad's Guardian Spears, a Knight-Centura's Executioner Greatblade, a Shield-Captain's Pyrithite Spear) with no replacement taken now shows a 'removed without a replacement' rule issue in the Wargear box, the roster and the validation panel, instead of silently exporting a unit with no weapons."
+  ]
+}
