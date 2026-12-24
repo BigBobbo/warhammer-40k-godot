@@ -584,7 +584,6 @@ async function longPress(device: object, SFX: string): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Playwright's CDPSession (not in the local Page shape)
   const cdp: any = await (ctx as any).newCDPSession(page);
   const touch = (type: string, pts: Array<{ x: number; y: number }>): Promise<unknown> => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : pts.map((q) => ({ x: q.x, y: q.y, id: 1, radiusX: 4, radiusY: 4, force: 1 })) });
   const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));

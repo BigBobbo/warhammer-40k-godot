@@ -110,6 +110,12 @@ export interface BoardUIOptions {
    * ones; Godot's defaults for the rest. A Settings screen that rebinds calls BoardUI.setBindings.
    */
   bindings?: readonly HotkeyBinding[];
+  /**
+   * How far a zoomed-in camera may pan past the board edge, as a fraction of the view's own size (default 0: exactly to
+   * the edge). The calc's board passes 0.25 (boardview setView: x within [-0.25 w, W - 0.75 w]); an axis the whole
+   * board fits in stays centred either way.
+   */
+  panMargin?: number;
   board: HTMLElement;
   panel: HTMLElement;
   /** LiveSession, or any BoardSession (e.g. a networked adapter: pending, no undo). */
@@ -192,11 +198,6 @@ export interface BoardUIOptions {
    * The board owns class / viewBox / data-*: don't repeat those (a duplicate attribute is dropped by the parser).
    */
   svgAttrs?: string;
-  /**
-   * How far a zoomed view may go past the board's edge, as a fraction of the view (the Combat Calc's board: 0.25).
-   * 0 (the default): Godot's BoardCamera clamp, the view stays on the board (centred on an axis it is wider than).
-   */
-  panMargin?: number;
   /** How far out the camera zooms: below 1 the whole board is in view with room round it, centred (the Combat Calc: 1 / 1.6). Default 1 (Godot: the fit view). */
   minZoom?: number;
   /** The map's opacity (its theme's map group), asked at each draw: the calc fades it over a table photo. Default 1. */
@@ -755,17 +756,9 @@ export class BoardUI {
     const h = f.r.height / (f.s0 * this.#zoom);
     const W = this.#boardW;
     const H = this.#boardH + this.#maxPan;
-    const m = Math.max(0, this.opts.panMargin ?? 0);
-    if (m === 0) {
-      this.#camX = w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, this.#camX));
-      this.#camY = h >= H ? (H - h) / 2 : Math.max(0, Math.min(H - h, this.#camY));
-      return;
-    }
-    // panMargin: the window's edge may go m of its size past the board's; on an axis the whole board is in view, it is
-    // centred (the Combat Calc's board: setView)
-    const span = (cam: number, size: number, board: number): number => (size >= board ? (board - size) / 2 : Math.max(-m * size, Math.min(board - size + m * size, cam)));
-    this.#camX = span(this.#camX, w, W);
-    this.#camY = span(this.#camY, h, H);
+    const k = Math.max(0, Number(this.opts.panMargin ?? 0) || 0);
+    this.#camX = w >= W ? (W - w) / 2 : Math.max(-k * w, Math.min(W - w + k * w, this.#camX));
+    this.#camY = h >= H ? (H - h) / 2 : Math.max(-k * h, Math.min(H - h + k * h, this.#camY));
   }
 
   /**
