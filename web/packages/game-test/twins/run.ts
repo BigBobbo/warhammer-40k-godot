@@ -85,7 +85,7 @@ const camera = {
   zoom: async (c: Ctx): Promise<number> => Number(await c.page.locator('[data-zoom]').first().getAttribute('data-zoom')),
   toClient: (c: Ctx, x: number, y: number): Promise<{ x: number; y: number }> =>
     c.page.evaluate(([bx, by]: number[]) => {
-      const svg = document.querySelector('[data-zoom] svg') as SVGSVGElement;
+      const svg = (document.querySelector('#board-host svg') ?? document.querySelector('[data-zoom] svg')) as SVGSVGElement;
       const p = svg.createSVGPoint();
       p.x = bx; p.y = by;
       const q = p.matrixTransform(svg.getScreenCTM()!);
@@ -93,7 +93,7 @@ const camera = {
     }, [x, y]),
   toBoard: (c: Ctx, x: number, y: number): Promise<{ x: number; y: number }> =>
     c.page.evaluate(([cx, cy]: number[]) => {
-      const svg = document.querySelector('[data-zoom] svg') as SVGSVGElement;
+      const svg = (document.querySelector('#board-host svg') ?? document.querySelector('[data-zoom] svg')) as SVGSVGElement;
       const p = svg.createSVGPoint();
       p.x = cx; p.y = cy;
       const q = p.matrixTransform(svg.getScreenCTM()!.inverse());
@@ -111,6 +111,23 @@ async function wheel(c: Ctx, dir: 'up' | 'down', n: number): Promise<void> {
 class PendingTwin extends Error {}
 /** Z2's board camera (data-zoom, wheel / pinch / touch-toolbar zoom): claude/w40k-z2-ork-stratagems 25b2fb64d, in cp17. */
 const NEEDS_ZOOM = { what: "Z2's board zoom (claude/w40k-z2-ork-stratagems 25b2fb64d, cp17)", probe: async (c: Ctx): Promise<boolean> => (await c.page.locator('[data-zoom]').count()) > 0 };
+
+/** Per-model deployment (Z3's DeploymentController port): start placing `unitId` from the "Off the board" list. */
+async function startPlacing(c: Ctx, unitId: string): Promise<void> {
+  await c.page.locator(`button[data-unit="${unitId}"]:visible`).first().click();
+  await c.page.getByRole('button', { name: /^Place on the board/ }).click();
+  await c.page.locator('#deploy-formation').waitFor({ timeout: 10000 });
+}
+const placed = async (c: Ctx): Promise<number> => Number(await c.page.locator('#deploy-models').getAttribute('data-placed'));
+async function clickBoard(c: Ctx, x: number, y: number): Promise<void> {
+  const p = await camera.toClient(c, x, y);
+  await c.page.mouse.move(p.x, p.y);
+  await c.page.waitForTimeout(80);
+  await c.page.mouse.click(p.x, p.y);
+  await c.page.waitForTimeout(250);
+}
+/** DeploymentController per-model deploy: the board-side draft (Z3), probed by its Deploy Formation toggles. */
+const NEEDS_DEPLOY_MODES = { what: "Z3's per-model deployment (claude/w40k-z3b-space-wolves 44ab9b89d, cp17)", probe: (c: Ctx): Promise<boolean> => c.page.evaluate(() => typeof (window as any).__game?.play?.mounted?.ui?.deployMode === 'string') };
 
 const TWINS: TwinDef[] = [
   {
@@ -628,6 +645,85 @@ const TWINS: TwinDef[] = [
       await c.shot('02_board_wheel_zooms');
       await wheel(c, 'down', 4);
       c.check(Math.abs((await camera.zoom(c)) - fit) <= 0.02, `4 notches down return to the fit view (${await camera.zoom(c)})`);
+    },
+  },
+  {
+    // regression_single_after_tight_same_unit (steps 1-16)
+    id: 'twin_regression_single_after_tight_same_unit',
+    requires: NEEDS_DEPLOY_MODES,
+    async run(c) {
+      await startPlacing(c, 'U_CUSTODIAN_GUARD_B');
+      await c.page.locator('button[data-ui="deploy-mode"][data-mode="TIGHT"]').click();
+      await clickBoard(c, 880, 240);
+      const total = Number(await c.page.locator('#deploy-models').getAttribute('data-total'));
+      c.check((await placed(c)) === total && total === 4, `one Tight formation click places the whole unit (${await placed(c)}/${total})`);
+      await c.shot('01_tight_all_placed');
+      await c.page.locator('button[data-ui="deploy-mode"][data-mode="SINGLE"]').click();
+      await c.page.waitForTimeout(200);
+      c.check((await c.page.locator('button[data-ui="deploy-mode"][data-mode="SINGLE"]').getAttribute('aria-pressed')) === 'true', 'switched back to Single');
+      c.check((await placed(c)) === 4 && /Confirm Deploy/.test(String(await c.page.locator('#deploy-models').textContent())), `still 4/4 placed, "every model is down — Confirm Deploy" (${await c.page.locator('#deploy-models').textContent()})`);
+      await c.shot('02_after_switch_to_single');
+      const before = JSON.stringify(await c.page.evaluate(() => (window as any).__game.play?.mounted?.ui?.deployDraft?.positions ?? null));
+      await clickBoard(c, 600, 240);
+      const after = JSON.stringify(await c.page.evaluate(() => (window as any).__game.play?.mounted?.ui?.deployDraft?.positions ?? null));
+      c.check((await placed(c)) === 4 && after === before, 'a click in Single with the unit fully placed places nothing (no no-data ghost)');
+      await c.shot('03_after_click_in_single');
+      await c.page.locator('#deploy-confirm').click();
+      await c.page.waitForFunction(() => Number((window as any).__game.getState().units.U_CUSTODIAN_GUARD_B.status) !== 0, null, { timeout: 10000 }).catch(() => undefined);
+      const st = await c.state();
+      c.check(Number(st.units.U_CUSTODIAN_GUARD_B.status) !== 0 && (st.units.U_CUSTODIAN_GUARD_B.models as Dict[]).every((m) => m.position), `Confirm Deploy deploys the unit (status ${st.units.U_CUSTODIAN_GUARD_B.status})`);
+      await c.shot('04_deployed');
+    },
+  },
+  {
+    // regression_single_after_partial_tight (steps 1-19)
+    id: 'twin_regression_single_after_partial_tight',
+    requires: NEEDS_DEPLOY_MODES,
+    async run(c) {
+      await startPlacing(c, 'U_CUSTODIAN_GUARD_B');
+      c.check((await c.page.locator('button[data-ui="deploy-mode"][data-mode="SINGLE"]').getAttribute('aria-pressed')) === 'true', 'placement starts in Single (the default)');
+      await clickBoard(c, 400, 240);
+      c.check((await placed(c)) === 1, `Single: one click places one model (${await placed(c)}/4)`);
+      await c.page.locator('button[data-ui="deploy-mode"][data-mode="TIGHT"]').click();
+      await clickBoard(c, 900, 240);
+      c.check((await placed(c)) === 4, `Tight: one formation click places the remaining 3 (${await placed(c)}/4)`);
+      await c.shot('01_single_then_tight');
+      await c.page.locator('button[data-ui="deploy-mode"][data-mode="SINGLE"]').click();
+      await c.page.waitForTimeout(200);
+      const before = JSON.stringify(await c.page.evaluate(() => (window as any).__game.play?.mounted?.ui?.deployDraft?.positions ?? null));
+      await clickBoard(c, 800, 240);
+      const after = JSON.stringify(await c.page.evaluate(() => (window as any).__game.play?.mounted?.ui?.deployDraft?.positions ?? null));
+      c.check((await placed(c)) === 4 && after === before, 'back in Single with the unit fully placed, a click places nothing (no ghost)');
+      await c.shot('02_after_click_in_single');
+      // (Godot stops here: its two placements are 12.5" apart, out of coherency, so it never confirms; nor does the twin)
+    },
+  },
+  {
+    // screenshot_model_type_picker_unit_card (steps 2-8)
+    id: 'twin_model_type_picker_unit_card',
+    requires: NEEDS_DEPLOY_MODES,
+    async run(c) {
+      // deployment alternates: Player 1 deploys a unit (the Blade Champion), then it is Player 2's turn to deploy
+      await startPlacing(c, 'U_BLADE_CHAMPION_A');
+      await clickBoard(c, 880, 240);
+      if ((await c.page.locator('#deploy-confirm').count()) > 0) await c.page.locator('#deploy-confirm').click();
+      await c.page.waitForFunction(() => Number((window as any).__game.getState().meta.active_player) === 2, null, { timeout: 10000 });
+      await c.handoff(2);
+      await startPlacing(c, 'U_LOOTAS_A');
+      const types = c.page.locator('#deploy-types button[data-ui="deploy-type"]');
+      await types.first().waitFor({ timeout: 5000 }).catch(() => undefined);
+      const labels = await types.allTextContents();
+      c.check(labels.length === 3, `the Select Model Type picker lists the Lootas' 3 model types: ${JSON.stringify(labels)}`);
+      const sameCard = await c.page.evaluate(() => { const a = document.querySelector('#deploy-types'); const b = document.querySelector('#deploy-formation'); return !!a && !!b && a.parentElement === b.parentElement; });
+      c.check(sameCard, 'the picker sits in the unit card next to the Deploy Formation Single / Spread / Tight buttons');
+      await c.shot('01_model_type_picker');
+      if (labels.length === 0) return;
+      const t0 = labels[0];
+      await types.first().click();
+      await clickBoard(c, 880, 2300);
+      const t1 = String(await types.first().textContent());
+      c.check((await placed(c)) === 1 && /\b1\/\d+/.test(t1), `picking "${t0.trim()}" and clicking the board places one of that type ("${t1.trim()}", ${await placed(c)} placed)`);
+      await c.shot('02_one_type_placed');
     },
   },
 ];

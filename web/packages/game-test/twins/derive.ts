@@ -312,13 +312,19 @@ const objectiveLabels: Twin = {
   },
 };
 
+const deployTwin = (id: string, godot: string, description: string, writes: Write[] = []): Twin => ({ id, godot, setupStep: null, fixture: 'audit_378_formations', phase: 1, description, derive: () => ({ writes, check: '' }) });
+const deployTwins: Twin[] = [
+  deployTwin('twin_regression_single_after_tight_same_unit', 'regression_single_after_tight_same_unit', 'Twin of regression_single_after_tight_same_unit in the web game app (per-model deployment): place all 4 Custodian Guard in ONE Tight formation click, switch back to Single: nothing breaks (no invisible no-data ghost, a further click places nothing), and the unit deploys on Confirm Deploy.'),
+  deployTwin('twin_regression_single_after_partial_tight', 'regression_single_after_partial_tight', 'Twin of regression_single_after_partial_tight in the web game app: place 1 Custodian Guard in Single, the other 3 with one Tight formation click, switch back to Single: the fully placed unit spawns no ghost, a further click places nothing, Confirm Deploy deploys it.'),
+  deployTwin('twin_model_type_picker_unit_card', 'screenshot_model_type_picker_unit_card', "Twin of screenshot_model_type_picker_unit_card in the web game app: deploying the Lootas (3 model types: Deffgun, Kustom Mega-blasta, Spanner) shows the Select Model Type picker in the unit card next to the Deploy Formation Single / Spread / Tight buttons; picking a type and placing counts it."),
+];
 const zoomTwin = (id: string, godot: string, description: string): Twin => ({ id, godot, setupStep: null, fixture: 'audit_baseline_postdeploy', phase: null, description, derive: () => ({ writes: [], check: '' }) });
 const zoomTwins: Twin[] = [
   zoomTwin('twin_scroll_wheel_zoom', 'scroll_wheel_zoom', 'Twin of scroll_wheel_zoom in the web game app: with the board fitted and the cursor on board point (880, 1200), 6 wheel notches up zoom in and keep that board point under the cursor (drift <= 1 board px); 6 notches down return to the starting zoom, still anchored.'),
   zoomTwin('twin_cursor_focused_zoom', 'cursor_focused_zoom', "Twin of cursor_focused_zoom in the web game app: the keyboard '+' (KEY_EQUAL -> zoom_in, pressed 15 times) zooms in anchored on the mouse cursor (the board point under it stays put, drift <= 1 board px)."),
   zoomTwin('twin_wheel_zoom_ui_scoped', 'wheel_zoom_ui_scoped', 'Twin of wheel_zoom_ui_scoped in the web game app: wheel notches over UI (a HUD button, the Game Log, the right side panel) do not zoom the board; over the bare board they do (4 up zoom in, 4 down back to the fit view).'),
 ];
-const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry, handoff, discardHeight, formationsHeight, controlsWheel, objectiveLabels, ...zoomTwins];
+const TWINS: Twin[] = [scoreOrHold, discardFixed, discardTactical, discardBackstop, transportDeploy, diceLog, abilityFilter, longEntry, handoff, discardHeight, formationsHeight, controlsWheel, objectiveLabels, ...zoomTwins, ...deployTwins];
 
 mkdirSync(OUT, { recursive: true });
 for (const t of TWINS) {

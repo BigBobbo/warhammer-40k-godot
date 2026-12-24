@@ -1,0 +1,12 @@
+{
+  "id": "twin_regression_single_after_partial_tight",
+  "twin_of": "40k/tests/scenarios/sp/regression_single_after_partial_tight.json",
+  "description": "Twin of regression_single_after_partial_tight in the web game app: place 1 Custodian Guard in Single, the other 3 with one Tight formation click, switch back to Single: the fully placed unit spawns no ghost, a further click places nothing, Confirm Deploy deploys it.",
+  "fixture": "audit_378_formations",
+  "rng_seed": 42,
+  "transition_to_phase": 1,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}
