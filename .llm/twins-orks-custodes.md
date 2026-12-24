@@ -40,16 +40,40 @@ names the owner and turns into a PASS once that UI lands.
 | objective_labels_survive_load | twin_objective_labels_survive_load | PASS | covers the save/load round trip as the web does it: the game is kept in the browser and resumed from the menu |
 | taktikal_enhancements_load | twin_taktikal_enhancements_load | PASS | |
 
-## Not twinned: no web counterpart, or a decision is needed
+## Round 2 (coordinator decisions, 2026-12-24 02:27): twins against the sessions' tips, PENDING here until cp17
 
-| Godot scenario | why |
+Twins that need another session's work carry `requires`. On a tree without that work they report **PENDING**, not
+FAIL; they were run on the owning branch.
+
+| Godot scenario | twin | on | result |
+|---|---|---|---|
+| scroll_wheel_zoom | twin_scroll_wheel_zoom | Z2 claude/w40k-z2-ork-stratagems (zoom 25b2fb64d) | PASS: 6 notches 1.00 → 1.97, cursor drift 0.76 px, back to 1.00 |
+| wheel_zoom_ui_scoped | twin_wheel_zoom_ui_scoped | Z2 | PASS: no zoom over the End Phase button, Game Log or side panel; zoom over the board |
+| cursor_focused_zoom | twin_cursor_focused_zoom | Z2 | GAP → Z2: no keyboard '=' / '-' zoom on the desktop board, though ui-kit hotkeys.ts documents both |
+| regression_single_after_tight_same_unit | twin_regression_single_after_tight_same_unit | Z3 claude/w40k-z3b-space-wolves (per-model deploy 44ab9b89d) | PASS ×2 |
+| regression_single_after_partial_tight | twin_regression_single_after_partial_tight | Z3 | PASS ×2 |
+| screenshot_model_type_picker_unit_card | twin_model_type_picker_unit_card | Z3 | PASS ×2: Lootas picker Deffgun 0/8 · Kustom Mega-blasta 0/2 · Spanner 0/1; a pick plus a click counts 1/8 |
+| ork11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-orks-codex-game.mjs (builder → relay → web game, desktop + iPhone 13) | Z1 claude/w40k-z1-orks (cloud picker 549acff75) | Z1's twin, not duplicated. Run on Z1's tip (93974bc34): 0 scenario checks failed, but its later playToOrkStratagem step timed out waiting for `#place` (sent to Z1) |
+| cus11e_enh_builder_cloud_army | Z1's web/apps/builder/e2e/e2e-custodes-codex-game.ts | Z1 | Z1's twin, not duplicated. Run on Z1's tip: PASS 12/12 |
+
+## Decided n/a or routed (coordinator / Y5)
+
+| Godot scenario | decision |
 |---|---|
-| ork11e_enh_builder_cloud_army, cus11e_enh_builder_cloud_army | Blocked: the web game's New game picker only offers the bundled `40k/armies` lists; there is no cloud or builder army source (apps/game) |
-| regression_single_after_partial_tight, regression_single_after_tight_same_unit, screenshot_model_type_picker_unit_card | The web deploys a whole unit's formation with one click: it has no SINGLE / SPREAD / TIGHT per-model mode and no model-type picker. Decision: n/a, or a missing feature? |
-| cursor_focused_zoom, scroll_wheel_zoom, wheel_zoom_ui_scoped | Board zoom is Z2's work in progress (asked Z2 who writes the twins) |
-| save_dialog_user_dir_roundtrip | The web has no Save dialog; its save / load is Resume, covered by twin_objective_labels_survive_load |
-| save_load_dialog_above_log | No Save & Load dialog in the web (n/a) |
-| dashboard_left_side_layout, phase_end_dialogs_centered | Godot-specific HUD layout (LeftRoster hidden by default; end-phase prompts centred); the web docks prompts by design. Decision: n/a? |
+| dashboard_left_side_layout, phase_end_dialogs_centered | n/a: the web docks its prompts by design; these are Godot layout-only pins |
+| save_load_dialog_above_log | missing feature → Z2 (storage save / load is on Z2's list) |
+| save_dialog_user_dir_roundtrip | the web's save / load is Resume, covered by twin_objective_labels_survive_load |
+| T40_prospective_panel | n/a (Y5): `set_prospective`'s only caller is its own scenario; the player-facing forecast is HoverForecast (Z2 28b42d8d5) |
+| T20, T21, T23 / T27, T39 | covered (Y5): the EpicChallengeDialog prompt; the saves prompt; `.uk-phase-bar .uk-end` in every phase; the board's #datasheet-modal |
+| T33, T45 | n/a (Y5): Godot node hooks / a meta audit |
+| T36, tier1 (name plate, range circle, terrain labels) | the board's (Z2) |
+
+Routing of the GAPs:
+- Dice tab and notes → Y4 (apps/game mount.ts, with Y1).
+- Settings Controls tab and the Formations prompt overflow → Y5.
+- Ability log → C1.
+- Transport contents → Y5 (1eb09971) + Z2.
+- The setup-after-transition option for the test host → AI4.
 
 ## Listed for their owners (mapping only)
 
