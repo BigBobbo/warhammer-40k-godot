@@ -6324,9 +6324,9 @@
    "disable_ai": true
   },
   "phase": 1,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 15,
+  "asserts": 6,
   "dropped": [],
   "steps": [
    {
@@ -6351,13 +6351,116 @@
     "path": "units.U_BLADE_CHAMPION_A.status",
     "equals": 0,
     "_i": 3
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 5,
+    "op": "begin_deploy",
+    "unit_id": "U_BLADE_CHAMPION_A"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 6
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 7,
+    "op": "unit_id",
+    "equals": "U_BLADE_CHAMPION_A"
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 8,
+    "op": "try_place_at",
+    "x": 880,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 9
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 10,
+    "op": "temp_position",
+    "index": 0,
+    "equals": "(880.0, 240.0)"
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DEPLOY_UNIT",
+     "unit_id": "U_BLADE_CHAMPION_A",
+     "model_positions": [
+      {
+       "x": 880,
+       "y": 240
+      }
+     ],
+     "model_rotations": [
+      0
+     ]
+    },
+    "_i": 12
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": true,
+    "_i": 13
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BLADE_CHAMPION_A.status",
+    "equals": 2,
+    "_i": 14
+   },
+   {
+    "act": "dispatch_action",
+    "action": {
+     "type": "DEPLOY_UNIT",
+     "unit_id": "U_WITCHSEEKERS_C",
+     "model_positions": [
+      {
+       "x": -50,
+       "y": 240
+      },
+      {
+       "x": 60,
+       "y": 240
+      },
+      {
+       "x": 120,
+       "y": 240
+      },
+      {
+       "x": 180,
+       "y": 240
+      },
+      {
+       "x": 240,
+       "y": 240
+      }
+     ],
+     "model_rotations": [
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    },
+    "_i": 16
+   },
+   {
+    "act": "expect_action_result",
+    "path": "success",
+    "equals": false,
+    "_i": 17
    }
-  ],
-  "cut": {
-   "index": 5,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "board_grass_texture_loads",
@@ -32450,12 +32553,22 @@
    "disable_ai": true
   },
   "phase": 1,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
+  "status": "converted",
+  "keptSteps": 11,
+  "asserts": 3,
   "dropped": [
    {
     "index": 3,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 10,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 11,
     "act": "expect_node_property",
     "why": "expect_node_property"
    }
@@ -32477,13 +32590,54 @@
     "path": "units.U_BLADE_CHAMPION_A.status",
     "equals": 0,
     "_i": 2
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 4,
+    "op": "begin_deploy",
+    "unit_id": "U_BLADE_CHAMPION_A"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 5
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 6,
+    "op": "try_place_at",
+    "x": 880,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 7
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 8,
+    "op": "temp_position",
+    "index": 0,
+    "equals": "(880.0, 240.0)"
+   },
+   {
+    "act": "unit_card_confirm",
+    "_i": 12,
+    "node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 30,
+    "_i": 13
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BLADE_CHAMPION_A.status",
+    "equals": 2,
+    "_i": 14
    }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "deploy_formation_ghost_sprite",
@@ -32543,9 +32697,20 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 3,
+  "keptSteps": 10,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 10,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -32563,12 +32728,53 @@
     "path": "units.U_CUSTODIAN_GUARD_B.status",
     "equals": 0,
     "_i": 2
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 3,
+    "op": "begin_deploy",
+    "unit_id": "U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 4
+   },
+   {
+    "act": "board_click",
+    "_i": 5,
+    "x": 700,
+    "y": 360,
+    "shift": false
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 6
+   },
+   {
+    "act": "board_click",
+    "_i": 7,
+    "x": 800,
+    "y": 360,
+    "shift": false
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 8
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 9,
+    "op": "placed_count",
+    "equals": 2
    }
   ],
   "cut": {
-   "index": 3,
+   "index": 12,
    "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
+   "why": "UI script (reaches InputDeviceManager, main), no expectation (side effect)"
   }
  },
  {
@@ -32583,9 +32789,15 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 3,
+  "keptSteps": 5,
   "asserts": 2,
-  "dropped": [],
+  "dropped": [
+   {
+    "index": 5,
+    "act": "execute_script",
+    "why": "UI script (reaches tree, BoardState)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -32603,12 +32815,23 @@
     "path": "units.U_CUSTODIAN_GUARD_B.status",
     "equals": 0,
     "_i": 2
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 3,
+    "op": "begin_deploy",
+    "unit_id": "U_CUSTODIAN_GUARD_B"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 4
    }
   ],
   "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
+   "index": 7,
+   "act": "simulate_key",
+   "why": "simulate_key"
   }
  },
  {
@@ -32622,10 +32845,51 @@
    "disable_ai": true
   },
   "phase": 1,
-  "status": "prefix",
-  "keptSteps": 3,
-  "asserts": 2,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 12,
+  "asserts": 3,
+  "dropped": [
+   {
+    "index": 11,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 12,
+    "act": "hover_unit",
+    "why": "hover_unit"
+   },
+   {
+    "index": 14,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 15,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 16,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 18,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   },
+   {
+    "index": 19,
+    "act": "hover_board_at",
+    "why": "hover_board_at"
+   },
+   {
+    "index": 21,
+    "act": "execute_script",
+    "why": "UI script (reaches main)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -32643,13 +32907,58 @@
     "path": "units.U_BLADE_CHAMPION_A.status",
     "equals": 0,
     "_i": 2
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 3,
+    "op": "begin_deploy",
+    "unit_id": "U_BLADE_CHAMPION_A"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 4
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 5,
+    "op": "try_place_at",
+    "x": 880,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 6
+   },
+   {
+    "act": "unit_card_confirm",
+    "_i": 8,
+    "node": "/root/Main/HUD_Right/VBoxContainer/UnitCard/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 30,
+    "_i": 9
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BLADE_CHAMPION_A.status",
+    "equals": 2,
+    "_i": 10
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.9,
+    "comment": "Main.HOVER_DWELL_SEC — the card waits out a parked cursor before popping",
+    "_i": 13
+   },
+   {
+    "act": "wait_frames",
+    "frames": 3,
+    "_i": 20
    }
-  ],
-  "cut": {
-   "index": 3,
-   "act": "execute_script",
-   "why": "UI script (reaches Main), no expectation (side effect)"
-  }
+  ]
  },
  {
   "id": "deployment_cannot_end_with_undeployed_units",
@@ -94910,12 +95219,12 @@
   },
   "phase": 1,
   "status": "ui_only",
-  "keptSteps": 1,
+  "keptSteps": 3,
   "asserts": 0,
   "dropped": [],
   "steps": [],
   "cut": {
-   "index": 1,
+   "index": 3,
    "act": "execute_script",
    "why": "UI script (reaches Main), no expectation (side effect)"
   }
@@ -94932,12 +95241,12 @@
   },
   "phase": 1,
   "status": "ui_only",
-  "keptSteps": 1,
+  "keptSteps": 3,
   "asserts": 0,
   "dropped": [],
   "steps": [],
   "cut": {
-   "index": 1,
+   "index": 3,
    "act": "execute_script",
    "why": "UI script (reaches Main), no expectation (side effect)"
   }
@@ -96129,7 +96438,7 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 10,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -96143,10 +96452,57 @@
     "path": "meta.phase",
     "equals": 1,
     "_i": 1
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 2,
+    "op": "begin_deploy",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 3
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 4,
+    "op": "try_place_at",
+    "x": 840,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 5
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 6,
+    "op": "try_place_at",
+    "x": 900,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 7
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 8,
+    "op": "try_place_at",
+    "x": 960,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 10,
    "act": "execute_script",
    "why": "UI script (reaches Main), no expectation (side effect)"
   }
@@ -96163,7 +96519,7 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 10,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -96177,10 +96533,57 @@
     "path": "meta.phase",
     "equals": 1,
     "_i": 1
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 2,
+    "op": "begin_deploy",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 3
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 4,
+    "op": "try_place_at",
+    "x": 840,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 5
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 6,
+    "op": "try_place_at",
+    "x": 900,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 7
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 8,
+    "op": "try_place_at",
+    "x": 960,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 10,
    "act": "execute_script",
    "why": "UI script (reaches Main), no expectation (side effect)"
   }
@@ -96197,7 +96600,7 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 10,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -96211,10 +96614,57 @@
     "path": "meta.phase",
     "equals": 1,
     "_i": 1
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 2,
+    "op": "begin_deploy",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 3
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 4,
+    "op": "try_place_at",
+    "x": 840,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 5
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 6,
+    "op": "try_place_at",
+    "x": 900,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 7
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 8,
+    "op": "try_place_at",
+    "x": 960,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 10,
    "act": "execute_script",
    "why": "UI script (reaches Main), no expectation (side effect)"
   }
@@ -96231,7 +96681,7 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 10,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -96245,10 +96695,57 @@
     "path": "meta.phase",
     "equals": 1,
     "_i": 1
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 2,
+    "op": "begin_deploy",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 3
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 4,
+    "op": "try_place_at",
+    "x": 880,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 5
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 6,
+    "op": "try_place_at",
+    "x": 920,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 7
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 8,
+    "op": "try_place_at",
+    "x": 960,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 10,
    "act": "execute_script",
    "why": "UI script (reaches Main), no expectation (side effect)"
   }
@@ -96444,7 +96941,7 @@
   },
   "phase": 1,
   "status": "prefix",
-  "keptSteps": 2,
+  "keptSteps": 10,
   "asserts": 1,
   "dropped": [],
   "steps": [
@@ -96458,10 +96955,57 @@
     "path": "meta.phase",
     "equals": 1,
     "_i": 1
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 2,
+    "op": "begin_deploy",
+    "unit_id": "U_WITCHSEEKERS_C"
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 3
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 4,
+    "op": "try_place_at",
+    "x": 840,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 5
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 6,
+    "op": "try_place_at",
+    "x": 900,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 7
+   },
+   {
+    "act": "deploy_ctl",
+    "_i": 8,
+    "op": "try_place_at",
+    "x": 960,
+    "y": 240
+   },
+   {
+    "act": "wait_frames",
+    "frames": 2,
+    "_i": 9
    }
   ],
   "cut": {
-   "index": 2,
+   "index": 10,
    "act": "execute_script",
    "why": "UI script (reaches Main), no expectation (side effect)"
   }

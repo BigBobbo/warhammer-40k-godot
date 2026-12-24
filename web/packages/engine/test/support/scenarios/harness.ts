@@ -3024,7 +3024,70 @@ export class ScenarioRun {
   }
 
   /** The deployment_controller reads / confirm() the scripts make (main.deployment_controller is null outside a session only before Main creates it). */
+  // ── Deployment-phase DeploymentController session (Z4) ───────────────────────────────────────────────
+  // begin_deploy(unit) -> try_place_at(pos) per model (temp_positions; the ghost only: no state change until the
+  // DEPLOY_UNIT a Confirm / the scenario dispatches). try_place_at's checks, in Godot's order (DeploymentController.gd:602):
+  // off the board (Measurement.model_outside_board), wholly within the active player's zone, overlap with existing models,
+  // walls the unit can't cross; each failure is a toast and the model stays unplaced. Not modelled (unsupported): the
+  // Combat Squads offer, combined deployment (attached characters), the formation-state repair, the exclusion clamp
+  // (Deep Strike / Infiltrators modes), a rotated ghost.
+  private deploySess: { key: string; unitId: string; positions: Array<V | null>; rotations: number[]; modelIdx: number } | null = null;
+
+  private deployCtlDeployment(s: ScenarioStep): StepOutcome | null {
+    if (Number(this.state.meta.phase) !== Phase.DEPLOYMENT) return null;
+    const op = String(s.op);
+    if (this.deploySess !== null && this.deploySess.key !== this.reinfKey()) this.deploySess = null;
+    const units = (this.state.units ?? {}) as Dict;
+    if (op === 'begin_deploy') {
+      const uid = String(s.unit_id ?? '');
+      const unit = units[uid] as Dict | undefined;
+      if (unit === undefined) return { status: 'fail', error: `begin_deploy: no unit ${uid}` };
+      const attached = ((unit.attachment_data ?? {}) as Dict).attached_characters ?? [];
+      if (Array.isArray(attached) && attached.length > 0) throw new UnsupportedScript('begin_deploy of a unit with attached characters (combined deployment) is not modelled');
+      if (((unit.models ?? []) as Dict[]).length >= 10) throw new UnsupportedScript('begin_deploy of a 10-model unit (the Combat Squads offer) is not modelled');
+      const n = ((unit.models ?? []) as Dict[]).length;
+      this.deploySess = { key: this.reinfKey(), unitId: uid, positions: new Array(n).fill(null), rotations: new Array(n).fill(0), modelIdx: 0 };
+      this.ctx.logger.info(`[scenario harness] begin_deploy ${uid} (${n} model(s))`);
+      return { status: 'pass' };
+    }
+    const sess = this.deploySess;
+    if (op === 'unit_id') return this.mappedOutcome(s, { status: 'pass' }, sess?.unitId ?? '');
+    if (op === 'temp_position') {
+      const p = sess?.positions[Number(s.index)] ?? null;
+      // str(Vector2): "(x, y)" with Godot's float formatting (880 -> "880.0")
+      const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : String(v));
+      return this.mappedOutcome(s, { status: 'pass' }, p === null ? '(0.0, 0.0)' : `(${f(p.x)}, ${f(p.y)})`);
+    }
+    if (op !== 'try_place_at') return null;
+    if (sess === null || sess.modelIdx >= sess.positions.length) return { status: 'pass' };
+    const unit = units[sess.unitId] as Dict;
+    const model = ((unit.models ?? []) as Dict[])[sess.modelIdx];
+    const player = Number(this.state.meta.active_player);
+    const rotation = 0.0;
+    const pos = vec(Number(s.x), Number(s.y));
+    const toast = (m: string): StepOutcome => { this.ctx.logger.info(`[scenario harness] try_place_at (${pos.x}, ${pos.y}): ${m} — a toast in Godot`); return { status: 'pass' }; };
+    if (modelOutsideBoard(pos, { ...model, rotation })) return toast('Models cannot be placed off the board');
+    const zone = zonePolyPx(deploymentZoneForPlayer(this.state, player));
+    if (zone.length < 3 || !shapeWhollyInPolygon(pos, { ...model, position: { x: pos.x, y: pos.y }, rotation }, rotation, zone)) return toast('Must be wholly within your deployment zone');
+    const me = { ...model, position: { x: pos.x, y: pos.y }, rotation };
+    const placedHit = sess.positions.some((p, i) => p !== null && modelsOverlapPx(me, { ...((unit.models ?? []) as Dict[])[i], position: { x: p.x, y: p.y }, rotation: sess.rotations[i] }));
+    const deployedHit = (Object.values(units) as Dict[]).some((u) => Number(u.status) === UnitStatus.DEPLOYED && ((u.models ?? []) as Dict[]).some((m) => {
+      const mp = m.position;
+      if (mp === null || mp === undefined || typeof mp !== 'object' || (Number(mp.x ?? 0) === 0 && Number(mp.y ?? 0) === 0)) return false;
+      return modelsOverlapPx(me, { ...m, rotation: m.rotation ?? 0.0 });
+    }));
+    if (placedHit || deployedHit) return toast('Cannot overlap with existing models');
+    if (modelOverlapsAnyWall(this.ctx, this.state, model, pos, rotation, ((unit.meta ?? {}) as Dict).keywords ?? [])) return toast("Cannot overlap with walls this unit can't cross");
+    sess.positions[sess.modelIdx] = pos;
+    sess.rotations[sess.modelIdx] = rotation;
+    sess.modelIdx += 1;
+    this.ctx.logger.info(`[scenario harness] deploy ${sess.unitId} model ${sess.modelIdx - 1} ghost placed at (${pos.x}, ${pos.y})`);
+    return { status: 'pass' };
+  }
+
   private deployCtl(s: ScenarioStep): StepOutcome {
+    const dep = this.deployCtlDeployment(s);
+    if (dep !== null) return dep;
     const sw = Number(this.state.meta.phase) === Phase.MOVEMENT ? this.reinfSession() : null;
     const placed = sw === null ? 0 : sw.positions.filter((p) => p !== null).length;
     switch (String(s.op)) {

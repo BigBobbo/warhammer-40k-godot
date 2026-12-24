@@ -440,6 +440,16 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     const body = src.replace(/^var main = tree\.current_scene\n(?:var H = load\("res:\/\/tests\/helpers\/[a-z0-9_]+\.gd"\)\n)?/, '');
     const op = DEPLOY_CTL_SCRIPTS[body];
     if (op !== undefined) return { what: `deployment_controller ${op}`, map: 'deploy_ctl', args: { op } };
+    // Deployment-phase DeploymentController session (Z4, blade_champion_in_zone_deploy): begin_deploy(unit), its unit_id,
+    // try_place_at(Vector2) (the click's validation: off board / wholly in the zone / overlap / walls), temp_positions[i]
+    const dc = '(?:Main|main)\\.deployment_controller\\.';
+    const begin = new RegExp(`^${dc}begin_deploy\\(['"]([A-Za-z0-9_]+)['"]\\)$`).exec(body);
+    if (begin) return { what: `deployment_controller begin_deploy ${begin[1]}`, map: 'deploy_ctl', args: { op: 'begin_deploy', unit_id: begin[1] } };
+    if (new RegExp(`^(?:str\\()?${dc}unit_id\\)?$`).test(body)) return { what: 'deployment_controller unit_id', map: 'deploy_ctl', args: { op: 'unit_id' } };
+    const place = new RegExp(`^${dc}try_place_at\\(Vector2\\((-?[0-9.]+), *(-?[0-9.]+)\\)\\)$`).exec(body);
+    if (place) return { what: `deployment_controller try_place_at (${place[1]}, ${place[2]})`, map: 'deploy_ctl', args: { op: 'try_place_at', x: Number(place[1]), y: Number(place[2]) } };
+    const temp = new RegExp(`^str\\(${dc}temp_positions\\[(\\d+)\\]\\)$`).exec(body);
+    if (temp) return { what: `deployment_controller temp_positions[${temp[1]}]`, map: 'deploy_ctl', args: { op: 'temp_position', index: Number(temp[1]) } };
     const sel = MOVEMENT_LIST_SELECT.exec(body);
     if (sel) return { what: `MovementUnitList select ${sel[1]}`, map: 'movement_list_select', args: { unit_id: sel[1] } };
   }
