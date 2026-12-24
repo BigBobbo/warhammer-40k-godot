@@ -1,4 +1,4 @@
-From eeebd6e0345051bd0052874c285b5632080a9668 Mon Sep 17 00:00:00 2001
+From 1a50f35afe1d036fc3489d567857ff025dc71512 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Thu, 24 Dec 2026 07:20:55 +0000
 Subject: [PATCH] stratagems + scenario harness: AI3-SM-BOOT (a save without a
