@@ -90,6 +90,8 @@ const SAVE_URLS = {
   ...(import.meta.glob('../../../../40k/tests/saves/mirror_orks_2000_predeploy.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   // 03.03 coherency removal (the Ork blobs break the 9" envelope at END_SCORING; Y3's coherency-removal test)
   ...(import.meta.glob('../../../../40k/tests/saves/asym_orks_vs_custodes_postdeploy.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
+  // a Battlewagon carrying Kommandos (Godot scenario transport_deploy_shows_embarked_units: &undeploy=U_BATTLEWAGON_G)
+  ...(import.meta.glob('../../../../40k/tests/saves/audit_374_kunnin.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
   // a battle-shocked Contemptor-Achillus Dreadnought (Godot scenario battleshock_marker_hover_explains)
   ...(import.meta.glob('../../../../40k/tests/saves/audit_383_battleshock_shoot.w40ksave', { query: '?url', import: 'default', eager: true }) as { [path: string]: string }),
 };
@@ -169,6 +171,13 @@ async function runSave(name: string): Promise<void> {
     const [uid, n] = scouts.split(':');
     const meta = entry.units?.[uid]?.meta;
     if (meta) meta.abilities = [...(Array.isArray(meta.abilities) ? meta.abilities : []), { name: `Scouts ${n}"`, type: 'Core', parameter: `${n}"` }];
+  }
+  // &undeploy=UNIT — TEST SETUP (as Godot's transport_deploy_shows_embarked_units): UNIT back to UNDEPLOYED and its
+  // owner the active player, for the deployment list (with phase=1)
+  const undeploy = params.get('undeploy');
+  if (undeploy && entry.units?.[undeploy]) {
+    entry.units[undeploy].status = 0;
+    entry.meta.active_player = Number(entry.units[undeploy].owner ?? 1);
   }
   const det = params.get('detachments');
   if (det) {

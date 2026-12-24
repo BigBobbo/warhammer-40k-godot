@@ -14,3 +14,11 @@ test('rapid_ingress: the USE / DECLINE rows while nothing is chosen, none once a
   const chosen: Dict = { units: { U_A: { owner: 2, meta: {} } }, phase_state: { movement: { _rapid_ingress_unit_id: 'U_A', _rapid_ingress_player: 2 } } };
   assert.deepEqual(decisionAnswers(ok, [], d, chosen), []);
 });
+
+test("transportContentsLines (Main._get_transport_contents_lines): 'Name (N models)' per embarked unit; null for no transport", async () => {
+  const { transportContentsLines } = await import('../src/flows.ts');
+  const st: Dict = { units: { T: { transport_data: { embarked_units: ['K', 'W'] } }, K: { meta: { name: 'Kommandos' }, models: Array(10).fill({}) }, W: { meta: { name: 'Warboss' }, models: [{}] }, E: { transport_data: {} }, N: {} } };
+  assert.deepEqual(transportContentsLines(st, 'T'), ['Kommandos (10 models)', 'Warboss (1 model)']);
+  assert.deepEqual(transportContentsLines(st, 'E'), []);
+  assert.equal(transportContentsLines(st, 'N'), null);
+});

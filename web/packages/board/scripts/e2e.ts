@@ -1858,6 +1858,21 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p52-scout${SFX}.png`) });
   }
 
+  // Godot transport_deploy_shows_embarked_units (Main._append_transport_content_rows): an undeployed transport's row in
+  // the deployment list carries "⤷ Carrying:" and a row per embarked unit. Save audit_374_kunnin; TEST SETUP as the
+  // scenario: the Battlewagon back to UNDEPLOYED, its owner active, in DEPLOYMENT.
+  {
+    await page.goto(`${url}?save=audit_374_kunnin&phase=1&undeploy=U_BATTLEWAGON_G&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const c = await page.evaluate(() => {
+      const row = document.querySelector('#offboard-units button[data-unit="U_BATTLEWAGON_G"]');
+      const car = document.querySelector('#offboard-units .carrying[data-transport="U_BATTLEWAGON_G"]');
+      return { row: !!row, head: car?.querySelector('.hint')?.textContent ?? '', lines: [...(car?.querySelectorAll('.carrying-line') ?? [])].map((l) => l.textContent ?? ''), after: !!row && !!car && row.nextElementSibling === car };
+    });
+    check(c.row && c.after && c.head === '⤷ Carrying:' && JSON.stringify(c.lines) === JSON.stringify(['• Kommandos (10 models)']), `deployment list: the undeployed Battlewagon's row carries "${c.head}" ${c.lines.join(' ')}`);
+    await page.screenshot({ path: join(out, `board-p5-transport-carrying${SFX}.png`), fullPage: true });
+  }
+
   // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
   // 1383-1400). cf_g01 live at the R3 fight: Wazdakka Gutsmek is on 2 of 10 wounds; everyone else as recorded.
   {

@@ -4788,7 +4788,14 @@ export class BoardUI {
         .join(' ')}</div>`);
     }
     const offShown = tray ? off.filter((o) => !reserves.some(([id]) => id === o.id)) : off;
-    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>`).join(' ')}</div>`);
+    // Main._append_transport_content_rows (deployment list): under a transport, "⤷ Carrying:" and one row per embarked unit
+    const carrying = (id: string): string => {
+      if (av.phase !== 1) return '';
+      const lines = F.transportContentsLines(st, id);
+      if (lines === null) return '';
+      return `<div class="carrying" data-transport="${esc(id)}"><span class="hint">⤷ Carrying:${lines.length ? '' : ' (empty)'}</span>${lines.map((l) => `<div class="carrying-line hint">• ${esc(l)}</div>`).join('')}</div>`;
+    };
+    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>${carrying(o.id)}`).join(' ')}</div>`);
 
     // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
     const ri = F.rapidIngressPending(st);

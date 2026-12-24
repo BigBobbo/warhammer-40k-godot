@@ -117,6 +117,23 @@ export function scoutMoveActions(state: Dict, unitId: string, dx: number, dy: nu
   return out;
 }
 
+/**
+ * Main._get_transport_contents_lines: one line per unit embarked in a transport, "Name (N models)" (1 model: "model");
+ * null when the unit is no transport (no transport_data), [] when it carries nothing.
+ */
+export function transportContentsLines(state: Dict, unitId: string): string[] | null {
+  const u = state.units?.[unitId];
+  if (!u || !u.transport_data || typeof u.transport_data !== 'object') return null;
+  const out: string[] = [];
+  for (const id of (Array.isArray(u.transport_data.embarked_units) ? u.transport_data.embarked_units : []) as unknown[]) {
+    const e = state.units?.[String(id)];
+    if (!e) continue;
+    const n = Array.isArray(e.models) ? e.models.length : 0;
+    out.push(`${String(e.meta?.name ?? id)} (${n} ${n === 1 ? 'model' : 'models'})`);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ group selection (MovementController multi-select)
 
 /** A group member's key, as ModelFilter reads it: `${sourceUnitId}/${modelId}` (attached characters reuse the bodyguard's model ids). */
