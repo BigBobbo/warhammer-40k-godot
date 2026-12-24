@@ -146,9 +146,11 @@ export function windowDialogClick(node: string): string | null {
   // StratagemDialog "Decline — don't offer again this phase" (Z1): the Decline with dont_offer_again (window mode:
   // Main._on_window_stratagem_declined(true); reactive mode: ShootingController._on_reactive_stratagem_declined(true)).
   if (node === '/root/StratagemDialog/Content/DontOfferAgainButton') return 'decline_dont_offer_again';
-  // DisembarkDialog Cancel (Z1): the dialog opens only for an embarked unit selected in the Movement phase, which the
-  // harness never models (selecting one is unsupported), so the button is never shown here.
+  // DisembarkDialog (MovementController._handle_embarked_unit_selected): Cancel ("Stay Embarked", Z1) and a click on the
+  // dialog window itself (AI3: a click_if_visible guard). harness.ts disembarkDialogStep: the dialog is up only while the
+  // READIED BRAWLERS follow-up asks a human seat for an assault disembark (selecting an embarked unit stays unsupported).
   if (node === '/root/DisembarkDialog/VBox/Buttons/CancelButton') return 'disembark_dialog_cancel';
+  if (node === '/root/DisembarkDialog') return 'disembark_dialog_window';
   // CounterOffensiveDialog Decline (FightController._on_counter_offensive_declined): DECLINE_COUNTER_OFFENSIVE for the offer's player.
   if (node === '/root/CounterOffensiveDialog/Content/Buttons/DeclineButton') return 'decline_counter_offensive';
   // The 11e global steps' unit rows (FightController._on_pile_in_step_unit_chosen / the consolidation twin).
@@ -516,6 +518,9 @@ export function knownScript(src: string): { what: string; map: string; args?: { 
     if (list) return { what: `ChargeController.${list[1]} rows`, map: 'charge_panel', args: { op: list[1] === 'unit_selector' ? 'read_units' : 'read_targets', ...(list[2] !== undefined ? { find: list[2], bool: list[3] !== undefined } : {}) } };
     if (new RegExp(`^${CC}var out = \\[\\]\\nfor i in cc\\.target_list\\.get_selected_items\\(\\):\\n\\tout\\.append\\(str\\(cc\\.target_list\\.get_item_metadata\\(i\\)\\)\\)\\n(?:print\\([^\\n]*\\)\\n)?return ",".join\\(out\\)$`).test(t)) return { what: 'ChargeController.target_list selected rows', map: 'charge_panel', args: { op: 'read_selected' } };
     if (new RegExp(`^${CC}(?:var r = cc\\.unit_selector\\.get_item_rect\\(\\d+\\)\\ncc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\.value = maxf\\(0\\.0, r\\.position\\.y - 4\\.0\\)|var sb = cc\\.unit_selector\\.get_v_scroll_bar\\(\\)\\nsb\\.value = \\d+(?:\\.\\d+)?)\\nreturn true$`).test(t)) return { what: 'ChargeController.unit_selector scroll', map: 'charge_panel', args: { op: 'scroll', returns: true } };
+    // One unit_selector row's metadata (its unit id) by index (AI3).
+    const meta = /^str\(main\.charge_controller\.unit_selector\.get_item_metadata\((\d+)\)\)$/.exec(t);
+    if (meta) return { what: `ChargeController.unit_selector row ${meta[1]} metadata`, map: 'charge_panel', args: { op: 'read_unit_meta', index: Number(meta[1]) } };
     if (t === 'main.charge_controller.active_unit_id' || t === 'str(main.charge_controller.active_unit_id)') return { what: 'ChargeController.active_unit_id', map: 'charge_panel', args: { op: 'read_active' } };
   }
   // The phase controllers' own selection, as the harness models it (harness.ts controllerRead).
@@ -550,7 +555,12 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
   const r = (cls: StepClass, why?: string, map?: string, args?: { [k: string]: unknown }) => ({ index: -1 as const, cls, why, map, args });
   if (NEUTRAL.has(s.act)) return r('neutral');
   if (ENGINE_ACTS.has(s.act)) return r('engine');
+  // expect_node_visible /root/DisembarkDialog (AI3): the emulated dialog's visibility (harness.ts disembarkDialogStep).
+  if (s.act === 'expect_node_visible' && s.node === '/root/DisembarkDialog') return r('mapped', 'expect_node_visible /root/DisembarkDialog', 'disembark_dialog_visible');
   if (UI_READ_ACTS.has(s.act)) return r('ui_read', s.act);
+  // The DisembarkDialog's own buttons by their text (ConfirmationDialog OK "Disembark" / Cancel "Stay Embarked"; AI3).
+  if (s.act === 'click_node' && !s.node && s.button_text === 'Disembark') return r('mapped', 'click_node "Disembark" (DisembarkDialog OK)', 'disembark_dialog_ok');
+  if (s.act === 'click_node' && !s.node && s.button_text === 'Stay Embarked') return r('mapped', 'click_node "Stay Embarked" (DisembarkDialog Cancel)', 'disembark_dialog_cancel');
   // A Movement-phase reinforcement placement (AI3): DeploymentController's board click and the UnitCard Confirm
   // (harness.ts boardClick / unitCardConfirm; unsupported at run time outside such a placement).
   if (s.act === 'click_board_at') return r('mapped', 'click_board_at (reinforcement placement)', 'board_click', { x: s.x, y: s.y, shift: !!s.shift });

@@ -51815,7 +51815,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 20,
+  "keptSteps": 21,
   "asserts": 8,
   "dropped": [
    {
@@ -51832,11 +51832,6 @@
     "index": 17,
     "act": "execute_script",
     "why": "UI script (reaches tree)"
-   },
-   {
-    "index": 23,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
    }
   ],
   "steps": [
@@ -51950,6 +51945,11 @@
     "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_NOBZ_A\")",
     "equals": true,
     "_i": 22
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 23,
+    "node": "/root/DisembarkDialog"
    },
    {
     "act": "event_log_count",
@@ -59548,10 +59548,41 @@
    "edition": 11
   },
   "phase": 9,
-  "status": "prefix",
-  "keptSteps": 4,
-  "asserts": 3,
-  "dropped": [],
+  "status": "converted",
+  "keptSteps": 99,
+  "asserts": 26,
+  "dropped": [
+   {
+    "index": 44,
+    "act": "click_node",
+    "why": "/root/SecondaryMissionReviewDialog/OuterScroll/MainContainer/ButtonRow/DoneButton: no engine effect"
+   },
+   {
+    "index": 81,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 86,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 100,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 102,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 103,
+    "act": "execute_script",
+    "why": "UI script (reaches tree)"
+   }
+  ],
   "steps": [
    {
     "act": "wait_seconds",
@@ -59574,13 +59605,533 @@
     "path": "factions.1.detachment",
     "equals": "War Horde",
     "_i": 3
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "setup privileges (see description)",
+    "script": "SettingsService.set(\"auto_allocate_wounds\", true)\nvar spots = {\"U_CUSTODIAN_GUARD_E\": Vector2(40, 52), \"U_BATTLEWAGON_A\": Vector2(40, 44.5)}\nfor uid in spots:\n\tvar u = GameState.state[\"units\"][uid]\n\tvar c = Vector2.ZERO\n\tfor m in u[\"models\"]:\n\t\tc += Vector2(float(m[\"position\"][\"x\"]), float(m[\"position\"][\"y\"]))\n\tc /= u[\"models\"].size()\n\tvar d = spots[uid] * 40.0 - c\n\tfor m in u[\"models\"]:\n\t\tm[\"position\"] = {\"x\": float(m[\"position\"][\"x\"]) + d.x, \"y\": float(m[\"position\"][\"y\"]) + d.y}\nvar cg = GameState.state[\"units\"][\"U_CUSTODIAN_GUARD_E\"]\nfor i in range(3, cg[\"models\"].size()):\n\tcg[\"models\"][i][\"alive\"] = false\n\tcg[\"models\"][i][\"current_wounds\"] = 0\nGameState.state[\"players\"][\"1\"][\"cp\"] = 0\nGameState.state[\"players\"][\"2\"][\"cp\"] = 0\nvar ph = PhaseManager.get_current_phase_instance()\nph.game_state_snapshot = GameState.create_snapshot()\nSceneRefs.main()._recreate_unit_visuals()\nSceneRefs.main().charge_controller._refresh_ui()\nreturn RulesEngine.is_unit_engaged(\"U_BATTLEWAGON_A\", GameState.state)",
+    "equals": false,
+    "_i": 4
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 5
+   },
+   {
+    "act": "charge_panel",
+    "_i": 6,
+    "op": "read_unit_meta",
+    "index": 0,
+    "equals": "U_BATTLEWAGON_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 7,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeUnitSelector",
+    "op": "unit_row",
+    "index": 0
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 8
+   },
+   {
+    "act": "charge_panel",
+    "_i": 9,
+    "op": "read_active",
+    "equals": "U_BATTLEWAGON_A"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 10,
+    "op": "read_targets",
+    "equals": "U_BLADE_CHAMPION_A,U_BLADE_CHAMPION_C,U_CUSTODIAN_GUARD_E"
+   },
+   {
+    "act": "charge_panel",
+    "_i": 11,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeTargetList",
+    "op": "target_row",
+    "index": 2,
+    "ctrl": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.3,
+    "_i": 12
+   },
+   {
+    "act": "charge_panel",
+    "_i": 13,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/DeclareChargeButton",
+    "op": "declare"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 14
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 15
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.set_test_seed(12)",
+    "comment": "deterministic dice for the charge roll (6 + 5)",
+    "_i": 16
+   },
+   {
+    "act": "charge_panel",
+    "_i": 17,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/MainButtons/RollChargeButton",
+    "op": "roll"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 18
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var pc = PhaseManager.get_current_phase_instance().pending_charges.get(\"U_BATTLEWAGON_A\", {})\nprint(\"[ork11e charge flags] pending charge after roll: \", pc)\nreturn int(pc.get(\"distance\", -1)) == 11 and pc.get(\"targets\", []) == [\"U_CUSTODIAN_GUARD_E\"]",
+    "equals": true,
+    "_i": 19
+   },
+   {
+    "act": "charge_panel",
+    "_i": 20,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/SnapToContactButton",
+    "op": "snap"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 21
+   },
+   {
+    "act": "charge_panel",
+    "_i": 22,
+    "node": "/root/Main/HUD_Right/VBoxContainer/ChargeScrollContainer/ChargePanel/ChargeActionButtons/ConfirmRow/ConfirmChargeButton",
+    "op": "confirm"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 23
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_A.flags.charged_this_turn",
+    "equals": true,
+    "_i": 24
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_A.flags.fights_first",
+    "equals": true,
+    "_i": 25
+   },
+   {
+    "act": "execute_script",
+    "script": "RulesEngine.check_units_in_engagement_range(GameState.get_unit(\"U_BATTLEWAGON_A\"), GameState.get_unit(\"U_CUSTODIAN_GUARD_E\"), GameState.state)",
+    "equals": true,
+    "_i": 26
+   },
+   {
+    "act": "phase_action",
+    "_i": 28,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 29
+   },
+   {
+    "act": "phase_end_text",
+    "_i": 30,
+    "text": "End Charge Phase"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 31
+   },
+   {
+    "act": "expect_phase",
+    "equals": 10,
+    "_i": 32
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().sequencer_11e.next_selection(GameState.state).get(\"step\", \"\")",
+    "equals": "fights_first",
+    "comment": "in its own turn the charger does fight first",
+    "_i": 33
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.transition_to_phase(11)",
+    "comment": "setup privilege: skip resolving P1's own fights (not under test; the Battlewagon and Custodian Guard E must both still be there in P2's turn)",
+    "_i": 34
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 35
+   },
+   {
+    "act": "expect_phase",
+    "equals": 11,
+    "_i": 36
+   },
+   {
+    "act": "phase_action",
+    "_i": 37,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 38
+   },
+   {
+    "act": "mission_discard_skip",
+    "_i": 39
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.5,
+    "_i": 40
+   },
+   {
+    "act": "expect_phase",
+    "equals": 6,
+    "_i": 41
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 2,
+    "_i": 42
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var f = GameState.get_unit(\"U_BATTLEWAGON_A\").get(\"flags\", {})\nprint(\"[ork11e charge flags] Battlewagon flags at the start of P2's turn: \", f)\nfor k in [\"charged_this_turn\", \"fights_first\", \"has_fought\", \"has_been_charged\", \"heroic_intervention\"]:\n\tif f.has(k):\n\t\treturn \"STALE:\" + k\nreturn true",
+    "equals": true,
+    "comment": "WH-1 / UC-1 / KIR-2: P1's per-turn charge flags end with P1's turn (END_SCORING)",
+    "_i": 43
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 45
+   },
+   {
+    "act": "tempting_target_pick",
+    "_i": 46,
+    "node": "/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 47
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "comment": "Codex: Adeptus Custodes 11e (WP-C3): the Custodes (P2) Command phase just readied their Martial Ka'tah units, which would open ka'tah windows (command_phase_main / fight_phase_start / unit_selected_to_fight). Not under test here (the cus11e_* scenarios cover them): un-ready the Custodes - replaces the old Rendax stance click.",
+    "script": "for uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif u.get(\"flags\", null) is Dictionary:\n\t\tu.flags.erase(\"cus11e_readied\")\nreturn true",
+    "equals": true,
+    "_i": 48
+   },
+   {
+    "act": "phase_action",
+    "_i": 49,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 50
+   },
+   {
+    "act": "phase_end_text",
+    "_i": 51,
+    "text": "End Command Phase"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 52
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 53
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().get(\"window_id\", \"\")",
+    "equals": "ork11e_war_cry",
+    "comment": "WP-O34 (Codex: Orks 11e War Cry, 'at the start of the Command phase' — either player's): the Orks (P1) are offered WAR CRY in a rule window when the opponent's Command phase reaches the Battle-shock step — declined, not under test",
+    "_i": 54
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 55,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 56
+   },
+   {
+    "act": "expect_phase",
+    "equals": 7,
+    "_i": 57
+   },
+   {
+    "act": "phase_action",
+    "_i": 58,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 59
+   },
+   {
+    "act": "phase_end_text",
+    "_i": 60,
+    "text": "End Movement Phase"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 61
+   },
+   {
+    "act": "expect_phase",
+    "equals": 8,
+    "_i": 62
+   },
+   {
+    "act": "phase_action",
+    "_i": 63,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 64
+   },
+   {
+    "act": "phase_end_text",
+    "_i": 65,
+    "text": "End Shooting Phase"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 66
+   },
+   {
+    "act": "expect_phase",
+    "equals": 9,
+    "_i": 67
+   },
+   {
+    "act": "phase_action",
+    "_i": 68,
+    "node": "/root/Main/PhaseActionButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 69
+   },
+   {
+    "act": "phase_end_text",
+    "_i": 70,
+    "text": "End Charge Phase"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 71
+   },
+   {
+    "act": "decline_heroic_intervention",
+    "_i": 72,
+    "node": "/root/HeroicInterventionDialog/Content/Buttons/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1.2,
+    "_i": 73
+   },
+   {
+    "act": "expect_phase",
+    "equals": 10,
+    "_i": 74
+   },
+   {
+    "act": "expect_state",
+    "path": "meta.active_player",
+    "equals": 2,
+    "_i": 75
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 76,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 77
+   },
+   {
+    "act": "end_pile_in",
+    "_i": 78,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/PileInStepPanel/EndPileInButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 79
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var ph = PhaseManager.get_current_phase_instance()\nvar sel = ph.sequencer_11e.next_selection(GameState.state)\nprint(\"[ork11e charge flags] P2 Fight phase selection: \", sel, \" selecting=\", ph.current_selecting_player)\nreturn \"%s|%d|%d\" % [str(sel.get(\"step\", \"\")), int(sel.get(\"player\", 0)), int(ph.current_selecting_player)]",
+    "equals": "remaining|2|2",
+    "comment": "WH-1: no stale fights-first — the alternation starts with the active player (P2) in the remaining-combats step",
+    "_i": 80
+   },
+   {
+    "act": "select_fighter",
+    "_i": 83,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_CUSTODIAN_GUARD_E"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 84
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 85
+   },
+   {
+    "act": "aad_all",
+    "_i": 87,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/AllToTargetButton"
+   },
+   {
+    "act": "aad_confirm",
+    "_i": 88,
+    "node": "/root/AttackAssignmentDialog/Content/ButtonContainer/ConfirmButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 89
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 90,
+    "node": "/root/StratagemDialog/Content/DeclineButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 91
+   },
+   {
+    "act": "fight_dock",
+    "_i": 92,
+    "op": "click_through",
+    "max": 12
+   },
+   {
+    "act": "wait_frames",
+    "frames": 4,
+    "_i": 93
+   },
+   {
+    "act": "fight_dock_button",
+    "_i": 94,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightResolutionDock/DockPrimaryButton",
+    "optional": true
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 95
+   },
+   {
+    "act": "execute_script",
+    "script": "\"U_CUSTODIAN_GUARD_E\" in PhaseManager.get_current_phase_instance().units_that_fought",
+    "equals": true,
+    "_i": 96
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().current_selecting_player",
+    "equals": 1,
+    "_i": 97
+   },
+   {
+    "act": "select_fighter",
+    "_i": 98,
+    "node": "/root/Main/HUD_Right/VBoxContainer/FightScrollContainer/FightPanel/FightSelectionPanel/UnitList/Fight_U_BATTLEWAGON_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 99
+   },
+   {
+    "act": "window_header",
+    "_i": 101,
+    "lower": false,
+    "equals": "Battlewagon has been selected to fight"
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var r = StratagemManager.can_use_stratagem(1, \"faction_ork_war_horde_mow_em_down\", \"U_BATTLEWAGON_A\")\nprint(\"[ork11e charge flags] MOW 'EM DOWN in P2's Fight phase: \", r)\nreturn r.get(\"can_use\", true)",
+    "equals": false,
+    "_i": 104
+   },
+   {
+    "act": "decline_pending_window",
+    "_i": 106,
+    "node": "/root/StratagemDialog/Content/DeclineButton"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 107
    }
-  ],
-  "cut": {
-   "index": 4,
-   "act": "execute_script",
-   "why": "UI script (reaches SceneRefs), mutates"
-  }
+  ]
  },
  {
   "id": "ork11e_close_range_dakka",
@@ -83153,12 +83704,22 @@
    "edition": 11
   },
   "phase": 7,
-  "status": "prefix",
-  "keptSteps": 6,
-  "asserts": 3,
+  "status": "converted",
+  "keptSteps": 41,
+  "asserts": 16,
   "dropped": [
    {
     "index": 4,
+    "act": "expect_node_property",
+    "why": "expect_node_property"
+   },
+   {
+    "index": 14,
+    "act": "expect_node_visible",
+    "why": "expect_node_visible"
+   },
+   {
+    "index": 17,
     "act": "expect_node_property",
     "why": "expect_node_property"
    }
@@ -83199,13 +83760,224 @@
     "act": "wait_seconds",
     "seconds": 0.6,
     "_i": 6
+   },
+   {
+    "act": "disembark_dialog_window",
+    "_i": 7,
+    "node": "/root/DisembarkDialog",
+    "optional": true
+   },
+   {
+    "act": "controller_read",
+    "_i": 8,
+    "read": "move_active",
+    "equals": "U_BATTLEWAGON_A"
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
+    "equals": false,
+    "_i": 9
+   },
+   {
+    "act": "drag_board_controller",
+    "_i": 10,
+    "from_x": 380,
+    "from_y": 198.27,
+    "to_x": 460,
+    "to_y": 198.27,
+    "shift": false,
+    "keys": null
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.6,
+    "_i": 11
+   },
+   {
+    "act": "move_panel",
+    "_i": 12,
+    "button": "end_move"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 13
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window().window_id",
+    "equals": "unit_ended_normal_move",
+    "_i": 15
+   },
+   {
+    "act": "window_header",
+    "_i": 16,
+    "lower": false,
+    "equals": "Battlewagon has ended a normal move"
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_BATTLEWAGON_A.flags.moved",
+    "equals": true,
+    "_i": 18
+   },
+   {
+    "act": "use_window_offer",
+    "_i": 20,
+    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_blitz_brigade_readied_brawlers/Buttons/Use_faction_ork_blitz_brigade_readied_brawlers_U_BATTLEWAGON_A"
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 21
+   },
+   {
+    "act": "expect_cp",
+    "player": 1,
+    "delta_from_start": -1,
+    "_i": 22
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_FLASH_GITZ_A\")",
+    "equals": true,
+    "_i": 23
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 1,
+    "comment": "the follow-up owns the phase",
+    "_i": 24
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 25,
+    "node": "/root/DisembarkDialog"
+   },
+   {
+    "act": "execute_script",
+    "multiline": true,
+    "script": "var D = load(\"res://scripts/rules/movetypes/MoveTypes.gd\")\nreturn D.get_type(\"disembark\").select_mode(\"U_FLASH_GITZ_A\", GameState.state).mode",
+    "equals": "assault",
+    "_i": 26
+   },
+   {
+    "act": "disembark_dialog_ok",
+    "_i": 28
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.5,
+    "_i": 29
+   },
+   {
+    "act": "board_click",
+    "_i": 30,
+    "x": 340,
+    "y": 78.3,
+    "shift": false
+   },
+   {
+    "act": "board_click",
+    "_i": 31,
+    "x": 340,
+    "y": 146.3,
+    "shift": false
+   },
+   {
+    "act": "board_click",
+    "_i": 32,
+    "x": 340,
+    "y": 214.3,
+    "shift": false
+   },
+   {
+    "act": "board_click",
+    "_i": 33,
+    "x": 340,
+    "y": 282.3,
+    "shift": false
+   },
+   {
+    "act": "board_click",
+    "_i": 34,
+    "x": 340,
+    "y": 350.3,
+    "shift": false
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 1,
+    "_i": 35
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_FLASH_GITZ_A.embarked_in",
+    "equals": null,
+    "_i": 36
+   },
+   {
+    "act": "execute_script",
+    "script": "bool(GameState.get_unit(\"U_FLASH_GITZ_A\").flags.get(\"cannot_charge\", false))",
+    "equals": false,
+    "comment": "18.06: an assault disembark does not stop the unit charging",
+    "_i": 37
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().is_ork11e_assault_disembark_pending(\"U_TANKBUSTAS_A\")",
+    "equals": true,
+    "_i": 38
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 39,
+    "node": "/root/DisembarkDialog"
+   },
+   {
+    "act": "disembark_dialog_cancel",
+    "_i": 41
+   },
+   {
+    "act": "wait_seconds",
+    "seconds": 0.8,
+    "_i": 42
+   },
+   {
+    "act": "expect_state",
+    "path": "units.U_TANKBUSTAS_A.embarked_in",
+    "equals": "U_BATTLEWAGON_A",
+    "_i": 43
+   },
+   {
+    "act": "execute_script",
+    "script": "GameState.get_unit(\"U_BATTLEWAGON_A\").flags.has(\"ork11e_readied_brawlers\")",
+    "equals": false,
+    "comment": "the follow-up ended; later disembarks use the normal 18.04 modes",
+    "_i": 44
+   },
+   {
+    "act": "execute_script",
+    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
+    "equals": 0,
+    "_i": 45
+   },
+   {
+    "act": "event_log_count",
+    "_i": 46,
+    "mode": "count",
+    "clauses": [
+     {
+      "needle": "READIED BRAWLERS",
+      "min": 1
+     }
+    ],
+    "wait": false,
+    "expect_min": 1
    }
-  ],
-  "cut": {
-   "index": 7,
-   "act": "click_if_visible",
-   "why": "click_if_visible /root/DisembarkDialog"
-  }
+  ]
  },
  {
   "id": "ork11e_scarper",
@@ -96345,7 +97117,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 17,
+  "keptSteps": 18,
   "asserts": 9,
   "dropped": [
    {
@@ -96360,11 +97132,6 @@
    },
    {
     "index": 12,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
-   },
-   {
-    "index": 18,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -96451,6 +97218,11 @@
     "equals": "assault",
     "multiline": true,
     "_i": 17
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 18,
+    "node": "/root/DisembarkDialog"
    },
    {
     "act": "execute_script",
@@ -97064,7 +97836,7 @@
   },
   "phase": 7,
   "status": "converted",
-  "keptSteps": 50,
+  "keptSteps": 51,
   "asserts": 16,
   "dropped": [
    {
@@ -97119,11 +97891,6 @@
    },
    {
     "index": 56,
-    "act": "expect_node_visible",
-    "why": "expect_node_visible"
-   },
-   {
-    "index": 63,
     "act": "expect_node_visible",
     "why": "expect_node_visible"
    }
@@ -97419,6 +98186,11 @@
     "equals": "assault",
     "multiline": true,
     "_i": 62
+   },
+   {
+    "act": "disembark_dialog_visible",
+    "_i": 63,
+    "node": "/root/DisembarkDialog"
    },
    {
     "act": "event_log_count",

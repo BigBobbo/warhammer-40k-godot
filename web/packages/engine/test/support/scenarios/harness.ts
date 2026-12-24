@@ -38,7 +38,7 @@ import { chargeTargetsWithin12, eligibleToCharge } from '../../../src/rules/char
 import { chargeTargetsFromMoves } from '../../../src/preview/charge.ts';
 import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
 import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
-import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
+import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, nextSelection, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
 import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
 import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
 import { consolidationContext, fightReactiveMoveInfo } from '../../../src/phases/fight/preview.ts';
@@ -88,7 +88,8 @@ import { getEffectMinusDamage, getEffectWorsenAp, hasEffectPrecisionMelee } from
 import { getUnitFnp } from '../../../src/damage/fnp.ts';
 import { getModelEffectiveInvuln } from '../../../src/rules/model-stats.ts';
 import { stateTerrainPieces } from '../../../src/missions/util.ts';
-import { embarkUnit } from '../../../src/rules/transports.ts';
+import { embarkUnit, getDisembarkGroup, isPositionWithinDisembarkRange } from '../../../src/rules/transports.ts';
+import { disembarkSelectMode, disembarkSetupDistanceInches } from '../../../src/rules/disembark-move.ts';
 import { godotAiSubmissionLines, godotLogLines } from './game-event-log.ts';
 import { withGameLogSink } from '../../../src/core/game-log.ts';
 import { getCleaveValue } from '../../../src/rules/attack-keywords.ts';
@@ -104,7 +105,7 @@ import { UnitStatus } from '../../../src/state/schema.ts';
 import { pmOverlapsPolygonPx } from '../../../src/geometry/polygon.ts';
 import { enemyModelPositions, omniScramblerPositions } from '../../../src/phases/movement/reserves.ts';
 import { clampDragToBudget, REINFORCEMENT_ENEMY_STANDOFF_INCHES, reinforcementExclusionBubbles } from '../../../src/preview/movement.ts';
-import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
+import { baseShape, engagementRangeInches, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
 import { geomModel } from '../../../src/rules/targeting-geometry.ts';
 import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
 import { lightningDescentReserves, movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
@@ -580,6 +581,12 @@ export class ScenarioRun {
     for (const e of events as ReadonlyArray<{ type: string; name?: string; data?: unknown }>) {
       if (e.type === 'phase_signal' && e.name === 'cus11e_ingress_unit_ready') this.ingressReady = String(((e.data ?? {}) as Dict).unit_id ?? '');
       if (e.type === 'phase_signal' && e.name === 'reactive_stratagem_opportunity') this.reactiveCards = (((e.data ?? {}) as Dict).available_stratagems ?? []) as Dict[];
+      // MovementController._on_ork11e_assault_disembark_requested (AI3): a human seat's follow-up opens the DisembarkDialog
+      // (_handle_embarked_unit_selected); an AI seat answers it itself, a networked game only on the owner's seat.
+      if (e.type === 'phase_signal' && e.name === 'ork11e_assault_disembark_requested') {
+        const d = (e.data ?? {}) as Dict;
+        if (!this.ctx.seats.isAi(Number(d.player ?? 0)) && !this.ctx.seats.networked) this.disembark = { unitId: String(d.unit_id ?? ''), placing: null };
+      }
     }
     if (this.scenario.martial_katah) return;
     if (!events.some((e) => e.type === 'phase_changed' && Number(e.phase) === Phase.COMMAND)) return;
@@ -2055,6 +2062,13 @@ export class ScenarioRun {
         const at = rows.indexOf(String(s.find));
         return this.mappedOutcome(s, { status: 'pass' }, s.bool ? at >= 0 : at);
       }
+      case 'read_unit_meta': {
+        // ItemList.get_item_metadata(i): the row's unit id (out of range is a Godot error, not modelled).
+        const rows = this.chargeUnitRows();
+        const i = Number(s.index);
+        if (!(i >= 0 && i < rows.length)) throw new UnsupportedScript(`ChargeUnitSelector.get_item_metadata(${i}) out of range (count ${rows.length})`);
+        return this.mappedOutcome(s, { status: 'pass' }, rows[i]);
+      }
       case 'read_selected': return this.mappedOutcome(s, { status: 'pass' }, c.selected.join(','));
       case 'read_active': return this.mappedOutcome(s, { status: 'pass' }, c.active);
       case 'unit_row': {
@@ -2766,6 +2780,7 @@ export class ScenarioRun {
 
   /** click_board_at during a reinforcement placement: DeploymentController._unhandled_input -> try_place_at (SINGLE). */
   private boardClick(s: ScenarioStep): StepOutcome {
+    if (this.disembark?.placing && Number(this.state.meta.phase) === Phase.MOVEMENT) return this.disembarkBoardClick(s);
     const sw = Number(this.state.meta.phase) === Phase.MOVEMENT ? this.reinfSession() : null;
     if (sw === null) throw new UnsupportedScript('click_board_at outside a reinforcement placement (DeploymentController / board clicks are not modelled)');
     if (s.shift) throw new UnsupportedScript('click_board_at with Shift (repositioning a placed model)');
@@ -2820,6 +2835,125 @@ export class ScenarioRun {
     sw.modelIdx += 1;
     this.ctx.logger.info(`[scenario harness] reinforcement ${sw.unitId} model ${sw.modelIdx - 1} placed at (${pos.x}, ${pos.y})`);
     return { status: 'pass' };
+  }
+
+  /**
+   * The DisembarkDialog (MovementController._handle_embarked_unit_selected) and its DisembarkController placement (AI3).
+   * Opened here only by the READIED BRAWLERS follow-up's ork11e_assault_disembark_requested for a human seat (applyKatah);
+   * selecting an embarked unit stays unsupported (clickUnit). `placing`: DisembarkController.start_disembark's slots.
+   */
+  private disembark: { unitId: string; placing: null | { transportId: string; groupIds: string[]; slots: Array<{ unitId: string; modelIdx: number }>; positions: Array<V | null>; range: number; mode: string; combat: boolean } } | null = null;
+
+  /** The dialog is up: opened, not yet answered, and the follow-up still waits on that unit (its phase is current). */
+  private disembarkDialogShown(): boolean {
+    const d = this.disembark;
+    if (d === null || d.placing !== null) return false;
+    if (Number(this.state.meta.phase) !== Phase.MOVEMENT || !isAssaultDisembarkPending(this.state, d.unitId)) {
+      this.disembark = null;
+      return false;
+    }
+    return true;
+  }
+
+  /** The DisembarkDialog's steps: visibility, a click on the window, OK ("Disembark"), Cancel ("Stay Embarked"). */
+  private disembarkDialogStep(s: ScenarioStep): StepOutcome {
+    const shown = this.disembarkDialogShown();
+    const act = String(s.act);
+    if (act === 'disembark_dialog_visible') return shown ? { status: 'pass' } : { status: 'fail', error: 'expected node /root/DisembarkDialog to be visible (no DisembarkDialog is up)' };
+    if (!shown) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node ?? s.button_text ?? '/root/DisembarkDialog')} (no DisembarkDialog is up)` };
+    const d = this.disembark!;
+    if (act === 'disembark_dialog_window') throw new UnsupportedScript('a click on the DisembarkDialog window itself (only its buttons are modelled)');
+    if (act === 'disembark_dialog_cancel') {
+      // DisembarkDialog._on_cancel_pressed -> disembark_canceled -> MovementController._on_disembark_canceled: the
+      // selection clears and a pending READIED BRAWLERS unit declines its assault disembark (SKIP_ASSAULT_DISEMBARK).
+      this.disembark = null;
+      this.moveCtlActive();
+      if (this.moveCtl.activeUnit === d.unitId) this.moveCtl.activeUnit = '';
+      return this.clickDispatch({ type: 'SKIP_ASSAULT_DISEMBARK', actor_unit_id: d.unitId, payload: { unit_id: d.unitId } }, d.unitId);
+    }
+    // OK: DisembarkDialog._on_ok_pressed(combat_mode = the Combat Disembark checkbox, unchecked here) ->
+    // MovementController._on_disembark_confirmed -> DisembarkController.start_disembark.
+    const unit = ((this.state.units ?? {}) as Dict)[d.unitId] as Dict | undefined;
+    const transportId = String(unit?.embarked_in ?? '');
+    if (unit === undefined || transportId === '') throw new UnsupportedScript(`DisembarkController: ${d.unitId} is not embarked (start_disembark cancels)`);
+    const env = { ctx: this.ctx, state: this.state };
+    const groupIds = getDisembarkGroup(env, d.unitId);
+    const slots: Array<{ unitId: string; modelIdx: number }> = [];
+    for (const gid of groupIds) {
+      ((((this.state.units ?? {}) as Dict)[gid]?.models ?? []) as Dict[]).forEach((m, i) => { if (m.alive !== false) slots.push({ unitId: gid, modelIdx: i }); });
+    }
+    const combat = false;
+    const mode = String(disembarkSelectMode(env, d.unitId, { can_setup_tactical: !combat }).mode);
+    d.placing = { transportId, groupIds, slots, positions: slots.map(() => null), range: disembarkSetupDistanceInches({ mode }), mode, combat };
+    this.ctx.logger.info(`[scenario harness] disembark placement started for ${d.unitId} (${slots.length} model(s), mode ${mode}, set-up ${d.placing.range}")`);
+    return { status: 'pass' };
+  }
+
+  /** DisembarkController._on_click -> _validate_disembark_position; the last model completes (_complete_disembark). */
+  private disembarkBoardClick(s: ScenarioStep): StepOutcome {
+    const d = this.disembark!;
+    const p = d.placing!;
+    if (s.shift) throw new UnsupportedScript('click_board_at with Shift during a disembark placement');
+    if (this.ctx.settings.disableVehicleCollision) throw new UnsupportedScript('disembark placement with the vehicle collision override');
+    const idx = p.positions.findIndex((x) => x === null);
+    if (idx < 0) return { status: 'pass' };
+    const units = (this.state.units ?? {}) as Dict;
+    const slotModel = (i: number): Dict => ((units[p.slots[i].unitId]?.models ?? []) as Dict[])[p.slots[i].modelIdx] ?? {};
+    const pos = vec(Number(s.x), Number(s.y));
+    const at = (i: number, q: V): Dict => ({ ...slotModel(i), position: { x: q.x, y: q.y }, rotation: 0.0 });
+    const toast = (m: string): StepOutcome => { this.ctx.logger.info(`[scenario harness] disembark click (${pos.x}, ${pos.y}): ${m} — a toast in Godot`); return { status: 'pass' }; };
+    const transport = units[p.transportId] as Dict;
+    const model = slotModel(idx);
+    // TransportManager.is_position_within_disembark_range (+ the SM AGGRESSIVE DISEMBARKATION widening).
+    const rr = isPositionWithinDisembarkRange(pos, model, transport, p.range) as Dict;
+    if (!rr.within_range && this.ctx.codex.any('disembark_range_ok', { ctx: this.ctx, state: this.state }, d.unitId, rr, p.range)) rr.within_range = true;
+    if (!rr.within_range) return toast(`Must be wholly within ${p.range.toFixed(0)}" of transport`);
+    // Not in Engagement Range of an enemy model (18.04 Combat Disembark: unless the transport is engaged with that unit).
+    const owner = Number(units[d.unitId]?.owner ?? 0);
+    const er = engagementRangeInches() * 40.0;
+    for (const enemy of Object.values(units) as Dict[]) {
+      if (Number(enemy.owner ?? 0) !== 3 - owner || (enemy.embarked_in !== null && enemy.embarked_in !== undefined)) continue;
+      for (const em of (enemy.models ?? []) as Dict[]) {
+        if (em.alive === false || em.position === null || em.position === undefined) continue;
+        if (modelDistancePxState(at(idx, pos), em) <= er) {
+          if (p.mode === 'combat' && checkUnitsInEngagementRange(transport, enemy, this.state)) break;
+          return toast('Cannot disembark within Engagement Range');
+        }
+      }
+    }
+    // _check_model_overlap: this placement's models, then every other unit's positioned models (not the group, not embarked).
+    const me = at(idx, pos);
+    if (p.positions.some((q, i) => i !== idx && q !== null && modelsOverlapPx(me, at(i, q)))) return toast('Model would overlap');
+    for (const [uid, u] of Object.entries(units) as Array<[string, Dict]>) {
+      if (p.groupIds.includes(uid) || (u.embarked_in !== null && u.embarked_in !== undefined)) continue;
+      if (((u.models ?? []) as Dict[]).some((m) => m.alive !== false && m.position !== null && m.position !== undefined && modelsOverlapPx(me, m))) return toast('Model would overlap');
+    }
+    if (modelOverlapsAnyWall(this.ctx, this.state, model, pos, 0.0, ((units[p.slots[idx].unitId]?.meta ?? {}) as Dict).keywords ?? [])) return toast("Model cannot overlap with walls this unit can't cross");
+    p.positions[idx] = pos;
+    this.ctx.logger.info(`[scenario harness] disembark ${p.slots[idx].unitId} model ${p.slots[idx].modelIdx} placed at (${pos.x}, ${pos.y})`);
+    if (p.positions.some((q) => q === null)) return { status: 'pass' };
+    // _complete_disembark: the coherency pre-check (2" mate, 9" spread) undoes the last model on a failure.
+    const placed = p.positions.map((q, i) => at(i, q!));
+    const coherent = placed.length <= 1 || placed.every((a, i) => {
+      let mate = false;
+      for (let j = 0; j < placed.length; j++) {
+        if (i === j) continue;
+        const dd = modelDistancePxState(a, placed[j]);
+        if (dd > 9.0 * 40.0) return false;
+        if (dd <= 2.0 * 40.0) mate = true;
+      }
+      return mate;
+    });
+    if (!coherent) {
+      p.positions[idx] = null;
+      return toast('Unit coherency broken — re-place the last model');
+    }
+    const groups: Dict = {};
+    for (const gid of p.groupIds) groups[gid] = [];
+    p.positions.forEach((q, i) => (groups[p.slots[i].unitId] as Dict[]).push({ x: q!.x, y: q!.y }));
+    // MovementController._on_disembark_completed: CONFIRM_DISEMBARK through the action system.
+    this.disembark = null;
+    return this.clickDispatch({ type: 'CONFIRM_DISEMBARK', actor_unit_id: d.unitId, payload: { positions: groups[d.unitId] ?? [], group_positions: groups, can_setup_tactical: !p.combat } }, d.unitId);
   }
 
   /** The deployment_controller reads / confirm() the scripts make (main.deployment_controller is null outside a session only before Main creates it). */
@@ -3742,6 +3876,12 @@ export class ScenarioRun {
         switch (n) {
           case 'eligible_to_fight': return eligibleToFight(env, seq(), String(a[0]), board);
           case 'peek_selection': return { ...peekSelection(env, seq(), board) };
+          // FightSequencer.next_selection(board) (FightSequencer.gd:249): advances picker / step in place (AI3).
+          case 'next_selection': {
+            const r = nextSelection(env, seq(), board);
+            L().sequencer_11e = r.state;
+            return { ...r.selection };
+          }
           case 'mark_fought': L().sequencer_11e = markFought(seq(), String(a[0]), board); return null;
           // FightSequencer.selectable_units(board, player, only_fights_first) (FightSequencer.gd:185).
           case 'selectable_units': return selectableUnits(env, seq(), (a[0] ?? run.state) as Dict, Number(a[1]), !!a[2]);
@@ -4641,7 +4781,10 @@ export class ScenarioRun {
         case 'decline_dont_offer_again':
           return this.declineDialog({ ...s, dont_offer_again: true });
         case 'disembark_dialog_cancel':
-          return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)} (no DisembarkDialog: the harness never selects an embarked unit)` };
+        case 'disembark_dialog_ok':
+        case 'disembark_dialog_window':
+        case 'disembark_dialog_visible':
+          return this.disembarkDialogStep(s);
         case 'call_waaagh': {
           // CommandController._build_faction_abilities_section (:767-795): CallWaaaghButton while the Waaagh! is available
           // and not active, else BossWatchinWaaaghButton while Da Boss Is Watchin' is; both send CALL_WAAAGH (:830).
