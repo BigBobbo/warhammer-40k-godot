@@ -2209,6 +2209,57 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(v4.plates === v0.plates, `row 70: N again shows them (${v4.plates})`);
   }
 
+  // Z2 gap sweep row 89 (PlayerTurnBorder): a screen-edge frame in the active player's faction border colour; a turn
+  // swap flashes it. r3-fight: P1 (Custodes: Color(0.85, 0.7, 0.2)); END_FIGHT .. the next turn gives P2 (Orks: (0.2, 0.5, 0.15)).
+  {
+    const tb = async (): Promise<{ player: string; color: string; flash: string; shadow: string }> => page.evaluate(() => { const el = document.querySelector<HTMLElement>('#turn-border'); return { player: el?.dataset.player ?? '', color: el?.dataset.color ?? '', flash: el?.dataset.flash ?? '', shadow: el ? getComputedStyle(el).boxShadow : '' }; });
+    const b0 = await tb();
+    const fac = await page.evaluate(() => { const s = (window as any).__board.session.state; return { ap: Number(s.meta.active_player), f1: String(s.factions?.['1']?.name ?? ''), f2: String(s.factions?.['2']?.name ?? '') }; });
+    // FactionPalettes.get_player_border_color: custodes (0.85, 0.7, 0.2), orks (0.2, 0.5, 0.15), else per seat
+    const rgb = (name: string, p: number): string => { const c = /custode/i.test(name) ? [0.85, 0.7, 0.2] : /ork/i.test(name) ? [0.2, 0.5, 0.15] : p === 1 ? [0.83, 0.59, 0.38] : [0.85, 0.8, 0.65]; return `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`; };
+    check(b0.player === String(fac.ap) && b0.color === rgb(fac.ap === 1 ? fac.f1 : fac.f2, fac.ap) && /6px/.test(b0.shadow) && b0.flash === '', `row 89: the edge frame is P${fac.ap}'s colour ${b0.color} (${fac.ap === 1 ? fac.f1 : fac.f2}), 6 px, no flash at load`);
+    // the next turn: the active player changes -> flash (END_FIGHT, then the scoring / command steps as offered)
+    const swapped = await page.evaluate(() => {
+      const { ui, F } = (window as any).__board;
+      const ap0 = Number(ui.session.state.meta.active_player);
+      for (let i = 0; i < 40 && Number(ui.session.state.meta.active_player) === ap0; i++) {
+        const w = F.pendingWindow(ui.session.state);
+        if (w) { ui.run(F.declineWindowAction(w)); continue; }
+        const acts = ui.available().actions as any[];
+        const end = acts.find((a) => /^END_|^CONFIRM_FIRST_TURN|^SKIP_/.test(String(a.type)));
+        if (!end) break;
+        ui.run(F.asDispatchable(end) ?? end);
+      }
+      return Number(ui.session.state.meta.active_player) !== ap0;
+    });
+    const b1 = await tb();
+    check(swapped && b1.player !== b0.player && b1.flash === '1' && b1.color !== b0.color, `row 89: the turn swap recolours the frame (${b0.color} -> ${b1.color}) and flashes it`);
+    await page.screenshot({ path: join(out, `board-row89-turn-border${SFX}.png`), fullPage: false });
+  }
+  // Z2 gap sweep row 67 (Main._check_token_hover / _show_token_hover, Godot live: the Gretchin card): a mouse resting
+  // 0.55 s on a token shows the unit's stats card; not before the dwell; gone when the mouse leaves. Touch: no card.
+  {
+    const U = 'U_WAZDAKKA_GUTSMEK_A';
+    const at = await page.evaluate((u: string) => { document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model`)!.scrollIntoView({ block: 'center', inline: 'center' }); const r = document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model`)!.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, U);
+    if (!PHONE) {
+      await page.mouse.move(at.x - 1, at.y);
+      await page.mouse.move(at.x, at.y);
+      await new Promise((r) => setTimeout(r, 200));
+      const early = await page.locator('#token-hover').count();
+      await new Promise((r) => setTimeout(r, 700));
+      const card = await page.evaluate(() => { const el = document.querySelector<HTMLElement>('#token-hover'); const u = (window as any).__board.ui.tokenHoverShown; return { shown: !!el, unit: el?.dataset.unit ?? '', text: el?.textContent ?? '', stats: u?.stats ?? '', models: u?.models ?? '' }; });
+      check(early === 0 && card.shown && card.unit === U && card.text.startsWith('Wazdakka Gutsmek') && /^M:\d+"  T:\d+  Sv:\d\+  W:\d+  OC:\d+/.test(card.stats) && card.text.includes(card.models) && /^Models: 1\/1  Wounds: \d+\/\d+$/.test(card.models), `row 67: after the dwell (none at 0.2 s) the card shows ${U}: "${card.stats}" / "${card.models}"`);
+      await page.screenshot({ path: join(out, `board-row67-hover-card${SFX}.png`), fullPage: false });
+      await page.mouse.move(2, 2);
+      await new Promise((r) => setTimeout(r, 100));
+      check((await page.locator('#token-hover').count()) === 0, 'row 67: the card goes when the mouse leaves the token');
+    } else {
+      await page.touchscreen.tap(at.x, at.y);
+      await new Promise((r) => setTimeout(r, 900));
+      check((await page.locator('#token-hover').count()) === 0, 'row 67: no hover card on touch (no hover; the unit card shows the stats)');
+    }
+  }
+
   // parity #2: wound pips + health bar on multi-wound models (Godot TokenDrawUtils.gd:80-160, TokenVisual.gd:1227,
   // 1383-1400). cf_g01 live at the R3 fight: Wazdakka Gutsmek is on 2 of 10 wounds; everyone else as recorded.
   {
@@ -3457,7 +3508,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const SU = 'U_CUSTODIAN_GUARD_C';
     await clickUnit(SU);
     await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+    // a second target adds with Ctrl (ChargeController: a plain click picks one alone, row 35; a phone tap adds)
+    if (!PHONE) await page.keyboard.down('Control');
     await clickUnit('U_STORMBOYZ_C');
+    if (!PHONE) await page.keyboard.up('Control');
     // row 37, two targets: "to reach ALL 2 targets (farthest: …)", a line per target, the every-target rule
     const req2 = await page.evaluate(() => ({ v: document.querySelector('#charge-requirement .charge-req-verdict')?.textContent ?? '', lines: document.querySelector('#charge-requirement .charge-req-lines')?.textContent ?? '' }));
     check(/^Needs 2D6 ≥ \d+\.\d" to reach ALL 2 targets \(farthest: .+\)/.test(req2.v) && (req2.lines.match(/needs roll ≥/g) ?? []).length === 2 && req2.lines.includes('EVERY declared target'), `row 37: two targets: "${req2.v}"`);
@@ -3566,6 +3620,27 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const wantColour = req.need > 12 ? '#f25a5a' : req.need >= 11 ? '#f0803c' : req.need >= 8 ? '#f0d84a' : '#5fe36a';
     check(req.v.startsWith(`Needs 2D6 ≥ ${rowDist.toFixed(1)}" to reach `) && req.need === rowDist && req.colour === wantColour && req.note.includes('11.04: a target must be within the roll itself'), `row 37: "${req.v}" (${req.colour}), the need = the row's distance ${rowDist}"`);
     await page.screenshot({ path: join(out, `board-row37-charge-requirement${SFX}.png`), fullPage: !PHONE });
+    // Z2 gap sweep row 35 (ChargeController._try_click_select_target / select_target_by_id): on desktop a plain click
+    // on another target picks it ALONE, Ctrl+click adds; a phone tap adds (no modifier key: web deviation)
+    {
+      await clickUnit('U_STORMBOYZ_C');
+      const c1 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+      check(PHONE ? JSON.stringify(c1) === '["U_STORMBOYZ_C","U_WAZDAKKA_GUTSMEK_A"]' : JSON.stringify(c1) === '["U_STORMBOYZ_C"]', `row 35: ${PHONE ? 'a tap adds' : 'a plain click picks one alone'} (${JSON.stringify(c1)})`);
+      if (!PHONE) {
+        await page.keyboard.down('Control');
+        await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+        await page.keyboard.up('Control');
+        const c2 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+        check(JSON.stringify(c2) === '["U_STORMBOYZ_C","U_WAZDAKKA_GUTSMEK_A"]', `row 35: Ctrl+click adds (${JSON.stringify(c2)})`);
+        await page.locator('#charge-targets button[data-ui="charge-target"][data-target="U_WAZDAKKA_GUTSMEK_A"]').click();
+        const c3 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+        check(JSON.stringify(c3) === '["U_WAZDAKKA_GUTSMEK_A"]', `row 35: a plain click on a target row picks it alone (${JSON.stringify(c3)})`);
+      } else {
+        await clickUnit('U_STORMBOYZ_C');
+        const c3 = await page.evaluate(() => [...(window as any).__board.ui.chosen].sort());
+        check(JSON.stringify(c3) === '["U_WAZDAKKA_GUTSMEK_A"]', `row 35: a second tap takes it out again (${JSON.stringify(c3)})`);
+      }
+    }
     const step1 = (await page.locator('#charge-step').textContent()) ?? '';
     check(step1 === "Step 3: Click 'Declare Charge' to proceed", `row 36: one target picked -> "${step1}"`);
     await page.locator('#declare-charge').click();
@@ -3576,7 +3651,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     {
       const tot = await page.evaluate((u: string) => { const log = (window as any).__board.session.state.phase_state?.charge?.dice_log ?? []; const d = [...log].reverse().find((x: any) => x.context === 'charge_roll' && x.unit_id === u); return d && d.charge_failed !== true ? Number(d.total) : -1; }, SU);
       const step3 = (await page.locator('#charge-step').textContent()) ?? '';
-      check(tot > 0 && step3 === `Success! Rolled ${tot}" - Drag models toward targets (Shift-drag moves one model, max ${tot}" each)`, `row 36: rolled -> "${step3}"`);
+      check(tot > 0 && step3 === `Rolled ${tot}": drag models into engagement range, or click 'Snap to Contact' (max ${tot}" each)`, `row 36: rolled -> "${step3}"`);
+      // row 38: after the roll the target rows stay; the ones the roll left out read "— beyond roll" (11.04)
+      const rolled = await page.evaluate(() => [...document.querySelectorAll('#charge-rolled-targets .charge-row')].map((r) => ({ t: r.getAttribute('data-target'), beyond: r.getAttribute('data-beyond') === 'true', text: r.textContent ?? '' })));
+      const dist = (x: { text: string }): number => Number((/\((\d+\.\d)"\)/.exec(x.text) ?? [])[1] ?? -1);
+      check(rolled.length >= 2 && rolled.every((r) => r.beyond === dist(r) > tot && r.text.endsWith('— beyond roll') === r.beyond) && rolled.some((r) => r.beyond), `row 38: after the ${tot}" roll: ${rolled.map((r) => r.text).join(' | ')}`);
+      await page.screenshot({ path: join(out, `board-row38-beyond-roll${SFX}.png`), fullPage: !PHONE });
     }
     const info = await page.evaluate((u: string) => {
       const st = (window as any).__board.session.state;
@@ -3639,6 +3719,41 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const gap = await page.evaluate((id: string) => (window as any).__board.ui.chargeStage()?.apply.payload.per_model_paths[id]?.[1] ?? null, geo.id);
       check(snapped === 'U_WAZDAKKA_GUTSMEK_A' && gap !== null, `row 42: a drop 0.7" short of contact snaps the grabbed model into base contact with the target (snap ${snapped || 'none'}; placed ${JSON.stringify(gap)})`);
       await page.screenshot({ path: join(out, `board-p5-charge-magnet${SFX}.png`), fullPage: true });
+    }
+    // Z2 gap sweep row 47 (ChargeController: a placed model is picked up where it now stands and continues; each hop is a
+    // waypoint of its per_model_paths, the distance adds up over the hops): hop 1 is 4" toward the target from the
+    // token, hop 2 starts on the placed ghost and is dragged 6" further: it stops where the path totals the roll
+    {
+      for (let i = 0; i < 12 && (await page.locator('#board svg g.ghost.charge-stage').count()) > 0; i++) await page.locator('#undo-charge-model').click();
+      const ux = (geo.tx - geo.x) / len;
+      const uy = (geo.ty - geo.y) / len;
+      // (a Shift-drag: this one model; a plain drag moves the whole unit, here into Custodian Guard Delta)
+      await page.keyboard.down('Shift');
+      await dragTo(geo.x + ux * 160, geo.y + uy * 160);
+      await page.keyboard.up('Shift');
+      const p1 = await page.evaluate((id: string) => (window as any).__board.ui.chargeStage()?.apply.payload.per_model_paths[id] ?? null, geo.id);
+      check(!!p1 && p1.length === 2 && Math.abs(Math.hypot(p1[1][0] - p1[0][0], p1[1][1] - p1[0][1]) / 40 - 4) < 0.05, `row 47 setup: hop 1 places model ${geo.id} 4" toward the target (${JSON.stringify(p1)})`);
+      if (p1 && p1.length === 2) {
+        const end1 = { x: p1[1][0], y: p1[1][1] };
+        const c = Math.cos(0.45);
+        const sn = Math.sin(0.45);
+        const vx = ux * c - uy * sn;
+        const vy = ux * sn + uy * c;
+        const a = await toScreen(end1.x, end1.y);
+        const b = await toScreen(end1.x + vx * 240, end1.y + vy * 240);
+        let used2 = -1;
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 4 });
+        await page.mouse.move(b.x, b.y, { steps: 4 });
+        used2 = Number((await page.locator('#board svg g.charge-readout').getAttribute('data-used')) ?? -1);
+        await page.mouse.up();
+        const r = await page.evaluate((id: string) => { const ui = (window as any).__board.ui; const p = ui.chargeStage()?.apply.payload.per_model_paths[id] ?? ui.last; return { p, last: ui.last ? { dx: ui.last.dx, dy: ui.last.dy, why: ui.last.verdict?.reason ?? '' } : null }; }, geo.id);
+        const p2 = r.p as number[][] | null;
+        const total = p2 && Array.isArray(p2) ? p2.slice(1).reduce((t: number, q: number[], i: number) => t + Math.hypot(q[0] - p2[i][0], q[1] - p2[i][1]) / 40, 0) : -1;
+        check(!!p2 && Array.isArray(p2) && p2.length === 3 && Math.hypot(p2[1][0] - end1.x, p2[1][1] - end1.y) < 0.5 && total <= info.roll + 0.05 && total >= info.roll - 0.3 && used2 >= info.roll - 0.3 && used2 <= info.roll + 0.01, `row 47: the placed model, picked up from its ghost, moves on: path ${p2 ? JSON.stringify(p2.map((q: number[]) => q.map((v) => Math.round(v)))) : 'none'} (3 points: origin, hop 1, hop 2), held at ${total.toFixed(2)}" of the ${info.roll}" roll over both hops (Used ${used2.toFixed(2)}")${r.last ? `; refused: ${r.last.why}` : ''}`);
+        await page.screenshot({ path: join(out, `board-row47-charge-hops${SFX}.png`), fullPage: !PHONE });
+      }
     }
   }
 
@@ -4230,7 +4345,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-parity-7-envelope${SFX}.png`), fullPage: true });
   }
   await clickUnit('U_WAZDAKKA_GUTSMEK_A');
+  // a second target adds with Ctrl (ChargeController: a plain click picks one alone, row 35; a phone tap adds)
+  if (!PHONE) await page.keyboard.down('Control');
   await clickUnit('U_STORMBOYZ_C');
+  if (!PHONE) await page.keyboard.up('Control');
   check((await page.locator('#board svg g.unit.chosen').count()) === 2, 'two targets chosen on the board');
   {
     const tr = page.locator(`#board svg g.charge-trajectories[data-unit="${CU}"]`);
@@ -4255,7 +4373,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board svg g.charge-envelope').count()) === 0, 'parity #7: the 12" envelope is gone once the roll is made');
     // row 36: the roll's verdict in the step line (11.04 failure reasons, or the success line)
     const stepR = (await page.locator('#charge-step').textContent()) ?? '';
-    check(r !== null && (r.failed ? /^Failed! Rolled \d+"(:| but) the nearest target/.test(stepR) : stepR.startsWith(`Success! Rolled ${r.total}"`)), `row 36: after the roll (${r?.failed ? 'failed' : 'success'}) -> "${stepR}"`);
+    check(r !== null && (r.failed ? /^Failed! Rolled \d+"(:| but) the nearest target/.test(stepR) : stepR.startsWith(`Rolled ${r.total}": drag models into engagement range`)), `row 36: after the roll (${r?.failed ? 'failed' : 'success'}) -> "${stepR}"`);
     await page.screenshot({ path: join(out, `board-parity-7-charge-roll${SFX}.png`), fullPage: true });
   }
   // the player Game log (GameEventLog.add_player_entry: the charge phase's game_event_log lines)

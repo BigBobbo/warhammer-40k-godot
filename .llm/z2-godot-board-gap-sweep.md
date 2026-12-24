@@ -15,6 +15,12 @@ STATIC code read: neither game was run for it. Treat each row as "verify, then b
 **Total: 110 rows** (plus 14 already-known parity rows listed at the end, not counted).
 By suggested owner (a row naming two owners counts for both): Z2 36, Y5 35, Y4 19, Y6 8, Y1 8, Y3 3, AI1 2, AI2 2.
 
+## Taken by other sessions
+
+- 1, 2, 3, 46, 59, 66: Y3 (claude/w40k-y3-movement). 9, 65, 91, 105: Z3 (claude/w40k-z3b-space-wolves; 105 is n/a: Godot's
+  general shortcut card shows instead). 97 (AI Turn Replay panel, R) and 98 (AI Turn Summary card): AI1, built in
+  fca9422a5 on claude/w40k-ai1-shooting.
+
 ## Notes for the router
 
 - Already built on another branch, not yet in z2: the staged normal move (End This Unit's Move / Undo Model / Reset
@@ -41,12 +47,17 @@ By suggested owner (a row naming two owners counts for both): Z2 36, Y5 35, Y4 1
 | 49 | Confirm Charge Moves pulses; Snap off when models_to_move is empty | `#confirm-charge[data-pulse]`, Snap disabled when all placed | e2e row 49 |
 | 60 | pile-in drag held at the 3" cap (live: `_clamp_pile_in_to_budget` 400 px -> 3.00"), 0.6" B2B snap | `fight-drag.ts` (`fightDragAdjust`) in the draft and the direct drag | test/fight-drag.test.ts, e2e row 60 |
 | 61 | base-contact models locked (live: co_pretrigger, Custodian Guard B `m4` locked) | the same; a unit drag leaves locked models, picking one alone moves nothing | test/fight-drag.test.ts, e2e row 61 |
-| 27 | ShootingController._try_click_select_shooter (code read; live click not driven: the saves at hand have the AI seat shooting) | a click on a friendly unit that can shoot runs SELECT_SHOOTER; with staged assignments it only selects (Godot asks first) | e2e row 27 |
-| 29 | ShootingController: ineligible-enemy click -> get_target_ineligibility_reason toast + dice log (code read) | `#warnClick` (toast + dice-log line), click consumed | e2e row 29 |
-| 34 | ChargeController._try_click_select_target -> charge_target_ineligibility_reason (code read) | same; an attached character is charged through its bodyguard | e2e row 34 |
-| 36 | charge_info_label steps + 11e failure texts (code read) | `#charge-step` | e2e row 36 |
-| 37 | _update_charge_requirement_hint (code read; a live call found no ChargeController while the AI seat charges) | `#charge-requirement` | e2e row 37 |
-| 38 | _refresh_target_list "Name (x.x")" (code read) | target buttons show the distance; the post-roll "— beyond roll" row suffix is NOT built (the board closes the list at the declaration; the red arrow carries it) | e2e row 38 |
+| 27 | LIVE (cus11e_c5_active, both seats human, Shooting): a click on the Contemptor's token -> "Click-to-select shooter U_CONTEMPTOR_A"; its unit_selected_to_shoot window opens (PRIME TARGET / SALVUS) | a click on a friendly unit that can shoot runs SELECT_SHOOTER; with staged assignments it only selects (Godot asks first) | e2e row 27 |
+| 29 | LIVE: a click on the Warboss -> toast "Warboss is in engagement range with a friendly unit" (`godot-row29-shoot-ineligible-click.jpg`) | `#warnClick` (toast + dice-log line), click consumed | e2e row 29 |
+| 34 | LIVE (Charge, Custodian Guard Beta): a click on the Nobz -> "Nobz is 19.0\" away — charge targets must be within 12\"" | same; an attached character is charged through its bodyguard | e2e row 34 |
+| 36 | LIVE: "Step 2: Click a target …", "Step 3: Click 'Declare Charge' to proceed", "Click 'Roll 2D6' for charge distance"; after a successful roll the label settles on "Use UI to move models…" and the top bar reads "Drag models into engagement range, or click 'Snap to Contact'" (the web line follows that); failure texts: code read | `#charge-step` | e2e row 36 |
+| 37 | LIVE: Meganobz picked -> "Needs 2D6 ≥ 7.5\" to reach Meganobz" (green) + the 11.04 line; Boyz -> "≥ 10.0\" … ⚠ risky" (yellow) | `#charge-requirement` | e2e row 37 |
+| 38 | LIVE: "Boyz (10.0\")", "Meganobz (7.5\")"; after a 10\" roll both rows stay (both within it, so no suffix); the suffix itself: code read (_mark_beyond_roll_targets) | target buttons show the distance; after the roll `#charge-rolled-targets` keeps the rows, "— beyond roll" on those outside the phase's selectable_targets | e2e row 38 |
+| 35 | LIVE: Meganobz picked, then a plain click on the Boyz row -> selected_targets [Boyz] only; Ctrl+click additive: code read | desktop the same (Ctrl / Cmd / Shift adds); touch taps stay additive (`.llm/web-deviations-fragments/z2-touch-charge-targets.md`); `net/e2e/active-human.ts` Ctrl-clicks the 2nd+ target | e2e row 35 |
+| 47 | LIVE (Charge, Custodian Guard Beta after a 10" roll): two drags of m1 -> `_model_charge_paths.m1` = [origin, hop 1, hop 2] (`godot-row47-two-hops.jpg`) | `#chargeStage.via`: a placed model is picked up on its ghost and moves on; APPLY_CHARGE_MOVE sends the whole path; the clamp and the readout add up the hops (`#chargePath` / `#chargeSpent`) | e2e row 47 |
+| 67 | LIVE: a mouse resting on the Gretchin shows "Gretchin / M:6\"  T:2  Sv:6+  W:1  OC:1 / Models: 10/10  Wounds: 10/10 / GRETCHIN, GROTS, INFANTRY..." (`godot-row67-hover-card.jpg`) | `token-hover.ts` (`tokenHoverCard`: stats, invuln / effect invuln, models and wounds, status markers, keywords, the hovered model's profile) + the 0.55 s / 4 px dwell in BoardUI (`#token-hover`); mouse only | test/token-hover.test.ts (the Godot card as golden), e2e row 67 |
+| 68 | LIVE: right-click on a token -> "Change Color / Change Label / Unit Stats" (`godot-row68-right-click-menu.jpg`) | not built yet | — |
+| 89 | LIVE: the screen-edge frame in the active player's faction colour (Custodes gold in every Godot shot above) | `#turn-border` (6 px, 0.65 alpha, faction colour via view.ts `borderColor`; 0.6 s flash to 18 px on a turn swap); `BoardUIOptions.turnBorder: false` turns it off, a free planner session draws none | e2e row 89 |
 | 62 / 63 / 64 | WASD / arrow pan, F fit, Shift+F frame selection | `#panKeys` / `fitBoard` / `fitSelection` | touch-camera-app (desktop) |
 | 70 | N toggles `SettingsService.show_unit_labels` (live: true -> false) | `unitLabelsOn`, N (after Shooting's Skip Unit) | e2e row 70 |
 | 71 | Z toggles `_deployment_zones_toggled_on` (live: false -> true, zones tinted in Command); hidden after deployment, active / dimmed while deploying | `zoneLook()`, `#board-toast` | e2e row 71; `.llm/evidence/z2-gap-sweep/godot-z-zones-on-n-labels-off.jpg` |
