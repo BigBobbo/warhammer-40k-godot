@@ -36,6 +36,7 @@
     "Settings: the full settings menu (Audio, Visual, Gameplay, Controls with key rebinding) on the Settings screen and in a game from the ⚙ button; changes are saved straight away",
     "Phone: the board no longer covers the tab bar and the first line of the panel below it",
     "Battle Formations (and other long forms): the Confirm button stays in view at the bottom of the prompt on smaller screens and phones; the form scrolls above it",
-    "In a game: a keyboard shortcuts card (Shift+/ or ?, and a ? button for phones)"
+    "In a game: a keyboard shortcuts card (Shift+/ or ?, and a ? button for phones)",
+    "Command phase: the mission dialogs (the drawn-missions review, Burden of Trust's guards, Condemn) open before the Ork WAAAGH! and Da Waaagh! Banner choices"
   ]
 }

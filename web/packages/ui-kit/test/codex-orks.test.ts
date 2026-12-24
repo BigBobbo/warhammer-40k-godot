@@ -91,3 +91,13 @@ test('Ork cards: faction_ork_* / ork11e_* ids; DAKKASTORM (no secondary pick) st
   const res = dispatch(human, st, card.action);
   assert.equal(res.success, true, res.error);
 });
+
+test('Prompt order (AI2 tutorial gap 12): the WAAAGH! block is a Command-panel button in Godot, so the phase\'s mission dialogs come first (g03 P2 Command: Punishment\'s Condemn before WAAAGH!)', () => {
+  const st = scenario('ork_waaagh');
+  const dialogs = pendingRequests(human, st).map((r) => r.dialog);
+  assert.ok(dialogs.includes('CondemnChoiceDialog') && dialogs.includes('OrkWaaaghBox'), JSON.stringify(dialogs));
+  assert.ok(dialogs.indexOf('CondemnChoiceDialog') < dialogs.indexOf('OrkWaaaghBox'), `the mission dialog first: ${JSON.stringify(dialogs)}`);
+  assert.equal(dialogs[0], 'CondemnChoiceDialog', 'the HUD raises the Condemn choice, not the WAAAGH! button');
+  // the WAAAGH! button is still offered once the dialog is answered
+  assert.ok(request(st, 'OrkWaaaghBox'));
+});
