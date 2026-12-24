@@ -28,7 +28,7 @@ import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { PromptOption } from '@w40k/ui-kit';
-import type { BoardLayer } from './svg.ts';
+import type { BoardLayer, BoardTheme } from './svg.ts';
 import { baseView, boardView } from './view.ts';
 import { arrivalPositions, deployAction, deploymentExtras, footprintPx, formationPositions } from './setup.ts';
 import { gameOverHtml, gameOverView, scoreHtml, scoreView } from './hud.ts';
@@ -39,7 +39,9 @@ import { chargeModelDrop } from '@w40k/engine/preview/charge';
 import { setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
-import { hoverForecast, weaponRows } from '@w40k/engine/preview/shooting';
+import { hoverForecast, previewEnv, weaponRows } from '@w40k/engine/preview/shooting';
+import { explainTargetIneligibility } from '@w40k/engine/targeting';
+import { chargeTargetIneligibilityReason, chargeTargetsWithin12 } from '@w40k/engine/rules/charge';
 import type { HoverForecast, WeaponRow } from '@w40k/engine/preview/shooting';
 import { HOVER_FORECAST_STYLE, hoverForecastHtml, placeCard } from './hover-forecast.ts';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
@@ -54,8 +56,11 @@ import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, s
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
-import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
+import { fightDragAdjust } from './fight-drag.ts';
+import type { FightDragAdjust } from './fight-drag.ts';
 import * as DD from './deploy-draft.ts';
 import { specialWeaponModels } from './token-markers.ts';
 import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './reserves-band.ts';
@@ -80,6 +85,12 @@ const WAAAGH_TEXT_10E = 'Once per battle. All Ork units gain: Advance and Charge
 /** CommandController._setup_plant_waaagh_banner_subsection. */
 const BANNER_TEXT = 'Once per battle per unit. Grants Waaagh! effects, 4+ invuln, OC 5.';
 
+/**
+ * ChargeController._update_confirm_button_emphasis: Confirm Charge Moves pulses (modulate to _CONFIRM_PULSE_BRIGHT and
+ * back, 0.55 s each way) while a staged move waits for it; a reduced-motion browser rests it at its brightest.
+ */
+const CONFIRM_PULSE_STYLE = '<style>@keyframes w40k-confirm-pulse { 0%, 100% { filter: none; } 50% { filter: brightness(1.35) sepia(0.15); } } @media (prefers-reduced-motion: reduce) { #confirm-charge[data-pulse] { animation: none !important; filter: brightness(1.35); } }</style>';
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
 const SVGNS = 'http://www.w3.org/2000/svg';
@@ -97,6 +108,13 @@ export interface BoardUIOptions {
   surface?: 'grass' | 'flat';
   /** TerrainVisual's scatter props (renderBoardSvg's `scatter`); default true, as SettingsService.show_terrain_scatter. */
   scatter?: boolean;
+  /** The map's look (renderBoardSvg's `theme`, BoardTheme): none = today's output (C1: the calc's boards draw with calcTheme). */
+  theme?: BoardTheme;
+  /**
+   * Called with an action-list button's action before the board runs it: true = the host handled it (e.g. Y5's
+   * DISEMBARK_UNIT -> the ui-kit disembark dialog: transport warnings, Combat Disembark), and the board does nothing.
+   */
+  beforeRun?: (action: Dict) => boolean;
   /**
    * A tap on a unit while a stratagem window waits answers it (default true): its only option for that unit at
    * once, else the panel narrows to the unit's cards (Custodes ka'tah stances at fight start, ability cards).
@@ -210,6 +228,13 @@ interface Drag {
   groupPreview?: GroupDragPreview | null;
   /** A group drop that is refused as a whole: the members that can be placed (partial placement), else null. */
   placeable?: ReadonlySet<string> | null;
+  /** CHARGE drag (ChargeController._update_model_drag): the grabbed model's charge key, the magnetic snap held, the readout. */
+  chargeKey?: string;
+  chargeSnap?: { dx: number; dy: number; target: string } | null;
+  chargeInfo?: { at: { x: number; y: number }; roll: number; used: number; terrain: number } | null;
+  /** PILE_IN / CONSOLIDATE drag (gap sweep rows 60 / 61): the models picked when the drag began, and the last adjustment. */
+  only0?: ReadonlySet<string> | null;
+  fightAdj?: FightDragAdjust | null;
 }
 
 interface DiceEntry {
@@ -295,11 +320,11 @@ export class BoardUI {
   #ghostGrab: { key: string; ox: number; oy: number } | null = null;
   /**
    * ChargeController's staged charge move (AI2 parity gap 10): drags and Snap to Contact place the charging models
-   * (per_model_paths keys -> end point); "Confirm Charge Moves" sends ONE APPLY_CHARGE_MOVE, "Undo Last Model" steps
-   * back. Each placement must pass the per-model checks (preview chargeModelDrop: distance, overlap, terrain, board);
+   * (per_model_paths keys -> end point); "Confirm Charge Moves" sends ONE APPLY_CHARGE_MOVE, "Undo Last Model" sends
+   * the last placed model back to where it stands (one model per press, _moved_model_order.pop_back(), also after a Snap). Each placement must pass the per-model checks (preview chargeModelDrop: distance, overlap, terrain, board);
    * the whole formation (coherency, every target engaged, 11.04) is judged at Confirm, as in Godot.
    */
-  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; undo: Array<{ [k: string]: { x: number; y: number } }> } | null = null;
+  #chargeStage: { unitId: string; from: { [k: string]: { x: number; y: number } }; ends: { [k: string]: { x: number; y: number } }; order: string[] } | null = null;
   /** Touch long-press (the touch twin of Shift-drag): a finger held still on a model before dragging moves that model only. */
   #holdTimer: ReturnType<typeof setTimeout> | null = null;
   /** How long a finger must rest on a model before its drag is a single-model drag (ms). */
@@ -327,6 +352,16 @@ export class BoardUI {
   auraOn = false;
   #auraRings: AuraRing[] = [];
   gridOn = false;
+  /** The last refused board click's reason (rows 29 / 34), for tests. */
+  clickWarning = '';
+  /** The last pile-in / consolidate drag adjustment (locked models, the cap clamp, the snap): for the hint and tests. */
+  fightDrag: FightDragAdjust | null = null;
+  /** SettingsService.show_unit_labels (N): the unit name plates under the models. */
+  unitLabelsOn = true;
+  /** Main._deployment_zones_toggled_on (Z), kept for the phase it was pressed in: a phase change hides the zones again. */
+  #zonesShownIn: string | null = null;
+  #toastEl: HTMLElement | null = null;
+  #toastTimer: ReturnType<typeof setTimeout> | null = null;
   threatHeld = false;
   #tabTap: { timer: ReturnType<typeof setTimeout> } | null = null;
   probeHeld = false;
@@ -411,6 +446,7 @@ export class BoardUI {
     opts.board.ownerDocument?.addEventListener('keyup', (e) => this.#toolKeyUp(e));
     // ThreatOverlay._notification / Main: focus lost while a key is held -> the held views stand down
     opts.board.ownerDocument?.defaultView?.addEventListener('blur', () => {
+      this.#panKeys.clear(); // KeybindingManager._notification: a key held while the window loses focus must not stay down
       if (this.threatHeld || this.#tabTap) this.setThreat(false);
       if (this.probeHeld) this.setProbe(false);
     });
@@ -418,6 +454,7 @@ export class BoardUI {
       if (this.#toolKeyDown(e)) return;
       if (this.#shootKeyDown(e)) return;
       if (this.#deployKeyDown(e)) return;
+      if (this.#viewKeyDown(e)) return;
       if (e.key === 'Escape' && this.#drag) this.cancelDrag();
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#ghostGrab && this.#move) {
@@ -988,6 +1025,14 @@ export class BoardUI {
   #draftWith(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
     const m = this.#move!;
     const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
+    if (m.spec.kind === 'pile_in' || m.spec.kind === 'consolidate') {
+      // gap sweep rows 60 / 61 (FightController): locked models stay, the drag holds inside the cap, a single model snaps
+      const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only);
+      dx = adj.dx;
+      dy = adj.dy;
+      only = adj.only;
+      this.fightDrag = adj;
+    }
     const moved = F.fightMoveAction(this.state, type, m.spec.unitId, dx, dy, only).movements as BoardDraft;
     const out: BoardDraft = { ...m.draft };
     for (const k of Object.keys(moved)) out[k] = m.draft[k] ? { x: m.draft[k].x + dx, y: m.draft[k].y + dy } : moved[k];
@@ -1805,11 +1850,46 @@ export class BoardUI {
       else this.runAll(acts);
       return;
     }
-    // CHARGE: toggle a target of the selected unit
-    if (phase === F.Phase.CHARGE && this.selected && this.#canDeclare(this.selected) && this.#targets().includes(clicked)) {
-      if (this.chosen.has(clicked)) this.chosen.delete(clicked);
-      else this.chosen.add(clicked);
+    // SHOOTING: a click on a friendly unit that can shoot selects it as the shooter at once (gap sweep row 27,
+    // ShootingController._try_click_select_shooter); while the current shooter has staged assignments Godot asks first
+    // (UnitSwitchConfirmDialog), so the click only selects the unit and its Select button stays the way to switch
+    if (phase === F.Phase.SHOOTING) {
+      const u = F.actingUnit(st, clicked);
+      const sel = u !== shooter ? this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === u) : undefined;
+      const staged = shooter !== '' && ((st.phase_state?.shooting?.pending_assignments ?? []) as unknown[]).length > 0;
+      const act = sel && !staged ? F.asDispatchable(sel) : null;
+      if (act) {
+        console.info(`[board] click-to-select shooter ${u}`);
+        this.select(u);
+        this.run(act);
+        return;
+      }
+    }
+    // SHOOTING: an enemy the shooter cannot target (ShootingController._handle_board_click, gap sweep row 29): say why
+    if (phase === F.Phase.SHOOTING && shooter && this.#isEnemyOf(shooter, clicked) && !this.#targets().includes(F.actingUnit(st, clicked))) {
+      let why = '';
+      try {
+        why = explainTargetIneligibility(shooter, F.actingUnit(st, clicked), st as never, previewEnv(this.session.ctx, st).targeting as never).reason;
+      } catch (err) {
+        console.warn('[board] target ineligibility query failed', err);
+      }
+      this.#warnClick(why || 'Target cannot be shot');
+      return;
+    }
+    // CHARGE: toggle a target of the selected unit (an attached character is charged through its bodyguard)
+    if (phase === F.Phase.CHARGE && this.selected && this.#canDeclare(this.selected) && this.#targets().includes(F.actingUnit(st, clicked))) {
+      const t = F.actingUnit(st, clicked);
+      if (this.chosen.has(t)) this.chosen.delete(t);
+      else this.chosen.add(t);
       this.render();
+      return;
+    }
+    // CHARGE: an enemy the armed charger cannot charge (ChargeController._try_click_select_target, row 34): say why
+    if (phase === F.Phase.CHARGE && this.selected && this.#canDeclare(this.selected) && this.#isEnemyOf(this.selected, clicked)) {
+      const t = F.actingUnit(st, clicked);
+      let why = chargeTargetIneligibilityReason(this.selected, t, st);
+      if (why === '') why = `${this.#name(t)} is not in this unit's target list`;
+      this.#warnClick(why);
       return;
     }
     // FIGHT: pick the attack target
@@ -2222,6 +2302,30 @@ export class BoardUI {
 
   /** ChargeController._on_auto_path_charge (Snap to Contact): the unit's models to the nearest declared target, in one step. */
   snapToContact(unitId: string): Verdict {
+    // ChargeController._on_auto_path_charge snaps models_to_move: only the models not placed yet (a drag or an earlier
+    // snap placed the others; _stage_auto_path_placement erased them). Placed models stay; the rest snap around them.
+    const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    if (staged && Object.keys(staged.ends).length > 0) {
+      const work = structuredClone(this.state) as Dict;
+      for (const { key, src, m } of this.#chargeRows(unitId)) {
+        const e = staged.ends[key];
+        const wm = e ? ((work.units[src].models ?? []) as Dict[]).find((x) => String(x.id) === String(m.id)) : null;
+        if (wm && e) wm.position = { x: e.x, y: e.y };
+      }
+      const rr = F.snapToContact(this.session.ctx, work, unitId);
+      const ends = { ...staged.ends };
+      let added = 0;
+      for (const [k, path] of Object.entries((rr.actions?.[0]?.payload?.per_model_paths ?? {}) as Dict)) {
+        if (k in ends) continue;
+        const last = (path as unknown[])[(path as unknown[]).length - 1] as unknown;
+        ends[k] = Array.isArray(last) ? { x: Number(last[0]), y: Number(last[1]) } : { x: Number((last as Dict).x), y: Number((last as Dict).y) };
+        added++;
+      }
+      if (added > 0) this.#setStage(unitId, ends);
+      this.chargeNote = added > 0 ? `Snapped ${added} more model(s); the ${Object.keys(staged.ends).length} already placed stay — Confirm Charge Moves to make it` : 'No unplaced model could snap toward the charge targets';
+      this.render();
+      return { valid: added > 0, reason: added > 0 ? '' : this.chargeNote, failedAt: -1 };
+    }
     const r = F.snapToContact(this.session.ctx, this.state, unitId);
     const snap = r.actions ? r.actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE') : null;
     // the per-model snap can leave a formation the phase refuses as a whole (coherency, every target engaged, 11.04):
@@ -2266,6 +2370,21 @@ export class BoardUI {
   }
 
   // ------------------------------------------------------------------ staged charge move (ChargeController)
+
+  /** The live Charge / Used / Left readout next to the grabbed model of a charge drag (row 43). */
+  #chargeReadout(d: Drag): void {
+    const svg = this.opts.board.querySelector('svg');
+    svg?.querySelector('g.charge-readout')?.remove();
+    const ci = d.chargeInfo;
+    if (!svg || !ci || !d.moved) return;
+    const g = document.createElementNS(SVGNS, 'g');
+    g.innerHTML = chargeReadoutSvg(ci.at, ci.roll, ci.used, ci.terrain);
+    const el = g.firstElementChild;
+    if (el) {
+      if (d.chargeSnap) el.setAttribute('data-snapped', d.chargeSnap.target);
+      svg.appendChild(el);
+    }
+  }
 
   /** The charging unit's and its attached characters' models: per_model_paths key, model, its unit. */
   #chargeRows(unitId: string): Array<{ key: string; src: string; m: Dict }> {
@@ -2352,9 +2471,17 @@ export class BoardUI {
 
   #setStage(unitId: string, ends: { [k: string]: { x: number; y: number } }): void {
     const cur = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const prev = cur?.ends ?? {};
     const from: { [k: string]: { x: number; y: number } } = {};
     for (const { key, m } of this.#chargeRows(unitId)) from[key] = { x: Number(m.position.x), y: Number(m.position.y) };
-    this.#chargeStage = { unitId, from, ends, undo: [...(cur?.undo ?? []), cur?.ends ?? {}] };
+    // ChargeController._moved_model_order: each model placed (or placed again) goes to the end, one key per model
+    let order = [...(cur?.order ?? [])];
+    for (const k of Object.keys(ends)) {
+      if (prev[k] && prev[k].x === ends[k].x && prev[k].y === ends[k].y) continue;
+      order = order.filter((x) => x !== k);
+      order.push(k);
+    }
+    this.#chargeStage = { unitId, from, ends, order };
   }
 
   /** The staged charge of the selected (or any) unit, for the panel and tests: the APPLY it would send, its verdict. */
@@ -2382,12 +2509,14 @@ export class BoardUI {
     return v.valid;
   }
 
-  /** "Undo Last Model": the staging before the last placement. */
+  /** "Undo Last Model" (_on_undo_last_charge_model): the last placed model goes back where it stands, one per press. */
   undoChargeStage(): void {
     const s = this.#chargeStage;
     if (!s) return;
-    const prev = s.undo.pop() ?? {};
-    this.#chargeStage = Object.keys(prev).length ? { ...s, ends: prev } : null;
+    const key = s.order.pop();
+    const ends = { ...s.ends };
+    if (key !== undefined) delete ends[key];
+    this.#chargeStage = Object.keys(ends).length ? { ...s, ends, order: s.order } : null;
     this.chargeNote = '';
     this.render();
   }
@@ -2665,6 +2794,83 @@ export class BoardUI {
   #fail(msg: string): void {
     this.error = msg;
     this.render();
+  }
+
+  /**
+   * ChargeController._update_charge_requirement_hint (11e, 11.04 BEFORE MOVING: a target must be within the roll, base to
+   * base): "Needs 2D6 ≥ X" to reach …", coloured by the odds, the per-target lines for a multi-charge, the 11.04 note.
+   */
+  #chargeRequirementHtml(unitId: string): string {
+    const picked = [...this.chosen];
+    if (picked.length === 0) return '';
+    const near = chargeTargetsWithin12(unitId, this.state);
+    let worstName = '';
+    let worst = -1;
+    const lines: string[] = [];
+    for (const t of picked) {
+      const d = Number(near[t]?.distance ?? 0);
+      const name = String(near[t]?.name ?? this.#name(t));
+      lines.push(`  • ${name} — ${d.toFixed(1)}" away, needs roll ≥ ${d.toFixed(1)}"`);
+      if (d > worst) {
+        worst = d;
+        worstName = name;
+      }
+    }
+    let colour = '#5fe36a';
+    let tail = '';
+    if (worst > 12) {
+      colour = '#f25a5a';
+      tail = '  ✖ beyond a 2D6 charge — this WILL fail';
+    } else if (worst >= 11) {
+      colour = '#f0803c';
+      tail = '  ⚠ needs 11+ — very unlikely';
+    } else if (worst >= 8) {
+      colour = '#f0d84a';
+      tail = '  ⚠ risky';
+    }
+    const verdict = picked.length === 1 ? `Needs 2D6 ≥ ${worst.toFixed(1)}" to reach ${worstName}${tail}` : `Needs 2D6 ≥ ${worst.toFixed(1)}" to reach ALL ${picked.length} targets (farthest: ${worstName})${tail}`;
+    const more = picked.length > 1 ? `<div class="hint charge-req-lines" style="white-space:pre-line">${esc(lines.join('\n'))}\nA charge must end within engagement range of EVERY declared target.</div>` : '';
+    return `<div id="charge-requirement" data-need="${worst.toFixed(1)}" data-colour="${colour}"><div class="charge-req-verdict" style="color:${colour}">${esc(verdict)}</div>${more}<div class="hint">11.04: a target must be within the roll itself (base to base) — targets beyond it are dropped.</div></div>`;
+  }
+
+  /**
+   * ChargeController's charge_info_label for the selected unit (_update_button_states / _on_charge_roll_made, 11e):
+   * Step 2 (pick a target) / Step 3 (declare), "Roll 2D6", "Success! Rolled N"…", and the 11.04 failure reasons.
+   */
+  #chargeStepHtml(unitId: string, moving: boolean): string {
+    const st = this.state;
+    const roll = lastChargeRoll(st, unitId);
+    const total = Math.trunc(Number(roll?.total ?? 0));
+    let text = '';
+    let tone = 'step';
+    if (moving) text = `Success! Rolled ${total}" - Drag models toward targets (Shift-drag moves one model, max ${total}" each)`;
+    else if (this.#unitActions(unitId).some((a) => a.type === 'CHARGE_ROLL')) text = "Click 'Roll 2D6' for charge distance";
+    else if (this.#canDeclare(unitId)) {
+      const n = this.chosen.size;
+      text = n === 0 ? 'Step 2: Click a target — a row below or the enemy on the board (click more to add them for a multi-charge)' : n > 1 ? `Step 3: Click 'Declare Charge' to charge ALL ${n} selected targets` : "Step 3: Click 'Declare Charge' to proceed";
+    } else if (roll && roll.charge_failed === true) {
+      const d = Number(roll.min_distance ?? 0);
+      tone = 'bad';
+      text = d <= total + 0.01 ? `Failed! Rolled ${total}": the nearest target (${d.toFixed(1)}" away) is within the roll, but no model can reach 2" engagement range of it` : `Failed! Rolled ${total}" but the nearest target is ${d.toFixed(1)}" away — a charge target must be within the roll`;
+    } else if (st.units?.[unitId]?.flags?.charged_this_turn === true) text = 'Charge complete! Select another unit to charge or end phase.';
+    if (text === '') return '';
+    return `<div id="charge-step" class="hint" data-tone="${tone}"${tone === 'bad' ? ' style="color:#f25a5a"' : ''}>${esc(text)}</div>`;
+  }
+
+  #isEnemyOf(unitId: string, other: string): boolean {
+    const a = this.state.units?.[unitId];
+    const b = this.state.units?.[other];
+    return !!a && !!b && other !== unitId && Number(a.owner) !== Number(b.owner);
+  }
+
+  /** ToastManager.show_warning + the red dice-log line: why a board click on an enemy was refused. */
+  #warnClick(reason: string): void {
+    console.info(`[board] click refused: ${reason}`);
+    this.clickWarning = reason;
+    this.dice.unshift({ type: 'CLICK_REFUSED', log: reason, rows: [] });
+    this.dice = this.dice.slice(0, 8);
+    this.render();
+    this.#toast(reason, 'warn');
   }
 
   // ------------------------------------------------------------------ engine queries
@@ -3060,6 +3266,13 @@ export class BoardUI {
       }, BoardUI.HOLD_MS);
     }
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
+    if (kind === 'charge') {
+      const mid = mg?.getAttribute('data-model') ?? '';
+      const rows = this.#chargeRows(acting);
+      const row = rows.find((r) => r.src === clicked && String(r.m.id) === mid) ?? rows[0];
+      this.#drag.chargeKey = row?.key ?? '';
+      this.#drag.chargeSnap = null;
+    }
     this.opts.board.setPointerCapture?.(e.pointerId);
     e.preventDefault();
   }
@@ -3268,6 +3481,7 @@ export class BoardUI {
     this.#endHold();
     d.moved = true;
     this.#measure(d);
+    if (d.kind === 'charge') this.#chargeReadout(d);
     if (d.kind === 'charge' && this.#chargeStage?.unitId === d.unitId) {
       this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
       return;
@@ -3517,6 +3731,10 @@ export class BoardUI {
     else if (ui === 'act') {
       const a = this.#buttons[Number(t.dataset.idx)];
       if (!a) return;
+      if (this.opts.beforeRun?.(a)) {
+        console.info(`[board] ${String(a.type)} handed to the host (beforeRun)`);
+        return;
+      }
       // BEGIN_ADVANCE is MovementController's "Confirm Movement Mode" (Advance): the move begins, then its mode is locked
       if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(this.#withSkies(a), 'ADVANCE');
       else this.run(this.#withSkies(a));
@@ -3580,7 +3798,7 @@ export class BoardUI {
       this.#specialKey = specialKey;
       this.#special = specialWeaponModels(this.state, (this.session.ctx?.data as Dict | undefined)?.loadout);
     }
-    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true });
+    board.innerHTML = renderBoardSvg(this.state, { caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() });
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -3633,6 +3851,24 @@ export class BoardUI {
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     const k = e.key.toLowerCase();
+    // KeybindingManager camera_pan_* (W/A/S/D + arrows, Main._process: held, 800 px/s / zoom). Not consumed: in Godot A also
+    // toggles the aura rings and S / D keep their other uses, so the key goes on to them as there.
+    const pan = !e.ctrlKey && !e.metaKey && !e.altKey ? BoardUI.PAN_KEYS[k] : undefined;
+    if (pan) {
+      this.#panKeys.add(pan);
+      this.#panLoop();
+      if (k.startsWith('arrow')) e.preventDefault();
+    }
+    // Main fit_view_board (F) / fit_view_selection (Shift+F)
+    if (k === 'f' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat) {
+      if (e.shiftKey) {
+        if (this.fitSelection()) return true;
+      } else {
+        this.fitBoard();
+        this.#cameraEvent('fit');
+        return true;
+      }
+    }
     if (this.#toggleKeyDown(e, plain, k)) return true;
     // KeybindingManager zoom_in '=' / zoom_out '-' (ui-kit hotkeys.ts; Godot's cursor_focused_zoom): zoom about the
     // pointer when it rests on the board, else the frame's centre (Shift+= is '+' on most layouts)
@@ -3752,7 +3988,58 @@ export class BoardUI {
   }
 
   /** L released (any modifiers: the held overlay must not stick ON, Main T32). */
+  static readonly PAN_KEYS: { [key: string]: 'up' | 'down' | 'left' | 'right' } = { w: 'up', arrowup: 'up', s: 'down', arrowdown: 'down', a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right' };
+  #panKeys = new Set<string>();
+  #panRaf = 0;
+  #panT = 0;
+
+  /** Main._process's keyboard pan: while a pan key is held the camera moves at 800 screen px per second. */
+  #panLoop(): void {
+    if (this.#panRaf || typeof requestAnimationFrame !== 'function') return;
+    this.#panT = performance.now();
+    const step = (now: number): void => {
+      if (this.#panKeys.size === 0) {
+        this.#panRaf = 0;
+        return;
+      }
+      const dt = Math.min(0.1, Math.max(0, (now - this.#panT) / 1000));
+      this.#panT = now;
+      const f = this.#frame();
+      const v = 800 * dt * (f?.s0 ?? 1);
+      const dx = (this.#panKeys.has('right') ? 1 : 0) - (this.#panKeys.has('left') ? 1 : 0);
+      const dy = (this.#panKeys.has('down') ? 1 : 0) - (this.#panKeys.has('up') ? 1 : 0);
+      if (dx || dy) this.panBy(-dx * v, -dy * v);
+      this.#panRaf = requestAnimationFrame(step);
+    };
+    this.#panRaf = requestAnimationFrame(step);
+  }
+
+  /** Main.fit_view_selection (Shift+F): frame the selected unit (its models and a 3" margin). False with nothing selected. */
+  fitSelection(unitId = this.selected): boolean {
+    const f = this.#frame();
+    const ms = ((this.state.units?.[unitId]?.models ?? []) as Dict[]).filter((m) => m.alive !== false && m.position);
+    if (!f || ms.length === 0) return false;
+    const xs = ms.map((m) => Number(m.position.x));
+    const ys = ms.map((m) => Number(m.position.y));
+    const w = Math.max(...xs) - Math.min(...xs) + 240;
+    const h = Math.max(...ys) - Math.min(...ys) + 240;
+    const z = Math.max(1, Math.min(BoardUI.MAX_ZOOM, f.r.width / (w * f.s0), f.r.height / (h * f.s0)));
+    this.#zoom = z;
+    const vw = f.r.width / (f.s0 * z);
+    const vh = f.r.height / (f.s0 * z);
+    this.#camX = (Math.max(...xs) + Math.min(...xs)) / 2 - vw / 2;
+    this.#camY = (Math.max(...ys) + Math.min(...ys)) / 2 - vh / 2;
+    this.#clampCam();
+    this.#userPan = this.#fitKey();
+    this.#applyPan();
+    this.#cameraEvent('fit_selection');
+    this.#toolOverlays();
+    return true;
+  }
+
   #toolKeyUp(e: KeyboardEvent): void {
+    const pk = BoardUI.PAN_KEYS[e.key.toLowerCase()];
+    if (pk) this.#panKeys.delete(pk);
     if (e.key.toLowerCase() === 'l' && this.losHeld) this.setLosOverview(false);
     // ThreatOverlay.handle_key_event key-up: the bound keycode alone decides (a Shift pressed meanwhile must not strand it)
     if (e.key === 'Tab') {
@@ -3814,6 +4101,87 @@ export class BoardUI {
     this.gridOn = on;
     console.info(`[board] grid overlay ${on ? 'shown' : 'hidden'}`);
     this.#toolOverlays();
+  }
+
+  /** SettingsService.toggle_unit_labels + Main._force_redraw_all_tokens (N). */
+  setUnitLabels(on: boolean): void {
+    this.unitLabelsOn = on;
+    console.info(`[board] unit labels ${on ? 'shown' : 'hidden'} (N)`);
+    this.render();
+  }
+
+  #zonePhaseKey(): string {
+    const meta = (this.state.meta ?? {}) as Dict;
+    return `${meta.battle_round ?? 0}/${meta.active_player ?? 0}/${this.session.phase}`;
+  }
+
+  /**
+   * Main's per-phase zone visibility: Deployment and Scout show the active player's zone bright and the opponent's
+   * dimmed (update_deployment_zone_visibility); Redeployment / Scout moves show both; every other phase hides them
+   * until Z shows both (_toggle_deployment_zones), and the next phase hides them again.
+   */
+  zoneLook(): { [player: number]: 'active' | 'dimmed' | 'hidden' } | undefined {
+    const ph = this.session.phase;
+    const active = Number(((this.state.meta ?? {}) as Dict).active_player ?? 1);
+    if (ph === F.Phase.DEPLOYMENT || ph === F.Phase.SCOUT) return { 1: active === 1 ? 'active' : 'dimmed', 2: active === 2 ? 'active' : 'dimmed' };
+    if (ph === F.Phase.REDEPLOYMENT || ph === F.Phase.SCOUT_MOVES) return undefined;
+    if (this.#zonesShownIn === this.#zonePhaseKey()) return { 1: 'active', 2: 'active' };
+    return { 1: 'hidden', 2: 'hidden' };
+  }
+
+  /** Main._toggle_deployment_zones (Z). False in Deployment, where the zones are always shown. */
+  toggleDeploymentZones(): boolean {
+    if (this.session.phase === F.Phase.DEPLOYMENT) {
+      console.info('[board] deployment zones are always visible during deployment (Z)');
+      return false;
+    }
+    const key = this.#zonePhaseKey();
+    const on = this.#zonesShownIn !== key;
+    this.#zonesShownIn = on ? key : null;
+    console.info(`[board] deployment zones toggled ${on ? 'ON' : 'OFF'} (Z)`);
+    this.render();
+    this.#toast(on ? 'Deployment zones shown (Z to hide)' : 'Deployment zones hidden (Z to show)');
+    return true;
+  }
+
+  /** ToastManager.show_toast: a short message over the board, gone after 2 s. */
+  #toast(text: string, tone: 'info' | 'warn' = 'info'): void {
+    const doc = this.opts.board.ownerDocument;
+    if (!this.#toastEl || !this.#toastEl.isConnected) {
+      this.#toastEl = doc.createElement('div');
+      this.#toastEl.id = 'board-toast';
+      this.#toastEl.setAttribute('role', 'status');
+      this.#toastEl.setAttribute('style', 'position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:60;padding:6px 14px;border-radius:6px;background:rgba(20,22,34,0.92);color:#c8c8ff;font:600 14px sans-serif;pointer-events:none');
+      doc.body.appendChild(this.#toastEl);
+    }
+    this.#toastEl.textContent = text;
+    this.#toastEl.dataset.tone = tone;
+    this.#toastEl.style.color = tone === 'warn' ? '#ffb4a8' : '#c8c8ff';
+    this.#toastEl.style.border = tone === 'warn' ? '1px solid #e05040' : 'none';
+    this.#toastEl.hidden = false;
+    if (this.#toastTimer) clearTimeout(this.#toastTimer);
+    this.#toastTimer = setTimeout(() => {
+      if (this.#toastEl) this.#toastEl.hidden = true;
+    }, 2000);
+  }
+
+  /**
+   * Main._input view toggles, after the phase keys (ShootingController takes N for Skip Unit while a unit is shooting):
+   * N unit labels, Z deployment zones (Ctrl+Z stays the deployment undo).
+   */
+  #viewKeyDown(e: KeyboardEvent): boolean {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat) return false;
+    if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    const k = e.key.toLowerCase();
+    if (k === 'n') {
+      this.setUnitLabels(!this.unitLabelsOn);
+      return true;
+    }
+    if (k === 'z') {
+      this.toggleDeploymentZones();
+      return true;
+    }
+    return false;
   }
 
   /** ThreatOverlay.set_active */
@@ -3989,6 +4357,13 @@ export class BoardUI {
     try {
       // the envelope: the selected charger while it may declare or its charge awaits the roll (not awaiting_movement)
       if (sel && mine(sel) && (this.#canDeclare(sel) || (pending[sel] && pending[sel].distance === undefined))) under = chargeEnvelopeSvg(chargeEnvelope(st, sel));
+      // rows 81 / 82 (ChargeController._show_per_model_charge_ranges / _show_target_engagement_visuals): after the roll,
+      // the charger's per-model reach rings round each origin and its targets' engagement-range rings
+      const mover = sel && pending[sel] && pending[sel].distance !== undefined ? sel : '';
+      if (mover && mine(mover) && this.#unitActions(mover).some((a) => a.type === 'APPLY_CHARGE_MOVE')) {
+        const origins = this.#chargeRows(mover).map(({ m }) => ({ m, at: { x: Number(m.position.x), y: Number(m.position.y) } }));
+        under += chargeMoveRingsSvg(st, mover, Number(pending[mover].distance), ((pending[mover].targets ?? []) as unknown[]).map(String), origins);
+      }
       // trajectories + min roll: targets picked, not declared yet
       if (sel && this.chosen.size > 0 && this.#canDeclare(sel) && !pending[sel]) over += chargeTrajectoriesSvg(chargeTrajectories(st, sel, [...this.chosen]));
       // the arrows
@@ -4438,8 +4813,101 @@ export class BoardUI {
     }
   }
 
+  /**
+   * ChargeController._update_model_drag for a charge drag (the whole unit or the picked models by (dx, dy)): every
+   * moving model's hop is held to what the roll has left (distance + terrain over its staged hops: _clamp_charge_to_budget),
+   * then the grabbed model locks to base contact with a target model within 1.5" (SNAP_ZONE_INCHES) and lets go 2"
+   * (SNAP_BREAK_INCHES) past the snap point; a snap the budget would cut short is dropped. Sets d.chargeInfo (readout).
+   */
+  #chargeDragAdjust(d: Drag): void {
+    const st = this.state;
+    const unitId = d.unitId;
+    const pend = st.phase_state?.charge?.pending_charges?.[unitId] as Dict | undefined;
+    const roll = Number(pend?.distance ?? 0);
+    if (!(roll > 0)) return;
+    const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
+    const moving = this.#chargeRows(unitId).filter(({ src, m }) => (d.only ? d.only.has(`${src}/${String(m.id)}`) : src === unitId));
+    const legs = moving.map(({ key, m }) => {
+      const origin = { x: Number(m.position.x), y: Number(m.position.y) };
+      const cur = staged?.ends[key] ?? origin;
+      const spent = staged?.ends[key] ? chargeHopInches(st, unitId, origin, cur) : 0;
+      return { key, m, cur, budget: roll - spent };
+    });
+    const fits = (dx: number, dy: number): boolean => legs.every((l) => chargeHopInches(st, unitId, l.cur, { x: l.cur.x + dx, y: l.cur.y + dy }) <= l.budget + 0.005);
+    const clamp = (dx: number, dy: number): { dx: number; dy: number } => {
+      if (fits(dx, dy)) return { dx, dy };
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 22; i++) {
+        const mid = (lo + hi) / 2;
+        if (fits(dx * mid, dy * mid)) lo = mid;
+        else hi = mid;
+      }
+      return { dx: dx * lo, dy: dy * lo };
+    };
+    const raw = { dx: d.dx, dy: d.dy };
+    let at = clamp(raw.dx, raw.dy);
+    // the magnetic base-to-base snap of the grabbed model (ChargeController._calculate_snap_to_base_contact)
+    const grab = legs.find((l) => l.key === d.chargeKey) ?? legs[0];
+    const targets = ((pend?.targets ?? []) as unknown[]).map(String);
+    const inch = (m: Dict, x: number, y: number): never => ({ ...m, position: { x: x / 40, y: y / 40 } }) as never;
+    if (grab) {
+      if (d.chargeSnap && Math.hypot(raw.dx - d.chargeSnap.dx, raw.dy - d.chargeSnap.dy) > 2 * 40) d.chargeSnap = null;
+      if (!d.chargeSnap) {
+        const p = { x: grab.cur.x + at.dx, y: grab.cur.y + at.dy };
+        let best: { tm: Dict; gap: number; tid: string } | null = null;
+        for (const tid of targets) for (const tm of ((st.units?.[tid]?.models ?? []) as Dict[])) {
+          if (tm.alive === false || !tm.position) continue;
+          const gap = modelDistance(inch(grab.m, p.x, p.y), inch(tm, Number(tm.position.x), Number(tm.position.y)));
+          if (!best || gap < best.gap) best = { tm, gap, tid };
+        }
+        if (best && best.gap <= 1.5 && best.gap > 0.01) {
+          // walk the grabbed base along the line to the target model's centre until the bases touch
+          let q = { ...p };
+          for (let i = 0; i < 6; i++) {
+            const g = modelDistance(inch(grab.m, q.x, q.y), inch(best.tm, Number(best.tm.position.x), Number(best.tm.position.y)));
+            if (g <= 0.01) break;
+            const vx = Number(best.tm.position.x) - q.x;
+            const vy = Number(best.tm.position.y) - q.y;
+            const len = Math.hypot(vx, vy) || 1;
+            const step = (g - 0.005) * 40;
+            q = { x: q.x + (vx / len) * step, y: q.y + (vy / len) * step };
+          }
+          const want = { dx: q.x - grab.cur.x, dy: q.y - grab.cur.y };
+          const c = clamp(want.dx, want.dy);
+          if (Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01) d.chargeSnap = { ...want, target: best.tid };
+        }
+      }
+      if (d.chargeSnap) at = { dx: d.chargeSnap.dx, dy: d.chargeSnap.dy };
+    }
+    d.dx = at.dx;
+    d.dy = at.dy;
+    if (grab) {
+      const origin = { x: Number(grab.m.position.x), y: Number(grab.m.position.y) };
+      const end = { x: grab.cur.x + at.dx, y: grab.cur.y + at.dy };
+      const used = chargeHopInches(st, unitId, origin, end);
+      const straight = Math.hypot(end.x - origin.x, end.y - origin.y) / 40;
+      d.chargeInfo = { at: end, roll, used, terrain: Math.max(0, used - straight) };
+    }
+  }
+
   /** Measure the grabbed model at the pointer; clamps the drag (d.dx / d.dy) to what it can still reach. */
   #measure(d: Drag): void {
+    if (d.kind === 'charge') {
+      this.#chargeDragAdjust(d);
+      return;
+    }
+    if (d.kind === 'PILE_IN' || d.kind === 'CONSOLIDATE') {
+      // FightController._update_model_drag_pile_in: locked models stay, the drag holds inside the cap, a single model snaps
+      if (d.only0 === undefined) d.only0 = d.only;
+      const adj = fightDragAdjust(this.session.ctx, this.state, d.unitId, d.kind === 'PILE_IN' ? 'pile_in' : 'consolidate', null, d.dx, d.dy, d.only0);
+      d.dx = adj.dx;
+      d.dy = adj.dy;
+      d.only = adj.only;
+      d.fightAdj = adj;
+      this.fightDrag = adj;
+      return;
+    }
     if (!d.grab || !d.moveState) return;
     const g = d.grab;
     if (d.group && d.only) {
@@ -5005,12 +5473,15 @@ export class BoardUI {
         out.push(this.#weaponTreeHtml(this.selected, targets, pend));
         if (!stagePause) out.push(this.#shootingActionsHtml(this.selected));
       } else if (insteadOnly) out.push(this.#shootingActionsHtml(this.selected));
+      // CHARGE: the step line (ChargeController charge_info_label, gap sweep row 36)
+      if (av.phase === F.Phase.CHARGE && this.selected) out.push(this.#chargeStepHtml(this.selected, kind === 'charge'));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
-      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; return `<button data-ui="charge-confirm" id="confirm-charge"${mine && cs.placed > 0 ? '' : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact" title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
+      if (kind === 'charge' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ' data-pulse="1" style="animation:w40k-confirm-pulse 1.1s ease-in-out infinite"' : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
-        out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}</button>`).join(' ') || '<span class="na">none in range</span>'}`);
+        out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${((): string => { const near = chargeTargetsWithin12(this.selected, st); return targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}${near[t] ? ` (${Number(near[t].distance).toFixed(1)}")` : ''}</button>`).join(' '); })() || '<span class="na">none in range</span>'}`);
         out.push(` <button data-ui="declare-charge" id="declare-charge"${this.chosen.size ? '' : ' disabled'}>Declare charge (${this.chosen.size})</button></div>`);
+        out.push(this.#chargeRequirementHtml(this.selected));
       }
       // FIGHT: attack target + weapon
       const fight = this.activeFight();

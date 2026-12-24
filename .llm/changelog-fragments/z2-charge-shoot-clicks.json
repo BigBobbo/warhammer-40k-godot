@@ -1,0 +1,9 @@
+{
+  "summary": "Clearer charge and shooting clicks: reasons for refused targets, target distances, step-by-step charge guidance",
+  "changes": [
+    "Clicking a friendly unit that can shoot makes it the shooter straight away.",
+    "Clicking an enemy your shooter or charger can't target now explains why (a warning and a dice-log line).",
+    "Charge targets show their distance, and picking targets shows the roll you need (with a warning when it is risky or impossible).",
+    "The charge panel shows the current step (pick a target, declare, roll, move) and why a failed roll failed."
+  ]
+}

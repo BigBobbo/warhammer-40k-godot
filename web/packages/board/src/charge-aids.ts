@@ -539,3 +539,66 @@ export function chargeDirectionSvg(d: ChargeDirection | null): string {
   out.push('</g>');
   return out.join('');
 }
+
+// ---------------------------------------------------------------- the charge move (after the roll)
+//
+//   81  per-model reach rings  ChargeController._show_per_model_charge_ranges (:5434-5500): after the roll, one dashed
+//                              ring per model (and attached CHARACTER model) at the rolled distance + that model's base
+//                              extent, centred on its pre-charge origin, and one "Charge: N\"" label above the group.
+//   82  target ER rings        ChargeController._show_target_engagement_visuals (:2438-2475): every charge-target model
+//                              ringed at base radius + engagement range, Color(1, 0.5, 0, 0.5).
+//   41  budget clamp           ChargeController._clamp_charge_to_budget / PhaseControllerBase.clamp_drag_to_budget: a
+//                              hop is held to what the roll has left (distance + terrain over the earlier hops).
+//   43  Used / Left readout    ChargeController._update_charge_distance_display (:4397-4470).
+
+/** The farthest point of a base from its centre (px): Measurement.base_extent_px. */
+export function baseExtentPx(m: Dict): number {
+  const d = m.base_dimensions;
+  if ((m.base_type === 'oval' || m.base_type === 'rectangular') && d) return (Math.max(Number(d.length ?? 0), Number(d.width ?? 0)) * PX_PER_INCH) / 25.4 / 2;
+  return (Number(m.base_mm ?? 32) * PX_PER_INCH) / 25.4 / 2;
+}
+
+/** The inches a charge hop from -> to spends (straight distance + terrain), as _charge_move_cost_inches. */
+export function chargeHopInches(state: Dict, unitId: string, from: V, to: V): number {
+  const unit = state.units?.[unitId];
+  const kws = ((unit?.meta?.keywords ?? []) as unknown[]).map(String);
+  const tkws = (chargeTerrainKeywords(state, unitId) as unknown[]).map(String);
+  const raw = Math.hypot(to.x - from.x, to.y - from.y) / PX_PER_INCH;
+  if (raw <= 0) return 0;
+  return raw + chargeTerrainPenalty({ x: from.x / PX_PER_INCH, y: from.y / PX_PER_INCH }, { x: to.x / PX_PER_INCH, y: to.y / PX_PER_INCH }, kws.includes('FLY'), tkws, terrainFeaturesMemo(state as never), 11);
+}
+
+/** The reach rings (per model, around its origin) and the target engagement-range rings after a charge roll. */
+export function chargeMoveRingsSvg(state: Dict, unitId: string, roll: number, targets: readonly string[], origins: ReadonlyArray<{ m: Dict; at: V }>): string {
+  if (!(roll > 0)) return '';
+  const parts: string[] = [];
+  const reach = roll * PX_PER_INCH;
+  let top = Infinity;
+  let cx = 0;
+  for (const { m, at } of origins) {
+    const r = reach + baseExtentPx(m);
+    parts.push(`<circle class="charge-reach" cx="${n(at.x)}" cy="${n(at.y)}" r="${n(r)}" fill="none" stroke="rgb(255,153,26)" stroke-opacity="0.55" stroke-width="4" stroke-dasharray="18 12"/>`);
+    top = Math.min(top, at.y - r);
+    cx += at.x;
+  }
+  if (origins.length) parts.push(`<text class="charge-reach-label" x="${n(cx / origins.length)}" y="${n(top - 10)}" font-family="sans-serif" font-size="30" font-weight="700" text-anchor="middle" fill="rgb(255,153,26)" stroke="#000" stroke-width="4" paint-order="stroke">Charge: ${roll}"</text>`);
+  for (const tid of targets) {
+    for (const tm of (state.units?.[tid]?.models ?? []) as Dict[]) {
+      const p = posOf(tm);
+      if (tm.alive === false || !p) continue;
+      const r = (Number(tm.base_mm ?? 32) * PX_PER_INCH) / 25.4 / 2 + ER_INCHES * PX_PER_INCH;
+      parts.push(`<circle class="charge-target-er" data-unit="${esc(tid)}" cx="${n(p.x)}" cy="${n(p.y)}" r="${n(r)}" fill="rgb(255,128,0)" fill-opacity="0.08" stroke="rgb(255,128,0)" stroke-opacity="0.5" stroke-width="3"/>`);
+    }
+  }
+  return `<g class="charge-move-rings" data-unit="${esc(unitId)}" data-roll="${roll}" pointer-events="none">${parts.join('')}</g>`;
+}
+
+/** The live readout of a charge drag (Charge / Used / Left, terrain), next to the grabbed model. */
+export function chargeReadoutSvg(at: V, roll: number, used: number, terrain: number): string {
+  const left = roll - used;
+  const bad = left < -0.005;
+  const lines = [`Charge: ${roll}"`, `Used: ${used.toFixed(1)}"`, `Left: ${left.toFixed(1)}"`];
+  if (terrain > 0.005) lines.push(`Effective: ${used.toFixed(1)}" (${(used - terrain).toFixed(1)}" + ${terrain.toFixed(1)}" terrain)`);
+  const body = lines.map((t, i) => `<text x="${n(at.x + 46)}" y="${n(at.y - 40 + i * 28)}" fill="${i > 0 && bad ? '#ff5050' : '#fff'}">${esc(t)}</text>`).join('');
+  return `<g class="charge-readout" data-used="${used.toFixed(2)}" data-left="${left.toFixed(2)}" data-roll="${roll}" font-family="sans-serif" font-size="24" font-weight="700" stroke="#000" stroke-width="4" paint-order="stroke" pointer-events="none">${body}</g>`;
+}

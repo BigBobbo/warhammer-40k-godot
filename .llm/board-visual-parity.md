@@ -51,7 +51,7 @@
 | 32 | Terrain pieces (TerrainVisual.gd:175-205) | R | partial | polygons, no texture shaders |
 | 33 | Terrain walls (TerrainVisual.gd:247-268) | R | yes | `svg.ts` g.walls (Z2 #13): solid / window / door in TerrainVisual's colours and widths, over the pieces. Only legacy saves carry walls: the 11e layouts have `walls: []` (their walls are thin pieces), so the app's scenarios show none; board e2e on save audit_383; evidence `13-walls-*.png` |
 | 34 | Terrain scatter (TerrainVisual.gd:328-563) | R | yes | `terrain-scatter.ts` (Z2 #13): _add_terrain_decorations, Godot's seeded props draw for draw (hash(id) + PCG32; checked against Godot 4.4.1 headless), the tilepack PNGs embedded; BoardUI default on (show_terrain_scatter); evidence `13-silhouettes-grass-*.png` |
-| 36 | Terrain cover shields (TerrainCoverOverlay.gd:167-220) | S | missing | off by default |
+| 36 | Terrain cover shields (TerrainCoverOverlay.gd:167-220) | S | yes | board/src/toggles.ts (off by default, as Godot) |
 | 37 | Objective control area, controller colour (ObjectiveVisual.gd:135-175, 269-310) | R | yes | objective + objective-range, data-controller fill |
 | 38 | Terrain-hosted objective areas (ObjectiveVisual.gd:105-130) | R* | missing | layout-dependent |
 | 39 | Objective marker disc (ObjectiveVisual.gd:216-260) | R | partial | plain disc |
@@ -110,8 +110,8 @@
 | 77 | Charge target squares (ChargeController.gd:2153-2177) | R | partial | target class |
 | 78-79 | Charge line + animated arrow with roll result (ChargeArrowVisual.gd:90-200) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
 | 80 | Trajectory preview + min-roll (ChargeTrajectoryPreview.gd:122-230) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
-| 81 | Per-model charge reach rings after the roll (ChargeController.gd:5434-5500) | R | partial | range-circle while dragging |
-| 82 | Target ER rings (EngagementRangeVisual.gd:52-76) | R | partial | er-overlay while dragging |
+| 81 | Per-model charge reach rings after the roll (ChargeController.gd:5434-5500) | R | yes | Z2 gap sweep row 44: charge-aids.ts chargeMoveRingsSvg (was "partial", in fact missing: the move range-circle / ER overlay only ran in MOVEMENT) |
+| 82 | Target ER rings (EngagementRangeVisual.gd:52-76) | R | yes | Z2 gap sweep row 44: chargeMoveRingsSvg (target models ringed at base + 2") |
 | 83 | Charge ghost: green / red / cyan snapped (ChargeController.gd:2773-2913) | R | partial | legal / illegal |
 | 84 | Direction feedback arrow (ChargeDirectionVisual.gd:45-150) | R | yes | `charge-aids.ts` (Z4 #7); evidence `.llm/evidence/board-parity/7-*.png` |
 
@@ -130,7 +130,8 @@ Only a formation the phase accepts is ever run.
 Since the staged charge (Z2, AI2 tutorial gap 10) a formation is never run by Snap itself: Snap, a fallback
 or a drop PLACES the models (ghosts; each placement passes preview chargeModelDrop, as ChargeController's
 per-model drop), and "Confirm Charge Moves" (#confirm-charge) sends the one APPLY_CHARGE_MOVE; "Undo Last
-Model" (#undo-charge-model) steps back. When nothing the board tries is accepted, Snap says "No legal charge
+Model" (#undo-charge-model) sends the last placed model back (one model per press, also after a Snap: _moved_model_order). As in Godot (_on_auto_path_charge over models_to_move), a Snap with
+models already placed keeps them and snaps only the rest; the two web fallbacks run only when nothing is placed. When nothing the board tries is accepted, Snap says "No legal charge
 move found for this roll" next to Skip Charge (G5 desktop t8: the spots in range were all taken).
 
 **Web deviation — disembark placement (Z2, AI2 tutorial gaps 7 + 11).** Godot's DisembarkController
@@ -182,10 +183,10 @@ SKIP_ASSAULT_DISEMBARK, as MovementController._on_disembark_canceled does.
 | # | Visual | Freq | Web | Notes |
 |---|---|---|---|---|
 | 110 | Measuring tape T (MeasuringTapeVisual.gd:33-150) | S | yes | |
-| 112 | Tactical 1" grid G (Main.gd:15531-15583) | S | missing | 6" grid always on |
-| 113 | Aura rings A (Main.gd:15440-15526) | S | missing | |
-| 115 | Threat overlay, Tab hold (ThreatOverlay.gd:608-660) | S | missing | |
-| 116 | LoS probe, X hold (LineOfSightVisual.gd:40-165) | S | missing | |
+| 112 | Tactical 1" grid G (Main.gd:15531-15583) | S | yes | board/src/toggles.ts (G; phone: Grid button) |
+| 113 | Aura rings A (Main.gd:15440-15526) | S | yes | board/src/toggles.ts (A; phone: Rings button) |
+| 115 | Threat overlay, Tab hold (ThreatOverlay.gd:608-660) | S | yes | board/src/toggles.ts (Z4; phone: Threat toggle) |
+| 116 | LoS probe, X hold (LineOfSightVisual.gd:40-165) | S | yes | board/src/toggles.ts (X held; phone: Probe toggle) |
 | 117 | Sight-line overlay, L hold (LoSDebugVisual.gd:104-215) | S | yes | |
 | 118 | Vision map, Shift+L (VisionMapOverlay.gd:715-838) | S | yes | |
 
