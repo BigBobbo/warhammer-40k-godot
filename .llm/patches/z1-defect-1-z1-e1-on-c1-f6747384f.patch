@@ -1,8 +1,8 @@
-From 170779cae4ae9384037e73a847740f00fa93e4ef Mon Sep 17 00:00:00 2001
+From 5ebab31025be0b7f6881e5751ca00728e0434818 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 23 Dec 2026 23:14:53 +0000
-Subject: [PATCH] defect fix Z1-E1 (wave 1): Wimp-kickaz reads the engagement
- on the board passed
+Subject: [PATCH 1/2] defect fix Z1-E1 (wave 1): Wimp-kickaz reads the
+ engagement on the board passed
 
 Orks Enhancements.csv, Wimp-kickaz: "When an enemy unit engaged with this unit
 is selected to make a fall-back move, that unit must select desperate escape".
@@ -22,10 +22,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
 ---
  .../z1-defect-z1-e1-wimp-kickaz.json          |  6 +++
- .../engine/src/codex/orks/enhancements.ts     | 29 ++++++----
+ .../engine/src/codex/orks/enhancements.ts     | 29 +++++++----
  web/packages/engine/src/engine/defects.ts     |  2 +-
- .../engine/test/ork-enhancements-11e.test.ts  | 53 ++++++++++++++++++-
- 4 files changed, 79 insertions(+), 11 deletions(-)
+ .../engine/test/ork-enhancements-11e.test.ts  | 52 ++++++++++++++++++-
+ 4 files changed, 78 insertions(+), 11 deletions(-)
  create mode 100644 .llm/changelog-fragments/z1-defect-z1-e1-wimp-kickaz.json
 
 diff --git a/.llm/changelog-fragments/z1-defect-z1-e1-wimp-kickaz.json b/.llm/changelog-fragments/z1-defect-z1-e1-wimp-kickaz.json
@@ -119,10 +119,10 @@ index c92899b25..718e4271e 100644
    codex.register('grants_infiltrators', (env, u) => grantsInfiltrators(env.state, u), S + 'grants_infiltrators');
    codex.register('grants_stealth', (env, u) => grantsStealth(env.state, u), S + 'grants_stealth');
 diff --git a/web/packages/engine/src/engine/defects.ts b/web/packages/engine/src/engine/defects.ts
-index d3cde5308..db9c451b5 100644
+index c7dbacf58..f479d6035 100644
 --- a/web/packages/engine/src/engine/defects.ts
 +++ b/web/packages/engine/src/engine/defects.ts
-@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
+@@ -46,7 +46,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
  export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
  
  /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
@@ -132,7 +132,7 @@ index d3cde5308..db9c451b5 100644
  /** True = reproduce Godot's behaviour for `id` in this context. */
  export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
 diff --git a/web/packages/engine/test/ork-enhancements-11e.test.ts b/web/packages/engine/test/ork-enhancements-11e.test.ts
-index 91a6d6467..fce1312ee 100644
+index 28027ceb0..b9e54fd9d 100644
 --- a/web/packages/engine/test/ork-enhancements-11e.test.ts
 +++ b/web/packages/engine/test/ork-enhancements-11e.test.ts
 @@ -40,7 +40,7 @@
@@ -144,17 +144,16 @@ index 91a6d6467..fce1312ee 100644
  import assert from 'node:assert/strict';
  import { readFileSync } from 'node:fs';
  import { join } from 'node:path';
-@@ -56,6 +56,9 @@ import { SeedSource } from '../src/rng/seeds.ts';
- import { CodexHooks } from '../src/codex/hooks.ts';
+@@ -58,6 +58,8 @@ import { registerCodexModules } from '../src/codex/register.ts';
+ import { ork11eAbMods } from '../src/attack/faction.ts';
  import { modelDistancePxState } from '../src/rules/state-geometry.ts';
  import * as E from '../src/codex/orks/enhancements.ts';
-+import { registerCodexModules } from '../src/codex/index.ts';
 +import { GODOT_FAITHFUL, godotDefectsWithout } from '../src/engine/defects.ts';
 +import type { GodotDefectId } from '../src/engine/defects.ts';
  import { F_RILED, group, has as abHas, onPhaseTransitionInPlace } from '../src/codex/orks/abilities.ts';
  
  type Dict = { [k: string]: any };
-@@ -904,3 +907,51 @@ test('registerOrkEnhancements: every OrkEnhancements11e hook impl', () => {
+@@ -913,3 +915,51 @@ test('registerOrkEnhancements: every OrkEnhancements11e hook impl', () => {
    assert.equal(codex.first('anti_threshold', env(), { anti: [] }, u('U_CUSTODIAN_GUARD_A')), 6);
    assert.equal(codex.first('anti_threshold', env(), { anti: [{ keyword: 'INFANTRY', threshold: 4 }] }, u('U_CUSTODIAN_GUARD_A')), 4);
  });
