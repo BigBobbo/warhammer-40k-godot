@@ -2545,6 +2545,61 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       `Confirm: one PILE_IN with ${moves.length} models moved by different amounts, each within ${err.toFixed(1)} px of the recorded move`);
   }
 
+  // Z2 gap row 59: pile-in pivots in the fight draft (FightController _rotate_pile_in_model_by_angle /
+  // _start_model_rotation_pile_in .. _end_model_rotation_pile_in, _enforce_effective_cap_after_pivot) — sm11e_m3a_active
+  // FIGHT: Outrider Squad A (oval bikes). Bike m2 Shift-dragged 2.5" toward the enemy, then E E: the turn costs 2" of the 3"
+  // cap, so the bike is pulled back to 1"; a right-drag on it turns it 45° more; Confirm sends PILE_IN with `rotations`
+  {
+    await page.goto(`${url}?save=sm11e_m3a_active&phase=10&seed=1&auto=0`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    for (let i = 0; i < 4 && (await has('#decline-window')); i++) await page.locator('#decline-window').click();
+    const FU = 'U_OUTRIDER_SQUAD_A', K = '1';
+    await clickUnit(FU);
+    await page.locator('#fight-draft-start').click();
+    check(await has('#fight-draft[data-kind="pile_in"]'), `"Move models one by one" opens the pile-in draft for ${FU}`);
+    const scr = (x: number, y: number) => page.evaluate(([px, py]: [number, number]) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+      return { x: q.x, y: q.y };
+    }, [x, y] as [number, number]);
+    const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
+    const a = await scr(m0.x, m0.y);
+    const b = await scr(m0.x, m0.y - 100);
+    await page.keyboard.down('Shift');
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    const draftAt = () => page.evaluate(([u, k]: [string, string]) => { const g = document.querySelector(`#board svg g.ghost.draft g.ghost-model[data-key="${k}"]`); const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(g?.getAttribute('transform') ?? ''); const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { d: t ? Math.hypot(Number(t[1]) - m.position.x, Number(t[2]) - m.position.y) / 40 : -1, rot: g?.getAttribute('data-rot') ?? '', fd: { ...(document.getElementById('fight-draft') as HTMLElement | null)?.dataset } }; }, [FU, K] as [string, string]);
+    const d1 = await draftAt();
+    check(d1.d > 1.5 && d1.fd.moved === '1', `bike m2 drafted ${d1.d.toFixed(2)}" toward the enemy (${m0.base} base)`);
+    await page.keyboard.press('e');
+    await page.keyboard.press('e');
+    const d2 = await draftAt();
+    check(d2.rot === String(Math.round((m0.rot * 180) / Math.PI + 30)) && d2.fd.turned === '1' && Math.abs(d2.d - 1) < 0.03, `E E turn the last-touched bike 30° (data-rot ${d2.rot}) and the 2" pivot cost pulls it back to ${d2.d.toFixed(2)}" (cap 3" - 2")`);
+    await page.screenshot({ path: join(out, `board-fight-pivot${SFX}.png`), fullPage: true });
+    // right-drag: press on the bike's token (where it stands), turn 45° round its drafted centre
+    const c = await page.evaluate(([k]: [string]) => { const t = /translate\(([-\d.e]+) ([-\d.e]+)\)/.exec(document.querySelector(`#board svg g.ghost.draft g.ghost-model[data-key="${k}"]`)?.getAttribute('transform') ?? ''); return { x: Number(t?.[1]), y: Number(t?.[2]) }; }, [K] as [string]);
+    const r0 = Math.hypot(m0.x - c.x, m0.y - c.y);
+    const ang0 = Math.atan2(m0.y - c.y, m0.x - c.x);
+    const p0 = await scr(m0.x, m0.y);
+    const p1 = await scr(c.x + Math.cos(ang0 + Math.PI / 4) * r0, c.y + Math.sin(ang0 + Math.PI / 4) * r0);
+    await page.mouse.move(p0.x, p0.y);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.move(p1.x, p1.y, { steps: 8 });
+    await page.mouse.up({ button: 'right' });
+    const d3 = await draftAt();
+    check(d3.rot === String(Math.round((m0.rot * 180) / Math.PI + 75)) && Math.abs(d3.d - 1) < 0.03 && d3.fd.valid === 'true', `right-drag turns the bike 45° more round its drafted centre (data-rot ${d3.rot}); the draft is still legal`);
+    await page.screenshot({ path: join(out, `board-fight-pivot-rdrag${SFX}.png`), fullPage: true });
+    const n0 = await page.evaluate(() => (window as any).__board.session.history.length);
+    await page.locator('#fight-draft-confirm').click();
+    const r = await page.evaluate(([u, k, n]: [string, string, number]) => { const s = (window as any).__board.session; const h = s.history; const m = s.state.units[u].models[Number(k)]; return { n: h.length - n, last: h[h.length - 1].action, rot: Number(m.rotation ?? 0) }; }, [FU, K, n0] as [string, string, number]);
+    const want = m0.rot + (75 * Math.PI) / 180;
+    check(r.n === 1 && r.last.type === 'PILE_IN' && Math.abs(Number(r.last.rotations?.[K]) - r.rot) < 1e-9 && Math.abs(r.rot - want) < 0.02, `Confirm: PILE_IN with rotations {${K}: ${((r.rot * 180) / Math.PI).toFixed(1)}°}; the bike ends turned`);
+  }
+
   // Phase 7: quick save '[' / quick load ']' (desktop, real keys; Godot command_phase_reload_no_extra_cp_11e): a game in
   // the Command phase is quick-saved, played on (setup), then quick-loaded twice: the state hash, CP and phase are the
   // saved ones each time (a load re-runs no start-of-Command step).

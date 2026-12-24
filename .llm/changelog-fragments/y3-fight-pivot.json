@@ -1,0 +1,8 @@
+{
+  "summary": "Pile-in / consolidate: turn vehicles and bikes in the 'Move models one by one' draft",
+  "changes": [
+    "In the pile-in or consolidate draft, Q / E turn the last model you moved 15° per press, and a right-drag on a model turns it with the mouse",
+    "Turning a non-round base costs 2\" of its 3\" move; a model already moved further is pulled back to fit, and a turn that would overlap another model is undone",
+    "The panel shows how many models are turned; Confirm sends the turns with the move"
+  ]
+}

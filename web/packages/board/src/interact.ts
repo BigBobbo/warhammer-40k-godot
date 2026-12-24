@@ -60,7 +60,7 @@ import type { FightMoveDraft } from './engagement.ts';
 import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
-import { fightDragAdjust } from './fight-drag.ts';
+import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts } from './fight-drag.ts';
 import type { FightDragAdjust } from './fight-drag.ts';
 import * as DD from './deploy-draft.ts';
 import { specialWeaponModels } from './token-markers.ts';
@@ -404,6 +404,12 @@ export class BoardUI {
   #aiDriver: AiDriver | null = null;
   /** The current #move is the board's own fight draft (startFightDraft), not a host-requested one. */
   #fightDraft = false;
+  /** FightController current_model_rotations for the fight draft: draft key -> the model's new facing (changed ones only). */
+  #fightRot: { [key: string]: number } = {};
+  /** FightController.pile_in_last_touched_model: the draft key Q / E turn. */
+  #fightLast = '';
+  /** FightController._start_model_rotation_pile_in: the right-drag pivot in progress. */
+  #frot: { key: string; cx: number; cy: number; a0: number; start: number } | null = null;
   /** The card's ◀ / ▶ order (AISuggestionBreakdownPanel._cycle_order). */
   #cycle: string[] = [];
   /** The card's open sections (AISuggestionBreakdownPanel._expanded: "dev", "notes_closed", "opt:R:I"); reset per suggestion. */
@@ -488,7 +494,7 @@ export class BoardUI {
         this.selectAllModels();
       }
       // MovementController rotate_left / rotate_right (Q / E, 15°)
-      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && (this.session.phase === F.Phase.MOVEMENT || this.#drag?.kind === 'charge') && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && (this.session.phase === F.Phase.MOVEMENT || this.#drag?.kind === 'charge' || this.#fightDraft) && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
         if (this.rotate(e.key.toLowerCase() === 'q' ? -1 : 1)) e.preventDefault();
       }
       // MovementController toggle_take_to_skies (default J)
@@ -1045,7 +1051,8 @@ export class BoardUI {
     const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
     if (m.spec.kind === 'pile_in' || m.spec.kind === 'consolidate') {
       // gap sweep rows 60 / 61 (FightController): locked models stay, the drag holds inside the cap, a single model snaps
-      const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only);
+      const pc = this.#fightDraft ? fightPivotCosts(this.session.ctx, this.state, m.spec.unitId, this.#fightRot) : null;
+      const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only, pc);
       dx = adj.dx;
       dy = adj.dy;
       only = adj.only;
@@ -1079,10 +1086,18 @@ export class BoardUI {
       const units = svg.querySelector('g.units');
       if (rg.firstElementChild && units?.parentNode) units.parentNode.insertBefore(rg.firstElementChild, units.nextSibling);
     }
-    const draft = m.live ?? m.draft;
+    const draft0 = m.live ?? m.draft;
+    // the fight draft: a model turned where it stands is drawn too (FightController._apply_pile_in_rotation redraws its token)
+    const turned = this.#fightDraft ? this.#fightRot : {};
+    const draft: BoardDraft = { ...draft0 };
+    for (const k of Object.keys(turned)) {
+      if (draft[k]) continue;
+      const r = fightDraftModel(this.state, m.spec.unitId, k);
+      if (r?.model.position) draft[k] = { x: Number(r.model.position.x), y: Number(r.model.position.y) };
+    }
     const keys = Object.keys(draft);
     if (keys.length === 0) return;
-    const v = m.spec.validate(draft);
+    const v = m.spec.validate(draft0);
     const colour = v.valid ? '#1ea84a' : '#e01e1e';
     const parts: string[] = [];
     // a reserves set-up (Main._begin_rapid_ingress_placement -> _show_deep_strike_exclusion): the no-go discs, as the board's own reserves placement
@@ -1097,7 +1112,10 @@ export class BoardUI {
       const idx = Number(sep < 0 ? k : k.slice(sep + 1));
       const model = this.state.units?.[uid]?.models?.[idx];
       if (!model) continue;
-      parts.push(`<g class="ghost-model" data-key="${esc(k)}" transform="translate(${draft[k].x} ${draft[k].y})">${baseShape(baseView(model), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
+      const rot = k in turned ? turned[k] : Number(model.rotation ?? 0);
+      const deg = (rot * 180) / Math.PI;
+      const tr = deg !== 0 ? ` rotate(${deg.toFixed(2)})` : '';
+      parts.push(`<g class="ghost-model" data-key="${esc(k)}"${k in turned ? ` data-rot="${deg.toFixed(0)}"` : ''} transform="translate(${draft[k].x} ${draft[k].y})${tr}">${baseShape(baseView(model), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
     }
     if (!v.valid && v.errors.length) {
       const first = draft[keys[0]];
@@ -2786,7 +2804,11 @@ export class BoardUI {
   startFightDraft(unitId: string): boolean {
     const kind = this.#dragKind(unitId);
     if (kind !== 'PILE_IN' && kind !== 'CONSOLIDATE') return false;
-    const action = (d: BoardDraft): Dict => ({ type: kind, actor_unit_id: unitId, unit_id: unitId, movements: { ...d } });
+    // FightController: the confirm sends the movements and (get_pile_in_rotations) the changed facings
+    const action = (d: BoardDraft): Dict => ({ type: kind, actor_unit_id: unitId, unit_id: unitId, movements: { ...d }, ...(Object.keys(this.#fightRot).length > 0 ? { rotations: { ...this.#fightRot } } : {}) });
+    this.#fightRot = {};
+    this.#fightLast = '';
+    this.#frot = null;
     this.#move = {
       spec: {
         kind: kind === 'PILE_IN' ? 'pile_in' : 'consolidate', unitId, player: Number(this.state.units?.[unitId]?.owner ?? 0),
@@ -2818,6 +2840,9 @@ export class BoardUI {
   /** Leave the fight draft (nothing is dispatched). */
   cancelFightDraft(render = true): void {
     if (this.#fightDraft) this.#move = null;
+    this.#fightRot = {};
+    this.#fightLast = '';
+    this.#frot = null;
     this.#fightDraft = false;
     this.clearGroup(false);
     if (render) this.render();
@@ -3191,6 +3216,76 @@ export class BoardUI {
     this.render();
   }
 
+  /** _model_can_pivot for a fight-draft key, and not locked in base contact (_rotate_pile_in_model_by_angle). */
+  #fightCanPivot(key: string): boolean {
+    const m = this.#move;
+    if (!m || !this.#fightDraft) return false;
+    const r = fightDraftModel(this.state, m.spec.unitId, key);
+    if (!r || !F.modelCanPivot(r.model)) return false;
+    const aids = fightMoveAids(this.session.ctx, this.state, m.spec.unitId, m.spec.kind === 'consolidate' ? 'consolidate' : 'pile_in', null);
+    return !aids?.models.find((x) => x.key === key)?.locked;
+  }
+
+  /** A pivot of fight-draft model `key` to `rot`: the cap clamp, then reverted when it overlaps (FightController). */
+  #fightTurn(key: string, rot: number, revertTo: number | null): boolean {
+    const m = this.#move;
+    if (!m) return false;
+    const r = fightDraftModel(this.state, m.spec.unitId, key);
+    if (!r) return false;
+    const was = { ...this.#fightRot };
+    const wasDraft = m.draft;
+    if (Math.abs(rot - Number(r.model.rotation ?? 0)) > 0.001) this.#fightRot = { ...this.#fightRot, [key]: rot };
+    else {
+      const { [key]: _drop, ...rest } = this.#fightRot;
+      this.#fightRot = rest;
+    }
+    m.draft = clampAfterPivot(this.session.ctx, this.state, m.spec.unitId, m.spec.kind === 'consolidate' ? 'consolidate' : 'pile_in', m.draft, this.#fightRot, key);
+    const v = m.spec.validate(m.draft);
+    if (!v.valid && v.errors.some((x) => /overlap/i.test(x))) {
+      console.info(`[board] FightController: Pivot causes overlap — reverting rotation for ${key}`);
+      this.#fightRot = was;
+      m.draft = wasDraft;
+      if (revertTo !== null) this.#fightTurn(key, revertTo, null);
+      this.error = `Turn refused: ${v.errors.find((x) => /overlap/i.test(x))}`;
+      this.render();
+      return false;
+    }
+    this.render();
+    return true;
+  }
+
+  /** FightController._rotate_pile_in_model_by_angle: Q / E turn the last-touched model of the fight draft 15°. */
+  rotateFightModel(dir: -1 | 1): boolean {
+    const m = this.#move;
+    const key = this.#fightLast;
+    if (!m || !this.#fightDraft || key === '' || !this.#fightCanPivot(key)) return false;
+    const r = fightDraftModel(this.state, m.spec.unitId, key)!;
+    const cur = this.#fightRot[key] ?? Number(r.model.rotation ?? 0);
+    console.info(`[board] FightController: rotate ${key} ${dir > 0 ? '+' : '-'}15° (Q / E)`);
+    return this.#fightTurn(key, cur + dir * F.ROTATE_STEP, null);
+  }
+
+  /** FightController._update_model_rotation_pile_in: the mouse angle round the drafted centre turns the ghost. */
+  #frotMove(p: { x: number; y: number }): void {
+    const f = this.#frot;
+    const m = this.#move;
+    if (!f || !m) return;
+    const rot = f.start + (Math.atan2(p.y - f.cy, p.x - f.cx) - f.a0);
+    this.#fightRot = { ...this.#fightRot, [f.key]: rot };
+    this.#draftGhost();
+  }
+
+  /** FightController._end_model_rotation_pile_in: settle the cap (pivot cost) and revert an overlapping pivot. */
+  #frotEnd(): void {
+    const f = this.#frot;
+    this.#frot = null;
+    if (!f) return;
+    const rot = this.#fightRot[f.key] ?? f.start;
+    console.info(`[board] FightController: Ended pivot for ${f.key} — rotation ${rot.toFixed(2)} rad`);
+    const r = this.#move ? fightDraftModel(this.state, this.#move.spec.unitId, f.key) : null;
+    this.#fightTurn(f.key, rot, r ? Number(r.model.rotation ?? 0) : null);
+  }
+
   rotate(dir: -1 | 1): boolean {
     if (this.session.free) return false;
     const d = this.#drag;
@@ -3204,6 +3299,7 @@ export class BoardUI {
       this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
       return true;
     }
+    if (this.#fightDraft && (!d || d.kind === 'draft')) return this.rotateFightModel(dir);
     if (d && d.kind === 'charge') {
       // ChargeController._rotate_dragging_model: Q / E turn the dragged model 15° (non-circular bases only)
       const row = this.#chargeRows(d.unitId).find((r) => r.key === d.chargeKey);
@@ -3471,6 +3567,24 @@ export class BoardUI {
         return;
       }
     }
+    // FightController._start_model_rotation_pile_in: a right-press on a pivotable (unlocked) model of the fight draft
+    // turns it with the mouse round its drafted centre; the release pays the pivot cost (_end_model_rotation_pile_in)
+    if (e.button === 2 && this.#fightDraft && this.#move && clicked !== '') {
+      const fu = this.#move.spec.unitId;
+      const modelId = (e.target as Element).closest('g.model')?.getAttribute('data-model') ?? '';
+      const key = F.actingUnit(this.state, clicked) === fu && modelId !== '' ? fightDraftKeyOf(this.state, fu, clicked, modelId) : '';
+      const r = key ? fightDraftModel(this.state, fu, key) : null;
+      if (r && this.#fightCanPivot(key)) {
+        const at = this.#move.draft[key] ?? { x: Number(r.model.position.x), y: Number(r.model.position.y) };
+        this.#frot = { key, cx: at.x, cy: at.y, a0: Math.atan2(p.y - at.y, p.x - at.x), start: this.#fightRot[key] ?? Number(r.model.rotation ?? 0) };
+        this.#fightLast = key;
+        console.info(`[board] FightController: Started pivoting model ${key} (base_type=${String(r.model.base_type ?? 'circular')})`);
+        this.#down = null;
+        this.opts.board.setPointerCapture?.(e.pointerId);
+        e.preventDefault();
+        return;
+      }
+    }
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
     if (ms) {
@@ -3556,6 +3670,7 @@ export class BoardUI {
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
     const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft') ? new Set(this.group) : e.shiftKey && mg ? new Set([key]) : null;
     this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
+    if (kind === 'draft' && this.#fightDraft && mg) this.#fightLast = fightDraftKeyOf(this.state, acting, clicked, mg.getAttribute('data-model') ?? '') || this.#fightLast;
     this.#dragTurn.clear();
     this.#dragLegs = [];
     this.#dragLegState = null;
@@ -3690,6 +3805,10 @@ export class BoardUI {
     }
     if (this.#rrot) {
       if (lp) this.#rrotMove(lp);
+      return;
+    }
+    if (this.#frot) {
+      if (lp) this.#frotMove(lp);
       return;
     }
     const rd = this.#rdrag;
@@ -3828,6 +3947,12 @@ export class BoardUI {
       this.#rrotEnd();
       return;
     }
+    if (this.#frot) {
+      const p = this.#point(e);
+      if (p) this.#frotMove(p);
+      this.#frotEnd();
+      return;
+    }
     const gg = this.#ghostGrab;
     if (gg) {
       this.#ghostGrab = null;
@@ -3943,6 +4068,7 @@ export class BoardUI {
     else if (ui === 'fight-draft-confirm') this.confirmFightDraft();
     else if (ui === 'fight-draft-cancel') this.cancelFightDraft();
     else if (ui === 'fight-draft-reset' && this.#move) {
+      this.#fightRot = {};
       this.#move.draft = {};
       this.#move.live = null;
       this.render();
@@ -6046,12 +6172,13 @@ export class BoardUI {
         const fm = this.#move;
         if (this.#fightDraft && fm && fm.spec.unitId === fu) {
           const v = fm.spec.validate(fm.draft);
+          const turnedN = Object.keys(this.#fightRot).length;
           const moved = Object.keys(fm.draft).length;
           const verb = fm.spec.kind === 'pile_in' ? 'Pile In' : 'Consolidate';
           const n = this.groupUnit === fu ? this.group.size : 0;
-          out.push(`<div id="fight-draft" data-unit="${esc(fu)}" data-kind="${fm.spec.kind}" data-moved="${moved}" data-valid="${v.valid}" data-count="${n}" data-armed="${this.boxArmed}"><b>${verb}: ${esc(this.#name(fu))}</b> <span class="hint">${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again' : 'drag models one by one (or Shift-drag one; or Pick models, then drag a picked one); each drag adds to the move'}</span>`
-            + `<div class="draft-status">${moved ? `${moved} model(s) placed` : 'no model moved yet'}${moved && !v.valid ? ` — <span class="bad">${esc(v.errors.join('; '))}</span>` : ''}</div>`
-            + `<button data-ui="fight-draft-confirm" id="fight-draft-confirm"${v.valid && moved ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="fight-draft-reset" id="fight-draft-reset"${moved ? '' : ' disabled'}>Reset</button> <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="fight-draft-cancel" id="fight-draft-cancel">Cancel</button></div>`);
+          out.push(`<div id="fight-draft" data-unit="${esc(fu)}" data-kind="${fm.spec.kind}" data-moved="${moved}" data-turned="${turnedN}" data-valid="${v.valid}" data-count="${n}" data-armed="${this.boxArmed}"><b>${verb}: ${esc(this.#name(fu))}</b> <span class="hint">${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again' : 'drag models one by one (or Shift-drag one; or Pick models, then drag a picked one); each drag adds to the move'}</span>`
+            + `<div class="draft-status">${moved ? `${moved} model(s) placed` : 'no model moved yet'}${turnedN ? ` · ${turnedN} turned (Q / E or right-drag; pivot cost 2" off the cap)` : ''}${(moved || turnedN) && !v.valid ? ` — <span class="bad">${esc(v.errors.join('; '))}</span>` : ''}</div>`
+            + `<button data-ui="fight-draft-confirm" id="fight-draft-confirm"${v.valid && (moved || turnedN) ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="fight-draft-reset" id="fight-draft-reset"${moved || turnedN ? '' : ' disabled'}>Reset</button> <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="fight-draft-cancel" id="fight-draft-cancel">Cancel</button></div>`);
         } else if (fk === 'PILE_IN' || fk === 'CONSOLIDATE') {
           const n = this.groupUnit === fu ? this.group.size : 0;
           const verb = fk === 'PILE_IN' ? 'pile in' : 'consolidate';
