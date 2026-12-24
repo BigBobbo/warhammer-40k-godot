@@ -1,0 +1,6 @@
+{
+  "summary": "Models fighting on after death survive saving and loading the game",
+  "changes": [
+    "A model that passed its Fight On Death roll (Orks, and the Space Wolves, Space Marines and Custodes equivalents) is no longer removed when you save and load in the middle of the Fight phase; it still fights and is removed afterwards as normal. New games only."
+  ]
+}

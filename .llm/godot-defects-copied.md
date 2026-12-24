@@ -439,7 +439,13 @@ No new Godot defects copied (SWDetachments11e / SWEnhancements11e / SWAbilities1
   them dead), `engine/test/save-dead-reserves-r1-8.test.ts`. The other kill paths checked (coherency, hazards,
   overwatch, combat-disembark hazards, Ork Fight On Death removal) leave wounds 0. Related, opposite direction: a model a
   Fight On Death roll keeps (`flags.ork11e_fod_pending`) is alive with 0 wounds, and the loader's "alive with 0 wounds
-  -> dead" repair kills it on a save / load during that window (g124 #367: 8 Kommandos -> 0).
+  -> dead" repair kills it on a save / load during that window (g124 #367: 8 Kommandos -> 0): R1-9.
+- **R1-9** A model a fight-on-death roll keeps on the battlefield dies on save -> load. `FightPhase._ork11e_fod_intercept`
+  keeps it `alive=true` with `current_wounds = 0` (its index in the unit's `flags.ork11e_fod_pending`, shared by the
+  Ork / SW / SM / Custodes fight-on-death rules) until its unit has fought; `StateSerializer._validate_unit_data`'s
+  "alive with 0 wounds -> dead" repair kills it on every load (g124 #367: 8 Kommandos -> 0; g59 #928 SM Chaplain).
+  Copied in the faithful profile; fixed behind meta.rules_profile `fixed: ['R1-9']` (the loader keeps a pending model
+  alive), `engine/test/save-fod-pending-r1-9.test.ts`.
 
 ## From items 3.5 / 3.6 (Astartes base + Space Marines, session Z5)
 Marked `GODOT DEFECT Z5-<module letter><n>` in `web/packages/engine/src/codex/space_marines/`.
