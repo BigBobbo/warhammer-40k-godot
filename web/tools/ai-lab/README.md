@@ -11,15 +11,21 @@ same inputs and writes the same files, so the lab's tools read them unchanged.
 | `godot --headless --path 40k -- --ai-benchmark --bench-…` (`40k/autoloads/AIBenchmarkRunner.gd`) | `node web/tools/ai-lab/bench-game.ts --bench-…` |
 | `bash 40k/tests/run_ai_benchmark.sh [GAMES] [FIXTURE] [P1] [P2]` | `bash web/tools/ai-lab/run-ai-benchmark.sh [GAMES] [FIXTURE] [P1] [P2]` (same env vars) |
 | the report Python in `run_ai_benchmark.sh` | `node web/tools/ai-lab/report.ts <base> <result.json>…` |
-| `tools/ai_lab/run_lanes.py` / `rollout.py` | the same scripts with `AI_LAB_RUNNER=node` |
+| `tools/ai_lab/run_lanes.py` / `run_paired.py` / `vs_baseline.py` / `cem_driver.py` … | the same scripts: **Node is their default** (`AI_LAB_RUNNER=godot` / `--runner godot` = Godot) |
+| `rollout.py` | **Node by default** (`--bench-override` is ported; critic case p7_lone_flip, 3 seeds: same summary as Godot, 13 s vs 99 s) |
+| `ai_versions.py` | **Node by default**: `extract NAME=ref` also copies `web/packages/ai/src` at the ref to `web/tools/ai-lab/ai_versions/NAME/src` (gitignored), and `run` passes that directory as `--bench-pN-ai` |
+| `ai_fix_loop.sh` / `ai_improve_loop.sh` (play a match, grep the log) | `node tools/ai_lab/loop_match.ts --bench-fixture=… --bench-seed=N` (default `AI_LOOP_RUNNER=node`) |
 
 ```bash
 # one game from a recorded Godot kick-off (any replay bundle), seeded as recorded
 node web/tools/ai-lab/bench-game.ts --bench-fixture=bundle:cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz \
     --bench-out=test_results/bench/g1.json
-# a season through the lab, Node instead of Godot
-AI_LAB_RUNNER=node python3 tools/ai_lab/run_lanes.py --fixture mirror_custodes_2000_predeploy \
-    --seeds 1001-1020 --arm baseline --lanes 3 --season bench_data/season_node
+# one 11e game from a pre-deployment save (AIBenchmarkRunner's own 11e kick-off)
+node web/tools/ai-lab/bench-game.ts --bench-fixture=mirror_custodes_2000_predeploy --bench-seed=9001 \
+    --bench-11e --bench-layout=take_and_hold_mirror_1 --bench-out=test_results/bench/g2.json
+# a season through the lab (Node is the default runner)
+python3 tools/ai_lab/run_lanes.py --fixture mirror_custodes_2000_predeploy --bench-11e \
+    --layout take_and_hold_mirror_1 --seeds 1001-1020 --arm baseline --lanes 3 --season bench_data/season_node
 python3 tools/ai_lab/build_index.py bench_data/season_node
 ```
 
@@ -41,8 +47,11 @@ so relative `--bench-out` paths land where `run_lanes.py` looks for them.
 | `--bench-max-seconds` | wall clock → `timeout` (exit 3), as Godot |
 | `--bench-stop-round` | `completed` with `note: horizon: stopped at the start of round N`, as Godot |
 | `--bench-difficulty` | accepted and ignored (the AI has one strength; Godot ignores it too) |
-| `--bench-11e`, `--bench-dispositions`, `--bench-layout`, `--bench-deployment` on a **save** fixture | **error** naming them: the kick-off they run (`SecondaryMissionManager.initialize_for_game`, `MissionManager.initialize_dispositions_11e`, `_apply_bench_layout`) belongs to item 2.10 (missions, Y1) and is not wired into the runner yet. Use `bundle:` starts for 11e games |
-| `--bench-override`, `--bench-p1/p2-ai`, `--exam`, `--exam-out` | **error** (not ported: `AIDecisionMaker` rollout overrides, AB-SEAT seat code from a git ref, B4 exams). Asked for and not honoured is fatal, as for profiles |
+| `--bench-11e`, `--bench-dispositions`, `--bench-layout`, `--bench-deployment` on a **save** fixture | `_kick_off`'s 11e set-up, in Godot's order: the save's faction stratagem lists rebuilt (as Godot does when it loads a save), `_apply_bench_layout` (predeploy fixtures only: terrain layout into `board.terrain` / `terrain_features` in snapshot form, deployment zones, objectives for the deployment), `SecondaryMissionManager.initialize_for_game` (`--bench-11e`), `initialize_dispositions_11e` (`--bench-dispositions`, or the seed-derived pair under `--bench-11e`). Equal to the recorded kick-off of every replay bundle (test 1b below) |
+| a **legacy** save start (none of those flags) | plays, but **not comparable with Godot**: Godot then scores 10e `hold_objectives` primaries, which the engine does not port (no primary VP on Node). Use the 11e flags |
+| `--bench-override=FILE` | `AIDecisionMaker` rollout overrides: the JSON array is armed on the AI (`[ROLLOUT] N override(s) armed` log line), each forced decision marks its entry `used`, and the result's `rollout_overrides` lists them. A file that is not a JSON array is a set-up error |
+| `--bench-p1-ai=DIR` / `--bench-p2-ai=DIR` | AB-SEAT (`AIPlayer.set_seat_decision_maker`): the seat decides with a copy of `@w40k/ai` (DIR or DIR/src; `seat-dm.ts` loads it with `require`, so it has its own module caches, its own `AiMemory` seeded with the game seed and its own context). Only Godot's `_dm(player)` entry points go through it (`decide`, the reactive evaluators, `decideWindowStratagem`, `clearMovementIntent`: `@w40k/ai/driver/decision-maker`); the driver, rules and dice are the current build. A copy that cannot be loaded is a set-up error |
+| `--exam`, `--exam-out` | **error** (not ported: B4 exams). Asked for and not honoured is fatal, as for profiles |
 | `--bench-max-steps=N` | Node only: no-progress bound in AI steps (default 200000) |
 
 Statuses and exit codes as Godot: `completed` 0, `stalled` 2 (the AI has nothing
@@ -65,7 +74,7 @@ material_start, material_end, start_round, rollout_overrides, secondary_events`.
 - `secondary_events` from the engine's `secondary_mission` / secondary `victory_points_scored`
   events (`drawn`, `scored`, `discarded`), with `round, phase, active, player, kind, mission, vp, note`.
 - Differences: `perf_seconds` is `{}` (Godot's per-call AI timers are not ported);
-  `rollout_overrides` is `{}` (overrides are refused, see above); `wall_seconds` is Node
+  `wall_seconds` is Node
   wall time (no `time_scale` pacing, so much shorter).
 - A set-up failure writes Godot's minimal `{status: "error", note, fixture, seed}`.
 
@@ -92,10 +101,14 @@ port of the script's Python (same keys, Python `round()` semantics, same MD tabl
    `AIBenchmarkRunner` game. From its kick-off with its seed, the Node runner submits
    Godot's actions in order with Godot's state hash after each one, until the engine
    meets a rule that is not ported yet. When a game completes, its final state hash and
-   its winner / VP / battle round must equal Godot's. Today every game stops early (11e
-   primary missions at the first Command phase, item 2.10; the Scout phase's
-   `get_available_actions`), so this is prefix equality. It becomes full-game equality
-   on its own as the phases land.
+   its winner / VP / battle round must equal Godot's. The games now play to the end (the 11e
+   missions and every phase are ported); where a game still leaves Godot's recording
+   mid-game it is an engine / AI gap, reported by this test.
+1b. **11e kick-off on a save.** From each `*_predeploy` save with the bundle's own
+   `--bench-11e --bench-dispositions --bench-layout`, the game is the one played from the
+   bundle's recorded kick-off: the same actions with the same state hash after each, the same
+   result and decision records (one bundle per save fixture), and Godot's own recorded hashes
+   as far as that game follows Godot's recording.
 2. **Schema.** Every `_collect_result` key; `AIGameRecord.validate`; AIPlayer's batch and
    action-log shapes.
 3. **Consumers.** The report JSON and MD equal the output of `run_ai_benchmark.sh`'s own
@@ -108,22 +121,25 @@ SHOOTING / FIGHT (wave 6) and the 11e missions (Y1) are in.
 
 ## Loops
 
-`ai_fix_loop.sh` / `ai_improve_loop.sh` prompt a Claude session to play Godot AI-vs-AI
-matches (`--test-mode --ai-vs-ai`, macOS paths). The Node equivalent of their
-"play a match and read the log" step is `bench-game.ts --verbose` (the AI's
-`AIPlayer:` thinking lines on stderr, the result and record on disk). The prompts switch
-to it once Node games complete; until then they stay on Godot (Godot is frozen at Phase 4).
+`ai_fix_loop.sh` / `ai_improve_loop.sh` play their matches on Node by default
+(`AI_LOOP_RUNNER=node`; `AI_LOOP_RUNNER=godot` = the old Godot launch): the prompt gets
+`ai_loop_node_runner.md` in front, which points the session at
+`node tools/ai_lab/loop_match.ts --bench-fixture=… --bench-seed=N --log=…` (one game through
+`playBenchGame`, the debug log in a file, and the status file's `GAME:` line computed from the
+final state) and at the TS AI (`web/packages/ai`) instead of `AIDecisionMaker.gd`.
+`PROJECT_DIR` defaults to the scripts' own directory (was the macOS checkout).
 
-## LLM commander / critic inputs
+## LLM commander / critic
 
-Both drive a **live Godot** over the godot-mcp bridge, not the benchmark CLI, so they
-cannot be pointed at a launcher the way `run_lanes.py` / `rollout.py` are:
+- **Commander** (`40k/tools/llm_commander/commander.py`): `--runner node` (the default) plays
+  each game with `plan-game.ts` instead of a live Godot game over the MCP bridge:
+  - the game is stepped synchronously;
+  - at the commanded seat's Command phase of each battle round it prints `SNAPSHOT <json>`, a port of `snapshot.gd` with the same keys;
+  - it then waits for the harness's `PLAN <json>` (`setPlayerPlan`) or `KEEP` line;
+  - it ends with the runner's result / record lines and `VERIFY <json>` (commander.py's `VERIFY_CODE` over the record's decision batches).
 
-| tool | Godot input | Node source |
-|---|---|---|
-| `40k/tools/llm_commander/commander.py` | `PlanSimulator` results (`user://plan_sim_results/*.json`) and `AIPlayer._all_decision_records` read through `execute_script` (movement records with `earmark` terms) | the game record's `decisions` (same batches, same keys) from `bench-game.ts`; plans through `--bench-p1/p2-plan` |
-| `40k/tools/llm_critic/critic.py` | `capture.gd` / `roster.gd` / `terrain.gd` / `mission.gd` snapshots taken through the bridge (`bundles.jsonl`) | the engine state and actions through `window.__game` (`@w40k/engine/debug`, see `web/packages/engine/docs/debug-api.md`) |
-
-Switching them is a rewrite of their capture step against `window.__game` / the records,
-not a config change. It is left for when the web game page exists (Phase 5); 40k/ is
-frozen apart from pointing config.
+  The Node game is an 11e start from `mirror_custodes_2000_predeploy` with `SIM_CONFIG`'s layout, deployment and mission, not PlanSimulator's army lists. `--runner godot` keeps the bridge flow.
+- **Critic** (`40k/tools/llm_critic/critic.py`): still Godot-only. Its capture renders the board
+  (`capture.gd` / `shot_prep.gd` screenshots of the live scene, plus roster / terrain / mission
+  dumps), so its Node replacement needs the web game page (`window.__game`,
+  `@w40k/engine/debug`, Phase 5). It is not a runner switch.
