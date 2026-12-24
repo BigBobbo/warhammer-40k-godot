@@ -101,7 +101,8 @@ class Ctx {
         actor: c?.dataset.actor ?? '',
         player: Number(c?.dataset.player ?? 0),
         subtitle: document.querySelector('#ai-subtitle')?.textContent?.trim() ?? '',
-        text: (document.querySelector('#ai-suggestion') as HTMLElement | null)?.innerText ?? '',
+        // Godot's breakdown_text: the card's plain text (build_breakdown's text, '== SECTION ==' headings)
+        text: String((globalThis as unknown as { __game: Dict }).__game.play?.mounted?.ui?.suggestionBreakdown?.(false)?.text ?? ''),
         links: [...document.querySelectorAll('#ai-suggestion [data-ui="ai-link"][data-key^="unit:"]')].map((b) => String((b as HTMLElement).dataset.key).slice(5)),
         cycle: document.querySelector('#ai-next') !== null && document.querySelector('#ai-prev') !== null,
         accept: acc ? { disabled: acc.disabled, title: acc.title } : null,
@@ -117,6 +118,10 @@ class Ctx {
       const mo = ui?.suggestion?.decision?._ai_unit_order ?? {};
       return ((mo.order ?? []) as Dict[]).map((e) => String(e.unit_id ?? ''));
     });
+  }
+  /** AISuggestionBreakdownPanel.full_text (the Copy text: every section expanded). */
+  fullText(): Promise<string> {
+    return this.page.evaluate(() => String((globalThis as unknown as { __game: Dict }).__game.play?.mounted?.ui?.suggestionBreakdown?.(true)?.text ?? ''));
   }
   decision(): Promise<Dict> {
     return this.page.evaluate(() => JSON.parse(JSON.stringify((globalThis as unknown as { __game: Dict }).__game.play?.mounted?.ui?.suggestion?.decision ?? {})));
@@ -186,6 +191,8 @@ interface Twin {
   phase: number;
   /** meta.active_player before the transition (Godot: GameState.set_active_player). */
   active?: number;
+  /** More set-up writes before the transition (Godot's execute_script pokes), from the fixture's state. */
+  writes?: (st: Dict) => Array<{ path: string; value: unknown }>;
   /** Not portable (what Godot checks has no web counterpart yet): the reason, reported as SKIP. */
   skip?: string;
   run(c: Ctx): Promise<void>;
@@ -433,6 +440,113 @@ const TWINS: Twin[] = [
       await c.shot('02_after_accept_shoot');
     },
   },
+  ...[false, true].map((advance): Twin => ({
+    // ai_suggestion_in_progress_{move,advance}: a move the player began on another unit (only Confirm / Reset offered)
+    id: advance ? 'ai_suggestion_in_progress_advance' : 'ai_suggestion_in_progress_move',
+    fixture: 'audit_382_cp_grant',
+    phase: 7,
+    active: 1,
+    async run(c) {
+      const h0 = await c.history();
+      const picked = (await c.ask()).actor;
+      await c.close();
+      const offers = await c.d.available();
+      const want = advance ? 'BEGIN_ADVANCE' : 'BEGIN_NORMAL_MOVE';
+      const o = offers.find((a) => a.type === want && String(a.actor_unit_id ?? a.unit_id) !== picked);
+      const uid = String(o?.actor_unit_id ?? o?.unit_id ?? '');
+      if (uid === '') c.log(`offers: ${offers.map((a) => `${String(a.type)}:${String(a.actor_unit_id ?? a.unit_id ?? '')}`).join(' ').slice(0, 400)}`);
+      c.check(uid !== '', `a unit the AI did not pick (${uid}; AI: ${picked})`);
+      const r = await c.dispatch({ type: advance ? 'BEGIN_ADVANCE' : 'BEGIN_NORMAL_MOVE', actor_unit_id: uid, player: 1 });
+      c.check(r.success === true, `${advance ? 'BEGIN_ADVANCE' : 'BEGIN_NORMAL_MOVE'} ${uid}`);
+      // an Advance roll may wait on the Command Re-roll answer: decline it (the rolled cap stands)
+      if ((await c.d.available()).some((a) => a.type === 'DECLINE_COMMAND_REROLL')) await c.dispatch({ type: 'DECLINE_COMMAND_REROLL', actor_unit_id: uid, player: 1 });
+      c.check((await c.d.available()).some((a) => a.type === 'CONFIRM_UNIT_MOVE'), 'the move is open (CONFIRM_UNIT_MOVE offered)');
+      const b = await c.ask();
+      c.check(b.text.includes('move is in progress — AI plan:'), '"move is in progress — AI plan:"');
+      if (advance) c.check(b.text.includes('your Advance roll of'), '"your Advance roll of"');
+      c.check(!b.text.includes('Confirmed move'), 'not the bare "Confirmed move" fallback');
+      await c.shot('01_in_progress');
+      const since = await c.actionsSince(h0);
+      c.check(since.every((t) => /^(BEGIN_|DECLINE_COMMAND_REROLL)/.test(t)), `nothing executed by the AI (${since.join(', ')})`);
+    },
+  })),
+  {
+    // ai_suggestion_disembark: P2's Movement start, Kommandos embarked: the disembark choice vs 'Stay embarked'
+    id: 'ai_suggestion_disembark',
+    fixture: 'audit_382_cp_grant',
+    phase: 7,
+    active: 2,
+    async run(c) {
+      await declineWindows(c);
+      const h0 = await c.history();
+      const a = await c.ask();
+      c.log(`card: ${a.type} ${a.actor} P${a.player}; "${a.text.split('\n').slice(0, 8).join(' / ').slice(0, 400)}"`);
+      c.check(a.text.includes('== DISEMBARK'), '"== DISEMBARK"');
+      c.check(a.text.includes('Stay embarked'), '"Stay embarked"');
+      c.check((await c.history()) === h0, 'nothing executed');
+      await c.shot('01_disembark');
+    },
+  },
+  {
+    // ai_suggestion_reserves_arrival: round 2 Movement with a unit in Strategic Reserves
+    id: 'ai_suggestion_reserves_arrival',
+    fixture: 'audit_baseline_postdeploy',
+    phase: 7,
+    writes: () => [{ path: 'meta.battle_round', value: 2 }],
+    async run(c) {
+      await declineWindows(c);
+      const h0 = await c.history();
+      const a = await c.ask();
+      c.check(a.text.includes('== RESERVES ARRIVAL'), `"== RESERVES ARRIVAL" (${a.type} ${a.actor})`);
+      c.check(a.text.includes("Unit's points"), '"Unit\'s points"');
+      c.check((await c.history()) === h0, 'nothing executed');
+      await c.shot('01_reserves');
+    },
+  },
+  {
+    // ai_suggestion_scout_objective: a Scouts 6" unit in the Scout phase: the objective choice ledger
+    id: 'ai_suggestion_scout_objective',
+    fixture: 'audit_baseline_postdeploy',
+    phase: 4,
+    writes: (st) => [
+      { path: 'units.U_WITCHSEEKERS_C.meta.abilities', value: [...((st.units?.U_WITCHSEEKERS_C?.meta?.abilities ?? []) as unknown[]), { name: 'Scouts 6"', type: 'Core', parameter: '6"' }] },
+      { path: 'meta.active_player', value: Number(st.units?.U_WITCHSEEKERS_C?.owner ?? 1) },
+    ],
+    async run(c) {
+      await declineWindows(c);
+      const h0 = await c.history();
+      const a = await c.ask();
+      c.check(a.text.includes('== SCOUT'), `"== SCOUT" (${a.type} ${a.actor})`);
+      const full = await c.fullText();
+      c.check(full.includes('Who holds it'), 'full text: "Who holds it"');
+      c.check(full.includes('read as: ledger'), 'full text: "read as: ledger"');
+      c.check((await c.history()) === h0, 'nothing executed');
+      await c.shot('01_scout');
+    },
+  },
+  {
+    // ai_suggestion_stratagem_window: the free Ka'tah pick first (the AI's own suggestion), then a fight_phase_start
+    // window waits: the card answers the window, every stratagem weighed against Decline
+    id: 'ai_suggestion_stratagem_window',
+    fixture: 'cus11e_c7_fight',
+    phase: 10,
+    async run(c) {
+      const first = await c.ask();
+      const dec = await c.decision();
+      await c.close();
+      const r = await c.dispatch(Object.fromEntries(Object.entries(dec).filter(([k]) => !k.startsWith('_ai'))));
+      c.log(`the AI's first suggestion executed: ${first.type} -> ${r.success ? 'ok' : String(r.error)}`);
+      const pending = await c.page.evaluate(() => (globalThis as unknown as { __game: Dict }).__game.pendingWindow());
+      c.check(pending !== null, `a stratagem window is pending (${JSON.stringify(pending)})`);
+      const h0 = await c.history();
+      const a = await c.ask();
+      c.check(a.text.includes('STRATAGEM WINDOW · fight phase start'), '"STRATAGEM WINDOW · fight phase start"');
+      c.check((await c.fullText()).includes('Bar to use it'), 'full text: "Bar to use it"');
+      c.check((await c.page.evaluate(() => (globalThis as unknown as { __game: Dict }).__game.pendingWindow())) !== null, 'the window still waits');
+      c.check((await c.history()) === h0, 'nothing executed');
+      await c.shot('01_window');
+    },
+  },
   unitOrderTwin('ai_suggestion_unit_order_deployment', 'asym_2000_predeploy', -1, 'Deploying next: ', 'would deploy', (c, _f, dec) => c.dispatch(dec)),
   unitOrderTwin('ai_suggestion_unit_order_shooting', 'cus11e_c7_shoot', 8, 'Shooting first: ', 'would shoot with', (c, first) => c.dispatch({ type: 'SKIP_UNIT', actor_unit_id: first, player: 1 })),
   unitOrderTwin('ai_suggestion_unit_order_charge', 'ork11e_ab_charge', 9, 'Charging first: ', 'would charge with', async (c, first) => c.dispatch({ type: 'SKIP_CHARGE', actor_unit_id: first, player: Number((await c.d.state()).meta?.active_player ?? 1) })),
@@ -462,7 +576,25 @@ try {
       const c = new Ctx(page, d, out);
       const sc: Dict = { id: `twin_${t.id}`, fixture: t.fixture, disable_ai: true, steps: [] };
       if (t.phase >= 0) sc.transition_to_phase = t.phase; // -1: the fixture's own phase
-      if (t.active !== undefined) sc.test_setup = { writes: [{ path: 'meta.active_player', value: t.active }] };
+      const writes: Array<{ path: string; value: unknown }> = [];
+      if (t.active !== undefined) writes.push({ path: 'meta.active_player', value: t.active });
+      if (t.writes) {
+        // the fixture's own state first (a set-up that appends to it, e.g. an ability)
+        // (in a context of its own: a second load in this page would be served by the app's service worker, past page.route)
+        const pctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        try {
+          const pp = await pctx.newPage();
+          const pd = new GameDriver(pp);
+          const probe = { id: `twin_${t.id}_probe`, fixture: t.fixture, disable_ai: true, steps: [] };
+          await pp.route(`**/scenarios/${probe.id}.json`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(probe) }));
+          await pp.goto(`${server.url}?scenario=${probe.id}`);
+          await pd.ready();
+          writes.push(...t.writes(await pd.state()));
+        } finally {
+          await pctx.close();
+        }
+      }
+      if (writes.length > 0) sc.test_setup = { writes };
       await page.route(`**/scenarios/twin_${t.id}.json`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(sc) }));
       await page.goto(`${server.url}?scenario=twin_${t.id}`);
       await d.ready();
