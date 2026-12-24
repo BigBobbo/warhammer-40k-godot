@@ -1,0 +1,970 @@
+From 205c2751e816100ab3f193e2b02e4e60290e27c7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 02:24:06 +0000
+Subject: [PATCH] game: the HUD's Mathhammer tab (ui-kit mountHud simulate; H),
+ the Combat Calc's engine through a @w40k/calc-engine alias
+
+An app may not import another app (check-boundaries rule 4): vite.config
+aliases @w40k/calc-engine to apps/calc/src/engine.mjs, as the ui-kit
+demo does; mount.ts loads it on its own chunk and passes simulate.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/src/ui/mount.ts | 16 ++++++++++++++--
+ web/apps/game/tsconfig.json   |  2 +-
+ web/apps/game/vite.config.mjs |  5 ++++-
+ 3 files changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/web/apps/game/src/ui/mount.ts b/web/apps/game/src/ui/mount.ts
+index f6169eba..fb034ec9 100644
+--- a/web/apps/game/src/ui/mount.ts
++++ b/web/apps/game/src/ui/mount.ts
+@@ -5,7 +5,7 @@
+ // session. Over the net the session is a NetBoardSession (the seat this screen plays);
+ // hot-seat swaps the session when the device changes hands.
+ import { formationsRequest, logEntryFromDispatch, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
+-import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
++import type { DecisionRequest, Hud, LogEntry, Simulate, UiModel } from '@w40k/ui-kit';
+ import { Phase } from '@w40k/engine/state';
+ import { availableActionsFor } from '@w40k/board/actions';
+ import { BoardUI } from '@w40k/board/interact';
+@@ -65,6 +65,13 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
+     seenSteps = n;
+     cpBefore = structuredClone((s.state.players ?? {}) as Dict);
+   };
++  // The web Combat Calc's attack math (vite alias @w40k/calc-engine -> apps/calc/src/engine.mjs), loaded on its own
++  // chunk so the board does not wait for it.
++  let calc: { simulate: Simulate } | null = null;
++  void import('@w40k/calc-engine').then((m) => {
++    calc = m;
++    console.info('[game] Mathhammer: calc engine loaded');
++  }, (e) => console.info(`[game] Mathhammer: calc engine failed to load: ${String(e)}`));
+   const hud = mountHud(host, model(), {
+     onAction: (a) => {
+       if (String((a as Dict).type ?? '').startsWith('__UI_')) {
+@@ -80,7 +87,12 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
+     onSelectUnit: (u) => ui.select(u ?? ''),
+     onHighlight: (ids) => ui.setHighlights(ids),
+     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
+-  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS });
++  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: (sc) => {
++    // Main._setup_mathhammer_ui: the HUD's Mathhammer tab (H). The calc engine loads with the page (below); a Run
++    // before it has arrived says so rather than failing silently.
++    if (calc === null) throw new Error('Mathhammer: the calc engine is still loading');
++    return calc.simulate(sc);
++  } });
+   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
+   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
+   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
+diff --git a/web/apps/game/tsconfig.json b/web/apps/game/tsconfig.json
+index efc7748a..aa3fabae 100644
+--- a/web/apps/game/tsconfig.json
++++ b/web/apps/game/tsconfig.json
+@@ -7,5 +7,5 @@
+     "types": [],
+     "lib": ["ES2023", "DOM", "DOM.Iterable"]
+   },
+-  "include": ["../../packages/net/types/*.d.ts", "../../packages/net/test/support/cf-opening.ts", "../../packages/net/test/support/legacy-relay.ts", "src/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"]
++  "include": ["../../packages/net/types/*.d.ts", "../../packages/ui-kit/types/calc-engine.d.ts", "../../packages/net/test/support/cf-opening.ts", "../../packages/net/test/support/legacy-relay.ts", "src/**/*.ts", "test/**/*.ts", "e2e/**/*.ts"]
+ }
+diff --git a/web/apps/game/vite.config.mjs b/web/apps/game/vite.config.mjs
+index 06f43a4d..fff75916 100644
+--- a/web/apps/game/vite.config.mjs
++++ b/web/apps/game/vite.config.mjs
+@@ -28,4 +28,7 @@ function releasesPlugin(n = 8) {
+ 
+ const { base: at, outSub, sw, devPort } = appById('game');
+ const base = appConfig({ app: 'game', base: at, outSub, sw, devPort, appDir: APP_DIR });
+-export default { ...base, plugins: [releasesPlugin(), ...base.plugins], server: { ...base.server, host: '127.0.0.1' } };
++// The HUD's Mathhammer tab (ui-kit mountHud opts.simulate) runs the web Combat Calc's attack math: an app may not
++// import another app (check-boundaries rule 4), so it is reached by this alias, as the ui-kit demo does.
++const CALC_ENGINE = fileURLToPath(new URL('../calc/src/engine.mjs', import.meta.url));
++export default { ...base, resolve: { ...(base.resolve ?? {}), alias: [...((base.resolve ?? {}).alias ?? []), { find: /^@w40k\/calc-engine$/, replacement: CALC_ENGINE }] }, plugins: [releasesPlugin(), ...base.plugins], server: { ...base.server, host: '127.0.0.1' } };
+-- 
+2.43.0
+
+From 127986967bb868690ab2ebc3d4892bcbc17ceb4a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 02:27:20 +0000
+Subject: [PATCH] board buildNewGame: extraConfig, more game_config keys
+ MainMenu's config carries (P2-85 Fixed secondaries)
+
+Merged into game_config before the secondaries set-up after the armies
+(initializeSecondariesForGame reads playerN_secondary_mode /
+playerN_fixed_missions). Test: the two fixed missions active, fixed mode.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/packages/board/src/setup.ts       |  4 ++++
+ web/packages/board/test/setup.test.ts | 14 ++++++++++++++
+ 2 files changed, 18 insertions(+)
+
+diff --git a/web/packages/board/src/setup.ts b/web/packages/board/src/setup.ts
+index 8c4c3b4d..46d89524 100644
+--- a/web/packages/board/src/setup.ts
++++ b/web/packages/board/src/setup.ts
+@@ -65,6 +65,9 @@ export interface NewGameConfig {
+   /** game_config.player<N>_type (MainMenu's seat types); 'HUMAN' for both when omitted. The engine reads it
+    * where Godot asks whether a seat is human (e.g. ScoringPhase holds the 11e card action for a human only). */
+   playerTypes?: { 1?: 'HUMAN' | 'AI'; 2?: 'HUMAN' | 'AI' };
++  /** More game_config keys MainMenu's config carries, e.g. the secondaries' playerN_secondary_mode /
++   * playerN_fixed_missions (P2-85; ui-kit secondaryChoicesConfig), read by the secondaries set-up after the armies. */
++  extraConfig?: Dict;
+ }
+ 
+ export interface NewGame {
+@@ -93,6 +96,7 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
+     deployment: cfg.deployment,
+     terrain: cfg.terrain,
+     mission: cfg.mission ?? 'take_and_hold',
++    ...(cfg.extraConfig ?? {}),
+   };
+   // MissionManager.initialize_mission (+ dispositions) in newGameState's slot, then the
+   // secondaries after the armies (MainMenu P2-85): the engine's own port (missions/init.ts).
+diff --git a/web/packages/board/test/setup.test.ts b/web/packages/board/test/setup.test.ts
+index 6ca481b9..d159df5b 100644
+--- a/web/packages/board/test/setup.test.ts
++++ b/web/packages/board/test/setup.test.ts
+@@ -119,3 +119,17 @@ function drive2Deployment(s: LiveSession): void {
+   }
+   assert.equal(s.phase, 1, 'DEPLOYMENT');
+ }
++
++test('buildNewGame extraConfig: MainMenu P2-85 Fixed secondaries in game_config reach the secondaries set-up (the two missions active, fixed mode)', () => {
++  const tables = setupTables();
++  const base = { armies: { 1: { name: 'adeptus_custodes', text: armyText('adeptus_custodes') }, 2: { name: 'orks', text: armyText('orks') } }, dispositions: { 1: 'take_and_hold', 2: 'disruption' }, deployment: 'hammer_anvil', terrain: '', seed: 7 };
++  const tactical = S.buildNewGame(tables, base).state;
++  const fixed = S.buildNewGame(tables, { ...base, extraConfig: { player1_secondary_mode: 'fixed', player1_fixed_missions: ['assassination', 'bring_it_down'], player2_secondary_mode: 'tactical', player2_fixed_missions: [] } }).state;
++  assert.equal(((fixed.meta as Dict).game_config as Dict).player1_secondary_mode, 'fixed', 'kept in meta.game_config');
++  // SecondaryMissionManager's player_state (state.secondary_missions)
++  const ps = (st: Dict, p: number): Dict => (((st.secondary_missions as Dict).player_state as Dict)[String(p)] as Dict);
++  assert.equal(ps(fixed, 1).mode, 'fixed');
++  assert.deepEqual((ps(fixed, 1).active as Dict[]).map((m) => String(m.id)).sort(), ['assassination', 'bring_it_down'], 'P1 plays the two fixed missions');
++  assert.notEqual(ps(fixed, 2).mode, 'fixed', 'P2 stays tactical');
++  assert.notEqual(ps(tactical, 1).mode, 'fixed', 'without extraConfig: tactical');
++});
+-- 
+2.43.0
+
+From 62f79ef919acf9f513cef622858b0c0bf83e1498 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 02:27:20 +0000
+Subject: [PATCH] =?UTF-8?q?game:=20Godot's=20SettingsMenu=20(ui-kit=20moun?=
+ =?UTF-8?q?tSettings)=20on=20the=20Settings=20screen=20and=20in=20the=20ga?=
+ =?UTF-8?q?me=20(=E2=9A=99)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+settings-screen.ts: the web's Online fields (name, turn timer, relay,
+sync details) keep their form; the SettingsMenu below saves on every
+change. Settings stores its values as godot (non-defaults) + bindings;
+hotseatHandoff / coverLabels are mirrored as hotseat_handoff_enabled /
+show_terrain_cover_labels. In a game the ⚙ button opens it over the
+board (changes apply at once; Return to Main Menu leaves; no Save /
+Load). run.ts sets the two mirrored checkboxes in the menu's tabs.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/e2e/run.ts                | 22 ++++---
+ web/apps/game/src/core/settings.ts      | 46 ++++++++++++++
+ web/apps/game/src/style.css             |  5 ++
+ web/apps/game/src/ui/app.ts             | 37 +++++------
+ web/apps/game/src/ui/play.ts            | 31 ++++++++++
+ web/apps/game/src/ui/settings-screen.ts | 82 +++++++++++++++++++++++++
+ web/apps/game/test/core.test.ts         | 23 +++++++
+ 7 files changed, 218 insertions(+), 28 deletions(-)
+ create mode 100644 web/apps/game/src/ui/settings-screen.ts
+
+diff --git a/web/apps/game/e2e/run.ts b/web/apps/game/e2e/run.ts
+index 005c5ed4..6c8e92cd 100644
+--- a/web/apps/game/e2e/run.ts
++++ b/web/apps/game/e2e/run.ts
+@@ -42,6 +42,13 @@ const check = (ok: boolean, what: string): void => {
+   say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+   if (!ok) for (const pg of logPages) void pg.evaluate(() => ((window as unknown as GameWindow).__game?.lines ?? []).slice(-25).join('\n')).then((l: string) => say(`app log:\n${l}`), () => undefined);
+ };
++/** Godot's SettingsMenu (ui-kit mountSettings) on the Settings screen: open `tab`, set the `key` checkbox (saved on the change). */
++async function menuCheck(page: Page, tab: string, key: string, on: boolean): Promise<void> {
++  await page.click(`[data-uk-set-tab="${tab}"]`);
++  const box = page.locator(`[data-uk-set="${key}"]`);
++  if (on) await box.check();
++  else await box.uncheck();
++}
+ /** The seat's next move through the board: the phase-moving buttons first (confirm / end), then a room decision. */
+ async function advance(page: Page): Promise<boolean> {
+   if (await page.locator('button[data-action-type="CONFIRM_FORMATIONS"]').count()) {
+@@ -172,13 +179,14 @@ try {
+   await ready(d);
+   await d.click('#btn-settings');
+   check((await d.inputValue('#set-relay')) === relayUrl && (await d.inputValue('#set-timer')) === '90', 'settings persist across a reload');
+-  // Settings > Terrain cover labels (Godot Settings > Visual; Z4 parity #12): on for the hot-seat game below
+-  await d.check('#set-cover');
+-  await d.click('#btn-save-settings');
++  // Settings > Visual > Terrain Cover Labels (Godot's SettingsMenu, ui-kit mountSettings: saved on the change; Z4
++  // parity #12): on for the hot-seat game below
++  await menuCheck(d, 'Visual', 'show_terrain_cover_labels', true);
+   await d.reload();
+   await ready(d);
+   await d.click('#btn-settings');
+-  check(await d.isChecked('#set-cover'), 'settings: Terrain cover labels is kept');
++  await d.click('[data-uk-set-tab="Visual"]');
++  check(await d.isChecked('[data-uk-set="show_terrain_cover_labels"]'), 'settings: Terrain cover labels is kept');
+   await shot(d, 'desktop-2-settings');
+   await d.click('#btn-back');
+ 
+@@ -252,8 +260,7 @@ try {
+ 
+   // ── hot-seat with the cover OFF (Settings): the waiting seat gets the screen at once ─────────
+   await d.click('#btn-settings');
+-  await d.uncheck('#set-handoff');
+-  await d.click('#btn-save-settings');
++  await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', false);
+   await d.click('#btn-back');
+   await d.click('#btn-new');
+   await d.waitForSelector('#btn-start', { timeout: 60000 });
+@@ -272,8 +279,7 @@ try {
+     `hot-seat, cover off: after P1 confirms, P2 is shown at once (no cover: ${covered === 0}, seat ${seatNow}) and confirms its own formations ("${n2.title}"; P1 form ${n1.shown}, P2 confirms ${nc2}, problem "${await d.locator('.uk-hud-prompt [data-uk-problem]').textContent().catch(() => '')}")`);
+   await d.click('#btn-menu');
+   await d.click('#btn-settings');
+-  await d.check('#set-handoff');
+-  await d.click('#btn-save-settings');
++  await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', true);
+   await d.click('#btn-back');
+ 
+   // ── vs AI ──────────────────────────────────────────────────────────────
+diff --git a/web/apps/game/src/core/settings.ts b/web/apps/game/src/core/settings.ts
+index e53f8a63..dbca4143 100644
+--- a/web/apps/game/src/core/settings.ts
++++ b/web/apps/game/src/core/settings.ts
+@@ -1,6 +1,12 @@
+ // Game app settings, persisted in localStorage (Godot: SettingsService user://settings.cfg
+ // + MainMenu's remembered picks). One versioned JSON record; unknown / bad fields fall back
+ // to the defaults field by field, so an old or hand-edited record never breaks the menu.
++// `godot` holds SettingsService's values (ui-kit's SettingsMenu: audio, visual, gameplay, ...) and `bindings` the
++// KeybindingManager table; hotseatHandoff / coverLabels stay the app's own fields and are mirrored into the menu as
++// hotseat_handoff_enabled / show_terrain_cover_labels (settingsMenuValues / fromSettingsMenu).
++
++import { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } from '@w40k/ui-kit';
++import type { HotkeyBinding, SettingsValues } from '@w40k/ui-kit';
+ 
+ export const SETTINGS_KEY = 'w40k-game:settings';
+ 
+@@ -20,6 +26,10 @@ export interface Settings {
+   coverLabels: boolean;
+   /** The last version whose What's New was shown. */
+   lastSeenVersion: string;
++  /** SettingsService's values (ui-kit SettingsMenu) other than the two mirrored above; missing keys = defaults. */
++  godot: Partial<SettingsValues>;
++  /** KeybindingManager's table as rebound in Settings > Controls (null = the defaults). */
++  bindings: HotkeyBinding[] | null;
+   /** The last new-game picks. */
+   newGame: {
+     armies: { 1: string; 2: string };
+@@ -43,6 +53,8 @@ export const DEFAULT_SETTINGS: Settings = {
+   showNetDebug: false,
+   coverLabels: false,
+   lastSeenVersion: '',
++  godot: {},
++  bindings: null,
+   newGame: {
+     armies: { 1: 'adeptus_custodes', 2: 'orks' },
+     dispositions: { 1: 'take_and_hold', 2: 'disruption' },
+@@ -82,6 +94,8 @@ export function normalizeSettings(raw: unknown): Settings {
+     showNetDebug: bool(r.showNetDebug, d.showNetDebug),
+     coverLabels: bool(r.coverLabels, d.coverLabels),
+     lastSeenVersion: str(r.lastSeenVersion, d.lastSeenVersion, 40),
++    godot: godotValues(r.godot),
++    bindings: bindingsOf(r.bindings),
+     newGame: {
+       armies: { 1: str(ar[1], d.newGame.armies[1]), 2: str(ar[2], d.newGame.armies[2]) },
+       dispositions: { 1: str(di[1], d.newGame.dispositions[1]), 2: str(di[2], d.newGame.dispositions[2]) },
+@@ -112,3 +126,35 @@ export function relayUrlFor(s: Settings, location: { protocol: string; host: str
+   if (s.relayUrl !== '') return s.relayUrl;
+   return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+ }
++
++/** Only SettingsService keys, each of its default's type (a stored record from another version keeps what still fits). */
++function godotValues(raw: unknown): Partial<SettingsValues> {
++  const out: { [k: string]: unknown } = {};
++  for (const [k, v] of Object.entries(obj(raw))) {
++    if (!(k in SETTINGS_DEFAULTS)) continue;
++    const d = (SETTINGS_DEFAULTS as unknown as { [k: string]: unknown })[k];
++    if (typeof v === typeof d && (typeof v !== 'number' || Number.isFinite(v))) out[k] = v;
++  }
++  return out as Partial<SettingsValues>;
++}
++
++/** A stored binding table, kept only when it lists the same actions as KeybindingManager's (else the defaults). */
++function bindingsOf(raw: unknown): HotkeyBinding[] | null {
++  if (!Array.isArray(raw)) return null;
++  const ids = new Set(HOTKEY_BINDINGS.map((b) => b.id));
++  const rows = raw.filter((b): b is HotkeyBinding => obj(b).id !== undefined && ids.has(String(obj(b).id)) && typeof obj(b).key === 'string');
++  return rows.length === HOTKEY_BINDINGS.length ? rows.map((b) => ({ ...b })) : null;
++}
++
++/** The SettingsMenu's values for these settings (the two app fields mirrored in). */
++export function settingsMenuValues(s: Settings): SettingsValues {
++  return { ...SETTINGS_DEFAULTS, ...s.godot, hotseat_handoff_enabled: s.hotseatHandoff, show_terrain_cover_labels: s.coverLabels };
++}
++
++/** These settings after a SettingsMenu change (SettingsService saves on every change, as here). */
++export function fromSettingsMenu(s: Settings, v: SettingsValues): Settings {
++  const { hotseat_handoff_enabled, show_terrain_cover_labels, ...rest } = v;
++  const godot: { [k: string]: unknown } = {};
++  for (const [k, val] of Object.entries(rest)) if ((SETTINGS_DEFAULTS as unknown as { [k: string]: unknown })[k] !== val) godot[k] = val;
++  return { ...s, hotseatHandoff: hotseat_handoff_enabled, coverLabels: show_terrain_cover_labels, godot: godot as Partial<SettingsValues> };
++}
+diff --git a/web/apps/game/src/style.css b/web/apps/game/src/style.css
+index 5036036b..a5f73eff 100644
+--- a/web/apps/game/src/style.css
++++ b/web/apps/game/src/style.css
+@@ -54,3 +54,8 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
+   #invite-link { width: 100%; }
+   #overlay .panel { left: 0.5em; right: 0.5em; transform: none; }
+ }
++
++/* In-game ⚙ Settings (settings-screen.ts): Godot's SettingsMenu over the game. */
++#settings-screen.settings-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); padding: 8px; }
++#settings-screen.settings-overlay #settings-menu { width: min(720px, 100%); max-height: 92vh; overflow-y: auto; }
++#settings-screen #settings-menu { margin-top: 12px; }
+diff --git a/web/apps/game/src/ui/app.ts b/web/apps/game/src/ui/app.ts
+index 90088951..67ee7a83 100644
+--- a/web/apps/game/src/ui/app.ts
++++ b/web/apps/game/src/ui/app.ts
+@@ -8,6 +8,7 @@ import { applyChanges } from '@w40k/engine/core';
+ import { rulesProfileChange } from '@w40k/engine/engine';
+ import type { SetupTables } from '@w40k/board/setup';
+ import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
++import { mountGameSettings } from './settings-screen.ts';
+ import type { GameMode, Settings } from '../core/settings.ts';
+ import { unseenReleases, versionBadge } from '../core/whats-new.ts';
+ import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
+@@ -197,7 +198,10 @@ export class App {
+   }
+ 
+   private deps() {
+-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
++    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), saveSettings: (st: Settings) => {
++      this.settings = st;
++      this.save();
++    }, continueVsAi: (state: Dict, cfg: GameConfig) => this.continueVsAi(state, cfg) };
+   }
+ 
+   /** P2-41 "Continue in single-player": the online game's state goes on here as a vs-AI game (a mid-game start). */
+@@ -267,25 +271,18 @@ export class App {
+   // ── settings ─────────────────────────────────────────────────────────
+ 
+   settingsScreen(): void {
+-    const s = this.settings;
+-    this.screen('settings', `<h2>Settings</h2>
+-      <form id="settings-form" onsubmit="return false">
+-        <label>Your name <input id="set-name" maxlength="40" value="${esc(s.playerName)}"></label>
+-        <label>Turn timer (seconds, 0 = off; online games you host) <input id="set-timer" type="number" min="0" max="3600" value="${s.turnTimerS}"></label>
+-        <label><input id="set-handoff" type="checkbox"${s.hotseatHandoff ? ' checked' : ''}> Hot-seat: cover the board between players</label>
+-        <label>Relay server (blank = this site) <input id="set-relay" placeholder="wss://…" value="${esc(s.relayUrl)}"></label>
+-        <label><input id="set-cover" type="checkbox"${s.coverLabels ? ' checked' : ''}> Terrain cover labels (cover shields on the board)</label>
+-        <label><input id="set-debug" type="checkbox"${s.showNetDebug ? ' checked' : ''}> Show sync details (seq, state hash)</label>
+-        <div class="buttons"><button id="btn-save-settings" class="primary">Save</button> <button id="btn-back">Back</button></div>
+-        <p id="settings-status"></p>
+-      </form>`);
+-    const $ = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
+-    $('btn-back').addEventListener('click', () => this.menu());
+-    $('btn-save-settings').addEventListener('click', () => {
+-      this.settings = { ...this.settings, playerName: $('set-name').value, turnTimerS: Number($('set-timer').value), hotseatHandoff: $('set-handoff').checked, relayUrl: $('set-relay').value.trim(), showNetDebug: $('set-debug').checked, coverLabels: $('set-cover').checked };
+-      this.save();
+-      this.settings = loadSettings(localStorage);
+-      $('settings-status').textContent = 'Saved.';
++    // Godot's SettingsMenu (ui-kit mountSettings) under the web's own Online fields (settings-screen.ts)
++    this.screen('settings', '');
++    mountGameSettings(this.root.querySelector('#settings') as HTMLElement, {
++      inGame: false,
++      get: () => this.settings,
++      save: (s) => {
++        this.settings = s;
++        this.save();
++        this.settings = loadSettings(localStorage);
++      },
++      close: () => this.menu(),
+     });
+   }
++
+ }
+diff --git a/web/apps/game/src/ui/play.ts b/web/apps/game/src/ui/play.ts
+index fd4793b5..e049e5d2 100644
+--- a/web/apps/game/src/ui/play.ts
++++ b/web/apps/game/src/ui/play.ts
+@@ -20,6 +20,8 @@ import type { RollOffStep } from '../core/rolloff.ts';
+ import { availableActionsFor } from '@w40k/board/actions';
+ import type { OnlineGame } from '../core/lobby.ts';
+ import type { Settings } from '../core/settings.ts';
++import { mountGameSettings } from './settings-screen.ts';
++import type { GameSettings } from './settings-screen.ts';
+ import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
+ import type { AiSeatStatus } from './ai-seat.ts';
+ import { loadAiData, localEffectFor } from './data.ts';
+@@ -50,6 +52,8 @@ export interface PlayDeps {
+   log: (line: string) => void;
+   /** Back to the main menu. */
+   exit: () => void;
++  /** Store settings changed in the game's ⚙ Settings (the menu's record). */
++  saveSettings?: (s: Settings) => void;
+   /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
+   continueVsAi: (state: Dict, cfg: GameConfig) => Promise<void>;
+ }
+@@ -238,6 +242,7 @@ export class PlayScreen {
+     root.innerHTML = `<div id="game" data-mode="${this.cfg.mode}">
+       <header id="topbar">
+         <button id="btn-menu" title="Main menu">☰</button>
++        <button id="btn-game-settings" title="Settings">⚙</button>
+         <span id="game-label">${esc(this.cfg.label)}</span>
+         <span id="turn-info"></span>
+         <span id="timer" hidden></span>
+@@ -268,6 +273,7 @@ export class PlayScreen {
+     window.addEventListener('keydown', this.coverKeys, true);
+     window.addEventListener('keyup', this.coverKeys, true);
+     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
++    root.querySelector('#btn-game-settings')!.addEventListener('click', () => this.openSettings());
+     root.querySelector('#btn-surrender')!.addEventListener('click', () => {
+       this.confirmSurrender = true;
+       this.render();
+@@ -528,6 +534,31 @@ export class PlayScreen {
+     await this.d.continueVsAi(state, cfg);
+   }
+ 
++  // Godot's in-game SettingsMenu (ui-kit mountSettings, inGame): the changes apply at once (cover labels on the board,
++  // the hot-seat cover from the next hand-over) and are stored as the menu's settings; Return to Main Menu leaves.
++  private settingsUi: GameSettings | null = null;
++  private openSettings(): void {
++    if (this.settingsUi !== null) return;
++    this.settingsUi = mountGameSettings(this.d.root.querySelector('#game') as HTMLElement, {
++      inGame: true,
++      get: () => this.d.settings,
++      save: (s) => {
++        this.d.settings = s;
++        this.d.saveSettings?.(s);
++        (this.mounted?.ui as unknown as { setCoverLabels?(on: boolean): void } | undefined)?.setCoverLabels?.(s.coverLabels);
++      },
++      close: () => {
++        this.settingsUi?.destroy();
++        this.settingsUi = null;
++      },
++      returnToMenu: () => {
++        this.settingsUi?.destroy();
++        this.settingsUi = null;
++        this.leave();
++      },
++    });
++  }
++
+   private leave(): void {
+     window.removeEventListener('keydown', this.coverKeys, true);
+     window.removeEventListener('keyup', this.coverKeys, true);
+diff --git a/web/apps/game/src/ui/settings-screen.ts b/web/apps/game/src/ui/settings-screen.ts
+new file mode 100644
+index 00000000..cc159467
+--- /dev/null
++++ b/web/apps/game/src/ui/settings-screen.ts
+@@ -0,0 +1,82 @@
++// Settings (Godot SettingsMenu.gd, ui-kit mountSettings) for the game app: the menu's Settings screen and the
++// in-game ⚙ overlay. The web's own online fields (your name, the turn timer of a hosted game, the relay server,
++// the sync details strip) keep their form above it, saved with "Save"; the SettingsMenu's values (audio, visual,
++// gameplay, controls: SettingsService) save on every change as Godot's do. Two of them are the app's own fields:
++// Gameplay > "Pass the device" is hotseatHandoff, Visual > Terrain Cover Labels is coverLabels (core/settings.ts).
++import { mountSettings } from '@w40k/ui-kit';
++import type { Settings as Menu } from '@w40k/ui-kit';
++import { fromSettingsMenu, settingsMenuValues } from '../core/settings.ts';
++import type { Settings } from '../core/settings.ts';
++
++const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
++
++export interface GameSettingsOptions {
++  /** In a game (the ⚙ overlay): SettingsMenu's Return to Main Menu; the online form is not shown (it applies to the next game). */
++  inGame: boolean;
++  /** The settings now (read each time a change is saved). */
++  get(): Settings;
++  /** Store and apply these settings. */
++  save(s: Settings): void;
++  /** Back / Close. */
++  close(): void;
++  /** In a game: Return to Main Menu. */
++  returnToMenu?(): void;
++}
++
++export interface GameSettings {
++  readonly el: HTMLElement;
++  readonly menu: Menu;
++  destroy(): void;
++}
++
++export function mountGameSettings(host: HTMLElement, o: GameSettingsOptions): GameSettings {
++  const el = document.createElement('div');
++  el.id = 'settings-screen';
++  el.className = o.inGame ? 'settings-overlay' : '';
++  const s = o.get();
++  el.innerHTML = o.inGame
++    ? ''
++    : `<h2>Settings</h2>
++      <form id="settings-form" onsubmit="return false">
++        <fieldset><legend>Online</legend>
++        <label>Your name <input id="set-name" maxlength="40" value="${esc(s.playerName)}"></label>
++        <label>Turn timer (seconds, 0 = off; online games you host) <input id="set-timer" type="number" min="0" max="3600" value="${s.turnTimerS}"></label>
++        <label>Relay server (blank = this site) <input id="set-relay" placeholder="wss://…" value="${esc(s.relayUrl)}"></label>
++        <label><input id="set-debug" type="checkbox"${s.showNetDebug ? ' checked' : ''}> Show sync details (seq, state hash)</label>
++        <div class="buttons"><button id="btn-save-settings" class="primary">Save</button> <button id="btn-back">Back</button></div>
++        <p id="settings-status"></p>
++        </fieldset>
++      </form>`;
++  const menuHost = document.createElement('div');
++  menuHost.id = 'settings-menu';
++  el.appendChild(menuHost);
++  host.appendChild(el);
++  const $ = (id: string): HTMLInputElement => el.querySelector(`#${id}`) as HTMLInputElement;
++  if (!o.inGame) {
++    $('btn-back').addEventListener('click', () => o.close());
++    $('btn-save-settings').addEventListener('click', () => {
++      o.save({ ...o.get(), playerName: $('set-name').value, turnTimerS: Number($('set-timer').value), relayUrl: $('set-relay').value.trim(), showNetDebug: $('set-debug').checked });
++      $('settings-status').textContent = 'Saved.';
++    });
++  }
++  const menu = mountSettings(menuHost, { values: settingsMenuValues(s), bindings: s.bindings ?? undefined, inGame: o.inGame, saveLoad: false }, {
++    onChange(values, key) {
++      console.info(`[game] settings: ${String(key)} = ${JSON.stringify(values[key])}`);
++      o.save(fromSettingsMenu(o.get(), values));
++    },
++    onBindingsChange(bindings, changed) {
++      console.info(`[game] settings: key bindings changed (${changed.join(', ')})`);
++      o.save({ ...o.get(), bindings });
++    },
++    onClose: () => o.close(),
++    onReturnToMenu: () => o.returnToMenu?.(),
++  });
++  return {
++    el,
++    menu,
++    destroy() {
++      menu.destroy();
++      el.remove();
++    },
++  };
++}
+diff --git a/web/apps/game/test/core.test.ts b/web/apps/game/test/core.test.ts
+index e349e71b..f8415ba0 100644
+--- a/web/apps/game/test/core.test.ts
++++ b/web/apps/game/test/core.test.ts
+@@ -182,3 +182,26 @@ test('P2-41 continue in single-player: the AI takes the departed seat (Main.gd _
+   assert.throws(() => continueAloneSeat(1, 1), /this player's own/);
+   assert.equal(continueAloneNote(2), 'Continuing in single-player — Player 2 is now AI');
+ });
++
++test('settings: SettingsMenu values (SettingsService) and key bindings persist; hot-seat cover / cover labels are mirrored, not stored twice', async () => {
++  const { fromSettingsMenu, normalizeSettings, settingsMenuValues, DEFAULT_SETTINGS } = await import('../src/core/settings.ts');
++  const { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } = await import('@w40k/ui-kit');
++  const s0 = normalizeSettings({});
++  assert.deepEqual([s0.godot, s0.bindings], [{}, null], 'defaults: nothing stored');
++  const v0 = settingsMenuValues(s0);
++  assert.equal(v0.hotseat_handoff_enabled, DEFAULT_SETTINGS.hotseatHandoff);
++  assert.equal(v0.show_terrain_cover_labels, DEFAULT_SETTINGS.coverLabels);
++  assert.equal(v0.master_volume, SETTINGS_DEFAULTS.master_volume);
++  // A menu change: only non-default values are kept; the two mirrored keys land in the app fields.
++  const s1 = fromSettingsMenu(s0, { ...v0, master_volume: 0.3, hotseat_handoff_enabled: false, show_terrain_cover_labels: true });
++  assert.deepEqual(s1.godot, { master_volume: 0.3 });
++  assert.deepEqual([s1.hotseatHandoff, s1.coverLabels], [false, true]);
++  // A stored record round-trips; unknown keys and wrong types are dropped field by field.
++  const s2 = normalizeSettings(JSON.parse(JSON.stringify({ ...s1, godot: { ...s1.godot, nope: 1, music_volume: 'loud' } })));
++  assert.deepEqual(s2.godot, { master_volume: 0.3 });
++  assert.equal(settingsMenuValues(s2).master_volume, 0.3);
++  // Bindings: a full table is kept, a partial one falls back to the defaults (null).
++  const rebound = HOTKEY_BINDINGS.map((b) => (b.id === HOTKEY_BINDINGS[0].id ? { ...b, key: 'F9' } : { ...b }));
++  assert.equal(normalizeSettings({ bindings: rebound }).bindings?.[0].key, 'F9');
++  assert.equal(normalizeSettings({ bindings: rebound.slice(1) }).bindings, null);
++});
+-- 
+2.43.0
+
+From 28b574d84d9cafb2ce9a300f202d72669f30662a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 02:28:24 +0000
+Subject: [PATCH] game: the new-game form's "Secondary Missions:" (ui-kit
+ mountSecondaryModePicker; MainMenu P2-85)
+
+Tactical / Fixed per player; Start with a Fixed player short of two opens
+that player's FixedMissionSelectionDialog instead (_on_start_button_pressed);
+the choice goes into game_config (secondaryChoicesConfig -> buildNewGame
+extraConfig) and is kept with the new-game picks (settings.newGame.secondaries).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/src/core/settings.ts | 17 ++++++++++++++++-
+ web/apps/game/src/ui/app.ts        | 19 +++++++++++++++++--
+ web/apps/game/test/core.test.ts    |  7 +++++++
+ 3 files changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/web/apps/game/src/core/settings.ts b/web/apps/game/src/core/settings.ts
+index dbca4143..75f9ed77 100644
+--- a/web/apps/game/src/core/settings.ts
++++ b/web/apps/game/src/core/settings.ts
+@@ -6,7 +6,7 @@
+ // hotseat_handoff_enabled / show_terrain_cover_labels (settingsMenuValues / fromSettingsMenu).
+ 
+ import { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } from '@w40k/ui-kit';
+-import type { HotkeyBinding, SettingsValues } from '@w40k/ui-kit';
++import type { HotkeyBinding, SecondaryChoices, SettingsValues } from '@w40k/ui-kit';
+ 
+ export const SETTINGS_KEY = 'w40k-game:settings';
+ 
+@@ -38,6 +38,8 @@ export interface Settings {
+     terrain: string;
+     seed: number;
+     mode: GameMode;
++    /** Secondary missions per player (MainMenu P2-85: Tactical / Fixed + the two Fixed picks). */
++    secondaries: SecondaryChoices;
+   };
+ }
+ 
+@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
+     terrain: '',
+     seed: 4242,
+     mode: 'hotseat',
++    secondaries: { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } },
+   },
+ };
+ 
+@@ -103,10 +106,22 @@ export function normalizeSettings(raw: unknown): Settings {
+       terrain: str(ng.terrain, d.newGame.terrain),
+       seed: int(ng.seed, d.newGame.seed, 0, 2 ** 31 - 1),
+       mode,
++      secondaries: secondariesOf(ng.secondaries),
+     },
+   };
+ }
+ 
++/** A stored Tactical / Fixed choice per player (anything else: Tactical; Fixed keeps at most two mission ids). */
++function secondariesOf(raw: unknown): SecondaryChoices {
++  const r = obj(raw);
++  const one = (v: unknown): SecondaryChoices[1] => {
++    const o = obj(v);
++    const fixed = o.mode === 'fixed';
++    return { mode: fixed ? 'fixed' : 'tactical', missions: fixed && Array.isArray(o.missions) ? o.missions.slice(0, 2).map((m) => str(m, '', 60)).filter((m) => m !== '') : [] };
++  };
++  return { 1: one(r[1]), 2: one(r[2]) };
++}
++
+ export function loadSettings(kv: KvRead): Settings {
+   const raw = kv.getItem(SETTINGS_KEY);
+   if (raw === null) return structuredClone(DEFAULT_SETTINGS);
+diff --git a/web/apps/game/src/ui/app.ts b/web/apps/game/src/ui/app.ts
+index 67ee7a83..f573bcb1 100644
+--- a/web/apps/game/src/ui/app.ts
++++ b/web/apps/game/src/ui/app.ts
+@@ -4,6 +4,8 @@
+ // initializeMission), Join (code / invite link), Resume (games stored in this browser),
+ // Settings. The game screen is PlayScreen (play.ts).
+ import { buildNewGame, setupOptions } from '@w40k/board/setup';
++import { mountSecondaryModePicker, secondaryChoicesConfig, secondaryChoicesMissing } from '@w40k/ui-kit';
++import { createEngineContext } from '@w40k/engine/engine-context';
+ import { applyChanges } from '@w40k/engine/core';
+ import { rulesProfileChange } from '@w40k/engine/engine';
+ import type { SetupTables } from '@w40k/board/setup';
+@@ -147,6 +149,7 @@ export class App {
+         <label>Terrain layout <select id="terrain"></select></label>
+         <label>Deployment ${sel('deployment', opts.deployments, ng.deployment)}</label>
+         <label>Seed <input id="seed" type="number" min="0" value="${ng.seed}"></label>
++        <div id="secondaries-host"></div>
+         <div class="buttons"><button id="btn-start" class="primary">Start</button> <button id="btn-back">Back</button></div>
+         <p id="setup-problems" class="warn"></p>
+       </form>`);
+@@ -166,16 +169,28 @@ export class App {
+     $('p2-disp').addEventListener('change', fillLayouts);
+     $('terrain').addEventListener('change', syncDeployment);
+     fillLayouts();
++    // MainMenu P2-85 "Secondary Missions:" (ui-kit mountSecondaryModePicker): Tactical / Fixed per player, Fixed opens
++    // FixedMissionSelectionDialog; the choice is kept with the other new-game picks.
++    const picker = mountSecondaryModePicker($('secondaries-host'), createEngineContext(tables as never, { initialState: { meta: {} } as never }) as never, { choices: ng.secondaries }, {
++      onChange: (c) => this.log(`new game: secondaries ${JSON.stringify(c)}`),
++    });
+     $('btn-back').addEventListener('click', () => this.menu());
+     $('btn-start').addEventListener('click', async () => {
+       const mode = v('mode') as GameMode;
+-      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode };
++      // _on_start_button_pressed: a Fixed player without two missions picks them first (their dialog opens instead)
++      const missing = secondaryChoicesMissing(picker.choices());
++      if (missing !== null) {
++        this.log(`new game: Player ${missing} must select 2 fixed secondary missions before starting`);
++        picker.open(missing);
++        return;
++      }
++      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode, secondaries: picker.choices() };
+       this.save();
+       ($('btn-start') as HTMLButtonElement).disabled = true;
+       try {
+         const [t1, t2] = await Promise.all([armyText(v('p1-army')), armyText(v('p2-army'))]);
+         const seed = this.settings.newGame.seed;
+-        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
++        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), extraConfig: secondaryChoicesConfig({}, picker.choices()), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : {}) });
+         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
+         // a NEW game plays the rules fixes this build has (C1's defect switch: meta.rules_profile = { fixed: FIXED_DEFECT_IDS },
+         // nothing when there are none); loads, resumes, joins and what-if branches keep the profile their state carries
+diff --git a/web/apps/game/test/core.test.ts b/web/apps/game/test/core.test.ts
+index f8415ba0..2717878e 100644
+--- a/web/apps/game/test/core.test.ts
++++ b/web/apps/game/test/core.test.ts
+@@ -205,3 +205,10 @@ test('settings: SettingsMenu values (SettingsService) and key bindings persist;
+   assert.equal(normalizeSettings({ bindings: rebound }).bindings?.[0].key, 'F9');
+   assert.equal(normalizeSettings({ bindings: rebound.slice(1) }).bindings, null);
+ });
++
++test('settings: the new-game secondaries choice (MainMenu P2-85) persists; a damaged record falls back to Tactical', () => {
++  const s = normalizeSettings({ newGame: { secondaries: { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down', 'extra'] }, 2: { mode: 'bogus', missions: ['x'] } } } });
++  assert.deepEqual(s.newGame.secondaries, { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down'] }, 2: { mode: 'tactical', missions: [] } });
++  assert.deepEqual(normalizeSettings({}).newGame.secondaries, DEFAULT_SETTINGS.newGame.secondaries);
++  assert.deepEqual(DEFAULT_SETTINGS.newGame.secondaries, { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } });
++});
+-- 
+2.43.0
+
+From 23df41ef3631138212d6816f42d9e9b630ecfb46 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 02:33:00 +0000
+Subject: [PATCH] =?UTF-8?q?game=20e2e=20hud-extras:=20Settings,=20the=20ne?=
+ =?UTF-8?q?w-game=20secondaries,=20the=20Mathhammer=20tab,=20=E2=9A=99=20i?=
+ =?UTF-8?q?n=20the=20game=20and=20the=20phone=20layout,=20desktop=20+=20iP?=
+ =?UTF-8?q?hone=2013?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Real clicks on the production build: the SettingsMenu under the Online
+fields (a Visual change kept across a reload); P1 Fixed -> Start opens
+FixedMissionSelectionDialog -> 'A + B' -> the game starts with the two
+fixed missions; H / the tab opens Mathhammer and Run Simulation shows
+the calc's results; ⚙ opens the SettingsMenu over the game; on the
+phone the board frame ends above the tab bar and the panel's first
+line. The menu screen shows ui-kit's .uk-settings in the page (it is a
+fixed dialog in the game). 23/23.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/e2e/hud-extras.ts | 176 ++++++++++++++++++++++++++++++++
+ web/apps/game/package.json      |   3 +-
+ web/apps/game/src/style.css     |   5 +-
+ 3 files changed, 181 insertions(+), 3 deletions(-)
+ create mode 100644 web/apps/game/e2e/hud-extras.ts
+
+diff --git a/web/apps/game/e2e/hud-extras.ts b/web/apps/game/e2e/hud-extras.ts
+new file mode 100644
+index 00000000..1dd0de15
+--- /dev/null
++++ b/web/apps/game/e2e/hud-extras.ts
+@@ -0,0 +1,176 @@
++// The game app's Godot panels mounted from ui-kit, by real clicks on desktop and iPhone 13 (production build):
++//   1 Settings (main menu): Godot's SettingsMenu under the Online fields; a Visual change is saved at once and kept
++//     across a reload
++//   2 New game > "Secondary Missions:" (MainMenu P2-85): P1 Fixed; Start is held and opens P1's
++//     FixedMissionSelectionDialog; two picks -> "A + B"; the game starts with P1's two fixed missions active
++//   3 In the game: the HUD's Mathhammer tab (H on desktop) runs the Combat Calc on the live game
++//   4 In the game: ⚙ opens the SettingsMenu over the board (Return to Main Menu, no Save / Load); Terrain Cover
++//     Labels is stored
++//   5 Phone: the board frame does not cover the sheet's tab bar or the board panel's first line (Z2's overlap)
++//   node apps/game/e2e/hud-extras.ts   (screenshots: web/test-results/game/hud-extras-*.png)
++import { existsSync, mkdirSync } from 'node:fs';
++import { join, resolve } from 'node:path';
++import { fileURLToPath } from 'node:url';
++import type { Page } from 'playwright';
++
++type Dict = { [k: string]: unknown };
++const here = fileURLToPath(new URL('.', import.meta.url));
++const web = resolve(here, '../../..');
++const out = join(web, 'test-results', 'game');
++mkdirSync(out, { recursive: true });
++const t0 = Date.now();
++const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);
++const results: Array<{ ok: boolean; what: string }> = [];
++const check = (ok: boolean, what: string): void => {
++  results.push({ ok, what });
++  say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
++};
++
++const hostServer = new URL('../../../packages/game-test/scripts/host-server.ts', import.meta.url).href;
++const { startAppServer } = (await import(hostServer)) as { startAppServer(): Promise<{ url: string; close(): Promise<void> }> };
++const srv = await startAppServer();
++const { chromium, devices } = await import('playwright');
++const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
++const browser = await chromium.launch(exe ? { executablePath: exe } : {});
++
++const ready = (page: Page) => page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
++const stored = (page: Page): Promise<Dict> => page.evaluate(() => JSON.parse(localStorage.getItem('w40k-game:settings') ?? '{}'));
++const takeHandoff = async (page: Page): Promise<void> => {
++  if (await page.locator('#handoff button').count()) await page.click('#handoff button');
++};
++
++async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
++  const ctx = await browser.newContext(ctxOpts);
++  const page = await ctx.newPage();
++  const errors: string[] = [];
++  page.on('pageerror', (e) => errors.push(String(e)));
++  page.on('console', (m) => {
++    if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource/.test(m.text())) errors.push(m.text());
++  });
++  await page.goto(srv.url);
++  await ready(page);
++
++  // ── 1 Settings screen ────────────────────────────────────────────────
++  await page.click('#btn-settings');
++  await page.waitForSelector('#settings-menu .uk-settings', { timeout: 10000 });
++  const online = await page.locator('#settings-form #set-name').count();
++  await page.click('[data-uk-set-tab="Visual"]');
++  const box = page.locator('[data-uk-set="terrain_debug_labels"]');
++  const before = await box.isChecked();
++  await box.setChecked(!before);
++  await page.screenshot({ path: join(out, `hud-extras-${name}-1-settings.png`), fullPage: true });
++  await page.reload();
++  await ready(page);
++  await page.click('#btn-settings');
++  await page.click('[data-uk-set-tab="Visual"]');
++  const kept = (await page.locator('[data-uk-set="terrain_debug_labels"]').isChecked()) === !before;
++  const st1 = await stored(page);
++  check(online === 1 && kept && (st1.godot as Dict | undefined)?.terrain_debug_labels === !before, `${name}: Settings shows Godot's SettingsMenu under the Online fields; a Visual change is saved at once and kept across a reload (godot ${JSON.stringify(st1.godot)})`);
++  await page.click('#btn-back');
++
++  // ── 2 New game: secondaries ──────────────────────────────────────────
++  await page.click('#btn-new');
++  await page.waitForSelector('#btn-start', { timeout: 60000 });
++  await page.selectOption('#mode', 'hotseat');
++  const mode = page.locator('[data-uk-sm-mode="1"]');
++  check((await page.locator('#secondaries-host .uk-set-head').textContent()) === 'Secondary Missions:' && (await mode.inputValue()) === 'tactical', `${name}: the new-game form has "Secondary Missions:" (Player 1 / 2, Tactical)`);
++  await mode.selectOption('fixed');
++  await page.click('#btn-start');
++  const dlg = page.locator('#secondaries-host [data-uk-dialog="FixedMissionSelectionDialog"]');
++  await dlg.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
++  const held = (await dlg.count()) === 1 && (await page.locator('#game').count()) === 0;
++  check(held, `${name}: Start with P1 on Fixed and no missions opens P1's FixedMissionSelectionDialog instead of starting`);
++  await dlg.locator('input[value="assassination"]').check();
++  await dlg.locator('input[value="bring_it_down"]').check();
++  await page.screenshot({ path: join(out, `hud-extras-${name}-2-fixed-missions.png`), fullPage: true });
++  await dlg.locator('[data-uk-submit="pick"]').click();
++  const btnText = String(await page.locator('[data-uk-sm-select="1"]').textContent()).trim();
++  check(btnText === 'Assassination + Bring it Down', `${name}: the two picks show on the button ("${btnText}")`);
++  await page.click('#btn-start');
++  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
++  await takeHandoff(page);
++  const sec = await page.evaluate(() => {
++    const st = (window as unknown as { __game: { getState(): Dict } }).__game.getState() as { secondary_missions?: { player_state?: { [p: string]: { mode?: string; active?: Array<{ id: string }> } } } };
++    const p1 = st.secondary_missions?.player_state?.['1'];
++    return { mode: p1?.mode, active: (p1?.active ?? []).map((m) => m.id).sort() };
++  });
++  check(sec.mode === 'fixed' && JSON.stringify(sec.active) === JSON.stringify(['assassination', 'bring_it_down']), `${name}: the game starts with P1's two fixed missions active (${JSON.stringify(sec)})`);
++
++  // ── 3 Mathhammer tab ─────────────────────────────────────────────────
++  // (in a game past its set-up dialogs: scenario movement_lock_mode, P1's Movement phase, no prompt over the HUD;
++  // the Battle Formations form above would cover a phone's sheet tabs, as Godot's modal dialog does)
++  await page.goto(`${srv.url}?scenario=movement_lock_mode`);
++  await ready(page);
++  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
++  await takeHandoff(page);
++  const tab = page.locator('.uk-tab[data-uk-hud-tab="calc"]');
++  check((await tab.count()) === 1 && (await tab.isVisible()), `${name}: the HUD shows the Mathhammer tab`);
++  if (phone) {
++    await tab.click({ timeout: 8000 });
++  }
++  else {
++    await page.locator('#board-host svg').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
++    await page.keyboard.press('h');
++  }
++  await page.waitForFunction(() => document.querySelector('.uk-hud')?.getAttribute('data-uk-tab-active') === 'calc', null, { timeout: 5000 }).catch(() => undefined);
++  const pane = page.locator('[data-uk-tabpane="calc"]');
++  const units = await pane.locator('[data-uk-mh-attacker] option').count();
++  check((await pane.isVisible()) && units > 2, `${name}: ${phone ? 'the tab' : 'H'} opens the Mathhammer pane (attacker / defender of ${units} units)`);
++  // Run Simulation (the calc engine loads on its own chunk: retry until it answers)
++  let summary = '';
++  for (let i = 0; i < 20 && summary === ''; i++) {
++    await pane.locator('[data-uk-mh-trials]').fill('500').catch(() => undefined);
++    await pane.locator('[data-uk-mh-run]').click();
++    await page.waitForTimeout(300);
++    summary = String(await pane.locator('[data-uk-mh-results]').textContent().catch(() => '')).trim();
++    if (/Run a simulation/.test(summary)) summary = '';
++  }
++  check(summary !== '' && (await pane.locator('[data-uk-mh-bar]').count()) > 0, `${name}: Run Simulation shows the calc's results and the Damage Distribution ("${summary.slice(0, 60)}")`);
++  await page.screenshot({ path: join(out, `hud-extras-${name}-3-mathhammer.png`), fullPage: !phone });
++
++  // ── 4 ⚙ in the game ──────────────────────────────────────────────────
++  await page.click('#btn-game-settings');
++  const overlay = page.locator('#settings-screen.settings-overlay .uk-settings');
++  await overlay.waitFor({ state: 'visible', timeout: 5000 });
++  const menuBtn = await overlay.locator('[data-uk-set-menu]').count();
++  const saveLoad = await overlay.locator('[data-uk-set-saveload]').count();
++  await overlay.locator('[data-uk-set-tab="Visual"]').click();
++  await overlay.locator('[data-uk-set="show_terrain_cover_labels"]').setChecked(true);
++  await page.screenshot({ path: join(out, `hud-extras-${name}-4-ingame-settings.png`) });
++  const st4 = await stored(page);
++  check(menuBtn === 1 && saveLoad === 0 && st4.coverLabels === true, `${name}: ⚙ opens the SettingsMenu over the game (Return to Main Menu, no Save / Load); Terrain Cover Labels is stored (coverLabels ${String(st4.coverLabels)})`);
++  await overlay.locator('[data-uk-set-close]').click();
++  check((await page.locator('#settings-screen').count()) === 0 && (await page.locator('#game #board-host svg').count()) === 1, `${name}: Close returns to the game`);
++
++  // ── 5 phone layout ───────────────────────────────────────────────────
++  if (phone) {
++    await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
++    await page.waitForTimeout(300);
++    const r = await page.evaluate(() => {
++      const box = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
++      const board = box(document.querySelector('.uk-hud-board'));
++      const tabs = box(document.querySelector('.uk-hud-side .uk-tabs'));
++      const first = document.querySelector('.uk-hud-controls #where') ?? document.querySelector('.uk-hud-controls > *');
++      const fb = box(first);
++      const hit = fb ? document.elementFromPoint(fb.left + Math.min(20, fb.width / 2), fb.top + Math.min(6, fb.height / 2)) : null;
++      return { boardBottom: board?.bottom ?? 0, tabsTop: tabs?.top ?? 0, firstTop: fb?.top ?? 0, hitInPanel: !!hit && !!first && (first === hit || first.contains(hit)), text: (first?.textContent ?? '').trim().slice(0, 40) };
++    });
++    check(r.boardBottom <= r.tabsTop && r.boardBottom <= r.firstTop && r.hitInPanel, `${name}: the board frame (bottom ${r.boardBottom.toFixed(0)}) is above the tab bar (${r.tabsTop.toFixed(0)}) and the panel's first line (${r.firstTop.toFixed(0)}, "${r.text}"), which takes the touch`);
++    await page.screenshot({ path: join(out, `hud-extras-${name}-5-phone-layout.png`) });
++  }
++  check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
++  await ctx.close();
++}
++
++try {
++  await run('desktop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }, false);
++  await run('phone', { ...devices['iPhone 13'] }, true);
++} catch (e) {
++  check(false, `crashed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
++} finally {
++  await browser.close();
++  await srv.close();
++}
++const failed = results.filter((r) => !r.ok).length;
++say(`${results.length - failed}/${results.length} passed; screenshots in ${out}`);
++process.exit(failed === 0 ? 0 : 1);
+diff --git a/web/apps/game/package.json b/web/apps/game/package.json
+index 7e014795..72f501f4 100644
+--- a/web/apps/game/package.json
++++ b/web/apps/game/package.json
+@@ -19,7 +19,8 @@
+     "test:e2e:custodes": "node e2e/custodes.ts",
+     "test:e2e:reroll": "node e2e/reroll-reload.ts",
+     "test:e2e:fight": "node e2e/fight.ts",
+-    "test:e2e:rolloff": "node e2e/rolloff.ts"
++    "test:e2e:rolloff": "node e2e/rolloff.ts",
++    "test:e2e:hud-extras": "node e2e/hud-extras.ts"
+   },
+   "devDependencies": {
+     "@w40k/engine": "*",
+diff --git a/web/apps/game/src/style.css b/web/apps/game/src/style.css
+index a5f73eff..0732361f 100644
+--- a/web/apps/game/src/style.css
++++ b/web/apps/game/src/style.css
+@@ -57,5 +57,6 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
+ 
+ /* In-game ⚙ Settings (settings-screen.ts): Godot's SettingsMenu over the game. */
+ #settings-screen.settings-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); padding: 8px; }
+-#settings-screen.settings-overlay #settings-menu { width: min(720px, 100%); max-height: 92vh; overflow-y: auto; }
+-#settings-screen #settings-menu { margin-top: 12px; }
++/* ui-kit's .uk-settings is a fixed, centred dialog (in the game, over the backdrop above); on the menu's Settings
++   screen it sits in the page under the Online fields instead. */
++#settings-screen:not(.settings-overlay) .uk-settings { position: static; transform: none; width: auto; height: auto; margin-top: 12px; }
+-- 
+2.43.0
+
