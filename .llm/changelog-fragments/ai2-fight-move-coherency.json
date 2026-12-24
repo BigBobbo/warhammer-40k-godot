@@ -1,0 +1,7 @@
+{
+  "summary": "AI: fewer refused pile-in, consolidation and Heroic Intervention moves",
+  "changes": [
+    "Fight phase: when the AI piles in or consolidates, it now keeps the unit in coherency. Models that would end too far from the unit hold their position. Before, some of these moves were refused.",
+    "Charge phase: the AI's Heroic Intervention move now keeps the whole unit, attached characters included, in coherency, and the AI calls the intervention off when no legal move exists. Replays of Godot games still play the old way."
+  ]
+}

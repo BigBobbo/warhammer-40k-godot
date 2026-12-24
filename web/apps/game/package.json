@@ -37,11 +37,13 @@
     "test:e2e:hud-extras": "node e2e/hud-extras.ts",
     "test:e2e:new-game": "node e2e/new-game.ts",
     "test:e2e:ctrl-a": "node e2e/ctrl-a-select-all.ts",
-    "test:e2e:mathhammer": "node e2e/mathhammer.ts"
+    "test:e2e:mathhammer": "node e2e/mathhammer.ts",
+    "test:e2e:tutorial": "node e2e/tutorial.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",
     "@w40k/game-test": "*",
-    "@w40k/net": "*"
+    "@w40k/net": "*",
+    "@w40k/tutorial": "*"
   }
 }

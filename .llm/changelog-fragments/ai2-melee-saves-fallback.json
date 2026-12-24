@@ -1,0 +1,6 @@
+{
+  "summary": "AI: when the AI has to answer melee saves for a defender, it now rolls them instead of skipping the damage",
+  "changes": [
+    "Fight phase: when the AI answered a pending melee-save roll through its fallback, it sent an empty answer and the attack did no damage (a copied Godot bug). It now rolls the defender's saves with the computer allocation, so failed saves remove models (core rules 05.03 / 05.04). Recordings and replays of Godot games still play the old way."
+  ]
+}

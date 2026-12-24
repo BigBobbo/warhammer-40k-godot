@@ -1139,6 +1139,72 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: every AI consolidation in the replays and `ai/test/charge-move-oracle.test.ts` / cf-decision-oracle are unchanged. Add a fixed-mode test: the first wrap slot lies beyond the enemy.
 - **Owner**: AI2. **Risk**: M (every AI consolidation moves). **Wave**: 4.
 
+#### AI2-C1: the AI's charge formation coherency pre-check is weaker than the charge phase's
+- **Rule**: 03.03 UNIT COHERENCY (within 2" of a mate AND within 9" of every other model), over the attached unit (04.01: CHARACTERs included).
+- **Class**: AI decision quality (lost charges in AI-vs-AI play).
+- **Fix (web)**: `ai/src/move/charge-move.ts computeChargeMove`. With `!godotDefect(c.engine,'AI2-C1')`, place the attached CHARACTER models too (path keys `<char unit>:<model>`), require each endpoint within the 9" span of every placed model, and judge the formation with the engine's `checkUnitCoherency`; still incoherent: SKIP_CHARGE as before.
+- **Measured** (AI2, 2026-12-24): refused formations then SKIP_CHARGE: ironhands-vs-wolves 7/90 declared charges, orks-vs-custodes 10/88, g20 8/383; 23 of the 25 refusals were coherency.
+- **Re-baseline**: faithful: none. Fixed: AI-vs-AI play changes (wave 3 second baselines). Fixed-mode test: `ai/test/charge-move-fixed-ai2-c1.test.ts`.
+- **Owner**: AI2. **Risk**: M. **Wave**: 3.
+
+#### AI2-OVAL-CONSOLIDATE: the AI's pile-in + consolidate collision check treats oval bases as circles and ignores walls
+- **Rule**: 12.08 CONSOLIDATE moves follow the normal movement restrictions: no model may move through or end on another model, or through terrain it cannot cross. FightPhase refuses the move ("would overlap with <unit>/<i>", "would overlap with walls").
+- **Class**: AI decision quality: the AI's CONSOLIDATE is refused. Found by Z2 in Y1's human-game dump (cf_g01 seq 846, U_DEFFKOPTAS_B 42x75 mm ovals: m4/m5 end 98 px apart along their 118 px long axis, and in a wall).
+- **Godot**: the same. `_pile_in_position_collides` -> `_position_collides_with_deployed` (AIDecisionMaker.gd:21271, 24779) compares `_model_movement_radius_px` circles ((length + width) / 4 for ovals and rectangles, :24741) and checks no walls. The TS port is line for line (`ai/src/move/fight-move-common.ts pileInPositionCollides`, `util.ts`), and reproduces the recorded refused move exactly.
+- **Fix (web)**: `ai/src/move/pile-in.ts` and `ai/src/move/consolidate.ts` (engagement and objective solvers), through `fight-move-common.ts exactFightMoveCollides`. With `!godotDefect(c.engine,'AI2-OVAL-CONSOLIDATE')`, a candidate must also pass the engine's exact test, as `fight/validate.ts validateNoOverlaps` runs it: oriented base shapes (`measurement.shapesOverlap`) against every other alive model, with the moving unit's models where this solve has put them, plus `modelOverlapsAnyWall`. Godot's circle check stays, so the fixed solver only rejects more candidates (none left: the model holds).
+- **Pile-in**: the same check, the same defect (Y1: the Deffkoptas' PILE_IN refused for a wall overlap, seq 814); covered by the same id.
+- **Re-baseline**: faithful: none (goldens and oracles unchanged). Fixed-mode test: `ai/test/fight-move-fixed-ai2-oval.test.ts` (the two dumps, consolidate seq 846 and pile-in seq 814: faithful = the refused move; fixed = accepted).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-PILEIN-TARGETS: the AI's pile-in aims at the closest enemy of any unit, not the 12.03 pile-in targets
+- **Rule**: 12.03 PILE IN: "If your unit is engaged, select every enemy unit it is engaged with. Otherwise, select one or more enemy units within 5\" of your unit." Each moved model must end closer to the closest pile-in target (FightPhase / PileInMove.model_move_allowed).
+- **Class**: AI decision quality: the AI's PILE_IN is refused. Found by Y1 in the human game, fixed profile, phone run: cf_g01 seq 597, U_STORMBOYZ_B engaged with U_CUSTODIAN_GUARD_D; its m5 aims at U_CUSTODIAN_GUARD_B ("Model 4: each moved model must end closer to the closest pile-in target (12.03)").
+- **Godot**: the same. Godot documents it and ships the fix switched off: `FIX_PILEIN_TARGETS_11E` (11e rules audit CH-09, AIDecisionMaker.gd:1997-2010, default 0.0; :21436). The TS port has the parameterised fix and reproduces the refused move exactly.
+- **Fix (web)**: `ai/src/move/pile-in.ts computePileInMovements`. With `!godotDefect(c.engine,'AI2-PILEIN-TARGETS')`, the CH-09 path is on whatever the parameter says (it is still read first, so decision records keep it).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/pile-in-fixed-ai2-targets.test.ts` (the dump: faithful = the recorded refused move; fixed = accepted).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-FIGHT-MOVE-COHERENCY: the AI's pile-in / consolidate never re-checks the unit's coherency
+- **Rule**: 03.03 UNIT COHERENCY after a pile-in / consolidation move (FightPhase validates the whole Attached unit: within 2" of a mate AND within 9" of every other model).
+- **Class**: AI decision quality: the AI's PILE_IN / CONSOLIDATE is refused. Measured by the AI-vs-AI refusal sweep (whatif/scripts/ai-refusal-sweep.ts, orks-vs-custodes, 50 seeds, fixed profile): CONSOLIDATE "unit not in coherency" 28 + 18 and PILE_IN "Unit coherency broken" 10 + 10 refusals (normal + swapped seats).
+- **Godot**: the same. Its solver says so itself ("coherency is not re-checked", the FIX_PILEIN_TARGETS_11E note, AIDecisionMaker.gd:2008).
+- **Fix (web)**: `ai/src/move/fight-move-common.ts repairFightMoveCoherency`, called by `computePileInAction` and `computeConsolidateAction`. With `!godotDefect(c.engine,'AI2-FIGHT-MOVE-COHERENCY')`, while the phase would refuse the action (its own validate, on the AI's snapshot), the newest move of a model out of coherency is taken back (else the newest move of all), until the phase accepts it. If no subset is accepted, the solver's move goes as before, to the driver's failure path.
+- **Measured fixed** (same sweep): every pile-in / consolidate coherency, overlap, engagement and objective-range refusal is gone. The PILE_IN / USE_COUNTER_OFFENSIVE refusals with a dead bodyguard are the fight phase's, routed to Y6.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/fight-move-fixed-ai2-coherency.test.ts` (sweep dumps, fixtures/ai-sweep).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-COHERENCY: the AI's Heroic Intervention move has the charge move's weak coherency pre-check
+- **Rule**: 03.03 over the attached unit, as ChargePhase validates the Heroic Intervention move.
+- **Class**: AI decision quality: the AI's APPLY_HEROIC_INTERVENTION_MOVE is refused, and the driver then aborts the Heroic Intervention. Sweep: 8 + 17 refusals.
+- **Godot**: the same. `_compute_charge_move` serves both moves with `_cm_unit_coherent` (2" mate only); AI2-C1 fixed it on the charge path only.
+- **Fix (web)**: `ai/src/move/charge-move.ts` (full_coherency on the HI path) and `ai/src/phases/charge.ts`. With `!godotDefect(c.engine,'AI2-HI-COHERENCY')`, the HI move is planned with the engine's 11e coherency over the attached unit; if the phase would still refuse it, the AI returns ABORT_HEROIC_INTERVENTION_MOVE itself (the outcome the driver's failure path gave).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/fight-move-fixed-ai2-coherency.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-CHARGE-FAIL-LISTED: after a charge roll the list offers only the move, though SKIP_CHARGE is legal there
+- **Rule**: 11e Charge phase: a charging unit that cannot make a legal charge move fails its charge.
+- **Class**: engine action list (decision exposure). The AI sends SKIP_CHARGE for a rolled unit when no legal charge move exists ("cannot complete the charge move — charge fails"), as Godot's AI does. ChargePhase validates it there too: `_validate_skip_charge` checks only "already acted". But `get_available_actions` lists only APPLY_CHARGE_MOVE for a rolled unit. So a list-driven client (the board, Y1's human-game runner) sees an AI action that isn't offered: Y1 cf_g01 fixed-profile seq 661/662, U_STOMPA_A.
+- **Godot**: the same (ChargePhase.gd get_available_actions, the "roll made" branch; AIDecisionMaker.gd:19974).
+- **Fix (web)**: `engine/src/phases/charge/phase.ts chargeAvailableActions`. With `!godotDefect(ctx,'AI2-CHARGE-FAIL-LISTED')`, the rolled unit's entry adds `{type:'SKIP_CHARGE', description:'Charge fails — <name> does not make a charge move'}` after APPLY_CHARGE_MOVE. Validation and processing are unchanged.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fail-listed-ai2.test.ts` (Y1's dump).
+- **Owner**: AI2 (engine charge list: Y5 notified). **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-MODE: the AI picks the Heroic Intervention mode from the bodyguard alone, falling back to leap_to_defend
+- **Rule**: 11e 15.11 Heroic Intervention. LEAP TO DEFEND: a charged enemy within 12". INTO THE FRAY: an enemy within 6". ChargePhase measures from the whole attached group (`closestHiTarget11e`).
+- **Class**: AI decision quality. USE_HEROIC_INTERVENTION is refused with "No eligible charged enemy within 12" target (leap_to_defend)": the CP isn't spent and the window stays open until the AI declines. Sweep: 3 + 1 refusals.
+- **Godot**: the same (AIDecisionMaker.gd:28005-28016, `_get_closest_model_distance_inches(best_unit, e)`; no target falls back to leap_to_defend).
+- **Fix (web)**: `ai/src/reactive/charge-fight.ts evaluateHeroicIntervention`. With `!godotDefect(c.engine,'AI2-HI-MODE')`, keep the chosen mode if the engine's `closestHiTarget11e` finds a target for it, else the other mode if it does, else DECLINE_HEROIC_INTERVENTION.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-CHARGE-SOLID-TERRAIN: the AI's charge planner sends paths through solid terrain
+- **Rule**: 13.06: a model that may not move through a terrain feature (e.g. a Vehicle through a ruin) can't charge through it.
+- **Class**: AI decision quality. APPLY_CHARGE_MOVE is refused with "charge path is blocked by solid terrain (rule 13.06)", and the driver then skips the charge. Sweep: 0 + 1 refusals.
+- **Godot**: the same. `_cm_feasible` prices terrain (the charge penalty) but never asks whether the base may cross it; ChargePhase `_validate_no_solid_terrain_on_paths` does.
+- **Fix (web)**: `ai/src/move/charge-move.ts cmFeasible`. With `!godotDefect(c.engine,'AI2-CHARGE-SOLID-TERRAIN')`, a candidate whose straight path fails `canMoveThrough11e` (the validator's test) is infeasible.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.

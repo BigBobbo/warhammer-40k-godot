@@ -16,7 +16,6 @@ const PLAN = fileURLToPath(new URL('../../../../.llm/defect-fix-plan.md', import
 
 /** id -> the owner branch that carries its site (and will carry its marker). */
 const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
-  'AI2-C1': 'claude/w40k-ai2-charge-fight 9f05aa1de (ai/src/move/charge-move.ts computeChargeMove)',
   'AI4-SUPREME': 'claude/w40k-ai3-movement 4bdb7b5bf (ai/src/phases/formations.ts chooseWarlord)',
 };
 

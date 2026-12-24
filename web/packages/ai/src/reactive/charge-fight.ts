@@ -11,6 +11,8 @@
 
 import { gdFormat, intDiv, str } from '@w40k/engine/compat';
 import { getStratagem, heroicInterventionEligibleUnits11e, tankShockEligibleTargets } from '@w40k/engine/stratagems';
+import { godotDefect } from '@w40k/engine/engine';
+import { closestHiTarget11e } from '@w40k/engine/phases/charge';
 import { NotPortedError, type AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
@@ -467,6 +469,22 @@ export function evaluateHeroicIntervention(c: AiContext, defending: number, char
     if (oddsFix && bestMode !== '' && bestMode !== mode) {
       c.log(gdFormat('AIDecisionMaker: [FIX_HI_CHARGE_ODDS] %s heroic intervention mode old=%s new=%s', [bestName, mode, bestMode]));
       mode = bestMode;
+    }
+    // GODOT DEFECT AI2-HI-MODE: the mode is judged from the bodyguard unit's own models (_get_closest_model_distance_inches),
+    // and with no enemy in reach it falls back to leap_to_defend; ChargePhase picks the target from the whole attached
+    // group (closestHiTarget11e), so USE_HEROIC_INTERVENTION is refused ("No eligible charged enemy within 12""). Fixed:
+    // the engine's own target test picks a mode that has a target, else the AI declines instead of sending it.
+    if (!godotDefect(c.engine, 'AI2-HI-MODE')) {
+      const leapOk = closestHiTarget11e(snapshot as never, str(bestId), defending, 12.0, true) !== '';
+      const frayOk = closestHiTarget11e(snapshot as never, str(bestId), defending, 6.0, false) !== '';
+      const fixedMode = (mode === 'leap_to_defend' ? leapOk : frayOk) ? mode : leapOk ? 'leap_to_defend' : frayOk ? 'into_the_fray' : '';
+      if (fixedMode === '') {
+        c.log(gdFormat('AIDecisionMaker: [AI2-HI-MODE] %s has no Heroic Intervention target in either mode — declining', [bestName]));
+        addThinkingStep(m, gdFormat('Declining Heroic Intervention: %s has no enemy in reach (no charger within 12", no enemy within 6")', [bestName]));
+        return { type: 'DECLINE_HEROIC_INTERVENTION', player: defending, _ai_description: 'AI declines Heroic Intervention (no target in reach)' };
+      }
+      if (fixedMode !== mode) c.log(gdFormat('AIDecisionMaker: [AI2-HI-MODE] %s heroic intervention mode %s -> %s', [bestName, mode, fixedMode]));
+      mode = fixedMode;
     }
     action.mode = mode;
     addThinkingStep(m, gdFormat('Heroic Intervention with %s: mode %s (%s)', [bestName, mode, mode === 'leap_to_defend' ? 'a charger is within 12"' : 'enemy within 6", roll capped at 6']));

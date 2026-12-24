@@ -30,6 +30,7 @@ import { phasePlugin } from '../phases/registry.ts';
 import { registerAll } from '../phases/register.ts';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { shootingFor } from '@w40k/engine/phases/shooting';
+import { godotDefect } from '@w40k/engine/engine';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
@@ -526,8 +527,13 @@ export class AiDriver implements ScoutDriver {
     const d = pendingSavesDefender(this.state);
     // the attacker: the active player, or in the Fight phase the active fighter's owner (the opponent's unit
     // fights in your turn too: then the active player defends — AI2's driver gap, all-human engine seats)
-    const attacker = activeFighterOwner(this.state) || active;
+    const fighterOwner = activeFighterOwner(this.state);
+    const attacker = fighterOwner || active;
     if (d <= 0 || d === attacker || !this.isAi(d)) return false;
+    // GODOT DEFECT AI2-F3: when the fighting seat is an AI too (both seats driven by the AI, the engine pausing
+    // for the active player's melee saves), Godot's AIDecisionMaker answers them with an empty save_results_list
+    // (phases/fight.ts, faithful). Leave that seat to it unless the fix is on; a human attacker still gets the rolls.
+    if (fighterOwner > 0 && this.isAi(fighterOwner) && godotDefect(this.engine, 'AI2-F3')) return false;
     if (this.deferred.length > 0) return true;
     this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${active}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
     this.submitReactive(d, { type: 'ALLOCATE_SAVES', player: d, payload: {}, _ai_description: 'AI defender rolls its saves (computer allocation)' });
