@@ -27,6 +27,7 @@ import { gdFloat, gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
 import { getObjectives, PIXELS_PER_INCH } from '../util.ts';
 import { getUnitCentroid } from '../eval/damage.ts';
 import { clearMovementIntent } from '../eval/turn-plan.ts';
+import type { DmCall } from './decision-maker.ts';
 import { nearestObjectivePos } from '../eval/shoot-range.ts';
 import { computeMovementTowardTarget } from '../move/compute.ts';
 
@@ -58,6 +59,8 @@ export interface MoveDriverIo {
   submit(action: Dict): RouteResult;
   /** GameState.create_snapshot(false) of the CURRENT state */
   snapshot(): Dict;
+  /** AIPlayer._dm(player) (AB-SEAT, src/driver/decision-maker.ts); absent: the current decision maker. */
+  dm?(player: number): DmCall;
 }
 
 /** AIPlayer.ACCEPT_FLAG */
@@ -261,7 +264,9 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
     }
   }
   c.log(`AIPlayer: All movement attempts failed for ${unitId}, remaining stationary`);
-  clearMovementIntent(c, player, unitId);
+  const dmc = io.dm?.(player);
+  if (dmc === undefined) clearMovementIntent(c, player, unitId);
+  else dmc.dm.clearMovementIntent(dmc.c, player, unitId);
   drv.currentPhaseActions += 1;
   io.submit({ type: 'REMAIN_STATIONARY', actor_unit_id: unitId, player, _ai_description: `${unitName} remains stationary (all move attempts failed)` });
   return false;

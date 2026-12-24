@@ -23,6 +23,8 @@ import { SeedSource } from '../rng/seeds.ts';
 import { ScriptedWindowDecider } from '../engine/windows/decider.ts';
 import type { RecordedWindowDecision } from '../engine/windows/decider.ts';
 import { liveStratagemRules } from '../stratagems/live-rules.ts';
+import { DEFAULT_SETTINGS } from '../engine/context.ts';
+import { godotDefectsForState } from '../engine/defects.ts';
 import { withCommandPhaseService } from '../phases/command/services.ts';
 import { engineRegistry } from './registry.ts';
 import type { ReplaySource } from './source.ts';
@@ -52,7 +54,9 @@ export function scriptedWindowDecider(source: EngineContextSource, cursor = 0): 
 /** The engine-mode context over the given ctx.data tables (browser-safe). */
 export function createEngineContext(data: EngineData, source: EngineContextSource, parts: Partial<Parameters<typeof createContext>[0]> = {}, opts: EngineContextOptions = {}): EngineContext {
   const seeds = source.rng ? new SeedSource({ testModeSeed: source.rng.testModeSeed, counter: source.rng.counter }) : new SeedSource();
-  const { hooks, data: dataOverrides, stratagemRules, ...rest } = parts;
+  const { hooks, data: dataOverrides, stratagemRules, settings, ...rest } = parts;
+  // The game's own rules (meta.rules_profile; absent = Godot-faithful) unless the caller sets godotDefects.
+  const godotDefects = settings?.godotDefects ?? godotDefectsForState(source.initialState);
   const ctx = createContext({
     registry: engineRegistry(),
     seats: seatsFromState(source.initialState),
@@ -63,6 +67,7 @@ export function createEngineContext(data: EngineData, source: EngineContextSourc
     windowDecider: scriptedWindowDecider(source, opts.windowDecisionCursor ?? 0),
     hooks: { ...missionCoreHooks(), ...(hooks ?? {}) },
     ...rest,
+    settings: { ...DEFAULT_SETTINGS, ...(settings ?? {}), godotDefects },
   });
   // Item 2.14: the rules queries the stratagem layer can get from ported modules (parts.stratagemRules overrides).
   ctx.stratagemRules = { ...liveStratagemRules(ctx), ...(stratagemRules ?? {}) };

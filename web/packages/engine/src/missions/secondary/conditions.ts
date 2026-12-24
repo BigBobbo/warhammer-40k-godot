@@ -413,6 +413,7 @@ export function checkAllEnemyCharactersDestroyed(v: SmmView, player: number): bo
  * GODOT DEFECT: counts EVERY unit destroyed this turn, the player's own
  * included (no owner filter; the 11e deck does not use this check).
  */
+// GODOT DEFECT Y1-2 (copied; fix plan .llm/defect-fix-plan.md): no owner filter (own destroyed units count).
 export function checkEnemyUnitDestroyedThisTurn(v: SmmView, _player: number): boolean {
   return destroyedThisTurn(v).length > 0;
 }
@@ -421,6 +422,7 @@ export function checkEnemyUnitDestroyedThisTurn(v: SmmView, _player: number): bo
  * SMM._check_infantry_horde_destroyed.
  * GODOT DEFECT: no owner filter (own hordes count; not in the 11e deck).
  */
+// GODOT DEFECT Y1-3 (copied; fix plan .llm/defect-fix-plan.md): no owner filter.
 export function checkInfantryHordeDestroyed(v: SmmView, _player: number, params: Dict): boolean {
   const required = Number(get(params, 'count', 1));
   let n = 0;
@@ -432,6 +434,7 @@ export function checkInfantryHordeDestroyed(v: SmmView, _player: number, params:
  * SMM._check_monster_vehicle_destroyed.
  * GODOT DEFECT: no owner filter (own MONSTER/VEHICLE losses count; not in the 11e deck).
  */
+// GODOT DEFECT Y1-4 (copied; fix plan .llm/defect-fix-plan.md): no owner filter.
 export function checkMonsterVehicleDestroyed(v: SmmView, _player: number, params: Dict): boolean {
   const required = Number(get(params, 'count', 1));
   let n = 0;
@@ -464,6 +467,7 @@ export function checkGammaTargetDestroyed(v: SmmView, _player: number, mission: 
  * GODOT DEFECT: no owner filter (own units destroyed near an objective count;
  * the 11e card scores through the per-count counter instead).
  */
+// GODOT DEFECT Y1-5 (copied; fix plan .llm/defect-fix-plan.md): no owner filter.
 export function checkOverwhelmingForce(v: SmmView, _player: number): boolean {
   for (const d of destroyedThisTurn(v)) if (truthy(get(d, 'was_near_objective', false))) return true;
   return false;
@@ -687,6 +691,7 @@ function rawXY(pos: unknown): { x: number; y: number } {
  * of an edge; "within" is any part of a base. "Not within your territory"
  * (isUnitPartlyInRect) is a centre test too.
  */
+// GODOT DEFECT Y1-6 (copied; fix plan .llm/defect-fix-plan.md): edge / territory test on model centres, not bases (suspected).
 export function checkUnitsNearBoardEdges(v: SmmView, player: number, params: Dict): boolean {
   const required = gdIntOf(get(params, 'count', 1));
   const minEdges = gdIntOf(get(params, 'min_edges', 0));
@@ -764,6 +769,7 @@ export function checkUnitsNearBoardEdges(v: SmmView, player: number, params: Dic
  * zone"): model CENTRES are tested, so a base overhanging the zone edge still
  * counts as outside; and the unit's status is not read ("on the battlefield").
  */
+// GODOT DEFECT Y1-7 (copied; fix plan .llm/defect-fix-plan.md): centre test vs the deployment zone, status not read (suspected).
 export function checkUnitOutsideOwnDz(v: SmmView, player: number, params: Dict, mission: Dict = {}): boolean {
   const exclude = arrOf(get(params, 'exclude', []));
   const zone = deploymentZonePolygonPx(v.state, player);
@@ -796,6 +802,7 @@ export function checkUnitOutsideOwnDz(v: SmmView, player: number, params: Dict, 
  * beacon unit within the player's board half (territory approximated, card
  * flagged `approximate`). GODOT DEFECT (suspected): model centres, not bases.
  */
+// GODOT DEFECT Y1-8 (copied; fix plan .llm/defect-fix-plan.md): model centres vs territory (suspected).
 export function checkUnitOutsideOwnTerritory(v: SmmView, player: number, params: Dict, mission: Dict = {}): boolean {
   const exclude = arrOf(get(params, 'exclude', []));
   const rect = ownTerritoryRect(v.state, player);

@@ -57,7 +57,7 @@ test('aiSeats: a per-seat driver acts at a roll-off when every seat of the game 
   const winner = Number(choose.player);
   (rolled.meta as { active_player: number }).active_player = 3 - winner; // the case: the winner is not the active player
   const sent: Array<{ type: unknown; player: unknown }> = [];
-  const winnerSeat = mk(cloneValue(rolled) as State, { isAi: (p) => p === winner, aiSeats: () => true, onSubmit: (a: { type: unknown; player: unknown }) => void sent.push({ type: a.type, player: a.player }) } as never);
+  const winnerSeat = mk(cloneValue(rolled) as State, { isAi: (p: number) => p === winner, aiSeats: () => true, onSubmit: (a: { type: unknown; player: unknown }) => void sent.push({ type: a.type, player: a.player }) } as never);
   assert.equal(winnerSeat.evaluateAndAct(), 'acted');
   assert.deepEqual(sent, [{ type: 'CHOOSE_DEPLOYMENT', player: winner }], 'the winner\'s seat chooses, as itself');
   assert.equal(mk(cloneValue(rolled) as State, { isAi: (p) => p === 3 - winner, aiSeats: () => true }).evaluateAndAct(), 'idle', 'the active seat leaves it to the winner');
