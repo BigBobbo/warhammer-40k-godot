@@ -375,6 +375,8 @@ async function gameHalf(): Promise<void> {
     const fighterTapped = new Set<string>();
     const repeats = new Map<string, number>();
     const finishPresses: Array<{ where: string; label: string; otherHas: number }> = [];
+    const finishSamples: Array<{ where: string; p1: number; p2: number }> = [];
+    let lastFinishSig = '';
     const fightProbe = new Set<string>();
     const promptRepeats = new Map<string, number>();
     const usedKatah = new Set<string>();
@@ -469,6 +471,14 @@ async function gameHalf(): Promise<void> {
         windowsSeen.set(s.window.id, set);
       }
       const sig = `${s.round}/${s.phase}/${s.active}/${s.history}/${s.window?.id ?? ''}/${s.prompt?.title ?? ''}`;
+      // online Fight: sample both screens' phase-bar "Finish Pile Ins / Consolidations" (Y5 6f6cb0935: only the
+      // piling / consolidating seat's screen offers it; never both at once)
+      if (ONLINE && dev2 && s.phase === PH.FIGHT && sig !== lastFinishSig) {
+        lastFinishSig = sig;
+        const finRe = /^\s*Finish (Pile Ins?|Consolidat\w*)\s*$/;
+        const [h1, h2] = await Promise.all([dev1.page, dev2.page].map((pg) => pg.locator('.uk-phase-bar button:not([disabled])', { hasText: finRe }).count().catch(() => 0)));
+        if (h1 + h2 > 0) finishSamples.push({ where: `R${s.round} P${s.active} #${s.history}`, p1: h1, p2: h2 });
+      }
       if (!s.mine && s.history - phaseH0 > 250) {
         const d = await page.evaluate(() => { const g = (window as any).__game; const h = g.play.mounted.ui.session.history; return { acts: h.slice(-40).map((x: any) => { const a = x.recorded ?? x.action; return `${a?.type}${a?.actor_unit_id ? ' ' + a.actor_unit_id : a?.unit_id ? ' ' + a.unit_id : ''}${x.result?.success === false || x.error ? ' REJECTED ' + String(x.result?.error ?? x.error ?? '').slice(0, 120) : ''}`; }), lines: (g.lines ?? []).filter((l: string) => /\[ai\]/.test(l)).slice(-40), seed: g.play?.local?.room?.state?.meta?.rng_seed ?? null }; });
         say(`OPPONENT LOOP dump: ${JSON.stringify(d, null, 1).slice(0, 7000)}`);
@@ -894,6 +904,9 @@ async function gameHalf(): Promise<void> {
     if (ONLINE) {
       say(`--- phase-bar Finish presses: ${finishPresses.map((f) => `${f.where} "${f.label}" (other screen offers it: ${f.otherHas})`).join('; ') || 'none'}`);
       check(finishPresses.every((f) => f.otherHas === 0), `[online] "Finish Pile Ins / Consolidations" is on the owning seat's screen only (${finishPresses.length} press(es), the other screen never offered it)`);
+      const both = finishSamples.filter((f) => f.p1 > 0 && f.p2 > 0);
+      say(`--- Fight steps with a phase-bar Finish shown: ${finishSamples.length} (P1 screen ${finishSamples.filter((f) => f.p1 > 0).length}, phone ${finishSamples.filter((f) => f.p2 > 0).length})`);
+      check(both.length === 0, `[online] never both screens offer "Finish Pile Ins / Consolidations" at once (${finishSamples.length} Fight steps showed it on one screen${both.length ? `; both at ${both.slice(0, 3).map((f) => f.where).join(', ')}` : ''})`);
     }
     if (process.env.COMPARE && existsSync(process.env.COMPARE)) {
       const base = JSON.parse(readFileSync(process.env.COMPARE, 'utf8'));

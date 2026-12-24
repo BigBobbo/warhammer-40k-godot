@@ -268,7 +268,7 @@ async function run(dev: string, opts: object): Promise<void> {
     };
     r.onerror = () => res([]);
   }));
-  check(/Importing a save will replace your current game\..*Import from:\s*export-/.test(impConfirm) && !!hoi && hoi.hash === h1.hash && hoi.ext === h1.ext && relisted.some((k) => k.startsWith('export-')), `${dev}: Import of the exported file: Godot's confirm, the state handed over == the saved one (${hoi?.hash}), and it is listed again (${relisted.filter((k) => k.startsWith('export-')).join(', ')})`);
+  check(/Importing a save will replace your current game\..*Import from:\s*export-/.test(impConfirm) && !!hoi && hoi.hash === h1.hash && hoi.ext === h1.ext && relisted.some((k: string) => k.startsWith('export-')), `${dev}: Import of the exported file: Godot's confirm, the state handed over == the saved one (${hoi?.hash}), and it is listed again (${relisted.filter((k: string) => k.startsWith('export-')).join(', ')})`);
   await cover(page);
   // a Godot desktop save: compressed (gzip + base64), inflated in the browser (DecompressionStream)
   const godotSave = resolve(web, '..', '40k', 'tests', 'saves', 'cus11e_c5_active.w40ksave');

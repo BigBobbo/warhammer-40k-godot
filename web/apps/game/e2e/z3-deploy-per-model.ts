@@ -326,7 +326,8 @@ try {
     check(d.placed === n && d.circles.every((c: string | null) => c === 'true') && hist1 === hist0 && (await page.locator('#board-host #deploy-confirm').count()) === 1, `${dev}: all ${n} down (the circles all green), still nothing dispatched; Confirm Deploy offered`);
     await page.screenshot({ path: join(OUT, `game-app-11-deploy-confirm-${dev}.png`) });
     // Main's deployment progress indicator (gap-sweep row 91): "Player N (role): x/y units deployed" per player
-    const prog = () => page.evaluate(() => [...document.querySelectorAll('#board-host #deploy-progress .deploy-progress-row')].map((r) => ({ p: Number(r.getAttribute('data-player')), deployed: Number(r.getAttribute('data-deployed')), total: Number(r.getAttribute('data-total')), text: r.querySelector('.deploy-progress-label')?.textContent ?? '' })));
+    type ProgRow = { p: number; deployed: number; total: number; text: string };
+    const prog = (): Promise<ProgRow[]> => page.evaluate(() => [...document.querySelectorAll('#board-host #deploy-progress .deploy-progress-row')].map((r) => ({ p: Number(r.getAttribute('data-player')), deployed: Number(r.getAttribute('data-deployed')), total: Number(r.getAttribute('data-total')), text: r.querySelector('.deploy-progress-label')?.textContent ?? '' })));
     const pr0 = await prog();
     await controls();
     await page.locator('#board-host #deploy-confirm').click();
