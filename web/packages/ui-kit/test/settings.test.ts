@@ -115,4 +115,9 @@ test('mountSettings: tabs, sliders / checkboxes / dropdowns emit the new values,
   const out = mountSettings(host, {});
   assert.equal(out.el.querySelector('[data-uk-set-menu]'), null, 'no Return to Main Menu outside a game');
   out.destroy();
+  // A host without an in-game save / load (the web game: games resume from the menu) turns the button off.
+  const noSl = mountSettings(host, { inGame: true, saveLoad: false });
+  assert.ok(noSl.el.querySelector('[data-uk-set-menu]'), 'Return to Main Menu stays');
+  assert.equal(noSl.el.querySelector('[data-uk-set-saveload]'), null);
+  noSl.destroy();
 });
