@@ -955,11 +955,23 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
     }
     if (next) {
       tried.add(next);
+      // Godot's flow (ShootingController._try_click_select_shooter, Z2 sweep row 27): a tap on a unit that can shoot makes
+      // it the shooter at once; only while the current shooter has staged assignments (UnitSwitchConfirmDialog) the tap
+      // just selects it and its Select button switches
+      const staged = await page.evaluate(() => ((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.pending_assignments ?? []).length > 0);
       await tapUnit(page, next);
       await page.waitForTimeout(250);
-      const sel = page.locator(`#board-host button[data-action-type="SELECT_SHOOTER"][data-unit="${next}"]`).first();
-      if (await sel.count()) await sel.click();
-      else run.notes.push(`${next}: no Select button after tapping it`);
+      const now = await page.evaluate(() => String((window as any).__game.play.mounted.ui.session.state.phase_state?.shooting?.active_shooter_id ?? ''));
+      if (!staged) {
+        check(now === next, `${id}: tapping ${next} makes it the shooter (no Select button needed; active: ${now || '-'})`);
+        // a failed check must not stall the rest of the run: the Select button, where the board still shows it
+        const sel = page.locator(`#board-host button[data-action-type="SELECT_SHOOTER"][data-unit="${next}"]`).first();
+        if (now !== next && (await sel.count())) await sel.click();
+      } else {
+        const sel = page.locator(`#board-host button[data-action-type="SELECT_SHOOTER"][data-unit="${next}"]`).first();
+        check((await sel.count()) > 0, `${id}: ${v.shooter} has staged assignments: tapping ${next} only selects it; its Select button switches`);
+        if (await sel.count()) await sel.click();
+      }
       await page.waitForTimeout(300);
       continue;
     }
