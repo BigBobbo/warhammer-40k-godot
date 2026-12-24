@@ -24,6 +24,7 @@ import { mountUnitCard } from './unit-card.ts';
 import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
 import { hotkeyActions } from './hotkeys.ts';
+import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
 export type HudTab = (typeof HUD_TABS)[number];
@@ -184,6 +185,18 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || skipOw || isGameOver(model) ? pickPrompt(model) : undefined),
   };
   let promptReq: DecisionRequest | null | undefined;
+  // ChargeController's status block (Charges: N completed, M eligible + FAILED CHARGES), on top of the Unit tab in the
+  // Charge phase only (charge-status.ts).
+  const chargeHost = doc.createElement('div');
+  chargeHost.className = 'uk-charge-host';
+  const unitPane = q('[data-uk-tabpane="unit"].uk-hud-pane');
+  unitPane.insertBefore(chargeHost, unitPane.firstChild);
+  const paintCharge = (m: UiModel): void => {
+    const v = chargeStatusView(m);
+    chargeHost.hidden = v === null;
+    chargeHost.innerHTML = v === null ? '' : chargeStatusHtml(v);
+  };
+  paintCharge(model);
   // The "Skip Overwatch" CheckButton (Main.tscn HUD_Bottom AutoDeclineOverwatch): shown in the Movement phase only at
   // 11e (Main.gd:13225-13232: 15.08's single overwatch timing is the end of the opponent's Movement phase).
   const owToggle = doc.createElement('label');
@@ -240,6 +253,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       current = m;
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
       showOwToggle(m);
+      paintCharge(m);
       hud.prompt(promptReq);
     },
     prompt(req) {

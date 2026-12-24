@@ -21,3 +21,5 @@ export * from './settings.ts';
 export * from './mathhammer.ts';
 export * from './missions.ts';
 export * from './new-game.ts';
+export { chargeStatusView, chargeStatusHtml } from './charge-status.ts';
+export type { ChargeStatusView } from './charge-status.ts';

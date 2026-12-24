@@ -295,6 +295,12 @@ try {
     await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
     st = await status();
     check(st.ok === 'true' && /DECLINE_COMMAND_REROLL: ok/.test(st.text), `${vp.name} decline re-roll dispatched (${st.text})`);
+    // ChargeController's status block (Unit tab, Z2 sweep rows 36 / 39): the kept 6" roll is a failed charge.
+    if (await page.locator('[data-uk-hud-tab="unit"]').first().isVisible()) await page.locator('[data-uk-hud-tab="unit"]').first().click();
+    const cfail = page.locator('.uk-charge-host [data-uk-failed]').first();
+    const cfailText = ((await cfail.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim();
+    check((await cfail.isVisible().catch(() => false)) && /^\[INSUFFICIENT_ROLL\] .+ \(rolled \d+"\)/.test(cfailText) && /^Charges: \d+ completed, \d+ eligible$/.test(((await page.locator('.uk-charge-host [data-uk-charge-count]').textContent()) ?? '').trim()), `${vp.name} charge status: the failed charge listed ("${cfailText.slice(0, 90)}")`);
+    await shot('charge-failed-list');
     check((await page.locator('.uk-hud-prompt .uk-prompt').count()) === 0, `${vp.name} prompt closed after the answer`);
     await shot('charge_reroll-answered');
 

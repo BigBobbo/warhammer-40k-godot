@@ -352,3 +352,8 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-objs .uk-uncontrolled { color: #9e9985; }
 .uk-obj-sum { font-weight: 700; font-size: 13px; display: flex; gap: 8px; }
 .uk-obj-markers { color: #8ce6ff; margin-top: 2px; }
+
+/* ChargeController's status block (Charge phase, Unit tab): the counts and the FAILED CHARGES list. */
+.uk-charge-status { margin-bottom: 8px; }
+.uk-charge-fails { list-style: none; margin: 4px 0; padding: 0; }
+.uk-charge-fail { background: rgba(38, 26, 26, 0.9); border: 1px solid rgba(153, 51, 51, 0.8); border-radius: 3px; padding: 6px; margin-bottom: 4px; font-size: 13px; }

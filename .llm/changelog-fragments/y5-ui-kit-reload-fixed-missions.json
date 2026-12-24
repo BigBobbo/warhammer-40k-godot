@@ -41,6 +41,7 @@
     "Charge phase: after a TANK SHOCK, a result card shows the dice rolled, the mortal wounds dealt and the models destroyed, as in the desktop game",
     "Command phase: ending the phase with untested Battle-shock units now also offers \"Roll them now\", as in the desktop game",
     "Missions tab: each active secondary shows its live progress — every condition with its VP, met in green, and a green border with \"+N VP\" when it would score now, as in the desktop game",
-    "Missions tab: an \"Objective control\" list shows who holds each objective (or that it is contested), the totals per player and each player's mission markers, as in the desktop game's scoring panel"
+    "Missions tab: an \"Objective control\" list shows who holds each objective (or that it is contested), the totals per player and each player's mission markers, as in the desktop game's scoring panel",
+    "Charge phase: the Unit tab shows how many charges are done and still possible, and lists each failed charge with the reason (hover for the rule), as in the desktop game"
   ]
 }
