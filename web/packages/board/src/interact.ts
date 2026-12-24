@@ -1061,7 +1061,10 @@ export class BoardUI {
     const placed = DD.placedCount(d);
     const total = d.positions.length;
     const warn = DD.coherencyWarning(DD.coherencyStatus(this.state, d));
+    // rotate_left / rotate_right on screen (Godot: Q / E, the wheel, the pad's R3+LB/RB): a phone has no keys
+    const turn = placed < total || this.#lift ? '<button data-ui="deploy-rotate" data-dir="-1" id="deploy-rotate-left" title="Rotate 15° left (Q)">⟲</button> <button data-ui="deploy-rotate" data-dir="1" id="deploy-rotate-right" title="Rotate 15° right (E)">⟳</button>' : '';
     const btns = [
+      turn,
       placed > 0 ? '<button data-ui="deploy-undo" id="deploy-undo" title="Undo the last model (Ctrl+Z)">Undo</button>' : '',
       placed > 0 ? '<button data-ui="deploy-reset" id="deploy-reset">Reset</button>' : '',
       placed === total ? '<button data-ui="deploy-confirm" id="deploy-confirm">Confirm Deploy</button>' : '',
@@ -3098,6 +3101,7 @@ export class BoardUI {
     else if (ui === 'deploy-mode') this.setDeployMode(String(t.dataset.mode) as DD.DeployMode);
     else if (ui === 'deploy-type') this.pickDeployType(String(t.dataset.type));
     else if (ui === 'deploy-undo') this.undoDeployModel();
+    else if (ui === 'deploy-rotate') this.rotateDeployGhost(Number(t.dataset.dir) * DD.ROTATE_STEP);
     else if (ui === 'deploy-reset') this.resetDeploy();
     else if (ui === 'deploy-confirm') this.confirmDeploy();
     else if (ui === 'act') {
