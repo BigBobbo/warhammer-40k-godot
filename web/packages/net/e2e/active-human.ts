@@ -279,6 +279,115 @@ function meanShift(state: StateView, unitId: string, dest: Map<string, { x: numb
 }
 
 /** Set the unit up from reserves / deployment near board px `c`: the board's Place button, then pointer moves until the placement ghost is legal, then a click. */
+/** Click a (visible, enabled) button; on the phone HUD first open the tab that holds it (Z3: controls / prompt). */
+async function clickInTab(page: Page, sel: string, tab: 'controls' | 'prompt'): Promise<boolean> {
+  if (await clickSel(page, sel)) return true;
+  const t = page.locator(`[data-uk-hud-tab="${tab}"]`).filter({ visible: true });
+  if ((await t.count()) === 0) return false;
+  await t.first().click({ force: true }).catch(() => undefined);
+  await page.waitForTimeout(150);
+  return clickSel(page, sel);
+}
+
+/**
+ * A reserves arrival / Rapid Ingress set-up by real clicks (Z3 z1-arrival-clicks README, "What the runner should click";
+ * driver apps/game/e2e/z3-arrival-clicks.ts): the board sets an arrival up model by model (g.deploy-draft[data-arrival],
+ * one click per model, #deploy-confirm), and a Rapid Ingress through the prompt card's own board move (its
+ * button[data-uk-board], one board click until the card reads "Move is legal.", its Confirm move). null: the board
+ * offers neither (an older board: the one-click ghost placement below).
+ */
+async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean): Promise<{ ok: boolean; why: string } | null> {
+  const card = '.uk-prompt[data-uk-dialog="RapidIngressDialog"]';
+  let started = false;
+  if (rapid) started = (await clickInTab(page, `${card} button[data-uk-board]`, 'prompt')) || (await clickInTab(page, '#place-rapid-ingress', 'controls'));
+  if (!started && (await clickInTab(page, `#reserves button[data-unit="${unitId}"]`, 'controls'))) {
+    started = (await clickInTab(page, '#reinforce #place-deep-strike', 'controls')) || (await clickInTab(page, '#reinforce #place-reserve', 'controls')) || (await clickInTab(page, '#reinforce #place-strategic-reserves', 'controls'));
+  }
+  if (!started) return null;
+  await page.waitForTimeout(200);
+  const draft = (): Promise<{ present: boolean; placed: number; total: number; legal: boolean }> =>
+    page.evaluate((cs: string) => {
+      const g = document.querySelector('#board svg g.deploy-draft[data-arrival="true"]') ?? document.querySelector('g.deploy-draft[data-arrival="true"]');
+      const dm = document.querySelector('#deploy-models');
+      return { present: !!g, placed: Number(g?.getAttribute('data-placed') ?? 0), total: Number(dm?.getAttribute('data-total') ?? -1), legal: /Move is legal\./.test(document.querySelector(cs)?.textContent ?? '') };
+    }, card);
+  const d0 = await draft();
+  const cardMove = rapid && (await page.locator(card).count()) > 0 && !d0.present;
+  if (!d0.present && !cardMove) {
+    // the board started a one-click placement instead (an older board): leave it, the caller's placement starts afresh
+    await clickSel(page, 'button[data-ui="cancel-place"]');
+    return null;
+  }
+  // spots: the AI's own model positions first, then, for each spot the whole-unit verdict calls legal, a line of models
+  const alive = await page.evaluate((u: string) => ((window as unknown as HumanWin).__human.session.state.units?.[u]?.models ?? []).filter((m) => m.alive !== false).length, unitId);
+  const total = d0.total > 0 ? d0.total : alive;
+  const more = await page.evaluate(([u, k]: [string, number]) => {
+    const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } }; session: { state: { units?: { [id: string]: { models?: Array<{ base_mm?: unknown }> } | undefined } } } } }).__human;
+    const ms = ui.session.state.units?.[u]?.models ?? [];
+    const step = Math.max((Math.max(32, ...ms.map((m) => Number(m.base_mm ?? 32))) * 40) / 25.4, 32) + 10;
+    const pts: Array<[number, number]> = [];
+    for (let y = 60; y < 2400 && pts.length < 40 * k; y += 40) {
+      for (let x = 60; x < 1700 && pts.length < 40 * k; x += 40) {
+        let ok = false;
+        try {
+          ok = ui.ui.placementVerdict(x, y).valid;
+        } catch {
+          // a spot the preview cannot judge
+        }
+        if (ok) for (let i = 0; i < k; i++) pts.push([x + (i - (k - 1) / 2) * step, y]);
+      }
+    }
+    return pts;
+  }, [unitId, total] as [string, number]);
+  // one attempt: click the spots in order until every model is down (the per-model draft) or the card reads legal
+  const attempt = async (cand: Array<[number, number]>): Promise<{ have: number; legal: boolean; tries: number }> => {
+    let have = (await draft()).placed;
+    let legal = false;
+    let tries = 0;
+    for (let i = 0; i < cand.length && tries < 80; i++) {
+      if (!cardMove && have >= total) break;
+      tries++;
+      await press(page, await screenAt(page, cand[i][0], cand[i][1]));
+      await page.waitForTimeout(150);
+      const d = await draft();
+      have = Math.max(have, d.placed);
+      if (cardMove && d.legal) {
+        legal = true;
+        break;
+      }
+    }
+    return { have, legal, tries };
+  };
+  const confirm = async (): Promise<boolean> => (await clickInTab(page, '#deploy-confirm', 'controls')) || (await clickInTab(page, `${card} button:text-is("Confirm move")`, 'prompt'));
+  const diag = (): Promise<string> =>
+    page.evaluate((cs: string) => {
+      const t = (q: string): string => (document.querySelector(q)?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      const cb = document.querySelector('#deploy-confirm') as HTMLButtonElement | null;
+      return `confirm ${cb ? `${cb.disabled ? 'disabled' : 'enabled'}${cb.offsetParent === null ? ', hidden' : ''}` : 'absent'}; models "${t('#deploy-models')}"; banner "${t('#coherency-banner')}"; error "${t('.error, #board-error, [data-ui="error"]')}"; card "${t(cs).slice(0, 120)}"`;
+    }, card);
+  // the AI's own spots first; when they do not finish the set-up (or Confirm stays off), Reset and set the unit up as one
+  // line at the first spot the whole-unit verdict calls legal (a coherent formation — mixing the AI's spots with spots
+  // elsewhere breaks coherency, and Confirm then sends nothing)
+  let r = ai.length > 0 ? await attempt(ai.map((q): [number, number] => [q.x, q.y])) : { have: 0, legal: false, tries: 0 };
+  let usedAi = ai.length > 0 && (cardMove ? r.legal : r.have >= total);
+  let done = usedAi && (await confirm());
+  let notes = '';
+  if (!done) {
+    if (usedAi) notes = `the AI's spots: ${await diag()}; `;
+    if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
+    usedAi = false;
+    const r2 = await attempt(more);
+    r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
+    done = (cardMove ? r.legal : r.have >= total) && (await confirm());
+  }
+  if (!done) {
+    const why = `${notes}${cardMove ? `the Rapid Ingress card's board move (${r.legal ? 'legal' : 'never legal'})` : `the arrival draft placed ${r.have}/${total}`} in ${r.tries} click(s), no Confirm sent — ${await diag()}`;
+    await clickSel(page, 'button[data-ui="cancel-place"]');
+    return { ok: false, why };
+  }
+  return { ok: true, why: usedAi ? '' : `set up by clicks away from the AI's spots (${r.tries} click(s)${cardMove ? ', the Rapid Ingress card\'s board move' : ''}${notes ? `; ${notes.replace(/; $/, '')}` : ''})` };
+}
+
 async function placeNear(page: Page, unitId: string, c: { x: number; y: number }): Promise<{ ok: boolean; why: string }> {
   if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return { ok: false, why: `no Place / select button for ${unitId}` };
   const placing = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.placing);
@@ -376,21 +485,32 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'USE_RAPID_INGRESS') {
     const chosen = await page.evaluate(() => document.querySelector('#rapid-ingress')?.getAttribute('data-unit') ?? '');
     if (chosen) {
-      const pl = await placeNear(page, chosen, { x: 880, y: 1200 });
+      const pl = (await arriveByClicks(page, chosen, [], true)) ?? (await placeNear(page, chosen, { x: 880, y: 1200 }));
       return pl.ok
         ? { done: true, what: `place ${chosen} (Rapid Ingress set-up${pl.why ? `, ${pl.why}` : ''})`, ...(unit !== chosen ? { gap: `rapid-ingress: the board set up ${chosen}, the policy wanted ${unit}` } : {}) }
         : { done: false, what: `place ${chosen}`, gap: `rapid-ingress placement: no legal spot for ${chosen} (${pl.why})` };
     }
+    // the unit's name as the room decision lists it (several units can share a prefix: match it exactly — Z3)
     const name = String((state.units?.[unit] as { meta?: { name?: unknown } } | undefined)?.meta?.name ?? '');
+    // the prompt card (RapidIngressDialog): one fieldset per unit, legend "[DS] <name>" / "[SR] <name>", its "Arrive (1 CP)"
+    const groups = page.locator('.uk-prompt[data-uk-dialog="RapidIngressDialog"] fieldset.uk-opt-group');
+    const legends = (await groups.locator('legend').allTextContents()).map((t) => t.trim().replace(/^\[(DS|SR)\]\s*/, ''));
+    const gi = name === '' ? -1 : legends.indexOf(name);
+    if (gi >= 0) {
+      const tab = page.locator('[data-uk-hud-tab="prompt"]').filter({ visible: true });
+      if ((await tab.count()) > 0) await tab.first().click({ force: true }).catch(() => undefined);
+      if (await groups.nth(gi).locator('button', { hasText: /Arrive/ }).first().click({ timeout: 3000 }).then(() => true, () => false)) return { done: true, what: `USE_RAPID_INGRESS ${unit} (Rapid Ingress card: "${legends[gi]}" Arrive)` };
+    }
+    // the board's room-decision buttons "Rapid Ingress: <name>" (desktop)
     const btns = page.locator('.decision.room button[data-ui="room-decide"]');
     const n = await btns.count();
     for (let i = 0; i < n; i++) {
       const b = btns.nth(i);
-      const t = String(await b.textContent());
+      const t = String(await b.textContent()).trim();
       const id = (await b.getAttribute('data-unit')) ?? (await b.getAttribute('data-unit-id')) ?? '';
-      if (/Rapid Ingress/i.test(t) && (id === unit || (id === '' && name !== '' && t.includes(name)))) {
+      if (/Rapid Ingress/i.test(t) && (id === unit || (id === '' && name !== '' && t.replace(/^Rapid Ingress:\s*/i, '') === name))) {
         await b.click();
-        return { done: true, what: `USE_RAPID_INGRESS ${unit} (room decision "${t.trim()}")` };
+        return { done: true, what: `USE_RAPID_INGRESS ${unit} (room decision "${t}")` };
       }
     }
   }
@@ -433,7 +553,9 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     // all null — AIPlayer would have its placement refused and leave the unit in reserves, but a human seat owes the
     // set-up): a player sets the unit up wherever the board allows, from the board's centre
     const c = c0 ?? { x: 880, y: 1200 };
-    const pl = await placeNear(page, unit, c);
+    // an arrival on a board that sets arrivals up model by model: real clicks per model (Z3); else the one-click placement
+    const aiPts = ((a.model_positions ?? p.model_positions ?? []) as unknown[]).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
+    const pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT') : null) ?? (await placeNear(page, unit, c));
     if (c0 === null) {
       if (pl.ok) return { done: true, what: `place ${unit} (the AI planned no positions; ${pl.why || 'at the board centre'})`, gap: `placement: the AI's ${type} for ${unit} has no positions; set up where the board allows` };
       return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}, and no legal spot on the board (${pl.why})` };
