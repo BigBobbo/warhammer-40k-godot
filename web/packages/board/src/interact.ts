@@ -112,6 +112,12 @@ export interface BoardUIOptions {
   onSelect?: (unitId: string | null) => void;
   /** Show the score / VP HUD at the top of the panel (default true). */
   hud?: boolean;
+  /**
+   * Who ends a phase: 'host' (its own phase bar, as @w40k/ui-kit's: no END_* buttons in the panel) or 'panel' (the
+   * panel's Next row has them). Default: 'host' with hud === false (the game app), else 'panel'. A host that hides the
+   * score HUD but has no phase bar of its own (the what-if option builder) passes 'panel'.
+   */
+  phaseEnds?: 'panel' | 'host';
   /** beginMove: every change of the draft (null when the move ends) — the host forwards it to hud.setDraft. */
   onDraft?: (draft: BoardDraft | null) => void;
   /**
@@ -5138,7 +5144,7 @@ export class BoardUI {
     if (shootAll) out.push(shootAll);
     // With the host's HUD (opts.hud === false: @w40k/ui-kit's phase bar) the phase ends only from its End button
     // (Main's phase-action button, with its confirm), as in Godot: no END_* repeat here.
-    const hostEnds = this.opts.hud === false;
+    const hostEnds = (this.opts.phaseEnds ?? (this.opts.hud === false ? 'host' : 'panel')) === 'host';
     const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)) && !(hostEnds && /^END_/.test(String(a.type))));
     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
 

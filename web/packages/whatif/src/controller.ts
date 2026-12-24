@@ -187,6 +187,8 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
         panel: panelEl,
         session,
         hud: false,
+        // no phase bar of its own: the board panel's Next row ends the phases (End Command, ...)
+        phaseEnds: 'panel',
         caption: () => 'what-if option',
         onChange: () => {
           refreshBuilder();
