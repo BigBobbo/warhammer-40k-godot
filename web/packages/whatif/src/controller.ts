@@ -7,6 +7,7 @@ import { startPhase } from '@w40k/engine/core';
 import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { computeStateHash } from '@w40k/engine/state';
 import { BoardUI } from '@w40k/board/interact';
+import type { BoardUIOptions } from '@w40k/board/interact';
 import { LiveSession } from '@w40k/board/session';
 import { branch, KeyedSeedSource, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
 import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
@@ -50,6 +51,11 @@ export interface MountOptions {
    * run. Results are unchanged: a play-out depends only on (state, option, seed, policy).
    */
   warmUp?: boolean;
+  /**
+   * The option builder's board (@w40k/board BoardUI), as the host draws its own: layers, surface, touch toolbar, ...
+   * (e.g. the Combat Calc's map look). The what-if owns board / panel / session / onChange / hud / phaseEnds.
+   */
+  boardOptions?: Partial<Omit<BoardUIOptions, 'board' | 'panel' | 'session' | 'onChange' | 'hud' | 'phaseEnds'>>;
 }
 
 export interface WhatIfHandle {
@@ -163,7 +169,15 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
       const seed = draftSeed();
       const entry = r.state;
       // The scenario's own context (as the option checks and play-outs), the sim's keyed dice.
-      const make = (): EngineContext => o.scenario.createContext(new KeyedSeedSource(seed), structuredClone(entry) as State);
+      // The player builds the option on this board, so every seat is human here: a stratagem window waits for the
+      // player's answer (recorded in the option's steps) even on a scenario whose contexts play every seat as AI
+      // (createAiGameScenarioBrowser); the play-outs replay those answers (sim run.ts).
+      const make = (): EngineContext => {
+        const ctx = o.scenario.createContext(new KeyedSeedSource(seed), structuredClone(entry) as State);
+        const seats = (ctx as { seats?: { isAi?: (p: number) => boolean } }).seats;
+        if (seats && typeof seats.isAi === 'function') seats.isAi = () => false;
+        return ctx;
+      };
       // A start that enters its phase first (calc tables, "start of the phase" points): as runPlayout's startPhase.
       const enter = source().startPhase
         ? (ctx: EngineContext, st: State): void => {
@@ -183,13 +197,14 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
       panelEl.id = 'whatif-board-panel';
       panelEl.className = 'wi-board-panel';
       const ui = new BoardUI({
+        ...(o.boardOptions ?? {}),
         board: boardEl,
         panel: panelEl,
         session,
         hud: false,
         // no phase bar of its own: the board panel's Next row ends the phases (End Command, ...)
         phaseEnds: 'panel',
-        caption: () => 'what-if option',
+        caption: o.boardOptions?.caption ?? (() => 'what-if option'),
         onChange: () => {
           refreshBuilder();
           render();
