@@ -580,11 +580,10 @@ export class BoardUI {
       }
       if (this.#viewKeyDown(e)) return;
       if (e.key === 'Escape' && this.boardPick) this.endBoardPick(true);
-      else if (e.key === 'Escape' && this.#rrot) {
+      else if (e.key === 'Escape' && this.#drag) {
         this.#rrot = null;
-        this.#dragTurn.clear();
-        this.render();
-      } else if (e.key === 'Escape' && this.#drag) this.cancelDrag();
+        this.cancelDrag();
+      }
       else if (e.key === 'Escape' && this.#box) this.#cancelBox();
       else if (e.key === 'Escape' && this.#ghostGrab && this.#move) {
         // a picked-up ghost model goes back where it was placed
@@ -603,8 +602,8 @@ export class BoardUI {
         this.selectAllModels();
       }
       // MovementController rotate_left / rotate_right (Q / E, 15°)
-      else if ((e.key === 'q' || e.key === 'Q' || e.key === 'e' || e.key === 'E') && !e.ctrlKey && !e.metaKey && !e.altKey && (this.session.phase === F.Phase.MOVEMENT || this.#drag?.kind === 'charge' || this.#fightMove()) && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
-        if (this.rotate(e.key.toLowerCase() === 'q' ? -1 : 1)) e.preventDefault();
+      else if ((this.#keys.is(e, 'rotate_left') || this.#keys.is(e, 'rotate_right')) && (this.session.phase === F.Phase.MOVEMENT || this.#drag?.kind === 'charge' || this.#fightMove()) && !(e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) {
+        if (this.rotate(this.#keys.is(e, 'rotate_left') ? -1 : 1)) e.preventDefault();
       }
       // MovementController toggle_take_to_skies (default J)
       else if (this.#keys.is(e, 'toggle_take_to_skies') && !this.#drag && this.session.phase === F.Phase.MOVEMENT && this.selected) {
@@ -4022,43 +4021,51 @@ export class BoardUI {
    * all) turn where they stand (pad_rotate_model_in_place: STAGE_MODEL_MOVE at the same spot) — the move must be
    * under way. A round base without a flying stem does not pivot (_model_can_pivot). Returns whether it applied.
    */
-  /** MovementController right-drag rotation in progress (rotating_model): the model, its centre, the start angle, the turn. */
-  #rrot: { unitId: string; key: string; cx: number; cy: number; a0: number; turn: number; verdict: Verdict | null } | null = null;
+  /**
+   * MovementController right-drag rotation (rotating_model): Godot turns `selected_model`, which only a model drag sets
+   * (_begin_drag_for_model .. _end_drag_session), so the right button turns the model being CARRIED: pressed while the
+   * left drag is held (a chorded press, seen as a pointermove with buttons & 2) it turns the ghost round its centre,
+   * released it hands back to the drag. A right-press with nothing carried is the unit menu's (Main._handle_right_click).
+   */
+  #rrot: { unitId: string; key: string; cx: number; cy: number; a0: number; turn: number } | null = null;
 
-  /** The in-place turn of #rrot as actions (BEGIN_NORMAL_MOVE when the unit is not moving yet, pivot cost, the STAGE). */
-  #rrotActions(r: { unitId: string; key: string; turn: number }): Dict[] {
-    const st = this.state;
-    const begin = F.activeMove(st, r.unitId) ? [] : [this.#withSkies({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: r.unitId })];
-    if (begin.length === 0) return this.#withPivotCost(r.unitId, F.rotateInPlaceActions(st, r.unitId, [r.key], r.turn));
-    const t = this.session.trialState?.(begin);
-    const stage = F.rotateInPlaceActions(t?.state ?? st, r.unitId, [r.key], r.turn);
-    return this.#withPivotCost(r.unitId, [...begin, ...stage]);
+  /** _start_model_rotation for the carried model of a MOVEMENT drag (a pivotable base), at board point `p`. */
+  #rrotStart(p: { x: number; y: number }): boolean {
+    const d = this.#drag;
+    if (!d || d.kind !== 'move' || !d.grab || this.session.free) return false;
+    const m = ((this.state.units?.[d.grab.src]?.models ?? []) as Dict[]).find((x) => String(x.id) === d.grab!.modelId);
+    if (!F.modelCanPivot(m)) return false;
+    const key = `${d.grab.src}/${d.grab.modelId}`;
+    // the ghost is the token (drawn at its staged spot, if any) moved by the drag
+    const at = stagedPositions(this.state).get(`${d.grab.src}:${d.grab.modelId}`) ?? d.grab.from;
+    const c = { x: at.x + d.dx, y: at.y + d.dy };
+    this.#rrot = { unitId: d.unitId, key, cx: c.x, cy: c.y, a0: Math.atan2(p.y - c.y, p.x - c.x), turn: this.#dragTurn.get(key) ?? 0 };
+    this.#rightTaken = true; // the rotation owns this right-press: no unit menu
+    console.info(`[board] MovementController: Starting rotation for ${key} (right button while carrying it)`);
+    return true;
   }
 
-  /** MovementController._update_model_rotation: the mouse angle round the model's centre turns the ghost. */
+  /** MovementController._update_model_rotation: the mouse angle round the carried model's centre turns its ghost. */
   #rrotMove(p: { x: number; y: number }): void {
     const r = this.#rrot;
-    if (!r) return;
-    r.turn = Math.atan2(p.y - r.cy, p.x - r.cx) - r.a0;
-    this.#dragTurn.set(r.key, r.turn);
-    r.verdict = this.session.trial(this.#rrotActions(r));
-    this.#ghost(r.unitId, 0, 0, r.verdict, new Set([r.key]));
+    const d = this.#drag;
+    if (!r || !d) return;
+    this.#dragTurn.set(r.key, r.turn + Math.atan2(p.y - r.cy, p.x - r.cx) - r.a0);
+    d.verdict = this.#trial(d.kind, d.unitId, d.dx, d.dy, d.only);
+    this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
   }
 
-  /** MovementController._end_model_rotation: the turn is staged where the model stands (and the pivot cost paid). */
-  #rrotEnd(): void {
+  /** MovementController._end_model_rotation: the turn stays on the carried model (the drop stages it); the drag goes on from here. */
+  #rrotEnd(p: { x: number; y: number } | null): void {
     const r = this.#rrot;
+    const d = this.#drag;
     this.#rrot = null;
-    this.#dragTurn.clear();
-    this.opts.board.querySelector('svg g.ghost')?.remove();
-    if (!r || Math.abs(r.turn) < 1e-3) {
-      this.render();
-      return;
+    if (!r) return;
+    if (d && p) {
+      d.x0 = p.x - d.dx;
+      d.y0 = p.y - d.dy;
     }
-    console.info(`[board] MovementController: Ended rotation of ${r.key}: ${((r.turn * 180) / Math.PI).toFixed(1)}°`);
-    const v = this.runAll(this.#rrotActions(r));
-    if (!v.valid) this.error = `Rotate: ${v.reason}`;
-    this.render();
+    console.info(`[board] MovementController: Ended rotation of ${r.key}: ${(((this.#dragTurn.get(r.key) ?? 0) * 180) / Math.PI).toFixed(1)}°`);
   }
 
   /** A pile-in / consolidate move is open on the board (the host's PileInDialog / ConsolidateDialog move or the board's own draft). */
@@ -4421,8 +4428,11 @@ export class BoardUI {
       e.preventDefault();
       return;
     }
-    // a right / middle mouse press picks and drags nothing: a right-click opens the unit's menu (contextmenu, row 68)
-    if (e.pointerType === 'mouse' && e.button !== 0) {
+    // a right / middle mouse press picks and drags nothing: a right-click opens the unit's menu (contextmenu, row 68).
+    // Exception: in a pile-in / consolidate move a right-press on a pivotable model starts its pivot (FightController
+    // _start_model_rotation_pile_in picks the model under the cursor), handled just below; any other right-press stops there.
+    const rotPress = e.button === 2 && this.#fightMove();
+    if (e.pointerType === 'mouse' && e.button !== 0 && !rotPress) {
       this.#down = null;
       return;
     }
@@ -4451,24 +4461,6 @@ export class BoardUI {
       }
     }
     const clicked = g?.getAttribute('data-unit') ?? '';
-    // MovementController._start_model_rotation: a right-press on a pivotable model of a unit that may move turns it with
-    // the mouse (the angle round the model's centre); the release stages the turn where it stands (+ pivot cost)
-    if (e.button === 2 && this.session.phase === F.Phase.MOVEMENT && !this.session.free && clicked !== '') {
-      const modelId = (e.target as Element).closest('g.model')?.getAttribute('data-model') ?? '';
-      const acting = F.actingUnit(this.state, clicked);
-      const m = ((this.state.units?.[clicked]?.models ?? []) as Dict[]).find((x) => String(x.id) === modelId && x.alive !== false);
-      if (modelId !== '' && this.#dragKind(acting) === 'move' && F.modelCanPivot(m)) {
-        const st0 = stagedPositions(this.state).get(`${clicked}:${modelId}`);
-        const c = st0 ?? { x: Number(m!.position.x), y: Number(m!.position.y) };
-        this.#rrot = { unitId: acting, key: `${clicked}/${modelId}`, cx: c.x, cy: c.y, a0: Math.atan2(p.y - c.y, p.x - c.x), turn: 0, verdict: null };
-        if (this.selected !== acting) this.select(acting);
-        console.info(`[board] MovementController: Starting rotation for ${clicked}/${modelId} (right-drag)`);
-        this.#down = null;
-        this.opts.board.setPointerCapture?.(e.pointerId);
-        e.preventDefault();
-        return;
-      }
-    }
     // FightController._start_model_rotation_pile_in: a right-press on a pivotable (unlocked) model of the fight draft
     // turns it with the mouse round its drafted centre; the release pays the pivot cost (_end_model_rotation_pile_in)
     if (e.button === 2 && this.#fightMove() && this.#move && clicked !== '') {
@@ -4481,11 +4473,17 @@ export class BoardUI {
         this.#frot = { key, cx: at.x, cy: at.y, a0: Math.atan2(p.y - at.y, p.x - at.x), start: this.#fightRot[key] ?? Number(r.model.rotation ?? 0) };
         this.#fightLast = key;
         console.info(`[board] FightController: Started pivoting model ${key} (base_type=${String(r.model.base_type ?? 'circular')})`);
+        this.#rightTaken = true; // the pivot owns this right-press: no unit menu on its contextmenu
         this.#down = null;
         this.opts.board.setPointerCapture?.(e.pointerId);
         e.preventDefault();
         return;
       }
+    }
+    // a right-press that started no rotation: as any other right / middle press, nothing more (the unit menu, row 68)
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      this.#down = null;
+      return;
     }
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
@@ -4795,7 +4793,8 @@ export class BoardUI {
   #contextMenu(e: MouseEvent): void {
     const g = (e.target as Element).closest?.('g.unit') as SVGGElement | null;
     const uid = g?.getAttribute('data-unit') ?? '';
-    const taken = this.#rightTaken;
+    // a right press during a drag (the carried model's rotation) or one a rotation took opens no menu
+    const taken = this.#rightTaken || this.#drag !== null || this.#rrot !== null;
     this.#rightTaken = false;
     if (taken) e.preventDefault();
     if (uid === '' || !this.state.units?.[uid] || taken || this.tape.measureModeActive || this.#lift) {
@@ -5182,9 +5181,14 @@ export class BoardUI {
       if (p && this.tape.move(p)) this.#toolOverlays();
       return;
     }
+    // a chorded right press / release during a MOVEMENT drag (pointer events report it as a move with `buttons` changed)
+    if (!this.#rrot && lp && (e.buttons & 2) && (e.buttons & 1) && this.#drag?.kind === 'move') this.#rrotStart(lp);
     if (this.#rrot) {
-      if (lp) this.#rrotMove(lp);
-      return;
+      if (!(e.buttons & 2)) this.#rrotEnd(lp);
+      else {
+        if (lp) this.#rrotMove(lp);
+        return;
+      }
     }
     if (this.#frot) {
       if (lp) this.#frotMove(lp);
@@ -5323,9 +5327,9 @@ export class BoardUI {
     delete this.opts.board.dataset.held;
     if (this.#rrot) {
       const p = this.#point(e);
-      if (p) this.#rrotMove(p);
-      this.#rrotEnd();
-      return;
+      if (p && e.button === 2) this.#rrotMove(p);
+      this.#rrotEnd(p);
+      if (e.button === 2) return; // the right button let go: the drag goes on
     }
     if (this.#frot) {
       const p = this.#point(e);
@@ -8051,7 +8055,8 @@ export class BoardUI {
     if (manual) out.push(manual);
     if (stagePause && prompts) out.push(this.#shootStageHtml(stagePause));
     if (fightSel) out.push(this.#fightSelectHtml(fightSel));
-    if (av.phase === F.Phase.FIGHT || this.#fightDone !== null) {
+    // the game is over (GameOverDialog over everything): no FightResolutionDock buttons are left behind
+    if (!over && (av.phase === F.Phase.FIGHT || this.#fightDone !== null)) {
       const fd = this.#fightStageHtml(fightPause);
       if (fd) out.push(fd);
     }
