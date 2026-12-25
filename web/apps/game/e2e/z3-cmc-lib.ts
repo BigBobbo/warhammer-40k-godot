@@ -479,7 +479,8 @@ kase('cus_swift_as_the_eagle_reactive', { fixture: 'cus11e_c5_reactive', prep: {
   // (the drop also needs Y3's movementAllowsCrossTurnAction: P2's STAGE_MODEL_MOVE in P1's turn)
   { expect: "!i.handoff && st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true'", what: "P2 keeps the device: the Swift move is P2's to make", online: "st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && window.__game.play.client().waitingOn === 2" },
   { expect: "(window.__z3cgb = st.units.U_CUSTODIAN_GUARD_B.models.map((m) => m.position.y)) && true", what: 'mark Custodian Guard B' },
-  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, label: 'P2 drags Custodian Guard B 2" away from the Nobz (the Swift move, staged)' },
+  // a Movement drag carries ONE model (board fb1e3813a, Godot MovementController): each of the unit's models is dragged
+  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, all: true, label: 'P2 drags each Custodian Guard B model 2" away from the Nobz (the Swift move, staged)' },
   { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "P2: End This Unit's Move" },
   { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('P2 CONFIRM_UNIT_MOVE')) && st.units.U_CUSTODIAN_GUARD_B.models.every((m, k) => Math.abs(m.position.y - window.__z3cgb[k] - 80) < 0.5)", what: "SWIFT AS THE EAGLE: Custodian Guard B moved 2\", the move confirmed with End This Unit's Move" },
   { expect: "!i.handoff && /^You: P1 /.test(i.turn)", what: "back to P1 with no cover (reactive; the phase is P1's again)", online: "window.__game.play.client().waitingOn === 1" },
