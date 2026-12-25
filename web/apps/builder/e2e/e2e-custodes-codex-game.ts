@@ -403,12 +403,8 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
   const reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
   await page.mouse.up();
   await page.waitForTimeout(300);
-  // MovementController: the drop stages the move; "End This Unit's Move" ends it (Godot parity)
-  const end = page.locator('#board-host #end-unit-move:not([disabled])').first();
-  if (await end.count()) {
-    await end.click().catch(() => undefined);
-    await page.waitForTimeout(250);
-  }
+  // (End This Unit's Move only after a VALID drop — below: after a refused drop End would confirm a 0" / partial move, which
+  // the engine accepts as Godot does; Y3 found it)
   // a staged drop (Y3's board: positions change only on CONFIRM): End This Unit's Move; if the engine refuses it (its reason is
   // the End button's title) Reset Unit, so the next try starts from the unit's start — a partial drop keeps models picked
   let endWhy = '';
