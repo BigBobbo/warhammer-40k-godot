@@ -244,7 +244,7 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
     await page.mouse.move(at.x + dx, at.y + dy, { steps: 12 });
-    await page.waitForFunction(() => { const q = document.querySelector('#board-host svg g.ghost'); return !!q && (q.getAttribute('data-valid') ?? '') !== ''; }, undefined, { timeout: 1500 }).catch(() => undefined);
+    await page.waitForFunction(() => { const q = document.querySelector('#board-host svg g.ghost'); return !!q && (q.getAttribute('data-valid') ?? '') !== ''; }, undefined, { timeout: 300 }).catch(() => undefined);
     valid = await page.evaluate(() => document.querySelector('#board-host svg g.ghost')?.getAttribute('data-valid') ?? '');
     reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
     await page.mouse.up();
