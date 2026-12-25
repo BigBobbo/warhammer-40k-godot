@@ -125,7 +125,14 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   scatter: {
     responses: fixed('USE_SCATTER', 'DECLINE_SCATTER', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'RESET_UNIT_MOVE'),
     open: (state) => flagged('_awaiting_scatter')(state) || anySection(state, (sec) => typeof sec._scatter_unit_id === 'string' && sec._scatter_unit_id !== ''),
-    timeout: decline('DECLINE_SCATTER'),
+    // once a unit is picked (USE_SCATTER: _awaiting_scatter false, _scatter_unit_id set) the engine refuses DECLINE
+    // ("Not awaiting Scatter! decision"): a timeout mid-move confirms the unit's move as staged (none staged: it stays),
+    // the way out MovementPhase offers then — as the Heroic Intervention move's ABORT (Z1 / Y1 review of dd9f74dc5)
+    timeout: (d, state) => {
+      const mvs = (state?.phase_state?.movement ?? {}) as Dict;
+      const sid = typeof mvs._scatter_unit_id === 'string' ? mvs._scatter_unit_id : '';
+      return sid !== '' && mvs._awaiting_scatter !== true ? { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: sid, player: d.actingPlayer, auto_timeout: true } : decline('DECLINE_SCATTER')(d);
+    },
     aiHolds: flagged('_awaiting_scatter'),
   },
   rapid_ingress: {
