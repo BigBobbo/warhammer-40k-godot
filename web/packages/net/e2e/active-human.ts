@@ -1053,6 +1053,10 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   // screen offers only the dock's own step there, "Roll to Wound ▶" / "Continue to Saving Throws ▶" (Godot, Y4-16), so the
   // human takes that (g68 R3 seq 108; the AI's action resolves the weapon without the pause, which no human control does)
   if (type === 'CONTINUE_SEQUENCE' && (await clickSel(page, '#shoot-stage #shoot-stage-continue'))) return { done: true, what: 'staged dock step (for the AI\'s CONTINUE_SEQUENCE)' };
+  // the AI's RESOLVE_SHOOTING while the weapon order is asked (resolution_state.phase awaiting_weapon_order): a human's
+  // screen offers Godot's WeaponOrderDialog there, never a Resolve button (ShootingController never sends RESOLVE_SHOOTING,
+  // Y4-16); its "Fast Roll All" resolves every weapon at once, as the AI's action does (cf_g01 seq 95, the Wartrike)
+  if (type === 'RESOLVE_SHOOTING' && (await clickSel(page, '#weapon-order #weapon-order-fast'))) return { done: true, what: 'WeaponOrderDialog Fast Roll All (for the AI\'s RESOLVE_SHOOTING)' };
   if (unit && (await tapUnit(page, unit)) && (await clickSel(page, btn(unit)))) return { done: true, what: `${type} ${unit}` };
   // the policy ends the phase while this seat's stratagem window is still open (g68 R2 seq 79: END_FIGHT over P1's
   // phase_end SUPERHUMAN FOCUS window): ending it passes on the window, which the board asks first — Decline, then the END
