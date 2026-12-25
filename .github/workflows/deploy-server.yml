@@ -59,7 +59,8 @@ env:
   FLY_APP_NAME: "warhammer-40k-godot"
 
 jobs:
-  # Production only gets code that passed the web tests (unit, e2e, smoke, test-count guard).
+  # Production only gets code that passed the web tests (unit, web/packages, e2e, smoke, test-count
+  # guard). web-ci.yml is not in this workflow's paths: a change to it alone deploys nothing.
   ci:
     uses: ./.github/workflows/web-ci.yml
 
