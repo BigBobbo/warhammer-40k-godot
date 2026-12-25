@@ -19,3 +19,10 @@ Cause: in `apps/game/src/ui/play.ts`, the overlay chain checks `opponentDeciding
 (MA-42, f5c2ea53e) before `this.hosted && presence(2) !== true`, which is the lobby panel
 with `#lobby-code` / `#invite-link`. SEED 23 passed because P1 was the active seat when
 the host left, so no P2 decision was open.
+
+## Re-run with Y1's fix (cab0ac2a4) + driver 80099262e: SEED 24 29/29
+
+Scratch worktree: z3b 80099262e with cab0ac2a4 cherry-picked (not committed here).
+At the R3 host restart the lobby shows the code, P2 rejoins, and #1438 hashes are equal. The R3 staged
+charge goes through (Confirm Charge Moves -> sent). Game over after R5 (P1 26 · P2 67), 0 desyncs,
+6 Ka'tah stances, 3 GotT stratagems (seed24-with-y1-cab0ac2a4-run.txt).
