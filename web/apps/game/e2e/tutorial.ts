@@ -1,7 +1,7 @@
 // The tutorial (Phase 5 row 9): every lesson walked to its summary with real input, on a desktop and on a phone.
 // Godot's 7 lessons (40k/data/tutorials/lessons) run as data in the game app; the web overrides
-// (src/ui/tutorial/overrides.ts) stand in only where .llm/tutorial-parity-gaps.md lists a missing feature, and the
-// steps those gaps block are skipped here with Skip Step, as a player would. Each lesson: Tutorial on the main
+// (src/ui/tutorial/overrides.ts) stand in only where .llm/tutorial-parity-gaps.md lists a missing feature or a wording
+// change; no step is skipped (no Skip Step, no skip override): every step is played on the real controls. Each lesson: Tutorial on the main
 // menu -> the lesson's Start -> the steps (clicks, drags, keys) -> its summary card. Screenshots of the feature's
 // effect at the key steps and of every summary: web/test-results/game/tutorial-<device>-<lesson>-*.png.
 //   node apps/game/e2e/tutorial.ts            (SKIP_BUILD=1 reuses .build/game-e2e; ONLY=t4_dakka; DEVICE=phone)
