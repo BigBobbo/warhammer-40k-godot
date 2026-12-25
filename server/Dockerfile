@@ -16,6 +16,9 @@ ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 WORKDIR /repo
 COPY web/ web/
 COPY 40k/data/version_history.json 40k/data/version_history.json
+# The game app (/game/) bundles the Godot army lists and the tutorial lessons + fixtures (import.meta.glob).
+COPY 40k/armies/ 40k/armies/
+COPY 40k/data/tutorials/ 40k/data/tutorials/
 # --if-present + mkdir -p dist (A7): until Phase 0 S5 web/ has no "build" script, and
 # COPY --from=web of a missing dist fails the image build. Source maps stay out of the image (A5).
 RUN cd web && npm ci && npm run build --if-present && mkdir -p dist && find dist -name '*.map' -delete

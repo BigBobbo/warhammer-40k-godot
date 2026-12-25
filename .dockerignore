@@ -8,6 +8,9 @@
 !server/package-lock.json
 !web/**
 !40k/data/version_history.json
+# The game app's army lists and tutorial lessons (web/apps/game/src/ui/data.ts, ui/tutorial/lessons.ts import.meta.glob)
+!40k/armies/*.json
+!40k/data/tutorials/**
 **/node_modules
 web/dist
 web/dist-next
@@ -22,8 +25,5 @@ web/spikes/*/dist
 web/packages/*/test
 web/apps/*/tests
 web/apps/*/e2e
-# The game app (/game/) is not deployed yet (shipping it needs the user's go-ahead: .llm/phase0-workspace-design.md
-# deploy note). Only its package.json enters the context (npm ci checks every workspace against the lockfile);
-# without its vite.config.mjs, build-all.mjs builds builder, calc and terrain only.
-web/apps/game/*
-!web/apps/game/package.json
+# The game app (/game/) ships since 2026-12-25 (the user's go-ahead; .llm/phase0-workspace-design.md §3.4): its
+# sources enter the context like the other apps' (its tests and e2e stay out, above).

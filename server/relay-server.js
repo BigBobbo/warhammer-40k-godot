@@ -393,6 +393,7 @@ async function serveStaticFile(req, res) {
   if (urlPath.endsWith('/')) urlPath += 'index.html';
   if (urlPath === '/calc') { res.writeHead(301, { Location: '/calc/' }); res.end(); return; }
   if (urlPath === '/terrain') { res.writeHead(301, { Location: '/terrain/' }); res.end(); return; }
+  if (urlPath === '/game') { res.writeHead(301, { Location: '/game/' }); res.end(); return; }
 
   // Prevent directory traversal, per root: a path that normalizes outside any root is refused.
   const candidates = STATIC_DIRS.map(root => [root, path.normalize(path.join(root, urlPath))]);
