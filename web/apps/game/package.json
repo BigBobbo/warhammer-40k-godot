@@ -43,7 +43,8 @@
     "test:e2e:plan-simulator": "node e2e/plan-simulator.ts",
     "test:e2e:ai-turns": "node e2e/ai-turns.ts",
     "test:e2e:ai-thought-links": "node e2e/ai-thought-links.ts",
-    "test:e2e:ai-fight-defender": "node e2e/ai-fight-defender.ts"
+    "test:e2e:ai-fight-defender": "node e2e/ai-fight-defender.ts",
+    "test:e2e:continue-replay": "node e2e/continue-replay.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",

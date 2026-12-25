@@ -70,6 +70,14 @@ export interface GameConfig {
   autoAssignSingleTarget?: boolean;
 }
 
+/** P2-41 "Continue in single-player": the online room the vs-AI game goes on from (StartOptions.continueFrom) and its recording. */
+export interface ContinueFrom {
+  roomId: string;
+  seq: number;
+  roomState: Dict;
+  recorder?: ReplayRecorder | null;
+}
+
 export interface PlayDeps {
   root: HTMLElement;
   tables: SetupTables;
@@ -84,7 +92,7 @@ export interface PlayDeps {
   /** Store settings changed in the game's ⚙ Settings (the menu's record). */
   saveSettings?: (s: Settings) => void;
   /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
-  continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => Promise<void>;
+  continueVsAi: (state: Dict, cfg: GameConfig, from?: ContinueFrom) => Promise<void>;
   /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
   hooks?: PlayHooks;
   /** Replace this game with a new local one from a loaded save (Save & Load; absent: loading is off). */
@@ -184,7 +192,9 @@ export class PlayScreen {
     const config = { ...this.cfg };
     const withState = (c: Dict): Dict => ({ ...c, __state: state });
     const localEffect = localEffectFor(this.d.tables);
-    await this.startRecording(false);
+    // a game continued from an online one (P2-41) keeps its recording: handed over by the old screen (adoptRecorder),
+    // else the stored one of the same room id is continued; a new game starts its own
+    if (this.recorder === null) await this.startRecording(start.continueFrom !== undefined);
     if (this.cfg.mode === 'host') {
       this.hosted = HostedGame.create({ roomId: this.roomId, tokens: host!.tokens, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) }, state as never, config, start);
       this.record = { roomId: this.roomId, role: 'host', seat: 1, token: host!.tokens[1], guestToken: host!.tokens[2], code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
@@ -868,6 +878,14 @@ export class PlayScreen {
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
   // ── replay (Godot ReplayManager recording) ──────────────────────────
 
+  /** P2-41: take over the recording of the online game this screen continues (before startNew). */
+  adoptRecorder(r: ReplayRecorder | null | undefined): void {
+    if (r === null || r === undefined) return;
+    this.recorder = r;
+    this.replayFresh = false;
+    this.d.log(`replay ${this.roomId}: continuing the online game's recording at seq ${r.lastSeq}`);
+  }
+
   /** Record this game: a stored recording of the same room is continued (resume / rejoin), else a new one. */
   private async startRecording(continueStored: boolean): Promise<void> {
     const store = this.d.replays;
@@ -935,7 +953,9 @@ export class PlayScreen {
     const room = this.hosted?.room ?? null;
     const state = JSON.parse(JSON.stringify(room !== null ? room.state : st)) as Dict;
     const mine = [...(this.client()?.decisions.values() ?? [])].filter((x) => x.player === this.seat);
-    const from = { roomId: this.roomId, seq: room !== null ? room.currentSeq : (this.client()?.seq ?? 0), roomState: room !== null ? room.roomState() : mine.length > 0 ? { decisions: mine } : {} };
+    // the recording goes on in the new screen (same room id, the next result follows): handed over, not saved here again
+    const from: ContinueFrom = { roomId: this.roomId, seq: room !== null ? room.currentSeq : (this.client()?.seq ?? 0), roomState: room !== null ? room.roomState() : mine.length > 0 ? { decisions: mine } : {}, recorder: this.recorder };
+    this.recorder = null;
     const seed = room !== null ? this.cfg.seed : Math.floor(Math.random() * 1e9);
     const cfg: GameConfig = { mode: 'vs_ai', label: `${this.cfg.label} (vs AI)`, seed, aiSeed: this.cfg.aiSeed ?? seed + 1, inActionSeed: this.cfg.inActionSeed ?? seed + 2, aiSeat };
     this.disc = { ...this.disc, resolved: 'continue_ai' };

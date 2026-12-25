@@ -25,6 +25,7 @@
 //   * stratagem_manager.player_faction_stratagems: StratagemManager.load_state
 //     rebuilds the lists from its faction stratagem registry. Outside the hash.
 
+import { godotDefectOn } from '../engine/defects.ts';
 import { computeStateHash } from './hash.ts';
 import { canonicalizeNumbers, compareCodePoints, godotJsonEscape, godotJsonFloat, godotStringify } from './canonical.ts';
 import type { CanonicalValue } from './canonical.ts';
@@ -297,6 +298,13 @@ export function validateSerializedData(data: Obj): ValidationResult {
 
 const STAT_FIELDS = ['move', 'toughness', 'save', 'wounds', 'leadership', 'objective_control'];
 
+/** Whether model `index` waits on a fight-on-death roll that kept it (its unit's flags.ork11e_fod_pending, R1-9). */
+function fodPendingIndex(unit: Obj, index: number): boolean {
+  const flags = get(unit, 'flags', {});
+  const pending = isObj(flags) ? get(flags, 'ork11e_fod_pending', []) : [];
+  return Array.isArray(pending) && pending.some((p) => gdInt(p) === index);
+}
+
 /** StateSerializer._validate_unit_data (SAVE-18): checks + the auto-repairs, mutating `data` in place. */
 export function validateUnitData(data: Obj): ValidationResult {
   const v: ValidationResult = { valid: true, errors: [], warnings: [], repairs: [] };
@@ -424,14 +432,26 @@ export function validateUnitData(data: Obj): ValidationResult {
         }
         // Uses the pre-clamp local current_wounds, as the GDScript does.
         const alive = get(model, 'alive', true);
-        if (typeof curW === 'number' && curW <= 0 && alive === true) {
+        // GODOT DEFECT R1-9: a model a fight-on-death roll keeps on the battlefield (FightPhase._ork11e_fod_intercept: Ork
+        // Fight On Death / 'Ard as Nails, SW / SM / Custodes fight-on-death rules; its index in the unit's
+        // flags.ork11e_fod_pending until its unit has fought or the phase ends) is alive with 0 wounds, and Godot's
+        // repair kills it on every load. Fixed: such a model stays alive (the roll still resolves after the load).
+        const fodPending = typeof curW === 'number' && curW <= 0 && alive === true && !godotDefectOn(data, 'R1-9') && fodPendingIndex(unit, i);
+        if (fodPending) v.warnings.push(`${mp}: alive=true with current_wounds=${curW} — kept alive (fight-on-death pending)`);
+        else if (typeof curW === 'number' && curW <= 0 && alive === true) {
           v.warnings.push(`${mp}: alive=true but current_wounds=${curW} — setting alive=false`);
           model.alive = false;
           v.repairs.push(`${mp}: set alive=false (0 wounds)`);
         } else if (typeof curW === 'number' && curW > 0 && alive === false) {
-          v.warnings.push(`${mp}: alive=false but current_wounds=${curW} — setting alive=true`);
-          model.alive = true;
-          v.repairs.push(`${mp}: set alive=true (${curW} wounds remaining)`);
+          // GODOT DEFECT R1-8: a model can be saved dead with wounds left — e.g. a unit destroyed in reserves at the end
+          // of Round 3 (ScoringPhase._destroy_remaining_reserves writes only alive=false) — and Godot's loader brings it
+          // back to life on every load. Fixed: a destroyed model stays destroyed across save/load (alive and
+          // current_wounds left as saved), whatever rule killed it.
+          if (godotDefectOn(data, 'R1-8')) {
+            v.warnings.push(`${mp}: alive=false but current_wounds=${curW} — setting alive=true`);
+            model.alive = true;
+            v.repairs.push(`${mp}: set alive=true (${curW} wounds remaining)`);
+          } else v.warnings.push(`${mp}: alive=false with current_wounds=${curW} — kept dead (destroyed without damage)`);
         }
 
         let baseMm = get(model, 'base_mm', 0);
