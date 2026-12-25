@@ -4704,6 +4704,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const fray = page.locator('#panel button[data-action-type="USE_HEROIC_INTERVENTION"]', { hasText: 'Contemptor-Achillus Dreadnought — Into the Fray' });
     const offered = await page.locator('#panel button[data-action-type="USE_HEROIC_INTERVENTION"]').allTextContents();
     check((await fray.count()) >= 1 && offered.every((t) => t.endsWith('Into the Fray')), `END_CHARGE: P1's Heroic Intervention prompt, per unit and usable mode — no charged enemy, so no Leap to Defend (${offered.join(' | ')})`);
+    // Y1 human-game (coordinator, wave 11): a board that never saw the decision_required event (a networked page, a
+    // reload) showed only the engine's template "Use Heroic Intervention" (no unit_id: refused). The prompt is rebuilt
+    // from the state, and the template is never a button.
+    const rebuilt = await page.evaluate(() => {
+      const { ui } = (window as any).__board;
+      ui.decisions = [];
+      ui.render();
+      const btns = [...document.querySelectorAll('#panel button[data-action-type="USE_HEROIC_INTERVENTION"]')];
+      return { decision: document.querySelector('#decision')?.getAttribute('data-kind') ?? '', n: btns.length, unitless: btns.filter((b) => !/—/.test(b.textContent ?? '')).map((b) => b.textContent) };
+    });
+    check(rebuilt.decision === 'heroic_intervention' && rebuilt.n === offered.length && rebuilt.unitless.length === 0, `Heroic Intervention without the event: the per-unit prompt is rebuilt from the state (${rebuilt.n} buttons), no unit-less "Use Heroic Intervention" (${JSON.stringify(rebuilt.unitless)})`);
     await fray.first().click();
     const hm = page.locator('#hi-move');
     check((await hm.count()) === 1 && (await hm.getAttribute('data-unit')) === 'U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H' && (await hm.getAttribute('data-mode')) === 'into_the_fray' && Number(await hm.getAttribute('data-distance')) > 0, `Into the Fray used: the HI move banner (${await hm.getAttribute('data-distance')}")`);
