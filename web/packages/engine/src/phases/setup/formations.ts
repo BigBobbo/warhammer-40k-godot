@@ -32,6 +32,7 @@ import { FORMATIONS_DEFAULT } from '../state.generated.ts';
 import { clone, createResult, currentPlayer, getUnit, isEmpty, local, setLocal, setupPhaseHandler, unitsForPlayer } from '../base.ts';
 import type { Dict } from '../base.ts';
 import { servicesOf } from '../services.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { unported } from '../unported.ts';
 import { charactersForPlayer, eligibleBodyguardsForCharacter, gdInt, reservesPointsValue, totalArmyPoints, totalUnitCount, transportsForPlayer, unitHasDeepStrike } from './queries.ts';
 
@@ -229,11 +230,13 @@ function validateLeader(ctx: EngineContext, state: State, action: Action): Valid
     // 11e: one LEADER and one SUPPORT per bodyguard.
     const cam = servicesOf(ctx).CharacterAttachmentManager;
     const role = cam.attachment_role(ctx, state, ch);
-    for (const e of existing) {
-      if (cam.attachment_role(ctx, state, getUnit(state, e)) === role) {
-        errors.push(`Bodyguard already has a ${role} unit attached: ${e}`);
-        break;
-      }
+    const same = existing.filter((e) => cam.attachment_role(ctx, state, getUnit(state, e)) === role);
+    // GODOT DEFECT Z1-BG1: Godot's 11e check (FormationsPhase.gd:240-247) never reads Bodyguard, so Boyz
+    // cannot take the second LEADER unit their datasheet allows (CharacterAttachmentManager.can_attach does: cap 2).
+    // godotDefect false = fixed: a Bodyguard unit's leader slot holds two (rules/attachments.ts canAttach).
+    const cap = role === 'leader' && !godotDefect(ctx, 'Z1-BG1') && hasBodyguardAbility(bg) ? 2 : 1;
+    if (same.length >= cap) {
+      errors.push(cap > 1 ? `Bodyguard already has ${cap} ${role} units attached (Bodyguard limit): ${same.join(', ')}` : `Bodyguard already has a ${role} unit attached: ${same[0]}`);
     }
   }
   if (declaredEmbarked(state, cid, player)) errors.push('Character is already declared as embarked in a transport');
@@ -629,7 +632,13 @@ export function formationsAvailableActions(ctx: EngineContext, state: State): Di
     if (Object.prototype.hasOwnProperty.call(f.leader_attachments ?? {}, c)) continue;
     for (const bg of eligibleBodyguardsForCharacter(ctx, state, c)) {
       const on = Object.keys(f.leader_attachments ?? {}).filter((x) => f.leader_attachments[x] === bg);
-      if (on.length >= 1) {
+      if (on.length >= 1 && !godotDefect(ctx, 'Z1-BG1')) {
+        // GODOT DEFECT Z1-BG1 fixed: offer what the 11e check accepts (a free role slot; Bodyguard: two leaders).
+        const cam = servicesOf(ctx).CharacterAttachmentManager;
+        const role = cam.attachment_role(ctx, state, getUnit(state, c));
+        const same = on.filter((x) => cam.attachment_role(ctx, state, getUnit(state, x)) === role).length;
+        if (same >= (role === 'leader' && hasBodyguardAbility(getUnit(state, bg)) ? 2 : 1)) continue;
+      } else if (on.length >= 1) {
         const bgu = getUnit(state, bg);
         const canDual = hasBodyguardAbility(bgu) && ((bgu.models ?? []) as unknown[]).length >= 20;
         if (!canDual || on.length >= 2) continue;

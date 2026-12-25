@@ -25,6 +25,8 @@ import { Phase, UnitStatus } from '../../state/schema.ts';
 import { createResult, currentPlayer, deploymentZoneForPlayer, getUnit, isEmpty, midApply, notNull, setupPhaseHandler, unitsForPlayer } from '../base.ts';
 import type { Dict } from '../base.ts';
 import { servicesOf } from '../services.ts';
+import { godotDefect } from '../../engine/defects.ts';
+import { hasDatasheetAbility } from '../../rules/unit-abilities.ts';
 import { ORK11E_SPLIT_UNIT, splitBlockReason, splitDiffs } from '../../codex/orks/split.ts';
 import {
   baseRadius,
@@ -412,8 +414,12 @@ function validateAttach(ctx: EngineContext, state: State, action: Action): Valid
     if (!canLead.some((k) => upper.includes(String(k).toUpperCase()))) errors.push('Character cannot lead this unit type: ' + c);
   }
   const existing = (bg.attachment_data?.attached_characters ?? []) as string[];
-  if (existing.length + charIds.length > 2) {
-    errors.push(`Bodyguard already at attachment cap (max 2; ${existing.length} already attached, ${charIds.length} requested)`);
+  // GODOT DEFECT Z1-BG1: Godot's deployment check (one unit per role, max 2) never reads Bodyguard.
+  // godotDefect false = fixed: a Bodyguard unit takes two leaders (and its support: max 3), as can_attach.
+  const bodyguardLeaders = !godotDefect(ctx, 'Z1-BG1') && hasDatasheetAbility(bg, 'bodyguard');
+  const maxAttached = bodyguardLeaders ? 3 : 2;
+  if (existing.length + charIds.length > maxAttached) {
+    errors.push(`Bodyguard already at attachment cap (max ${maxAttached}; ${existing.length} already attached, ${charIds.length} requested)`);
   }
   const cam = servicesOf(ctx).CharacterAttachmentManager;
   const roles: { [role: string]: number } = { leader: 0, support: 0 };
@@ -428,7 +434,7 @@ function validateAttach(ctx: EngineContext, state: State, action: Action): Valid
     if (isEmpty(cu)) continue;
     const r = cam.attachment_role(ctx, state, cu);
     roles[r] = (roles[r] ?? 0) + 1;
-    if (roles[r] > 1) errors.push(`Bodyguard already has a ${r} unit attached (11e 24.22/24.34): ${c}`);
+    if (roles[r] > (r === 'leader' && bodyguardLeaders ? 2 : 1)) errors.push(`Bodyguard already has a ${r} unit attached (11e 24.22/24.34): ${c}`);
   }
   return { valid: errors.length === 0, errors };
 }

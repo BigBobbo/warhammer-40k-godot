@@ -55,6 +55,30 @@ const MOVED = (u: string, axis: 'x' | 'y', inches: number): string => `st.units.
 const MARK = (u: string, axis: 'x' | 'y'): Step => ({ expect: `((window.__z1m ??= {}).${u} = st.units.${u}.models[0].position.${axis}) !== undefined`, what: `mark ${u}` });
 const MINE = (u: string): Step => ({ expect: `document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && document.getElementById('reactive-move')?.getAttribute('data-unit') === '${u}'`, what: `the board offers the reactive move of ${u} (#reactive-move, mine)` });
 
+// ── Bodyguard (11e Boyz: two LEADER units; GODOT DEFECT Z1-BG1, fixed behind the switch): P1's Declare Battle Formations
+// form attaches BOTH Warbosses to one Boyz unit (fullauto_formations: Boyz K, 10 models, carry Bodyguard). Fixed profile:
+// the form's Confirm goes through and both declarations stand; Godot-faithful: the form shows FormationsPhase's refusal ──
+const SELECT = (row: string, value: string, label: string): Step => ({ select: row, value, label }) as unknown as Step;
+const BG_PICKS: Step[] = [
+  { expect: "st.meta.phase === 0 && /Declare Battle Formations/.test(i.prompt?.text ?? '')", what: "P1's Declare Battle Formations form" },
+  SELECT('leader:U_WARBOSS_B', 'U_BOYZ_K', 'Warboss B → Boyz K'),
+  SELECT('leader:U_WARBOSS_C', 'U_BOYZ_K', 'Warboss C → Boyz K (the second leader)'),
+  SELECT('warlord', 'U_GHAZGHKULL_THRAKA_A', 'Warlord: Ghazghkull Thraka (Supreme Commander)'),
+  { click: 'Confirm Formations', in: 'prompt', label: 'Confirm Formations' },
+];
+kase('bodyguard_two_leaders', { fixture: 'fullauto_formations', rng_seed: 7, ...({ rules_profile: { fixed: ['Z1-BG1'] } } as object) }, [
+  { expect: "JSON.stringify(st.meta.rules_profile) === JSON.stringify({ fixed: ['Z1-BG1'] })", what: 'the game plays Z1-BG1 fixed (meta.rules_profile, as a new web game stores it)' },
+  ...BG_PICKS,
+  { expect: "!document.querySelector('.uk-hud-prompt [data-uk-problem]') || (window.__z1p = document.querySelector('.uk-hud-prompt [data-uk-problem]').textContent) === ''", what: 'the form shows no refusal' },
+  { expect: "(() => { const f = st.phase_state.formations.player_formations['1']; return f.leader_attachments.U_WARBOSS_B === 'U_BOYZ_K' && f.leader_attachments.U_WARBOSS_C === 'U_BOYZ_K'; })()", what: 'Z1-BG1 fixed: both Warbosses are declared on Boyz K (Bodyguard: two leaders)' },
+  { expect: "st.phase_state.formations.players_confirmed?.['1'] === true || st.meta.formations_p1_confirmed === true", what: "P1's formations are confirmed (CONFIRM_FORMATIONS accepted)" },
+]);
+kase('bodyguard_two_leaders_faithful', { fixture: 'fullauto_formations', rng_seed: 7 }, [
+  ...BG_PICKS,
+  { expect: "/Bodyguard already has a leader unit attached/.test(document.querySelector('.uk-hud-prompt [data-uk-problem]')?.textContent ?? '')", what: "Godot-faithful: the form shows FormationsPhase's refusal (FormationsPhase.gd:246)" },
+  { expect: "Object.keys(st.phase_state.formations.player_formations['1'].leader_attachments ?? {}).length === 0", what: 'Godot-faithful: nothing is declared (the sequence is tried on a copy first)' },
+]);
+
 // ── Scatter! (Grot Tanks' ability, OA-42; MovementPhase._check_scatter_opportunity -> ScatterDialog -> USE_SCATTER -> the
 // reactive 6" Normal move): no shipped army has Grot Tanks, so the TEST SETUP gives Gretchin Alpha the ability ──
 kase('scatter_grot_tanks', {
@@ -395,6 +419,20 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
       if (!ok) {
         say(`     buttons: ${JSON.stringify(await buttons(page))}`);
         await snap(`FAILED ${st.what}`, false);
+        break;
+      }
+      continue;
+    }
+    // a <select> row of a form (the Battle Formations form's LEADER ATTACHMENTS / WARLORD rows): Playwright's selectOption
+    if ('select' in st) {
+      const { select: row, value } = st as unknown as { select: string; value: string };
+      try {
+        await page.locator(`.uk-hud-prompt select[data-uk-assign="${row}"]`).selectOption(value, { timeout: 5000 });
+        await settle(page);
+        await snap(label, true);
+      } catch (e) {
+        check(false, `[${dev}] ${c.id}: step ${label}: ${String(e).split('\n')[0]}`);
+        await snap(`FAILED ${label}`, false);
         break;
       }
       continue;
