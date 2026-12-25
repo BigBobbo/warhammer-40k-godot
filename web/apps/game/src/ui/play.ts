@@ -11,7 +11,7 @@ import { KvRoomStore, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
-import { aiSeatsOf, humanSeatsOf } from '../core/seats.ts';
+import { aiSeatsOf, humanSeatsOf, seatDisplayName } from '../core/seats.ts';
 import { NO_DISCONNECT, SURRENDER_CONFIRM, continueAloneNote, continueAloneSeat, disconnectView, opponentDeciding, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, OpponentDecidingView, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
@@ -629,7 +629,14 @@ export class PlayScreen {
       const r = this.aiRollOff() as RollOffStep;
       html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
     } else if (this.handoff.pending !== 0) {
-      html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p>Player ${this.handoff.pending}'s move.</p><button data-act="handoff" class="seat${this.handoff.pending}">I'm Player ${this.handoff.pending}</button></div>`;
+      // HandoffManager._show_screen: the seat line — "Player N — <faction>", or "<name> (Player N) — <faction>" with a
+      // play-and-pass seat name (GameState.get_player_display_name: game_config player<N>_name)
+      const p = this.handoff.pending;
+      const st = this.client(this.seat)?.state as Dict | undefined;
+      const who = seatDisplayName(st as never, p);
+      const faction = String(((st?.factions as Dict | undefined)?.[String(p)] as Dict | undefined)?.name ?? '');
+      const seatLine = `${who === `Player ${p}` ? `Player ${p}` : `${who} (Player ${p})`}${faction !== '' ? ` — ${faction}` : ''}`;
+      html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p class="handoff-seat seat${p}">${esc(seatLine)}</p><p>${esc(who)}'s move.</p><button data-act="handoff" class="seat${p}">I'm Player ${p}</button></div>`;
     } else if (this.opponentDeciding() !== null) {
       // MA-42: the other seat answers a reactive decision; this board waits (Godot's input-blocking overlay)
       const w = this.opponentDeciding() as OpponentDecidingView;

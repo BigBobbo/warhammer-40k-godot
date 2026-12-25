@@ -40,6 +40,10 @@ export interface Settings {
     mode: GameMode;
     /** Secondary missions per player (MainMenu P2-85: Tactical / Fixed + the two Fixed picks). */
     secondaries: SecondaryChoices;
+    /** vs AI: the AI's seat (MainMenu playerN_type: Human / AI per seat; default P2 = AI, as Godot's form). */
+    aiSeat: 1 | 2;
+    /** MainMenu's play-and-pass seat names (game_config player<N>_name; '' = "Player N"). */
+    names: { 1: string; 2: string };
   };
 }
 
@@ -65,6 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
     seed: 4242,
     mode: 'hotseat',
     secondaries: { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } },
+    aiSeat: 2,
+    names: { 1: '', 2: '' },
   },
 };
 
@@ -107,6 +113,9 @@ export function normalizeSettings(raw: unknown): Settings {
       seed: int(ng.seed, d.newGame.seed, 0, 2 ** 31 - 1),
       mode,
       secondaries: secondariesOf(ng.secondaries),
+      aiSeat: ng.aiSeat === 1 ? 1 : 2,
+      // _create_seat_name_edit: max_length 20
+      names: { 1: str(obj(ng.names)[1], '').trim().slice(0, 20), 2: str(obj(ng.names)[2], '').trim().slice(0, 20) },
     },
   };
 }

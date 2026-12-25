@@ -14,6 +14,8 @@ import { CloudArmies, addCloudArmies, cloudBaseUrl } from '../core/cloud-armies.
 import type { ArmyOption } from '../core/cloud-armies.ts';
 import { mountGameSettings } from './settings-screen.ts';
 import { dispositionChoice } from '../core/dispositions.ts';
+import { modeForSeatTypes, seatTypesForMode } from '../core/seats.ts';
+import type { SeatType } from '../core/seats.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
@@ -62,7 +64,10 @@ export class App {
   /** The AI Plans screen's model while it is open (tests read it). */
   plans: PlanBrowserModel | null = null;
   /** The P2 AI Plan picker's last value (MainMenu keeps the previous selection across refreshes). */
-  private p2Plan = '';
+  /** The plan picked for each AI seat this session (MainMenu._selected_plan_value per seat; kept across rebuilds). */
+  private seatPlans: { [p: number]: string } = { 1: '', 2: '' };
+  /** vs AI's AI seat as last picked on the form (P2 by default, as Godot's player2_type = AI). */
+  private aiSeatPick: 1 | 2 = 2;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -378,8 +383,8 @@ export class App {
       <form id="setup-form" onsubmit="return false">
         <label>Mode ${sel('mode', modes, ng.mode === 'join' ? 'hotseat' : ng.mode)}</label>
         <div id="army-lists" class="army-lists"><span>Army Lists:</span> <button type="button" id="btn-army-builder" title="Build or edit army lists in your browser.&#10;Lists saved to the cloud appear in these dropdowns.">Army Builder (browser)</button> <button type="button" id="btn-refresh-cloud" title="Re-fetch the cloud army list (after saving from the Army Builder).">Refresh Cloud Armies</button> <small id="cloud-status" role="status"></small></div>
-        <fieldset><legend>Player 1</legend><label>Army ${sel('p1-army', armyItems, ng.armies[1])}</label><label>Disposition ${sel('p1-disp', opts.dispositions, ng.dispositions[1])}</label></fieldset>
-        <fieldset><legend>Player 2</legend><label>Army ${sel('p2-army', armyItems, ng.armies[2])}</label><label>Disposition ${sel('p2-disp', opts.dispositions, ng.dispositions[2])}</label><label id="p2-plan-row" title="A saved AI plan for this seat. 'Auto' lets the AI pick the best match for the army and zone; 'None' makes it work everything out from scratch.">AI Plan <select id="p2-plan"></select></label></fieldset>
+        <fieldset><legend>Player 1</legend><label class="seat-type-row" id="p1-type-row">Type <select id="p1-type"><option value="human">Human</option><option value="ai">AI</option></select></label><label class="seat-name-row">Name <input id="p1-name" type="text" maxlength="20" placeholder="Player 1" value="${esc(ng.names[1])}"></label><label>Army ${sel('p1-army', armyItems, ng.armies[1])}</label><label>Disposition ${sel('p1-disp', opts.dispositions, ng.dispositions[1])}</label><label id="p1-plan-row" title="A saved AI plan for this seat. 'Auto' lets the AI pick the best match for the army and zone; 'None' makes it work everything out from scratch.">AI Plan <select id="p1-plan"></select></label></fieldset>
+        <fieldset><legend>Player 2</legend><label class="seat-type-row" id="p2-type-row">Type <select id="p2-type"><option value="human">Human</option><option value="ai">AI</option></select></label><label class="seat-name-row">Name <input id="p2-name" type="text" maxlength="20" placeholder="Player 2" value="${esc(ng.names[2])}"></label><label>Army ${sel('p2-army', armyItems, ng.armies[2])}</label><label>Disposition ${sel('p2-disp', opts.dispositions, ng.dispositions[2])}</label><label id="p2-plan-row" title="A saved AI plan for this seat. 'Auto' lets the AI pick the best match for the army and zone; 'None' makes it work everything out from scratch.">AI Plan <select id="p2-plan"></select></label></fieldset>
         <label>Terrain layout <select id="terrain"></select></label>
         <label>Deployment ${sel('deployment', opts.deployments, ng.deployment)}</label>
         <label>Seed <input id="seed" type="number" min="0" value="${ng.seed}"></label>
@@ -417,26 +422,61 @@ export class App {
     let planData: AiData | null = null;
     let planLoad: Promise<void> | null = null;
     const planFiles = browserPlanFiles(localStorage);
+    // MainMenu playerN_type (Human / AI per seat, _connect_player_type_changes) and the Mode: the local modes follow the
+    // two seats (both human = hot-seat, one AI = vs AI with that seat the AI's, both AI = watch); Host online is two
+    // humans (no type rows). A Mode pick sets the seats; a seat pick sets the Mode.
+    const typeOf = (p: 1 | 2): SeatType => (v(`p${p}-type`) === 'ai' ? 'ai' : 'human');
+    const showTypes = (): void => {
+      const online = v('mode') === 'host';
+      for (const p of [1, 2] as const) $(`p${p}-type-row`).style.display = online ? 'none' : '';
+    };
+    const setTypes = (mode: GameMode): void => {
+      const t = seatTypesForMode(mode, this.aiSeatPick);
+      for (const p of [1, 2] as const) ($(`p${p}-type`) as HTMLSelectElement).value = t[p];
+      showTypes();
+    };
+    setTypes(ng.mode === 'join' ? 'hotseat' : ng.mode);
+    // PM-7a: an "AI Plan" picker under each AI seat's army (MainMenu._create_plan_dropdowns: one per seat, shown while
+    // that seat is AI — vs AI's AI seat, both in watch), rebuilt when its army or the deployment changes
+    // (_refresh_plan_dropdowns). The AI data loads in the background on the first AI pick: the form (Start included)
+    // never waits for it, and a Start before it arrives plays Auto.
     const fillPlans = (): void => {
-      const vsAi = v('mode') === 'vs_ai';
-      $('p2-plan-row').style.display = vsAi ? '' : 'none'; // (form label's display: block beats [hidden])
-      if (!vsAi) return;
+      const online = v('mode') === 'host';
+      const aiSeats = ([1, 2] as const).filter((p) => !online && typeOf(p) === 'ai');
+      for (const p of [1, 2] as const) $(`p${p}-plan-row`).style.display = aiSeats.includes(p) ? '' : 'none'; // (form label's display: block beats [hidden])
+      if (aiSeats.length === 0) return;
       if (planData === null) {
-        $('p2-plan').innerHTML = '<option value="">Auto (best match) — loading plans…</option>';
+        for (const p of aiSeats) $(`p${p}-plan`).innerHTML = '<option value="">Auto (best match) — loading plans…</option>';
         planLoad ??= loadAiData().then((d) => {
           planData = d;
           if (document.getElementById('p2-plan') !== null) fillPlans();
         }, (e: unknown) => this.log(`AI plans: could not load the AI data (${String(e)})`));
         return;
       }
-      const options = planOptions(listPlanEntries(planData, planFiles), v('p2-army'), v('deployment'));
-      const keep = keepSelection(options, this.p2Plan);
-      $('p2-plan').innerHTML = options.map((o) => `<option value="${esc(o.value)}"${o.value === keep ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+      for (const p of aiSeats) {
+        const options = planOptions(listPlanEntries(planData, planFiles), v(`p${p}-army`), v('deployment'));
+        const keep = keepSelection(options, this.seatPlans[p]);
+        $(`p${p}-plan`).innerHTML = options.map((o) => `<option value="${esc(o.value)}"${o.value === keep ? ' selected' : ''}>${esc(o.label)}</option>`).join('');
+      }
     };
-    for (const id of ['mode', 'p2-army', 'deployment', 'terrain', 'p1-disp', 'p2-disp']) $(id).addEventListener('change', fillPlans);
-    $('p2-plan').addEventListener('change', () => {
-      this.p2Plan = v('p2-plan');
+    $('mode').addEventListener('change', () => {
+      setTypes(v('mode') as GameMode);
+      this.log(`MainMenu: mode ${v('mode')} -> P1 ${typeOf(1)}, P2 ${typeOf(2)}`);
     });
+    for (const p of [1, 2] as const) {
+      $(`p${p}-type`).addEventListener('change', () => {
+        const m = modeForSeatTypes(typeOf(1), typeOf(2));
+        if (m.aiSeat !== undefined) this.aiSeatPick = m.aiSeat;
+        ($('mode') as HTMLSelectElement).value = m.mode;
+        showTypes();
+        this.log(`MainMenu: P${p} type ${typeOf(p)} -> mode ${m.mode}${m.aiSeat !== undefined ? ` (AI P${m.aiSeat})` : ''}`);
+        fillPlans();
+      });
+      $(`p${p}-plan`).addEventListener('change', () => {
+        this.seatPlans[p] = v(`p${p}-plan`);
+      });
+    }
+    for (const id of ['mode', 'p1-army', 'p2-army', 'deployment', 'terrain', 'p1-disp', 'p2-disp']) $(id).addEventListener('change', fillPlans);
     fillPlans();
     // MainMenu._refresh_disposition_options (11e 25.04): each seat's Force Disposition follows its army — the ones its
     // detachments do not give are greyed out, and a new army defaults the seat to the army's own pick (core/dispositions.ts).
@@ -523,7 +563,9 @@ export class App {
         picker.open(missing);
         return;
       }
-      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode, secondaries: picker.choices() };
+      const seats: { aiSeat?: 1 | 2 } = mode === 'host' ? {} : modeForSeatTypes(typeOf(1), typeOf(2));
+      const names = { 1: v('p1-name').trim().slice(0, 20), 2: v('p2-name').trim().slice(0, 20) };
+      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode, secondaries: picker.choices(), aiSeat: this.aiSeatPick, names };
       this.save();
       ($('btn-start') as HTMLButtonElement).disabled = true;
       try {
@@ -533,7 +575,7 @@ export class App {
         if (isCloud(v('p1-army')) || isCloud(v('p2-army'))) $('btn-start').textContent = 'Downloading armies...';
         const [t1, t2] = await Promise.all([textOf(v('p1-army')), textOf(v('p2-army'))]);
         const seed = this.settings.newGame.seed;
-        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), extraConfig: secondaryChoicesConfig({}, picker.choices()), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : mode === 'watch' ? { playerTypes: { 1: 'AI' as const, 2: 'AI' as const } } : {}) });
+        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), extraConfig: secondaryChoicesConfig({}, picker.choices()), ...(mode === 'vs_ai' ? { playerTypes: seats.aiSeat === 1 ? { 1: 'AI' as const, 2: 'HUMAN' as const } : { 1: 'HUMAN' as const, 2: 'AI' as const } } : mode === 'watch' ? { playerTypes: { 1: 'AI' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
         // a NEW game plays the rules fixes this build has (C1's defect switch: meta.rules_profile = { fixed: FIXED_DEFECT_IDS },
         // nothing when there are none); loads, resumes, joins and what-if branches keep the profile their state carries
@@ -543,10 +585,15 @@ export class App {
         const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
         // MainMenu's game_config: "player<N>_plan" = _selected_plan_value(N) ("" Auto, "none", or a plan path)
         const gc = (state.meta as { game_config: Record<string, unknown> }).game_config;
-        gc.player1_plan = '';
-        gc.player2_plan = mode === 'vs_ai' ? v('p2-plan') : '';
-        if (mode === 'vs_ai') this.log(`MainMenu: player2_plan = '${String(gc.player2_plan)}'`);
-        const cfg: GameConfig = { mode, label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+        const aiSeatList = mode === 'watch' ? [1, 2] : mode === 'vs_ai' ? [seats.aiSeat ?? 2] : [];
+        // MainMenu config: player<N>_plan for an AI seat ("" Auto, "none", or a plan path) and player<N>_name (play-and-pass).
+        // The seats are buildNewGame's playerTypes (game_config player<N>_type) and the GameConfig's mode / aiSeat.
+        for (const p of [1, 2] as const) {
+          gc[`player${p}_plan`] = aiSeatList.includes(p) ? v(`p${p}-plan`) : '';
+          gc[`player${p}_name`] = mode === 'host' && p === 2 ? '' : names[p];
+          if (aiSeatList.includes(p)) this.log(`MainMenu: player${p}_plan = '${String(gc[`player${p}_plan`])}'`);
+        }
+        const cfg: GameConfig = { mode, label, seed, aiSeed: seed + 1, inActionSeed: seed + 2, ...(mode === 'vs_ai' && seats.aiSeat === 1 ? { aiSeat: 1 as const } : {}) };
         const roomId = `g-${randomToken(9)}`;
         // MainMenu: "Feeds the tutorial's first-launch nudge heuristic" (TutorialManager.note_real_game_started)
         noteRealGameStarted(localStorage);

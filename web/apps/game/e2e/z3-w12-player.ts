@@ -3,6 +3,9 @@
 //     "Show me the ropes" starts the full course (lesson 1); a real game started from the menu retires it too
 //     (note_real_game_started). The app offers it to an automated browser only with ?nudge.
 //   2 MainMenu._create_data_attribution_credit: "Powered by 40kdc-data — 40kdc.alpacasoft.dev" (licence requirement)
+//   3 New game: Human / AI per seat (MainMenu playerN_type) kept in step with the Mode; an AI Plan picker under each AI
+//     seat (watch: both); P1 / P2 name fields. A human plays P2 against an AI P1 (the board is P2's, the AI seat is P1,
+//     game_config player1_plan); the hot-seat "Pass the device" cover shows "<name> (Player N) — <faction>".
 //   node apps/game/e2e/z3-w12-player.ts   (screenshots: web/test-results/game/w12-*.png)
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -95,6 +98,68 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
     await ready(page);
     await page.waitForTimeout(500);
     check(Number(p.realGamesStarted) === 1 && (await page.locator('#tutorial-nudge').count()) === 0, `${name}: after a real game from the menu (realGamesStarted ${String(p.realGamesStarted)}) the nudge is not offered`);
+    await close();
+  }
+  // ── 3 New game: seats, plans, names ──
+  {
+    const { page, close, errors } = await fresh(ctxOpts);
+    await page.goto(srv.url);
+    await ready(page);
+    await page.click('#btn-new');
+    await page.waitForSelector('#btn-start', { timeout: 60000 });
+    const shown = (id: string): Promise<boolean> => page.locator(`#${id}`).isVisible();
+    const form = async (): Promise<string> => `mode ${await page.inputValue('#mode')} P1 ${await page.inputValue('#p1-type')} P2 ${await page.inputValue('#p2-type')} plans ${(await shown('p1-plan-row')) ? 'P1' : '-'}${(await shown('p2-plan-row')) ? 'P2' : '-'}`;
+    await page.selectOption('#mode', 'hotseat');
+    const hot = await form();
+    await page.selectOption('#mode', 'watch');
+    const watch = await form();
+    await page.selectOption('#mode', 'vs_ai');
+    const vsAi = await form();
+    await page.selectOption('#p1-type', 'ai');
+    await page.selectOption('#p2-type', 'human');
+    const p1Ai = await form();
+    check(hot === 'mode hotseat P1 human P2 human plans --' && watch === 'mode watch P1 ai P2 ai plans P1P2' && vsAi === 'mode vs_ai P1 human P2 ai plans -P2' && p1Ai === 'mode vs_ai P1 ai P2 human plans P1-',
+      `${name}: the seats follow the Mode and the Mode follows the seats; an AI Plan under each AI seat (${hot} | ${watch} | ${vsAi} | ${p1Ai})`);
+    await page.waitForFunction(() => (document.querySelector('#p1-plan') as HTMLSelectElement | null)?.options.length ? !/loading/.test((document.querySelector('#p1-plan') as HTMLSelectElement).options[0].text) : false, undefined, { timeout: 30000 }).catch(() => undefined);
+    const p1Plans = await page.locator('#p1-plan option').allTextContents();
+    await page.fill('#p2-name', 'Bob');
+    await page.screenshot({ path: join(out, `w12-${name}-3-seats-form.png`), fullPage: true });
+    await page.click('#btn-start');
+    await page.waitForSelector('#game #board-host svg', { timeout: 90000 });
+    await page.waitForTimeout(800);
+    const g = await page.evaluate(() => {
+      const w = window as unknown as { __game: { play: { cfg: Dict; mounted: { ui: { session: { state: Dict } } } } } };
+      const st = w.__game.play.mounted.ui.session.state as { meta: { game_config: Dict } };
+      return { cfg: w.__game.play.cfg, gc: st.meta.game_config, turn: document.querySelector('#turn-info')?.textContent ?? '' };
+    });
+    await page.screenshot({ path: join(out, `w12-${name}-3b-human-p2-vs-ai-p1.png`) });
+    check(g.cfg.mode === 'vs_ai' && g.cfg.aiSeat === 1 && /You: P2/.test(String(g.turn)) && g.gc.player1_type === 'AI' && g.gc.player2_type === 'HUMAN' && typeof g.gc.player1_plan === 'string' && g.gc.player2_name === 'Bob',
+      `${name}: a human plays P2 against an AI P1 (aiSeat ${String(g.cfg.aiSeat)}, "${String(g.turn).trim()}", P1 ${String(g.gc.player1_type)} plan '${String(g.gc.player1_plan)}', P2 named ${String(g.gc.player2_name)}; ${p1Plans.length} P1 plan options)`);
+    check(errors.length === 0, `${name}: no page errors (seats)${errors.length ? `: ${errors.slice(0, 2).join(' | ')}` : ''}`);
+    await close();
+  }
+  // ── 3b hot-seat names on the "Pass the device" cover ──
+  {
+    const { page, close } = await fresh(ctxOpts);
+    await page.goto(srv.url);
+    await ready(page);
+    await page.click('#btn-new');
+    await page.waitForSelector('#btn-start', { timeout: 60000 });
+    await page.selectOption('#mode', 'hotseat');
+    await page.fill('#p1-name', 'Alice');
+    await page.fill('#p2-name', 'Bob');
+    await page.click('#btn-start');
+    await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    // P1 confirms Battle Formations: the device goes to P2 (HandoffManager: the secret formation picks)
+    await page.locator('.uk-hud-prompt [data-uk-submit="assign"]').click({ timeout: 20000 });
+    const seat = page.locator('#handoff .handoff-seat');
+    await seat.waitFor({ state: 'visible', timeout: 15000 }).catch(() => undefined);
+    const line = String(await seat.textContent().catch(() => ''));
+    const move = String(await page.locator('#handoff p').nth(1).textContent().catch(() => ''));
+    await page.screenshot({ path: join(out, `w12-${name}-3c-handoff-names.png`) });
+    check(/^Bob \(Player 2\) — .+/.test(line) && move === "Bob's move.", `${name}: the hot-seat cover names the seat ("${line}" / "${move}")`);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('w40k-game:settings') ?? '{}').newGame?.names);
+    check(JSON.stringify(stored) === JSON.stringify({ 1: 'Alice', 2: 'Bob' }), `${name}: the names are remembered for the next game (${JSON.stringify(stored)})`);
     await close();
   }
 }
