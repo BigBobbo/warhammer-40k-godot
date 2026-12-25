@@ -1,6 +1,0 @@
-{
-  "summary": "Online vs AI: the Fight phase no longer stalls when the AI attacks your unit",
-  "changes": [
-    "Online games against the AI: when an AI unit's melee attacks pause on your unit, your screen now shows \"Show Wound Roll ▶\" / \"Show Saving Throws ▶\" so you can continue — before, the game waited on you with no button"
-  ]
-}

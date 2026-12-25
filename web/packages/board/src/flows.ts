@@ -838,7 +838,7 @@ export interface FightStagePause {
  * line, _stage_primary_text (spectating: "Show Wound Roll ▶" / "Show Saving Throws ▶"), the re-roll chips
  * (_chip_rolls: the modified rolls), the queue rows (_assignment_label "2× Choppa → Custodian Guard").
  */
-export function fightStagePause(ctx: EngineContext, state: Dict, opts: { waitingOn?: number } = {}): FightStagePause | null {
+export function fightStagePause(ctx: EngineContext, state: Dict): FightStagePause | null {
   if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
   const L = state.phase_state?.fight ?? {};
   const st = (L.staged_fight_state ?? {}) as Dict;
@@ -849,15 +849,9 @@ export function fightStagePause(ctx: EngineContext, state: Dict, opts: { waiting
   const stage: FightStagePause['stage'] = saves ? 'saves' : stageRaw === 'hits_pending' ? 'hits' : 'wounds';
   const fighterId = String(L.active_fighter_id ?? '');
   const owner = Number(state.units?.[fighterId]?.owner ?? state.meta?.active_player ?? 0);
+  const spectating = ctx.seats.isAi(owner);
   const assignments = (st.assignments ?? []) as Dict[];
   const idx = Number(st.current_index ?? 0);
-  // an AI attacker's reveal: the session's own context knows no AI seat over the net (NetBoardSession: isAi false),
-  // so also when the room waits on the defender of the paused hits / wounds while the fighter is the other seat's
-  // (@w40k/net stagedRevealDefender: the room waits on a HUMAN defender only for an AI attacker's reveal; seq-206)
-  const now = (assignments[idx] ?? {}) as Dict;
-  const defender = Number(state.units?.[String(now.target ?? now.target_unit_id ?? '')]?.owner ?? 0);
-  const w = Number(opts.waitingOn ?? 0);
-  const spectating = ctx.seats.isAi(owner) || (stage !== 'saves' && w > 0 && w !== owner && w === defender);
   const targetIds = [...new Set(assignments.map((a) => String(a.target ?? '')).filter((t) => t !== ''))];
   const fname = unitDisplayName(state, fighterId);
   const lead = spectating ? 'ENEMY MELEE' : 'MELEE RESOLUTION';

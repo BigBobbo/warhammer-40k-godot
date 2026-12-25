@@ -2188,7 +2188,7 @@ export class BoardUI {
   /** _on_fast_pressed / _pause_should_stop with _fast_finishing: auto-continue the fighter's staged pauses. */
   #pumpFightFast(): void {
     if (this.#fightFast === '' || this.#fightPumping || this.session.pending) return;
-    const p = this.session.phase === F.Phase.FIGHT ? F.fightStagePause(this.session.ctx, this.state, { waitingOn: this.session.waitingOn }) : null;
+    const p = this.session.phase === F.Phase.FIGHT ? F.fightStagePause(this.session.ctx, this.state) : null;
     if (p === null || p.fighterId !== this.#fightFast) {
       // the activation ended (or another fighter's): fast rolling stops; the saves step keeps it on
       if (p === null && !(this.state.phase_state?.fight?.awaiting_melee_saves === true)) this.#fightFast = '';
@@ -2207,7 +2207,7 @@ export class BoardUI {
       // deferred: a render is in progress (the next one re-enters here for the following pause)
       queueMicrotask(() => {
         this.#fightPumping = false;
-        const q = F.fightStagePause(this.session.ctx, this.state, { waitingOn: this.session.waitingOn });
+        const q = F.fightStagePause(this.session.ctx, this.state);
         if (q && q.primary && q.fighterId === this.#fightFast && this.session.validate(q.primary.action).valid) this.run(q.primary.action);
       });
     } catch (err) {
@@ -5698,7 +5698,7 @@ export class BoardUI {
       this.render();
     } else if (ui === 'fight-fast') {
       // FightResolutionDock._on_fast_pressed: this and every later staged pause of the activation auto-continue
-      const p = F.fightStagePause(this.session.ctx, this.state, { waitingOn: this.session.waitingOn });
+      const p = F.fightStagePause(this.session.ctx, this.state);
       if (!p || !p.primary) return;
       this.#fightFast = p.fighterId;
       this.run(p.primary.action);
@@ -7944,7 +7944,7 @@ export class BoardUI {
     // FIGHT: the fighter-selection panel and the resolution dock (FightController's right panel sections)
     let fightPause: F.FightStagePause | null = null;
     try {
-      fightPause = av.phase === F.Phase.FIGHT ? F.fightStagePause(s.ctx, st, { waitingOn: s.waitingOn }) : null;
+      fightPause = av.phase === F.Phase.FIGHT ? F.fightStagePause(s.ctx, st) : null;
     } catch (err) {
       console.warn('[board] fight stage pause query failed', err);
     }
