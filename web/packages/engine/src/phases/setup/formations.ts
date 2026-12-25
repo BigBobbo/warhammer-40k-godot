@@ -23,6 +23,7 @@
 // characters share a bodyguard.
 
 import type { Change } from '../../core/diff.ts';
+import { gameLog } from '../../core/game-log.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -520,7 +521,10 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       if (!ctx.codex.has('split_diffs')) return unported('Phase 3 codex (Space Wolves)', 'FormationsPhase._process_sw11e_split_unit (SWAbilities11e.split_diffs)');
       const res = (ctx.codex.firstOf('split_diffs', ['SWAbilities11e'], { ctx, state }, String(action.unit_id ?? '')) ?? {}) as Dict;
       if (Object.prototype.hasOwnProperty.call(res, 'error')) return createResult(false, [], String(res.error));
-      ctx.logger.info(`[${String(state.meta?.phase ?? Phase.FORMATIONS)}][INFO] ${String(res.log ?? '')}`); // log_phase_message
+      const splitLog = String(res.log ?? '');
+      ctx.logger.info(`[${String(state.meta?.phase ?? Phase.FORMATIONS)}][INFO] ${splitLog}`); // log_phase_message
+      // GameEventLog.add_player_entry(int(action.get("player", get_current_player())), log) (FormationsPhase.gd:584-586)
+      gameLog(ctx, gdInt(action.player ?? currentPlayer(state)), splitLog);
       return createResult(true, (res.diffs ?? []) as Change[]);
     }
     case 'SM11E_FORMATION_GRANT': {
@@ -528,6 +532,8 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       if (!ctx.codex.has('formation_diffs')) return unported('Phase 3 codex (Space Marines)', 'FormationsPhase._process_sm11e_formation_grant (SMAbilitiesC.formation_diffs)');
       const res = (ctx.codex.firstOf('formation_diffs', ['SMAbilitiesC'], { ctx, state }, String(action.holder_id ?? ''), String(action.slug ?? ''), String(action.unit_id ?? '')) ?? {}) as Dict;
       ctx.logger.info(`[${String(state.meta?.phase ?? Phase.FORMATIONS)}][INFO] ${String(res.log ?? '')}`); // log_phase_message
+      // (Z5) GameEventLog.add_player_entry(action.player ?? current player, res.log) (FormationsPhase.gd:607-609).
+      gameLog(ctx, player, String(res.log ?? ''));
       return createResult(true, (res.diffs ?? []) as Change[]);
     }
     case 'CONFIRM_FORMATIONS': {

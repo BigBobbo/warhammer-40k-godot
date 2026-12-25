@@ -192,16 +192,16 @@ full run (`npm run test:e2e`), `node tools/test-count-guard.mjs test-results/e2e
 checks every script's count against the baseline. After a partial run it
 reports the scripts that did not run as `GUARD FAIL … no log`; that is expected.
 
-### Known flake: calc `:fast` part 1 under load
+### Known flake: calc `:fast` part 1 (tap timeout)
 
 `npm run test:e2e:calc:fast` failed once (2026-12-23) with a Playwright
 `TimeoutError` in part 1 (`test-results/screenshots/e2e-shard-1.log`): the tap
 on `#event-coverage button.cov[data-disp="reconnaissance"][data-v="2"]`
 ("Reconnaissance layout B") resolved, was visible, enabled and stable, then
-never completed. Repro conditions: the four calc parts running in parallel
-while other e2e suites (game, board, ui-kit, AI seat, net) ran on the same
-machine. Rerun alone, all 962 checks passed. It is reported to the calc e2e
-owner; until it is fixed, a failure there under load is this flake, but do not
+never completed. Conditions: the four calc parts running in parallel (`:fast`), on a cloud container
+right after other e2e suites had run one after another (none ran at the same time). Run again alone, all 962
+checks passed. It is reported to the calc e2e
+owner; until it is fixed, a failure there is likely this flake, but do not
 retry it away: record it.
 
 ## 6. The `window.__game` test hook

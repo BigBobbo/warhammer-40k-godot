@@ -49,6 +49,15 @@ export interface Scenario {
    * (@w40k/engine/replay completeCurrentPhase), as Godot did.
    */
   start?(ctx: EngineContext, state: State, observer?: DispatchObserver): void;
+  /**
+   * An option's actions are the user's own decisions, checked by the what-if builder with every seat
+   * human (the legal-actions scenario). While the run enters the phase and applies them, `held` is
+   * true: a scenario with AI seats plays them as human then, so no AI decider answers a stratagem
+   * window or a decision the option answers itself (else the option's first action is refused:
+   * "No stratagem window is waiting for a decision"). Called with false once they are applied; the
+   * AI plays on from there. Not called for a play-out without an option (the baseline).
+   */
+  holdAi?(ctx: EngineContext, held: boolean): void;
   /** Called with the live state right before every dispatch (Godot's UI writes, e.g. token-loadout stamping). */
   beforeDispatch?(state: State): void;
   /** Prepare the root state once per run before play-outs (e.g. migrate a save). Must be deterministic. */

@@ -1,8 +1,0 @@
-{
-  "summary": "Charge: pick one target with a click (Ctrl adds more), see which targets the roll left out, and move a model in several steps",
-  "changes": [
-    "On desktop a plain click picks one charge target; Ctrl/Shift-click adds or removes more (on a phone every tap adds or removes).",
-    "After the charge roll the target list stays, and targets the roll cannot reach are marked \"— beyond roll\".",
-    "A model you have already placed in a charge move can be picked up again where it stands and moved further; the distance adds up over the steps."
-  ]
-}

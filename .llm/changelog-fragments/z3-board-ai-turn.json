@@ -1,8 +1,0 @@
-{
-  "summary": "See what the AI is doing on the board: its active unit glows, its shots draw a targeting line, and moved models slide",
-  "changes": [
-    "When playing against the AI, the unit it is acting with pulses with a coloured ring: blue when moving, red when shooting, orange when charging or fighting.",
-    "Each AI shot draws a red line from the shooter to its target with the weapons used, and a short '3 hits, 2 wounds → 1 slain' summary rises over the target.",
-    "Models moved by the AI or the other player now slide to their new places instead of jumping."
-  ]
-}

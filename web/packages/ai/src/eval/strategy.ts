@@ -3,6 +3,7 @@
 // modifiers on every call (the archetype is cached in AiMemory.persist from
 // the FIRST snapshot it sees, ai.md §3).
 
+import { logf } from '../memory.ts';
 import { gdFormat } from '@w40k/engine/compat';
 import type { AiContext } from '../context.ts';
 import { getParam, getParamInt } from '../params.ts';
@@ -167,6 +168,6 @@ export function calculateTempoModifier(c: AiContext, snapshot: Dict, player: num
     const urgency = 1.0 + Math.abs(diff) * getParam(m, 'TEMPO_VP_DIFF_WEIGHT') * (3.0 / Math.max(roundsLeft, 1.0));
     mod = Math.max(mod, Math.min(urgency, getParam(m, 'TEMPO_DESPERATION_MULTIPLIER')));
   }
-  c.log(gdFormat('AIDecisionMaker: [TEMPO] VP: %d vs %d (diff=%+d), round=%d, modifier=%.2f', [myVp, oppVp, diff, round, mod]));
+  logf(c.log, () => gdFormat('AIDecisionMaker: [TEMPO] VP: %d vs %d (diff=%+d), round=%d, modifier=%.2f', [myVp, oppVp, diff, round, mod]));
   return mod;
 }

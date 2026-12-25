@@ -1,9 +1,0 @@
-{
-  "summary": "Engagement aids on the web board: engaged-unit rings, the fighter's engagement range, pile-in arrows and base-contact locks",
-  "changes": [
-    "Every unit locked in combat shows a soft amber engagement ring under its models",
-    "The unit currently fighting shows a pulsing orange engagement-range ring around each of its models",
-    "Piling in or consolidating shows each model's 3\" move circle, an arrow to the closest enemy (green while the move closes in, red otherwise), and a marching dashed path with the distance moved",
-    "Models already in base contact with an enemy are marked with a red X and \"B2B\" and do not move"
-  ]
-}

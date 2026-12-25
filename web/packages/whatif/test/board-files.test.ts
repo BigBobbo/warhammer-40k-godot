@@ -9,12 +9,13 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { startPhase } from '@w40k/engine/core';
-import type { EngineContext, State } from '@w40k/engine/core';
+import type { Action, EngineContext, State } from '@w40k/engine/core';
 import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { computeStateHash, Phase } from '@w40k/engine/state';
 import { renderBoardSvg } from '@w40k/board/svg';
 import { LiveSession } from '@w40k/board/session';
 import { unitMoveActions } from '@w40k/board/move';
+import { actingUnit } from '@w40k/board/flows';
 import { KeyedSeedSource } from '@w40k/sim';
 import { actionKind, hasBoardUnits, mentionsUnit } from '../src/legal.ts';
 import { bundleSource, bundleStateAt, bundleTimeline, isReplayBundle } from '../src/bundle.ts';
@@ -150,4 +151,70 @@ test('file loader: replay bundle (.json.gz), calc live table, engine state, Godo
   assert.ok(save.ok && save.kind === 'save', JSON.stringify(save).slice(0, 200));
   const bad = await loadStartFile(new TextEncoder().encode('{"hello":1}'), 'x.json', { gunzip: nodeGunzip });
   assert.ok(!bad.ok);
+});
+
+test('board: an attached character is not pickable (it moves with its bodyguard unit); its bodyguard is', () => {
+  // The option builder is @w40k/board's BoardUI: a click / drag on an attached character acts for its bodyguard
+  // (flows.ts actingUnit), whose move carries the character's models (unitMoveActions); the bodyguard acts for itself.
+  const s = calcRoot('ironhands-vs-wolves');
+  const attached = Object.entries(s.units).filter(([, u]) => typeof (u as { attached_to?: unknown }).attached_to === 'string' && (u as { attached_to: string }).attached_to !== '');
+  assert.ok(attached.length > 0, 'the Iron Hands vs Space Wolves table has attached leaders');
+  for (const [uid, u] of attached) {
+    const bodyguard = (u as { attached_to: string }).attached_to;
+    assert.equal(actingUnit(s, uid), bodyguard, `${uid} (attached to ${bodyguard}) acts through its bodyguard`);
+    assert.equal(actingUnit(s, bodyguard), bodyguard, `its bodyguard ${bodyguard} acts for itself`);
+    const placed = (s.units[uid].models as Dict[]).filter((m) => m.alive !== false && m.position);
+    if (placed.length === 0) continue;
+    const staged = unitMoveActions(s, bodyguard, 0, 40, 'BEGIN_NORMAL_MOVE').filter((a) => a.type === 'STAGE_MODEL_MOVE');
+    assert.ok(staged.some((a) => a.payload.model_source_unit_id === uid), `the bodyguard's move carries ${uid}'s models`);
+    assert.equal(staged.every((a) => a.actor_unit_id === bodyguard), true, 'every staged model acts for the bodyguard');
+  }
+});
+
+test('describeActions: an option as the player reads it: descriptions, and a unit\'s move as one line ("<unit>: normal move N\\"")', async () => {
+  const { describeActions, describeMoves } = await import('../src/options.ts');
+  const scenario = await createScenario({ policy: 'legal' });
+  const root = calcRoot('orks-vs-custodes');
+  const entered = stateAfter(scenario, root, [], 11, { startPhase: true });
+  const end = legalIn(scenario, entered.state, 11).actions.find((a) => a.type === 'END_COMMAND')!;
+  const inMove = stateAfter(scenario, root, [end], 11, { startPhase: true }).state;
+  const uid = 'U_BATTLEWAGON_A';
+  // the board's 4" drag of the unit (BoardUI: BEGIN … STAGE_MODEL_MOVE … CONFIRM, no description), named from the root
+  const moved = unitMoveActions(inMove, uid, 0, 160, 'BEGIN_NORMAL_MOVE') as Action[];
+  const acts = describeMoves(root, [end, ...moved]).slice(1);
+  assert.deepEqual(describeActions([end, ...acts]), ['End Command Phase', 'Battlewagon: normal move 4.0"']);
+  const r = stateAfter(scenario, root, [end, ...acts], 11, { startPhase: true });
+  assert.ok(r.ok, `the engine takes the described move (the description is a panel field): ${r.error ?? ''}`);
+  // a move with no description (an option saved before): the unit and its models
+  const bare = acts.map(({ description: _d, ...a }) => a);
+  assert.deepEqual(describeActions(bare), [`Battlewagon A: move (${acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').length} model${acts.filter((a) => a.type === 'STAGE_MODEL_MOVE').length === 1 ? '' : 's'})`]);
+  // an unfinished move (no CONFIRM) stays as its raw steps
+  assert.equal(describeActions(acts.slice(0, 1))[0].startsWith('BEGIN_NORMAL_MOVE'), true);
+});
+
+// C1 x SIM: the board's own actions carry no description (its End Command button sends { type: 'END_COMMAND' }), so
+// SIM's option lines ("End Command Phase → Boyz: normal move 4.0\"", the "Started from what-if" game-log note) read
+// TYPE key=value. The builder names each board step from the legal list it was taken from (controller legalAt).
+test('legalDescription: a board step named from the legal list it was taken from (End Command Phase, Move <unit>); move steps left to describeMoves', async () => {
+  const { describeActions, describeMoves, legalDescription } = await import('../src/options.ts');
+  const scenario = await createScenario({ policy: 'legal' });
+  const root = calcRoot('orks-vs-custodes');
+  const entered = stateAfter(scenario, root, [], 11, { startPhase: true });
+  const legal0 = legalIn(scenario, entered.state, 11).actions;
+  assert.equal(legalDescription({ type: 'END_COMMAND' } as Action, legal0), 'End Command Phase');
+  assert.equal(legalDescription({ type: 'END_COMMAND', player: 1, payload: {} } as Action, legal0), 'End Command Phase', 'player / an empty payload do not tell actions apart');
+  assert.equal(legalDescription({ type: 'END_MOVEMENT' } as Action, legal0), undefined, 'not on offer: no name');
+  assert.equal(legalDescription({ type: 'END_COMMAND', description: 'mine' } as Action, legal0), 'mine', 'a step that has one keeps it');
+  const end = { type: 'END_COMMAND' } as Action;
+  const inMove = stateAfter(scenario, root, [end], 11, { startPhase: true }).state;
+  const legal1 = legalIn(scenario, inMove, 11).actions;
+  const uid = 'U_BATTLEWAGON_A';
+  const moved = unitMoveActions(inMove, uid, 0, 160, 'BEGIN_NORMAL_MOVE') as Action[];
+  const want = legal1.find((a) => a.type === 'BEGIN_NORMAL_MOVE' && a.actor_unit_id === uid)?.description;
+  assert.ok(want, 'the legal list names the move');
+  assert.equal(legalDescription(moved[0], legal1), want);
+  assert.equal(legalDescription({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_NOT_THERE' } as Action, legal1), undefined, 'another unit: no match');
+  assert.equal(legalDescription(moved.at(-1)!, legal1), undefined, 'CONFIRM is named by describeMoves, not the list');
+  const named = [{ ...end, description: legalDescription(end, legal0) }, ...moved] as Action[];
+  assert.deepEqual(describeActions(describeMoves(root, named)), ['End Command Phase', 'Battlewagon: normal move 4.0"']);
 });

@@ -8,6 +8,16 @@ Plan reference: `.llm/web-migration-plan.md` §4 Phase 4 items 3–4. **Exit:** 
 user enters, the app compares at least 3 options × 200 play-outs each in under a minute on a laptop,
 with results reproducible by seed; e2e plus screenshot.
 
+**Exit MET (user decision, 2026-12-23) on the two defined roots.** The roots are the calc live tables
+Orks vs Custodes and Iron Hands vs Space Wolves, run at the default horizon (end of the start's round),
+3 × 200 AI play-outs at W=4:
+- browser 30.6 / 33.4 s, Node 39.7 / 38.2 s;
+- reproducible, with an e2e and screenshots.
+
+g20-reserves (the mid-game recording with reserves pending) is tracked, not gated. In the browser it took
+89 / 76 s on perf tree 9.4 and 129 / 118 s on cp15. Per-checkpoint numbers are in
+`web/packages/sim/perf/g20-by-checkpoint.md`. The plan's Phase 4 status has the details.
+
 ## 0. Summary
 
 A "What if…" panel in the calc. The user picks a state and a moment, lists 2–6 options as engine
@@ -275,5 +285,5 @@ Ids for the e2e tests: `#board-whatif`, `#whatif-run`, `#whatif-progress`, `#wha
 | 1 | Calc live table → engine state: the calc's units and tokens vs engine datasheets and models | Adapter in the calc app using `@w40k/engine/data` army apply. Units with no datasheet block the run, with a message. Needs a mapping test on the calc's default lists |
 | 2 | Game-app handoff format and route | Engine save text through IndexedDB and `?load=whatif:<key>`. To agree with the Phase 5 owner |
 | 3 | Partial results while running | Done: `onPartial(report, done, total)` on `branch()` / `playOut()` |
-| 4 | Horizon default | To the end of the game, matching "win %". "To end of round N" for quick looks (the winner is then the VP leader, marked "at round N") |
+| 4 | Horizon default | **Decided (user, 2026-12-23):** play-outs stop at the end of battle round 1 by default, which for a later start is the end of its own round (`DEFAULT_HORIZON`, `effectiveHorizon`). Round N and the full game are a setting (the Run row; `MountOptions.defaultHorizon`). The winner at a horizon is the VP leader. A saved session keeps a horizon only when the user picked it (`horizonChosen`) |
 | 5 | Policy noise | The AI's own noise stream differs between options after the choice (it is sequential, seeded per seat by `aiSeed`). If the paired intervals turn out wide because of it, key the AI noise by position too (an AI4 change) |

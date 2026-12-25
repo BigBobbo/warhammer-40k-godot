@@ -51,6 +51,8 @@ export interface WindowPhaseSpec {
   resolvesDeadlyDemise?: boolean;
   /** BasePhase._resolve_deadly_demise_if_applicable override. Default: the generic version (needs 2.5 Deadly Demise). */
   resolveDeadlyDemise?(w: WindowCtx, unitId: string): void;
+  /** BasePhase._window_exempt_action override (ShootingPhase.gd:1449): true = `type` stays legal while a window is pending. */
+  windowExempt?(ctx: EngineContext, state: State, type: string): boolean;
 }
 
 /** Per-dispatch locals (Godot members that never survive an action). */

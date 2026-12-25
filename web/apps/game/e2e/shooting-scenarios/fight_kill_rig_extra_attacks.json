@@ -1,0 +1,14 @@
+{
+  "id": "fight_kill_rig_extra_attacks",
+  "flow": "fight",
+  "passes": 1,
+  "description": "GODOT DEFECT Z1-KR1 (ledger Y4-20) played FIXED (rules_profile): the Kill Rig, whose melee weapons are all [EXTRA ATTACKS] (Butcha Boyz, Savage Horns and Hooves, Saw Blades), fights through the AttackAssignmentDialog: Fight! sends the three weapons (24.11: all Extra Attacks weapons plus another melee weapon if possible). Godot's dialog (and the faithful board) refuses it: the unit could never fight.",
+  "fixture": "ork11e_ab_fight",
+  "rng_seed": 42,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "rules_profile": { "fixed": ["Z1-KR1"] },
+  "shooters": ["U_KILL_RIG_A"],
+  "expect_fought": ["U_KILL_RIG_A"],
+  "steps": []
+}

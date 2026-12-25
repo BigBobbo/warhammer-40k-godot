@@ -6,6 +6,7 @@ import { Phase } from '@w40k/engine/state';
 import { branch } from '@w40k/sim';
 import { createMiniScenario, miniState } from '@w40k/sim/testing/mini';
 import { loadRootFile } from '../src/load.ts';
+import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { luckSummary } from '../src/adapt.ts';
 import { BASELINE } from '../src/options.ts';
 import { recordGame, recordedSource } from '../src/sources.ts';
@@ -39,6 +40,22 @@ test('loadRootFile: Godot saves (plain v1.3.0, migrated v1.0.0, compressed) and 
   assert.equal(bad.ok, false);
   const junk = await loadRootFile(new TextEncoder().encode('hello'));
   assert.equal(junk.ok, false);
+});
+
+test('loadRootFile + layouts: a save naming board.terrain_layout gets the layout\'s terrain (as Godot\'s load does); without layouts the saved features stay', async () => {
+  const layouts = nodeEngineData().terrainLayouts!;
+  const f = '40k/tests/saves/audit_382_cp_grant.w40ksave';
+  const saved = JSON.parse(new TextDecoder().decode(bytes(f)));
+  const name = String(saved.board?.terrain_layout ?? '');
+  assert.equal(name, 'layout_1');
+  const expected = layouts.load(name).terrain_features;
+  assert.ok(expected.length > 0 && expected.length !== (saved.board.terrain_features ?? []).length, `layout ${expected.length} vs saved ${saved.board.terrain_features?.length}`);
+  const withLayouts = await loadRootFile(bytes(f), nodeGunzip, { layouts });
+  assert.equal(withLayouts.ok, true);
+  if (withLayouts.ok) assert.equal((withLayouts.state.board as { terrain_features?: unknown[] }).terrain_features?.length, expected.length);
+  const plain = await loadRootFile(bytes(f), nodeGunzip);
+  assert.equal(plain.ok, true);
+  if (plain.ok) assert.equal((plain.state.board as { terrain_features?: unknown[] }).terrain_features?.length, saved.board.terrain_features.length);
 });
 
 test('luck vs decisions: as played with its own dice vs fresh dice, plus alternatives, on a recorded game turn', async () => {

@@ -1,0 +1,121 @@
+{
+  "id": "twin_mission_discard_dialog_height",
+  "twin_of": "40k/tests/scenarios/sp/mission_discard_dialog_height.json",
+  "description": "Twin of mission_discard_dialog_height in the web game app: the end-of-turn 'Discard a Secondary Mission?' prompt with two Tactical cards sizes to its content (Godot: 150-500 px tall, never the screen's height).",
+  "fixture": "co_pretrigger",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "TEST SETUP = Godot step 1 re-done by twins/derive.ts; the player path is twins/run.ts",
+  "test_setup": {
+    "writes": [
+      {
+        "path": "secondary_missions.player_state.2",
+        "value": {
+          "mode": "tactical",
+          "deck": [
+            "display_of_might",
+            "bring_it_down",
+            "assassination",
+            "cleanse",
+            "deploy_teleport_homer",
+            "extend_battle_lines",
+            "engage_on_all_fronts",
+            "behind_enemy_lines",
+            "overwhelming_force",
+            "defend_stronghold",
+            "a_tempting_target",
+            "marked_for_death",
+            "secure_no_mans_land",
+            "storm_hostile_objective",
+            "no_prisoners",
+            "area_denial",
+            "cull_the_horde",
+            "establish_locus"
+          ],
+          "active": [
+            {
+              "id": "storm_hostile_objective",
+              "name": "Storm Hostile Objective",
+              "number": 5,
+              "category": "Strategic Conquests",
+              "scoring": {
+                "when": "end_of_your_turn",
+                "conditions": [
+                  {
+                    "check": "control_objectives_opponent_controlled_at_start",
+                    "params": {
+                      "count": 2
+                    },
+                    "vp": 5
+                  },
+                  {
+                    "check": "control_objectives_opponent_controlled_at_start",
+                    "params": {
+                      "count": 1
+                    },
+                    "vp": 2
+                  },
+                  {
+                    "check": "opponent_controlled_no_objectives_at_start_and_you_control_new",
+                    "params": {
+                      "min_round": 2
+                    },
+                    "vp": 2
+                  }
+                ]
+              },
+              "requires_action": false,
+              "action": {},
+              "vp_scored": 0,
+              "vp_scored_this_turn": 0,
+              "achieved": false,
+              "pending_interaction": false,
+              "interaction_type": "",
+              "interaction_details": {},
+              "mission_data": {}
+            },
+            {
+              "id": "behind_enemy_lines",
+              "name": "Behind Enemy Lines",
+              "number": 1,
+              "category": "Shadow Operations",
+              "scoring": {
+                "when": "end_of_your_turn",
+                "conditions": [
+                  {
+                    "check": "units_wholly_in_opponent_deployment_zone",
+                    "per_count": true,
+                    "params": {
+                      "exclude": [
+                        "Battle-shocked",
+                        "Aircraft"
+                      ]
+                    },
+                    "vp": 3,
+                    "vp_max": 5
+                  }
+                ]
+              },
+              "requires_action": false,
+              "action": {},
+              "vp_scored": 0,
+              "vp_scored_this_turn": 0,
+              "achieved": false,
+              "pending_interaction": false,
+              "interaction_type": "",
+              "interaction_details": {},
+              "mission_data": {}
+            }
+          ],
+          "discard": [],
+          "secondary_vp": 0,
+          "secondary_vp_this_turn": 0,
+          "vp_by_mission": {},
+          "initialized": true
+        }
+      }
+    ]
+  },
+  "steps": []
+}

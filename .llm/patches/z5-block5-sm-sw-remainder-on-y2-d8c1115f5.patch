@@ -1,0 +1,350 @@
+From eb366aeadf73cdadefee0eee2ab221624467b5b0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 21:59:24 +0000
+Subject: [PATCH 1/4] scenarios harness (Z5, cuts block 5): SM / SW remainder;
+ CommandPhase game-log lines (engine)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Engine (src/phases/command, noted for Y2): the GameEventLog entries Godot's CommandPhase writes and the port did not —
+- Tempered in Battle's battle-shock re-roll (CommandPhase.gd:1031-1033, battle-shock.ts),
+- SELECT_COMBAT_DOCTRINE's message (CommandPhase.gd:1676-1679, phase.ts),
+- HOWLING ONSLAUGHT's message (CommandPhase.gd:1696-1698, phase.ts).
+
+Harness: the CommandPanel's Combat Doctrines (SW11eDoctrine_<d> / _skip), HOWLING ONSLAUGHT and End Command Phase
+buttons (a real click on a disabled button does nothing); MoveTypes.get_type(id).select_mode;
+MovementPhase._validate_confirm_disembark; InputDeviceManager (KBM); GDScript PI / TAU / cos / sin and
+JSON.stringify (sort_keys); test/scenario-harness-z5-bindings.test.ts rows.
+
+On 2cdef7ab5: sm11e_ complete 69 -> 74 / 101, sw11e_ 19 -> 20 / 32; Orks/Custodes unchanged (203); same fails.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SfMjnn8AoFT6abrFR
+---
+ .../engine/src/phases/command/battle-shock.ts |  3 +
+ .../engine/src/phases/command/phase.ts        |  5 ++
+ .../test/scenario-harness-z5-bindings.test.ts | 25 +++++++
+ .../engine/test/support/scenarios/classify.ts |  8 ++
+ .../engine/test/support/scenarios/gdscript.ts | 15 ++++
+ .../engine/test/support/scenarios/harness.ts  | 75 ++++++++++++++++++-
+ .../engine/test/support/scenarios/helpers.ts  | 15 ++++
+ .../engine/test/support/scenarios/run.ts      |  2 +-
+ 8 files changed, 145 insertions(+), 3 deletions(-)
+
+diff --git a/web/packages/engine/src/phases/command/battle-shock.ts b/web/packages/engine/src/phases/command/battle-shock.ts
+index 3f3f7f04b..1ea2dcfca 100644
+--- a/web/packages/engine/src/phases/command/battle-shock.ts
++++ b/web/packages/engine/src/phases/command/battle-shock.ts
+@@ -12,6 +12,7 @@
+ 
+ import type { Change } from '../../core/diff.ts';
+ import { addActionToPhaseLog } from '../../core/history.ts';
++import { gameLog } from '../../core/game-log.ts';
+ import type { Action, EngineContext, ProcessResult, State } from '../../core/registry.ts';
+ import type { Tx } from '../../core/tx.ts';
+ import { getBattleShockBonus } from '../../abilities/unit.ts';
+@@ -129,6 +130,8 @@ export function handleBattleShockTest(ctx: EngineContext, state: State, tx: Tx,
+     effective = rollTotal + bonus;
+     passed = effective >= leadership;
+     logPhase(ctx, state, `${tbSrc}: ${name} re-rolls its battle-shock roll ${old} -> ${rollTotal} (${die1} + ${die2}) vs Ld ${leadership} — ${passed ? 'passed' : 'failed'}`);
++    // GameEventLog.add_player_entry(owner, ...) (CommandPhase.gd:1031-1033; Z5).
++    gameLog(ctx, gdIntOf(get(unit, 'owner', 0)), `${tbSrc}: ${name} re-rolls its battle-shock roll (was ${old}, now ${rollTotal} vs Ld ${leadership}) — ${passed ? 'passed' : 'FAILED'}`);
+   }
+   src.save(tx);
+ 
+diff --git a/web/packages/engine/src/phases/command/phase.ts b/web/packages/engine/src/phases/command/phase.ts
+index 2c6ea8720..ace1f6d14 100644
+--- a/web/packages/engine/src/phases/command/phase.ts
++++ b/web/packages/engine/src/phases/command/phase.ts
+@@ -19,6 +19,7 @@
+ // (CommandPhase.gd:1707-1888, 2658-2775) stop with UnportedRuleError naming their owner. The Space
+ // Marines doctrine / Howling Onslaught actions call their codex hooks.
+ 
++import { gameLog } from '../../core/game-log.ts';
+ import type { Change } from '../../core/diff.ts';
+ import { addActionToPhaseLog } from '../../core/history.ts';
+ import { completePhase } from '../../core/phase-machine.ts';
+@@ -544,6 +545,8 @@ function handleSw11eDoctrine(ctx: EngineContext, state: State, tx: Tx, action: A
+   const res = dictOf(type === 'SELECT_COMBAT_DOCTRINE' ? ctx.codex.first('select_doctrine_diffs', env, player, gdStr(action.doctrine_key ?? '')) : ctx.codex.first('skip_doctrine_diffs', env, player));
+   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', 'Combat Doctrines: not available')));
+   logPhase(ctx, state, `COMBAT DOCTRINES: Player ${player} — ${gdStr(get(res, 'message', ''))}`);
++  // GameEventLog.add_player_entry(player, message) on a selection (CommandPhase.gd:1676-1679; Z5).
++  if (type === 'SELECT_COMBAT_DOCTRINE') gameLog(ctx, player, gdStr(get(res, 'message', '')));
+   addActionToPhaseLog(state, tx, { type, player, doctrine: gdStr(get(res, 'doctrine', '')), turn: battleRoundOf(state) });
+   const out = createResult(true, arrOf(get(res, 'diffs', [])) as Change[]);
+   out.message = gdStr(get(res, 'message', ''));
+@@ -558,6 +561,8 @@ function handleHowlingOnslaught(ctx: EngineContext, state: State, tx: Tx): Proce
+   const res = dictOf(ctx.codex.first('use_howling_onslaught_diffs', { ctx, state, tx }, player));
+   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', '')));
+   logPhase(ctx, state, `HOWLING ONSLAUGHT: Player ${player} — ${gdStr(get(res, 'message', ''))}`);
++  // GameEventLog.add_player_entry(player, message) (CommandPhase.gd:1696-1698; Z5).
++  gameLog(ctx, player, gdStr(get(res, 'message', '')));
+   const out = createResult(true, arrOf(get(res, 'diffs', [])) as Change[]);
+   out.message = gdStr(get(res, 'message', ''));
+   return out;
+diff --git a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+index 1066e1dee..76bec47c5 100644
+--- a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
++++ b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+@@ -111,3 +111,28 @@ for (const id of ['sm11e_annihilating_force_linebreaker', 'sm11e_annihilating_fo
+     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+   });
+ }
++
++// Block 5 (SM / SW): the CommandPanel's Combat Doctrines / HOWLING ONSLAUGHT / End Command Phase buttons, MoveTypes
++// select_mode, InputDeviceManager (KBM), MovementPhase._validate_confirm_disembark, JSON.stringify / PI / cos / sin, and
++// the Tempered in Battle game-log line (CommandPhase.gd:1031).
++test('CommandPanel buttons map to their controller actions', () => {
++  const CP = '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/';
++  const click = (node: string) => classifyStep({ act: 'click_node', node });
++  assert.equal(click(`${CP}FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_assault`).map, 'sw_doctrine_button');
++  assert.equal(click(`${CP}FactionAbilitiesSection/SW11eDoctrinesBox/SW11eDoctrine_skip`).map, 'sw_doctrine_button');
++  assert.equal(click(`${CP}FactionAbilitiesSection/SW11eHowlingOnslaughtButton`).map, 'sw_howling_button');
++  assert.equal(click(`${CP}EndCommandPhaseButton`).map, 'command_end_button');
++  assert.equal(cls('sm11e_det_ironstorm', 28).cls, 'engine');
++  assert.equal(cls('sm11e_ab_a_drop_pod', 19).cls, 'engine');
++});
++
++for (const id of ['sm11e_ab_a_drop_pod', 'sm11e_ab_a_movement_cards', 'sm11e_det_codex_discipline', 'sm11e_det_ironstorm', 'sm11e_enh_tempered_in_battle']) {
++  test(`${id}: plays with no cut`, () => {
++    const sc = scenario(id);
++    const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
++    assert.equal(c.status, 'converted', `${id}: ${c.status}`);
++    const r = runConverted(c);
++    assert.equal(r.outcome, 'pass', `${id}: ${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
++    assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
++  });
++}
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index de6274e72..1266d0eaf 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -35,6 +35,8 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
+   MissionManager: new Set(['initialize_mission', 'check_all_objectives', 'objective_control_state', '_check_objective_control', 'refresh_objective_control_display', 'model_oc']),
+   // (Z5) EffectPrimitivesData (EffectPrimitives.gd's class_name): the effect queries (src/effects/query.ts).
+   EffectPrimitivesData: new Set(['get_effect_minus_damage', 'get_effect_worsen_ap']),
++  // (Z5) InputDeviceManager: the keyboard-and-mouse mode the harness plays (harness.ts inputDeviceManagerHost).
++  InputDeviceManager: new Set(['input_mode', 'InputMode', 'is_pad_active']),
+   SecondaryMissionManager: new Set(['initialize_for_game', 'setup_tactical_deck']),
+   AIDecisionMaker: new Set(['_compute_charge_move']),
+   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
+@@ -101,6 +103,12 @@ export function windowDialogClick(node: string): string | null {
+   if (node === '/root/ShootingPhaseSummaryDialog/Content/Actions/ConfirmEndShooting') return 'confirm_end_shooting';
+   // CommandPanel Battle-shock roll call (CommandController.start_battle_shock_sequence): the step's window first.
+   if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton') return 'battle_shock_roll_call';
++  // (Z5) The CommandPanel's own End Command Phase button (CommandController._on_end_command_pressed: END_COMMAND) and
++  // the Saga of the Great Wolf HOWLING ONSLAUGHT button (SWDetachments11e.build_command_ui).
++  if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/EndCommandPhaseButton') return 'command_end_button';
++  if (node === '/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/FactionAbilitiesSection/SW11eHowlingOnslaughtButton') return 'sw_howling_button';
++  // (Z5) The CommandPanel's Combat Doctrines block (SWArmyRules11e.build_command_ui): a doctrine button / "No doctrine this turn".
++  if (/^\/root\/Main\/HUD_Right\/VBoxContainer\/CommandScrollContainer\/CommandPanel\/FactionAbilitiesSection\/SW11eDoctrinesBox\/SW11eDoctrine_(?:assault|devastator|tactical|skip)$/.test(node)) return 'sw_doctrine_button';
+   // (Z5) CommandController's roll call card (BattleShockSequenceDialog): its ButtonBar (harness.ts rollCallButton).
+   if (/^\/root\/BattleShockSequenceDialog\/Content\/ButtonBar\/(?:RollButton|InsaneBraveryButton|CommandRerollButton|KeepRollButton|NextButton|AutoResolveButton|CloseButton)$/.test(node)) return 'roll_call_button';
+   // FightController's AttackAssignmentDialog (harness.ts attackDialogStep; the model is injected by run-all).
+diff --git a/web/packages/engine/test/support/scenarios/gdscript.ts b/web/packages/engine/test/support/scenarios/gdscript.ts
+index 43b84c753..53f157b05 100644
+--- a/web/packages/engine/test/support/scenarios/gdscript.ts
++++ b/web/packages/engine/test/support/scenarios/gdscript.ts
+@@ -878,6 +878,21 @@ const BUILTINS: Record<string, unknown> = {
+   print: () => null,
+   push_warning: () => null,
+   print_debug: () => null,
++  // (Z5) PI / TAU / cos / sin (@GlobalScope), and JSON.stringify(v) with Godot's defaults (no indent, sort_keys = true).
++  // Numbers print in their JS form (an integral float has no ".0"): enough for the scripts' contains() checks on the text.
++  PI: Math.PI,
++  TAU: 2 * Math.PI,
++  cos: (v: number) => Math.cos(v),
++  sin: (v: number) => Math.sin(v),
++  JSON: {
++    __host: 'JSON',
++    getMember: (n: string) => { throw new UnsupportedScript(`JSON.${n}`); },
++    callMethod: (n: string, a: unknown[]) => {
++      if (n !== 'stringify' || (a.length > 1 && String(a[1]) !== '') || (a.length > 2 && a[2] !== true)) throw new UnsupportedScript(`JSON.${n}() (only stringify(v) is emulated)`);
++      const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : isDict(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v);
++      return JSON.stringify(sorted(a[0]) ?? null);
++    },
++  } as HostObject,
+ };
+ export const BUILTIN_NAMES: ReadonlySet<string> = new Set(Object.keys(BUILTINS));
+ 
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 4a58677cb..d6e9d8338 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -73,6 +73,8 @@ import { scoutReserveUnitsForPlayer, scoutUnitsForPlayer, unitHasInfiltrators, u
+ import { isAtHalfStrengthCombined, isBelowHalfStrengthCombined } from '../../../src/phases/command/queries.ts';
+ import { commandAvailableActions } from '../../../src/phases/command/actions.ts';
+ import { getBattleShockQueue, getUntestedBattleShockUnits } from '../../../src/phases/command/battle-shock.ts';
++import { doctrineAvailable as swDoctrineAvailable, selectionOpen as swSelectionOpen, showCommandUi as swShowCommandUi } from '../../../src/codex/astartes/doctrines.ts';
++import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive as swHowlingActive, howlingOnslaughtAvailable as swHowlingAvailable } from '../../../src/codex/space_wolves/detachments.ts';
+ import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
+ import { canVoluntarilyDiscard, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized } from '../../../src/missions/secondary/index.ts';
+ import { isGameComplete } from '../../../src/core/queries.ts';
+@@ -123,7 +125,7 @@ import { isCommandRerollAvailable } from '../../../src/stratagems/core/shooting-
+ import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
+ import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
+ import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
+-import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
++import { surgeMoveInches, validateConfirmDisembark } from '../../../src/phases/movement/transports.ts';
+ import { positionIntersectsTerrain, positionOverlapsOtherModels, terrainRuleKeywords, toV } from '../../../src/phases/movement/geometry.ts';
+ import { missionCoreHooks } from '../../../src/missions/index.ts';
+ import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
+@@ -314,6 +316,30 @@ function diceTrayLabel(db: Dict): string {
+   return t === '' ? cap(context) : `${cap(context)} (need ${t})`;
+ }
+ 
++/**
++ * InputDeviceManager (Z5): input_mode / InputMode / is_pad_active. The harness plays keyboard-and-mouse (the gamepad
++ * scenarios are a decision cut), so a script setting KBM changes nothing; switching to PAD is not emulated.
++ */
++function inputDeviceManagerHost(): HostObject {
++  const InputMode = { KBM: 0, PAD: 1 };
++  return {
++    __host: 'InputDeviceManager',
++    getMember: (n: string) => {
++      if (n === 'InputMode') return { ...InputMode };
++      if (n === 'input_mode') return InputMode.KBM;
++      throw new UnsupportedScript(`InputDeviceManager.${n}`);
++    },
++    setMember: (n: string, v: unknown) => {
++      if (n === 'input_mode' && Number(v) === InputMode.KBM) return;
++      throw new UnsupportedScript(`InputDeviceManager.${n} = ${String(v)} (gamepad input is not emulated)`);
++    },
++    callMethod: (n: string) => {
++      if (n === 'is_pad_active') return false;
++      throw new UnsupportedScript(`InputDeviceManager.${n}()`);
++    },
++  };
++}
++
+ /** EffectPrimitivesData (EffectPrimitives.gd's class_name; Z5): get_effect_minus_damage / get_effect_worsen_ap(unit) with the codex grants (src/effects/query.ts). */
+ function effectPrimitivesDataHost(run: ScenarioRun): HostObject {
+   return {
+@@ -1233,6 +1259,26 @@ export class ScenarioRun {
+     return { status: 'pass' };
+   }
+ 
++  /**
++   * The CommandPanel's Combat Doctrines block (Z5; SWArmyRules11e.build_command_ui, CommandController.gd:743): built for
++   * the active player when show_command_ui; a doctrine button is enabled while selection_open and doctrine_available, the
++   * "No doctrine this turn" button exists only while selection_open. A pressed button sends SELECT_COMBAT_DOCTRINE
++   * {doctrine_key, player} / SKIP_COMBAT_DOCTRINE {player} (command_action_requested). A real click on a disabled button
++   * does nothing (ScenarioRunner's click still passes); emit_pressed fires the handler regardless.
++   */
++  private swDoctrineButton(s: ScenarioStep): StepOutcome {
++    const optional = !!s.optional;
++    const d = String(s.node ?? '').split('_').pop()!;
++    const player = Number(this.state.meta.active_player);
++    const env = { ctx: this.ctx, state: this.state as Dict };
++    const shown = Number(this.state.meta.phase) === Phase.COMMAND && swShowCommandUi(this.state as Dict, player) && (d !== 'skip' || swSelectionOpen(env, player));
++    if (!shown) return optional ? { status: 'pass' } : { status: 'fail', error: `${String(s.node)}: no node (Combat Doctrines block not built)` };
++    const enabled = d === 'skip' || (swSelectionOpen(env, player) && swDoctrineAvailable(env, player, d));
++    if (!enabled && s.emit_pressed !== true) return { status: 'pass' };
++    const action = d === 'skip' ? { type: 'SKIP_COMBAT_DOCTRINE', player } : { type: 'SELECT_COMBAT_DOCTRINE', doctrine_key: d, player };
++    return this.windowDispatch(action, `SW11eDoctrine_${d}`);
++  }
++
+   /**
+    * CommandController's Battle-shock roll call (Z5): _bs_* and the BattleShockSequenceDialog it shows (dialogs/
+    * BattleShockSequenceDialog.gd), as a model: the card's mode, the unit under test (a fresh get_battle_shock_queue row),
+@@ -3508,6 +3554,10 @@ export class ScenarioRun {
+           const p = (a[2] ?? {}) as Dict;
+           return positionOverlapsOtherModels(run.ctx, run.state, String(a[0]), String(a[1]), toV(p), (a[3] ?? {}) as Dict);
+         }
++        // MovementPhase._validate_confirm_disembark(action) (Z5, src/phases/movement/transports.ts): {valid, errors}, a read.
++        if (Number(run.state.meta.phase) === Phase.MOVEMENT && n === '_validate_confirm_disembark') {
++          return structuredClone(validateConfirmDisembark(mctx(run.ctx, run.state, new Tx(run.state)), structuredClone(a[0] ?? {}) as Action));
++        }
+         // MovementPhase._ork11e_greedy_disembark_payload(unit_id, group, transport_id, player) (Z1, src/phases/movement/assault-disembark.ts)
+         if (Number(run.state.meta.phase) === Phase.MOVEMENT && n === '_ork11e_greedy_disembark_payload') {
+           return ork11eGreedyDisembarkPayload(run.ctx, run.state, String(a[0]), ((a[1] ?? []) as unknown[]).map(String), String(a[2]), Number(a[3]));
+@@ -4130,10 +4180,15 @@ export class ScenarioRun {
+             return null;
+           }
+         }
++        // (Z5) JSON.stringify(v) with Godot's defaults (no indent, sort_keys = true), as gdscript.ts BUILTINS has it.
++        if (n === 'stringify' && !(a.length > 1 && String(a[1]) !== '') && !(a.length > 2 && a[2] !== true)) {
++          const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v !== null && typeof v === 'object' ? Object.fromEntries(Object.keys(v as Dict).sort().map((k) => [k, sorted((v as Dict)[k])])) : v);
++          return JSON.stringify(sorted(a[0]) ?? null);
++        }
+         throw new UnsupportedScript(`JSON.${n}()`);
+       },
+     };
+-    return { StateSerializer: stateSerializer, JSON: json, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run) };
++    return { StateSerializer: stateSerializer, JSON: json, NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run), EffectPrimitivesData: effectPrimitivesDataHost(run), InputDeviceManager: inputDeviceManagerHost() };
+   }
+ 
+   /** Run one step. */
+@@ -4273,6 +4328,22 @@ export class ScenarioRun {
+           return this.battleShockRollCall();
+         case 'roll_call_button':
+           return this.rollCallButton(s);
++        case 'sw_doctrine_button':
++          return this.swDoctrineButton(s);
++        case 'command_end_button':
++          // CommandController._on_end_command_pressed: END_COMMAND through Main._on_command_action_requested (a refusal is a
++          // log line there, the click itself still lands). The panel exists in the Command phase only.
++          if (Number(this.state.meta.phase) !== Phase.COMMAND) return s.optional ? { status: 'pass' } : { status: 'fail', error: 'EndCommandPhaseButton: no CommandPanel outside the Command phase' };
++          this.rollCallRoute({ type: 'END_COMMAND' });
++          return { status: 'pass' };
++        case 'sw_howling_button': {
++          // SWDetachments11e.build_command_ui: the button exists while HOWLING ONSLAUGHT is available and not active.
++          const p = Number(this.state.meta.active_player);
++          const st = this.state as Dict;
++          const shown = Number(this.state.meta.phase) === Phase.COMMAND && swShowCommandUi(st, p) && swHasDet(st, p, SW_GREAT_WOLF) && !swHowlingActive(st, p) && swHowlingAvailable(st, p);
++          if (!shown) return s.optional ? { status: 'pass' } : { status: 'fail', error: 'SW11eHowlingOnslaughtButton: not shown' };
++          return this.windowDispatch({ type: 'USE_HOWLING_ONSLAUGHT', player: p }, 'HOWLING ONSLAUGHT');
++        }
+         case 'roll_call_read':
+           return this.rollCallRead(s);
+         case 'command_controller_refresh':
+diff --git a/web/packages/engine/test/support/scenarios/helpers.ts b/web/packages/engine/test/support/scenarios/helpers.ts
+index 1c2f3dccf..f76073350 100644
+--- a/web/packages/engine/test/support/scenarios/helpers.ts
++++ b/web/packages/engine/test/support/scenarios/helpers.ts
+@@ -59,6 +59,7 @@ import { curseSource as swCurseSource, doctrineAvailable as swDoctrineAvailable
+ import { objectiveController as custodesObjectiveController, objectiveSecuredBy as custodesObjectiveSecuredBy } from '../../../src/codex/custodes/stratagems/common.ts';
+ import { ConsolidationMove } from '../../../src/rules/movetypes/fight-moves.ts';
+ import { fightMoveEnv } from '../../../src/phases/fight/preview.ts';
++import { getMoveType } from '../../../src/rules/movetypes/registry.ts';
+ import * as CustodesDet from '../../../src/codex/custodes/detachments.ts';
+ import * as CustodesEnh from '../../../src/codex/custodes/enhancements.ts';
+ import { UnsupportedScript } from './gdscript.ts';
+@@ -767,6 +768,20 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
+   },
+   // ConsolidationMove.new().select_mode(unit_id, board, context) (AI3): the 12.08 mode pick (src/rules/movetypes/fight-moves.ts)
+   // over the Fight phase's move env (engagement deps); the result as the Dictionary Godot returns.
++  // (Z5) MoveTypes.get_type(id) (MoveTypes.gd:15, src/rules/movetypes/registry.ts): the move type's select_mode(unit_id,
++  // board, context) over the move environment the phases use (fightMoveEnv: GameState-reading, as Godot's move types).
++  'res://scripts/rules/movetypes/MoveTypes.gd': {
++    methods: new Set(['get_type']),
++    make: (run) => hostOf('MoveTypes.gd', {
++      get_type: (id: string) => {
++        const mt = getMoveType(String(id));
++        if (mt === null) return null;
++        return hostOf(`MoveType(${String(id)})`, {
++          select_mode: (uid: string, board?: Dict, context?: Dict) => ({ ...mt.selectMode(fightMoveEnv(run.ctx, run.state as State), String(uid), (board ?? run.state) as Dict, context ?? {}) }),
++        });
++      },
++    }),
++  },
+   'res://scripts/rules/movetypes/ConsolidationMove.gd': {
+     methods: new Set(['new']),
+     make: (run) => hostOf('ConsolidationMove.gd', {
+diff --git a/web/packages/engine/test/support/scenarios/run.ts b/web/packages/engine/test/support/scenarios/run.ts
+index f95f48309..e7478ec5c 100644
+--- a/web/packages/engine/test/support/scenarios/run.ts
++++ b/web/packages/engine/test/support/scenarios/run.ts
+@@ -28,7 +28,7 @@ export interface RunResult {
+ }
+ 
+ /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
+-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm']);
++export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm', 'sw_doctrine_button', 'command_end_button', 'sw_howling_button']);
+ 
+ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
+   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
+-- 
+2.43.0
+

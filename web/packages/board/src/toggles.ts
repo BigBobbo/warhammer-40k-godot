@@ -23,6 +23,7 @@
 import type { EngineContext } from '@w40k/engine/core';
 import { gdFormat } from '@w40k/engine/compat';
 import { abilityDef } from '@w40k/engine/abilities';
+import { godotDefect } from '@w40k/engine/engine';
 import { checkVisibility, coverTypeOf, makeShape } from '@w40k/engine/geometry';
 import type { TerrainPiece } from '@w40k/engine/geometry';
 import { placement } from '@w40k/engine/phases/setup';
@@ -157,12 +158,15 @@ export function auraRingsSvg(rings: readonly AuraRing[]): string {
 // ------------------------------------------------------------------ 112: the 1" grid
 
 /**
- * Main._toggle_grid_overlay. GODOT DEFECT (copied as-is): the grid is hard-coded 60" wide by 44" tall while the
+ * Main._toggle_grid_overlay. GODOT DEFECT Z4-6 (copied; fixed behind the switch, see gridSvg): the grid is hard-coded 60" wide by 44" tall while the
  * battlefield is 44" x 60" (SettingsService board_width_inches 44 / board_height_inches 60), so it overruns the right
  * edge by 16" and stops 16" short of the bottom.
  */
-export function gridSvg(): string {
-  const W = 60, H = 44, I = PX_PER_INCH;
+export function gridSvg(ctx: EngineContext, state: Dict): string {
+  // GODOT DEFECT Z4-6: the faithful grid is 60" x 44"; fixed, it is the battlefield's own size (state.board.size)
+  const size = boardRectPx(state);
+  const [W, H] = godotDefect(ctx, 'Z4-6') ? [60, 44] : [Math.round(size.w / PX_PER_INCH), Math.round(size.h / PX_PER_INCH)];
+  const I = PX_PER_INCH;
   const out = [`<g class="tactical-grid" data-w="${W}" data-h="${H}" pointer-events="none">`];
   for (let x = 0; x <= W; x++) {
     const major = x % 6 === 0;
@@ -409,6 +413,8 @@ export interface ProbeSight {
   /** px [from, to], [] when none */
   sightLine: V[];
   method: string;
+  /** a destroyed model (only probed in the Godot-faithful mode, GODOT DEFECT Z4-7) */
+  dead: boolean;
 }
 
 /** LineOfSightManager.max_range_inches */
@@ -422,22 +428,25 @@ function probeBaseRadius(m: Dict): number {
 }
 
 /**
- * LineOfSightManager.calculate_los_to_position: every deployed model (GODOT DEFECT, copied: dead models with a
+ * LineOfSightManager.calculate_los_to_position: every deployed model (GODOT DEFECT Z4-7, copied; fixed behind the switch: dead models with a
  * position are not skipped) within 72" (centre to the point) with EnhancedLineOfSight to a 1 mm base at `target`.
  */
-export function losProbe(state: Dict, target: V): ProbeSight[] {
+export function losProbe(ctx: EngineContext, state: Dict, target: V): ProbeSight[] {
   const features: TerrainPiece[] = terrainFeaturesMemo(state as never);
   const point = placement.geomModel({ position: target, base_type: 'circular', base_mm: 1, rotation: 0, id: 'cursor_target', wounds: 1, current_wounds: 1 });
   const out: ProbeSight[] = [];
+  // GODOT DEFECT Z4-7: Godot probes destroyed models that kept their position; fixed, only alive models see
+  const skipDead = !godotDefect(ctx, 'Z4-7');
   for (const [uid, u] of Object.entries((state.units ?? {}) as Dict)) {
     if (!u || Number(u.status ?? 0) === UnitStatus.UNDEPLOYED) continue;
     for (const m of (u.models ?? []) as Dict[]) {
+      if (skipDead && m.alive === false) continue;
       const pos = posOf(m);
       if (!nonZero(pos)) continue;
       if (Math.hypot(pos.x - target.x, pos.y - target.y) > PROBE_MAX_RANGE_IN * PX_PER_INCH) continue;
       const r = checkVisibility(placement.geomModel(m), point, features);
       if (!r.hasLos) continue;
-      out.push({ unitId: uid, unitName: String(u.meta?.name ?? 'Unknown'), owner: Number(u.owner ?? 0), pos, baseRadius: probeBaseRadius(m), sightLine: r.sightLine.map((p) => ({ x: p.x * PX_PER_INCH, y: p.y * PX_PER_INCH })), method: r.method });
+      out.push({ unitId: uid, unitName: String(u.meta?.name ?? 'Unknown'), owner: Number(u.owner ?? 0), pos, baseRadius: probeBaseRadius(m), sightLine: r.sightLine.map((p) => ({ x: p.x * PX_PER_INCH, y: p.y * PX_PER_INCH })), method: r.method, dead: m.alive === false });
     }
   }
   return out;
@@ -468,7 +477,7 @@ export function losProbeSvg(target: V | null, sights: readonly ProbeSight[]): st
   // the model highlights + unit names
   for (const s of sights) {
     const pc = s.owner === 1 ? 'rgb(0,0,255)' : 'rgb(255,0,0)';
-    out.push(`<g class="probe-model" data-unit="${esc(s.unitId)}"><circle cx="${n(s.pos.x)}" cy="${n(s.pos.y)}" r="${n(s.baseRadius + 4)}" fill="none" stroke="${GOLD}" stroke-opacity="0.8" stroke-width="3"/><circle cx="${n(s.pos.x)}" cy="${n(s.pos.y)}" r="${n(s.baseRadius + 2)}" fill="none" stroke="${pc}" stroke-width="1.5"/>`);
+    out.push(`<g class="probe-model" data-unit="${esc(s.unitId)}" data-dead="${s.dead}"><circle cx="${n(s.pos.x)}" cy="${n(s.pos.y)}" r="${n(s.baseRadius + 4)}" fill="none" stroke="${GOLD}" stroke-opacity="0.8" stroke-width="3"/><circle cx="${n(s.pos.x)}" cy="${n(s.pos.y)}" r="${n(s.baseRadius + 2)}" fill="none" stroke="${pc}" stroke-width="1.5"/>`);
     const tx = s.pos.x + s.baseRadius + 10, ty = s.pos.y - 5;
     const w = s.unitName.length * 12 * 0.55, h = 12;
     out.push(`<rect x="${n(tx - 2)}" y="${n(ty - h)}" width="${n(w + 4)}" height="${n(h + 4)}" fill="#000" fill-opacity="0.7"/><text x="${n(tx)}" y="${n(ty)}" font-family="Rajdhani, sans-serif" font-weight="600" font-size="12" fill="#fff">${esc(s.unitName)}</text></g>`);

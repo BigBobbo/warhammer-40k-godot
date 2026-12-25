@@ -503,3 +503,61 @@ test('SecondaryMissionReviewDialog is seat-local (Z3 online rejoin): the other s
   assert.match(html, new RegExp(`Waiting for Player ${drawer}…`));
   assert.doesNotMatch(html, /NEW SECONDARY MISSIONS|uk-prompt-body/);
 });
+
+test('New-game "Secondary Missions:" (MainMenu P2-85): Tactical / Fixed per player; Fixed shows "Select Missions...", the dialog\'s two picks become "<A> + <B>"; Start is held for a Fixed player short of two; the config is what initializeSecondariesForGame reads', async () => {
+  const { mountSecondaryModePicker, secondaryChoicesConfig, secondaryChoicesMissing, DEFAULT_SECONDARY_CHOICES } = await import('../src/new-game.ts');
+  const { initializeSecondariesForGame } = await import('@w40k/engine/missions');
+  const { Tx } = await import('@w40k/engine/core');
+  const source = loadSource(G03);
+  const ctx = humanCtx(source);
+  const state = cloneValue(source.initialState) as State;
+  const win = new Window({ width: 1200, height: 900 });
+  const host = win.document.createElement('div') as unknown as HTMLElement;
+  win.document.body.appendChild(host as never);
+  const changes: unknown[] = [];
+  const picker = mountSecondaryModePicker(host, ctx, { state }, { onChange: (c) => changes.push(c) });
+  const el = picker.el;
+  assert.equal(el.querySelector('.uk-set-head')!.textContent, 'Secondary Missions:');
+  assert.deepEqual(picker.choices(), DEFAULT_SECONDARY_CHOICES, 'both on Tactical');
+  const btn = (p: number): HTMLElement => el.querySelector(`[data-uk-sm-select="${p}"]`) as unknown as HTMLElement;
+  assert.equal(btn(1).hidden, true, 'the button shows only in Fixed mode');
+  assert.equal(secondaryChoicesMissing(picker.choices()), null);
+  // P1 -> Fixed: "Select Missions..." and Start held for P1.
+  const mode = (p: number, v: string): void => {
+    const s = el.querySelector(`[data-uk-sm-mode="${p}"]`) as unknown as HTMLSelectElement;
+    s.value = v;
+    s.dispatchEvent(new win.Event('change', { bubbles: true }) as never);
+  };
+  mode(1, 'fixed');
+  assert.deepEqual([btn(1).hidden, btn(1).textContent], [false, 'Select Missions...']);
+  assert.equal(secondaryChoicesMissing(picker.choices()), 1);
+  // The dialog: FixedMissionSelectionDialog for P1; Cancel keeps the choice; two picks + Confirm set them.
+  click(btn(1));
+  const dlg = (): Element | null => el.querySelector('[data-uk-dialog="FixedMissionSelectionDialog"]');
+  assert.ok(dlg(), 'the dialog opened');
+  assert.match(String(el.querySelector('.uk-prompt-head h3')?.textContent), /Player 1$/);
+  click(el.querySelector('.uk-prompt-foot [data-uk-action]'));
+  assert.equal(dlg(), null, 'Cancel closes');
+  assert.deepEqual(picker.choices()[1], { mode: 'fixed', missions: [] });
+  picker.open(1);
+  (el.querySelector('input[value="assassination"]') as unknown as HTMLInputElement).checked = true;
+  (el.querySelector('input[value="bring_it_down"]') as unknown as HTMLInputElement).checked = true;
+  click(el.querySelector('[data-uk-submit="pick"]'));
+  assert.equal(dlg(), null, 'Confirm closes');
+  assert.deepEqual(picker.choices()[1], { mode: 'fixed', missions: ['assassination', 'bring_it_down'] });
+  assert.equal(btn(1).textContent, 'Assassination + Bring it Down');
+  assert.equal(secondaryChoicesMissing(picker.choices()), null);
+  // The config: P1 fixed on the two, P2 tactical; the engine sets P1's fixed missions from it.
+  const config = secondaryChoicesConfig({ seed: 1 }, picker.choices());
+  assert.deepEqual(config, { seed: 1, player1_secondary_mode: 'fixed', player1_fixed_missions: ['assassination', 'bring_it_down'], player2_secondary_mode: 'tactical', player2_fixed_missions: [] });
+  const s = cloneValue(state) as State;
+  s.meta.game_config = config;
+  const r = initializeSecondariesForGame(ctx, s, new Tx(s));
+  assert.equal(r['1']?.success, true, `P1 fixed set up: ${JSON.stringify(r['1'])}`);
+  // Back to Tactical clears the picks (_on_p1_secondary_mode_changed).
+  mode(1, 'tactical');
+  assert.deepEqual(picker.choices()[1], { mode: 'tactical', missions: [] });
+  assert.equal(btn(1).hidden, true);
+  assert.ok(changes.length >= 3, 'the host hears each change');
+  picker.destroy();
+});

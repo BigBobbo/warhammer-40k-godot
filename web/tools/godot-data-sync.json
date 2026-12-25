@@ -1,0 +1,33 @@
+{
+  "//": "Phase 8 prep (.llm/phase8-godot-data-inventory.md): the Godot data files the web apps and the relay read at run time or build time, where each would live under web/ after the Phase 8 move (a human gate), and who reads it. tools/check-godot-data-sync.mjs checks this list in npm run lint: every `from` exists in 40k/, every reader exists and names it; once a `to` mirror exists it must match its `from` byte for byte. Test-only and Godot-oracle data (tests/saves, scenarios, parity fixtures, exams, rollout cases) are not listed: they stay in 40k/ until decommission.",
+  "entries": [
+    { "from": "40k/armies", "glob": "*.json", "to": "web/packages/data/godot/armies", "kind": "runtime + build",
+      "readers": ["web/apps/game/src/ui/data.ts", "web/packages/ai/scripts/build-data.ts"] },
+    { "from": "40k/data/version_history.json", "to": "web/packages/version/version_history.json", "kind": "runtime + build",
+      "readers": ["web/packages/version/index.mjs", "web/tools/vite/version-plugin.mjs", "web/tools/e2e/build-stamp.mjs", "server/Dockerfile"] },
+    { "from": "40k/data/tutorials", "to": "web/packages/data/godot/data/tutorials", "kind": "runtime",
+      "readers": [{ "path": "web/apps/game/src/ui/tutorial/lessons.ts", "pending": "claude/w40k-ai2-charge-fight de70cfaeb (AI2)" }] },
+    { "from": "40k/data/40kdc", "to": "web/packages/data/godot/data/40kdc", "kind": "build",
+      "readers": ["web/packages/engine/src/data/army/build.ts", "web/packages/engine/src/data/loadout/build.ts", "server/tools/gen-calc-terrain.mjs", "scripts/40kdc/bundle-browser.mjs"] },
+    { "from": "40k/data/army_allowlist.json", "to": "web/packages/data/godot/data/army_allowlist.json", "kind": "build",
+      "readers": ["web/packages/engine/src/data/army/build.ts"] },
+    { "from": "40k/data/Datasheets.csv", "to": "web/packages/data/godot/data/Datasheets.csv", "kind": "build",
+      "readers": ["web/packages/engine/src/data/leaders/build.ts"] },
+    { "from": "40k/data/Datasheets_leader.csv", "to": "web/packages/data/godot/data/Datasheets_leader.csv", "kind": "build",
+      "readers": ["web/packages/engine/src/data/leaders/build.ts"] },
+    { "from": "40k/data/Stratagems.csv", "to": "web/packages/data/godot/data/Stratagems.csv", "kind": "build",
+      "readers": ["web/packages/engine/src/data/stratagems/build.ts", "server/tools/gen-calc-stratagems.mjs"] },
+    { "from": "40k/data/Factions.csv", "to": "web/packages/data/godot/data/Factions.csv", "kind": "build",
+      "readers": ["web/packages/engine/src/data/stratagems/build.ts"] },
+    { "from": "40k/data/ai_config.json", "to": "web/packages/data/godot/data/ai_config.json", "kind": "build",
+      "readers": ["web/packages/ai/scripts/build-data.ts"] },
+    { "from": "40k/data/ai_profiles", "to": "web/packages/data/godot/data/ai_profiles", "kind": "build",
+      "readers": ["web/packages/ai/scripts/build-data.ts"] },
+    { "from": "40k/data/ai_plans", "to": "web/packages/data/godot/data/ai_plans", "kind": "build",
+      "readers": ["web/packages/ai/scripts/build-data.ts"] },
+    { "from": "40k/deployment_zones", "glob": "*.json", "to": "web/packages/data/godot/deployment_zones", "kind": "build",
+      "readers": ["web/packages/engine/src/data/zones/build.ts", "web/packages/ai/scripts/build-data.ts", "server/tools/gen-calc-terrain.mjs"] },
+    { "from": "40k/terrain_layouts", "glob": "*.json", "to": "web/packages/data/godot/terrain_layouts", "kind": "build",
+      "readers": ["web/packages/engine/src/data/terrain/build.ts", "web/packages/ai/scripts/build-data.ts", "server/tools/gen-calc-terrain.mjs"] }
+  ]
+}

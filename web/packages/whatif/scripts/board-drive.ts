@@ -21,6 +21,8 @@ export async function boardAction(pg: DragPage, type: string): Promise<boolean> 
 
 /** How many CONFIRM_UNIT_MOVE steps the option has (the what-if's step list mirrors the board's history). */
 const confirms = (pg: DragPage): Promise<number> => pg.evaluate<number>(`((document.querySelector('#whatif-steps')?.textContent ?? '').match(/CONFIRM_UNIT_MOVE/g) ?? []).length`);
+/** How many STAGE_MODEL_MOVE steps (models dropped somewhere) the option has. */
+const stages = (pg: DragPage): Promise<number> => pg.evaluate<number>(`((document.querySelector('#whatif-steps')?.textContent ?? '').match(/STAGE_MODEL_MOVE/g) ?? []).length`);
 
 /**
  * Drag a unit the actor can act with `inches` towards the board's middle row (then shorter, then away); returns the
@@ -47,6 +49,7 @@ export async function boardDrag(pg: DragPage, inches = 3): Promise<string> {
         return { a, b: { x: b.x, y: b.y } };
       })()`);
       if (!pts) break;
+      const s0 = await stages(pg);
       await pg.mouse.move(pts.a.x, pts.a.y);
       await pg.mouse.down();
       await pg.mouse.move(pts.b.x, pts.b.y, { steps: 12 });
@@ -57,7 +60,9 @@ export async function boardDrag(pg: DragPage, inches = 3): Promise<string> {
         for (let i = 0; i < 4 && (await pg.locator(decline).count()) > 0; i++) await pg.locator(decline).first().click();
       };
       const confirm = `#whatif-board-panel button[data-action-type="CONFIRM_UNIT_MOVE"]`;
-      if ((await confirms(pg)) === c0 && (await pg.locator(confirm).count()) > 0) await pg.locator(confirm).first().click();
+      // Confirm Move only when this drop staged the models: the BEGIN alone also offers it, and confirming then would
+      // record a move of 0" (nothing staged), which is not the drag this helper reports
+      if ((await confirms(pg)) === c0 && (await stages(pg)) > s0 && (await pg.locator(confirm).count()) > 0) await pg.locator(confirm).first().click();
       if ((await confirms(pg)) > c0) {
         // a window the move's end opens (e.g. an enemy's reaction to it) is declined, as a player passing would
         await declineAll();

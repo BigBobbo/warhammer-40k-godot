@@ -14,32 +14,39 @@
 //   results   dice rows from dispatch results; the follow-up a result asks for
 
 import type { EngineContext } from '@w40k/engine/engine';
+import { gameLogLinesOf } from '@w40k/engine/core';
+import type { GameLogLine } from '@w40k/engine/core';
+export type { GameLogLine } from '@w40k/engine/core';
 import { chargeEnv, eligibleTargetsForUnit } from '@w40k/engine/phases/charge';
 import { fightEligibleMeleeTargets } from '@w40k/engine/phases/fight';
 import { shootingFor } from '@w40k/engine/phases/shooting';
 import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions } from '@w40k/engine/preview/shooting';
+import { aggregateForecast, assignedBearerCount, autoAssignSoleTarget, blockedBearers, ineligibilityReasons, pickClosestN, planBulkAssign, previewEnv, shootingAssignValidator, splitFireOptions, unassignedWeapons, weaponExpectedDamage, weaponRows as previewWeaponRows } from '@w40k/engine/preview/shooting';
 import { getEligibleTargets } from '@w40k/engine/targeting';
 import { currentPositions } from '@w40k/engine/rules/reactive-move';
 import { getUnitWeapons } from '@w40k/engine/data';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { chargeModelDrop, chargeTargetsFromMoves, pendingCharge } from '@w40k/engine/preview/charge';
-import { engagementRangeInches } from '@w40k/engine/geometry';
-import { buildAttachedAllocationUnit11e, failedRollIndices, rerollSave, startAllocation } from '@w40k/engine/damage';
-import { isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { engagementRangeInches, pxToInches } from '@w40k/engine/geometry';
+import { stagedPositions } from './view.ts';
+import { PX_PER_INCH } from './markup.ts';
+import { buildAttachedAllocationUnit11e, buildGroups, defaultOrder, failedRollIndices, rerollSave, startAllocation, validateOrder } from '@w40k/engine/damage';
+import type { AllocGroup } from '@w40k/engine/damage';
+import { grenadeEligibleUnits, isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { getGrenadeEligibleTargets } from '@w40k/engine/rules/grenade-targets';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
 import { opponentUnitsOnBattlefield } from '@w40k/engine/missions';
-import { isSuperHeavyWalker } from '@w40k/engine/rules';
+import { attachedCharacterIds, isSuperHeavyWalker, ledger as ModifierLedger } from '@w40k/engine/rules';
 import { playerHasDetachment } from '@w40k/engine/abilities';
 import { GodotRng } from '@w40k/engine/rng';
-import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile } from '@w40k/engine/weapons';
+import { generateWeaponId, getUnitMeleeWeapons, getWeaponProfile, hasDevastatingWounds, hasLethalHits } from '@w40k/engine/weapons';
 
 /** Untyped Godot-shaped JSON (state, bundles, actions) — the board's one JSON type; tests and the demo import it. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 export type Dict = { [key: string]: any };
 
-export const Phase = { DEPLOYMENT: 1, REDEPLOYMENT: 2, SCOUT: 4, SCOUT_MOVES: 5, COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10 } as const;
+export const Phase = { DEPLOYMENT: 1, REDEPLOYMENT: 2, SCOUT: 4, SCOUT_MOVES: 5, COMMAND: 6, MOVEMENT: 7, SHOOTING: 8, CHARGE: 9, FIGHT: 10, SCORING: 11 } as const;
 
 /** Restrict a drag to some models: keys `${unitId}/${modelId}` (Shift-drag = the grabbed model only). */
 export type ModelFilter = ReadonlySet<string> | null | undefined;
@@ -71,12 +78,106 @@ export function activeMove(state: Dict, unitId: string): Dict | null {
 }
 
 /**
+ * MovementController._stage_drag_path: a drag with SHIFT corners (waypoints) staged leg by leg. `legs` are the
+ * translations of the corners and of the drop from where the models started (staged spot, else position), in order; each
+ * leg stages every model at origin + leg (leading model first along that leg), so the engine sums the path (T-082).
+ */
+export function unitPathActions(state: Dict, unitId: string, legs: ReadonlyArray<{ dx: number; dy: number }>, begin: BeginMove | null, only?: ModelFilter, turn?: ReadonlyMap<string, number>): Dict[] {
+  const out: Dict[] = [];
+  let prev = { dx: 0, dy: 0 };
+  legs.forEach((leg, i) => {
+    const acts = unitMoveActions(state, unitId, leg.dx, leg.dy, i === 0 ? begin : null, only, false, i === legs.length - 1 ? turn : undefined);
+    const ld = { x: leg.dx - prev.dx, y: leg.dy - prev.dy };
+    const stage = acts.filter((a) => a.type === 'STAGE_MODEL_MOVE');
+    const dest = (a: Dict): number => Number(a.payload.dest[0]) * ld.x + Number(a.payload.dest[1]) * ld.y;
+    stage.sort((a, b) => dest(b) - dest(a));
+    out.push(...acts.filter((a) => a.type !== 'STAGE_MODEL_MOVE'), ...stage);
+    prev = leg;
+  });
+  return out;
+}
+
+/** MovementController._snap_to_grid: a board point held to the 0.5" grid (Ctrl while dragging). */
+export function snapHalfInch(p: { x: number; y: number }): { x: number; y: number } {
+  const step = PX_PER_INCH / 2;
+  return { x: Math.round(p.x / step) * step, y: Math.round(p.y / step) * step };
+}
+
+/** One Q/E press: MovementController._rotate_model_by_angle(±PI/12). */
+export const ROTATE_STEP = Math.PI / 12;
+
+/**
+ * MovementController._model_can_pivot: a base with a facing worth turning — any non-circular base, plus a round base
+ * over 32mm on a flying stem.
+ */
+export function modelCanPivot(model: Dict | null | undefined): boolean {
+  if (!model) return false;
+  if (String(model.base_type ?? 'circular') !== 'circular') return true;
+  return Number(model.base_mm ?? 32) > 32 && model.flying_stem === true;
+}
+
+/**
+ * MovementController._check_and_apply_pivot_cost: the first turn of a move pays the unit's pivot value
+ * (APPLY_PIVOT_COST) — `move` is the unit's active move (after its BEGIN_*); null when nothing is owed.
+ */
+export function pivotCostAction(move: Dict | null, unitId: string): Dict | null {
+  if (!move || move.pivot_cost_applied === true || !(Number(move.pivot_value ?? 0) > 0)) return null;
+  return { type: 'APPLY_PIVOT_COST', actor_unit_id: unitId };
+}
+
+/**
+ * MovementController.pad_rotate_model_in_place: turn models where they stand (staged spot, else position) by `angle`,
+ * as STAGE_MODEL_MOVE {dest unchanged, rotation + angle}; `keys` (`${src}/${model}`) are the pivotable models to turn.
+ */
+export function rotateInPlaceActions(state: Dict, unitId: string, keys: readonly string[], angle: number): Dict[] {
+  const staged = stagedPositions(state);
+  const out: Dict[] = [];
+  for (const key of keys) {
+    const [src, mid] = key.split('/');
+    const m = ((state.units?.[src]?.models ?? []) as Dict[]).find((x) => String(x.id) === mid && x.alive !== false);
+    if (!m || !m.position) continue;
+    const at = staged.get(`${src}:${mid}`);
+    const pos = at ?? { x: Number(m.position.x), y: Number(m.position.y) };
+    const rot0 = at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0);
+    const payload: Dict = { model_id: mid, dest: [pos.x, pos.y], rotation: rot0 + angle };
+    if (src !== unitId) payload.model_source_unit_id = src;
+    out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
+  }
+  return out;
+}
+
+/** The unit's (and its attached characters') alive models that can pivot, as `${src}/${model}` keys. */
+export function pivotableKeys(state: Dict, unitId: string): string[] {
+  const out: string[] = [];
+  for (const id of [unitId, ...attachedCharacters(state, unitId)]) for (const m of alive(state.units?.[id])) if (modelCanPivot(m)) out.push(`${id}/${String(m.id)}`);
+  return out;
+}
+
+/**
+ * MovementController._has_pending_unconfirmed_move: `unitId` has an active, unfinished move with a staged (drag flow) or
+ * committed model move that "End This Unit's Move" (CONFIRM_UNIT_MOVE) has not finished yet. A Fall Back / Remain
+ * Stationary that moved no model is not pending.
+ */
+export function pendingUnconfirmedMove(state: Dict, unitId: string): boolean {
+  const m = activeMove(state, unitId);
+  if (!m || m.completed === true) return false;
+  return (Array.isArray(m.staged_moves) && m.staged_moves.length > 0) || (Array.isArray(m.model_moves) && m.model_moves.length > 0);
+}
+
+/** The units with a pending unconfirmed move (MovementController._auto_confirm_all_pending_moves walks active_moves). */
+export function pendingUnconfirmedMoves(state: Dict): string[] {
+  return Object.keys((state.phase_state?.movement?.active_moves ?? {}) as Dict).filter((id) => pendingUnconfirmedMove(state, id));
+}
+
+/**
  * A whole-unit drag: `begin` (none when a move is already in progress), a
  * STAGE_MODEL_MOVE per alive model of the unit and of its attached characters
  * (model_source_unit_id), leading model first (no model is staged onto a
- * team-mate that has not moved yet), then CONFIRM_UNIT_MOVE.
+ * team-mate that has not moved yet), then — with `confirm` — CONFIRM_UNIT_MOVE.
+ * The board's drop stages only (`confirm` false: Godot MovementController stages on the drop and the unit's move
+ * ends with "End This Unit's Move"); the default keeps the whole move for callers that play a move in one step.
  */
-export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter): Dict[] {
+export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: number, begin: BeginMove | boolean | null, only?: ModelFilter, confirm = true, turn?: ReadonlyMap<string, number>): Dict[] {
   if (!state.units?.[unitId]) return [];
   const beginType: BeginMove | null = begin === true ? 'BEGIN_NORMAL_MOVE' : begin === false ? null : begin;
   const rows: Array<{ src: string; m: Dict }> = [];
@@ -85,12 +186,18 @@ export function unitMoveActions(state: Dict, unitId: string, dx: number, dy: num
   rows.sort((a, b) => proj(b.m) - proj(a.m));
   const out: Dict[] = [];
   if (beginType) out.push({ type: beginType, actor_unit_id: unitId });
+  // a unit already staged moves on from where its models were dropped (MovementPhase stagedPos)
+  const staged = stagedPositions(state);
   for (const { src, m } of rows) {
-    const payload: Dict = { model_id: String(m.id), dest: [Number(m.position.x) + dx, Number(m.position.y) + dy], rotation: Number(m.rotation ?? 0) };
+    const at = staged.get(`${src}:${String(m.id)}`);
+    const from = at ?? { x: Number(m.position.x), y: Number(m.position.y) };
+    // `turn`: radians added to the model's (staged) rotation (MovementController Q/E: ±15° on the carried model)
+    const rot0 = at && at.rotation !== null ? at.rotation : Number(m.rotation ?? 0);
+    const payload: Dict = { model_id: String(m.id), dest: [from.x + dx, from.y + dy], rotation: rot0 + (turn?.get(`${src}/${String(m.id)}`) ?? 0) };
     if (src !== unitId) payload.model_source_unit_id = src;
     out.push({ type: 'STAGE_MODEL_MOVE', actor_unit_id: unitId, payload });
   }
-  out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
+  if (confirm) out.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId });
   return out;
 }
 
@@ -272,23 +379,105 @@ export function activeShooter(state: Dict): string {
 }
 
 /**
+ * The Split Fire pickers (ShootingController._open_split_fire_picker / _open_move_fire_picker): "Send N of M" when some
+ * of the weapon's bearers are already aimed elsewhere and 2+ uncommitted ones can fire here (default: all of them);
+ * "Move N of M" when every bearer that can reach the target is aimed elsewhere (default 1). The closest N go
+ * (_pick_closest_n).
+ */
+export interface SplitFirePicker {
+  kind: 'split' | 'move';
+  shooterId: string;
+  weaponId: string;
+  targetId: string;
+  /** "Split Fire: <weapon> → <target>" */
+  title: string;
+  info: string;
+  /** "Send:" / "Move:" */
+  spinLabel: string;
+  /** the OK button: "OK" / "Move" */
+  okLabel: string;
+  max: number;
+  defaultN: number;
+  /** eligible_remaining (split) / movable (move) */
+  ids: string[];
+  distances: { [modelId: string]: number };
+  committed: { [modelId: string]: string };
+}
+
+/**
  * ShootingController._select_target_for_current_weapon: the weapon picked in the weapon tree aimed at a target.
  * The first assignment of a weapon commits every bearer that can fire at it now (range / LoS, not yet committed);
- * no bearer left: "already aimed at" (info) or "can't fire on" (warning). action null = nothing to send.
+ * no bearer left: "already aimed at" (info) or "can't fire on" (warning). action null = nothing to send;
+ * some bearers aimed elsewhere / all of them aimed elsewhere: a Split Fire picker instead.
  */
-export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | '' } {
+export function weaponAssign(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string, targetId: string, names: { weapon: string; target: string }): { action: Dict | null; message: string; tone: 'info' | 'warn' | ''; picker?: SplitFirePicker } {
   const split = splitFireOptions(ctx, state, shooterId, weaponId, targetId);
+  const base = { shooterId, weaponId, targetId, title: `Split Fire: ${names.weapon} → ${names.target}`, distances: { ...split.distances_inches }, committed: { ...split.committed_target_by_model } };
   if (split.eligible_remaining.length === 0) {
+    // B4: every bearer that could fire here is committed elsewhere: offer to MOVE a slice (_open_move_fire_picker)
+    if (split.movable.length > 0) {
+      const max = split.movable.length;
+      return { action: null, message: '', tone: '', picker: { ...base, kind: 'move', info: `All ${max} eligible ${names.weapon} bearer(s) are currently aimed at other targets.\nMove how many to ${names.target}?`, spinLabel: 'Move:', okLabel: 'Move', max, defaultN: 1, ids: [...split.movable] } };
+    }
     const here = split.already_allocated.filter((m) => split.committed_target_by_model[m] === targetId);
     const blocked = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m) && split.reasons[m] !== 'dead').length;
     if (here.length > 0) {
       const total = Math.max(split.bearers.length, here.length);
       return { action: null, tone: 'info', message: `${names.weapon} is already aimed at ${names.target} (${here.length} of ${total})${blocked > 0 ? ` — the other ${blocked} can't reach it (range / line of sight)` : ''}` };
     }
-    if (split.movable.length > 0) return { action: null, tone: 'warn', message: `${names.weapon}: every bearer that can reach ${names.target} is aimed elsewhere — clear that assignment first` };
     return { action: null, tone: 'warn', message: `${names.weapon} can't fire on ${names.target} (range / line of sight)` };
   }
-  return { action: { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } }, message: '', tone: '' };
+  const all = { type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { weapon_id: weaponId, target_unit_id: targetId, model_ids: [...split.eligible_remaining] } };
+  // B4: the first assignment of a weapon (or a single remaining bearer) commits every eligible bearer, no dialog
+  if (split.already_allocated.length === 0 || split.eligible_remaining.length === 1) return { action: all, message: '', tone: '' };
+  // some bearers already aimed elsewhere, 2+ uncommitted can fire here: a genuine split decision (_open_split_fire_picker)
+  const max = split.eligible_remaining.length;
+  const already = split.already_allocated.length;
+  const ineligible = Object.keys(split.reasons).filter((m) => !split.already_allocated.includes(m)).length;
+  let info = `${max} of ${split.total_bearers - already} ${names.weapon} bearer(s) can fire at ${names.target}.`;
+  if (ineligible > 0) info += `\n${ineligible} bearer(s) ineligible (range/LoS).`;
+  if (already > 0) info += `\n${already} bearer(s) already assigned to other targets.`;
+  return { action: null, message: '', tone: '', picker: { ...base, kind: 'split', info, spinLabel: 'Send:', okLabel: 'OK', max, defaultN: max, ids: [...split.eligible_remaining] } };
+}
+
+/**
+ * The picker's confirm (n clamped to 1..max, the closest n by _pick_closest_n): split -> the ASSIGN_TARGET of those
+ * (_commit_split_assignment); move -> _commit_move_assignment: for every old target a moved bearer leaves, its
+ * CLEAR_ASSIGNMENT then the ASSIGN_TARGET of the bearers that stay there, then the moved bearers' ASSIGN_TARGET.
+ */
+export function splitPickerActions(p: SplitFirePicker, n: number): Dict[] {
+  const k = Math.max(1, Math.min(p.max, Math.trunc(Number(n) || 1)));
+  const chosen = pickClosestN(p.ids, p.distances, k);
+  const assign = (targetId: string, ids: string[]): Dict => ({ type: 'ASSIGN_TARGET', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: targetId, model_ids: ids } });
+  if (p.kind === 'split') return [assign(p.targetId, chosen)];
+  const out: Dict[] = [];
+  const touched = [...new Set(chosen.map((m) => String(p.committed[m] ?? '')))];
+  for (const old of touched) {
+    if (old === '' || old === p.targetId) continue;
+    out.push({ type: 'CLEAR_ASSIGNMENT', actor_unit_id: p.shooterId, payload: { weapon_id: p.weaponId, target_unit_id: old } });
+    const keepers = Object.keys(p.committed).filter((m) => p.committed[m] === old && !chosen.includes(m));
+    if (keepers.length > 0) out.push(assign(old, keepers));
+  }
+  out.push(assign(p.targetId, chosen));
+  return out;
+}
+
+/**
+ * ShootingController._commit_split_assignment -> _prompt_ability_choices (11e): assigning a [DEVASTATING WOUNDS] weapon
+ * asks the attacker's choices first — 24.10 convert critical wounds to mortal wounds (default on) and, with [LETHAL
+ * HITS] too, 24.23 auto-wound critical hits (default off: it forfeits their Devastating trigger). null: no question
+ * (no Devastating Wounds: the assignment goes straight). RulesEngine.has_*(weapon_id) as Godot asks them: no target scope.
+ */
+export function abilityChoicesFor(state: Dict, weaponId: string): { lethal: boolean } | null {
+  if (!hasDevastatingWounds(weaponId, state)) return null;
+  return { lethal: hasLethalHits(weaponId, state) };
+}
+
+/** The ASSIGN_TARGET with the dialog's answers (_prompt_ability_choices confirmed); Cancel sends it unchanged (engine defaults). */
+export function withAbilityChoices(action: Dict, devastating: boolean, lethalAuto: boolean | null): Dict {
+  const payload: Dict = { ...(action.payload ?? {}), devastating_wounds_choice: devastating ? 'mortals' : 'normal' };
+  if (lethalAuto !== null) payload.lethal_hits_choice = lethalAuto ? 'auto' : 'roll';
+  return { ...action, payload };
 }
 
 /** The active shooter's non-shooting options (ShootingController's Perform Action / Start Action / Burn Objective buttons). */
@@ -347,28 +536,16 @@ export function addDetachments(ctx: EngineContext, state: Dict, player: number, 
   return state;
 }
 
-/** A Game Log line: a player entry ("P<player>: text"), or with `entry` a combat / info line shown as Godot adds it. */
-export interface GameLogLine {
-  player: number;
-  text: string;
-  /** GameEventLog.add_combat_header / add_combat_detail / add_combat_result / add_info_entry: no player prefix. */
-  entry?: string;
-}
-
 /**
- * The Game Log lines of a dispatch's events, in the order Godot writes them: player entries
- * (GameEventLog.add_player_entry) from the core 'game_log' event {player, text} (C1) and the charge phase's
- * 'game_event_log' phase signal {data: {player, text}}; the combat lines (add_combat_*, Z1) from the core
- * 'game_log_entry' event {entry, text}.
+ * The Game Log lines of a dispatch's events: the engine's one builder (core gameLogLinesOf), which the HUD's Log tab
+ * reads too, so both views list the same lines (player entries, the charge phase's game_event_log signal, the
+ * add_combat_* lines).
  */
 export function gameLogLines(events: ReadonlyArray<Dict> | undefined): GameLogLine[] {
-  const out: GameLogLine[] = [];
-  for (const e of events ?? []) {
-    if (e?.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
-    else if (e?.type === 'game_log_entry' && typeof e.text === 'string') out.push({ player: 0, text: e.text, entry: String(e.entry ?? 'info') });
-    else if (e?.type === 'phase_signal' && e.name === 'game_event_log' && typeof e.data?.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: String(e.data.text) });
-  }
-  return out;
+  // GameEventLog.add_ability_entry lines (C1's entry_type 'ability': the passive abilities UnitAbilityManager re-logs
+  // at every phase start) are left out: this short list has no filter, and Godot's GameLogPanel hides them by
+  // default (DEFAULT_HIDDEN_CATEGORIES). The HUD's Log tab carries them as 'ability' entries (ui-kit abilityLogEntries).
+  return gameLogLinesOf(events).filter((l) => l.ability !== true);
 }
 
 /** A pending Marked for Death (MarkedForDeathDialog.gd): who drew it, who picks the Alpha targets, the units, how many. */
@@ -533,13 +710,280 @@ export function shootingStagePause(ctx: EngineContext, state: Dict): ShootingSta
 export function shootingHiddenActions(state: Dict, paused: boolean): Set<string> {
   if (Number(state.meta?.phase) !== Phase.SHOOTING) return new Set();
   if (paused) return STAGED_PAUSE_HIDES;
-  const mode = String(state.phase_state?.shooting?.resolution_state?.mode ?? '');
-  return mode === 'sequential' || mode === 'sequential_staged' ? new Set(['RESOLVE_SHOOTING']) : new Set();
+  // Godot's ShootingController has no RESOLVE_SHOOTING button (only the AI sends it; Y4-16 / Y4-13): hidden while a
+  // weapon sequence is under way (sequential / sequential_staged / fast) and at the single-weapon miss pause
+  // (resolution_state.phase awaiting_confirmation, Y4-14), where the engine (Godot-faithful) would accept it and
+  // re-roll the attack, and while the weapon order is asked (phase awaiting_weapon_order: Godot's WeaponOrderDialog is
+  // modal; the board shows its prompt). AI4's UI-first e2e pressed it there again and again: each press resolved
+  // the Caladius Grav-tank's / Telemon's weapons once more.
+  const rs = state.phase_state?.shooting?.resolution_state ?? {};
+  const mode = String(rs.mode ?? '');
+  const rsPhase = String(rs.phase ?? '');
+  return mode === 'sequential' || mode === 'sequential_staged' || mode === 'fast' || rsPhase === 'awaiting_confirmation' || rsPhase === 'awaiting_weapon_order' ? new Set(['RESOLVE_SHOOTING']) : new Set();
 }
 
 export const STAGED_PAUSE_HIDES = new Set(['SELECT_SHOOTER', 'CONFIRM_TARGETS', 'CLEAR_ALL_ASSIGNMENTS', 'RESOLVE_SHOOTING', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 
+// ------------------------------------------------------------------ FIGHT: fighter selection + resolution dock
+
+/** One row of Godot's fighter-selection panel (FightController._add_selection_subphase_units): a Fight_<uid> button. */
+export interface FightSelectionUnit {
+  id: string;
+  /** eligible_units[id].name (19.03: an attached unit's combined label), else the display name; " (Fought)" appended */
+  label: string;
+  fought: boolean;
+  eligible: boolean;
+  /** SELECT_FIGHTER for the unit's owner, when it can be picked now (eligible, not fought, in the selecting seat's hands) */
+  action: Dict | null;
+  current: boolean;
+}
+
+/** Godot's FightSelectionPanel (FightController._build_fight_selection_panel / _populate_fight_selection_panel). */
+export interface FightSelectionView {
+  selectingPlayer: number;
+  /** "PLAYER 1'S TURN TO SELECT" */
+  turnText: string;
+  /** "Current: REMAINING_COMBATS Subphase" */
+  subphaseText: string;
+  sections: Array<{ name: string; current: boolean; players: Array<{ player: string; units: FightSelectionUnit[] }> }>;
+  /** _selection_instructions_text */
+  instructions: string;
+  /** p.74 Pass (Unable to Fight): END_FIGHT {player, pass: true}; null when the phase does not offer it */
+  pass: Dict | null;
+}
+
+const unitDisplayName = (state: Dict, id: string): string => String(state.units?.[id]?.meta?.display_name ?? state.units?.[id]?.meta?.name ?? id);
+
+/**
+ * The fighter-selection panel while the phase asks for a pick (FightController._on_fight_selection_required: the
+ * phase's fight_selection data, FightPhase._pending_fight_selection_data), or null. Shown only while SELECT_FIGHTER is
+ * offered (the data stays in the phase state after the pick; the next pick re-emits it). `offered`: the phase's
+ * available actions (the board's list).
+ */
+export function fightSelectionView(state: Dict, offered: readonly Dict[]): FightSelectionView | null {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  const L = state.phase_state?.fight ?? {};
+  const data = (L._pending_fight_selection_data ?? {}) as Dict;
+  if (Object.keys(data).length === 0 || String(L.active_fighter_id ?? '') !== '') return null;
+  const selectable = new Map<string, Dict>();
+  for (const a of offered) if (a.type === 'SELECT_FIGHTER') selectable.set(String(a.unit_id ?? a.actor_unit_id ?? ''), a);
+  if (selectable.size === 0) return null;
+  const selecting = Number(data.selecting_player ?? 0);
+  const current = String(data.current_subphase ?? '');
+  const fought = new Set(((data.units_that_fought ?? []) as unknown[]).map(String));
+  const eligible = (data.eligible_units ?? {}) as Dict;
+  const section = (name: string, byPlayer: Dict | undefined): FightSelectionView['sections'][number] => ({
+    name,
+    current: name === current,
+    players: ['1', '2']
+      .map((p) => ({
+        player: p,
+        units: ((byPlayer?.[p] ?? []) as unknown[]).map(String).map((id): FightSelectionUnit => {
+          const name0 = String(eligible[id]?.name ?? '') || unitDisplayName(state, id);
+          const has = fought.has(id);
+          const ok = Object.prototype.hasOwnProperty.call(eligible, id);
+          const a = !has && ok ? selectable.get(id) ?? null : null;
+          return { id, label: `${name0}${has ? ' (Fought)' : ''}`, fought: has, eligible: ok, action: a, current: name === current };
+        }),
+      }))
+      .filter((g) => g.units.length > 0),
+  });
+  const sections = [section('FIGHTS_FIRST', data.fights_first_units as Dict), section('REMAINING_COMBATS', data.remaining_units as Dict)];
+  if (data.fights_last_units !== undefined) sections.push(section('FIGHTS_LAST', data.fights_last_units as Dict));
+  // _selection_instructions_text
+  const other = selecting === 1 ? 2 : 1;
+  const unfought = (src: Dict | undefined): boolean => ((src?.[String(other)] ?? []) as unknown[]).some((u) => !fought.has(String(u)));
+  const curSrc = (current === 'REMAINING_COMBATS' ? data.remaining_units : current === 'FIGHTS_LAST' && data.fights_last_units !== undefined ? data.fights_last_units : data.fights_first_units) as Dict | undefined;
+  const instructions = unfought(curSrc)
+    ? `Select a unit to activate. After this unit fights, Player ${other} will select.`
+    : current === 'FIGHTS_FIRST' && unfought(data.remaining_units as Dict)
+      ? `Player ${other} has no Fights First units. Select your Fights First units in turn — Player ${other} will then select in Remaining Combats.`
+      : `Player ${other} has no eligible units. Select all remaining units in turn.`;
+  const pass = data.can_pass === true ? offered.find((a) => a.type === 'END_FIGHT' && Number(a.player ?? selecting) === selecting) ?? { type: 'END_FIGHT', player: selecting, pass: true } : null;
+  return { selectingPlayer: selecting, turnText: `PLAYER ${selecting}'S TURN TO SELECT`, subphaseText: `Current: ${current || '?'} Subphase`, sections, instructions, pass: pass ? { ...pass, player: selecting, pass: true } : null };
+}
+
+/** A FightResolutionDock queue row (ResolutionDockBase._rebuild_queue: ✔ done, ▶ current, • pending). */
+export interface FightDockRow {
+  label: string;
+  glyph: '✔' | '▶' | '•';
+}
+
+/** The staged melee pause (Godot FightResolutionDock at fight_stage_paused), as the board shows it. */
+export interface FightStagePause {
+  /** 'hits' / 'wounds': a staged pause; 'saves': the defender is making saving throws (on_saves_pending) */
+  stage: 'hits' | 'wounds' | 'saves';
+  fighterId: string;
+  /** the fighter's owner: the seat that answers (a spectated AI swing: the defender reveals) */
+  player: number;
+  /** ENEMY SWING BACK: an AI attacker's melee revealed to the human defender (FightResolutionDock.spectating) */
+  spectating: boolean;
+  /** "MELEE RESOLUTION — Boyz vs Custodian Guard" / "ENEMY MELEE — …" */
+  header: string;
+  status: string;
+  /** CONTINUE_TO_WOUNDS / CONTINUE_TO_SAVES with the dock's label; null at the saves step */
+  primary: { action: Dict; label: string } | null;
+  rerollLabel: string;
+  chips: ShootingStageChip[];
+  /** MODIFIERS — HIT / WOUND ROLL (the ModifierLedger lines) */
+  modifierHeader: string;
+  modifiers: string[];
+  rows: FightDockRow[];
+  progress: string;
+}
+
+/**
+ * The fighter's staged melee pause from the state (FightPhase.staged_fight_state: the fight_stage_paused info Godot
+ * builds from hit_context / wound_context), or null. Wording as ResolutionDockBase / FightResolutionDock: the status
+ * line, _stage_primary_text (spectating: "Show Wound Roll ▶" / "Show Saving Throws ▶"), the re-roll chips
+ * (_chip_rolls: the modified rolls), the queue rows (_assignment_label "2× Choppa → Custodian Guard").
+ */
+export function fightStagePause(ctx: EngineContext, state: Dict): FightStagePause | null {
+  if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
+  const L = state.phase_state?.fight ?? {};
+  const st = (L.staged_fight_state ?? {}) as Dict;
+  const stageRaw = String(st.stage ?? '');
+  // CONTINUE_TO_SAVES with interactive saves: stage saves_pending while the defender allocates (on_saves_pending)
+  const saves = stageRaw === 'saves_pending' || (stageRaw === '' && L.awaiting_melee_saves === true && Array.isArray(st.assignments) && st.assignments.length > 0);
+  if (stageRaw !== 'hits_pending' && stageRaw !== 'wounds_pending' && !saves) return null;
+  const stage: FightStagePause['stage'] = saves ? 'saves' : stageRaw === 'hits_pending' ? 'hits' : 'wounds';
+  const fighterId = String(L.active_fighter_id ?? '');
+  const owner = Number(state.units?.[fighterId]?.owner ?? state.meta?.active_player ?? 0);
+  const spectating = ctx.seats.isAi(owner);
+  const assignments = (st.assignments ?? []) as Dict[];
+  const idx = Number(st.current_index ?? 0);
+  const targetIds = [...new Set(assignments.map((a) => String(a.target ?? '')).filter((t) => t !== ''))];
+  const fname = unitDisplayName(state, fighterId);
+  const lead = spectating ? 'ENEMY MELEE' : 'MELEE RESOLUTION';
+  const header = targetIds.length ? `${lead} — ${fname} vs ${targetIds.map((t) => unitDisplayName(state, t)).join(', ')}` : `${lead} — ${fname}`;
+  const weaponName = (a: Dict | undefined): string => {
+    const wid = String(a?.weapon ?? '');
+    return String((wid ? (getWeaponProfile(wid, state) as Dict).name : '') || wid || 'Weapon');
+  };
+  const rows: FightDockRow[] = assignments.map((a, i) => {
+    const n = ((a.models ?? []) as unknown[]).length;
+    return { label: `${n > 1 ? `${n}× ` : ''}${weaponName(a)} → ${unitDisplayName(state, String(a.target ?? ''))}`, glyph: i < idx ? '✔' : i === idx ? '▶' : '•' };
+  });
+  const cur = assignments[idx];
+  const targetName = String(state.units?.[String(cur?.target ?? '')]?.meta?.name ?? 'the target');
+  const progress = `Weapon ${idx + 1} of ${assignments.length}`;
+  if (stage === 'saves') {
+    return { stage, fighterId, player: owner, spectating, header, status: `${targetName} is making saving throws.`, primary: null, rerollLabel: '', chips: [], modifierHeader: '', modifiers: [], rows, progress };
+  }
+  const hc = (st.hit_context ?? {}) as Dict;
+  const wc = (st.wound_context ?? {}) as Dict;
+  const c = stage === 'hits' ? hc : wc;
+  const evals = ((stage === 'hits' ? hc.hit_evals : wc.wound_evals) ?? []) as Dict[];
+  const rerolledAt = (i: number): boolean => evals[i] !== null && typeof evals[i] === 'object' && evals[i].rerolled === true && Number(evals[i].reroll_to ?? 0) > 0;
+  const raw = ((stage === 'hits' ? hc.hit_rolls : wc.wound_rolls) ?? []) as number[];
+  const modified = (stage === 'hits' ? hc.modified_rolls ?? [] : []) as number[];
+  // FightResolutionDock._chip_rolls: the modified rolls when hit modifiers applied, else the raw rolls with re-rolled faces
+  const faces = modified.length > 0 ? modified.map(Number) : raw.map((v, i) => (rerolledAt(i) ? Number(evals[i].reroll_to) : Number(v)));
+  const summary = evals.map((e, i) => (rerolledAt(i) ? `${Number(e.reroll_from ?? e.raw ?? 0)}→${Number(e.reroll_to)}` : '')).filter(Boolean).join(', ');
+  const thr = stage === 'hits' ? `${String(hc.ws ?? hc.bs ?? 4)}+` : `${String(wc.wound_threshold ?? 4)}+`;
+  const sdl = (st.save_data_list ?? []) as Dict[];
+  const wounds = stage === 'wounds' ? (sdl.length > 0 ? Number(sdl[0].wounds_to_save ?? st.wound_result?.wounds_caused ?? 0) : Number(st.wound_result?.wounds_caused ?? 0)) : 0;
+  let status = stage === 'hits'
+    ? `${weaponName(cur)} — hit roll ${thr}: ${Number(hc.hits ?? 0)} hit(s).`
+    : `Wound roll ${thr} — ${wounds} wound(s) caused; ${targetName} will make saves.`;
+  if (summary) status += ` Re-rolled: ${summary}.`;
+  // FightPhase._fight_reroll_available (never on an AI attacker's dice) + the pause's own gate (no torrent, dice to re-roll)
+  const reroll = !spectating && isCommandRerollAvailable(ctx, state as never, owner, fighterId).available && (stage === 'hits' ? hc.is_torrent !== true && raw.length > 0 : evals.length > 0);
+  const tn = Number(thr.replace('+', '')) || 0;
+  const chips: ShootingStageChip[] = reroll
+    ? faces.map((v, i) => ({
+        index: i,
+        value: v,
+        rerolled: rerolledAt(i),
+        pass: tn > 0 ? v >= tn : null,
+        action: rerolledAt(i) ? null : { type: 'USE_FIGHT_REROLL', payload: { stage, die_index: i } },
+        title: rerolledAt(i) ? `Already re-rolled (${Number(evals[i].reroll_from ?? evals[i].raw ?? 0)}→${v}) — a dice can never be re-rolled more than once` : `Re-roll this ${v} with Command Re-roll (1 CP)`,
+      }))
+    : [];
+  const primaryLabel = spectating ? (stage === 'hits' ? 'Show Wound Roll ▶' : 'Show Saving Throws ▶') : stage === 'hits' ? 'Roll to Wound ▶' : 'Continue to Saving Throws ▶';
+  const modifiers = ModifierLedger.lines(c.modifier_ledger ?? [], stage === 'hits' ? 'hit' : 'wound').map((l) => `✦ ${l.text}`);
+  return {
+    stage,
+    fighterId,
+    player: owner,
+    spectating,
+    header,
+    status,
+    primary: { action: { type: stage === 'hits' ? 'CONTINUE_TO_WOUNDS' : 'CONTINUE_TO_SAVES' }, label: primaryLabel },
+    rerollLabel: reroll ? `Command Re-roll (1 CP) — click a ${stage === 'hits' ? 'hit' : 'wound'} die to re-roll it:` : '',
+    chips,
+    modifierHeader: modifiers.length ? `MODIFIERS — ${stage === 'hits' ? 'HIT' : 'WOUND'} ROLL` : '',
+    modifiers,
+    rows,
+    progress,
+  };
+}
+
+// ------------------------------------------------------------------ SHOOTING: the GRENADE stratagem button
+
+/**
+ * ShootingController._update_grenade_button_visibility: "Use GRENADE (1 CP) — N units" for the active player when
+ * StratagemManager.get_grenade_eligible_units has units and the player has a CP (at 11e "grenade" resolves to
+ * EXPLOSIVES: the engine's canUseStratagem gate); null otherwise (no window pending: the phase refuses it then).
+ */
+export function grenadeOffer(ctx: EngineContext, state: Dict): { player: number; cp: number; units: Array<{ id: string; name: string }>; label: string } | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING || hasPendingStratagemWindow(state as never)) return null;
+  const player = Number(state.meta?.active_player ?? 0);
+  const cp = Number(state.players?.[String(player)]?.cp ?? 0);
+  if (cp < 1) return null;
+  const units = grenadeEligibleUnits(ctx, state as never, player).map((u) => ({ id: String(u.unit_id), name: String(u.unit_name ?? u.unit_id) }));
+  if (units.length === 0) return null;
+  return { player, cp, units, label: `Use GRENADE (1 CP) — ${units.length} unit${units.length !== 1 ? 's' : ''}` };
+}
+
+/** GrenadeTargetDialog step 2: RulesEngine.get_grenade_eligible_targets (enemies within 8"), each with its USE_GRENADE_STRATAGEM. */
+export function grenadeTargets(state: Dict, grenadeUnitId: string): Array<{ id: string; name: string; models: number; action: Dict }> {
+  return getGrenadeEligibleTargets(grenadeUnitId, state).map((t) => ({ id: t.unit_id, name: String(t.unit_name ?? t.unit_id), models: t.model_count, action: { type: 'USE_GRENADE_STRATAGEM', grenade_unit_id: grenadeUnitId, target_unit_id: t.unit_id } }));
+}
+
+/** While the fight dock is up it owns the staged steps (Godot: the dock's primary button and chips, no other control). */
+export const FIGHT_DOCK_HIDES = new Set(['CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'USE_FIGHT_REROLL']);
+
 /** One pending save batch, rolled ahead (AllocationGroupOverlay: the dice, then the pick step). */
+/** One 05.03 allocation group as AllocationGroupOverlay lists it (_group_label without its "N. " position). */
+export interface AllocationGroupRow {
+  id: string;
+  /** "CHARACTER — 1 model(s)  W6  Sv2+  InSv4+  [wounded]" */
+  label: string;
+  character: boolean;
+}
+
+/** AllocationGroupOverlay._group_label: the row text after its "N. " position. */
+export function allocationGroupLabel(g: AllocGroup): string {
+  return `${g.character ? 'CHARACTER — ' : ''}${g.model_indices.length} model(s)  W${g.w}  Sv${g.sv < 7 ? `${g.sv}+` : '-'}  InSv${g.insv > 0 ? `${g.insv}+` : '-'}${g.has_wounded ? '  [wounded]' : ''}`;
+}
+
+/**
+ * AllocationGroupOverlay step 1 (setup -> Allocation.build_groups / default_order): the pending save batches' groups
+ * (the attached-unit virtual target, 19.03) and their default 05.03 order, before any die is rolled. SHOOTING: the
+ * first pending batch (ALLOCATE_SAVES answers one); FIGHT: every pending melee batch.
+ */
+export function allocationGroups(ctx: EngineContext, state: Dict): Array<{ targetId: string; groups: AllocationGroupRow[]; order: string[] }> {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
+  if (!Array.isArray(pending)) return [];
+  const env = { ctx, state } as never;
+  return (phase === Phase.SHOOTING ? pending.slice(0, 1) : pending).map((sd) => {
+    const targetId = String(sd.target_unit_id ?? '');
+    const groups = buildGroups(buildAttachedAllocationUnit11e(env, targetId, state).unit);
+    return { targetId, groups: groups.map((g) => ({ id: g.id, label: allocationGroupLabel(g), character: g.character })), order: defaultOrder(groups) };
+  });
+}
+
+/** AllocationGroupOverlay._validate_order (Allocation.validate_order, 05.03) for batch `bi`'s proposed `order`. */
+export function allocationOrderCheck(ctx: EngineContext, state: Dict, bi: number, order: readonly string[]): { valid: boolean; errors: string[] } {
+  const phase = Number(state.meta?.phase);
+  const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : state.phase_state?.fight?.pending_melee_save_data) as Dict[] | null;
+  const sd = Array.isArray(pending) ? pending[bi] : null;
+  if (!sd) return { valid: false, errors: ['no pending saves'] };
+  return validateOrder(buildGroups(buildAttachedAllocationUnit11e({ ctx, state } as never, String(sd.target_unit_id ?? ''), state).unit), order);
+}
+
 export interface SavesBatchPreview {
   targetId: string;
   defender: number;
@@ -570,6 +1014,8 @@ export interface SavesPreview {
   batches: SavesBatchPreview[];
   /** the re-roll decision this preview was built with: undefined = not yet made, null = Keep Rolls, n = re-roll die n */
   rerollDecision?: number | null;
+  /** the defender's 05.03 group order per batch (AllocationGroupOverlay step 1); absent / null = the default order */
+  orders?: ReadonlyArray<readonly string[] | null>;
 }
 
 /**
@@ -579,7 +1025,7 @@ export interface SavesPreview {
  * one GodotRng(seed) drawn through every pending melee batch in order on the unchanged state (processApplyMeleeSaves).
  * The defender's picks then go in casualty_picks (shooting) / allocations[i].casualty_picks (fight). null: no saves.
  */
-export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null): SavesPreview | null {
+export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rerollDecision?: number | null, orders?: ReadonlyArray<readonly string[] | null>): SavesPreview | null {
   const phase = Number(state.meta?.phase);
   const pending = (phase === Phase.SHOOTING ? state.phase_state?.shooting?.pending_save_data : phase === Phase.FIGHT ? state.phase_state?.fight?.pending_melee_save_data : null) as Dict[] | null;
   if (!Array.isArray(pending) || pending.length === 0) return null;
@@ -592,7 +1038,8 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rero
     const defender = Number(work.units?.[targetId]?.owner ?? 0);
     // ShootingPhase allocateSavesSummaries offers the save Command Re-roll (AllocationGroupOverlay step 2); the fight does not.
     const commandRerollAvailable = phase === Phase.SHOOTING && isCommandRerollAvailable(ctx, state as never, defender, targetId).available;
-    const st = startAllocation(env, sd as never, defender, {}, work, rng, { commandRerollAvailable });
+    const order = orders?.[batches.length] ?? null;
+    const st = startAllocation(env, sd as never, defender, order ? { order: [...order] } : {}, work, rng, { commandRerollAvailable });
     if (!st.session || !st.batch) return null;
     let batch = st.batch;
     const failedDice = st.session.step === 'reroll' ? failedRollIndices(batch, st.session.current_rolls) : [];
@@ -616,12 +1063,13 @@ export function savesPreview(ctx: EngineContext, state: Dict, seed: number, rero
       required: pick?.required ?? {}, locked: pick?.locked ?? {}, members: pick?.members ?? {}, candidates: pick?.candidates ?? [], models,
     });
   }
-  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}) };
+  return { seed, phase, defender: batches[0]?.defender ?? 0, batches, ...(rerollDecision !== undefined ? { rerollDecision } : {}), ...(orders ? { orders } : {}) };
 }
 
 /** ALLOCATE_SAVES for a preview: the picks per batch (null / auto = the engine's Auto-pick), with the preview's seed. */
 export function manualSavesAction(p: SavesPreview, picks: ReadonlyArray<readonly number[] | null>): Dict {
   const one = (i: number): Dict => ({
+    ...(p.orders?.[i] ? { order: [...p.orders[i]!] } : {}),
     ...(p.batches[i]?.reroll ? { command_reroll: { die_index: p.batches[i].reroll!.die } } : {}),
     ...(p.batches[i]?.step === 'pick' && picks[i] ? { casualty_picks: [...picks[i]!].sort((a, b) => a - b) } : {}),
   });
@@ -684,6 +1132,416 @@ export function autoShootPlan(ctx: EngineContext, state: Dict, actions: readonly
 export function shootingTargets(ctx: EngineContext, state: Dict, shooterId: string): string[] {
   if (!shooterId) return [];
   return Object.keys(getEligibleTargets(shooterId, state as never, previewEnv(ctx, state).targeting as never));
+}
+
+/** ShootingController.TARGET_CHIP_COLORS (A gold, B sky blue, C magenta, D green, E orange, F lavender) */
+export const TARGET_CHIP_COLORS = ['#ffc733', '#59ccff', '#ff73d9', '#8cff8c', '#ff8c4d', '#bfb3ff'];
+/** a row's colour with no chip / several targets: Color(0.5, 0.85, 0.5) */
+export const NO_CHIP_COLOR = '#80d980';
+
+/**
+ * ShootingController._refresh_target_chips: the activation's target letters, first-seen order over the pending
+ * assignments, the confirmed ones and the weapon order; existing letters never change (the map is updated in place).
+ */
+export function updateChipLetters(state: Dict, letters: Map<string, string>): Map<string, string> {
+  const L = (state.phase_state?.shooting ?? {}) as Dict;
+  const sources = [L.pending_assignments, L.confirmed_assignments, (L.resolution_state as Dict | undefined)?.weapon_order];
+  for (const src of sources) {
+    for (const a of (Array.isArray(src) ? src : []) as Dict[]) {
+      const tid = String(a?.target_unit_id ?? '');
+      if (tid !== '' && !letters.has(tid)) letters.set(tid, String.fromCharCode(65 + (letters.size % 26)));
+    }
+  }
+  return letters;
+}
+
+/** _chip_color */
+export function chipColor(letters: Map<string, string>, targetId: string): string {
+  const l = letters.get(targetId);
+  return l ? TARGET_CHIP_COLORS[(l.charCodeAt(0) - 65) % TARGET_CHIP_COLORS.length] : NO_CHIP_COLOR;
+}
+
+/** _chip_prefix: "[A] ", '' without a chip */
+export function chipPrefix(letters: Map<string, string>, targetId: string): string {
+  const l = letters.get(targetId);
+  return l ? `[${l}] ` : '';
+}
+
+/**
+ * _refresh_weapon_row_split_text: a weapon row's target column, one part per slice "3→[A] Boyz, 2→[B] Nobz"; tinted
+ * with the chip colour when it has one target. null = no slice ("(Click to Select)").
+ */
+export function weaponSliceText(state: Dict, weaponId: string, letters: Map<string, string>, name: (id: string) => string): { text: string; color: string } | null {
+  const pend = ((state.phase_state?.shooting?.pending_assignments ?? []) as Dict[]).filter((a) => String(a.weapon_id ?? '') === weaponId);
+  if (pend.length === 0) return null;
+  const text = pend.map((a) => `${((a.model_ids ?? []) as unknown[]).length}→${chipPrefix(letters, String(a.target_unit_id))}${name(String(a.target_unit_id))}`).join(', ');
+  return { text, color: pend.length === 1 ? chipColor(letters, String(pend[0].target_unit_id)) : NO_CHIP_COLOR };
+}
+
+/** The CURRENT TARGETS basket (_update_ui_state): "3× Shoota (AP0) → [A] Boyz" per pending slice, coloured by its chip. */
+export function targetBasketRows(state: Dict, letters: Map<string, string>, weapon: (id: string) => { name: string; ap: number }, name: (id: string) => string): { text: string; color: string; weaponId: string; targetId: string }[] {
+  return ((state.phase_state?.shooting?.pending_assignments ?? []) as Dict[]).map((a) => {
+    const wid = String(a.weapon_id ?? '');
+    const tid = String(a.target_unit_id ?? '');
+    const w = weapon(wid);
+    const n = ((a.model_ids ?? []) as unknown[]).length;
+    return { text: `${n > 0 ? `${n}× ` : ''}${w.name} (AP${String(w.ap)}) → ${chipPrefix(letters, tid)}${name(tid)}`, color: chipColor(letters, tid), weaponId: wid, targetId: tid };
+  });
+}
+
+/**
+ * _report_no_eligible_targets: "✗ <unit> has no eligible targets:" and a reason per living enemy (6 at most, then
+ * "…and N more"; "No enemy units on the board" when there is none).
+ */
+export function noTargetReport(ctx: EngineContext, state: Dict, unitId: string): { header: string; lines: string[] } {
+  const r = ineligibilityReasons(ctx, state, unitId);
+  const lines = r.reasons.length === 0 ? ['No enemy units on the board'] : r.reasons.slice(0, 6).map(String);
+  if (r.reasons.length > 6) lines.push(`…and ${r.reasons.length - 6} more`);
+  return { header: `✗ ${r.unit_name} has no eligible targets:`, lines };
+}
+
+/**
+ * ShootingController._update_ui_state's Confirm button: "Confirm (N weapons, M unassigned)" while a weapon with a bearer
+ * that could still fire is unaimed, "Confirm (N weapons)" otherwise, "Confirm Targets" with nothing assigned
+ * (N = weapons with an assignment, M = _count_unassigned_weapons).
+ */
+export function confirmTargetsLabel(ctx: EngineContext, state: Dict, shooterId: string): string {
+  const pend = (state.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
+  const n = new Set(pend.map((p) => String(p.weapon_id ?? ''))).size;
+  if (n === 0) return 'Confirm Targets';
+  const m = unassignedWeapons(ctx, state, shooterId);
+  return m > 0 ? `Confirm (${n} weapons, ${m} unassigned)` : `Confirm (${n} weapons)`;
+}
+
+/**
+ * _refresh_blocked_bearers_notice: "⚠ NOT EVERY MODEL CAN SHOOT" — per weapon row with blocked bearers
+ * "▸ <weapon> — only F of T will shoot" / "(x no line of sight, y out of range) (<targets> | any eligible target)", and the
+ * row's tooltip. Empty when every bearer can fire.
+ */
+export function blockedBearersNotice(ctx: EngineContext, state: Dict, shooterId: string, rows: readonly { weapon_id: string; name: string }[]): { weaponId: string; line: string; detail: string; tooltip: string }[] {
+  const out: { weaponId: string; line: string; detail: string; tooltip: string }[] = [];
+  if (shooterId === '') return out;
+  for (const r of rows) {
+    if (r.weapon_id === '') continue;
+    const b = blockedBearers(ctx, state, shooterId, r.weapon_id);
+    if (b.blocked <= 0) continue;
+    const targetText = b.declared ? b.target_names.map(String).join(' / ') : 'any eligible target';
+    const why: string[] = [];
+    if (b.no_los > 0) why.push(`${b.no_los} no line of sight`);
+    if (b.out_of_range > 0) why.push(`${b.out_of_range} out of range`);
+    out.push({
+      weaponId: r.weapon_id,
+      line: `▸ ${r.name} — only ${b.firing} of ${b.total} will shoot`,
+      detail: `${why.join(', ')} (${targetText})`,
+      tooltip: `${b.blocked} of ${b.total} ${r.name} bearers cannot shoot ${targetText} (${why.join(', ')}). Only ${b.firing} will fire.`,
+    });
+  }
+  return out;
+}
+
+/** _get_closest_range_inches: the closest living model pair, edge to edge, in inches; -1 when none */
+export function closestRangeInches(state: Dict, fromId: string, toId: string): number {
+  const a = ((state.units?.[fromId]?.models ?? []) as Dict[]).filter((m) => m.alive !== false);
+  const b = ((state.units?.[toId]?.models ?? []) as Dict[]).filter((m) => m.alive !== false);
+  let min = Infinity;
+  for (const fm of a) for (const tm of b) min = Math.min(min, modelDistancePxState(fm, tm));
+  return min === Infinity ? -1 : pxToInches(min);
+}
+
+/**
+ * _refresh_quick_assign_buttons (P3-113 / B5): per eligible target "All → <name>  [12" T4 Sv3+ Inv4+ (5)]  ~3.2 dmg" —
+ * the closest range, toughness, save, invulnerable save, living models, and the expected damage after saves of every
+ * weapon in range — with the tooltip "Assign all usable weapons to <name> (12.0" away, 5 models, T4, Sv3+).
+ * Expected total damage after saves: ~3.2".
+ */
+export function quickAssignLabels(ctx: EngineContext, state: Dict, shooterId: string): { [targetId: string]: { label: string; tooltip: string; expected: number } } {
+  const out: { [targetId: string]: { label: string; tooltip: string; expected: number } } = {};
+  if (!shooterId) return out;
+  const env = previewEnv(ctx, state);
+  const eligible = getEligibleTargets(shooterId, state as never, env.targeting as never) as { [id: string]: Dict };
+  for (const tid of Object.keys(eligible)) {
+    const unit = (state.units?.[tid] ?? {}) as Dict;
+    const stats = (unit.meta?.stats ?? {}) as Dict;
+    const t = Number(stats.toughness ?? 4);
+    const sv = Number(stats.save ?? 4);
+    const inv = Number(stats.invulnerable_save ?? 0);
+    const alive = ((unit.models ?? []) as Dict[]).filter((m) => m.alive !== false).length;
+    const name = String(eligible[tid]?.unit_name ?? tid);
+    let suffix = `T${t} Sv${sv}+`;
+    if (inv > 0) suffix += ` Inv${inv}+`;
+    suffix += ` (${alive})`;
+    const range = closestRangeInches(state, shooterId, tid);
+    const rangeStr = range >= 0 ? `${range.toFixed(0)}"` : '?';
+    let expected = 0;
+    for (const wid of (eligible[tid]?.weapons_in_range ?? []) as unknown[]) {
+      const fc = weaponExpectedDamage(ctx, state, shooterId, String(wid), tid);
+      expected += Number(fc.expected_damage ?? 0) || 0;
+    }
+    out[tid] = {
+      label: `All → ${name}  [${rangeStr} ${suffix}]  ~${expected.toFixed(1)} dmg`,
+      tooltip: `Assign all usable weapons to ${name} (${Math.max(range, 0).toFixed(1)}" away, ${alive} models, T${t}, Sv${sv}+).\nExpected total damage after saves: ~${expected.toFixed(1)}`,
+      expected,
+    };
+  }
+  return out;
+}
+
+/**
+ * _refresh_weapon_tree's sole-target auto-assign (+ _flush_pending_auto_assigns / _auto_assign_target): with exactly
+ * one eligible target, every usable weapon row is aimed at it — only its bearers that reach it, auto_assigned (no
+ * deferred unit_selected_to_shoot window, LV-2), engine-valid ones (F4). A weapon already aimed, or a declaration
+ * already confirmed, is left alone. [] when there is nothing to do.
+ */
+export function soleTargetAutoAssigns(ctx: EngineContext, state: Dict, shooterId: string): Dict[] {
+  if (!shooterId) return [];
+  const L = (state.phase_state?.shooting ?? {}) as Dict;
+  if (((L.confirmed_assignments ?? []) as unknown[]).length > 0) return [];
+  const targets = shootingTargets(ctx, state, shooterId);
+  if (targets.length !== 1) return [];
+  const aimed = new Set(((L.pending_assignments ?? []) as Dict[]).map((a) => String(a.weapon_id ?? '')));
+  const validate = shootingAssignValidator(ctx, state);
+  const out: Dict[] = [];
+  for (const row of previewWeaponRows(ctx, state, shooterId)) {
+    if (row.weapon_id === '' || row.disabled || aimed.has(row.weapon_id)) continue;
+    const payload = autoAssignSoleTarget(ctx, state, shooterId, row.weapon_id, targets[0], validate);
+    if (payload) out.push({ type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: { ...payload } });
+  }
+  return out;
+}
+
+export interface ForecastCard {
+  weaponId: string;
+  targetId: string;
+  /** "<weapon> vs <target>" parts */
+  weapon: string;
+  target: string;
+  /** "T4  Sv3+  Inv4+  FNP5+" */
+  def: string;
+  /** Atk / Hit / Wnd / Fail: value and bar fill (0..1) */
+  bars: { label: string; value: number; pct: number; color: string }[];
+  damage: number;
+  /** null below 0.1 */
+  kills: number | null;
+  tags: string[];
+}
+
+/**
+ * _update_damage_preview (P3-114 "⚔ FORECAST"): the weapon at its assigned target (else the first eligible one), the
+ * declared bearers only (all of them before any is declared); null without a target or a preview.
+ */
+export function weaponForecastCard(ctx: EngineContext, state: Dict, shooterId: string, weaponId: string): ForecastCard | null {
+  if (!shooterId || !weaponId) return null;
+  const pend = (state.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
+  let targetId = '';
+  for (const a of pend) if (String(a.weapon_id ?? '') === weaponId) targetId = String(a.target_unit_id ?? '');
+  if (targetId === '') targetId = shootingTargets(ctx, state, shooterId)[0] ?? '';
+  if (targetId === '') return null;
+  const slice = assignedBearerCount(pend as never, weaponId, targetId);
+  const r = weaponExpectedDamage(ctx, state, shooterId, weaponId, targetId, { modelCountOverride: slice > 0 ? slice : -1 });
+  if (!r || Object.keys(r).length === 0) return null;
+  const num = (k: string): number => Number(r[k] ?? 0) || 0;
+  let def = `T${num('toughness')}  Sv${num('save_stat')}+`;
+  if (num('invuln') > 0) def += `  Inv${num('invuln')}+`;
+  if (num('fnp') > 0) def += `  FNP${num('fnp')}+`;
+  const max = Math.max(num('total_attacks'), 1);
+  const kills = num('expected_models_killed');
+  return {
+    weaponId,
+    targetId,
+    weapon: String(r.weapon_name ?? weaponId),
+    target: String(r.target_name ?? targetId),
+    def,
+    bars: [
+      { label: 'Atk', value: num('total_attacks'), pct: 1, color: '#EBE1C7' },
+      { label: 'Hit', value: num('expected_hits'), pct: num('expected_hits') / max, color: '#88CC88' },
+      { label: 'Wnd', value: num('expected_wounds'), pct: num('expected_wounds') / max, color: '#CCCC88' },
+      { label: 'Fail', value: num('expected_unsaved'), pct: num('expected_unsaved') / max, color: '#CC8888' },
+    ],
+    damage: num('expected_damage'),
+    kills: kills >= 0.1 ? kills : null,
+    tags: ((r.active_tags ?? []) as unknown[]).map(String),
+  };
+}
+
+/** _make_bar: 8 cells, filled = floor(clamp(pct) * 8) */
+export function forecastBar(pct: number): { filled: string; empty: string } {
+  const f = Math.trunc(Math.min(1, Math.max(0, pct)) * 8);
+  return { filled: '█'.repeat(f), empty: '░'.repeat(8 - f) };
+}
+
+/**
+ * _update_aggregate_damage_preview ("⚔ COMBINED FORECAST"): per target "<name>  (T4 Sv3+ Inv4+ FNP5+ 3W 5 alive)", a
+ * "▸ <weapon>: 2.1 dmg ≈1 kills" line per weapon, "→ 4.0 total dmg  ≈1.3 kills"; "Grand Total" with 2+ targets.
+ * null when nothing is assigned.
+ */
+export function combinedForecast(ctx: EngineContext, state: Dict, shooterId: string): { targets: { id: string; name: string; def: string; weapons: string[]; total: string }[]; grand: string | null } | null {
+  if (!shooterId) return null;
+  const agg = aggregateForecast(ctx, state, shooterId);
+  if (agg === null) return null;
+  const targets = agg.targets.map((td) => {
+    const def = [`T${Number(td.toughness)}`, `Sv${Number(td.save)}+`];
+    if (Number(td.invuln) > 0) def.push(`Inv${Number(td.invuln)}+`);
+    if (Number(td.fnp) > 0) def.push(`FNP${Number(td.fnp)}+`);
+    def.push(`${Number(td.wounds_per_model)}W`, `${td.alive} alive`);
+    return {
+      id: td.target_id,
+      name: String(td.name),
+      def: def.join(' '),
+      weapons: td.weapons.map((w) => `▸ ${String(w.name)}: ${w.dmg.toFixed(1)} dmg${w.kills >= 0.1 ? ` ≈${w.kills.toFixed(0)} kills` : ''}`),
+      total: `→ ${td.total_dmg.toFixed(1)} total dmg${td.total_kills >= 0.1 ? `  ≈${td.total_kills.toFixed(1)} kills` : ''}`,
+    };
+  });
+  const grand = agg.targets.length > 1 ? `Grand Total: ${agg.grand_total_dmg.toFixed(1)} dmg${agg.grand_total_kills >= 0.1 ? `  ≈${agg.grand_total_kills.toFixed(1)} kills` : ''}` : null;
+  return { targets, grand };
+}
+
+/** WeaponKeywordIcons: badge colours (KEYWORD_COLORS), labels (KEYWORD_LABELS) and descriptions (KEYWORD_NAMES) */
+export const WEAPON_KEYWORDS: { [key: string]: { label: string; color: string; desc: string } } = {
+  torrent: { label: 'T', color: '#ff661a', desc: 'TORRENT – Auto-hits, no hit roll needed' },
+  one_shot: { label: '1', color: '#999999', desc: 'ONE SHOT – Can only fire once per battle' },
+  pistol: { label: 'P', color: '#4d99ff', desc: 'PISTOL – Can fire in Engagement Range' },
+  assault: { label: 'A', color: '#ff3333', desc: 'ASSAULT – Can fire after Advancing' },
+  heavy: { label: 'H', color: '#e6bf00', desc: 'HEAVY – +1 to hit if Remained Stationary' },
+  rapid_fire: { label: 'RF', color: '#33cc33', desc: 'RAPID FIRE – Extra attacks at half range' },
+  lethal_hits: { label: 'LH', color: '#ffd600', desc: 'LETHAL HITS – Unmodified 6 to hit auto-wounds' },
+  sustained_hits: { label: 'SH', color: '#cc66ff', desc: 'SUSTAINED HITS – Bonus hits on critical hits' },
+  devastating_wounds: { label: 'DW', color: '#ff004d', desc: 'DEVASTATING WOUNDS – Mortal wounds on critical wound rolls' },
+  blast: { label: 'B', color: '#ff9900', desc: 'BLAST – Bonus attacks vs larger units' },
+};
+
+/**
+ * WeaponKeywordIcons.get_weapon_keywords / get_keyword_tooltip for a weapon row: the badge strip (T/1/P/A/H/RF/LH/SH/
+ * DW/B, in that order) and the tooltip, one description per keyword ("RAPID FIRE 1 – Extra 1 attacks at half range",
+ * "SUSTAINED HITS 1 – ..." carry their value).
+ */
+export function weaponKeywordBadges(row: { is_torrent: boolean; is_one_shot: boolean; is_pistol: boolean; is_assault: boolean; is_heavy: boolean; rapid_fire_value: number; has_lethal_hits: boolean; sustained_hits_display: string; has_devastating_wounds: boolean; is_blast: boolean }): { badges: { key: string; label: string; color: string }[]; tooltip: string } {
+  const keys: string[] = [];
+  if (row.is_torrent) keys.push('torrent');
+  if (row.is_one_shot) keys.push('one_shot');
+  if (row.is_pistol) keys.push('pistol');
+  if (row.is_assault) keys.push('assault');
+  if (row.is_heavy) keys.push('heavy');
+  if (row.rapid_fire_value > 0) keys.push('rapid_fire');
+  if (row.has_lethal_hits) keys.push('lethal_hits');
+  if (row.sustained_hits_display !== '') keys.push('sustained_hits');
+  if (row.has_devastating_wounds) keys.push('devastating_wounds');
+  if (row.is_blast) keys.push('blast');
+  const lines = keys.map((k) => {
+    if (k === 'rapid_fire') return `RAPID FIRE ${row.rapid_fire_value} – Extra ${row.rapid_fire_value} attacks at half range`;
+    if (k === 'sustained_hits') return `SUSTAINED HITS ${row.sustained_hits_display} – Bonus hits on critical hits`;
+    return WEAPON_KEYWORDS[k].desc;
+  });
+  return { badges: keys.map((k) => ({ key: k, label: WEAPON_KEYWORDS[k].label, color: WEAPON_KEYWORDS[k].color })), tooltip: lines.join('\n') };
+}
+
+/** _refresh_weapon_tree's green tint: a usable PISTOL while engaged, a usable ASSAULT weapon after Advancing */
+export function weaponRowTinted(state: Dict, shooterId: string, row: { is_pistol: boolean; is_assault: boolean; disabled: boolean }): boolean {
+  const flags = (state.units?.[shooterId]?.flags ?? {}) as Dict;
+  if (row.disabled) return false;
+  return (flags.in_engagement === true && row.is_pistol) || (flags.advanced === true && row.is_assault);
+}
+
+export interface ShooterRow {
+  id: string;
+  /** "Boyz + Warboss (11) [ACTIVE]" */
+  label: string;
+  tag: 'ACTIVE' | 'SHOT' | 'ACTION' | '';
+}
+
+/**
+ * _refresh_unit_list ("SELECT SHOOTER"): the current player's units that can shoot (or already shot), attached
+ * CHARACTERs in their bodyguard's row ("+ <character>", living models counted in), tagged [ACTIVE] / [SHOT] / [ACTION].
+ * Unless showAll, a unit with no eligible target and no mission action is hidden (never a unit that shot or the active
+ * shooter); hidden = how many ("Show all units (N hidden)").
+ */
+export function shooterList(ctx: EngineContext, state: Dict, showAll: boolean): { rows: ShooterRow[]; hidden: number } {
+  const rows: ShooterRow[] = [];
+  let hidden = 0;
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return { rows, hidden };
+  const st = structuredClone(state);
+  const sp = shootingFor(ctx, st as never, null);
+  const player = sp.currentPlayer();
+  const shot = (sp.L.units_that_shot ?? []) as string[];
+  const active = String(sp.L.active_shooter_id ?? '');
+  const alive = (u: Dict | undefined): number => ((u?.models ?? []) as Dict[]).filter((m) => m.alive !== false).length;
+  const units = new Map(sp.unitsForPlayer(player) as Iterable<[string, Dict]>);
+  for (const [id, unit] of units) {
+    if (sp.shootingActorFor(id) !== id) continue;
+    if (!(sp.canUnitShoot(unit) || shot.includes(id))) continue;
+    if (!showAll && !shot.includes(id) && id !== active && !sp.unitHasShootingPhaseActivity(id)) {
+      hidden++;
+      continue;
+    }
+    const meta = (unit.meta ?? {}) as Dict;
+    let label = String(meta.display_name ?? meta.name ?? id);
+    let count = alive(unit);
+    for (const cid of attachedCharacterIds(id, st as never)) {
+      const cu = units.get(String(cid)) ?? (st.units?.[String(cid)] as Dict | undefined);
+      if (!cu || alive(cu) <= 0) continue;
+      if (sp.shootingActorFor(String(cid)) !== id) continue;
+      const cm = (cu.meta ?? {}) as Dict;
+      label += ` + ${String(cm.display_name ?? cm.name ?? cid)}`;
+      count += alive(cu);
+    }
+    label += ` (${count})`;
+    let tag: ShooterRow['tag'] = '';
+    if (shot.includes(id)) tag = String(unit.flags?.performed_action ?? '') !== '' ? 'ACTION' : 'SHOT';
+    else if (id === active) tag = 'ACTIVE';
+    if (tag) label += ` [${tag}]`;
+    rows.push({ id, label, tag });
+  }
+  return { rows, hidden };
+}
+
+/**
+ * WeaponOrderDialog for a board that shows its own prompts (the kit host shows ui-kit's weaponOrderRequest): the
+ * phase waits for the weapon order (resolution_state.phase awaiting_weapon_order) -> one row per weapon type in the
+ * confirmed order ("<weapon> (xN) → <targets>"), "Start Sequence" (one weapon at a time), "Fast Roll All" (all at once;
+ * RESOLVE_WEAPON_SEQUENCE fast_roll) and "Change Targets" (CANCEL_WEAPON_ORDER). null when the order is not asked.
+ */
+export function weaponOrderDialog(state: Dict, unitName: (id: string) => string, weaponName: (id: string) => string): { shooter: string; hint: string; rows: { weaponId: string; text: string }[]; buttons: { id: string; label: string; tooltip: string; action: Dict }[] } | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING) return null;
+  const L = (state.phase_state?.shooting ?? {}) as Dict;
+  const rs = (L.resolution_state ?? {}) as Dict;
+  if (String(rs.phase ?? '') !== 'awaiting_weapon_order') return null;
+  const shooter = String(L.active_shooter_id ?? '');
+  const assignments = (Array.isArray(rs.assignments) ? rs.assignments : []) as Dict[];
+  if (shooter === '' || assignments.length === 0) return null;
+  const groups = new Map<string, { count: number; targets: string[] }>();
+  for (const a of assignments) {
+    const w = String(a.weapon_id ?? '');
+    const g = groups.get(w) ?? { count: 0, targets: [] };
+    g.count += ((a.model_ids ?? []) as unknown[]).length;
+    const t = String(a.target_unit_id ?? '');
+    if (!g.targets.includes(t)) g.targets.push(t);
+    groups.set(w, g);
+  }
+  const rows = [...groups].map(([w, g]) => ({ weaponId: w, text: `${weaponName(w)} (x${g.count}) → ${g.targets.map(unitName).join(', ')}` }));
+  const mk = (fast: boolean): Dict => ({ type: 'RESOLVE_WEAPON_SEQUENCE', actor_unit_id: shooter, payload: { weapon_order: structuredClone(assignments), fast_roll: fast } });
+  return {
+    shooter,
+    hint: 'Weapons resolve in the order shown.',
+    rows,
+    buttons: [
+      { id: 'weapon-order-sequence', label: 'Start Sequence', tooltip: 'Resolve weapons one at a time in the order shown', action: mk(false) },
+      { id: 'weapon-order-fast', label: 'Fast Roll All', tooltip: 'Resolve all weapons simultaneously (skip ordering)', action: mk(true) },
+      { id: 'weapon-order-cancel', label: 'Change Targets', tooltip: 'Back to the target assignments', action: { type: 'CANCEL_WEAPON_ORDER', actor_unit_id: shooter } },
+    ],
+  };
+}
+
+/** _count_unassigned_weapons: the "Apply to N Remaining Weapons" count (0 = the button stays hidden) */
+export function applyToAllCount(ctx: EngineContext, state: Dict, shooterId: string): number {
+  return shooterId === '' ? 0 : unassignedWeapons(ctx, state, shooterId);
+}
+
+/**
+ * _on_apply_to_all_pressed (planBulkAssign apply_to_all): ASSIGN_TARGET of every weapon not aimed yet at `targetId`,
+ * only its bearers that reach it, engine-valid ones; null when the target is no longer eligible.
+ */
+export function applyToAllActions(ctx: EngineContext, state: Dict, shooterId: string, targetId: string): Dict[] | null {
+  const plan = planBulkAssign(ctx, state, shooterId, targetId, { mode: 'apply_to_all', validate: shootingAssignValidator(ctx, state) });
+  return plan === null ? null : plan.payloads.map((p) => ({ type: 'ASSIGN_TARGET', actor_unit_id: shooterId, payload: p }));
 }
 
 /** ShootingController quick-assign ("All → target") as ASSIGN_TARGET actions; [] when the target is not eligible. */
@@ -1099,7 +1957,7 @@ const DECISION_LABELS: { [kind: string]: string } = {
   tank_shock: 'Tank Shock?',
   saves: 'Saves to roll',
   secondary_interaction: 'Secondary mission choice',
-  coherency_removal: 'Remove models for coherency',
+  coherency_removal: 'Out of Coherency — Remove Models (03.03)',
   acrobatic_escape: 'Acrobatic Escape?',
   end_turn_redeploy: 'Redeploy at the end of the turn?',
   card_action: 'Card action',
@@ -1214,6 +2072,7 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       { type: 'DECLINE_RAPID_INGRESS', player: d.player, description: 'No Rapid Ingress' },
     ];
   }
+  if (d.kind === 'coherency_removal') return coherencyRemovalAnswers(state ?? {}, d);
   // Marked for Death: a two-step pick (the board's #mfd panel, MarkedForDeathDialog), not one button per answer
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'marked_for_death') return [];
   if (d.kind === 'secondary_interaction' && String(d.data.mission_id ?? '') === 'beacon' && state) {
@@ -1229,6 +2088,35 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
     return objs.map((o) => ({ type: 'RESOLVE_TEMPTING_TARGET', player, objective_id: String(o.id), description: `A Tempting Target: ${String(o.name ?? o.id)}` }));
   }
   return null;
+}
+
+/**
+ * CoherencyRemovalDialog's buttons (ScoringController._show_coherency_removal_dialog, ScoringController.gd:869-947;
+ * 03.03): one REMOVE_MODEL_FOR_COHERENCY {unit_id, model_id} per offender of every unit the phase still lists —
+ * the live ScoringPhase._coherency_removal_pending (re-computed after each removal; the decision event's copy goes
+ * stale), else the event's. Most isolated model first: "Remove <model> — X.X\" from nearest", the rest
+ * "Remove <model>"; the unit's "<name> (Player N)" leads each label (Godot's per-unit row label; the board's display name, as the Boyz Alpha / Beta / Gamma rows share their datasheet name). No player: the
+ * dialog's button sends none (the host stamps the seat).
+ */
+export function coherencyRemovalAnswers(state: Dict, d?: Decision): Dict[] {
+  const sc = (state?.phase_state?.scoring ?? {}) as Dict;
+  const live = sc._awaiting_coherency_removal === true && Array.isArray(sc._coherency_removal_pending) ? (sc._coherency_removal_pending as Dict[]) : null;
+  // the decision's units only: the room asks the active player for every entry, or each owner for its own (Godot networked)
+  const owners = new Set(((d?.data?.pending ?? []) as Dict[]).map((e) => Number(e?.player ?? 0)).filter((p) => p > 0));
+  const pending = (live ?? (state?.phase_state?.scoring ? [] : ((d?.data?.pending ?? []) as Dict[]))).filter((e) => owners.size === 0 || owners.has(Number(e.player ?? 0)));
+  const out: Dict[] = [];
+  for (const entry of pending) {
+    const uid = String(entry.unit_id ?? '');
+    const gaps = new Map<string, number>();
+    for (const det of (entry.offender_details ?? []) as Dict[]) gaps.set(String(det.model_id ?? ''), Number(det.nearest_inches ?? -1));
+    ((entry.offenders ?? []) as unknown[]).forEach((m, i) => {
+      const mid = String(m);
+      const gap = gaps.get(mid) ?? -1;
+      const button = i === 0 && gap >= 0 ? `Remove ${mid} — ${gap.toFixed(1)}" from nearest` : `Remove ${mid}`;
+      out.push({ type: 'REMOVE_MODEL_FOR_COHERENCY', unit_id: uid, model_id: mid, description: `${String(state?.units?.[uid]?.meta?.display_name ?? entry.unit_name ?? uid)} (Player ${Number(entry.player ?? 0)}): ${button}` });
+    });
+  }
+  return out;
 }
 
 /**

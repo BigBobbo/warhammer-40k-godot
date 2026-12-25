@@ -1,0 +1,189 @@
+From 4f70ad00d56b74e6d22103f7129749e28cb0b324 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 04:36:31 +0000
+Subject: [PATCH 1/6] scenario harness: DebugLogger / FileAccess debug-log
+ reads over the run's engine logger lines (Z1)
+
+The sm11e / sw11e ability-card scenarios end with "count the [ERROR lines
+of the debug log" (expected 0). The run now keeps every engine logger line
+unformatted (a thunk is formatted only when a script reads the file, so
+run-all time is unchanged). It writes them as DebugLogger._format_log_entry
+does: "[YYYY-MM-DD HH:MM:SS] [LEVEL] message". DebugLogger._flush_buffer /
+get_real_log_file_path and FileAccess.open(..., READ) / eof_reached /
+get_line / get_as_text / close read them. classify.ts PARTLY_BOUND gains
+DebugLogger and FileAccess for those members.
+
+17 scenarios now run to completion (SM 7 -> 21 complete, SW 0 -> 3); no
+regressions. Test: scenario-harness-debug-log.test.ts (an engine error is
+counted, the other levels are not).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../test/scenario-harness-debug-log.test.ts   | 35 ++++++++++
+ .../engine/test/support/scenarios/classify.ts |  3 +
+ .../engine/test/support/scenarios/harness.ts  | 64 ++++++++++++++++++-
+ 3 files changed, 101 insertions(+), 1 deletion(-)
+ create mode 100644 web/packages/engine/test/scenario-harness-debug-log.test.ts
+
+diff --git a/web/packages/engine/test/scenario-harness-debug-log.test.ts b/web/packages/engine/test/scenario-harness-debug-log.test.ts
+new file mode 100644
+index 000000000..973c5073b
+--- /dev/null
++++ b/web/packages/engine/test/scenario-harness-debug-log.test.ts
+@@ -0,0 +1,35 @@
++// The scenario harness's debug-log bindings (Z1): DebugLogger._flush_buffer / get_real_log_file_path and
++// FileAccess.open(..., READ) read the run's own engine logger lines, written as DebugLogger._format_log_entry
++// writes them ("[YYYY-MM-DD HH:MM:SS] [LEVEL] message"). The sm11e / sw11e ability-card scenarios end with
++// "count the [ERROR lines" (expected 0): an error the engine logs during the run is counted, the rest are not.
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { ScenarioRun } from './support/scenarios/harness.ts';
++import type { Scenario } from './support/scenarios/harness.ts';
++import { classifyStep } from './support/scenarios/classify.ts';
++
++type Dict = { [k: string]: unknown };
++const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
++
++test('DebugLogger + FileAccess: the last step of sm11e_ab_a_command_cards counts the engine logger’s [ERROR lines', () => {
++  const sc = JSON.parse(readFileSync(SP + 'sm11e_ab_a_command_cards.json', 'utf8')) as Scenario & { steps: Dict[] };
++  const last = sc.steps[sc.steps.length - 1];
++  assert.match(String(last.script), /DebugLogger\.get_real_log_file_path/);
++  assert.equal(classifyStep(last as never).cls, 'engine', 'the debug-log read is an engine script now');
++  const run = new ScenarioRun({ ...sc, steps: [] }, null);
++  run.ctx.logger.info('an info line');
++  run.ctx.logger.warn(() => 'a warning, formatted on read');
++  assert.equal(run.step(last as never).status, 'pass', 'no error logged: the count equals 0');
++  run.ctx.logger.error(() => 'ShootingPhase: something went wrong');
++  const o = run.step(last as never) as Dict;
++  assert.equal(o.status, 'fail', 'one error logged: the count is 1, not the expected 0');
++  const all = run.debugLogLines();
++  assert.ok(all.length > 3, 'the run logs while it loads the fixture and enters the phase');
++  assert.equal(all.filter((l) => l.includes('[ERROR')).length, 1);
++  const lines = all.slice(-3);
++  assert.match(lines[0], /^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] \[INFO\] an info line$/);
++  assert.match(lines[1], /^\[[^\]]+\] \[WARNING\] a warning, formatted on read$/);
++  assert.match(lines[2], /^\[[^\]]+\] \[ERROR\] ShootingPhase: something went wrong$/);
++});
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 1428bd39b..839472c31 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -35,6 +35,9 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
+   MissionManager: new Set(['initialize_mission']),
+   SecondaryMissionManager: new Set(['initialize_for_game']),
+   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
++  // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
++  DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
++  FileAccess: new Set(['open', 'READ']),
+ };
+ const partlyBoundOk = (name: string, src: string): boolean =>
+   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index abf15102f..42edbd4ff 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -33,6 +33,8 @@ import { existsSync, readFileSync } from 'node:fs';
+ import { fileURLToPath } from 'node:url';
+ import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
+ import type { Action, EngineContext, State } from '../../../src/core/index.ts';
++import { logText } from '../../../src/engine/index.ts';
++import type { Logger, LogMessage } from '../../../src/engine/index.ts';
+ import { runDeferredCompletions } from '../../../src/core/phase-machine.ts';
+ import { SeedSource } from '../../../src/rng/seeds.ts';
+ import { loadSave } from '../../../src/state/serializer.ts';
+@@ -154,6 +156,13 @@ export function aiActionDelay(ctx: EngineContext): number {
+   return ctx.seats.isAi(1) && ctx.seats.isAi(2) ? 0.5 : 0.2;
+ }
+ 
++/** DebugLogger._get_timestamp: "YYYY-MM-DD HH:MM:SS" (system time when the line was logged). */
++function debugLogTimestamp(t: number): string {
++  const d = new Date(t);
++  const p = (n: number): string => String(n).padStart(2, '0');
++  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
++}
++
+ export class ScenarioRun {
+   readonly ctx: EngineContext;
+   ai: ScenarioAi | null = null;
+@@ -161,6 +170,15 @@ export class ScenarioRun {
+   lastResult: Dict | null = null;
+   startCp: Dict = {};
+   private readonly interp: Interpreter;
++  /**
++   * DebugLogger's file for this run (Z1): every engine logger line, kept unformatted (a LogMessage thunk is formatted
++   * only when a script reads the file, so a run that never does pays one push per line) and written as
++   * DebugLogger._format_log_entry writes it: "[YYYY-MM-DD HH:MM:SS] [LEVEL] message" (Logger.warn is WARNING).
++   */
++  private readonly logEntries: Array<{ t: number; level: string; m: LogMessage }> = [];
++  debugLogLines(): string[] {
++    return this.logEntries.map((e) => `[${debugLogTimestamp(e.t)}] [${e.level}] ${logText(e.m)}`);
++  }
+ 
+   readonly scenario: Scenario;
+ 
+@@ -209,6 +227,12 @@ export class ScenarioRun {
+       settings: { offersSuppressed: !optIn },
+     });
+     this.ctx.stratagemRules = liveStratagemRules(this.ctx);
++    // The debug log (DebugLogger + FileAccess bindings): set after createContext, which would format every thunk.
++    const entries = this.logEntries;
++    const keep = (level: string) => (m: LogMessage): void => {
++      entries.push({ t: Date.now(), level, m });
++    };
++    (this.ctx as { logger: Logger }).logger = { debug: keep('DEBUG'), info: keep('INFO'), warn: keep('WARNING'), error: keep('ERROR') };
+     // CommandPhase statics other modules call (forced battle-shock tests): ctx.services.CommandPhase, as createEngineContext binds it.
+     withCommandPhaseService(this.ctx);
+     // AIPlayer is configured before Main enters the saved phase (its window answers are synchronous).
+@@ -1367,7 +1391,45 @@ export class ScenarioRun {
+     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
+     // the `var main = tree.current_scene` header those scripts carry.
+     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
+-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager };
++    // DebugLogger + FileAccess (Z1): the debug-log reads ("count the [ERROR lines"), over the run's engine logger lines.
++    const LOG_PATH = 'user://logs/debug_scenario_harness.log';
++    const debugLogger: HostObject = {
++      __host: 'DebugLogger',
++      getMember: (n) => { throw new UnsupportedScript(`DebugLogger.${n}`); },
++      callMethod: (n) => {
++        if (n === '_flush_buffer') return null;
++        if (n === 'get_real_log_file_path') return LOG_PATH;
++        throw new UnsupportedScript(`DebugLogger.${n}()`);
++      },
++    };
++    const fileAccess: HostObject = {
++      __host: 'FileAccess',
++      getMember: (n) => {
++        if (n === 'READ') return 1;
++        throw new UnsupportedScript(`FileAccess.${n}`);
++      },
++      callMethod: (n, a) => {
++        if (n !== 'open' || String(a[0]) !== LOG_PATH || Number(a[1]) !== 1) throw new UnsupportedScript(`FileAccess.${n}(${gdStr(a[0])})`);
++        // A snapshot of the file as written so far: the lines, then eof (DebugLogger ends each entry with "\n").
++        const lines = run.debugLogLines();
++        let i = 0;
++        const file: HostObject = {
++          __host: 'FileAccess(file)',
++          getMember: (m) => { throw new UnsupportedScript(`FileAccess file .${m}`); },
++          callMethod: (m) => {
++            switch (m) {
++              case 'eof_reached': return i >= lines.length;
++              case 'get_line': return i < lines.length ? lines[i++] : '';
++              case 'get_as_text': return lines.map((l) => `${l}\n`).join('');
++              case 'close': return null;
++            }
++            throw new UnsupportedScript(`FileAccess file .${m}()`);
++          },
++        };
++        return file;
++      },
++    };
++    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess };
+   }
+ 
+   /** Run one step. */
+-- 
+2.43.0
+

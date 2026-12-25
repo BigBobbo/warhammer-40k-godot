@@ -1125,6 +1125,13 @@ details.pc-opp > summary { font-size: 13px; }
 .sc-per .mini.score { border-color: var(--accent); font-weight: 700; }
 .sc-per b { min-width: 20px; text-align: center; }
 
+/* The what-if over the calc (whatif.mjs): a full-screen sheet on top of Play › Table */
+.calc-whatif { position: fixed; inset: 0; z-index: 1000; overflow: auto; background: var(--bg); padding: 0 12px 24px; }
+.calc-whatif-bar { position: sticky; top: 0; z-index: 1; display: flex; gap: 10px; align-items: center; padding: 10px 0; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 10px; }
+.calc-whatif-bar .grow { flex: 1; }
+.calc-whatif-app { max-width: 1100px; margin: 0 auto; }
+body.whatif-open { overflow: hidden; }
+
 /* 🔮 Simulate (one board, S6): the what-if over the calc, then the live game on the board it hands over to */
 .whatif-ov { position: fixed; inset: 0; z-index: 60; background: var(--bg, #fff); overflow: auto; display: flex; flex-direction: column; }
 .whatif-ov-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg, #fff); border-bottom: 1px solid var(--line, #ddd); }

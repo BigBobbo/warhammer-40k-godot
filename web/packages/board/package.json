@@ -25,7 +25,8 @@
     "./attack-dialog": "./src/attack-dialog.ts",
     "./suggest": "./src/suggest.ts",
     "./hotkeys": "./src/hotkeys.ts",
-    "./planner-session": "./src/planner-session.ts"
+    "./planner-session": "./src/planner-session.ts",
+    "./ai-test-cases": "./src/ai-test-cases.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",

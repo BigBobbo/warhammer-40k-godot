@@ -1,0 +1,51 @@
+{
+ "id": "z3_deploy_rows2",
+ "covers": [
+  "deployment.gap_sweep_check"
+ ],
+ "fixture": "audit_367_warlord",
+ "transition_to_phase": 3,
+ "disable_ai": true,
+ "description": "Z3 check of Z2 sweep rows 65 / 91 in live Godot: roll-off -> CHOOSE_DEPLOYMENT -> DEPLOYMENT entered by a phase change (auto-zoom to the active zone, progress bars).",
+ "steps": [
+  {
+   "act": "wait_seconds",
+   "seconds": 0.5
+  },
+  {
+   "act": "dispatch_action",
+   "action": {
+    "type": "ROLL_OFF_DEPLOYMENT",
+    "dice_roll": [
+     5,
+     3
+    ]
+   }
+  },
+  {
+   "act": "dispatch_action",
+   "action": {
+    "type": "CHOOSE_DEPLOYMENT",
+    "choice": "first"
+   }
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 2.0
+  },
+  {
+   "act": "screenshot",
+   "label": "01_deployment_entered"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var m = tree.root.get_node_or_null('Main')\nif m == null:\n\treturn 'no Main'\nvar c = m.get('deployment_progress_container')\nreturn {'phase': GameState.get_current_phase(), 'progress_visible': c != null and c.visible, 'p1': str(m.get('p1_progress_label').text) if m.get('p1_progress_label') else '', 'p2': str(m.get('p2_progress_label').text) if m.get('p2_progress_label') else '', 'zoom': m.get('view_zoom')}",
+   "exists": true
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 0.3
+  }
+ ]
+}

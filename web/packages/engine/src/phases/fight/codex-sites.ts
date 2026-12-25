@@ -7,6 +7,7 @@
 // bodies in src/codex/orks/phases/fight.ts, session Z1).
 
 import type { Change } from '../../core/diff.ts';
+import { gameLogEntry } from '../../core/game-log.ts';
 import { finishWindowFollowup, windowError } from '../../engine/windows/queue.ts';
 import type { WindowCtx } from '../../engine/windows/state.ts';
 import { orkFightPhase as orkFight } from '../../codex/orks/phases/index.ts';
@@ -87,7 +88,10 @@ export function executeFightFollowup(rt: FightRt, w: WindowCtx, player: number, 
       // source: the stratagem's name for the log (KEEP IT RUNNIN'; Codex: Space Marines DUTY IS NEVER DONE).
       const r = orkFight.embarkFollowupDiffs(rt.env, String(get(followup, 'unit_id', '')), String(get(followup, 'transport_id', '')), String(get(followup, 'source', "KEEP IT RUNNIN'")));
       if (r.error !== undefined) windowError(w, r.error);
-      if (r.log !== undefined) rt.log(r.log);
+      if (r.log !== undefined) {
+        rt.log(r.log);
+        gameLogEntry(rt.ctx, 'combat_result', `  ${r.log}`); // FightPhase.gd:5598 / :5628 gel.add_combat_result("  " + msg)
+      }
       diffs = r.diffs;
       break;
     }
@@ -99,7 +103,10 @@ export function executeFightFollowup(rt: FightRt, w: WindowCtx, player: number, 
       // source: the stratagem's name for the log (INSTINCTIVE HUNTERS; Space Wolves CO-ORDINATED STRIKE).
       const r = orkFight.strategicReservesFollowupDiffs(rt.env, String(get(followup, 'unit_id', '')), String(get(followup, 'source', 'INSTINCTIVE HUNTERS')));
       if (r.error !== undefined) windowError(w, r.error);
-      if (r.log !== undefined) rt.log(r.log);
+      if (r.log !== undefined) {
+        rt.log(r.log);
+        gameLogEntry(rt.ctx, 'combat_result', `  ${r.log}`); // FightPhase.gd:5598 / :5628 gel.add_combat_result("  " + msg)
+      }
       diffs = r.diffs;
       break;
     }

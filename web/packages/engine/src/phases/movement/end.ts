@@ -13,6 +13,7 @@
 import type { Change } from '../../core/diff.ts';
 import type { Action, ProcessResult } from '../../core/registry.ts';
 import { completePhase } from '../../core/phase-machine.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { applyObjectiveCheck } from '../../missions/hooks.ts';
@@ -45,6 +46,7 @@ import { activeMoves, appendDiceLog, ml, mlGet, setMl } from './local.ts';
 import type { Dict } from './local.ts';
 import { remainStationaryChanges, withEnemyEndedMove } from './moves.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -162,6 +164,13 @@ export function rapidIngressEligibleUnits(m: MCtx, player: number): Dict[] {
       logPhase(m, () => `[11e 15.07] ${id} is battle-shocked — not offered RAPID INGRESS`);
       continue;
     }
+    // GODOT DEFECT AI4-RI-NULLPOS: Godot offers every IN_RESERVES unit, also one whose models are all dead (a reserve
+    // unit destroyed for not arriving by the end of battle round 3 keeps status IN_RESERVES). Fixed behind the switch:
+    // a unit with no alive model has nothing to set up and is not offered (Z2 g70 seq 439).
+    if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS') && !((u.models ?? []) as Dict[]).some((mo) => (mo.alive ?? true) !== false)) {
+      logPhase(m, () => `[11e 15.07] ${id} has no models left — not offered RAPID INGRESS (AI4-RI-NULLPOS fixed)`);
+      continue;
+    }
     let name = gdStr(u.meta?.name ?? id);
     for (const cid of (u.attachment_data?.attached_characters ?? []) as unknown[]) {
       const cu = getUnit(m.state, gdStr(cid));
@@ -198,7 +207,7 @@ export function completeMovementPhase(m: MCtx, changes: Change[]): ProcessResult
       return paused;
     }
     // out.append_array(consume_window_diffs()) (MovementPhase.gd:5847 / :5851): what the synchronous (AI) uses applied
-    // goes into the result. GODOT DEFECT (Z1-M1): phase_completed is emitted inside the action, so the phase exit
+    // goes into the result. GODOT DEFECT Z1-M1: phase_completed is emitted inside the action, so the phase exit
     // (StratagemManager.on_phase_end -> the codex clear) erases the effect flag before the result is applied again
     // after the transition; the flag a synchronous movement_phase_end use set (DUBIOUS RESTRAINT, IMPENETRABLE
     // BASTION) therefore stays. The pipeline re-applies the result the same way, so carrying the diffs is enough.
@@ -602,12 +611,51 @@ export function validateUseRapidIngress(m: MCtx, action: Action): Dict {
   return { valid: true, errors: [] };
 }
 
+/** The Rapid Ingress unit picked with USE_RAPID_INGRESS and not set up yet ('' when none). */
+function pickedUnplacedRapidIngress(m: MCtx): string {
+  const uid = gdStr(ml(m.state)._rapid_ingress_unit_id ?? '');
+  return uid !== '' && Number(getUnit(m.state, uid).status ?? -1) === UnitStatus.IN_RESERVES ? uid : '';
+}
+
 /** MovementPhase._validate_decline_rapid_ingress. */
 export function validateDeclineRapidIngress(m: MCtx): Dict {
   // GODOT DEFECT Y3-5: after USE (_awaiting_rapid_ingress false, the unit selected) DECLINE is refused and only a
-  // valid placement clears the selection: a refused human set-up has no exit (test/movement-rapid-ingress-stuck.test.ts).
-  if (!ml(m.state)._awaiting_rapid_ingress) return { valid: false, errors: ['Not awaiting Rapid Ingress decision'] };
+  // valid placement clears the selection: a refused human set-up has no exit (test/movement-rapid-ingress-stuck.test.ts),
+  // and a unit with no legal set-up anywhere deadlocks the game (Y1 cf_g01 seq 253). Fixed (15.07 / 20.04 / 15.01):
+  // DECLINE also backs out of a picked, unplaced unit (processDeclineRapidIngress refunds the use).
+  if (!ml(m.state)._awaiting_rapid_ingress) {
+    if (!godotDefect(m.ctx, 'Y3-5') && pickedUnplacedRapidIngress(m) !== '') return { valid: true, errors: [] };
+    return { valid: false, errors: ['Not awaiting Rapid Ingress decision'] };
+  }
   return { valid: true, errors: [] };
+}
+
+/**
+ * GODOT DEFECT Y3-5 fixed: take back a RAPID INGRESS use whose unit was never set up. The unit stays in reserves;
+ * the CP it cost comes back (the use's STRATAGEM_USED cp_cost in the phase log, as Teleport Homer's refund writes
+ * players.<p>.cp back up), and its usage record and active effect go, so the stratagem counts as not used.
+ */
+function takeBackRapidIngressUse(m: MCtx, player: number, unitId: string): void {
+  const isIt = (e: Dict): boolean => /rapid_ingress/.test(gdStr(e.stratagem_id ?? '')) && gdStr(e.target_unit_id ?? '') === unitId && gdInt(e.player ?? player) === player;
+  const log = (Array.isArray(m.state.phase_log) ? m.state.phase_log : []) as Dict[];
+  const used = [...log].reverse().find((e) => gdStr(e.type ?? '') === 'STRATAGEM_USED' && isIt(e));
+  const cost = used !== undefined ? gdInt(used.cp_cost ?? 1) : 1;
+  const sm = ((m.state as Dict).stratagem_manager ?? {}) as Dict;
+  const changes: Change[] = [];
+  const hist = ((sm.usage_history ?? {}) as Dict)[String(player)];
+  if (Array.isArray(hist)) {
+    const turn = gdInt(m.state.meta?.battle_round ?? 0);
+    let at = -1;
+    for (let i = hist.length - 1; i >= 0 && at < 0; i--) if (isIt(hist[i] as Dict) && gdInt((hist[i] as Dict).turn ?? turn) === turn) at = i;
+    if (at >= 0) changes.push({ op: 'set', path: `stratagem_manager.usage_history.${player}`, value: hist.filter((_e, i) => i !== at) } as Change);
+  }
+  if (Array.isArray(sm.active_effects) && (sm.active_effects as Dict[]).some(isIt)) changes.push({ op: 'set', path: 'stratagem_manager.active_effects', value: (sm.active_effects as Dict[]).filter((e) => !isIt(e)) } as Change);
+  const cp = gdInt(m.state.players?.[String(player)]?.cp ?? 0);
+  changes.push({ op: 'set', path: `players.${player}.cp`, value: cp + cost } as Change);
+  m.tx.apply('mid_action', changes);
+  const name = gdStr(getUnit(m.state, unitId).meta?.name ?? unitId);
+  gameLog(m.ctx, player, `Rapid Ingress cancelled: ${name} stays in reserves (${cost} CP refunded)`);
+  logPhase(m, () => `Player ${player} backs out of RAPID INGRESS — ${name} stays in reserves, ${cost} CP refunded (Y3-5 fixed)`);
 }
 
 /** MovementPhase._process_use_rapid_ingress: CP + usage; the placement follows (PLACE_RAPID_INGRESS_REINFORCEMENT). */
@@ -627,6 +675,9 @@ export function processUseRapidIngress(m: MCtx, action: Action): ProcessResult {
 /** MovementPhase._process_decline_rapid_ingress: then the phase ends. */
 export function processDeclineRapidIngress(m: MCtx, action: Action): ProcessResult {
   const player = Object.prototype.hasOwnProperty.call(action, 'player') ? gdInt(action.player) : gdInt(ml(m.state)._rapid_ingress_player);
+  // GODOT DEFECT Y3-5 fixed: a DECLINE after USE (validateDeclineRapidIngress) takes the use back first
+  const picked = !ml(m.state)._awaiting_rapid_ingress ? pickedUnplacedRapidIngress(m) : '';
+  if (picked !== '' && !godotDefect(m.ctx, 'Y3-5')) takeBackRapidIngressUse(m, gdInt(ml(m.state)._rapid_ingress_player ?? player), picked);
   logPhase(m, () => `Player ${player} declined RAPID INGRESS`);
   setMl(m.tx, '_awaiting_rapid_ingress', false);
   setMl(m.tx, '_rapid_ingress_player', 0);

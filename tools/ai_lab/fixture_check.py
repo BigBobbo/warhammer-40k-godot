@@ -51,6 +51,11 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 SAVES = os.path.join(REPO, "40k", "tests", "saves")
+# `bundle:<file>` fixtures (the Node runner's recorded Godot 11e kick-offs): looked up as
+# web/tools/ai-lab/bench.ts resolveFixture does; the check reads the bundle's initial_snapshot.
+REPLAY_DIRS = [os.path.join(REPO, "web", "packages", "engine", "test", "fixtures", d)
+               for d in ("replay", "replay-astartes")]
+BUNDLE_PREFIX = "bundle:"
 
 PX_PER_INCH = 40.0
 STATUS_IN_RESERVES = 7  # GameState.UnitStatus.IN_RESERVES (autoloads/GameState.gd:17)
@@ -449,16 +454,29 @@ def looks_like_mirror(name: str, units: dict) -> bool:
 
 # ---------------------------------------------------------------------------
 
+def load_bundle_snapshot(path: str) -> dict:
+    """A replay bundle's initial_snapshot: the state AIBenchmarkRunner._kick_off produced."""
+    with gzip.open(path, "rt") if path.endswith(".gz") else open(path) as f:
+        snap = json.load(f).get("initial_snapshot")
+    if not isinstance(snap, dict):
+        raise ValueError("bundle has no initial_snapshot")
+    return snap
+
+
 def check_fixture(path: str, strict: bool = False, mirror: bool | None = None) -> Report:
-    name = os.path.basename(path).replace(".w40ksave", "")
-    rep = Report(name, path)
+    bundle = path.startswith(BUNDLE_PREFIX)
+    file_path = path[len(BUNDLE_PREFIX):] if bundle else path
+    name = os.path.basename(file_path).replace(".w40ksave", "")
+    if bundle:
+        name = BUNDLE_PREFIX + re.sub(r"\.json(\.gz)?$", "", name)
+    rep = Report(name, file_path)
     try:
-        d = load_save(path)
+        d = load_bundle_snapshot(file_path) if bundle else load_save(file_path)
     except Exception as exc:  # noqa: BLE001 — an unparseable fixture is just a failure
         rep.err("could not parse: %s" % exc)
         return rep
 
-    rep.info["sha256"] = sha256_of(path)
+    rep.info["sha256"] = sha256_of(file_path)
     units = d.get("units") or {}
     if not units:
         rep.err("no units in fixture")
@@ -496,6 +514,12 @@ def check_fixture(path: str, strict: bool = False, mirror: bool | None = None) -
 
 
 def resolve(target: str) -> str:
+    if target.startswith(BUNDLE_PREFIX):
+        p = target[len(BUNDLE_PREFIX):]
+        for cand in [p] + [os.path.join(d, p) for d in REPLAY_DIRS]:
+            if os.path.isfile(cand):
+                return BUNDLE_PREFIX + os.path.abspath(cand)
+        raise SystemExit("fixture not found: %s (looked in %s)" % (target, ", ".join(REPLAY_DIRS)))
     if os.path.isfile(target):
         return target
     for cand in (os.path.join(SAVES, target),

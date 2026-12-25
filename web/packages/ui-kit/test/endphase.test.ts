@@ -9,6 +9,7 @@ import { Window } from 'happy-dom';
 import { cloneValue, dispatch, startPhase } from '@w40k/engine/core';
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
+import { SeedSource } from '@w40k/engine/rng';
 import { fightEndStatus, fightStep } from '@w40k/engine/phases/fight';
 import { phaseShootingSummary, shootingFor } from '@w40k/engine/phases/shooting';
 import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
@@ -119,7 +120,11 @@ test('DeploymentSummaryDialog: Godot\'s overview line and per-player lists; "Con
 
 test('charge passed but not moved: "Finish the charge move first" (button off) — with the board\'s staged move, "Confirm your charge move first" sends that move', () => {
   const sc = scenarios().scenarios.find((x) => x.id === 'charge_reroll')!;
-  const { ctx } = scenarios(); // the recorded game's context: its re-roll passes
+  // The recorded game's context at the recorded re-roll (its dice: the re-roll passes). Pinned to the recording's
+  // RNG counter, not the shared scenarios().ctx, whose counter depends on what earlier tests rolled.
+  const { source } = scenarios();
+  const ctx = engineContextFor(source, { seeds: new SeedSource({ testModeSeed: source.rng?.testModeSeed, counter: source.steps[sc.step].rngCounterAfter ?? 0 }) });
+  assert.equal(source.steps[sc.step + 1]?.action?.type, 'USE_COMMAND_REROLL', 'the recording used the re-roll next');
   const s = cloneValue(sc.state) as State;
   assert.equal(chargeMoveInProgress(s), null, 'a roll waiting on its re-roll decision is not an open charge');
   ok(ctx, s, phaseActions(ctx, s).find((a) => a.type === 'USE_COMMAND_REROLL') as Action);

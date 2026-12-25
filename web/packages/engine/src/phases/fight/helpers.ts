@@ -14,6 +14,7 @@ import { attachedUnitModels, attachedUnitTargetId, isAttachedCharacter } from '.
 import { unitHasKeyword } from '../../weapons/keywords.ts';
 import { eligibleToFight } from '../../rules/fight-sequencer.ts';
 import { coercePos } from '../setup/placement.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import type { FightRt, Dict } from './runtime.ts';
 import { FIGHTS_FIRST, FIGHTS_LAST, NORMAL, aliveModel, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, truthy } from './runtime.ts';
 
@@ -44,8 +45,16 @@ export function inActiveFightGroup(rt: FightRt, unitId: string): boolean {
   return groupIds(rt, rt.L.active_fighter_id).includes(unitId);
 }
 
-/** _fight_is_attached_character: attached_to back-pointer or any bodyguard's forward list. */
+/**
+ * _fight_is_attached_character: attached_to back-pointer or any bodyguard's forward list.
+ * GODOT DEFECT Y6-16: no 19.05 guard. A CHARACTER whose bodyguard has no models left is its own unit again
+ * (RulesEngine.is_attached_character / attached_unit_target_id check the bodyguard is still standing, and the
+ * FightSequencer lists the character as a fighter of its own), but this check still calls it attached: its PILE_IN /
+ * CONSOLIDATE / Counter-Offensive are refused ("select its bodyguard") and the pile-in / consolidation steps skip it.
+ * Fixed profile: RulesEngine.is_attached_character (the bodyguard must still be standing).
+ */
 export function fightIsAttachedCharacter(rt: FightRt, unitId: string): boolean {
+  if (!godotDefect(rt.ctx, 'Y6-16')) return isAttachedCharacter(unitId, rt.state); // GODOT DEFECT Y6-16 fixed: the 19.05 guard
   const unit = rt.unit(unitId);
   const at = get(unit, 'attached_to', null);
   if (at !== null && at !== undefined) return true;

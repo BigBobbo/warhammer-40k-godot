@@ -12,12 +12,27 @@ import { legalActions } from './scenario.ts';
 
 export const EXIT_FIXTURES = ['orks-vs-custodes', 'ironhands-vs-wolves'] as const;
 
+/**
+ * Tracked roots (a number to watch, not a gate yet): g20-reserves = the g20 Orks vs Custodes
+ * recording at R2 · P1 · Movement, mid-phase with 6 Ork units still in reserves (the what-if
+ * mid-game e2e's start; the AI's reserves arrival search is ~30% of its play-out time,
+ * web/packages/sim/perf/g20-cost.md). Engine replay fixture, path relative to @w40k/engine.
+ */
+export const TRACKED_ROOTS = {
+  'g20-reserves': { bundle: 'test/fixtures/replay/g20_ovc_purge_the_foe_vs_reconnaissance_3_4020.json.gz', point: 'R2 · P1 · MOVEMENT' },
+} as const;
+export type TrackedRootId = keyof typeof TRACKED_ROOTS;
+
 export interface ExitRoot {
   id: string;
   state: State;
   /** Where the options are taken (after entering the turn), or why they could not be. */
   where: string;
   options: Choice[];
+  /** Play-outs enter the phase first (a calc table at its turn start); false: the state is mid-phase (a recording). */
+  startPhase: boolean;
+  /** A tracked root: its time is reported, not gated. */
+  tracked?: boolean;
 }
 
 /** Phases the root may step through (with their END_* action) to find a decision. */
@@ -74,5 +89,24 @@ export function exitRoot(id: string, table: CalcLiveTable, deps: { zones: Deploy
     const a = legal[k];
     options.push(a ? { id: `opt${k + 1}`, label: describeAction(a).slice(0, 60), actions: [...prefix, a] } : { id: `opt${k + 1}`, label: `Policy plays (copy ${k + 1}: no option available)`, actions: [] });
   }
-  return { id, state, where, options };
+  return { id, state, where, options, startPhase: true };
+}
+
+/**
+ * A tracked root from a recording (bundleStateAt at its timeline point): baseline (the AI plays on),
+ * "End movement now" (END_* of the current phase: the rest of the phase is skipped) and one unit
+ * remaining stationary (else the first whole decision offered; the phase goes on with the AI). The state
+ * is mid-phase: play-outs run without entering the phase (startPhase false).
+ */
+export function trackedRoot(id: string, state: State, point: string, scenario: Scenario, seed = 1): ExitRoot {
+  const legal = legalActions(scenario.createContext(new KeyedSeedSource(seed), state), state);
+  const end = legal.find((a) => String(a.type).startsWith('END_'));
+  // A whole decision that leaves the phase to the AI: a unit remains stationary (PLACE_* actions need
+  // their positions, which the legal list does not carry).
+  const whole = legal.filter((a) => isOption(a) && !String(a.type).startsWith('PLACE_'));
+  const one = whole.find((a) => String(a.type) === 'REMAIN_STATIONARY') ?? whole[0];
+  const options: Choice[] = [{ id: 'policy', label: 'Policy plays', actions: [] }];
+  options.push(end ? { id: 'opt1', label: `End ${String(end.type).slice(4).toLowerCase()} now`, actions: [end] } : { id: 'opt1', label: 'Policy plays (copy 1: no phase end)', actions: [] });
+  options.push(one ? { id: 'opt2', label: describeAction(one).slice(0, 60), actions: [one] } : { id: 'opt2', label: 'Policy plays (copy 2: no option available)', actions: [] });
+  return { id, state, where: `${point}, a recording (tracked: not a gate)`, options, startPhase: false, tracked: true };
 }

@@ -1,0 +1,6 @@
+{
+  "faithful": {
+    "G2-aircraft-normal-move": "Copied Godot defect AI4-AIRCRAFT-MOVE (.llm/godot-defects-copied.md): Godot's movement phase offers an AIRCRAFT unit a normal move the move itself then refuses. The faithful profile (a Godot save without rules_profile) reproduces it on purpose; a new game in the app plays the fixed profile, where G2 must be gone."
+  },
+  "fixed": {}
+}

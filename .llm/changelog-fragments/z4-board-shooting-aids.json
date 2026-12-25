@@ -1,9 +1,0 @@
-{
-  "summary": "Shooting aids on the web board: weapon range rings, line of sight, target letters and the shooting line",
-  "changes": [
-    "Selecting a shooter draws a ring per weapon range (Rapid Fire half range in orange, Melta in red) and a distance label on every enemy unit",
-    "Hovering an enemy draws the line-of-sight line from the shooter: green clear, yellow obscured (cover), red blocked",
-    "Assigned targets get a lettered chip (A, B, C…) over the target",
-    "Confirming targets draws the animated shooting line and tracer from shooter to each target"
-  ]
-}

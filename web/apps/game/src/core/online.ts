@@ -55,13 +55,15 @@ export class HostedGame {
   }
 
   /** A new game: the Room over the initial state, stored, the host seat connected, the game started. */
-  static create(o: HostOptions, state: State, config: Dict): HostedGame {
+  static create(o: HostOptions, state: State, config: Dict, start: StartOptions = {}): HostedGame {
     const store = new KvRoomStore(o.kv);
     const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': o.tokens[1], '2': o.tokens[2] }, store, config, rngSeeds: 'none', localEffect: o.localEffect, snapshotEvery: 25, keepResults: 400 });
     const g = new HostedGame(o, room, store);
     if (!g.me.connect()) throw new Error('host seat refused');
-    const st = room.start();
-    if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+    if (start.midGame !== true) {
+      const st = room.start();
+      if (!st.ok) throw new Error(`the game did not start: ${JSON.stringify(st)}`);
+    } else o.logger?.info(`HostedGame ${o.roomId}: a mid-game state (no START_GAME: R${String(state.meta?.battle_round ?? '?')} phase ${String(state.meta?.phase ?? '?')})`);
     g.timer?.start();
     o.logger?.info(`HostedGame ${o.roomId}: created (P${g.seat} hosts, P${g.guestSeat} joins over the relay)`);
     return g;
@@ -140,6 +142,22 @@ export class GuestGame {
   }
 }
 
+/**
+ * How a new game starts. midGame: the state is a game already under way (a what-if branch, plan §4 Phase 4.2
+ * "Play this branch"): the Room takes it as it is — no START_GAME, whose startPhase would re-enter the current
+ * phase (entry hooks again, phase locals reset, the Command phase's CP granted twice) — as a resumed game does.
+ */
+export interface StartOptions {
+  midGame?: boolean;
+  /**
+   * P2-41 "Continue in single-player": the online game's result number and the room's bookkeeping
+   * (Room.roomState(): open decisions, the dice stream) the new room carries on from, as Godot's game goes on
+   * after NetworkManager.finalize_disconnect_as_single_player switches to OFFLINE. Implies midGame. A room
+   * stored under the same id (the host's own) is replaced, so Resume reopens the continued game.
+   */
+  continueFrom?: { seq: number; roomState: Dict };
+}
+
 export interface LocalOptions {
   roomId: string;
   kv: SyncKv;
@@ -149,6 +167,8 @@ export interface LocalOptions {
   humanSeats: number[];
   /** Every message a seat's client applied. */
   onMessage?: (seat: number, msg: ServerMessage) => void;
+  /** Checked before a seat's action leaves its client (NetClient gate): a string refuses it locally (PlayDeps.hooks.gate). */
+  gate?: (seat: number, action: Dict) => string | null;
   logger?: Logger;
 }
 
@@ -166,18 +186,23 @@ export class LocalGame {
     this.o = o;
     this.room = room;
     for (const p of [1, 2]) {
-      this.links[p] = new InProcessLink(room, { player: p, token: `local-${p}`, localEffect: o.localEffect, onMessage: (m) => o.onMessage?.(p, m) });
+      const gate = o.gate;
+      this.links[p] = new InProcessLink(room, { player: p, token: `local-${p}`, localEffect: o.localEffect, onMessage: (m) => o.onMessage?.(p, m), ...(gate ? { gate: (a: Dict) => gate(p, a) } : {}) });
     }
   }
 
   static readonly ROOM_OPTS = { rngSeeds: 'none' as const, shareRng: true, snapshotEvery: 25, keepResults: 400 };
 
   /** A new game (not connected yet: attach AI seats to its clients, then begin()). */
-  static create(o: LocalOptions, state: State, config: Dict): LocalGame {
-    const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': 'local-1', '2': 'local-2' }, store: new KvRoomStore(o.kv), config, localEffect: o.localEffect, ...LocalGame.ROOM_OPTS });
+  static create(o: LocalOptions, state: State, config: Dict, start: StartOptions = {}): LocalGame {
+    const store = new KvRoomStore(o.kv);
+    const from = start.continueFrom;
+    if (from !== undefined && store.loadRoom(o.roomId) !== null) store.deleteRoom(o.roomId);
+    const room = Room.create({ room: o.roomId, ctx: o.ctxFor(config), state, tokens: { '1': 'local-1', '2': 'local-2' }, store, config, localEffect: o.localEffect, ...(from !== undefined ? { seq: from.seq, roomState: from.roomState } : {}), ...LocalGame.ROOM_OPTS });
     const g = new LocalGame(o, room);
-    g.fresh = true;
-    o.logger?.info(`LocalGame ${o.roomId}: created (humans: ${o.humanSeats.join(', ')})`);
+    g.fresh = start.midGame !== true && from === undefined;
+    if (from !== undefined) o.logger?.info(`LocalGame ${o.roomId}: continues the online game at seq ${from.seq} (${Object.keys(from.roomState).join(', ') || 'no room bookkeeping'})`);
+    o.logger?.info(`LocalGame ${o.roomId}: created (humans: ${o.humanSeats.join(', ')}${g.fresh ? '' : `; a mid-game state, no START_GAME: R${String(state.meta?.battle_round ?? '?')} phase ${String(state.meta?.phase ?? '?')}`})`);
     return g;
   }
 
@@ -195,6 +220,12 @@ export class LocalGame {
   /** Connect both seats (each gets its snapshot): an AI seat's replica is built after this. */
   connect(): void {
     for (const p of [1, 2]) if (!this.links[p].connected && !this.links[p].connect()) throw new Error(`seat ${p} refused`);
+  }
+
+  /** The room's game is under way: a resumed game, a mid-game start (seq 0, no START_GAME — an AI seat must not
+   *  wait for one: a what-if branch with the AI to move, SIM), or START_GAME done. False only before startIfNew(). */
+  get started(): boolean {
+    return !this.fresh || this.room.currentSeq > 0;
   }
 
   /** A new game: START_GAME (nothing for a resumed one). */

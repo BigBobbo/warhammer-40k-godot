@@ -1,8 +1,0 @@
-{
-  "summary": "Pile-in and consolidate drags stop at 3\", snap into base contact, and leave models already in contact",
-  "changes": [
-    "Dragging a pile-in or consolidation stops at the model's 3\" (or adjusted) limit instead of following the cursor.",
-    "A single model dropped within 0.6\" of an enemy model is pulled into base contact.",
-    "Models already in base contact with an enemy stay where they are when the unit is dragged."
-  ]
-}

@@ -856,3 +856,60 @@ export function clampTetherSvg(held: V, pointer: V, label: string): string {
   const w = label.length * 7 + 8;
   return `<g class="clamp-tether" data-label="${esc(label)}"><animate attributeName="opacity" values="1;0.7;1" dur="0.4s" repeatCount="indefinite"/><line x1="${r2(held.x)}" y1="${r2(held.y)}" x2="${r2(pointer.x)}" y2="${r2(pointer.y)}" stroke="${col}" stroke-opacity="0.85" stroke-width="1.5" stroke-dasharray="7 5"/><circle cx="${r2(pointer.x)}" cy="${r2(pointer.y)}" r="5" fill="none" stroke="${col}" stroke-opacity="0.85" stroke-width="1.5"/>${label ? `<rect x="${r2(mid.x - w / 2)}" y="${r2(mid.y - 19)}" width="${w}" height="17" fill="#000" fill-opacity="0.55"/><text x="${r2(mid.x)}" y="${r2(mid.y - 6)}" font-family="sans-serif" font-size="13" fill="${col}" text-anchor="middle">${esc(label)}</text>` : ''}</g>`;
 }
+
+// ------------------------------------------------------------------ deployment progress (Main._setup_deployment_progress_indicator)
+
+export interface DeploymentProgress {
+  deployed: number;
+  total: number;
+  inReserves: number;
+}
+
+/**
+ * GameState.get_deployment_progress(player): the player's units, less the embarked and attached ones (they go down with
+ * their transport / bodyguard); a unit in reserves counts as deployed ("handled") and as in reserves.
+ */
+export function deploymentProgress(state: Dict, player: number): DeploymentProgress {
+  let deployed = 0;
+  let total = 0;
+  let inReserves = 0;
+  for (const u of Object.values((state.units ?? {}) as Dict) as Dict[]) {
+    if (Number(u.owner) !== player) continue;
+    if (u.embarked_in !== null && u.embarked_in !== undefined) continue;
+    if (u.attached_to !== null && u.attached_to !== undefined) continue;
+    total++;
+    const status = Number(u.status ?? 0);
+    if (status === 7) {
+      // UnitStatus.IN_RESERVES
+      inReserves++;
+      deployed++;
+    } else if (status !== 0) deployed++; // not UNDEPLOYED
+  }
+  return { deployed, total, inReserves };
+}
+
+/**
+ * Main._update_deployment_progress: "Player N (<role>): x/y units deployed[ (k in reserves)]" and a bar, per player.
+ * Godot's labels hard-code "Player 1 (Defender)" / "Player 2 (Attacker)"; the web names each player's real role, as
+ * Godot's own header does (.llm/web-deviations.md).
+ */
+export function deploymentProgressLabel(state: Dict, player: number): string {
+  const meta = (state.meta ?? {}) as Dict;
+  const p = deploymentProgress(state, player);
+  const ftp = Number(meta.first_turn_player ?? 0);
+  // the roll-off's choice (meta.defender / attacker); else Main.update_ui's header rule (:8913-8919): the first-turn
+  // player is the Attacker; with none yet, Player 1 the Defender
+  const role =
+    Number(meta.defender) === player ? 'Defender' : Number(meta.attacker) === player ? 'Attacker' : ftp > 0 ? (player === ftp ? 'Attacker' : 'Defender') : player === 1 ? 'Defender' : 'Attacker';
+  return `Player ${player} (${role}): ${p.deployed}/${p.total} units deployed${p.inReserves > 0 ? ` (${p.inReserves} in reserves)` : ''}`;
+}
+
+/** The DeploymentProgressContainer strip (shown in Deployment only): both players' label and bar. */
+export function deploymentProgressHtml(state: Dict): string {
+  const rows = [1, 2].map((pl) => {
+    const p = deploymentProgress(state, pl);
+    const pct = p.total > 0 ? Math.round((p.deployed / p.total) * 100) : 0;
+    return `<div class="deploy-progress-row p${pl}" data-player="${pl}" data-deployed="${p.deployed}" data-total="${p.total}" data-reserves="${p.inReserves}"><span class="deploy-progress-label">${esc(deploymentProgressLabel(state, pl))}</span><span class="deploy-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.deployed}" style="display:block;height:8px;border:1px solid currentColor;border-radius:2px;margin:2px 0 4px"><span style="display:block;height:100%;width:${pct}%;background:currentColor"></span></span></div>`;
+  });
+  return `<div id="deploy-progress">${rows.join('')}</div>`;
+}

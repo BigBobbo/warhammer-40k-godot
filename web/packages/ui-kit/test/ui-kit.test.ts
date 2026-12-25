@@ -13,6 +13,7 @@ import { Window } from 'happy-dom';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
+import { SeedSource } from '@w40k/engine/rng';
 import { getVpSummary } from '@w40k/engine/missions/primary';
 import { getActiveMissions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
@@ -21,7 +22,7 @@ import { DIALOGS, DIALOG_HELPERS, NOT_DIALOGS, SCRIPT_DIALOGS, dialogById, dialo
 import * as forms from '../src/forms.ts';
 import * as prompt from '../src/prompt.ts';
 import { mountHud } from '../src/hud.ts';
-import { unitCardView } from '../src/unit-card.ts';
+import { unitCardHtml, unitCardView } from '../src/unit-card.ts';
 import { stratagemListView } from '../src/stratagems.ts';
 import { endPhaseRequest } from '../src/endphase.ts';
 import type { Hud } from '../src/hud.ts';
@@ -219,6 +220,20 @@ test('charge_hi: the Heroic Intervention template becomes Leap to Defend / Into 
   snapshot('charge_hi.prompt', hud.panels.prompt.el.innerHTML);
 });
 
+test('charge_hi: building the Heroic Intervention prompt rolls no dice: no seed drawn, and none needed (AI4 G6/G7: the app has no seed to spare)', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'charge_hi')!;
+  const want = pendingRequests(scenarios().ctx, sc.state).find((r) => r.dialog === 'HeroicInterventionDialog')!;
+  // Test mode: the prompt must not advance the game's dice counter (a dry-run USE_HEROIC_INTERVENTION rolls 2D6).
+  const seeds = new SeedSource({ testModeSeed: 12345, counter: 7 });
+  const tm = pendingRequests(engineContextFor(scenarios().source, { seeds }), sc.state).find((r) => r.dialog === 'HeroicInterventionDialog');
+  assert.equal(seeds.counter, 7, 'no seed drawn to build the prompt');
+  assert.deepEqual(tm?.options.map((o) => o.id), want.options.map((o) => o.id));
+  // Live play without a seed to give (the app's SeedSource throws "no seed available"): the same prompt.
+  const none = new SeedSource({ freshSeed: () => { throw new Error('SeedSource: no seed available'); } });
+  const live = pendingRequests(engineContextFor(scenarios().source, { seeds: none }), sc.state).find((r) => r.dialog === 'HeroicInterventionDialog');
+  assert.deepEqual(live?.options.map((o) => o.id), want.options.map((o) => o.id));
+});
+
 test('requestFromResult: the CHARGE_ROLL result (awaiting_reroll) raises the re-roll prompt with its dice; both answers are accepted', () => {
   const sc = scenarios().scenarios.find((s) => s.id === 'charge_reroll')!;
   const { state, result, action, ctx } = redispatch(sc.step);
@@ -233,6 +248,23 @@ test('requestFromResult: the CHARGE_ROLL result (awaiting_reroll) raises the re-
     assert.equal(r.success, true, `${a.type}: ${r.error ?? ''}`);
   }
   assert.equal(requestFromResult(state, { type: 'X' }, { success: true }), null);
+});
+
+test("requestFromResult: a free advance re-roll (Orks 11e Waaagh!, WP-O34) uses CommandRerollDialog's free mode", () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'charge_reroll')!;
+  const st = cloneValue(sc.state);
+  const uid = sc.selectedUnitId!;
+  st.phase_state = { ...(st.phase_state ?? {}), movement: { _awaiting_reroll_decision: true, _reroll_pending_unit_id: uid, _reroll_pending_data: { advance_roll: 2, move_inches: 6, unit_id: uid, unit_name: 'X', free_ability: 'Waaagh!' } } };
+  const req = requestFromResult(st, { type: 'BEGIN_ADVANCE', actor_unit_id: uid, player: 1 }, { awaiting_reroll: true, dice: [{ context: 'advance', n: 1, rolls: [2] }] })!;
+  assert.equal(req.dialog, 'CommandRerollDialog');
+  // Y5's Godot-verbatim free mode (CommandRerollDialog.gd free texts, rerollRequest).
+  assert.equal(req.title, 'Waaagh! — Free Re-roll - Player 1');
+  assert.equal(req.options[0].label, 'Re-roll (Free)');
+  assert.match(req.body ?? '', /FREE — costs no CP/);
+  assert.deepEqual([req.options[0].action.type, req.decline!.action.type], ['USE_COMMAND_REROLL', 'DECLINE_COMMAND_REROLL']);
+  // another unit's pending re-roll data does not make this one free
+  const other = requestFromResult(st, { type: 'BEGIN_ADVANCE', actor_unit_id: 'U_OTHER', player: 1 }, { awaiting_reroll: true })!;
+  assert.equal(other.title, 'Command Re-roll');
 });
 
 test('requestFromResult: epic challenge and sequential pause results (Godot FightPhase / ShootingPhase payloads)', () => {
@@ -311,6 +343,32 @@ test('unit card: melee carriers from get_unit_melee_weapons; rendering never wri
   for (const w of melee) assert.equal(w.carriers, 1, w.name);
   for (const w of v.weapons.filter((x) => x.type === 'Ranged')) assert.equal(w.carriers, 1, w.name);
   assert.equal(JSON.stringify(sc.state), before, 'state unchanged by the loadout queries');
+});
+
+test('unit card: the effective invulnerable save (Main.gd LV-3) — an effect-granted better one with its source', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'fight')!;
+  const st = cloneValue(sc.state);
+  const uid = 'U_WAZDAKKA_GUTSMEK_A';
+  const card = (): string | null => {
+    const v = unitCardView(modelFor({ ...sc, state: st }), uid);
+    return v.invuln === null ? null : v.invulnSource === null ? v.invuln : `${v.invuln} (${v.invulnSource})`;
+  };
+  const meta = st.units[uid].meta;
+  meta.stats = { ...(meta.stats ?? {}), invuln: 6 };
+  st.units[uid].flags = { ...(st.units[uid].flags ?? {}) };
+  delete st.units[uid].flags.effect_invuln;
+  assert.equal(card(), '6++', 'datasheet value without an effect');
+  st.units[uid].flags.effect_invuln = 5;
+  st.units[uid].flags.effect_invuln_source = 'Waaagh!';
+  assert.equal(card(), '5++ (Waaagh!)', 'the better effect value and its source');
+  st.units[uid].flags.effect_invuln = 6;
+  assert.equal(card(), '6++', 'an effect no better than the datasheet: the datasheet value');
+  meta.stats.invuln = 0;
+  st.units[uid].flags.effect_invuln = 4;
+  delete st.units[uid].flags.effect_invuln_source;
+  assert.equal(card(), '4++ (effect)', 'no datasheet invuln: the effect one');
+  const html = unitCardHtml(unitCardView(modelFor({ ...sc, state: st }), uid));
+  assert.match(html, /data-uk-stat="invuln" title="4\+\+ \(effect\)"><dt>Inv<\/dt><dd>4\+\+<small class="uk-stat-src">effect<\/small><\/dd>/);
 });
 
 test('phase bar + army strip: current phase, CP / VP per player, strip click selects the unit', () => {

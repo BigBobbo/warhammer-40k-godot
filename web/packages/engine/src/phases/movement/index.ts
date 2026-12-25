@@ -20,6 +20,7 @@ import { assaultDisembarkGate, processSkipAssaultDisembark, validateSkipAssaultD
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import { Tx } from '../../core/tx.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { cloneValue } from '../../core/diff.ts';
 import { SILENT_LOGGER } from '../../engine/context.ts';
 import { str as gdStr } from '../../compat/format.ts';
@@ -38,7 +39,7 @@ import { setupPhaseHandler } from '../base.ts';
 import { unported } from '../unported.ts';
 import { logPhase, mctx, result } from './context.ts';
 import type { MCtx } from './context.ts';
-import { alive, effectiveEr, inErShapeAware, isZeroV, modelPos } from './geometry.ts';
+import { alive, effectiveEr, ifPosFaithful, inErShapeAware, modelPos, unplaced } from './geometry.ts';
 import { pxModelCache } from '../../rules/state-geometry.ts';
 import { ml, movementDefaults, setMl, SECTION } from './local.ts';
 import type { Dict } from './local.ts';
@@ -98,6 +99,7 @@ export function computeEngagementSnapshot(state: State): Dict {
   const out: Dict = {};
   const units = (state.units ?? {}) as Dict;
   const px = pxModelCache();
+  const y31 = ifPosFaithful(state);
   for (const uid of Object.keys(units)) {
     const u = units[uid] as Dict;
     if (isUnitDestroyedCheck(u)) continue;
@@ -106,7 +108,7 @@ export function computeEngagementSnapshot(state: State): Dict {
     const engaged: string[] = [];
     for (const mo of (u.models ?? []) as Dict[]) {
       if (!alive(mo)) continue;
-      if (isZeroV(modelPos(mo))) continue;
+      if (unplaced(y31, mo, modelPos(mo))) continue;
       for (const eid of Object.keys(units)) {
         if (eid === uid || engaged.includes(eid)) continue;
         const eu = units[eid] as Dict;
@@ -116,7 +118,7 @@ export function computeEngagementSnapshot(state: State): Dict {
         let found = false;
         for (const em of (eu.models ?? []) as Dict[]) {
           if (!alive(em)) continue;
-          if (isZeroV(modelPos(em))) continue;
+          if (unplaced(y31, em, modelPos(em))) continue;
           if (inErShapeAware(mo, em, effectiveEr(), px)) {
             engaged.push(eid);
             found = true;
@@ -167,9 +169,46 @@ export function lightningDescentReserves(m: MCtx, player: number): string[] {
   return out;
 }
 
+/**
+ * A Rapid Ingress pick still waiting for its set-up when the game was saved: the RAPID INGRESS use of this
+ * battle round, made in THIS Movement phase (the record's active player is the phase's), on a unit still in
+ * reserves. Only a load re-enters the phase that holds such a record: in play the pick is set up (or the phase
+ * holds, Y3-5) before the phase ends, and the next Movement phase has the other active player. '' when none.
+ */
+function pendingRapidIngressPick(state: State): { unit: string; player: number } | null {
+  const history = ((state as Dict).stratagem_manager?.usage_history ?? {}) as Dict;
+  const turn = Number(state.meta?.battle_round ?? 0);
+  const active = currentPlayer(state);
+  for (const p of Object.keys(history)) {
+    const recs = (history[p] ?? []) as Dict[];
+    for (let i = recs.length - 1; i >= 0; i--) {
+      const r = recs[i];
+      if (!/rapid_ingress/.test(gdStr(r.stratagem_id ?? '')) || Number(r.phase) !== Phase.MOVEMENT || Number(r.turn) !== turn || Number(r.active_player) !== active) continue;
+      const uid = gdStr(r.target_unit_id ?? '');
+      if (uid !== '' && Number(state.units?.[uid]?.status) === UnitStatus.IN_RESERVES) return { unit: uid, player: Number(r.player ?? p) };
+    }
+  }
+  return null;
+}
+
 function onEnter(ctx: EngineContext, state: State, tx: Tx) {
   const m = mctx(ctx, state, tx);
   logPhase(m, 'Entering Movement Phase');
+  // GODOT DEFECT Z3-7 (.llm/godot-defects-copied.md): a load re-enters the saved phase (Main._refresh_after_load ->
+  // PhaseManager.transition_to_phase) and MovementPhase._on_phase_enter clears the Rapid Ingress pick
+  // (MovementPhase.gd:286-289), while the stratagem's use and its CP stay spent: the unit can no longer be set up
+  // ("No Rapid Ingress unit selected") and Rapid Ingress is not offered again. Fixed: the pick is kept.
+  if (!godotDefect(ctx, 'Z3-7')) {
+    const pick = pendingRapidIngressPick(state);
+    if (pick !== null) {
+      setMl(tx, '_rapid_ingress_unit_id', pick.unit);
+      setMl(tx, '_rapid_ingress_player', pick.player);
+      // the set-up is that player's open decision again (a room opens decisions from events only; the pick's own
+      // decision was opened by the USE that the saved game no longer carries)
+      tx.emit({ type: 'decision_required', kind: 'rapid_ingress', player: pick.player, data: { eligible_units: [], unit_id: pick.unit } });
+      logPhase(m, () => `Rapid Ingress: P${pick.player}'s pick ${pick.unit} kept across the load (Z3-7 fixed)`);
+    }
+  }
   setMl(tx, '_engagement_at_phase_start', computeEngagementSnapshot(state));
   const n = Object.keys(ml(state)._engagement_at_phase_start).length;
   if (n > 0) ctx.logger.info(() => `MovementPhase: OA-8 engagement snapshot — ${n} units in engagement at phase start`);
@@ -227,6 +266,12 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
     // The READIED BRAWLERS half (./assault-disembark.ts).
     const adGate = rmGate === null ? assaultDisembarkGate(state, action) : null;
     if (adGate !== null && !adGate.valid) return adGate;
+  }
+  // GODOT DEFECT Y3-4: validate_action gates only USE / DECLINE_COMMAND_REROLL on _awaiting_reroll_decision, so a second
+  // BEGIN_ADVANCE re-rolls the Advance for free. Fixed (15.02: the re-roll is the player's one decision on that roll):
+  // while it waits, no move begins, no unit remains stationary and the phase does not end.
+  if (l._awaiting_reroll_decision && (type.startsWith('BEGIN_') || type === 'REMAIN_STATIONARY' || type === 'END_MOVEMENT') && !godotDefect(ctx, 'Y3-4')) {
+    return invalid(`Decide the Command Re-roll for ${gdStr(l._reroll_pending_unit_id ?? '')}'s Advance roll first (15.02)`);
   }
   switch (type) {
     case 'BEGIN_NORMAL_MOVE':
@@ -350,7 +395,14 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       return Res.processSelectIngress(m, action);
     case 'USE_STRATAGEM': {
       const sid = gdStr(action.stratagem_id ?? '');
-      const r = useStratagem(ctx, state, tx, currentPlayer(state), sid, gdStr(action.target_unit_id ?? ''));
+      // Godot's S panel (Main._on_stratagem_panel_use_requested) calls StratagemManager.use_stratagem(player, sid, unit,
+      // context) itself with the choice it prompted for (the enemy target, the ability, push it); the web panel sends it
+      // as USE_STRATAGEM.context, so a HUMAN seat's is forwarded here (as the Fight phase does). An AI seat's use, or one
+      // without a context, is _process_use_stratagem exactly ({}).
+      const uctx = (action as Dict).context;
+      const player = currentPlayer(state);
+      const panelCtx = !(ctx.seats?.isAi?.(player) ?? false) && uctx !== null && typeof uctx === 'object' && !Array.isArray(uctx) ? (uctx as Dict) : {};
+      const r = useStratagem(ctx, state, tx, player, sid, gdStr(action.target_unit_id ?? ''), panelCtx);
       if (!r.success) return result(false, [], gdStr(r.error ?? 'Stratagem use failed'));
       ctx.logger.info(() => `MovementPhase: Stratagem ${gdStr(r.stratagem_name ?? sid)} used (target=${gdStr(action.target_unit_id ?? '')})`);
       // StratagemManager.use_stratagem applied its diffs; Godot's result re-applies them (idempotent).

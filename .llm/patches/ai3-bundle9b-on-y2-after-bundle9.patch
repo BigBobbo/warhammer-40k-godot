@@ -1,0 +1,84 @@
+From 972fce1371d5df97ec78a7fd93133913881f6572 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 06:31:59 +0000
+Subject: [PATCH] missions: a mission_manager section without current_mission
+ keeps the boot mission there (Y1's review)
+
+MissionManager.load_state (MissionManager.gd:3587) reads every key with a fixed default
+except current_mission = data.get("current_mission", current_mission), so a partial
+section keeps the process's current mission: the boot take_and_hold in a fresh process.
+applyBootMissionManager now fills just that key from godotBootMissionDump. Every other
+key keeps load_state's own defaults, as missionState() already does. None of the
+committed fixtures has such a section, so the cases are unit-tested in boot-mission.test.ts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SXyjJiBWqY7i2mFmB
+---
+ web/packages/engine/src/missions/init.ts      | 24 ++++++++++++++-----
+ web/packages/engine/test/boot-mission.test.ts | 14 ++++++++---
+ 2 files changed, 29 insertions(+), 9 deletions(-)
+
+diff --git a/web/packages/engine/src/missions/init.ts b/web/packages/engine/src/missions/init.ts
+index 1a2182a4e..722b9a6f8 100644
+--- a/web/packages/engine/src/missions/init.ts
++++ b/web/packages/engine/src/missions/init.ts
+@@ -118,14 +118,26 @@ export function godotBootMissionDump(ctx: EngineContext): Dict {
+ /**
+  * GameState.load_from_snapshot (GameState.gd:1790): MissionManager.load_state runs only when the save
+  * has a "mission_manager" section, so a save without one keeps the process's MissionManager state —
+- * in a fresh process, the boot mission (godotBootMissionDump). Applied to a state just loaded from such
+- * a save; a state with the section is left alone. Returns whether the boot dump was attached.
++ * in a fresh process, the boot mission (godotBootMissionDump). And load_state itself
++ * (MissionManager.gd:3587) reads every key with a fixed default except current_mission
++ * (`data.get("current_mission", current_mission)`): a section without it keeps the process's (boot)
++ * current mission (Y1's review). Applied to a state just loaded from a save; returns whether anything
++ * was filled in.
+  */
+ export function applyBootMissionManager(ctx: EngineContext, state: State): boolean {
+-  if (Object.prototype.hasOwnProperty.call(state, 'mission_manager')) return false;
+-  (state as Dict).mission_manager = godotBootMissionDump(ctx);
+-  ctx.logger.info('MissionManager: the save has no mission_manager section — the boot mission (take_and_hold, Battlefield Dominance for both players) stays');
+-  return true;
++  const st = state as Dict;
++  if (!Object.prototype.hasOwnProperty.call(st, 'mission_manager')) {
++    st.mission_manager = godotBootMissionDump(ctx);
++    ctx.logger.info('MissionManager: the save has no mission_manager section — the boot mission (take_and_hold, Battlefield Dominance for both players) stays');
++    return true;
++  }
++  const mm = st.mission_manager;
++  if (mm !== null && typeof mm === 'object' && !Array.isArray(mm) && !Object.prototype.hasOwnProperty.call(mm, 'current_mission')) {
++    (mm as Dict).current_mission = godotBootMissionDump(ctx).current_mission;
++    ctx.logger.info('MissionManager: the mission_manager section has no current_mission — load_state keeps the boot mission (take_and_hold)');
++    return true;
++  }
++  return false;
+ }
+ 
+ /**
+diff --git a/web/packages/engine/test/boot-mission.test.ts b/web/packages/engine/test/boot-mission.test.ts
+index 796d950ea..147c35339 100644
+--- a/web/packages/engine/test/boot-mission.test.ts
++++ b/web/packages/engine/test/boot-mission.test.ts
+@@ -45,8 +45,16 @@ test(`every committed fixture without the section (${fixtures.length}) loads wit
+   }
+ });
+ 
+-test('a save with the section is left alone', () => {
+-  const state = { meta: {}, mission_manager: { player_primary_missions: {} } } as Dict;
++test('a save with a full section is left alone', () => {
++  const state = { meta: {}, mission_manager: { current_mission: { id: 'x' }, player_primary_missions: {} } } as Dict;
+   assert.equal(applyBootMissionManager(ctx(), state as never), false);
+-  assert.deepEqual(state.mission_manager, { player_primary_missions: {} });
++  assert.deepEqual(state.mission_manager, { current_mission: { id: 'x' }, player_primary_missions: {} });
++});
++
++test('a section without current_mission keeps the boot mission there only (load_state: data.get("current_mission", current_mission))', () => {
++  const state = { meta: {}, mission_manager: { player_primary_missions: {} } } as Dict;
++  assert.equal(applyBootMissionManager(ctx(), state as never), true);
++  assert.equal(canon(state.mission_manager.current_mission), canon(GOLD.boot_mission_manager.current_mission));
++  assert.deepEqual(Object.keys(state.mission_manager).sort(), ['current_mission', 'player_primary_missions']);
++  assert.deepEqual(state.mission_manager.player_primary_missions, {}, 'every other key keeps load_state\'s own default');
+ });
+-- 
+2.43.0
+

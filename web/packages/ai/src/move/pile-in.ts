@@ -7,6 +7,7 @@
 
 import { add, clampf, dist, gdFormat, godotSort, maxf, mulS, normalized, isZero, sub, str, vec, type V } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
 import { getModelPosition } from '../eval/damage.ts';
@@ -24,6 +25,8 @@ import {
   placedEntry,
   ringSearch,
   type Movements,
+  exactFightMoveCollides,
+  repairFightMoveCoherency,
 } from './fight-move-common.ts';
 
 /** _compute_pile_in_action: the PILE_IN action (attached characters merged, 19.03). */
@@ -36,12 +39,18 @@ export function computePileInAction(c: FightAiContext, snapshot: Dict, unitId: s
   let movements = computePileInMovements(c, snapshot, unitId, unit, player);
   movements = mergeAttachedCharFightMovements(c, snapshot, unitId, movements,
     (charId, charUnit, extra) => computePileInMovements(c, snapshot, charId, charUnit, player, extra));
+
   const n = Object.keys(movements).length;
   const description = n === 0
     ? gdFormat('%s pile in (all models holding position)', [unitName])
     : gdFormat('%s piles in toward enemy (%d models moved)', [unitName, n]);
   c.log(`AIDecisionMaker: ${description}`);
-  return { type: 'PILE_IN', unit_id: unitId, actor_unit_id: unitId, movements, _ai_description: description };
+  const action: Dict = { type: 'PILE_IN', unit_id: unitId, actor_unit_id: unitId, movements, _ai_description: description, player };
+  // GODOT DEFECT AI2-FIGHT-MOVE-COHERENCY: Godot never re-checks the unit's coherency after the solve; the fixed AI holds
+  // moves until the phase accepts the PILE_IN.
+  const out = godotDefect(c.engine, 'AI2-FIGHT-MOVE-COHERENCY') ? action : repairFightMoveCoherency(c, snapshot, unitId, action);
+  delete out.player;
+  return out;
 }
 
 interface EnemyModelInfo {
@@ -75,8 +84,10 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
   const unitOwner = gdInt(get(unit, 'owner', player));
 
-  // FIX_PILEIN_TARGETS_11E (11e rules audit CH-09): aim at the engine's 12.03 pile-in targets only.
-  let pileinFix = getParam(c.mem, 'FIX_PILEIN_TARGETS_11E') >= 0.5;
+  // FIX_PILEIN_TARGETS_11E (11e rules audit CH-09): aim at the engine's 12.03 pile-in targets only. Godot ships it
+  // off (0.0), so a model drawn toward a non-target unit fails the whole PILE_IN.
+  // GODOT DEFECT AI2-PILEIN-TARGETS: the fixed AI always aims at the 12.03 targets (the param still reads first).
+  let pileinFix = getParam(c.mem, 'FIX_PILEIN_TARGETS_11E') >= 0.5 || !godotDefect(c.engine, 'AI2-PILEIN-TARGETS');
   const pileinTargets = new Set<string>();
   if (pileinFix) {
     const t = pileInTargets11e(c, snapshot, unitId);
@@ -197,6 +208,9 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
   // Models closest to enemies first (priority placement).
   stableSort(modelEntries, (a, b) => a.closest_enemy_dist_px < b.closest_enemy_dist_px);
+  // GODOT DEFECT AI2-OVAL-CONSOLIDATE: the fixed solver also runs the engine's exact overlap test (oriented bases, walls).
+  const exact = !godotDefect(c.engine, 'AI2-OVAL-CONSOLIDATE');
+  const ownPos = new Map<string, V>(modelEntries.map((e) => [e.id, e.pos]));
 
   for (const entry of modelEntries) {
     const mid = entry.id;
@@ -240,7 +254,8 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
     let candidatePos = clampToBoard(add(startPos, mulS(direction, actualMoveDistPx)));
 
-    const collides = (p: V) => pileInPositionCollides(p, baseMm, friendlyObstacles, enemyObstacles, placedPositions, baseType, baseDimensions);
+    const collides = (p: V) => pileInPositionCollides(p, baseMm, friendlyObstacles, enemyObstacles, placedPositions, baseType, baseDimensions)
+      || (exact && exactFightMoveCollides(c, snapshot, unitId, model, p, ownPos));
     if (collides(candidatePos)) {
       const alt = ringSearch(candidatePos, startPos, myRadius, pileInRangePx, closestEnemyPos, collides);
       if (alt === null) {
@@ -269,6 +284,7 @@ export function computePileInMovements(c: FightAiContext, snapshot: Dict, unitId
 
     movements[str(modelIndex)] = candidatePos;
     placedPositions.push(placedEntry(candidatePos, model));
+    ownPos.set(mid, candidatePos);
   }
 
   return movements;

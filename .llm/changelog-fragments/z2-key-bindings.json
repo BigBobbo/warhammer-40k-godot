@@ -1,6 +1,0 @@
-{
-  "summary": "Board keys follow the key bindings",
-  "changes": [
-    "Every board shortcut (camera, zoom, measuring tape, overlays, shooting keys, roster strip, ...) now follows the key bindings, so changing a key in the settings changes it on the board too."
-  ]
-}

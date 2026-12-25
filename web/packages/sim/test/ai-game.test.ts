@@ -26,4 +26,11 @@ test('AI4 driver scenario: rejects clearly without AI4; with AI4, plays reproduc
   assert.ok(ctx.windowDecider, 'window decider installed');
   assert.ok(ctx.decider, 'in-action decider installed');
   assert.ok(ctx.services.SecondaryInteractionResponder, 'Command-phase secondary responder installed');
+  // ... except while the run applies an option's actions (holdAi): the seats are human then, as in the
+  // builder that checked them, so the option answers its own windows and decisions.
+  assert.equal(ctx.seats.isAi(1) && ctx.seats.isAi(2), true);
+  sc.holdAi!(ctx, true);
+  assert.equal(ctx.seats.isAi(1) || ctx.seats.isAi(2), false, 'held: human seats');
+  sc.holdAi!(ctx, false);
+  assert.equal(ctx.seats.isAi(1) && ctx.seats.isAi(2), true, 'released: AI seats');
 });

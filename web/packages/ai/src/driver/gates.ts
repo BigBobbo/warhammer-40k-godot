@@ -126,6 +126,23 @@ function saveDataDefender(state: State, list: unknown): number {
  * The owner of the current phase's unresolved save batches (pending_save_data, or the Fight
  * phase's pending melee saves), 0 when none: whoever rolls those saves.
  */
+/**
+ * The owner of the unit whose attack left the current phase's unresolved save batches (the first batch's
+ * shooter_unit_id / attacker_unit_id), 0 when the batch does not say. Fire Overwatch's snap shots in the
+ * Movement / Charge phase: the shooter is the NON-active player and the target the active player's unit.
+ */
+export function pendingSavesAttacker(state: State): number {
+  const ph = currentSection(state) ?? {};
+  const list = Array.isArray(ph.pending_save_data) && ph.pending_save_data.length > 0
+    ? ph.pending_save_data
+    : ph.awaiting_melee_saves === true && Array.isArray(ph.pending_melee_save_data) ? ph.pending_melee_save_data : [];
+  for (const sd of list as Dict[]) {
+    const owner = unitOwner(state, String(sd?.shooter_unit_id ?? sd?.attacker_unit_id ?? ''));
+    if (owner !== null) return owner;
+  }
+  return 0;
+}
+
 export function pendingSavesDefender(state: State): number {
   const ph = currentSection(state) ?? {};
   if (Array.isArray(ph.pending_save_data) && ph.pending_save_data.length > 0) return saveDataDefender(state, ph.pending_save_data);

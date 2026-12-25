@@ -468,7 +468,7 @@ function rerollMax(a: string, b: string): string {
  */
 export function mergeAttackMods(env: HookEnv, m: Dict, actor: Dict, target: Dict, weaponProfile: Dict, isMelee: boolean, board: Dict = {}, bearerIds: unknown[] = []): void {
   if (!isDict(actor) || Object.keys(actor).length === 0) return;
-  aquilonProject(env, actor, target, isMelee);
+  aquilonProject(env, actor, target, isMelee, board);
   const c = attackMods(env, actor, target, weaponProfile, isMelee, board, bearerIds);
   if ((c.sources as unknown[]).length === 0) return;
   m.hit_plus = truthy(m.hit_plus ?? false) || c.hit_plus;
@@ -660,19 +660,33 @@ export function isolatedFromOtherEnemies(env: HookEnv, enemyHead: string): boole
 /**
  * SMAbilitiesC._aquilon_project (:587): AQUILON OPTICS rides the Custodes
  * single-re-roll grant (cus11e_prime_target), projected onto the attacker
- * dict for each target. GODOT DEFECT Z5-C1: writes flags in place (the
- * attacker dict and the live unit) from inside a query.
+ * unit for each target, and mirrored onto the live unit. GODOT DEFECT Z5-C1:
+ * Godot writes those flags from inside a query (copied: the same flags end up
+ * written). The writes go through the core applier on the board that holds
+ * each unit (`board` for the attacker's board copy, env.state for the live
+ * unit): the applier copies shared / owned containers before writing below
+ * them (copy on write, .llm/owned-freeze-gate.md), so the writes are
+ * freeze-safe and a query run on a scratch copy cannot reach the live board.
  */
-function aquilonProject(env: HookEnv, actor: Dict, target: Dict, isMelee: boolean): void {
+function aquilonProject(env: HookEnv, actor: Dict, target: Dict, isMelee: boolean, board: Dict): void {
   if (isMelee || !has(env, actor, 'aquilon_optics')) return;
-  aquilonProjectOne(env, actor, target);
-  const live = dictOr(units(env.state)[uidOf(actor)]);
-  if (Object.keys(live).length > 0 && live !== actor) aquilonProjectOne(env, live, target);
+  const uid = uidOf(actor);
+  const liveUnits = units(env.state);
+  const boardUnits = isDict(board) ? dictOr(board.units) : {};
+  // The attacker: the board's unit, the live unit, or (unrooted dict) itself.
+  if (uid !== '' && boardUnits[uid] === actor && board !== env.state) aquilonProjectOne(env, board, uid, actor, target);
+  else if (uid !== '' && liveUnits[uid] === actor) aquilonProjectOne(env, env.state, uid, actor, target);
+  else aquilonProjectOne(env, null, uid, actor, target);
+  const live = dictOr(liveUnits[uid]);
+  if (Object.keys(live).length > 0 && live !== actor) aquilonProjectOne(env, env.state, uid, live, target);
 }
 
-function aquilonProjectOne(env: HookEnv, actor: Dict, target: Dict): void {
-  if (!isDict(actor.flags)) actor.flags = {};
-  const flags: Dict = actor.flags;
+/** SMAbilitiesC._aquilon_project_one: the ledger F_AQUILON + the projected grant, as applier writes on `root` (null: an unrooted dict, written directly). */
+function aquilonProjectOne(env: HookEnv, root: Dict | null, uid: string, actor: Dict, target: Dict): void {
+  const ops: Change[] = [];
+  const base = `units.${uid}.flags`;
+  const flags: Dict = isDict(actor.flags) ? actor.flags : {};
+  if (!isDict(actor.flags)) ops.push({ op: 'set', path: base, value: {} } as Change);
   const key = phaseKey(env);
   let led: Dict = flags[F_AQUILON];
   if (!isDict(led) || gstr(led.key ?? '') !== key) led = { hit: true, wound: true, damage: true, key };
@@ -681,10 +695,22 @@ function aquilonProjectOne(env: HookEnv, actor: Dict, target: Dict): void {
   if (isDict(pt) && truthy(pt.sm11e_aquilon ?? false)) {
     for (const st of ['hit', 'wound', 'damage']) if (!truthy(pt[st] ?? true)) led[st] = false;
   }
-  flags[F_AQUILON] = led;
+  ops.push({ op: 'set', path: `${base}.${F_AQUILON}`, value: led } as Change);
   const tid = uidOf(target);
-  if (tid !== '' && isMv(env, head(env, tid))) flags[PT_FLAG] = { hit: truthy(led.hit), wound: truthy(led.wound), damage: truthy(led.damage), sm11e_aquilon: true };
-  else if (isDict(pt) && truthy(pt.sm11e_aquilon ?? false)) delete flags[PT_FLAG];
+  if (tid !== '' && isMv(env, head(env, tid))) ops.push({ op: 'set', path: `${base}.${PT_FLAG}`, value: { hit: truthy(led.hit), wound: truthy(led.wound), damage: truthy(led.damage), sm11e_aquilon: true } } as Change);
+  else if (isDict(pt) && truthy(pt.sm11e_aquilon ?? false)) ops.push({ op: 'remove', path: `${base}.${PT_FLAG}` } as Change);
+  if (root !== null) {
+    applyStateChanges(root, ops);
+    return;
+  }
+  // An attacker dict no board holds: Godot's direct writes (nothing else shares it).
+  if (!isDict(actor.flags)) actor.flags = {};
+  for (const o of ops) {
+    const k = o.path.slice(base.length + 1);
+    if (k === '') continue;
+    if (o.op === 'remove') delete actor.flags[k];
+    else actor.flags[k] = (o as Dict).value;
+  }
 }
 
 // ===========================================================================
