@@ -69,6 +69,8 @@ async function startVsAi(page: Page): Promise<void> {
   await page.selectOption('#deployment', 'hammer_anvil');
   await page.waitForSelector('#p2-plan option[value="none"]', { state: 'attached', timeout: 60000 });
   await page.selectOption('#p2-plan', GRIP);
+  const fit = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  check(fit.sw <= fit.cw, `the new-game form with the AI Plan picked does not scroll sideways (${fit.sw} <= ${fit.cw})`);
   await page.click('#btn-start');
   await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
 }

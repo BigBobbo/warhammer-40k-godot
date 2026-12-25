@@ -23,6 +23,11 @@ input, select { font: inherit; padding: 0.35em; border-radius: 4px; border: 1px 
 #whats-new ul { margin: 0.3em 0 0.6em 1.2em; padding: 0; }
 form label { display: block; margin: 0.5em 0; }
 fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
+/* New game: the P2 'AI Plan' picker's long plan names must not widen the fieldset past a phone screen (a fieldset's
+   default min-width is min-content): the select shrinks to the row and the page does not scroll sideways. */
+#p2-plan-row { max-width: 100%; }
+#p2-plan { max-width: 100%; min-width: 0; }
+fieldset:has(#p2-plan-row) { min-width: 0; }
 .buttons { margin-top: 1em; display: flex; gap: 0.6em; flex-wrap: wrap; }
 #game { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 #topbar { display: flex; align-items: center; gap: 0.6em; padding: 0.3em 0.6em; background: #121317; flex-wrap: wrap; }
