@@ -19,7 +19,6 @@ import { add, dist, gdFormat, gdMin, minf, mulS, snapped, str, vec, type V } fro
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
 import { godotDefect } from '@w40k/engine/engine';
 import { UnitStatus } from '@w40k/engine/state';
-import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';

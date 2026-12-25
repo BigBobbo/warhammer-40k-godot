@@ -401,8 +401,9 @@ function cmRepairCloseObligation(c: AiContext, ctx: CmCtx, paths: Dict, mds: Mod
   }
 }
 
-/** The placement context of one charge move: obstacles, declared target models, other enemies. */
-function buildCmCtx(c: AiContext, snapshot: Dict, unitId: string, unit: Dict, rolled: number, targetIds: readonly unknown[], player: number, geometry?: CfGeometry): CmCtx {
+/** The placement context of one charge move: obstacles, declared target models, other enemies; and the attached riders. */
+function buildCmCtx(c: AiContext, snapshot: Dict, unitId: string, unit: Dict, rolled: number, targetIds: readonly unknown[], player: number,
+  actionType: string, geometry?: CfGeometry): { ctx: CmCtx; riders: string[] } {
   const units = get(snapshot, 'units', {}) as Dict;
   const kws = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
   const ctx: CmCtx = {
@@ -446,7 +447,7 @@ function buildCmCtx(c: AiContext, snapshot: Dict, unitId: string, unit: Dict, ro
       else if (isEnemy) ctx.non_target_models.push(dup);
     }
   }
-  return ctx;
+  return { ctx, riders };
 }
 
 /**
@@ -457,7 +458,7 @@ function buildCmCtx(c: AiContext, snapshot: Dict, unitId: string, unit: Dict, ro
 export function chargeReachNeed(c: AiContext, snapshot: Dict, unitId: string, targetId: string, player: number): number {
   const unit = get(get(snapshot, 'units', {}), unitId, {}) as Dict;
   if (isEmpty(unit)) return Infinity;
-  const ctx = buildCmCtx(c, snapshot, unitId, unit, 12.0 + 0.005, [targetId], player);
+  const { ctx } = buildCmCtx(c, snapshot, unitId, unit, 12.0 + 0.005, [targetId], player, 'APPLY_CHARGE_MOVE');
   if (ctx.target_models.length === 0) return Infinity;
   const pairs = getAliveModelsWithPositions(unit).map((model) => {
     const near = ctx.target_models.map((te) => ({ te, d: cmEdgeIn(ctx.g, model, te.model) }));
@@ -503,7 +504,7 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
   const alive = getAliveModelsWithPositions(unit);
   if (alive.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no alive models)` };
   const targetIds = targetIdsIn.slice();
-  const ctx = buildCmCtx(c, snapshot, unitId, unit, rolled, targetIds, player, geometry);
+  const { ctx, riders } = buildCmCtx(c, snapshot, unitId, unit, rolled, targetIds, player, actionType, geometry);
   if (ctx.target_models.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no target positions)` };
 
   const movers: Dict[] = alive.slice();

@@ -39,7 +39,7 @@ import type { Action, EngineContext, State } from '@w40k/engine/core';
 import type { DispatchObserver } from '@w40k/engine/core';
 import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
 import type { ReplaySource } from '@w40k/engine/replay';
-import { FIXED_DEFECT_IDS, rulesProfileChange, textLogger } from '@w40k/engine/engine';
+import { FIXED_DEFECT_IDS, OPT_IN_DEFECT_IDS, rulesProfileChange, textLogger, type GodotDefectId } from '@w40k/engine/engine';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import { aiDataFrom, configLayers } from '@w40k/ai/data';
@@ -396,12 +396,15 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
   gc.player2_type = 'AI';
 
   // --bench-rules-profile (before the engine context, which reads the state's profile).
-  // 'fixed,-ID,-ID' leaves those fixes out (an A/B of one fix on the same seeds).
-  const [profileName, ...minus] = args.rulesProfile.split(',');
-  if (profileName === 'fixed' && minus.every((m) => m.startsWith('-') && FIXED_DEFECT_IDS.includes(m.slice(1) as never))) {
-    applyStateChanges(state, rulesProfileChange(FIXED_DEFECT_IDS.filter((id) => !minus.includes(`-${id}`))));
+  // 'fixed,-ID,-ID' leaves those fixes out (an A/B of one fix on the same seeds); 'fixed,+ID' adds an opt-in fix
+  // (OPT_IN_DEFECT_IDS, e.g. AI5-ORK-AGGRESSION), which new games do not play.
+  const [profileName, ...mods] = args.rulesProfile.split(',');
+  const okMod = (m: string): boolean => (m.startsWith('-') && FIXED_DEFECT_IDS.includes(m.slice(1) as never)) || (m.startsWith('+') && OPT_IN_DEFECT_IDS.includes(m.slice(1) as never));
+  if (profileName === 'fixed' && mods.every(okMod)) {
+    const plus = mods.filter((m) => m.startsWith('+')).map((m) => m.slice(1) as GodotDefectId);
+    applyStateChanges(state, rulesProfileChange([...FIXED_DEFECT_IDS.filter((id) => !mods.includes(`-${id}`)), ...plus]));
   } else if (args.rulesProfile !== '' && args.rulesProfile !== 'faithful') {
-    return setupError(`--bench-rules-profile: unknown profile '${args.rulesProfile}' (faithful | fixed[,-<fixed defect id>...])`);
+    return setupError(`--bench-rules-profile: unknown profile '${args.rulesProfile}' (faithful | fixed[,-<fixed defect id>...][,+<opt-in defect id>...])`);
   }
 
   // 2) Engine + AI, seeded as AIBenchmarkRunner seeds them.

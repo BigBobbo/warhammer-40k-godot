@@ -50,14 +50,28 @@ function formations(model: Dict, n: number): Formation[] {
 }
 
 /** The phase's validation of a set-up action on the live state, without dispatching it. */
+/**
+ * The Movement phase's selection of a Rapid Ingress unit, as USE_RAPID_INGRESS leaves it (written into `movement`,
+ * phase_state.movement or a copy of it). Shared by this planner and the driver's commit-time guard
+ * (driver/reactive.ts, AI4-RI-PLACE), so both validate the same selection.
+ */
+export function rapidIngressSelected(movement: Dict, unitId: unknown, player: number): void {
+  movement._rapid_ingress_unit_id = unitId;
+  movement._rapid_ingress_player = player;
+  movement._awaiting_rapid_ingress = false;
+  movement._rapid_ingress_eligible_units = [];
+}
+
 function phaseAccepts(c: AiContext, action: Dict, player: number, rapidIngress: boolean): boolean {
   const handler = c.engine.registry.get(Phase.MOVEMENT);
   if (handler === undefined) return true;
   let state = c.gameState.state as Dict;
   if (rapidIngress) {
-    // As if USE_RAPID_INGRESS had selected the unit (shallow copies: the live state is not written).
+    // As if USE_RAPID_INGRESS had selected the unit. Shallow copies of the path it edits (a deep copy per candidate
+    // is too dear here): validate only reads the state, which the AI5 tests check (live state unchanged after planning).
     const ps = (state.phase_state ?? {}) as Dict;
-    const movement = { ...(ps.movement ?? {}), _rapid_ingress_unit_id: action.unit_id, _rapid_ingress_player: player, _awaiting_rapid_ingress: false, _rapid_ingress_eligible_units: [] };
+    const movement: Dict = { ...(ps.movement ?? {}) };
+    rapidIngressSelected(movement, action.unit_id, player);
     state = { ...state, phase_state: { ...ps, movement } };
   }
   return handler.validate(c.engine, state as never, { ...action, player } as never).valid === true;

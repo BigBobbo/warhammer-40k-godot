@@ -7,7 +7,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cloneValue, type Action, type EngineContext, type State } from '@w40k/engine/core';
-import { FIXED_DEFECT_IDS, godotDefectsWithout } from '@w40k/engine/engine';
+import { FIXED_DEFECT_IDS, OPT_IN_DEFECT_IDS, canPlayRulesProfile, godotDefectsWithout } from '@w40k/engine/engine';
 import type { GodotDefectId } from '@w40k/engine/engine';
 import { engineContextFor, fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
 import { Phase, UnitStatus } from '@w40k/engine/state';
@@ -76,7 +76,9 @@ describe('fixed: AI5-RESERVE-PLACE', () => {
   test('Rapid Ingress plans a set-up the phase accepts once the unit is selected', () => {
     const r = rig(['AI5-RESERVE-PLACE']);
     (r.state as Obj).meta.active_player = 2;
+    const before = JSON.stringify(r.state);
     const d = evaluateRapidIngress(r.c, 1, RESERVES.map((unit_id) => ({ unit_id })), r.state as Obj) as Obj;
+    assert.equal(JSON.stringify(r.state), before, 'planning (shallow-copy selection + validate) writes nothing to the live state');
     assert.equal(d.type, 'USE_RAPID_INGRESS');
     const s = cloneValue(r.state) as Obj;
     Object.assign(((s.phase_state ??= {}).movement ??= {}), { _rapid_ingress_unit_id: d.unit_id, _rapid_ingress_player: 1, _awaiting_rapid_ingress: false, _rapid_ingress_eligible_units: [] });
@@ -136,6 +138,10 @@ test('AI5-ORK-AGGRESSION: 2.2 for Orks when fixed, Godot\'s 1.2 when faithful, a
   assert.equal(agg(fixed, 1), 1.6);
 });
 
-test('new games play the fixes', () => {
-  for (const id of ['AI5-RESERVE-PLACE', 'AI5-CHARGE-REACH', 'AI5-ORK-AGGRESSION'] as const) assert.ok(FIXED_DEFECT_IDS.includes(id));
+test('new games play AI5-RESERVE-PLACE and AI5-CHARGE-REACH; AI5-ORK-AGGRESSION is opt-in', () => {
+  for (const id of ['AI5-RESERVE-PLACE', 'AI5-CHARGE-REACH'] as const) assert.ok(FIXED_DEFECT_IDS.includes(id));
+  // AI5-ORK-AGGRESSION is tuning, opt-in only (coordinator decision 2026-12-24): a profile may list it, new games do not.
+  assert.ok(!FIXED_DEFECT_IDS.includes('AI5-ORK-AGGRESSION'));
+  assert.ok(OPT_IN_DEFECT_IDS.includes('AI5-ORK-AGGRESSION'));
+  assert.ok(canPlayRulesProfile({ fixed: [...FIXED_DEFECT_IDS, 'AI5-ORK-AGGRESSION'] }).ok);
 });

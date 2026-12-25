@@ -34,7 +34,6 @@ import { add, clamp, dist, gdFormat, gdMax, gdRound, isValidFloat, isValidInt, m
 import type { HookEnv } from '@w40k/engine/codex';
 import { attachedGroupIds, smAbilityCardsA, swAbilityCards } from '@w40k/engine/codex';
 import { isPointInPolygonPx, engagementRangeInches } from '@w40k/engine/geometry';
-import { godotDefect } from '@w40k/engine/engine';
 import { UnitStatus } from '@w40k/engine/state';
 import { CHARGE_WITHIN_TOLERANCE_INCHES } from '@w40k/engine/rules/movetypes';
 import type { AiContext } from '../context.ts';

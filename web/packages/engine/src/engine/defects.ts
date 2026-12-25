@@ -51,6 +51,13 @@ export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
 export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI2-C1', 'AI2-CHARGE-FAIL-LISTED', 'AI2-CHARGE-SOLID-TERRAIN', 'AI2-F3', 'AI2-FIGHT-MOVE-COHERENCY', 'AI2-HI-COHERENCY', 'AI2-HI-MODE', 'AI2-OVAL-CONSOLIDATE', 'AI2-PILEIN-TARGETS', 'AI3-1', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-NULLPOS', 'AI4-RI-PLACE', 'AI4-SUPREME', 'AI5-CHARGE-REACH', 'AI5-RESERVE-PLACE', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'D-VS-1', 'PM1', 'X1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y2-1', 'Y2-4', 'Y3-1', 'Y3-3', 'Y3-4', 'Y3-5', 'Y4-10', 'Y4-13', 'Y4-18', 'Y4-7', 'Y5-2', 'Y6-16', 'Y6-17', 'Z1-E1', 'Z1-KR1', 'Z1-P1', 'Z3-7', 'Z3-8', 'Z4-5', 'Z4-6', 'Z4-7'];
 
+/**
+ * Opt-in fixes: implemented behind the switch but NOT played by new games (FIXED_DEFECT_IDS). AI tuning rather than a
+ * Godot defect (coordinator decision 2026-12-24: the first goal is a straight Godot transfer). A game plays one only
+ * when its rules profile lists it; this build can play such a profile (canPlayRulesProfile).
+ */
+export const OPT_IN_DEFECT_IDS: readonly GodotDefectId[] = ['AI5-ORK-AGGRESSION'];
+
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
   return (ctx.settings.godotDefects ?? GODOT_FAITHFUL).has(id);
@@ -122,7 +129,7 @@ export function godotDefectsForState(state: unknown): ReadonlySet<GodotDefectId>
  * Can this build play a game with this profile? Every defect the game plays fixed must be one whose
  * fix this build implements (an unknown id comes from a newer build). `missing` lists the others.
  */
-export function canPlayRulesProfile(profile: unknown, implemented: readonly string[] = FIXED_DEFECT_IDS): { ok: boolean; missing: string[] } {
+export function canPlayRulesProfile(profile: unknown, implemented: readonly string[] = [...FIXED_DEFECT_IDS, ...OPT_IN_DEFECT_IDS]): { ok: boolean; missing: string[] } {
   const have = new Set(implemented);
   const missing = rulesProfileFixed(profile).filter((id) => !have.has(id));
   return { ok: missing.length === 0, missing };

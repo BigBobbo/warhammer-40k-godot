@@ -16,7 +16,6 @@ import { saveProbability, woundProbability } from '@w40k/engine/attack';
 import { hasEffectRerollCharge } from '@w40k/engine/effects';
 import type { AiContext } from '../context.ts';
 import type { PhasePlugin } from '../driver/interfaces.ts';
-import { godotDefect } from '@w40k/engine/engine';
 import { Phase } from '@w40k/engine/state';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
