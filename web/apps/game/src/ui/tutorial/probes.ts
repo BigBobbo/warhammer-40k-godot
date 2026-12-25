@@ -2,7 +2,6 @@
 // the lessons' GDScript snippets answered by name (scriptKey) from the engine state, the board UI and the DOM,
 // and where an anchor is on screen. Mappings from the DOM survey of 2026-12-24 (ui-kit = Y5, board = Z2).
 import { scriptKey, walkPath, type Anchor, type Device, type Dict, type Probe, type Voice } from '@w40k/tutorial';
-import { hotkeyActions } from '@w40k/ui-kit';
 
 /** What the tutorial reads from the running game. */
 export interface GameView {
@@ -133,38 +132,9 @@ function wagonFacing(st: Dict): number {
  * on wheel / pinch / two-finger pan / empty-board drag / the touch +/-; fitBoard does not emit), latched until the
  * step's on_enter resets them (Main.reset_camera_gestures). Listened for on document, capture phase.
  */
-/** T2: the facing the wagon's deploy ghost first showed (radians, rotate_wagon); a lift seen (nudge_wagon). */
-const WAGON_FACE: { start?: number; lifted?: boolean } = {};
+/** T2 nudge_wagon: a lift seen (module state: makeProbe resets it for each lesson run). */
+const WAGON_FACE: { lifted?: boolean } = {};
 const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
-/** The wagon's facing in the deploy draft: its placed model, else its ghost (the board renders rotate(deg)); null when neither is shown. */
-function wagonDeployRotation(v: GameView): number | null {
-  const g = first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.draft-model[data-index="0"], svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.ghost-model[data-index="0"]');
-  const m = /rotate\(\s*(-?[\d.]+)/.exec(g?.getAttribute('transform') ?? '');
-  return m ? (Number(m[1]) * Math.PI) / 180 : null;
-}
-
-/**
- * T2 rotate_wagon: the turns made while the wagon's deploy draft is up — its turn buttons (⟲ / ⟳,
- * [data-ui="deploy-rotate"], 15° a tap: a phone, where no ghost follows a finger) and the rotate keys.
- */
-const WAGON_TURN = { listening: false, deg: 0 };
-function listenWagonTurns(v: GameView): void {
-  if (WAGON_TURN.listening || typeof document === 'undefined') return;
-  WAGON_TURN.listening = true;
-  document.addEventListener('click', (e) => {
-    const b = (e.target as Element | null)?.closest?.('[data-ui="deploy-rotate"]') as HTMLElement | null;
-    if (!b || !first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')) return;
-    WAGON_TURN.deg += 15 * Number(b.dataset.dir ?? 0);
-  }, true);
-  // and the rotate keys (Q / E, rotate_left / rotate_right): pressed before the first poll, the ghost's first facing is
-  // already turned, so the transform alone can miss them
-  document.addEventListener('keydown', (e) => {
-    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || !first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')) return;
-    const acts = hotkeyActions(e);
-    if (acts.includes('rotate_left')) WAGON_TURN.deg -= 15;
-    else if (acts.includes('rotate_right')) WAGON_TURN.deg += 15;
-  }, true);
-}
 
 const CAMERA_GESTURES = new Set<string>();
 let cameraListening = false;
@@ -203,16 +173,17 @@ export const SNIPPETS: { [key: string]: Snippet } = {
     const sel = first(v.root(), 'select[data-uk-assign="embark:U_BOYZ_T"]') as HTMLSelectElement | null;
     return sel !== null && sel.value !== '';
   },
-  // T2 rotate_wagon: the wagon's ghost (or its placed model) turned more than 0.5 rad from where it started. Godot
-  // compares with BoardState.get_default_facing_for_player; the board does not export defaultFacing, so the facing
-  // the wagon's ghost first shows (the default until Q / E is pressed) stands in for it.
+  // T2 rotate_wagon: the wagon's facing — its placed model's rotation, else the next ghost's — more than 0.5 rad from the
+  // default enemy-facing (Godot: temp_rotations[0] / ghost_sprite.get_base_rotation() vs
+  // BoardState.get_default_facing_for_player), read from the board's deploy draft (data-*-rotation, radians). Effect,
+  // not input: a key press or button tap that did not turn the wagon proves nothing.
   [scriptKey('t2_musterin', 'rotate_wagon', 'done')]: (v) => {
-    listenWagonTurns(v);
-    if (Math.abs((WAGON_TURN.deg * Math.PI) / 180) > 0.5) return true;
-    const rot = wagonDeployRotation(v);
-    if (rot === null) return false;
-    WAGON_FACE.start ??= rot;
-    return Math.abs(wrapPi(rot - WAGON_FACE.start)) > 0.5;
+    const g = first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]');
+    if (!g) return false;
+    const m0 = g.getAttribute('data-model0-rotation') ?? '';
+    const rot = Number(m0 !== '' ? m0 : g.getAttribute('data-ghost-rotation'));
+    const base = Number(g.getAttribute('data-default-rotation'));
+    return Number.isFinite(rot) && Number.isFinite(base) && Math.abs(wrapPi(rot - base)) > 0.5;
   },
   // T2 deploy_wagon: status DEPLOYED (2), or the wagon's model down in the per-model draft (get_placed_count)
   [scriptKey('t2_musterin', 'deploy_wagon', 'done')]: (v, st) => Number(unit(st, 'U_BATTLEWAGON_T').status) === 2 || Number(first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-placed') ?? 0) >= 1,
@@ -286,8 +257,7 @@ export const SNIPPETS: { [key: string]: Snippet } = {
 /** The Probe the runner reads. */
 export function makeProbe(view: GameView, _lessonId: string, device: () => Device, voice: () => Voice, log: (l: string) => void): Probe {
   listenCamera();
-  delete WAGON_FACE.start; // a new lesson run
-  delete WAGON_FACE.lifted;
+  delete WAGON_FACE.lifted; // a new lesson run
   const warned = new Set<string>();
   return {
     state: () => view.state(),

@@ -185,6 +185,48 @@ async function endPhase(c: Ctx, confirm: RegExp): Promise<void> {
   for (const dlg of ['PhaseEndConfirm', 'ShootingPhaseSummaryDialog']) if (await visible(c, `.uk-prompt[data-uk-dialog="${dlg}"]`)) await press(c, `.uk-prompt[data-uk-dialog="${dlg}"] button`, confirm);
 }
 
+/** The roll-off buttons: the docked HUD prompt's, the board's, or the app's dialog for the AI's step. */
+const rolloff = '.uk-hud-prompt button.uk-btn, button[data-act="rolloff-ai"], button[data-action-type="ROLL_OFF_DEPLOYMENT"], button[data-action-type="CHOOSE_DEPLOYMENT"], button[data-action-type="ROLL_OFF_FIRST_TURN"], button[data-action-type="CONFIRM_FIRST_TURN"]';
+/** T2 up to rotate_wagon: formations (Warboss attached, Boyz embarked) and the deployment roll-off. */
+async function t2ToRotate(c: Ctx): Promise<void> {
+  const fd = '.uk-prompt[data-uk-dialog="FormationsDeclarationDialog"]';
+  if (await on(c, 'attach_warboss', 'start')) {
+    await c.page.locator(`${fd} select[data-uk-assign="leader:U_WARBOSS_T"]`).selectOption({ index: 1 });
+    await wait(c, 600);
+  }
+  if (await on(c, 'embark_boyz', 'attach the Warboss')) {
+    await c.page.locator(`${fd} select[data-uk-assign="embark:U_BOYZ_T"]`).selectOption({ index: 1 });
+    await wait(c, 600);
+    await shot(c, 'formations');
+  }
+  if (await on(c, 'confirm_formations', 'embark the Boyz')) await press(c, `${fd} button`, /Confirm Formations/);
+  // the deployment roll-off: the board's Roll off / Deploy first buttons, or the app's dialog for the AI's step (ROLLOFF)
+  for (let k = 0; k < 10 && (await step(c)) === 'roll_off'; k++) if (!(await press(c, rolloff, /FIRST \(Defender\)|Roll|Continue/))) await wait(c, 1000);
+}
+/**
+ * T2 replayed in the same page (menu, then the lesson again): rotate_wagon must still need the wagon turned. The probe
+ * reads the facing itself, so neither the first run's turns nor input that does not turn the wagon can pass it.
+ */
+async function t2ReplayNeedsTurn(c: Ctx): Promise<void> {
+  await unfold(c);
+  await c.page.click('[data-tut-action="menu"]');
+  await c.page.waitForSelector('#btn-tutorial', { timeout: 30000 });
+  await c.page.click('#btn-tutorial');
+  await c.page.click('[data-start="t2_musterin"]:not([data-course="1"])');
+  await c.page.waitForSelector('.tut-card:not([hidden])', { timeout: 120000 });
+  await wait(c, 1200);
+  await t2ToRotate(c);
+  if (!(await on(c, 'rotate_wagon', 'replay: roll-off'))) return;
+  await press(c, 'button[data-ui="select"]', /^Battlewagon$/);
+  await click(c, 'button[data-ui="place"]');
+  const p = await boardPt(c, 8, 7);
+  await c.page.mouse.move(p.x, p.y, { steps: 4 });
+  await wait(c, 2500);
+  check((await step(c)) === 'rotate_wagon', `${c.dev} ${c.lesson}: replayed, rotate_wagon waits for the turn (card on ${await step(c)})`);
+  for (let i = 0; i < 3; i++) await c.page.keyboard.press('e');
+  check(await on(c, 'deploy_wagon', 'replay: turn the wagon'), `${c.dev} ${c.lesson}: replayed, the turn passes rotate_wagon`);
+}
+
 // ── the lessons ─────────────────────────────────────────────────────────────
 const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
   async t1_basics(c) {
@@ -227,20 +269,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
   },
 
   async t2_musterin(c) {
-    const fd = '.uk-prompt[data-uk-dialog="FormationsDeclarationDialog"]';
-    if (await on(c, 'attach_warboss', 'start')) {
-      await c.page.locator(`${fd} select[data-uk-assign="leader:U_WARBOSS_T"]`).selectOption({ index: 1 });
-      await wait(c, 600);
-    }
-    if (await on(c, 'embark_boyz', 'attach the Warboss')) {
-      await c.page.locator(`${fd} select[data-uk-assign="embark:U_BOYZ_T"]`).selectOption({ index: 1 });
-      await wait(c, 600);
-      await shot(c, 'formations');
-    }
-    if (await on(c, 'confirm_formations', 'embark the Boyz')) await press(c, `${fd} button`, /Confirm Formations/);
-    // the deployment roll-off: the board's Roll off / Deploy first buttons, or the app's dialog for the AI's step
-    const rolloff = '.uk-hud-prompt button.uk-btn, button[data-act="rolloff-ai"], button[data-action-type="ROLL_OFF_DEPLOYMENT"], button[data-action-type="CHOOSE_DEPLOYMENT"], button[data-action-type="ROLL_OFF_FIRST_TURN"], button[data-action-type="CONFIRM_FIRST_TURN"]';
-    for (let k = 0; k < 10 && (await step(c)) === 'roll_off'; k++) if (!(await press(c, rolloff, /FIRST \(Defender\)|Roll|Continue/))) await wait(c, 1000);
+    await t2ToRotate(c);
     if (await on(c, 'rotate_wagon', 'roll-off')) {
       await press(c, 'button[data-ui="select"]', /^Battlewagon$/);
       await click(c, 'button[data-ui="place"]');
@@ -524,6 +553,7 @@ for (const dev of devices) {
       const done = await on(c, 'summary', 'the last step');
       await shot(c, 'summary');
       check(done, `${dev} ${lesson}: reaches its summary`);
+      if (done && lesson === 't2_musterin' && dev === 'desktop') await t2ReplayNeedsTurn(c);
       check(c.errors.length === 0, `${dev} ${lesson}: no page / console errors${c.errors.length ? `: ${c.errors.slice(0, 3).join(' | ')}` : ''}`);
       if (c.blocked.length) say(`  ${dev} ${lesson}: the gate refused ${c.blocked.length} action(s): ${[...new Set(c.blocked)].join(' | ')}`);
     } catch (e) {
