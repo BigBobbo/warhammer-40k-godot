@@ -243,16 +243,17 @@ async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string>
  * spot is pulled back along the line (as a player watching the red ghost would), released where it turns legal.
  * Returns the fraction used (0: no legal spot; the drag is taken back to the start and released there).
  */
-async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null, grab: { x: number; y: number } | null = null): Promise<number> {
+async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null, grab: { x: number; y: number } | null = null, whole = false): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves); grab: that model, no Shift (picked models)
+  // whole: a Movement-phase move, where a plain drag carries ONE model (Godot's MovementController) and Shift-drag the whole unit
   const at = one ?? grab ?? (await modelAt(page, unitId));
   if (!at) return 0;
   const p0 = await screenAt(page, at.x, at.y);
   await page.mouse.move(p0.x, p0.y);
-  if (one) await page.keyboard.down('Shift');
+  if (one || whole) await page.keyboard.down('Shift');
   await page.mouse.down();
-  if (one) await page.keyboard.up('Shift');
+  if (one || whole) await page.keyboard.up('Shift');
   let used = 0;
   for (const f of [1, 0.9, 0.75, 0.6, 0.45, 0.3, 0.15]) {
     const p = await screenAt(page, at.x + dx * f, at.y + dy * f);
@@ -426,7 +427,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }
-    const f = await dragUnit(page, unit, sh.dx, sh.dy);
+    const f = await dragUnit(page, unit, sh.dx, sh.dy, 'g.ghost', null, null, true);
     if (f > 0) {
       const ends = d.actions.some((b) => same(b) && b.type === 'CONFIRM_UNIT_MOVE');
       if (ends) await page.waitForSelector('#unit-move #end-unit-move:not([disabled])', { timeout: 3000 }).catch(() => undefined);
