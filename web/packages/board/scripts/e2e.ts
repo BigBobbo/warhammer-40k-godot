@@ -496,7 +496,7 @@ async function pilePivots(device: object, SFX: string, PHONE: boolean): Promise<
   const scr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([px, py, sel]: [number, number, string]) => {
     const svg = document.querySelector(sel) as SVGSVGElement;
     svg.scrollIntoView({ block: 'center' });
-    const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+    const q = new DOMPoint(px, py).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
     return { x: q.x, y: q.y };
   }, [x, y, svgSel] as [number, number, string]);
   const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
@@ -2969,7 +2969,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const scr = (x: number, y: number) => page.evaluate(([px, py]: [number, number]) => {
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
       const svg = document.querySelector('#board svg') as SVGSVGElement;
-      const q = new DOMPoint(px, py).matrixTransform(svg.getScreenCTM()!);
+      const q = new DOMPoint(px, py).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
       return { x: q.x, y: q.y };
     }, [x, y] as [number, number]);
     const m0 = await page.evaluate(([u, k]: [string, string]) => { const m = (window as any).__board.session.state.units[u].models[Number(k)]; return { x: m.position.x, y: m.position.y, rot: Number(m.rotation ?? 0), base: String(m.base_type) }; }, [FU, K] as [string, string]);
@@ -3401,7 +3401,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
           const c = sm ? sm.dest : m.position;
           const svg = document.querySelector('#board svg') as SVGSVGElement;
           document.querySelector('#board')!.scrollIntoView({ block: 'start' });
-          const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; };
+          const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: q.x, y: q.y }; };
           const r = 30;
           return { a: at(c.x + r, c.y), b: at(c.x + r * Math.cos(Math.PI / 6), c.y + r * Math.sin(Math.PI / 6)) };
         }, RU);
@@ -4996,7 +4996,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   // the game's meta.rules_profile). Each case runs faithful (Godot's look, unchanged) then fixed, with a screenshot of each.
   {
     const toBoard = (bx: number, by: number): Promise<{ x: number; y: number }> => page.evaluate(([x, y]: number[]) => {
-      const ctm = (document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!;
+      const svg = document.querySelector('#board svg') as SVGSVGElement, ctm = ((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!;
       const q = new DOMPoint(x, y).matrixTransform(ctm);
       return { x: q.x, y: q.y };
     }, [bx, by]);
@@ -6256,10 +6256,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         return { focus: b.dataset.focusZone ?? '', zoom: Number(b.dataset.zoom ?? 1), brief: b.dataset.briefPan ?? '', vb, zc, active: Number(st.meta.active_player), toast: (document.getElementById('board-toast') as HTMLElement | null)?.hidden === false ? document.getElementById('board-toast')!.textContent : '' };
       });
       const c1 = await cam();
-      const inView = (p: { x: number; y: number }, vb: number[]) => p.x >= vb[0] && p.x <= vb[0] + vb[2] && p.y >= vb[1] && p.y <= vb[1] + vb[3];
+      // (a board point in the svg's view units: turned (--rot), through the w40k-rot group's own matrix)
+      const toView = (p: { x: number; y: number }): Promise<{ x: number; y: number }> => page.evaluate((q: { x: number; y: number }) => {
+        const g = document.querySelector('#board svg g.w40k-rot') as SVGGraphicsElement | null;
+        const m = g?.transform.baseVal.consolidate()?.matrix;
+        return m ? { x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f } : q;
+      }, p);
+      const inViewAt = (p: { x: number; y: number }, vb: number[]) => p.x >= vb[0] && p.x <= vb[0] + vb[2] && p.y >= vb[1] && p.y <= vb[1] + vb[3];
+      const inView = async (p: { x: number; y: number }, vb: number[]): Promise<boolean> => inViewAt(await toView(p), vb);
       // (this map's zones are as wide as the board: in the portrait frame the fit view already holds the width, so the
       // focus zooms no further and pans (a phone) to centre the zone; Godot's landscape window zooms to 0.75)
-      check(c1.active === 2 && c1.focus === '2' && inView(c1.zc, c1.vb), `row 65: the side change to P2 focuses P2's deployment zone (zoom ${c1.zoom}, view ${c1.vb.map(Math.round).join(' ')}, zone centre ${Math.round(c1.zc.x)},${Math.round(c1.zc.y)})`);
+      check(c1.active === 2 && c1.focus === '2' && (await inView(c1.zc, c1.vb)), `row 65: the side change to P2 focuses P2's deployment zone (zoom ${c1.zoom}, view ${c1.vb.map(Math.round).join(' ')}, zone centre ${Math.round(c1.zc.x)},${Math.round(c1.zc.y)})`);
       // TEST SETUP (the zoom math on a zone smaller than the view): P2's zone made a 12" x 12" square in a corner, then
       // focused through the public call the side change uses -> zoomed in, the square's corners all in view
       const sq = await page.evaluate(() => {
@@ -6274,7 +6281,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         return { ok, zoom: Number(b.dataset.zoom ?? 1), vb };
       });
       const corners = [[1200, 1840], [1680, 1840], [1680, 2320], [1200, 2320]].map(([x, y]) => ({ x, y }));
-      check(sq.ok && sq.zoom > 1.5 && corners.every((p) => inView(p, sq.vb)), `row 65 (test setup: a 12" zone): the focus zooms in to fit it (zoom ${sq.zoom}, view ${sq.vb.map(Math.round).join(' ')})`);
+      check(sq.ok && sq.zoom > 1.5 && (await Promise.all(corners.map((p) => inView(p, sq.vb)))).every(Boolean), `row 65 (test setup: a 12" zone): the focus zooms in to fit it (zoom ${sq.zoom}, view ${sq.vb.map(Math.round).join(' ')})`);
       await page.screenshot({ path: join(out, `board-row65-focus-zone${SFX}.png`), fullPage: true });
       await page.evaluate(() => (window as any).__board.ui.fitBoard());
       // P2-40: an AI seat's DEPLOY_UNIT -> "<unit> deployed" (3 s) and the camera pans there, then returns (1.5 s hold)
@@ -6301,7 +6308,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         await new Promise((r) => setTimeout(r, 150));
         const c2 = await cam();
         const pos = { x: p2.a.model_positions[0].x, y: p2.a.model_positions[0].y };
-        check(c2.toast === `${p2.name} deployed` && c2.brief === `${Math.round(pos.x)},${Math.round(pos.y)}` && inView(pos, c2.vb), `row 65: the AI seat's deploy toasts "${c2.toast}" and the camera pans to it (${c2.brief})`);
+        check(c2.toast === `${p2.name} deployed` && c2.brief === `${Math.round(pos.x)},${Math.round(pos.y)}` && (await inView(pos, c2.vb)), `row 65: the AI seat's deploy toasts "${c2.toast}" and the camera pans to it (${c2.brief})`);
         await page.screenshot({ path: join(out, `board-row65-opponent-deployed${SFX}.png`), fullPage: true });
         await new Promise((r) => setTimeout(r, 2200));
         const c3 = await cam();
