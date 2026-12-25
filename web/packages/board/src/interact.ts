@@ -6159,6 +6159,10 @@ export class BoardUI {
       }
       return false;
     }
+    if (this.#keys.is(e, 'shoot_cancel_target') && !e.shiftKey && this.#shootCancel()) {
+      e.preventDefault();
+      return true;
+    }
     if (this.#keys.is(e, 'shoot_skip_unit') && !e.shiftKey) {
       const shooter = F.activeShooter(this.state);
       return shooter !== '' && press(`button[data-action-type="SKIP_UNIT"][data-unit="${CSS.escape(shooter)}"]`);
@@ -6173,16 +6177,71 @@ export class BoardUI {
     return false;
   }
 
+  /**
+   * ShootingController shoot_cancel_target (Esc, row 31): the Split Fire picker open -> closed (its Cancel); the weapon order
+   * asked -> back to the targets (cancel_weapon_order: CANCEL_WEAPON_ORDER); the dice rolling (the resolution dock up) ->
+   * nothing, never a deselect mid-activation; else the shooter is deselected (_keyboard_deselect_shooter): its
+   * assignments cleared (_on_clear_pressed: CLEAR_ALL_ASSIGNMENTS), the weapon pick, Undo history and "Apply to All"
+   * dropped, the panel's selection cleared. false = not ours (the key goes on).
+   */
+  #shootCancel(): boolean {
+    if (this.session.phase !== F.Phase.SHOOTING) return false;
+    if (this.#splitPicker) {
+      this.#splitPicker = null;
+      this.render();
+      return true;
+    }
+    const st = this.state;
+    const L = (st.phase_state?.shooting ?? {}) as Dict;
+    const rs = (L.resolution_state ?? {}) as Dict;
+    const shooter = F.activeShooter(st);
+    if (String(rs.phase ?? '') === 'awaiting_weapon_order') {
+      const cancel: Dict = { type: 'CANCEL_WEAPON_ORDER', actor_unit_id: shooter };
+      console.log('[board] T06: Keyboard shortcut — Esc on the weapon-order step (CANCEL_WEAPON_ORDER)');
+      if (this.session.validate(cancel).valid) this.run(cancel);
+      return true;
+    }
+    if (F.shootingStagePause(this.session.ctx, st) || ((L.confirmed_assignments ?? []) as unknown[]).length > 0) {
+      console.log('[board] T06: Keyboard shortcut — Esc while the shot resolves: no-op');
+      return true;
+    }
+    if (shooter === '') return false;
+    const seat = Number(this.session.seat ?? 0);
+    if (seat && Number(st.units?.[shooter]?.owner ?? 0) !== seat) return false;
+    console.log(`[board] T5-UX12: Keyboard shortcut — Deselect Shooter (shoot_cancel_target) ${shooter}`);
+    if (((L.pending_assignments ?? []) as unknown[]).length > 0) this.run({ type: 'CLEAR_ALL_ASSIGNMENTS' });
+    this.#history().length = 0;
+    this.#applyAll = { shooter, target: '', visible: false };
+    this.#abilityChoice = null;
+    this.selectedWeapon = '';
+    this.selected = '';
+    this.shootNote = { text: 'Deselected shooter (Esc)', tone: 'info' };
+    // the dice-log line, where the player looks with nothing selected (the panel's note shows with the shooter only)
+    this.#toast('Deselected shooter (Esc)');
+    this.render();
+    return true;
+  }
+
   /** ShootingController._keyboard_cycle_units: the next / previous unit that can still shoot, made the shooter. */
   #cycleShooter(back: boolean): boolean {
     if (this.session.phase !== F.Phase.SHOOTING) return false;
     const offered = new Set(this.available().actions.filter((a) => a.type === 'SELECT_SHOOTER').map(actionUnit));
     const active = F.activeShooter(this.state);
     const ring = Object.keys((this.state.units ?? {}) as Dict).filter((u) => offered.has(u) || (u === active && active !== ''));
-    if (ring.length === 0) return false;
+    if (ring.length === 0) {
+      // row 32: the ring is empty — say so where the player looks (dice-log line + warning toast)
+      this.shootNote = { text: 'No eligible units to cycle through', tone: 'info' };
+      this.#toast('No units left to shoot — Start ends the phase', 'warn');
+      this.render();
+      return true;
+    }
     const cur = ring.indexOf(active !== '' ? active : this.selected);
     const next = ring[back ? (cur > 0 ? cur - 1 : ring.length - 1) : (cur + 1) % ring.length];
-    if (next === active) return true; // "No other units to cycle to"
+    if (next === active) {
+      // row 32: the armed shooter is the only unit left — a silent no-op reads as "the key is broken"
+      this.#toast('No other units to cycle to');
+      return true;
+    }
     // _select_shooter_by_unit_id: the unit is selected and becomes the shooter (SELECT_SHOOTER)
     this.select(next);
     const sel = this.available().actions.find((a) => a.type === 'SELECT_SHOOTER' && actionUnit(a) === next);
