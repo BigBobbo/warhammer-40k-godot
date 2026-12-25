@@ -1,7 +1,0 @@
-{
-  "summary": "Combat Calc: the game-plan score table fits its card on every device, and the Board's battlefield edge is drawn in full again",
-  "changes": [
-    "The game-plan score table on a tablet (in the opponent's column) no longer cuts off its Total column with wider system fonts: the score boxes and headers now share the card's width",
-    "The Board (the calc's own board) draws the whole battlefield edge line again, as before the board renderer was shared with the game"
-  ]
-}

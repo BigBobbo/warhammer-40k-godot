@@ -62,7 +62,9 @@
         "The board only calls an arrival spot legal if every model fits at the facing its ghost shows and the unit is in coherency, so clicking each model there always works and Confirm sends it",
         "When a prompt such as Pile In covers the bottom of the board, the board moves up so the units you can act with show above it, and you can drag the board to reach the rest",
         "The board's Rapid Ingress panel shows \"Cancel Rapid Ingress (keep in reserves, CP refunded)\" in games that play the Rapid Ingress back-out fix; Godot-faithful games show no button",
-        "On a turned board, the camera's focus on a deployment zone and its brief pan to an opponent's new unit look at the right spot"
+        "On a turned board, the camera's focus on a deployment zone and its brief pan to an opponent's new unit look at the right spot",
+        "The game-plan score table on a tablet (in the opponent's column) no longer cuts off its Total column with wider system fonts: the score boxes and headers now share the card's width",
+        "The Board (the calc's own board) draws the whole battlefield edge line again, as before the board renderer was shared with the game"
       ]
     },
     {
