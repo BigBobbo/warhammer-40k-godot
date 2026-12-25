@@ -193,7 +193,10 @@ async function deployOne(page: Page, unitId: string): Promise<string> {
 /** Drag a unit toward the nearest enemy (the ghost clamps an over-range drag to the move); true when the engine moved it. */
 async function dragToward(page: Page, unitId: string, inches: number): Promise<string> {
   const tries: string[] = [];
-  for (const [deg, inch] of [[0, inches], [30, inches], [-30, inches], [60, inches * 0.8], [-60, inches * 0.8], [0, inches / 2], [90, inches / 2], [-90, inches / 2]] as Array<[number, number]>) {
+  // a big unit (each try drags every model) gets the first three directions only
+  const big = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length > 5, unitId);
+  const dirs = [[0, inches], [30, inches], [-30, inches], [60, inches * 0.8], [-60, inches * 0.8], [0, inches / 2], [90, inches / 2], [-90, inches / 2]] as Array<[number, number]>;
+  for (const [deg, inch] of big ? [dirs[0], dirs[5], dirs[1]] : dirs) {
     const r = await dragOnce(page, unitId, inch, deg);
     tries.push(r);
     if (/moved [1-9]/.test(r) || /no position/.test(r)) break;
@@ -224,16 +227,11 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40 };
   }, [unitId, inches, deg]);
   if (!g) return 'no position / no enemy';
-  // a drag moves one model (STAGE_MODEL_MOVE); a player moves the whole unit by selecting all its models first —
-  // Select All (Ctrl+A, MovementController._select_all_unit_models) — then one drag on a picked model moves the group.
-  // The move goes in with "End This Unit's Move" (CONFIRM_UNIT_MOVE); a refused end is Reset, as a player would.
-  const many = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length > 1, unitId);
-  if (many) {
-    await page.mouse.move(g.a.x, g.a.y);
-    await page.keyboard.press('Control+a');
-    await page.waitForTimeout(80);
-  }
-  const n = 1;
+  // the board's move draft is per model (MovementController: each model dragged, STAGE_MODEL_MOVE; a single drag
+  // moves one model, measured on SEED 23 — Select All + one drag staged nothing from the driver): every alive model is
+  // dragged by the same vector, so the unit keeps its shape (coherency), then "End This Unit's Move" (CONFIRM_UNIT_MOVE);
+  // a refused end is Reset, as a player would
+  const n = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length, unitId);
   const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y;
   let valid = '', reason = '';
   for (let k = 0; k < n; k++) {
@@ -271,7 +269,7 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     await page.waitForTimeout(250);
   }
   const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0] as [string, number, number]);
-  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}${ended ? `, ${ended}` : ''}, moved ${moved.toFixed(1)}"`;
+  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ${n} model(s) dragged, ghost valid=${valid}${reason ? ` (${reason})` : ''}${ended ? `, ${ended}` : ''}, moved ${moved.toFixed(1)}"`;
 }
 
 /** Tap the nearest enemy unit of `unitId` (shooting quick-assign / charge target toggle). */
