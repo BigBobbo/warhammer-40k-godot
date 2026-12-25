@@ -479,3 +479,22 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-hud.uk-phone .uk-pb-title { font-size: 20px; }
 .uk-hud.uk-phone .uk-pb-rules { font-size: 13px; }
 .uk-hud.uk-phone .uk-pb-line { display: none; }
+
+/* DiceRollVisual: the dice tray over the board's top-left corner (32px dice, 7 a row; gold 6, red 1, green success,
+   grey failure, blue with no threshold; a re-rolled die outlined); it fades out over 1s. Clicks pass through. */
+.uk-dice-tray { position: absolute; left: 8px; top: 8px; z-index: 6; pointer-events: none; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; background: rgba(20, 18, 15, 0.88); border: 1px solid rgba(232, 196, 119, 0.5); border-radius: 6px; max-width: calc(100% - 16px); opacity: 1; transition: opacity 1s ease-in; }
+.uk-dice-tray[hidden] { display: none; }
+.uk-dice-tray.uk-dice-fade { opacity: 0; }
+.uk-droll-label { font-size: 12px; color: #b3b3cc; }
+.uk-droll-dice { display: grid; grid-template-columns: repeat(var(--uk-dice-cols, 7), 32px); gap: 5px; }
+.uk-rdie { width: 32px; height: 32px; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; color: #fff; background: #59595f; }
+.uk-rdie-rolling { background: #3d3d44; color: #ddd; }
+.uk-rdie-crit { background: #ffd700; color: #1a1a1a; }
+.uk-rdie-fumble { background: #e62626; }
+.uk-rdie-success { background: #33bf33; }
+.uk-rdie-fail { background: #595966; }
+.uk-rdie-neutral { background: #4073b3; }
+.uk-rdie-rerolled { outline: 2px solid #ffd700; outline-offset: 1px; }
+.uk-hud.uk-phone .uk-droll-dice { grid-template-columns: repeat(var(--uk-dice-cols, 7), 26px); gap: 4px; }
+.uk-hud.uk-phone .uk-rdie { width: 26px; height: 26px; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .uk-dice-tray { transition: none; } }

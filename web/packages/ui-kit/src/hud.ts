@@ -9,7 +9,7 @@
 import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Action } from '@w40k/engine/core';
 import { isGameOver } from './model.ts';
-import type { Panel, UiEvents, UiModel } from './model.ts';
+import type { Dict, Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar, phaseActions } from './phase-bar.ts';
 import { BS_ROLL_NOW, BS_ROLL_REST, mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
 import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
@@ -27,6 +27,7 @@ import type { Simulate } from './mathhammer.ts';
 import { hotkeyActions } from './hotkeys.ts';
 import type { HotkeyBinding } from './hotkeys.ts';
 import { vpTimelinePanelHtml } from './vp-timeline.ts';
+import { DICE_DISPLAY_DURATION, DICE_FADE_DURATION, animateDice, diceRollHtml, diceRollView } from './dice-roll.ts';
 import { BANNER_HOLD, BANNER_SLIDE_IN, BANNER_SLIDE_OUT, phaseBannerHtml, phaseBannerView } from './phase-banner.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
@@ -344,6 +345,53 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     }, (BANNER_SLIDE_IN + BANNER_HOLD + BANNER_SLIDE_OUT) * 1000);
     (bannerTimer as unknown as { unref?(): void }).unref?.(); // (a Node test host: the banner never keeps it alive)
   };
+  // DiceRollVisual (T5-V1): the newest step's dice, each die on its own, rolling then settling (dice-roll.ts), over the
+  // board's top-left corner; it fades out DICE_DISPLAY_DURATION after the last die settles. Only dice that arrive
+  // after the HUD is up roll (the history does not).
+  const tray = doc.createElement('div');
+  tray.className = 'uk-dice-tray';
+  tray.hidden = true;
+  tray.setAttribute('aria-live', 'polite');
+  boardMain.appendChild(tray);
+  const lastDiceSeq = (m: UiModel): number => (m.log ?? []).reduce((n, e) => (e.dice && e.dice.length > 0 && e.seq > n ? e.seq : n), 0);
+  let diceSeq = lastDiceSeq(model);
+  let trayStop: () => void = () => undefined;
+  let trayTimer: ReturnType<typeof setTimeout> | null = null;
+  const reducedMotion = (): boolean => win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+  const showDice = (m: UiModel): void => {
+    const seq = lastDiceSeq(m);
+    if (seq < diceSeq) diceSeq = seq; // another game / a reload: start over from here
+    if (seq <= diceSeq) return;
+    diceSeq = seq;
+    const entry = [...(m.log ?? [])].reverse().find((e) => e.seq === seq);
+    const views = (entry?.dice ?? []).map((b) => diceRollView(b as Dict)).filter((v): v is NonNullable<typeof v> => v !== null).slice(-4);
+    if (views.length === 0) return;
+    trayStop();
+    if (trayTimer !== null) clearTimeout(trayTimer);
+    tray.classList.remove('uk-dice-fade');
+    tray.innerHTML = views.map((v) => diceRollHtml(v, false)).join('');
+    tray.hidden = false;
+    const reduced = reducedMotion();
+    console.info(`[ui-kit hud] DiceRollVisual: ${views.map((v) => `${v.label} [${v.dice.map((d) => d.value).join(',')}]`).join(' | ')}${reduced ? ' (reduced motion)' : ''}`);
+    trayStop = animateDice(tray, {
+      reduced,
+      done: () => {
+        trayTimer = setTimeout(() => {
+          if (reduced) {
+            tray.hidden = true;
+            return;
+          }
+          tray.classList.add('uk-dice-fade');
+          trayTimer = setTimeout(() => {
+            tray.hidden = true;
+            tray.classList.remove('uk-dice-fade');
+          }, DICE_FADE_DURATION * 1000);
+          (trayTimer as unknown as { unref?(): void }).unref?.();
+        }, DICE_DISPLAY_DURATION * 1000);
+        (trayTimer as unknown as { unref?(): void }).unref?.();
+      },
+    });
+  };
   const checkBanner = (m: UiModel): void => {
     const phase = Number(m.state?.meta?.phase ?? -1);
     if (phase === bannerPhase) return;
@@ -424,6 +472,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       paintCharge(m);
       paintVp(m);
       checkBanner(m);
+      showDice(m);
       autoBattleShock(m);
       hud.prompt(promptReq);
     },
@@ -480,6 +529,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       root.removeEventListener('click', onTab);
       if (pickState.picking !== null) events.endBoardPick?.();
       if (bannerTimer !== null) clearTimeout(bannerTimer);
+      trayStop();
+      if (trayTimer !== null) clearTimeout(trayTimer);
       for (const p of Object.values(panels)) p.destroy();
       root.remove();
     },

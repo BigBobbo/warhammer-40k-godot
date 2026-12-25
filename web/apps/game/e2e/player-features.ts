@@ -8,6 +8,8 @@
 //   3 Phase transition banner (PhaseTransitionBanner.gd): End Movement Phase (a real click + Godot's question) shows
 //     "◎  SHOOTING PHASE  ◎", the round / faction and the rules brief over the board, then it goes; the phone run uses
 //     prefers-reduced-motion (no slide / fade)
+//   4 Animated dice roll (DiceRollVisual.gd): "Roll 2D6 for charge distance" (a real click) rolls the two dice in the
+//     board's tray (random faces first), which settle on the engine's charge roll with Godot's colours, then fade out
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync } from 'node:fs';
@@ -163,6 +165,38 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     await banner.waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
     check(!(await banner.isVisible()), `${name} 3: the banner goes after its 3.25s`);
     if (phone) await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+
+  // ── 4 Animated dice roll ─────────────────────────────────────────────
+  if (want('4')) {
+    await scenario(page, 'charge_declare_roll');
+    // set-up (not under test): Boyz E declare their charge and are selected, as a token tap does
+    const declared = await page.evaluate(() => {
+      const g = (window as unknown as { __game: { dispatch(a: Dict): { success: boolean }; selectUnit(id: string): boolean } }).__game;
+      const ok = g.dispatch({ type: 'DECLARE_CHARGE', actor_unit_id: 'U_BOYZ_E', payload: { target_unit_ids: ['U_SHIELD_CAPTAIN_A'] } }).success;
+      return ok && g.selectUnit('U_BOYZ_E');
+    });
+    await takeHandoff(page);
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
+    const roll = page.locator('button', { hasText: 'Roll 2D6 for charge distance' });
+    await roll.click();
+    const tray = page.locator('.uk-dice-tray');
+    await tray.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const rolling = await tray.locator('.uk-rdie-rolling').count();
+    await shot('4a-dice-rolling');
+    await page.waitForTimeout(800);
+    const faces = (await tray.locator('[data-uk-die]').allTextContents()).map(Number);
+    const label = (await tray.locator('.uk-droll-label').first().textContent()) ?? '';
+    const tones = await tray.locator('[data-uk-die]').evaluateAll((els) => els.map((e) => [...e.classList].find((c) => /^uk-rdie-(crit|fumble|neutral)$/.test(c)) ?? ''));
+    const rolled = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { phase_state?: { charge?: { pending_charges?: { [u: string]: { dice_rolls?: number[] } } } } } } }).__game.getState();
+      return (st.phase_state?.charge?.pending_charges?.U_BOYZ_E?.dice_rolls ?? []).map(Number);
+    });
+    await shot('4b-dice-settled');
+    check(declared && rolling === 2, `${name} 4: the charge roll's two dice roll in the tray first (${rolling} rolling)`);
+    check(label.startsWith('Charge Roll (2D6)') && JSON.stringify(faces) === JSON.stringify(rolled) && tones.every((t) => t !== ''), `${name} 4: then settle on the rolled faces "${label}" ${JSON.stringify(faces)} (game: ${JSON.stringify(rolled)}), coloured ${tones.join('/')}`);
+    await tray.waitFor({ state: 'hidden', timeout: 8000 }).catch(() => undefined);
+    check(!(await tray.isVisible()), `${name} 4: the tray fades out after its 4s`);
   }
 
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

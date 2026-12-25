@@ -29,3 +29,4 @@ export { vpTimelineFromSteps, vpTimelinePanelHtml, VP_TIMELINE_CAP } from './vp-
 export type { VpTimelineEntry } from './vp-timeline.ts';
 export * from './reserves.ts';
 export * from './phase-banner.ts';
+export * from './dice-roll.ts';

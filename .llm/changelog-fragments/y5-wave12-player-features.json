@@ -5,6 +5,7 @@
     "Key bindings you change in Settings › Controls now also apply to the board's keys",
     "Board view: in a standard game V opens the VP Timeline as in the desktop game; with the web fixes on, Shift+V turns the board (the Rotate board / Board button always does)",
     "Top bar: a RESERVES badge shows both players' units still in Reserves (count and points, \"You\" for yours) and when they must arrive (R2+, by R3, LAST ROUND); hover it for the full list, as in the desktop game",
-    "Phase change banner: each new phase sweeps a banner across the board with the phase name, the round and whose turn it is, and a one-line reminder of what you can do, as in the desktop game (it appears without moving when your device asks for reduced motion)"
+    "Phase change banner: each new phase sweeps a banner across the board with the phase name, the round and whose turn it is, and a one-line reminder of what you can do, as in the desktop game (it appears without moving when your device asks for reduced motion)",
+    "Dice: each roll now tumbles in a dice tray over the board and settles on the result — gold 6s, red 1s, green successes, grey failures — with what was rolled (\"Hit Rolls (need 3+)\", \"Charge Roll (2D6)\"), as in the desktop game; with reduced motion the results show at once"
   ]
 }
