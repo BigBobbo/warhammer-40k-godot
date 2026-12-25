@@ -10,6 +10,8 @@
 //     prefers-reduced-motion (no slide / fade)
 //   4 Animated dice roll (DiceRollVisual.gd): "Roll 2D6 for charge distance" (a real click) rolls the two dice in the
 //     board's tray (random faces first), which settle on the engine's charge roll with Godot's colours, then fade out
+//   5 Weapon Range Comparison (Main.gd T-103): the "Weapon ranges" button above the army strip shows every ranged weapon
+//     of both players, longest first (the game's own count), and its bottom line closes it
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync } from 'node:fs';
@@ -51,6 +53,8 @@ const scenario = async (page: Page, id: string): Promise<void> => {
   await page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
   await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
   await takeHandoff(page);
+  // the scenario's own phase move after the HUD is up shows the phase banner: let it go (clean screenshots)
+  await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
 };
 /**
  * Set-up only (not the feature under test): play the game on with the phases' own End / decline offers through the
@@ -197,6 +201,36 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     check(label.startsWith('Charge Roll (2D6)') && JSON.stringify(faces) === JSON.stringify(rolled) && tones.every((t) => t !== ''), `${name} 4: then settle on the rolled faces "${label}" ${JSON.stringify(faces)} (game: ${JSON.stringify(rolled)}), coloured ${tones.join('/')}`);
     await tray.waitFor({ state: 'hidden', timeout: 8000 }).catch(() => undefined);
     check(!(await tray.isVisible()), `${name} 4: the tray fades out after its 4s`);
+  }
+
+  // ── 5 Weapon range comparison ────────────────────────────────────────
+  if (want('5')) {
+    await scenario(page, 'movement_lock_mode');
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="army"]').click();
+    await page.locator('[data-uk-wr-open]').click();
+    const panel = page.locator('.uk-weapon-ranges');
+    await panel.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const rows = (await panel.locator('.uk-wr-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+    // the game's own count of distinct ranged weapons (owner|name|range over units with an alive model)
+    const want5 = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { units: { [id: string]: { owner: number; models: Array<{ alive?: boolean }>; meta?: { weapons?: Array<{ name?: string; range?: string }> } } } } } }).__game.getState();
+      const keys = new Set<string>();
+      let longest = 0;
+      for (const u of Object.values(st.units)) {
+        if (!u.models.some((m) => m.alive !== false)) continue;
+        for (const w of u.meta?.weapons ?? []) {
+          const r = Number.parseInt(String(w.range ?? '-').replace(/"/g, ''), 10) || 0;
+          if (r <= 0) continue;
+          keys.add(`${u.owner}|${String(w.name)}|${r}`);
+          longest = Math.max(longest, r);
+        }
+      }
+      return { n: keys.size, longest };
+    });
+    check(rows.length === want5.n && rows[0]?.startsWith(`${want5.longest}"`) && rows.some((r) => / P1$/.test(r)) && rows.some((r) => / P2$/.test(r)), `${name} 5: the Weapon ranges button shows the Weapon Range Comparison: ${rows.length} weapons (game: ${want5.n}), longest first "${rows[0]}"`);
+    await shot('5-weapon-ranges');
+    await panel.locator('[data-uk-wr-close]').click();
+    check(!(await panel.isVisible()), `${name} 5: its bottom line closes it`);
   }
 
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

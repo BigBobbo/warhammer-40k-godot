@@ -24,7 +24,8 @@ import type { StratagemPanelRoute } from './stratagem-panel.ts';
 import { mountUnitCard } from './unit-card.ts';
 import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
-import { hotkeyActions } from './hotkeys.ts';
+import { HOTKEY_BINDINGS, hotkeyActions, keyDisplay } from './hotkeys.ts';
+import { weaponRangePanelHtml, weaponRangeRows } from './weapon-ranges.ts';
 import type { HotkeyBinding } from './hotkeys.ts';
 import { vpTimelinePanelHtml } from './vp-timeline.ts';
 import { DICE_DISPLAY_DURATION, DICE_FADE_DURATION, animateDice, diceRollHtml, diceRollView } from './dice-roll.ts';
@@ -60,6 +61,8 @@ export interface Hud {
   tab(name: HudTab): void;
   /** The VP Timeline panel (Main._toggle_vp_timeline_panel, V): toggle, or set with `on`; returns whether it is open. */
   vpTimeline(on?: boolean): boolean;
+  /** The Weapon Range Comparison panel (Main._toggle_weapon_range_comparison_panel, weapon_range_panel): toggle or set. */
+  weaponRanges(on?: boolean): boolean;
   /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
   setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
   destroy(): void;
@@ -88,6 +91,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
 </aside>
 <div class="uk-hud-prompt"></div>
 <section class="uk-panel uk-vp-timeline" role="dialog" aria-label="VP Timeline" hidden></section>
+<section class="uk-panel uk-weapon-ranges" role="dialog" aria-label="Weapon Range Comparison" hidden></section>
 <div class="uk-phase-banner" role="status" aria-live="polite" hidden></div>
 <div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
   host.appendChild(root);
@@ -296,6 +300,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     root.classList.toggle('uk-phone', phone);
     const want = phone ? sheetArmy : q('.uk-hud-left');
     if (panels.army.el.parentElement !== want) want.appendChild(panels.army.el);
+    if (wrHost.nextElementSibling !== panels.army.el) want.insertBefore(wrHost, panels.army.el);
   };
   const onTab = (e: Event): void => {
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-hud-tab]') as HTMLElement | null;
@@ -318,10 +323,26 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     if (vpPanel.hidden) return;
     vpPanel.innerHTML = vpTimelinePanelHtml(m.vpTimeline ?? [], root.classList.contains('uk-phone') ? 'Tap to close' : 'Press V to close');
   };
+  // The Weapon Range Comparison panel (T-103): its key (weapon_range_panel) is unbound by default, so a button above the
+  // army strip opens it too (WEB DEVIATION: Godot has no button).
+  const wrPanel = q('.uk-weapon-ranges');
+  const wrHost = doc.createElement('div');
+  wrHost.className = 'uk-wr-open-host';
+  wrHost.innerHTML = '<button type="button" class="uk-btn uk-wr-open" data-uk-wr-open title="Weapon Range Comparison">📏 Weapon ranges</button>';
+  const wrKey = (): string => {
+    const b = (opts.bindings ?? HOTKEY_BINDINGS).find((x) => x.id === 'weapon_range_panel');
+    return b === undefined || b.key === '' ? '' : keyDisplay(b);
+  };
+  const paintWr = (m: UiModel): void => {
+    if (wrPanel.hidden) return;
+    wrPanel.innerHTML = weaponRangePanelHtml(weaponRangeRows(m.state), wrKey(), root.classList.contains('uk-phone'));
+  };
   root.addEventListener('click', (e) => {
     const t = e.target as HTMLElement | null;
     if (t?.closest?.('[data-uk-vpt-open]')) hud.vpTimeline(true);
     else if (t?.closest?.('[data-uk-vpt-close]')) hud.vpTimeline(false);
+    else if (t?.closest?.('[data-uk-wr-open]')) hud.weaponRanges(true);
+    else if (t?.closest?.('[data-uk-wr-close]')) hud.weaponRanges(false);
   });
   // PhaseTransitionBanner (Main._on_phase_changed): on every phase change after the HUD is up, the banner slides in,
   // holds and slides out (phase-banner.ts; CSS keyframes, none under prefers-reduced-motion), clicks pass through.
@@ -409,6 +430,10 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       hud.vpTimeline();
       return;
     }
+    if (acts.includes('weapon_range_panel') && !e.repeat) {
+      hud.weaponRanges();
+      return;
+    }
     if (!opts.simulate) return;
     if (!acts.includes('toggle_mathhammer')) return;
     const now = root.getAttribute('data-uk-tab-active') as HudTab;
@@ -471,6 +496,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       showOwToggle(m);
       paintCharge(m);
       paintVp(m);
+      paintWr(m);
       checkBanner(m);
       showDice(m);
       autoBattleShock(m);
@@ -514,6 +540,14 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       root.classList.toggle('uk-vpt-shown', open);
       if (open) paintVp(current);
       console.info(`[ui-kit hud] VP timeline panel ${open ? `opened, ${(current.vpTimeline ?? []).length} entries` : 'closed'}`);
+      return open;
+    },
+    weaponRanges(on) {
+      const open = on ?? wrPanel.hidden;
+      if (open === !wrPanel.hidden) return open;
+      wrPanel.hidden = !open;
+      if (open) paintWr(current);
+      console.info(`[ui-kit hud] Weapon range comparison panel ${open ? `opened (${weaponRangeRows(current.state).length} weapons)` : 'closed'}`);
       return open;
     },
     tab(name) {

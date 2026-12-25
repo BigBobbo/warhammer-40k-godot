@@ -424,8 +424,8 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-table td > .uk-btn.uk-board-pick { margin-top: 0; white-space: nowrap; }
 
 /* VP Timeline panel (Main._toggle_vp_timeline_panel: right edge, 15%-85% of the height, 320px wide, over the HUD) */
-.uk-vp-timeline { position: absolute; right: 20px; top: 15%; bottom: 15%; width: 320px; z-index: 30; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--uk-panel, #1b1e27); border: 1px solid rgba(232, 196, 119, 0.5); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
-.uk-vp-timeline[hidden] { display: none; }
+.uk-vp-timeline, .uk-weapon-ranges { position: absolute; right: 20px; top: 15%; bottom: 15%; width: 320px; z-index: 30; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--uk-panel, #1b1e27); border: 1px solid rgba(232, 196, 119, 0.5); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+.uk-vp-timeline[hidden], .uk-weapon-ranges[hidden] { display: none; }
 .uk-vpt-title { font-size: 21px; text-align: center; color: var(--uk-accent, #e8c477); }
 .uk-vpt-sep { height: 2px; background: rgba(232, 196, 119, 0.4); flex: none; }
 .uk-vpt-scroll { flex: 1; overflow-y: auto; min-height: 0; }
@@ -441,7 +441,7 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-vpt-empty { font-size: 16px; opacity: 0.55; }
 .uk-vpt-hint { font-size: 16px; text-align: center; opacity: 0.6; background: none; border: 0; color: inherit; cursor: pointer; padding: 2px; }
 .uk-vpt-open-host { margin-bottom: 6px; }
-.uk-hud.uk-phone .uk-vp-timeline { left: 8px; right: 8px; width: auto; top: 10%; bottom: 10%; }
+.uk-hud.uk-phone .uk-vp-timeline, .uk-hud.uk-phone .uk-weapon-ranges { left: 8px; right: 8px; width: auto; top: 10%; bottom: 10%; }
 /* the score chips' VP opens the VP Timeline (the phone's way in: no V key) */
 .uk-score button.uk-vp { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; min-height: 0; min-width: 0; line-height: inherit; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
 
@@ -498,3 +498,15 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-hud.uk-phone .uk-droll-dice { grid-template-columns: repeat(var(--uk-dice-cols, 7), 26px); gap: 4px; }
 .uk-hud.uk-phone .uk-rdie { width: 26px; height: 26px; font-size: 14px; }
 @media (prefers-reduced-motion: reduce) { .uk-dice-tray { transition: none; } }
+
+/* Weapon Range Comparison (Main._toggle_weapon_range_comparison_panel: right edge, 15%-85%, 360px; the VP Timeline's frame) */
+.uk-weapon-ranges { width: 360px; }
+.uk-wr-title { font-size: 20px; }
+.uk-wr-head, .uk-wr-row { display: grid; grid-template-columns: 60px 1fr 50px; gap: 4px; font-size: 16px; align-items: baseline; }
+.uk-wr-head { color: #ffd94d; }
+.uk-wr-list { list-style: none; margin: 0; padding: 0; }
+.uk-wr-name { overflow-wrap: anywhere; }
+.uk-wr-owner { font-weight: 700; }
+.uk-wr-empty { font-size: 16px; opacity: 0.55; }
+.uk-wr-open-host { margin-bottom: 6px; }
+.uk-hud.uk-phone .uk-weapon-ranges { width: auto; }

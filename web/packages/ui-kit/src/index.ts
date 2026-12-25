@@ -30,3 +30,4 @@ export type { VpTimelineEntry } from './vp-timeline.ts';
 export * from './reserves.ts';
 export * from './phase-banner.ts';
 export * from './dice-roll.ts';
+export * from './weapon-ranges.ts';
