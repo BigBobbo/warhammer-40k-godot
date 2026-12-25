@@ -1,6 +1,0 @@
-{
-  "summary": "Razgit's Magik Map no longer offers a redeploy that is always refused",
-  "changes": [
-    "In new games, a unit given Razgit's Magik Map (a 10th-edition enhancement) is only offered Strategic Reserves or skip during redeployment, not a Redeploy option that the game would refuse"
-  ]
-}

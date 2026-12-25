@@ -1,6 +1,0 @@
-{
-  "summary": "Shooting controls wait while a stratagem decision is open",
-  "changes": [
-    "While a stratagem decision is waiting (for example SALVUS when a unit is picked to shoot), that unit's target and weapon buttons are greyed out until you answer it, as in the desktop game."
-  ]
-}

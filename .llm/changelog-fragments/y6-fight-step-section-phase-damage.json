@@ -1,8 +1,0 @@
-{
-  "summary": "Fight phase: a Pile In / Consolidate step list and a Phase Damage tally in the board panel",
-  "changes": [
-    "Pile In and Consolidate steps: the board panel lists the units that may move (\"PILE IN STEP — PLAYER N\"), each tagged Engaged / Charged or with its consolidation mode (Ongoing, Engaging, Objective (NML 1), No move possible); tap a row to pick the unit, a filter box appears from 6 units, and \"End Pile In (Player N)\" / \"End Consolidation (Player N)\" end your half",
-    "The opponent's half shows \"Waiting for Player N to finish their pile-in moves...\" in an online game",
-    "Phase Damage — P1 / P2: the wounds each player's units dealt this Fight phase, with a per-unit scoreboard (wounds and kills)"
-  ]
-}

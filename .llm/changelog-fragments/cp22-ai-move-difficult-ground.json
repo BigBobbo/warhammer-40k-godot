@@ -1,7 +1,0 @@
-{
-  "summary": "AI: a move across difficult ground now fits the unit's Move (new games)",
-  "changes": [
-    "The AI no longer picks a spot for a model that is too far once difficult ground and climbing are counted (the move was refused and the unit stayed put); it moves a shorter distance instead",
-    "Games loaded from Godot saves keep Godot's behaviour"
-  ]
-}

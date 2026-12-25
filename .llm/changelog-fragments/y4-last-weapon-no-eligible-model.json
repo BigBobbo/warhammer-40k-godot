@@ -1,6 +1,0 @@
-{
-  "summary": "Web game: a unit's shooting no longer gets stuck when its last weapon has nothing left in range",
-  "changes": [
-    "Fixed: when a unit's earlier weapons killed every enemy model its last weapon could reach, \"Next weapon\" (or Fast roll) did nothing and only Complete shooting moved on; that weapon now ends with no hits, as in the desktop game"
-  ]
-}

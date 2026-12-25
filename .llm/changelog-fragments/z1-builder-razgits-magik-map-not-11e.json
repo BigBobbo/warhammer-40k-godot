@@ -1,7 +1,0 @@
-{
-  "summary": "Army Builder: Razgit's Magik Map (a 10th-edition Freebooter Krew enhancement) is never offered for 11th-edition Ork lists.",
-  "changes": [
-    "Razgit's Magik Map is not in Codex: Orks (11th edition), so no Ork detachment's Enhancement list offers it.",
-    "An older list that already has it still loads, with a warning in the validation panel. The unit loads without the enhancement, and the enhancement is dropped when the list is exported."
-  ]
-}

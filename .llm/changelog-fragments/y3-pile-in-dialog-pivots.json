@@ -1,8 +1,0 @@
-{
-  "summary": "Pile In / Consolidate dialog: turn vehicles and bikes, as in the desktop game",
-  "changes": [
-    "During a pile-in or consolidate move, Q / E turn the last model you moved 15° per press, and a right-drag on a model turns it with the mouse",
-    "Turning a non-round base costs 2\" of its 3\" move; a model already moved further is pulled back to fit, and a turn that would overlap another model is undone",
-    "Confirm move sends the turns with the move, so the models end facing the way you set them"
-  ]
-}

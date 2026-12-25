@@ -1,6 +1,0 @@
-{
-  "summary": "Web game: the top bar stops at game over",
-  "changes": [
-    "Online, after a surrender or a game lost on turn timeouts, the phase bar also reads \"Game over — Player N wins\" and offers no End button or stratagem"
-  ]
-}

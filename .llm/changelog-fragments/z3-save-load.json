@@ -1,9 +1,0 @@
-{
-  "summary": "Save & Load: name your saves, use five quick slots and quick save / load in the browser game",
-  "changes": [
-    "A Save/Load button in the game's top bar opens the Save & Load dialog: name a save (or leave it empty for a timestamp), browse, filter and sort your saves with a preview of each army, then load, delete, export or import them",
-    "Five save slots, plus the hotkeys: [ quick save, ] quick load, Ctrl+1..5 save to a slot, Shift+1..5 load one",
-    "The main menu has a Load game button, so a save can be picked up after closing or reloading the page",
-    "Saves stay in your browser and use the same save file format as the desktop game"
-  ]
-}

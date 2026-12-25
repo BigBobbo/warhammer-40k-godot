@@ -1,6 +1,0 @@
-{
-  "summary": "Web game: EXPLOSIVES and other Shooting-phase stratagems used from the Stratagem panel now hit the enemy unit you pick",
-  "changes": [
-    "Fixed: in the Shooting phase, a stratagem used from the Stratagem panel that asks for an enemy target (EXPLOSIVES, and the Ork stratagems that pick a friendly and an enemy unit) spent its CP but ignored the enemy you picked; it now resolves against that unit, as in the desktop game"
-  ]
-}

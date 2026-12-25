@@ -1,6 +1,0 @@
-{
-  "summary": "AI: charges no longer fail because the AI planned a formation out of coherency",
-  "changes": [
-    "Charge phase: the AI now plans its charge for the whole unit, including any attached characters, and keeps every model within 2\" of another and within 9\" of the rest of the unit (core rules 03.03). Before, about 1 charge in 10 the AI declared was refused at the last step and lost. Replays of Godot games still play the old way."
-  ]
-}

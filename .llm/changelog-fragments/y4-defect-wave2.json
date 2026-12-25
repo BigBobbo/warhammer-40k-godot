@@ -1,7 +1,0 @@
-{
-  "summary": "Rules fixes (games that play the fixed rules): Firing Deck counts models, close-quarters guns count as pistols",
-  "changes": [
-    "Fixed: Firing Deck lets up to X embarked models shoot, whatever their keywords; MEGA ARMOUR and JUMP PACK models no longer take two places",
-    "Fixed: a model with a [CLOSE-QUARTERS] weapon follows the pistol rule (it fires that weapon or its other weapons, not both), except in close-quarters shooting, where the rule does not apply"
-  ]
-}

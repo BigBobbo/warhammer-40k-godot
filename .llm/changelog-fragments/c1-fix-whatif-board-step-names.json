@@ -1,6 +1,0 @@
-{
-  "summary": "What-if: options built on the board read as the game log again",
-  "changes": [
-    "A what-if option played on the board names its steps as the game does (\"End Command Phase\", \"Move Boyz\") in the option list and in the \"Started from what-if\" note of a branch you play on, instead of engine action names"
-  ]
-}

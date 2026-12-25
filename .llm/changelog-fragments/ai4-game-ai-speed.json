@@ -1,8 +1,0 @@
-{
-  "summary": "Game: AI speed control in vs AI games too (Fast, Normal, Slow, Step-by-step)",
-  "changes": [
-    "The top bar has one AI control set in both vs AI and Watch AI vs AI games: AI speed (Fast, Normal, Slow, Step-by-step), Pause AI and Step",
-    "Step-by-step pauses the AI before each of its next actions: press Continue or Space to let it act",
-    "Hotkeys: , and . change the AI speed, / cycles through the speeds"
-  ]
-}

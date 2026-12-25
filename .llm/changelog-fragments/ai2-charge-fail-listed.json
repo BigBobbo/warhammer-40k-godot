@@ -1,8 +1,0 @@
-{
-  "summary": "Charge: fewer refused AI charges and Heroic Interventions; a charge that can't be completed can be called off from the action list",
-  "changes": [
-    "Charge phase: after a charge roll, if the unit can't make a legal charge move, the action list now offers 'Charge fails' for it. Before, only the AI could send this. Replays of Godot games still play the old way.",
-    "Charge phase: the AI no longer plans charge moves through terrain its models can't cross (for example, a vehicle through a ruin).",
-    "Charge phase: the AI picks a Heroic Intervention mode that has a target in reach, measuring from attached characters too, and declines when neither mode has one."
-  ]
-}

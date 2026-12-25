@@ -1,7 +1,0 @@
-{
-  "summary": "Web game: AI turn summaries in the game log and the AI Turn Replay panel",
-  "changes": [
-    "After each stretch of AI play, the game log gets an 'AI Turn Summary' card: what the AI did per phase (units deployed, moved, fired, charges, stratagems), the notable moments, and the plan it is playing to.",
-    "Press R (or the 'AI turns' button) to open the AI Turn Replay panel: every AI turn so far, by battle round and phase, or one turn at a time with < and >."
-  ]
-}

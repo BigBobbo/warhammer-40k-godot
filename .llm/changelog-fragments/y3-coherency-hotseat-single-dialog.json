@@ -1,8 +1,0 @@
-{
-  "summary": "Hot-seat: one end-of-turn coherency removal prompt for both players' units, as in the desktop game",
-  "changes": [
-    "In a hot-seat game, units of both players that end the turn out of coherency now appear in a single \"Out of Coherency — Remove Models\" prompt, each row labelled with its player. The active player works through it without handing the device over.",
-    "Against the AI, the prompt still goes to you when only your units need removals at the end of the AI's turn.",
-    "Online games are unchanged: each player removes models from their own units."
-  ]
-}

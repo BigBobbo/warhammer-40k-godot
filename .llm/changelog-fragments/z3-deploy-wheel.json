@@ -1,6 +1,0 @@
-{
-  "summary": "Deployment: the mouse wheel turns the model you are placing",
-  "changes": [
-    "While setting up a unit, scrolling the mouse wheel over the board turns the next model (or the one you picked up) 15° per notch, as Q / E and the on-screen arrows do"
-  ]
-}

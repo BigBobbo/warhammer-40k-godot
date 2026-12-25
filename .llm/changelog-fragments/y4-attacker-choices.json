@@ -1,7 +1,0 @@
-{
-  "summary": "Shooting: choose how Devastating Wounds (and Lethal Hits) resolve when you aim the weapon",
-  "changes": [
-    "New: aiming a [DEVASTATING WOUNDS] weapon at a target asks the attacker's choices first: convert critical wounds to mortal wounds (on by default) and, if the weapon also has [LETHAL HITS], auto-wound critical hits (off by default, since it gives up their Devastating trigger)",
-    "Cancel still aims the weapon, with the default choices"
-  ]
-}

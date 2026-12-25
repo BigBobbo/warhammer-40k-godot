@@ -1,7 +1,0 @@
-{
-  "summary": "Web game (hot-seat): the shooter keeps its Complete Shooting button after the defender's saves, and the defender gets the device for GOADED INTO ACTION's move",
-  "changes": [
-    "Fixed: in a hot-seat game, after the defender rolled their saves and passed the device back, the shooting unit was no longer selected and its Complete Shooting button was hidden; picking another unit then left the first one able to shoot again",
-    "Fixed: in a hot-seat game, after the Orks player used GOADED INTO ACTION (or another card with a move in the opponent's Shooting phase), the game did not hand the device to them for the move and got stuck"
-  ]
-}

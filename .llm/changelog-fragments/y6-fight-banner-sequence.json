@@ -1,7 +1,0 @@
-{
-  "summary": "Fight phase: a subphase banner and the Fight Sequence list in the board panel",
-  "changes": [
-    "A banner at the top of the Fight panel shows the subphase (Fights First / Remaining Combats / Fights Last), which player selects and how many units are left to fight, with a brief \"PILE_IN COMPLETE → FIGHT\" flash when the step changes",
-    "Fight Sequence: every unit in combat, tagged [FOUGHT], [ACTIVE] or [CAN PICK]; the units you can pick now are buttons that select them to fight"
-  ]
-}

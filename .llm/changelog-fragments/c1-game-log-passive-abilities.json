@@ -1,7 +1,0 @@
-{
-  "summary": "Web game: the Game Log's Abilities filter lists the always-on abilities active at the start of each Shooting, Charge and Fight phase, as the desktop game does",
-  "changes": [
-    "At the start of the Shooting, Charge and Fight phases the Game Log records each always-on ability in play, with the same wording as the desktop game (e.g. \"P1: Mad Dok ability 'Mad Dok' active on Boyz (Led unit has Feel No Pain 5+)\")",
-    "These lines are filed under the 'Abilities' filter, which stays off by default so they do not flood the log"
-  ]
-}

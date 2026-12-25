@@ -1,7 +1,0 @@
-{
-  "summary": "Rapid Ingress set-up shows its own Confirm; a non-coherent set-up says why",
-  "changes": [
-    "Setting up a Rapid Ingress unit now shows the model counter, Undo, Reset and Confirm Deploy, like any other arrival from reserves.",
-    "Confirming a set-up with models out of coherency now shows a red message explaining the 2\" / 9\" coherency rule, as in the desktop game, and nothing is placed."
-  ]
-}

@@ -1,8 +1,0 @@
-{
-  "summary": "Web game: each player's Force Disposition in New Game now follows the army they pick.",
-  "changes": [
-    "Force Dispositions that none of the army's detachments give are greyed out. The tooltip names the detachments that give the others.",
-    "Picking a new army selects that army's own disposition, the way the desktop game's main menu does.",
-    "An army whose detachments are unknown keeps every disposition available."
-  ]
-}

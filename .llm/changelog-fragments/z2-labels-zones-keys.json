@@ -1,7 +1,0 @@
-{
-  "summary": "N hides unit name labels; Z shows the deployment zones after deployment",
-  "changes": [
-    "N toggles the unit name labels under the models (objective labels stay).",
-    "Deployment zones are hidden once deployment ends; Z shows or hides them (with a toast). While deploying, the active player's zone is bright and the opponent's is dimmed."
-  ]
-}

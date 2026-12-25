@@ -1,8 +1,0 @@
-{
-  "summary": "Movement now works like the desktop game: drop a unit to stage its move, then End This Unit's Move; vehicles can be turned with Q/E",
-  "changes": [
-    "Dragging a unit in the Movement phase now stages the move: the models stay where you dropped them, and you can drag again to adjust. \"End This Unit's Move\" finishes it; \"Undo Model\" and \"Reset Unit\" take it back.",
-    "Selecting another unit or ending the Movement phase finishes a staged move automatically, as in the desktop game.",
-    "Vehicles and other models on non-round bases can be turned 15° at a time: press Q / E while dragging, or use the ⟲ 15° / ⟳ 15° buttons (handy on phones). A turn that would make the base overlap another model is refused."
-  ]
-}

@@ -1,7 +1,0 @@
-{
-  "summary": "Deployment: the camera shows the zone you are deploying in, and announces the opponent's deployments",
-  "changes": [
-    "When deployment starts and each time the deploying player changes, the board view moves to that player's deployment zone",
-    "When the AI (or your online opponent) deploys a unit, a \"<unit> deployed\" notice appears and the view briefly shows where it went"
-  ]
-}
