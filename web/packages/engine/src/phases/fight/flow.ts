@@ -9,6 +9,7 @@
 // Members are rt.L (runtime.ts). Godot emits signals for the UI; the engine
 // returns the same trigger_* result fields and a `decision_required` event.
 
+import { godotDefect } from '../../engine/defects.ts';
 import type { Change } from '../../core/diff.ts';
 import type { ProcessResult } from '../../core/registry.ts';
 import { completePhase } from '../../core/phase-machine.ts';
@@ -1294,6 +1295,15 @@ export function processConsolidate(rt: FightRt, action: Dict): Result {
   rt.L.units_that_consolidated_11e[uid] = true;
   for (const cid of attachedCharIds(rt, uid)) rt.L.units_that_consolidated_11e[cid] = true;
   rt.apply(changes);
+  // GODOT DEFECT Y6-19: a unit that consolidates without having fought (eligible earlier, not engaged when the step began)
+  // and ends its move engaged stays eligible in the FightSequencer, so _forced_fights_pending_11e (has_eligible) reads it
+  // as a 12.08 forced fight: the opponent's consolidation half is refused and its owner is offered SELECT_FIGHTER.
+  // 12.08 forces only ENEMY units engaged by an Engaging Consolidation; the mover's fight step is over. Fixed: the mover
+  // is marked done in the sequencer (net human-game cf_g01 seq 604).
+  if (!godotDefect(rt.ctx, 'Y6-19')) { // GODOT DEFECT Y6-19 fixed
+    const seq = seqOf(rt);
+    if (seq !== null && groupIds(rt, uid).some((g) => !truthy(get(seq.fought, g, false)))) rt.L.sequencer_11e = markFought(seq, uid, rt.state);
+  }
   const result = createResult(true, changes);
   const newly = scanNewlyEligibleAfterConsolidation(rt, uid, movements);
   if (newly.length > 0) {

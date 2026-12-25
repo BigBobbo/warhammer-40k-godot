@@ -356,6 +356,7 @@ Y2 / Y5 and outside this defect.
 | 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
 | 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
 | 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) | §D |
+| 2 | Y6-19 | rules | Y6 | L | the consolidating unit's own fight is not reopened by its consolidation (12.08 forces only enemy units) | §D |
 | 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
 | 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
 | 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
@@ -2157,6 +2158,13 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Class**: rules-validation. `FightPhase._validate_select_fighter` (FightPhase.gd:707-745) checks the Pile In step and the sequencer's picker, never `awaiting_counter_offensive`; only the modal CounterOffensiveDialog stops a selection. A SELECT_FIGHTER sent while the offer is open is accepted, the unit fights, and the offer stays open (`awaiting_counter_offensive` true) with its unit list from before that fight. Seen in Y1's net human-game g70 seq 370-375 (AI4): after the Big Mek's Counter-Offensive was refused (Y6-16), Stormboyz were selected and fought under the open offer, which still listed them.
 - **Fix (web)**: `phases/fight/validate.ts validateSelectFighter`: with `!godotDefect(ctx,'Y6-18')`, refused while `awaiting_counter_offensive` ("Waiting for Player N's COUNTER-OFFENSIVE decision — use or decline it first (15.12)"). In FIXED_DEFECT_IDS.
 - **Re-baseline**: none (the engine's own available actions already list only USE / DECLINE while the offer is open; the AI driver's seat gate matches). `engine/test/fight-select-during-co-y6-18.test.ts` pins both profiles on AI2's y6-co-dead-bodyguard state.
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
+
+#### Y6-19 — a unit's own consolidation into engagement reopens its fight
+- **Rule**: 12.08 AFTER MOVING (Engaging Consolidation): "If one or more enemy units engaged with your unit have not been selected to fight this phase, your opponent must select each of those units" — only ENEMY units become eligible; the moving unit's fight step is over.
+- **Class**: rules. `_forced_fights_pending_11e` (FightPhase.gd:4360) is `sequencer_11e.has_eligible(...)`: any unit engaged and not fought. A unit that was eligible earlier in the phase (stamped `was_eligible_to_fight`) but never fought and was not engaged when the Consolidate step began (so `_begin_consolidation_step_11e` did not mark it) consolidates into engagement: the sequencer now finds it eligible, so the opponent's consolidation half is refused (12.08 "forced fights first") and its owner is offered SELECT_FIGHTER for the mover; a real forced enemy is even offered after it (the sequencer picks the mover's side first). Seen in Y1's net human-game cf_g01 seq 604 (P2's Stormboyz Beta; the room's consolidate decision for P1 stayed open).
+- **Fix (web)**: `phases/fight/flow.ts processConsolidate`: with `!godotDefect(ctx,'Y6-19')`, the moving unit (with its attached characters) is marked done in the sequencer (`markFought`; `units_that_fought` and the fight-done flags unchanged). The 12.08 scan and its forced selection are unchanged. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none for faithful games. `engine/test/fight-consolidate-mover-y6-19.test.ts`: Y1's seq-604 state with the move replayed (faithful: SELECT_FIGHTER Stormboyz Beta + END_FIGHT; fixed: P1's CONSOLIDATE / END_CONSOLIDATION), and a harness board where the mover tags an unfought enemy (faithful: the mover is offered a fight; fixed: only the enemy, then the step resumes).
 - **Owner**: Y6. **Risk**: L. **Wave**: 2.
 
 ### §E: R1-1..6 recordings, SIM-1
