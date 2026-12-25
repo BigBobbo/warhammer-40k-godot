@@ -1,6 +1,0 @@
-{
-  "summary": "Fight phase: no fighter can be picked while a Counter-Offensive decision is open",
-  "changes": [
-    "New games: while the opponent decides whether to use COUNTER-OFFENSIVE, the next unit cannot be selected to fight until they use or decline it, so the offer never stays open with out-of-date units"
-  ]
-}

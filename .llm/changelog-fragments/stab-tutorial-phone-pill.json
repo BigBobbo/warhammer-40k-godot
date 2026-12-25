@@ -1,6 +1,0 @@
-{
-  "summary": "Tutorial on a phone: tapping a button near the bottom no longer lands on the folded instructions",
-  "changes": [
-    "Tutorial on a phone: when your tap folds the instructions card, the folded card now stays clear of the button you tapped. Before, it could drop onto that button and swallow the tap (for example \"Apply to N Remaining Weapons\" in the shooting lesson)."
-  ]
-}

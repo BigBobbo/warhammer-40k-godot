@@ -222,7 +222,10 @@ export function renderMapSvg(v: BoardView, opts: MapSvgOptions = {}): string {
     into.push(...layerSlotSvg(v, layers, where));
   };
   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
-  const out: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board w40k-map">`];
+  // overflow="visible": a host nests the map in its own <svg> (the calc's Board, in inches). A nested <svg> clips to its
+  // viewport by default, which cut the outer half of the battlefield's edge stroke (and anything a layer draws past the
+  // edge); the calc's own board drew those (Web CI parity calc-board-tablet, 2026-12-25). A root <svg> clips anyway.
+  const out: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} overflow="visible" class="w40k-board w40k-map">`];
   out.push(...mapSvgParts(v, opts, slot, col));
   slot('under-units', out);
   out.push('<g class="units"></g>');

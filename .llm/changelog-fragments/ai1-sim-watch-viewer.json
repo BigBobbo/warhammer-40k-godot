@@ -1,7 +1,0 @@
-{
-  "summary": "Web game: Battle Simulator's 'Watch game k' opens the replay viewer; New game form fits a phone with an AI plan picked",
-  "changes": [
-    "Battle Simulator: 'Watch game k' now opens that exact game in the replay viewer (play, step, jump to the end); Exit or Esc returns to the simulator with its results.",
-    "New game (Versus the AI) on a phone: a long AI plan name no longer widens the form past the screen, so the page no longer scrolls sideways and the Start button can be tapped."
-  ]
-}

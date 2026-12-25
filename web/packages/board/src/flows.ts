@@ -1885,6 +1885,9 @@ export function asDispatchable(a: Dict): Dict | null {
   // ChargePhase's template "Use Heroic Intervention" (no unit_id: refused "No unit specified for Heroic Intervention");
   // HeroicInterventionDialog picks the unit and mode (heroicInterventionDecision / decisionAnswers)
   if (a.type === 'USE_HEROIC_INTERVENTION' && !a.unit_id) return null;
+  // ChargePhase's template "Apply Heroic Intervention movement" (no per_model_paths: refused "Missing per_model_paths"):
+  // the move is dragged (or Snap to Contact) and sent by Confirm Charge Moves, with its paths
+  if (a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' && !(a.payload as Dict | undefined)?.per_model_paths) return null;
   if (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES') return { type: 'ALLOCATE_SAVES', payload: {}, description: 'Roll saves (engine allocation)' };
   return a;
 }

@@ -1,6 +1,0 @@
-{
-  "summary": "AI: charge moves checked before they are made",
-  "changes": [
-    "Charge phase: the AI now checks its charge move against the rules first. If part of the move isn't allowed, those models stay where they are; if no legal move remains, the charge fails. Before, the move was refused and the charge was lost."
-  ]
-}

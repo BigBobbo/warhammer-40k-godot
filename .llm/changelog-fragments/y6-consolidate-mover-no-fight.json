@@ -1,6 +1,0 @@
-{
-  "summary": "Fight phase: a unit's own consolidation no longer reopens its fight",
-  "changes": [
-    "New games: a unit that consolidates into combat without having fought no longer gets a fight of its own, and no longer holds up the opponent's consolidation — only the enemy units it reaches are forced to fight (12.08)"
-  ]
-}

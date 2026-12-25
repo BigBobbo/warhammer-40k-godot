@@ -136,11 +136,12 @@ async function arrival(dev: string, opts: object): Promise<void> {
   await ((await how.count()) ? how : page.locator('#board-host #reinforce #place-reserve')).click();
   const col = await page.evaluate((u: string) => {
     const ui = (window as any).__game.play.mounted.ui;
-    const ms = ui.session.state.units[u].models;
-    const step = Math.max((Math.max(...ms.map((m: any) => Number(m.base_mm ?? 32))) * 40) / 25.4, 32) + 16;
-    // a side edge: the board's arrival is one column; the top / bottom edge: one row (setup.ts arrivalPositions)
-    for (let y = 60; y < 2400; y += 40) for (const x of [50, 1710]) if (ui.placementVerdict(x, y).valid) return ms.map((_m: any, i: number) => ({ x, y: y + (i - (ms.length - 1) / 2) * step }));
-    for (let x = 120; x < 1640; x += 40) for (const y of [50, 2350]) if (ui.placementVerdict(x, y).valid) return ms.map((_m: any, i: number) => ({ x: x + (i - (ms.length - 1) / 2) * step, y }));
+    // (whole board px: a click lands on a screen pixel, so a fractional spot comes back off by its fraction)
+    const snap = (ps: Array<{ x: number; y: number }>): Array<{ x: number; y: number }> => ps.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }));
+    // the spots to click for a centre the board calls legal are the board's own arrival block (BoardUI.arrivalFormation,
+    // Z2 697caa2b3: a compact block by the edge at the ghost's facing; the old one-column guess no longer matches it)
+    for (let y = 60; y < 2400; y += 40) for (const x of [50, 1710]) if (ui.placementVerdict(x, y).valid) return snap(ui.arrivalFormation(x, y));
+    for (let x = 120; x < 1640; x += 40) for (const y of [50, 2350]) if (ui.placementVerdict(x, y).valid) return snap(ui.arrivalFormation(x, y));
     (window as any).__z3dbg = { placing: ui.placing, phase: ui.session.state.meta.phase, round: ui.session.state.meta.battle_round, active: ui.session.state.meta.active_player, status: ui.session.state.units[u].status, v: ui.placementVerdict(50, 1200) };
     return null;
   }, U);

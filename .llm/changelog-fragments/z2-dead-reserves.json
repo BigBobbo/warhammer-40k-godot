@@ -1,7 +1,0 @@
-{
-  "summary": "Units destroyed while in reserves now show as destroyed on the board",
-  "changes": [
-    "The reserves tray lists a unit whose models all died in reserves as \"destroyed — 0 models\" (struck through) instead of \"not now\", and it can no longer be picked to arrive",
-    "Off-the-board unit buttons say \"destroyed in reserves\" for such a unit"
-  ]
-}

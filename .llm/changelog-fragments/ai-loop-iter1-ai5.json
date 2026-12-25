@@ -1,8 +1,0 @@
-{
-  "summary": "Web game: the AI brings its reserves on and finds more charges",
-  "changes": [
-    "The AI now finds a legal spot for its reserves next to walls and with big bases (bikes, Deffkoptas). Before, those units were often refused and destroyed at the end of round 3 without ever arriving",
-    "The AI no longer skips a charge it can make because the straight line to the target crosses a ruin: it looks for a legal place to end the charge all round the target",
-    "Games already in progress keep the AI they were started with"
-  ]
-}

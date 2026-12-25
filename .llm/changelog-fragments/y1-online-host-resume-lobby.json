@@ -1,6 +1,0 @@
-{
-  "summary": "Online: a host who restarts while the opponent has a decision open sees the new invite again",
-  "changes": [
-    "If the host's browser restarted while the other player had a stratagem or reaction to decide, the resumed game showed \"Waiting for opponent's ... decision\" and never the new code and invite link, so the opponent could not rejoin; an opponent who is not connected no longer blocks the board, and the lobby panel shows."
-  ]
-}

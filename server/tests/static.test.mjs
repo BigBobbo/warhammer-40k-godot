@@ -537,7 +537,11 @@ test('default roots: web/dist alone (no server/public since S8); a missing web/d
   child.stderr.on('data', (d) => { out += d; });
   try {
     const t0 = Date.now();
-    while (!out.includes(`Relay server started on port ${port}`)) {
+    // The relay logs "Relay server started" and THEN its static roots (logStaticRoots(), stdout) and the missing-build
+    // warning (stderr, a second pipe): wait for all of them, or the checks below race the boot log (CI, 2026-12-25).
+    const booted = () => out.includes(`Relay server started on port ${port}`) && out.includes('[static]   1. ')
+      && out.includes(`[static] WARNING: ${dist} does not exist`);
+    while (!booted()) {
       assert.ok(child.exitCode === null, `relay exited:\n${out}`);
       assert.ok(Date.now() - t0 < 15000, `relay did not start:\n${out}`);
       await new Promise(r => setTimeout(r, 50));

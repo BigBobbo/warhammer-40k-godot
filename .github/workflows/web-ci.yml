@@ -204,6 +204,10 @@ jobs:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
         run: cd web && npm ci
 
+      # packages/engine/test/browser/*.browser.test.ts launch Chromium (window.__game against Node).
+      - name: Install Playwright Chromium
+        run: cd web && npx playwright install --with-deps chromium
+
       - name: web/ package tests (${{ matrix.part }})
         env:
           PART: ${{ matrix.part }}
