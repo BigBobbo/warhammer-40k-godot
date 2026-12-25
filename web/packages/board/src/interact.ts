@@ -8190,8 +8190,13 @@ export class BoardUI {
       const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
       const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));
       let cands = F.decisionAnswers((a) => this.#answerCheck(a), av.actions, dd, st).filter(ok);
+      // a Heroic Intervention whose move is pending (the room keeps the decision open until APPLY / ABORT): the #hi-move
+      // panel and the unit's actions are the controls, not the Leap / Fray buttons (Y1 seq 205: all refused, "Not
+      // awaiting Heroic Intervention decision")
+      const hiMoving = d.kind === 'heroic_intervention' && F.heroicInterventionMove(st) !== null;
       // the room routes its decisions and is the judge: when the local copy refuses every answer (a lagging state), offer them anyway
-      if (cands.length === 0) cands = F.decisionAnswers(() => ({ valid: true }), av.actions, dd, st).filter(ok);
+      if (cands.length === 0 && !hiMoving) cands = F.decisionAnswers(() => ({ valid: true }), av.actions, dd, st).filter(ok);
+      if (cands.length === 0) continue;
       out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
     }
 
