@@ -4919,7 +4919,7 @@ function scoreCardHtml() {
   return `<div class="card score-card" id="board-score" data-total="${g.total}" data-prim="${g.primTotal}" data-sec="${g.secTotal}" style="margin-top:8px">
     <div><b>📋 Game plan · my score</b></div>
     <div class="tiny muted">${esc(g.mission ?? '')} · ${g.me} (me)</div>
-    <table class="score-tbl" style="margin-top:6px"><thead>
+    <table class="score-tbl" style="margin-top:6px"><colgroup><col class="sc-c-rnd"><col class="sc-c-obj"><col span="4"><col class="sc-c-tot"></colgroup><thead>
       <tr><th rowspan="2">Rnd</th><th rowspan="2" title="Objectives your units hold at the end of your turn">Obj</th><th colspan="2" class="sc-grp">Primary</th><th colspan="2" class="sc-grp">Secondary</th><th rowspan="2" class="num">Total</th></tr>
       <tr><th id="board-score-h-c" title="Start of your turn: your Command phase (battle round 5: the end of your turn)">Cmd phase</th><th id="board-score-h-e" title="End of your turn">End of turn</th><th id="board-score-h-s" title="End of your turn">End of turn</th><th id="board-score-h-o" title="End of your opponent's turn">Opp's turn</th></tr></thead>
       <tbody>${rows}${endRow}</tbody></table>
