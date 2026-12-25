@@ -15,6 +15,9 @@
 //   6 New game (MainMenu): "Sort By:" Newest First orders the army lists by their files' created_date (each pick kept),
 //     Alphabetical restores it; "Primary Mission:" shows each player's disposition-vs-opponent card, the ones the
 //     started game gives them
+//   7 Redeployment (web addition: Godot has no player UI for it): "Redeploy Witchseekers" opens the set-up prompt, a
+//     real drag (mouse; one finger on the phone) drafts the unit's new place ("Move is legal."), Confirm sends each
+//     SET_REDEPLOY_MODEL_POS and CONFIRM_REDEPLOY: the unit is moved, the phase moves on (scenario redeploy_placement)
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -279,6 +282,55 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     });
     const expected = cards[0] === cards[1] ? cards[0] : `Player 1: ${cards[0]}\nPlayer 2: ${cards[1]}`;
     check(text !== '' && text !== '—' && text === expected && before.trim() !== '', `${name} 6: "Primary Mission:" reads "${text.replace('\n', ' / ')}" — the cards the game then gives each player (${cards.join(' / ')})`);
+  }
+
+  // ── 7 Redeployment placement ─────────────────────────────────────────
+  if (want('7')) {
+    await scenario(page, 'redeploy_placement');
+    // phone: the unit stands on the board's top edge under the caption, a few px wide: turn the view a quarter (the
+    // touch toolbar's Board button) so it sits on the right edge, clear of the caption and the prompt
+    if (phone) await page.locator('#board-host button[data-touch="board-rotate"]').first().tap();
+    await page.evaluate(() => (window as unknown as { __game: { selectUnit(id: string): boolean } }).__game.selectUnit('U_WITCHSEEKERS_C')); // a token tap
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
+    await page.locator('button', { hasText: 'Redeploy Witchseekers' }).first().click();
+    const prompt = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="RedeployPlacement"]');
+    await prompt.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const shown = await prompt.isVisible();
+    const pos0 = await page.evaluate(() => (window as unknown as { __game: { getState(): { units: { [id: string]: { models: Array<{ position: { x: number; y: number } }> } } } } }).__game.getState().units.U_WITCHSEEKERS_C.models.map((m) => m.position));
+    // drag the second model on the board (a real pointer drag)
+    const m2 = page.locator('#board-host svg g.model[data-unit="U_WITCHSEEKERS_C"][data-model="m2"]');
+    const bb = await m2.boundingBox();
+    if (bb) {
+      const a = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+      if (phone) {
+        // one finger (CDP touch events, as a hand on the screen; apps/game/e2e/rotate.ts)
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+        for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x - i * 5, y: a.y + i, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      } else {
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        for (let i = 1; i <= 8; i++) await page.mouse.move(a.x + i * 2, a.y + i * 5);
+        await page.mouse.up();
+      }
+    }
+    await page.waitForTimeout(400);
+    const status = ((await prompt.locator('[data-uk-board-status]').textContent().catch(() => '')) ?? '').trim();
+    await shot('7-redeploy-drafted');
+    const confirm = prompt.locator('[data-uk-submit="board"]');
+    const enabled = await confirm.isEnabled().catch(() => false);
+    if (enabled) await confirm.click();
+    await page.waitForTimeout(500);
+    const after = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { meta: { phase: number }; units: { [id: string]: { models: Array<{ position: { x: number; y: number } }> } } } } }).__game.getState();
+      return { phase: st.meta.phase, pos: st.units.U_WITCHSEEKERS_C.models.map((m) => m.position) };
+    });
+    const moved = Math.hypot(after.pos[1].x - pos0[1].x, after.pos[1].y - pos0[1].y);
+    check(shown && bb !== null && status === 'Move is legal.' && enabled, `${name} 7: "Redeploy Witchseekers" opens the redeploy set-up; a drag of a model drafts it ("${status}")`);
+    check(moved > 10 && after.phase !== 2, `${name} 7: Confirm redeploys the unit (the drag moved it as a whole: model 2 ${moved.toFixed(0)}px) and the Redeployment phase is done (phase ${after.phase})`);
+    await shot('7-redeploy-done');
   }
 
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
