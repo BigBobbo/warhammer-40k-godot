@@ -33,8 +33,8 @@ yet, not that the UI is missing.
    offers `#disembark-place` and keeps the pin as the fallback, so it flips by itself once epic-bell carries Z2's board.
    **Closed on epic-bell `a7d4ea926`**: the pin is gone; `gut_hatch` and `readied_brawlers` place model by model
    and confirm (z1-ork-reach 162/162, desktop + iPhone 13). The e2e also follows two epic-bell UI changes: End
-   Movement is the phase bar's button (+ the PhaseEndConfirm "End Movement Phase?" prompt), and the hot-seat cover
-   does not appear when the window's player takes the device straight away.
+   Movement is the phase bar's button (+ the PhaseEndConfirm "End Movement Phase?" prompt), and a reactive seat change (the other player's
+   window and the reactive move) shows no hot-seat cover (Godot HandoffManager; asserted explicitly in each of the 5 cases).
 2. *(not Ork-owned, seen while collecting evidence)* `apps/game/e2e/fight.ts` (Y4) has 92 FAILs on this branch
    head. Every case stops at "play on: no progress" because the attack assignment now shows in the board's side
    panel ("Assign Attacks: …", All to Target / Fight!), while the e2e expects it as a HUD prompt. The Ork offer, use
