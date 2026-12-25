@@ -10,15 +10,16 @@ import { applyChanges } from '@w40k/engine/core';
 import { rulesProfileChange } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
-import { CloudArmies, addCloudArmies, cloudBaseUrl } from '../core/cloud-armies.ts';
-import type { ArmyOption } from '../core/cloud-armies.ts';
+import { CloudArmies, addCloudArmies, cloudBaseUrl, sortArmyOptions } from '../core/cloud-armies.ts';
+import type { ArmyOption, ArmySortMode } from '../core/cloud-armies.ts';
 import { mountGameSettings } from './settings-screen.ts';
 import { dispositionChoice } from '../core/dispositions.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
 import type { OnlineGame } from '../core/lobby.ts';
-import { RELEASES, armyList, armyText, loadAiData, loadTables } from './data.ts';
+import { RELEASES, armyDate, armyList, armyText, loadAiData, loadTables } from './data.ts';
+import { primaryCards } from '@w40k/engine/missions/primary';
 import { listPlanEntries } from '@w40k/ai/plans/store';
 import { mountPlanBrowser } from '../plans/browser.ts';
 import { keepSelection, planOptions } from '../plans/model.ts';
@@ -320,17 +321,21 @@ export class App {
     const ng = this.settings.newGame;
     const sel = (id: string, items: Array<{ id: string; name: string }>, v: string): string => `<select id="${id}">${items.map((x) => `<option value="${esc(x.id)}"${x.id === v ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
     // MainMenu.army_options: the bundled lists, then the cloud ones (appended when the relay answers).
-    const armyOptions: ArmyOption[] = armies.map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' '), source: 'local' }));
-    const armyItems = armyOptions;
+    const armyOptions: ArmyOption[] = armies.map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' '), source: 'local', date: armyDate(a.name) }));
+    // MainMenu army_sort_mode ("Sort By:" Alphabetical / Newest First; this menu visit only, as in Godot)
+    let sortMode: ArmySortMode = 'alphabetical';
+    const armyItems = sortArmyOptions(armyOptions, sortMode);
     const cloud = this.cloudArmies();
     const modes = (['hotseat', 'vs_ai', 'watch', 'host'] as GameMode[]).map((m) => ({ id: m, name: MODE_LABELS[m] }));
     this.screen('new-game', `<h2>New game</h2>
       <form id="setup-form" onsubmit="return false">
         <label>Mode ${sel('mode', modes, ng.mode === 'join' ? 'hotseat' : ng.mode)}</label>
         <div id="army-lists" class="army-lists"><span>Army Lists:</span> <button type="button" id="btn-army-builder" title="Build or edit army lists in your browser.&#10;Lists saved to the cloud appear in these dropdowns.">Army Builder (browser)</button> <button type="button" id="btn-refresh-cloud" title="Re-fetch the cloud army list (after saving from the Army Builder).">Refresh Cloud Armies</button> <small id="cloud-status" role="status"></small></div>
+        <label>Sort By: <select id="army-sort"><option value="alphabetical">Alphabetical</option><option value="newest_first">Newest First</option></select></label>
         <fieldset><legend>Player 1</legend><label>Army ${sel('p1-army', armyItems, ng.armies[1])}</label><label>Disposition ${sel('p1-disp', opts.dispositions, ng.dispositions[1])}</label></fieldset>
         <fieldset><legend>Player 2</legend><label>Army ${sel('p2-army', armyItems, ng.armies[2])}</label><label>Disposition ${sel('p2-disp', opts.dispositions, ng.dispositions[2])}</label><label id="p2-plan-row" title="A saved AI plan for this seat. 'Auto' lets the AI pick the best match for the army and zone; 'None' makes it work everything out from scratch.">AI Plan <select id="p2-plan"></select></label></fieldset>
         <label>Terrain layout <select id="terrain"></select></label>
+        <div class="primary-mission-row"><span>Primary Mission:</span> <span id="primary-mission" class="primary-mission"></span></div>
         <label>Deployment ${sel('deployment', opts.deployments, ng.deployment)}</label>
         <label>Seed <input id="seed" type="number" min="0" value="${ng.seed}"></label>
         <div id="secondaries-host"></div>
@@ -357,7 +362,35 @@ export class App {
     fillLayouts(true);
     // MainMenu P2-85 "Secondary Missions:" (ui-kit mountSecondaryModePicker): Tactical / Fixed per player, Fixed opens
     // FixedMissionSelectionDialog; the choice is kept with the other new-game picks.
-    const picker = mountSecondaryModePicker($('secondaries-host'), createEngineContext(tables as never, { initialState: { meta: {} } as never }) as never, { choices: ng.secondaries }, {
+    const formCtx = createEngineContext(tables as never, { initialState: { meta: {} } as never });
+    // MainMenu._refresh_derived_mission_display: each player scores their OWN disposition-vs-opponent card
+    // (PrimaryMissionData11e.get_card), so both are shown unless they are the same card.
+    const refreshPrimary = (): void => {
+      const card = (own: string, opp: string): string => String(primaryCards(formCtx as never).getCard(own, opp).name ?? '—');
+      const c1 = card(v('p1-disp'), v('p2-disp'));
+      const c2 = card(v('p2-disp'), v('p1-disp'));
+      $('primary-mission').textContent = c1 === c2 ? c1 : `Player 1: ${c1}\nPlayer 2: ${c2}`;
+      this.log(`new game: primary mission read-out P1 ${c1} / P2 ${c2}`);
+    };
+    $('p1-disp').addEventListener('change', refreshPrimary);
+    $('p2-disp').addEventListener('change', refreshPrimary);
+    refreshPrimary();
+    // MainMenu._on_army_sort_changed: re-sort both army dropdowns, each keeping its pick
+    const repopulateArmies = (): void => {
+      const sorted = sortArmyOptions(armyOptions, sortMode);
+      for (const p of [1, 2] as const) {
+        const s = $(`p${p}-army`) as HTMLSelectElement;
+        const cur = s.value;
+        s.innerHTML = sorted.map((o) => `<option value="${esc(o.id)}">${esc(o.name)}</option>`).join('');
+        s.value = cur;
+      }
+    };
+    $('army-sort').addEventListener('change', () => {
+      sortMode = v('army-sort') === 'newest_first' ? 'newest_first' : 'alphabetical';
+      repopulateArmies();
+      this.log(`MainMenu: Army sort changed to ${sortMode}`);
+    });
+    const picker = mountSecondaryModePicker($('secondaries-host'), formCtx as never, { choices: ng.secondaries }, {
       onChange: (c) => this.log(`new game: secondaries ${JSON.stringify(c)}`),
     });
     // PM-7a: the "AI Plan" picker under the AI seat's army (vs AI: seat 2), rebuilt when the army or the
@@ -442,10 +475,10 @@ export class App {
       }
       const added = addCloudArmies(armyOptions, names);
       if (added.length === 0) return;
+      repopulateArmies(); // the cloud lists join the current order (MainMenu re-sorts army_options)
       for (const p of [1, 2] as const) {
         const s = $(`p${p}-army`) as HTMLSelectElement;
         const cur = s.value;
-        for (const o of added) s.add(new Option(o.name, o.id));
         // The current pick stays (cloud armies are listed, never auto-selected); this app also
         // remembers the last picks, so a remembered cloud pick is restored once it is listed again.
         s.value = added.some((o) => o.id === ng.armies[p]) && cur !== ng.armies[p] ? ng.armies[p] : cur;

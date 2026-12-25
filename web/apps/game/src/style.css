@@ -179,3 +179,7 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
 /* AI thinking cards linked to the board (ai-thoughts-view.ts, GameLogPanel: brighter accent, pointing hand) */
 .uk-log-entry.ai-linked { border-left: 3px solid #73a6e6; cursor: pointer; }
 .uk-log-entry.ai-linked[data-pinned] { background: rgba(115, 166, 230, 0.18); }
+
+/* New game: MainMenu's derived "Primary Mission:" read-out (one card, or "Player 1: … / Player 2: …") */
+.primary-mission-row { display: flex; gap: 0.5em; align-items: baseline; margin: 0.4em 0; }
+.primary-mission { white-space: pre-line; color: #e9dfc4; }

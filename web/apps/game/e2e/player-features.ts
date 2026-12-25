@@ -12,9 +12,12 @@
 //     board's tray (random faces first), which settle on the engine's charge roll with Godot's colours, then fade out
 //   5 Weapon Range Comparison (Main.gd T-103): the "Weapon ranges" button above the army strip shows every ranged weapon
 //     of both players, longest first (the game's own count), and its bottom line closes it
+//   6 New game (MainMenu): "Sort By:" Newest First orders the army lists by their files' created_date (each pick kept),
+//     Alphabetical restores it; "Primary Mission:" shows each player's disposition-vs-opponent card, the ones the
+//     started game gives them
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
-import { existsSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
@@ -231,6 +234,51 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     await shot('5-weapon-ranges');
     await panel.locator('[data-uk-wr-close]').click();
     check(!(await panel.isVisible()), `${name} 5: its bottom line closes it`);
+  }
+
+  // ── 6 New game: Sort By + Primary Mission read-out ───────────────────
+  if (want('6')) {
+    await page.goto(srv.url);
+    await page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
+    await page.click('#btn-new');
+    await page.waitForSelector('#btn-start', { timeout: 60000 });
+    await page.selectOption('#mode', 'hotseat');
+    const order = (): Promise<string[]> => page.locator('#p1-army option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    const alpha = await order();
+    const pick = alpha[Math.min(2, alpha.length - 1)];
+    await page.selectOption('#p1-army', pick);
+    await page.selectOption('#army-sort', 'newest_first');
+    const newest = await order();
+    // the oracle: each local list's faction.created_date from the files themselves (undated last, ties in name order)
+    const dateOf = (id: string): string => {
+      try {
+        return String((JSON.parse(readFileSync(join(web, '..', '40k', 'armies', `${id}.json`), 'utf8')) as { faction?: { created_date?: string } }).faction?.created_date ?? '');
+      } catch {
+        return '';
+      }
+    };
+    const want6 = [...alpha].map((id, i) => ({ id, i, d: dateOf(id) })).sort((a, b) => (a.d > b.d ? -1 : a.d < b.d ? 1 : a.i - b.i)).map((x) => x.id);
+    const kept = await page.locator('#p1-army').inputValue();
+    check(alpha.length > 2 && JSON.stringify(newest) === JSON.stringify(want6) && JSON.stringify(newest) !== JSON.stringify(alpha) && kept === pick, `${name} 6: "Sort By: Newest First" orders the army lists by their created_date (${newest.slice(0, 3).join(', ')}…) and P1 keeps "${kept}"`);
+    await page.selectOption('#army-sort', 'alphabetical');
+    check(JSON.stringify(await order()) === JSON.stringify(alpha), `${name} 6: Alphabetical restores the name order`);
+    // Primary Mission: each player's disposition-vs-opponent card
+    const disps = await page.locator('#p2-disp option:not([disabled])').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    const before = (await page.locator('#primary-mission').textContent()) ?? '';
+    const other = disps.find((d) => d !== (disps[0] ?? '')) ?? disps[0];
+    await page.selectOption('#p2-disp', other).catch(() => undefined);
+    const text = ((await page.locator('#primary-mission').textContent()) ?? '').trim();
+    await page.locator('#primary-mission').scrollIntoViewIfNeeded();
+    await shot('6-new-game-sort-primary');
+    await page.click('#btn-start');
+    await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    const cards = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { mission_manager?: { player_primary_missions?: { [p: string]: { name?: string } } } } } }).__game.getState();
+      const m = st.mission_manager?.player_primary_missions ?? {};
+      return [String(m['1']?.name ?? ''), String(m['2']?.name ?? '')];
+    });
+    const expected = cards[0] === cards[1] ? cards[0] : `Player 1: ${cards[0]}\nPlayer 2: ${cards[1]}`;
+    check(text !== '' && text !== '—' && text === expected && before.trim() !== '', `${name} 6: "Primary Mission:" reads "${text.replace('\n', ' / ')}" — the cards the game then gives each player (${cards.join(' / ')})`);
   }
 
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

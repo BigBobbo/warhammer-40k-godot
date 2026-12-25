@@ -22,6 +22,21 @@ export interface ArmyOption {
   id: string;
   name: string;
   source: 'local' | 'cloud';
+  /** ArmyListManager.get_army_date (YYYY-MM-DD; '' unknown, e.g. a cloud list). */
+  date?: string;
+}
+
+export type ArmySortMode = 'alphabetical' | 'newest_first';
+
+/**
+ * MainMenu._sort_army_options ("Sort By:" Alphabetical / Newest First): by name, or by date newest first (a list with no
+ * date last). A new array; ties keep their order.
+ */
+export function sortArmyOptions(options: readonly ArmyOption[], mode: ArmySortMode): ArmyOption[] {
+  const cmp = mode === 'newest_first'
+    ? (a: ArmyOption, b: ArmyOption): number => ((a.date ?? '') > (b.date ?? '') ? -1 : (a.date ?? '') < (b.date ?? '') ? 1 : 0)
+    : (a: ArmyOption, b: ArmyOption): number => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  return options.map((o, i) => ({ o, i })).sort((x, y) => cmp(x.o, y.o) || x.i - y.i).map((x) => x.o);
 }
 
 /** The relay's HTTP origin for its WebSocket URL (ws://h:p/… → http://h:p, wss → https). */
