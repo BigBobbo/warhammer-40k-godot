@@ -22,6 +22,10 @@
 //     loads the save: a new hosted room from it with a fresh invite; the old room's guest gets Connection Lost; the
 //     guest's own Load is refused (Godot's "Only host can load games in multiplayer"); with the new invite the guest
 //     (the other device) gets the loaded state
+//   9 Unit colour / label: a right-click on a token (desktop) opens Change Color / Change Label / Unit Stats; a palette
+//     swatch recolours the squad's ring and the army strip's row swatch; Change Label puts "ZZ9" under its bases and in
+//     the strip row; the strip's swatch / label (the phone's way in) open the same picker / dialog; Settings › Visual ›
+//     Unit Color "Full Base" fills the bases with the squad colour (unit_color_display_mode)
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -335,6 +339,90 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     check(shown && bb !== null && status === 'Move is legal.' && enabled, `${name} 7: "Redeploy Witchseekers" opens the redeploy set-up; a drag of a model drafts it ("${status}")`);
     check(moved > 10 && after.phase !== 2, `${name} 7: Confirm redeploys the unit (the drag moved it as a whole: model 2 ${moved.toFixed(0)}px) and the Redeployment phase is done (phase ${after.phase})`);
     await shot('7-redeploy-done');
+  }
+
+  // ── 9 Unit colour / label (UnitColorPickerPopup, the Custom Label dialog, ArmyPanel row, unit_color_display_mode) ──
+  if (want('9')) {
+    await scenario(page, 'movement_lock_mode');
+    // a P1 squad of 2+ models on the board (its letter shows under the bases without the name plate)
+    const uid = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { units: { [id: string]: { owner: number; status: number; models: Array<{ alive?: boolean; position?: unknown }> } } } } }).__game.getState();
+      const ids = [...document.querySelectorAll('#board-host svg g.unit[data-owner="1"]')].map((g) => g.getAttribute('data-unit') ?? '');
+      return ids.find((id) => (st.units[id]?.models ?? []).filter((m) => m.alive !== false && m.position).length >= 2) ?? '';
+    });
+    const ringOf = () => page.evaluate((u) => document.querySelector(`#board-host svg g.unit[data-unit="${u}"] .faction-ring`)?.getAttribute('data-color') ?? '', uid);
+    const swatchOf = () => page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-swatch`).getAttribute('data-color');
+    const lettersOf = () => page.evaluate((u) => [...document.querySelectorAll(`#board-host svg text.letter-label[data-unit="${u}"]`)].map((t) => t.textContent ?? ''), uid);
+    const stripLabel = () => page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-label`).innerText();
+    const pickOther = async (): Promise<string> => {
+      const picker = page.locator('#unit-color-picker');
+      await picker.waitFor({ state: 'visible', timeout: 5000 });
+      const b = picker.locator('button.swatch:not([data-current])').first();
+      const c = String(await b.getAttribute('data-color'));
+      await b.click();
+      return c;
+    };
+    const c0 = await ringOf();
+    check(uid !== '' && c0 !== '' && (await swatchOf()) === c0, `${name} 9: set-up — P1 squad ${uid}: board ring #${c0}, the army strip's swatch the same`);
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="army"]').click();
+    let c1 = '';
+    if (!phone) {
+      // the right-click menu on its token (Main._show_unit_context_menu)
+      const box = await page.locator(`#board-host svg g.unit[data-unit="${uid}"] g.model:not(.dead)`).last().boundingBox();
+      await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: 'right' });
+      const menu = page.locator('#unit-context-menu');
+      await menu.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+      const items = (await menu.locator('button').allInnerTexts()).map((t) => t.trim());
+      await shot('9a-context-menu');
+      check(items.slice(0, 3).join('|') === 'Change Color|Change Label|Unit Stats' && (await menu.getAttribute('data-unit')) === uid, `${name} 9: a right-click on the token opens its menu (${items.join(' | ')})`);
+      await menu.locator('button[data-ctx="color"]').click();
+      c1 = await pickOther();
+    } else {
+      // the phone has no right-click: the army strip row's swatch
+      await page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-swatch`).click();
+      c1 = await pickOther();
+    }
+    await page.waitForTimeout(200);
+    check(c1 !== c0 && (await ringOf()) === c1 && (await swatchOf()) === c1 && (await page.locator('#unit-color-picker').count()) === 0, `${name} 9: Change Color (${phone ? 'strip swatch' : 'menu'}) -> a palette swatch: board ring #${await ringOf()}, strip swatch #${await swatchOf()} (was #${c0})`);
+    // the label: the menu's Change Label (desktop) / the strip's label field (phone)
+    if (!phone) {
+      const box = await page.locator(`#board-host svg g.unit[data-unit="${uid}"] g.model:not(.dead)`).last().boundingBox();
+      await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: 'right' });
+      await page.locator('#unit-context-menu button[data-ctx="label"]').click();
+    } else await page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-label`).click();
+    await page.locator('#unit-label-input').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('#unit-label-input').fill('ZZ9');
+    await shot('9b-label-dialog');
+    await page.locator('#unit-label-dialog button[data-lbl="ok"]').click();
+    await page.waitForTimeout(200);
+    const letters = await lettersOf();
+    check(letters.length > 0 && letters.every((l) => l === 'ZZ9') && (await stripLabel()).trim() === 'ZZ9', `${name} 9: Change Label "ZZ9": the squad's letters on the board ${JSON.stringify(letters)}, the strip's label "${(await stripLabel()).trim()}"`);
+    let c2 = c1;
+    if (!phone) {
+      // the desktop strip swatch too (ArmyPanel row)
+      await page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-swatch`).click();
+      c2 = await pickOther();
+      await page.waitForTimeout(200);
+      check(c2 !== c1 && (await ringOf()) === c2 && (await swatchOf()) === c2, `${name} 9: the army strip's swatch opens the same picker: board ring #${await ringOf()} (was #${c1})`);
+    }
+    // Settings > Visual > Unit Color: Full Base -> every base in its squad colour
+    const baseFill = () => page.evaluate((u) => document.querySelector(`#board-host svg g.unit[data-unit="${u}"] g.model:not(.dead) > :first-child`)?.getAttribute('fill') ?? '', uid);
+    const ringFill = await baseFill();
+    const panOf = () => page.evaluate(() => (document.querySelector('#board-host [data-pan]') as HTMLElement | null)?.dataset.pan ?? (document.querySelector('[data-pan]') as HTMLElement | null)?.dataset.pan ?? '?');
+    const pan0 = await panOf();
+    await page.locator('#btn-game-settings').click();
+    const set = page.locator('#settings-screen .uk-settings');
+    await set.waitFor({ state: 'visible', timeout: 5000 });
+    await set.locator('[data-uk-set-tab="Visual"]').click();
+    await set.locator('select[data-uk-set="unit_color_display_mode"]').selectOption('full');
+    await set.locator('[data-uk-set-close]').click();
+    await page.waitForTimeout(300);
+    const fullOn = (await page.locator('#board-host svg[data-unit-color="full"]').count()) === 1;
+    const fullFill = await baseFill();
+    const pan1 = await panOf();
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="army"]').click().catch(() => undefined);
+    await shot('9c-full-base');
+    check(fullOn && fullFill === `#${c2}` && ringFill !== fullFill && pan0 === pan1, `${name} 9: Settings › Unit Color "Full Base": the squad's bases fill with #${c2} (fill ${fullFill}; Ring Only was ${ringFill}); the view did not move (pan ${pan0} -> ${pan1})`);
   }
 
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

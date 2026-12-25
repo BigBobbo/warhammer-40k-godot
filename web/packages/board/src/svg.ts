@@ -54,6 +54,13 @@ export interface SvgOptions extends ViewOptions {
    * BoardUI turns it on.
    */
   unitVisuals?: boolean;
+  /**
+   * SettingsService.unit_color_display_mode (Settings > Visual > Unit Color, TokenVisual._is_ring_color_mode): 'ring'
+   * (default) keeps the base in the player's colour with the squad colour as the T08 ring; 'full' fills the base with
+   * the squad colour (TokenVisual._draw_letter_mode's base_fill = token_color), the player's colour stays its rim.
+   * Only with unitVisuals.
+   */
+  unitColorMode?: 'ring' | 'full';
   /** Raw attributes on a unit's g.unit (a host's own ids, e.g. the calc's data-tok). */
   unitAttrs?: (unitId: string) => string;
   /** Raw attributes on a model's g.model (its index in the unit's models). */
@@ -323,7 +330,7 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     into.push(...layerSlotSvg(v, layers, where));
   };
   const size = opts.width !== undefined ? ` width="${n(opts.width)}" height="${n((opts.width * v.heightPx) / v.widthPx)}"` : '';
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board"${opts.unitVisuals && opts.unitColorMode === 'full' ? ' data-unit-color="full"' : ''} data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
   if (opts.stateStyles !== false) out.push(`<style>${BOARD_STATE_CSS}</style>`);
   // parity #4: the silhouette glyphs the tokens use (TokenVisual T15), once per board
   const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false ? '' : silhouetteCategoryForKeywords(u.keywords));
@@ -344,7 +351,9 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}${u.exhausted ? ' exhausted' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}"${u.statusTick ? ` data-status="${u.statusTick}"` : ''} style="--w40k-sel:${u.selectColor}"${opts.unitAttrs ? ` ${opts.unitAttrs(u.id)}` : ''}>`);
     const character = u.keywords.includes('CHARACTER');
     const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority, glyph: glyphOf(u), color: opts.unitVisuals ? u.color : '' };
-    u.models.forEach((m, i) => out.push(modelSvg(m, col(u.owner), um, opts.modelAttrs?.(u.id, i) ?? '')));
+    const full = opts.unitColorMode === 'full' && um.color !== '';
+    const ucol = full ? { fill: `#${um.color}`, stroke: col(u.owner).stroke } : col(u.owner);
+    u.models.forEach((m, i) => out.push(modelSvg(m, ucol, um, opts.modelAttrs?.(u.id, i) ?? '')));
     out.push('</g>');
   }
   out.push('</g>');

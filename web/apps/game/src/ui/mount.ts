@@ -192,6 +192,12 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       if (!ok) console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} not sent (${String(ui.error ?? '')})`);
     },
     onSelectUnit: (u) => ui.select(u ?? ''),
+    // ArmyPanel's row swatch / label field -> the board's UnitColorPickerPopup / Custom Label dialog (row 68)
+    onUnitVisuals: (u, kind, at) => {
+      console.info(`[game] army strip: ${kind} of ${u}`);
+      if (kind === 'color') ui.openColorPicker(u, at.x, at.y);
+      else ui.openLabelDialog(u, at.x, at.y);
+    },
     onHighlight: (ids) => ui.setHighlights(ids),
     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
     // GameLogPanel's note box -> Main._on_log_note_submitted -> GameEventLog.add_player_note ("P<n> note: …"): the

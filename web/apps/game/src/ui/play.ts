@@ -447,6 +447,8 @@ export class PlayScreen {
     // Settings > Terrain cover labels (Godot SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay; Z4 parity
     // #12): the board's cover shields (a board without the switch ignores it)
     (this.mounted.ui as unknown as { setCoverLabels?(on: boolean): void }).setCoverLabels?.(this.d.settings.coverLabels);
+    // Settings > Visual > Unit Color (SettingsService.unit_color_display_mode -> TokenVisual._is_ring_color_mode)
+    (this.mounted.ui as unknown as { setUnitColorMode?(m: string): void }).setUnitColorMode?.(String(this.d.settings.godot.unit_color_display_mode ?? 'ring'));
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if ((this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
     // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the
@@ -990,6 +992,9 @@ export class PlayScreen {
       close: () => {
         this.settingsUi?.destroy();
         this.settingsUi = null;
+        // Unit Color redraws every token: after the menu is gone (a redraw under the full-screen menu runs the board's
+        // overlay-aware fit against it and pans the view)
+        (this.mounted?.ui as unknown as { setUnitColorMode?(m: string): void } | undefined)?.setUnitColorMode?.(String(this.d.settings.godot.unit_color_display_mode ?? 'ring'));
       },
       returnToMenu: () => {
         this.settingsUi?.destroy();

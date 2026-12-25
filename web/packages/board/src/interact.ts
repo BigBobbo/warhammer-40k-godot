@@ -483,6 +483,8 @@ export class BoardUI {
   #lastPointer: { cx: number; cy: number; x: number; y: number } | null = null;
   /** SettingsService.show_terrain_cover_labels (Settings > Visual > Terrain Cover Labels; off by default). */
   coverLabels = false;
+  /** SettingsService.unit_color_display_mode (Settings > Visual > Unit Color: 'ring' Ring Only, default; 'full' Full Base). */
+  unitColorMode: 'ring' | 'full' = 'ring';
   #shotKey = '';
   #shotFx: ShotEffect | null = null;
   /** parity #8: objective control at the last render, and the control-change flashes running (started at, ms) */
@@ -4976,10 +4978,10 @@ export class BoardUI {
   }
 
   /**
-   * Main._show_unit_context_menu: a right-click on a token opens a menu at the cursor: "Unit Stats" (the datasheet card,
+   * Main._show_unit_context_menu: a right-click on a token opens a menu at the cursor: "Change Color" (the faction
+   * palette, UnitColorPickerPopup), "Change Label" (the Custom Label dialog), "Unit Stats" (the datasheet card,
    * UnitStatsCardPopup) and, on a transport, "Embarked Units" with a row per passenger ("  Name  (alive/total)") that
-   * opens its stats. Godot's "Change Color" / "Change Label" (letter-style token colour / letter, GameState.unit_visuals)
-   * are not offered: the web tokens draw neither a per-squad palette colour nor a letter (board-visual-parity rows).
+   * opens its stats (row 68). Touch screens reach the colour / label from the army strip's row swatch and label.
    * A right-click that the tape or a lifted deploy model takes (pointerdown button 2) opens no menu.
    */
   #contextMenu(e: MouseEvent): void {
@@ -5178,6 +5180,7 @@ export class BoardUI {
       console.info(`[board] Set unit ${unitId} color to ${b.dataset.color}`);
       this.closeUnitVisualsDialog();
       this.render();
+      this.opts.onChange?.(); // the host's panels (the army strip's swatch) follow
     });
     this.#mountUnitVisualsDialog(el, true);
   }
@@ -5202,6 +5205,7 @@ export class BoardUI {
       console.info(`[board] Set unit ${unitId} label to '${input.value.slice(0, 6)}'`);
       this.closeUnitVisualsDialog();
       this.render();
+      this.opts.onChange?.(); // the host's panels (the army strip's label) follow
     };
     el.addEventListener('click', (ev) => {
       const b = (ev.target as Element).closest('button[data-lbl]') as HTMLElement | null;
@@ -5228,6 +5232,18 @@ export class BoardUI {
     const doc = this.opts.board.ownerDocument;
     doc.body.appendChild(el);
     this.#visEl = el;
+    // kept on screen (web: opened from a phone's bottom sheet, the point can sit near the bottom / right edge)
+    const win = doc.defaultView;
+    const r = el.getBoundingClientRect();
+    if (win && r.width > 0) {
+      const left = Math.max(4, Math.min(r.left, win.innerWidth - r.width - 4));
+      const top = Math.max(4, Math.min(r.top, win.innerHeight - r.height - 4));
+      if (left !== r.left || top !== r.top) {
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(top)}px`;
+        console.info(`[board] unit visuals dialog kept on screen: (${Math.round(r.left)}, ${Math.round(r.top)}) -> (${Math.round(left)}, ${Math.round(top)})`);
+      }
+    }
     // UnitColorPickerPopup._input: Esc or a press outside closes it (the label dialog closes with its buttons / Esc)
     const off = (ev: Event): void => {
       if (this.#visEl !== el) {
@@ -6010,7 +6026,7 @@ export class BoardUI {
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
     const plr = this.#planner();
-    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
+    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitColorMode: this.unitColorMode, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -6607,6 +6623,15 @@ export class BoardUI {
     this.#probeScreen = this.#lastPointer ? { x: this.#lastPointer.cx, y: this.#lastPointer.cy } : null;
     if (lp) this.#probeAt(lp);
     else this.#toolOverlays();
+  }
+
+  /** SettingsService.set_unit_color_display_mode -> unit_color_display_changed: every token redraws ('full' / 'ring'). */
+  setUnitColorMode(mode: string): void {
+    const m = mode === 'full' ? 'full' : 'ring';
+    if (m === this.unitColorMode) return;
+    this.unitColorMode = m;
+    console.info(`[board] unit colour display mode: ${m}`);
+    this.render();
   }
 
   /** SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay.visible */

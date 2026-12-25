@@ -384,6 +384,34 @@ test('phase bar + army strip: current phase, CP / VP per player, strip click sel
   snapshot('charge_reroll.army', hud.panels.army.el.innerHTML);
 });
 
+test('army strip: each row\'s colour swatch and label (ArmyPanel) open the host\'s colour picker / label dialog, not a selection', () => {
+  const sc = scenarios().scenarios.find((x) => x.id === 'charge_reroll')!;
+  const { host } = documentOf();
+  const model = modelFor(sc);
+  const st = cloneValue(model.state) as typeof model.state;
+  st.unit_visuals = { U_WAZDAKKA_GUTSMEK_A: { color: '#A01E1E', label: 'WZ' } };
+  const selected: Array<string | null> = [];
+  const asked: Array<[string, string, { x: number; y: number }]> = [];
+  const hud = mountHud(host, { ...model, state: st }, { onSelectUnit: (u) => selected.push(u), onUnitVisuals: (u, kind, at) => asked.push([u, kind, at]) });
+  const row = hud.panels.army.el.querySelector('[data-uk-unit="U_WAZDAKKA_GUTSMEK_A"]')!;
+  const sw = row.querySelector('.uk-strip-swatch') as unknown as HTMLElement;
+  assert.equal(sw.getAttribute('data-color'), 'a01e1e');
+  assert.match(sw.getAttribute('style') ?? '', /background:#a01e1e/);
+  assert.equal(sw.getAttribute('title'), 'Click to change color');
+  assert.equal(row.querySelector('.uk-strip-label')?.textContent, 'WZ');
+  // a unit with no stored colour / label: the empty swatch and "auto" (ArmyPanel's placeholder)
+  const other = [...hud.panels.army.el.querySelectorAll('.uk-strip-unit')].find((li) => li.getAttribute('data-uk-unit') !== 'U_WAZDAKKA_GUTSMEK_A')!;
+  assert.ok(other.querySelector('.uk-strip-swatch')!.classList.contains('uk-none'));
+  assert.equal(other.querySelector('.uk-strip-label')?.textContent, 'auto');
+  click(sw);
+  click(row.querySelector('.uk-strip-label'));
+  assert.deepEqual(asked.map(([u, k]) => [u, k]), [['U_WAZDAKKA_GUTSMEK_A', 'color'], ['U_WAZDAKKA_GUTSMEK_A', 'label']]);
+  assert.ok(asked.every(([, , at]) => Number.isFinite(at.x) && Number.isFinite(at.y)));
+  assert.deepEqual(selected, [], 'the swatch / label do not select the unit');
+  click(row.querySelector('.uk-strip-name'));
+  assert.deepEqual(selected, ['U_WAZDAKKA_GUTSMEK_A'], 'the row itself still selects');
+});
+
 test('phase bar: the End button comes from the phase\'s own offers (ShootingPhase handler availableActions on a recorded state)', () => {
   const { points } = recordedPoints();
   const p = points.find((x) => Number(x.state.meta?.phase) === Phase.SHOOTING && x.stepInfo.kind === 'action')!;

@@ -92,6 +92,34 @@ test('render: the squad ring and the letters only with unitVisuals (default outp
   assert.ok(!/class="labels"/.test(off), 'no name plate group');
 });
 
+test('render: unit_color_display_mode — "ring" keeps the player-coloured base, "full" fills each base with the squad colour (TokenVisual base_fill)', () => {
+  const st: Dict = {
+    meta: { phase: 7, battle_round: 1, active_player: 1 },
+    board: { size: { width: 44, height: 60 } },
+    factions: { 1: { name: 'Orks' } },
+    units: {
+      A: { owner: 1, status: 2, meta: { name: 'Boyz', keywords: ['INFANTRY'] }, models: [0, 1].map((i) => ({ id: `m${i + 1}`, alive: true, wounds: 1, current_wounds: 1, base_mm: 32, position: { x: 400 + i * 60, y: 400 } })) },
+      B: { owner: 1, status: 2, meta: { name: 'Grots', keywords: ['INFANTRY'] }, models: [{ id: 'm1', alive: true, wounds: 1, current_wounds: 1, base_mm: 25, position: { x: 400, y: 600 } }] },
+    },
+    unit_visuals: { A: { color: '8c731a', label: '' }, B: { color: '', label: '' } },
+  };
+  const fills = (svg: string, unit: string): string[] => [...svg.matchAll(new RegExp(`<g class="model[^"]*" data-unit="${unit}"[^>]*><circle r="[^"]*" fill="([^"]*)"`, 'g'))].map((m) => m[1]!);
+  const ring = renderBoardSvg(st, { unitVisuals: true });
+  const def = renderBoardSvg(st, { unitVisuals: true, unitColorMode: 'ring' });
+  assert.equal(def, ring, '"ring" is the default');
+  assert.ok(!ring.includes('data-unit-color="full"'));
+  assert.ok(fills(ring, 'A').length === 2 && fills(ring, 'A').every((f) => f !== '#8c731a'), `ring: the base keeps the player colour (${fills(ring, 'A').join(',')})`);
+  const full = renderBoardSvg(st, { unitVisuals: true, unitColorMode: 'full' });
+  assert.ok(full.includes('data-unit-color="full"'));
+  assert.deepEqual(fills(full, 'A'), ['#8c731a', '#8c731a'], 'full: every base of the squad in its colour');
+  // a squad with no colour stored gets its auto-assigned one (TokenVisual._get_token_color -> auto_assign_unit_color)
+  const autoB = /data-unit="B"[^]*?class="faction-ring" data-color="([0-9a-f]{6})"/.exec(full)?.[1];
+  assert.ok(autoB && autoB !== '8c731a', `B's auto colour ${autoB}`);
+  assert.deepEqual(fills(full, 'B'), [`#${autoB}`]);
+  assert.equal((full.match(/class="faction-ring" data-color="8c731a"/g) ?? []).length, 2, 'the squad ring is still drawn (it blends into the base)');
+  assert.equal(renderBoardSvg(st, { unitColorMode: 'full' }), renderBoardSvg(st), 'no effect without unitVisuals');
+});
+
 test('save / load keeps the squads\' colours and labels (outside the hash)', () => {
   const T = setupTables();
   const o = S.setupOptions(T);
