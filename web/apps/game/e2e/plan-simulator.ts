@@ -5,8 +5,8 @@
 //     game (Game, Seed, Result, VP, Round, Plan hits P1/P2, Seconds), the summary headline (build_summary)
 //   2 the plan hits: P1 0 (no plan), P2 > 0 (deployed from the Grip, seat-2 mirrored) in every game
 //   3 Download results: the {summary, games} file
-//   4 "Watch game 2": the seed re-run with recording on gives the frame-exact recording (downloaded until R1's replay
-//     viewer is in this build); its final VP equals the row's
+//   4 "Watch game 2": the seed re-run with recording on gives the frame-exact recording, opened in R1's replay viewer
+//     (App.watchReplay); its final VP equals the row's, its last step the sim's final hash; Esc back to the simulator
 //   4b "Play again live": the same setup, seed and plans as a live AI-vs-AI watch game (AI4's startWatch); leaving it
 //     returns to the simulator with its results
 //   5 Cancel run keeps the games already played (one worker, 3 games, cancelled after the first)
@@ -109,21 +109,23 @@ try {
   const [dl] = await Promise.all([d.waitForEvent('download'), d.click('#btn-sim-export')]);
   const file = JSON.parse(readFileSync(await dl.path(), 'utf8'));
   check(file.summary?.games_run === 2 && file.games?.length === 2 && file.summary?.plan2 === 'Orks — Da Free-Grab Grip' && file.games[0].seed === 1000, `results file ${dl.suggestedFilename()}: games_run ${file.summary?.games_run}, ${file.summary?.headline}`);
-  // Watch game 2: that game, recorded (the seed re-run with recording on), the same game as the row
+  // Watch game 2: that game, recorded (the seed re-run with recording on), the same game as the row, opened in R1's
+  // replay viewer (App.watchReplay); its last step is the sim's final state; Esc returns to the simulator
   const row2 = rows[1];
-  const [rdl] = await Promise.all([d.waitForEvent('download', { timeout: GAME_TIMEOUT }), d.click('button[data-watch="2"]')]);
-  const recPath = await rdl.path();
-  const rec = JSON.parse(readFileSync(recPath, 'utf8'));
-  const { applyBatches } = await import('@w40k/net');
-  const last = structuredClone(rec.initial);
-  delete last.__seq;
-  for (const e of rec.entries) applyBatches(last, e.batches);
-  const recVp = `${last.players['1'].vp} - ${last.players['2'].vp}`;
-  check(rec.format === 'w40k-web-replay' && rec.entries.length > 100 && rec.meta.mode === 'plan_sim' && rdl.suggestedFilename() === 'plan_sim_seed1001.w40k-replay.json', `Watch game 2 records it for the replay viewer (${rdl.suggestedFilename()}: ${rec.entries.length} results, ${rec.meta.steps} steps)`);
-  check(recVp === row2[3] && String(last.meta.battle_round) === row2[4], `Watch game 2's final VP equals the row's (recording ${recVp} round ${last.meta.battle_round}, row ${row2[3]} round ${row2[4]})`);
+  await d.click('button[data-watch="2"]');
+  const viewerUp = await d.waitForSelector('#replay-board svg', { timeout: GAME_TIMEOUT }).then(() => true, () => false);
   const lr = await d.evaluate(() => (window as any).__game.app.simulator.lastRecording);
-  check(lr?.matchesRow === true && lr.game === 2 && lr.seed === 1001, `the page checked the recording against its row (${JSON.stringify(lr)})`);
-  check(/^Game 2 recorded \(\d+ steps\) and downloaded: open it from Replays › Open a recording file\.$/.test(String(await d.locator('#sim-progress').textContent())), `status: ${await d.locator('#sim-progress').textContent()}`);
+  check(viewerUp && lr?.matchesRow === true && lr.game === 2 && lr.seed === 1001 && lr.entries > 100, `Watch game 2 records it and opens R1's replay viewer (${JSON.stringify(lr)})`);
+  check(`${lr?.vp?.[0]} - ${lr?.vp?.[1]}` === row2[3] && String(lr?.round) === row2[4], `Watch game 2's final VP equals the row's (recording ${lr?.vp?.join(' - ')} round ${lr?.round}, row ${row2[3]} round ${row2[4]})`);
+  await d.keyboard.press('End');
+  await d.waitForTimeout(500);
+  const endHash = Number(await d.locator('#replay-board').getAttribute('data-hash'));
+  const endStep = Number(await d.locator('#replay-board').getAttribute('data-step'));
+  check(lr?.hash !== undefined && endHash === lr.hash && endStep === lr.steps, `R1's viewer plays Watch game 2 to the sim's final state (step ${endStep}/${lr?.steps}, hash ${endHash} = ${lr?.hash})`);
+  await d.screenshot({ path: join(out, 'sim-desktop-4-viewer-end.png') });
+  await d.keyboard.press('Escape');
+  const backFromViewer = await d.waitForSelector('#simulator #sim-results tbody tr', { timeout: 30_000 }).then(() => true, () => false);
+  check(backFromViewer && (await d.locator('#sim-results tbody tr').count()) === 2 && String(await d.locator('#sim-progress').textContent()) === 'Watching game 2.', `Esc in the viewer returns to the simulator with its results (${await d.locator('#sim-progress').textContent()})`);
   const lines = await appLines(d);
   check(lines.some((l) => /PlanSimulator: Run finished: P1 \d - \d P2/.test(l)), 'the run is logged (PlanSimulator: Run finished …)');
 
@@ -162,21 +164,6 @@ try {
   const crows = await rowsOf(d);
   check(cp === 'Cancelled after 1 game(s).' && crows.length === 1, `the game in flight finishes and the run stops (${cp}, ${crows.length} row(s))`);
   await d.screenshot({ path: join(out, 'sim-desktop-3-cancelled.png') });
-
-  // the recording in R1's replay viewer (Replays > Open a recording file): its last step is the row's game
-  await d.click('#btn-back');
-  await d.click('#btn-replays');
-  await d.waitForSelector('#replays #replay-list', { timeout: 30000 });
-  await d.setInputFiles('#replay-file', recPath);
-  await d.waitForSelector('#replay #replay-board svg', { timeout: 90000 });
-  await d.keyboard.press('End');
-  await d.waitForTimeout(500);
-  const endHash = Number(await d.locator('#replay-board').getAttribute('data-hash'));
-  const endStep = Number(await d.locator('#replay-board').getAttribute('data-step'));
-  check(lr?.hash !== undefined && endHash === lr.hash && endStep === rec.meta.steps, `R1's viewer plays Watch game 2 to the sim's final state (step ${endStep}/${rec.meta.steps}, hash ${endHash} = ${lr?.hash})`);
-  await d.screenshot({ path: join(out, 'sim-desktop-4-viewer-end.png') });
-  await d.keyboard.press('Escape');
-  await d.waitForSelector('#replays #replay-list', { timeout: 30000 });
 
   // ── phone (iPhone 13) ──────────────────────────────────────────────────
   const ph = await newPage('phone', { ...devices['iPhone 13'] });
