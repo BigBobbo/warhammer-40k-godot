@@ -105,3 +105,15 @@ test('fightStagePause: a Command Re-roll chip re-rolls that hit die (1 CP); the 
 test('FIGHT_DOCK_HIDES: the staged steps the dock owns', () => {
   assert.deepEqual([...F.FIGHT_DOCK_HIDES].sort(), ['CONTINUE_TO_SAVES', 'CONTINUE_TO_WOUNDS', 'USE_FIGHT_REROLL']);
 });
+
+test('fightStagePause: an AI fighter seen by the host\'s AI seats (a client\'s preview context knows none) is an ENEMY swing the defender steps', () => {
+  const s = playUntil((st) => String(st.state.phase_state.fight.staged_fight_state?.stage ?? '') === 'hits_pending');
+  const p = F.fightStagePause(s.ctx, s.state)!;
+  assert.equal(p.spectating, false, 'all-human seats: the fighter\'s owner steps it');
+  // the tutorial / vs-AI client: NetBoardSession's context says no seat is an AI; BoardUIOptions.isAiSeat knows the AI seat
+  const q = F.fightStagePause(s.ctx, s.state, (pl) => pl === p.player)!;
+  assert.equal(q.spectating, true);
+  assert.match(q.header, /^ENEMY MELEE/);
+  assert.match(q.primary!.label, /^Show (Wound Roll|Saving Throws) ▶$/);
+  assert.deepEqual(q.chips, [], 'no Command Re-roll chips on the enemy\'s dice');
+});

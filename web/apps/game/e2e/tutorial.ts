@@ -174,6 +174,18 @@ async function toggleHelp(c: Ctx): Promise<void> {
     await wait(c, 600);
   }
 }
+/** One finger dragged on the board via CDP touch events (a phone's drag: pointerType touch). */
+async function touchDrag(c: Ctx, from: { x: number; y: number }, dx: number, dy: number): Promise<void> {
+  const cdp = await c.page.context().newCDPSession(c.page);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: from.x, y: from.y, id: 1 }] });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: from.x + (dx * i) / 8, y: from.y + (dy * i) / 8, id: 1 }] });
+    await wait(c, 25);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+  await wait(c, 800);
+}
 async function endPhase(c: Ctx, confirm: RegExp): Promise<void> {
   await click(c, '.uk-phase-bar .uk-end', 1500);
   for (const dlg of ['PhaseEndConfirm', 'ShootingPhaseSummaryDialog']) if (await visible(c, `.uk-prompt[data-uk-dialog="${dlg}"]`)) await press(c, `.uk-prompt[data-uk-dialog="${dlg}"] button`, confirm);
@@ -408,51 +420,61 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await click(c, '[data-ui="snap-contact"], #snap-to-contact', 1800);
       await shot(c, 'charged');
     }
-    // Z2's staged charge (gap 10): Snap leaves ghosts, Confirm Charge Moves makes the move
-    if ((await step(c)) === 'confirm' && (await visible(c, '#confirm-charge:not([disabled])'))) await click(c, '#confirm-charge', 1800);
-    if (await on(c, 'end_phase', 'Snap to Contact')) await endPhase(c, /End Charge Phase/);
+    // the staged charge (Z2): Snap leaves ghosts, Confirm Charge Moves makes the move
+    if (await on(c, 'confirm', 'Snap to Contact')) await click(c, '#confirm-charge:not([disabled])', 1800);
+    if (await on(c, 'end_phase', 'confirm the charge')) await endPhase(c, /End Charge Phase/);
   },
 
   async t6_krumpin(c) {
     if (await on(c, 'intro', 'start')) await cont(c);
     if (await on(c, 'pile_in_move', 'pile in')) {
       await click(c, '.uk-prompt[data-uk-dialog="PileInDialog"] [data-uk-board]', 700);
-      if (c.dev === 'desktop') {
-        // Shift-drag each back-rank boy toward the Custodes (the front five are in base contact)
-        const K = (await ppi(c)) / 14.65;
-        const boyz = await c.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), model('U_BOYZ_T'));
-        const front = Math.max(...boyz.map((b) => b.y));
-        for (const b of boyz.filter((b) => b.y < front - 10 * K)) {
-          for (const [dx, dy] of [[0, 19], [0, 16], [5, 15], [-5, 15], [0, 12], [6, 8]]) {
-            await dragBy(c, b, dx * K, dy * K, true);
-            if (/legal/.test(await c.page.locator('[data-uk-board-status]').innerText().catch(() => ''))) break;
-            await dragBy(c, { x: b.x + dx * K, y: b.y + dy * K }, -dx * K, -dy * K, true); // back where it was
-          }
+      // drag each back-rank boy toward the Custodes, one at a time (a plain drag in a pile-in; a finger drag on a phone);
+      // the front five
+      // are in base contact
+      const K = (await ppi(c)) / 14.65;
+      const one = (b: { x: number; y: number }, dx: number, dy: number): Promise<void> => (c.dev === 'phone' ? touchDrag(c, b, dx, dy) : dragBy(c, b, dx, dy));
+      const boyz = await c.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), model('U_BOYZ_T'));
+      const front = Math.max(...boyz.map((b) => b.y));
+      for (const b of boyz.filter((b) => b.y < front - 10 * K)) {
+        for (const [dx, dy] of [[0, 19], [0, 16], [5, 15], [-5, 15], [0, 12], [6, 8]]) {
+          await one(b, dx * K, dy * K);
+          if (/legal/.test(await c.page.locator('[data-uk-board-status]').innerText().catch(() => ''))) break;
+          await one({ x: b.x + dx * K, y: b.y + dy * K }, -dx * K, -dy * K); // back where it was
         }
-      } // phone: no single-model pick in a pile-in draft (gap 14): confirm where they stand
+      }
       await shot(c, 'pile-in');
       await click(c, '.uk-prompt[data-uk-dialog="PileInDialog"] [data-uk-submit="board"]', 1500);
     }
-    if (await on(c, 'pick_fighter', 'pile in')) await click(c, 'button[data-action-type="SELECT_FIGHTER"]', 1200);
+    if (await on(c, 'pick_fighter', 'pile in')) {
+      await shot(c, 'fight-select');
+      await click(c, '#fight-select #Fight_U_BOYZ_T', 1200); // UNITS THAT CAN FIGHT: Boyz + Warboss
+    }
     if (await on(c, 'assign_attacks', 'pick the fighter')) {
       if (await visible(c, '.uk-prompt[data-uk-dialog="EpicChallengeDialog"]')) await press(c, '.uk-prompt[data-uk-dialog="EpicChallengeDialog"] button', /Decline/);
       const engaged = await c.page.locator('#EligibleCountLabel').innerText().catch(() => '?');
-      if (c.dev === 'desktop') check(/All 11/.test(engaged), `${c.dev} ${c.lesson}: the back rank piled in (${engaged})`);
+      check(/All 11/.test(engaged), `${c.dev} ${c.lesson}: the back rank piled in (${engaged})`);
       await shot(c, 'assign-attacks');
       await press(c, '#AttackAssignmentDialog button', /Fight!/);
     }
-    const ORDER = ['FAST_FINISH_FIGHT', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'APPLY_SAVES', 'CONTINUE_SEQUENCE', 'COMPLETE_FIGHT_FOR_UNIT', 'RESOLVE_FIGHT'];
+    // the fight resolution dock (#fight-stage): Fast Roll, then Done; the save card / other prompts as they come
     for (let k = 0; k < 30; k++) {
       const st = await step(c);
       if (st !== 'roll_it_out' && st !== 'enemy_swings') break;
+      if (k === 1) await shot(c, 'fight-dock');
       if (await visible(c, '.uk-prompt[data-uk-dialog]')) {
         await click(c, '.uk-prompt[data-uk-dialog] .uk-btn.uk-primary, .uk-prompt[data-uk-dialog] .uk-prompt-foot button', 1300);
         continue;
       }
-      const types = await c.page.locator('button[data-action-type]').evaluateAll((bs) => bs.map((b) => b.getAttribute('data-action-type') ?? ''));
-      const t = ORDER.find((o) => types.includes(o));
-      if (t) await click(c, `button[data-action-type="${t}"]`, 1300);
-      else await wait(c, 1500);
+      let acted = false;
+      for (const sel of ['#fight-stage-fast:not([disabled])', '#fight-stage-done', '#fight-stage-continue:not([disabled])', '#fight-select #Fight_U_CUSTODIAN_GUARD_T:not([disabled])']) {
+        if (await visible(c, sel)) {
+          await click(c, sel, 1300);
+          acted = true;
+          break;
+        }
+      }
+      if (!acted) await wait(c, 1500);
     }
     if (await on(c, 'end_phase', 'the fight')) await endPhase(c, /End Fight Phase/);
   },

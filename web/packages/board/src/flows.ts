@@ -838,7 +838,7 @@ export interface FightStagePause {
  * line, _stage_primary_text (spectating: "Show Wound Roll ▶" / "Show Saving Throws ▶"), the re-roll chips
  * (_chip_rolls: the modified rolls), the queue rows (_assignment_label "2× Choppa → Custodian Guard").
  */
-export function fightStagePause(ctx: EngineContext, state: Dict): FightStagePause | null {
+export function fightStagePause(ctx: EngineContext, state: Dict, isAi: (player: number) => boolean = (pl) => ctx.seats.isAi(pl)): FightStagePause | null {
   if (Number(state.meta?.phase) !== Phase.FIGHT) return null;
   const L = state.phase_state?.fight ?? {};
   const st = (L.staged_fight_state ?? {}) as Dict;
@@ -849,7 +849,8 @@ export function fightStagePause(ctx: EngineContext, state: Dict): FightStagePaus
   const stage: FightStagePause['stage'] = saves ? 'saves' : stageRaw === 'hits_pending' ? 'hits' : 'wounds';
   const fighterId = String(L.active_fighter_id ?? '');
   const owner = Number(state.units?.[fighterId]?.owner ?? state.meta?.active_player ?? 0);
-  const spectating = ctx.seats.isAi(owner);
+  // the host's AI seats too (a client's preview context knows none: NetBoardSession seats isAi false)
+  const spectating = isAi(owner);
   const assignments = (st.assignments ?? []) as Dict[];
   const idx = Number(st.current_index ?? 0);
   const targetIds = [...new Set(assignments.map((a) => String(a.target ?? '')).filter((t) => t !== ''))];

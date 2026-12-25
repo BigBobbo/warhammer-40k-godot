@@ -79,45 +79,20 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
   // ── T6 ──
   't6_krumpin/pile_in_move': {
     gap: 1,
-    why: 'no Auto Pile In on the web: the boys are dragged one at a time (Shift-drag; a plain drag moves the whole squad); on touch not even that (gap 14), so the phone text confirms in place',
+    why: 'no Auto Pile In on the web yet (Y5\'s PileInDialog button, not merged): the step names only the drag (a drag moves one boy; Shift-drag the whole squad)',
     prompt: {
-      kbm: "Hold [b]Shift[/b] and drag each back-rank boy up to 3\" toward the Custodes (a plain drag grabs the whole squad, and the front five can't move). When the panel says the move is legal, click [b]Confirm move[/b].",
-      kbm_orky: "Hold [b]Shift[/b] an' drag each back-rank boy up to 3\" toward da Custodes (a plain drag grabs da whole mob, an' da front five can't budge). When da panel says da move is legal, click [b]Confirm move[/b].",
-      touch: "On a phone the boys can't be dragged one at a time yet, and the front five can't move — so tap [b]Confirm move[/b] to pile in where they stand. The back rank sits this fight out; on a computer, Shift-drag moves them one by one.",
-      touch_orky: "On a phone da boyz can't be dragged one at a time yet, an' da front five can't budge — so tap [b]Confirm move[/b] to pile in where dey stand. Da back rank sits dis one out; on a computer, Shift-drag shoves 'em one by one.",
+      kbm: "Drag each back-rank boy up to 3\" toward the Custodes — a drag moves one boy, and the front five can't move. When the panel says the move is legal, click [b]Confirm move[/b].",
+      kbm_orky: "Drag each back-rank boy up to 3\" toward da Custodes — a drag shoves one boy, an' da front five can't budge. When da panel says da move is legal, click [b]Confirm move[/b].",
+      touch: "Drag each back-rank boy up to 3\" toward the Custodes — a finger drag moves one boy (the front five can't move). When the panel says the move is legal, tap [b]Confirm move[/b].",
+      touch_orky: "Drag each back-rank boy up to 3\" toward da Custodes — a finger drag shoves one boy (da front five can't budge). When da panel says da move is legal, tap [b]Confirm move[/b].",
     },
     anchor: { css: '.uk-prompt[data-uk-dialog="PileInDialog"]' },
   },
-  't6_krumpin/pick_fighter': {
-    gap: 2,
-    why: 'no UNITS THAT CAN FIGHT list on the web: the fighter is picked with its Select button in the actions panel',
-    prompt: {
-      kbm: "Click the [b]Select[/b] button for the Boyz in the panel on the right — one button, because the boss leads that squad and they fight as one unit. They charged, so they swing before the Custodes do.",
-      kbm_orky: "Click da [b]Select[/b] button for da Boyz in da panel on da right — one button, 'cos da boss leads dat mob an' dey fight as one unit. Dey charged, so dey swing before da Custodes do.",
-      touch: "Tap the [b]Select[/b] button for the Boyz — one button, because the boss leads that squad and they fight as one unit. They charged, so they swing before the Custodes do.",
-      touch_orky: "Tap da [b]Select[/b] button for da Boyz — one button, 'cos da boss leads dat mob an' dey fight as one unit. Dey charged, so dey swing first.",
-    },
-  },
-  't6_krumpin/roll_it_out': {
-    gap: 3,
-    why: 'no fight resolution dock on the web: the steps are the action buttons in the panel (no Fast Roll, no Done)',
-    prompt: {
-      kbm: "Now roll it out with the buttons in the panel on the right: [b]Roll to wound[/b], then [b]Continue to saving throws[/b] — for the squad's choppas [b]and[/b] the boss's klaw, because it's all one activation. Keep going until the buttons move on to the Custodes.",
-      kbm_orky: "Now roll it out wiv da buttons in da panel on da right: [b]Roll to wound[/b], den [b]Continue to saving throws[/b] — for da mob's choppas [b]an'[/b] da boss's klaw, 'cos it's all one activation. Keep goin' till da buttons move on to da Custodes.",
-      touch: "Now roll it out with the buttons in the panel: [b]Roll to wound[/b], then [b]Continue to saving throws[/b] — choppas [b]and[/b] klaw, all one activation. Keep going until the buttons move on to the Custodes.",
-      touch_orky: "Now roll it out wiv da buttons: [b]Roll to wound[/b], den [b]Continue to saving throws[/b] — choppas [b]an'[/b] klaw, all one activation. Keep goin' till da buttons move on to da Custodes.",
-    },
-    hint: { text: 'The top button in the panel is always the next roll. One activation covers the whole unit, boss and all.', text_orky: 'Da top button in da panel is always da next roll. One activation covers da whole unit, boss an\' all.' },
-  },
+
   't6_krumpin/enemy_swings': {
-    gap: 3,
-    why: 'no fight resolution dock on the web: the Custodes\' rolls are stepped with the action buttons; the save card is the same',
-    prompt: {
-      kbm: "Your squad has swung — boss and all, in the one activation — so it's the Custodes' turn. That's alternating activation. Step through [b]their[/b] hits and wounds with the buttons on the right, then [b]Roll saves[/b] on the card.",
-      kbm_orky: "Yer mob has swung — boss an' all, in da one activation — so it's da Custodes' turn. Dat's alternatin' activation. Step frough [b]deir[/b] hits an' wounds wiv da buttons on da right, den [b]Roll saves[/b] on da card.",
-      touch: "Your squad has swung, so it's the Custodes' turn — alternating activation. Step through their rolls with the buttons, then [b]Roll saves[/b] on the card.",
-      touch_orky: "Yer mob has swung, so it's da Custodes' turn — alternatin' activation. Step frough deir rolls wiv da buttons, den [b]Roll saves[/b] on da card.",
-    },
+    gap: null,
+    why: 'the web save card (ui-kit WoundAllocation) answers the saves with ALLOCATE_SAVES (its auto flow) where Godot\'s sends APPLY_MELEE_SAVES: allowed here too',
+    allowAdd: ['ALLOCATE_SAVES'],
   },
 
   // ── T7 ──
