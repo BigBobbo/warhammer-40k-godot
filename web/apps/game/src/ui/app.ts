@@ -391,7 +391,9 @@ export class App {
     // MainMenu._refresh_disposition_options (11e 25.04): each seat's Force Disposition follows its army — the ones its
     // detachments do not give are greyed out, and a new army defaults the seat to the army's own pick (core/dispositions.ts).
     // The army JSON is read as Start reads it (a cloud army is downloaded once and cached).
-    const dispArmy: { [p: number]: string } = { 1: '', 2: '' };
+    // the army each seat's disposition last followed: the remembered pick's army, so opening the form with the
+    // remembered army keeps the remembered disposition (only a different army is "a new army" that takes its own pick)
+    const dispArmy: { [p: number]: string } = { 1: ng.armies[1], 2: ng.armies[2] };
     const dispToken: { [p: number]: number } = { 1: 0, 2: 0 };
     const refreshDisposition = async (p: 1 | 2): Promise<void> => {
       const armyId = v(`p${p}-army`);
