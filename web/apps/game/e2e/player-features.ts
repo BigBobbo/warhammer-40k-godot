@@ -27,7 +27,8 @@
 //   9 Unit colour / label: a right-click on a token (desktop) opens Change Color / Change Label / Unit Stats; a palette
 //     swatch recolours the squad's ring and the army strip's row swatch; Change Label puts "ZZ9" under its bases and in
 //     the strip row; the strip's swatch / label (the phone's way in) open the same picker / dialog; Settings › Visual ›
-//     Unit Color "Full Base" fills the bases with the squad colour (unit_color_display_mode)
+//     Unit Color "Full Base" fills the bases with the squad colour (unit_color_display_mode) at once, while the menu is
+//     still open, and the board view does not pan
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -473,6 +474,15 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     await set.waitFor({ state: 'visible', timeout: 5000 });
     await set.locator('[data-uk-set-tab="Visual"]').click();
     await set.locator('select[data-uk-set="unit_color_display_mode"]').selectOption('full');
+    await page.waitForTimeout(300);
+    // live, under the open Settings menu (SettingsService.unit_color_display_changed): the tokens repaint now and the
+    // board's camera stays put (Z2 fb12e5086: the fit leaves it alone under a full-screen overlay)
+    const liveOn = (await page.locator('#board-host svg[data-unit-color="full"]').count()) === 1;
+    const liveFill = await baseFill();
+    const panLive = await panOf();
+    const menuOpen = await set.isVisible();
+    await shot('9c-full-base-live-settings');
+    check(menuOpen && liveOn && liveFill === `#${c2}` && panLive === pan0, `${name} 9: with Settings still open, Unit Color "Full Base" repaints the tokens at once (fill ${liveFill}) and the view does not move (pan ${pan0} -> ${panLive})`);
     await set.locator('[data-uk-set-close]').click();
     await page.waitForTimeout(300);
     const fullOn = (await page.locator('#board-host svg[data-unit-color="full"]').count()) === 1;

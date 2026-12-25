@@ -21,7 +21,8 @@ import { objectiveLabelsSvg } from './objective-markers.ts';
 import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
 import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
 import type { SilhouetteCategory } from './silhouettes.ts';
-import { boardFrameSvg, grassSurfaceSvg } from './board-surface.ts';
+import { boardFrameSvg, styledSurfaceSvg } from './board-surface.ts';
+import type { BoardStyle } from './board-surface.ts';
 import { terrainDecorationsSvg } from './terrain-scatter.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -30,9 +31,10 @@ type Dict = { [key: string]: any };
 export interface SvgOptions extends ViewOptions {
   /**
    * The battlefield surface (parity #29): 'grass' = BoardVisual's default grass texture, its 6" grid colour and its
-   * wood / gold frame; 'flat' (default) = the plain sand colour and grid.
+   * wood / gold frame; 'flat' (default) = the plain sand colour and grid; another SettingsService.board_style
+   * (board-surface.ts styledSurfaceSvg) = that style's surface with the grass board's grid and frame.
    */
-  surface?: 'grass' | 'flat';
+  surface?: 'flat' | BoardStyle;
   /** TerrainVisual's scatter props on the terrain (parity #34; SettingsService.show_terrain_scatter). Default false here; BoardUI turns it on. */
   scatter?: boolean;
   /** TokenVisual's T15 unit-type silhouette in each token (parity #4, Godot's default letter style). Default true. */
@@ -335,10 +337,10 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   // parity #4: the silhouette glyphs the tokens use (TokenVisual T15), once per board
   const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false ? '' : silhouetteCategoryForKeywords(u.keywords));
   out.push(silhouetteDefs(v.units.filter((u) => u.models.some((m) => m.alive)).map(glyphOf).filter((c): c is SilhouetteCategory => c !== '')));
-  const grass = opts.surface === 'grass';
+  const grass = opts.surface !== undefined && opts.surface !== 'flat';
   out.push(
     ...mapSvgParts(v, opts, slot, col, {
-      surface: grass ? grassSurfaceSvg : undefined,
+      surface: grass ? styledSurfaceSvg(opts.surface as BoardStyle) : undefined,
       gridStroke: grass ? 'stroke="rgb(51,115,51)" stroke-opacity="0.2"' : undefined,
       frame: grass ? boardFrameSvg : undefined,
       scatter: opts.scatter ? (t: BoardView['terrain'][number]) => terrainDecorationsSvg({ id: t.id, type: t.type, position: t.position, size: t.size, polygon: t.points }) : undefined,

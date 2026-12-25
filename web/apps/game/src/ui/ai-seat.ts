@@ -3,6 +3,7 @@
 // The room and the replica run lockstepContext: same tables, seeds and in-action AI deciders.
 import { startPhase } from '@w40k/engine/core';
 import type { DispatchResult, EngineContext, State } from '@w40k/engine/core';
+import type { EngineSettings } from '@w40k/engine/engine';
 import { SeedSource } from '@w40k/engine/rng';
 import { createEngineContext } from '@w40k/engine/engine-context';
 import type { AiData } from '@w40k/ai';
@@ -51,6 +52,11 @@ export interface InActionAi {
    * read by whatever decides for the seat (its turn, and the fight / charge / shooting answers inside actions).
    */
   plans?: { [seat: number]: Dict };
+  /**
+   * The rules-changing SettingsService values the room plays with (auto_allocate_wounds, disable_vehicle_collision:
+   * EngineSettings); absent = the defaults. The room and every replica must agree, or the lockstep states drift.
+   */
+  engineSettings?: Partial<EngineSettings>;
 }
 
 /** AIPlayer.set_player_plan for each seat that has an explicit plan, on an AI context's memory. */
@@ -75,7 +81,7 @@ export function setSeatPlans(set: (seat: number, plan: Dict) => void, plans: { [
  */
 export function lockstepContext(tables: EngineTables, state: State, rng: RngShare | null, ai: InActionAi, humanSeats: readonly number[] = []): EngineContext {
   const seats = humanSeats.length === 0 ? AI_SEATS : { isAi: (p: number): boolean => !humanSeats.includes(p), networked: false };
-  const ctx = createEngineContext(tables, { initialState: state }, { seeds: seedsOf(rng), seats, windowDecider: null });
+  const ctx = createEngineContext(tables, { initialState: state }, { seeds: seedsOf(rng), seats, windowDecider: null, ...(ai.engineSettings !== undefined ? { settings: ai.engineSettings } : {}) });
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(ai.aiData));
   setAiSeed(mem, ai.seed);
@@ -118,6 +124,8 @@ export interface AiSeatOptions {
   plan?: Dict;
   /** Every AI seat's explicit plan (the room's lockstepContext plans: the replica's context must match it). */
   plans?: { [seat: number]: Dict };
+  /** The room's EngineSettings (InActionAi.engineSettings: the replica's context must match it). */
+  engineSettings?: Partial<EngineSettings>;
   localEffect: (s: State) => void;
   log?: (line: string) => void;
   debug?: boolean;
@@ -178,7 +186,7 @@ export class AiSeat {
 
   constructor(o: AiSeatOptions) {
     this.o = o;
-    this.replica = new Replica(o.client, { seat: o.seat, ctxFor: (s, rng) => lockstepContext(o.tables, s, rng, { aiData: o.aiData, seed: o.inActionSeed, ...(o.plans !== undefined ? { plans: o.plans } : {}) }, o.humanSeats ?? []), localEffect: o.localEffect, debug: o.debug });
+    this.replica = new Replica(o.client, { seat: o.seat, ctxFor: (s, rng) => lockstepContext(o.tables, s, rng, { aiData: o.aiData, seed: o.inActionSeed, ...(o.plans !== undefined ? { plans: o.plans } : {}), ...(o.engineSettings !== undefined ? { engineSettings: o.engineSettings } : {}) }, o.humanSeats ?? []), localEffect: o.localEffect, debug: o.debug });
     const mem = createAiMemory();
     loadConfigOverrides(mem, configLayers(o.aiData));
     setAiSeed(mem, o.aiSeed);
@@ -447,6 +455,8 @@ export interface WorkerAiSeatOptions {
   plan?: Dict;
   /** Every AI seat's plan (AiSeatOptions.plans: the lockstep context's). */
   plans?: { [seat: number]: Dict };
+  /** The room's EngineSettings (AiSeatOptions.engineSettings). */
+  engineSettings?: Partial<EngineSettings>;
   /** Deliver one ClientMessage from the worker's NetClient to the room (room.receive(seat, wire(msg)) in the page). */
   toRoom: (msg: Dict) => void;
   onStatus?: (s: AiSeatStatus) => void;
@@ -489,7 +499,7 @@ export class WorkerAiSeat {
       else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
-    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}), ...(o.plans !== undefined ? { plans: o.plans } : {}) });
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}), ...(o.plans !== undefined ? { plans: o.plans } : {}), ...(o.engineSettings !== undefined ? { engineSettings: o.engineSettings } : {}) });
   }
 
   /** A ServerMessage the room sent the seat. */

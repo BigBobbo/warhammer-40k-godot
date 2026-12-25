@@ -18,6 +18,41 @@ export function grassSurfaceSvg(widthPx: number, heightPx: number): string {
     + `<rect class="battlefield" data-surface="grass" x="0" y="0" width="${widthPx}" height="${heightPx}" fill="url(#w40k-grass)"/>`;
 }
 
+/**
+ * SettingsService.board_style (Settings > Visual > Board Texture): BoardVisual.set_board_style's surfaces. 'grass' is the
+ * texture above; mud / desert / stone are shaders/<style>_board.gdshader, felt is felt_texture.gdshader and 'none' is
+ * BoardBackground's solid base_color. The web draws each shader's base_color with a light / dark speckle tile in the
+ * shader's light_color / dark_color (not ported: the shaders' value-noise blend and per-pixel jitter). 'tilepack'
+ * (tileGrass1/2.png, not bundled) shows the grass texture (.llm/web-deviations.md #8).
+ */
+export type BoardStyle = 'grass' | 'mud' | 'desert' | 'stone' | 'felt' | 'tilepack' | 'none';
+export const BOARD_STYLES: readonly BoardStyle[] = ['grass', 'mud', 'desert', 'stone', 'felt', 'tilepack', 'none'];
+
+const rgb = (c: readonly [number, number, number]): string => `rgb(${c.map((v) => Math.round(v * 255)).join(',')})`;
+/** base_color / light_color / dark_color of each shader (BoardBackground.base_color for 'none'; felt has no speckle). */
+const STYLE_COLOURS: { [k in Exclude<BoardStyle, 'grass' | 'tilepack'>]: { base: [number, number, number]; light?: [number, number, number]; dark?: [number, number, number] } } = {
+  mud: { base: [0.18, 0.13, 0.08], light: [0.28, 0.2, 0.12], dark: [0.08, 0.06, 0.04] },
+  desert: { base: [0.45, 0.35, 0.2], light: [0.55, 0.45, 0.28], dark: [0.3, 0.22, 0.12] },
+  stone: { base: [0.25, 0.24, 0.22], light: [0.35, 0.33, 0.3], dark: [0.12, 0.11, 0.1] },
+  felt: { base: [0.1, 0.2, 0.08] },
+  none: { base: [0.1, 0.2, 0.08] },
+};
+
+/** The surface markup for a board style (the board frame and grid are the same for every style, as BoardVisual._draw). */
+export function styledSurfaceSvg(style: BoardStyle): (widthPx: number, heightPx: number) => string {
+  if (style === 'grass' || style === 'tilepack' || !(style in STYLE_COLOURS)) return grassSurfaceSvg;
+  const c = STYLE_COLOURS[style as keyof typeof STYLE_COLOURS];
+  return (w, h) => {
+    if (!c.light || !c.dark) return `<rect class="battlefield" data-surface="${style}" x="0" y="0" width="${w}" height="${h}" fill="${rgb(c.base)}"/>`;
+    const t = w / GRASS_TILE_SCALE;
+    const dot = (x: number, y: number, r: number, col: string): string => `<circle cx="${(x * t).toFixed(1)}" cy="${(y * t).toFixed(1)}" r="${(r * t).toFixed(1)}" fill="${col}" fill-opacity="0.55"/>`;
+    const L = rgb(c.light), D = rgb(c.dark);
+    return `<defs><pattern id="w40k-surface-${style}" patternUnits="userSpaceOnUse" width="${t}" height="${t}"><rect width="${t}" height="${t}" fill="${rgb(c.base)}"/>`
+      + dot(0.2, 0.3, 0.09, L) + dot(0.7, 0.15, 0.06, D) + dot(0.55, 0.65, 0.11, L) + dot(0.15, 0.8, 0.07, D) + dot(0.85, 0.85, 0.05, L) + dot(0.4, 0.45, 0.04, D)
+      + `</pattern></defs><rect class="battlefield" data-surface="${style}" x="0" y="0" width="${w}" height="${h}" fill="url(#w40k-surface-${style})"/>`;
+  };
+}
+
 /** BoardVisual._draw's frame over the surface: the dark wood border (4 px) and the inner gold accent (2 px, inset 4). */
 export function boardFrameSvg(widthPx: number, heightPx: number): string {
   return `<g class="board-frame" pointer-events="none"><rect x="0" y="0" width="${widthPx}" height="${heightPx}" fill="none" stroke="rgb(89,71,38)" stroke-width="4"/>`

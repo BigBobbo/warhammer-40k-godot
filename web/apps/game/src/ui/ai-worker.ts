@@ -7,6 +7,7 @@
 //   worker -> page: send (a ClientMessage), status (AiSeatStatus), thinking (a decision's game-log entries), log
 import { stampTokenLoadouts } from '@w40k/engine/engine-context';
 import type { State } from '@w40k/engine/core';
+import type { EngineSettings } from '@w40k/engine/engine';
 import { NetClient } from '@w40k/net';
 import type { ServerMessage } from '@w40k/net';
 import { AiSeat } from './ai-seat.ts';
@@ -28,6 +29,8 @@ export interface WorkerInit {
   plan?: Dict;
   /** Every AI seat's plan (the lockstep context's in-action deciders). */
   plans?: { [seat: number]: Dict };
+  /** The room's EngineSettings (the replica's context must match the room's). */
+  engineSettings?: Partial<EngineSettings>;
 }
 export type ToWorker = WorkerInit | { t: 'msg'; msg: ServerMessage } | { t: 'pause' } | { t: 'resume' } | { t: 'step' } | { t: 'speed'; ms: number } | { t: 'stepmode'; on: boolean } | { t: 'continue' } | { t: 'stop' };
 
@@ -62,6 +65,7 @@ function startSeat(): void {
     started: o.started,
     plan: o.plan,
     plans: o.plans,
+    engineSettings: o.engineSettings,
     localEffect: (s: State) => void stampTokenLoadouts(s as never, (tables as Dict).loadout as never),
     log,
     now: () => performance.now(),

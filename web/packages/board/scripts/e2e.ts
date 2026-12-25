@@ -450,6 +450,24 @@ async function coverPan(device: object, SFX: string, PHONE: boolean): Promise<vo
   await page.goto(`${url}?live=movement`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
   await page.evaluate(() => document.querySelector('#board')!.scrollIntoView({ block: 'start' }));
+  // Y5 / coordinator (wave 12): a board setting changed while a full-screen menu (the game's in-game Settings) is over the
+  // board redraws it, and the fit used to measure the menu as a panel over the board and pan the view (366 px). A
+  // stand-in full-screen menu, then Scatter off (what Settings > Visual sends: setBoardSettings): the view stays.
+  {
+    const pan0 = await page.evaluate(() => Number((document.querySelector('#board') as HTMLElement).dataset.pan ?? 0));
+    await page.evaluate(() => {
+      const d = document.createElement('div');
+      d.id = 'e2e-settings';
+      d.style.cssText = 'position:fixed;inset:0;background:rgba(12,12,20,0.96);z-index:80';
+      document.body.appendChild(d);
+      (window as any).__board.ui.setBoardSettings({ scatter: false });
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    const st = await page.evaluate(() => ({ pan: Number((document.querySelector('#board') as HTMLElement).dataset.pan ?? 0), scatter: (window as any).__board.ui.opts.scatter }));
+    check(st.scatter === false && Math.abs(st.pan - pan0) < 0.5, `settings: Scatter off under a full-screen menu redraws the board without panning it (pan ${pan0.toFixed(0)} -> ${st.pan.toFixed(0)})`);
+    await page.evaluate(() => { document.getElementById('e2e-settings')?.remove(); (window as any).__board.ui.setBoardSettings({ scatter: true }); });
+    await new Promise((r) => setTimeout(r, 300));
+  }
   // the lowest model (on screen) of a unit the engine offers an action to now: the reveal's target
   const pick = await page.evaluate(() => {
     const { ui, session } = (window as any).__board;
