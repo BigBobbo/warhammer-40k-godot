@@ -23,6 +23,7 @@
 //   :1660-1680) is two codex hooks (ug_on_targets_confirmed, hop_splat_window_entry /
 //   hop_splat_after_window) the phase calls in that order.
 
+import { gameLog } from '../../../core/game-log.ts';
 import type { Change } from '../../../core/diff.ts';
 import type { HookEnv } from '../../hooks.ts';
 import type { DiceRng } from '../../../rules/dice.ts';
@@ -37,6 +38,7 @@ import { applyMortalWounds } from '../../../damage/mortal-wounds.ts';
 import { applyDamageToUnitPool } from '../../../damage/damage.ts';
 import { distIn } from '../../../rules/movetypes/common.ts';
 import type { Dict } from '../../common.ts';
+import { godotDefect } from '../../../engine/defects.ts';
 
 /** ShootingPhase._ORK11E_NOT_SHOOTING_ACTIONS: actions that add the unit to units_that_shot without it having shot. */
 export const NOT_SHOOTING_ACTIONS: readonly string[] = Object.freeze([
@@ -237,6 +239,11 @@ export function surgeNeededInches(state: Dict, fu: Dict, engagementRangeInches: 
  * runs the ORK11E_REACTIVE_MOVE_* actions). `rng` is RulesEngine.make_rng()
  * per roll (_ork11e_roll_d6).
  */
+/** GameEventLog.add_player_entry(player, text) (its DebugLogger line as GameEventLog._add_entry writes it). */
+function playerEntry(env: HookEnv, player: number, text: string): void {
+  gameLog(env.ctx, player, text, () => `GameEventLog: P${player}: ${text}`);
+}
+
 export function startReactiveMove(
   env: HookEnv & { readonly moveEnv: MoveEnv },
   player: number,
@@ -270,6 +277,7 @@ export function startReactiveMove(
     fu.roll = makeRng().rollD6(1)[0];
     fu.max_inches = fu.roll + gint(followup.roll_bonus ?? 0, 0);
     log.push(`${fu.source}: ${name(unitId)} rolls D6 = ${fu.roll} — surge move of up to ${Math.trunc(fu.max_inches)}" toward ${fu.surge_target !== '' ? name(fu.surge_target) : '(no enemy unit)'}`);
+    playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5542
     if (fu.surge_target === '') {
       log.push(`${fu.source}: no surge target on the battlefield — no move`);
       return { pending: null, diffs: [], log };
@@ -281,6 +289,7 @@ export function startReactiveMove(
       fu.max_inches = fu.roll;
       fu.rerolled = true;
       log.push(`${fu.source}: ${name(unitId)} is riled up — re-rolled the D6: ${fu.roll}`);
+      playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5554
     }
     const proposed = solveReactiveMove(env.moveEnv, kind, unitId, fu.origin as Positions, fu.max_inches, opts() as unknown as ReactiveOpts, state);
     if (Object.keys(proposed).length === 0) {
@@ -288,6 +297,7 @@ export function startReactiveMove(
       return { pending: null, diffs: [], log };
     }
     log.push(`${fu.source}: ${name(unitId)} made a ${kind === 'surge' ? 'surge' : 'normal'} move (up to ${Math.round(fu.max_inches)}")`);
+    playerEntry(env, player, log[log.length - 1]); // ShootingPhase.gd:5564
     return { pending: null, diffs: positionDiffs(proposed), log };
   }
   if (kind === 'surge') fu.reference = solveReactiveMove(env.moveEnv, 'surge', unitId, fu.origin as Positions, fu.max_inches, { surge_target: fu.surge_target } as unknown as ReactiveOpts, state);
@@ -404,16 +414,21 @@ export interface RangeRng {
  * `abilities` (actor.get("abilities")), but abilities live in meta.abilities,
  * so for every army file the check fails and no wave is ever rolled (no draw).
  */
-export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetId: string, rng: RangeRng): Dict[] {
+export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetId: string, rng: RangeRng, faithful = true): Dict[] {
   const all = units(state);
   const actor = dictOr(all[actorId]);
   if (Object.keys(actor).length === 0) return [];
   let hasAbility = false;
-  for (const ab of (actor.abilities ?? []) as unknown[]) {
-    const n = isDict(ab) ? gstr(ab.name ?? '') : typeof ab === 'string' ? ab : '';
-    if (n === 'Big Booms') {
-      hasAbility = true;
-      break;
+  // Fixed (`faithful` false, GODOT DEFECT Z1-P1): the ability is read where army units keep it, meta.abilities
+  // (the top-level list too).
+  const abilityLists = faithful ? [actor.abilities] : [dictOr(actor.meta).abilities, actor.abilities];
+  for (const list of abilityLists) {
+    for (const ab of (list ?? []) as unknown[]) {
+      const n = isDict(ab) ? gstr(ab.name ?? '') : typeof ab === 'string' ? ab : '';
+      if (n === 'Big Booms') {
+        hasAbility = true;
+        break;
+      }
     }
   }
   if (!hasAbility) return [];
@@ -425,7 +440,8 @@ export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetI
   if (Object.keys(target).length === 0) return [];
   const candidates: string[] = [targetId];
   for (const uid of Object.keys(all)) {
-    if (uid === targetId || uid === actorId) continue;
+    // Godot leaves out the Kannonwagon itself; the rule rolls for "every other unit within 3\" of that unit" (fixed).
+    if (uid === targetId || (faithful && uid === actorId)) continue;
     const u = dictOr(all[uid]);
     if (!aliveCount(u)) continue;
     if (unitDistanceInches(target, u) <= 3.0) candidates.push(uid);
@@ -446,7 +462,8 @@ export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetI
 export function bigBoomsOnAssignment(env: HookEnv, action: Dict, activeShooterId: string, weaponId: string, targetId: string): { pending: Dict | null; log: string[] } {
   if (!weaponId.toLowerCase().includes('supa-kannon') || activeShooterId === '') return { pending: null, log: [] };
   const rng = env.ctx.seeds.forAction(action as never);
-  const rolls = rollBigBoomsConcussiveWave(env.state, activeShooterId, targetId, rng);
+  // GODOT DEFECT Z1-P1: copied by default; godotDefect false = the wave the Big Booms rule describes
+  const rolls = rollBigBoomsConcussiveWave(env.state, activeShooterId, targetId, rng, godotDefect(env.ctx, 'Z1-P1'));
   if (rolls.length === 0) return { pending: null, log: [] };
   const struck = rolls.filter((r) => r.struck).map((r) => gstr(r.unit_id));
   if (struck.length === 0) return { pending: null, log: [`Big Booms concussive wave: no units struck (rolls=${JSON.stringify(rolls)})`] };

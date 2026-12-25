@@ -1,0 +1,18 @@
+import { open, resume, settle, state, phase, avail, buttons, shot, takeHandoff } from './lib.mjs';
+const { ctx, page, errors } = await open();
+await resume(page); await settle(page, 1);
+const opt = page.locator('button:visible', { hasText: /^Weirdboy$/ }).first();
+console.log('Da Jump option:', await opt.count());
+const before = await state(page);
+const pos0 = (id) => JSON.stringify(before.units[id].models[0].position);
+await opt.click(); await page.waitForTimeout(1000); await takeHandoff(page);
+const pr = await page.locator('#game').evaluate((g) => [...g.querySelectorAll('.dialog, [class*="prompt"], .decision, #reactive-move, [id*="jump"], [id*="place"]')].map((x) => `${x.id || x.className}: ${x.textContent.replace(/\s+/g, ' ').trim().slice(0, 300)}`));
+console.log('AFTER CLICK PROMPTS:', JSON.stringify(pr, null, 1).slice(0, 2500));
+console.log('AVAIL:', (await avail(page)).map((a) => `${a.type} ${a.unit_id ?? ''}`).join(' | ').slice(0, 800));
+console.log('BUTTONS:', (await buttons(page)).filter((b) => !b.startsWith('|')).join(' ; ').slice(0, 1500));
+const s = await state(page);
+console.log('weirdboy flags', JSON.stringify(s.units.U_WEIRDBOY_A.flags), 'boyz_b flags', JSON.stringify(s.units.U_BOYZ_B.flags));
+console.log('lines:', (await page.evaluate(() => (window.__game.lines ?? []).slice(-15))).join('\n'));
+await shot(page, 'p16-da-jump');
+console.log('errors', errors.length, errors.slice(0, 3));
+await ctx.close();

@@ -53,17 +53,124 @@ fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 #overlay .panel { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0.8em; background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; padding: 0.6em 0.9em; z-index: 40; max-width: 96vw; }
 #lobby-code { font-size: 1.3em; color: var(--gold); letter-spacing: 0.08em; }
 #invite-link { width: 22em; }
+/* Replays (Godot MainMenu replay browser + ReplayUI) */
+#replays .replay-row { display: flex; align-items: center; gap: 0.6em; background: var(--panel); border-bottom: 1px solid #3a3d48; border-radius: 6px; padding: 0.5em 0.7em; margin: 0.4em 0; }
+#replays .replay-info { flex: 1; min-width: 0; }
+#replays .replay-info b { display: block; font-size: 1.15em; }
+#replays .replay-info small { color: var(--muted); }
+#replays .hint { color: var(--muted); }
+#replays label.file { display: block; margin-top: 1em; }
+#replay-viewer.screen { max-width: none; margin: 0; padding: 0; }
+#replay { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+#replay-top { display: flex; align-items: center; gap: 0.8em; padding: 0.3em 0.6em; background: #121317; flex-wrap: wrap; }
+#replay-top #rp-title { color: var(--muted); max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#replay-top #rp-round, #replay-top #rp-phase { color: var(--gold); }
+#rp-event { padding: 0.25em 0.8em; background: #17191e; min-height: 1.9em; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#replay-board { flex: 1; min-height: 0; overflow: hidden; }
+/* read-only board (Godot ReplayUI): BoardUI's action buttons are not offered */
+#replay-board #phase-actions, #replay-board button[data-action-type], #replay-board button[data-uk-action] { display: none; }
+#replay-bar { display: flex; align-items: center; gap: 0.4em; padding: 0.35em 0.6em; background: #121317; }
+#replay-bar button { min-width: 44px; }
+#replay-bar #rp-timeline { flex: 1; min-width: 80px; }
+#replay-bar #rp-pos { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 7ch; text-align: right; }
+/* AI Plans (PlanBrowserDialog) */
+#plans .plan-table-wrap, #simulator .plan-table-wrap { overflow-x: auto; border: 1px solid #444; border-radius: 6px; }
+#plans .plan-table, #simulator .plan-table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+#plans .plan-table th, #plans .plan-table td, #simulator .plan-table th, #simulator .plan-table td { text-align: left; padding: 0.4em 0.55em; border-bottom: 1px solid #333; white-space: nowrap; }
+#plans .plan-table th, #simulator .plan-table th { color: var(--muted); font-weight: 600; background: #15171b; }
+#plans .plan-table tbody tr, #simulator .plan-table tbody tr { cursor: pointer; }
+#plans .plan-table tbody tr:hover, #simulator .plan-table tbody tr:hover { background: #2b2e35; }
+#plans .plan-table tbody tr.selected, #simulator .plan-table tbody tr.selected { background: #3a3420; outline: 1px solid var(--gold); }
+#plans .status-ok, #simulator .status-ok { color: #7cc47c; } #plans .status-warn, #simulator .status-warn { color: #d9b44a; } #plans .status-invalid, #simulator .status-invalid { color: #e06c6c; }
+#plans .plan-detail { background: var(--panel); border-radius: 8px; padding: 0.6em 1em; margin: 0.8em 0; min-height: 3em; }
+#plans .plan-detail h3 { margin: 0.2em 0; }
+#plans .plan-detail .byline { color: #b9b2a0; font-size: 0.9em; word-break: break-all; }
+#plans .plan-error { color: #e06c6c; margin: 0.2em 0; } #plans .plan-note { color: #d9b44a; margin: 0.2em 0; }
+#plans .plan-actions { display: flex; flex-wrap: wrap; gap: 0.5em; align-items: center; }
+#plans .plan-actions label.button { display: inline-flex; align-items: center; padding: 0.45em 0.9em; border-radius: 6px; border: 1px solid #555; background: #34373f; min-height: 40px; cursor: pointer; }
+#plans .plan-status { color: var(--muted); min-height: 1.4em; }
+#plans .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 50; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
+#plans .dialog h2 { margin-top: 0; }
+/* Battle Simulator (PlanSimulatorUI) */
+#simulator .sim-form fieldset { display: inline-block; vertical-align: top; min-width: 16em; }
+#simulator .sim-seeds { color: var(--muted); margin: 0.3em 0; }
+#simulator #sim-progress { color: var(--gold); }
+#simulator .plan-table-wrap { overflow-x: auto; border: 1px solid #444; border-radius: 6px; margin: 0.5em 0; }
+/* AI Turn Replay (AITurnReplayPanel: 420 x 500, gold border) */
+#ai-turn-replay { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, 94vw); max-height: min(500px, 80vh); display: flex; flex-direction: column; background: rgba(20, 18, 15, 0.96); border: 2px solid rgba(201, 162, 39, 0.8); border-top-width: 3px; border-radius: 4px; padding: 10px; z-index: 45; font-size: 13px; }
+#ai-turn-replay .atr-title { display: flex; align-items: center; justify-content: space-between; color: var(--gold); font-size: 16px; border-bottom: 2px solid rgba(201, 162, 39, 0.4); padding-bottom: 4px; }
+#ai-turn-replay .atr-nav { display: flex; align-items: center; justify-content: space-between; gap: 0.5em; padding: 4px 0; border-bottom: 2px solid rgba(201, 162, 39, 0.4); }
+#ai-turn-replay .atr-nav span { flex: 1; text-align: center; font-size: 14px; color: #e8dcc0; }
+#ai-turn-replay button { min-height: 28px; min-width: 32px; padding: 0.1em 0.5em; }
+#ai-turn-replay .atr-log { overflow-y: auto; padding-top: 4px; white-space: pre-wrap; }
+#ai-turn-replay .atr-empty { color: #808080; text-align: center; padding: 2em 0; }
+#ai-turn-replay .atr-round { color: #e6c780; font-weight: 700; margin-top: 0.4em; }
+#ai-turn-replay .atr-player { font-weight: 700; }
+#ai-turn-replay .atr-phase { color: #d49660; }
+#ai-turn-replay .atr-more { color: #b3b3b3; }
+#ai-turn-replay .atr-p1 { color: #6699d9; } #ai-turn-replay .atr-p2 { color: #d96666; }
+#topbar #btn-ai-turns { min-height: 32px; }
+/* Plan Editor (Main.gd PM-4..6) */
+#plan-editor-banner { display: flex; align-items: center; gap: 0.8em; flex-wrap: wrap; padding: 0.3em 0.7em; background: rgba(41, 26, 10, 0.94); border: 2px solid var(--gold); border-radius: 4px; margin: 0.25em 0.6em; }
+#plan-editor-banner .pe-title { color: #ffd659; font-size: 1.1em; letter-spacing: 0.04em; }
+#plan-editor-banner .pe-sub { color: #d9d1b8; font-size: 0.85em; flex: 1; }
+#plan-editor-banner button { min-height: 32px; }
+#intent-painter { position: fixed; left: 50%; transform: translateX(-50%); bottom: 0.6em; width: min(940px, 96vw); max-height: 42vh; overflow: auto; background: rgba(26, 20, 13, 0.96); border: 2px solid rgba(255, 214, 89, 0.85); border-radius: 4px; padding: 0.6em 0.8em; z-index: 30; }
+#intent-painter[data-dock="top"] { bottom: auto; top: 6.5em; }
+#intent-painter.binding .ip-title, #intent-painter.binding #intent-unit-list, #intent-painter.binding .ip-grid, #intent-painter.binding [data-verb-button="IntentVerbClear"] { display: none; }
+#intent-painter.binding { width: auto; max-width: 96vw; top: 0.3em; bottom: auto; padding: 0.3em 0.6em; } /* clear of the board while an objective is picked */
+#intent-painter.binding .ip-verbs { flex-direction: row; align-items: center; }
+#intent-painter .ip-title { color: #ffd659; font-weight: 600; margin-bottom: 0.4em; }
+#intent-painter .ip-body { display: flex; gap: 0.8em; }
+#intent-unit-list { list-style: none; margin: 0; padding: 0; min-width: 16em; max-height: 30vh; overflow: auto; border: 1px solid #444; border-radius: 4px; flex: 1; }
+#intent-unit-list li { padding: 0.3em 0.5em; cursor: pointer; border-bottom: 1px solid #333; }
+#intent-unit-list li:hover { background: #2b2e35; }
+#intent-unit-list li.selected { background: #3a3420; outline: 1px solid var(--gold); }
+#intent-painter .ip-verbs { flex: 1; display: flex; flex-direction: column; gap: 0.4em; }
+#intent-painter .ip-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.4em; }
+#intent-painter .ip-grid button.armed { outline: 2px solid var(--gold); }
+#intent-status { color: #d9d1b8; margin: 0.2em 0; min-height: 2.6em; }
+#plan-dialog-host .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 560px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 60; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
+#plan-dialog-host .dialog h2 { margin-top: 0; }
+#plan-dialog-host label { display: flex; gap: 0.6em; align-items: center; margin: 0.4em 0; }
+#plan-dialog-host label input { flex: 1; }
+.pe-blurb { color: var(--muted); }
+.pe-ok { color: #7ccb6b; margin: 0.2em 0; }
+#plan-save-feedback .plan-error { color: #e06c6c; margin: 0.2em 0; } #plan-save-feedback .plan-note { color: #d9b44a; margin: 0.2em 0; }
 @media (max-width: 760px) {
+  #replay-top #rp-title { display: none; }
+  #replay-bar { flex-wrap: wrap; }
+  #replay-bar #rp-timeline { order: 10; flex-basis: 100%; }
+  #replay-bar button { flex: 1; min-width: 0; padding: 0.45em 0.3em; }
   body { font-size: 14px; }
   .screen { padding: 0.7em; }
   .menu-buttons button { min-width: 0; flex: 1 1 45%; }
   #topbar #game-label { display: none; }
   #invite-link { width: 100%; }
   #overlay .panel { left: 0.5em; right: 0.5em; transform: none; }
+  #plans .plan-actions label:first-child { flex: 1 1 100%; }
+  #plans .plan-actions input { width: 100%; }
+  #plans .plan-table td:first-child { white-space: normal; min-width: 11em; }
+  #simulator .sim-form fieldset { display: block; min-width: 0; }
+  #simulator .sim-form select { width: 100%; }
+  #intent-painter .ip-body { flex-direction: column; }
+  #intent-painter .ip-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #intent-unit-list { max-height: 12vh; }
+  #intent-painter { max-height: 36vh; padding: 0.4em 0.5em; }
+  #intent-painter button, #plan-editor-banner button { min-height: 32px; padding: 0.2em 0.6em; }
+  #intent-painter .ip-title { display: none; }
+  #plan-editor-banner .pe-sub { display: none; }
 }
+.army-lists { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin: 0.6em 0; }
+.army-lists #cloud-status { flex-basis: 100%; opacity: 0.8; }
+.army-lists #cloud-status:empty { display: none; }
 
 /* In-game ⚙ Settings (settings-screen.ts): Godot's SettingsMenu over the game. */
 #settings-screen.settings-overlay { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.55); padding: 8px; }
 /* ui-kit's .uk-settings is a fixed, centred dialog (in the game, over the backdrop above); on the menu's Settings
    screen it sits in the page under the Online fields instead. */
 #settings-screen:not(.settings-overlay) .uk-settings { position: static; transform: none; width: auto; height: auto; margin-top: 12px; }
+
+/* AI thinking cards linked to the board (ai-thoughts-view.ts, GameLogPanel: brighter accent, pointing hand) */
+.uk-log-entry.ai-linked { border-left: 3px solid #73a6e6; cursor: pointer; }
+.uk-log-entry.ai-linked[data-pinned] { background: rgba(115, 166, 230, 0.18); }

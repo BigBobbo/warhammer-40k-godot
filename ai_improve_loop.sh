@@ -1,14 +1,21 @@
 #!/bin/bash
 # AI Improvement Loop
 # Runs Claude Code repeatedly to iterate on AI until a unit is destroyed.
-# Usage: caffeinate -dims ./ai_improve_loop.sh
+# Usage: ./ai_improve_loop.sh   (macOS: caffeinate -dims ./ai_improve_loop.sh; Linux: nohup ./ai_improve_loop.sh &)
+# Env: MAX_ITERATIONS (default 20), AI_LOOP_MODEL (default opus), AI_LOOP_RUNNER (node | godot), LOG_DIR (Godot runner's debug logs).
 # Stop with Ctrl+C
 
 set -e
 
-MAX_ITERATIONS=20
+MAX_ITERATIONS="${MAX_ITERATIONS:-20}"
+AI_LOOP_MODEL="${AI_LOOP_MODEL:-opus}"
 ITERATION=0
-LOG_DIR="${LOG_DIR:-/Users/robertocallaghan/Library/Application Support/Godot/app_userdata/40k/logs}"
+# Godot runner only: Godot's user-data logs (macOS / Linux defaults; was hard-coded to one macOS home).
+if [ "$(uname)" = "Darwin" ]; then
+    LOG_DIR="${LOG_DIR:-$HOME/Library/Application Support/Godot/app_userdata/40k/logs}"
+else
+    LOG_DIR="${LOG_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/godot/app_userdata/40k/logs}"
+fi
 # The repo root (this script's directory; was hard-coded to the macOS checkout).
 PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
 # Phase 7: AI_LOOP_RUNNER=node (default) plays the matches on the Node runner
@@ -97,7 +104,7 @@ while [ $ITERATION -lt $MAX_ITERATIONS ]; do
     cd "$PROJECT_DIR"
     claude -p \
         --dangerously-skip-permissions \
-        --model opus \
+        --model "$AI_LOOP_MODEL" \
         "$PROMPT" >> "$LOOP_LOG" 2>&1 || true
 
     ITER_END=$(date +%s)
@@ -144,7 +151,8 @@ while [ $ITERATION -lt $MAX_ITERATIONS ]; do
         done
     fi
     rm -f "$ITER_MARK"
-    for LOG_FILE in $(ls -t "$LOG_DIR"/debug_*.log 2>/dev/null | head -5); do
+    # Godot runner: scan Godot's newest debug logs (the Node runner's GAME: lines are checked above).
+    [ "$AI_LOOP_RUNNER" = "godot" ] && for LOG_FILE in $(ls -t "$LOG_DIR"/debug_*.log 2>/dev/null | head -5); do
         if [ -n "$BEFORE_LOG" ] && [ "$LOG_FILE" = "$BEFORE_LOG" ]; then
             break
         fi

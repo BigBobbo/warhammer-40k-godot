@@ -1,0 +1,84 @@
+{
+ "id": "ork11e_ctrl_a_select_all_no_pan",
+ "godot": "40k/tests/scenarios/sp/ork11e_ctrl_a_select_all_no_pan.json",
+ "description": "Twin of Godot's LIVE-13 scenario: Ctrl+A selects every model of the unit being moved (MovementController._select_all_unit_models) and holding Ctrl+A does not pan the camera (A is also camera_pan_left); a bare A still pans. TEST SETUP = Godot step 3 (the 10 Kommandos in two rows near the P1 corner).",
+ "fixture": "ork11e_orks_active",
+ "rng_seed": 42,
+ "transition_to_phase": 7,
+ "disable_ai": true,
+ "test_setup": {
+  "writes": [
+   {
+    "path": "units.U_KOMMANDOS_A.models.0.position",
+    "value": {
+     "x": 80.0,
+     "y": 1960.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.1.position",
+    "value": {
+     "x": 136.0,
+     "y": 1960.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.2.position",
+    "value": {
+     "x": 192.0,
+     "y": 1960.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.3.position",
+    "value": {
+     "x": 247.99999999999997,
+     "y": 1960.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.4.position",
+    "value": {
+     "x": 304.0,
+     "y": 1960.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.5.position",
+    "value": {
+     "x": 80.0,
+     "y": 1904.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.6.position",
+    "value": {
+     "x": 136.0,
+     "y": 1904.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.7.position",
+    "value": {
+     "x": 192.0,
+     "y": 1904.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.8.position",
+    "value": {
+     "x": 247.99999999999997,
+     "y": 1904.0
+    }
+   },
+   {
+    "path": "units.U_KOMMANDOS_A.models.9.position",
+    "value": {
+     "x": 304.0,
+     "y": 1904.0
+    }
+   }
+  ]
+ },
+ "steps": []
+}

@@ -1,0 +1,270 @@
+From b6e7bb3f83fda6516039d63adc858e186d7bd981 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 20:44:17 +0000
+Subject: [PATCH] scenario harness (Z4): a setup script's unit copied from
+ another test save (FileAccess / StateSerializer / JSON)
+
+cus11e_det_grav_assault_force's setup reads res://tests/saves/cus11e_c3_custodes_active.w40ksave for the C3
+Caladius: FileAccess.get_file_as_string (res://tests/saves only), StateSerializer._decompress_json
+(StateSerializer.gd:1008: base64 -> gzip -> UTF-8), JSON.parse_string (parseGodotJsonText: Godot 4.4.1's number
+values; null on bad input). PARTLY_BOUND gains those three; the pin test adds the scenario to the setup list
+(its CustodesDetachments.invuln_save answer "4 0" = Godot's).
+Custodes 90 / 87 / 49 (grav_assault_force plays 3 -> 14 of 35, then the generic ConfirmTargetsButton).
+Pins agree 441/441; expected.json unchanged.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5UMevhogsYje8JMQne
+---
+ .../test/fixtures/scenarios/REPORT-y6.md      |  2 +-
+ .../engine/test/fixtures/scenarios/REPORT.md  |  2 +-
+ .../test/fixtures/scenarios/converted.json    | 83 +++++++++++++++++--
+ ...nario-harness-z4-custodes-bindings.test.ts |  9 +-
+ .../engine/test/support/scenarios/classify.ts |  6 +-
+ .../engine/test/support/scenarios/harness.ts  | 34 +++++++-
+ 6 files changed, 121 insertions(+), 15 deletions(-)
+
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+index f04962a89..50a090339 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+@@ -24,7 +24,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
+ | 6 COMMAND | 58 | 73 | 24 | 735 | 2015 / 4313 | no |
+ | 7 MOVEMENT | 73 | 145 | 7 | 1231 | 3063 / 7839 | no |
+-| 8 SHOOTING | 37 | 86 | 6 | 857 | 2585 / 5731 | yes |
++| 8 SHOOTING | 37 | 86 | 6 | 859 | 2596 / 5731 | yes |
+ | 9 CHARGE | 40 | 52 | 0 | 564 | 1832 / 3858 | no |
+ | 10 FIGHT | 40 | 53 | 7 | 575 | 2162 / 3736 | yes |
+ | 11 SCORING | 1 | 10 | 15 | 23 | 77 / 324 | yes |
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index 0190e24c5..6234f5ce3 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -24,7 +24,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | no |
+ | 6 COMMAND | 58 | 73 | 24 | 735 | 2015 / 4313 | yes |
+ | 7 MOVEMENT | 73 | 145 | 7 | 1231 | 3063 / 7839 | yes |
+-| 8 SHOOTING | 37 | 86 | 6 | 857 | 2585 / 5731 | no |
++| 8 SHOOTING | 37 | 86 | 6 | 859 | 2596 / 5731 | no |
+ | 9 CHARGE | 40 | 52 | 0 | 564 | 1832 / 3858 | yes |
+ | 10 FIGHT | 40 | 53 | 7 | 575 | 2162 / 3736 | no |
+ | 11 SCORING | 1 | 10 | 15 | 23 | 77 / 324 | no |
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index 625396b6e..64bf84d8d 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -1683,7 +1683,7 @@
+   "cut": {
+    "index": 5,
+    "act": "execute_script",
+-   "why": "UI script (reaches JSON, AIDecisionMaker), mutates"
++   "why": "UI script (reaches AIDecisionMaker), mutates"
+   },
+   "reason": "AIPlayer plays seat(s) 2 during the steps"
+  },
+@@ -15909,9 +15909,15 @@
+   },
+   "phase": 8,
+   "status": "prefix",
+-  "keptSteps": 3,
+-  "asserts": 1,
+-  "dropped": [],
++  "keptSteps": 14,
++  "asserts": 3,
++  "dropped": [
++   {
++    "index": 12,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   }
++  ],
+   "steps": [
+    {
+     "act": "wait_seconds",
+@@ -15928,12 +15934,75 @@
+     "_i": 2,
+     "node": "/root/StratagemDialog/Content/DeclineButton",
+     "optional": true
++   },
++   {
++    "act": "execute_script",
++    "multiline": true,
++    "comment": "setup privileges (see description): the C3 Caladius joins P2",
++    "script": "GameState.state[\"factions\"][\"2\"][\"detachment\"] = \"Grav-Assault Force\"\nGameState.state.players[\"1\"][\"cp\"] = 0\nGameState.state.players[\"2\"][\"cp\"] = 0\nSettingsService.set(\"auto_allocate_wounds\", true)\nvar txt := StateSerializer._decompress_json(FileAccess.get_file_as_string(\"res://tests/saves/cus11e_c3_custodes_active.w40ksave\"))\nvar save = JSON.parse_string(txt)\nvar gs = save.get(\"game_state\", save)\nvar cal: Dictionary = gs[\"units\"][\"U_CALADIUS_GRAV-TANK_E\"].duplicate(true)\ncal[\"owner\"] = 2\ncal[\"flags\"] = {}\ncal[\"models\"][0][\"position\"] = {\"x\": 320.0, \"y\": 1800.0}\nGameState.state.units[\"U_CALADIUS_GRAV-TANK_E\"] = cal\ntree.current_scene._recreate_unit_visuals()\nvar D = load(\"res://scripts/codex/custodes/CustodesDetachments.gd\")\nreturn \"%d %d\" % [D.invuln_save(cal, false), D.invuln_save(cal, true)]",
++    "equals": "4 0",
++    "_i": 3
++   },
++   {
++    "act": "execute_script",
++    "script": "RulesEngine.set_test_seed(42)",
++    "_i": 4
++   },
++   {
++    "act": "click_unit_board",
++    "_i": 5,
++    "unit_id": "U_MEK_GUNZ_A",
++    "ctrl": false,
++    "shift": false
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.7,
++    "_i": 6
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 7,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 8
++   },
++   {
++    "act": "decline_pending_window",
++    "_i": 9,
++    "node": "/root/StratagemDialog/Content/DeclineButton",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 10
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().active_shooter_id",
++    "equals": "U_MEK_GUNZ_A",
++    "_i": 11
++   },
++   {
++    "act": "quick_assign",
++    "_i": 13,
++    "node": "/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/QuickAssignContainer/QuickAssign_U_CALADIUS_GRAV-TANK_E"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.5,
++    "_i": 14
+    }
+   ],
+   "cut": {
+-   "index": 3,
+-   "act": "execute_script",
+-   "why": "UI script (reaches StateSerializer, FileAccess, JSON, tree, load), mutates"
++   "index": 15,
++   "act": "click_node",
++   "why": "click_node"
+   }
+  },
+  {
+diff --git a/web/packages/engine/test/scenario-harness-z4-custodes-bindings.test.ts b/web/packages/engine/test/scenario-harness-z4-custodes-bindings.test.ts
+index 6668f609b..98406dc24 100644
+--- a/web/packages/engine/test/scenario-harness-z4-custodes-bindings.test.ts
++++ b/web/packages/engine/test/scenario-harness-z4-custodes-bindings.test.ts
+@@ -17,15 +17,16 @@ const isSetup = (s: ScenarioStep): boolean => /load\("res:\/\/scripts\/codex\/cu
+ const setupStep = (id: string): ScenarioStep => scenario(id).steps.find(isSetup)!;
+ 
+ // The setup scripts that set factions[p].detachment and query the Custodes codex once (Godot: the scenario's
+-// recorded `equals`); cus11e_det_grav_assault_force also reads another save (StateSerializer / FileAccess / JSON).
+-const SETUP = ['cus11e_enh_auriferous_orb', 'cus11e_det_honoured_companions', 'cus11e_det_aquilan_shield', 'cus11e_det_shadowkeepers', 'cus11e_det_dread_host', 'cus11e_det_might_of_the_moritoi', 'cus11e_enh_unstoppable_destroyer', 'cus11e_det_solar_watch', 'cus11e_enh_eagles_eye'];
++// recorded `equals`); cus11e_det_grav_assault_force also copies a unit out of another test save (FileAccess.get_file_as_string
++// -> StateSerializer._decompress_json -> JSON.parse_string).
++const SETUP = ['cus11e_det_grav_assault_force', 'cus11e_enh_auriferous_orb', 'cus11e_det_honoured_companions', 'cus11e_det_aquilan_shield', 'cus11e_det_shadowkeepers', 'cus11e_det_dread_host', 'cus11e_det_might_of_the_moritoi', 'cus11e_enh_unstoppable_destroyer', 'cus11e_det_solar_watch', 'cus11e_enh_eagles_eye'];
+ 
+ test('the Custodes setup scripts classify as engine (CustodesDetachments.gd / CustodesEnhancements.gd loads)', () => {
+   for (const id of SETUP) assert.equal(classifyStep(setupStep(id)).cls, 'engine', id);
+   // Another Custodes method, not ported to the harness: still a cut.
+   assert.equal(classifyStep({ act: 'execute_script', multiline: true, script: 'return load("res://scripts/codex/custodes/CustodesDetachments.gd").move_bonus_inches(GameState.state.units["X"])', equals: 0 }).cls, 'cut');
+-  // grav_assault_force reaches StateSerializer / FileAccess / JSON: not this binding.
+-  assert.equal(classifyStep(setupStep('cus11e_det_grav_assault_force')).cls, 'cut');
++  // FileAccess.get_file_as_string reads res://tests/saves only.
++  assert.equal(new ScenarioRun({ ...scenario('cus11e_det_grav_assault_force'), steps: [] }, null).step({ act: 'execute_script', script: 'FileAccess.get_file_as_string("res://project.godot")', equals: '' }).status, 'unsupported');
+ });
+ 
+ test('each setup script returns the value Godot recorded (its `equals`), up to the step', () => {
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 407447843..6e05b384a 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -38,7 +38,11 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
+   Measurement: new Set(['inches_to_px', 'px_to_inches', 'base_radius_px', 'base_extent_px', 'model_to_model_distance_px', 'model_to_model_distance_inches', 'models_overlap']),
+   // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
+   DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
+-  FileAccess: new Set(['open', 'READ']),
++  FileAccess: new Set(['open', 'READ', 'get_file_as_string']),
++  // A setup script reading a unit out of another test save (Z4: cus11e_det_grav_assault_force): FileAccess.get_file_as_string
++  // (res://tests/saves only) -> StateSerializer._decompress_json -> JSON.parse_string.
++  StateSerializer: new Set(['_decompress_json']),
++  JSON: new Set(['parse_string']),
+   // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
+   AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation', 'set_ai_speed_preset']),
+   // Engine metadata (Z1): the scripts' scratch storage across steps; TransportManager.embark_unit (setup).
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index f69fb5ff6..41e74e15c 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -41,6 +41,8 @@ import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSel
+ import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
+ import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
+ import { existsSync, readFileSync } from 'node:fs';
++import { gunzipSync } from 'node:zlib';
++import { parseGodotJsonText } from '../../../src/state/godot-json.ts';
+ import { gdFormat } from '../../../src/compat/format.ts';
+ import { fileURLToPath } from 'node:url';
+ import { createContext, dispatch, endOfFrame, seatsFromState, startPhase, Tx, transitionToPhase } from '../../../src/core/index.ts';
+@@ -2787,6 +2789,8 @@ export class ScenarioRun {
+         throw new UnsupportedScript(`FileAccess.${n}`);
+       },
+       callMethod: (n, a) => {
++        // FileAccess.get_file_as_string(res://tests/saves/<x>) (Z4): a test save's text (a setup script copies a unit from it).
++        if (n === 'get_file_as_string' && /^res:\/\/tests\/saves\/[\w.-]+$/.test(String(a[0]))) return readFileSync(REPO + '40k/' + String(a[0]).slice('res://'.length), 'utf8');
+         if (n !== 'open' || String(a[0]) !== LOG_PATH || Number(a[1]) !== 1) throw new UnsupportedScript(`FileAccess.${n}(${gdStr(a[0])})`);
+         // A snapshot of the file as written so far: the lines, then eof (DebugLogger ends each entry with "\n").
+         const lines = run.debugLogLines();
+@@ -2807,7 +2811,7 @@ export class ScenarioRun {
+         return file;
+       },
+     };
+-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run) };
++    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess, StateSerializer: stateSerializerHost(), JSON: jsonHost(), AIDecisionMaker: aiDecisionMakerHost({ ctx: run.ctx, chargeMove: run.ui.chargeMove }), ResourceLoader: resourceLoaderHost(load), Engine: engineMetaHost(), TransportManager: transportManagerHost(run) };
+   }
+ 
+   /** Run one step. */
+@@ -3114,3 +3118,31 @@ export function compare(s: Dict, actual: unknown, label: string): StepOutcome {
+   }
+   return { status: 'fail', error: `${label}: no expectation specified` };
+ }
++
++/** StateSerializer._decompress_json (StateSerializer.gd:1008; Z4): base64 -> gzip -> UTF-8 text. */
++function stateSerializerHost(): HostObject {
++  return {
++    __host: 'StateSerializer',
++    getMember: (n) => { throw new UnsupportedScript(`StateSerializer.${n}`); },
++    callMethod: (n, a) => {
++      if (n === '_decompress_json') return gunzipSync(Buffer.from(String(a[0]), 'base64')).toString('utf8');
++      throw new UnsupportedScript(`StateSerializer.${n}()`);
++    },
++  };
++}
++
++/** JSON.parse_string (Z4): Godot 4.4.1's parse (numbers as Godot reads them: parseGodotJsonText); null on bad input, as Godot. */
++function jsonHost(): HostObject {
++  return {
++    __host: 'JSON',
++    getMember: (n) => { throw new UnsupportedScript(`JSON.${n}`); },
++    callMethod: (n, a) => {
++      if (n !== 'parse_string') throw new UnsupportedScript(`JSON.${n}()`);
++      try {
++        return parseGodotJsonText(String(a[0]));
++      } catch {
++        return null;
++      }
++    },
++  };
++}
+-- 
+2.43.0
+

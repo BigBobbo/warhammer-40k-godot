@@ -1,0 +1,46 @@
+{
+  "n": 200,
+  "workers": 4,
+  "horizon": 2,
+  "defaultHorizon": "Round 2 (fastest)",
+  "paired": [
+    {
+      "kind": "baseline",
+      "text": "baseline"
+    },
+    {
+      "kind": "close",
+      "text": "within the dice: -0.0 VP (-0.1…+0.1)"
+    },
+    {
+      "kind": "close",
+      "text": "within the dice: +0.0 VP (-0.2…+0.3)"
+    }
+  ],
+  "source": "calc-live-ironhands-vs-wolves",
+  "seconds": 33.446,
+  "playouts": 600,
+  "playoutsPerSecond": 17.939364946480897,
+  "perWorker": 4.484841236620224,
+  "rows": [
+    {
+      "id": "ai",
+      "valid": "200",
+      "win": "0.1850",
+      "margin": "0.5850"
+    },
+    {
+      "id": "opt1",
+      "valid": "200",
+      "win": "0.1750",
+      "margin": "0.5800"
+    },
+    {
+      "id": "opt2",
+      "valid": "200",
+      "win": "0.1900",
+      "margin": "0.6300"
+    }
+  ],
+  "stops": []
+}

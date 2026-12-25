@@ -1,0 +1,15 @@
+{
+  "id": "z3_ds_offboard",
+  "covers": ["movement.reinforcement.deep_strike.on_board"],
+  "fixture": "z3tmp_ds_offboard",
+  "disable_ai": true,
+  "description": "Z3: does Godot 11e refuse a Deep Strike arrival set up off the battlefield? Fixture: Z1's h2-desktop seq 70 dump (R2, P2's Movement, Allarus Custodians in Deep Strike reserves). The same 3-model set-up validated on the board, partly off it (one model at x = -200), and wholly off it (y = -800).",
+  "steps": [
+    { "act": "wait_seconds", "seconds": 2.0 },
+    { "act": "expect_state", "path": "meta.phase", "equals": 7 },
+    { "act": "execute_script", "multiline": true, "script": "var ph = PhaseManager.get_current_phase_instance()\nvar base = {'type': 'PLACE_REINFORCEMENT', 'player': 2, 'unit_id': 'U_ALLARUS_CUSTODIANS_A', 'model_rotations': [0, 0, 0]}\nvar out = {}\nfor k in ['on_board', 'one_off', 'all_off']:\n\tvar a = base.duplicate()\n\tif k == 'on_board':\n\t\ta['model_positions'] = [Vector2(1237, 510), Vector2(1310, 510), Vector2(1383, 510)]\n\telif k == 'one_off':\n\t\ta['model_positions'] = [Vector2(1237, 510), Vector2(1310, 510), Vector2(-200, 510)]\n\telse:\n\t\ta['model_positions'] = [Vector2(1237, -800), Vector2(1310, -800), Vector2(1383, -800)]\n\tout[k] = ph.validate_action(a)\nprint('Z3DS ', JSON.stringify(out))\nreturn out" },
+    { "act": "dispatch_action", "action": { "type": "PLACE_REINFORCEMENT", "player": 2, "unit_id": "U_ALLARUS_CUSTODIANS_A", "model_positions": [{ "x": 1237, "y": -800 }, { "x": 1310, "y": -800 }, { "x": 1383, "y": -800 }], "model_rotations": [0, 0, 0] } },
+    { "act": "execute_script", "multiline": true, "script": "var u = GameState.state.units['U_ALLARUS_CUSTODIANS_A']\nreturn {'status': int(u.status), 'positions': u.models.map(func(m): return m.get('position'))}" },
+    { "act": "screenshot", "label": "01_after_offboard_place" }
+  ]
+}

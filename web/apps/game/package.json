@@ -18,15 +18,35 @@
     "test:e2e": "node e2e/run.ts",
     "test:e2e:custodes": "node e2e/custodes.ts",
     "test:e2e:reroll": "node e2e/reroll-reload.ts",
+    "test:e2e:game-log": "node e2e/game-log.ts",
+    "test:e2e:reactive": "node e2e/reactive-stratagems.ts",
+    "test:e2e:z3-cmc": "node e2e/z3-cmc.ts",
+    "test:e2e:z3-cmc-online": "node e2e/z3-cmc-online.ts",
+    "test:e2e:z1-ork-reach": "node e2e/z1-ork-reach.ts",
+    "test:e2e:z3-board-parity": "node e2e/z3-board-parity.ts",
+    "test:e2e:z3-deploy-per-model": "node e2e/z3-deploy-per-model.ts",
+    "test:e2e:z3-save-load": "node e2e/z3-save-load.ts",
+    "test:e2e:z3-vs-ai-live": "node e2e/z3-vs-ai-live.ts",
+    "test:e2e:z3-full-online": "node ../../tools/e2e/ensure-built.mjs && node e2e/z3-full-online.ts",
     "test:e2e:fight": "node e2e/fight.ts",
     "test:e2e:rolloff": "node e2e/rolloff.ts",
+    "test:e2e:replays": "node e2e/replays.ts",
+    "test:e2e:plans": "node e2e/plans.ts",
+    "test:e2e:plan-editor": "node e2e/plan-editor.ts",
     "test:e2e:opponent-deciding": "node e2e/opponent-deciding.ts",
     "test:e2e:hud-extras": "node e2e/hud-extras.ts",
-    "test:e2e:new-game": "node e2e/new-game.ts"
+    "test:e2e:new-game": "node e2e/new-game.ts",
+    "test:e2e:ctrl-a": "node e2e/ctrl-a-select-all.ts",
+    "test:e2e:mathhammer": "node e2e/mathhammer.ts",
+    "test:e2e:tutorial": "node e2e/tutorial.ts",
+    "test:e2e:plan-simulator": "node e2e/plan-simulator.ts",
+    "test:e2e:ai-turns": "node e2e/ai-turns.ts",
+    "test:e2e:ai-thought-links": "node e2e/ai-thought-links.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",
     "@w40k/game-test": "*",
-    "@w40k/net": "*"
+    "@w40k/net": "*",
+    "@w40k/tutorial": "*"
   }
 }

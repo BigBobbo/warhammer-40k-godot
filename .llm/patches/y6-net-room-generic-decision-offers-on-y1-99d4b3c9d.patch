@@ -1,0 +1,222 @@
+From 9a60df774c51ef99cae7ab8395ced2e1ab3189c7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 02:55:50 +0000
+Subject: [PATCH 1/2] net room: a GENERIC decision the engine moves past
+ without its seat's own action closes (TurnTimer auto END_*, an opponent's
+ action, a system answer); waitingOn follows the engine's real decider
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Z1's custodes-codex-game MODE=online stalled in R3 Fight: P2 idled through the TurnTimer in its half
+of the 11e Consolidate step; the timer's auto END_FIGHT (by 0) ended that half and the engine raised
+P1's consolidate decision, but P2's stayed open (a GENERIC decision closed only on its own seat's
+action), so waitingOn stayed P2 while the engine offered P1 only: no one could move.
+
+room.ts updateDecisions: a kind the state cannot describe and any action of its seat answers
+(decisions.ts reevaluatedByOffers: no open predicate, no fixed responses — pile_in, consolidate,
+sweeping_advance, codex_reactive_move) is re-evaluated after a result that was not its seat's own
+action: closed when the engine offers that seat nothing (offeredSeats non-null, non-empty, without it).
+Not a state predicate for pile_in / consolidate: an open kind is modal (submit refuses the other seats
+while it is pending) and the 12.06 OVERRUN pile_in nobody is offered (GODOT DEFECT Y6-7) would then
+block the opponent's END_CONSOLIDATION (tried: net human-game cf_g01 stalled at R3 #162).
+test/room-step-decisions.test.ts (red without): P2 idles through the timer in its consolidation half ->
+P2's decision closed, P1's open, waitingOn 1, P1's END_CONSOLIDATION ends the step; P2's own
+END_CONSOLIDATION still answers; a GENERIC decision is kept while its seat is offered something and
+closed once it is not. net 73/0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S7iiTtmDTmbJxDziQ
+---
+ web/packages/net/src/decisions.ts             |  13 ++
+ web/packages/net/src/room.ts                  |  15 ++-
+ .../net/test/room-step-decisions.test.ts      | 120 ++++++++++++++++++
+ 3 files changed, 147 insertions(+), 1 deletion(-)
+ create mode 100644 web/packages/net/test/room-step-decisions.test.ts
+
+diff --git a/web/packages/net/src/decisions.ts b/web/packages/net/src/decisions.ts
+index b43c2c906..74faf6080 100644
+--- a/web/packages/net/src/decisions.ts
++++ b/web/packages/net/src/decisions.ts
+@@ -221,6 +221,19 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
+ 
+ const GENERIC: KindSpec = { responses: () => [] };
+ 
++/**
++ * A kind the state cannot describe (no `open`) and any action of its seat answers (no fixed responses: GENERIC — the
++ * 11e Pile In / Consolidate step halves pile_in / consolidate, sweeping_advance, codex_reactive_move). The room
++ * re-evaluates it against the engine's offers when the game moves on without that seat's own action
++ * (Room.updateDecisions). Not a state predicate: an `open` kind is modal (Room.submit refuses the other seats while it
++ * is pending), and a 12.06 OVERRUN pile_in nobody is offered (GODOT DEFECT Y6-7) must not block the opponent's
++ * END_CONSOLIDATION (net human-game cf_g01 R3 #162).
++ */
++export function reevaluatedByOffers(kind: string): boolean {
++  const spec = kindSpec(kind);
++  return spec.open === undefined && spec.responses({}).length === 0;
++}
++
+ export function kindSpec(kind: string): KindSpec {
+   return DECISION_KINDS[kind] ?? GENERIC;
+ }
+diff --git a/web/packages/net/src/room.ts b/web/packages/net/src/room.ts
+index bc80fdd61..894a97065 100644
+--- a/web/packages/net/src/room.ts
++++ b/web/packages/net/src/room.ts
+@@ -37,7 +37,7 @@ import { PROTOCOL_VERSION, wire } from './protocol.ts';
+ import type { ClientMessage, Dict, GameOver, ResultMessage, ServerMessage } from './protocol.ts';
+ import type { RoomRecord, RoomStore, StoredResult } from './persistence.ts';
+ import { reactiveMoveOwner, stagedRevealDefender, validateSeatAction, windowDecider } from './validate.ts';
+-import { decisionEvents, decisionFromEvent, decisionKey, kindSpec, stillOpen } from './decisions.ts';
++import { decisionEvents, decisionFromEvent, decisionKey, kindSpec, reevaluatedByOffers, stillOpen } from './decisions.ts';
+ import type { Decision } from './decisions.ts';
+ 
+ export type Sink = (msg: ServerMessage) => void;
+@@ -610,6 +610,19 @@ export class Room {
+       closed.push(d.id);
+       return false;
+     });
++    // A decision the state cannot describe (reevaluatedByOffers), left open by a result that was not its seat's own
++    // action (an opponent's, the TurnTimer's auto END_*, a system answer: by 0): closed when the engine no longer
++    // offers that seat anything — the game moved on without it, and waitingOn must follow the engine's real decider.
++    if (this.decisions.some((d) => d.player !== applied.by && reevaluatedByOffers(d.kind))) {
++      const offered = this.offeredSeats();
++      if (offered !== null && offered.size > 0) {
++        this.decisions = this.decisions.filter((d) => {
++          if (d.player === applied.by || !reevaluatedByOffers(d.kind) || offered.has(d.player)) return true;
++          closed.push(d.id);
++          return false;
++        });
++      }
++    }
+     const opened: Decision[] = [];
+     let n = 0;
+     for (const ev of (r.events as Dict[]).flatMap((raw) => decisionEvents(raw))) {
+diff --git a/web/packages/net/test/room-step-decisions.test.ts b/web/packages/net/test/room-step-decisions.test.ts
+new file mode 100644
+index 000000000..ed4df694d
+--- /dev/null
++++ b/web/packages/net/test/room-step-decisions.test.ts
+@@ -0,0 +1,120 @@
++// A decision the engine moves past without its seat's own action (Z1's custodes-codex-game MODE=online, R3 #651):
++// P2 idles through the TurnTimer in its half of the 11e Consolidate step, the timer's auto END_FIGHT (by 0) ends
++// that half and the engine raises P1's. The room must close P2's consolidate decision and wait on P1, not keep
++// P2's (a GENERIC decision used to close only on its own seat's action) — else the game is stuck. A toy Fight
++// phase with the engine's step semantics (fight/flow.ts advanceConsolidationStep / processEndFight: the
++// consolidating player's half, the other's after it, decision_required consolidate for each half).
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { createContext, PhaseRegistry } from '@w40k/engine/core';
++import type { Action, PhaseHandler, State } from '@w40k/engine/core';
++import { SeedSource } from '@w40k/engine/rng';
++import { Phase } from '@w40k/engine/state';
++import { Room, TurnTimer } from '../src/index.ts';
++
++// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, actions)
++type Dict = { [key: string]: any };
++
++const other = (p: number): number => (p === 1 ? 2 : 1);
++const fight = (s: State): Dict => (s.phase_state as Dict).fight as Dict;
++/** The consolidating player's half ends (END_CONSOLIDATION / END_FIGHT): the other's half opens, else the step ends. */
++function endHalf(s: State, tx: { emit(e: Dict): void }): Dict[] {
++  const f = fight(s);
++  const p = Number(f.consolidating_player_11e);
++  const done = { ...f.consolidation_done_players_11e, [String(p)]: true };
++  const o = other(p);
++  if (done[String(o)] !== true) {
++    tx.emit({ type: 'decision_required', kind: 'consolidate', player: o, data: { consolidating_player: o, eligible_units: { [`U${o}`]: {} } } });
++    return [{ op: 'set', path: 'phase_state.fight', value: { ...f, consolidating_player_11e: o, consolidation_done_players_11e: done } }];
++  }
++  return [{ op: 'set', path: 'phase_state.fight', value: { ...f, consolidation_step_11e: 2, consolidation_done_players_11e: done } }];
++}
++const toyFight: PhaseHandler = {
++  phase: Phase.FIGHT,
++  actionTypes: new Set(['BEGIN_CONSOLIDATION', 'CONSOLIDATE', 'END_CONSOLIDATION', 'END_FIGHT', 'SWEEP_OFFER', 'MOVE_ON']),
++  validate: (_c: unknown, s: State, a: Action) => {
++    const f = fight(s);
++    if (a.type === 'END_CONSOLIDATION' && Number(a.player) !== Number(f.consolidating_player_11e)) return { valid: false, errors: [`not Player ${String(a.player)}'s consolidation half`] };
++    return { valid: true };
++  },
++  process: (_ctx: unknown, s: State, a: Action, tx: { emit(e: Dict): void }) => {
++    const f = fight(s);
++    switch (a.type) {
++      case 'BEGIN_CONSOLIDATION': // engine beginConsolidationStep: the active player (2) first
++        tx.emit({ type: 'decision_required', kind: 'consolidate', player: 2, data: { consolidating_player: 2, eligible_units: { U2: {} } } });
++        return { success: true, changes: [{ op: 'set', path: 'phase_state.fight', value: { ...f, consolidation_step_11e: 1, consolidating_player_11e: 2, consolidation_done_players_11e: {} } }] };
++      case 'END_CONSOLIDATION':
++      case 'END_FIGHT':
++        return { success: true, changes: endHalf(s, tx) };
++      case 'SWEEP_OFFER': // a GENERIC kind (no net spec): an offer to P2 the opponent's next action moves past
++        tx.emit({ type: 'decision_required', kind: 'sweeping_advance', player: 2, data: { unit_id: 'U2' } });
++        return { success: true, changes: [{ op: 'set', path: 'meta.sweep_offered', value: true }] };
++      case 'MOVE_ON':
++        return { success: true, changes: [{ op: 'set', path: 'meta.sweep_offered', value: false }, { op: 'set', path: 'meta.moved_on', value: true }] };
++      default:
++        return { success: true, changes: [] };
++    }
++  },
++  // FightPhase.get_available_actions in the step: the consolidating player's units and its END_CONSOLIDATION
++  availableActions: (_c: unknown, s: State) => {
++    const f = fight(s);
++    if ((s.meta as Dict).sweep_offered === true) return [{ type: 'SWEEPING_ADVANCE', player: 2 }, { type: 'MOVE_ON', player: 1 }];
++    if ((s.meta as Dict).moved_on === true) return [{ type: 'END_FIGHT', player: 1 }];
++    if (Number(f.consolidation_step_11e) !== 1) return [{ type: 'END_FIGHT', player: 2 }];
++    const p = Number(f.consolidating_player_11e);
++    return [{ type: 'CONSOLIDATE', unit_id: `U${p}` }, { type: 'END_CONSOLIDATION', player: p }];
++  },
++} as unknown as PhaseHandler;
++
++function makeRoom(): Room {
++  const ctx = createContext({ registry: new PhaseRegistry([toyFight]), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: () => false, networked: true } });
++  const state: State = { meta: { phase: Phase.FIGHT, active_player: 2, battle_round: 3 }, players: { '1': { vp: 0 }, '2': { vp: 0 } }, units: { U1: { owner: 1 }, U2: { owner: 2 } }, factions: {}, board: {}, phase_log: [], history: [], phase_state: { base: { _window_pending: {} }, fight: { consolidation_step_11e: 0 } } } as unknown as State;
++  return Room.create({ room: 'toy-steps', ctx, state, tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', spectators: {} });
++}
++
++test("P2 idles through the timer in its consolidation half: the timer's END_FIGHT (by 0) closes P2's decision, P1's half opens, the game continues", () => {
++  const room = makeRoom();
++  room.submitSystem({ type: 'BEGIN_CONSOLIDATION' });
++  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['consolidate', 2]]);
++  assert.equal(room.waitingOn(), 2);
++  const seen: Array<{ type: string; by: number }> = [];
++  room.observe((res) => seen.push({ type: String(res.action?.type ?? ''), by: res.by }));
++  const c = { now: 0 };
++  const t = new TurnTimer(room, { clock: () => c.now, maxConsecutiveTimeouts: 5 });
++  t.start();
++  c.now = t.deadline;
++  const r = t.tick()!;
++  assert.deepEqual({ player: r.player, outcome: r.outcome, actions: r.actions }, { player: 2, outcome: 'auto_end', actions: ['END_FIGHT'] });
++  assert.deepEqual(seen.at(-1), { type: 'END_FIGHT', by: 0 }, 'the timer acted (by 0), not P2');
++  assert.deepEqual(fight(room.state).consolidation_done_players_11e, { '2': true });
++  // the engine moved on to P1's half: the room follows it
++  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['consolidate', 1]], "P2's consolidate is closed, P1's is open");
++  assert.equal(room.waitingOn(), 1, 'the room waits on P1 (the engine offers P1 only)');
++  t.stop();
++  // P1 ends its half: the step is over, nothing open, the game goes on
++  const out = room.submit(1, { type: 'END_CONSOLIDATION', player: 1 });
++  assert.equal(out.ok, true, JSON.stringify(out));
++  assert.equal(fight(room.state).consolidation_step_11e, 2);
++  assert.deepEqual(room.openDecisions(), []);
++});
++
++test("P2's own END_CONSOLIDATION still closes its decision and opens P1's (the deciding seat's answer)", () => {
++  const room = makeRoom();
++  room.submitSystem({ type: 'BEGIN_CONSOLIDATION' });
++  const out = room.submit(2, { type: 'END_CONSOLIDATION', player: 2 });
++  assert.equal(out.ok, true, JSON.stringify(out));
++  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['consolidate', 1]]);
++  assert.equal(room.waitingOn(), 1);
++});
++
++test("a decision the state cannot describe (GENERIC kind) closes when the game moves on without its seat and the engine offers that seat nothing", () => {
++  const room = makeRoom();
++  room.submitSystem({ type: 'SWEEP_OFFER' });
++  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['sweeping_advance', 2]]);
++  // an action that is not P2's, while the engine still offers P2 something: kept
++  room.submitSystem({ type: 'NOOP' });
++  assert.deepEqual(room.openDecisions().map((d) => [d.kind, d.player]), [['sweeping_advance', 2]], 'P2 is still offered SWEEPING_ADVANCE: kept');
++  // the engine moves on (P2 offered nothing any more): closed, the room follows the engine's offers
++  room.submitSystem({ type: 'MOVE_ON' });
++  assert.deepEqual(room.openDecisions(), []);
++});
+-- 
+2.43.0
+

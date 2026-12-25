@@ -158,6 +158,57 @@ try {
   check('Big Mek: the SAG Upgrades are not offered', !options.some(o => /Temperamental Shokka|Enhanced Runt-maw/.test(o)), options.join(' | '));
   check('Big Mek: Mekwaaagh! Mastermind offered', options.some(o => o.startsWith('Mekwaaagh! Mastermind')), options.join(' | '));
 
+  // --- Razgit's Magik Map: not 11e content (USER DECISION 2026-12-24; builder-core/src/not-in-11e.mjs) ---------
+  // (a) no detachment's Enhancement dropdown offers it to the Warboss (the bearer its 10e text names)
+  {
+    const detIds = (await page.locator('.topbar-config select').nth(1).locator('option').evaluateAll(os => os.map(o => o.value))).filter(Boolean);
+    check('no Freebooter Krew detachment offered', !detLabels.some(l => /freebooter/i.test(l)), detLabels.join(' | '));
+    const offeredRazgit = [];
+    for (const id of detIds) {
+      await page.locator('.topbar-config select').nth(1).selectOption(id);
+      await page.locator('.roster-unit', { hasText: 'Warboss' }).first().click();
+      ({ options } = await enhancementOptions(page));
+      if (options.some(o => /razgit/i.test(o))) offeredRazgit.push(id);
+    }
+    check(`Razgit's Magik Map offered by none of the ${detIds.length} Ork detachments (Warboss)`, detIds.length >= 15 && offeredRazgit.length === 0, offeredRazgit.join(', '));
+    await page.locator('.topbar-config select').nth(1).selectOption('war-horde');
+    await page.locator('.roster-unit', { hasText: 'Warboss' }).first().click();
+    ({ options } = await enhancementOptions(page));
+    console.log('  War Horde Warboss enhancements offered:', options.join(' | '));
+    // the dropdown drawn open (a listbox) for the screenshot: headless Chromium does not paint an open native <select>
+    await page.locator('.field-row', { hasText: 'Enhancement' }).locator('select').evaluate(s => { s.size = s.options.length; });
+    await shot(page, 'ork11e_builder_04_no_razgits_magik_map.png');
+    await page.locator('.field-row', { hasText: 'Enhancement' }).locator('select').evaluate(s => { s.size = 0; });
+  }
+  // (b) an existing 11e cloud list that already has it loads with a clear warning, the Warboss without it
+  {
+    const { readFileSync } = await import('fs');
+    const old = JSON.parse(readFileSync(join(here, '../../../../40k/armies/orks.json'), 'utf8'));
+    old.units.U_WARBOSS_B.meta.enhancements = ["Razgit's Magik Map"];
+    const OLD_NAME = `${ARMY_NAME}_Razgit`;
+    const put = await page.evaluate(async ([n, a]) => {
+      const r = await fetch(`/api/armies/${encodeURIComponent(n)}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Player-ID': localStorage.getItem('w40k_player_id') ?? '' }, body: JSON.stringify({ army_data: a }) });
+      return r.status;
+    }, [OLD_NAME, old]);
+    check(`an 11e Ork list with Razgit's Magik Map saved to the cloud (${put})`, put >= 200 && put < 300);
+    await page.locator('button', { hasText: 'My Lists' }).click();
+    await page.locator('.cloud-table tr', { hasText: OLD_NAME }).locator('button', { hasText: 'Edit' }).click();
+    await page.waitForSelector('.toast-ok', { timeout: 5000 }).catch(() => undefined);
+    check('it loads (no crash)', await page.locator('.roster-unit').count() > 5, `${await page.locator('.roster-unit').count()} units`);
+    const panel = page.locator('.validation-details');
+    if (await panel.count()) await panel.evaluate(d => { d.open = true; });
+    const notes = (await page.locator('li.sev-info').allTextContents()).map(fold);
+    const w = notes.find(t => /Razgit/.test(t)) ?? '';
+    console.log('  load note:', w);
+    check('the validation panel warns: a 10th-edition Freebooter Krew enhancement, not in Codex: Orks (11th edition)',
+      /"Razgit's Magik Map" is a 10th-edition Freebooter Krew enhancement, not in Codex: Orks \(11th edition\)/.test(w), notes.join(' | '));
+    await page.locator('.roster-unit', { hasText: 'Warboss' }).first().click();
+    const sel = fold(await page.locator('.field-row', { hasText: 'Enhancement' }).locator('select option:checked').textContent().catch(() => ''));
+    check('the Warboss loads without it', !/razgit/i.test(sel), sel);
+    await page.locator('li.sev-info', { hasText: 'Razgit' }).first().scrollIntoViewIfNeeded().catch(() => undefined);
+    await shot(page, 'ork11e_builder_05_razgit_cloud_list_warning.png');
+  }
+
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.join(' | '));
   await browser.close();
 } catch (err) {

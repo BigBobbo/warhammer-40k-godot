@@ -12,12 +12,13 @@ import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { Phase } from '../../state/schema.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
+import { peekSelection } from '../../rules/fight-sequencer.ts';
 import type { ConsolidationMove } from '../../rules/movetypes/fight-moves.ts';
 import { coercePos } from '../setup/placement.ts';
 import { FightRt, STEP_ACTIVE, get, isEmpty, modelsOf } from './runtime.ts';
 import type { Dict } from './runtime.ts';
 import { foldedBoard, modelIndexForKey, splitMoveKey, eligibleMeleeTargets, meleeTargetsForComponent, reachableMeleeTargetFor } from './helpers.ts';
-import { EPIC_PENDING, buildConsolidationStepData, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
+import { EPIC_PENDING, buildConsolidationStepData, buildPileInStepData, consolidationEligibleUnits, pileInEligibleUnits, combatants, fightActivationWillStage as willStage, consolidationObjectiveLabel, endFightStatus, unfoughtEligibleUnits } from './flow.ts';
 import { fightAvailableActions } from './actions.ts';
 import { SPEC } from './index.ts';
 import { effectiveMoveCap } from './validate.ts';
@@ -123,6 +124,37 @@ export function fightStep(state: State): string {
   if (L.pile_in_step_11e === STEP_ACTIVE) return 'PILE_IN';
   if (L.consolidation_step_11e === STEP_ACTIVE) return 'CONSOLIDATE';
   return 'FIGHT';
+}
+
+/**
+ * The 12.02 Pile In / 12.07 Consolidate step section (FightController._on_pile_in_step_required /
+ * _on_consolidation_step_required): the data the phase emits with pile_in_step_required /
+ * consolidation_step_required for the player whose half is running (_build_pile_in_step_data_11e /
+ * _build_consolidation_step_data_11e over the units eligible now), or null outside both steps.
+ */
+export function fightStepPanelData(ctx: EngineContext, state: State): Dict | null {
+  const step = fightStep(state);
+  if (step === 'FIGHT') return null;
+  const rt = view(ctx, state);
+  if (step === 'PILE_IN') {
+    const p = rt.L.piling_in_player_11e;
+    return { step, player: p, ...buildPileInStepData(rt, pileInEligibleUnits(rt, p)) };
+  }
+  const p = rt.L.consolidating_player_11e;
+  return { step, player: p, ...buildConsolidationStepData(rt, consolidationEligibleUnits(rt, p)) };
+}
+
+/**
+ * FightController._refresh_fighter_list's data (the FIGHT SEQUENCE list): get_current_fight_state's
+ * fight_sequence / current_fighter_id / units_that_fought, and the sequencer's peek_selection candidates
+ * (the "[CAN PICK]" rows) while no fighter is active.
+ */
+export function fightSequenceListData(ctx: EngineContext, state: State): { sequence: string[]; active: string; fought: string[]; candidates: string[] } {
+  const rt = view(ctx, state);
+  const active = String(rt.L.active_fighter_id ?? '');
+  const seq = rt.L.sequencer_11e;
+  const candidates = seq !== null && active === '' ? peekSelection(rt.moveEnv, seq, rt.state).candidates.map(String) : [];
+  return { sequence: combatants(rt).map(String), active, fought: (rt.L.units_that_fought as unknown[]).map(String), candidates };
 }
 
 /** get_current_fight_state */

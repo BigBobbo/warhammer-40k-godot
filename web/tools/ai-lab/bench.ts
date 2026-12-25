@@ -271,9 +271,11 @@ export interface BenchOptions {
   observer?: DispatchObserver;
   /**
    * Called before every AI step with the live state and the driver (e.g. the LLM commander:
-   * pause at a seat's Command phase, set its plan). Not in AIBenchmarkRunner; default none.
+   * pause at a seat's Command phase, set its plan). Returning 'stop' ends the game there as
+   * completed (e.g. the LLM critic's verify: one suggestion on the loaded position, no step).
+   * Not in AIBenchmarkRunner; default none.
    */
-  beforeStep?: (state: State, driver: AiDriver) => void;
+  beforeStep?: (state: State, driver: AiDriver) => void | 'stop';
 }
 
 /**
@@ -516,7 +518,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
         return finish(collect('completed', `horizon: stopped at the start of round ${st.meta.battle_round}`), 'completed');
       }
       if (steps >= args.maxSteps) return finish(collect('stalled', `no game end after ${steps} AI steps at ${progressSig(st, mem.driver.actionLog.length)}`), 'stalled');
-      opts.beforeStep?.(st, drv);
+      if (opts.beforeStep?.(st, drv) === 'stop') return finish(collect('completed', 'stopped by the caller'), 'completed');
       const out = drv.step();
       steps += 1;
       if (out === 'game_over') continue;

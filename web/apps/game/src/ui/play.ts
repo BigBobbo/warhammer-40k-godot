@@ -21,28 +21,50 @@ import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
 import { mountGameSettings } from './settings-screen.ts';
-import { mountHotkeyHelp } from '@w40k/ui-kit';
+import { hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
 import type { HotkeyHelp } from '@w40k/ui-kit';
 import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
+import { browserPlanFiles, userPlansFrom, withUserPlans } from '../plans/storage.ts';
+import { PlanEditorView } from '../plans/editor.ts';
+import { isPlanEditor } from '../plans/editor-model.ts';
+import { AiTurnsView } from './ai-turns-view.ts';
+import { AiThoughtsView } from './ai-thoughts-view.ts';
+import type { ThinkingLogBlock } from '@w40k/ai/driver/thinking-log';
+import type { BoardLayer } from '@w40k/board/svg';
+import { AI_SPEED_NAMES, AI_SPEED_TOOLTIP, DEFAULT_AI_SPEED, STEP_BY_STEP, aiSpeedDelayMs, aiSpeedLabel, clampPreset, nextAiSpeed } from '../core/ai-speed.ts';
+import type { AiSpeedPreset } from '../core/ai-speed.ts';
 import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
+import { ReplayRecorder, saveCapped } from '../core/replay.ts';
+import type { ReplayStore } from '../core/replay.ts';
+import { mountSaveLoad } from './save-load.ts';
+import type { MountedSaveLoad } from './save-load.ts';
 
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** What a game needs to run / resume. Stored in the room record's config. */
 export interface GameConfig {
-  mode: 'hotseat' | 'vs_ai' | 'host' | 'join';
+  mode: 'hotseat' | 'vs_ai' | 'watch' | 'host' | 'join';
   label: string;
   /** RulesEngine test seed of the game (every die). */
   seed: number;
   aiSeed?: number;
   inActionSeed?: number;
+  /** Where the game came from (a what-if branch: core/handoff.ts originNote): the game log's first line. */
+  origin?: string;
   /** vs AI: the seat the AI plays (default 2; 1 puts the human on P2, e.g. a what-if branch whose side to move is P2). */
   aiSeat?: 1 | 2;
+  /** AI seats' plans (AIPlayer.set_player_plan per seat; watch mode). Stored with the game: a resume keeps them. */
+  plans?: { [seat: number]: Dict };
+  /** game_config.ai_speed (AIPlayer.AISpeedPreset: 0 Fast, 1 Normal, 2 Slow, 3 Step-by-step; default Normal). */
+  aiSpeed?: number;
+  /** Watch mode: a custom delay (ms after each action) instead of the preset's, and whether it starts paused. */
+  watchDelayMs?: number;
+  watchPaused?: boolean;
 }
 
 export interface PlayDeps {
@@ -54,12 +76,16 @@ export interface PlayDeps {
   log: (line: string) => void;
   /** Back to the main menu. */
   exit: () => void;
+  /** Where the game's replay is recorded (Godot ReplayManager; absent: not recorded). */
+  replays?: ReplayStore;
   /** Store settings changed in the game's ⚙ Settings (the menu's record). */
   saveSettings?: (s: Settings) => void;
   /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
   continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => Promise<void>;
   /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
   hooks?: PlayHooks;
+  /** Replace this game with a new local one from a loaded save (Save & Load; absent: loading is off). */
+  loadGame?: (state: Dict, cfg: GameConfig) => Promise<void>;
 }
 
 /** PlayDeps.hooks (local games: hot-seat / vs AI). */
@@ -73,19 +99,20 @@ export interface PlayHooks {
   onResult?: (seat: number, msg: Extract<ServerMessage, { t: 'result' }>) => void;
 }
 
-/** The seats a human plays here / the AI plays (vs AI: cfg.aiSeat, default P2; core/seats.ts). */
+/** The seats a human plays here / the AI plays (vs AI: cfg.aiSeat, default P2; watch: both AI; core/seats.ts). */
 const humanSeats = (cfg: GameConfig): number[] => humanSeatsOf(cfg.mode, cfg.aiSeat);
 const aiSeats = (cfg: GameConfig): number[] => aiSeatsOf(cfg.mode, cfg.aiSeat);
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
 async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
-  const ai = cfg.mode === 'vs_ai' ? await loadAiData() : null;
+  // the player's own plans join the AI's search path (the worker gets the same ones: attachAi)
+  const ai = aiSeats(cfg).length > 0 ? withUserPlans(await loadAiData(), userPlansFrom(browserPlanFiles(kv))) : null;
   return (config: Dict) => {
     const c = { ...cfg, ...config } as GameConfig;
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
     const state = (config.__state as Dict | undefined) ?? new KvRoomStore(kv).latestSnapshot(roomId)?.state ?? {};
     const rng = { testModeSeed: String(c.seed), counter: 0 };
-    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed }, humanSeats(c));
+    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}) }, humanSeats(c));
     return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' } });
   };
 }
@@ -97,7 +124,13 @@ export class PlayScreen {
   private local: LocalGame | null = null;
   private hosted: HostedGame | null = null;
   private guest: GuestGame | null = null;
-  private ai: WorkerAiSeat | null = null;
+  /** The AI seats (vs AI: seat 2; watch: both), each in its Web Worker. */
+  private ais = new Map<number, WorkerAiSeat>();
+  /** The AI speed preset (Main's AISpeedDropdown, AIPlayer._ai_speed_preset), the same for every AI seat. */
+  private aiSpeed: AiSpeedPreset = DEFAULT_AI_SPEED;
+  /** ms each AI seat waits after an action (the preset's; startWatch's speedMs overrides it until the speed changes). */
+  private aiDelay = aiSpeedDelayMs(DEFAULT_AI_SPEED);
+  private readonly onKey = (e: KeyboardEvent): void => this.aiHotkey(e);
   private sessions: { [seat: number]: NetBoardSession } = {};
   private mounted: Mounted | null = null;
   private handoff: HandoffState = { showing: 1, pending: 0 };
@@ -110,16 +143,23 @@ export class PlayScreen {
   private handoffActive = 0;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
+  private recorder: ReplayRecorder | null = null;
+  private replaySaving: Promise<void> | null = null;
+  private replayFresh = false;
+  private replaySavedAt = 0;
+  private saveLoad: MountedSaveLoad | null = null;
 
   constructor(d: PlayDeps, cfg: GameConfig, roomId: string) {
     this.d = d;
     this.cfg = cfg;
     this.roomId = roomId;
+    this.aiSpeed = clampPreset(cfg.aiSpeed ?? DEFAULT_AI_SPEED);
+    this.aiDelay = cfg.watchDelayMs !== undefined ? Math.max(0, cfg.watchDelayMs) : aiSpeedDelayMs(this.aiSpeed);
   }
 
   /** The seat this screen shows (hot-seat: whoever holds the device). */
   get seat(): number {
-    if (this.cfg.mode === 'hotseat') return this.handoff.showing;
+    if (this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') return this.handoff.showing;
     if (this.cfg.mode === 'join') return this.record?.seat ?? 2;
     if (this.cfg.mode === 'vs_ai') return humanSeats(this.cfg)[0];
     return 1;
@@ -141,6 +181,7 @@ export class PlayScreen {
     const config = { ...this.cfg };
     const withState = (c: Dict): Dict => ({ ...c, __state: state });
     const localEffect = localEffectFor(this.d.tables);
+    await this.startRecording(false);
     if (this.cfg.mode === 'host') {
       this.hosted = HostedGame.create({ roomId: this.roomId, tokens: host!.tokens, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor: (c) => ctxFor(c.__state ? c : withState(c)), localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) }, state as never, config, start);
       this.record = { roomId: this.roomId, role: 'host', seat: 1, token: host!.tokens[1], guestToken: host!.tokens[2], code: '', label: this.cfg.label, createdAt: Date.now(), updatedAt: Date.now(), lastSeq: 0 };
@@ -162,6 +203,7 @@ export class PlayScreen {
     this.record = rec;
     const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId);
     const localEffect = localEffectFor(this.d.tables);
+    await this.startRecording(true);
     if (this.cfg.mode === 'host') {
       this.hosted = HostedGame.resume({ roomId: this.roomId, tokens: { 1: rec.token, 2: rec.guestToken ?? '' }, relayUrl: this.d.relayUrl, kv: this.d.kv, ctxFor, localEffect, turnTimerS: this.d.settings.turnTimerS, logger: this.logger(), onMessage: (m) => this.onMessage(1, m) });
       if (this.hosted === null) return false;
@@ -181,31 +223,127 @@ export class PlayScreen {
   async join(code: string, rec: OnlineGame): Promise<void> {
     this.record = rec;
     this.code = code;
+    await this.startRecording(true);
     this.guest = new GuestGame({ roomId: this.roomId, seat: rec.seat, token: rec.token, relayUrl: this.d.relayUrl, localEffect: localEffectFor(this.d.tables), onMessage: (m) => this.onMessage(rec.seat, m), onHostGone: () => this.render() });
     await this.guest.join(code);
     saveLobby(this.d.kv, { ...rec, code, updatedAt: Date.now() });
     this.mount();
   }
 
+  /** vs AI: the AI seat's (P2, or P1 on a what-if branch: cfg.aiSeat); watch: seat 2's (the one the indicator shows). */
+  private get ai(): WorkerAiSeat | null {
+    const seats = aiSeats(this.cfg);
+    return this.ais.get(seats[seats.length - 1] ?? 2) ?? null;
+  }
+
   private async attachAi(): Promise<void> {
-    if (this.cfg.mode !== 'vs_ai' || this.local === null) return;
-    // the AI seat thinks in a Web Worker (ai-worker.ts) on its own NetClient for seat 2: what it
-    // sends goes to the room as seat 2, and every message the room sends seat 2 is forwarded
-    // (onMessage). The page's seat-2 client stays the board's mirror.
+    if (aiSeats(this.cfg).length === 0 || this.local === null) return;
+    // each AI seat thinks in a Web Worker (ai-worker.ts) on its own NetClient for its seat: what it
+    // sends goes to the room as that seat, and every message the room sends the seat is forwarded
+    // (onMessage). The page's client for the seat stays the board's mirror.
     const room = this.local.room;
-    const seat = aiSeats(this.cfg)[0];
-    this.ai = new WorkerAiSeat({
-      roomId: this.roomId,
-      seat,
-      token: `local-${seat}`,
-      aiSeed: this.cfg.aiSeed ?? this.cfg.seed + 1,
-      inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
-      humanSeats: humanSeats(this.cfg),
-      started: this.local.started,
-      toRoom: (msg) => room.receive(seat, wire(msg) as never),
-      onStatus: () => this.renderAiStatus(),
-      log: (l) => this.d.log(`[ai] ${l}`),
-    });
+    const aiSeed = this.cfg.aiSeed ?? this.cfg.seed + 1;
+    for (const seat of aiSeats(this.cfg)) {
+      const ai = new WorkerAiSeat({
+        roomId: this.roomId,
+        seat,
+        token: `local-${seat}`,
+        // vs AI's seat (P2, or P1 on a what-if branch) keeps vs AI's seed; watch mode's seat 1 gets its own
+        aiSeed: this.cfg.mode !== 'watch' || seat === 2 ? aiSeed : aiSeed + 7919,
+        inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
+        humanSeats: humanSeats(this.cfg),
+        started: this.local.started,
+        ...(this.cfg.plans?.[seat] !== undefined ? { plan: this.cfg.plans[seat] } : {}),
+        // the room's lockstepContext has every seat's plan: the seat's replica must build the same context
+        ...(this.cfg.plans !== undefined ? { plans: this.cfg.plans } : {}),
+        toRoom: (msg) => room.receive(seat, wire(msg) as never),
+        onStatus: () => this.renderAiStatus(),
+        // AIPlayer._log_ai_thinking(_block): the decision's reasoning into the game log (ai-thoughts-view.ts)
+        onThinking: (player, blocks) => (this.aiThoughts !== null ? this.aiThoughts.add(player, blocks) : this.pendingThoughts.push([player, blocks])),
+        log: (l) => this.d.log(`[ai P${seat}] ${l}`),
+        // the player's own plans (AiData.userPlans): the worker cannot read localStorage
+        userPlans: userPlansFrom(browserPlanFiles(this.d.kv)),
+      });
+      ai.setDelay(this.aiDelay);
+      if (this.aiSpeed === STEP_BY_STEP) ai.setStepByStep(true);
+      if (this.cfg.mode === 'watch' && this.cfg.watchPaused === true) ai.pause();
+      this.ais.set(seat, ai);
+    }
+  }
+
+  /** Pause AI / Resume AI: every AI seat (vs AI: seat 2; watch: both). */
+  aiPauseToggle(): void {
+    const paused = [...this.ais.values()].some((a) => a.paused);
+    for (const a of this.ais.values()) {
+      if (paused) a.resume();
+      else a.pause();
+    }
+    this.d.log(`ai: ${paused ? 'resume' : 'pause'}`);
+  }
+
+  /**
+   * The Step / Continue ▶ button: step-by-step waiting -> AIPlayer.step_by_step_continue on the waiting seat(s);
+   * paused -> one action by the AI seat the room waits on (the active player when it waits on nobody).
+   */
+  aiStep(): void {
+    const waiting = [...this.ais.values()].filter((a) => a.stepWaiting);
+    if (waiting.length > 0) {
+      for (const a of waiting) a.continueStep();
+      this.d.log(`ai: continue (step-by-step) P${waiting.map((a) => a.o.seat).join(',')}`);
+      return;
+    }
+    if (this.local === null) return;
+    const w = this.local.waitingOn();
+    const seat = w > 0 ? w : Math.trunc(Number((this.local.room.state.meta as Dict | undefined)?.active_player ?? 1)) || 1;
+    const ai = this.ais.get(seat) ?? [...this.ais.values()].find((a) => a.paused);
+    this.d.log(`ai: step P${ai?.o.seat ?? seat}`);
+    ai?.step();
+  }
+
+  /** AIPlayer.set_ai_speed_preset: every AI seat's delay and step-by-step; the dropdown follows (hotkeys, menu). */
+  setAiSpeed(preset: number): void {
+    this.aiSpeed = clampPreset(preset);
+    this.aiDelay = aiSpeedDelayMs(this.aiSpeed);
+    this.cfg.aiSpeed = this.aiSpeed;
+    for (const a of this.ais.values()) {
+      a.setDelay(this.aiDelay);
+      a.setStepByStep(this.aiSpeed === STEP_BY_STEP);
+    }
+    const sel = this.d.root.querySelector('#ai-speed') as HTMLSelectElement | null;
+    if (sel !== null) sel.value = String(this.aiSpeed);
+    this.d.log(`AIPlayer: T7-36 AI speed set to ${AI_SPEED_NAMES[this.aiSpeed]} (delay: ${this.aiDelay}ms)`);
+    this.renderAiStatus();
+  }
+
+  /** A custom delay for every AI seat (startWatch / __game.watch.speed(ms)); the preset stays as it is. */
+  setAiDelayMs(ms: number): void {
+    this.aiDelay = Math.max(0, Math.trunc(ms));
+    for (const a of this.ais.values()) a.setDelay(this.aiDelay);
+    this.d.log(`ai: delay ${this.aiDelay} ms`);
+  }
+
+  get aiSpeedPreset(): AiSpeedPreset {
+    return this.aiSpeed;
+  }
+
+  /** Main._input T7-36: Space continues step-by-step; , . / adjust / cycle the AI speed (not while typing in a field). */
+  private aiHotkey(e: KeyboardEvent): void {
+    if (this.ais.size === 0 || e.repeat) return;
+    const t = e.target as HTMLElement | null;
+    if (t !== null && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName ?? '')) return;
+    const acts = hotkeyActions(e);
+    if (acts.includes('ai_step_continue') && [...this.ais.values()].some((a) => a.stepWaiting)) {
+      this.aiStep();
+      e.preventDefault();
+      return;
+    }
+    for (const a of ['ai_speed_decrease', 'ai_speed_increase', 'ai_speed_cycle']) {
+      if (!acts.includes(a)) continue;
+      const next = nextAiSpeed(this.aiSpeed, a);
+      if (next !== null) this.setAiSpeed(next);
+      e.preventDefault();
+      return;
+    }
   }
 
   private async openRelay(): Promise<void> {
@@ -235,7 +373,9 @@ export class PlayScreen {
   // ── messages ─────────────────────────────────────────────────────────
 
   private onMessage(seat: number, m: ServerMessage): void {
-    if (this.ai && aiSeats(this.cfg).includes(seat)) this.ai.onMessage(m);
+    // every seat's stream: the recorder keeps each result once (hot-seat feeds both seats)
+    this.recorder?.onMessage(m, Date.now());
+    this.ais.get(seat)?.onMessage(m);
     if (this.mounted === null) {
       this.pendingMessages.push([seat, m]);
       return;
@@ -247,14 +387,19 @@ export class PlayScreen {
     // the hand-over runs once this delivery is over (a microtask): the room is still inside its step here, so a seat
     // shown now would dispatch its board's automatic actions into the room's inbox, and a refusal of one would come
     // back outside the board's guard and be re-sent for ever (G3: P1's screen after P2's saves spun the page)
-    if (m.t === 'result' && this.cfg.mode === 'hotseat' && this.local) queueMicrotask(() => this.rehandoffAndShow());
+    if (m.t === 'result' && (this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) queueMicrotask(() => this.rehandoffAndShow());
     if (m.t === 'result' && this.record && seat === this.seat) {
       this.record = { ...this.record, lastSeq: m.seq, updatedAt: Date.now() };
     }
-    if (seat === this.seat || this.cfg.mode !== 'hotseat') {
+    if (seat === this.seat || (this.cfg.mode !== 'hotseat' && this.cfg.mode !== 'watch')) {
       this.mounted.refresh();
       this.render();
     }
+    // the Plan Editor: the absent opponent's step and the painter, once this delivery is over
+    if (this.editor !== null) queueMicrotask(() => this.editor?.update());
+    // the AI's turns (summary cards in the log, the R-key replay panel), from every seat's copy of the results
+    // (the shown seat's copy: its log already holds the result the card follows)
+    if (seat === this.seat) this.aiTurns?.onMessage(m, this.client(seat)?.state as Dict | undefined);
   }
 
   // ── drawing ──────────────────────────────────────────────────────────
@@ -270,8 +415,9 @@ export class PlayScreen {
         <span id="turn-info"></span>
         <span id="timer" hidden></span>
         <span id="presence"></span>
-        ${this.cfg.mode === 'vs_ai' ? '<span id="ai-status" data-status="waiting"></span><button id="btn-ai-pause" title="Pause / resume the AI">Pause AI</button>' : ''}
-        <button id="btn-surrender">Surrender</button>
+        ${aiSeats(this.cfg).length > 0 ? `<span id="ai-controls"><span id="ai-status" data-status="waiting"></span><select id="ai-speed" title="${esc(AI_SPEED_TOOLTIP)}">${AI_SPEED_NAMES.map((_, i) => `<option value="${i}"${i === this.aiSpeed ? ' selected' : ''}>${esc(aiSpeedLabel(i))}</option>`).join('')}</select><button id="btn-ai-pause" title="Pause / resume the AI${aiSeats(this.cfg).length > 1 ? 's' : ''}">Pause AI</button><button id="btn-ai-step" title="Paused: the AI takes one action. Step-by-step: let the AI take its next action (Space)" disabled>Step</button></span>` : ''}
+        <button id="btn-save-load" title="Save / Load game ([ quick save, ] quick load)">Save/Load</button>
+        ${this.cfg.mode === 'watch' ? '' : '<button id="btn-surrender">Surrender</button>'}
       </header>
       <div id="board-host"></div>
       <div id="net-strip"></div>
@@ -279,17 +425,17 @@ export class PlayScreen {
     </div>`;
     for (const p of [1, 2]) {
       const c = this.client(p);
-      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p);
+      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch' });
     }
-    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { isAiSeat: (p) => aiSeats(this.cfg).includes(p) });
+    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p) });
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
-    (this.mounted.ui as unknown as { aiSeats: readonly number[] }).aiSeats = aiSeats(this.cfg);
+    this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
     // Settings > Terrain cover labels (Godot SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay; Z4 parity
     // #12): the board's cover shields (a board without the switch ignores it)
     (this.mounted.ui as unknown as { setCoverLabels?(on: boolean): void }).setCoverLabels?.(this.d.settings.coverLabels);
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
-    if (this.cfg.mode === 'hotseat' && this.local) this.rehandoff();
+    if ((this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
     // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the
     // next player has not taken the device yet (Z4 parity #12). A capture listener on the window runs before the
     // board's document listeners; keys inside the cover itself (its button) still work.
@@ -305,20 +451,39 @@ export class PlayScreen {
     this.hotkeyHelp?.destroy();
     this.hotkeyHelp = mountHotkeyHelp(root.querySelector('#game') as HTMLElement, this.d.settings.bindings ?? undefined);
     root.querySelector('#btn-hotkey-help')!.addEventListener('click', () => this.hotkeyHelp?.toggle());
-    root.querySelector('#btn-surrender')!.addEventListener('click', () => {
+    root.querySelector('#btn-surrender')?.addEventListener('click', () => {
       this.confirmSurrender = true;
       this.render();
     });
-    root.querySelector('#btn-ai-pause')?.addEventListener('click', () => {
-      if (this.ai === null) return;
-      if (this.ai.paused) this.ai.resume();
-      else this.ai.pause();
+    root.querySelector('#btn-ai-pause')?.addEventListener('click', () => this.aiPauseToggle());
+    root.querySelector('#btn-ai-step')?.addEventListener('click', () => this.aiStep());
+    // _on_ai_speed_dropdown_selected
+    root.querySelector('#ai-speed')?.addEventListener('change', (e) => {
+      this.setAiSpeed(Number((e.target as HTMLSelectElement).value));
+      (e.target as HTMLSelectElement).blur(); // the , . / Space hotkeys are not a form field's keys
     });
+    window.removeEventListener('keydown', this.onKey);
+    window.addEventListener('keydown', this.onKey);
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
+    // Save & Load (Godot's SaveLoadDialog + Main's quick save / load hotkeys): a load is a new local game
+    const online = this.cfg.mode === 'host' || this.cfg.mode === 'join';
+    this.saveLoad = mountSaveLoad({
+      root: root.querySelector('#game') as HTMLElement,
+      current: () => this.gameState(),
+      config: this.cfg,
+      canLoad: () => !online && this.d.loadGame !== undefined,
+      loadRefusedText: this.cfg.mode === 'host' ? 'Loading a save into an online game is not supported yet' : undefined,
+      startLoaded: (st, cfg) => this.d.loadGame!(st, cfg),
+      mainMenu: () => this.leave(),
+      log: (l) => this.d.log(l),
+    });
+    root.querySelector('#btn-save-load')!.addEventListener('click', () => void this.saveLoad?.dialog.show());
     this.ticker = window.setInterval(() => this.tick(), 500);
     this.mounted.refresh();
     this.render();
     document.body.dataset.screen = 'game';
+    this.mountEditor();
+    this.mountAiTurns();
   }
 
   /** vs AI: the roll-off step the AI seat owes (the human drives both roll-offs, AIPlayer._ai_suppressed_for_roll_off). */
@@ -343,6 +508,11 @@ export class PlayScreen {
   }
 
   private tick(): void {
+    // a whole replay is written each time: at most every 5 s while playing (close() writes the rest)
+    if (Date.now() - this.replaySavedAt >= 5000) {
+      this.replaySavedAt = Date.now();
+      void this.saveReplay();
+    }
     this.hosted?.tick();
     if (graceExpired(this.disc, Date.now()) && this.hosted) {
       // DisconnectDialog: the grace ran out -> auto-claim victory
@@ -384,13 +554,17 @@ export class PlayScreen {
     // game over: no phase or seat to wait on any more (Godot stops at its game-over screen)
     const status = ended !== null
       ? `<b class="game-over">Game over — ${esc(ended.winner === 0 ? 'draw' : `Player ${ended.winner} wins`)}</b>`
-      : `${esc(phaseName(Number(st?.meta?.phase)))} · ${waiting === this.seat ? '<b class="your-turn">your move</b>' : `waiting for P${waiting}`}`;
-    (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">You: P${this.seat}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${status}` : 'connecting…';
-    (root.querySelector('#btn-surrender') as HTMLButtonElement).hidden = ended !== null;
+      : this.cfg.mode === 'watch'
+        ? `${esc(phaseName(Number(st?.meta?.phase)))} · ${waiting > 0 ? `P${waiting}'s move` : 'either player'}`
+        : `${esc(phaseName(Number(st?.meta?.phase)))} · ${waiting === this.seat ? '<b class="your-turn">your move</b>' : `waiting for P${waiting}`}`;
+    const who = this.cfg.mode === 'watch' ? `Watching P${this.seat}` : `You: P${this.seat}`;
+    (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">${who}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${status}` : 'connecting…';
+    const surrender = root.querySelector('#btn-surrender') as HTMLButtonElement | null; // none in watch mode
+    if (surrender !== null) surrender.hidden = ended !== null;
     if (ended !== null) this.confirmSurrender = false;
     const other = this.seat === 1 ? 2 : 1;
     const online = this.hosted !== null || this.guest !== null;
-    (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : 'hot-seat';
+    (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : this.cfg.mode === 'watch' ? 'AI vs AI' : 'hot-seat';
     this.renderTimer();
     const strip = root.querySelector('#net-strip') as HTMLElement;
     strip.dataset.mode = this.cfg.mode;
@@ -407,7 +581,7 @@ export class PlayScreen {
     const ov = root.querySelector('#overlay') as HTMLElement;
     let html = '';
     if (ended) {
-      const t = gameOverText(ended.winner, ended.reason, this.cfg.mode === 'hotseat' ? 0 : this.seat);
+      const t = gameOverText(ended.winner, ended.reason, this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch' ? 0 : this.seat);
       html = `<div class="dialog" id="game-over"><h2>${esc(t.title)}</h2><p>${esc(t.detail)}</p><button data-act="menu">Main menu</button></div>`;
       if (this.record && !this.record.ended) {
         this.record = { ...this.record, ended, updatedAt: Date.now() };
@@ -506,14 +680,15 @@ export class PlayScreen {
 
   /** Hot-seat: the seat the game waits on gets the screen (covered first, or at once with the cover off). */
   private rehandoff(): void {
-    if (!this.local) return;
+    if (!this.local || this.editor !== null) return; // the Plan Editor: Player 1 only, Player 2 is absent
     const before = this.handoff.showing;
+    // watch mode: the board follows the seat the game waits on, never covered
     // a reactive decision (the other player's window, saves, ...) and the way back from it: no cover (Godot HandoffManager)
     const meta = (this.local.room.state.meta ?? {}) as Dict;
     const active = Math.trunc(Number(meta.active_player ?? 0));
     const reactive = reactiveSeatChange(Number(meta.phase), active, this.handoffActive);
     this.handoffActive = active;
-    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.d.settings.hotseatHandoff, reactive);
+    this.handoff = handoffAfter(this.handoff, this.local.waitingOn(), (p) => p === 1 || p === 2, this.cfg.mode === 'watch' ? false : this.d.settings.hotseatHandoff, reactive);
     if (this.handoff.showing !== before || this.handoff.pending !== 0) this.d.log(`hot-seat: waiting on P${this.local.waitingOn()} (${reactive ? 'reactive, no cover' : 'cover'}): showing P${before} -> P${this.handoff.showing}${this.handoff.pending ? `, covered for P${this.handoff.pending}` : ''}`);
     if (this.handoff.showing !== before) this.mounted?.setSession(this.sessions[this.seat], this.seat);
   }
@@ -557,18 +732,51 @@ export class PlayScreen {
     this.render();
   }
 
-  /** The topbar's AI indicator: thinking (with the seconds so far), waiting, paused. */
+  /** The topbar's AI indicator: thinking (with the seconds so far), waiting, paused, step-by-step's wait; the controls follow. */
   private renderAiStatus(): void {
     const el = this.d.root.querySelector('#ai-status') as HTMLElement | null;
-    const btn = this.d.root.querySelector('#btn-ai-pause') as HTMLButtonElement | null;
-    if (el === null || this.ai === null) return;
-    const s: AiSeatStatus = this.ai.status;
-    el.dataset.status = s.status;
-    el.textContent = aiStatusText(s, this.ai.thinkingSince === null ? 0 : Date.now() - this.ai.thinkingSince);
-    if (btn !== null) {
-      btn.textContent = s.status === 'paused' ? 'Resume AI' : 'Pause AI';
-      btn.disabled = s.status === 'game_over';
+    if (el === null || this.ais.size === 0) return;
+    const all = [...this.ais.values()];
+    const over = all.some((a) => a.status.status === 'game_over');
+    const paused = all.some((a) => a.paused);
+    const stepWait = all.find((a) => a.stepWaiting);
+    const thinking = all.find((a) => a.status.status === 'thinking');
+    const multi = all.length > 1;
+    const tag = (a: WorkerAiSeat, text: string): string => (multi ? text.replace(/^AI/, `AI P${a.o.seat}`) : text);
+    if (over) {
+      el.dataset.status = 'game_over';
+      el.textContent = multi ? 'Game over' : aiStatusText(all[0].status, 0);
+    } else if (paused) {
+      el.dataset.status = 'paused';
+      el.textContent = 'AI paused';
+    } else if (stepWait) {
+      // Main._on_step_by_step_waiting: "AI paused — step-by-step"
+      el.dataset.status = 'step_waiting';
+      el.textContent = tag(stepWait, 'AI paused — step-by-step');
+    } else if (thinking) {
+      el.dataset.status = 'thinking';
+      el.textContent = tag(thinking, aiStatusText(thinking.status, thinking.thinkingSince === null ? 0 : Date.now() - thinking.thinkingSince));
+    } else {
+      el.dataset.status = 'waiting';
+      el.textContent = multi ? 'AIs waiting' : aiStatusText(all[0].status, 0);
     }
+    const btn = this.d.root.querySelector('#btn-ai-pause') as HTMLButtonElement | null;
+    if (btn !== null) {
+      btn.textContent = paused ? 'Resume AI' : 'Pause AI';
+      btn.disabled = over;
+    }
+    const step = this.d.root.querySelector('#btn-ai-step') as HTMLButtonElement | null;
+    if (step !== null) {
+      // AIStepContinueButton: "Continue ▶ (Space)" while step-by-step waits; Step while paused
+      step.textContent = stepWait && !paused ? 'Continue ▶ (Space)' : 'Step';
+      step.disabled = over || (!paused && !stepWait);
+      step.dataset.mode = stepWait && !paused ? 'continue' : 'step';
+    }
+  }
+
+  /** The game's state now: the room's (local / host), else this seat's mirror (guest); null before it starts. */
+  gameState(): Dict | null {
+    return ((this.local?.room.state ?? this.hosted?.room.state ?? this.client()?.state ?? null) as Dict | null) ?? null;
   }
 
   /** A guest whose host left the relay: the game waits for the host's new code (the #host-gone panel). */
@@ -576,12 +784,127 @@ export class PlayScreen {
     return this.guest?.link.hostGone === true;
   }
 
+  /** The AI's turns (Godot T7-19 summary cards + T7-56 replay panel; ai-turns-view.ts), in games with an AI seat. */
+  aiTurns: AiTurnsView | null = null;
+  /** The AI's thinking lines / linked cards in the game log (AIThoughtLinkVisual on hover / click). */
+  aiThoughts: AiThoughtsView | null = null;
+  /** Thinking that arrived before the log was mounted. */
+  private pendingThoughts: Array<[number, ThinkingLogBlock[]]> = [];
+  /** The board's host layers by owner (the plan editor's badges, the AI thought links), merged into BoardUI.setLayers. */
+  private layerGroups = new Map<string, readonly BoardLayer[]>();
+  private setLayerGroup(id: string, layers: readonly BoardLayer[]): void {
+    if (layers.length === 0) this.layerGroups.delete(id);
+    else this.layerGroups.set(id, layers);
+    this.mounted?.ui.setLayers([...this.layerGroups.values()].flat());
+  }
+
+  private mountAiTurns(): void {
+    const game = this.d.root.querySelector('#game') as HTMLElement | null;
+    const st = (this.local?.room.state ?? this.client()?.state) as Dict | undefined;
+    const gc = ((st?.meta as Dict | undefined)?.game_config ?? {}) as Dict;
+    if (game === null || this.mounted === null || this.aiTurns !== null || ![1, 2].some((p) => gc[`player${p}_type`] === 'AI')) return;
+    const mounted = this.mounted;
+    const view = new AiTurnsView({
+      root: game,
+      state: () => ((this.local?.room.state ?? this.client()?.state) ?? {}) as Dict,
+      planOf: (p) => (gc[`player${p}_type`] === 'AI' ? this.ais.get(p)?.status.plan ?? '' : ''),
+      log: (l) => this.d.log(l),
+      refreshLog: () => mounted.refresh(),
+      historyLength: () => this.sessions[this.seat]?.history.length ?? 0,
+    });
+    this.aiTurns = view;
+    const thoughts = new AiThoughtsView({
+      root: game,
+      state: () => ((this.local?.room.state ?? this.client()?.state) ?? {}) as Dict,
+      historyLength: () => this.sessions[this.seat]?.history.length ?? 0,
+      setLayer: (layer) => this.setLayerGroup('ai-thoughts', layer === null ? [] : [layer]),
+      refreshLog: () => mounted.refresh(),
+      log: (l) => this.d.log(l),
+    });
+    this.aiThoughts = thoughts;
+    for (const [p, b] of this.pendingThoughts.splice(0)) thoughts.add(p, b);
+    mounted.setExtraLog(() => [...view.cards, ...thoughts.entries]);
+    // Web: a button for the panel (a phone has no R key), next to the AI's status
+    const btn = document.createElement('button');
+    btn.id = 'btn-ai-turns';
+    btn.title = 'AI Turn Replay (R)';
+    btn.textContent = 'AI turns';
+    btn.addEventListener('click', () => view.toggle());
+    game.querySelector('#topbar')?.insertBefore(btn, game.querySelector('#btn-surrender'));
+  }
+
+  /** The Plan Editor session (Main.gd PM-4..6; game_config.plan_editor): banner, Save as Plan, INTENTS (plans/editor.ts). */
+  editor: PlanEditorView | null = null;
+
+  private mountEditor(): void {
+    const local = this.local;
+    const game = this.d.root.querySelector('#game') as HTMLElement | null;
+    if (this.editor !== null) return; // mounted once per screen (a re-mount would stack a second banner)
+    if (local === null || game === null || this.mounted === null || !isPlanEditor(local.room.state as Dict)) return;
+    this.editor = new PlanEditorView({
+      root: game,
+      roomId: this.roomId,
+      state: () => local.room.state as Dict,
+      offered: () => availableActionsFor(local.room.ctx as never, local.room.state as never).actions as unknown as Dict[],
+      seq: () => local.room.currentSeq,
+      submit: (seat, action) => local.client(seat).submit(action),
+      setLayers: (layers) => this.setLayerGroup('plan-editor', layers),
+      aiData: () => loadAiData(),
+      files: browserPlanFiles(this.d.kv),
+      kv: this.d.kv,
+      log: (l) => this.d.log(l),
+      exit: () => this.leave(),
+    });
+  }
+
   /** Stops the game's timers, AI and links and saves its Resume record, without leaving the app's screen. */
+  // ── replay (Godot ReplayManager recording) ──────────────────────────
+
+  /** Record this game: a stored recording of the same room is continued (resume / rejoin), else a new one. */
+  private async startRecording(continueStored: boolean): Promise<void> {
+    const store = this.d.replays;
+    if (store === undefined) return;
+    const localEffect = localEffectFor(this.d.tables);
+    try {
+      const stored = continueStored ? await store.load(this.roomId) : null;
+      this.recorder = stored ? ReplayRecorder.resume(stored, localEffect) : ReplayRecorder.start(this.roomId, this.cfg.label, this.cfg.mode, Date.now(), localEffect);
+      this.replayFresh = stored === null;
+      this.d.log(`replay ${this.roomId}: ${stored ? `continuing at seq ${this.recorder.lastSeq}` : 'recording'}`);
+    } catch (e) {
+      this.d.log(`WARN replay ${this.roomId}: not recorded (${String(e)})`);
+      this.recorder = null;
+    }
+  }
+
+  /** Store the recording when it changed (the first save drops the oldest past MAX_REPLAYS). */
+  saveReplay(): Promise<void> {
+    const store = this.d.replays;
+    if (this.recorder === null || store === undefined) return Promise.resolve();
+    if (this.replaySaving !== null) return this.replaySaving;
+    if (!this.recorder.takeDirty()) return Promise.resolve();
+    const r = this.recorder.replay;
+    const fresh = this.replayFresh;
+    this.replayFresh = false;
+    this.replaySaving = (fresh ? saveCapped(store, r).then((dropped) => {
+      if (dropped.length) this.d.log(`replay: dropped the oldest ${dropped.join(', ')} (keeps the newest 5)`);
+    }) : store.save(r))
+      .catch((e) => this.d.log(`WARN replay ${this.roomId}: not saved (${String(e)})`))
+      .finally(() => {
+        this.replaySaving = null;
+      });
+    return this.replaySaving;
+  }
+
   close(): void {
     window.clearInterval(this.ticker);
+    window.removeEventListener('keydown', this.onKey);
+    this.aiThoughts?.dispose();
+    void this.saveReplay();
     this.hotkeyHelp?.destroy();
     this.hotkeyHelp = null;
-    this.ai?.stop();
+    this.saveLoad?.destroy();
+    this.saveLoad = null;
+    for (const a of this.ais.values()) a.stop();
     if (this.record) saveLobby(this.d.kv, { ...this.record, updatedAt: Date.now() });
     this.local?.close();
     void this.hosted?.close();
@@ -596,7 +919,7 @@ export class PlayScreen {
    */
   private async continueAlone(): Promise<void> {
     const st = this.client()?.state;
-    if (!st || this.cfg.mode === 'hotseat' || this.cfg.mode === 'vs_ai') return;
+    if (!st || this.cfg.mode === 'hotseat' || this.cfg.mode === 'vs_ai' || this.cfg.mode === 'watch') return;
     const gone = this.disc.player; // (0 on a guest's host-left panel: continueAloneSeat takes the seat that is not mine)
     const aiSeat = continueAloneSeat(this.seat, gone);
     // a host hands over its Room as it is (result number, open decisions, dice stream: Godot's game goes on, only

@@ -1,7 +1,0 @@
-{
-  "summary": "Game app: the hot-seat 'Pass the device' cover and the dialogs now block taps on the board behind them",
-  "changes": [
-    "Hot-seat: the 'Pass the device' cover now takes every tap, so the board and top bar underneath can't be touched before the next player takes over (it only dimmed them before; on a phone the corners and the top bar still reacted).",
-    "The other dialogs (disconnect, surrender, roll-off, game over) are modal the same way."
-  ]
-}

@@ -18,6 +18,8 @@ export const REPO = resolve(WEB, '..');
 const GENERATED = resolve(WEB, 'packages/engine/src/data/generated');
 const FIXTURE_DIRS = [resolve(REPO, '40k/tests/saves'), resolve(REPO, '40k/saves')];
 export const SCENARIO_DIR = resolve(PKG, 'scenarios');
+/** Web-only scenarios (no Godot original, so not in the ported list the tests pin): served at /scenarios/<id>.json too. */
+export const WEB_ONLY_SCENARIO_DIR = resolve(SCENARIO_DIR, 'web-only');
 
 export function fixtureFile(name: string): string | null {
   for (const d of FIXTURE_DIRS) {
@@ -39,7 +41,12 @@ function mount(req: Req, res: Res, next: () => void): void {
   else if ((m = /\/fixtures\/([^/]+)\.w40ksave$/.exec(url))) {
     file = fixtureFile(m[1]);
     type = 'application/octet-stream';
-  } else if ((m = /\/scenarios\/([\w.-]+)\.json$/.exec(url))) file = join(SCENARIO_DIR, `${m[1]}.json`);
+  } else if ((m = /\/scenarios\/([\w.-]+)\.json$/.exec(url))) {
+    // the Playwright twins' scenarios (Z5, twins/derive.ts) live in scenarios/twins/ so e2e.ts does not play them as ports
+    file = join(SCENARIO_DIR, `${m[1]}.json`);
+    if (!existsSync(file) && m[1].startsWith('twin_')) file = join(SCENARIO_DIR, 'twins', `${m[1]}.json`);
+    if (!existsSync(file)) file = join(WEB_ONLY_SCENARIO_DIR, `${m[1]}.json`);
+  }
   else return next();
   if (file === null || !existsSync(file)) {
     res.statusCode = 404;
@@ -97,6 +104,7 @@ export async function startAppServer(appDir = resolve(WEB, 'apps/game')): Promis
   };
   const configFile = join(appDir, 'vite.config.mjs');
   const outDir = join(WEB, '.build', 'game-test-app');
+  process.env.VITE_W40K_TEST_HOOK = '1'; // a test build: main.ts installs window.__game (release builds leave it out)
   if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
   const server = await preview({ configFile, logLevel: 'warn', plugins: [plugin], build: { outDir }, preview: { port: 0, strictPort: false, host: '127.0.0.1' } });
   const u = server.resolvedUrls.local[0];

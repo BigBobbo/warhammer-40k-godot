@@ -1,0 +1,11 @@
+{
+  "id": "twin_wheel_zoom_ui_scoped",
+  "twin_of": "40k/tests/scenarios/sp/wheel_zoom_ui_scoped.json",
+  "description": "Twin of wheel_zoom_ui_scoped in the web game app: wheel notches over UI (a HUD button, the Game Log, the right side panel) do not zoom the board; over the bare board they do (4 up zoom in, 4 down back to the fit view).",
+  "fixture": "audit_baseline_postdeploy",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

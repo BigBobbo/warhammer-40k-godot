@@ -1,0 +1,18 @@
+{
+  "id": "z3_ri_pick_save_load",
+  "covers": ["movement.rapid_ingress.save_load"],
+  "fixture": "z3tmp_ri_picked",
+  "disable_ai": true,
+  "description": "Z3: does a Rapid Ingress pick survive save/load in Godot? Fixture: Z1's h2-desktop seq 132 dump (R2, P1's Movement, P2 has used RAPID INGRESS on U_CUSTODIAN_GUARD_A and has not set it up yet), saved by the web serializer. After the load: the pick, the usage record, whether the set-up is accepted, and whether ending P1's Movement offers Rapid Ingress again.",
+  "steps": [
+    { "act": "wait_seconds", "seconds": 2.0 },
+    { "act": "expect_state", "path": "meta.phase", "equals": 7 },
+    { "act": "execute_script", "multiline": true, "script": "var ph = PhaseManager.get_current_phase_instance()\nvar u = GameState.state.units['U_CUSTODIAN_GUARD_A']\nvar used = StratagemManager._usage_history.get('2', []).filter(func(e): return e.get('stratagem_id') == 'rapid_ingress_11e')\nvar r = {'ri_unit': ph._rapid_ingress_unit_id, 'awaiting': ph._awaiting_rapid_ingress, 'status': int(u.status), 'used_rows_p2': used.size(), 'cp2': GameState.state.players['2'].cp}\nprint('Z3RI after_load ', JSON.stringify(r))\nreturn r" },
+    { "act": "screenshot", "label": "01_after_load" },
+    { "act": "execute_script", "multiline": true, "script": "var ph = PhaseManager.get_current_phase_instance()\nvar v = ph.validate_action({'type': 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'player': 2, 'unit_id': 'U_CUSTODIAN_GUARD_A', 'model_positions': [{'x': 507.0, 'y': 1719.6}, {'x': 580.0, 'y': 1719.6}, {'x': 653.0, 'y': 1719.6}], 'model_rotations': [0, 0, 0]})\nprint('Z3RI place_after_load ', JSON.stringify(v))\nreturn v" },
+    { "act": "dispatch_action", "action": { "type": "END_MOVEMENT", "player": 1 } },
+    { "act": "wait_seconds", "seconds": 1.0 },
+    { "act": "execute_script", "multiline": true, "script": "var ph = PhaseManager.get_current_phase_instance()\nvar r = {'phase': GameState.get_current_phase(), 'awaiting_ri': ph._awaiting_rapid_ingress if 'awaiting_rapid_ingress' in ph or '_awaiting_rapid_ingress' in ph else null, 'ri_eligible': (ph._rapid_ingress_eligible_units if '_rapid_ingress_eligible_units' in ph else []).map(func(e): return e.get('unit_id')), 'window': GameState.state.get('phase_state', {}).get('base', {}).get('_window_pending', {})}\nprint('Z3RI after_end_movement ', JSON.stringify(r))\nreturn r" },
+    { "act": "screenshot", "label": "02_after_end_movement" }
+  ]
+}

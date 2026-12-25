@@ -43,8 +43,8 @@ export interface Settings {
   };
 }
 
-export type GameMode = 'hotseat' | 'vs_ai' | 'host' | 'join';
-export const GAME_MODES: readonly GameMode[] = ['hotseat', 'vs_ai', 'host', 'join'];
+export type GameMode = 'hotseat' | 'vs_ai' | 'watch' | 'host' | 'join';
+export const GAME_MODES: readonly GameMode[] = ['hotseat', 'vs_ai', 'watch', 'host', 'join'];
 
 export const DEFAULT_SETTINGS: Settings = {
   v: 1,

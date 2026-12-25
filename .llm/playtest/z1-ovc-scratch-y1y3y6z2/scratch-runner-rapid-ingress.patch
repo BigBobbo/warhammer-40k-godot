@@ -1,0 +1,28 @@
+diff --git a/web/packages/net/e2e/active-human.ts b/web/packages/net/e2e/active-human.ts
+index 372fd461d..41e26799c 100644
+--- a/web/packages/net/e2e/active-human.ts
++++ b/web/packages/net/e2e/active-human.ts
+@@ -365,6 +365,23 @@ export async function perform(page: Page, d: Decision, state: StateView, hint =
+   const unit = unitOf(a);
+   const same = (b: Dict): boolean => unitOf(b) === unit;
+ 
++  // SCRATCH (Z1 play-test, not committed): Rapid Ingress as a player does it on the board — a unit already chosen (the
++  // board's "Set up (Rapid Ingress)" panel is up): set THAT unit up; else the room decision's per-unit button
++  if (type === 'USE_RAPID_INGRESS') {
++    const chosen = await page.evaluate(() => document.querySelector('#rapid-ingress')?.getAttribute('data-unit') ?? '');
++    if (chosen) {
++      const pl = await placeNear(page, chosen, { x: 880, y: 1200 });
++      return pl.ok ? { done: true, what: `place ${chosen} (Rapid Ingress set-up, ${pl.why || 'near the centre'})`, gap: unit !== chosen ? `rapid-ingress: the board set up ${chosen}, the policy wanted ${unit}` : undefined } : { done: false, what: `place ${chosen}`, gap: `rapid-ingress placement: no legal spot (${pl.why})` };
++    }
++    const nm = String((state.units as any)?.[unit]?.meta?.name ?? '');
++    const btns = page.locator('.decision.room button[data-ui="room-decide"]');
++    const n = await btns.count();
++    for (let i = 0; i < n; i++) {
++      const t = String(await btns.nth(i).textContent());
++      if (nm && t.includes(nm) && /Rapid Ingress/.test(t)) { await btns.nth(i).click(); return { done: true, what: `USE_RAPID_INGRESS ${unit} (room decision "${t.trim()}")` }; }
++    }
++  }
++
+   // a unit's move: one drag (the board begins a normal move itself and STAGES the models on the drop), then the
+   // MovementController's "End This Unit's Move" (#end-unit-move: CONFIRM_UNIT_MOVE) when the AI's step ends the move
+   if (type === 'BEGIN_NORMAL_MOVE' || type === 'STAGE_MODEL_MOVE' || type === 'CONFIRM_UNIT_MOVE') {

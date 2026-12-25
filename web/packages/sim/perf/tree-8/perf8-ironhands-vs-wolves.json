@@ -1,0 +1,27 @@
+{
+  "root": "ironhands-vs-wolves",
+  "policy": "ai",
+  "games": [
+    {
+      "seed": 11,
+      "stop": "game_end",
+      "at": "R5 SCORING",
+      "actions": 729,
+      "hash": 2847772006
+    },
+    {
+      "seed": 12,
+      "stop": "game_end",
+      "at": "R5 SCORING",
+      "actions": 758,
+      "hash": 81318530
+    },
+    {
+      "seed": 13,
+      "stop": "game_end",
+      "at": "R5 SCORING",
+      "actions": 658,
+      "hash": 206541781
+    }
+  ]
+}

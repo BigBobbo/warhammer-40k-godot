@@ -1,0 +1,53 @@
+{
+  "id": "card_speediest_freeks",
+  "flow": "shooting",
+  "passes": 1,
+  "description": "Never-offered card e2e: SPEEDIEST FREEKS (Orks, Kult of Speed) — the Warbikers moved out into the open (x=1680), Custodian Guard C shoots them; P2 is offered the card in enemy_targets_unit_shooting and uses it. Godot set-up: 40k/tests/scenarios/sp/speediest_freeks set-up.",
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 42,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "2": "Kult of Speed"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "writes": [
+      {
+        "path": "units.U_WARBIKERS_A.models.0.position",
+        "value": {
+          "x": 1680,
+          "y": 1360
+        }
+      },
+      {
+        "path": "units.U_WARBIKERS_A.models.1.position",
+        "value": {
+          "x": 1680,
+          "y": 1488
+        }
+      },
+      {
+        "path": "units.U_WARBIKERS_A.models.2.position",
+        "value": {
+          "x": 1680,
+          "y": 1616
+        }
+      }
+    ]
+  },
+  "shooters": [
+    "U_CUSTODIAN_GUARD_C"
+  ],
+  "targets": {
+    "U_CUSTODIAN_GUARD_C": "U_WARBIKERS_A"
+  },
+  "expect_used": [
+    "faction_ork_kult_of_speed_speediest_freeks"
+  ],
+  "steps": []
+}

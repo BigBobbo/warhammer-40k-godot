@@ -24,8 +24,9 @@ test('the Custodes setup scripts classify as engine (CustodesDetachments.gd / Cu
   for (const id of SETUP) assert.equal(classifyStep(setupStep(id)).cls, 'engine', id);
   // Another Custodes method, not ported to the harness: still a cut.
   assert.equal(classifyStep({ act: 'execute_script', multiline: true, script: 'return load("res://scripts/codex/custodes/CustodesDetachments.gd").move_bonus_inches(GameState.state.units["X"])', equals: 0 }).cls, 'cut');
-  // grav_assault_force reaches StateSerializer / FileAccess / JSON: not this binding.
-  assert.equal(classifyStep(setupStep('cus11e_det_grav_assault_force')).cls, 'cut');
+  // grav_assault_force also reads another save (FileAccess.get_file_as_string + StateSerializer._decompress_json +
+  // JSON.parse_string): bound by Z4's grav_assault_force patch, so it is an engine step too.
+  assert.equal(classifyStep(setupStep('cus11e_det_grav_assault_force')).cls, 'engine');
 });
 
 test('each setup script returns the value Godot recorded (its `equals`), up to the step', () => {

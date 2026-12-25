@@ -1,0 +1,24 @@
+{
+  "id": "twin_transport_deploy_shows_embarked_units",
+  "twin_of": "40k/tests/scenarios/sp/transport_deploy_shows_embarked_units.json",
+  "description": "Twin of transport_deploy_shows_embarked_units in the web game app: in deployment, the undeployed Battlewagon carrying 10 Kommandos must show what it carries, in the unit list and on the placement unit card (Godot: a 'Carrying:' sub-row + 'Kommandos (10 models)', and the card's 'Carrying:' breakdown); the Kommandos' own card shows none.",
+  "fixture": "audit_374_kunnin",
+  "rng_seed": 42,
+  "transition_to_phase": 1,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "TEST SETUP = Godot step 1 re-done by twins/derive.ts (its own check reproduced: \"embarked U_BATTLEWAGON_G (10 models)\"); the player path is twins/run.ts",
+  "test_setup": {
+    "writes": [
+      {
+        "path": "units.U_BATTLEWAGON_G.status",
+        "value": 0
+      },
+      {
+        "path": "meta.active_player",
+        "value": 2
+      }
+    ]
+  },
+  "steps": []
+}

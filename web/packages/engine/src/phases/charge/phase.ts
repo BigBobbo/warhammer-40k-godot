@@ -1470,6 +1470,10 @@ export function chargeAvailableActions(ctx: EngineContext, state: State): Dict[]
     } else {
       const c = l.pending_charges[unitId] as Dict;
       actions.push({ type: 'APPLY_CHARGE_MOVE', actor_unit_id: unitId, rolled_distance: c.distance, target_ids: c.targets ?? [], selectable_targets: c.selectable_targets ?? [], description: 'Apply charge movement for ' + nm });
+      // GODOT DEFECT AI2-CHARGE-FAIL-LISTED: after the roll Godot lists only the move, yet its validator accepts
+      // SKIP_CHARGE there and its AI sends it when no legal charge move exists (11e: the charge fails). Fixed: the
+      // list offers that way out too, so a list-driven client (the board, the human-game runner) sees it.
+      if (!godotDefect(ctx, 'AI2-CHARGE-FAIL-LISTED')) actions.push({ type: 'SKIP_CHARGE', actor_unit_id: unitId, description: `Charge fails — ${nm} does not make a charge move` });
     }
   }
   });

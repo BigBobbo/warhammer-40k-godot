@@ -1,6 +1,0 @@
-{
-  "summary": "Online: your board waits while your opponent makes a reactive decision",
-  "changes": [
-    "In online games, while your opponent decides on a reactive stratagem or ability (Heroic Intervention, Fire Overwatch, Rapid Ingress, Counter-Offensive, a stratagem window), your board shows \"Waiting for opponent's … decision...\" and takes no input, as in the desktop game. Before, you could keep dragging units and every move was refused"
-  ]
-}

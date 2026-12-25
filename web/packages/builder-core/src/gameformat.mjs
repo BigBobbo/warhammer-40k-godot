@@ -20,6 +20,7 @@
 //  - Transport abilities are synthesized to match ArmyListManager's regexes.
 
 import { factionScopedResolver, normName, looseName, pointsFor } from './dckit.mjs';
+import { notIn11eWarning } from './not-in-11e.mjs';
 
 // ---------------------------------------------------------------------------
 // Game-facing faction naming.
@@ -902,7 +903,7 @@ export function createConverter({ rawData, describeAbility, canonEntries = [], d
         if (e) enhancements.push({ name: e.name, cost: e.cost ?? 0 });
         else warnings.push(`${dcUnit.name}: enhancement "${eid}" not found — dropped`);
       } else if (ru.enhancement?.ref?.raw_name) {
-        warnings.push(`${dcUnit.name}: enhancement "${ru.enhancement.ref.raw_name}" unresolved — dropped`);
+        warnings.push(notIn11eWarning(dcUnit.name, ru.enhancement.ref.raw_name) || `${dcUnit.name}: enhancement "${ru.enhancement.ref.raw_name}" unresolved — dropped`);
       }
 
       const key = nextKey(dcUnit.name);
@@ -1092,6 +1093,9 @@ export function createConverter({ rawData, describeAbility, canonEntries = [], d
         if (match) {
           enhancement = { id: match.id, raw_name: match.name, resolved: true, candidates: [] };
           enhancementPoints = match.cost ?? 0;
+        } else if (notIn11eWarning(key, ename)) {
+          // not 11e content (Razgit's Magik Map, not-in-11e.mjs): the unit loads without it
+          warnings.push(notIn11eWarning(key, ename));
         } else {
           enhancement = { id: null, raw_name: ename, resolved: false, candidates: [] };
           warnings.push(`${key}: enhancement "${ename}" not found in detachment — will be dropped on export`);

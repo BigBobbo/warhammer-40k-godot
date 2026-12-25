@@ -1,0 +1,60 @@
+From 982703424aae9cceb12953bfa298dbb394981e00 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 21:26:01 +0000
+Subject: [PATCH] sim: scenarios-ai seats report AI dispatches to the harness
+ Game Log (Z1, batch 7)
+
+The sim's aiSeats ignored ScenarioAiFactory's hooks, so the AI's Game Log
+lines were missing and the 3 needs_ai runs that read the log failed at their
+event_log_count step (ork11e_ai_selected_to_shoot, ork11e_enh_ai_dreadherder,
+ork11e_enh_ai_temperamental_shokka; reported by AI3). Same wiring as
+game-test's ai-seats.ts. scenarios-ai: 37/37.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ web/packages/sim/test/support/scenarios-ai.ts | 14 ++++++++++----
+ 1 file changed, 10 insertions(+), 4 deletions(-)
+
+diff --git a/web/packages/sim/test/support/scenarios-ai.ts b/web/packages/sim/test/support/scenarios-ai.ts
+index 0cee5d18d..7db55a4b7 100644
+--- a/web/packages/sim/test/support/scenarios-ai.ts
++++ b/web/packages/sim/test/support/scenarios-ai.ts
+@@ -20,9 +20,10 @@ import { createAiMemory } from '@w40k/ai/memory';
+ import type { AbilityEffectsTable } from '@w40k/ai/eval/abilities';
+ import { loadConfigOverrides } from '@w40k/ai/params';
+ import { setAiSeed } from '@w40k/ai/rng';
+-import type { EngineContext, State } from '@w40k/engine/core';
++import { dispatch } from '@w40k/engine/core';
++import type { Action, EngineContext, State } from '@w40k/engine/core';
+ import { nodeLoadoutContext } from '@w40k/engine/replay';
+-import type { ScenarioAi, ScenarioAiFactory } from '@w40k/engine/testing/scenarios';
++import type { ScenarioAi, ScenarioAiFactory, ScenarioAiHooks } from '@w40k/engine/testing/scenarios';
+ 
+ let cache: { data: ReturnType<typeof aiDataFrom>; abilityEffects: AbilityEffectsTable } | null = null;
+ 
+@@ -42,14 +43,19 @@ export type SubmitTrace = (action: { [k: string]: unknown }, result: { success:
+ 
+ /** An AIPlayer for the seats meta.game_config makes AI (ctx.seats), seeded with `seed`. */
+ export function aiSeats(seed: number, trace?: SubmitTrace): ScenarioAiFactory {
+-  return (ctx: EngineContext, state: State): ScenarioAi => {
++  return (ctx: EngineContext, state: State, hooks?: ScenarioAiHooks): ScenarioAi => {
+     const { data, abilityEffects } = tables();
+     const loadout = nodeLoadoutContext();
+     const mem = createAiMemory();
+     loadConfigOverrides(mem, configLayers(data));
+     setAiSeed(mem, seed);
+     ctx.windowDecider = new AiWindowDecider({ mem, data, abilityEffects, loadout, engine: ctx });
+-    const driver = new AiDriver({ engine: ctx, state, mem, data, abilityEffects, loadout, ...(trace ? { onSubmit: (a, r) => trace(a, r as never) } : {}) });
++    // The harness's Game Log hears every AI dispatch (hooks.dispatched; Z1), as in game-test's ai-seats.ts.
++    const driver = new AiDriver({
++      engine: ctx, state, mem, data, abilityEffects, loadout,
++      ...(trace ? { onSubmit: (a, r) => trace(a, r as never) } : {}),
++      ...(hooks ? { dispatch: (a: Action) => { const r = dispatch(ctx, state, a); hooks.dispatched(r); return r; } } : {}),
++    });
+     return {
+       tick(evaluations: number): void {
+         for (let i = 0; i < evaluations; i++) {
+-- 
+2.43.0
+

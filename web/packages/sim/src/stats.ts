@@ -172,9 +172,11 @@ export function score(r: PlayoutResult, player: 1 | 2): number {
   return r.winner === player ? 1 : r.winner === 0 ? 0.5 : 0;
 }
 
-export type PairedMetric = 'score' | 'vpMargin' | 'kills' | 'losses' | 'pointsMargin' | 'pointsLost' | 'pointsKilled';
+export type PairedMetric = 'win' | 'score' | 'vpMargin' | 'kills' | 'losses' | 'pointsMargin' | 'pointsLost' | 'pointsKilled';
 
 const METRICS: Record<PairedMetric, (r: PlayoutResult, p: 1 | 2) => number> = {
+  // A win for player p (1) or not (0): the paired form of the summary's win rate (a draw is not a win).
+  win: (r, p) => (r.winner === p ? 1 : 0),
   score,
   vpMargin: (r, p) => (p === 1 ? r.vp[0] - r.vp[1] : r.vp[1] - r.vp[0]),
   kills: (r, p) => r.kills[p - 1],

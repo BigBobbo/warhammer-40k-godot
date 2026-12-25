@@ -29,6 +29,7 @@ test('a context is Godot-faithful by default: every copied defect reproduced', (
 
 test('the fixes this build implements are known ids, sorted and unique; a game with no fixes stamps nothing', () => {
   for (const id of FIXED_DEFECT_IDS) assert.ok(isGodotDefectId(id), id);
+  for (const id of ['Y4-10', 'Y4-13'] as const) assert.ok(FIXED_DEFECT_IDS.includes(id), id);
   assert.deepEqual([...FIXED_DEFECT_IDS], [...new Set(FIXED_DEFECT_IDS)].sort(), 'FIXED_DEFECT_IDS sorted and unique');
   assert.deepEqual(rulesProfileChange([]), []);
   assert.deepEqual(rulesProfileChange(), FIXED_DEFECT_IDS.length === 0 ? [] : [{ op: 'set', path: 'meta.rules_profile', value: { fixed: [...FIXED_DEFECT_IDS] } }]);

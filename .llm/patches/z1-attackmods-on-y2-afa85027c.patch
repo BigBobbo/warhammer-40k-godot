@@ -1,0 +1,89 @@
+From 18f09b0bb885c4235915b244681b558ac641671e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 05:31:30 +0000
+Subject: [PATCH] orks: attackModsWithEnhancements (OrkAbilities11e.attack_mods
+ with the enhancement merge) for the scenario binding
+
+Godot's static attack_mods ends with OrkEnhancements11e.merge_attack_mods except on
+its early returns (no actor / not ORKS). attackModsWithEnhancements is that
+composition (src/codex/orks/abilities-combat.ts, from Z1's b6af6596c); the engine's
+attack path keeps the two hooks separate. ork-passive-goldens checks it against
+Godot's attack_mods answers. The harness binding (helpers.ts) uses it, so a non-ORKS
+actor no longer gets the enhancement merge.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../engine/src/codex/orks/abilities-combat.ts     | 15 +++++++++++++++
+ .../engine/test/ork-passive-goldens.test.ts       |  3 +++
+ .../engine/test/support/scenarios/helpers.ts      |  6 +++---
+ 3 files changed, 21 insertions(+), 3 deletions(-)
+
+diff --git a/web/packages/engine/src/codex/orks/abilities-combat.ts b/web/packages/engine/src/codex/orks/abilities-combat.ts
+index 0c7cfe94e..9a47a1674 100644
+--- a/web/packages/engine/src/codex/orks/abilities-combat.ts
++++ b/web/packages/engine/src/codex/orks/abilities-combat.ts
+@@ -18,6 +18,7 @@ import type { HookEnv } from '../hooks.ts';
+ import { PH, orkD6, activePlayer, battleRound, currentPhase, gbool, gint, gstr, hasKeyword, isOnBattlefield, unit, unitName, units, attachedGroupIds } from '../common.ts';
+ import type { Dict } from '../common.ts';
+ import { group, groupHas, groupHasKeyword, groupHeadId, groupRiledUp, has, hasId } from './abilities.ts';
++import { mergeAttackMods } from './enhancements.ts';
+ import {
+   batchIsHolder,
+   eachModelWithin,
+@@ -129,6 +130,20 @@ export function inProphetAura(state: Dict, actorId: string, owner: number): bool
+   return false;
+ }
+ 
++/**
++ * OrkAbilities11e.attack_mods as Godot returns it to a direct caller (the scenario harness's
++ * static `load("res://scripts/codex/orks/OrkAbilities11e.gd").attack_mods(...)`): attackMods,
++ * then OrkEnhancements11e.merge_attack_mods, except where Godot returns before its last line
++ * (no actor, or the actor's group is not ORKS). The engine's own attack path keeps the two
++ * hooks separate (src/attack/faction.ts ork11eAbMods).
++ */
++export function attackModsWithEnhancements(env: HookEnv, actorUnit: Dict, targetUnit: Dict, weaponProfile: Dict, isMelee: boolean, board: Dict = {}, bearerIds: unknown[] = []): Dict {
++  const m = attackMods(env, actorUnit, targetUnit, weaponProfile, isMelee, board, bearerIds);
++  const actorId = uidOf(actorUnit);
++  if (actorId === '' || Object.keys(actorUnit ?? {}).length === 0 || !groupHasKeyword(env.state, actorId, 'ORKS')) return m;
++  return mergeAttackMods(env.state, m, actorUnit, targetUnit, weaponProfile, isMelee, board, bearerIds);
++}
++
+ /** OrkAbilities11e.attack_mods(actor_unit, target_unit, weapon_profile, is_melee, _board, bearer_ids) (without the enhancement merge: see the header). */
+ export function attackMods(env: HookEnv, actorUnit: Dict, targetUnit: Dict, weaponProfile: Dict, isMelee: boolean, _board: Dict = {}, bearerIds: unknown[] = []): Dict {
+   const state = env.state;
+diff --git a/web/packages/engine/test/ork-passive-goldens.test.ts b/web/packages/engine/test/ork-passive-goldens.test.ts
+index 3d5dfbf79..70a837062 100644
+--- a/web/packages/engine/test/ork-passive-goldens.test.ts
++++ b/web/packages/engine/test/ork-passive-goldens.test.ts
+@@ -86,6 +86,9 @@ test('passive Ork datasheet abilities: attack_mods and the per-unit hooks match
+       calls += 1;
+       for (const src of (a.mods.sources ?? []) as Obj[]) sources.add(String(src.name ?? ''));
+       if (JSON.stringify(norm(got)) !== JSON.stringify(norm(a.mods))) wrong.push(`${a.a} -> ${a.t} ${a.w}: ${JSON.stringify(norm(got))} vs Godot ${JSON.stringify(norm(a.mods))}`);
++      // Godot's attack_mods as a direct caller sees it (with OrkEnhancements11e.merge_attack_mods).
++      const full = C.attackModsWithEnhancements(env, actor, s.units[a.t], weapon, a.melee, {}, []);
++      if (JSON.stringify(norm(full)) !== JSON.stringify(norm(a.mods))) wrong.push(`(with enhancements) ${a.a} -> ${a.t} ${a.w}: ${JSON.stringify(norm(full))} vs Godot ${JSON.stringify(norm(a.mods))}`);
+     }
+     assert.deepEqual(wrong.slice(0, 5), [], `${v.name}: ${wrong.length} attack_mods answers differ`);
+     for (const uid of Object.keys(v.units)) {
+diff --git a/web/packages/engine/test/support/scenarios/helpers.ts b/web/packages/engine/test/support/scenarios/helpers.ts
+index 7c164e7cd..c98a733d5 100644
+--- a/web/packages/engine/test/support/scenarios/helpers.ts
++++ b/web/packages/engine/test/support/scenarios/helpers.ts
+@@ -549,10 +549,10 @@ const CODEX_LOADS: { readonly [path: string]: { methods: ReadonlySet<string>; ma
+   'res://scripts/codex/orks/OrkAbilities11e.gd': {
+     methods: new Set(['attack_mods', 'blocks_fire_overwatch', 'cannot_take_to_skies', 'detection_range_bonus', 'dist_in', 'engine_of', 'leadership_penalty', 'move_modifier', 'shokk_boosta_active', 'used_in_battle', 'used_this_turn', 'has']),
+     make: (run) => hostOf('OrkAbilities11e.gd', {
+-      // Godot's static attack_mods ends with _enh().merge_attack_mods(m, ...) (OrkAbilities11e.gd:822); the engine
+-      // splits that into the merge_attack_mods hook, so the binding composes both.
++      // Godot's static attack_mods ends with _enh().merge_attack_mods(m, ...) (OrkAbilities11e.gd:822) except on its
++      // early returns (no actor / not ORKS): attackModsWithEnhancements is that composition (Z1).
+       attack_mods: (a: Dict, t: Dict, w: Dict, melee: boolean, board?: Dict, bearers?: unknown[]) =>
+-        orkEnh.mergeAttackMods(run.state, orkCombat.attackMods(envOf(run), a, t, w, melee === true, board ?? {}, bearers ?? []), a, t, w, melee === true, board ?? {}, bearers ?? []),
++        orkCombat.attackModsWithEnhancements(envOf(run), a, t, w, melee === true, board ?? {}, bearers ?? []),
+       blocks_fire_overwatch: (uid: string) => orkCombat.blocksFireOverwatch(run.state, String(uid)),
+       cannot_take_to_skies: (uid: string) => orkCombat.cannotTakeToSkies(run.state, String(uid)),
+       detection_range_bonus: (u: Dict) => orkCombat.detectionRangeBonus(envOf(run), u),
+-- 
+2.43.0
+

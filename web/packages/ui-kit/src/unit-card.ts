@@ -52,6 +52,8 @@ export interface UnitCardView {
   chips: Array<{ key: string; label: string; tone: 'good' | 'bad' | 'info' }>;
   stats: StatCell[];
   invuln: string | null;
+  /** The effect that grants `invuln` when it beats the datasheet's ("Waaagh!"; "effect" when unnamed), else null. */
+  invulnSource: string | null;
   models: ModelRow[];
   aliveModels: number;
   woundsLeft: number;
@@ -126,6 +128,22 @@ function carriersByName(unitId: string, state: State, loadout: LoadoutContext | 
   return counts;
 }
 
+/**
+ * Main.gd:9447-9456 (LV-3): the EFFECTIVE invulnerable save. RulesEngine uses the better of the datasheet
+ * value and an effect-granted one (flags.effect_invuln: DREAD POWER, Waaagh!, Da Boss Iz Watchin' …), so the
+ * card shows that one with its source (Godot's "Inv:5++ (Waaagh!)"), else the datasheet's.
+ */
+function effectiveInvuln(u: Dict, stats: Dict): { value: string | null; source: string | null } {
+  const inv = Math.trunc(Number(stats.invuln ?? stats.invulnerable_save ?? 0)) || 0;
+  const flags: Dict = isDict(u.flags) ? u.flags : {};
+  const eff = Math.trunc(Number(flags.effect_invuln ?? 0)) || 0;
+  if (eff > 0 && (inv === 0 || eff < inv)) {
+    const src = String(flags.effect_invuln_source ?? '');
+    return { value: `${eff}++`, source: src !== '' ? src : 'effect' };
+  }
+  return { value: inv > 0 ? `${inv}++` : null, source: null };
+}
+
 export function unitCardView(model: UiModel, unitId: string | null | undefined): UnitCardView {
   const state = model.state;
   const id = String(unitId ?? '');
@@ -180,7 +198,8 @@ export function unitCardView(model: UiModel, unitId: string | null | undefined):
     status: UNIT_STATUS_NAMES[statusIdx] ?? String(u.status ?? ''),
     chips,
     stats: STATS.map(([key, label]) => ({ key, label, value: key === 'move' ? `${num(stats[key])}"` : key === 'save' ? `${num(stats[key])}+` : num(stats[key]) })),
-    invuln: stats.invuln ? `${num(stats.invuln)}++` : null,
+    invuln: effectiveInvuln(u, stats).value,
+    invulnSource: effectiveInvuln(u, stats).source,
     models,
     aliveModels: alive.length,
     woundsLeft: alive.reduce((n, m) => n + m.wounds, 0),
@@ -237,7 +256,7 @@ export function unitCardHtml(v: UnitCardView, opts: { datasheet?: boolean } = {}
 <div class="uk-sub">${esc(v.datasheet)} · Player ${v.owner}${v.mine ? ' (you)' : ''} · ${esc(v.status)}${v.points ? ` · ${esc(v.points)} pts` : ''}</div>
 </header>`;
   const life = `<div class="uk-life"><span class="uk-models">${v.aliveModels}/${v.models.length} models · ${v.woundsLeft}/${v.woundsMax} W</span><div class="uk-pips">${pips}</div></div>`;
-  const stats = `<dl class="uk-stats">${v.stats.map((s) => `<div class="uk-stat" data-uk-stat="${s.key}"><dt>${esc(s.label)}</dt><dd>${esc(s.value)}</dd></div>`).join('')}${v.invuln ? `<div class="uk-stat" data-uk-stat="invuln"><dt>Inv</dt><dd>${esc(v.invuln)}</dd></div>` : ''}</dl>`;
+  const stats = `<dl class="uk-stats">${v.stats.map((s) => `<div class="uk-stat" data-uk-stat="${s.key}"><dt>${esc(s.label)}</dt><dd>${esc(s.value)}</dd></div>`).join('')}${v.invuln ? `<div class="uk-stat" data-uk-stat="invuln"${v.invulnSource ? ` title="${esc(`${v.invuln} (${v.invulnSource})`)}"` : ''}><dt>Inv</dt><dd>${esc(v.invuln)}${v.invulnSource ? `<small class="uk-stat-src">${esc(v.invulnSource)}</small>` : ''}</dd></div>` : ''}</dl>`;
   const links = [
     v.attachedTo ? `<div class="uk-tiny">Attached to <a href="#" data-uk-unit="${esc(v.attachedTo.id)}">${esc(v.attachedTo.name)}</a></div>` : '',
     v.attached.length ? `<div class="uk-tiny">Leaders: ${v.attached.map((a) => `<a href="#" data-uk-unit="${esc(a.id)}">${esc(a.name)}</a>`).join(', ')}</div>` : '',

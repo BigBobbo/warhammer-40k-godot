@@ -18,6 +18,7 @@ import { hasEffectAdvanceAndShoot, hasEffectFallBackAndShoot } from '../effects/
 import { get, truthy } from '../effects/variant.ts';
 import type { Dict } from '../effects/variant.ts';
 import { hasFiredOneShot } from '../weapons/catalog.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import { hunterProfileTargetKeywords, isAssaultWeapon, isMonsterOrVehicle, isOneShotWeapon, isPistolWeapon, weaponProfileCanTarget } from '../weapons/keywords.ts';
 import { isTargetInFriendlyEngagement, isTargetWithinEngagementRange } from '../rules/engagement.ts';
 import {
@@ -156,13 +157,18 @@ export function validateShoot(action: Dict, board: Dict, deps: TargetingDeps): V
   }
 
   // GODOT DEFECT D-VS-1 (copied; fix plan .llm/defect-fix-plan.md): [CLOSE-QUARTERS] weapons not counted with pistols (24.27); exclusivity itself is 11e (24.07).
+  // Fixed: a [CLOSE-QUARTERS] weapon (or a codex-granted one) is in the pistol category (24.27 "[PISTOL] and
+  // [CLOSE-QUARTERS] are identical for all rules purposes", txt:3836-3838), and close-quarters shooting, which 24.07
+  // excludes (txt:3659-3665), skips the rule.
+  const dvs1Fixed = !godotDefectOn(board, 'D-VS-1');
+  const cqShooting = dvs1Fixed && (str(get(get(action, 'payload', {}), 'shooting_type', '')) === 'close_quarters' || assignments.some((a) => str(get(a, 'shooting_type', '')) === 'close_quarters'));
   // MA-25 per-model Pistol exclusivity (see D-VS-1).
-  if (!actorIsMV) {
+  if (!actorIsMV && !cqShooting) {
     const types = new Map<unknown, { pistol: boolean; non_pistol: boolean }>();
     for (const a of assignments) {
       const wid = str(get(a, 'weapon_id', ''));
       if (wid === '') continue;
-      const pistol = isPistolWeapon(wid, board, deps.tables);
+      const pistol = isPistolWeapon(wid, board, deps.tables) || (dvs1Fixed && (isCloseQuartersWeapon(wid, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(wid, board), actor)));
       for (const mid of get(a, 'model_ids', []) as unknown[]) {
         let t = types.get(mid);
         if (t === undefined) {

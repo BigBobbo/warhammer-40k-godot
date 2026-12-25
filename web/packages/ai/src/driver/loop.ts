@@ -18,6 +18,7 @@
 
 import { dispatch, startPhase, type Action, type DispatchObserver, type DispatchResult, type EngineContext, type State } from '@w40k/engine/core';
 import { queries } from '@w40k/engine/core';
+import { godotDefect } from '@w40k/engine/engine';
 import { Phase, PHASE_NAMES } from '@w40k/engine/state';
 import type { LoadoutContext } from '@w40k/engine/data';
 import { createAiContext, type AiContext, type AiContextOptions } from '../context.ts';
@@ -28,10 +29,12 @@ import { get, gdInt, isEmpty, type Dict } from '../gd.ts';
 import { enginePorts } from '../ports/engine.ts';
 import { phasePlugin } from '../phases/registry.ts';
 import { registerAll } from '../phases/register.ts';
+import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { shootingFor } from '@w40k/engine/phases/shooting';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, pendingSavesAttacker, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -105,6 +108,13 @@ export interface DriverOptions {
    * changed path throws LiveStateWrite (src/driver/snapshot.ts). Costs a state copy per region.
    */
   writeCheck?: boolean;
+  /**
+   * The host emulates Godot's AllocationGroupOverlay itself (the scenario harness: its auto mode rolls
+   * the AI defender's saves, APPLY_SAVES goes out on the human's Done, with the overlay's own seed
+   * draws): the driver then never rolls an AI defender's pending saves (#answerAiDefenderSaves).
+   * Default false: the web app has no such overlay for an AI seat, so the driver rolls them.
+   */
+  uiRollsDefenderSaves?: boolean;
   /**
    * AB-SEAT (AIPlayer._seat_dm): per-seat decision maker versions (src/driver/decision-maker.ts).
    * Default none: both seats play with this package's decision maker.
@@ -362,6 +372,18 @@ export class AiDriver implements ScoutDriver {
   submitReactive(player: number, decision: Dict): void {
     this.defer(() => {
       if (this.gameOver()) return;
+      // GODOT DEFECT AI4-REROLL-DOUBLE: a Command Re-roll answer queued by command_reroll_opportunity can be stale by
+      // the time it runs (the movement retry's synchronous DECLINE answered first): Godot sends it anyway and the
+      // engine refuses it ("Not awaiting a Command Re-roll decision"). Fixed behind the switch: a stale answer is dropped.
+      const rt = String(get(decision, 'type', ''));
+      if ((rt === 'USE_COMMAND_REROLL' || rt === 'DECLINE_COMMAND_REROLL') && !godotDefect(this.engine, 'AI4-REROLL-DOUBLE')) {
+        const handler = this.engine.registry.get(Number(this.state.meta?.phase));
+        const v = handler?.validate(this.engine, this.state, decision as Action);
+        if (v !== undefined && !v.valid && ((v.errors ?? []) as unknown[]).some((e) => String(e).includes('Not awaiting a Command Re-roll decision'))) {
+          this.c.log(`AIPlayer: Reactive ${rt} for ${String(get(decision, 'actor_unit_id', '?'))} dropped — the re-roll was already answered (AI4-REROLL-DOUBLE fixed)`);
+          return;
+        }
+      }
       // _execute_reactive_action_deferred (AIPlayer.gd:1806-1812): the decision goes into
       // _action_log (the game record's action_log, actions_taken) before it is routed.
       appendActionLog(this.mem.driver, { phase: Number(this.state.meta?.phase), action_type: get(decision, 'type', ''), description: get(decision, '_ai_description', String(get(decision, 'type', 'unknown'))), player });
@@ -431,6 +453,20 @@ export class AiDriver implements ScoutDriver {
       // AIPlayer never meets this case: it plays both seats).
       else if (this.o.aiSeats !== undefined && this.o.aiSeats(fp)) return 'idle';
     }
+    // Per-seat drivers (aiSeats; watch mode's two worker seats): a roll-off step the phase offers to one seat
+    // (CHOOSE_DEPLOYMENT to the roll-off winner) is that seat's to send. Godot's single AIPlayer plays both
+    // seats and submits it as the winner through _ai_player_override; a seat's client sends only as its own
+    // seat, so the active seat's override was refused (and retried) while the winner's seat idled.
+    if (!fighterStep && this.o.aiSeats !== undefined && !(this.isAi(1) && this.isAi(2))) {
+      const ph = Number(this.state.meta?.phase);
+      if (ph === Phase.ROLL_OFF || ph === Phase.FIRST_TURN_ROLLOFF) {
+        const owner = gdInt(get(this.available()[0] ?? {}, 'player', 0));
+        if (owner > 0 && owner !== acting) {
+          if (this.isAi(owner)) acting = owner;
+          else if (this.o.aiSeats(owner)) return 'idle';
+        }
+      }
+    }
     // Human seats (AIPlayer.is_ai_player over the GAME's seats): the AI idles while a human owns
     // the fight-phase step or owes a defender decision (saves, a reactive window); their UI
     // resolves it. Never true in AI-vs-AI.
@@ -493,47 +529,155 @@ export class AiDriver implements ScoutDriver {
    * roll, finalize, APPLY_SAVES), and AIPlayer's stall recovery re-emits saves_required. The
    * engine's ALLOCATE_SAVES is that overlay flow (src/damage/allocate-saves.ts; an empty payload =
    * default order + auto picks, CasualtyPreference in auto mode). Without it a human's staged
-   * attack on an AI unit waits forever (Y1: g70 seq 34). Never on this seat's own turn: an AI
-   * attacker's saves are rolled inside its action (ai_atomic), so AI-vs-AI is unchanged.
+   * attack on an AI unit waits forever (Y1: g70 seq 34). Never for the attacker's own seat: an AI
+   * attacker's saves are rolled inside its action (ai_atomic), so AI-vs-AI is unchanged. The attacker is
+   * the active player, or in the Fight phase the active fighter's owner (a P2 unit fighting in P1's turn
+   * leaves the saves to the active player).
    */
   #answerAiDefenderSaves(active: number): boolean {
+    if (this.o.uiRollsDefenderSaves === true) return false; // the host's save overlay rolls them (scenario harness)
     const d = pendingSavesDefender(this.state);
-    if (d <= 0 || d === active || !this.isAi(d)) return false;
+    // the attacker: the active player, or in the Fight phase the active fighter's owner (the opponent's unit
+    // fights in your turn too: then the active player defends — AI2's driver gap, all-human engine seats)
+    const fighterOwner = activeFighterOwner(this.state);
+    // ... and when the save batch names its attacker, that one: Fire Overwatch's snap shots hit the ACTIVE player's
+    // unit (the overwatching player shoots out of turn), so the active player is the defender (Z4 g70 seq 238)
+    const attacker = pendingSavesAttacker(this.state) || fighterOwner || active;
+    if (d <= 0 || d === attacker || !this.isAi(d)) return false;
+    // GODOT DEFECT AI2-F3: when the fighting seat is an AI too (both seats driven by the AI, the engine pausing
+    // for the active player's melee saves), Godot's AIDecisionMaker answers them with an empty save_results_list
+    // (phases/fight.ts, faithful). Leave that seat to it unless the fix is on; a human attacker still gets the rolls.
+    // Only when the defender IS the active player (a non-active unit fighting in the active player's turn): the
+    // active AI's own fighter attacking the other AI seat is the ordinary case, rolled here (ALLOCATE_SAVES).
+    if (fighterOwner > 0 && d === active && this.isAi(fighterOwner) && godotDefect(this.engine, 'AI2-F3')) return false;
     if (this.deferred.length > 0) return true;
-    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${active}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
+    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${attacker}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
     this.submitReactive(d, { type: 'ALLOCATE_SAVES', player: d, payload: {}, _ai_description: 'AI defender rolls its saves (computer allocation)' });
     return true;
   }
 
-  /** AI-01 case 1: a pending BasePhase stratagem window owned by an AI seat. */
-  #answerAiOwnedPendingWindow(): boolean {
-    const decider = pendingWindowDecider(this.state);
-    if (decider <= 0 || !this.isAi(decider)) return false;
-    const w = (this.state.phase_state?.base?._window_pending ?? {}) as Dict;
-    const wid = String(get(w, 'window_id', ''));
-    const wctx = get(w, 'ctx', {}) as Dict;
-    const sig = `window:${decider}:${wid}:${String(get(wctx, 'unit_id', get(wctx, 'attacker_unit_id', '')))}`;
+  /**
+   * _ai01_attempt(sig): 0 = a fresh item, n = the attempts made so far (a refused answer is retried
+   * once, with the fallback), -1 = the answer is in flight, -2 = given up (AIPlayer.gd:1995).
+   */
+  #ai01Attempt(sig: string): number {
     const a = this.mem.driver.ai01Answer as Dict;
-    let attempt = 0;
-    if (String(get(a, 'sig', '')) === sig) {
-      if (get(a, 'inflight', false) === true) return true;
-      const n = gdInt(get(a, 'attempts', 0));
-      if (n >= 2) return false;
-      attempt = n;
-    }
-    let action: Dict = { type: 'DECLINE_WINDOW_STRATAGEM', player: decider, window_id: wid, _ai_description: `AI (took over Player ${decider}) declines the ${wid} stratagem window` };
-    if (attempt === 0) {
-      const s = this.dm(decider);
-      const d = s.dm.decideWindowStratagem(s.c, decider, wid, get(w, 'offers', []) as Dict[], wctx);
-      if (get(d, 'use', false) === true) {
-        action = { type: 'USE_WINDOW_STRATAGEM', player: decider, window_id: wid, stratagem_id: String(get(d, 'stratagem_id', '')), target_unit_id: String(get(d, 'target_unit_id', '')),
-          context: get(d, 'context', {}), _ai_description: `AI (took over Player ${decider}) uses ${String(get(d, 'stratagem_id', ''))} in ${wid}` };
-      }
-    }
+    if (String(get(a, 'sig', '')) !== sig) return 0;
+    if (get(a, 'inflight', false) === true) return -1;
+    const n = gdInt(get(a, 'attempts', 0));
+    return n < 2 ? n : -2;
+  }
+
+  /** _ai01_submit (AIPlayer.gd:2003). */
+  #ai01Submit(sig: string, player: number, action: Dict): void {
+    const a = this.mem.driver.ai01Answer as Dict;
     const prev = String(get(a, 'sig', '')) === sig ? gdInt(get(a, 'attempts', 0)) : 0;
     this.mem.driver.ai01Answer = { sig, inflight: true, attempts: prev + 1 };
     action._ai01 = true;
-    this.submitReactive(decider, action);
+    this.submitReactive(player, action);
+  }
+
+  /**
+   * _answer_ai_owned_pending_window (AIPlayer.gd:1868): what a seat taken over by the AI still owes
+   * (Main._on_disconnect_continue_single_player), which nothing else ever answers:
+   *  1. a pending BasePhase stratagem window (the AI's window decision, else DECLINE);
+   *  2. the Shooting phase's reactive stratagem window (evaluate_reactive_stratagem, else DECLINE);
+   *  3. a used stratagem's follow-up: the Movement reactive normal move (CONFIRM_UNIT_MOVE where the unit
+   *     stands), READIED BRAWLERS' assault disembark (SKIP_ASSAULT_DISEMBARK), the Shooting reactive /
+   *     surge move (ORK11E_REACTIVE_MOVE_AUTO, then _CONFIRM; _SKIP once a step is refused).
+   */
+  #answerAiOwnedPendingWindow(): boolean {
+    const st = this.state;
+    const phase = Number(st.meta?.phase);
+    // 1. Generic stratagem window (BasePhase framework)
+    if (st.phase_state?.base !== undefined && hasPendingStratagemWindow(st)) {
+      const decider = getPendingStratagemWindowDecider(st);
+      if (decider <= 0 || !this.isAi(decider)) return false;
+      const w = (st.phase_state?.base?._window_pending ?? {}) as Dict;
+      const wid = String(get(w, 'window_id', ''));
+      const wctx = get(w, 'ctx', {}) as Dict;
+      const sig = `window:${decider}:${wid}:${String(get(wctx, 'unit_id', get(wctx, 'attacker_unit_id', '')))}`;
+      const attempt = this.#ai01Attempt(sig);
+      if (attempt < 0) return attempt === -1; // -1: in flight; -2: given up
+      let action: Dict = { type: 'DECLINE_WINDOW_STRATAGEM', player: decider, window_id: wid, _ai_description: `AI (took over Player ${decider}) declines the ${wid} stratagem window` };
+      if (attempt === 0) {
+        // AB-SEAT: the seat's decision maker version (AIPlayer._dm)
+        const sd = this.dm(decider);
+        const d = sd.dm.decideWindowStratagem(sd.c, decider, wid, get(w, 'offers', []) as Dict[], wctx);
+        if (get(d, 'use', false) === true) {
+          action = { type: 'USE_WINDOW_STRATAGEM', player: decider, window_id: wid, stratagem_id: String(get(d, 'stratagem_id', '')), target_unit_id: String(get(d, 'target_unit_id', '')),
+            context: get(d, 'context', {}), _ai_description: `AI (took over Player ${decider}) uses ${String(get(d, 'stratagem_id', ''))} in ${wid}` };
+        }
+      }
+      this.c.log(`AIPlayer: AI-01 answering Player ${decider}'s pending ${wid} window (seat is now AI, attempt ${attempt + 1}): ${String(action.type)}`);
+      this.#ai01Submit(sig, decider, action);
+      return true;
+    }
+    // 2. Shooting-phase reactive window (enemy_targets_unit_shooting fold-in)
+    const sh = (phase === Phase.SHOOTING ? st.phase_state?.shooting : undefined) as Dict | undefined;
+    if (sh !== undefined && sh.awaiting_reactive_stratagem === true) {
+      const active = gdInt(st.meta?.active_player ?? 0);
+      const defender = active === 1 ? 2 : 1;
+      if (!this.isAi(defender)) return false;
+      const rsig = `reactive:${defender}:${String(sh.active_shooter_id ?? '')}`;
+      const attempt = this.#ai01Attempt(rsig);
+      if (attempt < 0) return attempt === -1;
+      const opp = shootingFor(this.engine, cloneValue(st) as State, null).checkReactiveStratagems();
+      this.c.log(`AIPlayer: AI-01 answering Player ${defender}'s pending reactive stratagem window (seat is now AI, attempt ${attempt + 1})`);
+      let action: Dict = { type: 'DECLINE_REACTIVE_STRATAGEM', player: defender, _ai_description: `AI (took over Player ${defender}) declines reactive stratagems` };
+      if (attempt === 0 && get(opp, 'has_opportunities', false) === true) {
+        const sd = this.dm(defender);
+        const d = sd.dm.evaluateReactiveStratagem(sd.c, defender, get(opp, 'available_stratagems', []) as Dict[], get(opp, 'target_unit_ids', []) as string[], this.snapshot());
+        if (!isEmpty(d)) action = { ...d, player: defender };
+      }
+      this.#ai01Submit(rsig, defender, action);
+      return true;
+    }
+    // 3. A used stratagem's follow-up still waiting for its (now AI) owner
+    const owner = pendingWindowDecider(st);
+    if (owner <= 0 || !this.isAi(owner)) return false;
+    const mv = (phase === Phase.MOVEMENT ? st.phase_state?.movement : undefined) as Dict | undefined;
+    const filled = (v: unknown): v is Dict => v !== null && typeof v === 'object' && Object.keys(v as Dict).length > 0;
+    let fu: Dict | null = null;
+    let fsig = '';
+    if (mv !== undefined && filled(mv._ork11e_reactive_move)) {
+      // Movement reactive normal move (SCARPER! & co.): the AI owner ends it where the unit stands
+      // (a normal move "of up to" X — 0" is legal).
+      const rm = mv._ork11e_reactive_move;
+      const uid = String(rm.unit_id ?? '');
+      fsig = `followup:${owner}:move:${uid}`;
+      fu = { type: 'CONFIRM_UNIT_MOVE', player: owner, actor_unit_id: uid, payload: {}, _ai_description: `AI (took over Player ${owner}) ends the ${String(rm.source ?? 'reactive')} move` };
+    } else if (mv !== undefined && filled(mv._ork11e_assault_disembark)) {
+      const remaining = (mv._ork11e_assault_disembark.remaining ?? []) as unknown[];
+      if (remaining.length === 0) return false;
+      fsig = `followup:${owner}:disembark:${String(remaining[0])}`;
+      fu = { type: 'SKIP_ASSAULT_DISEMBARK', player: owner, actor_unit_id: String(remaining[0]), _ai_description: `AI (took over Player ${owner}) keeps ${String(remaining[0])} embarked (READIED BRAWLERS)` };
+    } else if (sh !== undefined && filled(sh._ork11e_followup)) {
+      // Shooting reactive / surge move: the phase's solver places it, then confirm; if either fails, the
+      // unit does not move (SKIP). Steps: AUTO -> CONFIRM, and SKIP once a step is refused.
+      const f = sh._ork11e_followup;
+      const uid = String(f.unit_id ?? '');
+      let step = this.mem.driver.ai01FollowupStep.get(uid) ?? 'auto';
+      let sig = `followup:${owner}:shoot_move:${uid}:${step}`;
+      const attempt = this.#ai01Attempt(sig);
+      if (attempt === -1) return true;
+      if (attempt !== 0) {
+        if (step === 'skip') return false;
+        step = 'skip';
+        sig = `followup:${owner}:shoot_move:${uid}:${step}`;
+      }
+      this.mem.driver.ai01FollowupStep.set(uid, step === 'auto' ? 'confirm' : 'skip');
+      const type = `ORK11E_REACTIVE_MOVE_${step.toUpperCase()}`;
+      const action: Dict = { type, player: owner, _ai_description: `AI (took over Player ${owner}) ${step} the ${String(f.source ?? 'reactive')} move` };
+      this.c.log(`AIPlayer: AI-01 finishing Player ${owner}'s pending follow-up (seat is now AI): ${type}`);
+      this.#ai01Submit(sig, owner, action);
+      return true;
+    }
+    if (fu === null) return false;
+    const attempt = this.#ai01Attempt(fsig);
+    if (attempt < 0) return attempt === -1;
+    this.c.log(`AIPlayer: AI-01 finishing Player ${owner}'s pending follow-up (seat is now AI, attempt ${attempt + 1}): ${String(fu.type)}`);
+    this.#ai01Submit(fsig, owner, fu);
     return true;
   }
 

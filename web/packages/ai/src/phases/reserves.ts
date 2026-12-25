@@ -18,6 +18,7 @@
 import { add, dist, gdFormat, gdMin, minf, mulS, snapped, str, vec, type V } from '@w40k/engine/compat';
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
@@ -202,14 +203,23 @@ function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActi
       const baseDimensions = get(firstModel, 'base_dimensions', {});
 
       const placementBounds = getReinforcementZoneBounds(c, tryType, player, snapshot, battleRound);
+      // GODOT DEFECT AI4-RI-NULLPOS (copied): a unit with no alive model gets a formation of 0 positions, which passes the
+      // per-position checks (they loop over nothing), and the placement is all nulls. Fixed behind the switch: a
+      // formation must place every alive model, and a unit with none has no formation.
+      const npFix = !godotDefect(c.engine, 'AI4-RI-NULLPOS');
+      if (npFix && aliveCount === 0) {
+        c.log(`AIDecisionMaker: [RESERVES]   ${unitName} has no models left — skipped (AI4-RI-NULLPOS fixed)`);
+        break;
+      }
+      const placesAll = (p: readonly unknown[]): boolean => !npFix || p.length >= aliveCount;
       let modelPositions = generateFormationPositions(positions[0], aliveCount, baseMm, placementBounds);
       const deployedModels = getAllDeployedModelPositions(snapshot);
       // One collision grid for every formation tried against this (unchanged) list (perf, exact).
       const deployedGrid = obstacleGrid(deployedModels);
       modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions, deployedGrid);
 
-      let allValid = true;
-      for (const pos of modelPositions) {
+      let allValid = placesAll(modelPositions);
+      for (const pos of allValid ? modelPositions : []) {
         if (!isValidReinforcementPosition(c, pos, baseMm, enemyModelPositions, tryType, placementBounds, snapshot, player, battleRound)) {
           allValid = false;
           break;
@@ -229,8 +239,8 @@ function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActi
         for (let pi = 1; pi < positions.length; pi++) {
           modelPositions = generateFormationPositions(positions[pi], aliveCount, baseMm, placementBounds);
           modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions, deployedGrid);
-          let valid = true;
-          for (const pos of modelPositions) {
+          let valid = placesAll(modelPositions);
+          for (const pos of valid ? modelPositions : []) {
             if (!isValidReinforcementPosition(c, pos, baseMm, enemyModelPositions, tryType, placementBounds, snapshot, player, battleRound)) {
               valid = false;
               break;

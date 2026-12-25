@@ -14,10 +14,14 @@
 // data chunks keep their names across releases, so a code-only release does not download them again.
 //
 // SHELL lists every file the build wrote for this app (hashed chunks under ./assets/, the worker, the manifest
-// and icons, the public files), except sw.js and source maps. web/tools/check-dist.mjs checks that everything the
+// and icons, the public files), except sw.js, source maps and the LAZY files. web/tools/check-dist.mjs checks that everything the
 // pages load is in it.
 const CACHE = '__W40K_CACHE__';
 const SHELL = ['__W40K_SHELL__'];
+// LAZY: ./assets/ files the page loads only on demand (tools/vite/apps.mjs swLazy; empty for most apps). Not downloaded
+// at install: the fetch handler caches each on first use, and install copies the ones an older version's cache already
+// holds (same name = same bytes), so a release keeps what was used offline.
+const LAZY = ['__W40K_LAZY__'];
 
 // Fill this version's cache: ./assets/ files (content-hashed names) another w40k-__W40K_APP__-* cache already holds are
 // copied from it; every other SHELL entry comes from the server.
@@ -46,7 +50,17 @@ async function fillCache() {
   }
   // (cache: 'reload': from the server, never the browser's HTTP cache - the set must be this version's)
   await cache.addAll(fetchList.map(u => new Request(u, { cache: 'reload' })));
-  console.log(`[w40k-sw] __W40K_APP__ install ${CACHE}: ${reused} unchanged ./assets/ files reused, ${fetchList.length} fetched`);
+  // LAZY: carried over when an older cache has it (never fetched here)
+  let lazyKept = 0;
+  for (const u of LAZY) {
+    const url = new URL(u, scope);
+    if (await cache.match(url.href)) { lazyKept++; continue; }
+    for (const c of others) {
+      const r = await c.match(url.href);
+      if (r && r.ok && r.status === 200) { await cache.put(url.href, r); lazyKept++; break; }
+    }
+  }
+  console.log(`[w40k-sw] __W40K_APP__ install ${CACHE}: ${reused} unchanged ./assets/ files reused, ${fetchList.length} fetched, ${lazyKept} of ${LAZY.length} on-demand files kept`);
 }
 
 self.addEventListener('install', (ev) => {
@@ -55,11 +69,11 @@ self.addEventListener('install', (ev) => {
 
 // A code change shipped without a changelog bump changes SHELL (new chunk hashes), so this file changes and a new
 // worker installs into the SAME cache name. The chunks of the previous build would stay in that cache for good:
-// drop every ./assets/ entry that is not in this SHELL.
+// drop every ./assets/ entry that is not in this SHELL or LAZY.
 async function pruneOwnCache() {
   const scope = new URL('./', self.location.href);
   const assets = new URL('./assets/', scope).pathname;
-  const keep = new Set(SHELL.map(u => new URL(u, scope).pathname));
+  const keep = new Set([...SHELL, ...LAZY].map(u => new URL(u, scope).pathname));
   const cache = await caches.open(CACHE);
   const stale = (await cache.keys()).filter(r => { const p = new URL(r.url).pathname; return p.startsWith(assets) && !keep.has(p); });
   await Promise.all(stale.map(r => cache.delete(r)));

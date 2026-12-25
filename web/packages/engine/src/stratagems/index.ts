@@ -1,5 +1,6 @@
 // Stratagem framework (checklist 2.8): StratagemManager.gd 11e framework.
 export * from './registry.ts';
+export * from './boot.ts';
 export * from './validate.ts';
 export * from './apply.ts';
 export * from './use.ts';
