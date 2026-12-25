@@ -30,6 +30,9 @@ const WEB = join(REPO, 'web');
 const rel = (p) => relative(REPO, p).split(sep).join('/');
 const walk = (d) => (!existsSync(d) ? [] : statSync(d).isFile() ? [d] : readdirSync(d, { withFileTypes: true }).flatMap(e => walk(join(d, e.name))));
 
+// The Godot data directories the image copies for the game app (server/Dockerfile web stage).
+const GODOT_DATA_DIRS = new Set(['40k/armies/', '40k/data/tutorials/']);
+
 // stamp inputs the Dockerfile never reads
 const NOT_IN_IMAGE = new Map([
   ['web/tools/build-release-fixture.mjs', 'the 9.9.9 release fixture (web/dist-next): CI build job and e2e only'],
@@ -104,8 +107,13 @@ function imageInputs() {
   for (const m of docker.matchAll(/^COPY\s+(?!--from)(.+)$/gm)) {
     const srcs = m[1].trim().split(/\s+/).slice(0, -1);
     for (const s of srcs) {
-      if (s.endsWith('/')) assert.equal(s, 'web/', `server/Dockerfile copies the directory ${s}: add its inputs to this test and to deploy-server.yml`);
-      else files.add(s);
+      // web/ is the one directory whose files are the above; the game app's Godot data directories (army lists,
+      // tutorial lessons and fixtures; shipped 2026-12-25) are read whole.
+      if (s === 'web/') continue;
+      if (s.endsWith('/')) {
+        assert.ok(GODOT_DATA_DIRS.has(s), `server/Dockerfile copies the directory ${s}: add its inputs to this test and to deploy-server.yml`);
+        for (const f of walk(join(REPO, s))) if (!/\.(import|uid)$/.test(f)) files.add(rel(f));
+      } else files.add(s);
     }
   }
   files.add('server/Dockerfile');
@@ -117,7 +125,7 @@ test('every file the image build reads is under a deploy-server.yml trigger path
   const pats = deployPaths().map(p => [p, globRe(p)]);
   const inputs = imageInputs();
   assert.ok(inputs.length > 100, `only ${inputs.length} inputs found`);
-  for (const must of ['web/tools/build-all.mjs', 'web/tools/check-dist.mjs', 'web/tsconfig.json', 'web/tsconfig.base.json', 'web/packages/engine/package.json', 'web/packages/data/src/40kdc/chunks/_meta.json', 'server/relay-server.js', '40k/data/version_history.json']) {
+  for (const must of ['40k/armies/orks.json', 'web/tools/build-all.mjs', 'web/tools/check-dist.mjs', 'web/tsconfig.json', 'web/tsconfig.base.json', 'web/packages/engine/package.json', 'web/packages/data/src/40kdc/chunks/_meta.json', 'server/relay-server.js', '40k/data/version_history.json']) {
     assert.ok(inputs.includes(must), `${must} is not among the computed inputs`);
   }
   const uncovered = inputs.filter(f => !pats.some(([, re]) => re.test(f)));
@@ -144,9 +152,11 @@ test('deploy-server.yml covers web/tools/data/** and triggers on the packages th
 // The calc's what-if runs the engine, the sim and the AI in the browser (SIM 39998af73; D2 in .llm/whatif-ui-design.md,
 // the one board of .llm/one-board-plan.md S6): those packages are in the image now. The calc also draws its map with
 // @w40k/board (svg-map, layers; one-board S3/S4, C1 34d8bfad3) and plays the live game on its BoardUI, which brings
-// @w40k/ui-kit (C1 S6 2fca9215d). A package no production app imports (the spikes, and today net and game-test) is not.
-test('the apps depend on ai, board, builder-core, data, engine, geometry, sim, three-calc, ui-kit, version and whatif (the calc\'s board and what-if; nothing else)', () => {
-  assert.deepEqual([...appPackages()].sort(), ['ai', 'board', 'builder-core', 'data', 'engine', 'geometry', 'sim', 'three-calc', 'ui-kit', 'version', 'whatif']);
+// @w40k/ui-kit (C1 S6 2fca9215d). The game app (/game/, shipped 2026-12-25 with the user's go-ahead) adds @w40k/net
+// (online rooms over the relay) and @w40k/tutorial. A package no production app imports (the spikes, and game-test:
+// the game's window.__game test host, built only with VITE_W40K_TEST_HOOK=1) is not.
+test('the apps depend on ai, board, builder-core, data, engine, geometry, net, sim, three-calc, tutorial, ui-kit, version and whatif (the calc\'s board and what-if, the game app; nothing else)', () => {
+  assert.deepEqual([...appPackages()].sort(), ['ai', 'board', 'builder-core', 'data', 'engine', 'geometry', 'net', 'sim', 'three-calc', 'tutorial', 'ui-kit', 'version', 'whatif']);
 });
 
 test('the glob matcher follows GitHub path filters', () => {

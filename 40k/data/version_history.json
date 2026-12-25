@@ -2,6 +2,16 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.233.0",
+      "date": "2026-12-25",
+      "summary": "The full web game is online at /game/: new game against the AI or a friend, online play, the tutorial, saves and replays",
+      "changes": [
+        "The web game now opens at /game/ on the live site: start a new game (armies, mission, deployment), play against the AI, on one device, or online with a room code",
+        "The tutorial, saved games and replays are available in the web game",
+        "/game without the trailing slash now opens the game"
+      ]
+    },
+    {
       "version": "1.232.0",
       "date": "2026-12-25",
       "summary": "Web game: movement drags like the desktop game (one model, Shift for the whole unit), online and vs-AI fight fixes, Heroic Intervention and reserves fixes, a smoother tutorial, and new result cards (Tank Shock, Battle-shock, mission progress)",
