@@ -26,18 +26,20 @@ type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-ex
 const dump = (f: string): Obj => JSON.parse(gunzipSync(readFileSync(new URL(`fixtures/human-game/${f}`, import.meta.url))).toString()) as Obj;
 const DUMP = dump('cf_g01-consolidate-seq846.json.gz');
 const PILE = dump('cf_g01-pile-in-seq814.json.gz');
+/** Y4's human-game --active run (cf_g01, --human 2, faithful; epic-bell c0a9e8251 + Y4 b9b60b7c8): seq 508's CONSOLIDATE. */
+const ACTIVE508 = dump('cf_g01-consolidate-seq508-active.json.gz');
 const DATA = loadAiData();
 const UNIT = 'U_DEFFKOPTAS_B';
 /** The CONSOLIDATE the AI sent in the human game (the engine refused it). */
 const RECORDED: Obj = { 3: { x: 323.6, y: 2145.2 }, 4: { x: 335.9, y: 2046.9 }, 5: { x: 471.1, y: 2108.1 } };
 
-function run(fixed: boolean, d: Obj = DUMP, kind: 'consolidate' | 'pile_in' = 'consolidate'): { action: Obj; verdict: { valid: boolean; errors: string[] } } {
+function run(fixed: boolean, d: Obj = DUMP, kind: 'consolidate' | 'pile_in' = 'consolidate', unit = UNIT): { action: Obj; verdict: { valid: boolean; errors: string[] } } {
   const state = structuredClone(d.before.state) as State;
   const ctx: EngineContext = engineContextFor({ initialState: state });
   if (fixed) withGodotDefectsFixed(ctx as never, 'AI2-OVAL-CONSOLIDATE');
   const snap = structuredClone(state) as Obj;
   const c = createAiContext({ mem: seededAiMemory(DATA, Number(d.aiSeed)), data: DATA, abilityEffects: ABILITY_EFFECTS, engine: ctx, state: snap as State, loadout: nodeLoadoutContext() });
-  const action = (kind === 'consolidate' ? computeConsolidateAction(c, snap, UNIT, 2) : computePileInAction(c, snap, UNIT, 2)) as Obj;
+  const action = (kind === 'consolidate' ? computeConsolidateAction(c, snap, unit, 2) : computePileInAction(c, snap, unit, 2)) as Obj;
   const h = ctx.registry.get(Number((state as Obj).meta.phase))!;
   const v = h.validate(ctx, state as never, { ...action, player: 2 } as never) as Obj;
   return { action, verdict: { valid: v.valid === true, errors: (v.errors ?? []) as string[] } };
@@ -73,4 +75,19 @@ test('pile in, fixed: the engine accepts the PILE_IN, and the unit still closes 
   assert.equal(verdict.valid, true, verdict.errors.join(' | '));
   assert.ok(Object.keys(action.movements).length >= 1, JSON.stringify(action));
   assert.match(String(action._ai_description), /Deffkoptas Beta piles in toward enemy/);
+});
+
+// seq 508: the Stormboyz consolidate next to Wazdakka Gutsmek's 120x92 mm oval base; Godot's average-radius circle
+// lets Model 2 overlap it, the engine measures the oval.
+test('active human game seq 508, faithful: the AI repeats the refused CONSOLIDATE (Model 2 on Wazdakka\'s oval base)', () => {
+  const { action, verdict } = run(false, ACTIVE508, 'consolidate', 'U_STORMBOYZ_A');
+  assert.deepEqual(action.movements, ACTIVE508.aiAction.movements, 'the same destinations as the human game');
+  assert.equal(verdict.valid, false);
+  assert.deepEqual(verdict.errors, ['Model 2 would overlap with U_WAZDAKKA_GUTSMEK_A/0']);
+});
+
+test('active human game seq 508, fixed: the engine accepts the CONSOLIDATE', () => {
+  const { action, verdict } = run(true, ACTIVE508, 'consolidate', 'U_STORMBOYZ_A');
+  assert.equal(verdict.valid, true, verdict.errors.join(' | '));
+  assert.ok(Object.keys(action.movements).length >= 1, JSON.stringify(action));
 });
