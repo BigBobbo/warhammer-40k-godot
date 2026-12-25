@@ -133,3 +133,26 @@ test('Z4 g70 seq 238 (the real dump): the engine accepts the AI defender\'s ALLO
   assert.ok(!sent.some(([t]) => t === 'END_MOVEMENT' || t === 'DECLINE_WINDOW_STRATAGEM'), JSON.stringify(sent));
   assert.ok(!Array.isArray(s.phase_state?.movement?.pending_save_data) || s.phase_state.movement.pending_save_data.length === 0, 'the batch is resolved');
 });
+
+// Merge of AI2 x AI4 (fc60e68c2): the GODOT DEFECT AI2-F3 guard (both seats AI, the engine seats human) must only
+// leave to _decide_fight's empty APPLY_MELEE_SAVES the case AI2-F3 is about: the ACTIVE player defending against the
+// non-active player's fighter. The active AI's own fighter attacking the other AI seat's unit is the ordinary case
+// both parents answered with the defender's ALLOCATE_SAVES (AI2: d !== active; AI4: d !== attacker).
+test('both seats AI (AI2-F3 faithful): the active fighter\'s attack on the other AI seat — the defender rolls its melee saves', () => {
+  const state = pendingSaves(1, 2, true); // P1 active and fighting; P2 defends
+  (state.phase_state as Dict).fight.active_fighter_id = Object.keys(state.units).find((u) => Number(state.units[u].owner) === 1)!;
+  const { drv, submitted } = driver(state, () => true);
+  assert.equal(drv.step(), 'acted');
+  drv.drainDeferred();
+  assert.deepEqual(submitted.map((a) => [a.type, a.player]), [['ALLOCATE_SAVES', 2]], JSON.stringify(submitted));
+  assert.deepEqual(submitted[0].payload, {});
+});
+
+test('both seats AI (AI2-F3 faithful): the non-active fighter\'s attack on the active player — left to _decide_fight (no driver ALLOCATE_SAVES)', () => {
+  const state = pendingSaves(1, 1, true); // P1 active and defending: P2's unit is the active fighter
+  (state.phase_state as Dict).fight.active_fighter_id = Object.keys(state.units).find((u) => Number(state.units[u].owner) === 2)!;
+  const { drv, submitted } = driver(state, () => true);
+  drv.step();
+  drv.drainDeferred();
+  assert.ok(!submitted.some((a) => a.type === 'ALLOCATE_SAVES'), JSON.stringify(submitted));
+});

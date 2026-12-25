@@ -547,7 +547,9 @@ export class AiDriver implements ScoutDriver {
     // GODOT DEFECT AI2-F3: when the fighting seat is an AI too (both seats driven by the AI, the engine pausing
     // for the active player's melee saves), Godot's AIDecisionMaker answers them with an empty save_results_list
     // (phases/fight.ts, faithful). Leave that seat to it unless the fix is on; a human attacker still gets the rolls.
-    if (fighterOwner > 0 && this.isAi(fighterOwner) && godotDefect(this.engine, 'AI2-F3')) return false;
+    // Only when the defender IS the active player (a non-active unit fighting in the active player's turn): the
+    // active AI's own fighter attacking the other AI seat is the ordinary case, rolled here (ALLOCATE_SAVES).
+    if (fighterOwner > 0 && d === active && this.isAi(fighterOwner) && godotDefect(this.engine, 'AI2-F3')) return false;
     if (this.deferred.length > 0) return true;
     this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${attacker}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
     this.submitReactive(d, { type: 'ALLOCATE_SAVES', player: d, payload: {}, _ai_description: 'AI defender rolls its saves (computer allocation)' });
