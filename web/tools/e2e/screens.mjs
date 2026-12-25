@@ -54,7 +54,10 @@ export const SCREENS = [
   { name: 'calc-armies-phone', app: 'calc', device: PHONE, path: '/calc/', prepare: calcReady },
   { name: 'calc-two-armies-phone', app: 'calc', device: PHONE, path: '/calc/', prepare: calcTwoArmies },
   {
-    name: 'calc-board-tablet', app: 'calc', device: TABLET, path: '/calc/',
+    // ?board=legacy: the Board that is meant to match the legacy release, the calc's own board (boardview.mjs BOARD_UI).
+    // Since wave 11 the calc's default Board is @w40k/board's BoardUI (one board, P5): an intended new look, covered by
+    // the calc e2e, not by this legacy parity (the legacy app ignores the parameter).
+    name: 'calc-board-tablet', app: 'calc', device: TABLET, path: '/calc/?board=legacy',
     prepare: async (page) => {
       await calcTwoArmies(page);
       await page.click('button[data-action="view"][data-value="board"]');
