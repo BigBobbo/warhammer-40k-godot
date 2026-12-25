@@ -1207,6 +1207,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
+#### AI2-CHARGE-VALIDATE: the AI sends a charge move its own checks pass but the Charge phase refuses
+- **Rule**: 11.04 charge move (every model that can end within 1" of a target must; 03.03 coherency over the attached unit), as ChargePhase validates it.
+- **Class**: AI decision quality. The planner's own coherency and 1" sweep (`_cm_unit_coherent`, `_cm_repair_close_obligation`) differ from the validator at the edges, e.g. an unmoved rider. APPLY_CHARGE_MOVE is refused and the driver fails the charge. Sweep after the wave-10 train, fixed profile, 50 seeds × 2: 0 + 2 refusals, the last two CHARGE kinds.
+- **Godot**: the same. AIDecisionMaker sends the planned move; AIPlayer's failure path then sends SKIP_CHARGE.
+- **Fix (web)**: `ai/src/move/charge-move.ts validateChargeMove`, called from `ai/src/phases/charge.ts`. With `!godotDefect(c.engine,'AI2-CHARGE-VALIDATE')`, the phase validator vets the planned move. If it would be refused, models are taken back (they stay put), one and then two at a time, newest first. The first set the phase accepts is sent; otherwise the AI fails the charge itself (SKIP_CHARGE, listed via AI2-CHARGE-FAIL-LISTED).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-validate.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.

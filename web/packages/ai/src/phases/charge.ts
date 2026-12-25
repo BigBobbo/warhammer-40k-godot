@@ -39,7 +39,7 @@ import {
   estimateChargeTerrainPenalty, estimateUnitRangedStrength, getFactionAggression, getMaxWeaponRange, getPointsPerWound,
   getTradeEfficiency, takeRolloutOverride,
 } from '../eval/melee.ts';
-import { computeChargeMove } from '../move/charge-move.ts';
+import { computeChargeMove, validateChargeMove } from '../move/charge-move.ts';
 import { evaluateFireOverwatch, evaluateHeroicIntervention, evaluateTankShock } from '../reactive/charge-fight.ts';
 
 type Unit = Dict;
@@ -971,7 +971,9 @@ export function decideCharge(c: AiContext, snapshot: Dict, available: readonly D
     let tids = get(a, 'target_ids', []) as unknown[];
     const selectable = get(a, 'selectable_targets', []) as unknown[];
     if (selectable.length > 0) tids = selectPostRollChargeTargets(c, snapshot, uid, rolled, tids, selectable, player);
-    return computeChargeMove(c, snapshot, uid, rolled, tids, player);
+    const move = computeChargeMove(c, snapshot, uid, rolled, tids, player);
+    // GODOT DEFECT AI2-CHARGE-VALIDATE: Godot sends the planned move as is; fixed: the phase's validator vets it first.
+    return godotDefect(c.engine, 'AI2-CHARGE-VALIDATE') ? move : validateChargeMove(c, snapshot, move, player);
   }
 
   if (types.has('CHARGE_ROLL')) {
