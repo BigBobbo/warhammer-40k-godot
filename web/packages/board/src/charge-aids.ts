@@ -24,7 +24,8 @@
 // Pure model functions + SVG strings; BoardUI (#toolOverlays) places them.
 
 import { gdFormat } from '@w40k/engine/compat';
-import { chargeTerrainPenalty, makeShape } from '@w40k/engine/geometry';
+import { chargeTerrainPenalty, makeShape, modelDistance } from '@w40k/engine/geometry';
+import { placement } from '@w40k/engine/phases/setup';
 import { chargeTerrainKeywords, chargeUnitModels } from '@w40k/engine/rules/charge';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { terrainFeaturesMemo } from '@w40k/engine/rules/wall-overlap';
@@ -601,4 +602,45 @@ export function chargeReadoutSvg(at: V, roll: number, used: number, terrain: num
   if (terrain > 0.005) lines.push(`Effective: ${used.toFixed(1)}" (${(used - terrain).toFixed(1)}" + ${terrain.toFixed(1)}" terrain)`);
   const body = lines.map((t, i) => `<text x="${n(at.x + 46)}" y="${n(at.y - 40 + i * 28)}" fill="${i > 0 && bad ? '#ff5050' : '#fff'}">${esc(t)}</text>`).join('');
   return `<g class="charge-readout" data-used="${used.toFixed(2)}" data-left="${left.toFixed(2)}" data-roll="${roll}" font-family="sans-serif" font-size="24" font-weight="700" stroke="#000" stroke-width="4" paint-order="stroke" pointer-events="none">${body}</g>`;
+}
+
+/**
+ * ChargeController._calculate_snap_to_base_contact / _refine_snap_position: the grabbed model `grab` placed at `p` (board
+ * px) walked along the line to the target model's centre until the bases touch (edge gap <= 0.01"). The walk only: the
+ * board's magnetic snap (BoardUI #chargeDragAdjust) used it as it was.
+ */
+export function snapWalkToBaseContact(grab: Dict, p: V, target: Dict): V {
+  const inch = (m: Dict, x: number, y: number): never => ({ ...m, position: { x: x / 40, y: y / 40 } }) as never;
+  const tx = Number(target.position.x);
+  const ty = Number(target.position.y);
+  let q = { ...p };
+  for (let i = 0; i < 6; i++) {
+    const g = modelDistance(inch(grab, q.x, q.y), inch(target, tx, ty));
+    if (g <= 0.01) break;
+    const vx = tx - q.x;
+    const vy = ty - q.y;
+    const len = Math.hypot(vx, vy) || 1;
+    const step = (g - 0.005) * 40;
+    q = { x: q.x + (vx / len) * step, y: q.y + (vy / len) * step };
+  }
+  return q;
+}
+
+/**
+ * The snap spot the board uses: the walk (snapWalkToBaseContact), then backed off along the same line, 0.005" a step (up to
+ * 0.1"), until the charge validator's own overlap test (modelsOverlapPx: oval bases as polygons) passes. Godot stops at an
+ * edge gap of ~0 (_refine_snap_position, |d| < 0.5 px), which that test can call an overlap: a 150x95 mm Wartrike against a
+ * Custodian (cf_g01 seq 205) snapped 0.005" off it and the move was refused. Still base contact (gap well under 0.1").
+ */
+export function snapToBaseContact(grab: Dict, p: V, target: Dict): V {
+  let q = snapWalkToBaseContact(grab, p, target);
+  const tx = Number(target.position.x);
+  const ty = Number(target.position.y);
+  const vx = q.x - tx;
+  const vy = q.y - ty;
+  const len = Math.hypot(vx, vy) || 1;
+  for (let i = 0; i < 20 && placement.modelsOverlapPx({ ...grab, position: { x: q.x, y: q.y } } as never, target as never); i++) {
+    q = { x: q.x + (vx / len) * 0.005 * 40, y: q.y + (vy / len) * 0.005 * 40 };
+  }
+  return q;
 }

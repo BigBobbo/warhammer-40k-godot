@@ -743,8 +743,10 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     }
     const sh = meanShift(state, unit, dest);
     if (!(await tapUnit(page, unit))) return { done: false, what: `move ${unit}`, gap: `select-unit: ${unit} could not be selected by tapping its token` };
-    if (!sh || Math.hypot(sh.dx, sh.dy) < 2) {
-      // a move of no distance: the board's confirm / remain-stationary button
+    // a move of no distance, or one too short for a drag to express (under 0.25": the board starts a drag after 6 screen
+    // px; Godot's faithful retry after a refused straight line can stage 0.06" — cf_g01 seq 88, the Stompa): the board's
+    // confirm / remain-stationary button
+    if (!sh || Math.hypot(sh.dx, sh.dy) < 0.25 * 40) {
       if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }

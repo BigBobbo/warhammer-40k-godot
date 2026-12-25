@@ -62,7 +62,7 @@ import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, s
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
-import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import { snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
 import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts, splitFightDraft } from './fight-drag.ts';
@@ -7474,17 +7474,9 @@ export class BoardUI {
           if (!best || gap < best.gap) best = { tm, gap, tid };
         }
         if (best && best.gap <= 1.5 && best.gap > 0.01) {
-          // walk the grabbed base along the line to the target model's centre until the bases touch
-          let q = { ...p };
-          for (let i = 0; i < 6; i++) {
-            const g = modelDistance(inch(grab.m, q.x, q.y), inch(best.tm, Number(best.tm.position.x), Number(best.tm.position.y)));
-            if (g <= 0.01) break;
-            const vx = Number(best.tm.position.x) - q.x;
-            const vy = Number(best.tm.position.y) - q.y;
-            const len = Math.hypot(vx, vy) || 1;
-            const step = (g - 0.005) * 40;
-            q = { x: q.x + (vx / len) * step, y: q.y + (vy / len) * step };
-          }
+          // walk the grabbed base along the line to the target model's centre until the bases touch, then back it off to
+          // where the validator's overlap test passes (charge-aids snapToBaseContact)
+          const q = snapToBaseContact(grab.m, p, best.tm);
           const want = { dx: q.x - grab.cur.x, dy: q.y - grab.cur.y };
           const c = clamp(want.dx, want.dy);
           if (Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01) d.chargeSnap = { ...want, target: best.tid };
