@@ -1,0 +1,7 @@
+{
+  "summary": "Movement: the right mouse button turns the model you are carrying, as in the desktop game",
+  "changes": [
+    "While dragging a vehicle in the Movement phase, hold the right button and move the mouse to turn it; let go to keep dragging",
+    "A right-click on a unit you are not dragging now opens the unit menu instead of turning it (Q / E and the ⟲ / ⟳ buttons still turn a staged model)"
+  ]
+}

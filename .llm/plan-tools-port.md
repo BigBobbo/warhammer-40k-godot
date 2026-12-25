@@ -139,7 +139,8 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
       - per dispatch, the engine's write batches, plus a Room-style `untracked` batch for writes outside the Tx.
     - The replay viewer plays it with `applyBatches`, with no engine and no dice.
     - The page checks the recording's final VP and round against the row before showing it.
-    - Until R1's viewer (7acf06cd8) is in this build, the recording is downloaded for Replays › Open a recording file.
+    - It opens in R1's replay viewer (App.watchReplay, in since wave 10); Esc / Exit returns to the simulator. Without
+      watchReplay (older builds) the recording is downloaded for Replays › Open a recording file.
     - Untracked writes seen (seed 1000, all recorded): the loadout memo
       (`units.*._loadout_version` / `_loadout_checked` / `models` on SHOOT / END_SHOOTING) and the
       `mission_manager.kills_*` counters on ROLL_DICE. These are engine defects at their source, as the Room logs them.

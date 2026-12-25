@@ -11,7 +11,7 @@ player reach and use each one with real clicks / taps in the web game app, on de
 | **reachable D+P**: real clicks / taps used the decision on desktop and on a phone | 56 |
 | **reachable D only**: real clicks on desktop (the hot-seat sweep); not yet driven on a phone | 4 |
 | **offered (engine scenario); clicks not proven**: Godot's scenario passes through the engine and the ui-kit window request (Y2 run-all). These are generic window cards, the same StratagemDialog path as the 56 above. No real-click run reached their window yet | 27 |
-| **gap** | 1 (Gut Hatch: assault-disembark placement — fixed on Z2 `f4534911a`, verified on a scratch merge; lands with epic-bell) |
+| **gap** | 0 — Gut Hatch's assault-disembark placement was the one gap; fixed by Z2 `f4534911a`, verified D+P on epic-bell `a7d4ea926` (z1-ork-reach 162/162) |
 
 No item lacks a web offer. The engine and run-all reach every window. "Not proven" means no click has reached it
 yet, not that the UI is missing.
@@ -31,6 +31,10 @@ yet, not that the UI is missing.
    merge of this branch + `f4534911a` the `gut_hatch` case places all 5 Nobz round the Morkanaut and confirms, D+P
    (12/12; `phone-gut-hatch-per-model-on-z2-f4534911a.png`). The case takes the per-model path whenever the board
    offers `#disembark-place` and keeps the pin as the fallback, so it flips by itself once epic-bell carries Z2's board.
+   **Closed on epic-bell `a7d4ea926`**: the pin is gone; `gut_hatch` and `readied_brawlers` place model by model
+   and confirm (z1-ork-reach 162/162, desktop + iPhone 13). The e2e also follows two epic-bell UI changes: End
+   Movement is the phase bar's button (+ the PhaseEndConfirm "End Movement Phase?" prompt), and the hot-seat cover
+   does not appear when the window's player takes the device straight away.
 2. *(not Ork-owned, seen while collecting evidence)* `apps/game/e2e/fight.ts` (Y4) has 92 FAILs on this branch
    head. Every case stops at "play on: no progress" because the attack assignment now shows in the board's side
    panel ("Assign Attacks: …", All to Target / Fight!), while the e2e expects it as a HUD prompt. The Ork offer, use

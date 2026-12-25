@@ -84,6 +84,9 @@ async function info(page: Page): Promise<any> {
   });
 }
 const lastAction = (page: Page): Promise<any> => page.evaluate(() => { const h = (window as any).__game.play.mounted.ui.session.history; return h.length ? h[h.length - 1].recorded ?? h[h.length - 1].action : null; });
+const historyLength = (page: Page): Promise<number> => page.evaluate(() => (window as any).__game.play.mounted.ui.session.history.length as number);
+/** The session's actions from history index `from` on (oldest first). */
+const actionsSince = (page: Page, from: number): Promise<any[]> => page.evaluate((i: number) => (window as any).__game.play.mounted.ui.session.history.slice(i).map((h: any) => h.recorded ?? h.action), from);
 
 /** Click the first option button of the prompt group whose legend matches `re`; returns the legend. */
 async function clickGroup(page: Page, re: RegExp): Promise<string> {
@@ -260,9 +263,12 @@ async function play(device: object, SFX: string): Promise<void> {
           await shot('custodes-5a-reactive-prompt');
           const title = s.prompt.title;
           const decline = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
+          const h0 = await historyLength(page);
           if (await decline.count()) await decline.click().catch(() => undefined);
           await page.waitForTimeout(400);
-          const a = await lastAction(page);
+          // the answer among the actions since the click: the AI's turn goes on at once (SKIP_CHARGE ... END_SCORING can
+          // all land inside the wait), so the newest action is often the AI's, not the defender's answer
+          const a = (await actionsSince(page, h0)).find((x) => /^(DECLINE|USE)_REACTIVE_STRATAGEM$/.test(String(x?.type))) ?? await lastAction(page);
           done.reactive = `${title} -> ${String(a?.type)}`;
           check(a?.type === 'DECLINE_REACTIVE_STRATAGEM' || a?.type === 'USE_REACTIVE_STRATAGEM', `defender's reactive stratagem prompt after the AI's SHOOT: "${title}" (groups ${legends}), answered ${String(a?.type)}`);
           continue;

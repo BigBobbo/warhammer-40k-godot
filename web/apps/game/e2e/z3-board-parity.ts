@@ -3,7 +3,7 @@
 //   * #11 row 65: DisembarkController._draw_range_indicator (DisembarkController.gd:173-243), the transport's base
 //     grown by the 3" set-up range, outlined while the embarked unit is placed. Fixture ork11e_ab_move (Movement phase,
 //     P1's Nobz embarked in the Morkanaut). Real clicks: the Nobz in the unit panel's "Off the board" list, then their
-//     DISEMBARK_UNIT button; the HUD then shows DisembarkDialog's placement half (apps/game mount.ts now hands the
+//     DISEMBARK_UNIT button ("Disembark Nobz from Morkanaut"); the HUD then shows DisembarkDialog's placement half (apps/game mount.ts now hands the
 //     engine context to requestFromResult and lets the board-placement option through).
 //
 //   node apps/game/e2e/z3-board-parity.ts [--device desktop|phone]   (both by default; SKIP_BUILD=1 reuses the build)
@@ -37,7 +37,9 @@ try {
     check(!(await page.locator('#board-host svg g.disembark-range').count()), `${dev}: no range outline before the unit disembarks`);
     await page.getByRole('button', { name: 'Nobz', exact: true }).first().click();
     if (dev === 'phone' && (await tab.count()) > 0 && (await tab.first().getAttribute('aria-selected')) !== 'true') await tab.first().click({ force: true });
-    await page.getByRole('button', { name: /DISEMBARK_UNIT: Disembark Nobz from Morkanaut/ }).first().click();
+    // the board's action button for the offered DISEMBARK_UNIT (its label is the action's description, "Disembark Nobz
+    // from Morkanaut"; the "DISEMBARK_UNIT: " name prefix this script once matched is gone from the board's buttons)
+    await page.locator('#actions button[data-action-type="DISEMBARK_UNIT"][data-unit="U_NOBZ_A"]', { hasText: 'Disembark Nobz from Morkanaut' }).first().click();
     await page.waitForSelector('#board-host svg g.disembark-range', { timeout: 10000 }).catch(() => {});
     const r = await page.evaluate(() => {
       const g = document.querySelector('#board-host svg g.disembark-range');

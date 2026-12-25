@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { parseGodotJson } from '@w40k/engine/state';
-import { liveSessionFromBundle } from '../src/index.ts';
+import { liveSessionFromBundle, NetBoardSession } from '../src/index.ts';
 import { availableActionsFor } from '../src/actions.ts';
 import * as F from '../src/flows.ts';
 import { engineTables } from './support/cf-g01.ts';
@@ -104,4 +104,21 @@ test('fightStagePause: a Command Re-roll chip re-rolls that hit die (1 CP); the 
 
 test('FIGHT_DOCK_HIDES: the staged steps the dock owns', () => {
   assert.deepEqual([...F.FIGHT_DOCK_HIDES].sort(), ['CONTINUE_TO_SAVES', 'CONTINUE_TO_WOUNDS', 'USE_FIGHT_REROLL']);
+});
+
+test('fightStagePause: an AI fighter in a networked client\'s context (NetBoardSession isAi) is an ENEMY swing the human defender steps', () => {
+  const s = playUntil((st) => String(st.state.phase_state.fight.staged_fight_state?.stage ?? '') === 'hits_pending');
+  const p = F.fightStagePause(s.ctx, s.state)!;
+  assert.equal(p.spectating, false, 'all-human seats: the fighter\'s owner steps it');
+  // the tutorial / vs-AI client: the human defender's NetBoardSession, told the room's AI seat (Y1's opts.isAi)
+  const defender = p.player === 1 ? 2 : 1;
+  const client = { state: s.state, decisions: new Map<string, never>(), submit() {}, decide() {} };
+  const net = new NetBoardSession(client, engineTables(), defender, { isAi: (pl) => pl === p.player });
+  const q = F.fightStagePause(net.ctx, client.state)!;
+  assert.equal(q.fighterId, p.fighterId);
+  assert.equal(q.spectating, true);
+  assert.match(q.header, /^ENEMY MELEE/);
+  assert.match(q.primary!.label, /^Show (Wound Roll|Saving Throws) ▶$/);
+  assert.ok(net.validate(q.primary!.action).valid, `the defender's reveal step is a legal action (${JSON.stringify(q.primary!.action)})`);
+  assert.deepEqual(q.chips, [], 'no Command Re-roll chips on the enemy\'s dice');
 });
