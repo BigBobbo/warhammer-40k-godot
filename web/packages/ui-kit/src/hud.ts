@@ -301,7 +301,44 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     }
   };
   doc.addEventListener('keydown', onKey);
-  const onResize = (): void => placeArmy();
+  // The prompt's footprint over the board (Godot pins its step dialogs to the bottom: DialogUtils.popup_at_bottom; its
+  // camera pans the board's edge clear of them). Published for the board's overlay-aware fit (Z2): --uk-prompt-h on the
+  // root, a bubbling 'uk-prompt-rect' CustomEvent and events.onPromptRect — on open, close and resize, deduplicated.
+  let lastRect: string | null = null;
+  let destroyed = false;
+  const measurePrompt = (): void => {
+    if (destroyed) return;
+    const el = panels.prompt.el;
+    const r = el.getBoundingClientRect();
+    const rect = el.hidden || el.classList.contains('uk-board-picking') || r.width <= 0 || r.height <= 0
+      ? null
+      : { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) };
+    const key = JSON.stringify(rect);
+    if (key === lastRect) return;
+    lastRect = key;
+    root.style.setProperty('--uk-prompt-h', `${rect ? rect.bottom - rect.top : 0}px`);
+    console.info(`[ui-kit hud] prompt rect: ${rect ? `${rect.left},${rect.top} – ${rect.right},${rect.bottom}` : 'none'}`);
+    const CE = win?.CustomEvent;
+    if (CE) root.dispatchEvent(new CE('uk-prompt-rect', { bubbles: true, detail: rect }));
+    events.onPromptRect?.(rect);
+  };
+  const RO = (win as (Window & { ResizeObserver?: typeof ResizeObserver }) | null)?.ResizeObserver;
+  const promptObserver = RO ? new RO(() => measurePrompt()) : null;
+  let observed: HTMLElement | null = null;
+  /** After a (re-)mount: watch the new prompt element and measure once laid out. */
+  const watchPrompt = (): void => {
+    const el = panels.prompt.el;
+    if (promptObserver && observed !== el) {
+      if (observed) promptObserver.unobserve(observed);
+      promptObserver.observe(el);
+      observed = el;
+    }
+    queueMicrotask(measurePrompt);
+  };
+  const onResize = (): void => {
+    placeArmy();
+    measurePrompt();
+  };
   win?.addEventListener('resize', onResize);
   placeArmy();
 
@@ -334,6 +371,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
         events.onExamine?.(false, null);
       }
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+      watchPrompt();
     },
     setDraft: (d) => panels.prompt.setDraft(d),
     notice(text) {
@@ -355,6 +393,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     destroy() {
       if (toastTimer !== null) clearTimeout(toastTimer);
       win?.removeEventListener('resize', onResize);
+      promptObserver?.disconnect();
+      destroyed = true;
       doc.removeEventListener('keydown', onKey);
       root.removeEventListener('click', onTab);
       if (pickState.picking !== null) events.endBoardPick?.();
@@ -364,6 +404,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   };
   hud.tab(opts.tab ?? 'unit');
   root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+  watchPrompt();
   return hud;
 }
 

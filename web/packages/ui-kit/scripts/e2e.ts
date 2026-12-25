@@ -415,6 +415,13 @@ try {
     for (let i = 0; i < 3 && (await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Continue' }).first().click();
     check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockSequenceDialog"]').count()) === 1, `${vp.name} Roll them now: the Battle-shock tests are the prompt`);
     await shot('battle-shock-roll-them-now');
+    // The prompt's footprint for the board's overlay-aware fit (Z2): --uk-prompt-h on .uk-hud is the laid-out panel's height.
+    const foot = await page.locator('.uk-hud').evaluateAll((els: Element[]) => {
+      const hud = els[0] as HTMLElement;
+      const panel = hud.querySelector('.uk-hud-prompt > .uk-panel') as HTMLElement | null;
+      return { v: hud.style.getPropertyValue('--uk-prompt-h'), h: panel ? Math.round(panel.getBoundingClientRect().height) : -1 };
+    });
+    check(foot.h > 0 && foot.v === `${foot.h}px`, `${vp.name} --uk-prompt-h is the prompt's height (${foot.v} vs ${foot.h}px)`);
     // ...the player rolls the test; Godot's roll call then ends the Command phase (end_phase_after)
     await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: /^Battle-shock test for / }).first().click();
     for (let i = 0; i < 5 && (await page.locator('.uk-hud-prompt [data-uk-dialog="CommandRerollDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').first().click();

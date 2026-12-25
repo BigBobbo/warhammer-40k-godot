@@ -89,6 +89,12 @@ export interface UiEvents {
   /** A short notice (Main._show_toast: "Finish the open stratagem decision first (Player 2)"). */
   onNotice?(text: string): void;
   /**
+   * The prompt's footprint over the board changed (open, close, resize; null when none is shown, or while it is hidden
+   * for a board pick): client px. The HUD also sets --uk-prompt-h on its root and dispatches a bubbling
+   * 'uk-prompt-rect' CustomEvent with the same detail (the board listens at document level: its overlay-aware fit).
+   */
+  onPromptRect?(rect: { top: number; bottom: number; left: number; right: number } | null): void;
+  /**
    * "Pick on board" (CommandController._begin_board_pick): the prompt is hidden and the board arms a pick over
    * `eligible` (Z2's BoardUI.beginBoardPick takes this object as is). Without it the prompts show no "Pick on board".
    */
