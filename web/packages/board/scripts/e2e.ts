@@ -603,6 +603,36 @@ async function longPress(device: object, SFX: string): Promise<void> {
   const mv2 = moved(d2, b1.models);
   check(held !== '' && mv2.length === b1.models.length && b1.locked.every((k) => !(d2 && d2[k])), `pile-in: a long-press then a drag moves the whole unit (held ${held}; ${mv2.length}/${b1.models.length} free models drafted; locked ${JSON.stringify(b1.locked)} stay)`);
   await page.screenshot({ path: join(out, `board-55-longpress-unit${SFX}.png`), fullPage: true });
+  // Movement (Godot MovementController._start_model_drag: the ONE model pressed): a quick finger drag stages that model
+  // alone; a long-press then a drag (the touch twin of Shift-drag, web-only) stages the whole unit
+  await page.goto(`${url}?live=movement`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const MU = 'U_CUSTODIAN_GUARD_C';
+  const mv = await page.evaluate((u: string) => {
+    const { session, F } = (window as any).__board;
+    const st = session.state;
+    document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+    const ms = st.units[u].models.filter((m: any) => m.alive !== false).map((m: any) => ({ k: String(m.id), x: m.position.x, y: m.position.y }));
+    for (const r of [40, 60, 80]) for (let a = 0; a < 16; a++) {
+      const dx = Math.round(r * Math.cos((a * Math.PI) / 8)), dy = Math.round(r * Math.sin((a * Math.PI) / 8));
+      if (session.trial(F.unitMoveActions(st, u, dx, dy, 'BEGIN_NORMAL_MOVE')).valid) return { ms, d: { x: dx, y: dy } };
+    }
+    return { ms, d: null };
+  }, MU);
+  check(mv.d !== null && mv.ms.length >= 2, `movement long-press: ${MU} (${mv.ms.length} models) has a legal whole-unit step (${JSON.stringify(mv.d)})`);
+  if (mv.d) {
+    const staged = (): Promise<string[]> => page.evaluate((u: string) => ((window as any).__board.session.state.phase_state?.movement?.active_moves?.[u]?.staged_moves ?? []).map((x: any) => String(x.model_id)).sort(), MU);
+    const q = await fingerDrag(mv.ms[0], mv.d, 0);
+    const s1 = await staged();
+    check(q === '' && JSON.stringify(s1) === JSON.stringify([mv.ms[0].k]), `movement: a finger drag (no hold) stages model ${mv.ms[0].k} alone (staged ${JSON.stringify(s1)})`);
+    await page.screenshot({ path: join(out, `board-move-finger-one${SFX}.png`), fullPage: true });
+    await page.locator('#reset-unit').click();
+    await page.evaluate(() => document.querySelector('#board')!.scrollIntoView({ block: 'start' }));
+    const h = await fingerDrag(mv.ms[0], mv.d, 700);
+    const s2 = await staged();
+    check(h !== '' && s2.length === mv.ms.length && (await page.evaluate(() => (window as any).__board.ui.group.size)) === 0, `movement: a long-press then a drag stages the whole unit (held ${h}; ${s2.length}/${mv.ms.length} staged, nothing left picked)`);
+    await page.screenshot({ path: join(out, `board-move-longpress-unit${SFX}.png`), fullPage: true });
+  }
   await ctx.close();
 }
 
@@ -1147,10 +1177,13 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       },
       [unit, dx, dy],
     );
-  /** `shift`: hold Shift (one model in most moves; the whole unit in a pile-in / consolidate move, where a plain drag is one model). */
-  const drag = async (unit: string, dx: number, dy: number, during?: () => Promise<void>, shift = false): Promise<void> => {
+  /** `shift`: hold Shift. In a Movement move and a pile-in / consolidate move a plain drag is ONE model (Godot's
+   *  MovementController) and Shift-drag the whole unit; in a charge move Shift-drag is one model. Left out: Shift is held
+   *  in a Movement-phase move, so the helper drags the whole unit there as it always has. */
+  const drag = async (unit: string, dx: number, dy: number, during?: () => Promise<void>, shift?: boolean): Promise<void> => {
     const a = await screenOf(unit);
     const b = await screenOf(unit, dx, dy);
+    shift ??= await page.evaluate(() => { const s = (window as any).__board.session; return Number(s.phase) === 7 && !s.free; });
     if (shift) await page.keyboard.down('Shift');
     await page.mouse.move(a.x, a.y);
     await page.mouse.down();
@@ -1244,13 +1277,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'nothing dispatched by the cancelled drag');
   }
 
-  // one model (Shift-drag): coherency lines to the unit's other models + the verdict
+  // one model (a plain drag, Godot's MovementController; Shift-drag is the whole unit): coherency lines to the unit's other models + the verdict
   {
     const m0 = await page.evaluate((u: string) => String((window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false).id), ILLEGAL);
     const a = await screenOf(ILLEGAL);
     const b = await screenOf(ILLEGAL, 0, -200);
     await page.mouse.move(a.x, a.y);
-    await page.keyboard.down('Shift');
     await page.mouse.down();
     await page.mouse.move(b.x, b.y, { steps: 10 });
     await page.waitForFunction(() => !!document.querySelector('#board svg g.move-preview'), undefined, { timeout: 10000 });
@@ -1261,7 +1293,6 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p5-move-coherency${SFX}.png`), fullPage: true });
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    await page.keyboard.up('Shift');
     check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'cancelled: state unchanged');
   }
 
@@ -1278,7 +1309,6 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, ILLEGAL);
     const a = await screenOf(ILLEGAL);
     await page.mouse.move(a.x, a.y);
-    await page.keyboard.down('Shift');
     await page.mouse.down();
     const c = await screenOf(ILLEGAL, off.away.dx, off.away.dy);
     await page.mouse.move(c.x, c.y, { steps: 8 });
@@ -1294,18 +1324,19 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p5-near-edge${SFX}.png`), fullPage: true });
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    await page.keyboard.up('Shift');
     check((await page.locator('#board').getAttribute('data-hash')) === hBefore, 'edge warning drag cancelled: state unchanged');
   }
 
-  // an illegal drop inside the move: a delta the engine refuses (overlap / wall / engagement)
+  // an illegal drop inside the move: a delta the engine refuses (overlap / wall / engagement) for EVERY model, so the
+  // whole-unit (Shift) drop has no partial fallback to stage (that path is its own block, after the Movement drag modes)
   const bad = await page.evaluate((u: string) => {
-    const { session, unitMoveActions } = (window as any).__board;
+    const { session, unitMoveActions, F } = (window as any).__board;
+    const keys: string[] = F.allGroupKeys(session.state, u);
     for (const r of [200, 160, 120, 80])
       for (let a = 0; a < 24; a++) {
         const dx = Math.round(r * Math.cos((a * Math.PI) / 12));
         const dy = Math.round(r * Math.sin((a * Math.PI) / 12));
-        if (!session.trial(unitMoveActions(session.state, u, dx, dy, true)).valid) return [dx, dy];
+        if (!session.trial(unitMoveActions(session.state, u, dx, dy, true)).valid && keys.every((k) => !session.trial(unitMoveActions(session.state, u, dx, dy, true, new Set([k]))).valid)) return [dx, dy];
       }
     return null;
   }, ILLEGAL);
@@ -3294,18 +3325,21 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   {
     await live('live=movement');
     const WU = 'U_CUSTODIAN_GUARD_C';
+    // the path of the ONE model pressed (a plain drag carries that model, as Godot's MovementController)
     const legs = await page.evaluate((u: string) => {
       const { session, F } = (window as any).__board;
+      const m = session.state.units[u].models.find((q: any) => q.alive !== false);
+      const only = new Set([`${u}/${m.id}`]);
       const dirs = [[0, -1], [0, 1], [1, 0], [-1, 0]];
       for (const [ax, ay] of dirs) for (const [bx, by] of dirs) {
         if (ax === bx && ay === by) continue;
         const l1 = { dx: ax * 40, dy: ay * 40 }, l2 = { dx: (ax + bx) * 40, dy: (ay + by) * 40 };
         if (l2.dx === 0 && l2.dy === 0) continue;
-        if (session.trial(F.unitPathActions(session.state, u, [l1, l2], 'BEGIN_NORMAL_MOVE')).valid) return [l1, l2];
+        if (session.trial(F.unitPathActions(session.state, u, [l1, l2], 'BEGIN_NORMAL_MOVE', only)).valid) return [l1, l2];
       }
       return null;
     }, WU);
-    check(legs !== null, `a legal two-leg path for ${WU} (${JSON.stringify(legs)})`);
+    check(legs !== null, `a legal two-leg path for ${WU}'s first model (${JSON.stringify(legs)})`);
     if (legs) {
       const a = await screenOf(WU);
       const c = await screenOf(WU, legs[0].dx, legs[0].dy);
@@ -3568,6 +3602,75 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const went = ms2.filter((m) => { const a = ms1.find((q) => q.id === m.id)!; return Math.hypot(m.x - a.x, m.y - a.y) > 1; }).map((m) => `${GU}/${m.id}`).sort();
       check(JSON.stringify(went) === JSON.stringify([...part.good].sort()), `partial drop: only the placeable models moved (${went.join(' ')})`);
       check((await n()) === ms0.length - pl && ((await page.locator('#group-select .group-note').textContent()) ?? '').startsWith(`Placed ${pl} of ${ms0.length} models`), `partial drop: the ${ms0.length - pl} blocked stay selected + "${await page.locator('#group-select .group-note').textContent()}"`);
+      // Movement drag modes (Godot MovementController: _start_model_drag carries the ONE model pressed; Ctrl+A / a box then
+      // a drag moves the picked group; web: Shift-drag the whole unit, .llm/web-deviations.md). Reset, nothing picked:
+      await page.locator('#reset-unit').click();
+      await page.keyboard.press('Escape');
+      const ms3 = await models();
+      check((await n()) === 0 && ms3.every((m) => { const a = ms0.find((q) => q.id === m.id)!; return Math.hypot(m.x - a.x, m.y - a.y) < 0.01; }), 'drag modes: reset, nothing picked');
+      // a plain drag of a model moves that model only
+      const one = ms0.find((m) => part.good.includes(`${GU}/${m.id}`))!;
+      const o0 = await at(one.x, one.y);
+      const o1 = await at(one.x, one.y - 40);
+      await page.mouse.move(o0.x, o0.y);
+      await page.mouse.down();
+      await page.mouse.move(o1.x, o1.y, { steps: 10 });
+      await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
+      check((await page.locator('#board svg g.ghost g.ghost-model').count()) === 1 && (await page.locator('#drag-hint[data-kind="move"]').count()) === 1, `plain drag: the ghost is the one model pressed (${await page.locator('#board svg g.ghost g.ghost-model').count()} ghost)`);
+      await page.mouse.up();
+      const ms4 = await models();
+      const went4 = ms4.filter((m) => { const a = ms0.find((q) => q.id === m.id)!; return Math.hypot(m.x - a.x, m.y - a.y) > 1; }).map((m) => m.id);
+      check(JSON.stringify(went4) === JSON.stringify([one.id]) && (await n()) === 0, `plain drag: only model ${one.id} is staged, nothing left picked (moved ${JSON.stringify(went4)})`);
+      await page.screenshot({ path: join(out, `board-move-plain-one${SFX}.png`), fullPage: true });
+      // Shift-drag: the whole unit; dropped where only some fit, those are staged and the rest stay picked with a note
+      await page.locator('#reset-unit').click();
+      const ms5 = await models();
+      const grab5 = ms5.find((m) => part.good.includes(`${GU}/${m.id}`))!;
+      const s0 = await at(grab5.x, grab5.y);
+      const s1 = await at(grab5.x + part.dx, grab5.y + part.dy);
+      await page.keyboard.down('Shift');
+      await page.mouse.move(s0.x, s0.y);
+      await page.mouse.down();
+      await page.mouse.move(s1.x, s1.y, { steps: 10 });
+      await page.waitForFunction(() => document.querySelector('#board svg g.ghost')?.getAttribute('data-valid') === 'false', undefined, { timeout: 10000 }).catch(() => undefined);
+      check((await page.locator('#board svg g.ghost g.ghost-model').count()) === ms0.length, `Shift-drag: the ghost is the whole unit (${await page.locator('#board svg g.ghost g.ghost-model').count()}/${ms0.length})`);
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      const ms6 = await models();
+      const went6 = ms6.filter((m) => { const a = ms5.find((q) => q.id === m.id)!; return Math.hypot(m.x - a.x, m.y - a.y) > 1; }).map((m) => `${GU}/${m.id}`).sort();
+      const note6 = (await page.locator('#group-select .group-note').textContent().catch(() => '')) ?? '';
+      check(JSON.stringify(went6) === JSON.stringify([...part.good].sort()) && (await n()) === ms0.length - part.good.length && note6.startsWith(`Placed ${part.good.length} of ${ms0.length} models`),
+        `Shift-drag refused for the whole unit: the ${part.good.length} that fit are staged, the ${ms0.length - part.good.length} blocked stay picked ("${note6}")`);
+      await page.screenshot({ path: join(out, `board-move-shift-partial${SFX}.png`), fullPage: true });
+      // Shift-drag a whole legal step: every model staged, nothing left picked
+      await page.locator('#reset-unit').click();
+      await page.keyboard.press('Escape');
+      const ms7 = await models();
+      const st7 = await page.evaluate((u: string) => {
+        const { session, F } = (window as any).__board;
+        const st = session.state;
+        for (const r of [40, 60, 80]) for (let a = 0; a < 16; a++) {
+          const dx = Math.round(r * Math.cos((a * Math.PI) / 8)), dy = Math.round(r * Math.sin((a * Math.PI) / 8));
+          if (session.trial(F.unitMoveActions(st, u, dx, dy, F.activeMove(st, u) ? null : 'BEGIN_NORMAL_MOVE')).valid) return [dx, dy];
+        }
+        return null;
+      }, GU);
+      check(st7 !== null, `a legal whole-unit step for ${GU} (${JSON.stringify(st7)})`);
+      if (st7) {
+        const w0 = await at(ms7[0].x, ms7[0].y);
+        const w1 = await at(ms7[0].x + st7[0], ms7[0].y + st7[1]);
+        await page.keyboard.down('Shift');
+        await page.mouse.move(w0.x, w0.y);
+        await page.mouse.down();
+        await page.mouse.move(w1.x, w1.y, { steps: 10 });
+        await page.mouse.up();
+        await page.keyboard.up('Shift');
+        const ms8 = await models();
+        const all8 = ms8.every((m) => { const a = ms7.find((q) => q.id === m.id)!; return Math.abs(m.x - a.x - st7[0]) < 1 && Math.abs(m.y - a.y - st7[1]) < 1; });
+        check(all8 && (await n()) === 0, `Shift-drag: the whole unit staged by the step, nothing left picked (${ms8.length} models)`);
+        await page.screenshot({ path: join(out, `board-move-shift-unit${SFX}.png`), fullPage: true });
+      }
+      await page.locator('#reset-unit').click();
     }
   }
 
@@ -3705,7 +3808,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     });
     check(mv.x !== 0 || mv.y !== 0, `a legal SCARPER! move for the Gretchin (${JSON.stringify(mv)} px)`);
     await page.mouse.move(a.x, a.y);
+    // the whole unit: Shift-drag (a plain drag carries the one model pressed, as Godot's MovementController)
+    await page.keyboard.down('Shift');
     await page.mouse.down();
+    await page.keyboard.up('Shift');
     await page.mouse.move(b2.x, b2.y, { steps: 10 });
     await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 }).catch(() => undefined);
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'dragging the Gretchin: green ghost');
@@ -3850,7 +3956,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const a = await screenOf('U_CUSTODIAN_WARDENS_A');
     const b = await screenOf('U_CUSTODIAN_WARDENS_A', 0, 80);
     await page.mouse.move(a.x, a.y);
+    await page.keyboard.down('Shift'); // the whole unit (a plain drag is the one model pressed)
     await page.mouse.down();
+    await page.keyboard.up('Shift');
     await page.mouse.move(b.x, b.y, { steps: 10 });
     await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 }).catch(() => undefined);
     check((await page.locator('#board svg g.ghost').getAttribute('data-valid')) === 'true' && (await page.locator('#board svg g.move-preview').count()) === 1, 'dragging the Wardens: green ghost + move readouts');

@@ -280,6 +280,8 @@ interface Drag {
   preview?: MovePreview | null;
   /** MOVEMENT group drag (a model of the multi-selection grabbed): `only` is the group. */
   group?: boolean;
+  /** A whole-unit MOVEMENT drag (Shift / touch long-press) made a group of every model: cleared again unless a partial drop leaves some picked. */
+  implicitGroup?: boolean;
   groupPreview?: GroupDragPreview | null;
   /** A group drop that is refused as a whole: the members that can be placed (partial placement), else null. */
   placeable?: ReadonlySet<string> | null;
@@ -2999,6 +3001,29 @@ export class BoardUI {
   }
 
   /**
+   * The drop of a board drag: a group drag through dragGroup (whole group, else the members that fit, the rest stay
+   * picked), anything else through dragUnit. A whole-unit drag's implicit group is let go again unless a partial drop
+   * left models behind (they stay picked with the note, as after a Ctrl+A group drag).
+   */
+  #dropDrag(d: Drag): void {
+    const dx = Math.round(d.dx * 100) / 100;
+    const dy = Math.round(d.dy * 100) / 100;
+    if (!d.group) {
+      this.dragUnit(d.unitId, dx, dy, d.only);
+      return;
+    }
+    this.dragGroup(dx, dy);
+    if (d.implicitGroup && !this.groupNote.startsWith('Placed ')) {
+      const note = this.groupNote;
+      this.group.clear();
+      this.groupUnit = '';
+      this.groupNote = '';
+      if (note) this.error = note;
+      this.render();
+    }
+  }
+
+  /**
    * Drop the group by (dx, dy) board px (MovementController._end_group_drag): the whole group if it can go;
    * else partial placement (the members that can be placed move, the rest stay selected); else refused.
    */
@@ -4571,13 +4596,24 @@ export class BoardUI {
     // PILE_IN / CONSOLIDATE: a drag on a picked model moves the picked models (the fight move's own `only`)
     // a pile-in / consolidate move (PileInDialog / ConsolidateDialog, the board's own draft): FightController drags the ONE
     // model pressed (_start_model_drag_pile_in -> _model_id_at_pos); Shift-drag moves the whole unit (web-only extra,
-    // .llm/web-deviations.md). Elsewhere a plain drag moves the unit and Shift-drag one model.
+    // .llm/web-deviations.md). MOVEMENT is the same (MovementController _handle_single_model_selection -> _start_model_drag
+    // carries the model under the cursor): a plain drag moves that model, Shift-drag the whole unit as one group (with
+    // the group's partial drop). Elsewhere a plain drag moves the unit and Shift-drag one model.
     // the calc's models mode (PlannerHooks.modelsOf): a drag on one of the named unit's bases moves that base alone
     const pl = this.#planner();
     const modelsMode = !!mg && !!pl?.hooks.modelsOf && pl.hooks.modelsOf() === pl.tokenOf(acting);
     const perModel = kind === 'draft' && this.#fightMove() && !!mg;
-    const only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft' || kind === 'charge') ? new Set(this.group) : perModel ? (e.shiftKey ? null : new Set([key])) : (e.shiftKey || modelsMode) && mg ? new Set([key]) : null;
-    this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group };
+    const moveOne = kind === 'move' && !!mg && !picked && !this.session.free;
+    let only = picked && (kind === 'move' || kind === 'PILE_IN' || kind === 'CONSOLIDATE' || kind === 'draft' || kind === 'charge') ? new Set(this.group) : perModel ? (e.shiftKey ? null : new Set([key])) : moveOne ? (e.shiftKey ? null : new Set([key])) : (e.shiftKey || modelsMode) && mg ? new Set([key]) : null;
+    // Shift-drag in MOVEMENT: the whole unit, as a group of every model (a refused drop places the models that fit)
+    const implicitGroup = moveOne && e.shiftKey;
+    if (implicitGroup) {
+      this.group = new Set(F.allGroupKeys(this.state, acting));
+      this.groupUnit = acting;
+      this.groupNote = '';
+      only = new Set(this.group);
+    }
+    this.#drag = { unitId: acting, kind, only, x0: p.x, y0: p.y, dx: 0, dy: 0, moved: false, verdict: null, group: group || implicitGroup, implicitGroup };
     if (kind === 'draft' && this.#fightMove() && mg) this.#fightLast = fightDraftKeyOf(this.state, acting, clicked, mg.getAttribute('data-model') ?? '') || this.#fightLast;
     this.#dragTurn.clear();
     this.#dragLegs = [];
@@ -4586,18 +4622,26 @@ export class BoardUI {
     // move of one model); moving sooner drags the whole unit as before. In a pile-in / consolidate move it is the other
     // way round (a plain drag is one model): the long-press takes the whole unit.
     this.#endHold();
-    const holdToUnit = perModel && !picked && !e.shiftKey;
+    const holdToUnit = (perModel || moveOne) && !picked && !e.shiftKey;
     if (e.pointerType === 'touch' && mg && (only === null || holdToUnit)) {
       const drag = this.#drag;
       const held = mg as SVGGElement;
       this.#holdTimer = setTimeout(() => {
         this.#holdTimer = null;
         if (this.#drag !== drag || drag.moved) return;
-        drag.only = holdToUnit ? null : new Set([key]);
+        if (holdToUnit && kind === 'move') {
+          // MOVEMENT long-press: the whole unit as one group (the touch twin of Shift-drag)
+          this.group = new Set(F.allGroupKeys(this.state, acting));
+          this.groupUnit = acting;
+          this.groupNote = '';
+          drag.only = new Set(this.group);
+          drag.group = true;
+          drag.implicitGroup = true;
+        } else drag.only = holdToUnit ? null : new Set([key]);
         held.setAttribute('data-held', 'true');
         held.style.filter = 'drop-shadow(0 0 5px #ffd24a) drop-shadow(0 0 2px #ffd24a)';
         this.opts.board.dataset.held = key;
-        console.info(holdToUnit ? `[board] long-press: the whole unit of ${key} (pile-in / consolidate)` : `[board] long-press: ${key} picked alone`);
+        console.info(holdToUnit ? `[board] long-press: the whole unit of ${key}` : `[board] long-press: ${key} picked alone`);
       }, BoardUI.HOLD_MS);
     }
     if (kind === 'move') this.#startMovePreview(this.#drag, clicked, mg?.getAttribute('data-model') ?? '');
@@ -5405,8 +5449,7 @@ export class BoardUI {
         this.#snapDrag(d, e.ctrlKey);
         this.#measure(d);
       }
-      if (d.group) this.dragGroup(Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
-      else this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+      this.#dropDrag(d);
       this.#dragTurn.clear();
       this.#dragLegs = [];
       this.#dragLegState = null;
@@ -7762,8 +7805,7 @@ export class BoardUI {
       this.#raf = 0;
     }
     console.info('[board] MovementController: drag committed (ENTER)');
-    if (d.group) this.dragGroup(Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100);
-    else this.dragUnit(d.unitId, Math.round(d.dx * 100) / 100, Math.round(d.dy * 100) / 100, d.only);
+    this.#dropDrag(d);
     this.#dragTurn.clear();
     this.#dragLegs = [];
     this.#dragLegState = null;
@@ -8089,6 +8131,7 @@ export class BoardUI {
       const kind = this.#dragKind(this.selected);
       if (kind && this.session.free) out.push(`<div class="hint" id="drag-hint" data-kind="free">Drag the unit (Shift-drag: one model): free placement (the planner keeps it on the table and clear of other bases).</div>`);
       else if (kind === 'draft' && this.#fightMove()) out.push(`<div class="hint" id="drag-hint" data-kind="draft">Drag a model to move it (Shift-drag, or on a touch screen long-press then drag: the whole unit); Q / E or right-drag turns a vehicle — ${this.#move?.spec.kind === 'consolidate' ? 'consolidate' : 'pile in'}, then confirm it in the panel (validated live by the engine).</div>`);
+      else if (kind === 'move' && !this.session.free) out.push(`<div class="hint" id="drag-hint" data-kind="move">Drag a model to move it (Shift-drag, or on a touch screen long-press then drag: the whole unit; Ctrl+A or a box, then drag: the picked models): ${F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move'} (validated live by the engine).</div>`);
       else if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag, or on a touch screen long-press then drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'} (validated live by the engine).</div>`);
       // MovementController's per-unit move buttons (Undo Model / Reset Unit / End This Unit's Move): the drop only stages
       const um = kind === 'move' && !this.session.free ? this.#unitMoveHtml(F.actingUnit(st, this.selected)) : '';

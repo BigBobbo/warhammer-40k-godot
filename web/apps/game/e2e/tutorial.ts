@@ -275,15 +275,16 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     if (await on(c, 'pile_in_move', 'pile in')) {
       await click(c, '.uk-prompt[data-uk-dialog="PileInDialog"] [data-uk-board]', 700);
       if (c.dev === 'desktop') {
-        // Shift-drag each back-rank boy toward the Custodes (the front five are in base contact)
+        // drag each back-rank boy toward the Custodes (the front five are in base contact); a plain drag in a pile-in
+        // move is the ONE model pressed (Godot's FightController), Shift-drag would move the whole unit
         const K = (await ppi(c)) / 14.65;
         const boyz = await c.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), model('U_BOYZ_T'));
         const front = Math.max(...boyz.map((b) => b.y));
         for (const b of boyz.filter((b) => b.y < front - 10 * K)) {
           for (const [dx, dy] of [[0, 19], [0, 16], [5, 15], [-5, 15], [0, 12], [6, 8]]) {
-            await dragBy(c, b, dx * K, dy * K, true);
+            await dragBy(c, b, dx * K, dy * K);
             if (/legal/.test(await c.page.locator('[data-uk-board-status]').innerText().catch(() => ''))) break;
-            await dragBy(c, { x: b.x + dx * K, y: b.y + dy * K }, -dx * K, -dy * K, true); // back where it was
+            await dragBy(c, { x: b.x + dx * K, y: b.y + dy * K }, -dx * K, -dy * K); // back where it was
           }
         }
       } // phone: no single-model pick in a pile-in draft (gap 14): confirm where they stand

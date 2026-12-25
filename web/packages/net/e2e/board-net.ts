@@ -131,7 +131,10 @@ try {
     const a = await screenOf(seat, unit);
     const b = await screenOf(seat, unit, dx, dy);
     await page.mouse.move(a.x, a.y);
+    // Movement: a plain drag carries ONE model (Godot's MovementController); Shift-drag moves the whole unit
+    await page.keyboard.down('Shift');
     await page.mouse.down();
+    await page.keyboard.up('Shift');
     await page.mouse.move(b.x, b.y, { steps: 12 });
     await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
     if (during) await during();

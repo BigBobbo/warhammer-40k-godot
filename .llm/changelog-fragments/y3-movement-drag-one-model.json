@@ -1,0 +1,9 @@
+{
+  "summary": "Movement: dragging a model moves just that model, as in the desktop game; Shift-drag (or long-press on a phone) moves the whole unit",
+  "changes": [
+    "Movement phase: a plain drag on a model now moves only that model (Godot's MovementController), so models can be placed one by one",
+    "Shift-drag, or on a touch screen a long-press then drag, moves the whole unit keeping its formation",
+    "Ctrl+A, Select all, a drag box or Ctrl-click still pick models, and dragging one of them moves the picked group",
+    "When the whole unit can't end where it was dropped, the models that fit are placed and the rest stay picked with a note (\"Placed N of M models …\"), as the group drag already did"
+  ]
+}

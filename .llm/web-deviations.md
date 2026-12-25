@@ -85,8 +85,19 @@ plain drag (and a plain touch drag), and adds one **web-only extra**:
 |---|---|---|---|---|
 | Shift-drag (desktop) / long-press then drag (touch) in a pile-in or consolidate move | — (a drag is always one model) | Moves the **whole unit** by the same vector (locked base-contact models stay; the 3" cap and pivot costs still clamp it) | A quick way to move a large unit that keeps its formation; additive, the Godot gesture is unchanged | board e2e "row 60 / 61" (Shift-drag 10" held at 3"), `--only longpress` (phone: quick drag = one model, long-press = whole unit) |
 
-Elsewhere (Movement, Charge, the board's direct pile-in drag without the dialog) a plain drag still moves the unit and
-Shift-drag one model, as before. The modifier is swapped only inside the pile-in / consolidate move.
+Movement is the same since wave 11 (next section). Elsewhere (Charge, the board's direct pile-in drag without the
+dialog) a plain drag still moves the unit and Shift-drag one model.
+
+## Movement move: Shift-drag moves the whole unit (Y3, coordinator decision for wave 11)
+
+Godot's MovementController (`_handle_single_model_selection` → `_start_model_drag` → `_get_model_at_position`) carries
+the **one model pressed**; to move several, the player picks them first (Ctrl+A `_select_all_unit_models`, a drag box,
+Ctrl-click) and a press on a picked model drags the group (`_start_group_movement`, formation kept; a drop where only
+some fit places those and keeps the rest picked). The web does all of that the same way, and adds one **web-only extra**:
+
+| Gesture | Godot | Web | Why | Tested by |
+|---|---|---|---|---|
+| Shift-drag (desktop) / long-press then drag (touch) on a model of the unit moving | — (a drag is one model; Shift mid-drag drops a path corner) | Moves the **whole unit** as a group of every model: the group drop, so a drop the whole unit can't make places the models that fit and keeps the rest picked with "Placed N of M models — …". Shift pressed **during** a drag still drops a corner, as Godot. | A quick way to move a whole unit without Ctrl+A first; additive, the Godot gestures are unchanged | board e2e "Movement drag modes" (desktop + phone: plain drag = one model, Shift-drag = whole unit + partial drop, Ctrl+A / box + drag = the group), `--only longpress` (phone: quick finger drag = one model, long-press = whole unit) |
 
 ## Charge targets: a tap adds (touch)
 
