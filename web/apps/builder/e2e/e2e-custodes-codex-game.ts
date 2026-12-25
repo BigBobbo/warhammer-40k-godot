@@ -377,6 +377,11 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
   // the whole unit: Ctrl+A selects every model of the selected unit, then a plain drag moves the group (Godot's scenarios
   // do the same) — Y3 fb1e3813a makes a plain drag alone move ONE model in Movement
   if (await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((m: any) => m.alive !== false && m.position).length > 1 && (window as any).__game.play.mounted.ui.session.state.meta?.phase === 7, unitId)) {
+    // select_all groups the SELECTED unit only (MovementController._select_all_unit_models; Y3): select it first
+    if ((await page.evaluate(() => String((window as any).__game.play.mounted.ui.selected ?? ''))) !== unitId) {
+      await tapUnit(page, unitId);
+      await page.waitForTimeout(150);
+    }
     await page.keyboard.press('Control+a');
     await page.waitForTimeout(120);
   }
@@ -404,10 +409,26 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     await end.click().catch(() => undefined);
     await page.waitForTimeout(250);
   }
+  // a staged drop (Y3's board: positions change only on CONFIRM): End This Unit's Move; if the engine refuses it (its reason is
+  // the End button's title) Reset Unit, so the next try starts from the unit's start — a partial drop keeps models picked
+  let endWhy = '';
+  if (valid === 'true') {
+    const end = page.locator('#board-host #end-unit-move');
+    if ((await end.count()) && (await end.isEnabled().catch(() => false))) {
+      await end.click().catch(() => undefined);
+      await page.waitForTimeout(250);
+    } else if (await end.count()) endWhy = String((await end.getAttribute('title')) ?? 'End disabled');
+  }
+  const staged = await page.evaluate((u: string) => !!((window as any).__game.play.mounted.ui.session.state.phase_state?.movement?.active_moves?.[u]?.staged_moves ?? []).length, unitId);
+  if (!staged) endWhy = '';
+  if (staged) {
+    const reset = page.locator('#board-host #reset-unit');
+    if (await reset.count()) { await reset.click().catch(() => undefined); await page.waitForTimeout(200); }
+  }
   const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0]);
   // how many of the unit's models moved (a whole-unit drag moves all of them)
   const nMoved = await page.evaluate(([u, before]: [string, string[]]) => { const ms = (window as any).__game.play.mounted.ui.session.state.units[u].models.filter((q: any) => q.alive !== false && q.position); return ms.filter((q: any, i: number) => `${q.position.x},${q.position.y}` !== before[i]).length; }, [unitId, g.before] as [string, string[]]);
-  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}, moved ${moved.toFixed(1)}" (${nMoved}/${g.before.length} models)`;
+  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}, moved ${moved.toFixed(1)}" (${nMoved}/${g.before.length} models)${endWhy ? ` [End refused: ${endWhy}]` : ''}`;
 }
 
 /** Tap the nearest enemy unit of `unitId` (shooting quick-assign / charge target toggle). */
