@@ -500,6 +500,12 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   The web unit card's "▸" effects chip (ui-kit `unit-card.ts effectTags`): Godot-faithful profile = Godot's readout; fixed
   profile (new games) reads the engine vocabulary, so it shows "+1 to Hit", "+1 to Wound", "Re-roll failed / non-critical
   hits" where Godot shows nothing. Display only. Test: ui-kit `test/unit-card-effects.test.ts` (both profiles).
+- **Y5-REDEPLOY-ZONE** (switch: `godotDefect(ctx,'Y5-REDEPLOY-ZONE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  RedeploymentPhase._is_in_deployment_zone (:514) reads `zone["polygon"]`; deployment zones carry `poly`, so the
+  own-zone check of SET_REDEPLOY_MODEL_POS always passes and a redeployed unit can be set up anywhere on the board.
+  TS: `web/packages/engine/src/phases/setup/redeployment.ts isInDeploymentZone`. Faithful profile = Godot's; fixed
+  profile (new games) reads `poly` too and refuses "Model must be placed within own deployment zone". Tests: engine
+  `test/redeploy-zone.test.ts`, `apps/game/e2e/player-features.ts` step 7b.
 - **Y5-UI-V** (switch: `godotDefect(ctx,'Y5-UI-V')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`) Godot binds
   V to both `rotate_board` and `toggle_vp_timeline` (KeybindingManager.gd:40 / :128); `Main._input` takes the VP Timeline
   first, so no key turns the board view. ui-kit `hotkeys.ts gameBindings`: faithful profile = Godot's (V is the

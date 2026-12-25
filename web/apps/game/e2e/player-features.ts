@@ -18,6 +18,8 @@
 //   7 Redeployment (web addition: Godot has no player UI for it): "Redeploy Witchseekers" opens the set-up prompt, a
 //     real drag (mouse; one finger on the phone) drafts the unit's new place ("Move is legal."), Confirm sends each
 //     SET_REDEPLOY_MODEL_POS and CONFIRM_REDEPLOY: the unit is moved, the phase moves on (scenario redeploy_placement)
+//   7b Redeployment, fixed profile (GODOT DEFECT Y5-REDEPLOY-ZONE; scenario redeploy_placement_fixed): a drag of the
+//     unit to mid-board is refused ("Model must be placed within own deployment zone"), Confirm off, nothing moves
 //   8 Load a save into an online game (WebLobby SAVE-15: host only): the host (desktop, then phone) saves, plays on,
 //     loads the save: a new hosted room from it with a fresh invite; the old room's guest gets Connection Lost; the
 //     guest's own Load is refused (Godot's "Only host can load games in multiplayer"); with the new invite the guest
@@ -339,6 +341,62 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     check(shown && bb !== null && status === 'Move is legal.' && enabled, `${name} 7: "Redeploy Witchseekers" opens the redeploy set-up; a drag of a model drafts it ("${status}")`);
     check(moved > 10 && after.phase !== 2, `${name} 7: Confirm redeploys the unit (the drag moved it as a whole: model 2 ${moved.toFixed(0)}px) and the Redeployment phase is done (phase ${after.phase})`);
     await shot('7-redeploy-done');
+  }
+
+  // ── 7b Redeployment out of the zone, fixed profile (GODOT DEFECT Y5-REDEPLOY-ZONE) ───────────────────────────
+  if (want('7b')) {
+    await scenario(page, 'redeploy_placement_fixed');
+    const fixedOn = await page.evaluate(() => {
+      const d = (window as unknown as { __game: { play: { mounted: { ui: { session: { ctx: { settings: { godotDefects?: Set<string> } } } } } } } }).__game.play.mounted.ui.session.ctx.settings.godotDefects;
+      return d !== undefined && !d.has('Y5-REDEPLOY-ZONE');
+    });
+    // phone: the view turned to exactly 90° (the turn is kept on the device: step 7 may have turned it already)
+    for (let i = 0; phone && i < 4; i++) {
+      const rot = await page.evaluate(() => Number(document.querySelector('#board-host svg')?.getAttribute('data-rot') ?? 0));
+      if (rot === 90) break;
+      await page.locator('#board-host button[data-touch="board-rotate"]').first().tap();
+      await page.waitForTimeout(150);
+    }
+    await page.evaluate(() => (window as unknown as { __game: { selectUnit(id: string): boolean } }).__game.selectUnit('U_WITCHSEEKERS_C'));
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
+    await page.locator('button', { hasText: 'Redeploy Witchseekers' }).first().click();
+    const prompt = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="RedeployPlacement"]');
+    await prompt.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const promptShown = await prompt.isVisible();
+    const m2 = page.locator('#board-host svg g.model[data-unit="U_WITCHSEEKERS_C"][data-model="m2"]');
+    const bb = await m2.boundingBox();
+    if (bb) {
+      const a = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+      // far out of P1's zone (to mid-board): down the board on the desktop; on the turned phone view the board's
+      // y runs right-to-left
+      if (phone) {
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+        for (let i = 1; i <= 20; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x - i * 9, y: a.y + i, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      } else {
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        for (let i = 1; i <= 20; i++) await page.mouse.move(a.x + i, a.y + i * 20);
+        await page.mouse.up();
+      }
+    }
+    await page.waitForTimeout(400);
+    const status = ((await prompt.locator('[data-uk-board-status]').textContent().catch(() => '')) ?? '').trim();
+    const confirmOn = await prompt.locator('[data-uk-submit="board"]').isEnabled().catch(() => true);
+    const drafted = await page.evaluate(() => {
+      const el = document.querySelector('#board-host svg g.model[data-unit="U_WITCHSEEKERS_C"][data-model="m2"]');
+      return el ? el.getBoundingClientRect().y : null;
+    });
+    await shot('7b-redeploy-out-of-zone');
+    const st = await page.evaluate(() => {
+      const s = (window as unknown as { __game: { getState(): { meta: { phase: number }; units: { [id: string]: { models: Array<{ position: { x: number; y: number } }> } } } } }).__game.getState();
+      return { phase: s.meta.phase, y: s.units.U_WITCHSEEKERS_C.models[1].position.y };
+    });
+    check(fixedOn, `${name} 7b: the game plays Y5-REDEPLOY-ZONE fixed (scenario rules_profile)`);
+    check(promptShown && /Model must be placed within own deployment zone/.test(status) && !confirmOn, `${name} 7b: a drag of the unit to mid-board is refused ("${status}"), Confirm off (drafted model at screen y ${drafted === null ? '?' : Math.round(drafted)})`);
+    check(st.phase === 2 && st.y === 50, `${name} 7b: nothing redeployed (phase ${st.phase}, model 2 still at y ${st.y})`);
   }
 
   // ── 9 Unit colour / label (UnitColorPickerPopup, the Custom Label dialog, ArmyPanel row, unit_color_display_mode) ──
