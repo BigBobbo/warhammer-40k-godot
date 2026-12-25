@@ -2,6 +2,7 @@
 // the lessons' GDScript snippets answered by name (scriptKey) from the engine state, the board UI and the DOM,
 // and where an anchor is on screen. Mappings from the DOM survey of 2026-12-24 (ui-kit = Y5, board = Z2).
 import { scriptKey, walkPath, type Anchor, type Device, type Dict, type Probe, type Voice } from '@w40k/tutorial';
+import { hotkeyActions } from '@w40k/ui-kit';
 
 /** What the tutorial reads from the running game. */
 export interface GameView {
@@ -143,8 +144,8 @@ function wagonDeployRotation(v: GameView): number | null {
 }
 
 /**
- * T2 rotate_wagon on a phone: no ghost follows a finger, so the facing is read from the draft's turn buttons
- * (⟲ / ⟳, [data-ui="deploy-rotate"], 15° a tap, data-dir) tapped while the wagon's deploy draft is up.
+ * T2 rotate_wagon: the turns made while the wagon's deploy draft is up — its turn buttons (⟲ / ⟳,
+ * [data-ui="deploy-rotate"], 15° a tap: a phone, where no ghost follows a finger) and the rotate keys.
  */
 const WAGON_TURN = { listening: false, deg: 0 };
 function listenWagonTurns(v: GameView): void {
@@ -154,6 +155,14 @@ function listenWagonTurns(v: GameView): void {
     const b = (e.target as Element | null)?.closest?.('[data-ui="deploy-rotate"]') as HTMLElement | null;
     if (!b || !first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')) return;
     WAGON_TURN.deg += 15 * Number(b.dataset.dir ?? 0);
+  }, true);
+  // and the rotate keys (Q / E, rotate_left / rotate_right): pressed before the first poll, the ghost's first facing is
+  // already turned, so the transform alone can miss them
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || !first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')) return;
+    const acts = hotkeyActions(e);
+    if (acts.includes('rotate_left')) WAGON_TURN.deg -= 15;
+    else if (acts.includes('rotate_right')) WAGON_TURN.deg += 15;
   }, true);
 }
 
