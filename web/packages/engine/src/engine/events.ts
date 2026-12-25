@@ -32,8 +32,18 @@ export type CoreEvent =
   | { type: 'phase_completion_held'; phase: number; reason: string }
   /** Anything a phase handler or hook reports that has no typed event yet (e.g. PhaseManager.turn_ending). */
   | { type: 'phase_signal'; name: string; data?: unknown }
-  /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed). */
-  | { type: 'game_log'; player: number; text: string };
+  /** GameEventLog.add_player_entry(player, text): a player-facing Game Log line (core/game-log.ts gameLog; not state, not hashed).
+   *  entry_type 'ability': GameEventLog.add_ability_entry (core/game-log.ts gameLogAbility), the passive-ability lines
+   *  UnitAbilityManager.on_phase_start logs (GameLogPanel's 'Abilities' filter); absent: an add_player_entry line. */
+  | { type: 'game_log'; player: number; text: string; entry_type?: 'ability' }
+  /**
+   * GameEventLog's lines without a player prefix (add_combat_header / add_combat_detail / add_combat_result /
+   * add_info_entry): the text as Godot adds it (core/game-log.ts gameLogEntry; not state, not hashed).
+   */
+  | { type: 'game_log_entry'; entry: GameLogEntryType; text: string };
+
+/** GameEventLog entry types of the lines that carry no player prefix. */
+export type GameLogEntryType = 'combat_header' | 'combat_detail' | 'combat_result' | 'info';
 
 // ---------------------------------------------------------------- rules (typed for Phase 2)
 
@@ -117,6 +127,8 @@ export type RulesEvent =
   | { type: 'charge_resolved'; unitId: string; success: boolean; result: { [key: string]: unknown } }
   /** ShootingPhase.shooting_resolved / FightPhase.attacks_resolved (ShootingPhase.gd:17, FightPhase.gd:20) */
   | { type: 'attacks_resolved'; unitId: string; targetId: string; melee: boolean; result: { [key: string]: unknown } }
+  /** FightPhase.subphase_transition (FightPhase.gd:32): START_OF_FIGHT_PHASE -> PILE_IN -> FIGHT, <subphase> -> CONSOLIDATE */
+  | { type: 'subphase_transition'; from: string; to: string }
   /** PhaseManager.turn_ending (autoloads/PhaseManager.gd:25; today core emits it as phase_signal 'turn_ending') */
   | { type: 'turn_ending'; player: number }
   /** PhaseManager.battle_round_ending (autoloads/PhaseManager.gd:27) */

@@ -11,6 +11,9 @@ import type { EngineContext } from '@w40k/engine/core';
 import { aiDataFrom, configLayers, createAiMemory, loadConfigOverrides } from '@w40k/ai';
 import type { AiData } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
+import { fightSelectingPlayer } from '@w40k/ai/driver/gates';
+import { hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
+import { availableActionsFor } from './actions.ts';
 import { acceptDriverFor, acceptSuggestion as aiAccept, canAcceptSuggestion as aiCanAccept, requestDriverSuggestion } from '@w40k/ai/suggest';
 import type { Dict } from './flows.ts';
 import { baseShape, esc } from './svg.ts';
@@ -42,7 +45,50 @@ export function suggestionDriver(ctx: EngineContext, state: Dict, data: AiData, 
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(data));
   const t = ctx.data as Dict;
-  return new AiDriver({ engine: ctx, state: state as never, mem, data, abilityEffects: t.abilityTables?.ABILITY_EFFECTS, loadout: t.loadout, isAi: () => false, installDecider: false, dispatch: (a) => dispatch(a as Dict) as never });
+  return new AiDriver({ engine: ctx, state: state as never, mem, data, abilityEffects: t.abilityTables?.ABILITY_EFFECTS, loadout: t.loadout, isAi: () => false, installDecider: false,
+    // a session over a room (NetBoardSession) only knows the action was sent: no events yet (they come with the
+    // room's result); the driver's event listeners read an array
+    dispatch: (a) => {
+      const r = dispatch(a as Dict) as unknown as Dict;
+      return (Array.isArray(r.events) ? r : { ...r, events: [] }) as never;
+    } });
+}
+
+/** Main.AI_CARD_PICK_TYPES: the offers that pick a unit (the card's suggestion is one of them). */
+export const AI_CARD_PICK_TYPES: ReadonlySet<string> = new Set(['BEGIN_NORMAL_MOVE', 'BEGIN_ADVANCE', 'BEGIN_FALL_BACK', 'REMAIN_STATIONARY',
+  'PLACE_REINFORCEMENT', 'SELECT_SHOOTER', 'DECLARE_CHARGE', 'SKIP_CHARGE', 'SELECT_FIGHTER', 'DEPLOY_UNIT', 'BEGIN_SCOUT_MOVE']);
+/** Main.AI_CARD_BUSY_TYPES: a unit is mid-action (the card must not flip to "confirm move" / "apply saves" under the player). */
+export const AI_CARD_BUSY_TYPES: ReadonlySet<string> = new Set(['CONFIRM_UNIT_MOVE', 'CONFIRM_SCOUT_MOVE', 'APPLY_SAVES', 'CONTINUE_SEQUENCE',
+  'CONFIRM_TARGETS', 'RESOLVE_SHOOTING', 'CHARGE_ROLL', 'APPLY_CHARGE_MOVE', 'COMPLETE_UNIT_CHARGE', 'USE_COMMAND_REROLL', 'ROLL_DICE',
+  'CONFIRM_AND_RESOLVE_ATTACKS', 'ASSIGN_ATTACKS', 'APPLY_MELEE_SAVES', 'PILE_IN', 'SELECT_MELEE_WEAPON']);
+
+/**
+ * Main._ai_card_board_signature: which units the AI could pick from right now (per phase and deciding player), and
+ * whether a unit is mid-action. The card refreshes itself when the signature changes (Main._refresh_ai_suggestion_after_action).
+ */
+export function cardBoardSignature(ctx: EngineContext, state: Dict): { sig: string; busy: boolean; ids: string[]; decider: number } {
+  let offers: Dict[] = [];
+  try {
+    offers = availableActionsFor(ctx, state as never).actions as unknown as Dict[];
+  } catch {
+    return { sig: '', busy: true, ids: [], decider: 0 };
+  }
+  const ids: string[] = [];
+  let busy = false;
+  for (const a of offers) {
+    const t = String(a.type ?? '');
+    if (AI_CARD_BUSY_TYPES.has(t)) busy = true;
+    else if (AI_CARD_PICK_TYPES.has(t)) {
+      const uid = String(a.actor_unit_id ?? a.unit_id ?? '');
+      if (uid !== '' && !ids.includes(uid)) ids.push(uid);
+    }
+  }
+  if (hasPendingStratagemWindow(state as never)) busy = true;
+  ids.sort();
+  const active = Math.trunc(Number((state.meta as Dict | undefined)?.active_player ?? 0));
+  const sel = fightSelectingPlayer(ctx, state as never);
+  const decider = sel > 0 ? sel : active;
+  return { sig: `${Number((state.meta as Dict | undefined)?.phase ?? -1)}|${active}|${ids.join(',')}`, busy, ids, decider };
 }
 
 /** AIPlayer.request_suggestion(focus_unit_id) over the driver. */
@@ -275,13 +321,31 @@ export function suggestionOverlaySvg(state: Dict, d: Dict, hover: { ri: number; 
  * The card (AISuggestionBreakdownPanel): the header (title, subtitle, ◀ / ▶ when the AI's unit order has 2+ units, ✕),
  * the breakdown (buildBreakdown: what the AI would do and why) and the footer (Accept + its status).
  */
-export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string, cycle: readonly string[] = [], expanded: ReadonlySet<string> = new Set()): string {
+/** AISuggestionBreakdownPanel's ReviewStatus default text (show_breakdown resets it for every new suggestion). */
+export const REVIEW_HINT = 'Mark this call to save the position as an AI test case (re-checked by tests/run_ai_test_cases.sh).';
+
+/** The card's review row: the note being typed, the ReviewStatus line (ok: green / red / null: dim), the saved files. */
+export interface CardReview {
+  note: string;
+  status: string;
+  ok: boolean | null;
+  /** The last saved case's files (the card offers them as downloads). */
+  files: readonly string[];
+}
+
+export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string, cycle: readonly string[] = [], expanded: ReadonlySet<string> = new Set(), review: CardReview = { note: '', status: REVIEW_HINT, ok: null, files: [] }): string {
   const m = s.meta;
   const b = buildBreakdown(s.decision, m, expanded);
   const out = [`<div id="ai-suggestion" data-type="${esc(String(s.decision.type ?? ''))}" data-player="${Number(m.player ?? 0)}" data-actor="${esc(String(s.decision.actor_unit_id ?? s.decision.unit_id ?? ''))}" data-records="${b.records}" data-candidates="${b.candidates}">`];
   const nav = cycle.length >= 2 ? ` <button data-ui="ai-cycle" data-step="-1" id="ai-prev" title="Previous unit">◀</button><button data-ui="ai-cycle" data-step="1" id="ai-next" title="Next unit">▶</button>` : '';
   out.push(`<div class="ai-head"><b>AI Suggestion</b>${nav} <button data-ui="ai-close" id="ai-close" title="Close (Esc)">✕</button><div class="hint" id="ai-subtitle">${esc(b.subtitle)}</div></div>`);
   out.push(`<div id="ai-breakdown">${b.html}</div>`);
+  // Review row: turn this suggestion into a regression test case (Body/Review/Col: Row [NoteEdit, Good call, Bad call], ReviewStatus)
+  const rc = ` data-ok="${review.ok === null ? '' : review.ok}" style="font-size:0.85em;color:${review.ok === null ? '#a8a08c' : review.ok ? '#99e699' : '#f29a8c'}"`;
+  out.push(`<div id="ai-review"><div class="ai-review-row"><input type="text" id="ai-note" style="min-width:12em" data-ui-input="ai-note" placeholder="Note: what should it have done? (optional)" value="${esc(review.note)}" autocomplete="off"> <button data-ui="ai-case" data-verdict="good" id="ai-good-call" title="Save this position as a test case the AI must keep getting right">Good call</button> <button data-ui="ai-case" data-verdict="bad" id="ai-bad-call" title="Save this position as a test case that fails until the AI chooses differently">Bad call</button></div>`);
+  out.push(`<div id="ai-review-status"${rc}>${esc(review.status).replace(/\n/g, '<br>')}</div>`);
+  if (review.files.length > 0) out.push(`<button data-ui="ai-case-download" id="ai-case-download" title="Download the saved case's files (copy them into 40k/tests/ai_cases/ to commit the case)">⬇ Download case files</button>`);
+  out.push('</div>');
   if (Object.keys(s.decision).length > 0) out.push(`<div id="ai-accept-row"><button data-ui="ai-accept" id="ai-accept"${accept.ok ? ` title="Do this for me: the game carries out the suggested action exactly as the AI would"` : ` disabled title="${esc(accept.reason)}"`}>✔ Accept</button> <span id="ai-accept-status">${esc(status)}</span></div>`);
   out.push('</div>');
   return out.join('');

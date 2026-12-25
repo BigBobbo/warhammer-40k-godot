@@ -95,7 +95,9 @@ test('hot-seat on one device (LocalGame): both seats play, the game waits on the
   const opts = { roomId: 'local-1', kv, ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2], onMessage: (p: number) => void (seen[p] += 1) };
   let g = LocalGame.create(opts, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
   assert.equal(g.room.currentSeq, 0, 'not started before begin()');
+  assert.equal(g.started, false, 'an AI seat waits for START_GAME');
   g.begin();
+  assert.equal(g.started, true, 'START_GAME done');
   const s = opening.script;
   for (let i = 0; i < 60; i++) {
     const p = Math.trunc(Number(s[i].action.player ?? g.room.state.meta.active_player));
@@ -116,4 +118,109 @@ test('hot-seat on one device (LocalGame): both seats play, the game waits on the
   g.concede(2);
   assert.deepEqual(g.room.gameOver, { winner: 1, reason: 'concede' });
   assert.equal(LocalGame.resume({ ...opts, roomId: 'nope' }), null);
+});
+
+test('a mid-game state (a what-if branch: StartOptions.midGame) starts as it is — no START_GAME re-entering its phase — and plays on', () => {
+  // the cf_g01 opening up to P1's Movement, mid-phase (a unit has moved), as a what-if hands it over
+  const mid = opening.script.findIndex((e) => e.action.type === 'END_MOVEMENT');
+  const src = LocalGame.create({ roomId: 'g-src', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(opening.source.initialState), {});
+  src.begin();
+  for (const e of opening.script.slice(0, mid - 1)) assert.equal(src.room.submit(Math.trunc(Number(e.action.player ?? src.room.state.meta.active_player)), e.action).ok, true);
+  const state = cloneValue(src.room.state);
+  const hash = stateHashes(state);
+  assert.equal(Number(state.meta.phase), 7, 'Movement');
+  // midGame: the room takes the state as it is
+  const kv = new MapKv();
+  const g = LocalGame.create({ roomId: 'g-mid', kv, ctxFor: () => freshContext(opening.source, src.room.ctx.seeds), localEffect, humanSeats: [1, 2] }, cloneValue(state), {}, { midGame: true });
+  assert.equal(g.started, true, 'a mid-game start is under way at seq 0: an AI seat to move must not wait for START_GAME');
+  g.begin();
+  assert.equal(g.room.currentSeq, 0, 'no START_GAME');
+  assert.equal(g.started, true);
+  assert.deepEqual(stateHashes(g.room.state), hash, 'the state is untouched');
+  assert.deepEqual(JSON.parse(JSON.stringify(g.room.state)), JSON.parse(JSON.stringify(state)), 'phase locals included');
+  for (const p of [1, 2]) assert.deepEqual(g.client(p).hashes(), hash, `P${p}'s snapshot`);
+  // and plays on: the script's next actions are accepted, as in the source game
+  for (const e of opening.script.slice(mid - 1, mid + 1)) {
+    const p = Math.trunc(Number(e.action.player ?? g.room.state.meta.active_player));
+    const seqBefore: number = g.room.currentSeq;
+    g.client(p).submit(e.action);
+    assert.equal(g.room.currentSeq, seqBefore + 1, `${String(e.action.type)}: ${JSON.stringify(g.client(p).rejections.at(-1))}`);
+  }
+  assert.equal(Number(g.room.state.meta.phase), 8, 'END_MOVEMENT took the game on to Shooting');
+  // why not START_GAME: it re-enters the current phase. From P2's Command phase (entered: CP granted), the old path
+  // runs the Command phase's entry again — the state is no longer the one handed over
+  const cmd = opening.script.findIndex((e) => e.action.type === 'END_COMMAND' && Number(e.action.player) === 2);
+  const src2 = LocalGame.create({ roomId: 'g-src2', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(opening.source.initialState), {});
+  src2.begin();
+  for (const e of opening.script.slice(0, cmd)) assert.equal(src2.room.submit(Math.trunc(Number(e.action.player ?? src2.room.state.meta.active_player)), e.action).ok, true);
+  const inCommand = cloneValue(src2.room.state);
+  assert.deepEqual([Number(inCommand.meta.phase), Number(inCommand.meta.active_player)], [6, 2], "P2's Command phase");
+  const viaStart = LocalGame.create({ roomId: 'g-start', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(inCommand), {});
+  viaStart.begin();
+  // (the hashed state happens to come out equal here; the phase's locals do not: entry resets them — window queue,
+  // pending window, the Command phase's newly drawn missions and RNG — which a game mid-phase still needs)
+  const sources = (viaStart.room.lastResult() as unknown as { batches: Array<{ source: string; changes: Array<{ path: string }> }> }).batches;
+  assert.equal(viaStart.room.currentSeq, 1, 'a START_GAME result');
+  assert.ok(sources.some((b) => b.source === 'phase_enter' && b.changes.some((c) => c.path === 'phase_state.command')), 'START_GAME re-ran the Command phase entry (its locals reset)');
+  const viaMid = LocalGame.create({ roomId: 'g-mid2', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(inCommand), {}, { midGame: true });
+  viaMid.begin();
+  assert.equal(viaMid.room.currentSeq, 0, 'midGame: no START_GAME');
+  assert.deepEqual(JSON.parse(JSON.stringify(viaMid.room.state)), JSON.parse(JSON.stringify(inCommand)), 'midGame: the whole state (phase locals included) as handed over');
+});
+
+test('LocalOptions.gate (PlayDeps.hooks.gate, the tutorial): a refused action never reaches the room; the seat gets a rejected message; the rest plays on', () => {
+  const s = opening.script;
+  const blocked = String(s[0].action.type);
+  const msgs: Array<[number, string]> = [];
+  let allow = false;
+  const g = LocalGame.create({ roomId: 'g-gate', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2], onMessage: (p, m) => void msgs.push([p, m.t]), gate: (seat, a) => (!allow && String(a.type) === blocked ? `Not that one — P${seat}` : null) }, cloneValue(opening.source.initialState), {});
+  g.begin();
+  const p = Math.trunc(Number(s[0].action.player ?? g.room.state.meta.active_player));
+  const seq0 = g.room.currentSeq;
+  g.client(p).submit(s[0].action, 'ui1');
+  assert.equal(g.room.currentSeq, seq0, 'the room did not see it');
+  assert.deepEqual(g.client(p).rejections.at(-1), { actionType: blocked, reason: `Not that one — P${p}`, ref: 'ui1' });
+  assert.ok(msgs.some(([q, t]) => q === p && t === 'rejected'), 'the seat was told (onMessage)');
+  allow = true;
+  g.client(p).submit(s[0].action);
+  assert.equal(g.room.currentSeq, seq0 + 1, `allowed now: ${JSON.stringify(g.client(p).rejections.at(-1))}`);
+});
+
+test('P2-41 continue in single-player (StartOptions.continueFrom): the room goes on at its result, decisions and dice stream included', () => {
+  const s = opening.script;
+  const step = (g: LocalGame, i: number): void => {
+    const p = Math.trunc(Number(s[i].action.player ?? g.room.state.meta.active_player));
+    const before = g.room.currentSeq;
+    g.client(p).submit(s[i].action);
+    assert.equal(g.room.currentSeq, before + 1, `script ${i}: ${JSON.stringify(g.client(p).rejections.at(-1))}`);
+  };
+  // the reference: one room plays 60 actions
+  const ref = LocalGame.create({ roomId: 'ref', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
+  ref.begin();
+  for (let i = 0; i < 60; i++) step(ref, i);
+  // the online room (stored under its id) plays 30, then the game goes on on this device under the same id
+  const kv = new MapKv();
+  const logs: string[] = [];
+  const online = LocalGame.create({ roomId: 'g-online', kv, ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(opening.source.initialState), { bundle: 'cf_g01', mode: 'host' });
+  online.begin();
+  for (let i = 0; i < 30; i++) step(online, i);
+  const seq = online.room.currentSeq;
+  const hashAt = stateHashes(online.room.state);
+  const opts = { roomId: 'g-online', kv, ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1], logger: { info: (m: string) => logs.push(m), warn: (m: string) => logs.push(`WARN ${m}`) } };
+  const g = LocalGame.create(opts, cloneValue(online.room.state), { bundle: 'cf_g01', mode: 'vs_ai' }, { midGame: true, continueFrom: { seq, roomState: online.room.roomState() } });
+  online.close();
+  assert.equal(g.room.currentSeq, seq, 'the room goes on at the online game\'s result (no START_GAME)');
+  assert.ok(g.started, 'an AI seat does not wait for a START_GAME');
+  assert.deepEqual(stateHashes(g.room.state), hashAt);
+  assert.equal((JSON.parse(kv.getItem('w40k-net:g-online:record')!) as { config: { mode: string } }).config.mode, 'vs_ai', 'the stored room is replaced: Resume reopens the continued game');
+  assert.ok(logs.some((l) => l.includes(`continues the online game at seq ${seq}`)), logs.join('\n'));
+  g.connect();
+  for (const q of [1, 2]) assert.deepEqual(g.client(q).hashes(), hashAt, `seat ${q} gets the snapshot at #${seq}`);
+  for (let i = 30; i < 60; i++) step(g, i);
+  assert.deepEqual(stateHashes(g.room.state), stateHashes(ref.room.state), 'the rest of the game plays as in one room (the dice stream goes on)');
+  g.close();
+  const back = LocalGame.resume(opts)!;
+  assert.equal(back.room.currentSeq, ref.room.currentSeq, 'a reload resumes the continued game');
+  assert.deepEqual(stateHashes(back.room.state), stateHashes(ref.room.state));
+  ref.close();
 });

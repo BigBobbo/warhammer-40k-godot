@@ -13,7 +13,9 @@
 // prompts (Waaagh!, Unleash the Lions, Neutronium Cascade Mine, Sweeping Advance)
 // the human page showed / the human used, with a screenshot of each.
 //   node packages/net/e2e/human-game.ts [--out DIR] [--bundle replay/<file>.json.gz] [--root NAME]
-//        [--human 1|2] [--viewport desktop|phone] [--use REGEX] [--active]
+//        [--human 1|2] [--viewport desktop|phone] [--use REGEX] [--active] [--profile faithful|fixed]
+//   --profile fixed: the room's game plays every fix this build has (meta.rules_profile = rulesProfileChange(), as a
+//   new game in the app is stamped); default faithful (a recorded game carries no profile: Godot-faithful).
 //   --active: the human plays like the AI would (active-human.ts): it asks the AI policy (AiDriver, seeded,
 //   on a clone of the room's state) what to do and performs that through the board with real pointer input
 //   (taps, drags, placement clicks, charge / fight / shooting buttons); what the board cannot express is
@@ -31,6 +33,7 @@ import type { State } from '@w40k/engine/core';
 import { fromBundle, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import { computeStateHash } from '@w40k/engine/state';
 import { aiDataFrom } from '@w40k/ai';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
 import { nodeEngineData } from '@w40k/engine/replay/node-data';
 import { Room, stateHashes, syncHashes } from '../src/index.ts';
@@ -58,7 +61,7 @@ interface SeatWindow {
 }
 /** The human page's test handle (e2e/human-game: window.__human), as read inside page.evaluate. */
 interface HumanWindow {
-  __human: { seat: number; session: { state: StateView }; ui: { select(id: string): void; availableActions?(): unknown }; link: { client: { rejections: unknown[] } } };
+  __human: { seat: number; session: { state: StateView }; ui: { select(id: string): void; availableActions?(): unknown }; link: { client: { rejections: unknown[]; submit(a: unknown): unknown } } };
 }
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
@@ -77,6 +80,8 @@ const A = 3 - H;
 const VIEWPORT = arg('viewport', 'desktop');
 const USE = arg('use', '');
 const ACTIVE = process.argv.includes('--active');
+const PROFILE = arg('profile', 'faithful');
+if (PROFILE !== 'faithful' && PROFILE !== 'fixed') throw new Error(`--profile ${PROFILE}: faithful or fixed`);
 /** The codex prompts whose presence the run reports (seen on the human page / used by a click). */
 const CODEX_PROMPTS = ['Waaagh', 'Unleash the Lions', 'Neutronium', 'Sweeping Advance'];
 const codexSeen = new Map<string, string>();
@@ -97,6 +102,8 @@ const k = firstActionInPhase(bundle, 6);
 const step = source.steps.findIndex((s) => s.kind === 'action' && s.actionIndex === k - 1);
 const counter0 = (step > 0 ? source.steps[step - 1].rngCounterAfter : undefined) ?? source.rng?.counter ?? 0;
 const entry = stateBeforeAction(bundle, k);
+// --profile fixed: stamp the profile before the room (and every page's replica) is built from this state
+if (PROFILE === 'fixed') for (const c of rulesProfileChange()) (entry.meta as Record<string, unknown>).rules_profile = c.value;
 const tables = nodeEngineData();
 const aiData = aiDataFrom(JSON.parse(readFileSync(join(web, 'packages/ai/src/data/generated/ai-data.json'), 'utf8')));
 const IN_ACTION = { aiData, seed: 777 };
@@ -113,7 +120,7 @@ const ROOM_ID = `${ROOT}_h`;
 /** The room's state at seq 0 (the Room mutates `entry`): stall dumps rebuild any later state from it. */
 const entry0 = structuredClone(entry);
 let room = Room.create({ room: ROOM_ID, ctx: lockstepContext(tables, entry, rng0, IN_ACTION, HUMAN), state: entry, tokens: TOKENS, store, config: { root: ROOT, human: HUMAN }, ...roomOpts });
-say(`${ROOT} (${BUNDLE}): room at action #${k} (R${entry.meta.battle_round} phase ${entry.meta.phase}, active P${entry.meta.active_player}), seed counter ${counter0}; P${H} human (${VIEWPORT}), P${A} AI${USE ? `; the human uses /${USE}/` : ''}`);
+say(`${ROOT} (${BUNDLE}): room at action #${k} (R${entry.meta.battle_round} phase ${entry.meta.phase}, active P${entry.meta.active_player}), seed counter ${counter0}; P${H} human (${VIEWPORT}), P${A} AI${USE ? `; the human uses /${USE}/` : ''}; rules profile ${PROFILE}${PROFILE === 'fixed' ? ` (${JSON.stringify((entry.meta as Record<string, unknown>).rules_profile)})` : ''}`);
 let host = new WsRoomHost({ rooms: (c) => (c === room.id ? room : null) });
 const port = await host.start();
 const ws = encodeURIComponent(`ws://127.0.0.1:${port}/net/v1`);
@@ -157,9 +164,17 @@ let finalCheck = false;
  * (seq-0 state + localEffect + each result's batches, checked against the room's own hashes), the RNG share at
  * that point, and those results (player, action, RNG after, message). Written to <out>/<name>.json.gz.
  */
-function dumpRoom(name: string, back: number): void {
+function dumpRoom(name: string, back: number, aiAction: Dict | null = null): void {
   const log = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; batches: Parameters<typeof applyBatches>[1]; hashes: { state: number; extended: number }; rng?: unknown; result?: Dict }> }).log;
   const upto = room.currentSeq - back;
+  if (back === 0 && (log.length === 0 || log[0].seq !== 1)) {
+    // the room was restored (SQLite restart) or its log trimmed: no rebuild from seq 0, but the state NOW is the room's own
+    const dump0 = { bundle: BUNDLE, root: ROOT, human: H, entryAction: k, rng0, inActionSeed: IN_ACTION.seed, aiSeed: Number(bundle.seed?.ai_seed ?? 1) + 1, before: { seq: upto, hashes: syncHashes(room.state as never), rebuiltHashesMatch: null, rng: room.ctx.seeds.snapshot(), state: structuredClone(room.state) }, results: [], openDecisions: room.openDecisions(), waitingOn: room.waitingOn(), note: "the room's state at the gap (restored room: not rebuilt from seq 0)", aiAction };
+    const file0 = join(out, `${name}.json.gz`);
+    writeFileSync(file0, gzipSync(JSON.stringify(dump0)));
+    say(`dump: ${file0} (the room's state at #${upto}; restored room, no rebuild from seq 0)`);
+    return;
+  }
   if (log.length === 0 || log[0].seq !== 1) {
     say(`dump ${name}: the room's log starts at #${log[0]?.seq ?? '?'} (restored / trimmed): no rebuild from seq 0`);
     return;
@@ -178,6 +193,8 @@ function dumpRoom(name: string, back: number): void {
     results: log.filter((r) => r.seq > upto).map((r) => ({ seq: r.seq, by: r.by, action: r.action, rng: r.rng ?? null, message: r.result?.message ?? null, hashes: r.hashes })),
     // the room's open decisions and the seat it waits on, now (= at `before` when back is 0)
     openDecisions: room.openDecisions(),
+    // the AI policy step the human could not play (the gap): the action the board was asked to express
+    aiAction,
     waitingOn: room.waitingOn(),
   };
   const file = join(out, `${name}.json.gz`);
@@ -224,6 +241,10 @@ async function choose(bad: string[]): Promise<{ sel: string; label: string; kind
     // a reactive offer of the engine (Epic Challenge, ...) is answered before attacking
     const reactive = all('#actions button').filter(ok).filter((b) => /^(USE|DECLINE)_/.test(b.dataset.actionType ?? ''));
     if (reactive.length) return mark(reactive.find((b) => /^DECLINE_/.test(b.dataset.actionType ?? '')) ?? reactive[0], 'unit action');
+    // the board's AttackAssignmentDialog (Godot's dialog; it replaces #fight-targets / #weapons while the fighter's
+    // attacks are assigned): its default target and weapons, then Fight! (one BATCH_FIGHT_ACTIONS: assign + confirm + roll)
+    const fightBtn = all('button[data-ui="aad-confirm"]').filter(ok);
+    if (fightBtn.length) return mark(fightBtn[0], 'fight: attack dialog Fight!');
     const ft = all('#fight-targets button[data-ui="fight-target"]').filter(ok);
     const atk = all('#weapons button[data-ui="attack"]').filter(ok);
     if (atk.length) return mark(atk[0], 'fight: attack');
@@ -255,7 +276,7 @@ async function codexOnScreen(): Promise<Array<[string, string]>> {
 async function selectOwnUnits(bad: string[] = []): Promise<boolean> {
   return pages[H].evaluate((badTypes: string[]) => {
     // a unit's own offers (its #actions and the fight panel), not the phase buttons shown for every unit
-    const offers = (): boolean => [...document.querySelectorAll('#actions button:not([disabled]), #fight-targets button:not([disabled]), #weapons button:not([disabled])')].some((b) => !badTypes.includes((b as HTMLElement).dataset.actionType ?? (b as HTMLElement).dataset.ui ?? '') && !/^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test((b as HTMLElement).dataset.actionType ?? ''));
+    const offers = (): boolean => [...document.querySelectorAll('#actions button:not([disabled]), #fight-targets button:not([disabled]), #weapons button:not([disabled]), button[data-ui="aad-confirm"]:not([disabled])')].some((b) => !badTypes.includes((b as HTMLElement).dataset.actionType ?? (b as HTMLElement).dataset.ui ?? '') && !/^(CANCEL_|UNDO|RESET_|UNDECLARE_|DESELECT)/.test((b as HTMLElement).dataset.actionType ?? ''));
     const h = (window as unknown as HumanWindow).__human;
     const st = h.session.state;
     // the engine's active fighter first (its attack panel: targets, then weapons)
@@ -438,6 +459,31 @@ try {
           }
         })();
         if (Date.now() - t0p > 10000) say(`slow board step (${((Date.now() - t0p) / 1000).toFixed(0)} s) at seq ${seq0}: ${String(a0.type)} -> ${r.what}`);
+        // the Rapid Ingress set-up the board cannot express (its reinforcement placement is one fixed formation, no
+        // rotation and no per-model placement as Godot's DeploymentController has — cf_g01 seq 349: no legal spot for it
+        // anywhere): after USE the engine takes no decline and the room keeps waiting on the human, so playing passively
+        // would stall. The AI's own set-up goes through the human page's client (counted as assisted) and the board gap is
+        // reported (dump + screenshot)
+        if (!r.done && riPlace !== null && a0 === riPlace) {
+          const kind = 'rapid-ingress-placement';
+          if (!act.gaps.has(kind)) {
+            act.gaps.set(kind, `${kind}: ${r.gap ?? r.what} — repro: --bundle ${BUNDLE} --root ${ROOT} --human ${H} --active, seq ${seq0} R${room.state.meta?.battle_round} phase ${room.state.meta?.phase}; AI action ${JSON.stringify(a0).slice(0, 300)}`);
+            say(`board gap: ${act.gaps.get(kind)}`);
+            await shot(`gap-${kind}`, [H]);
+            dumpRoom(`gap-${ROOT}-${kind}-seq${seq0}`, 0, a0 as Dict);
+          }
+          const rej0a = await pages[H].evaluate(() => (window as unknown as HumanWindow).__human.link.client.rejections.length);
+          await pages[H].evaluate((a: unknown) => void (window as unknown as HumanWindow).__human.link.client.submit(a), a0 as unknown);
+          await pages[H].waitForFunction((b: { seq: number; rej: number }) => { const n = document.getElementById('net')!; return Number(n.dataset.seq) > b.seq || Number(n.dataset.rejections) > b.rej; }, { seq: seq0, rej: rej0a }, { timeout: 5000 }).catch(() => undefined);
+          stats.assisted += 1;
+          stats.trace.push(`#${seq0} assisted ${String(a0.type)} ${String(a0.unit_id ?? '')} (board gap: ${kind})`);
+          if (room.currentSeq > seq0) {
+            act.riPlace = null;
+            continue;
+          }
+          say(`assisted Rapid Ingress set-up refused at seq ${seq0}: ${await pages[H].evaluate(() => JSON.stringify((window as unknown as HumanWindow).__human.link.client.rejections.at(-1) ?? null)).catch(() => '?')}`);
+          act.riPlace = null;
+        }
         if (r.gap !== undefined && !offered) {
           act.stale += 1;
           if (act.stale <= 5) say(`policy step not offered by the engine at seq ${seq0} (played passively): ${r.gap}`);
@@ -448,7 +494,7 @@ try {
             say(`board gap: ${act.gaps.get(kind)}`);
             await shot(`gap-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}`, [H]);
             // the state the board was shown (the room's at seq0, rebuilt and hash-checked), with the open decisions
-            dumpRoom(`gap-${ROOT}-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}-seq${seq0}`, 0);
+            dumpRoom(`gap-${ROOT}-${kind.replace(/[^a-z]+/gi, '-').toLowerCase()}-seq${seq0}`, 0, a0 as Dict);
           }
         }
         if (r.done) {

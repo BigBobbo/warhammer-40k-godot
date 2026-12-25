@@ -117,7 +117,12 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
       let mp = generateFormationPositions(positions[0], alive, baseMm, bounds);
       const deployed = getAllDeployedModelPositions(snapshot);
       mp = resolveFormationCollisions(c, mp, baseMm, deployed, bounds, baseType, baseDims);
-      let allValid = true;
+      // GODOT DEFECT AI4-RI-NULLPOS (copied): a formation that resolveFormationCollisions could not fit (fewer positions
+      // than alive models, even none) passes the per-position checks below (they loop over what is there), and the
+      // placement carries null positions (Z2 g70 seq 439: six nulls). Fixed behind the switch: every alive model placed.
+      // ... and a unit with no alive model (destroyed in reserves, still offered by Godot) has no formation at all.
+      const placesAll = (p: readonly unknown[]): boolean => godotDefect(c.engine, 'AI4-RI-NULLPOS') || (alive > 0 && p.length >= alive);
+      let allValid = placesAll(mp);
       for (const p of mp) {
         if (!isValidReinforcementPosition(c, p, baseMm, enemyModelPositions, tryType, bounds, snapshot, defendingPlayer, battleRound)) {
           allValid = false;
@@ -133,7 +138,7 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
         for (let pi = 1; pi < positions.length; pi++) {
           mp = generateFormationPositions(positions[pi], alive, baseMm, bounds);
           mp = resolveFormationCollisions(c, mp, baseMm, deployed, bounds, baseType, baseDims);
-          let valid = true;
+          let valid = placesAll(mp);
           for (const p of mp) {
             // GODOT DEFECT AI3-1: Godot validates the alternates with the unit's own reserve_type, not the type being
             // tried; fixed (24.09 DEEP STRIKE vs 20.04 INGRESS MOVE): each alternate is judged by the rules it is placed under.

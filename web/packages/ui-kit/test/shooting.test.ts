@@ -169,6 +169,9 @@ test('defender reactive stratagem: the AI\'s SHOOT at Wazdakka (SMOKE) with P2 h
     if (o.action.type === 'USE_REACTIVE_STRATAGEM') {
       const e = logEntryFromDispatch(1, t, rr, o.action, { ctx, before: handed })!;
       assert.equal(e.text, `Used SMOKESCREEN (1 CP) on ${String(handed.units.U_WAZDAKKA_GUTSMEK_A.meta.display_name ?? handed.units.U_WAZDAKKA_GUTSMEK_A.meta.name)}`);
+      // The engine also writing StratagemManager's own line as a game_log event (Z1, Godot's use_stratagem): named once.
+      const withLine = { ...rr, events: [...((rr.events ?? []) as unknown[]), { type: 'game_log', player: 2, text: e.text }] };
+      assert.equal(logEntryFromDispatch(1, t, withLine as never, o.action, { ctx, before: handed })!.text, e.text);
     }
     assert.equal(pendingRequests(ctx, t).some((q) => q.key === req.key), false, `${o.label}: answered`);
   }

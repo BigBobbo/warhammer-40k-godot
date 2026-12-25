@@ -82,3 +82,38 @@ test('NetBoardSession: room decisions for this seat only; decide() goes to the c
   assert.deepEqual(decided.map((d) => d.id), ['d1.0']);
   assert.equal(net.pending, true);
 });
+
+test('NetBoardSession.networked: true by default (Godot NetworkManager.is_networked()); false over a room on this device (hot-seat, vs AI)', () => {
+  const { client } = rig();
+  assert.equal(new NetBoardSession(client, engineTables(), 1).networked, true);
+  const local = new NetBoardSession(client, engineTables(), 1, { networked: false });
+  assert.equal(local.networked, false);
+  assert.equal(local.canUndo, false, 'still no undo');
+});
+
+test('NetBoardSession spectator (watch mode): shows the room, sends nothing, answers no decision', () => {
+  const { client, room } = rig();
+  const spec = new NetBoardSession(client, engineTables(), 1, { networked: false, spectator: true });
+  const sent: Dict[] = [];
+  const c2 = { ...client, submit: (a: Dict) => void sent.push(a), decide: (_id: string, a: Dict) => void sent.push(a) };
+  const s2 = new NetBoardSession(c2, engineTables(), 1, { networked: false, spectator: true });
+  assert.equal(spec.state.meta, client.state?.meta);
+  assert.equal(spec.phase, Number(room.state.meta.phase));
+  const r = s2.dispatch({ type: 'END_MOVEMENT', player: 1 });
+  assert.equal(r.success, false);
+  assert.match(String(r.error), /Watching/);
+  assert.equal(s2.dispatchAll([{ type: 'END_MOVEMENT', player: 1 }]).valid, false);
+  s2.decide('d1', { type: 'X' });
+  assert.equal(sent.length, 0, 'nothing reached the room');
+  assert.equal(s2.pending, false);
+  assert.deepEqual(s2.openDecisions(), []);
+});
+
+test('NetBoardSession: its context can roll in a dry run (G7: the HI dialog probes USE_HEROIC_INTERVENTION on a copy; an unseeded SeedSource threw "no seed available")', () => {
+  const { net } = rig();
+  // a dry run whose processing draws a seed (ChargePhase's Heroic Intervention 2D6, a phase entry's roll, ...)
+  assert.doesNotThrow(() => net.ctx.seeds.newRng());
+  const a = net.ctx.seeds.newRng();
+  const b = net.ctx.seeds.newRng();
+  assert.ok(a !== null && b !== null, 'a fixed preview seed (the room rolls the real dice)');
+});

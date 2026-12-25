@@ -145,3 +145,14 @@ test('GODOT DEFECT Y4-16: RESOLVE_SHOOTING is never offered while a weapon seque
   const fresh = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'shooting-entry'), { seats: 'human' });
   assert.equal(F.shootingHiddenActions(fresh.state, false).size, 0);
 });
+
+test('RESOLVE_SHOOTING hidden at the single-weapon miss pause (awaiting_confirmation, Y4-14), while the weapon order is asked, and in fast mode (Y4-13: the engine would re-roll the attack)', () => {
+  const at = (rs: Dict): Set<string> => F.shootingHiddenActions({ meta: { phase: F.Phase.SHOOTING }, phase_state: { shooting: { resolution_state: rs } } }, false);
+  // AI4's UI-first e2e: after a Caladius Grav-tank's single-weapon miss the board offered RESOLVE_SHOOTING, pressed 6 times
+  assert.ok(at({ phase: 'awaiting_confirmation' }).has('RESOLVE_SHOOTING'));
+  // the weapon order asked (WeaponOrderDialog, modal in Godot): pressed again and again in that e2e, each press resolving again
+  assert.ok(at({ phase: 'awaiting_weapon_order', assignments: [{}, {}, {}] }).has('RESOLVE_SHOOTING'));
+  assert.ok(at({ mode: 'fast', current_index: 1, weapon_order: [{}, {}] }).has('RESOLVE_SHOOTING'));
+  assert.ok(at({ mode: 'sequential_staged', current_index: 1, weapon_order: [{}] }).has('RESOLVE_SHOOTING'));
+  assert.equal(at({}).size, 0, 'no resolution under way: the one-shot RESOLVE_SHOOTING after CONFIRM_TARGETS stays');
+});

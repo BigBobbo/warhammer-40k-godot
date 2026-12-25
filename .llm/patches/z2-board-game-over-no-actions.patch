@@ -1,0 +1,22 @@
+diff --git a/web/packages/board/src/interact.ts b/web/packages/board/src/interact.ts
+index 0dbe4e008..5e77add2f 100644
+--- a/web/packages/board/src/interact.ts
++++ b/web/packages/board/src/interact.ts
+@@ -3113,12 +3113,15 @@ export class BoardUI {
+ 
+     // phase-level actions + what the last result asks for
+     // while a window waits for its decision every other action is refused (BasePhase): only the prompt
+-    const follow = w || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor, st).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
++    // meta.game_ended (Godot Main: "Game is complete"): nothing left to answer, no follow-ups and no phase actions
++    // (ui-kit's phase bar / prompts do the same since Y5 3e243ea4d; the engine still lists DISCARD / END_SCORING as Godot does)
++    const over = st.meta?.game_ended === true;
++    const follow = w || over || !prompts ? [] : F.resultFollowUps(this.lastResult ?? undefined, this.lastActor, st).filter((a) => !decided.has(String(a.type)) && s.validate(a).valid);
+     const ork = w ? '' : this.#orkCommandHtml(av);
+     if (ork) out.push(ork);
+     const shootAll = !s.seat || s.seat === Number(st.meta?.active_player) ? this.#shootAllHtml(av) : '';
+     if (shootAll) out.push(shootAll);
+-    const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)));
++    const phaseActs = w || over ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)));
+     if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a)).join(' ')}</div>`);
+ 
+     // dice / results

@@ -9,6 +9,7 @@
 // Pure over the snapshot + injected context (c.mem caches, ports). Godot's
 // print() lines go to c.log (CLAUDE.md: debug logging is kept).
 
+import { godotDefect } from '@w40k/engine/engine';
 import { ceili, dist, gdFormat, str, type V } from '@w40k/engine/compat';
 import { isValidFloat as isValidFloatS, isValidInt as isValidIntS, toFloat as toFloatS, toInt as toIntS } from '@w40k/engine/compat';
 import { saveProbability, woundProbability } from '@w40k/engine/attack';
@@ -943,8 +944,19 @@ export function decideCharge(c: AiContext, snapshot: Dict, available: readonly D
   if (types.has('APPLY_HEROIC_INTERVENTION_MOVE')) {
     const a = first('APPLY_HEROIC_INTERVENTION_MOVE');
     if (gdInt(get(a, 'player', player)) !== player) return {};
-    return computeChargeMove(c, snapshot, str(get(a, 'actor_unit_id', '')), gdInt(get(a, 'rolled_distance', 0)),
-      get(a, 'target_ids', []) as unknown[], player, 'APPLY_HEROIC_INTERVENTION_MOVE');
+    const uid = str(get(a, 'actor_unit_id', ''));
+    const move = computeChargeMove(c, snapshot, uid, gdInt(get(a, 'rolled_distance', 0)), get(a, 'target_ids', []) as unknown[], player, 'APPLY_HEROIC_INTERVENTION_MOVE');
+    // GODOT DEFECT AI2-HI-COHERENCY: the fixed AI asks the phase first and, where it would refuse the move, aborts the
+    // Heroic Intervention itself (the driver's failure path, AIPlayer: ABORT_HEROIC_INTERVENTION_MOVE) instead of sending it.
+    if (!godotDefect(c.engine, 'AI2-HI-COHERENCY') && get(move, 'type', '') === 'APPLY_HEROIC_INTERVENTION_MOVE') {
+      const h = c.engine.registry.get(Number(get(get(snapshot, 'meta', {}), 'phase', -1)));
+      const v = h?.validate(c.engine, snapshot as never, { ...move, player } as never) as { valid?: boolean; errors?: unknown[] } | undefined;
+      if (v !== undefined && v.valid !== true) {
+        return { type: 'ABORT_HEROIC_INTERVENTION_MOVE', actor_unit_id: uid, player, payload: { reason: 'move validation failed' },
+          _ai_description: `Heroic Intervention failed for ${dn(unitAt(snapshot, uid), uid)} — no legal move found (${String((v.errors ?? [])[0] ?? '')})` };
+      }
+    }
+    return move;
   }
 
   if (types.has('COMPLETE_UNIT_CHARGE')) {

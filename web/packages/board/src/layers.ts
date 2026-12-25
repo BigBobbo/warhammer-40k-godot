@@ -23,10 +23,9 @@
 //                     (MAP_OVER_PHOTO) the map fades over it as in the calc
 //   seeLayer          seeSvg: the 👁 ring — where a model on a 32 mm base would be visible to the unit
 //   measureLayer      measureSvg: set-up measurements (each terrain area's corner nearest an edge, each objective)
-import { esc } from './svg.ts';
+import { esc, PX_PER_INCH } from './markup.ts';
 import type { BoardLayer, BoardLayerSlot } from './svg.ts';
 import type { BoardView, ModelView } from './view.ts';
-import { PX_PER_INCH } from './view.ts';
 
 /** A model base in inches: centre and the calc's footprint (`fp`: r circle, rx/ry oval, hw/hh rectangle). */
 export interface LayerModel {

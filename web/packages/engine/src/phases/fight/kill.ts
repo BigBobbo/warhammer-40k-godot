@@ -19,6 +19,7 @@
 // ctx.services.SecondaryMissionManager overrides it when injected.
 
 import type { Change } from '../../core/diff.ts';
+import { gameLogEntry } from '../../core/game-log.ts';
 import { checkKillDiffs as killScan } from '../../damage/destruction.ts';
 import type { KillScanResult } from '../../damage/destruction.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
@@ -69,6 +70,9 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
     fodIntercept: (diffs: Change[]) => fodIntercept(rt, diffs),
     reportSecondary: secondaryReporter(rt),
     phaseName: 'FightPhase',
+    // the cascade scans the live state: its writes go through the Tx (tracked: replays / net carry them)
+    apply: (diffs: readonly Change[]) => rt.apply(diffs),
+    applied: (diffs: readonly Change[]) => rt.tx.recordApplied('mid_action', diffs),
     // 18.05 emergency disembark set-up: Measurement.model_overlaps_any_wall (walls + 11e solid-terrain endpoints)
     transport: { terrainBlocks: (m: Dict, kw: readonly unknown[]) => modelOverlapsAnyWall(rt.ctx, rt.state, m, coercePos(m.position), Number(m.rotation ?? 0), kw) },
   });
@@ -133,6 +137,7 @@ export function fodIntercept(rt: FightRt, changes: Change[]): void {
   changes.push(...res.changes);
   foldPhaseDiffs(rt, res.phase_diffs);
   for (const line of res.log) rt.log(line);
+  for (const line of res.gel) gameLogEntry(rt.ctx, 'combat_result', `  ${line}`);
   for (const db of res.dice) {
     rt.L.dice_log.push(db);
     rt.tx.emit({ type: 'dice_rolled', phase: FIGHT, dice: db });
@@ -143,6 +148,7 @@ function foldRemove(rt: FightRt, res: orkFight.FodRemoveResult): Change[] {
   foldPhaseDiffs(rt, res.phase_diffs);
   if (Object.keys(res.destroyed_by).length > 0 && !rt.dead) setBase(rt.w, '_ev_destroyed_by', { ...base(rt.state)._ev_destroyed_by, ...res.destroyed_by });
   for (const line of res.log) rt.log(line);
+  for (const line of res.gel) gameLogEntry(rt.ctx, 'combat_result', `  ${line}`);
   return res.diffs;
 }
 

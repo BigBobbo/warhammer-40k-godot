@@ -1,0 +1,12 @@
+{
+  "id": "twin_regression_single_after_tight_same_unit",
+  "twin_of": "40k/tests/scenarios/sp/regression_single_after_tight_same_unit.json",
+  "description": "Twin of regression_single_after_tight_same_unit in the web game app (per-model deployment): place all 4 Custodian Guard in ONE Tight formation click, switch back to Single: nothing breaks (no invisible no-data ghost, a further click places nothing), and the unit deploys on Confirm Deploy.",
+  "fixture": "audit_378_formations",
+  "rng_seed": 42,
+  "transition_to_phase": 1,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

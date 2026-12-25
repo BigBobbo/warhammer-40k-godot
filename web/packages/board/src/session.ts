@@ -16,6 +16,8 @@ import { entryDecisionCursor, warmEntryBeforeAction } from '@w40k/engine/replay/
 import type { SegmentEntry, SegmentOptions } from '@w40k/engine/replay/warm-entry';
 import { phaseBoundary, stateBeforeAction } from './bundle.ts';
 import type { BundleLike } from './bundle.ts';
+import type { GameLogLine } from './flows.ts';
+import type { AvailableActions } from './actions.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -70,6 +72,51 @@ export interface HistoryEntry {
   recorded: Dict;
   /** computeStateHash after it. */
   hash: number;
+  /** The seat that sent it (a room's result `by`; NetBoardSession), when known. */
+  by?: number;
+  /** Its phase_signal events (UI signals such as ShootingPhase.ai_shooting_visual), when it raised any. */
+  signals?: Dict[];
+  /**
+   * What the Game Log / Dice log show for it, kept with the step (a host that redraws later, e.g. a hot-seat screen
+   * showing the other seat, still has it): the dispatch's engine events, its phase result's dice (ProcessResult.dice)
+   * and the round / phase it left the game in.
+   */
+  log?: StepLog;
+}
+
+/** The phase_signal events of one dispatch (kept on its history entry: lastEvents only holds the last dispatch's). */
+export function phaseSignals(events: readonly unknown[] | undefined): Dict[] | undefined {
+  const out = ((events ?? []) as Dict[]).filter((e) => e && e.type === 'phase_signal');
+  return out.length > 0 ? out : undefined;
+}
+
+/** HistoryEntry.log. */
+export interface StepLog {
+  /** The step's Game Log events (game_log, game_log_entry, stratagem_used, the game_event_log signal); not every event. */
+  events: readonly Dict[];
+  dice?: readonly Dict[];
+  round: number;
+  phase: number;
+}
+
+/**
+ * A step's StepLog from its events, phase result and the state after it. Its dice are what Godot's dice log receives:
+ * the phase's dice_rolled signals in order (ShootingController / FightController._on_dice_rolled: the shooting phase's
+ * phase_signal 'dice_rolled', the charge / fight / command phases' dice_rolled events), which carry the defender's
+ * save rolls too; a step that signalled none falls back to its result's `dice` (ProcessResult.dice).
+ */
+export function stepLog(events: readonly unknown[] | undefined, result: unknown, state: Dict): StepLog {
+  const signalled: Dict[] = [];
+  for (const e of (events ?? []) as Dict[]) {
+    if (e === null || typeof e !== 'object') continue;
+    if (e.type === 'dice_rolled' && e.dice !== null && typeof e.dice === 'object') signalled.push(e.dice as Dict);
+    else if (e.type === 'phase_signal' && e.name === 'dice_rolled' && e.data !== null && typeof e.data === 'object') signalled.push(e.data as Dict);
+  }
+  const dice = signalled.length > 0 ? signalled : result !== null && typeof result === 'object' && Array.isArray((result as Dict).dice) ? ((result as Dict).dice as Dict[]) : [];
+  // only the events the logs read (Z2: a game's history is kept whole, so not every event payload): the Game Log lines
+  // (game_log / game_log_entry / the charge phase's game_event_log signal) and the stratagem uses
+  const kept = ((events ?? []) as Dict[]).filter((e) => e !== null && typeof e === 'object' && (e.type === 'game_log' || e.type === 'game_log_entry' || e.type === 'stratagem_used' || (e.type === 'phase_signal' && e.name === 'game_event_log')));
+  return { events: kept, ...(dice.length > 0 ? { dice } : {}), round: Number(state.meta?.battle_round ?? 0), phase: Number(state.meta?.phase ?? 0) };
 }
 
 export interface Verdict {
@@ -125,15 +172,34 @@ export interface BoardSession {
   undo(n?: number): void;
   /** false: no undo (networked); default true. */
   readonly canUndo?: boolean;
+  /**
+   * Godot NetworkManager.is_networked(): a game played over the network (a remote peer). A session over a local
+   * room (hot-seat, vs AI) has no undo but is not networked. Undefined: networked when canUndo is false.
+   */
+  readonly networked?: boolean;
   /** true while sent actions have not come back. */
   readonly pending?: boolean;
   /** Engine events of the last dispatch / dispatchAll (decision_required prompts come from here). */
   readonly lastEvents?: readonly Dict[];
+  /**
+   * The Game Log of every result this session saw, any seat's (networked: the AI's and the opponent's too),
+   * oldest first. Absent: the board collects the lines of its own dispatches.
+   */
+  readonly gameLog?: ReadonlyArray<GameLogLine>;
   /** Each action's phase result of the last dispatch / dispatchAll, in order (the dice a drop rolled: move-end gambles). */
   readonly lastResults?: ReadonlyArray<{ action: Dict; result: Dict }>;
   /** Decisions a room asks THIS seat for (networked); answered with decide(). */
   openDecisions?(): ReadonlyArray<RoomDecision>;
+  /** A networked room ended the game outside the engine (Godot _broadcast_game_over: a turn timeout, a concede); null while it goes on. */
+  gameOver?(): { winner: number; reason: string } | null;
   decide?(id: string, action: Dict): void;
+  /**
+   * A free-placement session (the calc planner, PlannerSession): every unit on the table drags in MOVEMENT, whatever
+   * the active player; there is no move budget readout (no trialState) and the session decides what a drop does.
+   */
+  readonly free?: boolean;
+  /** The actions the panel lists, instead of the engine's availableActions (a planner lists none). */
+  availableActions?(): AvailableActions;
 }
 
 /** A decision a networked room waits on (@w40k/net Decision). */
@@ -196,7 +262,10 @@ export class LiveSession implements BoardSession {
     if (r.success) this.lastResults.push({ action, result: (r.result ?? {}) as Dict });
     if (this.#collect) this.lastEvents.push(...(r.events as unknown as Dict[]));
     else this.lastEvents = [...(r.events as unknown as Dict[])];
-    if (r.success) this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash });
+    if (r.success) {
+      const signals = phaseSignals(r.events as unknown as Dict[]);
+      this.history.push({ action: clone(action), recorded: clone((r.action ?? action) as Dict), hash: this.hash, ...(signals ? { signals } : {}), log: stepLog(r.events, r.result, this.state) });
+    }
     return r;
   }
 

@@ -1,0 +1,53 @@
+[w40k-sw] game: /home/user/warhammer-40k-godot/web/.build/game-test-app/sw.js cache w40k-game-1.229.0, SHELL 37 entries
+[2.8s] PASS desktop hulking-brutes: SHOOTING, Custodes (P1) active
+[13.7s] PASS desktop hulking-brutes: the defender's reactive prompt lists HULKING BRUTES ("Reactive Stratagems - Player 2 Player 2 Your units are being targeted by Custodian Guard Gamma! CP Available: 7 Your opponent is waiting on your decision. HULKI")
+[13.7s] PASS desktop hulking-brutes: its option is offered (Nobz (1 CP) | Upgrade on Nobz (2 CP): -1 to wound vs ALL ranged attacks | Decline — don't offer again this phase | Decline All Stratagems)
+[14.6s] PASS desktop hulking-brutes: units.U_NOBZ_A.flags.ork11e_hulking_brutes = "all" (expected "all")
+[14.6s] PASS desktop hulking-brutes: the defender paid 2 CP (7 → 5)
+[14.6s] PASS desktop hulking-brutes: the attacker paid nothing
+[14.6s] PASS desktop hulking-brutes: the defender's own seat sent USE_REACTIVE_STRATAGEM (P1 SELECT_SHOOTER, P1 ASSIGN_TARGET, P1 CONFIRM_TARGETS, P2 USE_REACTIVE_STRATAGEM)
+[14.7s] PASS desktop hulking-brutes: no page errors
+[15.6s] PASS desktop speediest-freeks: SHOOTING, Custodes (P1) active
+[26.4s] PASS desktop speediest-freeks: the defender's reactive prompt lists SPEEDIEST FREEKS ("Reactive Stratagems - Player 2 Player 2 Your units are being targeted by Custodian Guard Gamma! CP Available: 7 Your opponent is waiting on your decision. SPEED")
+[26.4s] PASS desktop speediest-freeks: its option is offered (Warbikers | Decline — don't offer again this phase | Decline All Stratagems)
+[27.3s] PASS desktop speediest-freeks: units.U_WARBIKERS_A.flags.ork11e_speediest_freeks = true (expected true)
+[27.3s] PASS desktop speediest-freeks: the defender paid 1 CP (7 → 6)
+[27.3s] PASS desktop speediest-freeks: the attacker paid nothing
+[27.3s] PASS desktop speediest-freeks: the defender's own seat sent USE_REACTIVE_STRATAGEM (P1 SELECT_SHOOTER, P1 ASSIGN_TARGET, P1 CONFIRM_TARGETS, P2 USE_REACTIVE_STRATAGEM)
+[27.4s] PASS desktop speediest-freeks: no page errors
+[28.4s] PASS desktop grot-shields: SHOOTING, Custodes (P1) active
+[39.2s] PASS desktop grot-shields: the defender's reactive prompt lists GROT SHIELDS ("Reactive Stratagems - Player 2 Player 2 Your units are being targeted by Custodian Guard Gamma! CP Available: 7 Your opponent is waiting on your decision. GROT ")
+[39.2s] PASS desktop grot-shields: its option is offered (Gretchin Alpha (shield Flash Gitz) | Gretchin Beta (shield Flash Gitz) | Decline — don't offer again this phase | Decline All Stratagems)
+[40.6s] desktop grot-shields: no follow-up pick (one target)
+[40.7s] PASS desktop grot-shields: units.U_FLASH_GITZ_A.flags.ork11e_grot_shields.gretchin_unit_id = "U_GRETCHIN_C" (expected "U_GRETCHIN_C")
+[40.7s] PASS desktop grot-shields: the defender paid 1 CP (7 → 6)
+[40.7s] PASS desktop grot-shields: the attacker paid nothing
+[40.7s] PASS desktop grot-shields: the defender's own seat sent USE_REACTIVE_STRATAGEM (P1 ASSIGN_TARGET, P1 CONFIRM_TARGETS, P2 USE_REACTIVE_STRATAGEM, P1 RESOLVE_WEAPON_SEQUENCE)
+[40.8s] PASS desktop grot-shields: no page errors
+[41.9s] PASS phone hulking-brutes: SHOOTING, Custodes (P1) active
+[52.7s] PASS phone hulking-brutes: the defender's reactive prompt lists HULKING BRUTES ("Reactive Stratagems - Player 2 Player 2 Your units are being targeted by Custodian Guard Gamma! CP Available: 7 Your opponent is waiting on your decision. HULKI")
+[52.7s] PASS phone hulking-brutes: its option is offered (Nobz (1 CP) | Upgrade on Nobz (2 CP): -1 to wound vs ALL ranged attacks | Decline — don't offer again this phase | Decline All Stratagems)
+[53.6s] PASS phone hulking-brutes: units.U_NOBZ_A.flags.ork11e_hulking_brutes = "all" (expected "all")
+[53.6s] PASS phone hulking-brutes: the defender paid 2 CP (7 → 5)
+[53.6s] PASS phone hulking-brutes: the attacker paid nothing
+[53.6s] PASS phone hulking-brutes: the defender's own seat sent USE_REACTIVE_STRATAGEM (P1 SELECT_SHOOTER, P1 ASSIGN_TARGET, P1 CONFIRM_TARGETS, P2 USE_REACTIVE_STRATAGEM)
+[53.8s] PASS phone hulking-brutes: no page errors
+[54.7s] PASS phone speediest-freeks: SHOOTING, Custodes (P1) active
+[65.5s] PASS phone speediest-freeks: the defender's reactive prompt lists SPEEDIEST FREEKS ("Reactive Stratagems - Player 2 Player 2 Your units are being targeted by Custodian Guard Gamma! CP Available: 7 Your opponent is waiting on your decision. SPEED")
+[65.5s] PASS phone speediest-freeks: its option is offered (Warbikers | Decline — don't offer again this phase | Decline All Stratagems)
+[66.4s] PASS phone speediest-freeks: units.U_WARBIKERS_A.flags.ork11e_speediest_freeks = true (expected true)
+[66.4s] PASS phone speediest-freeks: the defender paid 1 CP (7 → 6)
+[66.4s] PASS phone speediest-freeks: the attacker paid nothing
+[66.4s] PASS phone speediest-freeks: the defender's own seat sent USE_REACTIVE_STRATAGEM (P1 SELECT_SHOOTER, P1 ASSIGN_TARGET, P1 CONFIRM_TARGETS, P2 USE_REACTIVE_STRATAGEM)
+[66.5s] PASS phone speediest-freeks: no page errors
+[67.5s] PASS phone grot-shields: SHOOTING, Custodes (P1) active
+[78.3s] PASS phone grot-shields: the defender's reactive prompt lists GROT SHIELDS ("Reactive Stratagems - Player 2 Player 2 Your units are being targeted by Custodian Guard Gamma! CP Available: 7 Your opponent is waiting on your decision. GROT ")
+[78.3s] PASS phone grot-shields: its option is offered (Gretchin Alpha (shield Flash Gitz) | Gretchin Beta (shield Flash Gitz) | Decline — don't offer again this phase | Decline All Stratagems)
+[79.7s] phone grot-shields: no follow-up pick (one target)
+[79.8s] PASS phone grot-shields: units.U_FLASH_GITZ_A.flags.ork11e_grot_shields.gretchin_unit_id = "U_GRETCHIN_C" (expected "U_GRETCHIN_C")
+[79.8s] PASS phone grot-shields: the defender paid 1 CP (7 → 6)
+[79.8s] PASS phone grot-shields: the attacker paid nothing
+[79.8s] PASS phone grot-shields: the defender's own seat sent USE_REACTIVE_STRATAGEM (P1 ASSIGN_TARGET, P1 CONFIRM_TARGETS, P2 USE_REACTIVE_STRATAGEM, P1 RESOLVE_WEAPON_SEQUENCE)
+[79.9s] PASS phone grot-shields: no page errors
+[79.9s] 48/48 passed; screenshots in /home/user/warhammer-40k-godot/web/test-results/game
+EXIT 0

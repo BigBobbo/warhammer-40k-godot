@@ -19,7 +19,9 @@ import { setupFixedMissions, setupTacticalDeckTx } from './secondary/deck.ts';
 import { checkAllObjectives } from './control.ts';
 import { initializeDispositions11e } from './primary/lifecycle.ts';
 import { setupObjectivesChanges } from './objectives.ts';
-import { mmPath } from './state.ts';
+import { MISSION_SAVE_KEYS, missionState, mmPath } from './state.ts';
+import { defaultState } from '../phases/setup/new-game.ts';
+import type { DeploymentZones } from '../data/zones/deployment-zones.ts';
 import { dictOf, get } from './util.ts';
 import type { Dict } from './util.ts';
 
@@ -86,6 +88,56 @@ export function initializeMission(ctx: EngineContext, state: State, tx: Tx, miss
   const config = dictOf(get(dictOf(get(state, 'meta', {})), 'game_config', {}));
   initializeDispositions11e(ctx, state, tx, String(get(config, 'player1_disposition', 'take_and_hold')), String(get(config, 'player2_disposition', 'take_and_hold')));
   ctx.logger.info(`MissionManager: Initialized '${String(current.name ?? id)}' mission (scoring_type: ${String(current.scoring_type ?? '')})`);
+}
+
+/** TerrainManager.DEFAULT_LAYOUT (TerrainManager.gd:16), the layout its _ready loads. */
+export const GODOT_BOOT_LAYOUT = 'take_and_hold_mirror_1';
+
+/**
+ * MissionManager's state in a fresh Godot process before any game: the autoload's _ready runs
+ * initialize_default_mission() (MissionManager.gd:115-117) over GameState's boot state
+ * (GameState._ready: initialize_default_state("hammer_anvil"); TerrainManager._ready loaded DEFAULT_LAYOUT), with no game_config, so
+ * initialize_mission("take_and_hold") and, at 11e, initialize_dispositions_11e(take_and_hold,
+ * take_and_hold) (Battlefield Dominance for both players). Returns get_state_for_save()'s 27 keys.
+ * Oracle: 40k/tools/parity/export_boot_manager_goldens.gd -> test/fixtures/godot-boot-manager-goldens.json.
+ */
+export function godotBootMissionDump(ctx: EngineContext): Dict {
+  const zones = (ctx.data as { deploymentZones?: DeploymentZones }).deploymentZones;
+  if (zones === undefined) throw new Error('missions: godotBootMissionDump needs ctx.data.deploymentZones');
+  const boot = defaultState(zones, 'hammer_anvil') as State;
+  // TerrainManager's _ready (an earlier autoload) has loaded DEFAULT_LAYOUT, so the boot objectives are that
+  // layout's own markers (_setup_objectives_for_deployment D3-a): the control map's keys follow their order.
+  ((boot as Dict).board as Dict).terrain_layout = GODOT_BOOT_LAYOUT;
+  initializeMission(ctx, boot, new Tx(boot), 'take_and_hold');
+  const ms = missionState(boot as Dict) as unknown as Dict;
+  const out: Dict = {};
+  for (const k of MISSION_SAVE_KEYS) out[k] = structuredClone(ms[k]);
+  return out;
+}
+
+/**
+ * GameState.load_from_snapshot (GameState.gd:1790): MissionManager.load_state runs only when the save
+ * has a "mission_manager" section, so a save without one keeps the process's MissionManager state —
+ * in a fresh process, the boot mission (godotBootMissionDump). And load_state itself
+ * (MissionManager.gd:3587) reads every key with a fixed default except current_mission
+ * (`data.get("current_mission", current_mission)`): a section without it keeps the process's (boot)
+ * current mission (Y1's review). Applied to a state just loaded from a save; returns whether anything
+ * was filled in.
+ */
+export function applyBootMissionManager(ctx: EngineContext, state: State): boolean {
+  const st = state as Dict;
+  if (!Object.prototype.hasOwnProperty.call(st, 'mission_manager')) {
+    st.mission_manager = godotBootMissionDump(ctx);
+    ctx.logger.info('MissionManager: the save has no mission_manager section — the boot mission (take_and_hold, Battlefield Dominance for both players) stays');
+    return true;
+  }
+  const mm = st.mission_manager;
+  if (mm !== null && typeof mm === 'object' && !Array.isArray(mm) && !Object.prototype.hasOwnProperty.call(mm, 'current_mission')) {
+    (mm as Dict).current_mission = godotBootMissionDump(ctx).current_mission;
+    ctx.logger.info('MissionManager: the mission_manager section has no current_mission — load_state keeps the boot mission (take_and_hold)');
+    return true;
+  }
+  return false;
 }
 
 /**

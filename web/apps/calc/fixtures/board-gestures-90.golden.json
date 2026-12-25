@@ -1,0 +1,116 @@
+{
+ "phone": {
+  "scout": {
+   "moved": 1,
+   "unit": [
+    0,
+    0
+   ]
+  },
+  "select": {
+   "mine": true,
+   "target": true
+  },
+  "drag": [
+   2,
+   3
+  ],
+  "undo": {
+   "back": [
+    0,
+    0
+   ],
+   "again": [
+    2,
+    3
+   ]
+  },
+  "model": {
+   "on": true,
+   "moved": 1,
+   "unitStays": [
+    0,
+    0
+   ]
+  },
+  "ruler": 12,
+  "meas": {
+   "edge": 48.8,
+   "centre": 50.1
+  },
+  "sight": {
+   "tk": true,
+   "i": 0
+  },
+  "zoom": {
+   "pinch": 0.3,
+   "page": 1
+  },
+  "pan": {
+   "dx": 0,
+   "dy": -1
+  },
+  "buttons": {
+   "in": 0.7,
+   "fit": 1
+  },
+  "rotate": 180
+ },
+ "desktop": {
+  "scout": {
+   "moved": 1,
+   "unit": [
+    0,
+    0
+   ]
+  },
+  "select": {
+   "mine": true,
+   "target": true
+  },
+  "drag": [
+   2,
+   3
+  ],
+  "undo": {
+   "back": [
+    0,
+    0
+   ],
+   "again": [
+    2,
+    3
+   ]
+  },
+  "model": {
+   "on": true,
+   "moved": 1,
+   "unitStays": [
+    0,
+    0
+   ]
+  },
+  "ruler": 12,
+  "meas": {
+   "edge": 48.8,
+   "centre": 50.1
+  },
+  "sight": {
+   "tk": true,
+   "i": 0
+  },
+  "zoom": {
+   "wheel": 0.9,
+   "page": 1
+  },
+  "pan": {
+   "dx": 0,
+   "dy": -1
+  },
+  "buttons": {
+   "in": 0.7,
+   "fit": 1
+  },
+  "rotate": 180
+ }
+}

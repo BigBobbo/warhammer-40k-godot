@@ -1,0 +1,13 @@
+{
+  "id": "shoot_list_no_targets_auto_assign",
+  "flow": "shooting",
+  "passes": 1,
+  "readouts": { "kind": "list", "shooter": "U_SHIELD_CAPTAIN_A", "no_target_unit": "U_ALLARUS_CUSTODIANS_A" },
+  "description": "Player-side e2e (Z2 sweep rows 10, 13, 30): in the game app (hot-seat, Custodes) the SELECT SHOOTER list hides units with no eligible target ('Show all units (N hidden)'); shown and picked, the Allarus Custodians say why ('✗ … has no eligible targets:' and a reason per enemy) and are not selected; the Shield-Captain (exactly one eligible target) picked from the list gets every weapon aimed at it by itself (auto_assigned), its row reading 'N→[A] <target>'.",
+  "fixture": "cus11e_c5_active",
+  "rng_seed": 1,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "expect_dialogs": ["readouts:done"],
+  "steps": []
+}

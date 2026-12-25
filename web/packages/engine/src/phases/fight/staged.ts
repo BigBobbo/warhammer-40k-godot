@@ -28,6 +28,7 @@ import { checkBodyguardDestroyed } from '../../rules/attachments.ts';
 import { isHazardousWeapon } from '../../weapons/keywords.ts';
 import { executeCommandReroll, isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
 import { payloadRngSeed } from '../base.ts';
+import { emitVerboseMeleeCombatLog, meleeCasualtiesResult, meleeHeader, meleeHitDetail, meleeSaveBlocksDetail, meleeSaveDetail, meleeFnpDetail, meleeWoundDetail } from './combat-log.ts';
 import type { FightRt, Dict } from './runtime.ts';
 import { FIGHT, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, truthy } from './runtime.ts';
 import type { Result } from './flow.ts';
@@ -52,9 +53,17 @@ export function processRollDiceInteractive(rt: FightRt, meleeAction: Dict): Resu
   const result = resolveMeleeAttacksInteractive(rt.attackEnv, meleeAction, rt.state, rng);
   if (!result.success) return createResult(false, [], String(get(result, 'log_text', 'Melee combat failed')));
   emitDice(rt, (result.dice ?? []) as unknown[]);
+  // VERBOSE COMBAT LOG: hit / wound details for interactive melee (FightPhase.gd:1490-1498); GODOT DEFECT Z1-GEL-1 (once
+  // per assignment, over all the dice)
+  {
+    const nonSave = ((result.dice ?? []) as Dict[]).filter((d) => !['save_roll', 'save', 'feel_no_pain'].includes(String(get(d, 'context', ''))));
+    for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, nonSave, [], 0);
+  }
   const sdl = (result.save_data_list ?? []) as Dict[];
   if (sdl.length === 0) {
     rt.debug('[FightPhase] P0-58: No wounds caused in interactive melee — skipping saves');
+    // FightPhase.gd:1503-1505: attacks_resolved per confirmed attack, with the hit / wound result's diffs
+    for (const a of rt.L.confirmed_attacks as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true, diffs: (result.diffs ?? []) as Change[] } });
     rt.L.confirmed_attacks = [];
     rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id} (no wounds)`);
     const final = createResult(true, (result.diffs ?? []) as Change[], '', { log_text: String(get(result, 'log_text', '')) });
@@ -128,11 +137,14 @@ function stagedRollHits(rt: FightRt, carry: Change[]): Result {
   let swinger = String(get(assignment, 'attacker', rt.L.active_fighter_id));
   if (isEmpty(rt.unit(swinger))) swinger = rt.L.active_fighter_id;
   const fighterName = metaName(rt.unit(swinger), swinger);
+  // GameEventLog.add_combat_header (FightPhase.gd:1759): the weapon this step resolves
+  meleeHeader(rt.ctx, `P${gdInt(get(rt.unit(swinger), 'owner', rt.currentPlayer()))}: ${fighterName} → ${targetName} with ${weaponName} (weapon ${idx + 1}/${assignments.length})`);
   const meleeAction = { type: 'FIGHT', actor_unit_id: rt.L.active_fighter_id, payload: { assignments: [assignment] } };
   const hres = resolveMeleeHits(rt.attackEnv, meleeAction, rt.state, rt.makeRng());
   if (!truthy(hres.success)) return createResult(false, [], String(get(hres, 'log_text', 'Melee hit resolution failed')));
   for (const db of (hres.dice ?? []) as Dict[]) rt.L.dice_log.push(db);
   emitDice(rt, (hres.dice ?? []) as unknown[]);
+  for (const db of (hres.dice ?? []) as Dict[]) if (String(get(db, 'context', '')) === 'hit_roll_melee') meleeHitDetail(rt.ctx, db);
   if (String(get(hres, 'log_text', '')) !== '') rt.log(String(hres.log_text));
   if (truthy(get(hres, 'early_exit', false))) {
     st.current_index = idx + 1;
@@ -161,6 +173,7 @@ export function stagedContinueToWounds(rt: FightRt): Result {
   const wres = resolveMeleeWounds(rt.attackEnv, (st.hit_context ?? {}) as Dict, rt.state, rt.makeRng());
   for (const db of (wres.dice ?? []) as Dict[]) rt.L.dice_log.push(db);
   emitDice(rt, (wres.dice ?? []) as unknown[]);
+  for (const db of (wres.dice ?? []) as Dict[]) if (String(get(db, 'context', '')) === 'wound_roll_melee') meleeWoundDetail(rt.ctx, db);
   if (String(get(wres, 'log_text', '')) !== '') rt.log(String(wres.log_text));
   st.wound_result = get(wres, 'wound_result', {});
   st.wound_context = get(wres, 'wound_context', {});
@@ -200,6 +213,9 @@ export function stagedContinueToSaves(rt: FightRt): Result {
   let cas = 0;
   for (const d of changes) if (String(d.path).endsWith('.alive') && d.value === false) cas += 1;
   st.total_casualties = gdInt(st.total_casualties) + cas;
+  // Verbose save / FNP lines and the Result (FightPhase.gd:1931-1944)
+  meleeSaveBlocksDetail(rt.ctx, (sres.dice ?? []) as Dict[]);
+  meleeCasualtiesResult(rt.ctx, cas);
   st.stage = '';
   return stagedAssignmentComplete(rt, changes);
 }
@@ -231,7 +247,7 @@ function stagedAssignmentComplete(rt: FightRt, changesIn: Change[]): Result {
 /** _staged_fight_finish */
 function stagedFinish(rt: FightRt, changes: Change[]): Result {
   const fname = metaName(rt.unit(rt.L.active_fighter_id), rt.L.active_fighter_id);
-  for (const a of (rt.L.staged_fight_state.assignments ?? []) as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true, casualties: rt.L.staged_fight_state.total_casualties } });
+  for (const a of (rt.L.staged_fight_state.assignments ?? []) as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true, diffs: changes, casualties: rt.L.staged_fight_state.total_casualties } });
   rt.L.staged_fight_state = {};
   rt.L.confirmed_attacks = [];
   rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id} (staged)`);
@@ -309,6 +325,7 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
   let total = 0;
   const saveBlocks: Dict[] = [];
   const summaryBlocks: Dict[] = []; // the overlay summaries' blocks: logged and emitted in the loop, like Godot
+  const logBlocks: Dict[] = []; // VERBOSE COMBAT LOG: the save / FNP blocks the Game Log lists (FightPhase.gd:2410-2436)
   const godotSummaries = (get(payload, 'save_results_list', null) ?? null) as Dict[] | null;
   if (godotSummaries !== null) {
     for (let i = 0; i < godotSummaries.length && i < pending.length; i++) {
@@ -333,6 +350,7 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
         rt.L.dice_log.push(blk);
         emitDice(rt, [blk]);
         summaryBlocks.push(blk);
+        logBlocks.push(blk);
       }
       rt.log(() => `Melee saves for ${targetName}: ${gdInt(get(s, 'saves_passed', 0))} saved, ${gdInt(get(s, 'saves_failed', 0))} failed → ${cas} casualties (11e allocation)`);
     }
@@ -347,11 +365,20 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
       allDiffs.push(...r.diffs);
       total += gdInt(get(r.batch ?? {}, 'casualties', 0));
       saveBlocks.push(...((get(r.batch ?? {}, 'dice', []) ?? []) as Dict[]));
+      // the Game Log reads the batch as the overlay summaries' blocks (save_roll / feel_no_pain, names filled in)
+      logBlocks.push(...normalizeAllocation11eDice(r.batch ?? {}, { target_unit_name: String(get(sd, 'target_unit_name', '')), weapon_name: String(get(sd, 'weapon_name', '')) }));
       rt.log(() => `Melee saves for ${String(get(sd, 'target_unit_name', 'Unknown'))}: ${gdInt(get(r.batch ?? {}, 'casualties', 0))} casualties (11e allocation)`);
     }
   }
   for (const b of saveBlocks) rt.L.dice_log.push(b);
   emitDice(rt, saveBlocks);
+  // VERBOSE COMBAT LOG: save details and the Result (FightPhase.gd:2426-2436; only save_roll / feel_no_pain blocks)
+  for (const b of logBlocks) {
+    const c = String(get(b, 'context', ''));
+    if (c === 'save_roll') meleeSaveDetail(rt.ctx, b);
+    else if (c === 'feel_no_pain') meleeFnpDetail(rt.ctx, b);
+  }
+  meleeCasualtiesResult(rt.ctx, total);
   const st = rt.L.staged_fight_state;
   if (!isEmpty(st) && String(get(st, 'stage', '')) === 'saves_pending') {
     rt.L.awaiting_melee_saves = false;
@@ -365,6 +392,8 @@ export function processApplyMeleeSaves(rt: FightRt, action: Dict): Result {
   rt.L.awaiting_melee_saves = false;
   rt.L.pending_melee_save_data = [];
   rt.L.pending_melee_hit_wound_result = {};
+  // FightPhase.gd:2455-2458: attacks_resolved per confirmed attack, result_for_signals {success, diffs: all_diffs, dice}
+  for (const a of rt.L.confirmed_attacks as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true, diffs: allDiffs } });
   rt.L.confirmed_attacks = [];
   rt.log(() => `Melee combat resolved for ${rt.L.active_fighter_id} (interactive saves)`);
   return finishFightActivation(rt, createResult(true, allDiffs, '', { log_text: `Melee saves applied — ${total} casualties`, dice: [...summaryBlocks, ...saveBlocks] }));

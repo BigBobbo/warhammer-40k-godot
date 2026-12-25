@@ -9,6 +9,8 @@
 import { SeedSource } from '@w40k/engine/rng';
 import { sanitizeForJson } from '@w40k/engine/state';
 import { createEngineContext, stampTokenLoadouts } from '@w40k/engine/engine-context';
+import { applyBootMissionManager } from '@w40k/engine/missions';
+import { applyBootStratagemManager } from '@w40k/engine/stratagems';
 import type { EngineData, Logger } from '@w40k/engine/engine';
 import type { EngineContext, State } from '@w40k/engine/core';
 import type { Dict } from './api.ts';
@@ -30,6 +32,12 @@ export interface Scenario {
   rng_seed?: number;
   transition_to_phase?: number;
   disable_ai?: boolean;
+  /** Web-only (no Godot scenario has it): the loaded game's meta.rules_profile ({ fixed: [defect ids] }), set before
+   * the room is built, so the game plays those copied Godot defects fixed (as a new app game does). */
+  rules_profile?: unknown;
+  /** Web-only: run test_setup AFTER transition_to_phase (Godot ScenarioRunner's order; the app's test host does it
+   * before by default). Also ?setup=after on the page URL. */
+  test_setup_after_transition?: boolean;
   martial_katah?: boolean;
   steps: ScenarioStep[];
   /** game-test extension: viewports the e2e runs the scenario in (default both). */
@@ -95,6 +103,13 @@ function freshSeedSource(): () => number {
 /** ScenarioRunner steps 3-3b and Main._recreate_unit_visuals on the loaded state (in place). */
 export function prepareLoadedState(state: State, scenario: Scenario, data: EngineData): void {
   reloadTerrainLayout(state, data);
+  // GameState.load_from_snapshot: a save with no mission_manager section keeps MissionManager's boot mission
+  // (its autoload _ready: take_and_hold, Battlefield Dominance for both players; GameState.gd:1790).
+  // ... and StratagemManager's boot armies' faction stratagems (AI3-SM-BOOT; the fixed profile rebuilds them for the
+  // loaded factions).
+  const bootCtx = createEngineContext(data, { initialState: state });
+  applyBootMissionManager(bootCtx, state);
+  applyBootStratagemManager(bootCtx, state);
   // ScenarioRunner: tell Main._ready() to honour the loaded state.
   state.meta.from_save = true;
   // disable_ai: player types -> HUMAN in the loaded game_config.
@@ -104,6 +119,7 @@ export function prepareLoadedState(state: State, scenario: Scenario, data: Engin
     gc.player2_type = 'HUMAN';
     state.meta.game_config = gc;
   }
+  if (scenario.rules_profile !== undefined) state.meta.rules_profile = scenario.rules_profile as never;
   // Main._recreate_unit_visuals: TokenVisual stamps the resolved loadout (port-inventory N17).
   if (data.loadout) stampTokenLoadouts(state, data.loadout);
 }

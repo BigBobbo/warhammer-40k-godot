@@ -448,6 +448,18 @@ const CASES := [
 		"place": {"U_NOBZ_A": [24.0, 37.8, 1.0]}, "flags": {"U_NOBZ_A": {"fell_back": true}},
 		"window": "enemy_ended_move", "ctx": {"phase": "movement", "enemy_unit_id": "U_NOBZ_A", "move_type": "fall_back",
 			"continue_active_abilities": [], "engagement_at_phase_start": {}}},
+	# Proactive cases ("proactive": the phase name, "score": the stratagem whose codex ai_score is recorded
+	# per own unit): the states where the scorer reaches its maximum.
+	# HONOURED INTERRED: the Contemptor with Custodian Guard A / B within its 6" aura and an enemy within 12"
+	# (CustodesCodexFight.ai_score: 1.5 for 2+ such units, else 0; the proactive use threshold is 2.0 / 3.0).
+	{"name": "honoured_interred_max", "save": "cus11e_c5_active", "player": 1, "phase": 10, "active": 1,
+		"shift": {"U_CUSTODIAN_GUARD_A": [7.0, 1.7]}, "proactive": "fight", "score": "faction_ac_might_of_the_moritoi_honoured_interred",
+		"dets": ["Might of the Moritoi"]},
+	# GILDED CHAMPION: every CHARACTER with a spent once-per-battle ability (the named heuristic's best case;
+	# the codex ai_score, which takes precedence, is 0).
+	{"name": "gilded_champion_max", "save": "cus11e_c5_active", "player": 1, "phase": 10, "active": 1,
+		"opb": ["U_BLADE_CHAMPION_A", "U_SHIELD_CAPTAIN_A", "U_TRAJANN_A"], "proactive": "fight", "score": "faction_ac_auric_champions_gilded_champion",
+		"dets": ["Auric Champions"]},
 	# INDOMITABLE GUARDIANS: Custodian Guard A engaged with Boyz B, on the centre objective, after Boyz B fought.
 	{"name": "indomitable_guardians", "save": "cus11e_c5_reactive", "player": 2, "phase": 10, "active": 1,
 		"flags": {"U_BOYZ_B": {"charged_this_turn": true, "has_fought": true}},
@@ -481,6 +493,13 @@ func _case(c: Dictionary, out: Dictionary) -> void:
 		for m in st.units[uid].get("models", []):
 			if m.get("position", null) != null:
 				m["position"] = {"x": float(m.position.x) + float(d[0]) * 40.0, "y": float(m.position.y) + float(d[1]) * 40.0}
+	if not c.get("opb", []).is_empty():
+		var uam: Dictionary = st.get("unit_ability_manager", {})
+		var used: Dictionary = uam.get("once_per_battle_used", {})
+		for uid in c.opb:
+			used["%s:Test Once Ability" % uid] = true
+		uam["once_per_battle_used"] = used
+		st["unit_ability_manager"] = uam
 	for uid in c.get("flags", {}):
 		var f: Dictionary = st.units[uid].get("flags", {})
 		for k in c.flags[uid]:
@@ -491,9 +510,27 @@ func _case(c: Dictionary, out: Dictionary) -> void:
 	if JSON.stringify(saved).contains("\"_type\""):
 		push_warning("[AiStratCov] case %s: the state still has typed values" % c.name)
 	out.case_states[str(c.name)] = saved
+	var ask := func(s): _window(s.calls, int(c.player), str(c.window), c.ctx)
+	if c.has("proactive"):
+		ask = func(s): _proactive_scored(s.calls, int(c.player), str(c.proactive), str(c.score))
+	var keep := _only_dets
+	_only_dets = PackedStringArray(c.get("dets", []))
 	var n := _samples_at({"case": str(c.name), "dir": "case", "file": str(c.name), "actions": 0, "events": 0}, saved, int(c.player), out.samples,
-		func(s): _window(s.calls, int(c.player), str(c.window), c.ctx), [{"op": "set", "path": "players.1.cp", "value": 6}, {"op": "set", "path": "players.2.cp", "value": 6}])
+		ask, [{"op": "set", "path": "players.1.cp", "value": 6}, {"op": "set", "path": "players.2.cp", "value": 6}])
+	_only_dets = keep
 	print("[AiStratCov] case %s: %d samples" % [c.name, n])
+
+## A proactive call, then the codex ai_score of `strat_id` for each own alive unit (the value the
+## proactive pass ranks; Godot's AI uses the best one only when it reaches the use threshold).
+func _proactive_scored(calls: Array, p: int, phase_name: String, strat_id: String) -> void:
+	_proactive(calls, p, phase_name)
+	var strat: Dictionary = _sm.get_stratagem(strat_id)
+	var codex = DM._codex_for_strat(strat)
+	var scores := {}
+	for uid in _units(p, true):
+		scores[uid] = float(codex.ai_score(strat, p, uid, "", {"phase": phase_name})) if codex != null else -1.0
+	calls[calls.size() - 1]["stratagem_id"] = strat_id
+	calls[calls.size() - 1]["codex_scores"] = scores
 
 func _plain(v):
 	if v is Dictionary:

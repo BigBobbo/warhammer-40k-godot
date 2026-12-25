@@ -18,6 +18,8 @@ import * as E from '../src/codex/custodes/enhancements.ts';
 import * as D from '../src/codex/custodes/detachments.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { getEffectInvuln, getEffectWorsenAp, getEffectMinusDamage } from '../src/effects/query.ts';
+import { Tx } from '../src/core/tx.ts';
+import { withGameLogSink } from '../src/core/game-log.ts';
 
 type Dict = { [key: string]: any };
 
@@ -37,6 +39,13 @@ function board(units: Dict[], meta: Dict = {}): Dict {
   const u: Dict = {};
   for (const x of units) u[x.id] = x;
   return { meta: { battle_round: 2, active_player: 1, phase: 8, ...meta }, units: u, players: { '1': { cp: 6 }, '2': { cp: 6 } }, factions: { '1': { detachment: 'Guardians of the Throne' }, '2': { detachment: 'War Horde' } }, board: { objectives: [{ id: 'obj_a', position: { x: 800, y: 800 } }], terrain_features: [] } };
+}
+
+/** The Game Log entries (core gameLog game_log events) `fn` writes, as [player, text]. */
+function gameLogOf<T>(s: Dict, fn: () => T): { out: T; entries: Array<[number, string]> } {
+  const tx = new Tx(s as never);
+  const out = withGameLogSink(tx, fn);
+  return { out, entries: tx.events.filter((e) => e.type === 'game_log').map((e) => [(e as { player: number }).player, (e as { text: string }).text] as [number, string]) };
 }
 
 function envOf(s: Dict, seed = 99): HookEnv {
@@ -366,7 +375,10 @@ test("E6. Inspirational Exemplar / Pareldor's Caducatrix / Blinding Light (Orb l
   const env = envOf(s, 11);
   const ids = D.windowOffers(env, 1, E.WINDOW_PHASE_START, {}).map((o) => o.stratagem_id);
   assert.deepEqual(ids, [E.RULE_CADUCATRIX, E.RULE_INSPIRATIONAL]);
-  let r = D.useRuleOffer(env, 1, E.RULE_INSPIRATIONAL, 'SHOCK', {})!;
+  const ie = gameLogOf(s, () => D.useRuleOffer(env, 1, E.RULE_INSPIRATIONAL, 'SHOCK', {})!);
+  let r = ie.out;
+  // CustodesEnhancements.gd:919-921: _log(msg) + _event(player, msg) — the Game Log entry is Godot's text
+  assert.deepEqual(ie.entries, [[1, `INSPIRATIONAL EXEMPLAR — ${String(s.units.SHOCK.meta.name)} is no longer battle-shocked`]]);
   applyChanges(s, r.diffs);
   assert.equal(s.units.SHOCK.flags.battle_shocked, false);
   r = D.useRuleOffer(env, 1, E.RULE_CADUCATRIX, 'CAD', {})!;

@@ -65,6 +65,9 @@ export interface NewGameConfig {
   /** game_config.player<N>_type (MainMenu's seat types); 'HUMAN' for both when omitted. The engine reads it
    * where Godot asks whether a seat is human (e.g. ScoringPhase holds the 11e card action for a human only). */
   playerTypes?: { 1?: 'HUMAN' | 'AI'; 2?: 'HUMAN' | 'AI' };
+  /** More game_config keys MainMenu's config carries, e.g. the secondaries' playerN_secondary_mode /
+   * playerN_fixed_missions (P2-85; ui-kit secondaryChoicesConfig), read by the secondaries set-up after the armies. */
+  extraConfig?: Dict;
 }
 
 export interface NewGame {
@@ -93,6 +96,7 @@ export function buildNewGame(tables: SetupTables, cfg: NewGameConfig): NewGame {
     deployment: cfg.deployment,
     terrain: cfg.terrain,
     mission: cfg.mission ?? 'take_and_hold',
+    ...(cfg.extraConfig ?? {}),
   };
   // MissionManager.initialize_mission (+ dispositions) in newGameState's slot, then the
   // secondaries after the armies (MainMenu P2-85): the engine's own port (missions/init.ts).
@@ -275,5 +279,9 @@ export function loadGame(tables: EngineTables, save: SaveFile): LiveSession {
     if (!r.success) throw new Error(`loadGame: action ${i + 1} (${String(a.type)}) refused: ${r.error}`);
   }
   if (s.hash !== save.hash) throw new Error(`loadGame: state hash ${s.hash} after the history, the save says ${save.hash}`);
+  // row 68: the squads' token colours / letters are view state, not in the history: Godot keeps them in the save
+  // (StateSerializer), so they come back from the saved state (outside the hash)
+  const vis = save.state?.unit_visuals;
+  if (vis && typeof vis === 'object') (s.state as Dict).unit_visuals = structuredClone(vis);
   return s;
 }

@@ -7,6 +7,7 @@
 //                     the board is covered until the next player taps "I'm Player N".
 
 /** DisconnectDialog.RECONNECT_GRACE_SECONDS */
+import { Phase } from '@w40k/engine/state';
 export const RECONNECT_GRACE_S = 60;
 
 export interface TimerMsg {
@@ -88,6 +89,56 @@ export function graceExpired(d: DisconnectState, now: number): boolean {
   return d.player !== 0 && d.resolved === null && now - d.since >= RECONNECT_GRACE_S * 1000;
 }
 
+/**
+ * P2-41 "Continue in single-player" (Main.gd _on_disconnect_continue_single_player): the AI takes the departed
+ * player's seat (AIPlayer.ai_players[disconnected] = true, the other false) and the game goes on offline.
+ * `gone` 0 or unknown: the seat that is not mine. Throws if it names my own seat.
+ */
+export function continueAloneSeat(mySeat: number, gone: number): 1 | 2 {
+  const ai = gone === 1 || gone === 2 ? gone : mySeat === 1 ? 2 : 1;
+  if (ai === mySeat) throw new Error(`continue in single-player: the departed seat ${gone} is this player's own (P${mySeat})`);
+  return ai;
+}
+
+/** Main.gd's toast after the switch. */
+export function continueAloneNote(aiSeat: number): string {
+  return `Continuing in single-player — Player ${aiSeat} is now AI`;
+}
+
+/** The other seat's reactive decisions Godot covers the board for (MA-42 show_reactive_stratagem_waiting), by room decision kind. */
+export const REACTIVE_WAIT_LABELS: { readonly [kind: string]: string } = {
+  stratagem_window: 'stratagem',
+  reactive_stratagem: 'Reactive Stratagem',
+  fire_overwatch: 'Fire Overwatch',
+  rapid_ingress: 'Rapid Ingress',
+  heroic_intervention: 'Heroic Intervention',
+  counter_offensive: 'Counter-Offensive',
+};
+
+export interface OpponentDecidingView {
+  player: number;
+  kind: string;
+  title: string;
+  detail: string;
+}
+
+/**
+ * Online only (Main._on_stratagem_window_opened: a networked game whose window belongs to the other seat; the reactive
+ * dialogs' MA-42 calls): the board is blocked while the seat the room waits on answers one of its reactive decisions
+ * ("Waiting for opponent's <name> decision..."). null: nothing to block. `waiting` = the client's decisions another
+ * seat is making (NetClient.waiting).
+ */
+export function opponentDeciding(mySeat: number, waitingOn: number, waiting: Iterable<{ kind: string; player: number }>): OpponentDecidingView | null {
+  if (waitingOn <= 0 || waitingOn === mySeat) return null;
+  for (const w of waiting) {
+    if (w.player !== waitingOn || w.player === mySeat) continue;
+    const name = REACTIVE_WAIT_LABELS[w.kind];
+    if (name === undefined) continue;
+    return { player: w.player, kind: w.kind, title: `Waiting for opponent's ${name} decision...`, detail: 'Your opponent is deciding — the game continues when they respond.' };
+  }
+  return null;
+}
+
 export interface HandoffState {
   /** The seat currently shown (whose eyes are on the board). */
   showing: number;
@@ -101,11 +152,26 @@ export interface HandoffState {
  * (Settings: "cover the board between seats" unchecked) the screen switches to that seat at once:
  * no "pass the device" step, but the seat that must act is the one shown (Godot hot-seat).
  */
-export function handoffAfter(h: HandoffState, waitingOn: number, isHuman: (p: number) => boolean, enabled: boolean): HandoffState {
+export function handoffAfter(h: HandoffState, waitingOn: number, isHuman: (p: number) => boolean, enabled: boolean, reactive = false): HandoffState {
   if (waitingOn <= 0 || !isHuman(waitingOn)) return h;
   if (waitingOn === h.showing) return h.pending === 0 ? h : { ...h, pending: 0 };
-  if (!enabled) return { showing: waitingOn, pending: 0 };
+  // a reactive decision (`reactive`, see reactiveSeatChange): Godot's HandoffManager deliberately shows no handoff screen
+  // (HandoffManager.gd:20-22 — saves, overwatch, heroic intervention, fight alternation): the deciding seat's dialog is
+  // on the shared screen at once, and the game goes back to the active player the same way
+  if (!enabled || reactive) return { showing: waitingOn, pending: 0 };
   return { showing: h.showing, pending: waitingOn };
+}
+
+/**
+ * Is a hot-seat seat change reactive (no handoff screen)? Godot's HandoffManager covers the board only at the seams
+ * where the other human takes the controls: a player turn's start (turn_started, COMMAND entry), the Formations
+ * swap and Deployment entry. In a battle round (COMMAND..SCORING) a change of seat while the active player stays
+ * the same is a reactive decision of the other player (a stratagem window, saves, Heroic Intervention, the fight's
+ * alternation) or the way back from one: switched, not covered. Before the battle (Formations, roll-offs,
+ * Deployment) every change is covered, as the app did (the Formations declarations are secret).
+ */
+export function reactiveSeatChange(phase: number, active: number, activeBefore: number): boolean {
+  return phase >= Phase.COMMAND && phase <= Phase.SCORING && active === activeBefore;
 }
 
 /** The covered seat tapped "I'm Player N". */

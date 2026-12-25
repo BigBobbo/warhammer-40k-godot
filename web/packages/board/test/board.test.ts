@@ -84,7 +84,11 @@ test('svg: data hooks + number format', () => {
   const svg = renderBoardSvg(stateAtAction(B, CASES[1].n()), { labels: false, hud: false });
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 1760 2400"/);
   assert.ok(!/\d\.\d{3}/.test(svg), 'at most 2 decimals');
-  assert.ok(!/<text/.test(svg), 'no labels / hud when off');
+  // token markers carry their own text (the health bar's cur/total, TokenDrawUtils.draw_health_bar); the labels and
+  // the HUD are the board's only other text
+  const unmarked = svg.replace(/<g class="marks"[^>]*>(?:(?!<\/g><\/g>).)*<\/g><\/g>/gs, '</g>');
+  assert.ok(!/<text/.test(unmarked), 'no labels / hud when off');
+  assert.ok(!/class="labels"|class="hud"/.test(svg), 'no labels / hud groups when off');
   assert.match(svg, /data-model="m1"/);
   assert.match(svg, /class="objective" data-objective=/);
 });

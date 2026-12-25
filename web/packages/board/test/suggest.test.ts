@@ -105,3 +105,19 @@ test('breakdown records: the pick, Why not the runner-up, All options with bars,
   const pv = previewOf(s.state, sg.decision, ri, other);
   assert.ok(pv === null || pv.label === String(rec.candidates[other].description ?? ''), 'the preview is the hovered option');
 });
+
+test('Accept over a session that only knows the action was sent (a room: no events in the reply) does not throw', () => {
+  const { s } = session(7);
+  const sent: Dict[] = [];
+  // NetBoardSession.dispatch: { valid, success, pending } until the room's result arrives (no events)
+  const drv = suggestionDriver(s.ctx, s.state, AI, (a) => {
+    sent.push(a);
+    const r = s.dispatch(a) as unknown as Dict;
+    return { success: r.success, valid: r.success, pending: true, error: r.error };
+  });
+  const sg = requestSuggestion(drv);
+  assert.match(String(sg.decision.type), /^BEGIN_(NORMAL_MOVE|ADVANCE|FALL_BACK)$/);
+  const r = acceptSuggestion(drv, sg);
+  assert.ok(r.success, r.error);
+  assert.ok(sent.some((a) => a.type === sg.decision.type), `sent ${sent.map((a) => a.type).join(', ')}`);
+});

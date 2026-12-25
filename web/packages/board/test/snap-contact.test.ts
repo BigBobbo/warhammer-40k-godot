@@ -2,6 +2,7 @@
 // Custodian Guard Gamma declares on Wazdakka Gutsmek + Stormboyz Gamma, re-rolls the 2D6 to 7". The button click
 // is in scripts/e2e.ts.
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import * as F from '../src/flows.ts';
@@ -30,6 +31,31 @@ test('snapToContact: models in base contact with the nearest target (else as clo
     assert.ok(gap >= -0.5 && gap <= 0.9 * 40 + 0.5, `${k}: ${(gap / 40).toFixed(2)}" from Wazdakka`);
     assert.ok(Math.hypot(end[0] - m.position.x, end[1] - m.position.y) <= 7 * 40 + 0.5, `${k} within the 7" roll`);
   }
+  // no spot ends inside an enemy base, not even by a rounding (the phase refuses that as an overlap)
+  for (const k of [...r.contact, ...r.closest]) {
+    const m = (s.state.units[CU].models as Dict[]).find((x) => String(x.id) === k)!;
+    const [, end] = paths[k] as number[][];
+    for (const [uid, u] of Object.entries(s.state.units as Dict)) {
+      if (Number(u.owner) === Number(s.state.units[CU].owner)) continue;
+      for (const t of (u.models as Dict[]).filter((x) => x.alive !== false && x.position)) {
+        const gap = Math.hypot(t.position.x - end[0], t.position.y - end[1]) - rad(t) - rad(m);
+        assert.ok(gap >= -1e-6, `${k} overlaps ${uid}/${String(t.id)} by ${(-gap).toFixed(4)} px`);
+      }
+    }
+  }
+  const v = s.trial(r.actions!);
+  assert.ok(v.valid, v.reason);
+});
+
+// ork11e_det_taktikal_brigade (Y2's scenario harness, step 59): the charging Boyz' base-contact spots against the
+// Custodian Guard, rounded to 0.01 px after the check, ended 0.001 px inside a Guard's base, and the phase refused
+// the whole APPLY_CHARGE_MOVE ("Model m4 would overlap with U_CUSTODIAN_GUARD_A/m3"). The state trimmed to the
+// charger, its Warboss and the target.
+test('snapToContact: the spots are sent as checked, so a base-contact move is not refused as an overlap', () => {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'charge'), { seats: 'human' });
+  s.state = JSON.parse(readFileSync(new URL('./fixtures/snap-rounding-charge.json', import.meta.url), 'utf8')) as Dict;
+  const r = F.snapToContact(s.ctx, s.state, 'U_BOYZ_B');
+  assert.ok(r.actions && r.contact.length >= 1, JSON.stringify(r));
   const v = s.trial(r.actions!);
   assert.ok(v.valid, v.reason);
 });

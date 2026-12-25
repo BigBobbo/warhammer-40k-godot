@@ -79,6 +79,16 @@ export class Tx {
     for (const issue of r.issues) this.issues.push({ ...issue, source });
   }
 
+  /**
+   * Record a batch the engine already wrote in place (Godot-faithful in-place writes: a lazily stamped loadout, a
+   * CAREEN! move), so replays and the net carry it; nothing is applied again. No reverse ops: undo cannot take
+   * such a write back (it never could). Empty batches are not recorded.
+   */
+  recordApplied(source: BatchSource, changes: ReadonlyArray<Change> | undefined | null): void {
+    if (!changes || changes.length === 0) return;
+    this.batches.push({ source, phase: Number(this.state?.meta?.phase ?? -1), changes: changes.slice() });
+  }
+
   emit(event: EngineEvent): void {
     this.events.push(event);
   }

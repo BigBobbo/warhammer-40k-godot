@@ -12,6 +12,7 @@
 
 import type { Change } from '../../core/diff.ts';
 import { addActionToPhaseLog } from '../../core/history.ts';
+import { gameLog } from '../../core/game-log.ts';
 import type { Action, EngineContext, ProcessResult, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { getBattleShockBonus } from '../../abilities/unit.ts';
@@ -129,6 +130,8 @@ export function handleBattleShockTest(ctx: EngineContext, state: State, tx: Tx, 
     effective = rollTotal + bonus;
     passed = effective >= leadership;
     logPhase(ctx, state, `${tbSrc}: ${name} re-rolls its battle-shock roll ${old} -> ${rollTotal} (${die1} + ${die2}) vs Ld ${leadership} — ${passed ? 'passed' : 'failed'}`);
+    // GameEventLog.add_player_entry(owner, ...) (CommandPhase.gd:1031-1033; Z5).
+    gameLog(ctx, gdIntOf(get(unit, 'owner', 0)), `${tbSrc}: ${name} re-rolls its battle-shock roll (was ${old}, now ${rollTotal} vs Ld ${leadership}) — ${passed ? 'passed' : 'FAILED'}`);
   }
   src.save(tx);
 

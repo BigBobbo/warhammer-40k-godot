@@ -224,6 +224,8 @@ export interface SettingsOptions {
   bindings?: readonly HotkeyBinding[];
   /** In a game: Return to Main Menu and Save / Load are shown (show_return_to_menu). */
   inGame?: boolean;
+  /** In a game: show "Save / Load" (default true). A host without an in-game save / load turns it off. */
+  saveLoad?: boolean;
   tab?: string;
 }
 export interface SettingsEvents {
@@ -260,13 +262,13 @@ function itemHtml(it: SettingsItem, v: SettingsValues, bindings: readonly Hotkey
   }
 }
 
-export function settingsHtml(tab: string, v: SettingsValues, bindings: readonly HotkeyBinding[], capturing: string, inGame: boolean): string {
+export function settingsHtml(tab: string, v: SettingsValues, bindings: readonly HotkeyBinding[], capturing: string, inGame: boolean, saveLoad = true): string {
   const t = SETTINGS_TABS.find((x) => x.name === tab) ?? SETTINGS_TABS[0];
   return (
     `<div class="uk-set-title">SETTINGS</div>` +
     `<div class="uk-set-tabs" role="tablist">${SETTINGS_TABS.map((x) => `<button type="button" role="tab" class="uk-btn${x.name === t.name ? ' uk-primary' : ''}" aria-selected="${x.name === t.name}" data-uk-set-tab="${esc(x.name)}">${esc(x.name)}</button>`).join('')}</div>` +
     `<div class="uk-set-body" data-uk-set-panel="${esc(t.name)}">${t.items.map((it) => itemHtml(it, v, bindings, capturing)).join('')}</div>` +
-    `<div class="uk-set-foot">${inGame ? '<button type="button" class="uk-btn" data-uk-set-menu>Return to Main Menu</button><button type="button" class="uk-btn" data-uk-set-saveload>Save / Load</button>' : ''}<button type="button" class="uk-btn uk-primary" data-uk-set-close>Close</button></div>`
+    `<div class="uk-set-foot">${inGame ? `<button type="button" class="uk-btn" data-uk-set-menu>Return to Main Menu</button>${saveLoad ? '<button type="button" class="uk-btn" data-uk-set-saveload>Save / Load</button>' : ''}` : ''}<button type="button" class="uk-btn uk-primary" data-uk-set-close>Close</button></div>`
   );
 }
 
@@ -290,7 +292,7 @@ export function mountSettings(host: HTMLElement, opts: SettingsOptions = {}, eve
   let tab = opts.tab ?? SETTINGS_TABS[0].name;
   let capturing = '';
   const paint = (): void => {
-    el.innerHTML = settingsHtml(tab, values, bindings, capturing, opts.inGame === true);
+    el.innerHTML = settingsHtml(tab, values, bindings, capturing, opts.inGame === true, opts.saveLoad !== false);
   };
   const setValue = (key: keyof SettingsValues, raw: string | boolean): void => {
     const cur = values[key];

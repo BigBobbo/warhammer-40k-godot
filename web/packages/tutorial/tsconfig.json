@@ -1,0 +1,10 @@
+{
+  "//": "Strict typecheck of packages/tutorial (npm run typecheck -w @w40k/tutorial).",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "../../.build/tsc/tutorial.tsbuildinfo",
+    "types": []
+  },
+  "include": ["types/*.d.ts", "src/**/*.ts", "test/**/*.ts"]
+}

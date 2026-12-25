@@ -29,6 +29,7 @@
 // evaluate_epic_challenge / fire_overwatch / tank_shock / counter_offensive / heroic_intervention /
 // command_reroll_charge: one copy, AI2's src/reactive/charge-fight.ts (re-exported here).
 export { evaluateEpicChallenge, evaluateFireOverwatch, evaluateTankShock, evaluateCounterOffensive, evaluateHeroicIntervention, evaluateCommandRerollCharge, areUnitsClose, hiTargetForUnit11e, hiEnemyValueMult, hiModeOdds11e } from './charge-fight.ts';
+import { godotDefect } from '@w40k/engine/engine';
 import { add, clamp, dist, gdFormat, gdMax, gdRound, isValidFloat, isValidInt, maxf, minf, mulS, str, toFloat, vec, type V } from '@w40k/engine/compat';
 import type { HookEnv } from '@w40k/engine/codex';
 import { attachedGroupIds, smAbilityCardsA, swAbilityCards } from '@w40k/engine/codex';
@@ -766,11 +767,21 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
       const baseDimensions = get(firstModel, 'base_dimensions', {});
 
       const placementBounds = getReinforcementZoneBounds(riTryType, defendingPlayer, snapshot, battleRound);
+      // GODOT DEFECT AI4-RI-NULLPOS (copied): a unit with no alive model (destroyed in reserves, still offered) gets a
+      // formation of 0 positions, which passes the per-position checks below (they loop over nothing), and the placement
+      // is all nulls (Z2 cf_g01 seq 439: Deffkoptas B). Fixed behind the switch: a formation must place every alive
+      // model, and a unit with none has no formation.
+      const riFix = !godotDefect(c.engine, 'AI4-RI-NULLPOS');
+      if (riFix && aliveCount === 0) {
+        c.log(`AIDecisionMaker: [RAPID INGRESS]   ${unitName} has no models left — skipped (AI4-RI-NULLPOS fixed)`);
+        break;
+      }
+      const placesAll = (p: readonly unknown[]): boolean => !riFix || p.length >= aliveCount;
       let modelPositions = generateFormationPositions(positions[0], aliveCount, baseMm, placementBounds);
       const deployedModels = getAllDeployedModelPositions(snapshot);
       modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions);
 
-      let allValid = true;
+      let allValid = placesAll(modelPositions);
       for (const pos of modelPositions) {
         if (!isValidReinforcementPosition(c, pos, baseMm, enemyModelPositions, riTryType, placementBounds, snapshot, defendingPlayer, battleRound)) {
           allValid = false;
@@ -787,7 +798,7 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
         for (let pi = 1; pi < positions.length; pi++) {
           modelPositions = generateFormationPositions(positions[pi], aliveCount, baseMm, placementBounds);
           modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions);
-          let valid = true;
+          let valid = placesAll(modelPositions);
           for (const pos of modelPositions) {
             // Godot checks the alternates against the unit's own reserve_type, not ri_try_type (kept).
             if (!isValidReinforcementPosition(c, pos, baseMm, enemyModelPositions, reserveType, placementBounds, snapshot, defendingPlayer, battleRound)) {

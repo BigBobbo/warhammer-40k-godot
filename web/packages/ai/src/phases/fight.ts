@@ -47,6 +47,9 @@ import { computeConsolidateAction } from '../move/consolidate.ts';
 import { fightPorts, type FightAiContext } from './fight-ports.ts';
 import type { PhasePlugin } from '../driver/interfaces.ts';
 import { Phase } from '@w40k/engine/state';
+import type { State } from '@w40k/engine/core';
+import { godotDefect } from '@w40k/engine/engine';
+import { pendingSavesDefender } from '../driver/gates.ts';
 import { fightGodotAvailableActions } from '@w40k/engine/phases/fight';
 
 const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGTH_DANGEROUS.value as number;
@@ -72,12 +75,20 @@ export function decideFight(c: FightAiContext, snapshot: Dict, available: readon
   const first = (t: string): Dict => (actionTypes.get(t) as Dict[])[0];
 
   // P0-58: melee saves (AI fallback). DEFENDER CONTROL: only when the defender is an AI.
-  // GODOT DEFECT (AI2-F3): the empty save_results_list applies no damage and ends the activation.
   if (actionTypes.has('APPLY_MELEE_SAVES')) {
     const isAi = fightPorts(c).isAiPlayer;
     const meleeOpponent = player === 1 ? 2 : 1;
     if (isAi !== null && !isAi(meleeOpponent)) return {};
-    return { type: 'APPLY_MELEE_SAVES', payload: { save_results_list: [] }, _ai_description: 'Applying melee saves (AI fallback)' };
+    // GODOT DEFECT AI2-F3: Godot answers with an empty save_results_list, which applies no damage and
+    // ends the activation. Fixed (05.03 SAVE ROLLS, 05.04 INFLICT DAMAGE): the defender rolls its saves
+    // through ALLOCATE_SAVES {} (the save overlay's auto mode, as #answerAiDefenderSaves), sent as the
+    // defender: the owner of the pending save target, not the deciding (attacking) seat.
+    if (godotDefect(c.engine, 'AI2-F3')) {
+      return { type: 'APPLY_MELEE_SAVES', payload: { save_results_list: [] }, _ai_description: 'Applying melee saves (AI fallback)' };
+    } else {
+      const defender = pendingSavesDefender(snapshot as unknown as State) || meleeOpponent;
+      return { type: 'ALLOCATE_SAVES', player: defender, _ai_player_override: defender, payload: {}, _ai_description: 'AI defender rolls its melee saves (computer allocation)' };
+    }
   }
 
   // Step 1: roll the confirmed attacks
