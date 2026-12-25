@@ -32,6 +32,8 @@ export interface NetClientLike {
   decide(id: string, action: Dict, ref?: string): void;
   /** NetClient.gameOver: set by the room's `game_over` (or a snapshot's) */
   readonly gameOver?: { winner: number; reason: string } | null;
+  /** NetClient.waitingOn: the seat the room waits on after the last result / snapshot */
+  readonly waitingOn?: number;
 }
 
 /** The server messages the session reacts to (@w40k/net protocol, structurally). */
@@ -62,6 +64,10 @@ export class NetBoardSession implements BoardSession {
   readonly client: NetClientLike;
   readonly player: number;
   /** BoardSession.seat: the board offers this seat's actions only. */
+  get waitingOn(): number | undefined {
+    return this.client.waitingOn;
+  }
+
   get seat(): number {
     return this.player;
   }

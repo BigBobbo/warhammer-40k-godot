@@ -161,6 +161,8 @@ export interface BoardSession {
   readonly phase: number;
   /** The seat this session plays (a networked session: its player); undefined / 0 = every seat (hot-seat). */
   readonly seat?: number;
+  /** The seat the room waits on (@w40k/net Room.waitingOn, sent with each result); undefined = not a room session. */
+  readonly waitingOn?: number;
   readonly history: readonly HistoryEntry[];
   validate(action: Dict): Verdict;
   trial(actions: Dict[]): Verdict;
