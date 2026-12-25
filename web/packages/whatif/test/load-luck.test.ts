@@ -80,3 +80,35 @@ test('luck vs decisions: as played with its own dice vs fresh dice, plus alterna
   const replay = src.stateAt(p.index + t.actions.length);
   assert.equal(Number(replay.meta.active_player), 2, 'the turn ends when player 2 takes over');
 });
+
+test('applySaveBoot: a save without mission / stratagem sections keeps Godot\'s boot managers; a save with them is untouched', async () => {
+  const { createScenario } = await import('../scripts/exit/scenario.ts');
+  const { KeyedSeedSource } = await import('@w40k/sim');
+  const { applySaveBoot } = await import('../src/load.ts');
+  const scenario = await createScenario({ policy: 'legal' });
+  // audit_382_cp_grant has neither section (Godot keeps take_and_hold + the boot armies' stratagems on load)
+  const bare = await loadRootFile(bytes('40k/tests/saves/audit_382_cp_grant.w40ksave'), nodeGunzip);
+  assert.equal(bare.ok, true, bare.ok ? '' : bare.error);
+  if (!bare.ok) return;
+  assert.equal(bare.kind, 'save');
+  const st = bare.state as unknown as Record<string, unknown>;
+  assert.equal('mission_manager' in st, false, 'the loader leaves the section out (no context at load time)');
+  assert.equal('stratagem_manager' in st, false);
+  const filled = applySaveBoot(scenario.createContext(new KeyedSeedSource(1), bare.state), bare.state);
+  assert.deepEqual(filled, ['the boot mission (Take and Hold)', 'the boot faction stratagems']);
+  const mm = st.mission_manager as { current_mission?: { id?: unknown } };
+  assert.equal(String(mm?.current_mission?.id ?? ''), 'take_and_hold');
+  const sm = st.stratagem_manager as { player_faction_stratagems?: Record<string, unknown[]> };
+  assert.ok(sm && typeof sm.player_faction_stratagems === 'object', 'a stratagem_manager section is filled in');
+  // idempotent: a second call finds both sections and changes nothing
+  const again = structuredClone(bare.state);
+  assert.deepEqual(applySaveBoot(scenario.createContext(new KeyedSeedSource(1), again), again), []);
+  assert.deepEqual(again, bare.state);
+  // a save that has both sections is left as it is
+  const full = await loadRootFile(bytes('40k/tests/fixtures/saves/v1_3_0.w40ksave'), nodeGunzip);
+  assert.equal(full.ok, true);
+  if (!full.ok) return;
+  const before = structuredClone(full.state);
+  assert.deepEqual(applySaveBoot(scenario.createContext(new KeyedSeedSource(1), full.state), full.state), []);
+  assert.deepEqual(full.state, before);
+});

@@ -1,0 +1,6 @@
+{
+  "summary": "What-if: older Godot saves keep their default mission and stratagems",
+  "changes": [
+    "A Godot save without a mission or stratagem section now starts a what-if the way Godot loads it: Take and Hold with Battlefield Dominance for both players, and the default armies' faction stratagems (the page says so)"
+  ]
+}
