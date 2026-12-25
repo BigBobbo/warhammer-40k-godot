@@ -27,6 +27,11 @@ test('renderMapSvg draws the map elements renderBoardSvg draws (no units, no lab
   assert.doesNotMatch(map, /class="unit /);
 });
 
+test('renderMapSvg does not clip to its own viewport (a host nests it; the battlefield edge stroke reaches past the edge)', () => {
+  const map = renderMapSvg(boardView(game.final_snapshot), { width: 44 });
+  assert.match(map, /^<svg [^>]*\boverflow="visible"[^>]*class="w40k-board w40k-map">/);
+});
+
 test('@w40k/board/svg-map has no engine code in its module graph (value imports: markup.ts only, which imports nothing)', () => {
   const valueImports = (f: string): string[] =>
     [...readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8').matchAll(/^import\s+(?!type\b)[^;]*?from\s+'([^']+)'/gm)].map((m) => m[1]);
