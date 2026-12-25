@@ -25,6 +25,8 @@ import { mountUnitCard } from './unit-card.ts';
 import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
 import { hotkeyActions } from './hotkeys.ts';
+import type { HotkeyBinding } from './hotkeys.ts';
+import { vpTimelinePanelHtml } from './vp-timeline.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
@@ -54,6 +56,8 @@ export interface Hud {
   /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
   prompt(req: DecisionRequest | null | undefined): void;
   tab(name: HudTab): void;
+  /** The VP Timeline panel (Main._toggle_vp_timeline_panel, V): toggle, or set with `on`; returns whether it is open. */
+  vpTimeline(on?: boolean): boolean;
   /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
   setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
   destroy(): void;
@@ -61,7 +65,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the player's key bindings (Settings › Controls; default Godot's) for the HUD's own keys (V, H) */ bindings?: readonly HotkeyBinding[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -81,6 +85,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   ${opts.simulate ? '<div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="calc"></div>' : ''}
 </aside>
 <div class="uk-hud-prompt"></div>
+<section class="uk-panel uk-vp-timeline" role="dialog" aria-label="VP Timeline" hidden></section>
 <div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
   host.appendChild(root);
   const q = (sel: string): HTMLElement => root.querySelector(sel) as HTMLElement;
@@ -297,11 +302,37 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   const win = doc.defaultView;
   // Main._unhandled_input "toggle_mathhammer" (H): show / hide the Mathhammer pane (back to the tab before it).
   let beforeCalc: HudTab = opts.tab ?? 'unit';
+  // The VP Timeline panel (Main._toggle_vp_timeline_panel): an overlay on the right, V toggles it. Godot has no touch
+  // affordance for it (its "Board" toolbar key synthesizes V); the Missions tab carries a "VP Timeline" button here
+  // (WEB DEVIATION: phones have no V key), and the panel's "Press V to close" line closes it on a tap.
+  const vpPanel = q('.uk-vp-timeline');
+  const vpHost = doc.createElement('div');
+  vpHost.className = 'uk-vpt-open-host';
+  vpHost.innerHTML = '<button type="button" class="uk-btn uk-vpt-open" data-uk-vpt-open title="VP Timeline (V)">📈 VP Timeline</button>';
+  const missionsPane = q('[data-uk-tabpane="missions"]');
+  missionsPane.insertBefore(vpHost, missionsPane.firstChild);
+  const paintVp = (m: UiModel): void => {
+    if (vpPanel.hidden) return;
+    vpPanel.innerHTML = vpTimelinePanelHtml(m.vpTimeline ?? [], root.classList.contains('uk-phone') ? 'Tap to close' : 'Press V to close');
+  };
+  root.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.('[data-uk-vpt-open]')) hud.vpTimeline(true);
+    else if (t?.closest?.('[data-uk-vpt-close]')) hud.vpTimeline(false);
+  });
   const onKey = (e: KeyboardEvent): void => {
-    if (!opts.simulate || e.defaultPrevented) return;
+    if (e.defaultPrevented) return;
     const t = e.target as HTMLElement | null;
     if (t !== null && /^(INPUT|SELECT|TEXTAREA)$/.test(String(t.tagName))) return;
-    if (!hotkeyActions(e).includes('toggle_mathhammer')) return;
+    const acts = hotkeyActions(e, opts.bindings);
+    // Main._input "toggle_vp_timeline" (V; T-099). A binding without modifiers leaves them to the caller: Shift+V is
+    // the board's rotate_board when Y5-UI-V is fixed (the app's bindings), so V with a modifier is not the timeline.
+    if (acts.includes('toggle_vp_timeline') && !e.repeat && !(e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) {
+      hud.vpTimeline();
+      return;
+    }
+    if (!opts.simulate) return;
+    if (!acts.includes('toggle_mathhammer')) return;
     const now = root.getAttribute('data-uk-tab-active') as HudTab;
     if (now === 'calc') hud.tab(beforeCalc);
     else {
@@ -361,6 +392,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
       showOwToggle(m);
       paintCharge(m);
+      paintVp(m);
       autoBattleShock(m);
       hud.prompt(promptReq);
     },
@@ -394,6 +426,15 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
         toastTimer = null;
       }, 3000);
       events.onNotice?.(text);
+    },
+    vpTimeline(on) {
+      const open = on ?? vpPanel.hidden;
+      if (open === !vpPanel.hidden) return open;
+      vpPanel.hidden = !open;
+      root.classList.toggle('uk-vpt-shown', open);
+      if (open) paintVp(current);
+      console.info(`[ui-kit hud] VP timeline panel ${open ? `opened, ${(current.vpTimeline ?? []).length} entries` : 'closed'}`);
+      return open;
     },
     tab(name) {
       root.setAttribute('data-uk-tab-active', name);

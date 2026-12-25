@@ -49,6 +49,7 @@ Row recorded for Y5 (y5e c16f731f7):
 | Web element | Godot | Deviation | Why | Tested by |
 |---|---|---|---|---|
 | Unit card effects chip ("▸ Re-roll hit 1s, +1 to Hit, Lethal Hits…") | `ShootingController._refresh_shooter_status` (:1509-1531) | The web chip shows "+1 to Hit", "+1 to Wound" and "Re-roll failed hits/wounds". Godot's readout never shows them. It tests the flags `effect_plus_one_to_hit` / `effect_plus_one_to_wound`, which nothing sets: `EffectPrimitives.gd:196/201` set `effect_plus_one_hit` / `effect_plus_one_wound`. It also ignores the 'failed' re-roll scope. | Showing the effects that are really active is what Godot's readout intends. Display only; the rules are untouched. Also listed as Y5-UI-1 in `.llm/godot-defects-copied.md`. | `ui-kit/test/unit-card-effects.test.ts` |
+| VP Timeline: the score chip's "N VP" and a "📈 VP Timeline" button in the Missions tab open it; on a phone its bottom line reads "Tap to close" and closes it on a tap | `Main._toggle_vp_timeline_panel` (V only; "Press V to close") | Godot opens the panel only with V (a phone reaches it only through the touch toolbar's "Board" key, which synthesizes V — GODOT DEFECT Y5-UI-V). | A phone has no V key. The panel, its rows and its totals are Godot's. | `apps/game/e2e/player-features.ts` step 1, `ui-kit/test/vp-timeline.test.ts` |
 
 ## Open questions for the review
 
@@ -84,7 +85,7 @@ about the board centre), from the rotate_board key (V, KeybindingManager.gd:40) 
 
 | What | Godot | Web | Why | Tested by |
 |---|---|---|---|---|
-| The V key | Bound to rotate_board AND toggle_vp_timeline; Main._input checks the VP timeline first, so V opens the VP timeline and never turns the board (TouchInputAdapter.gd:981 says so) | V (rotate_board, rebindable through BoardUIOptions.bindings) turns the board | the web has no VP-timeline key; the binding's own name says rotate | `apps/game/e2e/rotate.ts` (desktop: V -> 180°) |
+| The V key | Bound to rotate_board AND toggle_vp_timeline; Main._input checks the VP timeline first, so V opens the VP timeline and never turns the board (TouchInputAdapter.gd:981 says so) | Since wave 12 (Y5, the VP Timeline on V) this is GODOT DEFECT Y5-UI-V: faithful = Godot's (V opens the VP Timeline, rotate_board unbound); fixed (new games) = Shift+V turns the board | agreed with C1 2026-12-24 | `apps/game/e2e/rotate.ts`, `apps/game/e2e/player-features.ts` step 1, ui-kit `test/game-bindings.test.ts` |
 | The Board button on a desktop | only the touch toolbar has it | also in the board panel's view controls ("Rotate board"); the touch toolbar has "Board" after Fit as in Godot | a desktop player has no other button for it | `apps/game/e2e/rotate.ts` (desktop + phone) |
 | Kept between games | no (view_rotation resets) | the game app keeps this device's turn (localStorage `w40k-board-rot`) | a phone held sideways wants it every game | `apps/game/e2e/rotate.ts` (a reload comes back turned) |
 | The calc | its own 🔄 since long before | on ?board=ui the calc's 🔄 is BoardUI's rotation | one board | `apps/calc/e2e/e2e-calc-board-gestures-90.mjs` (`CALC_BOARD=ui`) |

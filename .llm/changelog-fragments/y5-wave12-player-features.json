@@ -1,0 +1,8 @@
+{
+  "summary": "Web game: VP Timeline panel, and more desktop-game player features",
+  "changes": [
+    "VP Timeline: press V (or tap a player's VP in the top bar, or the Missions tab's button) for the panel listing every primary VP scored this game — round, player, points and the reason — with the totals, as in the desktop game",
+    "Key bindings you change in Settings › Controls now also apply to the board's keys",
+    "Board view: in a standard game V opens the VP Timeline as in the desktop game; with the web fixes on, Shift+V turns the board (the Rotate board / Board button always does)"
+  ]
+}
