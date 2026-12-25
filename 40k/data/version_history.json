@@ -64,7 +64,8 @@
         "The board's Rapid Ingress panel shows \"Cancel Rapid Ingress (keep in reserves, CP refunded)\" in games that play the Rapid Ingress back-out fix; Godot-faithful games show no button",
         "On a turned board, the camera's focus on a deployment zone and its brief pan to an opponent's new unit look at the right spot",
         "The game-plan score table on a tablet (in the opponent's column) no longer cuts off its Total column with wider system fonts: the score boxes and headers now share the card's width",
-        "The Board (the calc's own board) draws the whole battlefield edge line again, as before the board renderer was shared with the game"
+        "The Board (the calc's own board) draws the whole battlefield edge line again, as before the board renderer was shared with the game",
+        "Setting up a unit arriving from reserves (or by Rapid Ingress) one model at a time no longer refuses every click with \"Every model must be set up\": each click is judged on its own, and Confirm still needs every model placed."
       ]
     },
     {
