@@ -80,8 +80,26 @@ for p in / /calc/ /terrain/ /game/; do
   if [ "$p" = /game/ ]; then
     if body_has '<title>Warhammer 40,000 — Game</title>' && body_has 'src="/game/assets/'; then pass "/game/ is the built game app (hashed /game/assets/ entry script)"
     else fail "/game/ is not the built game app (the Army Builder fallback? the image left web/apps/game out)"; fi
+    game_entry="$(grep -oE 'src="/game/assets/[^"]+\.js"' "$tmp/body" | head -1 | sed -e 's/^src="//' -e 's/"$//')"
   fi
 done
+
+# 2b. The game bundles the Godot army lists (40k/armies/*.json via import.meta.glob): an image built
+# without them serves a game whose New game form has empty army lists (found 2026-12-25). The entry
+# script must name the Orks and Custodes lists, and they must be served as JSON.
+if [ -n "${game_entry:-}" ]; then
+  fetch "$game_entry"
+  armies="$(grep -oE '/game/assets/(orks|adeptus_custodes)-[A-Za-z0-9_-]+\.json' "$tmp/body" | sort -u)"
+  for a in orks adeptus_custodes; do
+    url="$(printf '%s\n' "$armies" | grep -m1 "/$a-" || true)"
+    if [ -z "$url" ]; then fail "/game/ entry script names no $a army list (the image left 40k/armies out?)"; continue; fi
+    fetch "$url"
+    if [ "$CODE" = 200 ] && body_has '"units"'; then pass "$url 200 (the game's $a army list)"
+    else fail "$url: HTTP $CODE, no \"units\" in the body"; fi
+  done
+else
+  fail "/game/ has no hashed entry script to check for the army lists"
+fi
 
 # 3. The bare app paths redirect to the trailing-slash URL (the SW scope)
 for app in calc terrain game; do
