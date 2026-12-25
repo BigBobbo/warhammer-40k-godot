@@ -622,8 +622,11 @@ export class PlayScreen {
     if (this.cfg.mode !== 'host' && this.cfg.mode !== 'join') return null;
     const c = this.client();
     if (c === null || this.ended() !== null) return null;
-    // (the other seat's presence: an offline opponent decides nothing — the lobby / host-gone panel shows instead)
-    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values(), c.presence.get(this.seat === 1 ? 2 : 1) === true);
+    // (the other seat's presence: an offline opponent decides nothing — the lobby / host-gone panel shows instead). A
+    // guest whose host left the relay keeps presence(1) === true (the room lived on the host, so no presence-false ever
+    // arrives): the relay's hostGone counts as the host being offline, or the blocker would hide the host-gone panel
+    const opponentOnline = c.presence.get(this.seat === 1 ? 2 : 1) === true && this.guest?.link.hostGone !== true;
+    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values(), opponentOnline);
   }
 
   /** The window key listeners this screen adds in mount(). */
