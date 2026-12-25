@@ -136,6 +136,59 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
   await overlay.locator('[data-uk-set-close]').click();
   check((await page.locator('#settings-screen').count()) === 0 && (await page.locator('#game #board-host svg').count()) === 1, `${name}: Close returns to the game`);
 
+  // ── 4c Settings reach the game (W12-1/2): Board Texture, Terrain Scatter, the drag clamp and the LoS out-of-range
+  //    check change the board at once; Settings > Controls rebinds the sight-line key and the board follows; the rules
+  //    settings (Computer allocates wounds, VEHICLE collision) are the room's from the next game ──
+  const ui = (): Promise<Dict> => page.evaluate(() => {
+    const u = (window as unknown as { __game: { play: { mounted: { ui: Dict } } } }).__game.play.mounted.ui as Dict & { opts: Dict };
+    const svg = document.querySelector('#board-host svg');
+    return { surface: svg?.querySelector('rect.battlefield')?.getAttribute('data-surface') ?? '', scatter: svg?.querySelectorAll('g.terrain-scatter').length ?? -1, dragClamp: u.dragClamp, placementClamp: u.placementClamp, losOut: u.losCheckOutOfRange, losHeld: u.losHeld };
+  });
+  const b0 = await ui();
+  await page.click('#btn-game-settings');
+  await overlay.waitFor({ state: 'visible', timeout: 5000 });
+  await overlay.locator('[data-uk-set-tab="Visual"]').click();
+  await overlay.locator('[data-uk-set="board_style"]').selectOption('desert');
+  await overlay.locator('[data-uk-set="show_terrain_scatter"]').setChecked(false);
+  await overlay.locator('[data-uk-set="los_debug_check_out_of_range"]').setChecked(false);
+  await overlay.locator('[data-uk-set-tab="Controls"]').click();
+  await overlay.locator('[data-uk-set="drag_clamp_to_max_range"]').setChecked(false);
+  if (!phone) {
+    // rebind Sight-Line Overlay (hold) from L to Y (Clear Measurements loses its key: SettingsMenu's conflict rule)
+    await overlay.locator('[data-uk-bind-key="los_debug"]').click();
+    await page.keyboard.press('y');
+  }
+  await overlay.locator('[data-uk-set-tab="Gameplay"]').click();
+  await overlay.locator('[data-uk-set="auto_allocate_wounds"]').setChecked(true);
+  await overlay.locator('[data-uk-set-close]').click();
+  const b1 = await ui();
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4c-desert-board.png`) });
+  check(b0.surface === 'grass' && Number(b0.scatter) > 0 && b0.dragClamp === true && b0.losOut === true, `${name}: the board starts with Godot's defaults (grass, ${String(b0.scatter)} scatter groups, drag clamp on, LoS out-of-range on)`);
+  check(b1.surface === 'desert' && b1.scatter === 0 && b1.dragClamp === false && b1.losOut === false, `${name}: Board Texture Desert, Terrain Scatter off, drag clamp off and LoS out-of-range off reach the board at once (${JSON.stringify(b1)})`);
+  if (!phone) {
+    await page.mouse.move(200, 400);
+    await page.keyboard.down('y');
+    const yHeld = (await ui()).losHeld;
+    await page.keyboard.up('y');
+    await page.keyboard.down('l');
+    const lHeld = (await ui()).losHeld;
+    await page.keyboard.up('l');
+    const st4c = await stored(page);
+    const bound = ((st4c.bindings as Array<{ id: string; key: string }> | null) ?? []).find((b) => b.id === 'los_debug')?.key;
+    check(yHeld === true && lHeld === false && bound === 'Y', `${name}: Settings > Controls rebinds Sight-Line Overlay to Y and the board follows (Y holds the overlay: ${String(yHeld)}, L no longer: ${String(!lHeld)}, stored ${String(bound)})`);
+  }
+  // the rules settings: the next game's room plays with them (Computer allocates wounds)
+  await page.goto(`${srv.url}?scenario=movement_lock_mode`);
+  await ready(page);
+  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await takeHandoff(page);
+  const rules = await page.evaluate(() => {
+    const g = (window as unknown as { __game: { play: { local: { room: { ctx: { settings: Dict } } } | null; mounted: { ui: Dict } } } }).__game;
+    const svg = document.querySelector('#board-host svg');
+    return { auto: g.play.local?.room.ctx.settings.autoAllocateWounds, veh: g.play.local?.room.ctx.settings.disableVehicleCollision, surface: svg?.querySelector('rect.battlefield')?.getAttribute('data-surface') ?? '' };
+  });
+  check(rules.auto === true && rules.veh === false && rules.surface === 'desert', `${name}: the next game's room plays with Computer allocates wounds on (EngineSettings ${JSON.stringify(rules)}) and keeps the desert board`);
+
   // ── 4b hotkey help (HotkeyHelpOverlay): Shift+/ on desktop, the ? button on a phone; Esc / again closes ──
   const help = page.locator('.uk-hotkey-help');
   if (phone) await page.click('#btn-hotkey-help');

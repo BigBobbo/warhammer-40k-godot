@@ -20,6 +20,8 @@ import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
+import { applySettingsToBoard, engineSettingsOf } from '../core/applied-settings.ts';
+import type { SettingsBoard } from '../core/applied-settings.ts';
 import { mountGameSettings } from './settings-screen.ts';
 import { hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
 import type { HotkeyHelp } from '@w40k/ui-kit';
@@ -115,7 +117,7 @@ const humanSeats = (cfg: GameConfig): number[] => humanSeatsOf(cfg.mode, cfg.aiS
 const aiSeats = (cfg: GameConfig): number[] => aiSeatsOf(cfg.mode, cfg.aiSeat);
 
 /** The Room's engine context for a mode (the AI's in-action deciders only where a seat is AI). */
-async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string): Promise<ContextFor> {
+async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roomId: string, settings: Settings): Promise<ContextFor> {
   // the player's own plans join the AI's search path (the worker gets the same ones: attachAi)
   const ai = aiSeats(cfg).length > 0 ? withUserPlans(await loadAiData(), userPlansFrom(browserPlanFiles(kv))) : null;
   return (config: Dict) => {
@@ -123,8 +125,10 @@ async function contextFor(tables: SetupTables, cfg: GameConfig, kv: Storage, roo
     // the stored game's state (resume) or the new game's (create passes it in config.__state)
     const state = (config.__state as Dict | undefined) ?? new KvRoomStore(kv).latestSnapshot(roomId)?.state ?? {};
     const rng = { testModeSeed: String(c.seed), counter: 0 };
-    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}) }, humanSeats(c));
-    return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' } });
+    // the rules-changing settings (auto_allocate_wounds, disable_vehicle_collision): the room's, and every AI replica's
+    const engineSettings = engineSettingsOf(settings, c.mode);
+    if (ai !== null) return lockstepContext(tables as never, state as never, rng, { aiData: ai, seed: c.inActionSeed ?? c.seed, ...(c.plans !== undefined ? { plans: c.plans } : {}), engineSettings }, humanSeats(c));
+    return createEngineContext(tables as never, { initialState: state as never }, { seeds: new SeedSource({ testModeSeed: BigInt(c.seed), counter: 0 }), seats: { isAi: () => false, networked: c.mode === 'host' || c.mode === 'join' }, settings: engineSettings });
   };
 }
 
@@ -188,7 +192,7 @@ export class PlayScreen {
   /** A new local game (hot-seat / vs AI) or a hosted one, from the menu's initial state. */
   /** A new game from `state` (start.midGame: a game already under way, e.g. a what-if branch — see StartOptions). */
   async startNew(state: Dict, host?: { tokens: { 1: string; 2: string } }, start: StartOptions = {}): Promise<void> {
-    const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId);
+    const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId, this.d.settings);
     const config = { ...this.cfg };
     const withState = (c: Dict): Dict => ({ ...c, __state: state });
     const localEffect = localEffectFor(this.d.tables);
@@ -214,7 +218,7 @@ export class PlayScreen {
   /** A game this browser hosted or played locally before (resume after a reload). */
   async resume(rec: OnlineGame): Promise<boolean> {
     this.record = rec;
-    const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId);
+    const ctxFor = await contextFor(this.d.tables, this.cfg, this.d.kv, this.roomId, this.d.settings);
     const localEffect = localEffectFor(this.d.tables);
     await this.startRecording(true);
     if (this.cfg.mode === 'host') {
@@ -269,6 +273,8 @@ export class PlayScreen {
         ...(this.cfg.plans?.[seat] !== undefined ? { plan: this.cfg.plans[seat] } : {}),
         // the room's lockstepContext has every seat's plan: the seat's replica must build the same context
         ...(this.cfg.plans !== undefined ? { plans: this.cfg.plans } : {}),
+        // the room's rules settings (contextFor): the replica's lockstep context must match
+        engineSettings: engineSettingsOf(this.d.settings, this.cfg.mode),
         toRoom: (msg) => room.receive(seat, wire(msg) as never),
         onStatus: () => this.renderAiStatus(),
         // AIPlayer._log_ai_thinking(_block): the decision's reasoning into the game log (ai-thoughts-view.ts)
@@ -444,9 +450,9 @@ export class PlayScreen {
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
-    // Settings > Terrain cover labels (Godot SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay; Z4 parity
-    // #12): the board's cover shields (a board without the switch ignores it)
-    (this.mounted.ui as unknown as { setCoverLabels?(on: boolean): void }).setCoverLabels?.(this.d.settings.coverLabels);
+    // Settings (Godot SettingsService, read by each system): board texture, scatter, cover labels (Z4 parity #12), the
+    // drag / placement clamps, the LoS overview's out-of-range check and Settings > Controls' key table (applied-settings.ts)
+    applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, this.d.settings);
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if ((this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
     // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the
@@ -981,7 +987,11 @@ export class PlayScreen {
       save: (s) => {
         this.d.settings = s;
         this.d.saveSettings?.(s);
-        (this.mounted?.ui as unknown as { setCoverLabels?(on: boolean): void } | undefined)?.setCoverLabels?.(s.coverLabels);
+        // the board's settings apply at once (Godot's systems listen to SettingsService's *_changed signals); the rules
+        // settings (auto-allocate, vehicle collision) are the room's from the game's start / resume (contextFor)
+        if (this.mounted) applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, s);
+        this.hotkeyHelp?.destroy();
+        this.hotkeyHelp = mountHotkeyHelp(this.d.root.querySelector('#game') as HTMLElement, s.bindings ?? undefined);
       },
       close: () => {
         this.settingsUi?.destroy();

@@ -89,6 +89,7 @@ import { aiCaseRead, aiCaseWrite, downloadText } from './storage.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
+import type { BoardStyle } from './board-surface.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -126,8 +127,8 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
-  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style. */
-  surface?: 'grass' | 'flat';
+  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style (setBoardSettings changes it). */
+  surface?: 'flat' | BoardStyle;
   /** TerrainVisual's scatter props (renderBoardSvg's `scatter`); default true, as SettingsService.show_terrain_scatter. */
   scatter?: boolean;
   /** The map's look (renderBoardSvg's `theme`, BoardTheme): none = today's output (C1: the calc's boards draw with calcTheme). */
@@ -372,6 +373,13 @@ export class BoardUI {
    * stand-off bubble is held on its boundary (DeploymentController._clamped_placement_position).
    */
   placementClamp = true;
+  /**
+   * SettingsService.drag_clamp_to_max_range (default on): a model dragged further than it can move is held on its range
+   * circle (MovementController._clamp_move_to_budget, movePreview's `clamp`); off: the drag follows the cursor.
+   */
+  dragClamp = true;
+  /** SettingsService.los_debug_check_out_of_range (default on): the LoS overview (L) also checks enemies out of weapon reach. */
+  losCheckOutOfRange = true;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   /**
@@ -6601,6 +6609,24 @@ export class BoardUI {
     else this.#toolOverlays();
   }
 
+  /**
+   * The SettingsService values the board draws or measures with (the game app passes them at mount and on every
+   * Settings change; a field left out keeps its value): board_style -> BoardVisual.set_board_style,
+   * show_terrain_scatter -> TerrainVisual's scatter, drag_clamp_to_max_range, placement_clamp_to_exclusion,
+   * los_debug_check_out_of_range, show_terrain_cover_labels. Redraws when the surface or the scatter changes.
+   */
+  setBoardSettings(s: { boardStyle?: BoardStyle | 'flat'; scatter?: boolean; dragClamp?: boolean; placementClamp?: boolean; losCheckOutOfRange?: boolean; coverLabels?: boolean }): void {
+    const redraw = (s.boardStyle !== undefined && s.boardStyle !== (this.opts.surface ?? 'grass')) || (s.scatter !== undefined && s.scatter !== (this.opts.scatter ?? true));
+    if (s.boardStyle !== undefined) this.opts.surface = s.boardStyle;
+    if (s.scatter !== undefined) this.opts.scatter = s.scatter;
+    if (s.dragClamp !== undefined) this.dragClamp = s.dragClamp;
+    if (s.placementClamp !== undefined) this.placementClamp = s.placementClamp;
+    if (s.losCheckOutOfRange !== undefined) this.losCheckOutOfRange = s.losCheckOutOfRange;
+    console.info(`[board] settings: style ${this.opts.surface ?? 'grass'} scatter ${this.opts.scatter ?? true} dragClamp ${this.dragClamp} placementClamp ${this.placementClamp} losOutOfRange ${this.losCheckOutOfRange}`);
+    if (s.coverLabels !== undefined) this.setCoverLabels(s.coverLabels);
+    if (redraw) this.render();
+  }
+
   /** SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay.visible */
   setCoverLabels(on: boolean): void {
     this.coverLabels = on;
@@ -6621,7 +6647,7 @@ export class BoardUI {
   /** Main._toggle_los_debug -> LoSDebugVisual.show_overview (the selected unit, else every active-player unit) / hide_overview. */
   setLosOverview(on: boolean): void {
     this.losHeld = on;
-    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '') : [];
+    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '', this.losCheckOutOfRange) : [];
     this.#toolOverlays();
   }
 
@@ -7408,7 +7434,7 @@ export class BoardUI {
     const leg = this.#dragLegs.at(-1);
     if (leg && this.#dragLegState && !d.group) {
       try {
-        d.preview = movePreview({ ctx: this.#dragLegState.ctx, state: this.#dragLegState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: { x: g.from.x + leg.dx, y: g.from.y + leg.dy }, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+        d.preview = movePreview({ clamp: this.dragClamp, ctx: this.#dragLegState.ctx, state: this.#dragLegState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: { x: g.from.x + leg.dx, y: g.from.y + leg.dy }, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
       } catch (err) {
         d.preview = null;
         console.warn('[board] move preview failed', err);
@@ -7425,7 +7451,7 @@ export class BoardUI {
       d.dy = d.groupPreview.dy;
     }
     try {
-      d.preview = movePreview({ ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+      d.preview = movePreview({ clamp: this.dragClamp, ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
     } catch (err) {
       d.preview = null;
       console.warn('[board] move preview failed', err);
