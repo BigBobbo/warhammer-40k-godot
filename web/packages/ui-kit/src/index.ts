@@ -28,3 +28,7 @@ export type { ChargeStatusView } from './charge-status.ts';
 export * from './save-load.ts';
 export { vpTimelineFromSteps, vpTimelinePanelHtml, VP_TIMELINE_CAP } from './vp-timeline.ts';
 export type { VpTimelineEntry } from './vp-timeline.ts';
+export * from './reserves.ts';
+export * from './phase-banner.ts';
+export * from './dice-roll.ts';
+export * from './weapon-ranges.ts';

@@ -1,7 +1,8 @@
 // Main's panel keys (W12-3): ReservesPanel (P: ReservesData.collect / summary, the deadline note) and the S / M / U pane map.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PANEL_TOGGLE_KEYS, formatPoints, reservesEntries, reservesPanelHtml, reservesPanelView } from '../src/panel-toggles.ts';
+import { PANEL_TOGGLE_KEYS, reservesEntries, reservesPanelHtml, reservesPanelView } from '../src/panel-toggles.ts';
+import { formatPoints } from '../src/reserves.ts';
 import { HOTKEY_BINDINGS } from '../src/hotkeys.ts';
 
 const IN_RESERVES = 7;

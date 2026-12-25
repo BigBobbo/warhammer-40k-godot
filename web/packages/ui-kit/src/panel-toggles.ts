@@ -12,6 +12,7 @@ import { UnitStatus } from '@w40k/engine/state';
 import type { HudTab } from './hud.ts';
 
 import type { Dict } from './model.ts';
+import { RESERVES_DEADLINE_ROUND, formatPoints } from './reserves.ts';
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** The panes the S / M / U keys toggle (Main._toggle_stratagem_panel / _toggle_secondary_mission_panel / _toggle_army_panel). */
@@ -23,8 +24,7 @@ export const PANEL_TOGGLE_KEYS: { readonly [action: string]: HudTab } = {
 
 // ── ReservesPanel (P) ─────────────────────────────────────────────────
 
-/** ReservesData.DEADLINE_ROUND / EARLIEST_ARRIVAL_ROUND. */
-export const RESERVES_DEADLINE_ROUND = 3;
+/** ReservesData.DEADLINE_ROUND (one copy: reserves.ts, the Reserves badge's) / EARLIEST_ARRIVAL_ROUND. */
 export const RESERVES_EARLIEST_ROUND = 2;
 
 export interface ReservesEntry {
@@ -62,11 +62,6 @@ const nameOf = (state: State, id: string): string => String((state.units as Dict
 const alive = (u: Dict | undefined): number => ((u?.models ?? []) as Dict[]).filter((m) => m && m.alive !== false).length;
 const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-/** ReservesData.format_points: 1270 -> "1,270". */
-export function formatPoints(points: number): string {
-  const s = String(Math.abs(Math.trunc(points))).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return points < 0 ? `-${s}` : s;
-}
 
 /** ReservesData.resolve_reserve_type: the stored type, else Deep Strike when the unit has it, else Strategic Reserves. */
 function reserveTypeOf(ctx: EngineContext, state: State, unitId: string, u: Dict): 'deep_strike' | 'strategic_reserves' {

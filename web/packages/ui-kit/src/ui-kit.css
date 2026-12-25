@@ -439,8 +439,8 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-res-ds { color: rgb(255, 184, 89); }
 .uk-res-sr { color: rgb(140, 191, 255); }
 /* VP Timeline panel (Main._toggle_vp_timeline_panel: right edge, 15%-85% of the height, 320px wide, over the HUD) */
-.uk-vp-timeline { position: absolute; right: 20px; top: 15%; bottom: 15%; width: 320px; z-index: 30; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--uk-panel, #1b1e27); border: 1px solid rgba(232, 196, 119, 0.5); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
-.uk-vp-timeline[hidden] { display: none; }
+.uk-vp-timeline, .uk-weapon-ranges { position: absolute; right: 20px; top: 15%; bottom: 15%; width: 320px; z-index: 30; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--uk-panel, #1b1e27); border: 1px solid rgba(232, 196, 119, 0.5); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+.uk-vp-timeline[hidden], .uk-weapon-ranges[hidden] { display: none; }
 .uk-vpt-title { font-size: 21px; text-align: center; color: var(--uk-accent, #e8c477); }
 .uk-vpt-sep { height: 2px; background: rgba(232, 196, 119, 0.4); flex: none; }
 .uk-vpt-scroll { flex: 1; overflow-y: auto; min-height: 0; }
@@ -456,6 +456,72 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-vpt-empty { font-size: 16px; opacity: 0.55; }
 .uk-vpt-hint { font-size: 16px; text-align: center; opacity: 0.6; background: none; border: 0; color: inherit; cursor: pointer; padding: 2px; }
 .uk-vpt-open-host { margin-bottom: 6px; }
-.uk-hud.uk-phone .uk-vp-timeline { left: 8px; right: 8px; width: auto; top: 10%; bottom: 10%; }
+.uk-hud.uk-phone .uk-vp-timeline, .uk-hud.uk-phone .uk-weapon-ranges { left: 8px; right: 8px; width: auto; top: 10%; bottom: 10%; }
 /* the score chips' VP opens the VP Timeline (the phone's way in: no V key) */
-.uk-score button.uk-vp { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.uk-score button.uk-vp { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; min-height: 0; min-width: 0; line-height: inherit; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+
+/* Reserves badge (ReservesBadge.gd: dark gold-bordered pill, gold "RESERVES", the players' counts, the deadline) */
+.uk-reserves-badge { display: inline-flex; align-items: center; gap: 10px; padding: 2px 8px; border: 1px solid var(--uk-accent, #e8c477); border-radius: 3px; background: rgba(31, 28, 23, 0.9); font-size: 14px; white-space: nowrap; cursor: help; }
+.uk-res-title { color: var(--uk-accent, #e8c477); font-size: 13px; letter-spacing: 0.04em; }
+.uk-res-p { font-size: 15px; font-weight: 600; }
+.uk-res-p1 { color: #6699ff; }
+.uk-res-p2 { color: #ff6666; }
+.uk-res-deadline { color: #e9dfc4; }
+.uk-res-deadline.uk-res-last { color: #ff7359; font-weight: 700; }
+
+/* PhaseTransitionBanner: a 110px full-width bar across the middle, gold rules top and bottom; slide down + fade in 0.4s,
+   hold 2.5s, slide up + fade out 0.35s (3.25s in all). Clicks pass through. */
+.uk-phase-banner { position: fixed; left: 0; right: 0; top: 50%; height: 110px; margin-top: -55px; z-index: 40; pointer-events: none; background: rgba(20, 15, 10, 0.92); border-top: 2px solid var(--uk-accent, #e8c477); border-bottom: 2px solid var(--uk-accent, #e8c477); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; opacity: 0; }
+.uk-phase-banner[hidden] { display: none; }
+.uk-phase-banner.uk-pb-show { animation: uk-pb-anim 3.25s linear forwards; }
+@keyframes uk-pb-anim {
+  0% { opacity: 0; transform: translateY(-30px); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  12.3% { opacity: 1; transform: translateY(0); }
+  89.2% { opacity: 1; transform: translateY(0); animation-timing-function: ease-in; }
+  100% { opacity: 0; transform: translateY(-30px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .uk-phase-banner.uk-pb-show { animation: none; opacity: 1; transform: none; }
+}
+.uk-pb-title { font-size: 28px; font-weight: 700; color: #e9dfc4; letter-spacing: 0.03em; }
+.uk-pb-round { font-size: 17px; font-weight: 600; }
+.uk-pb-round.uk-pb-p1 { color: var(--uk-p1, #6699ff); }
+.uk-pb-round.uk-pb-p2 { color: var(--uk-p2, #ff6666); }
+.uk-pb-rules { font-size: 16px; color: rgba(233, 223, 196, 0.7); max-width: 90%; }
+.uk-pb-line { position: absolute; top: 35%; height: 2px; background: rgba(232, 196, 119, 0.5); }
+.uk-pb-l { left: 10%; right: 65%; }
+.uk-pb-r { left: 65%; right: 10%; }
+.uk-hud.uk-phone .uk-pb-title { font-size: 20px; }
+.uk-hud.uk-phone .uk-pb-rules { font-size: 13px; }
+.uk-hud.uk-phone .uk-pb-line { display: none; }
+
+/* DiceRollVisual: the dice tray over the board's top-left corner (32px dice, 7 a row; gold 6, red 1, green success,
+   grey failure, blue with no threshold; a re-rolled die outlined); it fades out over 1s. Clicks pass through. */
+.uk-dice-tray { position: absolute; left: 8px; top: 8px; z-index: 6; pointer-events: none; display: flex; flex-direction: column; gap: 6px; padding: 6px 8px; background: rgba(20, 18, 15, 0.88); border: 1px solid rgba(232, 196, 119, 0.5); border-radius: 6px; max-width: calc(100% - 16px); opacity: 1; transition: opacity 1s ease-in; }
+.uk-dice-tray[hidden] { display: none; }
+.uk-dice-tray.uk-dice-fade { opacity: 0; }
+.uk-droll-label { font-size: 12px; color: #b3b3cc; }
+.uk-droll-dice { display: grid; grid-template-columns: repeat(var(--uk-dice-cols, 7), 32px); gap: 5px; }
+.uk-rdie { width: 32px; height: 32px; border-radius: 5px; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 17px; color: #fff; background: #59595f; }
+.uk-rdie-rolling { background: #3d3d44; color: #ddd; }
+.uk-rdie-crit { background: #ffd700; color: #1a1a1a; }
+.uk-rdie-fumble { background: #e62626; }
+.uk-rdie-success { background: #33bf33; }
+.uk-rdie-fail { background: #595966; }
+.uk-rdie-neutral { background: #4073b3; }
+.uk-rdie-rerolled { outline: 2px solid #ffd700; outline-offset: 1px; }
+.uk-hud.uk-phone .uk-droll-dice { grid-template-columns: repeat(var(--uk-dice-cols, 7), 26px); gap: 4px; }
+.uk-hud.uk-phone .uk-rdie { width: 26px; height: 26px; font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .uk-dice-tray { transition: none; } }
+
+/* Weapon Range Comparison (Main._toggle_weapon_range_comparison_panel: right edge, 15%-85%, 360px; the VP Timeline's frame) */
+.uk-weapon-ranges { width: 360px; }
+.uk-wr-title { font-size: 20px; }
+.uk-wr-head, .uk-wr-row { display: grid; grid-template-columns: 60px 1fr 50px; gap: 4px; font-size: 16px; align-items: baseline; }
+.uk-wr-head { color: #ffd94d; }
+.uk-wr-list { list-style: none; margin: 0; padding: 0; }
+.uk-wr-name { overflow-wrap: anywhere; }
+.uk-wr-owner { font-weight: 700; }
+.uk-wr-empty { font-size: 16px; opacity: 0.55; }
+.uk-wr-open-host { margin-bottom: 6px; }
+.uk-hud.uk-phone .uk-weapon-ranges { width: auto; }

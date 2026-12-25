@@ -24,7 +24,7 @@ import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests, meleeSavesRequest } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { fightStepTags, assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, scatterRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { fightStepTags, assaultDisembarkRequest, rapidIngressPlacementRequest, redeployPlacementRequest, rapidIngressRequest, scatterRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -636,7 +636,7 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
   const mr = movementRerollRequest(state);
   const ad = assaultDisembarkRequest(ctx, state);
-  const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
+  const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state) ?? redeployPlacementRequest(ctx, state);
   // ScatterDialog (Grot Tanks' Scatter!: the reacting player's pick after an enemy move)
   const sc = scatterRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
@@ -1195,7 +1195,7 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
       if (active === null) return;
       const d = draft ?? (still() ? {} : null);
       if (d === null || !active.validate(d).valid) return;
-      events.onAction?.(active.action(d));
+      for (const a of active.sequence?.(d) ?? [active.action(d)]) events.onAction?.(a);
       return;
     }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {

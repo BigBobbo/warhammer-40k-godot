@@ -28,7 +28,7 @@ import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
 import type { BoardRotation } from './rotate.ts';
-import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
+import { custodesStepRoute, keyDisplay, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
 import type { PlannerHooks, PlannerPointerEvent } from './planner-session.ts';
 import { BoardKeys } from './key-bindings.ts';
@@ -242,7 +242,7 @@ export type BoardDraft = { [modelKey: string]: { x: number; y: number; rotation?
  * dispatches on its Confirm.
  */
 export interface BoardMoveSpec {
-  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement' | 'sweeping_advance' | 'acrobatic_escape';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement' | 'sweeping_advance' | 'acrobatic_escape' | 'redeploy';
   unitId: string;
   player: number;
   maxInches?: number;
@@ -273,7 +273,9 @@ export interface BoardPickSpec {
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
 /** MovementController's per-unit move buttons (#unitMoveHtml), not repeated among the unit's actions. */
 const UNIT_MOVE_BUTTONS = new Set(['UNDO_LAST_MODEL_MOVE', 'RESET_UNIT_MOVE']);
-const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE', 'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE']);
+// (CONFIRM_REDEPLOY: the host's redeploy prompt drafts the models on the board and sends each SET_REDEPLOY_MODEL_POS
+// then CONFIRM_REDEPLOY on its Confirm — ui-kit redeployPlacementRequest; a bare CONFIRM with nothing staged is refused)
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE', 'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE', 'SET_REDEPLOY_MODEL_POS', 'CONFIRM_REDEPLOY']);
 /** The fight's escape moves (SweepingAdvanceDialog / Acrobatic Escape): drafted by a drag, sent on Confirm (#escapeHtml). */
 const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_advance' | 'acrobatic_escape'; title: string } } = {
   SWEEPING_ADVANCE: { decline: 'DECLINE_SWEEPING_ADVANCE', kind: 'sweeping_advance', title: 'SWEEPING ADVANCE' },
@@ -808,6 +810,12 @@ export class BoardUI {
     return this.#keys.binding(id)?.key ?? '';
   }
 
+  /** " (<key>)" for a tooltip, with its modifiers (Shift+V); '' when the action is unbound (GODOT DEFECT Y5-UI-V faithful: rotate_board). */
+  #keyHint(id: string): string {
+    const b = this.#keys.binding(id);
+    return b === undefined || b.key === '' ? '' : ` (${keyDisplay(b)})`;
+  }
+
   /** renderBoardSvg's markup with the host's svgAttrs on its root <svg>. */
   #withSvgAttrs(svg: string): string {
     const a = this.opts.svgAttrs;
@@ -1027,7 +1035,7 @@ export class BoardUI {
       ['zoom-out', '−', 'Zoom out', false, this.#zoom <= this.#minZoom],
       ['fit', 'Fit', 'Fit the whole board on screen', false, false],
       // TouchInputAdapter._build_toolbar: "Board" (rotate_board_view(PI / 2)), after Fit
-      ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90° (${this.#keyName('rotate_board')})`, false, false] as (typeof tools)[number]]),
+      ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90°${this.#keyHint('rotate_board')}`, false, false] as (typeof tools)[number]]),
       ['tape', 'Tape', 'Measuring tape (tap again to close)', this.tape.measureModeActive, false],
       ['los', 'LoS', 'Line-of-sight overview (tap again to close)', this.losHeld, false],
       ['info', 'Info', "Open the selected unit's datasheet", this.datasheetUnit !== '', false],
@@ -8333,7 +8341,7 @@ export class BoardUI {
     const touchTools = this.#touchToolsHtml();
     if (touchTools) out.push(touchTools);
     // a desktop: the Board turn in the panel's view controls (on a touch screen the toolbar above has it)
-    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90° (${esc(this.#keyName('rotate_board'))})">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
+    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90°${esc(this.#keyHint('rotate_board'))}">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);

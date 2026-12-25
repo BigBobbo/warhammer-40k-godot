@@ -186,3 +186,7 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
 /* MainMenu._create_data_attribution_credit: the dataset's licence credit, small, at the foot of the menu */
 #data-attribution { display: block; margin: 1.2em auto 0.4em; text-align: center; font-size: 13px; color: rgba(232, 220, 196, 0.55); text-decoration: none; }
 #data-attribution:hover { color: var(--gold); text-decoration: underline; }
+
+/* New game: MainMenu's derived "Primary Mission:" read-out (one card, or "Player 1: … / Player 2: …") */
+.primary-mission-row { display: flex; gap: 0.5em; align-items: baseline; margin: 0.4em 0; }
+.primary-mission { white-space: pre-line; color: #e9dfc4; }
