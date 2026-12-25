@@ -70,6 +70,7 @@ interface Page {
   evaluate<T>(f: string): Promise<T>;
   waitForFunction(f: string, a?: unknown, o?: { timeout?: number }): Promise<unknown>;
   mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+  keyboard: { down(key: string): Promise<void>; up(key: string): Promise<void> };
 }
 const { chromium } = (await import('playwright')) as unknown as {
   chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };

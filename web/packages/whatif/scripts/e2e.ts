@@ -55,6 +55,7 @@ interface Page {
   goto(u: string): Promise<unknown>;
   evaluate<T>(f: string | ((a: unknown) => unknown), a?: unknown): Promise<T>;
   mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+  keyboard: { down(key: string): Promise<void>; up(key: string): Promise<void> };
   locator(s: string): Loc;
   on(e: string, f: (x: { text(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
