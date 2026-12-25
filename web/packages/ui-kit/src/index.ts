@@ -25,3 +25,5 @@ export * from './new-game.ts';
 export { chargeStatusView, chargeStatusHtml } from './charge-status.ts';
 export type { ChargeStatusView } from './charge-status.ts';
 export * from './save-load.ts';
+export { vpTimelineFromSteps, vpTimelinePanelHtml, VP_TIMELINE_CAP } from './vp-timeline.ts';
+export type { VpTimelineEntry } from './vp-timeline.ts';

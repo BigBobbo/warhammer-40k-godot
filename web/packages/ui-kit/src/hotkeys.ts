@@ -14,6 +14,8 @@
 //   help.toggle();                                // a host button (phones have no keyboard)
 //   hotkeyActions(event)                          // KeyboardEvent -> matching action ids (host dispatch)
 
+import { godotDefect } from '@w40k/engine/engine';
+import type { EngineContext } from '@w40k/engine/engine';
 import { esc } from './model.ts';
 
 export interface HotkeyBinding {
@@ -401,3 +403,20 @@ export function mountHotkeyHelp(host: HTMLElement, bindings: readonly HotkeyBind
   win?.addEventListener('resize', onResize);
   return api;
 }
+
+/**
+ * The key bindings a game plays with: the player's (Settings › Controls; default Godot's), with the board's rotate_board
+ * per GODOT DEFECT Y5-UI-V. Godot binds V to both rotate_board and toggle_vp_timeline (KeybindingManager.gd:40 / :128)
+ * and Main._input takes the timeline first, so no key turns the board (its Board / Rotate board button does).
+ * - faithful: rotate_board unbound (V is the HUD's VP Timeline only);
+ * - fixed: rotate_board on Shift+V (agreed with C1, 2026-12-24).
+ * A player who rebound rotate_board away from V keeps their key.
+ */
+export function gameBindings(ctx: Pick<EngineContext, 'settings'>, player?: readonly HotkeyBinding[] | null): HotkeyBinding[] {
+  const faithful = godotDefect(ctx, 'Y5-UI-V'); // GODOT DEFECT Y5-UI-V
+  return (player ?? HOTKEY_BINDINGS).map((b) => {
+    if (b.id !== 'rotate_board' || b.key !== 'V' || Object.values(b.mods ?? {}).some(Boolean)) return b;
+    return faithful ? { ...b, key: '', alt: '' } : { ...b, key: 'V', mods: { shift: true } };
+  });
+}
+
