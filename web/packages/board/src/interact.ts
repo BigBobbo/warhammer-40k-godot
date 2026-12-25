@@ -27,6 +27,7 @@ import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
+import { boardUnderOverlay, coverTop } from './cover.ts';
 import type { BoardRotation } from './rotate.ts';
 import { custodesStepRoute, keyDisplay, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
@@ -1154,21 +1155,20 @@ export class BoardUI {
     const boardTop = r.top + (r.height - H * scale) / 2;
     const boardBottom = Math.min(boardTop + H * scale, typeof window !== 'undefined' ? window.innerHeight : Infinity);
     // the lowest screen y that is still the board in the column at screen x (anything else above the SVG covers it)
+    // a screen point shows the board, or something the host put over it (cover.ts)
+    const probe = (x: number, y: number): boolean => {
+      const hit = document.elementFromPoint(x, y);
+      return !hit || svg.contains(hit) || hit === this.opts.board;
+    };
+    // the board under a full overlay (the game's in-game Settings menu): nothing to fit against, the camera stays
+    const cols = [0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => r.left + r.width * fx);
+    if (boardUnderOverlay(probe, cols, Math.max(boardTop, r.top, 0))) return;
     const tops = new Map<number, number>();
     const visibleAt = (x: number): number => {
       const key = Math.round(x / 16);
       const hit0 = tops.get(key);
       if (hit0 !== undefined) return hit0;
-      // walk up while something covers the board; a thin strip of board under a panel that stops a few px short of the
-      // edge (Y6: the desktop Pile In prompt) is not where the cover ends: only 32 px of board in a row is
-      let y = boardBottom - 1;
-      let cover = boardBottom;
-      while (y > boardTop) {
-        const hit = document.elementFromPoint(x, y);
-        if (hit && !svg.contains(hit) && hit !== this.opts.board) cover = y;
-        else if (cover - y > 32) break;
-        y -= 6;
-      }
+      const cover = coverTop(probe, x, boardTop, boardBottom);
       tops.set(key, cover);
       return cover;
     };
