@@ -89,6 +89,7 @@ import { aiCaseRead, aiCaseWrite, downloadText } from './storage.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
+import type { BoardStyle } from './board-surface.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -126,8 +127,8 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
-  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style. */
-  surface?: 'grass' | 'flat';
+  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style (setBoardSettings changes it). */
+  surface?: 'flat' | BoardStyle;
   /** TerrainVisual's scatter props (renderBoardSvg's `scatter`); default true, as SettingsService.show_terrain_scatter. */
   scatter?: boolean;
   /** The map's look (renderBoardSvg's `theme`, BoardTheme): none = today's output (C1: the calc's boards draw with calcTheme). */
@@ -372,6 +373,13 @@ export class BoardUI {
    * stand-off bubble is held on its boundary (DeploymentController._clamped_placement_position).
    */
   placementClamp = true;
+  /**
+   * SettingsService.drag_clamp_to_max_range (default on): a model dragged further than it can move is held on its range
+   * circle (MovementController._clamp_move_to_budget, movePreview's `clamp`); off: the drag follows the cursor.
+   */
+  dragClamp = true;
+  /** SettingsService.los_debug_check_out_of_range (default on): the LoS overview (L) also checks enemies out of weapon reach. */
+  losCheckOutOfRange = true;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   /**
@@ -503,6 +511,13 @@ export class BoardUI {
   #specialKey = '';
   #special: ReadonlySet<string> = new Set();
   #layers: readonly BoardLayer[] = [];
+  /**
+   * RulerTool (T31, RulerTool.gd): the ruler_tool key (R) arms it, Shift = private (Godot: not broadcast to peers; drawn
+   * thinner and fainter); a board drag draws a line with its live length in inches (distance / PX_PER_INCH, "%.1f\"");
+   * Esc exits. Armed, it owns board presses (Main checks it before the other board tools). Local only on the web.
+   */
+  ruler: { active: boolean; private: boolean; from: { x: number; y: number } | null; to: { x: number; y: number } | null; dragging: boolean } = { active: false, private: false, from: null, to: null, dragging: false };
+
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
   /** Held-L sight-line overview (LoSDebugVisual.debug_enabled + overview_lines). */
@@ -4558,6 +4573,19 @@ export class BoardUI {
     const g = tgt.closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
+    // RulerTool.begin_drag: the armed ruler owns the press (right-click exits it)
+    if (this.ruler.active) {
+      if (e.button === 2) this.setRuler(false);
+      else {
+        this.ruler.from = p;
+        this.ruler.to = p;
+        this.ruler.dragging = true;
+        this.#drawRuler();
+      }
+      this.#down = null;
+      e.preventDefault();
+      return;
+    }
     // the probe turned on from the touch row: a tap puts it there (LineOfSightManager follows the cursor; a phone has none)
     if (this.probeHeld && this.#probeByTap && e.isPrimary) {
       this.#probeAt(p);
@@ -5369,6 +5397,15 @@ export class BoardUI {
 
   #pointerMove(e: PointerEvent): void {
     if (this.#plannerPointer('move', e)) return;
+    // RulerTool.update_drag: the line follows the pointer, its length live
+    if (this.ruler.dragging) {
+      const p = this.#point(e);
+      if (p) {
+        this.ruler.to = p;
+        this.#drawRuler();
+      }
+      return;
+    }
     this.#tokenHoverMove(e);
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
@@ -5544,6 +5581,12 @@ export class BoardUI {
 
   #pointerUp(e: PointerEvent): void {
     if (this.#plannerPointer('up', e)) return;
+    // RulerTool.end_drag: the line stays until the next drag or the ruler is put away
+    if (this.ruler.dragging) {
+      this.ruler.dragging = false;
+      console.info(`[board] RulerTool: ${this.rulerInches().toFixed(1)}" (${this.ruler.private ? 'private' : 'public'})`);
+      return;
+    }
     this.#endHold();
     delete this.opts.board.dataset.held;
     if (this.#rrot) {
@@ -6032,6 +6075,7 @@ export class BoardUI {
     this.#bannerRings();
     this.#savePickRings();
     this.#toolOverlays(true);
+    this.#drawRuler(); // RulerTool sits over the board (z 60): redrawn on top after a render
     if (this.deployDraft) this.#draftOverlay();
     else if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move && !this.#hostArrival()) this.#draftGhost();
@@ -6059,6 +6103,17 @@ export class BoardUI {
       return true;
     }
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    // Main T31: the ruler_tool key (Shift ignored: Shift = private) arms the ruler; the shared ESC dismisses it first
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'ruler_tool')) {
+      this.setRuler(true, e.shiftKey);
+      e.preventDefault();
+      return true;
+    }
+    if (e.key === 'Escape' && this.ruler.active) {
+      this.setRuler(false);
+      e.preventDefault();
+      return true;
+    }
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     // KeybindingManager camera_pan_* (W/A/S/D + arrows, Main._process: held, 800 px/s / zoom). Not consumed: in Godot A also
     // toggles the aura rings and S / D keep their other uses, so the key goes on to them as there.
@@ -6601,6 +6656,61 @@ export class BoardUI {
     else this.#toolOverlays();
   }
 
+  /**
+   * The SettingsService values the board draws or measures with (the game app passes them at mount and on every
+   * Settings change; a field left out keeps its value): board_style -> BoardVisual.set_board_style,
+   * show_terrain_scatter -> TerrainVisual's scatter, drag_clamp_to_max_range, placement_clamp_to_exclusion,
+   * los_debug_check_out_of_range, show_terrain_cover_labels. Redraws when the surface or the scatter changes.
+   */
+  setBoardSettings(s: { boardStyle?: BoardStyle | 'flat'; scatter?: boolean; dragClamp?: boolean; placementClamp?: boolean; losCheckOutOfRange?: boolean; coverLabels?: boolean }): void {
+    const redraw = (s.boardStyle !== undefined && s.boardStyle !== (this.opts.surface ?? 'grass')) || (s.scatter !== undefined && s.scatter !== (this.opts.scatter ?? true));
+    if (s.boardStyle !== undefined) this.opts.surface = s.boardStyle;
+    if (s.scatter !== undefined) this.opts.scatter = s.scatter;
+    if (s.dragClamp !== undefined) this.dragClamp = s.dragClamp;
+    if (s.placementClamp !== undefined) this.placementClamp = s.placementClamp;
+    if (s.losCheckOutOfRange !== undefined) this.losCheckOutOfRange = s.losCheckOutOfRange;
+    console.info(`[board] settings: style ${this.opts.surface ?? 'grass'} scatter ${this.opts.scatter ?? true} dragClamp ${this.dragClamp} placementClamp ${this.placementClamp} losOutOfRange ${this.losCheckOutOfRange}`);
+    if (s.coverLabels !== undefined) this.setCoverLabels(s.coverLabels);
+    if (redraw) this.render();
+  }
+
+  /** RulerTool.set_active (+ is_private): arming clears no line; putting it away clears the line. */
+  setRuler(on: boolean, isPrivate = false): void {
+    this.ruler = on ? { ...this.ruler, active: true, private: isPrivate } : { active: false, private: false, from: null, to: null, dragging: false };
+    this.opts.board.dataset.ruler = on ? (isPrivate ? 'private' : 'public') : '';
+    console.info(`[board] RulerTool: ${on ? `armed (${isPrivate ? 'private' : 'public'})` : 'off'}`);
+    this.#drawRuler();
+  }
+
+  /** RulerTool current_line.distance_inches (centre to centre, board px / PX_PER_INCH); 0 without a line. */
+  rulerInches(): number {
+    const r = this.ruler;
+    return r.from && r.to ? Math.hypot(r.to.x - r.from.x, r.to.y - r.from.y) / PX_PER_INCH : 0;
+  }
+
+  /** RulerTool._render: the line (public 3 px opaque, private 2 px at 0.6) and its "%.1f\"" label at the end + (8, -8). */
+  #drawRuler(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.ruler-tool')?.remove();
+    const r = this.ruler;
+    if (!r.active || !r.from || !r.to) return;
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', 'ruler-tool');
+    g.setAttribute('pointer-events', 'none');
+    const inches = this.rulerInches();
+    g.setAttribute('data-private', String(r.private));
+    g.setAttribute('data-inches', inches.toFixed(1));
+    const col = 'rgb(242,242,242)';
+    // Godot draws the line in board space and the Label at 20 px on screen: sizes in screen px over the board's zoom
+    const k = 1 / Math.max(1e-6, Math.abs(svg.getScreenCTM?.()?.a ?? 1));
+    const w = (r.private ? 2 : 3) * k;
+    g.innerHTML = `<line x1="${r.from.x}" y1="${r.from.y}" x2="${r.to.x}" y2="${r.to.y}" stroke="rgb(20,20,20)" stroke-opacity="${r.private ? 0.4 : 0.7}" stroke-width="${w + 2 * k}"/>`
+      + `<line x1="${r.from.x}" y1="${r.from.y}" x2="${r.to.x}" y2="${r.to.y}" stroke="${col}" stroke-opacity="${r.private ? 0.6 : 1}" stroke-width="${w}"/>`
+      + `<text x="${r.to.x + 8 * k}" y="${r.to.y - 8 * k}" fill="${col}" font-size="${20 * k}" font-weight="600" paint-order="stroke" stroke="rgb(20,20,20)" stroke-width="${3 * k}">${inches.toFixed(1)}"</text>`;
+    svg.appendChild(g);
+  }
+
   /** SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay.visible */
   setCoverLabels(on: boolean): void {
     this.coverLabels = on;
@@ -6621,7 +6731,7 @@ export class BoardUI {
   /** Main._toggle_los_debug -> LoSDebugVisual.show_overview (the selected unit, else every active-player unit) / hide_overview. */
   setLosOverview(on: boolean): void {
     this.losHeld = on;
-    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '') : [];
+    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '', this.losCheckOutOfRange) : [];
     this.#toolOverlays();
   }
 
@@ -7408,7 +7518,7 @@ export class BoardUI {
     const leg = this.#dragLegs.at(-1);
     if (leg && this.#dragLegState && !d.group) {
       try {
-        d.preview = movePreview({ ctx: this.#dragLegState.ctx, state: this.#dragLegState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: { x: g.from.x + leg.dx, y: g.from.y + leg.dy }, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+        d.preview = movePreview({ clamp: this.dragClamp, ctx: this.#dragLegState.ctx, state: this.#dragLegState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: { x: g.from.x + leg.dx, y: g.from.y + leg.dy }, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
       } catch (err) {
         d.preview = null;
         console.warn('[board] move preview failed', err);
@@ -7425,7 +7535,7 @@ export class BoardUI {
       d.dy = d.groupPreview.dy;
     }
     try {
-      d.preview = movePreview({ ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+      d.preview = movePreview({ clamp: this.dragClamp, ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
     } catch (err) {
       d.preview = null;
       console.warn('[board] move preview failed', err);
