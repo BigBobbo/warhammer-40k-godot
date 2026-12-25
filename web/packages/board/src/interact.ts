@@ -1727,6 +1727,12 @@ export class BoardUI {
     g.setAttribute('pointer-events', 'none');
     const owner = Number(this.state.units?.[d.unitId]?.owner ?? 1);
     g.setAttribute('data-lifted', this.#lift ? String(this.#lift.index) : '');
+    // the facings (radians) a host can check the way TutorialManager's T2 rotate_wagon does: model 0's placed rotation
+    // (temp_rotations[0], '' while it is not down), the next ghost's (_initial_deploy_rotation_for) and the default
+    // enemy-facing (BoardState.get_default_facing_for_player)
+    g.setAttribute('data-model0-rotation', d.positions[0] ? String(d.rotations[0] ?? 0) : '');
+    g.setAttribute('data-ghost-rotation', String(DD.ghostRotation(this.state, d)));
+    g.setAttribute('data-default-rotation', String(DD.defaultFacing(this.state, owner)));
     g.setAttribute('data-arrival', String(!!d.arrival));
     g.setAttribute('data-disembark', String(!!d.disembark));
     // a reserves arrival: the no-go discs (DeploymentController._placement_exclusion_bubbles), as the formation ghost shows them
