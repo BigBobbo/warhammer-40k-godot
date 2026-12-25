@@ -619,7 +619,8 @@ export class PlayScreen {
     if (this.cfg.mode !== 'host' && this.cfg.mode !== 'join') return null;
     const c = this.client();
     if (c === null || this.ended() !== null) return null;
-    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values());
+    // (the other seat's presence: an offline opponent decides nothing — the lobby / host-gone panel shows instead)
+    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values(), c.presence.get(this.seat === 1 ? 2 : 1) === true);
   }
 
   /** The window key listeners this screen adds in mount(). */
