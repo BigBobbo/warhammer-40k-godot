@@ -40,6 +40,7 @@ import { idbReplayStore } from './replay-store.ts';
 import { ReplayViewer } from './replay-viewer.ts';
 import { mountSaveLoad } from './save-load.ts';
 import * as Tut from './tutorial/index.ts';
+import { loadProgress, noteNudgeShown, noteRealGameStarted, shouldShowNudge } from '@w40k/tutorial';
 
 type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -223,13 +224,15 @@ export class App {
         ${(unseen.length ? unseen : RELEASES.slice(0, 1)).map((r) => `<div class="release"><b>v${esc(r.version)}</b> — ${esc(r.summary)}<ul>${r.changes.slice(0, 6).map((c) => `<li>${esc(c)}</li>`).join('')}</ul></div>`).join('')}
         ${unseen.length ? '<button id="btn-seen" class="small">Got it</button>' : ''}
         <details><summary>Earlier releases</summary>${RELEASES.slice(1).map((r) => `<div class="release"><b>v${esc(r.version)}</b> <small>${esc(r.date)}</small> — ${esc(r.summary)}</div>`).join('')}</details>
-      </div>`);
+      </div>
+      <a id="data-attribution" href="https://40kdc.alpacasoft.dev" target="_blank" rel="noopener" title="Dataset: @alpaca-software/40kdc-data (CC BY 4.0)">Powered by 40kdc-data — 40kdc.alpacasoft.dev</a>`);
     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
     on('btn-new', () => void this.newGame());
     on('btn-load', () => void this.loadMenu());
     on('btn-tutorial', () => this.tutorialScreen());
     on('btn-join', () => this.joinScreen());
     on('btn-replays', () => void this.replaysScreen());
+    this.maybeShowTutorialNudge();
     on('btn-plans', () => void this.plansScreen());
     on('btn-plan-editor', () => void this.planEditorScreen());
     on('btn-simulator', () => void this.simulatorScreen());
@@ -251,6 +254,53 @@ export class App {
   // ── tutorial (AI2, Phase 5 row 9: Godot's Basic Training; ui/tutorial/) ──
 
   /** The lesson picker (TutorialPickerPanel); Start boots the lesson as a local vs-AI game. */
+  /**
+   * MainMenu._maybe_show_tutorial_nudge (TM4) + TutorialNudgePanel: offered once on a fresh profile (never shown, no real
+   * game started, no lesson completed). Either button retires it for good (note_nudge_shown); "Show me the ropes" starts
+   * the full course (TutorialManager.start_full_course: the first lesson, chained). Esc = Not now.
+   */
+  private maybeShowTutorialNudge(): void {
+    const all = Tut.lessons();
+    if (!shouldShowNudge(loadProgress(localStorage), all.length)) return;
+    // a browser under automation (navigator.webdriver: the e2e scripts start on fresh profiles) is not offered it unless
+    // the page asks (?nudge): the modal would sit over every menu click of every test
+    if (navigator.webdriver && !new URLSearchParams(location.search).has('nudge')) {
+      console.info('MainMenu: tutorial nudge due, not shown (automated browser; ?nudge shows it)');
+      return;
+    }
+    const orky = Tut.tutorialVoice(localStorage) === 'orky';
+    const title = orky ? "First time 'ere?" : 'First time here?';
+    const start = orky ? 'Show me da ropes' : 'Show me the ropes';
+    const body = orky
+      ? `You know da rules — dis is just about da buttons. <b>Basic Trainin'</b> is seven short lessons (about half an hour all in), an' ya can play any one on its own.<br><br>Press <b>${start}</b>, or grab it later from <b>Tutorial</b> on da menu.`
+      : `You know the rules — this is just about the buttons. <b>Basic Training</b> is seven short lessons (about half an hour all in), and you can play any one on its own.<br><br>Press <b>${start}</b>, or find it later under <b>Tutorial</b> on the menu.`;
+    const el = document.createElement('div');
+    el.id = 'tutorial-nudge';
+    el.className = 'dialog cover';
+    el.setAttribute('role', 'dialog');
+    el.innerHTML = `<h2>${esc(title)}</h2><p>${body}</p><div class="buttons"><button id="nudge-dismiss">Not now</button> <button id="nudge-start" class="primary">${esc(start)}</button></div>`;
+    this.root.appendChild(el);
+    console.info('MainMenu: first-launch tutorial nudge shown');
+    const close = (): void => {
+      noteNudgeShown(localStorage);
+      el.remove();
+      document.removeEventListener('keydown', onEsc, true);
+    };
+    const onEsc = (e: KeyboardEvent): void => {
+      if (e.key !== 'Escape' || !el.isConnected) return;
+      e.preventDefault();
+      close();
+    };
+    document.addEventListener('keydown', onEsc, true);
+    el.querySelector('#nudge-dismiss')?.addEventListener('click', close);
+    el.querySelector('#nudge-start')?.addEventListener('click', () => {
+      close();
+      const first = all[0];
+      if (first) void this.startLesson(first.id, true);
+    });
+    (el.querySelector('#nudge-start') as HTMLButtonElement | null)?.focus();
+  }
+
   tutorialScreen(): void {
     const voice = Tut.tutorialVoice(localStorage);
     const opts = {
@@ -498,6 +548,8 @@ export class App {
         if (mode === 'vs_ai') this.log(`MainMenu: player2_plan = '${String(gc.player2_plan)}'`);
         const cfg: GameConfig = { mode, label, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
         const roomId = `g-${randomToken(9)}`;
+        // MainMenu: "Feeds the tutorial's first-launch nudge heuristic" (TutorialManager.note_real_game_started)
+        noteRealGameStarted(localStorage);
         this.play = new PlayScreen(this.deps(), cfg, roomId);
         await this.play.startNew(state, mode === 'host' ? { tokens: { 1: randomToken(), 2: randomToken() } } : undefined);
       } catch (e) {
