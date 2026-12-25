@@ -224,16 +224,48 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40 };
   }, [unitId, inches, deg]);
   if (!g) return 'no position / no enemy';
-  await page.mouse.move(g.a.x, g.a.y);
-  await page.mouse.down();
-  await page.mouse.move(g.b.x, g.b.y, { steps: 12 });
-  await page.waitForFunction(() => { const q = document.querySelector('#board-host svg g.ghost'); return !!q && (q.getAttribute('data-valid') ?? '') !== ''; }, undefined, { timeout: 8000 }).catch(() => undefined);
-  const valid = await page.evaluate(() => document.querySelector('#board-host svg g.ghost')?.getAttribute('data-valid') ?? '');
-  const reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
-  await page.mouse.up();
-  await page.waitForTimeout(300);
-  const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0]);
-  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}, moved ${moved.toFixed(1)}"`;
+  // the board's move draft is per model (MovementController: each model dragged, STAGE_MODEL_MOVE), and the move
+  // goes in with "End This Unit's Move" (CONFIRM_UNIT_MOVE) — every alive model is dragged by the same vector, so the
+  // unit keeps its shape (coherency), then the unit's move is ended; a refused end is Reset, as a player would
+  const n = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length, unitId);
+  const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y;
+  let valid = '', reason = '';
+  for (let k = 0; k < n; k++) {
+    const at = await page.evaluate(([u, kk]: [string, number]) => {
+      const st = (window as any).__game.play.mounted.ui.session.state;
+      const mv = st.phase_state?.movement?.active_moves?.[u] ?? st.phase_state?.active_moves?.[u];
+      const m = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position)[kk];
+      const staged = (mv?.staged_moves ?? []).filter((x: any) => String(x.model_id ?? '') === String(m.id)).pop();
+      const pos = staged?.dest ?? staged?.to ?? m.position;
+      const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+      const a = new DOMPoint(pos.x, pos.y).matrixTransform(svg.getScreenCTM()!);
+      return { x: a.x, y: a.y };
+    }, [unitId, k] as [string, number]);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + dx, at.y + dy, { steps: 12 });
+    await page.waitForFunction(() => { const q = document.querySelector('#board-host svg g.ghost'); return !!q && (q.getAttribute('data-valid') ?? '') !== ''; }, undefined, { timeout: 1500 }).catch(() => undefined);
+    valid = await page.evaluate(() => document.querySelector('#board-host svg g.ghost')?.getAttribute('data-valid') ?? '');
+    reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+  }
+  const endBtn = page.locator('#board-host #unit-move #end-unit-move').first();
+  let ended = '';
+  if (await endBtn.count()) {
+    if (await endBtn.isDisabled().catch(() => true)) {
+      ended = `End refused: ${String((await endBtn.getAttribute('title')) ?? '').slice(0, 120)}`;
+      const rs = page.locator('#board-host #unit-move #reset-unit:not([disabled])').first();
+      if (await rs.count()) { await rs.click().catch(() => undefined); ended += ' -> Reset Unit'; }
+    } else {
+      await endBtn.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
+      await endBtn.click().catch(() => undefined);
+      ended = "End This Unit's Move";
+    }
+    await page.waitForTimeout(250);
+  }
+  const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0] as [string, number, number]);
+  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ${n} model(s) dragged, ghost valid=${valid}${reason ? ` (${reason})` : ''}${ended ? `, ${ended}` : ''}, moved ${moved.toFixed(1)}"`;
 }
 
 /** Tap the nearest enemy unit of `unitId` (shooting quick-assign / charge target toggle). */
@@ -588,6 +620,21 @@ async function gameHalf(): Promise<void> {
         if (step) { note(`R${s.round} P${s.active} ${step} (instead of the "Fight —" prompt)`); await page.waitForTimeout(300); continue; }
       }
       if (s.prompt) {
+        // the End button's confirm (ui-kit endphase.ts: Godot's PhaseEndConfirmDialog and the dialogs standing in for
+        // it): OK repeats the END_* action; its footer is "Go Back" — the generic step below would press that
+        const endDlg = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog="PhaseEndConfirm"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmationDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="SummaryDialog"]').first();
+        if (await endDlg.count()) {
+          const ok = endDlg.locator('.uk-primary[data-uk-action]:not([disabled])').first();
+          if (await ok.count()) {
+            const t = String((await ok.textContent()) ?? '').trim();
+            const h0 = s.history;
+            await ok.click({ timeout: 3000 }).catch(() => undefined);
+            await page.waitForTimeout(200);
+            const k = `${s.round}:${s.phase}:end-confirm`;
+            if (!promptsSeen.has(k)) { promptsSeen.add(k); note(`R${s.round} ${PHASE_NAME[s.phase]} "${s.prompt.title}" (${await endDlg.getAttribute('data-uk-dialog').catch(() => '?')}): pressed "${t}" -> ${(await info(page)).history > h0 ? 'sent' : 'no action'}`); }
+            continue;
+          }
+        }
         const legends = s.prompt.groups.join(' | ');
         const offers = s.window?.offers ?? [];
         // Martial Ka'tah stance (army rule): always answered, stances rotate
