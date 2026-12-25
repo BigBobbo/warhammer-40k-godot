@@ -19,6 +19,7 @@ on:
     # its play-outs, so their sources reach production and must redeploy it (A20 now keeps only the
     # spikes and the e2e tooling out). The calc's board (@w40k/board: map, layers, the live game's
     # BoardUI) and its @w40k/ui-kit come with the one board (.llm/one-board-plan.md S3-S6, C1).
+    # The game app (/game/, shipped 2026-12-25) adds @w40k/net (online rooms over the relay) and @w40k/tutorial.
     paths:
       - 'server/**'
       - 'web/apps/**'
@@ -33,6 +34,8 @@ on:
       - 'web/packages/whatif/**'
       - 'web/packages/board/**'
       - 'web/packages/ui-kit/**'
+      - 'web/packages/net/**'
+      - 'web/packages/tutorial/**'
       - 'web/packages/*/package.json'
       - 'web/packages/*/tsconfig.json'
       - 'web/spikes/*/package.json'
@@ -45,6 +48,8 @@ on:
       - 'web/tsconfig.json'
       - 'web/tsconfig.base.json'
       - '40k/data/version_history.json'
+      - '40k/armies/*.json'
+      - '40k/data/tutorials/**'
       - '.dockerignore'
       - '.github/workflows/deploy-server.yml'
   workflow_dispatch:  # Allow manual trigger
