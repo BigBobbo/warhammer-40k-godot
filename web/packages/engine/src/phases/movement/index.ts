@@ -48,6 +48,7 @@ import * as Adv from './advance.ts';
 import * as End from './end.ts';
 import * as Res from './reserves.ts';
 import * as Tr from './transports.ts';
+import * as Re from './reactive.ts';
 import { MOVEMENT_WINDOW_SPEC } from './spec.ts';
 import { movementAvailableActions } from './available.ts';
 
@@ -340,9 +341,10 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
     case 'BEGIN_SURGE_MOVE':
       return Tr.validateBeginSurgeMove(m, action) as Validation;
     case 'USE_SCATTER':
+      return Re.validateUseScatter(m, action as Dict) as Validation;
     case 'DECLINE_SCATTER':
       if (!l._awaiting_scatter) return invalid('Not awaiting Scatter! decision');
-      return unported(Mv.CODEX_ORKS, `MovementPhase ${type}`);
+      return { valid: true };
     case 'SKIP_ASSAULT_DISEMBARK':
       return validateSkipAssaultDisembark(state, action);
     case 'END_COMMAND':
@@ -428,6 +430,10 @@ function process(ctx: EngineContext, state: State, action: Action, tx: Tx): Proc
       return Tr.processBeginSurgeMove(m, action);
     case 'SKIP_ASSAULT_DISEMBARK':
       return processSkipAssaultDisembark(m, action);
+    case 'USE_SCATTER':
+      return Re.processUseScatter(m, action as Dict);
+    case 'DECLINE_SCATTER':
+      return Re.processDeclineScatter(m);
     case 'END_COMMAND':
       return result(true, []);
   }

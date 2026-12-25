@@ -1,0 +1,8 @@
+e2e-wt-desktop.log:PASS networked HI: P2's END_CHARGE (true) -> seat P1 is asked, per unit (Into the Fray for the Contemptor)
+e2e-wt-desktop.log:PASS networked HI: Into the Fray used, the move is pending (#hi-move U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H) and the room still holds the decision (heroic_intervention)
+e2e-wt-desktop.log:PASS networked HI: no stale Leap / Fray / No HI buttons (0) and no path-less "Apply Heroic Intervention movement" ([])
+e2e-wt-phone.log:PASS networked HI: P2's END_CHARGE (true) -> seat P1 is asked, per unit (Into the Fray for the Contemptor)
+e2e-wt-phone.log:PASS networked HI: Into the Fray used, the move is pending (#hi-move U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H) and the room still holds the decision (heroic_intervention)
+e2e-wt-phone.log:PASS networked HI: no stale Leap / Fray / No HI buttons (0) and no path-less "Apply Heroic Intervention movement" ([])
+phone rc=0 861 fail 0
+desktop rc=0 932 fail 0

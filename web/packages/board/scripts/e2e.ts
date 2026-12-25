@@ -5888,6 +5888,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-p5-reserves-destroyed${SFX}.png`), fullPage: true });
   }
 
+  // Y1 human-game (wave 11, seq 205): networked, after a successful Heroic Intervention the room keeps its decision open
+  // until the move (APPLY / ABORT). The board showed every unit's Leap / Fray button again ("Not awaiting Heroic
+  // Intervention decision") and the template "Apply Heroic Intervention movement" (no paths). Board as seat P1 of an
+  // in-page room on hi_pretrigger: P2 ends its charge through the room, P1 uses Into the Fray by a real click, then only
+  // the move's controls are left.
+  {
+    await page.goto(`${url}?save=hi_pretrigger&seed=42&auto=0&seat=1`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const endc = await page.evaluate(() => { const r = (window as any).__room; const res = r.submit(2, { type: 'END_CHARGE' }); (window as any).__board.ui.render(); return res?.success ?? res?.ok ?? JSON.stringify(res).slice(0, 120); });
+    await page.waitForSelector('.decision.room[data-kind="heroic_intervention"] button', { timeout: 10000 }).catch(() => {});
+    const fray = page.locator('.decision.room[data-kind="heroic_intervention"] button', { hasText: 'Contemptor-Achillus Dreadnought — Into the Fray' });
+    check((await fray.count()) === 1, `networked HI: P2's END_CHARGE (${endc}) -> seat P1 is asked, per unit (Into the Fray for the Contemptor)`);
+    if (await fray.count()) {
+      await fray.first().click();
+      await page.waitForSelector('#hi-move', { timeout: 10000 }).catch(() => {});
+      // the unit selected (#hi-move's Select): its actions are what Y1's page offered the template in
+      if (await has('#hi-move button[data-ui="select"]')) await page.locator('#hi-move button[data-ui="select"]').click();
+      const after = await page.evaluate(() => ({
+        hiMove: document.querySelector('#hi-move')?.getAttribute('data-unit') ?? '',
+        roomHi: document.querySelectorAll('.decision.room[data-kind="heroic_intervention"] button').length,
+        useBtns: document.querySelectorAll('#panel button[data-action-type="USE_HEROIC_INTERVENTION"], #panel button[data-action-type="DECLINE_HEROIC_INTERVENTION"]').length,
+        applyTpl: [...document.querySelectorAll('#panel button[data-action-type="APPLY_HEROIC_INTERVENTION_MOVE"]')].map((b) => b.textContent),
+        open: ((window as any).__board.session.openDecisions?.() ?? []).map((d: any) => d.kind),
+      }));
+      check(after.hiMove === 'U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H' && after.open.includes('heroic_intervention'), `networked HI: Into the Fray used, the move is pending (#hi-move ${after.hiMove}) and the room still holds the decision (${after.open.join(',')})`);
+      check(after.roomHi === 0 && after.useBtns === 0 && after.applyTpl.length === 0, `networked HI: no stale Leap / Fray / No HI buttons (${after.roomHi + after.useBtns}) and no path-less "Apply Heroic Intervention movement" (${JSON.stringify(after.applyTpl)})`);
+      await page.screenshot({ path: join(out, `board-hi-networked-move${SFX}.png`), fullPage: true });
+    }
+  }
+
   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
   {
     await page.goto(`${url}?live=reserves`);

@@ -262,6 +262,16 @@ const commandReroll: ReactiveHandler = (drv, eventPlayer, data) => {
     : { type: 'DECLINE_COMMAND_REROLL', actor_unit_id: uid, player: p, _ai_description: `AI declines Command Re-roll on ${rt}` });
 };
 
+/**
+ * MovementPhase.scatter_opportunity (Grot Tanks' Scatter!, OA-42) for an AI seat: Godot's AIPlayer has no handler —
+ * MovementController._on_scatter_opportunity skips the dialog for an AI player and sends DECLINE_SCATTER
+ * (MovementController.gd:5982-5986), so the AI never scatters.
+ */
+const scatter: ReactiveHandler = (drv, p) => {
+  if (!drv.isAi(p)) return;
+  drv.submitReactive(p, { type: 'DECLINE_SCATTER', actor_unit_id: '', player: p, _ai_description: 'AI declines Scatter! (MovementController skips the dialog for an AI player)' });
+};
+
 /** Re-evaluation-only signals: the synchronous loop evaluates next anyway. */
 const noop: ReactiveHandler = () => {};
 
@@ -271,6 +281,7 @@ export function reactiveHandlerFor(kind: string, phase: number): ReactiveHandler
     case 'reactive_stratagem': return reactiveStratagem;
     case 'fire_overwatch': return phase === Phase.MOVEMENT ? movementFireOverwatch : noop;
     case 'rapid_ingress': return rapidIngress;
+    case 'scatter': return scatter;
     case 'counter_offensive': return counterOffensive;
     case 'epic_challenge': return epicChallenge;
     case 'ability_reroll': return abilityReroll;

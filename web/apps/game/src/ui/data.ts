@@ -13,6 +13,16 @@ type Dict = { [key: string]: unknown };
 
 const ARMY_URLS = import.meta.glob('../../../../../40k/armies/*.json', { query: '?url', import: 'default', eager: true }) as { [path: string]: string };
 
+// Each list's `faction` block only (Vite's JSON named import keeps the units out of the bundle): its created_date for
+// the new-game form's "Newest First" sort (ArmyListManager.get_army_date).
+const ARMY_FACTIONS = import.meta.glob('../../../../../40k/armies/*.json', { import: 'faction', eager: true }) as { [path: string]: { created_date?: string } | undefined };
+
+/** ArmyListManager.get_army_date: the list's faction.created_date ('' when it has none). */
+export function armyDate(name: string): string {
+  const k = Object.keys(ARMY_FACTIONS).find((p) => p.endsWith(`/${name}.json`));
+  return k === undefined ? '' : String(ARMY_FACTIONS[k]?.created_date ?? '');
+}
+
 export const RELEASES: Release[] = releases as Release[];
 
 export interface Armies {

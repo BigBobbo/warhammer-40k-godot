@@ -37,6 +37,8 @@
     "test:e2e:plan-editor": "node e2e/plan-editor.ts",
     "test:e2e:opponent-deciding": "node e2e/opponent-deciding.ts",
     "test:e2e:hud-extras": "node e2e/hud-extras.ts",
+    "test:e2e:z3-w12-player": "node e2e/z3-w12-player.ts",
+    "test:e2e:player-features": "node e2e/player-features.ts",
     "test:e2e:new-game": "node e2e/new-game.ts",
     "test:e2e:ctrl-a": "node e2e/ctrl-a-select-all.ts",
     "test:e2e:mathhammer": "node e2e/mathhammer.ts",
