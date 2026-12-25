@@ -443,4 +443,13 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-vpt-open-host { margin-bottom: 6px; }
 .uk-hud.uk-phone .uk-vp-timeline { left: 8px; right: 8px; width: auto; top: 10%; bottom: 10%; }
 /* the score chips' VP opens the VP Timeline (the phone's way in: no V key) */
-.uk-score button.uk-vp { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.uk-score button.uk-vp { background: none; border: 0; border-radius: 0; padding: 0; margin: 0; min-height: 0; min-width: 0; line-height: inherit; font: inherit; font-weight: 700; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+
+/* Reserves badge (ReservesBadge.gd: dark gold-bordered pill, gold "RESERVES", the players' counts, the deadline) */
+.uk-reserves-badge { display: inline-flex; align-items: center; gap: 10px; padding: 2px 8px; border: 1px solid var(--uk-accent, #e8c477); border-radius: 3px; background: rgba(31, 28, 23, 0.9); font-size: 14px; white-space: nowrap; cursor: help; }
+.uk-res-title { color: var(--uk-accent, #e8c477); font-size: 13px; letter-spacing: 0.04em; }
+.uk-res-p { font-size: 15px; font-weight: 600; }
+.uk-res-p1 { color: #6699ff; }
+.uk-res-p2 { color: #ff6666; }
+.uk-res-deadline { color: #e9dfc4; }
+.uk-res-deadline.uk-res-last { color: #ff7359; font-weight: 700; }

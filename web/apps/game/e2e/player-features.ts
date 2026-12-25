@@ -3,6 +3,8 @@
 //   1 VP Timeline (Main.gd T-099): after P1's first turn scores its primary, V (desktop) or a tap on the score chip's
 //     "N VP" (phone) shows "R1 P1 +N <reason>" and the totals; V / the hint closes it; Shift+V never opens
 //     it (GODOT DEFECT Y5-UI-V: the board's rotate_board under the fixed profile)
+//   2 Reserves badge (ReservesBadge.gd): the top bar shows both players' units in Reserves and the arrival deadline,
+//     matching the game state, on screen on both layouts
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync } from 'node:fs';
@@ -107,6 +109,28 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     else await page.keyboard.press('v');
     await page.waitForTimeout(150);
     check(!(await panel.isVisible()), `${name} 1: ${phone ? 'a tap on "Press V to close"' : 'V again'} closes it`);
+  }
+
+  // ── 2 Reserves badge ─────────────────────────────────────────────────
+  if (want('2')) {
+    await scenario(page, 'movement_lock_mode');
+    const badge = page.locator('.uk-phase-bar .uk-reserves-badge');
+    const shown = await badge.isVisible();
+    const text = (await badge.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    const exp = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { meta: { battle_round: number; active_player: number }; units: { [id: string]: { owner: number; status: number; attached_to?: string | null } } } } }).__game.getState();
+      const count = (p: number) => Object.values(st.units).filter((u) => Number(u.owner) === p && Number(u.status) === 7 /* UnitStatus.IN_RESERVES */ && !(u.attached_to ?? '')).length;
+      return { p1: count(1), p2: count(2), round: st.meta.battle_round, active: st.meta.active_player };
+    });
+    const box = await badge.boundingBox();
+    const vw = page.viewportSize()?.width ?? 0;
+    const seg = (p: 1 | 2): RegExp => new RegExp(`${exp.active === p ? 'You' : `P${p}`} ${p === 1 ? exp.p1 : exp.p2}·\\d`);
+    const wantText = (exp.p1 === 0 || seg(1).test(text)) && (exp.p2 === 0 || seg(2).test(text)) && text.startsWith('RESERVES') && text.endsWith(exp.round < 2 ? 'R2+' : exp.round >= 3 ? '!! LAST ROUND' : 'by R3');
+    check(shown && exp.p1 + exp.p2 > 0 && wantText && box !== null && box.x >= 0 && box.x + box.width <= vw + 1, `${name} 2: the top bar shows the Reserves badge "${text}" (game: P1 ${exp.p1}, P2 ${exp.p2} in Reserves, round ${exp.round}) on screen (${box ? `${Math.round(box.x)}-${Math.round(box.x + box.width)} of ${vw}px` : 'no box'})`);
+    const tip = String(await badge.getAttribute('title'));
+    check(/^Units still in Reserves:/.test(tip) && /• \[(DS|SR)\] /.test(tip), `${name} 2: its tooltip lists the units ("${tip.split('\n').slice(0, 4).join(' / ')}…")`);
+    await badge.scrollIntoViewIfNeeded();
+    await shot('2-reserves-badge');
   }
 
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
