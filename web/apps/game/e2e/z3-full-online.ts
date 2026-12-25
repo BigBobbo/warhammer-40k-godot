@@ -224,10 +224,10 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40 };
   }, [unitId, inches, deg]);
   if (!g) return 'no position / no enemy';
-  // the board's move draft is per model (MovementController: each model dragged, STAGE_MODEL_MOVE), and the move
-  // goes in with "End This Unit's Move" (CONFIRM_UNIT_MOVE) — every alive model is dragged by the same vector, so the
-  // unit keeps its shape (coherency), then the unit's move is ended; a refused end is Reset, as a player would
-  const n = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length, unitId);
+  // a plain drag on a model moves the whole unit (the board: Shift-drag moves one model), staged (STAGE_MODEL_MOVE);
+  // the move goes in with "End This Unit's Move" (CONFIRM_UNIT_MOVE), as in Godot's MovementController — a refused
+  // end is Reset, as a player would
+  const n = 1;
   const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y;
   let valid = '', reason = '';
   for (let k = 0; k < n; k++) {
@@ -265,7 +265,7 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     await page.waitForTimeout(250);
   }
   const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0] as [string, number, number]);
-  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ${n} model(s) dragged, ghost valid=${valid}${reason ? ` (${reason})` : ''}${ended ? `, ${ended}` : ''}, moved ${moved.toFixed(1)}"`;
+  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}${ended ? `, ${ended}` : ''}, moved ${moved.toFixed(1)}"`;
 }
 
 /** Tap the nearest enemy unit of `unitId` (shooting quick-assign / charge target toggle). */
