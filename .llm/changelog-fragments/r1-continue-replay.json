@@ -1,0 +1,6 @@
+{
+  "summary": "A game continued against the AI keeps its whole replay",
+  "changes": [
+    "After 'Continue in single-player', the game's replay keeps the online part as well: Replays shows one recording of the whole game instead of one that starts at the switch."
+  ]
+}

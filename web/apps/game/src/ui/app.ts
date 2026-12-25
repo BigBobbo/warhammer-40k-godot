@@ -33,7 +33,7 @@ import type { WatchSetup } from './watch.ts';
 import { PHASE_NAMES, parseGodotJson } from '@w40k/engine/state';
 import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
 import type { WhatIfHandoff } from '../core/handoff.ts';
-import type { GameConfig, PlayHooks } from './play.ts';
+import type { ContinueFrom, GameConfig, PlayHooks } from './play.ts';
 import { bundleSource, isBundle, isStoredReplay, memoryReplayStore, PHASE_NAMES as REPLAY_PHASE_NAMES, replaySource } from '../core/replay.ts';
 import type { ReplayMeta, ReplaySource, ReplayStore, StoredReplay } from '../core/replay.ts';
 import { idbReplayStore } from './replay-store.ts';
@@ -511,17 +511,18 @@ export class App {
     return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays, saveSettings: (st: Settings) => {
       this.settings = st;
       this.save();
-    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg) };
+    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: ContinueFrom) => this.continueVsAi(state, cfg, from), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg) };
   }
 
   /**
    * P2-41 "Continue in single-player": the online game goes on here as a vs-AI game. `from`: the online room it
    * continues (same room id, result number and room bookkeeping: StartOptions.continueFrom); else a mid-game start.
    */
-  private async continueVsAi(state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }): Promise<void> {
+  private async continueVsAi(state: Dict, cfg: GameConfig, from?: ContinueFrom): Promise<void> {
     const roomId = from?.roomId ?? `g-${randomToken(9)}`;
     try {
       this.play = new PlayScreen(this.deps(), cfg, roomId);
+      this.play.adoptRecorder(from?.recorder);
       await this.play.startNew(state, undefined, from ? { midGame: true, continueFrom: { seq: from.seq, roomState: from.roomState } } : { midGame: true });
     } catch (e) {
       this.log(`continue in single-player failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);

@@ -1,6 +1,6 @@
 # R1 merge notes (things a merge must do, not just resolve)
 
-## Replays recorder × Y1's Continue in single-player in the same Room (Y1 02eca7c6b; R1 7acf06cd8)
+## Replays recorder × Y1's Continue in single-player in the same Room (Y1 02eca7c6b; R1 7acf06cd8) — DONE 2026-12-25 (e2e/continue-replay.ts)
 When R1's replay recorder (web/apps/game src/core/replay.ts, play.ts startRecording / saveReplay) meets Y1's
 `StartOptions.continueFrom` in one tree — R1 does this merge (agreed with Y1, 2026-12-24):
 - `PlayScreen.startNew(state, host, start)`: `await this.startRecording(start.continueFrom !== undefined)` (resume the
