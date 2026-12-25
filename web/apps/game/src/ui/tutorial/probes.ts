@@ -21,6 +21,10 @@ const UNIT = (id: string): string => `.uk-board-slot svg.w40k-board g.units > g.
 /** Godot node path (its last segments) -> the web element's selector. Missing controls are absent here. */
 export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   PhaseActionButton: '.uk-phase-bar .uk-end',
+  // T1 controls_reference: ui-kit's hotkey card (mountHotkeyHelp), shown while not [hidden] (Shift+/, ?, the ? button)
+  HotkeyHelpOverlay: '.uk-hotkey-help:not([hidden])',
+  // MovementPanel's End This Unit's Move: the board's staged move (Y3 f87d180f2)
+  ConfirmMoveButton: '#end-unit-move',
   EndCommandPhaseButton: '.uk-phase-bar .uk-end',
   CallWaaaghButton: '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary',
   MovementUnitList: '.uk-army-strip',
@@ -126,6 +130,21 @@ function wagonDeployRotation(v: GameView): number | null {
   return m ? (Number(m[1]) * Math.PI) / 180 : null;
 }
 
+/**
+ * T2 rotate_wagon on a phone: no ghost follows a finger, so the facing is read from the draft's turn buttons
+ * (⟲ / ⟳, [data-ui="deploy-rotate"], 15° a tap, data-dir) tapped while the wagon's deploy draft is up.
+ */
+const WAGON_TURN = { listening: false, deg: 0 };
+function listenWagonTurns(v: GameView): void {
+  if (WAGON_TURN.listening || typeof document === 'undefined') return;
+  WAGON_TURN.listening = true;
+  document.addEventListener('click', (e) => {
+    const b = (e.target as Element | null)?.closest?.('[data-ui="deploy-rotate"]') as HTMLElement | null;
+    if (!b || !first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')) return;
+    WAGON_TURN.deg += 15 * Number(b.dataset.dir ?? 0);
+  }, true);
+}
+
 const CAMERA_GESTURES = new Set<string>();
 let cameraListening = false;
 function listenCamera(): void {
@@ -167,6 +186,8 @@ export const SNIPPETS: { [key: string]: Snippet } = {
   // compares with BoardState.get_default_facing_for_player; the board does not export defaultFacing, so the facing
   // the wagon's ghost first shows (the default until Q / E is pressed) stands in for it.
   [scriptKey('t2_musterin', 'rotate_wagon', 'done')]: (v) => {
+    listenWagonTurns(v);
+    if (Math.abs((WAGON_TURN.deg * Math.PI) / 180) > 0.5) return true;
     const rot = wagonDeployRotation(v);
     if (rot === null) return false;
     WAGON_FACE.start ??= rot;
@@ -176,6 +197,8 @@ export const SNIPPETS: { [key: string]: Snippet } = {
   [scriptKey('t2_musterin', 'deploy_wagon', 'done')]: (v, st) => Number(unit(st, 'U_BATTLEWAGON_T').status) === 2 || Number(first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-placed') ?? 0) >= 1,
   // T2 nudge_wagon: the wagon's placed model lifted (Z3's deploy lift: g.deploy-draft[data-lifted], Shift+click /
   // tap), then dropped again (Godot is_repositioning / reposition_commits). The drop latches once a lift was seen.
+  // nudge_wagon on_enter: dc.reposition_commits = 0 -> forget a lift seen before the step
+  [scriptKey('t2_musterin', 'nudge_wagon', 'on_enter')]: () => { WAGON_FACE.lifted = false; return null; },
   [scriptKey('t2_musterin', 'nudge_wagon', 'checklist:lift_model')]: (v) => {
     const lifted = (first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-lifted') ?? '') !== '';
     if (lifted) WAGON_FACE.lifted = true;

@@ -87,6 +87,13 @@ const ppi = (c: Ctx): Promise<number> => c.page.evaluate(() => {
   const m = (svg.querySelector('g.units') as SVGGraphicsElement | null)?.getScreenCTM() ?? svg.getScreenCTM()!;
   return Math.hypot(m.a, m.b) * 40;
 });
+/** A board point (inches from the table's top-left corner) on screen, through the units layer's transform. */
+const boardPt = (c: Ctx, xIn: number, yIn: number): Promise<{ x: number; y: number }> => c.page.evaluate(([x, y]) => {
+  const svg = document.querySelector('.uk-board-slot svg.w40k-board') as SVGSVGElement;
+  const m = (svg.querySelector('g.units') as SVGGraphicsElement | null)?.getScreenCTM() ?? svg.getScreenCTM()!;
+  const px = x * 40, py = y * 40;
+  return { x: m.a * px + m.c * py + m.e, y: m.b * px + m.d * py + m.f };
+}, [xIn, yIn]);
 async function centre(c: Ctx, sel: string): Promise<{ x: number; y: number }> {
   const b = await c.page.locator(sel).first().boundingBox();
   if (!b) throw new Error(`no box for ${sel}`);
@@ -104,12 +111,66 @@ async function dragBy(c: Ctx, from: { x: number; y: number }, dx: number, dy: nu
 /** Clicks the first visible button whose text matches, among `sel`; false when none. */
 async function press(c: Ctx, sel: string, text: RegExp): Promise<boolean> {
   const loc = c.page.locator(sel);
-  const labels = await loc.evaluateAll((bs) => bs.map((b) => ((b as HTMLElement).offsetParent !== null ? (b.textContent ?? '').trim() : '')));
+  // only a button a tap would reach: shown, and on top at its centre (a docked HUD prompt can cover the panel's copy)
+  const labels = await loc.evaluateAll((bs) => bs.map((b) => {
+    const el = b as HTMLElement;
+    if (el.offsetParent === null) return '';
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit !== null && (hit === el || el.contains(hit)) ? (el.textContent ?? '').trim() : '';
+  }));
   const i = labels.findIndex((l) => text.test(l));
   if (i < 0) return false;
   await loc.nth(i).click();
   await wait(c, 1200);
   return true;
+}
+/** Two fingers on the board via CDP touch events (the phone's real gestures): from (a, b) to (a2, b2), in steps. */
+async function twoFinger(c: Ctx, a: { x: number; y: number }, b: { x: number; y: number }, a2: { x: number; y: number }, b2: { x: number; y: number }): Promise<void> {
+  const cdp = await c.page.context().newCDPSession(c.page);
+  const pts = (t: number) => [{ x: a.x + (a2.x - a.x) * t, y: a.y + (a2.y - a.y) * t, id: 1 }, { x: b.x + (b2.x - b.x) * t, y: b.y + (b2.y - b.y) * t, id: 2 }];
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(0) });
+  for (let i = 1; i <= 8; i++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(i / 8) });
+    await wait(c, 30);
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+  await wait(c, 300);
+}
+/** T1's camera checklist from real input: arrow keys + wheel on a desktop; two-finger pans + pinches on a phone. */
+async function cameraGestures(c: Ctx): Promise<void> {
+  const bb = (await c.page.locator('.uk-board-slot svg.w40k-board').boundingBox())!;
+  const m = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+  if (c.dev === 'phone') {
+    const d = 40;
+    await twoFinger(c, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }, { x: m.x - 2 * d, y: m.y }, { x: m.x + 2 * d, y: m.y }); // pinch out: zoom in
+    for (const [dx, dy] of [[0, 60], [0, -60], [60, 0], [-60, 0]]) await twoFinger(c, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }, { x: m.x - d + dx, y: m.y + dy }, { x: m.x + d + dx, y: m.y + dy });
+    await twoFinger(c, { x: m.x - 2 * d, y: m.y }, { x: m.x + 2 * d, y: m.y }, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }); // pinch in: zoom out
+    if (!(await visible(c, '[data-touch="fit"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 400);
+    await click(c, '[data-touch="fit"]', 600); // the pans moved the view: Fit brings the whole table back
+    return;
+  }
+  await c.page.mouse.move(m.x, m.y);
+  await c.page.mouse.wheel(0, -200);
+  await wait(c, 300);
+  for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    await c.page.keyboard.down(k);
+    await wait(c, 250);
+    await c.page.keyboard.up(k);
+    await wait(c, 150);
+  }
+  await c.page.mouse.wheel(0, 200);
+  await wait(c, 300);
+}
+/** T1's controls reference: the hotkey card (Shift+/ on a desktop, the ? button on a phone). */
+async function toggleHelp(c: Ctx): Promise<void> {
+  if (c.dev === 'phone') await click(c, '#btn-hotkey-help', 600);
+  else {
+    await c.page.keyboard.press('Shift+Slash');
+    await wait(c, 600);
+  }
 }
 async function endPhase(c: Ctx, confirm: RegExp): Promise<void> {
   await click(c, '.uk-phase-bar .uk-end', 1500);
@@ -120,7 +181,10 @@ async function endPhase(c: Ctx, confirm: RegExp): Promise<void> {
 const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
   async t1_basics(c) {
     if (await on(c, 'welcome', 'start')) await cont(c);
-    if (await on(c, 'camera', 'welcome')) await skip(c, 'gap 8: no camera on the checkpoint');
+    if (await on(c, 'camera', 'welcome')) {
+      await cameraGestures(c);
+      await shot(c, 'camera');
+    }
     if (await on(c, 'select_wagon', 'camera')) await click(c, model('U_BATTLEWAGON_T'));
     if (await on(c, 'open_datasheet', 'select the wagon')) {
       if (c.dev === 'phone') {
@@ -137,8 +201,11 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await wait(c, 700);
     }
     if (await on(c, 'log_panel', 'close the datasheet')) await cont(c);
-    if ((await step(c)) === 'controls_reference_open') await skip(c, 'gap 4: no in-game hotkey help');
-    if ((await step(c)) === 'controls_reference_close') await skip(c, 'gap 4');
+    if (await on(c, 'controls_reference_open', 'the log panel')) {
+      await toggleHelp(c);
+      await shot(c, 'hotkey-help');
+    }
+    if (await on(c, 'controls_reference_close', 'open the controls reference')) await toggleHelp(c);
     if (await on(c, 'end_phase_intro', 'controls reference')) await cont(c);
     if (await on(c, 'move_grots', 'end phase intro')) {
       await click(c, model('U_GRETCHIN_T'), 600);
@@ -147,7 +214,8 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await dragBy(c, await centre(c, model('U_GRETCHIN_T')), 0, Math.round(2 * (await ppi(c))));
       await shot(c, 'grots-moved');
     }
-    if (await on(c, 'wrap', 'move the grots')) await cont(c);
+    if (await on(c, 'confirm_grots', 'move the grots')) await click(c, '#end-unit-move', 1200);
+    if (await on(c, 'wrap', 'confirm the grots')) await cont(c);
   },
 
   async t2_musterin(c) {
@@ -163,28 +231,49 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     }
     if (await on(c, 'confirm_formations', 'embark the Boyz')) await press(c, `${fd} button`, /Confirm Formations/);
     // the deployment roll-off: the board's Roll off / Deploy first buttons, or the app's dialog for the AI's step
-    const rolloff = 'button[data-act="rolloff-ai"], button[data-action-type="ROLL_OFF_DEPLOYMENT"], button[data-action-type="CHOOSE_DEPLOYMENT"], button[data-action-type="ROLL_OFF_FIRST_TURN"], button[data-action-type="CONFIRM_FIRST_TURN"]';
+    const rolloff = '.uk-hud-prompt button.uk-btn, button[data-act="rolloff-ai"], button[data-action-type="ROLL_OFF_DEPLOYMENT"], button[data-action-type="CHOOSE_DEPLOYMENT"], button[data-action-type="ROLL_OFF_FIRST_TURN"], button[data-action-type="CONFIRM_FIRST_TURN"]';
     for (let k = 0; k < 10 && (await step(c)) === 'roll_off'; k++) if (!(await press(c, rolloff, /FIRST \(Defender\)|Roll|Continue/))) await wait(c, 1000);
     if (await on(c, 'rotate_wagon', 'roll-off')) {
       await press(c, 'button[data-ui="select"]', /^Battlewagon$/);
       await click(c, 'button[data-ui="place"]');
-      if (c.dev === 'phone') await skip(c, 'gap 6: no turn buttons on a phone');
-      else {
-        const bb = (await c.page.locator('.uk-board-slot svg.w40k-board').boundingBox())!;
-        await c.page.mouse.move(bb.x + bb.width * 0.45, bb.y + bb.height * 0.07, { steps: 4 });
+      if (c.dev === 'phone') {
+        for (let i = 0; i < 3; i++) await click(c, '#deploy-rotate-right', 300);
+        await shot(c, 'wagon-turned');
+      } else {
+        const p = await boardPt(c, 8, 7);
+        await c.page.mouse.move(p.x, p.y, { steps: 4 });
         for (let i = 0; i < 3; i++) await c.page.keyboard.press('e');
         await wait(c, 500);
         await shot(c, 'wagon-turned');
       }
     }
     if (await on(c, 'deploy_wagon', 'turn the wagon')) {
-      const bb = (await c.page.locator('.uk-board-slot svg.w40k-board').boundingBox())!;
-      const [x, y] = [bb.x + bb.width * 0.45, bb.y + bb.height * 0.07];
+      const { x, y } = await boardPt(c, 8, 7);
       await c.page.mouse.move(x, y, { steps: 4 });
       await c.page.mouse.click(x, y);
       await wait(c, 800);
     }
-    if (await on(c, 'confirm_wagon', 'drop the wagon')) {
+    if (await on(c, 'nudge_wagon', 'drop the wagon')) {
+      // pick the placed wagon back up (Shift+click; a tap on a phone), then drop it an inch over
+      const wagon = 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.draft-model[data-index="0"]';
+      const at = await centre(c, wagon);
+      const to = await boardPt(c, 9, 7);
+      if (c.dev === 'phone') {
+        await c.page.touchscreen.tap(at.x, at.y); // a touch tap lifts it (pointerType touch)
+        await wait(c, 600);
+        await c.page.touchscreen.tap(to.x, to.y);
+      } else {
+        await c.page.keyboard.down('Shift');
+        await c.page.mouse.click(at.x, at.y);
+        await c.page.keyboard.up('Shift');
+        await wait(c, 600);
+        await c.page.mouse.move(to.x, to.y, { steps: 4 });
+        await c.page.mouse.click(to.x, to.y);
+      }
+      await wait(c, 800);
+      await shot(c, 'wagon-nudged');
+    }
+    if (await on(c, 'confirm_wagon', 'nudge the wagon')) {
       await shot(c, 'wagon-placed');
       await click(c, '#deploy-confirm', 2000);
     }
@@ -192,9 +281,8 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await press(c, 'button[data-ui="select"]', /^Gretchin$/);
       await click(c, 'button[data-ui="place"]');
       await click(c, 'button[data-ui="deploy-mode"][data-mode="TIGHT"]', 400);
-      const bb = (await c.page.locator('.uk-board-slot svg.w40k-board').boundingBox())!;
-      for (const fy of [0.08, 0.12, 0.05]) {
-        const x = bb.x + bb.width * 0.28, y = bb.y + bb.height * fy;
+      for (const [gx, gy] of [[30, 3], [30, 5], [33, 4]]) {
+        const { x, y } = await boardPt(c, gx, gy);
         await c.page.mouse.move(x, y, { steps: 3 });
         await c.page.mouse.click(x, y);
         await wait(c, 500);
@@ -364,6 +452,7 @@ for (const dev of devices) {
       if (c.blocked.length) say(`  ${dev} ${lesson}: the gate refused ${c.blocked.length} action(s): ${[...new Set(c.blocked)].join(' | ')}`);
     } catch (e) {
       await shot(c, 'error').catch(() => undefined);
+      if (process.env.E2E_DEBUG) say(String(e instanceof Error ? e.message : e).slice(0, 1500));
       check(false, `${dev} ${lesson}: ${e instanceof Error ? e.message.split('\n')[0] : String(e)} (card on ${await step(c).catch(() => '?')})`);
     }
     await ctx.close();

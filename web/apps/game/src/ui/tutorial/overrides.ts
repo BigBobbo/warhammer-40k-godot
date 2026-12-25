@@ -41,21 +41,6 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       touch_orky: "Shut it — tap [b]Hide datasheet[/b].",
     },
   },
-  't1_basics/move_grots': {
-    gap: 5,
-    why: 'no staged move: a web drop sends BEGIN + STAGE + CONFIRM_UNIT_MOVE at once, so the confirm is allowed here and the move locks in on the drop',
-    allowAdd: ['CONFIRM_UNIT_MOVE'],
-    done: { any: [{ action: { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'U_GRETCHIN_T' } }, { state: 'units.U_GRETCHIN_T.flags.moved', equals: true }] },
-    prompt: {
-      kbm: "Click the [b]Gretchin[/b]. There are a lot of them, so hit [b]Select all[/b] under the unit — that grabs [b]every[/b] grot at once. Now drag any one of them forward and the whole squad moves together. Dropping them locks the move in.",
-      kbm_orky: "Click da [b]Gretchin[/b]. Dere's loads of 'em, so hit [b]Select all[/b] under da unit — dat grabs [b]every[/b] grot at once. Now drag any one forward an' da whole lot shifts. Droppin' 'em locks da move in.",
-      touch: "Tap the [b]Gretchin[/b], then [b]Select all[/b] under the unit to grab every grot. Drag any one of them forward and the whole squad moves together. Letting go locks the move in.",
-      touch_orky: "Tap da [b]Gretchin[/b], then [b]Select all[/b] to grab every grot. Drag any one forward an' da whole lot shifts. Lettin' go locks it in.",
-    },
-    anchor: { unit: 'U_GRETCHIN_T' },
-  },
-  't1_basics/confirm_grots': { gap: 5, why: 'no separate End This Unit\'s Move on the web: the drop in move_grots already locked the move in', skip: true },
-
   // ── T3 ──
   't3_get_movin/disembark_start': {
     gap: null,
@@ -187,13 +172,13 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
     },
   },
   't2_musterin/rotate_wagon': {
-    gap: 6,
-    why: 'touch has no turn buttons while deploying (gap 6), so the phone text says to skip; plus wording: the web lists undeployed units under "Off the board" and starts the set-up with Place on the board; the mouse wheel zooms instead of turning. Touch has no turn buttons (gap 6), so the phone text says to skip',
+    gap: null,
+    why: 'wording: the web lists undeployed units under "Off the board" and starts the set-up with Place on the board; the mouse wheel zooms instead of turning; the phone\'s turn buttons are ⟲ / ⟳ in the panel',
     prompt: {
       kbm: "Click [b]Battlewagon[/b] under [b]Off the board[/b], then [b]Place on the board[/b] — a ghost follows your mouse. It's a long vehicle, so aim it BEFORE you drop it: {key:rotate_left}/{key:rotate_right} turn it 15° a tap. Give it a few taps.",
       kbm_orky: "Click [b]Battlewagon[/b] under [b]Off the board[/b], den [b]Place on the board[/b] — a ghost follows yer mouse. It's a long ol' fing, so aim it BEFORE ya drop it: {key:rotate_left}/{key:rotate_right} turn it 15° a tap. Give it a few taps.",
-      touch: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], then [b]Place on the board[/b]. It's a long vehicle, so on a computer you'd aim it with Q / E before dropping it — the phone has no turn buttons yet, so tap [b]Skip Step[/b] and drop it as it points.",
-      touch_orky: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], den [b]Place on the board[/b]. It's a long 'un, so on a computer ya'd aim it wiv Q / E before droppin' it — da phone's got no turn buttons yet, so tap [b]Skip Step[/b] an' drop it as it points.",
+      touch: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], then [b]Place on the board[/b]. It's a long vehicle, so aim it BEFORE you drop it: tap [b]⟲[/b] / [b]⟳[/b] in the panel to turn it 15° a tap. Give it a few taps.",
+      touch_orky: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], den [b]Place on the board[/b]. It's a long 'un, so aim it BEFORE ya drop it: tap [b]⟲[/b] / [b]⟳[/b] in da panel to turn it 15° a tap. Give it a few taps.",
     },
     hint: { text: 'The ghost only turns while the wagon is in your hand and not yet dropped. Dropped it already? Undo on the unit card picks it back up, then turn it.', text_orky: "Da ghost only turns while da wagon's in yer hand an' not yet dropped. Dropped it already? Undo on da unit card picks it back up, den turn it." },
   },
@@ -214,7 +199,14 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       kbm_orky: "Da enemy deploys between yer units — dat's da alternation. Now: click [b]Gretchin[/b] under [b]Off the board[/b], den [b]Place on the board[/b], pick da [b]Tight[/b] formation an' click open ground in yer zone — five grots a click — till da whole mob's down, den [b]Confirm Deploy[/b].",
     },
   },
-  't2_musterin/nudge_wagon': { gap: 13, why: 'cp17 cannot pick a placed model back up (Godot: Shift-click repositions it); Z3 has it on its tip, and the checklist probes already read it, so this skip goes when it reaches the checkpoint', skip: true },
+  't2_musterin/nudge_wagon': {
+    gap: null,
+    why: 'wording (touch): on the web a tap lifts a placed model and a second tap drops it (Godot: drag it with a finger)',
+    prompt: {
+      touch: "Parked a bit off? You can shift a model that's already down: [b]tap[/b] the wagon to pick it up again, then [b]tap[/b] its new spot to drop it.",
+      touch_orky: "Parked a bit off? Ya can shove a model dat's already down: [b]tap[/b] da wagon to pick it up again, den [b]tap[/b] its new spot to drop it.",
+    },
+  },
 };
 
 /** The lesson with its web overrides applied (steps skipped, allow extended, done / prompt / anchor replaced). */
