@@ -926,9 +926,14 @@ export class BoardUI {
     }
   }
 
-  /** BoardCamera: the wheel zooms about the cursor (12% a notch). */
+  /**
+   * BoardCamera: the wheel zooms about the cursor (12% a notch). Main.gd _unhandled_input: during deployment placement
+   * the wheel rotates the model being placed (DeploymentController; #deployWheel here) and does not also zoom the board
+   * (`if deployment_controller.is_placing(): return`). A Ctrl+wheel (a trackpad pinch) is not a rotate: it still zooms.
+   */
   #wheel(e: WheelEvent): void {
     if (e.ctrlKey && Math.abs(e.deltaY) < 1) return;
+    if (this.deployDraft && !e.ctrlKey) return;
     e.preventDefault();
     this.zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
   }
@@ -1578,6 +1583,9 @@ export class BoardUI {
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
     if (e.key === 'Escape' && this.#lift) {
       this.cancelDeployLift();
+      // the board's in-progress tool took Escape: the game app's Escape -> in-game Settings (Main._run_pause_menu_cascade)
+      // stands down for a prevented key, so one Escape does not also open Settings over the board
+      e.preventDefault();
       return true;
     }
     if (this.#keys.is(e, 'undo_deployment')) {

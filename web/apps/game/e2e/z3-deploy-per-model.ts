@@ -256,15 +256,22 @@ try {
     if (dev === 'desktop') {
       // the mouse wheel over the board (DeploymentController: WHEEL_UP +15°, WHEEL_DOWN -15°)
       await hover(spots[0].x, spots[0].y, () => true);
+      // the camera zoom (BoardUI.viewZoom; the board's data-zoom)
+      const zoom = () => page.evaluate(() => (window as any).__game.play.mounted.ui.viewZoom as number);
       const w0 = await ghostDeg();
+      const z0 = await zoom();
       await page.mouse.wheel(0, -100);
       await hover(spots[0].x + 1, spots[0].y, () => true);
       const w1 = await ghostDeg();
+      const z1 = await zoom();
       await page.mouse.wheel(0, 100);
       await hover(spots[0].x, spots[0].y, () => true);
       const w2 = await ghostDeg();
+      const z2 = await zoom();
       const steps = (w1 - w0) / 15;
       check(steps >= 1 && Math.abs(steps - Math.round(steps)) < 0.001 && Math.abs(w2 - w0) < 0.01, `${dev}: the wheel turns the next model in 15° steps (wheel up: ${w0} -> ${w1}, +${Math.round(steps)} step(s); the same wheel down: back to ${w2})`);
+      // Main.gd _unhandled_input: during deployment placement the wheel rotates the model and does not also zoom the board
+      check(z0 === z1 && z1 === z2, `${dev}: while placing, the wheel does not also zoom the board (Main.gd: is_placing() -> return; zoom ${z0} -> ${z1} -> ${z2})`);
     }
     d = await hover(spots[0].x, spots[0].y, (x) => x.valid === 'true');
     await click(spots[0].x, spots[0].y);
@@ -313,6 +320,11 @@ try {
     await page.keyboard.press('Escape');
     l = await lifted();
     check(l.lifted === '' && JSON.stringify(l.pos?.[last]) === JSON.stringify([Math.round(nudge.x), Math.round(nudge.y)]), `${dev}: Escape puts a lifted model back where it was (_cancel_model_repositioning)`);
+    // that Escape belonged to the lift: it does not also open the in-game Settings over the board (the game app's
+    // Main._run_pause_menu_cascade stands down for a key the board took)
+    await page.waitForTimeout(250);
+    const settings = await page.locator('#settings-screen').count();
+    check(settings === 0, `${dev}: the Escape that put the lifted model back does not also open the in-game Settings (#settings-screen ${settings})`);
     // and back to its row, so the Confirm check below holds
     await pick(nudge.x, nudge.y);
     await click(spots[last].x, spots[last].y);

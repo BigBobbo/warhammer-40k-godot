@@ -1,0 +1,7 @@
+{
+  "summary": "Deployment: the mouse wheel turns the model without zooming the board, and Escape on a picked-up model no longer opens Settings",
+  "changes": [
+    "While setting up a unit, the mouse wheel only turns the model you are placing; it no longer zooms the board at the same time (as in the desktop game)",
+    "Escape while you are moving a placed model puts it back where it was without also opening the in-game Settings menu"
+  ]
+}
