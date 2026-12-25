@@ -1,0 +1,6 @@
+{
+  "summary": "Reserves and Rapid Ingress arrivals can be placed model by model again",
+  "changes": [
+    "Setting up a unit arriving from reserves (or by Rapid Ingress) one model at a time no longer refuses every click with \"Every model must be set up\": each click is judged on its own, and Confirm still needs every model placed."
+  ]
+}
