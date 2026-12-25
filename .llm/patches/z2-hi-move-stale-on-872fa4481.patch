@@ -1,0 +1,86 @@
+diff --git a/.llm/changelog-fragments/z2-hi-move-prompt.json b/.llm/changelog-fragments/z2-hi-move-prompt.json
+new file mode 100644
+index 000000000..985caaf62
+--- /dev/null
++++ b/.llm/changelog-fragments/z2-hi-move-prompt.json
+@@ -0,0 +1,6 @@
++{
++  "summary": "Heroic Intervention moves online show only the move's controls",
++  "changes": [
++    "After a successful Heroic Intervention in an online game, only the move's controls are shown (Select, Snap to Contact, Confirm Charge Moves, or the fail button), not the earlier Heroic Intervention choices"
++  ]
++}
+diff --git a/web/packages/board/scripts/e2e.ts b/web/packages/board/scripts/e2e.ts
+index 64e9c99c1..089c5628d 100644
+--- a/web/packages/board/scripts/e2e.ts
++++ b/web/packages/board/scripts/e2e.ts
+@@ -5888,6 +5888,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
+     await page.screenshot({ path: join(out, `board-p5-reserves-destroyed${SFX}.png`), fullPage: true });
+   }
+ 
++  // Y1 human-game (wave 11, seq 205): networked, after a successful Heroic Intervention the room keeps its decision open
++  // until the move (APPLY / ABORT). The board showed every unit's Leap / Fray button again ("Not awaiting Heroic
++  // Intervention decision") and the template "Apply Heroic Intervention movement" (no paths). Board as seat P1 of an
++  // in-page room on hi_pretrigger: P2 ends its charge through the room, P1 uses Into the Fray by a real click, then only
++  // the move's controls are left.
++  {
++    await page.goto(`${url}?save=hi_pretrigger&seed=42&auto=0&seat=1`);
++    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
++    const endc = await page.evaluate(() => { const r = (window as any).__room; const res = r.submit(2, { type: 'END_CHARGE' }); (window as any).__board.ui.render(); return res?.success ?? res?.ok ?? JSON.stringify(res).slice(0, 120); });
++    await page.waitForSelector('.decision.room[data-kind="heroic_intervention"] button', { timeout: 10000 }).catch(() => {});
++    const fray = page.locator('.decision.room[data-kind="heroic_intervention"] button', { hasText: 'Contemptor-Achillus Dreadnought — Into the Fray' });
++    check((await fray.count()) === 1, `networked HI: P2's END_CHARGE (${endc}) -> seat P1 is asked, per unit (Into the Fray for the Contemptor)`);
++    if (await fray.count()) {
++      await fray.first().click();
++      await page.waitForSelector('#hi-move', { timeout: 10000 }).catch(() => {});
++      // the unit selected (#hi-move's Select): its actions are what Y1's page offered the template in
++      if (await has('#hi-move button[data-ui="select"]')) await page.locator('#hi-move button[data-ui="select"]').click();
++      const after = await page.evaluate(() => ({
++        hiMove: document.querySelector('#hi-move')?.getAttribute('data-unit') ?? '',
++        roomHi: document.querySelectorAll('.decision.room[data-kind="heroic_intervention"] button').length,
++        useBtns: document.querySelectorAll('#panel button[data-action-type="USE_HEROIC_INTERVENTION"], #panel button[data-action-type="DECLINE_HEROIC_INTERVENTION"]').length,
++        applyTpl: [...document.querySelectorAll('#panel button[data-action-type="APPLY_HEROIC_INTERVENTION_MOVE"]')].map((b) => b.textContent),
++        open: ((window as any).__board.session.openDecisions?.() ?? []).map((d: any) => d.kind),
++      }));
++      check(after.hiMove === 'U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H' && after.open.includes('heroic_intervention'), `networked HI: Into the Fray used, the move is pending (#hi-move ${after.hiMove}) and the room still holds the decision (${after.open.join(',')})`);
++      check(after.roomHi === 0 && after.useBtns === 0 && after.applyTpl.length === 0, `networked HI: no stale Leap / Fray / No HI buttons (${after.roomHi + after.useBtns}) and no path-less "Apply Heroic Intervention movement" (${JSON.stringify(after.applyTpl)})`);
++      await page.screenshot({ path: join(out, `board-hi-networked-move${SFX}.png`), fullPage: true });
++    }
++  }
++
+   // ================= Phase 5: reserves tray + arrival placement (Y3's reinforcementPlacementPreview) =================
+   {
+     await page.goto(`${url}?live=reserves`);
+diff --git a/web/packages/board/src/flows.ts b/web/packages/board/src/flows.ts
+index ff6159189..cc8bd1cb1 100644
+--- a/web/packages/board/src/flows.ts
++++ b/web/packages/board/src/flows.ts
+@@ -1885,6 +1885,9 @@ export function asDispatchable(a: Dict): Dict | null {
+   // ChargePhase's template "Use Heroic Intervention" (no unit_id: refused "No unit specified for Heroic Intervention");
+   // HeroicInterventionDialog picks the unit and mode (heroicInterventionDecision / decisionAnswers)
+   if (a.type === 'USE_HEROIC_INTERVENTION' && !a.unit_id) return null;
++  // ChargePhase's template "Apply Heroic Intervention movement" (no per_model_paths: refused "Missing per_model_paths"):
++  // the move is dragged (or Snap to Contact) and sent by Confirm Charge Moves, with its paths
++  if (a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' && !(a.payload as Dict | undefined)?.per_model_paths) return null;
+   if (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES') return { type: 'ALLOCATE_SAVES', payload: {}, description: 'Roll saves (engine allocation)' };
+   return a;
+ }
+diff --git a/web/packages/board/src/interact.ts b/web/packages/board/src/interact.ts
+index 9c4e36863..76be186a2 100644
+--- a/web/packages/board/src/interact.ts
++++ b/web/packages/board/src/interact.ts
+@@ -8322,8 +8322,13 @@ export class BoardUI {
+       const dd = { kind: d.kind, player: d.player, data: d.data, actingPlayer: d.actingPlayer };
+       const ok = (a: Dict): boolean => d.responses.length === 0 || d.responses.includes(String(a.type));
+       let cands = F.decisionAnswers((a) => this.#answerCheck(a), av.actions, dd, st).filter(ok);
++      // a Heroic Intervention whose move is pending (the room keeps the decision open until APPLY / ABORT): the #hi-move
++      // panel and the unit's actions are the controls, not the Leap / Fray buttons (Y1 seq 205: all refused, "Not
++      // awaiting Heroic Intervention decision")
++      const hiMoving = d.kind === 'heroic_intervention' && F.heroicInterventionMove(st) !== null;
+       // the room routes its decisions and is the judge: when the local copy refuses every answer (a lagging state), offer them anyway
+-      if (cands.length === 0) cands = F.decisionAnswers(() => ({ valid: true }), av.actions, dd, st).filter(ok);
++      if (cands.length === 0 && !hiMoving) cands = F.decisionAnswers(() => ({ valid: true }), av.actions, dd, st).filter(ok);
++      if (cands.length === 0) continue;
+       out.push(`<div class="decision room" data-decision-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-player="${d.player}"><b>Player ${d.player}: ${esc(F.decisionLabel(d.kind))}</b> ${cands.map((a) => `<button data-ui="room-decide" data-decision="${esc(d.id)}" data-idx="${this.#buttons.push(a) - 1}" data-action-type="${esc(String(a.type))}">${esc(String(a.description ?? a.type))}</button>`).join(' ') || '<span class="na">answer from the prompt panel</span>'}</div>`);
+     }
+ 

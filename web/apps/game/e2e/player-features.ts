@@ -1,0 +1,351 @@
+// Wave 12 batch B — the game app's player features (Orks + Custodes parity audit, "Player features"), by real key
+// presses / taps on desktop and iPhone 13 (production build), each with a screenshot of its effect:
+//   1 VP Timeline (Main.gd T-099): after P1's first turn scores its primary, V (desktop) or a tap on the score chip's
+//     "N VP" (phone) shows "R1 P1 +N <reason>" and the totals; V / the hint closes it; Shift+V never opens
+//     it (GODOT DEFECT Y5-UI-V: the board's rotate_board under the fixed profile)
+//   2 Reserves badge (ReservesBadge.gd): the top bar shows both players' units in Reserves and the arrival deadline,
+//     matching the game state, on screen on both layouts
+//   3 Phase transition banner (PhaseTransitionBanner.gd): End Movement Phase (a real click + Godot's question) shows
+//     "◎  SHOOTING PHASE  ◎", the round / faction and the rules brief over the board, then it goes; the phone run uses
+//     prefers-reduced-motion (no slide / fade)
+//   4 Animated dice roll (DiceRollVisual.gd): "Roll 2D6 for charge distance" (a real click) rolls the two dice in the
+//     board's tray (random faces first), which settle on the engine's charge roll with Godot's colours, then fade out
+//   5 Weapon Range Comparison (Main.gd T-103): the "Weapon ranges" button above the army strip shows every ranged weapon
+//     of both players, longest first (the game's own count), and its bottom line closes it
+//   6 New game (MainMenu): "Sort By:" Newest First orders the army lists by their files' created_date (each pick kept),
+//     Alphabetical restores it; "Primary Mission:" shows each player's disposition-vs-opponent card, the ones the
+//     started game gives them
+//   7 Redeployment (web addition: Godot has no player UI for it): "Redeploy Witchseekers" opens the set-up prompt, a
+//     real drag (mouse; one finger on the phone) drafts the unit's new place ("Move is legal."), Confirm sends each
+//     SET_REDEPLOY_MODEL_POS and CONFIRM_REDEPLOY: the unit is moved, the phase moves on (scenario redeploy_placement)
+//   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
+//   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Page } from 'playwright';
+
+type Dict = { [k: string]: unknown };
+const here = fileURLToPath(new URL('.', import.meta.url));
+const web = resolve(here, '../../..');
+const out = join(web, 'test-results', 'game');
+mkdirSync(out, { recursive: true });
+const t0 = Date.now();
+const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);
+const results: Array<{ ok: boolean; what: string }> = [];
+const check = (ok: boolean, what: string): void => {
+  results.push({ ok, what });
+  say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+};
+const only = new Set((process.env.ONLY ?? '').split(',').filter((x) => x !== ''));
+const want = (id: string): boolean => only.size === 0 || only.has(id);
+
+let srv: { url: string; close(): Promise<void> };
+if (process.env.BASE_URL) srv = { url: process.env.BASE_URL, close: async () => undefined };
+else {
+  const hostServer = new URL('../../../packages/game-test/scripts/host-server.ts', import.meta.url).href;
+  const { startAppServer } = (await import(hostServer)) as { startAppServer(): Promise<{ url: string; close(): Promise<void> }> };
+  srv = await startAppServer();
+}
+const { chromium, devices } = await import('playwright');
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+
+const takeHandoff = async (page: Page): Promise<void> => {
+  if (await page.locator('#handoff button').count()) await page.click('#handoff button');
+};
+const scenario = async (page: Page, id: string): Promise<void> => {
+  await page.goto(`${srv.url}?scenario=${id}`);
+  await page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
+  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await takeHandoff(page);
+  // the scenario's own phase move after the HUD is up shows the phase banner: let it go (clean screenshots)
+  await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+};
+/**
+ * Set-up only (not the feature under test): play the game on with the phases' own End / decline offers through the
+ * same pipeline the UI uses (__game.dispatch) until `until(state)` holds; returns the steps taken.
+ */
+const playOn = (page: Page, until: string, max = 200): Promise<{ steps: number; note: string }> =>
+  page.evaluate(
+    ({ until, max }) => {
+      const g = (window as unknown as { __game: { getState(): Dict; availableActions(): Dict[]; dispatch(a: Dict): { success: boolean; error?: string } } }).__game;
+      const done = new Function('st', `return (${until});`) as (st: Dict) => boolean;
+      for (let i = 0; i < max; i++) {
+        const st = g.getState() as { meta: Dict };
+        if (done(st)) return { steps: i, note: 'ok' };
+        const acts = g.availableActions();
+        const pick = acts.find((a) => /^DECLINE|^SKIP_|^PASS/.test(String(a.type))) ?? acts.find((a) => /^END_/.test(String(a.type)));
+        if (!pick) return { steps: i, note: `stuck at r${String(st.meta.battle_round)} phase ${String(st.meta.phase)}: ${acts.map((a) => String(a.type)).slice(0, 8).join(',')}` };
+        const r = g.dispatch({ ...pick, player: pick.player ?? st.meta.active_player });
+        if (!r.success) return { steps: i, note: `refused ${String(pick.type)}: ${String(r.error)}` };
+      }
+      return { steps: max, note: 'max steps' };
+    },
+    { until, max },
+  );
+
+async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource/.test(m.text())) errors.push(m.text());
+  });
+  const shot = (step: string) => page.screenshot({ path: join(out, `player-features-${name}-${step}.png`) });
+
+  // ── 1 VP Timeline ────────────────────────────────────────────────────
+  if (want('1')) {
+    await scenario(page, 'movement_lock_mode');
+    const set = await playOn(page, "Number(st.players?.['1']?.primary_vp ?? 0) + Number(st.players?.['2']?.primary_vp ?? 0) > 0");
+    check(set.note === 'ok', `${name} 1: set-up — P1's turn played on to its first primary VP (${set.steps} steps, ${set.note})`);
+    await takeHandoff(page);
+    const panel = page.locator('.uk-vp-timeline');
+    if (!phone) {
+      await page.keyboard.press('Shift+V');
+      check(!(await panel.isVisible()), `${name} 1: Shift+V does not open the VP Timeline`);
+      await page.keyboard.press('v');
+    } else {
+      // the phone has no V: the score chip's "N VP" opens it (always on screen, whatever prompt is up)
+      await page.locator('.uk-phase-bar .uk-score[data-uk-player="1"] [data-uk-vpt-open]').click();
+    }
+    await panel.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const rows = await panel.locator('.uk-vpt-row').allInnerTexts();
+    const totals = (await panel.locator('[data-uk-vpt-totals]').innerText().catch(() => '')).trim();
+    const vp = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { players: { [p: string]: { primary_vp?: number } } } } }).__game.getState();
+      return [Number(st.players['1']?.primary_vp ?? 0), Number(st.players['2']?.primary_vp ?? 0)];
+    });
+    const first = (rows[0] ?? '').replace(/\s+/g, ' ').trim();
+    check(rows.length >= 1 && /^R1 P1 \+\d+ \S/.test(first) && totals === `Totals — P1: ${vp[0]}   P2: ${vp[1]}`, `${name} 1: ${phone ? 'a tap on the VP chip' : 'V'} shows the VP Timeline: "${first}", "${totals}" (game: P1 ${vp[0]}, P2 ${vp[1]} primary VP)`);
+    await shot('1-vp-timeline');
+    if (phone) await panel.locator('[data-uk-vpt-close]').click();
+    else await page.keyboard.press('v');
+    await page.waitForTimeout(150);
+    check(!(await panel.isVisible()), `${name} 1: ${phone ? 'a tap on "Press V to close"' : 'V again'} closes it`);
+  }
+
+  // ── 2 Reserves badge ─────────────────────────────────────────────────
+  if (want('2')) {
+    await scenario(page, 'movement_lock_mode');
+    const badge = page.locator('.uk-phase-bar .uk-reserves-badge');
+    const shown = await badge.isVisible();
+    const text = (await badge.innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+    const exp = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { meta: { battle_round: number; active_player: number }; units: { [id: string]: { owner: number; status: number; attached_to?: string | null } } } } }).__game.getState();
+      const count = (p: number) => Object.values(st.units).filter((u) => Number(u.owner) === p && Number(u.status) === 7 /* UnitStatus.IN_RESERVES */ && !(u.attached_to ?? '')).length;
+      return { p1: count(1), p2: count(2), round: st.meta.battle_round, active: st.meta.active_player };
+    });
+    const box = await badge.boundingBox();
+    const vw = page.viewportSize()?.width ?? 0;
+    const seg = (p: 1 | 2): RegExp => new RegExp(`${exp.active === p ? 'You' : `P${p}`} ${p === 1 ? exp.p1 : exp.p2}·\\d`);
+    const wantText = (exp.p1 === 0 || seg(1).test(text)) && (exp.p2 === 0 || seg(2).test(text)) && text.startsWith('RESERVES') && text.endsWith(exp.round < 2 ? 'R2+' : exp.round >= 3 ? '!! LAST ROUND' : 'by R3');
+    check(shown && exp.p1 + exp.p2 > 0 && wantText && box !== null && box.x >= 0 && box.x + box.width <= vw + 1, `${name} 2: the top bar shows the Reserves badge "${text}" (game: P1 ${exp.p1}, P2 ${exp.p2} in Reserves, round ${exp.round}) on screen (${box ? `${Math.round(box.x)}-${Math.round(box.x + box.width)} of ${vw}px` : 'no box'})`);
+    const tip = String(await badge.getAttribute('title'));
+    check(/^Units still in Reserves:/.test(tip) && /• \[(DS|SR)\] /.test(tip), `${name} 2: its tooltip lists the units ("${tip.split('\n').slice(0, 4).join(' / ')}…")`);
+    await badge.scrollIntoViewIfNeeded();
+    await shot('2-reserves-badge');
+  }
+
+  // ── 3 Phase transition banner ────────────────────────────────────────
+  if (want('3')) {
+    // the phone run plays it with prefers-reduced-motion: the banner shows without its slide / fade
+    if (phone) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await scenario(page, 'movement_lock_mode');
+    const banner = page.locator('.uk-phase-banner');
+    // (the scenario's own move to the Movement phase after the HUD is up shows a banner too: let it go first)
+    await banner.waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+    const atStart = await banner.isVisible();
+    await page.locator('.uk-phase-bar .uk-end').click();
+    // Godot's End-Phase question ("End Movement Phase?"), answered by its primary button
+    const ask = page.locator('.uk-hud-prompt .uk-prompt [data-uk-action].uk-primary').first();
+    if (await ask.isVisible().catch(() => false)) await ask.click();
+    await banner.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    await page.waitForTimeout(phone ? 200 : 900); // into the hold
+    const title = ((await banner.locator('[data-uk-pb-title]').textContent().catch(() => '')) ?? '').trim();
+    const body = (await banner.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    const anim = await banner.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { name: cs.animationName, opacity: cs.opacity, pe: cs.pointerEvents };
+    });
+    await shot('3-phase-banner');
+    check(!atStart && title === '◎  SHOOTING PHASE  ◎' && /Round 1 • .+ Select units to shoot\./.test(body) && anim.pe === 'none', `${name} 3: End Movement Phase shows the banner "${title}" ("${body.slice(title.length, title.length + 70).trim()}…"), clicks pass through (pointer-events ${anim.pe}, at start ${atStart})`);
+    check(phone ? anim.name === 'none' && anim.opacity === '1' : anim.name === 'uk-pb-anim', `${name} 3: ${phone ? 'prefers-reduced-motion: no animation, shown at once' : 'animated (slide + fade keyframes)'} (animation ${anim.name}, opacity ${anim.opacity})`);
+    await banner.waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+    check(!(await banner.isVisible()), `${name} 3: the banner goes after its 3.25s`);
+    if (phone) await page.emulateMedia({ reducedMotion: 'no-preference' });
+  }
+
+  // ── 4 Animated dice roll ─────────────────────────────────────────────
+  if (want('4')) {
+    await scenario(page, 'charge_declare_roll');
+    // set-up (not under test): Boyz E declare their charge and are selected, as a token tap does
+    const declared = await page.evaluate(() => {
+      const g = (window as unknown as { __game: { dispatch(a: Dict): { success: boolean }; selectUnit(id: string): boolean } }).__game;
+      const ok = g.dispatch({ type: 'DECLARE_CHARGE', actor_unit_id: 'U_BOYZ_E', payload: { target_unit_ids: ['U_SHIELD_CAPTAIN_A'] } }).success;
+      return ok && g.selectUnit('U_BOYZ_E');
+    });
+    await takeHandoff(page);
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
+    const roll = page.locator('button', { hasText: 'Roll 2D6 for charge distance' });
+    await roll.click();
+    const tray = page.locator('.uk-dice-tray');
+    await tray.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const rolling = await tray.locator('.uk-rdie-rolling').count();
+    await shot('4a-dice-rolling');
+    await page.waitForTimeout(800);
+    const faces = (await tray.locator('[data-uk-die]').allTextContents()).map(Number);
+    const label = (await tray.locator('.uk-droll-label').first().textContent()) ?? '';
+    const tones = await tray.locator('[data-uk-die]').evaluateAll((els) => els.map((e) => [...e.classList].find((c) => /^uk-rdie-(crit|fumble|neutral)$/.test(c)) ?? ''));
+    const rolled = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { phase_state?: { charge?: { pending_charges?: { [u: string]: { dice_rolls?: number[] } } } } } } }).__game.getState();
+      return (st.phase_state?.charge?.pending_charges?.U_BOYZ_E?.dice_rolls ?? []).map(Number);
+    });
+    await shot('4b-dice-settled');
+    check(declared && rolling === 2, `${name} 4: the charge roll's two dice roll in the tray first (${rolling} rolling)`);
+    check(label.startsWith('Charge Roll (2D6)') && JSON.stringify(faces) === JSON.stringify(rolled) && tones.every((t) => t !== ''), `${name} 4: then settle on the rolled faces "${label}" ${JSON.stringify(faces)} (game: ${JSON.stringify(rolled)}), coloured ${tones.join('/')}`);
+    await tray.waitFor({ state: 'hidden', timeout: 8000 }).catch(() => undefined);
+    check(!(await tray.isVisible()), `${name} 4: the tray fades out after its 4s`);
+  }
+
+  // ── 5 Weapon range comparison ────────────────────────────────────────
+  if (want('5')) {
+    await scenario(page, 'movement_lock_mode');
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="army"]').click();
+    await page.locator('[data-uk-wr-open]').click();
+    const panel = page.locator('.uk-weapon-ranges');
+    await panel.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const rows = (await panel.locator('.uk-wr-row').allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').trim());
+    // the game's own count of distinct ranged weapons (owner|name|range over units with an alive model)
+    const want5 = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { units: { [id: string]: { owner: number; models: Array<{ alive?: boolean }>; meta?: { weapons?: Array<{ name?: string; range?: string }> } } } } } }).__game.getState();
+      const keys = new Set<string>();
+      let longest = 0;
+      for (const u of Object.values(st.units)) {
+        if (!u.models.some((m) => m.alive !== false)) continue;
+        for (const w of u.meta?.weapons ?? []) {
+          const r = Number.parseInt(String(w.range ?? '-').replace(/"/g, ''), 10) || 0;
+          if (r <= 0) continue;
+          keys.add(`${u.owner}|${String(w.name)}|${r}`);
+          longest = Math.max(longest, r);
+        }
+      }
+      return { n: keys.size, longest };
+    });
+    check(rows.length === want5.n && rows[0]?.startsWith(`${want5.longest}"`) && rows.some((r) => / P1$/.test(r)) && rows.some((r) => / P2$/.test(r)), `${name} 5: the Weapon ranges button shows the Weapon Range Comparison: ${rows.length} weapons (game: ${want5.n}), longest first "${rows[0]}"`);
+    await shot('5-weapon-ranges');
+    await panel.locator('[data-uk-wr-close]').click();
+    check(!(await panel.isVisible()), `${name} 5: its bottom line closes it`);
+  }
+
+  // ── 6 New game: Sort By + Primary Mission read-out ───────────────────
+  if (want('6')) {
+    await page.goto(srv.url);
+    await page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
+    await page.click('#btn-new');
+    await page.waitForSelector('#btn-start', { timeout: 60000 });
+    await page.selectOption('#mode', 'hotseat');
+    const order = (): Promise<string[]> => page.locator('#p1-army option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    const alpha = await order();
+    const pick = alpha[Math.min(2, alpha.length - 1)];
+    await page.selectOption('#p1-army', pick);
+    await page.selectOption('#army-sort', 'newest_first');
+    const newest = await order();
+    // the oracle: each local list's faction.created_date from the files themselves (undated last, ties in name order)
+    const dateOf = (id: string): string => {
+      try {
+        return String((JSON.parse(readFileSync(join(web, '..', '40k', 'armies', `${id}.json`), 'utf8')) as { faction?: { created_date?: string } }).faction?.created_date ?? '');
+      } catch {
+        return '';
+      }
+    };
+    const want6 = [...alpha].map((id, i) => ({ id, i, d: dateOf(id) })).sort((a, b) => (a.d > b.d ? -1 : a.d < b.d ? 1 : a.i - b.i)).map((x) => x.id);
+    const kept = await page.locator('#p1-army').inputValue();
+    check(alpha.length > 2 && JSON.stringify(newest) === JSON.stringify(want6) && JSON.stringify(newest) !== JSON.stringify(alpha) && kept === pick, `${name} 6: "Sort By: Newest First" orders the army lists by their created_date (${newest.slice(0, 3).join(', ')}…) and P1 keeps "${kept}"`);
+    await page.selectOption('#army-sort', 'alphabetical');
+    check(JSON.stringify(await order()) === JSON.stringify(alpha), `${name} 6: Alphabetical restores the name order`);
+    // Primary Mission: each player's disposition-vs-opponent card
+    const disps = await page.locator('#p2-disp option:not([disabled])').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    const before = (await page.locator('#primary-mission').textContent()) ?? '';
+    const other = disps.find((d) => d !== (disps[0] ?? '')) ?? disps[0];
+    await page.selectOption('#p2-disp', other).catch(() => undefined);
+    const text = ((await page.locator('#primary-mission').textContent()) ?? '').trim();
+    await page.locator('#primary-mission').scrollIntoViewIfNeeded();
+    await shot('6-new-game-sort-primary');
+    await page.click('#btn-start');
+    await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    const cards = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { mission_manager?: { player_primary_missions?: { [p: string]: { name?: string } } } } } }).__game.getState();
+      const m = st.mission_manager?.player_primary_missions ?? {};
+      return [String(m['1']?.name ?? ''), String(m['2']?.name ?? '')];
+    });
+    const expected = cards[0] === cards[1] ? cards[0] : `Player 1: ${cards[0]}\nPlayer 2: ${cards[1]}`;
+    check(text !== '' && text !== '—' && text === expected && before.trim() !== '', `${name} 6: "Primary Mission:" reads "${text.replace('\n', ' / ')}" — the cards the game then gives each player (${cards.join(' / ')})`);
+  }
+
+  // ── 7 Redeployment placement ─────────────────────────────────────────
+  if (want('7')) {
+    await scenario(page, 'redeploy_placement');
+    // phone: the unit stands on the board's top edge under the caption, a few px wide: turn the view a quarter (the
+    // touch toolbar's Board button) so it sits on the right edge, clear of the caption and the prompt
+    if (phone) await page.locator('#board-host button[data-touch="board-rotate"]').first().tap();
+    await page.evaluate(() => (window as unknown as { __game: { selectUnit(id: string): boolean } }).__game.selectUnit('U_WITCHSEEKERS_C')); // a token tap
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
+    await page.locator('button', { hasText: 'Redeploy Witchseekers' }).first().click();
+    const prompt = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="RedeployPlacement"]');
+    await prompt.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const shown = await prompt.isVisible();
+    const pos0 = await page.evaluate(() => (window as unknown as { __game: { getState(): { units: { [id: string]: { models: Array<{ position: { x: number; y: number } }> } } } } }).__game.getState().units.U_WITCHSEEKERS_C.models.map((m) => m.position));
+    // drag the second model on the board (a real pointer drag)
+    const m2 = page.locator('#board-host svg g.model[data-unit="U_WITCHSEEKERS_C"][data-model="m2"]');
+    const bb = await m2.boundingBox();
+    if (bb) {
+      const a = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+      if (phone) {
+        // one finger (CDP touch events, as a hand on the screen; apps/game/e2e/rotate.ts)
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+        for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x - i * 5, y: a.y + i, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      } else {
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        for (let i = 1; i <= 8; i++) await page.mouse.move(a.x + i * 2, a.y + i * 5);
+        await page.mouse.up();
+      }
+    }
+    await page.waitForTimeout(400);
+    const status = ((await prompt.locator('[data-uk-board-status]').textContent().catch(() => '')) ?? '').trim();
+    await shot('7-redeploy-drafted');
+    const confirm = prompt.locator('[data-uk-submit="board"]');
+    const enabled = await confirm.isEnabled().catch(() => false);
+    if (enabled) await confirm.click();
+    await page.waitForTimeout(500);
+    const after = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { meta: { phase: number }; units: { [id: string]: { models: Array<{ position: { x: number; y: number } }> } } } } }).__game.getState();
+      return { phase: st.meta.phase, pos: st.units.U_WITCHSEEKERS_C.models.map((m) => m.position) };
+    });
+    const moved = Math.hypot(after.pos[1].x - pos0[1].x, after.pos[1].y - pos0[1].y);
+    check(shown && bb !== null && status === 'Move is legal.' && enabled, `${name} 7: "Redeploy Witchseekers" opens the redeploy set-up; a drag of a model drafts it ("${status}")`);
+    check(moved > 10 && after.phase !== 2, `${name} 7: Confirm redeploys the unit (the drag moved it as a whole: model 2 ${moved.toFixed(0)}px) and the Redeployment phase is done (phase ${after.phase})`);
+    await shot('7-redeploy-done');
+  }
+
+  check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+  await ctx.close();
+}
+
+try {
+  await run('desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, false);
+  await run('phone', { ...devices['iPhone 13'] }, true);
+} catch (e) {
+  check(false, `crashed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+} finally {
+  await browser.close();
+  await srv.close();
+}
+const failed = results.filter((r) => !r.ok).length;
+say(`${results.length - failed}/${results.length} passed; screenshots in ${out}`);
+process.exit(failed === 0 ? 0 : 1);

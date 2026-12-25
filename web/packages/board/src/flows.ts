@@ -319,12 +319,19 @@ export function reactiveMove(state: Dict): ReactiveMove | null {
 }
 
 /**
- * MovementPhase._ork11e_reactive_move: a reactive normal move in the Movement phase (SWIFT AS THE EAGLE,
- * SCARPER!, WHILE THEIR BACKS ARE TURNED, ...): the other player's unit moves with the regular
+ * MovementPhase._ork11e_reactive_move (or Scatter!'s _scatter_unit_id): a reactive normal move in the Movement phase
+ * (SWIFT AS THE EAGLE, SCARPER!, WHILE THEIR BACKS ARE TURNED, Scatter!, ...): the other player's unit moves with the regular
  * STAGE_MODEL_MOVE / CONFIRM_UNIT_MOVE (its active move is set up), and nothing else is accepted meanwhile.
  */
 export function movementReactiveMove(state: Dict): { player: number; unitId: string; maxInches: number; source: string } | null {
   if (Number(state.meta?.phase ?? -1) !== Phase.MOVEMENT) return null;
+  // Scatter! (Grot Tanks, MovementPhase._process_use_scatter): _scatter_unit_id's reactive 6" Normal move, owned by
+  // _reactive_move_owner (no _ork11e_reactive_move record — Godot keeps its own phase locals)
+  const sid = String(state.phase_state?.movement?._scatter_unit_id ?? '');
+  if (sid !== '') {
+    const md = state.phase_state?.movement?.active_moves?.[sid];
+    return { player: Number(state.phase_state?.movement?._reactive_move_owner ?? 0), unitId: sid, maxInches: Number(md?.move_cap_inches ?? 6), source: 'SCATTER!' };
+  }
   const rm = state.phase_state?.movement?._ork11e_reactive_move;
   if (!rm || typeof rm !== 'object' || !rm.unit_id) return null;
   return { player: Number(rm.player ?? 0), unitId: String(rm.unit_id), maxInches: Number(rm.max_inches ?? 0), source: String(rm.source ?? '') };
@@ -1885,6 +1892,9 @@ export function asDispatchable(a: Dict): Dict | null {
   // ChargePhase's template "Use Heroic Intervention" (no unit_id: refused "No unit specified for Heroic Intervention");
   // HeroicInterventionDialog picks the unit and mode (heroicInterventionDecision / decisionAnswers)
   if (a.type === 'USE_HEROIC_INTERVENTION' && !a.unit_id) return null;
+  // ChargePhase's template "Apply Heroic Intervention movement" (no per_model_paths: refused "Missing per_model_paths"):
+  // the move is dragged (or Snap to Contact) and sent by Confirm Charge Moves, with its paths
+  if (a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' && !(a.payload as Dict | undefined)?.per_model_paths) return null;
   if (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES') return { type: 'ALLOCATE_SAVES', payload: {}, description: 'Roll saves (engine allocation)' };
   return a;
 }

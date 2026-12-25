@@ -136,6 +136,131 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
   await overlay.locator('[data-uk-set-close]').click();
   check((await page.locator('#settings-screen').count()) === 0 && (await page.locator('#game #board-host svg').count()) === 1, `${name}: Close returns to the game`);
 
+  // ── 4c Settings reach the game (W12-1/2): Board Texture, Terrain Scatter, the drag clamp and the LoS out-of-range
+  //    check change the board at once; Settings > Controls rebinds the sight-line key and the board follows; the rules
+  //    settings (Computer allocates wounds, VEHICLE collision) are the room's from the next game ──
+  const ui = (): Promise<Dict> => page.evaluate(() => {
+    const u = (window as unknown as { __game: { play: { mounted: { ui: Dict } } } }).__game.play.mounted.ui as Dict & { opts: Dict };
+    const svg = document.querySelector('#board-host svg');
+    return { surface: svg?.querySelector('rect.battlefield')?.getAttribute('data-surface') ?? '', scatter: svg?.querySelectorAll('g.terrain-scatter').length ?? -1, dragClamp: u.dragClamp, placementClamp: u.placementClamp, losOut: u.losCheckOutOfRange, losHeld: u.losHeld };
+  });
+  const b0 = await ui();
+  await page.click('#btn-game-settings');
+  await overlay.waitFor({ state: 'visible', timeout: 5000 });
+  await overlay.locator('[data-uk-set-tab="Visual"]').click();
+  await overlay.locator('[data-uk-set="board_style"]').selectOption('desert');
+  await overlay.locator('[data-uk-set="show_terrain_scatter"]').setChecked(false);
+  await overlay.locator('[data-uk-set="los_debug_check_out_of_range"]').setChecked(false);
+  await overlay.locator('[data-uk-set-tab="Controls"]').click();
+  await overlay.locator('[data-uk-set="drag_clamp_to_max_range"]').setChecked(false);
+  if (!phone) {
+    // rebind Sight-Line Overlay (hold) from L to Y (Clear Measurements loses its key: SettingsMenu's conflict rule)
+    await overlay.locator('[data-uk-bind-key="los_debug"]').click();
+    await page.keyboard.press('y');
+  }
+  await overlay.locator('[data-uk-set-tab="Gameplay"]').click();
+  await overlay.locator('[data-uk-set="auto_allocate_wounds"]').setChecked(true);
+  await overlay.locator('[data-uk-set-close]').click();
+  const b1 = await ui();
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4c-desert-board.png`) });
+  check(b0.surface === 'grass' && Number(b0.scatter) > 0 && b0.dragClamp === true && b0.losOut === true, `${name}: the board starts with Godot's defaults (grass, ${String(b0.scatter)} scatter groups, drag clamp on, LoS out-of-range on)`);
+  check(b1.surface === 'desert' && b1.scatter === 0 && b1.dragClamp === false && b1.losOut === false, `${name}: Board Texture Desert, Terrain Scatter off, drag clamp off and LoS out-of-range off reach the board at once (${JSON.stringify(b1)})`);
+  if (!phone) {
+    await page.mouse.move(200, 400);
+    await page.keyboard.down('y');
+    const yHeld = (await ui()).losHeld;
+    await page.keyboard.up('y');
+    await page.keyboard.down('l');
+    const lHeld = (await ui()).losHeld;
+    await page.keyboard.up('l');
+    const st4c = await stored(page);
+    const bound = ((st4c.bindings as Array<{ id: string; key: string }> | null) ?? []).find((b) => b.id === 'los_debug')?.key;
+    check(yHeld === true && lHeld === false && bound === 'Y', `${name}: Settings > Controls rebinds Sight-Line Overlay to Y and the board follows (Y holds the overlay: ${String(yHeld)}, L no longer: ${String(!lHeld)}, stored ${String(bound)})`);
+  }
+  // the rules settings: the next game's room plays with them (Computer allocates wounds)
+  await page.goto(`${srv.url}?scenario=movement_lock_mode`);
+  await ready(page);
+  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await takeHandoff(page);
+  const rules = await page.evaluate(() => {
+    const g = (window as unknown as { __game: { play: { local: { room: { ctx: { settings: Dict } } } | null; mounted: { ui: Dict } } } }).__game;
+    const svg = document.querySelector('#board-host svg');
+    return { auto: g.play.local?.room.ctx.settings.autoAllocateWounds, veh: g.play.local?.room.ctx.settings.disableVehicleCollision, surface: svg?.querySelector('rect.battlefield')?.getAttribute('data-surface') ?? '' };
+  });
+  check(rules.auto === true && rules.veh === false && rules.surface === 'desert', `${name}: the next game's room plays with Computer allocates wounds on (EngineSettings ${JSON.stringify(rules)}) and keeps the desert board`);
+
+  // ── 4d Main's panel keys (W12-3): S / M / U hide and show the Stratagems / Missions / Army panes (a phone switches to
+  //    the tab and back), P the Reserves panel, V the VP Timeline, C the log's note box, R the RulerTool (drag = live
+  //    inches, Shift+R private, Esc exits) ──
+  const blur = (): Promise<void> => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await blur();
+  const paneShown = (pane: string): Promise<boolean> => page.locator(`.uk-hud-side [data-uk-tabpane="${pane}"], .uk-hud-left[data-uk-tabpane="${pane}"]`).first().isVisible();
+  const tabNow = (): Promise<string> => page.locator('.uk-hud').getAttribute('data-uk-tab-active').then((v) => v ?? '');
+  const toggles: string[] = [];
+  for (const [key, pane] of [['s', 'stratagems'], ['m', 'missions'], ['u', 'army']] as const) {
+    if (phone) {
+      const t0 = await tabNow();
+      await page.keyboard.press(key);
+      const t1 = await tabNow();
+      await page.keyboard.press(key);
+      const t2 = await tabNow();
+      toggles.push(`${key}:${t0}>${t1}>${t2}`);
+      check(t1 === pane && t2 === t0, `${name}: ${key.toUpperCase()} switches to the ${pane} tab and back (${t0} > ${t1} > ${t2})`);
+    } else {
+      const v0 = await paneShown(pane);
+      await page.keyboard.press(key);
+      const v1 = await paneShown(pane);
+      await page.keyboard.press(key);
+      const v2 = await paneShown(pane);
+      toggles.push(`${key}:${v0}>${v1}>${v2}`);
+      check(v0 && !v1 && v2, `${name}: ${key.toUpperCase()} hides the ${pane} pane and shows it again (${v0} > ${v1} > ${v2})`);
+    }
+  }
+  await page.keyboard.press('p');
+  const res = page.locator('.uk-hud-overlay [data-uk-overlay="reserves"]');
+  await res.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+  const resText = (await res.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4d-reserves-panel.png`) });
+  check(/RESERVES/.test(resText) && /Player 1 — Adeptus Custodes/.test(resText) && /Caladius Grav-tank/.test(resText) && /Reserves cannot arrive until Battle Round 2/.test(resText), `${name}: P opens the Reserves panel (both players, the Caladius in P1's column, the round-1 note): "${resText.slice(0, 160)}"`);
+  await page.keyboard.press('Escape');
+  check(!(await res.isVisible().catch(() => false)), `${name}: Esc closes the Reserves panel`);
+  await page.keyboard.press('v');
+  const vpt = page.locator('.uk-vp-timeline'); // Y5's VP Timeline panel (ui-kit vp-timeline.ts)
+  await vpt.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+  const vptText = (await vpt.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(/VP Timeline/.test(vptText) && /\(no VP scored yet\)/.test(vptText) && (phone ? /Tap to close/ : /Press V to close/).test(vptText), `${name}: V opens the VP Timeline (R1: "${vptText}")`);
+  await page.keyboard.press('v');
+  check(!(await vpt.isVisible().catch(() => false)), `${name}: V again closes it`);
+  await page.keyboard.press('c');
+  const noteFocused = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.classList.contains('uk-log-note-input') ?? false);
+  check(noteFocused, `${name}: C puts the caret in the game log's note box`);
+  await blur();
+  if (phone) await page.locator('[data-uk-hud-tab="controls"]').click().catch(() => undefined);
+  // RulerTool: R arms it, a drag on the board from (10", 10") to (10", 16") reads 6.0", Shift+R is private, Esc exits
+  await page.keyboard.press('r');
+  const pts = await page.evaluate(() => {
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    svg.scrollIntoView({ block: 'center' });
+    const ctm = svg.getScreenCTM()!;
+    const a = new DOMPoint(400, 400).matrixTransform(ctm);
+    const b = new DOMPoint(400, 640).matrixTransform(ctm);
+    return { ax: a.x, ay: a.y, bx: b.x, by: b.y };
+  });
+  await page.mouse.move(pts.ax, pts.ay);
+  await page.mouse.down();
+  await page.mouse.move(pts.bx, pts.by, { steps: 8 });
+  const live = await page.evaluate(() => document.querySelector('#board-host svg g.ruler-tool')?.getAttribute('data-inches') ?? '');
+  await page.mouse.up();
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4d-ruler.png`) });
+  const r1 = await page.evaluate(() => { const r = (window as unknown as { __game: { play: { mounted: { ui: { ruler: Dict } } } } }).__game.play.mounted.ui.ruler; return { active: r.active, priv: r.private, text: document.querySelector('#board-host svg g.ruler-tool text')?.textContent ?? '' }; });
+  check(live === '6.0' && r1.active === true && r1.priv === false && r1.text === '6.0"', `${name}: R arms the RulerTool and a drag reads its length live (${live}", label ${String(r1.text)}, public)`);
+  await page.keyboard.press('Shift+R');
+  const priv = await page.evaluate(() => (window as unknown as { __game: { play: { mounted: { ui: { ruler: Dict } } } } }).__game.play.mounted.ui.ruler.private);
+  await page.keyboard.press('Escape');
+  const off = await page.evaluate(() => ({ active: (window as unknown as { __game: { play: { mounted: { ui: { ruler: Dict } } } } }).__game.play.mounted.ui.ruler.active, line: document.querySelectorAll('#board-host svg g.ruler-tool').length }));
+  check(priv === true && off.active === false && off.line === 0, `${name}: Shift+R makes it private; Esc puts it away and clears the line`);
+  say(`  panel toggles: ${toggles.join(' ')}`);
+
   // ── 4b hotkey help (HotkeyHelpOverlay): Shift+/ on desktop, the ? button on a phone; Esc / again closes ──
   const help = page.locator('.uk-hotkey-help');
   if (phone) await page.click('#btn-hotkey-help');

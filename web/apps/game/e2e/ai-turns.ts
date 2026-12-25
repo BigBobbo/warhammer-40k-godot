@@ -142,13 +142,18 @@ try {
   await d.screenshot({ path: join(out, 'ai-turns-desktop-1b-log-card-closed.png') });
   await card.locator('summary').click();
 
-  // the replay panel: R
+  // R: Main checks ruler_tool before toggle_replay_panel (both R), so R arms the RulerTool and the replay panel stays shut;
+  // the topbar's "AI turns" button opens the panel
   await d.locator('#board-host svg').click({ position: { x: 5, y: 5 } }).catch(() => undefined);
   await d.keyboard.press('r');
+  const rArms = await d.evaluate(() => { const r = (window as any).__game.play.mounted.ui.ruler; return r.active ? (r.private ? 'private' : 'public') : 'off'; });
+  check(rArms === 'public' && (await d.locator('#ai-turn-replay').count()) === 0, `R arms the RulerTool (board ruler "${rArms}"), as Godot's input order does, and leaves the replay panel shut`);
+  await d.keyboard.press('Escape');
+  await d.click('#btn-ai-turns');
   await d.waitForSelector('#ai-turn-replay', { timeout: 5000 });
   const allLabel = String(await d.locator('#atr-label').textContent());
   const turns = Number(/^All Turns \((\d+)\)$/.exec(allLabel)?.[1] ?? 0);
-  check(turns >= 2, `R opens the AI Turn Replay panel: ${allLabel}`);
+  check(turns >= 2, `the AI turns button opens the AI Turn Replay panel: ${allLabel}`);
   const allText = await d.locator('#ai-turn-replay .atr-log').innerText();
   check(/=== Battle Round 1 ===/.test(allText) && /Player [12] \(\d+ actions\)/.test(allText) && /-- Deployment --/.test(allText), 'All Turns: round header, per-turn header and phase headers');
   check(await d.locator('#ai-turn-replay button[data-act="prev"]').isDisabled(), '< is disabled on All Turns');
@@ -161,10 +166,10 @@ try {
   check(/^All Turns/.test(String(await d.locator('#atr-label').textContent())), '< goes back to All Turns');
   await d.click('#ai-turn-replay button[data-act="close"]');
   check((await d.locator('#ai-turn-replay').count()) === 0, 'X closes it');
-  await d.keyboard.press('r');
+  await d.click('#btn-ai-turns');
   await d.waitForSelector('#ai-turn-replay', { timeout: 5000 });
   await d.keyboard.press('Escape');
-  check((await d.locator('#ai-turn-replay').count()) === 0, 'R opens and Esc closes it again');
+  check((await d.locator('#ai-turn-replay').count()) === 0, 'the button opens and Esc closes it again');
   check((await appLines(d)).some((l) => /\[AITurnSummaryPanel\] T7-19: Logged summary for player [12]/.test(l)), 'the cards are logged (T7-19)');
 
   // ── phone (iPhone 13) ──────────────────────────────────────────────────

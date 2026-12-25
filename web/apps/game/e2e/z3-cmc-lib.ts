@@ -207,7 +207,7 @@ type StepBody =
   | { atAny: Array<[number, number]>; label?: string } // the first of these board points not covered (e.g. by the prompt sheet)
   | { placeEach: Array<[number, number]>; label?: string } // per-model set-up: tap these points in turn (skipping covered ones) until every model of the draft is down (#deploy-models data-placed = data-total)
   | { handoff: true; label?: string } // the hot-seat cover's "I'm Player N" button
-  | { drag: string; dx: number; dy: number; all?: boolean; label?: string } // a unit's first model (every alive model with `all`), by inches
+  | { drag: string; dx: number; dy: number; all?: boolean; shift?: boolean; label?: string } // a unit's first model (every alive model with `all`; the whole unit in one Shift-drag with `shift`), by inches
   | { dragTry: string; dx: number; dys: number[]; label?: string } // drags by each dy in turn until the room takes one (the board refuses an illegal drop)
   | { expect: string; what: string; online?: string | null; label?: string } // a page-side predicate over (st, i): the state, info()
   | { dump: string }
@@ -297,7 +297,13 @@ export async function runStep(page: Page, st: Step): Promise<void> {
     throw new Error(`no drop of ${st.dragTry} taken (dy ${st.dys.join(', ')})`);
   } else if ('drag' in st) {
     const n = st.all ? await page.evaluate((u: string) => (window as any).__game.play.client().state.units[u].models.filter((m: any) => m.alive !== false && m.position).length, st.drag) : 1;
-    for (let k = 0; k < n; k++) await dragUnit(page, st.drag, st.dx, st.dy, k);
+    // Movement: a plain drag carries ONE model (Godot MovementController, board fb1e3813a); Shift-drag carries the whole unit
+    if (st.shift) await page.keyboard.down('Shift');
+    try {
+      for (let k = 0; k < n; k++) await dragUnit(page, st.drag, st.dx, st.dy, k);
+    } finally {
+      if (st.shift) await page.keyboard.up('Shift');
+    }
   }
 }
 /** Press on the unit's k-th alive model and drag it by (dx, dy) inches (a pointer drag, also on the phone). */
@@ -479,7 +485,8 @@ kase('cus_swift_as_the_eagle_reactive', { fixture: 'cus11e_c5_reactive', prep: {
   // (the drop also needs Y3's movementAllowsCrossTurnAction: P2's STAGE_MODEL_MOVE in P1's turn)
   { expect: "!i.handoff && st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true'", what: "P2 keeps the device: the Swift move is P2's to make", online: "st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && window.__game.play.client().waitingOn === 2" },
   { expect: "(window.__z3cgb = st.units.U_CUSTODIAN_GUARD_B.models.map((m) => m.position.y)) && true", what: 'mark Custodian Guard B' },
-  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, label: 'P2 drags Custodian Guard B 2" away from the Nobz (the Swift move, staged)' },
+  // (a plain drag moves one model since board fb1e3813a — Godot MovementController; the whole unit is a Shift-drag)
+  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, shift: true, label: 'P2 Shift-drags Custodian Guard B 2" away from the Nobz (the whole unit: the Swift move, staged)' },
   { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "P2: End This Unit's Move" },
   { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('P2 CONFIRM_UNIT_MOVE')) && st.units.U_CUSTODIAN_GUARD_B.models.every((m, k) => Math.abs(m.position.y - window.__z3cgb[k] - 80) < 0.5)", what: "SWIFT AS THE EAGLE: Custodian Guard B moved 2\", the move confirmed with End This Unit's Move" },
   { expect: "!i.handoff && /^You: P1 /.test(i.turn)", what: "back to P1 with no cover (reactive; the phase is P1's again)", online: "window.__game.play.client().waitingOn === 1" },

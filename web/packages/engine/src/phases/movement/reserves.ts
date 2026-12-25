@@ -129,6 +129,20 @@ function arrivalNullPosErrors(unit: Dict, unitId: string, posArr: readonly unkno
 }
 
 /**
+ * A per-model set-up check: the board's per-model arrival (Godot DeploymentController: each model placed and judged on
+ * its own) validates a PLACE action that sets up the one model being placed (`per_model_check: true`). It is judged by
+ * every per-model rule, but not by the AI4-RI-NULLPOS "every model must be set up" rule, which is for the set-up as
+ * confirmed; and it is never a set-up itself (processPlaceReinforcement / processPlaceRapidIngressReinforcement refuse
+ * it). Without this, in the fixed profile every per-model click was refused "Every model must be set up: no position
+ * for model(s) 1..5" (integrator, human-game --active --profile fixed, cf_g01 seq 178 / 214).
+ */
+export function isPerModelCheck(action: Action): boolean {
+  return (action as Dict).per_model_check === true;
+}
+
+const PER_MODEL_CHECK_REFUSAL = 'A per-model set-up check (per_model_check) is not a set-up: confirm the placed models instead';
+
+/**
  * MovementPhase._validate_place_reinforcement (11e branch: the 20.04 ingress template).
  * GODOT DEFECT Z3-6: the 11e branch checks no unit coherency (IngressMove.validate_setup has no coherency test; the
  * 10e branch's _check_models_coherency is never reached) — only Godot's UI Confirm stops an incoherent arrival.
@@ -160,7 +174,7 @@ export function validatePlaceReinforcement(m: MCtx, action: Action): Dict {
   // GODOT DEFECT AI4-RI-NULLPOS: the own-turn arrival has the same gap as Rapid Ingress: Godot skips a null position and
   // checks the placed models only, so a unit with no alive model (or an alive model with no position) "arrives". Fixed
   // behind the switch: every alive model of the arriving unit needs a position, and a unit with none cannot arrive.
-  if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS')) {
+  if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS') && !isPerModelCheck(action)) {
     const np = arrivalNullPosErrors(unit, unitId, posArr);
     if (np !== null) return np;
   }
@@ -371,6 +385,7 @@ export function processSelectIngress(m: MCtx, action: Action): ProcessResult {
 
 /** MovementPhase._process_place_reinforcement. */
 export function processPlaceReinforcement(m: MCtx, action: Action): ProcessResult {
+  if (isPerModelCheck(action)) return { success: false, error: PER_MODEL_CHECK_REFUSAL };
   const held = ingressWindowBeforePlacement(m, action);
   if (held !== null) return held;
   return processPlaceReinforcementTail(m, action);
@@ -465,7 +480,7 @@ export function validatePlaceRapidIngressReinforcement(m: MCtx, action: Action):
   // the placed models only, so a set-up that places none of the unit (every model_positions entry null) is accepted
   // and the unit "arrives" with no model on the table (Z2 human-game, g70 seq 439: Deffkoptas B). Fixed behind the
   // switch: every alive model of the arriving unit needs a position (20.04 / 24.10: the unit is set up).
-  if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS')) {
+  if (!godotDefect(m.ctx, 'AI4-RI-NULLPOS') && !isPerModelCheck(action)) {
     const np = arrivalNullPosErrors(unit, unitId, posArr);
     if (np !== null) return np;
   }
@@ -600,6 +615,7 @@ export function omniScramblerPositions(state: State, player: number): Array<{ x:
 
 /** MovementPhase._process_place_rapid_ingress_reinforcement: the arrival, then the phase ends. */
 export function processPlaceRapidIngressReinforcement(m: MCtx, action: Action): ProcessResult {
+  if (isPerModelCheck(action)) return { success: false, error: PER_MODEL_CHECK_REFUSAL };
   const unitId = gdStr(action.unit_id);
   const positions = (action.model_positions ?? []) as unknown[];
   const rotations = (action.model_rotations ?? []) as unknown[];

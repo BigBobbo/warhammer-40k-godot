@@ -55,6 +55,31 @@ const MOVED = (u: string, axis: 'x' | 'y', inches: number): string => `st.units.
 const MARK = (u: string, axis: 'x' | 'y'): Step => ({ expect: `((window.__z1m ??= {}).${u} = st.units.${u}.models[0].position.${axis}) !== undefined`, what: `mark ${u}` });
 const MINE = (u: string): Step => ({ expect: `document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && document.getElementById('reactive-move')?.getAttribute('data-unit') === '${u}'`, what: `the board offers the reactive move of ${u} (#reactive-move, mine)` });
 
+// ── Scatter! (Grot Tanks' ability, OA-42; MovementPhase._check_scatter_opportunity -> ScatterDialog -> USE_SCATTER -> the
+// reactive 6" Normal move): no shipped army has Grot Tanks, so the TEST SETUP gives Gretchin Alpha the ability ──
+kase('scatter_grot_tanks', {
+  fixture: 'ork11e_orks_reactive',
+  prep: { move_to: { U_CUSTODIAN_GUARD_C: [38.6, 37.0], U_RUNTHERD_A: [43.0, 53.0] } },
+  transition_to_phase: PH.MOVEMENT,
+  rng_seed: 42,
+  ...({ test_setup: { writes: [{ path: 'units.U_GRETCHIN_C.meta.abilities', value: [{ name: 'Scatter!', type: 'Datasheet', description: 'Grot Tanks: reactive 6" Normal move' }] }] } } as object),
+}, [
+  { tap: 'U_CUSTODIAN_GUARD_C', label: 'P1 selects Custodian Guard Gamma' },
+  { action: 'BEGIN_NORMAL_MOVE', optional: true, label: 'Move (normal)' },
+  { drag: 'U_CUSTODIAN_GUARD_C', dx: 0, dy: 3, label: 'drag the Guard 3" toward the Gretchin (ends within 9")' },
+  END_MOVE,
+  OVERWATCH_SKIP,
+  { expect: "st.phase_state.movement._awaiting_scatter === true && st.phase_state.movement._scatter_player === 2 && i.prompt && i.prompt.dialog === 'ScatterDialog' && i.prompt.title === 'Scatter! Available - Player 2'", what: 'ScatterDialog for Player 2: "Scatter! Available - Player 2"' },
+  { expect: "!i.handoff && !document.querySelector('#handoff') && /^You: P2 /.test(i.turn)", what: 'reactive seat change: no hot-seat cover, Player 2 has the screen (Godot HandoffManager; play.ts reactiveSeatChange)' },
+  { click: 'Scatter! (6" move)', group: 'Gretchin', label: "P2: Scatter! with Gretchin Alpha (the card names it by meta.name, as Godot's ScatterDialog)" },
+  { expect: "st.phase_state.movement._scatter_unit_id === 'U_GRETCHIN_C' && st.phase_state.movement._reactive_move_owner === 2 && i.cp[1] === 7", what: 'USE_SCATTER: a free (no CP) reactive move for Gretchin Alpha, owned by P2' },
+  MINE('U_GRETCHIN_C'),
+  MARK('U_GRETCHIN_C', 'y'),
+  { drag: 'U_GRETCHIN_C', dx: 0, dy: 1, label: 'P2 drags the Gretchin 1" away' },
+  END_MOVE,
+  { expect: MOVED('U_GRETCHIN_C', 'y', 0.9) + " && st.phase_state.movement._scatter_unit_id === '' && st.phase_state.movement._reactive_move_owner === 0", what: 'Scatter!: the Gretchin moved; the reactive move is done (P1 has the phase back)' },
+]);
+
 // ── WHIRLIGIG EVASION (Flyboyz): Custodian Guard Zeta ends a move within 8" of the Deffkoptas (ork11e_whirligig_evasion) ──
 kase('whirligig_evasion', {
   fixture: 'ork11e_orks_reactive',

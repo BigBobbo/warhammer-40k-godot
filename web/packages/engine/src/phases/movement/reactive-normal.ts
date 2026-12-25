@@ -82,7 +82,7 @@ export function setupReactiveActiveMove(m: MCtx, unitId: string, maxInches: numb
 }
 
 /** MovementPhase._get_unit_center: the float32 mean of the alive positioned models (null: none). */
-function unitCenter(unit: Dict): V | null {
+export function unitCenter(unit: Dict): V | null {
   const positions: V[] = [];
   for (const model of (unit.models ?? []) as Dict[]) {
     if ((model.alive ?? true) && model.position !== null && model.position !== undefined) positions.push(toV(model.position));

@@ -405,7 +405,8 @@ export function judgeStep(validate: (a: Dict) => { valid: boolean; reason: strin
       one[idx] = pos;
       const rots = d.positions.map(() => 0);
       rots[idx] = rot;
-      const v = validate(arrivalAction(state, d, one, rots));
+      // a per-model check (engine isPerModelCheck): judged by the per-model rules, not by "every model must be set up"
+      const v = validate({ ...arrivalAction(state, d, one, rots), per_model_check: true });
       let ok = v.valid;
       if (!ok && reason === '') reason = v.reason;
       const me = { ...ms[idx], position: pos, rotation: rot };

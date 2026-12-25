@@ -72,7 +72,7 @@ export type BoardDraft = { [modelIndex: string]: { x: number; y: number; rotatio
  * Confirm. The board may call validate itself to colour models.
  */
 export interface BoardMove {
-  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement' | 'redeploy';
   unitId: string;
   player: number;
   maxInches: number;
@@ -81,6 +81,8 @@ export interface BoardMove {
   objective?: string;
   validate(draft: BoardDraft): { valid: boolean; errors: string[] };
   action(draft: BoardDraft): Action;
+  /** The actions Confirm sends in order, when one action is not enough (the redeploy: a model at a time, then CONFIRM); default [action(draft)]. */
+  sequence?(draft: BoardDraft): Action[];
   /**
    * Switching to this move from another of the same unit (the ConsolidateDialog mode picker): the drafted models still
    * legal under it (FightController.set_consolidate_mode_11e keeps them; the illegal ones go back to where they stood).
@@ -355,6 +357,39 @@ export function rapidIngressRequest(ctx: EngineContext, state: State): DecisionR
 }
 
 /**
+ * ScatterDialog (MovementController._on_scatter_opportunity, dialogs/ScatterDialog.gd): an enemy unit just ended a
+ * move within 9" of the REACTING player's Grot Tanks (phase_state.movement._awaiting_scatter, _scatter_player,
+ * _scatter_eligible_units, _scatter_trigger_unit_id — no listed actions, as Godot's get_available_actions). From the
+ * state alone: "Scatter! Available - Player N", SCATTER! / Grot Tanks - Datasheet Ability, the effect line, "Scatter!
+ * (6\" move)" per eligible unit -> USE_SCATTER {payload.unit_id} (MovementController._on_scatter_used), "Decline" ->
+ * DECLINE_SCATTER. The 6" move itself is the board's Movement reactive move (flows.movementReactiveMove).
+ */
+export function scatterRequest(_ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  if (mv._awaiting_scatter !== true) return null;
+  const player = Number(mv._scatter_player ?? 0);
+  const rows = (Array.isArray(mv._scatter_eligible_units) ? mv._scatter_eligible_units : []) as Dict[];
+  const trig = String(mv._scatter_trigger_unit_id ?? '');
+  const triggerName = trig !== '' ? unitLabel(state, trig) : 'Unknown';
+  const options: PromptOption[] = rows.map((r) => {
+    const uid = String(r.unit_id ?? '');
+    return { id: `scatter:${uid}`, label: 'Scatter! (6" move)', group: String(r.unit_name ?? unitLabel(state, uid)), tone: 'primary', highlight: [uid], action: { type: 'USE_SCATTER', player, actor_unit_id: uid, payload: { unit_id: uid } } };
+  });
+  return {
+    key: `scatter:${player}`,
+    dialog: 'ScatterDialog',
+    variant: 'choose',
+    player,
+    grouped: true,
+    title: `Scatter! Available - Player ${player}`,
+    body: `SCATTER!\nGrot Tanks - Datasheet Ability\nEnemy unit ${triggerName} just ended a move within 9". Select one of your units to make a Normal move of up to 6" (no CP cost).\nSelect a unit to scatter:`,
+    options,
+    decline: { id: 'decline', label: 'Decline', tone: 'decline', action: { type: 'DECLINE_SCATTER', player, actor_unit_id: '' } },
+  };
+}
+
+/**
  * The Rapid Ingress set-up (Main._begin_rapid_ingress_placement: the deployment controller in reinforcement mode):
  * after USE_RAPID_INGRESS the chosen unit (phase_state.movement._rapid_ingress_unit_id, still in reserves) is set
  * up by its owner; PLACE_RAPID_INGRESS_REINFORCEMENT {unit_id, model_positions}, judged by the engine's
@@ -388,6 +423,65 @@ export function rapidIngressPlacementRequest(ctx: EngineContext, state: State): 
     // (GODOT DEFECT Y3-5), so no button. A game playing Y3-5 fixed accepts the DECLINE after USE (the unit stays
     // in reserves, the stratagem is given back): offered only then. Godot has no label for it.
     ...(engineAccepts(ctx, state, back) ? { decline: { id: 'back-out', label: 'Cancel Rapid Ingress', tone: 'decline' as const, action: back } } : {}),
+  };
+}
+
+/**
+ * The Redeployment phase's set-up for a unit whose redeploy has begun (BEGIN_REDEPLOY: RedeploymentPhase.active_redeploy,
+ * phase_state.redeploy.active_redeploy): its owner drags the models to their new positions on the board ("redeployment
+ * uses standard deployment rules": in their deployment zone unless they have Infiltrators, on the board, not
+ * overlapping), then Confirm sends SET_REDEPLOY_MODEL_POS for every alive model (a model not moved keeps its place)
+ * and CONFIRM_REDEPLOY; "Keep in place" sends SKIP_REDEPLOY. Godot has no player UI for it (only its AI places a
+ * redeploy, AIDecisionMaker): WEB ADDITION, the board's drag drafts the move and the engine judges it.
+ */
+export function redeployPlacementRequest(ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.REDEPLOYMENT) return null;
+  const active = (state.phase_state?.redeploy?.active_redeploy ?? {}) as Dict;
+  const mover = Number(state.meta?.active_player ?? 0);
+  const uid = Object.keys(active).find((id) => Number(state.units?.[id]?.owner ?? 0) === mover);
+  if (uid === undefined) return null;
+  const models = ((state.units?.[uid]?.models ?? []) as Dict[]);
+  const sequence = (draft: BoardDraft): Action[] => {
+    const out: Action[] = [];
+    models.forEach((m, i) => {
+      if (m?.alive === false) return;
+      const p = (draft[String(i)] ?? m.position) as Dict | undefined;
+      if (!p) return;
+      out.push({ type: 'SET_REDEPLOY_MODEL_POS', player: mover, unit_id: uid, model_id: String(m.id ?? ''), destination: { x: Number(p.x), y: Number(p.y) } } as Action);
+    });
+    out.push({ type: 'CONFIRM_REDEPLOY', player: mover, unit_id: uid } as Action);
+    return out;
+  };
+  // the whole sequence on a copy: the first refusal is the draft's error (each model is judged where it is put)
+  const validate = (draft: BoardDraft): { valid: boolean; errors: string[] } => {
+    const s = cloneValue(state) as State;
+    for (const a of sequence(draft)) {
+      let r: { success?: boolean; error?: string; errors?: string[] };
+      try {
+        r = dispatch(ctx, s as never, a) as never;
+      } catch (e) {
+        return { valid: false, errors: [e instanceof Error ? e.message : String(e)] };
+      }
+      if (r.success !== true) {
+        const errs = (r.errors ?? []).length > 0 ? (r.errors as string[]) : [String(r.error ?? 'refused')];
+        const idx = models.findIndex((m) => String(m.id) === String((a as Dict).model_id));
+        return { valid: false, errors: errs.map((e) => (idx >= 0 ? `Model ${idx + 1}: ${e}` : e)) };
+      }
+    }
+    return { valid: true, errors: [] };
+  };
+  const notes = ['Redeploy: drag the models to their new positions (in your deployment zone, not overlapping other models), then Confirm'];
+  const board: BoardMove = { kind: 'redeploy', unitId: uid, player: mover, maxInches: 0, notes, action: (d) => sequence(d)[0] ?? ({ type: 'CONFIRM_REDEPLOY', player: mover, unit_id: uid } as Action), sequence, validate };
+  const name = unitLabel(state, uid);
+  return {
+    key: `redeploy:${uid}`,
+    dialog: 'RedeployPlacement',
+    variant: 'board',
+    player: mover,
+    title: `Redeploy ${name}`,
+    body: 'Move the unit to its new position: drag it on the board (Shift-drag, or on a touch screen long-press then drag: one model), then Confirm. It is set up as in deployment: in your deployment zone, not overlapping other models.',
+    options: [{ id: 'redeploy', label: `Redeploy ${name}`, tone: 'primary', highlight: [uid], action: board.action({}), board }],
+    decline: { id: 'keep', label: 'Keep in place', tone: 'decline', action: { type: 'SKIP_REDEPLOY', player: mover, unit_id: uid } as Action },
   };
 }
 

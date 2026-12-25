@@ -1,0 +1,11 @@
+{
+  "id": "redeploy_placement",
+  "covers": "list",
+  "fixture": "audit_baseline_postdeploy",
+  "transition_to_phase": 2,
+  "disable_ai": true,
+  "description": "Wave 12 batch B item 7: the Redeployment phase with a P1 unit that may redeploy (Witchseekers C). The player begins its redeploy, drags its models to new positions in the deployment zone on the board and confirms (SET_REDEPLOY_MODEL_POS per model, then CONFIRM_REDEPLOY).",
+  "port_note": "Web-only scenario (Y5, wave 12). TEST SETUP: Witchseekers C's first ability is replaced by Phantasm, one of the redeploy abilities GameState.unit_has_redeploy reads (in an Ork game Razgit's Magik Map grants a redeploy); written before the phase is entered so its pending list holds the unit.",
+  "test_setup": { "writes": [{ "path": "units.U_WITCHSEEKERS_C.meta.abilities.0", "value": { "name": "Phantasm" } }] },
+  "steps": []
+}

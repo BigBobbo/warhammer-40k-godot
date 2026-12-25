@@ -16,6 +16,8 @@ import { deploymentAvailableActions, firstTurnAvailableActions, formationsAvaila
 import { phaseActionLabel } from './endphase.ts';
 import { ActionList, actionButton, esc, gameOverWinner, isDict, isGameOver, mountPanel, unitLabel } from './model.ts';
 import type { Dict, Panel, State, UiEvents, UiModel } from './model.ts';
+import { reservesBadgeHtml, reservesBadgeView } from './reserves.ts';
+import type { ReservesBadgeView } from './reserves.ts';
 
 const TURN_PHASES: ReadonlyArray<[number, string]> = [
   [Phase.COMMAND, 'Command'],
@@ -56,6 +58,8 @@ export function phaseActions(ctx: EngineContext, state: State, available?: (ctx:
 }
 
 export interface PhaseBarView {
+  /** ReservesBadge (Main._setup_reserves_ui: in the top bar): both players' units in Reserves. */
+  reserves: ReservesBadgeView;
   round: number;
   maxRounds: number;
   phase: number;
@@ -104,6 +108,8 @@ export function phaseBarView(model: UiModel): PhaseBarView {
     endMine: end === null ? false : model.ctx?.seats?.networked === true ? Number(end.player ?? active) === model.viewer : active === model.viewer,
     gameOver: isGameOver(model),
     winner: isGameOver(model) ? gameOverWinner(model) : 0,
+    // ReservesData.viewing_player: the local seat in a networked game, else the active player
+    reserves: reservesBadgeView(model.ctx, s, model.ctx?.seats?.networked === true ? model.viewer : active),
   };
 }
 
@@ -113,10 +119,10 @@ export function phaseBarHtml(v: PhaseBarView): { html: string; actions: Action[]
     ? `<ol class="uk-steps">${v.steps.map((st) => `<li class="uk-step uk-${st.state}"${st.state === 'current' ? ' aria-current="step"' : ''}>${esc(st.label)}</li>`).join('')}</ol>`
     : `<div class="uk-step uk-current">${esc(v.phaseLabel)}</div>`;
   const players = v.players
-    .map((p) => `<div class="uk-score uk-p${p.player}${p.player === v.activePlayer ? ' uk-active' : ''}" data-uk-player="${p.player}" title="${esc(p.faction)}"><span class="uk-score-p">P${p.player}${p.player === v.viewer ? '·you' : ''}</span><span class="uk-vp">${p.vp} VP</span><span class="uk-cp">${p.cp} CP</span></div>`)
+    .map((p) => `<div class="uk-score uk-p${p.player}${p.player === v.activePlayer ? ' uk-active' : ''}" data-uk-player="${p.player}" title="${esc(p.faction)}"><span class="uk-score-p">P${p.player}${p.player === v.viewer ? '·you' : ''}</span><button type="button" class="uk-vp" data-uk-vpt-open title="VP Timeline (V)">${p.vp} VP</button><span class="uk-cp">${p.cp} CP</span></div>`)
     .join('');
   const end = v.endAction !== null && v.endMine ? actionButton(acts.push(v.endAction), v.endLabel || 'End phase', { cls: 'uk-primary uk-end', disabled: v.gameOver, title: v.gameOver ? 'Game is complete' : undefined }) : '';
-  const html = `<div class="uk-bar-round">Round <b>${v.round}</b>/${v.maxRounds}</div>${steps}<div class="uk-bar-turn${v.gameOver ? ' uk-over' : v.yourTurn ? ' uk-yours' : ''}">${v.gameOver ? `Game over — ${v.winner > 0 ? `Player ${v.winner} wins` : 'draw'}` : v.yourTurn ? 'Your turn' : `Player ${v.activePlayer}'s turn`}</div><div class="uk-scores">${players}</div>${end}`;
+  const html = `<div class="uk-bar-round">Round <b>${v.round}</b>/${v.maxRounds}</div>${steps}<div class="uk-bar-turn${v.gameOver ? ' uk-over' : v.yourTurn ? ' uk-yours' : ''}">${v.gameOver ? `Game over — ${v.winner > 0 ? `Player ${v.winner} wins` : 'draw'}` : v.yourTurn ? 'Your turn' : `Player ${v.activePlayer}'s turn`}</div><div class="uk-scores">${players}</div>${reservesBadgeHtml(v.reserves)}${end}`;
   return { html, actions: acts.list };
 }
 
