@@ -280,7 +280,8 @@ export class App {
       const cfg: GameConfig = { mode: 'vs_ai', label: `Tutorial — ${lesson.title}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
       const roomId = `tut-${id}-${randomToken(6)}`;
       let ctl: Tut.TutorialController | null = null;
-      const hooks: PlayHooks = { gate: (seat, a) => ctl?.gate(seat, a) ?? null, onResult: (seat, m) => ctl?.onResult(seat, m) };
+      // TutorialManager.start_lesson: ShootingController.auto_assign_single_target = boot.auto_assign_single_target (T4: off)
+      const hooks: PlayHooks = { gate: (seat, a) => ctl?.gate(seat, a) ?? null, onResult: (seat, m) => ctl?.onResult(seat, m), autoAssignSingleTarget: lesson.boot.auto_assign_single_target !== false };
       const play = new PlayScreen(Object.assign(this.deps(), { hooks }), cfg, roomId);
       this.play = play;
       await play.startNew(state);
