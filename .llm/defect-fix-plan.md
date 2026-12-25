@@ -357,6 +357,7 @@ Y2 / Y5 and outside this defect.
 | 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
 | 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) | §D |
 | 2 | Y6-19 | rules | Y6 | L | the consolidating unit's own fight is not reopened by its consolidation (12.08 forces only enemy units) | §D |
+| 2 | Y6-20 | rules | Y6 | L | an Engaging Consolidation forces every engaged enemy unit not yet selected to fight, including ones eligible earlier (12.08) | §D |
 | 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
 | 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
 | 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
@@ -2165,6 +2166,13 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Class**: rules. `_forced_fights_pending_11e` (FightPhase.gd:4360) is `sequencer_11e.has_eligible(...)`: any unit engaged and not fought. A unit that was eligible earlier in the phase (stamped `was_eligible_to_fight`) but never fought and was not engaged when the Consolidate step began (so `_begin_consolidation_step_11e` did not mark it) consolidates into engagement: the sequencer now finds it eligible, so the opponent's consolidation half is refused (12.08 "forced fights first") and its owner is offered SELECT_FIGHTER for the mover; a real forced enemy is even offered after it (the sequencer picks the mover's side first). Seen in Y1's net human-game cf_g01 seq 604 (P2's Stormboyz Beta; the room's consolidate decision for P1 stayed open).
 - **Fix (web)**: `phases/fight/flow.ts processConsolidate`: with `!godotDefect(ctx,'Y6-19')`, the moving unit (with its attached characters) is marked done in the sequencer (`markFought`; `units_that_fought` and the fight-done flags unchanged). The 12.08 scan and its forced selection are unchanged. In FIXED_DEFECT_IDS.
 - **Re-baseline**: none for faithful games. `engine/test/fight-consolidate-mover-y6-19.test.ts`: Y1's seq-604 state with the move replayed (faithful: SELECT_FIGHTER Stormboyz Beta + END_FIGHT; fixed: P1's CONSOLIDATE / END_CONSOLIDATION), and a harness board where the mover tags an unfought enemy (faithful: the mover is offered a fight; fixed: only the enemy, then the step resumes).
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
+
+#### Y6-20 — the 12.08 scan skips enemy units that were eligible but never selected
+- **Rule**: 12.08 AFTER MOVING (Engaging Consolidation): "If one or more enemy units engaged with your unit have not been selected to fight this phase, your opponent must select each of those units, one at a time; when each is selected, it becomes eligible to fight and is selected to fight (12.04)."
+- **Class**: rules. `_scan_newly_eligible_units_after_consolidation` (FightPhase.gd:4778) leaves out every unit stamped `was_eligible_to_fight`. An enemy unit that was eligible this phase but never selected is therefore not forced when the move engages it: (A) one whose foe died before it was selected, not engaged when the step began, gets no forced prompt (the sequencer still sees it, so the fight falls to the picker while the next consolidation half is offered); (B) one whose player passed (p.74), closed by `_begin_consolidation_step_11e` (marked fought, `fight_done_turn`), never fights.
+- **Fix (web)**: `phases/fight/flow.ts`: with `!godotDefect(ctx,'Y6-20')`, the scan counts a stamped ENEMY unit when this move engages it (the static "engaged with anything" check stays unstamped-only), and `processConsolidate` reopens each forced unit the step's start closed (sequencer `fought` entry removed, `fight_done_turn` cleared) so its owner can select it. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none for faithful games. `engine/test/fight-consolidate-scan-y6-20.test.ts` (fight harness): A and B, faithful vs fixed.
 - **Owner**: Y6. **Risk**: L. **Wave**: 2.
 
 ### §E: R1-1..6 recordings, SIM-1

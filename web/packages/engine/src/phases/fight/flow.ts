@@ -1311,6 +1311,19 @@ export function processConsolidate(rt: FightRt, action: Dict): Result {
     for (const fid of newly) {
       forcedOwner = gdInt(get(rt.unit(fid), 'owner', 0));
       writeFlag(rt, fid, 'was_eligible_to_fight', true);
+      // GODOT DEFECT Y6-20 fixed: a forced unit the step's start closed (its player passed, p.74: marked fought in the
+      // sequencer, fight_done_turn set) is reopened, so its owner can select it (12.08)
+      if (!godotDefect(rt.ctx, 'Y6-20')) { // GODOT DEFECT Y6-20 fixed
+        const seq = seqOf(rt);
+        if (seq !== null) {
+          const fought = { ...seq.fought };
+          for (const g of groupIds(rt, fid)) delete fought[g];
+          rt.L.sequencer_11e = { ...seq, fought };
+        }
+        const key = turnKey(rt.state);
+        const reopen = groupIds(rt, fid).filter((g) => get(flagsOf(rt.unit(g)), FIGHT_DONE_FLAG, '') === key).map((g) => ({ op: 'remove', path: `units.${g}.flags.${FIGHT_DONE_FLAG}` }) as Change);
+        if (reopen.length > 0) rt.apply(reopen);
+      }
     }
     rt.log(() => `[11e 12.08] Engaging Consolidation by ${uid} forces ${newly.length} enemy unit(s) to fight: ${gdArr(newly)}`);
     rt.L.current_selecting_player = forcedOwner;
@@ -1334,7 +1347,13 @@ function scanNewlyEligibleAfterConsolidation(rt: FightRt, cuid: string, movement
   const already: Dict = { [cuid]: true };
   const chars = attachedCharIds(rt, cuid);
   for (const c of chars) already[c] = true;
-  for (const u of Object.keys(units)) if (truthy(get(flagsOf(units[u]), 'was_eligible_to_fight', false))) already[u] = true;
+  // GODOT DEFECT Y6-20: every unit stamped was_eligible_to_fight is left out, so an enemy unit that was eligible this
+  // phase but never selected to fight (its enemy died first, or its player passed, p.74) is not forced when the move
+  // engages it, though 12.08 forces each engaged enemy unit that "has not been selected to fight this phase". Fixed: a
+  // stamped ENEMY unit counts when this move engages it (the static "engaged with anything" check stays unstamped-only).
+  const fixed20 = !godotDefect(rt.ctx, 'Y6-20'); // GODOT DEFECT Y6-20 fixed
+  const stamped: Dict = {};
+  for (const u of Object.keys(units)) if (truthy(get(flagsOf(units[u]), 'was_eligible_to_fight', false))) (fixed20 ? stamped : already)[u] = true;
   const cu = (get(units, cuid, {}) ?? {}) as Dict;
   if (isEmpty(cu)) return newly;
   const temp = cloneStructured(cu) as Dict;
@@ -1363,13 +1382,15 @@ function scanNewlyEligibleAfterConsolidation(rt: FightRt, cuid: string, movement
     const isAir = hasKw(u, 'AIRCRAFT');
     const hasFly = hasKw(u, 'FLY');
     let now = false;
+    const viaMoverOnly = stamped[id] === true;
+    if (viaMoverOnly && owner == cOwner) continue;
     if (owner != cOwner) {
       let skip = false;
       if (isAir && !hasKw(cu, 'FLY')) skip = true;
       if (hasKw(cu, 'AIRCRAFT') && !hasFly) skip = true;
       if (!skip && unitsInER(rt, u, temp)) now = true;
     }
-    if (!now) {
+    if (!now && !viaMoverOnly) {
       for (const oid of Object.keys(units)) {
         if (oid === id) continue;
         const o = units[oid] as Dict;
