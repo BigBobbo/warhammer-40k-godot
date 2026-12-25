@@ -108,23 +108,25 @@ async function dragBy(c: Ctx, from: { x: number; y: number }, dx: number, dy: nu
   if (shift) await c.page.keyboard.up('Shift');
   await wait(c, 800);
 }
-/** Clicks the first visible button whose text matches, among `sel`; false when none. */
+/** Clicks the first visible button whose text matches, among `sel`, that a tap would reach (on top at its centre: a
+ *  docked HUD prompt can cover the panel's copy); false when none. */
 async function press(c: Ctx, sel: string, text: RegExp): Promise<boolean> {
   const loc = c.page.locator(sel);
-  // only a button a tap would reach: shown, and on top at its centre (a docked HUD prompt can cover the panel's copy)
-  const labels = await loc.evaluateAll((bs) => bs.map((b) => {
-    const el = b as HTMLElement;
-    if (el.offsetParent === null) return '';
-    el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const r = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return hit !== null && (hit === el || el.contains(hit)) ? (el.textContent ?? '').trim() : '';
-  }));
-  const i = labels.findIndex((l) => text.test(l));
-  if (i < 0) return false;
-  await loc.nth(i).click();
-  await wait(c, 1200);
-  return true;
+  const labels = await loc.evaluateAll((bs) => bs.map((b) => ((b as HTMLElement).offsetParent !== null ? (b.textContent ?? '').trim() : '')));
+  for (let i = 0; i < labels.length; i++) {
+    if (!text.test(labels[i])) continue;
+    const reachable = await loc.nth(i).evaluate((el) => {
+      (el as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return hit !== null && (hit === el || el.contains(hit));
+    });
+    if (!reachable) continue;
+    await loc.nth(i).click();
+    await wait(c, 1200);
+    return true;
+  }
+  return false;
 }
 /** Two fingers on the board via CDP touch events (the phone's real gestures): from (a, b) to (a2, b2), in steps. */
 async function twoFinger(c: Ctx, a: { x: number; y: number }, b: { x: number; y: number }, a2: { x: number; y: number }, b2: { x: number; y: number }): Promise<void> {
@@ -366,17 +368,23 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     if (await on(c, 'pick_da_boyz', 'intro')) {
       await click(c, model('U_BOYZ_T'));
       await click(c, 'button[data-action-type="SELECT_SHOOTER"]');
+      await shot(c, 'picked');
     }
     if (await on(c, 'aim_first_gun', 'pick the Boyz')) {
-      await click(c, '#weapon-tree .weapon-row[data-disabled="false"]', 400);
+      await press(c, '#weapon-tree button[data-ui="weapon"]', /Slugga/); // the Slugga row, then the target
       await click(c, model('U_WITCHSEEKERS_T'));
       await shot(c, 'aimed');
     }
-    // one click assigns every weapon to the target, so aim_da_rest passes with aim_first_gun
-    if (await on(c, 'confirm_dakka', 'aim')) await click(c, 'button[data-action-type="CONFIRM_TARGETS"]', 1500);
+    if (await on(c, 'aim_da_rest', 'aim the first gun')) {
+      // the rest at the same squad: All → Witchseekers, or (once a gun is aimed) Same target for all: Apply to N Remaining
+      if (!(await press(c, 'button', /^All → Witchseekers/))) await press(c, 'button', /Apply to \d+ Remaining/);
+      await shot(c, 'aimed-all');
+    }
+    if (await on(c, 'confirm_dakka', 'aim the rest')) await click(c, 'button[data-action-type="CONFIRM_TARGETS"]', 1500);
     if (await on(c, 'roll_da_dice', 'confirm')) {
       for (let k = 0; k < 16 && (await step(c)) === 'roll_da_dice'; k++) {
         if (k === 1) await shot(c, 'dice-dock');
+        if (process.env.E2E_DEBUG) say(`  roll k=${k}: ${JSON.stringify(await c.page.locator('.uk-prompt[data-uk-dialog] .uk-btn, .uk-prompt[data-uk-dialog] button').evaluateAll((bs) => bs.filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => `${b.closest('[data-uk-dialog]')?.getAttribute('data-uk-dialog')}:${(b.textContent ?? '').trim()}`)))}`);
         if (!(await press(c, '.uk-prompt[data-uk-dialog] button', /^Complete shooting/)) && !(await press(c, '.uk-prompt[data-uk-dialog] .uk-btn', /./))) await wait(c, 800);
       }
     }

@@ -277,7 +277,9 @@ export class App {
       const state = await Tut.bootLessonState(lesson, tables, armyText);
       Tut.markStarted(localStorage, id);
       const seed = Number(lesson.boot.rng_seed ?? 4242);
-      const cfg: GameConfig = { mode: 'vs_ai', label: `Tutorial — ${lesson.title}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+      const cfg: GameConfig = { mode: 'vs_ai', label: `Tutorial — ${lesson.title}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2,
+        // TutorialManager: the lesson's boot.auto_assign_single_target (T4 turns the sole-target auto-assign off)
+        ...(lesson.boot.auto_assign_single_target === false ? { autoAssignSingleTarget: false } : {}) };
       const roomId = `tut-${id}-${randomToken(6)}`;
       let ctl: Tut.TutorialController | null = null;
       const hooks: PlayHooks = { gate: (seat, a) => ctl?.gate(seat, a) ?? null, onResult: (seat, m) => ctl?.onResult(seat, m) };
