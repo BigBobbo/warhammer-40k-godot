@@ -1,0 +1,12 @@
+{
+  "summary": "Web game: slot saves move to Alt+1..5, and the Unit Style, Unit Color, Colorblind, UI Scale, Animation Speed and Auto-save settings now work",
+  "changes": [
+    "Save to a slot with Alt+1 to Alt+5 (Option+1 to 5 on a Mac); Shift+1 to 5 still loads. Browsers keep Ctrl+1 to 8 for switching tabs, so the desktop game's Ctrl keys could never reach the page. You can rebind them in Settings > Controls, and the save keys follow your choice.",
+    "Settings > Visual > Unit Style now changes the tokens on the board at once: Letter (default), Classic (player colours with model numbers), Silhouettes, Faction Glyphs or Enhanced.",
+    "Unit Color 'Full Base' fills each token with its squad colour instead of showing it as a ring.",
+    "Colorblind Mode marks every token with its player's shape: a triangle for Player 1, a square for Player 2.",
+    "UI Scale makes the top bar, side panels, prompts and dialogs bigger or smaller (the board keeps its own zoom).",
+    "Animation Speed changes how fast the Confirm Charge Moves button pulses.",
+    "Auto-save at the start of each phase now works in the browser: the game saves 'R1 - <army> vs <army> - <Phase>' to your browser's saves and shows 'Game autosaved'. In an online game only the player whose turn it is saves. Turn it off in Settings > Gameplay."
+  ]
+}

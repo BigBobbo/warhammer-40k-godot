@@ -90,6 +90,7 @@ import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
 import type { BoardStyle } from './board-surface.ts';
+import type { UnitColorMode, UnitStyle } from './unit-styles.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -131,6 +132,12 @@ export interface BoardUIOptions {
   surface?: 'flat' | BoardStyle;
   /** TerrainVisual's scatter props (renderBoardSvg's `scatter`); default true, as SettingsService.show_terrain_scatter. */
   scatter?: boolean;
+  /** W12-B: SettingsService.unit_visual_style / unit_color_display_mode / colorblind_mode != "none" (renderBoardSvg's options). */
+  unitStyle?: UnitStyle;
+  unitColorMode?: UnitColorMode;
+  colorblind?: boolean;
+  /** W12-B: SettingsService.animation_speed (0.25-3): the Confirm Charge Moves pulse runs 1.1 s / speed (ChargeController 0.55 / speed a half). */
+  animationSpeed?: number;
   /** The map's look (renderBoardSvg's `theme`, BoardTheme): none = today's output (C1: the calc's boards draw with calcTheme). */
   theme?: BoardTheme;
   /** PlayerTurnBorder: the screen-edge frame in the active player's colour (default true; false for a host that draws its own). */
@@ -6045,7 +6052,7 @@ export class BoardUI {
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
     const plr = this.#planner();
-    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
+    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, unitStyle: this.opts.unitStyle, unitColorMode: this.opts.unitColorMode, colorblind: this.opts.colorblind, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -6662,14 +6669,21 @@ export class BoardUI {
    * show_terrain_scatter -> TerrainVisual's scatter, drag_clamp_to_max_range, placement_clamp_to_exclusion,
    * los_debug_check_out_of_range, show_terrain_cover_labels. Redraws when the surface or the scatter changes.
    */
-  setBoardSettings(s: { boardStyle?: BoardStyle | 'flat'; scatter?: boolean; dragClamp?: boolean; placementClamp?: boolean; losCheckOutOfRange?: boolean; coverLabels?: boolean }): void {
-    const redraw = (s.boardStyle !== undefined && s.boardStyle !== (this.opts.surface ?? 'grass')) || (s.scatter !== undefined && s.scatter !== (this.opts.scatter ?? true));
+  setBoardSettings(s: { boardStyle?: BoardStyle | 'flat'; scatter?: boolean; dragClamp?: boolean; placementClamp?: boolean; losCheckOutOfRange?: boolean; coverLabels?: boolean; unitStyle?: UnitStyle; unitColorMode?: UnitColorMode; colorblind?: boolean; animationSpeed?: number }): void {
+    // the token look repaints every idle token too (TokenVisual._on_unit_style_changed on unit_style_changed / unit_color_display_changed)
+    const look = (s.unitStyle !== undefined && s.unitStyle !== (this.opts.unitStyle ?? 'letter')) || (s.unitColorMode !== undefined && s.unitColorMode !== (this.opts.unitColorMode ?? 'ring')) || (s.colorblind !== undefined && s.colorblind !== (this.opts.colorblind ?? false));
+    const redraw = look || (s.boardStyle !== undefined && s.boardStyle !== (this.opts.surface ?? 'grass')) || (s.scatter !== undefined && s.scatter !== (this.opts.scatter ?? true)) || (s.animationSpeed !== undefined && s.animationSpeed !== (this.opts.animationSpeed ?? 1));
     if (s.boardStyle !== undefined) this.opts.surface = s.boardStyle;
     if (s.scatter !== undefined) this.opts.scatter = s.scatter;
+    if (s.unitStyle !== undefined) this.opts.unitStyle = s.unitStyle;
+    if (s.unitColorMode !== undefined) this.opts.unitColorMode = s.unitColorMode;
+    if (s.colorblind !== undefined) this.opts.colorblind = s.colorblind;
+    // SettingsService.set_animation_speed clamps to 0.25-3.0
+    if (s.animationSpeed !== undefined && Number.isFinite(s.animationSpeed)) this.opts.animationSpeed = Math.min(3, Math.max(0.25, s.animationSpeed));
     if (s.dragClamp !== undefined) this.dragClamp = s.dragClamp;
     if (s.placementClamp !== undefined) this.placementClamp = s.placementClamp;
     if (s.losCheckOutOfRange !== undefined) this.losCheckOutOfRange = s.losCheckOutOfRange;
-    console.info(`[board] settings: style ${this.opts.surface ?? 'grass'} scatter ${this.opts.scatter ?? true} dragClamp ${this.dragClamp} placementClamp ${this.placementClamp} losOutOfRange ${this.losCheckOutOfRange}`);
+    console.info(`[board] settings: style ${this.opts.surface ?? 'grass'} scatter ${this.opts.scatter ?? true} dragClamp ${this.dragClamp} placementClamp ${this.placementClamp} losOutOfRange ${this.losCheckOutOfRange} units ${this.opts.unitStyle ?? 'letter'}/${this.opts.unitColorMode ?? 'ring'} colorblind ${this.opts.colorblind ?? false} animSpeed ${this.opts.animationSpeed ?? 1}`);
     if (s.coverLabels !== undefined) this.setCoverLabels(s.coverLabels);
     if (redraw) this.render();
   }
@@ -8550,7 +8564,7 @@ export class BoardUI {
       // (ChargeController._mark_beyond_roll_targets, gap sweep row 38)
       if (av.phase === F.Phase.CHARGE && kind === 'charge') out.push(this.#chargeRolledTargetsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
-      if (kind === 'charge' || kind === 'hi' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' || kind === 'hi' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ' data-pulse="1" style="animation:w40k-confirm-pulse 1.1s ease-in-out infinite"' : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
+      if (kind === 'charge' || kind === 'hi' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' || kind === 'hi' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ` data-pulse="1" style="animation:w40k-confirm-pulse ${Math.round((1.1 / (this.opts.animationSpeed ?? 1)) * 1000) / 1000}s ease-in-out infinite"` : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
         out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${((): string => { const near = chargeTargetsWithin12(this.selected, st); return targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}${near[t] ? ` (${Number(near[t].distance).toFixed(1)}")` : ''}</button>`).join(' '); })() || '<span class="na">none in range</span>'}`);

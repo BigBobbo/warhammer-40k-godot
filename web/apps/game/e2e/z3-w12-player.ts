@@ -8,6 +8,10 @@
 //     game_config player1_plan); the hot-seat "Pass the device" cover shows "<name> (Player N) — <faction>".
 //   4 The board's view toggles: B the left roster strip (LeftRosterStrip), Z the deployment zones outside Deployment,
 //     N the unit labels; the player-turn border (PlayerTurnBorder) flashes in the new player's colour on a turn swap.
+//   5 W12-B Settings › Visual / Gameplay reach the game: Unit Style (classic: Godot's slot colours + model numbers;
+//     enhanced), Unit Color (full base), Colorblind Mode (P1 triangle / P2 square badges), UI Scale (the HUD zooms),
+//     Animation Speed (the board's Confirm-pulse speed), and the phase-start autosave ("R<n> - <army> vs <army> -
+//     <Phase>" in the browser's saves, "Game autosaved"); with Auto-save off, a phase change saves nothing.
 //   node apps/game/e2e/z3-w12-player.ts   (screenshots: web/test-results/game/w12-*.png)
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -202,6 +206,143 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
     const vN2 = await view();
     check(v0.labels > 0 && vN.labels < v0.labels && vN2.labels === v0.labels, `${name}: N hides the unit labels and N again shows them (${v0.labels} > ${vN.labels} > ${vN2.labels} name plates)`);
     check(errors.length === 0, `${name}: no page errors (view toggles)${errors.length ? `: ${errors.slice(0, 2).join(' | ')}` : ''}`);
+    await close();
+  }
+  // ── 5 W12-B: the token look, UI scale, animation speed and the phase-start autosave (a game in P1's Movement phase) ──
+  {
+    const { page, close, errors } = await fresh(ctxOpts);
+    await page.goto(`${srv.url}?scenario=movement_lock_mode`);
+    await ready(page);
+    await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    const takeCover = async (): Promise<void> => {
+      for (let i = 0; i < 3 && (await page.locator('#handoff button').count()) > 0; i++) {
+        await page.locator('#handoff button').first().click();
+        await page.waitForTimeout(100);
+      }
+    };
+    await takeCover();
+    const look = (): Promise<Dict> => page.evaluate(() => {
+      const units = document.querySelector('#board-host svg g.units');
+      const ui = (window as unknown as { __game: { play: { mounted: { ui: { opts: Dict } } } } }).__game.play.mounted.ui.opts;
+      const game = document.getElementById('game')!;
+      const top = document.getElementById('topbar')!;
+      return {
+        style: units?.getAttribute('data-unit-style') ?? 'letter',
+        color: units?.getAttribute('data-unit-color') ?? 'ring',
+        numbers: document.querySelectorAll('#board-host svg g.model .model-number').length,
+        rings: document.querySelectorAll('#board-host svg .faction-ring').length,
+        accents: document.querySelectorAll('#board-host svg .faction-accent').length,
+        tri: document.querySelectorAll('#board-host svg g.unit[data-owner="1"] .colorblind-badge[data-shape="triangle"]').length,
+        sq: document.querySelectorAll('#board-host svg g.unit[data-owner="2"] .colorblind-badge[data-shape="square"]').length,
+        p1fill: document.querySelector('#board-host svg g.unit[data-owner="1"] g.model:not(.dead)')?.firstElementChild?.getAttribute('fill') ?? '',
+        scale: game.dataset.uiScale ?? '',
+        topZoom: getComputedStyle(top).zoom,
+        topH: Math.round(top.getBoundingClientRect().height),
+        speed: ui.animationSpeed ?? 1,
+      };
+    });
+    const l0 = await look();
+    // zoom the board onto the middle objective (Custodes and Orks on both sides of it) so the screenshots show the tokens
+    const mid = await page.evaluate(() => {
+      const o = [...document.querySelectorAll('#board-host svg [data-objective]')].map((e) => e.getBoundingClientRect()).sort((a, b) => a.top - b.top)[2] ?? document.querySelector('#board-host svg')!.getBoundingClientRect();
+      return { x: o.left + o.width / 2, y: o.top + o.height / 2 };
+    });
+    await page.mouse.move(mid.x, mid.y);
+    for (let i = 0; i < 8; i++) {
+      await page.mouse.wheel(0, -240);
+      await page.waitForTimeout(60);
+    }
+    const overlay = page.locator('#settings-screen');
+    const openTab = async (tab: string): Promise<void> => {
+      if (!(await overlay.isVisible().catch(() => false))) {
+        await page.click('#btn-game-settings');
+        await overlay.waitFor({ state: 'visible', timeout: 5000 });
+      }
+      await overlay.locator(`[data-uk-set-tab="${tab}"]`).click();
+    };
+    await openTab('Visual');
+    await overlay.locator('[data-uk-set="unit_visual_style"]').selectOption('classic');
+    await overlay.locator('[data-uk-set="colorblind_mode"]').selectOption('protanopia');
+    await overlay.locator('[data-uk-set="ui_scale"]').fill('1.5');
+    await overlay.locator('[data-uk-set="animation_speed"]').fill('2');
+    await overlay.locator('[data-uk-set-close]').click();
+    const l1 = await look();
+    await page.screenshot({ path: join(out, `w12b-${name}-5-classic-colorblind-scale.png`) });
+    check(l0.style === 'letter' && Number(l0.rings) > 0 && l0.numbers === 0 && l0.tri === 0 && l0.scale === '' && l0.speed === 1, `${name}: the board starts with Godot's default tokens (letter style, ${String(l0.rings)} squad rings, no badges, UI scale 1)`);
+    check(l1.style === 'classic' && Number(l1.numbers) > 0 && l1.rings === 0 && l1.p1fill === 'rgb(51,64,115)', `${name}: Unit Style Classic repaints every token at once (Godot's slot colours, ${String(l1.numbers)} model numbers, no squad rings; P1 base ${String(l1.p1fill)})`);
+    check(Number(l1.tri) > 0 && Number(l1.sq) > 0, `${name}: Colorblind Mode puts the P1 triangle (${String(l1.tri)}) and P2 square (${String(l1.sq)}) badges on the tokens`);
+    check(l1.scale === '1.5' && l1.topZoom === '1.5' && Number(l1.topH) > Number(l0.topH), `${name}: UI Scale 1.5 zooms the HUD (top bar zoom ${String(l1.topZoom)}, height ${String(l0.topH)} -> ${String(l1.topH)} px)`);
+    check(l1.speed === 2, `${name}: Animation Speed x2 reaches the board (Confirm Charge Moves pulse 0.55 s a half)`);
+    await openTab('Visual');
+    await overlay.locator('[data-uk-set="unit_visual_style"]').selectOption('enhanced');
+    await overlay.locator('[data-uk-set="ui_scale"]').fill('1');
+    await overlay.locator('[data-uk-set-close]').click();
+    const l2 = await look();
+    await page.screenshot({ path: join(out, `w12b-${name}-5-enhanced.png`) });
+    check(l2.style === 'enhanced' && Number(l2.accents) > 0 && l2.scale === '' && l2.topZoom === '1', `${name}: Unit Style Enhanced (faction gradient + accent rings: ${String(l2.accents)}); UI Scale back to 1 removes the zoom`);
+    await openTab('Visual');
+    await overlay.locator('[data-uk-set="unit_visual_style"]').selectOption('letter');
+    await overlay.locator('[data-uk-set="unit_color_display_mode"]').selectOption('full');
+    await overlay.locator('[data-uk-set="colorblind_mode"]').selectOption('none');
+    await overlay.locator('[data-uk-set-close]').click();
+    const l3 = await look();
+    await page.screenshot({ path: join(out, `w12b-${name}-5-letter-full.png`) });
+    check(l3.style === 'letter' && l3.color === 'full' && l3.tri === 0 && l3.p1fill !== l0.p1fill, `${name}: Unit Color Full fills the letter tokens with the squad colour (P1 base ${String(l0.p1fill)} -> ${String(l3.p1fill)}); Colorblind None drops the badges`);
+    // the phase-start autosave: End Movement -> Shooting saves "R<n> - <army 1> vs <army 2> - Shooting"
+    const autosaves = (): Promise<string[]> => page.evaluate(() => new Promise<string[]>((res) => {
+      const r = indexedDB.open('w40k-game-saves', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('saves', { keyPath: 'name' });
+      r.onsuccess = () => {
+        const g = r.result.transaction('saves').objectStore('saves').getAll();
+        g.onsuccess = () => res((g.result as Array<{ name: string; metadata: { save_info?: { save_type?: string } } }>).filter((x) => x.metadata?.save_info?.save_type === 'autosave').map((x) => x.name));
+        g.onerror = () => res([]);
+      };
+      r.onerror = () => res([]);
+    }));
+    const phaseOf = (): Promise<number> => page.evaluate(() => Number((window as unknown as { __game: { play: { gameState(): Dict } } }).__game.play.gameState()?.meta && ((window as unknown as { __game: { play: { gameState(): { meta: { phase: number } } } } }).__game.play.gameState().meta.phase)));
+    const endPhase = async (): Promise<void> => {
+      const p0 = await phaseOf();
+      for (let k = 0; k < 12 && (await phaseOf()) === p0; k++) {
+        await takeCover();
+        const confirm = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="PhaseEndConfirm"] button').first();
+        const decline = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) button').filter({ hasText: /^(No stratagem|Decline|Continue|Skip|Done|End \w+ Phase)$/ }).first();
+        if (await confirm.count()) await confirm.click();
+        else if (await decline.count()) await decline.click();
+        else {
+          if ((await page.locator('.uk-end:visible').count()) === 0 && name === 'phone') {
+            const tab = page.locator('[data-uk-hud-tab="controls"]:visible');
+            if (await tab.count()) await tab.first().click({ force: true });
+          }
+          const end = page.locator('.uk-end:visible').first();
+          if (await end.count()) await end.click();
+        }
+        await page.waitForTimeout(250);
+      }
+    };
+    const a0 = await autosaves();
+    const ph0 = await phaseOf();
+    await endPhase();
+    await page.waitForFunction(() => [...document.querySelectorAll('.uk-hud-toast, #save-load-toast')].some((t) => !(t as HTMLElement).hidden && /Game autosaved/.test(t.textContent ?? '')), undefined, { timeout: 5000 }).catch(() => undefined);
+    const toast = await page.evaluate(() => [...document.querySelectorAll('.uk-hud-toast, #save-load-toast')].map((t) => ((t as HTMLElement).hidden ? '' : t.textContent ?? '')).filter(Boolean).join(' | '));
+    const a1 = await autosaves();
+    const ph1 = await phaseOf();
+    const fresh1 = a1.filter((x) => !a0.includes(x));
+    await page.screenshot({ path: join(out, `w12b-${name}-5-autosave.png`) });
+    // the scenario loads a Command-phase save and plays into Movement: that phase change saved Movement (Godot too), the
+    // loaded phase itself was not saved
+    check(!a0.some((x) => / - Command$/.test(x)) && ph1 !== ph0 && fresh1.length === 1 && /^R\d+ - .+ vs .+ - Shooting$/.test(fresh1[0]) && /Game autosaved/.test(toast), `${name}: entering Shooting autosaves "${String(fresh1[0])}" (toast "${toast}"); before it: ${JSON.stringify(a0)}, no save of the loaded Command phase`);
+    // Auto-save off: the next phase change saves nothing
+    await openTab('Gameplay');
+    await overlay.locator('[data-uk-set="autosave_on_phase_start"]').setChecked(false);
+    await overlay.locator('[data-uk-set-close]').click();
+    await endPhase();
+    await page.waitForTimeout(500);
+    const a2 = await autosaves();
+    const ph2 = await phaseOf();
+    if (ph2 === ph1) say(`  ${name}: phase did not end; prompt: ${(await page.locator('.uk-hud-prompt').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 300)}; end buttons: ${(await page.locator('.uk-end').allInnerTexts()).join(' / ')}`);
+    say(`  ${name}: app log: ${(await page.evaluate(() => ((window as unknown as { __game: { lines: string[] } }).__game.lines ?? []).filter((l) => /autosave|START_GAME|phase/i.test(l)).slice(-12).join(' || ')))}`);
+    check(ph2 !== ph1 && a2.length === a1.length, `${name}: with Auto-save off, phase ${ph1} -> ${ph2} adds no autosave (${a2.length} saved)`);
+    check(errors.length === 0, `${name}: no page errors (W12-B settings)${errors.length ? `: ${errors.slice(0, 2).join(' | ')}` : ''}`);
     await close();
   }
 }

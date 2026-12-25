@@ -186,3 +186,14 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
 /* MainMenu._create_data_attribution_credit: the dataset's licence credit, small, at the foot of the menu */
 #data-attribution { display: block; margin: 1.2em auto 0.4em; text-align: center; font-size: 13px; color: rgba(232, 220, 196, 0.55); text-decoration: none; }
 #data-attribution:hover { color: var(--gold); text-decoration: underline; }
+
+/* W12-B: SettingsService.ui_scale (_apply_ui_scale: the canvas content scale). The HUD around the board zooms; the
+   board keeps its own zoom (wheel / pinch) — web-deviations #12. Only set when the scale is not 1 (#game[data-ui-scale]). */
+#game[data-ui-scale] #topbar,
+#game[data-ui-scale] .uk-hud-top,
+#game[data-ui-scale] .uk-hud-left,
+#game[data-ui-scale] .uk-hud-side,
+#game[data-ui-scale] .uk-hud-prompt,
+#game[data-ui-scale] .uk-hud-overlay,
+#game[data-ui-scale] #overlay { zoom: var(--w40k-ui-scale, 1); }
+#game[data-ui-scale] .uk-hud:not(.uk-phone) { grid-template-columns: calc(220px * var(--w40k-ui-scale, 1)) minmax(0, 1fr) calc(340px * var(--w40k-ui-scale, 1)); }

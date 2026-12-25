@@ -11,7 +11,7 @@ import { Window } from 'happy-dom';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import {
-  MAX_SAVE_SLOTS, QUICKSAVE_NAME, SaveLoadDialog, UI_MODAL_Z, createSaveMetadata, defaultSaveName, detachmentNames, loadText, memorySaveStore, saveDisplayName,
+  AUTOSAVE_PHASES, MAX_SAVE_SLOTS, QUICKSAVE_NAME, SaveLoadDialog, phaseStartAutosave, UI_MODAL_Z, createSaveMetadata, defaultSaveName, detachmentNames, loadText, memorySaveStore, saveDisplayName,
   saveFactionText, saveGameTo, saveGameType, saveLoadHotkey, savePhaseName, saveRoundText, saveText, saveTimestampText, saveTooltip, sanitizeSaveName, slotLabel, sortAndFilter, stateHash,
 } from '../src/save-load.ts';
 import type { SaveEntry, SaveLoadHooks, SaveMetadata } from '../src/save-load.ts';
@@ -323,4 +323,39 @@ test('SaveLoadDialog from the main menu (no game: current() null): Save off, Loa
   assert.equal(notes.at(-1), 'No game in progress to save');
   assert.equal(await menu.loadSlot(3), true);
   assert.equal(stateHash(loaded[0]), stateHash(st));
+});
+
+test('phaseStartAutosave == SaveLoadManager._on_phase_changed_named_autosave: "R<round> - <army 1> vs <army 2> - <Phase>" in the phase-bar phases only', () => {
+  const st = loadFixture('res://tests/saves/cus11e_c5_active.w40ksave') as unknown as { factions: { [p: string]: { name: string } }; meta: { [k: string]: unknown } };
+  assert.deepEqual([...AUTOSAVE_PHASES], ['DEPLOYMENT', 'COMMAND', 'MOVEMENT', 'SHOOTING', 'CHARGE', 'FIGHT', 'SCORING']);
+  const f1 = String(st.factions['1'].name);
+  const f2 = String(st.factions['2'].name);
+  const at = (phase: number) => phaseStartAutosave({ ...st, meta: { ...st.meta, phase, battle_round: 2, active_player: 2 } } as never);
+  // GameStateData.Phase: 1 DEPLOYMENT, 6 COMMAND .. 11 SCORING are saved; FORMATIONS, the roll-offs, SCOUT, MORALE are not
+  for (const [phase, name] of [[1, 'Deployment'], [6, 'Command'], [7, 'Movement'], [8, 'Shooting'], [9, 'Charge'], [10, 'Fight'], [11, 'Scoring']] as const) {
+    const a = at(phase)!;
+    assert.equal(a.name, `R2 - ${f1} vs ${f2} - ${name}`);
+    assert.deepEqual(a.custom, { type: 'autosave', auto_generated: true, trigger: 'phase_start', phase: name, active_player: 2, battle_round: 2 });
+  }
+  for (const phase of [0, 2, 3, 4, 5, 12, 13]) assert.equal(at(phase), null, `phase ${phase}`);
+  // GameState.get_faction_name: "Player N" without a faction
+  assert.equal(phaseStartAutosave({ meta: { phase: 6, battle_round: 1 } } as never)?.name, 'R1 - Player 1 vs Player 2 - Command');
+});
+
+test('SaveLoadDialog.phaseAutosave: an autosave record (metadata type autosave) and the "Game autosaved" toast, not "Game saved!"', async () => {
+  const st = loadFixture('res://tests/saves/cus11e_c5_active.w40ksave');
+  const { dlg, store, notes } = mountDialog(st);
+  const name = await dlg.phaseAutosave(st);
+  assert.ok(name !== null && name.startsWith('R'), String(name));
+  const rec = await store.get(name!);
+  assert.ok(rec);
+  assert.equal(rec!.metadata.save_info?.save_type, 'autosave');
+  assert.equal((rec!.metadata as { [k: string]: unknown }).trigger, 'phase_start');
+  const back = await loadText(rec!.text);
+  assert.ok(back.ok);
+  assert.equal(stateHash(back.state), stateHash(st));
+  assert.deepEqual(notes, ['Game autosaved']);
+  // outside the phase-bar phases: nothing
+  assert.equal(await dlg.phaseAutosave({ ...(st as object), meta: { ...((st as { meta: object }).meta), phase: 0 } } as never), null);
+  assert.equal(notes.length, 1);
 });

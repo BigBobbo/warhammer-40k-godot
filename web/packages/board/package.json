@@ -26,7 +26,8 @@
     "./suggest": "./src/suggest.ts",
     "./hotkeys": "./src/hotkeys.ts",
     "./planner-session": "./src/planner-session.ts",
-    "./ai-test-cases": "./src/ai-test-cases.ts"
+    "./ai-test-cases": "./src/ai-test-cases.ts",
+    "./unit-styles": "./src/unit-styles.ts"
   },
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\"",
