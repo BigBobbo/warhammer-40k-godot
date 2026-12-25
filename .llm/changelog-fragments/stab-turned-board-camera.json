@@ -1,0 +1,7 @@
+{
+  "summary": "Turned board: the deployment camera centres on the right place",
+  "changes": [
+    "With the board view turned (90° or 270°), the camera now centres on the deploying player's zone when the side changes. Before, it zoomed to the wrong part of the board.",
+    "Also with the board turned, the camera now pans to an opponent's newly deployed unit."
+  ]
+}
