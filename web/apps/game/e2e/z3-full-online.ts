@@ -627,11 +627,12 @@ async function gameHalf(): Promise<void> {
           const ok = endDlg.locator('.uk-primary[data-uk-action]:not([disabled])').first();
           if (await ok.count()) {
             const t = String((await ok.textContent()) ?? '').trim();
+            const dlgName = (await endDlg.getAttribute('data-uk-dialog', { timeout: 1000 }).catch(() => '')) ?? '';
             const h0 = s.history;
             await ok.click({ timeout: 3000 }).catch(() => undefined);
             await page.waitForTimeout(200);
             const k = `${s.round}:${s.phase}:end-confirm`;
-            if (!promptsSeen.has(k)) { promptsSeen.add(k); note(`R${s.round} ${PHASE_NAME[s.phase]} "${s.prompt.title}" (${await endDlg.getAttribute('data-uk-dialog').catch(() => '?')}): pressed "${t}" -> ${(await info(page)).history > h0 ? 'sent' : 'no action'}`); }
+            if (!promptsSeen.has(k)) { promptsSeen.add(k); note(`R${s.round} ${PHASE_NAME[s.phase]} "${s.prompt.title}" (${dlgName}): pressed "${t}" -> ${(await info(page)).history > h0 ? 'sent' : 'no action'}`); }
             continue;
           }
         }
