@@ -456,6 +456,10 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       const st = await step(c);
       if (st !== 'roll_it_out' && st !== 'enemy_swings') break;
       if (k === 1) await shot(c, 'fight-dock');
+      if (st === 'enemy_swings' && !(c as Ctx & { enemyShot?: boolean }).enemyShot && (await visible(c, '#fight-stage[data-spectating="true"]'))) {
+        (c as Ctx & { enemyShot?: boolean }).enemyShot = true;
+        await shot(c, 'enemy-dock'); // the AI's swing: the human defender steps it (ENEMY MELEE)
+      }
       if (await visible(c, '.uk-prompt[data-uk-dialog]')) {
         await click(c, '.uk-prompt[data-uk-dialog] .uk-btn.uk-primary, .uk-prompt[data-uk-dialog] .uk-prompt-foot button', 1300);
         continue;
