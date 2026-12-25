@@ -8321,6 +8321,9 @@ export class BoardUI {
     // decision_required prompts (command / ability re-rolls, overwatch, heroic intervention, saves, ...)
     const decided = new Set<string>();
     if (!w && prompts) {
+      // a Heroic Intervention the phase waits on but this board never got the event for: rebuilt from the state
+      const hid = this.decisions.some((d) => d.kind === 'heroic_intervention') ? null : F.heroicInterventionDecision(s.ctx, st);
+      if (hid) this.decisions = [...this.decisions, hid];
       const open = this.decisions.map((d) => ({ d, answers: F.decisionAnswers((a) => this.#answerCheck(a), av.actions, d, st) })).filter((x) => x.answers.length > 0);
       this.decisions = open.map((x) => x.d);
       for (const { d, answers } of open) {

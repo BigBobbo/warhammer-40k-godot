@@ -1,0 +1,6 @@
+{
+  "summary": "Heroic Intervention always offers its per-unit choices",
+  "changes": [
+    "In online games (and after reloading a game) the Heroic Intervention prompt lists each eligible unit and its mode, instead of a single \"Use Heroic Intervention\" button that was refused"
+  ]
+}

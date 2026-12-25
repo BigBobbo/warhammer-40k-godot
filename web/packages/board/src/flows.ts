@@ -32,7 +32,7 @@ import { stagedPositions } from './view.ts';
 import { PX_PER_INCH } from './markup.ts';
 import { buildAttachedAllocationUnit11e, buildGroups, defaultOrder, failedRollIndices, rerollSave, startAllocation, validateOrder } from '@w40k/engine/damage';
 import type { AllocGroup } from '@w40k/engine/damage';
-import { grenadeEligibleUnits, isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { grenadeEligibleUnits, heroicInterventionEligibleUnits11e, isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
 import { getGrenadeEligibleTargets } from '@w40k/engine/rules/grenade-targets';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
@@ -1882,6 +1882,9 @@ export function declineWindowAction(w: PendingWindowView): Dict {
 /** Actions the board never dispatches as offered: the overlay variants it replaces with an engine resolution. */
 export function asDispatchable(a: Dict): Dict | null {
   if (a.type === 'ASSIGN_ATTACKS_UI') return null; // the fight UI's own step (the board assigns with ASSIGN_ATTACKS)
+  // ChargePhase's template "Use Heroic Intervention" (no unit_id: refused "No unit specified for Heroic Intervention");
+  // HeroicInterventionDialog picks the unit and mode (heroicInterventionDecision / decisionAnswers)
+  if (a.type === 'USE_HEROIC_INTERVENTION' && !a.unit_id) return null;
   if (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES') return { type: 'ALLOCATE_SAVES', payload: {}, description: 'Roll saves (engine allocation)' };
   return a;
 }
@@ -1940,6 +1943,28 @@ export function diceRows(result: Dict | undefined): DiceRow[] {
 // ------------------------------------------------------------------ decisions
 
 /** A decision_required event (stratagem windows are shown from the pending window instead). */
+/**
+ * The Heroic Intervention decision the charge phase is waiting on, rebuilt from the state (HeroicInterventionDialog's
+ * per-unit list, ChargePhase heroic_intervention_eligible_units): for a board that never saw the decision_required event
+ * (a networked page, a reload, a load). Without it the engine's template action ("Use Heroic Intervention", no unit_id,
+ * refused "No unit specified for Heroic Intervention") was the only button (Y1 human-game, epic-bell c0a9e8251).
+ */
+export function heroicInterventionDecision(ctx: EngineContext, state: Dict): Decision | null {
+  if (Number(state.meta?.phase) !== Phase.CHARGE) return null;
+  const l = state.phase_state?.charge ?? {};
+  if (!l.awaiting_heroic_intervention) return null;
+  const player = Number(l.heroic_intervention_player ?? 0);
+  if (!player) return null;
+  let eligible: Dict[] = [];
+  try {
+    eligible = heroicInterventionEligibleUnits11e(ctx as never, state as never, player) as Dict[];
+  } catch {
+    eligible = [];
+  }
+  if (!eligible.length) return null;
+  return { kind: 'heroic_intervention', player, data: { eligible_units: eligible, charging_unit_id: String(l.heroic_intervention_charging_unit_id ?? '') } };
+}
+
 export interface Decision {
   kind: string;
   player: number;
