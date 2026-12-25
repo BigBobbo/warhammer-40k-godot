@@ -79,10 +79,19 @@ export class NetBoardSession implements BoardSession {
   #ctxFor: Dict | null = null;
   #ref = 0;
 
-  constructor(client: NetClientLike, tables: EngineTables, player: number, opts: { networked?: boolean; spectator?: boolean } = {}) {
+  /**
+   * Which seats the AI plays, as the room's context knows them (its humanSeats). The client's context must agree, or
+   * whatever reads ctx.seats.isAi misjudges the AI's turns — flows.fightStagePause's `spectating` (Y1 / Z2 cf_g01
+   * seq 206: an AI fighter paused at hits_pending, the human defender never got "Show Wound Roll ▶" and the room
+   * waited on it). Default: no AI seat (a two-human game).
+   */
+  readonly isAi: (player: number) => boolean;
+
+  constructor(client: NetClientLike, tables: EngineTables, player: number, opts: { networked?: boolean; spectator?: boolean; isAi?: (player: number) => boolean } = {}) {
     this.client = client;
     this.networked = opts.networked ?? true;
     this.spectator = opts.spectator ?? false;
+    this.isAi = opts.isAi ?? (() => false);
     this.tables = tables;
     this.player = player;
   }
@@ -97,7 +106,7 @@ export class NetBoardSession implements BoardSession {
       // The client's context only validates and dry-runs (the room rolls the real dice): a fixed seed, as trialState's,
       // so a dry run that rolls (the HI dialog's USE_HEROIC_INTERVENTION probe, ui-kit prompt.ts) does not throw
       // "SeedSource: no seed available" (G7: a page error at every End Charge Phase with an intervention pending).
-      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: previewSeeds() });
+      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: this.isAi, networked: true }, seeds: previewSeeds() });
       this.#ctxFor = st;
     }
     return this.#ctx;
@@ -148,7 +157,7 @@ export class NetBoardSession implements BoardSession {
 
   trialState(actions: Dict[]): TrialState {
     const state = structuredClone(this.state);
-    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: () => false, networked: true }, seeds: previewSeeds() });
+    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: this.isAi, networked: true }, seeds: previewSeeds() });
     let result: Dict | undefined;
     for (let i = 0; i < actions.length; i++) {
       const v = engineVerdict(ctx, state, actions[i]);

@@ -22,6 +22,7 @@
     "test:e2e:reactive": "node e2e/reactive-stratagems.ts",
     "test:e2e:z3-cmc": "node e2e/z3-cmc.ts",
     "test:e2e:z3-cmc-online": "node e2e/z3-cmc-online.ts",
+    "test:e2e:host-gone-host-deciding": "node e2e/host-gone-host-deciding.ts",
     "test:e2e:z1-ork-reach": "node e2e/z1-ork-reach.ts",
     "test:e2e:z3-board-parity": "node e2e/z3-board-parity.ts",
     "test:e2e:z3-deploy-per-model": "node e2e/z3-deploy-per-model.ts",
@@ -41,7 +42,8 @@
     "test:e2e:tutorial": "node e2e/tutorial.ts",
     "test:e2e:plan-simulator": "node e2e/plan-simulator.ts",
     "test:e2e:ai-turns": "node e2e/ai-turns.ts",
-    "test:e2e:ai-thought-links": "node e2e/ai-thought-links.ts"
+    "test:e2e:ai-thought-links": "node e2e/ai-thought-links.ts",
+    "test:e2e:ai-fight-defender": "node e2e/ai-fight-defender.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",

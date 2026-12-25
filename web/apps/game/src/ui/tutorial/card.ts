@@ -54,6 +54,12 @@ export class TutorialCard {
   #foldable = false;
   /** The step key the card last folded itself on (once a step: the player can unfold it again). */
   #autoFolded = '';
+  /**
+   * Phone: the control a touch folded the card on, kept clear of the folded pill until the tap completes. Without it
+   * the pill can dock on the very button being pressed (the bottom edge often has the fewest controls), and the
+   * pointerup / click land on the pill: the tap is lost (T4 "Apply to N Remaining Weapons" at the bottom of the panel).
+   */
+  #pressed: { rect: DOMRect; until: number } | null = null;
 
   constructor(parent: HTMLElement, h: CardHandlers) {
     this.h = h;
@@ -76,6 +82,9 @@ export class TutorialCard {
     document.addEventListener('pointerdown', (e) => {
       if (!this.#foldable || this.#collapsed || this.#card.hidden || !isPhone()) return;
       if (this.layer.contains(e.target as Node)) return;
+      const t = e.target instanceof Element ? (e.target.closest('button, select, [data-ui], .uk-tab') ?? e.target) : null;
+      const rect = t ? t.getBoundingClientRect() : new DOMRect(e.clientX - 24, e.clientY - 24, 48, 48);
+      this.#pressed = { rect, until: performance.now() + 1500 };
       this.#fold(true);
     }, true);
     const tick = (): void => {
@@ -225,8 +234,12 @@ export class TutorialCard {
     if (document.querySelector('[data-ui="cancel-place"]')) for (const z of document.querySelectorAll('.uk-board-slot svg.w40k-board polygon.zone[data-player="1"]')) { const zr = z.getBoundingClientRect(); targets.push(zr, zr); }
     // folded (phone): a one-line pill, kept off every control as well
     if (this.#collapsed) for (const b of document.querySelectorAll('button, select, [data-ui], .uk-tab')) { if (this.layer.contains(b)) continue; const br = b.getBoundingClientRect(); if (br.width > 0) targets.push(br); }
+    // the control the folding touch is on: never under the pill while that tap completes (outweighs any dock's count)
+    if (this.#pressed !== null && performance.now() >= this.#pressed.until) this.#pressed = null;
+    const pressed = this.#pressed?.rect ?? null;
     for (const p of document.querySelectorAll(PROMPTS)) { const pr = p.getBoundingClientRect(); if (pr.width > 0) targets.push(pr, pr, pr); } // an open prompt (dice, weapon order) the step waits on: triple
-    const at = (top: number): number => targets.filter((t) => !(t.right < c.left || t.left > c.right || t.bottom < top || t.top > top + c.height)).length;
+    const hits = (t: DOMRect, top: number): boolean => !(t.right < c.left || t.left > c.right || t.bottom < top || t.top > top + c.height);
+    const at = (top: number): number => targets.filter((t) => hits(t, top)).length + (pressed !== null && hits(pressed, top) ? 1e6 : 0);
     const phone = isPhone();
     // Docks in preference order; the middle of the screen only when both edges cover something the player needs
     // (the transport a disembark rings while the placement prompt holds the bottom).

@@ -65,6 +65,9 @@ export interface GameConfig {
   /** Watch mode: a custom delay (ms after each action) instead of the preset's, and whether it starts paused. */
   watchDelayMs?: number;
   watchPaused?: boolean;
+  /** A tutorial lesson's boot.auto_assign_single_target (ShootingController.auto_assign_single_target): false keeps
+   *  the sole-target auto-assign off, so the lesson teaches aiming each gun. Absent = the board's default (on). */
+  autoAssignSingleTarget?: boolean;
 }
 
 export interface PlayDeps {
@@ -425,9 +428,9 @@ export class PlayScreen {
     </div>`;
     for (const p of [1, 2]) {
       const c = this.client(p);
-      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch' });
+      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch', isAi: (q) => aiSeats(this.cfg).includes(q) });
     }
-    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p) });
+    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p), ...(this.cfg.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
@@ -619,7 +622,11 @@ export class PlayScreen {
     if (this.cfg.mode !== 'host' && this.cfg.mode !== 'join') return null;
     const c = this.client();
     if (c === null || this.ended() !== null) return null;
-    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values());
+    // (the other seat's presence: an offline opponent decides nothing — the lobby / host-gone panel shows instead). A
+    // guest whose host left the relay keeps presence(1) === true (the room lived on the host, so no presence-false ever
+    // arrives): the relay's hostGone counts as the host being offline, or the blocker would hide the host-gone panel
+    const opponentOnline = c.presence.get(this.seat === 1 ? 2 : 1) === true && this.guest?.link.hostGone !== true;
+    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values(), opponentOnline);
   }
 
   /** The window key listeners this screen adds in mount(). */

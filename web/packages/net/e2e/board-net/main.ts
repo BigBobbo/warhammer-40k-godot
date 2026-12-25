@@ -1,10 +1,10 @@
 // One seat of an online game: @w40k/board's BoardUI over a NetBoardSession
 // (the room's state through @w40k/net's WsClientLink). ?ws=URL&room=ID&seat=N&token=T
-import { createEngineContext, engineDataFromJson, stampTokenLoadouts } from '@w40k/engine/engine-context';
+import { engineDataFromJson, stampTokenLoadouts } from '@w40k/engine/engine-context';
 import { unitMoveActions } from '@w40k/board';
 import { BoardUI } from '@w40k/board/interact';
 import { WsClientLink } from '@w40k/net/ws-client';
-import { NetBoardSession } from './net-board-session.ts';
+import { NetBoardSession } from '@w40k/board/net-session';
 
 const DATA_URLS: { [file: string]: URL } = {
   'leaders-pairings.json': new URL('../../../engine/src/data/generated/leaders-pairings.json', import.meta.url),
@@ -31,6 +31,7 @@ const link = new WsClientLink(String(q.get('ws')), {
   // Godot's token loadout stamping: the same peer-local write the room makes before each action
   localEffect: (s) => void stampTokenLoadouts(s as never, tables.loadout),
   onMessage: (msg) => {
+    session?.received(msg as never);
     // the room refused what a drop sent: show it as the board's (red) move result
     if (msg.t === 'rejected' && ui?.last) ui.last = { ...ui.last, dispatched: false, verdict: { valid: false, reason: `room: ${msg.reason}`, failedAt: -1 } };
     refresh();
@@ -55,16 +56,14 @@ function netPanel(): void {
 }
 
 function refresh(): void {
-  if (session !== null && ui !== null) {
-    session.sync();
-    ui.render();
-  }
+  if (session !== null && ui !== null) ui.render();
   netPanel();
 }
 
 await link.connect();
-// a scratch engine context for previews (trial / validate) over the current state; the room rolls the dice
-session = new NetBoardSession(link, () => createEngineContext(tables, { initialState: link.client.state as never }));
+// @w40k/board's NetBoardSession, as the game app runs it: the room's state through the client; validate / trial run
+// the engine locally on a scratch copy (previews), every action goes to the room, which rolls the dice. Two humans.
+session = new NetBoardSession(link.client as never, tables as never, seat);
 ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `online · P${seat}` });
 refresh();
 (window as unknown as { __net: unknown }).__net = { link, session, ui, unitMoveActions, seat };

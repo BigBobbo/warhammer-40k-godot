@@ -199,6 +199,14 @@ async function playToOrkStratagem(page, name, errors, stateOf, ko) {
       for (let x = 2; x < 43 && !ok; x += 2.5) {
         if (!insidePoly(poly, x, y)) continue;
         rowsNow.add(y);
+        // MA-15 / MA-19 (DeploymentController model-type picker): a unit with several model types (an attached
+        // CHARACTER's own row: "Kommandos 0/10 | Warboss 0/1") places nothing until a type is picked; pick the first
+        // one not yet placed when none is picked (a type finished hands over to the next by itself)
+        const types = page.locator('#board-host #deploy-types button[data-ui="deploy-type"]');
+        if ((await types.count()) && !(await page.locator('#board-host #deploy-types button[aria-pressed="true"]').count())) {
+          const next = page.locator('#board-host #deploy-types button[data-ui="deploy-type"]:not([disabled])').first();
+          if (await next.count()) { await next.click(); await page.waitForTimeout(100); }
+        }
         const sp = await toScreen(page, x, y);
         await page.mouse.move(sp.x, sp.y);
         await page.mouse.click(sp.x, sp.y);

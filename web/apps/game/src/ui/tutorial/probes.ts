@@ -21,6 +21,10 @@ const UNIT = (id: string): string => `.uk-board-slot svg.w40k-board g.units > g.
 /** Godot node path (its last segments) -> the web element's selector. Missing controls are absent here. */
 export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   PhaseActionButton: '.uk-phase-bar .uk-end',
+  // T1 controls_reference: ui-kit's hotkey card (mountHotkeyHelp), shown while not [hidden] (Shift+/, ?, the ? button)
+  HotkeyHelpOverlay: '.uk-hotkey-help:not([hidden])',
+  // MovementPanel's End This Unit's Move: the board's staged move (Y3 f87d180f2)
+  ConfirmMoveButton: '#end-unit-move',
   EndCommandPhaseButton: '.uk-phase-bar .uk-end',
   CallWaaaghButton: '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary',
   MovementUnitList: '.uk-army-strip',
@@ -35,9 +39,10 @@ export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   SnapToContactButton: '#snap-to-contact',
   ConfirmChargeButton: '#confirm-charge', // Z2's staged charge (79a0f60eb); absent before it
   'PileInStepPanel/UnitList': '.uk-prompt[data-uk-dialog="PileInDialog"]',
-  'FightSelectionPanel/UnitList': '#actions [data-action-type="SELECT_FIGHTER"]',
-  FightSelectionPanel: '#actions [data-action-type="SELECT_FIGHTER"]',
-  FightResolutionDock: '.uk-prompt[data-uk-dialog="WoundAllocation"], .uk-tab[data-uk-hud-tab="dice"]',
+  // FightController's UNITS THAT CAN FIGHT list and the fight resolution dock (Y4 86d7a6db6)
+  'FightSelectionPanel/UnitList': '#fight-select-units',
+  FightSelectionPanel: '#fight-select',
+  FightResolutionDock: '#fight-stage, .uk-prompt[data-uk-dialog="WoundAllocation"]',
   PileInDialog: '.uk-prompt[data-uk-dialog="PileInDialog"]',
   'PileInDialog/Content/Buttons/ConfirmButton': '.uk-prompt[data-uk-dialog="PileInDialog"] [data-uk-submit="board"]',
   AttackAssignmentDialog: '#AttackAssignmentDialog',
@@ -111,20 +116,25 @@ const phaseState = (st: Dict, section: string): Dict => (((st.phase_state ?? {})
 
 type Snippet = (view: GameView, st: Dict, captured: Dict) => unknown;
 
+/** T3: the wagon's facing — its latest staged rotation in the move in progress, else the model's own. */
+function wagonFacing(st: Dict): number {
+  const m0 = ((unit(st, 'U_BATTLEWAGON_T').models ?? []) as Dict[])[0] ?? {};
+  const staged = (((phaseState(st, 'movement').active_moves as Dict | undefined)?.U_BATTLEWAGON_T as Dict | undefined)?.staged_moves ?? []) as Dict[];
+  for (let i = staged.length - 1; i >= 0; i--) {
+    const sm = staged[i];
+    if (String(sm.model_id ?? '') === String(m0.id ?? '') && sm.rotation !== undefined && sm.rotation !== null && Number.isFinite(Number(sm.rotation))) return Number(sm.rotation);
+  }
+  return Number(m0.rotation ?? 0);
+}
+
 /**
  * Main.camera_gesture_used: the board camera's gestures from REAL input (Z2's w40k-camera CustomEvent, emitted
  * on wheel / pinch / two-finger pan / empty-board drag / the touch +/-; fitBoard does not emit), latched until the
  * step's on_enter resets them (Main.reset_camera_gestures). Listened for on document, capture phase.
  */
-/** T2: the facing the wagon's deploy ghost first showed (radians, rotate_wagon); a lift seen (nudge_wagon). */
-const WAGON_FACE: { start?: number; lifted?: boolean } = {};
+/** T2 nudge_wagon: a lift seen (module state: makeProbe resets it for each lesson run). */
+const WAGON_FACE: { lifted?: boolean } = {};
 const wrapPi = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
-/** The wagon's facing in the deploy draft: its placed model, else its ghost (the board renders rotate(deg)); null when neither is shown. */
-function wagonDeployRotation(v: GameView): number | null {
-  const g = first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.draft-model[data-index="0"], svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.ghost-model[data-index="0"]');
-  const m = /rotate\(\s*(-?[\d.]+)/.exec(g?.getAttribute('transform') ?? '');
-  return m ? (Number(m[1]) * Math.PI) / 180 : null;
-}
 
 const CAMERA_GESTURES = new Set<string>();
 let cameraListening = false;
@@ -163,19 +173,24 @@ export const SNIPPETS: { [key: string]: Snippet } = {
     const sel = first(v.root(), 'select[data-uk-assign="embark:U_BOYZ_T"]') as HTMLSelectElement | null;
     return sel !== null && sel.value !== '';
   },
-  // T2 rotate_wagon: the wagon's ghost (or its placed model) turned more than 0.5 rad from where it started. Godot
-  // compares with BoardState.get_default_facing_for_player; the board does not export defaultFacing, so the facing
-  // the wagon's ghost first shows (the default until Q / E is pressed) stands in for it.
+  // T2 rotate_wagon: the wagon's facing — its placed model's rotation, else the next ghost's — more than 0.5 rad from the
+  // default enemy-facing (Godot: temp_rotations[0] / ghost_sprite.get_base_rotation() vs
+  // BoardState.get_default_facing_for_player), read from the board's deploy draft (data-*-rotation, radians). Effect,
+  // not input: a key press or button tap that did not turn the wagon proves nothing.
   [scriptKey('t2_musterin', 'rotate_wagon', 'done')]: (v) => {
-    const rot = wagonDeployRotation(v);
-    if (rot === null) return false;
-    WAGON_FACE.start ??= rot;
-    return Math.abs(wrapPi(rot - WAGON_FACE.start)) > 0.5;
+    const g = first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]');
+    if (!g) return false;
+    const m0 = g.getAttribute('data-model0-rotation') ?? '';
+    const rot = Number(m0 !== '' ? m0 : g.getAttribute('data-ghost-rotation'));
+    const base = Number(g.getAttribute('data-default-rotation'));
+    return Number.isFinite(rot) && Number.isFinite(base) && Math.abs(wrapPi(rot - base)) > 0.5;
   },
   // T2 deploy_wagon: status DEPLOYED (2), or the wagon's model down in the per-model draft (get_placed_count)
   [scriptKey('t2_musterin', 'deploy_wagon', 'done')]: (v, st) => Number(unit(st, 'U_BATTLEWAGON_T').status) === 2 || Number(first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-placed') ?? 0) >= 1,
   // T2 nudge_wagon: the wagon's placed model lifted (Z3's deploy lift: g.deploy-draft[data-lifted], Shift+click /
   // tap), then dropped again (Godot is_repositioning / reposition_commits). The drop latches once a lift was seen.
+  // nudge_wagon on_enter: dc.reposition_commits = 0 -> forget a lift seen before the step
+  [scriptKey('t2_musterin', 'nudge_wagon', 'on_enter')]: () => { WAGON_FACE.lifted = false; return null; },
   [scriptKey('t2_musterin', 'nudge_wagon', 'checklist:lift_model')]: (v) => {
     const lifted = (first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-lifted') ?? '') !== '';
     if (lifted) WAGON_FACE.lifted = true;
@@ -200,8 +215,9 @@ export const SNIPPETS: { [key: string]: Snippet } = {
     return Object.values((md?.model_distances ?? {}) as Dict).some((d) => Number(d) > 0.01);
   },
   // T3 wagon_turn: the wagon's facing changed since step entry
-  [scriptKey('t3_get_movin', 'wagon_turn', 'capture:rot0')]: (_v, st) => Number(walkPath(st, 'units.U_BATTLEWAGON_T.models.0.rotation') ?? 0),
-  [scriptKey('t3_get_movin', 'wagon_turn', 'done')]: (_v, st, c) => Math.abs(Number(walkPath(st, 'units.U_BATTLEWAGON_T.models.0.rotation') ?? 0) - Number(c.rot0 ?? 0)) > 0.05,
+  // (Godot's MovementController writes the turn into the model; the web stages it: active_moves' staged_moves[].rotation)
+  [scriptKey('t3_get_movin', 'wagon_turn', 'capture:rot0')]: (_v, st) => wagonFacing(st),
+  [scriptKey('t3_get_movin', 'wagon_turn', 'done')]: (_v, st, c) => Math.abs(wagonFacing(st) - Number(c.rot0 ?? 0)) > 0.05,
   // T4 aim_first_gun: distinct weapons assigned
   [scriptKey('t4_dakka', 'aim_first_gun', 'done')]: (_v, st) => new Set(((phaseState(st, 'shooting').pending_assignments ?? []) as Dict[]).map((a) => String(a.weapon_id ?? ''))).size,
   // T4 aim_da_rest: every selectable weapon row assigned
@@ -241,8 +257,7 @@ export const SNIPPETS: { [key: string]: Snippet } = {
 /** The Probe the runner reads. */
 export function makeProbe(view: GameView, _lessonId: string, device: () => Device, voice: () => Voice, log: (l: string) => void): Probe {
   listenCamera();
-  delete WAGON_FACE.start; // a new lesson run
-  delete WAGON_FACE.lifted;
+  delete WAGON_FACE.lifted; // a new lesson run
   const warned = new Set<string>();
   return {
     state: () => view.state(),

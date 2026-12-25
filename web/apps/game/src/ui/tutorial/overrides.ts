@@ -41,21 +41,6 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       touch_orky: "Shut it — tap [b]Hide datasheet[/b].",
     },
   },
-  't1_basics/move_grots': {
-    gap: 5,
-    why: 'no staged move: a web drop sends BEGIN + STAGE + CONFIRM_UNIT_MOVE at once, so the confirm is allowed here and the move locks in on the drop',
-    allowAdd: ['CONFIRM_UNIT_MOVE'],
-    done: { any: [{ action: { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'U_GRETCHIN_T' } }, { state: 'units.U_GRETCHIN_T.flags.moved', equals: true }] },
-    prompt: {
-      kbm: "Click the [b]Gretchin[/b]. There are a lot of them, so hit [b]Select all[/b] under the unit — that grabs [b]every[/b] grot at once. Now drag any one of them forward and the whole squad moves together. Dropping them locks the move in.",
-      kbm_orky: "Click da [b]Gretchin[/b]. Dere's loads of 'em, so hit [b]Select all[/b] under da unit — dat grabs [b]every[/b] grot at once. Now drag any one forward an' da whole lot shifts. Droppin' 'em locks da move in.",
-      touch: "Tap the [b]Gretchin[/b], then [b]Select all[/b] under the unit to grab every grot. Drag any one of them forward and the whole squad moves together. Letting go locks the move in.",
-      touch_orky: "Tap da [b]Gretchin[/b], then [b]Select all[/b] to grab every grot. Drag any one forward an' da whole lot shifts. Lettin' go locks it in.",
-    },
-    anchor: { unit: 'U_GRETCHIN_T' },
-  },
-  't1_basics/confirm_grots': { gap: 5, why: 'no separate End This Unit\'s Move on the web: the drop in move_grots already locked the move in', skip: true },
-
   // ── T3 ──
   't3_get_movin/disembark_start': {
     gap: null,
@@ -67,15 +52,15 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       touch_orky: "Tap [b]Boyz[/b] under [b]Off the board[/b] (or in da army list), den tap [b]Disembark Boyz from Battlewagon[/b] to get 'em out.",
     },
   },
-  't3_get_movin/boyz_move_after_disembark': {
-    gap: 5,
-    why: 'no staged move: a web drop sends BEGIN + STAGE + CONFIRM_UNIT_MOVE at once, so the confirm is allowed and the drop locks the move in',
-    allowAdd: ['CONFIRM_UNIT_MOVE'],
+
+  't3_get_movin/disembark_place': {
+    gap: null,
+    why: 'wording: the web places the 10 Boyz one click each and sets the attached Warboss up with them, then Confirm move locks the disembark in (Godot: 11 clicks, the Warboss last, locked on the last one)',
     prompt: {
-      kbm: "The wagon hasn't moved yet, so the Boyz get their own move too. Click a Boy, hit [b]Select all[/b] under the unit to grab the whole squad, then one drag shifts them all. Dropping them locks the move in.",
-      kbm_orky: "Da wagon ain't moved yet, so da Boyz get their own move too. Click a Boy, hit [b]Select all[/b] under da unit to grab da whole mob, den one drag shifts 'em all. Droppin' 'em locks it in.",
-      touch: "The wagon hasn't moved yet, so the Boyz get their own move too. Tap a Boy, then [b]Select all[/b] to grab the whole squad; one drag shifts them all. Letting go locks the move in.",
-      touch_orky: "Da wagon ain't moved yet, so da Boyz get their own move too. Tap a Boy, den [b]Select all[/b] to grab da whole mob; one drag shifts 'em all. Lettin' go locks it in.",
+      kbm: "Click a spot inside the glowing ring for [b]each[/b] Boy — [b]10[/b] clicks. The [b]Warboss[/b] is part of the squad, so he gets out with them. Keep them close together and not on top of each other, then click [b]Confirm move[/b].",
+      kbm_orky: "Click a spot inside da glowin' ring for [b]each[/b] Boy — [b]10[/b] clicks. Da [b]Warboss[/b] is part of da mob, so he gets out wiv 'em. Keep 'em close an' not on top of each uvver, den click [b]Confirm move[/b].",
+      touch: "Tap a spot inside the glowing ring for [b]each[/b] Boy — [b]10[/b] taps. The [b]Warboss[/b] gets out with them. Keep them close together, then tap [b]Confirm move[/b].",
+      touch_orky: "Tap a spot inside da glowin' ring for [b]each[/b] Boy — [b]10[/b] taps. Da [b]Warboss[/b] gets out wiv 'em. Keep 'em close, den tap [b]Confirm move[/b].",
     },
   },
   't3_get_movin/wagon_mode': {
@@ -89,65 +74,25 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
     },
     hint: { text: 'The Advance button is in the unit\'s actions on the right. The dice add to the wagon\'s move.', text_orky: 'Da Advance button\'s in da unit\'s actions on da right. Da dice add to da wagon\'s move.' },
   },
-  't3_get_movin/wagon_move': {
-    gap: 5,
-    why: 'no staged move: one web drop is the whole move (BEGIN + STAGE + CONFIRM_UNIT_MOVE), so the confirm is allowed and the drop ends the step',
-    allowAdd: ['CONFIRM_UNIT_MOVE'],
-    // not on STAGE_MODEL_MOVE (Godot's done): the drop's CONFIRM_UNIT_MOVE comes after it, and end_phase's gate refuses it
-    done: { any: [{ action: { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'U_BATTLEWAGON_T' } }, { state: 'units.U_BATTLEWAGON_T.flags.moved', equals: true }] },
-    prompt: {
-      kbm: "Drag the wagon's hull forward and drop it. The ruler shows the inches as you drag; dropping it locks the move in, so pick your spot before you let go.",
-      kbm_orky: "Drag da wagon's hull forward an' drop it. Da ruler shows da inches as ya drag; droppin' it locks da move in, so pick yer spot before ya let go.",
-      touch: "Drag the wagon's hull forward and lift your finger to drop it. The ruler shows the inches; letting go locks the move in.",
-      touch_orky: "Drag da wagon's hull forward an' lift yer finger to drop it. Da ruler shows da inches; lettin' go locks it in.",
-    },
-    hint: { text: 'Grab the middle of the hull. Too far and the drop is refused — try a shorter drag.', text_orky: 'Grab da middle of da hull. Too far an\' da drop gets refused — try a shorter drag.' },
-  },
-  't3_get_movin/wagon_turn': { gap: 6, why: 'no rotate keys or buttons while moving a vehicle on the web', skip: true },
-  't3_get_movin/wagon_confirm': { gap: 5, why: 'no separate End This Unit\'s Move on the web: the drop in wagon_move already locked the move in', skip: true },
+
 
   // ── T6 ──
   't6_krumpin/pile_in_move': {
     gap: 1,
-    why: 'no Auto Pile In on the web: the boys are dragged one at a time (Shift-drag; a plain drag moves the whole squad); on touch not even that (gap 14), so the phone text confirms in place',
+    why: 'no Auto Pile In on the web yet (Y5\'s PileInDialog button, not merged): the step names only the drag (a drag moves one boy; Shift-drag the whole squad)',
     prompt: {
-      kbm: "Hold [b]Shift[/b] and drag each back-rank boy up to 3\" toward the Custodes (a plain drag grabs the whole squad, and the front five can't move). When the panel says the move is legal, click [b]Confirm move[/b].",
-      kbm_orky: "Hold [b]Shift[/b] an' drag each back-rank boy up to 3\" toward da Custodes (a plain drag grabs da whole mob, an' da front five can't budge). When da panel says da move is legal, click [b]Confirm move[/b].",
-      touch: "On a phone the boys can't be dragged one at a time yet, and the front five can't move — so tap [b]Confirm move[/b] to pile in where they stand. The back rank sits this fight out; on a computer, Shift-drag moves them one by one.",
-      touch_orky: "On a phone da boyz can't be dragged one at a time yet, an' da front five can't budge — so tap [b]Confirm move[/b] to pile in where dey stand. Da back rank sits dis one out; on a computer, Shift-drag shoves 'em one by one.",
+      kbm: "Drag each back-rank boy up to 3\" toward the Custodes — a drag moves one boy, and the front five can't move. When the panel says the move is legal, click [b]Confirm move[/b].",
+      kbm_orky: "Drag each back-rank boy up to 3\" toward da Custodes — a drag shoves one boy, an' da front five can't budge. When da panel says da move is legal, click [b]Confirm move[/b].",
+      touch: "Drag each back-rank boy up to 3\" toward the Custodes — a finger drag moves one boy (the front five can't move). When the panel says the move is legal, tap [b]Confirm move[/b].",
+      touch_orky: "Drag each back-rank boy up to 3\" toward da Custodes — a finger drag shoves one boy (da front five can't budge). When da panel says da move is legal, tap [b]Confirm move[/b].",
     },
     anchor: { css: '.uk-prompt[data-uk-dialog="PileInDialog"]' },
   },
-  't6_krumpin/pick_fighter': {
-    gap: 2,
-    why: 'no UNITS THAT CAN FIGHT list on the web: the fighter is picked with its Select button in the actions panel',
-    prompt: {
-      kbm: "Click the [b]Select[/b] button for the Boyz in the panel on the right — one button, because the boss leads that squad and they fight as one unit. They charged, so they swing before the Custodes do.",
-      kbm_orky: "Click da [b]Select[/b] button for da Boyz in da panel on da right — one button, 'cos da boss leads dat mob an' dey fight as one unit. Dey charged, so dey swing before da Custodes do.",
-      touch: "Tap the [b]Select[/b] button for the Boyz — one button, because the boss leads that squad and they fight as one unit. They charged, so they swing before the Custodes do.",
-      touch_orky: "Tap da [b]Select[/b] button for da Boyz — one button, 'cos da boss leads dat mob an' dey fight as one unit. Dey charged, so dey swing first.",
-    },
-  },
-  't6_krumpin/roll_it_out': {
-    gap: 3,
-    why: 'no fight resolution dock on the web: the steps are the action buttons in the panel (no Fast Roll, no Done)',
-    prompt: {
-      kbm: "Now roll it out with the buttons in the panel on the right: [b]Roll to wound[/b], then [b]Continue to saving throws[/b] — for the squad's choppas [b]and[/b] the boss's klaw, because it's all one activation. Keep going until the buttons move on to the Custodes.",
-      kbm_orky: "Now roll it out wiv da buttons in da panel on da right: [b]Roll to wound[/b], den [b]Continue to saving throws[/b] — for da mob's choppas [b]an'[/b] da boss's klaw, 'cos it's all one activation. Keep goin' till da buttons move on to da Custodes.",
-      touch: "Now roll it out with the buttons in the panel: [b]Roll to wound[/b], then [b]Continue to saving throws[/b] — choppas [b]and[/b] klaw, all one activation. Keep going until the buttons move on to the Custodes.",
-      touch_orky: "Now roll it out wiv da buttons: [b]Roll to wound[/b], den [b]Continue to saving throws[/b] — choppas [b]an'[/b] klaw, all one activation. Keep goin' till da buttons move on to da Custodes.",
-    },
-    hint: { text: 'The top button in the panel is always the next roll. One activation covers the whole unit, boss and all.', text_orky: 'Da top button in da panel is always da next roll. One activation covers da whole unit, boss an\' all.' },
-  },
+
   't6_krumpin/enemy_swings': {
-    gap: 3,
-    why: 'no fight resolution dock on the web: the Custodes\' rolls are stepped with the action buttons; the save card is the same',
-    prompt: {
-      kbm: "Your squad has swung — boss and all, in the one activation — so it's the Custodes' turn. That's alternating activation. Step through [b]their[/b] hits and wounds with the buttons on the right, then [b]Roll saves[/b] on the card.",
-      kbm_orky: "Yer mob has swung — boss an' all, in da one activation — so it's da Custodes' turn. Dat's alternatin' activation. Step frough [b]deir[/b] hits an' wounds wiv da buttons on da right, den [b]Roll saves[/b] on da card.",
-      touch: "Your squad has swung, so it's the Custodes' turn — alternating activation. Step through their rolls with the buttons, then [b]Roll saves[/b] on the card.",
-      touch_orky: "Yer mob has swung, so it's da Custodes' turn — alternatin' activation. Step frough deir rolls wiv da buttons, den [b]Roll saves[/b] on da card.",
-    },
+    gap: null,
+    why: 'the web save card (ui-kit WoundAllocation) answers the saves with ALLOCATE_SAVES (its auto flow) where Godot\'s sends APPLY_MELEE_SAVES: allowed here too',
+    allowAdd: ['ALLOCATE_SAVES'],
   },
 
   // ── T7 ──
@@ -187,13 +132,13 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
     },
   },
   't2_musterin/rotate_wagon': {
-    gap: 6,
-    why: 'touch has no turn buttons while deploying (gap 6), so the phone text says to skip; plus wording: the web lists undeployed units under "Off the board" and starts the set-up with Place on the board; the mouse wheel zooms instead of turning. Touch has no turn buttons (gap 6), so the phone text says to skip',
+    gap: null,
+    why: 'wording: the web lists undeployed units under "Off the board" and starts the set-up with Place on the board; the mouse wheel zooms instead of turning; the phone\'s turn buttons are ⟲ / ⟳ in the panel',
     prompt: {
       kbm: "Click [b]Battlewagon[/b] under [b]Off the board[/b], then [b]Place on the board[/b] — a ghost follows your mouse. It's a long vehicle, so aim it BEFORE you drop it: {key:rotate_left}/{key:rotate_right} turn it 15° a tap. Give it a few taps.",
       kbm_orky: "Click [b]Battlewagon[/b] under [b]Off the board[/b], den [b]Place on the board[/b] — a ghost follows yer mouse. It's a long ol' fing, so aim it BEFORE ya drop it: {key:rotate_left}/{key:rotate_right} turn it 15° a tap. Give it a few taps.",
-      touch: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], then [b]Place on the board[/b]. It's a long vehicle, so on a computer you'd aim it with Q / E before dropping it — the phone has no turn buttons yet, so tap [b]Skip Step[/b] and drop it as it points.",
-      touch_orky: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], den [b]Place on the board[/b]. It's a long 'un, so on a computer ya'd aim it wiv Q / E before droppin' it — da phone's got no turn buttons yet, so tap [b]Skip Step[/b] an' drop it as it points.",
+      touch: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], then [b]Place on the board[/b]. It's a long vehicle, so aim it BEFORE you drop it: tap [b]⟲[/b] / [b]⟳[/b] in the panel to turn it 15° a tap. Give it a few taps.",
+      touch_orky: "Tap [b]Battlewagon[/b] under [b]Off the board[/b], den [b]Place on the board[/b]. It's a long 'un, so aim it BEFORE ya drop it: tap [b]⟲[/b] / [b]⟳[/b] in da panel to turn it 15° a tap. Give it a few taps.",
     },
     hint: { text: 'The ghost only turns while the wagon is in your hand and not yet dropped. Dropped it already? Undo on the unit card picks it back up, then turn it.', text_orky: "Da ghost only turns while da wagon's in yer hand an' not yet dropped. Dropped it already? Undo on da unit card picks it back up, den turn it." },
   },
@@ -214,7 +159,14 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       kbm_orky: "Da enemy deploys between yer units — dat's da alternation. Now: click [b]Gretchin[/b] under [b]Off the board[/b], den [b]Place on the board[/b], pick da [b]Tight[/b] formation an' click open ground in yer zone — five grots a click — till da whole mob's down, den [b]Confirm Deploy[/b].",
     },
   },
-  't2_musterin/nudge_wagon': { gap: 13, why: 'cp17 cannot pick a placed model back up (Godot: Shift-click repositions it); Z3 has it on its tip, and the checklist probes already read it, so this skip goes when it reaches the checkpoint', skip: true },
+  't2_musterin/nudge_wagon': {
+    gap: null,
+    why: 'wording (touch): on the web a tap lifts a placed model and a second tap drops it (Godot: drag it with a finger)',
+    prompt: {
+      touch: "Parked a bit off? You can shift a model that's already down: [b]tap[/b] the wagon to pick it up again, then [b]tap[/b] its new spot to drop it.",
+      touch_orky: "Parked a bit off? Ya can shove a model dat's already down: [b]tap[/b] da wagon to pick it up again, den [b]tap[/b] its new spot to drop it.",
+    },
+  },
 };
 
 /** The lesson with its web overrides applied (steps skipped, allow extended, done / prompt / anchor replaced). */
