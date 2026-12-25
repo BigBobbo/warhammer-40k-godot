@@ -50,9 +50,15 @@
     "test:e2e:continue-replay": "node e2e/continue-replay.ts"
   },
   "devDependencies": {
+    "@w40k/game-test": "*"
+  },
+  "dependencies": {
+    "@w40k/ai": "*",
+    "@w40k/board": "*",
     "@w40k/engine": "*",
-    "@w40k/game-test": "*",
     "@w40k/net": "*",
-    "@w40k/tutorial": "*"
+    "@w40k/sim": "*",
+    "@w40k/tutorial": "*",
+    "@w40k/ui-kit": "*"
   }
 }
