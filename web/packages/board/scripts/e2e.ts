@@ -3517,9 +3517,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check(deg(await rotOf()) === 0, `E (not carrying) turns the staged unit in place (${deg(await rotOf())}°)`);
         await page.locator('#rotate-right').click();
         await page.screenshot({ path: join(out, `board-p5-rotate-in-place${SFX}.png`), fullPage: true });
-        // right-drag (MovementController._start_model_rotation / _update_model_rotation): the mouse angle round the model
-        // turns it freely; the release stages the turn where it stands
-        const scr = await page.evaluate((u: string) => {
+        // right-drag (MovementController._start_model_rotation / _update_model_rotation): Godot turns the model being
+        // CARRIED, so the right button goes down while the left drag is held (a chorded press); the mouse angle round the
+        // ghost's centre turns it, the right release hands back to the drag, the drop stages the turn (and the move)
+        const pts = await page.evaluate((u: string) => {
           const st = (window as any).__board.session.state;
           const sm = st.phase_state.movement.active_moves[u]?.staged_moves?.[0];
           const m = st.units[u].models.find((q: any) => q.alive !== false);
@@ -3527,18 +3528,23 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
           const svg = document.querySelector('#board svg') as SVGSVGElement;
           document.querySelector('#board')!.scrollIntoView({ block: 'start' });
           const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: q.x, y: q.y }; };
-          const r = 30;
-          return { a: at(c.x + r, c.y), b: at(c.x + r * Math.cos(Math.PI / 6), c.y + r * Math.sin(Math.PI / 6)) };
+          const g = { x: c.x + 8, y: c.y }; // the ghost's centre after the 8 px carry
+          return { grab: at(c.x + 20, c.y), carry: at(c.x + 28, c.y), turn: at(g.x + 20 * Math.cos(Math.PI / 6), g.y + 20 * Math.sin(Math.PI / 6)), c };
         }, RU);
         const r0 = deg(await rotOf());
-        await page.mouse.move(scr.a.x, scr.a.y);
+        await page.mouse.move(pts.grab.x, pts.grab.y);
+        await page.mouse.down();
+        await page.mouse.move(pts.carry.x, pts.carry.y, { steps: 4 });
         await page.mouse.down({ button: 'right' });
-        await page.mouse.move(scr.b.x, scr.b.y, { steps: 6 });
-        check((await page.locator('#board svg g.ghost .ghost-model[data-turn]').count()) === 1, `right-drag: the ghost base turns (${await page.locator('#board svg g.ghost .ghost-model').getAttribute('data-turn').catch(() => '?')}°)`);
+        await page.mouse.move(pts.turn.x, pts.turn.y, { steps: 6 });
+        const gt = Number(await page.locator('#board svg g.ghost .ghost-model[data-turn]').getAttribute('data-turn').catch(() => 'NaN'));
+        check(Math.abs(gt - (r0 + 30)) <= 2 || Math.abs(gt - 30) <= 2, `right button while carrying: the ghost base turns (${gt}°)`);
         await page.screenshot({ path: join(out, `board-p5-rotate-right-drag${SFX}.png`), fullPage: true });
         await page.mouse.up({ button: 'right' });
+        check((await page.locator('#ctx-menu, .ctx-menu, #unit-context-menu').count()) === 0, 'no unit menu for the right press while carrying');
+        await page.mouse.up();
         const r1 = deg(await rotOf());
-        check(Math.abs(r1 - r0 - 30) <= 2, `right-drag: the release staged a ${r1 - r0}° turn (30° asked)`);
+        check(Math.abs(r1 - r0 - 30) <= 2, `the drop staged the carried model's turn (${r1 - r0}°, 30° asked)`);
         // back to +15° so the confirm check below holds
         await page.evaluate(([u, rot]: [string, number]) => { const { ui, F } = (window as any).__board; const st = ui.session.state; ui.runAll(F.rotateInPlaceActions(st, u, F.pivotableKeys(st, u), rot)); }, [RU, (-(r1 - 15) * Math.PI) / 180] as [string, number]);
         check(await endUnitMove(page), "End This Unit's Move after the turn");
