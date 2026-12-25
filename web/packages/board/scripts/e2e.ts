@@ -109,7 +109,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -132,6 +132,11 @@ try {
   if (!ONLY || ONLY === 'arrival') {
     if (which !== 'phone') { process.stdout.write('--- oval arrival desktop\n'); await ovalArrival(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- oval arrival phone (390x844)\n'); await ovalArrival(phone, '-phone', true); }
+  }
+  // --only=cover: a panel over the board's lower edge that stops short of it (Y6: the desktop Pile In prompt) alone
+  if (!ONLY || ONLY === 'cover') {
+    if (which !== 'phone') { process.stdout.write('--- cover pan desktop\n'); await coverPan(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- cover pan phone (390x844)\n'); await coverPan(phone, '-phone', true); }
   }
   // --only=planner: BoardUI over a PlannerSession (one-board S5) alone
   if (!ONLY || ONLY === 'planner') {
@@ -401,6 +406,70 @@ async function ovalArrival(device: object, SFX: string, PHONE: boolean): Promise
   const st = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].status), RU);
   const why = await page.evaluate(() => String((window as any).__board.ui.error ?? ''));
   check(sent.length === 1 && sent[0].type === 'PLACE_REINFORCEMENT' && sent[0].model_positions.every((p: unknown) => p !== null) && st !== 7, `oval arrival: Confirm sends ONE ${sent[0]?.type} with all ${sent[0]?.model_positions?.length} models; ${RU} status ${st}${why ? ` (${why})` : ''}`);
+  await ctx.close();
+}
+
+/**
+ * Y6 / coordinator (wave 11): on a desktop the game's Pile In prompt covered the board's lower edge, and a unit there
+ * could not be tapped: BoardUI's fit probes what covers each column from the board's bottom edge up, and the prompt
+ * stops a few px short of that edge, so the probe met board at once and allowed no pan. Here a panel (a stand-in for
+ * the host's prompt) covers the board's lower part above the lowest unit that can act, 6 px short of the bottom edge:
+ * Fit pans the view so that unit shows above the panel, and a real click / tap selects it.
+ */
+async function coverPan(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  await page.goto(`${url}?live=movement`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  await page.evaluate(() => document.querySelector('#board')!.scrollIntoView({ block: 'start' }));
+  // the lowest model (on screen) of a unit the engine offers an action to now: the reveal's target
+  const pick = await page.evaluate(() => {
+    const { ui, session } = (window as any).__board;
+    const svg = document.querySelector('#board svg') as SVGSVGElement;
+    const ctm = ((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!;
+    const seat = session.seat || Number(session.state.meta.active_player);
+    const units = new Set<string>();
+    for (const a of ui.available().actions) { const u = String(a.actor_unit_id ?? a.unit_id ?? ''); if (u && session.state.units[u] && Number(session.state.units[u].owner) === seat) units.add(u); }
+    let best: any = null;
+    for (const u of units) for (const m of session.state.units[u].models) {
+      if (m.alive === false || !m.position) continue;
+      const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(ctm);
+      if (!best || q.y > best.sy) best = { u, x: m.position.x, y: m.position.y, sy: q.y };
+    }
+    const r = svg.getBoundingClientRect();
+    return { best, svgTop: r.top, svgBottom: Math.min(r.bottom, innerHeight), left: r.left, width: r.width };
+  });
+  check(pick.best !== null, `cover: a unit that can act (${pick.best?.u}) at screen y ${Math.round(pick.best?.sy ?? 0)}`);
+  if (!pick.best) { await ctx.close(); return; }
+  // the stand-in prompt: from 40 px above that model down to 6 px short of the board's bottom edge, the board's width
+  const top = Math.max(pick.svgTop + 40, pick.best.sy - 40);
+  await page.evaluate(([t, b, l, w]: number[]) => {
+    const d = document.createElement('div');
+    d.id = 'e2e-cover';
+    d.style.cssText = `position:fixed;left:${l}px;width:${w}px;top:${t}px;height:${b - 6 - t}px;background:rgba(20,20,30,0.92);z-index:50`;
+    document.body.appendChild(d);
+  }, [top, pick.svgBottom, pick.left, pick.width]);
+  const covered0 = await page.evaluate(([x, y]: number[]) => { const svg = document.querySelector('#board svg')!; const ctm = ((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? (svg as unknown as SVGGraphicsElement)).getScreenCTM()!; const q = new DOMPoint(x, y).matrixTransform(ctm); const e = document.elementFromPoint(q.x, q.y); return !(e && svg.contains(e)); }, [pick.best.x, pick.best.y]);
+  check(covered0, `cover: the panel covers ${pick.best.u}'s lowest model (6 px of board left under it)`);
+  await page.evaluate(() => (window as any).__board.ui.fitBoard());
+  await new Promise((r) => setTimeout(r, 400));
+  const after = await page.evaluate(([x, y]: number[]) => {
+    const svg = document.querySelector('#board svg')!;
+    const ctm = ((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? (svg as unknown as SVGGraphicsElement)).getScreenCTM()!;
+    const q = new DOMPoint(x, y).matrixTransform(ctm);
+    const e = document.elementFromPoint(q.x, q.y);
+    return { pan: Number((document.querySelector('#board') as HTMLElement).dataset.pan ?? 0), visible: !!(e && svg.contains(e)), sx: q.x, sy: q.y };
+  }, [pick.best.x, pick.best.y]);
+  check(after.pan > 0 && after.visible, `cover: Fit pans the view (pan ${after.pan.toFixed(0)} board px) so ${pick.best.u}'s model shows above the panel`);
+  await page.screenshot({ path: join(out, `board-cover-pan${SFX}.png`), fullPage: true });
+  if (after.visible) {
+    if (PHONE) await page.touchscreen.tap(after.sx, after.sy);
+    else await page.mouse.click(after.sx, after.sy);
+    await new Promise((r) => setTimeout(r, 200));
+    const sel = await page.evaluate(() => (window as any).__board.ui.selected as string);
+    check(sel === pick.best.u, `cover: a real ${PHONE ? 'tap' : 'click'} on it selects ${sel}`);
+  }
   await ctx.close();
 }
 

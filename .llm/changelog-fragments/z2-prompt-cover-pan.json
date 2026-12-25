@@ -1,0 +1,6 @@
+{
+  "summary": "Units under a bottom prompt (like Pile In) can be reached again",
+  "changes": [
+    "When a prompt such as Pile In covers the bottom of the board, the board moves up so the units you can act with show above it, and you can drag the board to reach the rest"
+  ]
+}

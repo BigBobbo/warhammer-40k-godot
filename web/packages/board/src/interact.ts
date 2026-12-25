@@ -1134,14 +1134,18 @@ export class BoardUI {
       const key = Math.round(x / 16);
       const hit0 = tops.get(key);
       if (hit0 !== undefined) return hit0;
+      // walk up while something covers the board; a thin strip of board under a panel that stops a few px short of the
+      // edge (Y6: the desktop Pile In prompt) is not where the cover ends: only 32 px of board in a row is
       let y = boardBottom - 1;
+      let cover = boardBottom;
       while (y > boardTop) {
         const hit = document.elementFromPoint(x, y);
-        if (!hit || svg.contains(hit) || hit === this.opts.board) break;
+        if (hit && !svg.contains(hit) && hit !== this.opts.board) cover = y;
+        else if (cover - y > 32) break;
         y -= 6;
       }
-      tops.set(key, y + 1);
-      return y + 1;
+      tops.set(key, cover);
+      return cover;
     };
     this.#scale = scale;
     this.#maxPan = Math.max(0, ...[0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => (boardBottom - visibleAt(r.left + r.width * fx)) / scale));
