@@ -69,6 +69,10 @@ import type { WindowCtx, WindowEntry, WindowPhaseSpec } from '../../engine/windo
 import { forcedShootAssignments, postShotStep, resolveThroatSlittas as resolveThroatSlittasOrk, startReactiveMove, throatSlittasTargets as throatSlittasTargetsOrk } from '../../codex/orks/phases/shooting.ts';
 import type { ForcedShootHost } from '../../codex/orks/phases/shooting.ts';
 import { moveEnv as orkMoveEnvFor } from '../../codex/orks/stratagems/deps.ts';
+// FactionAbilityManager.WAAAGH_PERSISTENT_EFFECT_FLAGS (FactionAbilityManager.gd:334, 9 flags): ONE list, the Ork army rule's —
+// this phase had kept its own copy of the 3 older ones, so FNP / crit-hit-on / OC override (Plant the Waaagh! Banner OC 5)
+// were wiped at the end of the Shooting phase, unlike Godot
+import { WAAAGH_PERSISTENT_EFFECT_FLAGS } from '../../codex/orks/army-rules.ts';
 import { currentPositions, positionDiffs, solveReactiveMove, validateReactiveMove } from '../../rules/reactive-move.ts';
 import type { Positions, ReactiveOpts } from '../../rules/reactive-move.ts';
 import type { MoveEnv } from '../../rules/movetypes/common.ts';
@@ -129,8 +133,6 @@ const STS_DEFERRED_TRIGGERS = ['ASSIGN_TARGET', 'CONFIRM_TARGETS', 'RESOLVE_SHOO
 const ATTACHED_SHOOTER_ACTIONS = ['SELECT_SHOOTER', 'SHOOT', 'SKIP_UNIT'];
 /** Actions that add the unit to units_that_shot WITHOUT it having shot (ShootingPhase.gd:5318). */
 const NOT_SHOOTING_ACTIONS = ['SKIP_UNIT', 'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE', 'PERFORM_RITUAL_ACTION', 'PERFORM_TERRAFORM_ACTION', 'USE_THROAT_SLITTAS', 'USE_GRENADE_STRATAGEM', 'END_SHOOTING'];
-/** FactionAbilityManager.WAAAGH_PERSISTENT_EFFECT_FLAGS. */
-const WAAAGH_PERSISTENT_EFFECT_FLAGS = ['effect_advance_and_charge', 'effect_invuln', 'effect_invuln_source'];
 
 export const SHOOTING_ACTIONS: readonly string[] = [
   'SELECT_SHOOTER', 'ASSIGN_TARGET', 'CLEAR_ASSIGNMENT', 'CLEAR_ALL_ASSIGNMENTS', 'CONFIRM_TARGETS',

@@ -29,7 +29,7 @@ import { checkUnitCoherency, geomModel, modelsOverlapPx, prepStateModelPx, prepp
 import type { PxModel } from '../../geometry/bases.ts';
 import { modelOverlapsAnyWallMemo, terrainFeaturesMemo } from '../../rules/wall-overlap.ts';
 import { unitSkipsCollision } from '../setup/queries.ts';
-import { currentPlayer, getUnit } from '../base.ts';
+import { currentPlayer, getUnit, isUnitDestroyedCheck } from '../base.ts';
 import { activeMoves, ml } from './local.ts';
 import type { Dict } from './local.ts';
 
@@ -176,6 +176,33 @@ export function isUnitEngagedMp(state: State, unitId: string): boolean {
       const er = radii[i] ?? (radii[i] = shapeBoundRadiusPx(ep.shape));
       if (Math.hypot(am.pos.x - ep.pos.x, am.pos.y - ep.pos.y) - ar - er > erPx + ER_PRUNE_MARGIN_PX) continue;
       if (inErShapeAware(atPos, e, effectiveEr(), px)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * MovementPhase._is_unit_engaged_for_player(unit_id, owner_player, snapshot) (MovementPhase.gd:5124): is the unit in
+ * engagement range of any enemy of `ownerPlayer` (not the current player) — alive positioned models (a (0, 0)
+ * position counts as none, as Godot), destroyed enemy units skipped, shape-aware ER.
+ */
+export function isUnitEngagedForPlayer(state: State, unitId: string, ownerPlayer: number): boolean {
+  const units = (state.units ?? {}) as Dict;
+  const placed = (m: Dict): V | null => {
+    if (!alive(m) || m.position === null || m.position === undefined) return null;
+    const p = modelPos(m);
+    return p.x === 0 && p.y === 0 ? null : p;
+  };
+  for (const model of (getUnit(state, unitId).models ?? []) as Dict[]) {
+    if (placed(model) === null) continue;
+    for (const eid of Object.keys(units)) {
+      if (eid === unitId) continue;
+      const eu = units[eid] as Dict;
+      if (Math.trunc(Number(eu.owner ?? 0)) === ownerPlayer || isUnitDestroyedCheck(eu)) continue;
+      for (const em of (eu.models ?? []) as Dict[]) {
+        if (placed(em) === null) continue;
+        if (inErShapeAware(model, em, effectiveEr())) return true;
+      }
     }
   }
   return false;

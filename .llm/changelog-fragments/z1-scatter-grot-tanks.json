@@ -1,0 +1,8 @@
+{
+  "summary": "Orks: Grot Tanks can now use Scatter! — a free 6\" move when an enemy ends a move within 9\".",
+  "changes": [
+    "When an enemy unit ends a move within 9\" of your Grot Tanks, a Scatter! prompt offers each eligible Grot Tanks unit a free 6\" Normal move (once per turn per unit); drag the unit on the board, or Decline.",
+    "The game no longer stops when a Grot Tanks unit could Scatter!.",
+    "The AI declines Scatter!, as in the desktop game."
+  ]
+}
