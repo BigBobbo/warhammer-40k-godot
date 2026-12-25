@@ -1,0 +1,163 @@
+From 9d34311a907a24782ebee5d9eb334b71151718a5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 01:51:14 +0000
+Subject: [PATCH] scenario harness Game Log: reinforcement arrival lines
+ (ork11e_enh_impulsive_recon step 25)
+
+GameEventLog._format_action PLACE_REINFORCEMENT / SCOUT_RESERVES_DEPLOY (:301): '<unit + leaders> arrived from
+Reserves (<Deep Strike | Strategic Reserves>)<(N models)>', the rule from the action's placement_type, else
+ReservesData.resolve_reserve_type (reserve_type, else GameState.unit_has_deep_strike, passed in by the harness);
+PLACE_RAPID_INGRESS_REINFORCEMENT (:320) 'arrived via Rapid Ingress'. Without the Deep Strike check the line is
+still left out (null). run-all: ork11e_enh_impulsive_recon is complete (orks complete 132 -> 133); no other row
+changes; engine scenario pins 718/0; sim scenarios-ai 36/0.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SXyjJiBWqY7i2mFmB
+---
+ ...scenario-harness-z1-game-event-log.test.ts | 23 ++++++++-
+ .../test/support/scenarios/game-event-log.ts  | 51 +++++++++++++++++--
+ .../engine/test/support/scenarios/harness.ts  |  2 +-
+ 3 files changed, 70 insertions(+), 6 deletions(-)
+
+diff --git a/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts b/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts
+index 9af2e2dcd..a4b1a0f47 100644
+--- a/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts
++++ b/web/packages/engine/test/scenario-harness-z1-game-event-log.test.ts
+@@ -17,9 +17,30 @@ test('GameEventLog._format_action: filtered, AI description, _log_text first whe
+   assert.equal(formatGodotLogAction(state, { type: 'END_MOVEMENT', player: 1, _ai_description: 'ignored' }), 'P1: Ended Movement Phase');
+   assert.equal(formatGodotLogAction(state, { type: 'DECLARE_CHARGE', player: 1 }), '');
+   assert.equal(formatGodotLogAction(state, { type: 'CONSOLIDATE', player: 1, unit_id: 'U_A', chosen_objective: 'obj_nml_1' }), 'P1: Deff Dread consolidated toward NML 1');
+-  // A line Godot builds from what the harness does not model is left out (null), never guessed.
++  // A line Godot builds from what the harness does not model is left out (null), never guessed: a reinforcement with no
++  // placement type and no reserve_type needs GameState.unit_has_deep_strike (the env's), else no line.
+   assert.equal(formatGodotLogAction(state, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_A' }), null);
+   assert.equal(formatGodotLogAction(state, { type: 'SOMETHING_ELSE', player: 2, _log_text: 'hello' }), 'P2: hello');
++});
++
++test('GameEventLog._format_action: reinforcements name the rule used and the whole Attached unit (:301-325)', () => {
++  const st = {
++    units: {
++      U_GUARD: { meta: { name: 'Custodian Guard' }, reserve_type: 'deep_strike', attachment_data: { attached_characters: ['U_BC'] }, models: [{ alive: true }, { alive: true }, { alive: false }] },
++      U_BC: { meta: { name: 'Blade Champion' }, models: [{ alive: true }] },
++      U_JET: { meta: { name: 'Dakkajet' }, models: [{ alive: true }] },
++    },
++  };
++  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_GUARD' }), 'P1: Custodian Guard + Blade Champion arrived from Reserves (Deep Strike) (3 models)');
++  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_GUARD', placement_type: 'strategic_reserves' }), 'P1: Custodian Guard + Blade Champion arrived from Reserves (Strategic Reserves) (3 models)');
++  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_JET' }), null);
++  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_JET' }, { unitHasDeepStrike: () => false }), 'P1: Dakkajet arrived from Reserves (Strategic Reserves) (1 model)');
++  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 1, unit_id: 'U_JET' }, { unitHasDeepStrike: () => true }), 'P1: Dakkajet arrived from Reserves (Deep Strike) (1 model)');
++  assert.equal(formatGodotLogAction(st, { type: 'PLACE_REINFORCEMENT', player: 2, unit_id: 'U_JET', _ai_description: 'Dakkajet arrives from Deep Strike' }), 'P2: Dakkajet arrives from Deep Strike');
++  assert.equal(formatGodotLogAction(st, { type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', player: 2, unit_id: 'U_GUARD' }), 'P2: Custodian Guard + Blade Champion arrived via Rapid Ingress (3 models)');
++});
++
++test('GameEventLog._format_action: the default line', () => {
+   assert.equal(formatGodotLogAction(state, { type: 'SOMETHING_ELSE', player: 2 }), '');
+ });
+ 
+diff --git a/web/packages/engine/test/support/scenarios/game-event-log.ts b/web/packages/engine/test/support/scenarios/game-event-log.ts
+index 51a6c34f1..e11179cd3 100644
+--- a/web/packages/engine/test/support/scenarios/game-event-log.ts
++++ b/web/packages/engine/test/support/scenarios/game-event-log.ts
+@@ -48,6 +48,35 @@ function modelSuffix(state: Dict, unitId: string): string {
+   return n <= 0 ? '' : ` (${n} ${n === 1 ? 'model' : 'models'})`;
+ }
+ 
++/** _get_attached_character_ids (:436): the CHARACTERs currently leading the unit. */
++function attachedIds(state: Dict, unitId: string): string[] {
++  const unit = isDict(state.units) ? state.units[unitId] : undefined;
++  const ad = isDict(unit) && isDict(unit.attachment_data) ? unit.attachment_data : {};
++  return (Array.isArray(ad.attached_characters) ? ad.attached_characters : []).map(str);
++}
++
++/** _attached_unit_label (:443): 'Custodian Guard + Blade Champion' for an Attached unit, the plain name otherwise. */
++function attachedLabel(state: Dict, unitId: string, name: string): string {
++  const names = attachedIds(state, unitId).map((c) => unitName(state, c));
++  return names.length === 0 ? name : `${name} + ${names.join(', ')}`;
++}
++
++/** _attached_model_suffix (:452): ' (N models)' over the whole Attached unit, bodyguard plus leaders. */
++function attachedModelSuffix(state: Dict, unitId: string): string {
++  const alive = (id: string): number => {
++    const u = isDict(state.units) ? state.units[id] : undefined;
++    return (isDict(u) && Array.isArray(u.models) ? (u.models as Dict[]) : []).filter((m) => m?.alive !== false).length;
++  };
++  let n = unitId === '' ? 0 : alive(unitId);
++  for (const c of attachedIds(state, unitId)) n += alive(c);
++  return n <= 0 ? '' : ` (${n} ${n === 1 ? 'model' : 'models'})`;
++}
++
++/** What a line needs beyond the state: GameState.unit_has_deep_strike (ReservesData.resolve_reserve_type). */
++export interface GodotLogEnv {
++  unitHasDeepStrike?: (unitId: string) => boolean;
++}
++
+ const capitalize = (s: string): string => s.split(' ').map((w) => (w === '' ? w : w[0].toUpperCase() + w.slice(1).toLowerCase())).join(' ');
+ 
+ /**
+@@ -55,7 +84,7 @@ const capitalize = (s: string): string => s.split(' ').map((w) => (w === '' ? w
+  * line; null where Godot's line needs something the harness does not model (the line is left out: the log stays a
+  * subset).
+  */
+-export function formatGodotLogAction(state: Dict, action: Dict): string | null {
++export function formatGodotLogAction(state: Dict, action: Dict, env: GodotLogEnv = {}): string | null {
+   const type = str(action.type);
+   if (FILTERED_ACTIONS.has(type)) return '';
+   const player = Math.trunc(Number(action.player ?? 0));
+@@ -120,7 +149,21 @@ export function formatGodotLogAction(state: Dict, action: Dict): string | null {
+     case 'EMBARK_UNIT': case 'DECLARE_TRANSPORT_EMBARKATION': case 'EMBARK_UNITS_DEPLOYMENT': return aiOr(null);
+     case 'CONFIRM_DISEMBARK': return aiOr(`${name} disembarked`);
+     case 'DISEMBARK_UNIT': return '';
+-    case 'PLACE_REINFORCEMENT': case 'SCOUT_RESERVES_DEPLOY': case 'PLACE_RAPID_INGRESS_REINFORCEMENT': return aiOr(null);
++    case 'PLACE_REINFORCEMENT': case 'SCOUT_RESERVES_DEPLOY': {
++      if (ai !== '') return prefix + ai;
++      // The rule the placement used: the action's override, else ReservesData.resolve_reserve_type (the unit's
++      // reserve_type, else Deep Strike when the unit has it, else Strategic Reserves).
++      let placement = str(action.placement_type ?? '');
++      if (placement === '') {
++        const unit = isDict(state.units) ? state.units[unitId] : undefined;
++        const rt = isDict(unit) && typeof unit.reserve_type === 'string' ? unit.reserve_type : '';
++        if (rt !== '') placement = rt;
++        else if (env.unitHasDeepStrike === undefined) return null; // cannot tell the rule: leave the line out
++        else placement = env.unitHasDeepStrike(unitId) ? 'deep_strike' : 'strategic_reserves';
++      }
++      return `${prefix}${attachedLabel(state, unitId, name)} arrived from Reserves (${placement === 'deep_strike' ? 'Deep Strike' : 'Strategic Reserves'})${attachedModelSuffix(state, unitId)}`;
++    }
++    case 'PLACE_RAPID_INGRESS_REINFORCEMENT': return aiOr(`${attachedLabel(state, unitId, name)} arrived via Rapid Ingress${attachedModelSuffix(state, unitId)}`);
+     case 'DECLARE_RESERVES': case 'PLACE_IN_RESERVES': case 'SEND_TO_STRATEGIC_RESERVES': return aiOr(`${name} placed in Strategic Reserves`);
+     case 'BEGIN_SCOUT_MOVE': return '';
+     case 'CONFIRM_SCOUT_MOVE': return aiOr(`${name} made a Scout move`);
+@@ -194,7 +237,7 @@ function windowUseLines(state: Dict, events: readonly unknown[]): string[] {
+ }
+ 
+ /** The Game Log lines of one engine dispatch, in Godot's order: the player entries its run wrote, then the action's line. */
+-export function godotLogLines(state: Dict, result: { success: boolean; action?: unknown; events?: readonly unknown[] }): string[] {
++export function godotLogLines(state: Dict, result: { success: boolean; action?: unknown; events?: readonly unknown[] }, env: GodotLogEnv = {}): string[] {
+   if (!result.success) return [];
+   const out: string[] = [];
+   for (const e of result.events ?? []) {
+@@ -207,7 +250,7 @@ export function godotLogLines(state: Dict, result: { success: boolean; action?:
+   }
+   out.push(...windowUseLines(state, result.events ?? []));
+   if (isDict(result.action)) {
+-    const line = formatGodotLogAction(state, result.action);
++    const line = formatGodotLogAction(state, result.action, env);
+     if (line !== null && line !== '') out.push(line);
+   }
+   return out;
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index e04b0f4a3..c5f2c47d4 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -431,7 +431,7 @@ export class ScenarioRun {
+   };
+   /** Record one dispatch's Game Log lines (GameEventLog._on_action_taken + add_player_entry). */
+   logDispatch(r: DispatchResult): void {
+-    this.gameEventLog.push(...godotLogLines(this.state as Dict, r as never));
++    this.gameEventLog.push(...godotLogLines(this.state as Dict, r as never, { unitHasDeepStrike: (u) => unitHasDeepStrike(this.ctx, this.state, u) }));
+   }
+   /** The Game Log lines of a run with no action (phase entry, end of frame, a transition). */
+   logEvents(events: readonly unknown[]): void {
+-- 
+2.43.0
+

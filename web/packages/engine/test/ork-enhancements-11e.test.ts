@@ -40,7 +40,7 @@
 //      E.aiScore asserted directly.
 //   20. pre-codex removal checks (Godot reflection over UnitAbilityManager / FAM / sources).
 
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,6 +58,8 @@ import { registerCodexModules } from '../src/codex/register.ts';
 import { ork11eAbMods } from '../src/attack/faction.ts';
 import { modelDistancePxState } from '../src/rules/state-geometry.ts';
 import * as E from '../src/codex/orks/enhancements.ts';
+import { GODOT_FAITHFUL, godotDefectsWithout } from '../src/engine/defects.ts';
+import type { GodotDefectId } from '../src/engine/defects.ts';
 import { F_RILED, group, has as abHas, onPhaseTransitionInPlace } from '../src/codex/orks/abilities.ts';
 
 type Dict = { [k: string]: any };
@@ -912,4 +914,52 @@ test('registerOrkEnhancements: every OrkEnhancements11e hook impl', () => {
   // anti_threshold through the hook (kind first, neutral 6: gen-codex-hooks OVERRIDE).
   assert.equal(codex.first('anti_threshold', env(), { anti: [] }, u('U_CUSTODIAN_GUARD_A')), 6);
   assert.equal(codex.first('anti_threshold', env(), { anti: [{ keyword: 'INFANTRY', threshold: 4 }] }, u('U_CUSTODIAN_GUARD_A')), 4);
+});
+
+// ---------------------------------------------------------------- fixed: Z1-E1
+// Orks Enhancements.csv, Wimp-kickaz: "When an enemy unit engaged with this unit is selected to make a fall-back
+// move, that unit must select desperate escape" — engaged on the board the move is evaluated on. Godot reads the
+// engagement on the live GameState although the unit list comes from the hypothetical board (GODOT DEFECT Z1-E1,
+// copied by default: test 9 above). Fixed, the engagement is read on the board passed.
+describe('fixed: Z1-E1', () => {
+  function setup(): { board: Dict } {
+    fresh('Bully Boyz', P_MOV, 2);
+    place('U_NOBZ_A', 10, 30);
+    place('U_CUSTODIAN_GUARD_A', 10, 31.6);
+    give('U_NOBZ_A', 'Wimp-kickaz');
+    flags('U_NOBZ_A').ork11e_riled_up = true;
+    // the board the fall-back is evaluated on: the Custodian Guard 20" away (not engaged there)
+    const board: Dict = cloneValue(S);
+    for (const m of board.units.U_CUSTODIAN_GUARD_A.models) m.position = { x: m.position.x, y: m.position.y + 20 * PX };
+    return { board };
+  }
+  const hooksCtx = (godotDefects: ReadonlySet<GodotDefectId>): EngineContext => {
+    const c = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), data: { armyTables: tables }, settings: { godotDefects } } as never);
+    return c;
+  };
+
+  test('direct: the engagement on the board passed (not the live state)', () => {
+    const { board } = setup();
+    assert.ok(E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', board), 'Godot-faithful: engaged on the live state — forced');
+    assert.ok(!E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', board, false), 'fixed: not engaged on the board — not forced');
+    assert.equal(E.desperateEscapeHazardModifier(S, 'U_CUSTODIAN_GUARD_A', board, false), 0, 'fixed: no -1 off the board');
+    // the other way round: engaged on the board only
+    const near: Dict = cloneValue(S);
+    place('U_CUSTODIAN_GUARD_A', 40, 10);
+    assert.ok(!E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', near), 'Godot-faithful: not engaged on the live state');
+    assert.ok(E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', near, false), 'fixed: engaged on the board — forced');
+    assert.equal(E.desperateEscapeHazardModifier(S, 'U_CUSTODIAN_GUARD_A', near, false), -1, 'fixed: riled up — -1 on the board');
+    // a board without units (the hooks' default {}): the live state, both modes
+    assert.equal(E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', {}, false), E.forcesDesperateEscape(S, 'U_CUSTODIAN_GUARD_A', {}));
+  });
+
+  test('through the codex hooks: ctx.settings.godotDefects without Z1-E1', () => {
+    const { board } = setup();
+    const faithful = hooksCtx(GODOT_FAITHFUL);
+    const fixed = hooksCtx(godotDefectsWithout('Z1-E1'));
+    assert.equal(faithful.codex.any('forces_desperate_escape', { ctx: faithful, state: S }, 'U_CUSTODIAN_GUARD_A', board), true, 'faithful hook: forced');
+    assert.equal(fixed.codex.any('forces_desperate_escape', { ctx: fixed, state: S }, 'U_CUSTODIAN_GUARD_A', board), false, 'fixed hook: not forced');
+    assert.equal(faithful.codex.sum('desperate_escape_hazard_modifier', { ctx: faithful, state: S }, 'U_CUSTODIAN_GUARD_A', board), -1, 'faithful hook: -1');
+    assert.equal(fixed.codex.sum('desperate_escape_hazard_modifier', { ctx: fixed, state: S }, 'U_CUSTODIAN_GUARD_A', board), 0, 'fixed hook: 0');
+  });
 });

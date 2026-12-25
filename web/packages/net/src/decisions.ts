@@ -256,6 +256,19 @@ export function carriedInteractionEvents(state: Dict): Dict[] {
 
 const GENERIC: KindSpec = { responses: () => [] };
 
+/**
+ * A kind the state cannot describe (no `open`) and any action of its seat answers (no fixed responses: GENERIC — the
+ * 11e Pile In / Consolidate step halves pile_in / consolidate, sweeping_advance, codex_reactive_move). The room
+ * re-evaluates it against the engine's offers when the game moves on without that seat's own action
+ * (Room.updateDecisions). Not a state predicate: an `open` kind is modal (Room.submit refuses the other seats while it
+ * is pending), and a 12.06 OVERRUN pile_in nobody is offered (GODOT DEFECT Y6-7) must not block the opponent's
+ * END_CONSOLIDATION (net human-game cf_g01 R3 #162).
+ */
+export function reevaluatedByOffers(kind: string): boolean {
+  const spec = kindSpec(kind);
+  return spec.open === undefined && spec.responses({}).length === 0;
+}
+
 export function kindSpec(kind: string): KindSpec {
   return DECISION_KINDS[kind] ?? GENERIC;
 }

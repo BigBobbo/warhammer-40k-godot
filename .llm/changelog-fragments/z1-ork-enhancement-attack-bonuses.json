@@ -1,6 +1,0 @@
-{
-  "summary": "Orks: enhancement attack bonuses now apply in the web game",
-  "changes": [
-    "Ork enhancements that change a unit's attacks (Headwoppa's Killchoppa, Ferocious Show-off, Brutal But Kunnin', Proper Killy, Throat-slittas, Gobshot Thunderbuss, Targetin' Gizmos, Supa-glowy Fing, Dreadherder, Temperamental Shokka) now work in combat, as in the desktop game. Before, the web game ignored them."
-  ]
-}

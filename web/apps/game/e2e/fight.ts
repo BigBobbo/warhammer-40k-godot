@@ -28,6 +28,7 @@
 //
 //   node apps/game/e2e/fight.ts [--device desktop|phone] [--only <id,id>] [--list]   (from web/; SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks, golden JSON and in-page state are untyped JSON */
+import { pressEndPhase } from './end-phase.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -130,6 +131,7 @@ function prepRoom(spec: Spec): Prepped {
   st.players['1'].cp = 6;
   st.players['2'].cp = 6;
   st.meta.phase = Phase.COMMAND;
+  if (spec.fixed?.length) st.meta.rules_profile = { fixed: [...spec.fixed].sort() };
   const mem = new Map<string, string>();
   const kv = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
   const roomId = `fe2e-${spec.id}-${Date.now().toString(36)}`;
@@ -188,6 +190,8 @@ interface Spec {
   needsChoice?: boolean;
   /** Any target of the offer will do (reactive cards: whichever unit the enemy attacks). */
   anyTarget?: boolean;
+  /** Copied Godot defects this game plays fixed (meta.rules_profile, written before the room and its ctx are built). */
+  fixed?: string[];
 }
 
 function goldenUse(fam: Fam, name: string): Use {
@@ -243,7 +247,8 @@ function specs(): Spec[] {
     O('instinctive-hunters', 'INSTINCTIVE HUNTERS', 'instinctive_hunters', flag('U_BEAST_SNAGGA_BOYZ_A', 'repositioned_to_reserves'), { dice: 'none' }),
     // ── Orks fight-phase windowed abilities ──
     { ...O('rokkit-charge', 'Rokkit Charge (ability)', 'ab_fight_rokkit_charge_warpath', flag('U_STORMBOYZ_A', 'ork11e_ab_rokkit_charge')), use: { type: 'window', sid: 'ork11e_ab_rokkit_charge', window: 'unit_selected_to_fight', target: 'U_STORMBOYZ_A' } },
-    O('warpath', 'Warpath (ability)', 'ab_fight_rokkit_charge_warpath', tFlag(/warpath/)),
+    // Z1-KR1 fixed (Y4 770720765): the Kill Rig (all melee weapons [EXTRA ATTACKS]) fights through the dialog
+    O('warpath', 'Warpath (ability)', 'ab_fight_rokkit_charge_warpath', tFlag(/warpath/), { fixed: ['Z1-KR1'] }),
     { ...O('kunnin-infiltrator', "Kunnin' Infiltrator (ability)", 'ab_fight_end_all', moved('U_BOSS_SNIKROT_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_kunnin_infiltrator', window: 'fight_phase_end', target: 'U_BOSS_SNIKROT_A' } },
     { ...O('aerial-manoover', 'Aerial Manoover (ability)', 'ab_fight_end_all', moved('U_DEFFKOPTAS_A'), { dice: 'none' }), use: { type: 'window', sid: 'ork11e_ab_aerial_manoover', window: 'fight_phase_end', target: 'U_DEFFKOPTAS_A' } },
     { ...O('burna-bomb', 'Burna Bomb (ability, + target choice)', 'ab_fight_end_all', undefined, { dice: 'none', needsChoice: true }), use: { type: 'window', sid: 'ork11e_ab_burna_bomb', window: 'fight_phase_end', target: 'U_BURNA_BOMMER_A', secondary: 'U_CUSTODIAN_GUARD_B' } },
@@ -268,7 +273,7 @@ function specs(): Spec[] {
     C('martial-mastery', 'Martial Mastery (+ variant: sustained)', 'martial_mastery_sustained', tFlag(/martial|sustained/), { needsChoice: true }),
     C('counter-offensive-custodes', 'COUNTER-OFFENSIVE (Custodes)', 'counter_offensive'),
     // ── Deadly Demise: the Battlewagon (DEADLY DEMISE D6) at 1 wound in engagement, the Custodes fight it ──
-    { id: 'deadly-demise', row: 'Deadly Demise (a destroyed Battlewagon rolls)', fam: 'orks', golden: 'mow_em_down', prep: { wounds: { U_BATTLEWAGON_A: 1 } }, setupNote: "mow_em_down's prep + the Battlewagon at 1 wound", flow: 'deadly_demise' },
+    { id: 'deadly-demise', row: 'Deadly Demise (a destroyed Battlewagon rolls)', fam: 'orks', golden: 'mow_em_down', prep: { wounds: { U_BATTLEWAGON_A: 1 } }, setupNote: "mow_em_down's prep + the Battlewagon at 1 wound", flow: 'deadly_demise' , fixed: ['Y6-17'] },
     // ── Sweeping Advance / Acrobatic Escape: the end-of-fight escape moves (the board e2e's cus11e_c7_fight set-up) ──
     { id: 'sweeping-advance', row: 'SWEEPING ADVANCE / ACROBATIC ESCAPE prompt', fam: 'custodes', fixture: 'cus11e_c7_fight', seed: 1, prep: {}, setupNote: 'Godot save cus11e_c7_fight (no golden case): the fight played to its end', flow: 'sweeping' },
   ];
@@ -367,7 +372,18 @@ async function snap(page: Page): Promise<Obj> {
         assign: !!pr.querySelector('[data-uk-submit="assign"]'),
         text: (pr.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 300),
       } : null,
-      phaseActions: [...document.querySelectorAll('#board-host #phase-actions button')].filter((b) => !(b as HTMLButtonElement).disabled).map((b) => (b as HTMLElement).dataset.actionType ?? ''),
+      // the board panel's AttackAssignmentDialog (apps/game mounts it there: skipDialogs ['AttackAssignmentDialog'], Y4 65f153be)
+      aad: (() => {
+        const c = document.querySelector('#board-host [data-ui="aad-confirm"]') as HTMLButtonElement | null;
+        if (!c) return null;
+        return {
+          visible: vis(c),
+          disabled: c.disabled,
+          title: (document.querySelector('#board-host #aad-title')?.textContent ?? '').trim(),
+          targets: [...document.querySelectorAll('#board-host button[data-ui="aad-target"]')].map((b) => ({ id: (b as HTMLElement).dataset.target ?? '', on: b.classList.contains('on'), text: (b.textContent ?? '').trim() })),
+        };
+      })(),
+      phaseActions: [...document.querySelectorAll('#board-host #phase-actions button, #board-host #fight-stage button')].filter((b) => !(b as HTMLButtonElement).disabled).map((b) => (b as HTMLElement).dataset.actionType ?? ''),
       avail: (ui?.available?.().actions ?? []).map((a: any) => ({ type: String(a.type), unit: String(a.unit_id ?? a.actor_unit_id ?? ''), player: a.player ?? null, d: String(a.description ?? '') })),
       fight: { active: String(F.active_fighter_id ?? ''), pile: Number(F.pile_in_step_11e ?? 0), cons: Number(F.consolidation_step_11e ?? 0), fought: [...(F.units_that_fought ?? [])] },
       lastSeq: room?.currentSeq ?? 0,
@@ -476,15 +492,161 @@ async function clickFoot(r: Run): Promise<boolean> {
   await r.page.waitForTimeout(350);
   return true;
 }
-/** A button of the board's Controls panel (#phase-actions; on the phone the panel is the HUD's Controls tab). */
+/** The board panel's sections live in the Controls tab on the phone: open it when `sel` is not visible. */
+async function showInControls(r: Run, sel: string): Promise<boolean> {
+  const el = r.page.locator(sel).first();
+  if (!(await el.count())) return false;
+  if (!(await el.isVisible())) {
+    const tab = r.page.locator('.uk-hud [data-uk-tab="controls"], .uk-hud button', { hasText: /^Controls$/ }).first();
+    if (await tab.count()) await tab.click().catch(() => undefined);
+    await r.page.waitForTimeout(200);
+  }
+  await el.scrollIntoViewIfNeeded().catch(() => undefined);
+  return el.isVisible();
+}
+
+/**
+ * Z2 sweep row 53: FightController's 12.02 Pile In / 12.07 Consolidate step section (fight-panels.ts) in the board panel:
+ * "PILE IN STEP — PLAYER N", one row per unit the engine offers the move to (tagged [Engaged] / [Charged], or the
+ * 12.08 mode), "End Pile In (Player N)"; a row picks the unit (#sel).
+ */
+async function stepSectionCheck(r: Run, step: 'PILE_IN' | 'CONSOLIDATE', s: Obj, shot: (n: string) => Promise<void>, row: (step: string, result: Row['result'], detail: string, owner?: string) => void): Promise<void> {
+  const page = r.page;
+  const name = step === 'PILE_IN' ? 'Pile In' : 'Consolidate';
+  const label = `${name} step section (FightController ${step === 'PILE_IN' ? '12.02' : '12.07'}): the eligible units listed, a row picks the unit`;
+  if (!(await showInControls(r, '#board-host #fight-step'))) {
+    await shot(`${step.toLowerCase()}-no-step-section`);
+    row(label, 'FAIL', `no visible #fight-step in the board panel (offered ${s.avail.filter((a: Obj) => a.type === step).map((a: Obj) => a.unit).join(', ')})`, 'Y6 (board fight-panels.ts)');
+    return;
+  }
+  type StepRow = { unit: string; text: string };
+  const v: { step?: string; player: number; waiting?: string; title: string; header: string; rows: StepRow[]; end: string } = await page.evaluate(() => {
+    const el = document.querySelector('#board-host #fight-step') as HTMLElement;
+    return {
+      step: el.dataset.step, player: Number(el.dataset.player), waiting: el.dataset.waiting,
+      title: el.querySelector('#fight-step-title')?.textContent ?? '',
+      header: el.querySelector('#fight-step-header')?.textContent ?? '',
+      rows: [...el.querySelectorAll('button[data-ui="fight-step-unit"]')].map((b) => ({ unit: (b as HTMLElement).dataset.unit ?? '', text: b.textContent ?? '' })),
+      end: el.querySelector('#fight-step-end')?.textContent ?? '',
+    };
+  });
+  const offered = [...new Set(s.avail.filter((a: Obj) => a.type === step).map((a: Obj) => String(a.unit)))].sort();
+  const listed = v.rows.map((x) => x.unit).sort();
+  const want = step === 'PILE_IN' ? `PILE IN STEP — PLAYER ${s.seat}` : `CONSOLIDATE STEP — PLAYER ${s.seat}`;
+  const endWant = step === 'PILE_IN' ? `End Pile In (Player ${s.seat})` : `End Consolidation (Player ${s.seat})`;
+  const tagsOk = v.rows.every((x) => (step === 'PILE_IN' ? /\[(Engaged|Charged)\]$/ : /\[(Ongoing|Engaging|Objective.*|No move possible)\]$/).test(x.text.trim()));
+  let picked = '';
+  let covered = '';
+  const pick = v.rows.find((x) => !/BATTLEWAGON|TRUKK|DREAD|KANS/.test(x.unit))?.unit ?? v.rows[0]?.unit ?? '';
+  if (pick) {
+    try {
+      await page.locator(`#board-host #fight-step button[data-unit="${pick}"]`).first().click({ timeout: 3000 });
+    } catch (e) {
+      // the phone: the modal Pile in / Consolidate prompt (whose options pick the unit too) covers the board panel
+      covered = String(e).split('\n').find((l) => /intercepts pointer events/.test(l))?.trim() ?? String(e).split('\n')[0];
+    }
+    await page.waitForTimeout(300);
+    picked = await page.evaluate(() => (document.querySelector('#board-host #sel') as HTMLElement | null)?.dataset.unit ?? '');
+  }
+  await shot(`${step.toLowerCase()}-step-section`);
+  const content = v.step === step && v.player === s.seat && v.title === want && v.end === endWant && JSON.stringify(listed) === JSON.stringify(offered) && tagsOk && !!pick;
+  // the phone: the modal prompt covers the section, so the prompt carries its tags (coordinator's row-53 call, Y5 prompt
+  // option tag): every unit's prompt option shows the same [tag] as its section row
+  let promptTags = '';
+  let promptOk = false;
+  if (covered) {
+    const pt: Array<{ label: string; tag: string }> = await prompt(page).locator('[data-uk-board]').evaluateAll((bs: Element[]) => bs.map((b: Element) => ({ label: (b.textContent ?? '').trim(), tag: (b as HTMLElement).dataset.ukTag ?? '' })));
+    const want2 = v.rows.map((x) => x.text.trim().match(/^(.*?) {2}\[(.*)\]$/)).filter((m): m is RegExpMatchArray => m !== null).map((m) => ({ name: m[1], tag: m[2] }));
+    // one option per unit with the same tags (the section names an attached unit "Boyz + Warboss", the prompt "Boyz")
+    const bag = (xs: string[]): string => [...xs].sort().join('|');
+    promptOk = want2.length > 0 && pt.length === want2.length && bag(pt.map((x) => x.tag)) === bag(want2.map((w) => w.tag));
+    promptTags = pt.map((x) => `${x.label}`).join(' | ');
+  }
+  const ok = content && (picked === pick || (!!covered && promptOk));
+  row(label, ok ? 'PASS' : 'FAIL', `"${v.title}" / "${v.header}" rows [${v.rows.map((x) => x.text.trim()).join(' | ')}] (engine offers ${step} to ${offered.join(', ')}); end "${v.end}"; row ${pick} -> selected ${picked || 'nothing'}${covered ? `; the row is under the modal prompt (${covered.slice(0, 80)}), whose options carry the tags: [${promptTags}]` : ''}`, ok ? undefined : covered ? 'Y5 (prompt step tags) / Y6' : 'Y6 (board fight-panels.ts)');
+}
+
+/**
+ * Z2 sweep rows 51 / 54: the FightPhaseStateBanner (#fight-banner: subphase, "Player N Selects", "N units remaining"
+ * over the phase's selection data) and the FIGHT SEQUENCE list (#fight-sequence: units in combat tagged
+ * [FOUGHT] / [ACTIVE] / [CAN PICK]; the rows this seat can pick are SELECT_FIGHTER buttons) at a fighter pick.
+ */
+async function bannerSequenceCheck(r: Run, s: Obj, shot: (n: string) => Promise<void>, row: (step: string, result: Row['result'], detail: string, owner?: string) => void): Promise<void> {
+  const page = r.page;
+  const st = await roomState(page);
+  const data = (st.phase_state?.fight?._pending_fight_selection_data ?? {}) as Obj;
+  const sub = String(data.current_subphase ?? '');
+  const fought = new Set(((data.units_that_fought ?? []) as unknown[]).map(String));
+  const key = sub === 'FIGHTS_FIRST' ? 'fights_first_units' : sub === 'REMAINING_COMBATS' ? 'remaining_units' : 'fights_last_units';
+  let remaining = 0;
+  for (const ids of Object.values((data[key] ?? {}) as Obj)) for (const id of (ids ?? []) as unknown[]) if (!fought.has(String(id))) remaining += 1;
+  const label1 = 'Fight phase banner (FightPhaseStateBanner): subphase, who selects, units remaining';
+  if (!(await showInControls(r, '#board-host #fight-banner'))) row(label1, 'FAIL', `no visible #fight-banner (selection data: ${sub}, P${data.selecting_player})`, 'Y6 (board fight-panels.ts)');
+  else {
+    const b: { sub: string; player: string; units: string; ds: string } = await page.evaluate(() => {
+      const el = document.querySelector('#board-host #fight-banner') as HTMLElement;
+      return { sub: el.querySelector('#fight-banner-subphase')?.textContent ?? '', player: el.querySelector('#fight-banner-player')?.textContent ?? '', units: el.querySelector('#fight-banner-units')?.textContent ?? '', ds: el.dataset.subphase ?? '' };
+    });
+    await shot('fight-banner');
+    const ok = b.ds === sub && b.sub.endsWith(sub.replace(/_/g, ' ')) && b.player === `Player ${Number(data.selecting_player)} Selects` && b.units === `${remaining} unit${remaining === 1 ? '' : 's'} remaining`;
+    row(label1, ok ? 'PASS' : 'FAIL', `"${b.sub}" / "${b.player}" / "${b.units}" (selection data: ${sub}, P${data.selecting_player}, ${remaining} unfought)`, ok ? undefined : 'Y6 (board fight-panels.ts)');
+  }
+  const label2 = 'FIGHT SEQUENCE list: units in combat tagged [FOUGHT] / [ACTIVE] / [CAN PICK]; the pickable rows are Select buttons';
+  if (!(await showInControls(r, '#board-host #fight-sequence'))) {
+    row(label2, 'FAIL', 'no visible #fight-sequence', 'Y6 (board fight-panels.ts)');
+    return;
+  }
+  const q: { rows: Array<{ unit: string; text: string; button: boolean }>; status: string } = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll('#board-host #fight-sequence-rows > *')].map((x) => ({ unit: (x as HTMLElement).dataset.unit ?? '', text: (x.textContent ?? '').trim(), button: x.tagName === 'BUTTON' })),
+    status: document.querySelector('#board-host #fight-status-text')?.textContent ?? '',
+  }));
+  const can = new Set<string>(s.avail.filter((a: Obj) => a.type === 'SELECT_FIGHTER').map((a: Obj) => String(a.unit)));
+  const buttons = q.rows.filter((x) => x.button).map((x) => x.unit);
+  const ok2 = q.rows.length > 0 && buttons.length > 0 && buttons.every((u) => can.has(u)) && q.rows.every((x) => !x.text.endsWith('[ACTIVE]')) && q.rows.filter((x) => x.text.endsWith('[FOUGHT]')).every((x) => fought.has(x.unit) || (st.phase_state?.fight?.units_that_fought ?? []).includes(x.unit)) && q.status === 'No active fights';
+  row(label2, ok2 ? 'PASS' : 'FAIL', `rows [${q.rows.map((x) => `${x.text}${x.button ? '*' : ''}`).join(' | ')}] (* = Select button; this seat may pick ${[...can].join(', ')}); FIGHT STATUS "${q.status}"`, ok2 ? undefined : 'Y6 (board fight-panels.ts)');
+}
+
+/**
+ * Z2 sweep row 55: the Phase Damage tally and per-unit scoreboard (FightController T-093) once all fighting is
+ * resolved: a non-zero tally when models lost wounds this Fight phase, one scoreboard row per unit that dealt them
+ * (all of them units that fought).
+ */
+async function phaseDamageCheck(r: Run, start: Obj, shot: (n: string) => Promise<void>, row: (step: string, result: Row['result'], detail: string, owner?: string) => void): Promise<void> {
+  const page = r.page;
+  const label = 'Phase Damage tally + scoreboard (FightController T-093): wounds dealt this Fight phase, per fighting unit';
+  if (!(await showInControls(r, '#board-host #phase-damage'))) {
+    row(label, 'FAIL', 'no visible #phase-damage in the board panel', 'Y6 (board fight-panels.ts)');
+    return;
+  }
+  const st = await roomState(page);
+  let lost = 0;
+  for (const [uid, u] of Object.entries((st.units ?? {}) as Obj)) {
+    ((u as Obj).models ?? []).forEach((m: Obj, i: number) => {
+      const before = start[`${uid}.${i}`];
+      if (before !== undefined) lost += Math.max(0, before - Number(m.current_wounds ?? 0));
+    });
+  }
+  const fought: string[] = (st.phase_state?.fight?.units_that_fought ?? []) as string[];
+  const v: { label: string; p1: number; p2: number; rows: Array<{ unit: string; text: string }> } = await page.evaluate(() => {
+    const el = document.querySelector('#board-host #phase-damage') as HTMLElement;
+    return { label: el.querySelector('#phase-damage-label')?.textContent ?? '', p1: Number(el.dataset.p1), p2: Number(el.dataset.p2), rows: [...el.querySelectorAll('.score-row')].map((x) => ({ unit: (x as HTMLElement).dataset.unit ?? '', text: x.textContent ?? '' })) };
+  });
+  await shot('phase-damage');
+  const total = v.p1 + v.p2;
+  const ok = /^Phase Damage — P1: \d+ \| P2: \d+$/.test(v.label) && (lost > 0 ? total > 0 && v.rows.length > 0 : total === 0) && v.rows.every((x) => fought.includes(x.unit) && /: \d+W, \d+K$/.test(x.text));
+  row(label, ok ? 'PASS' : 'FAIL', `"${v.label}" [${v.rows.map((x) => x.text).join(' | ')}]; wounds lost on the board this phase: ${lost}; units that fought: ${fought.join(', ')}`, ok ? undefined : 'Y6 (board fight-panels.ts)');
+}
+
+/** A button of the board's Controls panel (#phase-actions, and the fight resolution dock #fight-stage, which owns the staged
+ *  CONTINUE_TO_WOUNDS / CONTINUE_TO_SAVES / USE_FIGHT_REROLL: Y4; on the phone the panel is the HUD's Controls tab). */
 async function clickPhaseAction(r: Run, type: string): Promise<boolean> {
-  let b = r.page.locator(`#board-host #phase-actions button[data-action-type="${type}"]:not([disabled])`).first();
+  let b = r.page.locator(`#board-host :is(#phase-actions, #fight-stage) button[data-action-type="${type}"]:not([disabled])`).first();
   if (!(await b.count())) return false;
   if (!(await b.isVisible())) {
     const tab = r.page.locator('.uk-hud [data-uk-tab="controls"], .uk-hud button', { hasText: /^Controls$/ }).first();
     if (await tab.count()) await tab.click().catch(() => undefined);
     await r.page.waitForTimeout(200);
-    b = r.page.locator(`#board-host #phase-actions button[data-action-type="${type}"]:not([disabled])`).first();
+    b = r.page.locator(`#board-host :is(#phase-actions, #fight-stage) button[data-action-type="${type}"]:not([disabled])`).first();
   }
   await b.scrollIntoViewIfNeeded().catch(() => undefined);
   try {
@@ -495,6 +657,50 @@ async function clickPhaseAction(r: Run, type: string): Promise<boolean> {
   }
   await r.page.waitForTimeout(350);
   return true;
+}
+/**
+ * Z4-10 / G9: with the hits paused (staged hits_pending) no attack dialog (prompt or board panel) and no board #weapons
+ * may be offered any more: a late ASSIGN_ATTACKS is accepted by the engine (and Godot, defect Y6-9) and leaves a stale
+ * assignment. The active fighter is tapped (selected) so the board's own fight panel would show; nothing is clicked.
+ */
+async function lateAssignCheck(r: Run, fighter: string, shot: (n: string) => Promise<void>, row: (step: string, result: Row['result'], detail: string, owner?: string) => void): Promise<void> {
+  const page = r.page;
+  const st = await roomState(page);
+  const stage = String(st.phase_state?.fight?.staged_fight_state?.stage ?? '');
+  if (fighter) await tapUnit(r, fighter).catch(() => undefined);
+  await page.waitForTimeout(300);
+  const late = await page.evaluate(() => {
+    const vis = (el: Element | null): boolean => !!el && (el as HTMLElement).getClientRects().length > 0;
+    const pr = document.querySelector('.uk-hud-prompt .uk-prompt:not(.uk-theirs)');
+    const aad = document.querySelector('#board-host button[data-ui="aad-confirm"]') as HTMLButtonElement | null;
+    return {
+      dialog: vis(pr?.querySelector('[data-uk-submit="assign"]') ?? null) ? (pr?.querySelector('h3')?.textContent ?? 'attack dialog') : aad && !aad.disabled ? `board panel: ${(document.querySelector('#board-host #aad-title')?.textContent ?? 'AttackAssignmentDialog').trim()}` : '',
+      weapons: [...document.querySelectorAll('#board-host #weapons button[data-ui="attack"]')].filter((b) => vis(b) && !(b as HTMLButtonElement).disabled).map((b) => (b.textContent ?? '').trim()),
+      targets: [...document.querySelectorAll('#board-host #fight-targets button[data-ui="fight-target"]')].filter(vis).map((b) => (b.textContent ?? '').trim()),
+    };
+  });
+  await shot('after-roll-dice-no-late-assign');
+  const offered = late.dialog !== '' || late.weapons.length > 0;
+  row('After ROLL_DICE (hits paused): no attack dialog / #weapons that would send ASSIGN_ATTACKS again', offered ? 'FAIL' : 'PASS', `stage ${stage || '?'}, ${fighter} tapped: attack dialog ${late.dialog ? `"${late.dialog}" with Confirm` : 'none'}; board #weapons ${late.weapons.length ? `[${late.weapons.join('] [')}]` : 'none'}; #fight-targets ${late.targets.length ? `[${late.targets.join('] [')}]` : 'none'} (not clicked: the engine accepts a late ASSIGN_ATTACKS, Godot defect Y6-9)`, offered ? 'Y4 (attack dialog) / Z2 (board #weapons)' : undefined);
+}
+/** A button of the board panel by selector (on the phone the panel is the HUD's Controls tab). '' = clicked, else why not. */
+async function clickBoardPanel(r: Run, sel: string): Promise<string> {
+  let b = r.page.locator(`#board-host ${sel}`).first();
+  if (!(await b.count())) return `no ${sel}`;
+  if (!(await b.isVisible())) {
+    const tab = r.page.locator('.uk-hud [data-uk-tab="controls"], .uk-hud button', { hasText: /^Controls$/ }).first();
+    if (await tab.count()) await tab.click().catch(() => undefined);
+    await r.page.waitForTimeout(200);
+    b = r.page.locator(`#board-host ${sel}`).first();
+  }
+  await b.scrollIntoViewIfNeeded().catch(() => undefined);
+  try {
+    await b.click({ timeout: 4000 });
+  } catch (e) {
+    return String(e).split('\n').find((l) => /intercepts pointer events/.test(l))?.trim() ?? String(e).split('\n')[0];
+  }
+  await r.page.waitForTimeout(350);
+  return '';
 }
 const unitName = (st: Obj, uid: string): string => String(st.units?.[uid]?.meta?.name ?? uid);
 const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -607,6 +813,8 @@ interface Policy {
   savesBlocked: boolean;
   pileInDone: boolean;
   consDone: boolean;
+  /** "<unit>.<index>" -> current wounds when the case starts (the Phase Damage check) */
+  woundsAtStart?: Obj;
   notes: string[];
 }
 
@@ -642,6 +850,8 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
   const page = r.page;
   const p = policyFor(spec);
   await resumeGame(page, prepRoom(spec));
+  p.woundsAtStart = {};
+  for (const [uid, u] of Object.entries(((await roomState(page)).units ?? {}) as Obj)) ((u as Obj).models ?? []).forEach((m: Obj, i: number) => { p.woundsAtStart![`${uid}.${i}`] = Number(m.current_wounds ?? m.wounds ?? 1); });
   if (spec.flow === 'deadly_demise') {
     // diagnosis only (no game effect): mirror the room engine's own log lines about Deadly Demise to the console
     await page.evaluate(() => {
@@ -707,7 +917,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       if (!p.savesBlocked) {
         p.savesBlocked = true;
         await shot('saves-blocked');
-        row('Saves: the defender allocates (hot-seat)', 'BLOCKED', `the room waits on P${sv.player}'s saves (decision '${sv.kind}', responses ${sv.responses.join(',')}); P${s.seat}'s screen shows ${s.prompt && !s.prompt.theirs ? `the prompt "${s.prompt.title}"` : 'no prompt'} and no saves button (available: ${s.avail.map((a: Obj) => a.type).join(',') || 'nothing'}): board flows.ts seatActions gives APPLY_MELEE_SAVES (no player / unit) to the active player only, and ui-kit builds no prompt for the 'saves' decision`, 'Z2 (board flows.ts:663-676 seatActions) + Y5 (saves prompt)');
+        row('G8: Saves: the defender allocates (hot-seat)', 'BLOCKED', `the room waits on P${sv.player}'s saves (decision '${sv.kind}', responses ${sv.responses.join(',')}); P${s.seat}'s screen shows ${s.prompt && !s.prompt.theirs ? `the prompt "${s.prompt.title}"` : 'no prompt'} and no saves button (available: ${s.avail.map((a: Obj) => a.type).join(',') || 'nothing'}): board flows.ts seatActions gives APPLY_MELEE_SAVES (no player / unit) to the active player only, and ui-kit builds no prompt for the 'saves' decision`, 'Z2 (board flows.ts:663-676 seatActions) + Y5 (saves prompt)');
       }
       await bypassSaves(r, spec.id);
       continue;
@@ -749,16 +959,29 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         }, seen.ddKilled);
         if (ev.length || s.lastSeq - seen.ddKilled > 12) {
           seen.dd = true;
-          // what the player sees: the dice / results panel and the game log (not the unit cards' ability text)
-          const txt = (await page.locator('#board-host #dice, #board-host #results, #board-host .dice, .uk-log, [data-uk-panel="log"], .uk-hud-log').allTextContents().catch(() => [])).join(' ');
+          // what the player sees: the dice / results panel and the game log (not the unit cards' ability text); the HUD's
+          // Log tab opened first, so the screenshot shows it
+          await page.locator('[data-uk-hud-tab="log"]').first().click().catch(() => undefined);
+          await page.waitForTimeout(250);
+          // the Deadly Demise row scrolled into view and outlined, so the screenshot shows the row itself
+          const ddRow = page.locator('[data-uk-tabpane="log"] .uk-log-entry', { hasText: /deadly demise/i }).last();
+          if (await ddRow.count().catch(() => 0)) {
+            await ddRow.scrollIntoViewIfNeeded().catch(() => undefined);
+            await ddRow.evaluate((el: Element) => { (el as HTMLElement).style.outline = '3px solid #f5c542'; }).catch(() => undefined);
+            await page.waitForTimeout(150);
+          }
+          const txt = (await page.locator('#board-host #dice, #board-host #results, #board-host .dice, .uk-log, [data-uk-panel="log"], .uk-hud-log, [data-uk-tabpane="log"]').allTextContents().catch(() => [])).join(' ');
           await shot('deadly-demise');
-          const shown = /deadly demise/i.test(txt);
+          // the row in a player's wording (Y6-17 fixed): "Battlewagon destroyed — Deadly Demise D6: rolled N, needed 6, no
+          // effect" / "…: rolled 6 — N mortal wounds to M units within 6\"" (not the debug log's "triggered for …!")
+          const ddText = (await ddRow.textContent().catch(() => '')) ?? '';
+          const shown = /Battlewagon destroyed — Deadly Demise D6: rolled \d/.test(ddText) && !/triggered for/.test(ddText);
           const lines = await page.evaluate(() => ((window as any).__game.lines ?? []).filter((l: string) => /deadly demise/i.test(l)).slice(-3));
           const dl = ((await roomState(page)).phase_state?.fight?.dice_log ?? []).filter((d: Obj) => /demise/i.test(JSON.stringify(d)));
           if (lines.length || dl.length) ev.push(`app log: ${lines.join(' / ')}; dice_log: ${JSON.stringify(dl).slice(0, 200)}`);
           const engineLog = r.console.slice(-3).join(' / ');
           const rolled = ev.length > 0 || engineLog !== '';
-          row('Deadly Demise: the destroyed Battlewagon rolls; the roll is shown', rolled && shown ? 'PASS' : rolled ? 'FAIL' : 'BLOCKED', `Battlewagon destroyed at #${seen.ddKilled}; engine: ${ev.slice(0, 2).join(' || ').slice(0, 400) || `no Deadly Demise in the results up to #${s.lastSeq}`}; on screen (dice / log panels): ${shown ? 'a "Deadly Demise" line' : 'no "Deadly Demise" text'}; engine debug log (browser console): ${engineLog || 'nothing'}`, rolled ? (shown ? undefined : 'engine fight kill.ts:57-77 (the roll only reaches ctx.logger: no dice_log block / event) -> Y5 / Z2 cannot show it') : 'engine (see report)');
+          row('Deadly Demise: the destroyed Battlewagon rolls; the roll is shown', rolled && shown ? 'PASS' : rolled ? 'FAIL' : 'BLOCKED', `Battlewagon destroyed at #${seen.ddKilled}; engine: ${ev.slice(0, 2).join(' || ').slice(0, 400) || `no Deadly Demise in the results up to #${s.lastSeq}`}; on screen (Game Log row): ${shown ? `"${ddText.replace(/\s+/g, ' ').trim().slice(0, 160)}"` : /deadly demise/i.test(txt) ? `wrong wording "${ddText.replace(/\s+/g, ' ').trim().slice(0, 160)}"` : 'no "Deadly Demise" text'}; engine debug log (browser console): ${engineLog || 'nothing'}`, rolled ? (shown ? undefined : 'engine fight kill.ts:57-77 (the roll only reaches ctx.logger: no dice_log block / event) -> Y5 / Z2 cannot show it') : 'engine (see report)');
           break;
         }
       }
@@ -833,6 +1056,22 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
     let toControls = false;
     if (pr) {
       const t = `${pr.dialog} ${pr.title}`;
+      // G8: the defender's melee saves (WoundAllocation prompt on the defender's screen): "Roll saves"
+      if (pr.dialog === 'WoundAllocation' && s.phase === Phase.FIGHT && !p.notes.includes('g8')) {
+        p.notes.push('g8');
+        const sv0 = s.open.find((d: Obj) => d.kind === 'saves');
+        await shot('melee-saves-prompt');
+        const before = s.lastSeq;
+        const b = prompt(page).locator('button[data-uk-action]', { hasText: /Roll saves/i }).first();
+        const has = (await b.count()) > 0;
+        if (has) await b.click().catch(() => undefined);
+        await page.waitForTimeout(500);
+        const log = await roomLog(page, before);
+        const ok = has && log.some((e) => /ALLOCATE_SAVES|APPLY_MELEE_SAVES|APPLY_SAVES/.test(e.action.type));
+        await shot('melee-saves-rolled');
+        row('G8: the defender\'s melee saves: prompt with Roll saves on the defender\'s screen (hot-seat)', ok ? 'PASS' : 'FAIL', `P${s.seat} (room decision ${sv0 ? `'${sv0.kind}' P${sv0.player}` : 'none'}): prompt "${pr.title}" [${pr.buttons.join('] [') || 'no buttons'}]; recorded ${log.map((e) => `${e.action.type}/P${e.action.player ?? e.by}`).join(', ') || 'nothing'}`, ok ? undefined : 'Z2 d89886e7 (seatActions) + Y5 (saves prompt)');
+        if (ok) continue;
+      }
       // Counter-Offensive / Epic Challenge
       const isCounter = /CounterOffensive|Counter-Offensive|COUNTER/i.test(t);
       const isEpic = /EpicChallenge|Epic Challenge/i.test(t);
@@ -889,6 +1128,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         if (core && !p.pileInDone) {
           p.pileInDone = true;
           await shot('pile-in-prompt');
+          await stepSectionCheck(r, 'PILE_IN', s, shot, row);
           const cands: string[] = s.avail.filter((a: Obj) => a.type === 'PILE_IN').map((a: Obj) => a.unit);
           let uid = '';
           let res: { ok: boolean; detail: string; covered?: boolean } = { ok: false, detail: 'no PILE_IN offered' };
@@ -916,11 +1156,28 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
             r.overrunDone = true;
             continue;
           }
-          // no legal drag (no pile-in target within 5"): the prompt has no "no move" / decline, Confirm needs a legal draft
-          row('Overrun fight (12.06): extra pile-in with no pile-in target in range', 'BLOCKED', `${ou}: ${res.detail}; the PileInDialog offers only "Pile in: ${unitName(await roomState(page), ou)}" + a disabled Confirm move (no "no move" / decline), while the engine accepts PILE_IN with no movements and also offers ASSIGN_ATTACKS_UI`, 'Y5 (ui-kit PileInDialog) + engine flow.ts:405-420 (overrun decision raised with no pile-in target)');
-          await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.run({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: {} }), ou);
-          BYPASSES.push(`${r.dev}: overrun PILE_IN ${ou} with no movements (${spec.id})`);
+          // no legal drag (no pile-in target within 5"): Confirm move with nothing dragged (Y5 7f08e26f: on when the
+          // engine accepts empty movements, "…or Confirm to stay where they are") sends PILE_IN {movements: {}}
+          const before = (await snap(page)).lastSeq;
+          await prompt(page).locator('[data-uk-board]', { hasText: new RegExp(esc(unitName(await roomState(page), ou)), 'i') }).first().click().catch(() => undefined);
+          await page.waitForTimeout(250);
+          // Godot's PileInDialog "Skip (No Movement)" when the prompt has it, else Confirm move with nothing dragged
+          const sk = prompt(page).locator('[data-uk-submit="board-stay"]').first();
+          const skip = (await sk.count()) > 0 && (await sk.isVisible());
+          const cm = skip ? sk : prompt(page).locator('[data-uk-submit="board"]').first();
+          const on = (await cm.count()) > 0 && !(await cm.isDisabled());
+          const status = `${skip ? `[${String(await sk.textContent()).trim()}] ` : ''}${String(await prompt(page).locator('[data-uk-board-status]').first().textContent().catch(() => '')).trim()}`;
+          if (on) await cm.click();
           await page.waitForTimeout(400);
+          const lg = (await roomLog(page, before)).find((e) => e.action.type === 'PILE_IN');
+          await shot('overrun-no-move-confirmed');
+          const okNm = !!lg && Object.keys(lg.action.movements ?? {}).length === 0;
+          row('G11: Overrun fight (12.06): extra pile-in with no pile-in target in range -> Skip (No Movement) / Confirm move without moving', okNm ? 'PASS' : 'FAIL', `${ou}: drag: ${res.detail}; ${skip ? 'Skip (No Movement)' : 'Confirm move'} ${on ? 'enabled' : 'disabled'} ("${status}"); recorded ${lg ? `PILE_IN ${lg.action.unit_id} movements ${JSON.stringify(lg.action.movements ?? {})}` : 'nothing'}`, okNm ? undefined : 'Y5 (ui-kit PileInDialog no-move Confirm)');
+          if (!okNm) {
+            await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.run({ type: 'PILE_IN', unit_id: u, actor_unit_id: u, movements: {} }), ou);
+            BYPASSES.push(`${r.dev}: overrun PILE_IN ${ou} with no movements (${spec.id})`);
+            await page.waitForTimeout(400);
+          }
           continue;
         }
         break;
@@ -928,6 +1185,10 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       if (pr.board.length && /consolid/i.test(t)) {
         if ((core || dd) && !p.consDone) {
           p.consDone = true;
+          if (core) {
+            await stepSectionCheck(r, 'CONSOLIDATE', s, shot, row);
+            await phaseDamageCheck(r, p.woundsAtStart ?? {}, shot, row);
+          }
           const st0c = await roomState(page);
           const cands: string[] = s.avail.filter((a: Obj) => a.type === 'CONSOLIDATE').map((a: Obj) => a.unit).filter((u2: string) => pr.board.some((x: string) => x.includes(unitName(st0c, u2)) && !/onto/i.test(x)));
           await shot('consolidate-prompt');
@@ -966,7 +1227,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
             toControls = true;
             if (core) {
               await shot('stale-attack-dialog');
-              row('Attack dialog after a reactive window (enemy_targets_unit_fight answered)', 'FAIL', 'the prompt shows the attack dialog again with Confirm (Confirm re-sends ASSIGN_ATTACKS + CONFIRM_AND_RESOLVE_ATTACKS and re-opens the same window: a loop) while the engine owes ROLL_DICE; "Roll dice" is only in the Controls panel (#phase-actions)', 'Y5 (ui-kit AttackAssignmentDialog in pendingRequests) / Y4');
+              row('G9: Attack dialog after a reactive window (enemy_targets_unit_fight answered)', 'FAIL', 'the prompt shows the attack dialog again with Confirm (Confirm re-sends ASSIGN_ATTACKS + CONFIRM_AND_RESOLVE_ATTACKS and re-opens the same window: a loop) while the engine owes ROLL_DICE; "Roll dice" is only in the Controls panel (#phase-actions)', 'Y5 (ui-kit AttackAssignmentDialog in pendingRequests) / Y4');
             }
           }
           toControls = true;
@@ -1010,9 +1271,110 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         continue;
       }
     }
+    // ── the board panel's AttackAssignmentDialog (target -> Fight!: one BATCH_FIGHT_ACTIONS assign + confirm + roll) ──
+    if (!toControls && s.aad && !s.aad.disabled && s.avail.some((a: Obj) => a.type === 'ASSIGN_ATTACKS_UI')) {
+      const fighter = s.fight.active;
+      const want = dd ? 'U_BATTLEWAGON_A' : p.targets[fighter];
+      const st = await roomState(page);
+      const tgt = s.aad.targets.find((t: Obj) => t.id === want) ?? s.aad.targets.find((t: Obj) => t.id === p.targets[fighter]);
+      const key = `aad:${fighter}@${s.lastSeq}`;
+      if (p.notes.includes(key)) {
+        // G9: the same dialog after its Fight! (nothing recorded, or the dialog re-raised): a loop
+        if (!p.notes.includes('aad-loop') && !p.notes.includes('ea-only')) {
+          p.notes.push('aad-loop');
+          await shot('attack-dialog-again');
+          row('G9: the attack dialog closes after Fight! (no second ASSIGN + CONFIRM)', 'FAIL', `${unitName(st, fighter)}: the board panel's AttackAssignmentDialog is still up with Fight! enabled at #${s.lastSeq}`, 'Y4 (board attack dialog) / Y5');
+        }
+        toControls = true;
+      } else {
+        p.notes.push(key);
+        const first = core && !seen.assign;
+        if (tgt && !tgt.on) await clickBoardPanel(r, `button[data-ui="aad-target"][data-target="${tgt.id}"]`);
+        // Deadly Demise: every section of the fighter at the Battlewagon (All to Target), else each keeps its default target
+        if (dd && tgt?.id === 'U_BATTLEWAGON_A') await clickBoardPanel(r, 'button[data-ui="aad-all"]:not([disabled])');
+        if (first) await shot('attack-dialog');
+        const before = s.lastSeq;
+        // a fighter with no regular melee weapon, only Extra Attacks ones (11e Kill Rig): the dialog lists no weapon row
+        const eaUnit = await page.evaluate(() => {
+          const d = document.querySelector('#board-host #AttackAssignmentDialog');
+          return !!d && !!d.querySelector('.aad-ea') && d.querySelectorAll('button[data-ui="aad-weapon"]').length === 0;
+        });
+        const why = await clickBoardPanel(r, 'button[data-ui="aad-confirm"]');
+        if (why) {
+          // covered (phone): the DOM click the covered button would have sent
+          await page.evaluate(() => (document.querySelector('#board-host button[data-ui="aad-confirm"]') as HTMLElement | null)?.click());
+          BYPASSES.push(`${r.dev}: attack dialog Fight! clicked through the DOM (covered: ${why.slice(0, 80)}; ${spec.id})`);
+        }
+        await page.waitForTimeout(500);
+        let log = await roomLog(page, before);
+        // a unit whose melee weapons are ALL Extra Attacks (11e Kill Rig): the dialog refuses Fight! ("assign a regular
+        // weapon first"), as Godot's AttackAssignmentDialog._on_confirmed does (AttackAssignmentDialog.gd:2782); Godot's AI
+        // fights it with those weapons (G-FIGHT-ORKS ab_fight_rokkit_charge_warpath) and the engine accepts that
+        const eaOnly = log.length === 0 && (await page.evaluate(() => /IN ADDITION to another weapon/.test(document.querySelector('#board-host #AttackAssignmentDialog')?.textContent ?? '')));
+        if (eaUnit && !eaOnly) {
+          await shot('extra-attacks-only-fought');
+          row('Attack dialog: a unit whose melee weapons are all Extra Attacks can fight (Fight!)', log.length ? 'PASS' : 'FAIL', `${unitName(st, fighter)} (no regular melee weapon): Fight! recorded ${log.map((e) => `${e.action.type}${e.action.type === 'BATCH_FIGHT_ACTIONS' ? ` [${(e.action.sub_actions ?? []).filter((x: Obj) => x.type === 'ASSIGN_ATTACKS').map((x: Obj) => x.weapon_id).join(', ')}]` : ''}`).join(', ') || 'nothing'}`, log.length ? undefined : 'Y4 (board attack-dialog.ts)');
+        }
+        if (eaOnly) {
+          await shot('extra-attacks-only-refused');
+          row('Attack dialog: a unit whose melee weapons are all Extra Attacks can fight (Fight!)', 'FAIL', `${unitName(st, fighter)}: Fight! records nothing; the dialog says "Extra Attacks weapons must be used IN ADDITION to another weapon — assign a regular weapon first" and lists no regular weapon (every melee weapon of the unit has [EXTRA ATTACKS] in the 11e data), so the player can only go Back. Godot's dialog does the same (AttackAssignmentDialog.gd:2782); its AI fights with them`, 'Y4 (board attack-dialog.ts, a copied Godot dialog defect)');
+          await page.evaluate(([u, t]: [string, string]) => {
+            const ui = (window as any).__game.play.mounted.ui;
+            const st0 = ui.session.state;
+            const pl = Number(st0.units[u].owner);
+            const ws = (st0.units[u].meta?.weapons ?? []).filter((w: any) => String(w.type ?? '').toLowerCase() === 'melee').map((w: any) => String(w.name));
+            ui.run({ type: 'BATCH_FIGHT_ACTIONS', player: pl, sub_actions: [...ws.map((w: string) => ({ type: 'ASSIGN_ATTACKS', unit_id: u, target_id: t, weapon_id: w, attacking_models: [], player: pl })), { type: 'CONFIRM_AND_RESOLVE_ATTACKS', player: pl }, { type: 'ROLL_DICE', player: pl }] });
+          }, [fighter, tgt?.id ?? s.aad.targets[0]?.id ?? ''] as [string, string]);
+          BYPASSES.push(`${r.dev}: BATCH_FIGHT_ACTIONS for the all-Extra-Attacks ${fighter} (dialog refuses Fight!; ${spec.id})`);
+          await page.waitForTimeout(500);
+          log = await roomLog(page, before);
+          p.notes.push('ea-only');
+          if (!first) continue;
+        }
+        const subs = log.flatMap((e) => (e.action.type === 'BATCH_FIGHT_ACTIONS' ? (e.action.sub_actions ?? []).map((x: Obj) => x.type) : [e.action.type]));
+        const ok = subs.includes('ASSIGN_ATTACKS') && subs.includes('CONFIRM_AND_RESOLVE_ATTACKS');
+        const s2 = await snap(page);
+        if (first) {
+          seen.assign = fighter;
+          await shot('attack-dialog-confirmed');
+          row('Attack assignment: the attack dialog (board panel: target -> Fight!)', why ? 'BLOCKED' : ok ? 'PASS' : 'FAIL', why ? `Fight! cannot be pressed: ${why.slice(0, 240)}` : `${unitName(st, fighter)} -> ${tgt?.text ?? '(dialog default)'}; recorded ${log.map((e) => e.action.type).join(', ') || 'nothing'} [${subs.join(', ')}]`, why ? 'Y5 / Y4 (phone layout)' : ok ? undefined : 'Y4 (board attack dialog)');
+          // the hit dice (the batch's ROLL_DICE) and Z4-10: with the hits paused no attack dialog / #weapons again
+          seen.hits = true;
+          const dl = ((await roomState(page)).phase_state?.fight?.dice_log ?? []) as Obj[];
+          await shot('dice-hits');
+          row('Resolution: Roll dice (hit dice shown)', dl.some((d) => /hit/.test(String(d.context))) ? 'PASS' : 'FAIL', dl.filter((d) => /hit/.test(String(d.context))).slice(-1).map((d) => `${d.context} ${(d.rolls_raw ?? []).join('')} -> ${d.successes ?? '?'} hits @${d.threshold} (ROLL_DICE in Fight!'s BATCH_FIGHT_ACTIONS, as Godot's FightController._on_attacks_confirmed)`).join(' | ') || 'no hit dice');
+          await lateAssignCheck(r, fighter, shot, row);
+          row('G9: the attack dialog closes after Fight! (no second ASSIGN + CONFIRM)', s2.aad && !s2.aad.disabled && s2.avail.some((a: Obj) => a.type === 'ASSIGN_ATTACKS_UI') && (s2.fight.active === fighter) && (await roomState(page)).phase_state?.fight?.confirmed_attacks?.length ? 'FAIL' : 'PASS', `after Fight!: board dialog ${s2.aad ? `still shown (Fight! ${s2.aad.disabled ? 'disabled' : 'enabled'})` : 'gone'}; prompt ${s2.prompt ? `"${s2.prompt.title}" [${s2.prompt.buttons.join('] [')}]` : 'none'}; Controls ${s2.phaseActions.join(',') || 'none'}`);
+        }
+        continue;
+      }
+    }
     // ── the Controls panel: dice steps, phase steps ──
     let pressed = false;
     for (const t of ['ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'APPLY_MELEE_SAVES', 'ALLOCATE_SAVES', 'SWEEPING_ADVANCE', 'END_PILE_IN', 'END_CONSOLIDATION', 'END_FIGHT']) {
+      // the step / phase ends: Godot ends them from the phase bar only (Main's phase-action button; the board lists no
+      // END_* under the app's HUD), so ui-kit's phase bar End + its End-Phase gate (end-phase.ts, Y5 f026718c)
+      if (t.startsWith('END_')) {
+        if (!s.avail.some((a: Obj) => a.type === t)) continue;
+        const before = s.lastSeq;
+        const label = await pressEndPhase(page);
+        await page.waitForTimeout(400);
+        const log = await roomLog(page, before);
+        if (log.some((e) => String(e.action.type).startsWith('END_'))) {
+          if (!seen[`bar:${t}`]) {
+            seen[`bar:${t}`] = true;
+            row(`Phase bar: ${t} from the End button ("${label}")`, 'PASS', `recorded ${log.map((e) => e.action.type).join(', ')}`);
+          }
+          pressed = true;
+          break;
+        }
+        if (s.phaseActions.includes(t) && (await clickPhaseAction(r, t))) {
+          BYPASSES.push(`${r.dev}: ${t} from the board's Controls button (the phase bar End "${label}" recorded nothing; ${spec.id})`);
+          pressed = true;
+          break;
+        }
+        continue;
+      }
       if (!s.phaseActions.includes(t)) continue;
       const before = s.lastSeq;
       r.coveredClick = '';
@@ -1022,7 +1384,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         if (!r.coveredRows.has(t)) {
           r.coveredRows.add(t);
           await shot(`${t.toLowerCase()}-covered`);
-          row(`Controls: ${t} reachable`, 'BLOCKED', `the Controls panel's ${t} button cannot be pressed: ${r.coveredClick.slice(0, 260)}; the prompt over it offers only Confirm (re-assigns attacks: the loop above) and Skip (gives up the attacks)`, 'Y5 (the stale AttackAssignmentDialog covers the HUD tabs) / Y4');
+          row(`G10: Controls: ${t} reachable`, 'BLOCKED', `the Controls panel's ${t} button cannot be pressed: ${r.coveredClick.slice(0, 260)}; the prompt over it offers only Confirm (re-assigns attacks: the loop above) and Skip (gives up the attacks)`, 'Y5 (the stale AttackAssignmentDialog covers the HUD tabs) / Y4');
         }
         await page.evaluate((ty: string) => { const ui = (window as any).__game.play.mounted.ui; const a = ui.available().actions.find((x: any) => x.type === ty); if (a) ui.run(a); }, t);
         BYPASSES.push(`${r.dev}: ${t} run on the board session (button covered; ${spec.id})`);
@@ -1036,25 +1398,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         const dl = (st.phase_state?.fight?.dice_log ?? []) as Obj[];
         const log = await roomLog(page, before);
         row('Resolution: Roll dice (hit dice shown)', r.coveredClick ? 'BLOCKED' : log.some((e) => e.action.type === 'ROLL_DICE') && dl.some((d) => /hit/.test(String(d.context))) ? 'PASS' : 'FAIL', dl.filter((d) => /hit/.test(String(d.context))).slice(-1).map((d) => `${d.context} ${(d.rolls_raw ?? []).join('')} -> ${d.successes ?? '?'} hits @${d.threshold}`).join(' | ') || 'no hit dice');
-        // Z4-10: with the hits paused (staged hits_pending) the attack dialog / the board's #weapons must not be offered any
-        // more: a late ASSIGN_ATTACKS is accepted by the engine (and Godot, defect Y6-9) and leaves a stale assignment.
-        // The active fighter is tapped (selected) so the board's own fight panel would show; nothing is clicked.
-        const fighter = String(st.phase_state?.fight?.active_fighter_id ?? '');
-        const stage = String(st.phase_state?.fight?.staged_fight_state?.stage ?? '');
-        if (fighter) await tapUnit(r, fighter).catch(() => undefined);
-        await page.waitForTimeout(300);
-        const late = await page.evaluate(() => {
-          const vis = (el: Element | null): boolean => !!el && (el as HTMLElement).getClientRects().length > 0;
-          const pr = document.querySelector('.uk-hud-prompt .uk-prompt:not(.uk-theirs)');
-          return {
-            dialog: vis(pr?.querySelector('[data-uk-submit="assign"]') ?? null) ? (pr?.querySelector('h3')?.textContent ?? 'attack dialog') : '',
-            weapons: [...document.querySelectorAll('#board-host #weapons button[data-ui="attack"]')].filter((b) => vis(b) && !(b as HTMLButtonElement).disabled).map((b) => (b.textContent ?? '').trim()),
-            targets: [...document.querySelectorAll('#board-host #fight-targets button[data-ui="fight-target"]')].filter(vis).map((b) => (b.textContent ?? '').trim()),
-          };
-        });
-        await shot('after-roll-dice-no-late-assign');
-        const offered = late.dialog !== '' || late.weapons.length > 0;
-        row('After ROLL_DICE (hits paused): no attack dialog / #weapons that would send ASSIGN_ATTACKS again', offered ? 'FAIL' : 'PASS', `stage ${stage || '?'}, ${fighter} tapped: attack dialog ${late.dialog ? `"${late.dialog}" with Confirm` : 'none'}; board #weapons ${late.weapons.length ? `[${late.weapons.join('] [')}]` : 'none'}; #fight-targets ${late.targets.length ? `[${late.targets.join('] [')}]` : 'none'} (not clicked: the engine accepts a late ASSIGN_ATTACKS, Godot defect Y6-9)`, offered ? 'Y4 (attack dialog) / Z2 (board #weapons)' : undefined);
+        await lateAssignCheck(r, String(st.phase_state?.fight?.active_fighter_id ?? ''), shot, row);
       } else if (core && t === 'CONTINUE_TO_WOUNDS' && !seen.wounds) {
         seen.wounds = true;
         await shot('dice-wounds');
@@ -1093,11 +1437,20 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       const before = s.lastSeq;
       await use.first().click();
       await page.waitForTimeout(500);
+      // the target picker (Godot's stratagem "Select your unit" step): the tapped unit's button
+      let picked = '';
+      const pick = prompt(page).locator('button[data-uk-action]', { hasText: new RegExp(`^\\s*${esc(unitName(st, tu))}\\s*$`) }).first();
+      if ((await roomLog(page, before)).length === 0 && (await pick.count())) {
+        await shot('target-picker');
+        picked = ` -> picker "${String(await prompt(page).locator('h3').first().textContent()).trim()}" [${unitName(st, tu)}]`;
+        await pick.click();
+        await page.waitForTimeout(500);
+      }
       const log = await roomLog(page, before);
       const u2 = log.find((e) => e.action.type === 'USE_STRATAGEM' && e.action.stratagem_id === spec.use!.sid);
       const st2 = await roomState(page);
       await shot('used');
-      row(`${spec.row}: use`, u2 ? 'PASS' : 'FAIL', u2 ? `Use -> USE_STRATAGEM ${u2.action.stratagem_id} on ${u2.action.target_unit_id}; CP P${s.seat} ${cp} -> ${st2.players[String(s.seat)].cp}` : `nothing recorded (${log.map((e) => e.action.type).join(',')}; board error "${await page.evaluate(() => (window as any).__game.play.mounted.ui.error ?? '')}")`);
+      row(`${spec.row}: use`, u2 ? 'PASS' : 'FAIL', u2 ? `Use${picked} -> USE_STRATAGEM ${u2.action.stratagem_id} on ${u2.action.target_unit_id}; CP P${s.seat} ${cp} -> ${st2.players[String(s.seat)].cp}` : `nothing recorded (${log.map((e) => e.action.type).join(',')}; board error "${await page.evaluate(() => (window as any).__game.play.mounted.ui.error ?? '')}")`);
       if (!u2) { p.used = { failed: true }; break; }
       p.used = u2.action;
       afterUseDice = (st2.phase_state?.fight?.dice_log ?? []).length;
@@ -1106,6 +1459,10 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
     }
     // ── fight selection: tap the unit on the board, then its Select button ──
     const sf = s.avail.filter((a: Obj) => a.type === 'SELECT_FIGHTER');
+    if (sf.length && core && !p.notes.includes('banner-checked')) {
+      p.notes.push('banner-checked');
+      await bannerSequenceCheck(r, s, shot, row);
+    }
     if (sf.length) {
       const can: string[] = sf.map((a: Obj) => a.unit);
       const u = spec.use;
@@ -1115,7 +1472,8 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
       const stepName = (/\((\w+) step/.exec(sf[0].d) ?? [])[1] ?? '';
       await tapUnit(r, pick);
       await page.waitForTimeout(250);
-      const b = page.locator('#board-host button[data-action-type="SELECT_FIGHTER"]:not([disabled])').first();
+      // the tapped unit's own Select (the unit actions): the fighter-selection panel (#fight-select, Y4) lists every fighter too
+      const b = page.locator(`#board-host #actions button[data-action-type="SELECT_FIGHTER"][data-unit="${pick}"]:not([disabled])`).first();
       if (!(await b.count())) {
         await shot('no-select-button');
         row(`Fight selection: tap ${pick}, then Select`, 'FAIL', `no SELECT_FIGHTER button after tapping ${pick} (offered ${can.join(',')})`, 'Z2 (board)');
@@ -1153,6 +1511,12 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
     await page.waitForTimeout(250);
   }
   // the rows a case still owes
+  if (dd && !seen.dd) {
+    // the Battlewagon (1 wound left) survived the Custodes' attacks this time: the case's check is not reached (dice)
+    const st = await roomState(page);
+    const alive = ((st.units?.U_BATTLEWAGON_A?.models ?? []) as Obj[]).filter((m) => m.alive !== false).length;
+    row('Deadly Demise: the destroyed Battlewagon rolls; the roll is shown', 'BLOCKED', `not reached: the Battlewagon was not destroyed this run (${alive} model(s) alive at the end; the dice decide it)`, 'Y6 (case setup)');
+  }
   if (spec.use && !p.used) {
     const s = await snap(page);
     await shot('never-offered');

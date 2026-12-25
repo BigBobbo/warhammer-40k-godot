@@ -54,6 +54,10 @@ export interface SvgOptions extends ViewOptions {
    * BoardUI turns it on.
    */
   unitVisuals?: boolean;
+  /** Raw attributes on a unit's g.unit (a host's own ids, e.g. the calc's data-tok). */
+  unitAttrs?: (unitId: string) => string;
+  /** Raw attributes on a model's g.model (its index in the unit's models). */
+  modelAttrs?: (unitId: string, index: number) => string;
   /** The unit-state styles (selected / can-act / target / ... outlines) inside the SVG. Default true. */
   stateStyles?: boolean;
   /** A one-line caption (round / player / phase) in the top-left corner. Default true. */
@@ -279,7 +283,7 @@ function letterLabelSvg(m: ModelView, letter: string, unitId: string): string {
   return `<text class="letter-label" data-unit="${esc(unitId)}" data-model="${esc(m.modelId)}" x="${n(m.x)}" y="${n(m.y + top + 11)}" font-family="sans-serif" font-weight="700" font-size="13" fill="rgb(242,242,242)" stroke="rgba(0,0,0,0.9)" stroke-width="4" paint-order="stroke">${esc(letter)}</text>`;
 }
 
-function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitMarks): string {
+function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitMarks, extra = ''): string {
   const { katahReadied, battleShocked, character } = um;
   // the token itself is not rotated in Godot (TokenVisual draws the base with the model's rotation and its markers
   // upright): the rotation goes on the base shape and its facing tick only
@@ -304,7 +308,7 @@ function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitM
   const ring = um.color && m.alive ? factionRingSvg(m.base, r, um.color, rot) : '';
   // the token's markers in one group (drag ghosts clone the model without it)
   const marks = typeRing + wound + shock + badge + special;
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})">${shape}${ring}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})"${extra ? ` ${extra}` : ''}>${shape}${ring}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
 }
 
 /** TerrainVisual's wall Line2Ds (TerrainVisual.gd:247-268): colour, opacity, width per wall type. */
@@ -337,10 +341,10 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   slot('under-units');
   out.push('<g class="units">');
   for (const u of v.units) {
-    out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}${u.exhausted ? ' exhausted' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}"${u.statusTick ? ` data-status="${u.statusTick}"` : ''} style="--w40k-sel:${u.selectColor}">`);
+    out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}${u.exhausted ? ' exhausted' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}"${u.statusTick ? ` data-status="${u.statusTick}"` : ''} style="--w40k-sel:${u.selectColor}"${opts.unitAttrs ? ` ${opts.unitAttrs(u.id)}` : ''}>`);
     const character = u.keywords.includes('CHARACTER');
     const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority, glyph: glyphOf(u), color: opts.unitVisuals ? u.color : '' };
-    for (const m of u.models) out.push(modelSvg(m, col(u.owner), um));
+    u.models.forEach((m, i) => out.push(modelSvg(m, col(u.owner), um, opts.modelAttrs?.(u.id, i) ?? '')));
     out.push('</g>');
   }
   out.push('</g>');

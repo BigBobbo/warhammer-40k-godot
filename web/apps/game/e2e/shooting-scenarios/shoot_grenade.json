@@ -1,0 +1,13 @@
+{
+  "id": "shoot_grenade",
+  "flow": "shooting",
+  "passes": 1,
+  "grenade": true,
+  "description": "Player-side e2e (Z2 sweep row 26): ShootingController's GRENADE stratagem in the game app (hot-seat, Orks): the 'Use GRENADE (1 CP) — N units' button, GrenadeTargetDialog (step 1 the GRENADES unit, step 2 an enemy within 8\"), the throw (USE_GRENADE_STRATAGEM: 6D6, 4+ = mortal wound, 1 CP, the unit has shot) and GrenadeResultDialog with OK.",
+  "fixture": "ork11e_orks_active",
+  "rng_seed": 1,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "expect_dialogs": ["grenade:done"],
+  "steps": []
+}

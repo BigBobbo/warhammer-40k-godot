@@ -208,7 +208,7 @@ test('system actions skip the seat checks (timeouts); presence and log notes are
   assert.ok(room.submitSystem({ type: 'END_TURN', player: 1 }).ok);
   assert.equal(room.lastResult().by, 0);
   b.client.note('gg');
-  assert.deepEqual(a.client.notes, [{ player: 2, text: 'gg' }]);
+  assert.deepEqual(a.client.notes, [{ player: 2, text: 'gg', seq: room.currentSeq, n: 1 }]);
   b.kill();
   assert.equal(a.client.presence.get(2), false);
   // a seat that joins later is told who is already online

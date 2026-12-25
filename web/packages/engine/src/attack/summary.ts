@@ -287,5 +287,8 @@ export function attackSummary(env: AttackEnv, attackerId: string, targetId: stri
 export function attackSummaryFor(ctx: EngineContext, state: Dict, attackerId: string, targetId: string, weaponId: string, opts: AttackSummaryOptions = {}): AttackSummary {
   const loadout = (ctx.data as Dict).loadout as LoadoutContext | undefined;
   if (loadout === undefined || loadout === null) unported('attack summary (context)', 'RulesEngine loadout resolver', 'set ctx.data.loadout to a LoadoutContext (replay: nodeLoadoutContext())');
-  return attackSummary(createAttackEnv(ctx, state, loadout), attackerId, targetId, weaponId, state, opts);
+  // A read-only query: the codex hooks the env runs (e.g. sm11e_abc_aquilon, cus11e_prime_target flag writes) write
+  // into the env's state in place, so the env works on a copy and the caller's board is never touched.
+  const scratch = cloneValue(state) as Dict;
+  return attackSummary(createAttackEnv(ctx, scratch, loadout), attackerId, targetId, weaponId, scratch, opts);
 }

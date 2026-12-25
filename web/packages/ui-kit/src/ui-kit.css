@@ -53,6 +53,7 @@
 .uk-stat { background: var(--uk-panel-2); border-radius: 4px; text-align: center; padding: 3px 0; margin: 0; }
 .uk-stat dt { font-size: 10px; color: var(--uk-muted); }
 .uk-stat dd { margin: 0; font-size: 15px; font-weight: 700; }
+.uk-stat-src { display: block; font-size: 9px; font-weight: 400; color: var(--uk-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .uk-life { margin: 6px 0; }
 .uk-pips { display: flex; flex-wrap: wrap; gap: 2px; }
 .uk-pip { position: relative; width: 14px; height: 8px; border-radius: 2px; background: var(--uk-line); overflow: hidden; }
@@ -95,6 +96,23 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-die { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 5px; background: #f2efe6; color: #1a1a1a; font-weight: 700; }
 .uk-die.uk-hit { background: var(--uk-good); color: #08130c; }
 .uk-die.uk-miss { background: #5a5f6e; color: #d8dbe4; text-decoration: line-through; }
+/* DiceLogFormatter (dice-format.ts): ⚔ attack band, ▸ weapon band, numbered step chips, grouped dice (xN), notes, outcomes */
+.uk-dice-attack { background: #2a2314; color: #e8c477; font-weight: 700; padding: 2px 6px; border-radius: 4px; margin: 4px 0 2px; }
+.uk-dice-weapon { background: #1d222b; color: #d8e0e8; font-weight: 700; padding: 1px 6px; border-radius: 4px; margin: 2px 0; }
+.uk-dice-step { display: grid; grid-template-columns: 9.5em 1fr; gap: 6px; align-items: center; margin: 2px 0; }
+.uk-dice-step .uk-dice-head { display: block; font-size: 0.78em; font-weight: 700; color: #fff; padding: 2px 6px; border-radius: 4px; background: #525a66; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.uk-dice-head.uk-chip-hit { background: #295e9e; } .uk-dice-head.uk-chip-wound { background: #a8611f; } .uk-dice-head.uk-chip-save { background: #704da8; }
+.uk-dice-head.uk-chip-fnp { background: #1a8557; } .uk-dice-head.uk-chip-damage { background: #947a1a; } .uk-dice-head.uk-chip-charge { background: #9e8f1a; }
+.uk-dice-head.uk-chip-advance { background: #2e6b9e; } .uk-dice-head.uk-chip-attacks { background: #4d5766; }
+.uk-dice-result { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.uk-dice-result .uk-dice { margin: 0; }
+.uk-die-group { display: inline-flex; align-items: center; gap: 2px; margin-right: 4px; }
+.uk-die-count { font-size: 0.8em; color: #cfd6dd; }
+.uk-die.uk-die-crit { background: #e8c477; color: #1a1406; } .uk-die.uk-die-pass { background: var(--uk-good); color: #08130c; }
+.uk-die.uk-die-fail { background: #b04545; color: #fbeaea; } .uk-die.uk-die-neutral { background: #5b7da6; color: #eef3fa; }
+.uk-dice-note { font-size: 0.78em; color: #9aa3ad; padding-left: 1.2em; }
+.uk-dice-outcome { font-weight: 700; } .uk-dice-outcome.uk-good { color: #7ed87e; } .uk-dice-outcome.uk-bad { color: #ff6b6b; } .uk-dice-outcome.uk-neutral { color: #d8c070; }
+.uk-log-dice { display: inline; } .uk-log-dice[open] { display: block; margin-top: 4px; } .uk-log-dice > summary { cursor: pointer; list-style: none; display: inline-block; }
 
 /* stratagems */
 .uk-cpbadge { font-weight: 700; color: var(--uk-accent); }
@@ -187,13 +205,16 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud:not(.uk-phone) .uk-hud-side .uk-tabs { order: 10; }
 .uk-hud:not(.uk-phone) .uk-hud-logs { order: 11; display: none; }
 .uk-hud:not(.uk-phone)[data-uk-tab-active='dice'] .uk-hud-logs[data-uk-tabpane='dice'],
-.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
+.uk-hud:not(.uk-phone)[data-uk-tab-active='calc'] .uk-hud-logs[data-uk-tabpane='calc'],
+.uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']):not([data-uk-tab-active='calc']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
 /* Phone: board on top, a bottom sheet with one pane per tab. */
-.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
+/* The board's minimum height is its row's (a min-height on the board itself made it overflow a shorter 1fr track,
+   over the tab bar and the board panel's first line); on a very short screen the rows push the sheet down instead. */
+.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(160px, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
 .uk-hud.uk-phone .uk-hud-left { display: none; }
-.uk-hud.uk-phone .uk-hud-board { min-height: 240px; }
+.uk-hud.uk-phone .uk-hud-board { min-height: 0; }
 .uk-hud.uk-phone .uk-hud-pane { display: none; }
 .uk-hud.uk-phone .uk-hud-side { gap: 0; overflow: hidden; }
 .uk-hud.uk-phone .uk-hud-side .uk-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; }
@@ -206,7 +227,8 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone[data-uk-tab-active='stratagems'] [data-uk-tabpane='stratagems'],
 .uk-hud.uk-phone[data-uk-tab-active='missions'] [data-uk-tabpane='missions'],
 .uk-hud.uk-phone[data-uk-tab-active='log'] [data-uk-tabpane='log'],
-.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'] { display: block; }
+.uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'],
+.uk-hud.uk-phone[data-uk-tab-active='calc'] [data-uk-tabpane='calc'] { display: block; }
 .uk-hud.uk-phone .uk-phase-bar { gap: 6px; font-size: 12px; }
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
 .uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: 4px; }
@@ -311,3 +333,59 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 /* Main._show_toast: a short notice over the board (the S panel's refusal) */
 .uk-hud-toast { position: absolute; left: 50%; top: 64px; transform: translateX(-50%); z-index: 9; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--uk-accent); background: var(--uk-panel); font-size: 14px; pointer-events: none; }
 .uk-hud-toast[hidden] { display: none; }
+.uk-bar-turn.uk-over { color: var(--uk-accent); font-weight: 700; }
+
+/* New-game "Secondary Missions:" (new-game.ts, MainMenu P2-85). */
+.uk-secondary-modes .uk-sm-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; flex-wrap: wrap; }
+.uk-secondary-modes .uk-sm-label { min-width: 80px; }
+.uk-secondary-modes .uk-sm-dialog > .uk-prompt { margin-top: 8px; }
+
+/* A form taller than the HUD's prompt box (FormationsDeclarationDialog on a 900px desktop or a phone): the form
+   scrolls in the box and its Confirm stays in view at the box's bottom, as Godot's dialog keeps its buttons below
+   its ScrollContainer (Z5 twin: the Formations prompt ran 355-977px on a 900px viewport). */
+.uk-hud-prompt > .uk-panel [data-uk-submit="assign"], .uk-hud-prompt > .uk-panel [data-uk-submit="pick"] { position: sticky; bottom: 0; z-index: 2; display: block; width: 100%; margin-top: 6px; box-shadow: 0 6px 0 0 var(--uk-panel, #1b1e27), 0 -10px 12px -2px var(--uk-panel, #1b1e27); }
+
+/* Mathhammer gap controls (mathhammer.ts): Attackers (select multiple), Select Multiple Defenders, Custom Defender Stats, the comparison table */
+.uk-mh-compare { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+.uk-mh-compare th, .uk-mh-compare td { padding: 0.2em 0.3em; border-bottom: 1px solid #3a3d45; text-align: right; }
+.uk-mh-compare td:first-child, .uk-mh-compare th:first-child { text-align: left; }
+.uk-mh-compare .uk-mh-best td { color: var(--uk-gold, #e8c477); }
+.uk-mh-multi, .uk-mh-defenders, .uk-mh-override { display: flex; flex-wrap: wrap; gap: 0.2em 0.8em; margin: 0.2em 0 0.4em; font-size: 0.9em; }
+.uk-mh-override input { width: 4.2em; }
+
+/* Save & Load (save-load.ts — SaveLoadDialog.gd; UI_MODAL_Z 2000: above the game log) */
+.uk-save-load { position: fixed; z-index: 2000; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(820px, calc(100vw - 16px)); max-height: calc(100vh - 16px); overflow: auto; border: 2px solid var(--uk-accent); padding: 10px 14px; }
+.uk-save-load[hidden] { display: none; }
+.uk-sl-title { margin: 0 0 6px; text-align: center; color: var(--uk-accent); letter-spacing: 0.05em; }
+.uk-sl-new { display: flex; gap: 6px; } .uk-sl-new input { flex: 1; min-width: 0; }
+.uk-sl-slots { display: grid; gap: 3px; }
+.uk-sl-slot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.uk-sl-slot-num { min-width: 52px; color: var(--uk-accent); }
+.uk-sl-slot-info { flex: 1; min-width: 140px; color: var(--uk-muted); font-size: 12px; }
+.uk-sl-slot[data-filled="true"] .uk-sl-slot-info { color: var(--uk-text); }
+.uk-sl-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
+.uk-sl-body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+@media (max-width: 600px) { .uk-sl-body { grid-template-columns: 1fr; } }
+.uk-sl-list { display: grid; align-content: start; gap: 2px; max-height: 260px; overflow: auto; border: 1px solid var(--uk-line); padding: 3px; }
+.uk-sl-row { text-align: left; background: var(--uk-panel-2); border: 1px solid transparent; color: var(--uk-text); padding: 4px 6px; cursor: pointer; }
+.uk-sl-row.on { border-color: var(--uk-accent); background: #3a3020; }
+.uk-sl-empty, .uk-sl-pv-none { color: var(--uk-muted); padding: 8px; text-align: center; }
+.uk-sl-preview { border: 1px solid var(--uk-line); padding: 6px; font-size: 12px; min-height: 120px; }
+.uk-sl-pv-player { margin-top: 6px; }
+.uk-sl-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 8px; }
+.uk-sl-msg { margin-top: 6px; text-align: center; color: var(--uk-accent); }
+.uk-sl-confirm { position: sticky; bottom: 0; margin-top: 8px; padding: 10px; background: var(--uk-panel); border: 2px solid var(--uk-accent); text-align: center; }
+.uk-sl-primary { font-weight: 700; }
+
+/* Game log cards (GameLogPanel._make_ai_thinking_block_card: AI Turn Summary): gold bold header, details open by default. */
+/* (beats `.uk-log-list > li { display: flex }`: the body sits under the header, as Godot's card) */
+.uk-log-list > li.uk-log-card { display: block; }
+.uk-log-card .uk-log-details { margin-top: 2px; }
+.uk-log-card-head { color: #d4964a; font-weight: 700; }
+.uk-log-details summary { cursor: pointer; color: var(--uk-muted, #b8b3a6); font-size: 12px; list-style: none; white-space: pre; }
+.uk-log-details summary::-webkit-details-marker { display: none; }
+.uk-log-details .uk-closed { display: inline; }
+.uk-log-details .uk-open { display: none; }
+.uk-log-details[open] .uk-closed { display: none; }
+.uk-log-details[open] .uk-open { display: inline; }
+.uk-log-detail { white-space: pre-wrap; font-size: 12px; }

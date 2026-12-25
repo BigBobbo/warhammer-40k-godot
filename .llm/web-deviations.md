@@ -31,6 +31,25 @@ Not ported from Godot's toolbar:
 - ⟲ / ⟳, All, Multi, Undo, R-tap: the web panel has its own Pick models / Select all / Undo buttons; turning a
   model by touch is Z2's touch-rotate row.
 
+## Fight phase panels (Y6, Z2 gap sweep rows 51–58)
+
+The Fight panel's sections are Godot's right-panel sections (FightController), with these differences.
+
+| What | Godot | Web | Why | Tested by |
+|---|---|---|---|---|
+| Fight phase banner (row 51) | `FightPhaseStateBanner` sits under the top bar, across 15–85 % of the screen width. | `#fight-banner` heads the board's Fight panel; the same three labels and colours and the 1.8 s "X COMPLETE → Y" overlay. | The web's top bar is ui-kit's HUD; the board panel is where the fight sections live. | `fight.ts` "Fight phase banner" (desktop + phone); board `fight-panels.test.ts` |
+| Pile In / Consolidate step section on a **phone** (row 53) | The right panel lists the units ("PILE IN STEP — PLAYER N", rows tagged [Engaged] / [Charged] or the 12.08 mode); a row opens the PileInDialog. | Desktop: the same section (`#fight-step`) in the board panel. Phone: the section stays in the board panel, but the modal Pile in / Consolidate prompt covers it; the prompt's per-unit options carry the same tags ("Pile in: Boyz [Engaged]") and the other seat reads "Waiting for Player N to finish their pile-in moves...". | On a phone the prompt (Godot's PileInDialog) is modal and full-width, so the section behind it cannot be tapped (coordinator's call, 2026-12-24). | `fight.ts` "Pile In / Consolidate step section" (phone: the prompt's tags); ui-kit `fight-step-tags.test.ts` |
+| Consolidation mode switch (row 58) | `set_consolidate_mode_11e` re-derives the context and reverts only the preview moves illegal under the new mode. | Picking another mode's option starts a new draft (every model back). | The prompt's options are separate board moves. | ui-kit `consolidate-mode.test.ts` |
+| Fight Sequence row click (row 54) | Every row is clickable and sends SELECT_FIGHTER (the phase refuses a unit it cannot select). | Only the rows this seat can pick now are buttons. | No refused clicks. | `fight.ts` "FIGHT SEQUENCE list" |
+
+## HUD / unit card
+
+Row recorded for Y5 (y5e c16f731f7):
+
+| Web element | Godot | Deviation | Why | Tested by |
+|---|---|---|---|---|
+| Unit card effects chip ("▸ Re-roll hit 1s, +1 to Hit, Lethal Hits…") | `ShootingController._refresh_shooter_status` (:1509-1531) | The web chip shows "+1 to Hit", "+1 to Wound" and "Re-roll failed hits/wounds". Godot's readout never shows them. It tests the flags `effect_plus_one_to_hit` / `effect_plus_one_to_wound`, which nothing sets: `EffectPrimitives.gd:196/201` set `effect_plus_one_hit` / `effect_plus_one_wound`. It also ignores the 'failed' re-roll scope. | Showing the effects that are really active is what Godot's readout intends. Display only; the rules are untouched. Also listed as Y5-UI-1 in `.llm/godot-defects-copied.md`. | `ui-kit/test/unit-card-effects.test.ts` |
+
 ## Open questions for the review
 
 - Should the held views stay **toggles** on a phone? Godot's desktop behaviour is "on only while held"; a toggle can
@@ -49,6 +68,11 @@ not, and every engine change would have re-downloaded it on each release.
 |---|---|---|---|
 | Simulate's files (`tools/vite/apps.mjs` calc `swLazy`: whatiftab, livegame, enginedata, sim.worker, the engine / AI JSON) | Not downloaded when the calc installs (`const LAZY` in `sw.js`, out of SHELL). The first time Simulate is opened **with a connection**, the service worker caches what it loads; from then on Simulate works offline. A release carries an unchanged LAZY file over from the old cache. Opened offline before that, Simulate says it must be opened once with a connection. | The install stays at 3.03 MiB gzip; most calc users never open Simulate. | `apps/calc/e2e/e2e-calc-simulate-offline.mjs` (install without LAZY; online open caches all 15; offline reload + Simulate + 10 play-outs + Play this branch, with the HTTP cache off; never-opened-online message), `tools/test/sw-template.test.mjs` (LAZY install / carry-over / prune), `tools/test/build-pipeline.test.mjs` + `check-dist` (SHELL ∪ LAZY = the built files; nothing loaded up front needs a LAZY file) |
 
+Play › Table "🔀 What if…" (SIM's `apps/calc/src/whatif.mjs`, opened from the board's what-if action) is on demand too:
+its `whatif` / `whatif-sim` chunks (the what-if with the bundled engine data) are in the calc `swLazy` since checkpoint
+22 (the C1 + SIM merge left them precached, and check-dist failed: the eager crawl reached `ai-data` through them).
+Simulate never loads them, so the offline e2e leaves them out of the files it expects after a Simulate open.
+
 Everything else in the calc (and every file of the other apps: their `swLazy` is empty) is still precached whole.
 
 ## Pile-in / consolidate move: Shift-drag moves the whole unit (Y3)
@@ -63,3 +87,55 @@ plain drag (and a plain touch drag), and adds one **web-only extra**:
 
 Elsewhere (Movement, Charge, the board's direct pile-in drag without the dialog) a plain drag still moves the unit and
 Shift-drag one model, as before. The modifier is swapped only inside the pile-in / consolidate move.
+
+## Charge targets: a tap adds (touch)
+
+| Behaviour | Godot | Web on a phone / tablet | Why | Tested by |
+|---|---|---|---|---|
+| Picking charge targets | A plain click (row or board) picks that target **alone**; Ctrl / Cmd / Shift + click adds or removes one (ChargeController `_try_click_select_target`, `select_target_by_id`). | Desktop: the same. **Touch: every tap adds or removes** (a board tap on an enemy, or a tap on its row), as before. The Step 2 line says "tap more to add them". | A touch has no modifier key, so a single-pick tap would make a multi-charge impossible on a phone. | board e2e "row 35" (desktop: single pick, Ctrl adds, a plain row click picks alone; phone: a tap adds, a second tap removes) |
+
+## Squad colour / label (row 68)
+
+| Behaviour | Godot | Web | Why | Tested by |
+|---|---|---|---|---|
+| Token look in the letter style | Ring colour mode (the default): a neutral base, the squad's colour as an inner band (FactionRing), a thin teal / magenta player-slot ring on the rim (SlotRing). | The squad-colour band is drawn (same geometry: mid 0.74 r, max(3.5, 0.18 r) wide); the base keeps the web board's player-colour fill and stroke instead of the neutral base + slot ring. | The player-colour fill already marks the side on the web board; changing every token's base is a separate look change for the whole board (the Calc's output is frozen). | board e2e "row 68" (ring = squad colour), unit-visuals.test.ts |
+| Change Color / Change Label | Right-click menu (desktop). | Desktop: the same. **Touch: no right-click, so no menu** (the unit card still shows the stats). | A long-press is the single-model drag on touch. | board e2e "row 68" (desktop) |
+
+## Board view rotation (C1, USER DECISION 2026-12-24; a web addition: Godot has no board rotation)
+
+| What | Web behaviour | Why | Tested by |
+|---|---|---|---|
+| The shared board (`@w40k/board` BoardUI): `rotation` option, `setRotation(deg)`, `viewRotation` (0 / 90 / 180 / 270, clockwise) | The view turns a quarter at a time. View only: the state, actions, saves, replays and online sync never see it; each player / tab turns its own view. Pointers map to board coordinates through the turned group's CTM, so tap / drag / pinch / wheel / pan, rulers, base to base, sight, ghosts and staged moves behave as unturned. Texts stay upright; the HUD caption stays at the view's top-left. The camera starts fitted after a turn. | A landscape screen shows the long table sideways (the calc has had its 🔄 since 1.1xx); the user asked for it on the game board too. | `packages/board/test/rotation.test.ts` (matrices, board <-> view, markup), the whole board e2e suite run turned (`node scripts/e2e.ts --rot 90`, desktop + phone), `apps/calc/e2e/e2e-calc-board-gestures.mjs` with `CALC_ROT=90` (every calc gesture turned, both board paths, `fixtures/board-gestures-90.golden.json`) |
+| The calc's ?board=ui path | The calc's 🔄 is BoardUI's view rotation (it was hidden there while P3 was open). | One board: the calc's turn and the game board's are the same feature. | the same gesture e2e (`CALC_BOARD=ui CALC_ROT=90`) |
+
+## Web vs Godot: deliberate deviations and open UI questions (Z3: Save & Load, deployment strip / camera)
+
+Places where the web game knowingly does something different from the Godot game, or where a Godot behaviour does
+not carry over to a browser. Each row names the owner, the status, and what the user is asked to decide (if anything).
+
+| # | Area | Godot | Web | Status | Owner |
+|---|---|---|---|---|---|
+| 1 | Save & Load hotkeys: Ctrl+1..5 (save to slot) | KeybindingManager `save_slot_1..5` = Ctrl+1..5 (Main._unhandled_input) | Same binding (ui-kit HOTKEY_BINDINGS, `saveLoadHotkey`). Most desktop browsers keep Ctrl+1..8 for switching tabs and never hand the key to the page; headless Chromium does deliver it (z3-save-load e2e). The slots stay reachable from the dialog's Slot N Save buttons; Shift+1..5 (load) and `[` / `]` work. | **OPEN UI question for the user:** keep Ctrl+1..5 as in Godot, or pick a browser-safe binding for the web (e.g. Alt+1..5 or Ctrl+Shift+1..5)? | Z3 |
+| 2 | Save & Load: where saves live | Desktop: local `.w40ksave` files (+ cloud list); web build: the relay's cloud saves | The browser's IndexedDB (`w40k-game-saves`), the engine's own `.w40ksave` text | Deliberate (no account system on the web app yet) | Z3 |
+| 3 | Save & Load: Export / Import | Disabled on Godot's web build (SAVE-19: desktop only) | Enabled: Export downloads the `.w40ksave`; Import reads a `.w40ksave` (compressed desktop saves too) | Deliberate: the only way to move a browser save to another device / the desktop game | Z3 |
+| 4 | Save & Load in an online game | SAVE-8: a guest cannot load; the host can (the state is re-sent) | A guest cannot load (Godot's text); the host cannot either ("not supported yet") | Gap (host load not ported) | Z3 |
+| 5 | Deployment progress strip labels (gap-sweep row 91) | Main._update_deployment_progress hard-codes "Player 1 (Defender)" / "Player 2 (Attacker)", so a save where P1 is the Attacker shows P1 as Attacker in the header but "Defender" in the strip | Each player's real role: meta.defender / attacker, else Godot's own header rule (Main.update_ui:8913-8919: the first-turn player is the Attacker; none yet: P1 Defender) | Deliberate (the strip agrees with Godot's header) | Z3 |
+| 6 | Deployment progress strip / zone focus when a game is loaded mid-deployment (gap-sweep rows 91, 65) | Godot shows the progress strip and focuses the deploying zone only on a phase change into Deployment: loading a save already in Deployment shows no strip (Main._ready runs update_ui_for_phase before _setup_deployment_progress_indicator builds it) and no zone focus | The strip is shown whenever the phase is Deployment, a loaded game included; the zone focus follows Godot (phase entry and side change only, not on load) | Deliberate for the strip (a Godot load-order bug); faithful for the focus | Z3 |
+| 7 | Deployment camera animation (gap-sweep row 65) | focus_on_deployment_zone tweens 0.6 s; focus_on_position_briefly tweens 0.5 s in, holds 1.5 s, tweens 0.5 s back | The camera jumps (no tween); the brief pan holds 1.5 s + 0.5 s, then jumps back | Deliberate (the web camera has no tween yet) | Z3 |
+
+The section below (AI4) also covers where the web port cannot do what Godot does (a browser has no file system, no
+`user://`, no windowed tool): the mapping used instead, what Godot does, what the web does, and why.
+
+## AI test cases ("Good call" / "Bad call" on the K card) — AI4
+
+| | Godot (`AISuggestionTestCases.save_case`) | Web (`@w40k/board/ai-test-cases` + `storage.ts`) |
+|---|---|---|
+| Files | `<id>.w40ksave` (SaveLoadManager / StateSerializer), `<id>.meta` (`_create_save_metadata`), `<id>.json` (`wh40k_ai_test_case`) | The same three files, same names and formats: `serializeGameState` (gzip + base64 past 50 KB, via the browser's `CompressionStream`), the `.meta` sidecar (incl. the SAVE-11 preview), the case JSON (keys sorted, `"  "` indent) |
+| Where | `user://ai_test_cases/` (a folder on disk) | IndexedDB database `w40k-ai-test-cases`, store `files`, one record `{name, text, savedAt}` per file, keyed `ai_test_cases/<file name>` |
+| Path shown in ReviewStatus | the globalized disk path of the `.json` | `indexeddb://ai_test_cases/<id>.json` |
+| Getting a case into the repo | copy the pair from `user://ai_test_cases/` into `40k/tests/ai_cases/` | the card's **⬇ Download case files** button (after a save) downloads the three files; copy them into `40k/tests/ai_cases/` |
+| Re-checking | `bash 40k/tests/run_ai_test_cases.sh` | the same script on the downloaded files: Godot loads a web-written `.w40ksave` (checked 2026-12-24: a web good case PASS, the matching bad case FAIL, the AI repeating the call). `checkCase` (the TS port of `check_case`) judges a decision in Node |
+| Toast | ToastManager "AI test case saved (good call)" | no toast system on the board: the card's ReviewStatus line (green / red) only; the `Main: AI test case save (...)` log line is kept |
+
+Why: a browser page cannot write files; IndexedDB keeps the case across reloads
+like `user://`, and the files stay byte-compatible so the Godot runner checks them.

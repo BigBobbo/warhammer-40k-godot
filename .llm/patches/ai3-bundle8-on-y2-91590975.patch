@@ -1,0 +1,949 @@
+From 3b51b5dcfbc4dad16f0bfd82c72597c2e4ea036c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 05:29:51 +0000
+Subject: [PATCH 1/2] scenario harness: the AISuggestionButton click (+ two
+ Godot-parity known failures)
+
+- /root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton is the K key's
+  _on_ai_suggestion_pressed (key_suggest). A click on it while hidden
+  (refresh_ai_suggestion_button: AI-vs-AI) fails, as ScenarioRunner's click on a
+  hidden node does.
+- _known_failures.txt: ai_breakdown_names_objective_taker (steps 13/14) and
+  ai_suggestion_breakdown_panel (steps 14/15) fail in Godot today, the same steps
+  the harness fails (run with tests/run_scenarios.sh on 2026-12-24).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SXyjJiBWqY7i2mFmB
+---
+ 40k/tests/scenarios/_known_failures.txt                | 2 ++
+ web/packages/engine/test/support/scenarios/classify.ts | 2 ++
+ web/packages/engine/test/support/scenarios/harness.ts  | 3 ++-
+ 3 files changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/40k/tests/scenarios/_known_failures.txt b/40k/tests/scenarios/_known_failures.txt
+index 3073d71ea..e32af4596 100644
+--- a/40k/tests/scenarios/_known_failures.txt
++++ b/40k/tests/scenarios/_known_failures.txt
+@@ -88,3 +88,5 @@ tut_t4_dakka_reorder_pad  # tutorial geometry predates the 11e layout rotation
+ tut_t4_dakka_deck_squish_pad  # tutorial geometry predates the 11e layout rotation
+ tut_t4_panel_fit_ring_and_card  # tutorial geometry predates the 11e layout rotation
+ pad_nested_panel_walk  # drives the T4 tutorial; tutorial geometry predates the 11e layout rotation
++ai_breakdown_names_objective_taker  # fails in Godot (2026-12-24, 11e: steps 13/14 — the AI now screens with the Witchseekers and the Telemon holds obj_center, so "Picked: Move obj_center" / "obj_nml_1 is already taken" never appear)
++ai_suggestion_breakdown_panel  # fails in Godot (2026-12-24, 11e 61/2: steps 14/15 — last_suggestion_meta has no difficulty_level, the subtitle has no "thinking at … difficulty")
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 46c9d2de5..f17bc6a43 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -179,6 +179,8 @@ export function windowDialogClick(node: string): string | null {
+   if (node === '/root/PileInDialog/Content/Buttons/AutoButton') return 'pile_in_dialog_auto';
+   if (node === '/root/ConsolidateDialog/Content/Buttons/AutoButton') return 'consolidate_dialog_auto';
+   if (node === '/root/ConsolidateDialog/Content/Buttons/ConfirmButton') return 'consolidate_dialog_confirm';
++  // (AI3) Main's AISuggestionButton ("Suggest (K)"): the same _on_ai_suggestion_pressed as the K key (harness.ts suggestStep).
++  if (node === '/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton') return 'key_suggest';
+   // RollOffDialog (Main._show_roll_off_dialog, AI3): Roll / Re-roll, Deploy first / second, Continue (harness.ts rollOffDialog).
+   if (/^\/root\/Main\/RollOffDialog\/Content\/ButtonBar\/(RollButton|RerollButton|DeployFirstButton|DeploySecondButton|ContinueButton)$/.test(node)) return 'roll_off_dialog';
+   // HeroicInterventionDialog Decline (ChargeController._on_heroic_intervention_declined): DECLINE_HEROIC_INTERVENTION.
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 2a80fbff1..5f37314f8 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -2721,7 +2721,8 @@ export class ScenarioRun {
+     switch (s.act) {
+       case 'key_suggest': {
+         if (this.ctx.seats.networked) throw new UnsupportedScript('K: networked play');
+-        if (this.ctx.seats.isAi(1) && this.ctx.seats.isAi(2)) return { status: 'pass' }; // spectator: the button is hidden
++        // spectator: the button is hidden (refresh_ai_suggestion_button) — the key does nothing, a click on it fails (AI3)
++        if (this.ctx.seats.isAi(1) && this.ctx.seats.isAi(2)) return String(s.node ?? '').endsWith('/AISuggestionButton') ? (s.optional ? { status: 'pass' } : { status: 'fail', error: 'AISuggestionButton not visible (AI-vs-AI)' }) : { status: 'pass' };
+         if (!this.ui.suggest) throw new UnsupportedScript('K: no AI suggestion model injected (run-all injects @w40k/board/suggest)');
+         const card = this.ui.suggest(this.ctx, this.state, '');
+         // AISuggestionBreakdownPanel._update_cycle_order: the AI's unit order
+-- 
+2.43.0
+
+
+From 12b4db009e43a791d6e1f7a6dd8a91bd6b451690 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 06:13:35 +0000
+Subject: [PATCH 2/2] missions + scenario harness: a save with no
+ mission_manager section keeps Godot's boot mission
+
+(The engine / game-test half is AI3's 7602ab3d8 on claude/w40k-ai3-movement:
+godotBootMissionDump / applyBootMissionManager, checked against Godot by
+test/boot-mission.test.ts + 40k/tools/parity/export_boot_mission_goldens.gd.)
+
+- harness.ts: ScenarioRun's fixture load uses applyBootMissionManager. The old
+  block ran initialize_dispositions_11e into state.mission_manager, then replaced
+  mission_manager with the control map alone, so the primary cards were lost and
+  the AI's VP-stakes term never fired on the 47 fixtures without the section. The
+  AI suggestion on audit_382_cp_grant now matches Godot's option scores and its
+  "VP stakes this round" line.
+- Pins regenerated: ai_objective_race_long_trip, an engine-side pin from bundle 8's
+  AISuggestionButton mapping (no suggestion model engine-side).
+
+run-all on 91590975 + bundle 8 commit 1: complete 476 -> 476, no row changed, pins
+440/440.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SXyjJiBWqY7i2mFmB
+---
+ .../parity/export_boot_mission_goldens.gd     |  75 ++++
+ web/packages/engine/src/missions/init.ts      |  42 ++-
+ web/packages/engine/test/boot-mission.test.ts |  52 +++
+ .../fixtures/godot-boot-mission-goldens.json  |   1 +
+ .../test/fixtures/scenarios/REPORT-y6.md      |  12 +-
+ .../engine/test/fixtures/scenarios/REPORT.md  |  17 +-
+ .../test/fixtures/scenarios/converted.json    | 353 ++++++++++++++++--
+ .../test/fixtures/scenarios/expected.json     |   5 +
+ .../engine/test/support/scenarios/harness.ts  |  23 +-
+ web/packages/game-test/src/scenario.ts        |   4 +
+ 10 files changed, 517 insertions(+), 67 deletions(-)
+ create mode 100644 40k/tools/parity/export_boot_mission_goldens.gd
+ create mode 100644 web/packages/engine/test/boot-mission.test.ts
+ create mode 100644 web/packages/engine/test/fixtures/godot-boot-mission-goldens.json
+
+diff --git a/40k/tools/parity/export_boot_mission_goldens.gd b/40k/tools/parity/export_boot_mission_goldens.gd
+new file mode 100644
+index 000000000..891d4e1df
+--- /dev/null
++++ b/40k/tools/parity/export_boot_mission_goldens.gd
+@@ -0,0 +1,75 @@
++extends SceneTree
++# Parity oracle (session AI3): MissionManager's state after loading a save that has
++# no "mission_manager" section. MissionManager is an autoload: its _ready runs
++# initialize_default_mission() (take_and_hold; 11e initialize_dispositions_11e
++# take_and_hold vs take_and_hold) over GameState's boot state
++# (initialize_default_state("hammer_anvil")). GameState.load_from_snapshot calls
++# MissionManager.load_state only when the save has the section (GameState.gd:1790),
++# so such a load keeps the boot mission. Records the boot dump
++# (MissionManager.get_state_for_save()) and, per committed fixture with no section,
++# whether the dump after SaveLoadManager.load_game equals it.
++#   godot --headless --path 40k -s tools/parity/export_boot_mission_goldens.gd -- \
++#       --out=$PWD/web/packages/engine/test/fixtures/godot-boot-mission-goldens.json
++const Lib = preload("res://tools/parity/data_goldens_lib.gd")
++
++var _out_path := ""
++var _frames := 0
++var _done := false
++
++func _initialize() -> void:
++	for a in OS.get_cmdline_user_args():
++		var s := str(a)
++		if s.begins_with("--out="):
++			_out_path = s.split("=", true, 1)[1]
++	if _out_path == "":
++		_out_path = "user://parity/godot-boot-mission-goldens.json"
++
++func _process(_delta: float) -> bool:
++	if _done:
++		return false
++	_frames += 1
++	if _frames < 3:
++		return false
++	_done = true
++	quit(_run())
++	return false
++
++func _section_absent(path: String) -> bool:
++	var f = FileAccess.open(path, FileAccess.READ)
++	if f == null:
++		return false
++	var text := f.get_as_text()
++	f.close()
++	if not text.strip_edges().begins_with("{"):
++		return false  # a compressed save: not inspected here
++	var data = JSON.parse_string(text)
++	if not (data is Dictionary):
++		return false
++	var st = data.get("state", data)
++	return st is Dictionary and not st.has("mission_manager")
++
++func _run() -> int:
++	var mm = root.get_node("MissionManager")
++	var slm = root.get_node("SaveLoadManager")
++	var boot: Dictionary = mm.get_state_for_save()
++	var boot_json := Lib.to_json(boot)
++	var fixtures := {}
++	var names: Array = []
++	for f in DirAccess.get_files_at("res://tests/saves/"):
++		if str(f).ends_with(".w40ksave") and _section_absent("res://tests/saves/" + str(f)):
++			names.append(str(f).trim_suffix(".w40ksave"))
++	names.sort()
++	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(slm.save_directory))
++	for name in names:
++		for ext in [".w40ksave", ".meta"]:
++			var src = "res://tests/saves/" + name + ext
++			if FileAccess.file_exists(src):
++				DirAccess.copy_absolute(ProjectSettings.globalize_path(src), ProjectSettings.globalize_path(slm.save_directory + name + ext))
++		var ok = slm.load_game(name)
++		fixtures[name] = {"loaded": bool(ok), "dump_equals_boot": Lib.to_json(mm.get_state_for_save()) == boot_json}
++	var out := {"header": Lib.header("boot_mission"), "boot_mission_manager": boot, "fixtures": fixtures}
++	if not Lib.write_text(_out_path, Lib.to_json(out)):
++		push_error("export_boot_mission_goldens: cannot write " + _out_path)
++		return 1
++	print("export_boot_mission_goldens: %d fixtures -> %s" % [names.size(), _out_path])
++	return 0
+diff --git a/web/packages/engine/src/missions/init.ts b/web/packages/engine/src/missions/init.ts
+index 98059996e..1a2182a4e 100644
+--- a/web/packages/engine/src/missions/init.ts
++++ b/web/packages/engine/src/missions/init.ts
+@@ -19,7 +19,9 @@ import { setupFixedMissions, setupTacticalDeckTx } from './secondary/deck.ts';
+ import { checkAllObjectives } from './control.ts';
+ import { initializeDispositions11e } from './primary/lifecycle.ts';
+ import { setupObjectivesChanges } from './objectives.ts';
+-import { mmPath } from './state.ts';
++import { MISSION_SAVE_KEYS, missionState, mmPath } from './state.ts';
++import { defaultState } from '../phases/setup/new-game.ts';
++import type { DeploymentZones } from '../data/zones/deployment-zones.ts';
+ import { dictOf, get } from './util.ts';
+ import type { Dict } from './util.ts';
+ 
+@@ -88,6 +90,44 @@ export function initializeMission(ctx: EngineContext, state: State, tx: Tx, miss
+   ctx.logger.info(`MissionManager: Initialized '${String(current.name ?? id)}' mission (scoring_type: ${String(current.scoring_type ?? '')})`);
+ }
+ 
++/** TerrainManager.DEFAULT_LAYOUT (TerrainManager.gd:16), the layout its _ready loads. */
++export const GODOT_BOOT_LAYOUT = 'take_and_hold_mirror_1';
++
++/**
++ * MissionManager's state in a fresh Godot process before any game: the autoload's _ready runs
++ * initialize_default_mission() (MissionManager.gd:115-117) over GameState's boot state
++ * (GameState._ready: initialize_default_state("hammer_anvil"); TerrainManager._ready loaded DEFAULT_LAYOUT), with no game_config, so
++ * initialize_mission("take_and_hold") and, at 11e, initialize_dispositions_11e(take_and_hold,
++ * take_and_hold) (Battlefield Dominance for both players). Returns get_state_for_save()'s 27 keys.
++ * Oracle: 40k/tools/parity/export_boot_mission_goldens.gd -> test/fixtures/godot-boot-mission-goldens.json.
++ */
++export function godotBootMissionDump(ctx: EngineContext): Dict {
++  const zones = (ctx.data as { deploymentZones?: DeploymentZones }).deploymentZones;
++  if (zones === undefined) throw new Error('missions: godotBootMissionDump needs ctx.data.deploymentZones');
++  const boot = defaultState(zones, 'hammer_anvil') as State;
++  // TerrainManager's _ready (an earlier autoload) has loaded DEFAULT_LAYOUT, so the boot objectives are that
++  // layout's own markers (_setup_objectives_for_deployment D3-a): the control map's keys follow their order.
++  ((boot as Dict).board as Dict).terrain_layout = GODOT_BOOT_LAYOUT;
++  initializeMission(ctx, boot, new Tx(boot), 'take_and_hold');
++  const ms = missionState(boot as Dict) as unknown as Dict;
++  const out: Dict = {};
++  for (const k of MISSION_SAVE_KEYS) out[k] = structuredClone(ms[k]);
++  return out;
++}
++
++/**
++ * GameState.load_from_snapshot (GameState.gd:1790): MissionManager.load_state runs only when the save
++ * has a "mission_manager" section, so a save without one keeps the process's MissionManager state —
++ * in a fresh process, the boot mission (godotBootMissionDump). Applied to a state just loaded from such
++ * a save; a state with the section is left alone. Returns whether the boot dump was attached.
++ */
++export function applyBootMissionManager(ctx: EngineContext, state: State): boolean {
++  if (Object.prototype.hasOwnProperty.call(state, 'mission_manager')) return false;
++  (state as Dict).mission_manager = godotBootMissionDump(ctx);
++  ctx.logger.info('MissionManager: the save has no mission_manager section — the boot mission (take_and_hold, Battlefield Dominance for both players) stays');
++  return true;
++}
++
+ /**
+  * MainMenu P2-85 (MainMenu.gd:1747-1764), after the armies: SMM.initialize_for_game,
+  * then setup_fixed_missions(p, config.playerN_fixed_missions) for a player whose
+diff --git a/web/packages/engine/test/boot-mission.test.ts b/web/packages/engine/test/boot-mission.test.ts
+new file mode 100644
+index 000000000..796d950ea
+--- /dev/null
++++ b/web/packages/engine/test/boot-mission.test.ts
+@@ -0,0 +1,52 @@
++// A save with no "mission_manager" section keeps the process's MissionManager state
++// (GameState.load_from_snapshot calls load_state only when the section is there, GameState.gd:1790):
++// in a fresh Godot process, the boot mission MissionManager._ready set up (initialize_default_mission:
++// take_and_hold; 11e Battlefield Dominance for both players). The golden
++// (40k/tools/parity/export_boot_mission_goldens.gd) holds that boot dump and, per committed fixture
++// without the section, that Godot's dump after SaveLoadManager.load_game equals it; the TS load
++// (loadSave + applyBootMissionManager) must give the same MissionManager.get_state_for_save().
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { createContext, PhaseRegistry } from '../src/core/registry.ts';
++import { nodeEngineData } from '../src/replay/node-data.ts';
++import { nodeGzipCodec } from '../src/state/node-codec.ts';
++import { loadSave, sanitizeForJson } from '../src/state/serializer.ts';
++import { applyBootMissionManager, godotBootMissionDump } from '../src/missions/init.ts';
++import { missionStateForSave } from '../src/missions/state.ts';
++
++type Dict = { [k: string]: any };
++const GOLD = JSON.parse(readFileSync(new URL('./fixtures/godot-boot-mission-goldens.json', import.meta.url), 'utf8')) as Dict;
++const DATA = nodeEngineData();
++const SAVES = new URL('../../../../40k/tests/saves/', import.meta.url);
++const canon = (v: unknown): string => JSON.stringify(sanitizeForJson(v));
++const ctx = () => createContext({ registry: new PhaseRegistry([]), data: DATA });
++
++test('godotBootMissionDump is Godot\'s MissionManager boot state (get_state_for_save)', () => {
++  const ours = godotBootMissionDump(ctx()) as Dict;
++  const gold = GOLD.boot_mission_manager as Dict;
++  assert.deepEqual(Object.keys(ours), Object.keys(gold));
++  for (const k of Object.keys(gold)) assert.equal(canon(ours[k]), canon(gold[k]), k);
++  assert.equal(ours.player_primary_missions['1'].name, 'Battlefield Dominance');
++});
++
++const fixtures = Object.entries(GOLD.fixtures as Dict);
++test(`every committed fixture without the section (${fixtures.length}) loads with the boot mission, as in Godot`, () => {
++  assert.ok(fixtures.length > 0);
++  for (const [name, g] of fixtures) {
++    assert.equal(g.loaded && g.dump_equals_boot, true, `${name}: Godot's load keeps the boot dump`);
++    const r = loadSave(readFileSync(new URL(`${name}.w40ksave`, SAVES)), { codec: nodeGzipCodec }) as Dict;
++    assert.ok(r.ok, `${name}: loads`);
++    const state = r.state as Dict;
++    assert.equal(Object.prototype.hasOwnProperty.call(state, 'mission_manager'), false, `${name}: no section`);
++    assert.equal(applyBootMissionManager(ctx(), state as never), true);
++    const dump = missionStateForSave(state);
++    for (const k of Object.keys(GOLD.boot_mission_manager)) assert.equal(canon(dump[k]), canon(GOLD.boot_mission_manager[k]), `${name}: ${k}`);
++  }
++});
++
++test('a save with the section is left alone', () => {
++  const state = { meta: {}, mission_manager: { player_primary_missions: {} } } as Dict;
++  assert.equal(applyBootMissionManager(ctx(), state as never), false);
++  assert.deepEqual(state.mission_manager, { player_primary_missions: {} });
++});
+diff --git a/web/packages/engine/test/fixtures/godot-boot-mission-goldens.json b/web/packages/engine/test/fixtures/godot-boot-mission-goldens.json
+new file mode 100644
+index 000000000..41de0e118
+--- /dev/null
++++ b/web/packages/engine/test/fixtures/godot-boot-mission-goldens.json
+@@ -0,0 +1 @@
++{"header":{"format":"w40k-data-goldens","version":1,"section":"boot_mission","godot_version":"4.4.1-stable (official)","git_commit":"eabb6c015faa88a0d788dbdfbdc6b44c2f4d9e07","edition":11},"boot_mission_manager":{"current_mission":{"id":"take_and_hold","name":"Take and Hold","type":"primary","description":"Score VP by controlling objectives at the end of your Command phase.","scoring_type":"hold_objectives","start_round":2,"objectives_used":"all","scoring":{"when":"command_phase_end","vp_per_objective":5,"max_vp_per_turn":15,"count_home_objectives":true},"max_vp":50,"special_rules":[],"scoring_rules":{"when":"command_phase_end","vp_per_objective":5,"max_vp_per_turn":15,"count_home_objectives":true}},"objective_control_state":{"obj_home_1":0,"obj_home_2":0,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0},"sticky_objectives":{},"kills_this_round":{"1":0,"2":0},"burned_objectives_meta":{},"pending_burns":{},"ritual_objectives":{},"pending_rituals":{},"terraformed_objectives":{},"pending_terraforms":{},"vp_timeline":{},"burn_in_progress":{},"burned_objectives_arr":[],"removed_objectives":[],"supply_drop_resolved_round_4":false,"kills_per_round":{},"character_claimed_objectives":{},"units_alive_at_round_start":{},"player_dispositions":{"1":"take_and_hold","2":"take_and_hold"},"player_primary_missions":{"1":{"id":"battlefield_dominance","name":"Battlefield Dominance","deck":"take_and_hold","played_vs":"take_and_hold","rules":[{"when":"eot","type":"hold_more","vp":2,"rounds":[1,2]},{"when":"command","type":"per_objective","vp_per":3,"exclude_home":false,"rounds":[2,5]},{"when":"command","type":"per_objective","vp_per":2,"exclude_home":true,"require_hold_home":true,"rounds":[2,5]}],"text":"Take-and-Hold mirror. The first two battle rounds reward holding the objective majority at end of turn. From the second battle round, scoring shifts to per-objective control at the end of your Command phase (or end of your turn in the fifth battle round), with a per-objective bonus on your non-home objectives while you also hold your own home objective."},"2":{"id":"battlefield_dominance","name":"Battlefield Dominance","deck":"take_and_hold","played_vs":"take_and_hold","rules":[{"when":"eot","type":"hold_more","vp":2,"rounds":[1,2]},{"when":"command","type":"per_objective","vp_per":3,"exclude_home":false,"rounds":[2,5]},{"when":"command","type":"per_objective","vp_per":2,"exclude_home":true,"require_hold_home":true,"rounds":[2,5]}],"text":"Take-and-Hold mirror. The first two battle rounds reward holding the objective majority at end of turn. From the second battle round, scoring shifts to per-objective control at the end of your Command phase (or end of your turn in the fifth battle round), with a per-objective bonus on your non-home objectives while you also hold your own home objective."}},"primary_vp_this_turn":{"1":0,"2":0},"control_at_turn_start":{},"eog_primary_scored":false,"primary_state_11e":{"1":{"triangulated":[],"consecrated":[],"decoyed":[],"decoyed_ever":[],"trapped":[],"operation_markers":0,"intel_tokens":[],"trapped_this_turn":[],"intel_placed_this_turn":0,"condemned":[],"condemned_left_this_turn":false,"sensor_swept_this_turn":false,"decoyed_this_turn":[],"card_action_resolved_this_turn":false,"condemn_prompt_pending":false,"condemn_resolved_turn":"","sabotage_started_this_turn":false,"sabotaged_this_turn":[],"vanguard_started_this_turn":false,"vanguard_completed_this_turn":false,"intel_started_this_turn":false,"intel_units_this_turn":0},"2":{"triangulated":[],"consecrated":[],"decoyed":[],"decoyed_ever":[],"trapped":[],"operation_markers":0,"intel_tokens":[],"trapped_this_turn":[],"intel_placed_this_turn":0,"condemned":[],"condemned_left_this_turn":false,"sensor_swept_this_turn":false,"decoyed_this_turn":[],"card_action_resolved_this_turn":false,"condemn_prompt_pending":false,"condemn_resolved_turn":"","sabotage_started_this_turn":false,"sabotaged_this_turn":[],"vanguard_started_this_turn":false,"vanguard_completed_this_turn":false,"intel_started_this_turn":false,"intel_units_this_turn":0}},"relic_markers_11e":[],"relic_setup_prompt_pending":false,"alive_at_turn_start_11e":{}},"fixtures":{"End of movement phase":{"loaded":true,"dump_equals_boot":true},"New Game":{"loaded":true,"dump_equals_boot":true},"attached_char_advance_overlap":{"loaded":true,"dump_equals_boot":true},"attached_char_charge_overlap":{"loaded":true,"dump_equals_boot":true},"attached_leader_only_engaged_11e":{"loaded":true,"dump_equals_boot":true},"attached_pile_in_step":{"loaded":true,"dump_equals_boot":true},"audit_367_warlord":{"loaded":true,"dump_equals_boot":true},"audit_370_bgnt_shoot":{"loaded":true,"dump_equals_boot":true},"audit_372_charge_modifier":{"loaded":true,"dump_equals_boot":true},"audit_373_lone_op":{"loaded":true,"dump_equals_boot":true},"audit_374_kunnin":{"loaded":true,"dump_equals_boot":true},"audit_374_panoptispex":{"loaded":true,"dump_equals_boot":true},"audit_376_da_jump":{"loaded":true,"dump_equals_boot":true},"audit_377_defender_first":{"loaded":true,"dump_equals_boot":true},"audit_378_formations":{"loaded":true,"dump_equals_boot":true},"audit_382_cp_grant":{"loaded":true,"dump_equals_boot":true},"audit_383_battleshock_shoot":{"loaded":true,"dump_equals_boot":true},"audit_386_deadly_demise":{"loaded":true,"dump_equals_boot":true},"audit_387_waaagh_energy":{"loaded":true,"dump_equals_boot":true},"audit_397_castellan":{"loaded":true,"dump_equals_boot":true},"audit_baseline_postdeploy":{"loaded":true,"dump_equals_boot":true},"audit_baseline_postdeploy_p2first":{"loaded":true,"dump_equals_boot":true},"audit_fights_last":{"loaded":true,"dump_equals_boot":true},"charged_unengaged_piles_in_11e":{"loaded":true,"dump_equals_boot":true},"co_pretrigger":{"loaded":true,"dump_equals_boot":true},"counter_offensive_attached_11e":{"loaded":true,"dump_equals_boot":true},"deployment_nearly_complete":{"loaded":true,"dump_equals_boot":true},"deployment_player1_turn":{"loaded":true,"dump_equals_boot":true},"deployment_player2_turn":{"loaded":true,"dump_equals_boot":true},"deployment_start":{"loaded":true,"dump_equals_boot":true},"deployment_with_terrain":{"loaded":true,"dump_equals_boot":true},"grenade_dupes":{"loaded":true,"dump_equals_boot":true},"hi_pretrigger":{"loaded":true,"dump_equals_boot":true},"los_terrain_area_11e_far":{"loaded":true,"dump_equals_boot":true},"los_terrain_area_11e_near":{"loaded":true,"dump_equals_boot":true},"mirror_custodes_postdeploy":{"loaded":true,"dump_equals_boot":true},"mirror_orks_postdeploy":{"loaded":true,"dump_equals_boot":true},"ri_pretrigger":{"loaded":true,"dump_equals_boot":true},"shooting_phase":{"loaded":true,"dump_equals_boot":true},"stompa_fight_11e":{"loaded":true,"dump_equals_boot":true},"test_charge_congestion":{"loaded":true,"dump_equals_boot":true},"test_charge_snap_short":{"loaded":true,"dump_equals_boot":true},"test_charge_two_targets":{"loaded":true,"dump_equals_boot":true},"test_custodian_charge_ovals":{"loaded":true,"dump_equals_boot":true},"test_horde_movement":{"loaded":true,"dump_equals_boot":true},"test_self_targeting":{"loaded":true,"dump_equals_boot":true},"waaagh_advance_charge":{"loaded":true,"dump_equals_boot":true}}}
+\ No newline at end of file
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+index b15342b0c..8ac66ee14 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+@@ -6,10 +6,10 @@ Generated by `node scripts/scenarios-convert.ts --run --phases=0,1,2,3,8,10,11,1
+ 
+ | status | count | meaning |
+ |---|---|---|
+-| converted | 476 | every step is engine-portable (UI reads / waits dropped) |
++| converted | 478 | every step is engine-portable (UI reads / waits dropped) |
+ | needs_ai | 39 | a live AI seat plays during the steps (Godot AIPlayer; AI1-4) |
+-| ui_only | 68 | the first state-changing UI step comes before any engine assertion |
+-| prefix | 234 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
++| ui_only | 67 | the first state-changing UI step comes before any engine assertion |
++| prefix | 233 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
+ | out_of_scope | 89 | 10e, multi-peer, no fixture, Army Builder e2e |
+ 
+ ## Per phase
+@@ -22,12 +22,12 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 12 | 15 | 6 | 105 | 316 / 987 | yes |
+ | 2 REDEPLOYMENT | 1 | 0 | 0 | 7 | 13 / 20 | yes |
+ | 3 ROLL_OFF | 2 | 0 | 0 | 13 | 21 / 27 | yes |
+-| 6 COMMAND | 114 | 19 | 21 | 1043 | 2961 / 4367 | no |
+-| 7 MOVEMENT | 124 | 90 | 7 | 1541 | 4050 / 7700 | no |
++| 6 COMMAND | 115 | 19 | 20 | 1044 | 2973 / 4384 | no |
++| 7 MOVEMENT | 124 | 90 | 7 | 1541 | 4053 / 7700 | no |
+ | 8 SHOOTING | 81 | 42 | 6 | 1074 | 4026 / 5731 | yes |
+ | 9 CHARGE | 63 | 29 | 0 | 720 | 2362 / 3858 | no |
+ | 10 FIGHT | 68 | 25 | 7 | 641 | 2424 / 3736 | yes |
+-| 11 SCORING | 1 | 10 | 15 | 27 | 104 / 324 | yes |
++| 11 SCORING | 2 | 9 | 15 | 30 | 127 / 324 | yes |
+ | 13 FIRST_TURN_ROLLOFF | 1 | 1 | 0 | 6 | 12 / 34 | yes |
+ 
+ ## Results (phases 0, 1, 2, 3, 8, 10, 11, 13): 271 run
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index e0851420a..f7825fa29 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -6,10 +6,10 @@ Generated by `node scripts/scenarios-convert.ts --run --phases=6,7,9`. Source: `
+ 
+ | status | count | meaning |
+ |---|---|---|
+-| converted | 476 | every step is engine-portable (UI reads / waits dropped) |
++| converted | 478 | every step is engine-portable (UI reads / waits dropped) |
+ | needs_ai | 39 | a live AI seat plays during the steps (Godot AIPlayer; AI1-4) |
+-| ui_only | 68 | the first state-changing UI step comes before any engine assertion |
+-| prefix | 234 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
++| ui_only | 67 | the first state-changing UI step comes before any engine assertion |
++| prefix | 233 | engine-portable up to the first state-changing UI step (converted prefix has >= 1 assertion) |
+ | out_of_scope | 89 | 10e, multi-peer, no fixture, Army Builder e2e |
+ 
+ ## Per phase
+@@ -22,20 +22,20 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 12 | 15 | 6 | 105 | 316 / 987 | no |
+ | 2 REDEPLOYMENT | 1 | 0 | 0 | 7 | 13 / 20 | no |
+ | 3 ROLL_OFF | 2 | 0 | 0 | 13 | 21 / 27 | no |
+-| 6 COMMAND | 114 | 19 | 21 | 1043 | 2961 / 4367 | yes |
+-| 7 MOVEMENT | 124 | 90 | 7 | 1541 | 4050 / 7700 | yes |
++| 6 COMMAND | 115 | 19 | 20 | 1044 | 2973 / 4384 | yes |
++| 7 MOVEMENT | 124 | 90 | 7 | 1541 | 4053 / 7700 | yes |
+ | 8 SHOOTING | 81 | 42 | 6 | 1074 | 4026 / 5731 | no |
+ | 9 CHARGE | 63 | 29 | 0 | 720 | 2362 / 3858 | yes |
+ | 10 FIGHT | 68 | 25 | 7 | 641 | 2424 / 3736 | no |
+-| 11 SCORING | 1 | 10 | 15 | 27 | 104 / 324 | no |
++| 11 SCORING | 2 | 9 | 15 | 30 | 127 / 324 | no |
+ | 13 FIRST_TURN_ROLLOFF | 1 | 1 | 0 | 6 | 12 / 34 | no |
+ 
+-## Results (phases 6, 7, 9): 439 run
++## Results (phases 6, 7, 9): 440 run
+ 
+ - pass: 428
+ - fail: 6
+ - blocked (UnportedRuleError of another item): 0
+-- unsupported (reached a Godot member / call with no engine equivalent): 5
++- unsupported (reached a Godot member / call with no engine equivalent): 6
+ - harness error: 0
+ 
+ ### fail
+@@ -53,6 +53,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ 
+ | scenario | step | detail |
+ |---|---|---|
++| ai_objective_race_long_trip | 8 key_suggest | K: no AI suggestion model injected (run-all injects @w40k/board/suggest) |
+ | ai_suggestion_charge_breakdown | 4 key_suggest | K: no AI suggestion model injected (run-all injects @w40k/board/suggest) |
+ | ai_suggestion_reserves_arrival | 7 key_suggest | K: no AI suggestion model injected (run-all injects @w40k/board/suggest) |
+ | ai_suggestion_rule_based | 4 key_suggest | K: no AI suggestion model injected (run-all injects @w40k/board/suggest) |
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index 86d36b377..b74df94c1 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -1528,9 +1528,9 @@
+    "edition": 11
+   },
+   "phase": 11,
+-  "status": "prefix",
+-  "keptSteps": 6,
+-  "asserts": 1,
++  "status": "converted",
++  "keptSteps": 14,
++  "asserts": 2,
+   "dropped": [
+    {
+     "index": 2,
+@@ -1546,6 +1546,11 @@
+     "index": 8,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 16,
++    "act": "execute_script",
++    "why": "UI script (reaches AIPlayer)"
+    }
+   ],
+   "steps": [
+@@ -1580,13 +1585,61 @@
+     "act": "wait_frames",
+     "frames": 3,
+     "_i": 7
++   },
++   {
++    "act": "key_suggest",
++    "_i": 9,
++    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
++   },
++   {
++    "act": "wait_frames",
++    "frames": 5,
++    "_i": 10
++   },
++   {
++    "act": "suggest_read",
++    "_i": 11,
++    "read": "open",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 12,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "MOVEMENT · Witchseekers",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 13,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "Picked: Move obj_center",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 14,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "obj_nml_1 is already taken by Telemon Heavy Dreadnought",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 15,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "a plan, a rule or a separate scoring step",
++    "equals": false
++   },
++   {
++    "act": "expect_phase",
++    "equals": 7,
++    "_i": 17
+    }
+-  ],
+-  "cut": {
+-   "index": 9,
+-   "act": "click_node",
+-   "why": "click_node"
+-  }
++  ]
+  },
+  {
+   "id": "ai_capture_race_lone_unit",
+@@ -2045,7 +2098,7 @@
+   },
+   "phase": 7,
+   "status": "prefix",
+-  "keptSteps": 4,
++  "keptSteps": 7,
+   "asserts": 1,
+   "dropped": [
+    {
+@@ -2075,12 +2128,28 @@
+     "script": "GameState.get_current_phase()",
+     "equals": 7,
+     "_i": 4
++   },
++   {
++    "act": "key_suggest",
++    "_i": 5,
++    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
++   },
++   {
++    "act": "wait_frames",
++    "frames": 5,
++    "_i": 6
++   },
++   {
++    "act": "suggest_read",
++    "_i": 7,
++    "read": "open",
++    "equals": true
+    }
+   ],
+   "cut": {
+-   "index": 5,
+-   "act": "click_node",
+-   "why": "click_node"
++   "index": 8,
++   "act": "execute_script",
++   "why": "UI script (reaches main), no expectation (side effect)"
+   }
+  },
+  {
+@@ -2095,9 +2164,9 @@
+    "edition": 11
+   },
+   "phase": 6,
+-  "status": "ui_only",
+-  "keptSteps": 5,
+-  "asserts": 0,
++  "status": "converted",
++  "keptSteps": 12,
++  "asserts": 1,
+   "dropped": [
+    {
+     "index": 2,
+@@ -2113,14 +2182,83 @@
+     "index": 7,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 14,
++    "act": "execute_script",
++    "why": "UI script (reaches AIPlayer)"
+    }
+   ],
+-  "steps": [],
+-  "cut": {
+-   "index": 8,
+-   "act": "click_node",
+-   "why": "click_node"
+-  }
++  "steps": [
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 0
++   },
++   {
++    "act": "ai_all_human",
++    "_i": 1,
++    "returns": null
++   },
++   {
++    "act": "execute_script",
++    "script": "GameState.set_active_player(1)",
++    "_i": 3
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.transition_to_phase(7)",
++    "_i": 4
++   },
++   {
++    "act": "wait_frames",
++    "frames": 3,
++    "_i": 6
++   },
++   {
++    "act": "key_suggest",
++    "_i": 8,
++    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
++   },
++   {
++    "act": "wait_frames",
++    "frames": 5,
++    "_i": 9
++   },
++   {
++    "act": "suggest_read",
++    "_i": 10,
++    "read": "open",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 11,
++    "read": "text",
++    "field": "full_text"
++   },
++   {
++    "act": "suggest_read",
++    "_i": 12,
++    "read": "contains",
++    "field": "full_text",
++    "needle": "racing for it (enemy can have ~",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 13,
++    "read": "contains",
++    "field": "full_text",
++    "needle": "advance",
++    "equals": true
++   },
++   {
++    "act": "expect_phase",
++    "equals": 7,
++    "_i": 15
++   }
++  ]
+  },
+  {
+   "id": "ai_pile_in_attached_char_token_sync",
+@@ -2825,7 +2963,7 @@
+   },
+   "phase": 11,
+   "status": "ui_only",
+-  "keptSteps": 6,
++  "keptSteps": 10,
+   "asserts": 0,
+   "dropped": [
+    {
+@@ -2842,13 +2980,18 @@
+     "index": 8,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 13,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
+    }
+   ],
+   "steps": [],
+   "cut": {
+-   "index": 9,
+-   "act": "click_node",
+-   "why": "click_node"
++   "index": 14,
++   "act": "execute_script",
++   "why": "UI script (reaches main), mutates"
+   },
+   "reason": "AIPlayer plays seat(s) 2 during the steps"
+  },
+@@ -2942,7 +3085,7 @@
+   },
+   "phase": 11,
+   "status": "ui_only",
+-  "keptSteps": 5,
++  "keptSteps": 8,
+   "asserts": 0,
+   "dropped": [
+    {
+@@ -2959,13 +3102,18 @@
+     "index": 7,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 11,
++    "act": "execute_script",
++    "why": "UI script (reaches main, NodePath)"
+    }
+   ],
+   "steps": [],
+   "cut": {
+-   "index": 8,
+-   "act": "click_node",
+-   "why": "click_node"
++   "index": 12,
++   "act": "execute_script",
++   "why": "UI script (reaches main), no expectation (side effect)"
+   }
+  },
+  {
+@@ -2981,8 +3129,8 @@
+   },
+   "phase": 11,
+   "status": "prefix",
+-  "keptSteps": 6,
+-  "asserts": 1,
++  "keptSteps": 21,
++  "asserts": 3,
+   "dropped": [
+    {
+     "index": 2,
+@@ -3003,6 +3151,36 @@
+     "index": 9,
+     "act": "execute_script",
+     "why": "UI script (reaches main)"
++   },
++   {
++    "index": 12,
++    "act": "execute_script",
++    "why": "UI script (reaches main, NodePath)"
++   },
++   {
++    "index": 14,
++    "act": "execute_script",
++    "why": "UI script (reaches AIPlayer)"
++   },
++   {
++    "index": 18,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
++   },
++   {
++    "index": 19,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
++   },
++   {
++    "index": 22,
++    "act": "execute_script",
++    "why": "UI script (reaches AIPlayer)"
++   },
++   {
++    "index": 26,
++    "act": "execute_script",
++    "why": "UI script (reaches main)"
+    }
+   ],
+   "steps": [
+@@ -3036,12 +3214,117 @@
+     "script": "AIPlayer.is_ai_player(1) or AIPlayer.is_ai_player(2)",
+     "equals": false,
+     "_i": 7
++   },
++   {
++    "act": "key_suggest",
++    "_i": 10,
++    "node": "/root/Main/HUD_Right/VBoxContainer/AIControlsRow/AISuggestionButton"
++   },
++   {
++    "act": "wait_frames",
++    "frames": 5,
++    "_i": 11
++   },
++   {
++    "act": "suggest_read",
++    "_i": 13,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "== THE AI WOULD ==",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 15,
++    "read": "contains",
++    "field": "subtitle",
++    "needle": "thinking at Competitive difficulty",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 16,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "All options",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 17,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "== AI'S NOTES",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 20,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "Picked: ",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 21,
++    "read": "meta",
++    "key": "player",
++    "equals": 1
++   },
++   {
++    "act": "execute_script",
++    "script": "GameState.get_active_player()",
++    "equals": 1,
++    "_i": 23
++   },
++   {
++    "act": "expect_phase",
++    "equals": 7,
++    "_i": 24
++   },
++   {
++    "act": "wait_frames",
++    "frames": 3,
++    "_i": 25
++   },
++   {
++    "act": "suggest_read",
++    "_i": 27,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "Why not",
++    "equals": true
++   },
++   {
++    "act": "suggest_read",
++    "_i": 28,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "objective_priority",
++    "equals": false
++   },
++   {
++    "act": "suggest_read",
++    "_i": 29,
++    "read": "contains",
++    "field": "breakdown_text",
++    "needle": "WEIGHT_",
++    "equals": false
++   },
++   {
++    "act": "suggest_read",
++    "_i": 30,
++    "read": "contains",
++    "field": "full_text",
++    "needle": "tuning settings read",
++    "equals": true
+    }
+   ],
+   "cut": {
+-   "index": 10,
+-   "act": "click_node",
+-   "why": "click_node"
++   "index": 32,
++   "act": "execute_script",
++   "why": "UI script (reaches main, AIPlayer), no expectation (side effect)"
+   }
+  },
+  {
+diff --git a/web/packages/engine/test/fixtures/scenarios/expected.json b/web/packages/engine/test/fixtures/scenarios/expected.json
+index ec2b8887c..e069d4727 100644
+--- a/web/packages/engine/test/fixtures/scenarios/expected.json
++++ b/web/packages/engine/test/fixtures/scenarios/expected.json
+@@ -1,5 +1,10 @@
+ {
+  "strict": {
++  "ai_objective_race_long_trip": {
++   "outcome": "unsupported",
++   "at": 8,
++   "cause": "harness: the snippet reaches a Godot member / call with no engine binding (K: no AI suggestion model injected (run-all injects @w40k/board/suggest))"
++  },
+   "ai_suggestion_charge_breakdown": {
+    "outcome": "unsupported",
+    "at": 4,
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 5f37314f8..081d1c8a6 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -84,7 +84,7 @@ import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive
+ import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
+ import { canVoluntarilyDiscard, createActiveMission, drawMissionsToHandTx, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized, missionById, playerSecondaryState, SmmWork, voluntaryDiscardTx } from '../../../src/missions/secondary/index.ts';
+ import { isGameComplete } from '../../../src/core/queries.ts';
+-import { initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
++import { applyBootMissionManager, initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
+ import { missionState } from '../../../src/missions/state.ts';
+ import { checkObjectiveControl, newControlWork } from '../../../src/missions/control.ts';
+ import { modelOc, unitOcInRange } from '../../../src/missions/oc.ts';
+@@ -692,22 +692,11 @@ export class ScenarioRun {
+     // with no "mission_manager" section (GameState.gd:1790) leaves those cards in place; the load replaces
+     // GameState.state, so the init's meta.dispositions_11e write does not survive (AI4's note, mirrored in their
+     // suggestion goldens).
+-    if (!Object.prototype.hasOwnProperty.call(state, 'mission_manager')) {
+-      const meta = state.meta as Dict;
+-      const had = Object.prototype.hasOwnProperty.call(meta, 'dispositions_11e');
+-      const before = meta.dispositions_11e;
+-      initializeDispositions11e(this.ctx, state, new Tx(state), 'take_and_hold', 'take_and_hold');
+-      if (had) meta.dispositions_11e = before;
+-      else delete meta.dispositions_11e;
+-      // The same _ready's initialize_mission -> _setup_objectives_for_deployment leaves objective_control_state
+-      // {obj.id: 0} for every objective (MissionManager.gd:252-257); the save's load does not touch it. Only that
+-      // map is carried over (a script reading .get(id, -1) sees 0, as in Godot): the init runs on a copy.
+-      const boot = structuredClone(state);
+-      initializeMission(this.ctx, boot, new Tx(boot), 'take_and_hold');
+-      const control = structuredClone(missionState(boot).objective_control_state ?? {});
+-      this.ctx.logger.info(`[scenario harness] no mission_manager section: MissionManager boot objective_control_state ${JSON.stringify(control)}`);
+-      state.mission_manager = { objective_control_state: control };
+-    }
++    // (AI3) The whole boot dump, as Godot's MissionManager keeps it (godotBootMissionDump, checked against Godot by
++    // test/boot-mission.test.ts): the primary cards (the AI's primary awareness / VP stakes read them), the 11e state,
++    // the control map in the boot layout's order. The init's meta writes (dispositions_11e, mission_type) land on the
++    // boot state, which the load replaces, so the loaded meta is left as saved.
++    if (applyBootMissionManager(this.ctx, state)) this.ctx.logger.info(`[scenario harness] no mission_manager section: MissionManager's boot mission kept (control map ${JSON.stringify(missionState(state).objective_control_state ?? {})})`);
+     const entered = startPhase(this.ctx, state).events;
+     this.logEvents(entered);
+     this.applyKatah(entered);
+diff --git a/web/packages/game-test/src/scenario.ts b/web/packages/game-test/src/scenario.ts
+index 95fecde29..7e9213e8d 100644
+--- a/web/packages/game-test/src/scenario.ts
++++ b/web/packages/game-test/src/scenario.ts
+@@ -9,6 +9,7 @@
+ import { SeedSource } from '@w40k/engine/rng';
+ import { sanitizeForJson } from '@w40k/engine/state';
+ import { createEngineContext, stampTokenLoadouts } from '@w40k/engine/engine-context';
++import { applyBootMissionManager } from '@w40k/engine/missions';
+ import type { EngineData, Logger } from '@w40k/engine/engine';
+ import type { EngineContext, State } from '@w40k/engine/core';
+ import type { Dict } from './api.ts';
+@@ -95,6 +96,9 @@ function freshSeedSource(): () => number {
+ /** ScenarioRunner steps 3-3b and Main._recreate_unit_visuals on the loaded state (in place). */
+ export function prepareLoadedState(state: State, scenario: Scenario, data: EngineData): void {
+   reloadTerrainLayout(state, data);
++  // GameState.load_from_snapshot: a save with no mission_manager section keeps MissionManager's boot mission
++  // (its autoload _ready: take_and_hold, Battlefield Dominance for both players; GameState.gd:1790).
++  applyBootMissionManager(createEngineContext(data, { initialState: state }), state);
+   // ScenarioRunner: tell Main._ready() to honour the loaded state.
+   state.meta.from_save = true;
+   // disable_ai: player types -> HUMAN in the loaded game_config.
+-- 
+2.43.0
+

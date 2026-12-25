@@ -1,7 +1,0 @@
-{
-  "summary": "End of turn no longer stalls when a unit is out of coherency: the game now asks which models to remove (03.03).",
-  "changes": [
-    "New \"Out of Coherency — Remove Models (03.03)\" prompt at the end of the turn: one row per incoherent unit, one button per model, most isolated model first with its distance to the nearest model",
-    "The prompt stays open until every unit is back in coherency, then the turn ends by itself"
-  ]
-}

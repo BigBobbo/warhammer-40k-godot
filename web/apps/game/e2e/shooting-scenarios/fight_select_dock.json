@@ -1,0 +1,13 @@
+{
+  "id": "fight_select_dock",
+  "flow": "fight",
+  "passes": 1,
+  "fight_panel": true,
+  "description": "Player-side e2e (tutorial-parity gaps #2 / #3): Godot FightController's right-panel sections in the game app (hot-seat): the fighter is picked on the fighter-selection panel (Fight_<uid>, its banner, subphase sections and instructions), the AttackAssignmentDialog confirms, then the FightResolutionDock steps the melee (Roll to Wound / Continue to Saving Throws, Fast Roll for the rest), the defender's saves, and the dock's complete summary with Done.",
+  "fixture": "ork11e_o34_hunt",
+  "rng_seed": 1,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "expect_dialogs": ["fight-select:picked", "fight-dock:hits", "fight-dock:complete"],
+  "steps": []
+}

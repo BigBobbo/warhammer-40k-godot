@@ -3442,7 +3442,11 @@ Aggressor Squad (95 points)
     const up = await uctx.newPage();
     up.on('pageerror', e => consoleErrors.push(`setup: ${e}`));
     up.on('console', m => { if (m.type() === 'error') consoleErrors.push(`setup: ${m.text()}`); });
-    up.on('dialog', d => d.accept());
+    // the page's last console lines, for the forensics of the intermittent preparation-table tap below
+    const upLog = [];
+    up.on('console', m => { upLog.push(`${m.type()} ${m.text()}`.slice(0, 300)); if (upLog.length > 40) upLog.shift(); });
+    up.on('crash', () => upLog.push('PAGE CRASHED'));
+    up.on('dialog', d => { upLog.push(`dialog ${d.type()}: ${d.message()}`); d.accept(); });
     const utxt = async (q) => (await up.textContent(q)).replace(/\s+/g, ' ').trim();
     const settings = () => up.evaluate(() => ({ ...window.__calc.state.board.settings, layout: window.__calc.board().layout }));
     await up.goto(`${BASE}/calc/`); await up.waitForSelector('textarea[data-side="A"]');
@@ -3488,7 +3492,17 @@ Aggressor Squad (95 points)
     await up.tap('button[data-action="view"][data-value="armies"]');
     await up.locator('#event-card > summary').tap();
     await up.fill('#event-paste', ORK_LIST); await up.tap('button[data-action="event-add"]');
-    await up.locator('#event-coverage button.cov[data-disp="reconnaissance"][data-v="2"]').tap();
+    // this tap once hung inside the touch dispatch ("performing tap action", nothing after; AI2, 2026-12-24, not
+    // reproduced in 3 x 962 runs): if it fails, say whether the handler ran ([event] coverage line) and whether the
+    // page still answers (a blocked main thread / a renderer that never acks the touch), then fail as before
+    try {
+      await up.locator('#event-coverage button.cov[data-disp="reconnaissance"][data-v="2"]').tap();
+    } catch (err) {
+      const answers = await Promise.race([up.evaluate(() => ({ view: window.__calc?.state?.view, dispB: window.__calc?.state?.board?.settings?.dispB, now: performance.now() })).then(v => JSON.stringify(v)), new Promise(r => setTimeout(() => r('NO ANSWER in 5 s (main thread blocked?)'), 5000))]);
+      console.error(`[forensics] preparation-table tap failed: ${String(err).split('\n')[0]}\n  page evaluate: ${answers}\n  last console lines:\n    ${upLog.join('\n    ')}`);
+      await up.screenshot({ path: join(SHOTS, 'calc_122_setup_override_TAP_FAILED.png'), timeout: 10000 }).catch(e => console.error(`[forensics] screenshot failed: ${e}`));
+      throw err;
+    }
     await up.waitForSelector('#board-disp-override-B');
     check('a tap on the preparation table: Board with B on that disposition, and it says so', (await settings()).dispB === 'reconnaissance' && /B is set to Reconnaissance here/.test(await utxt('#board-disp-override-B')));
     await up.screenshot({ path: join(SHOTS, 'calc_122_setup_override.png') });

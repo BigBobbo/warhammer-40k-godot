@@ -76,7 +76,11 @@ export function createAiGameScenarioFrom(o: AiGameInputs): Scenario {
   const sc = createGameScenario({
     data: o.data,
     id: o.id ?? 'w40k-ai',
-    contextParts: () => ({ seats: { isAi: () => true, networked: false } }),
+    // Both seats AI, except while a what-if option's actions are applied (holdAi: human, as the builder).
+    contextParts: () => {
+      const seats: HeldSeats = { held: false, isAi: () => !seats.held, networked: false };
+      return { seats };
+    },
     drive(env) {
       const engine = env.ctx;
       let mem = memOf.get(engine);
@@ -114,9 +118,21 @@ export function createAiGameScenarioFrom(o: AiGameInputs): Scenario {
       setAiSeed(mem, aiSeed(seeds.base, 0));
       memOf.set(engine, mem);
       const { engine: _e, ...rest } = deciderOptions(engine, mem);
-      install(engine, { ...rest, isAi: () => true });
+      const seats = engine.seats as Partial<HeldSeats>;
+      install(engine, { ...rest, isAi: () => seats.held !== true });
       return engine;
     };
   }
+  sc.holdAi = (ctx, held) => {
+    const seats = ctx.seats as Partial<HeldSeats>;
+    if (typeof seats.held === 'boolean') seats.held = held;
+  };
   return sc;
+}
+
+/** The AI scenario's seats: AI unless `held` (a what-if option's actions are being applied). */
+interface HeldSeats {
+  held: boolean;
+  isAi: (player: number) => boolean;
+  networked: boolean;
 }

@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
+import { boardAction, boardDrag } from './board-drive.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
 const arg = (name: string, def: string): string => {
@@ -54,7 +54,7 @@ interface Loc {
 interface Page {
   goto(u: string): Promise<unknown>;
   evaluate<T>(f: string | ((a: unknown) => unknown), a?: unknown): Promise<T>;
-  mouse: { click(x: number, y: number): Promise<void> };
+  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
   locator(s: string): Loc;
   on(e: string, f: (x: { text(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
@@ -176,39 +176,24 @@ try {
   await p40.goto(`${url}?scenario=40k&fresh`);
   await p40.waitForSelector('#whatif-options', { timeout: 60000 });
   check((await p40.locator('#whatif-source').textContent())?.includes('Calc live table') ?? false, '40k: calc live tables listed as starts');
-  const boardMove = async (pg: Page): Promise<string> => {
-    // Try the actor's units in turn: select, then click 3" towards the middle of the board.
-    const n = await pg.locator('#whatif-board g.wi-unit.pick').count();
-    for (let i = 0; i < n; i++) {
-      await pg.locator('#whatif-board g.wi-unit.pick').nth(i).click();
-      const pt = await pg.evaluate<{ x: number; y: number } | null>(`(() => {
-        const svg = document.querySelector('#whatif-board'); const g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
-        const cs = [...g.querySelectorAll('circle')]; const cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length; const cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
-        const p = new DOMPoint(cx, cy + (cy < 1200 ? 120 : -120)).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
-      })()`);
-      if (!pt) continue;
-      await pg.mouse.click(pt.x, pt.y);
-      const note = (await pg.locator('#whatif-board-note').textContent()) ?? '';
-      if (/moves \d/.test(note)) return note;
-      await pg.locator('[data-wi="board-clear"]').click();
-    }
-    return '';
-  };
   await p40.locator('#whatif-add').click();
-  await p40.waitForSelector('#whatif-legal');
-  const groups = await p40.evaluate<string[]>(`[...document.querySelectorAll('#whatif-legal .wi-group')].map((g) => g.dataset.group)`);
-  check(groups.length > 0, `40k: legal actions grouped by kind (${groups.join(', ')})`);
-  await p40.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+  await p40.waitForSelector('#whatif-board svg');
+  // The option builder is @w40k/board (BoardUI on a LiveSession from the start): one board for calc, game, what-if.
+  check((await p40.locator('#whatif-board svg g.unit').count()) > 10, '40k: the builder board (@w40k/board) shows the armies');
+  check((await p40.locator('#whatif-board-panel #where').textContent())?.includes('COMMAND') ?? false, '40k: the board panel shows the phase (COMMAND)');
+  check(await boardAction(p40, 'END_COMMAND'), '40k: End Command from the board panel');
   check((await p40.locator('#whatif-builder').textContent())?.includes('MOVEMENT') ?? false, '40k: after End Command the option is in the Movement phase');
-  check((await p40.locator('#whatif-board g.wi-unit').count()) > 10, '40k: the mini board shows the armies');
-  const note = await boardMove(p40);
-  check(note !== '', `40k: a unit moved on the board, checked by the engine ("${note}")`);
-  check((await p40.locator('#whatif-board .wi-ghost').count()) > 0, '40k: the move is drawn (ghost at the start, trail)');
+  const moved = await boardDrag(p40, 3);
+  check(moved !== '', `40k: a unit dragged 3" on the board, checked and dispatched by the engine (${moved})`);
+  const stepsText = (await p40.locator('#whatif-steps').textContent()) ?? '';
+  check(/END_COMMAND|End Command/i.test(stepsText) && /CONFIRM_UNIT_MOVE|Confirm/i.test(stepsText), `40k: the option's steps are the board's history (${stepsText.slice(0, 120)}…)`);
+  check((await p40.locator('#whatif-builder-error').count()) === 0, '40k: the sim replays the board steps (no builder error)');
   await p40.locator('#whatif-label').fill('Advance one unit 3"');
   await p40.screenshot({ path: join(out, 'whatif-40k-builder.png'), fullPage: true });
   await p40.locator('#whatif-save-option').click();
   await p40.locator('#whatif-add').click();
-  await p40.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
+  await p40.waitForSelector('#whatif-board svg');
+  await boardAction(p40, 'END_COMMAND');
   await p40.locator('#whatif-label').fill('Straight to movement');
   await p40.locator('#whatif-save-option').click();
   check((await p40.locator('#whatif-options .wi-opt').count()) === 3, '40k: three options');
@@ -228,7 +213,8 @@ try {
   const w300 = (await p40.locator('#whatif-where').textContent()) ?? '';
   check(/R\d · P\d/.test(w300), `bundle: the start is Godot's state before action 300 (${w300.trim()})`);
   await p40.locator('#whatif-add').click();
-  check((await p40.locator('#whatif-board g.wi-unit').count()) > 5, 'bundle: the board shows the recorded game at that point');
+  await p40.waitForSelector('#whatif-board svg');
+  check((await p40.locator('#whatif-board svg g.unit').count()) > 5, 'bundle: the board shows the recorded game at that point');
   await p40.screenshot({ path: join(out, 'whatif-bundle.png'), fullPage: true });
 
   // ── Phone (390 x 844, touch): the mini compare and the 40k builder ──
@@ -248,9 +234,12 @@ try {
   await pb.goto(`${url}?scenario=40k&fresh`);
   await pb.waitForSelector('#whatif-options', { timeout: 60000 });
   await pb.locator('#whatif-add').click();
-  await pb.locator('#whatif-legal .chip:text-matches("END_COMMAND|End Command", "i")').first().click();
-  const pnote = await boardMove(pb);
-  check(pnote !== '', `phone: a board move by tap ("${pnote}")`);
+  await pb.waitForSelector('#whatif-board svg');
+  await boardAction(pb, 'END_COMMAND');
+  const pmoved = await boardDrag(pb, 3);
+  check(pmoved !== '', `phone: a board drag by touch, checked by the engine (${pmoved})`);
+  const pgeo = await pb.evaluate<{ bw: number; vw: number }>(`(() => { const b = document.querySelector('#whatif-board svg').getBoundingClientRect(); return { bw: b.width, vw: window.innerWidth }; })()`);
+  check(pgeo.bw <= pgeo.vw && pgeo.bw > pgeo.vw * 0.75, `phone: the board fits the width (${Math.round(pgeo.bw)} of ${pgeo.vw}px)`);
   await pb.screenshot({ path: join(out, 'whatif-phone-board.png'), fullPage: true });
 } finally {
   await browser.close();

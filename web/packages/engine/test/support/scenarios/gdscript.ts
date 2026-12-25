@@ -14,6 +14,8 @@
 // the caller binds (GameState, PhaseManager, ...); anything else is an
 // `UnsupportedScript` (the classifier turns that into "UI / not portable").
 
+import { GodotPackedVector2Array } from '../../../src/state/schema.ts';
+
 export class UnsupportedScript extends Error {}
 
 /** `x is T` for the builtin Variant types (JSON numbers are float unless integral, as the harness reads them). */
@@ -469,6 +471,8 @@ export interface HostObject {
   callMethod?(name: string, args: unknown[]): unknown;
   /** `"name" in object` (Object: whether the script declares the property); absent: `in` on this host is unsupported. */
   hasMember?(name: string): boolean;
+  /** `for x in host` (an Array-like host, e.g. TerrainManager.terrain_features); absent: not iterable. */
+  items?(): unknown[];
 }
 const isHost = (v: unknown): v is HostObject => v !== null && typeof v === 'object' && '__host' in (v as object);
 
@@ -558,8 +562,9 @@ export class Interpreter {
         }
         return;
       case 'for': {
-        const it = this.eval(st.e, scope);
-        const items: unknown[] = typeof it === 'number' ? [...Array(Math.max(0, Math.trunc(it))).keys()] : Array.isArray(it) ? [...it] : isDict(it) ? Object.keys(it) : typeof it === 'string' ? [...it] : (() => { throw new ScriptRuntimeError(`cannot iterate ${gdStr(it)}`); })();
+        const it0 = this.eval(st.e, scope);
+        const it = it0 instanceof GodotPackedVector2Array ? it0.data : it0;
+        const items: unknown[] = typeof it === 'number' ? [...Array(Math.max(0, Math.trunc(it))).keys()] : Array.isArray(it) ? [...it] : isDict(it) ? Object.keys(it) : typeof it === 'string' ? [...it] : isHost(it) && it.items !== undefined ? [...it.items()] : (() => { throw new ScriptRuntimeError(`cannot iterate ${gdStr(it)}`); })();
         for (const x of items) {
           scope.set(st.n, x);
           try { this.execBlock(st.body, scope); } catch (e) {
@@ -744,6 +749,8 @@ export class Interpreter {
   }
 
   callMethod(o: unknown, n: string, args: unknown[]): unknown {
+    // (AI3) a loaded layout polygon (the engine's GodotPackedVector2Array): a PackedVector2Array is its points.
+    if (o instanceof GodotPackedVector2Array) o = o.data;
     if (isHost(o)) {
       if (!o.callMethod) throw new UnsupportedScript(`${o.__host}.${n}() is not supported`);
       return o.callMethod(n, args);
@@ -760,6 +767,8 @@ export class Interpreter {
         case 'find': return o.findIndex((x) => gdEquals(x, args[0]));
         case 'count': return o.filter((x) => gdEquals(x, args[0])).length;
         case 'append': case 'push_back': o.push(args[0]); return null;
+        case 'pop_back': return o.length > 0 ? o.pop() : null;
+        case 'pop_front': return o.length > 0 ? o.shift() : null;
         case 'append_array': o.push(...(args[0] as unknown[])); return null;
         case 'erase': { const i = o.findIndex((x) => gdEquals(x, args[0])); if (i >= 0) o.splice(i, 1); return null; }
         case 'remove_at': { const i = Math.trunc(Number(args[0])); if (i < 0 || i >= o.length) throw new ScriptRuntimeError(`remove_at(${i}) out of bounds (size ${o.length})`); o.splice(i, 1); return null; }
@@ -865,6 +874,8 @@ const BUILTINS: Record<string, unknown> = {
     return out;
   },
   Vector2: (x = 0, y = 0) => ({ x, y }),
+  // (Z1) PackedVector2Array([Vector2, ...]): the points as an array of {x, y} (board.terrain_features' live polygon form).
+  PackedVector2Array: (pts: unknown[] = []) => (pts ?? []).map((p) => ({ x: Number((p as { x: number }).x), y: Number((p as { y: number }).y) })),
   // typeof(v) / TYPE_* (Variant.Type, Godot 4.4): the types a state value can hold.
   typeof: (v: unknown) => (v === null || v === undefined ? 0 : typeof v === 'boolean' ? 1 : typeof v === 'number' ? (Number.isInteger(v) ? 2 : 3) : typeof v === 'string' ? 4 : Array.isArray(v) ? 28 : isDict(v) ? 27 : 24),
   TYPE_NIL: 0,
@@ -878,6 +889,29 @@ const BUILTINS: Record<string, unknown> = {
   print: () => null,
   push_warning: () => null,
   print_debug: () => null,
+  // (Z5) PI / TAU / cos / sin (@GlobalScope), and JSON.stringify(v) with Godot's defaults (no indent, sort_keys = true).
+  // Numbers print in their JS form (an integral float has no ".0"): enough for the scripts' contains() checks on the text.
+  PI: Math.PI,
+  TAU: 2 * Math.PI,
+  cos: (v: number) => Math.cos(v),
+  sin: (v: number) => Math.sin(v),
+  JSON: {
+    __host: 'JSON',
+    getMember: (n: string) => { throw new UnsupportedScript(`JSON.${n}`); },
+    callMethod: (n: string, a: unknown[]) => {
+      // JSON.parse_string(text) (Z4): the parsed value, null when the text is not JSON (Godot returns null).
+      if (n === 'parse_string') {
+        try {
+          return JSON.parse(String(a[0] ?? ''));
+        } catch {
+          return null;
+        }
+      }
+      if (n !== 'stringify' || (a.length > 1 && String(a[1]) !== '') || (a.length > 2 && a[2] !== true)) throw new UnsupportedScript(`JSON.${n}() (only stringify(v) / parse_string(s) are emulated)`);
+      const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : isDict(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted((v as Record<string, unknown>)[k])])) : v);
+      return JSON.stringify(sorted(a[0]) ?? null);
+    },
+  } as HostObject,
 };
 export const BUILTIN_NAMES: ReadonlySet<string> = new Set(Object.keys(BUILTINS));
 

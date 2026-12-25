@@ -1,8 +1,0 @@
-{
-  "summary": "Movement panel: a unit list with move status, a 'Switch Unit?' check, and a reminder after disembarking",
-  "changes": [
-    "New \"UNITS (MOVE / DISEMBARK)\" list in the Movement phase: each unit shows [YET TO MOVE], [CURRENTLY MOVING] or [COMPLETED MOVING], with attached leaders, embarked units you can disembark, and units arriving from reserves.",
-    "Clicking another unit on the board while a move is only staged now asks \"Switch Unit?\" — switch (the staged move is finished) or keep the current unit.",
-    "After a unit disembarks from a transport that has not moved, it is selected and a notice reminds you it can still move."
-  ]
-}

@@ -23,6 +23,11 @@ export interface MoveUnitOptions {
   noConfirm?: boolean;
   /** A refused stage / confirm leaves the move begun but unconfirmed: RESET_UNIT_MOVE it (default true). */
   resetOnRefusal?: boolean;
+  /**
+   * Called after BEGIN_* and before CONFIRM_UNIT_MOVE / RESET_UNIT_MOVE: answer what the move opened
+   * (a stratagem window on the move's start, ...) the way the caller plays, UI first or __game.
+   */
+  answer?: () => Promise<void>;
 }
 
 export interface MoveUnitResult {
@@ -95,6 +100,7 @@ export async function moveUnitTo(driver: GameDriver, unitId: string, target: { d
   const failAndReset = async (s: DispatchSummary): Promise<MoveUnitResult> => {
     const out = fail(s);
     if (o.resetOnRefusal === false) return out;
+    await o.answer?.();
     const r = await send({ type: 'RESET_UNIT_MOVE', actor_unit_id: unitId, player });
     return { ...out, reset: r.success };
   };
@@ -107,6 +113,7 @@ export async function moveUnitTo(driver: GameDriver, unitId: string, target: { d
     const ans = await send({ type: o.rerollAdvance === true ? 'USE_COMMAND_REROLL' : 'DECLINE_COMMAND_REROLL', actor_unit_id: unitId, player });
     if (!ans.success) return failAndReset(ans);
   }
+  await o.answer?.();
   const offset = 'dx' in target && 'dy' in target && typeof target.dx === 'number' ? (target as { dx: number; dy: number }) : null;
   for (const m of (unit.models ?? []) as Dict[]) {
     if (m.alive === false) continue;
@@ -122,6 +129,7 @@ export async function moveUnitTo(driver: GameDriver, unitId: string, target: { d
     if (!s.success) return failAndReset(s);
   }
   if (o.noConfirm === true) return { success: true, steps };
+  await o.answer?.();
   const c = await send({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: unitId, player });
   return c.success ? { success: true, steps } : failAndReset(c);
 }

@@ -14,6 +14,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
+import { pressEndPhase } from './end-phase.ts';
 
 type Dict = { [k: string]: unknown };
 interface RoomView { log: Array<{ seq: number; by: number; action: { type?: string } }>; decisions?: unknown; openDecisions(): Array<{ kind: string; player: number }>; currentSeq: number; state: { meta?: { phase?: number; active_player?: number } } }
@@ -116,9 +117,8 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
   const um = page.locator('#board-host #unit-move[data-staged]');
   check((await um.count()) === 1 && Number(await um.getAttribute('data-staged')) > 0 && (await page.locator('#board-host #end-unit-move').count()) === 1, `${name}: the drop staged the move (the unit-move panel with End This Unit's Move is shown)`);
   await page.screenshot({ path: join(out, `reroll-${name}-2b-staged.png`) });
-  // End Movement: the HUD's phase-bar End button (the board leaves END_* to the host's HUD), then its confirm if one opens
-  const end = page.locator('#phase-actions button[data-action-type="END_MOVEMENT"], button.uk-end:not([disabled])').first();
-  if (await end.count()) await end.click({ timeout: 5000 }).catch(() => undefined);
+  // End Movement from the ui-kit phase bar (the board lists no END_* under the host's HUD): end-phase.ts.
+  await pressEndPhase(page);
   await page.waitForTimeout(500);
   const sure = page.locator('.uk-hud-prompt .uk-prompt button.uk-primary:not([disabled])').first();
   if ((await room(page))?.log?.every((l: string) => !/END_MOVEMENT/.test(l)) && (await sure.count())) {

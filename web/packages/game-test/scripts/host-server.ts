@@ -42,7 +42,9 @@ function mount(req: Req, res: Res, next: () => void): void {
     file = fixtureFile(m[1]);
     type = 'application/octet-stream';
   } else if ((m = /\/scenarios\/([\w.-]+)\.json$/.exec(url))) {
+    // the Playwright twins' scenarios (Z5, twins/derive.ts) live in scenarios/twins/ so e2e.ts does not play them as ports
     file = join(SCENARIO_DIR, `${m[1]}.json`);
+    if (!existsSync(file) && m[1].startsWith('twin_')) file = join(SCENARIO_DIR, 'twins', `${m[1]}.json`);
     if (!existsSync(file)) file = join(WEB_ONLY_SCENARIO_DIR, `${m[1]}.json`);
   }
   else return next();
@@ -102,6 +104,7 @@ export async function startAppServer(appDir = resolve(WEB, 'apps/game')): Promis
   };
   const configFile = join(appDir, 'vite.config.mjs');
   const outDir = join(WEB, '.build', 'game-test-app');
+  process.env.VITE_W40K_TEST_HOOK = '1'; // a test build: main.ts installs window.__game (release builds leave it out)
   if (process.env.SKIP_BUILD !== '1') await build({ configFile, logLevel: 'warn', build: { outDir, emptyOutDir: true } });
   const server = await preview({ configFile, logLevel: 'warn', plugins: [plugin], build: { outDir }, preview: { port: 0, strictPort: false, host: '127.0.0.1' } });
   const u = server.resolvedUrls.local[0];

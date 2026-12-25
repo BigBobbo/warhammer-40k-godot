@@ -1,6 +1,0 @@
-{
-  "summary": "Web game: the top bar stops at game over",
-  "changes": [
-    "Fixed: after the game ended, the top bar still said \"your move\" / \"waiting for P2\", the turn timer kept counting down and Surrender was still offered. It now reads \"Game over — Player N wins\", the timer is gone and Surrender is hidden (hot-seat and online)"
-  ]
-}

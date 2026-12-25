@@ -1,0 +1,12 @@
+{
+  "id": "twin_model_type_picker_unit_card",
+  "twin_of": "40k/tests/scenarios/sp/screenshot_model_type_picker_unit_card.json",
+  "description": "Twin of screenshot_model_type_picker_unit_card in the web game app: deploying the Lootas (3 model types: Deffgun, Kustom Mega-blasta, Spanner) shows the Select Model Type picker in the unit card next to the Deploy Formation Single / Spread / Tight buttons; picking a type and placing counts it.",
+  "fixture": "audit_378_formations",
+  "rng_seed": 42,
+  "transition_to_phase": 1,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

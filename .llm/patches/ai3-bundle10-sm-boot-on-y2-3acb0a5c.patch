@@ -1,0 +1,356 @@
+From 1a50f35afe1d036fc3489d567857ff025dc71512 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 07:20:55 +0000
+Subject: [PATCH] stratagems + scenario harness: AI3-SM-BOOT (a save without a
+ stratagem_manager section keeps the boot armies' faction stratagems)
+
+The engine / game-test half is AI3's 819d5d0b8 on claude/w40k-ai3-movement: stratagems/boot.ts
+applyBootStratagemManager, registry_factions in stratagems/registry.ts, the hash strip, the defect id and its
+entries, and boot-managers.test.ts. This commit adds the harness half: ScenarioRun's fixture load calls
+applyBootStratagemManager when the save has no section. The existing branch for a save WITH the section
+(load_state -> load_all_faction_stratagems) is unchanged.
+
+run-all on aa7c1fee-equivalent (bundles 8, 9, 9b, 9c): no row changed (482 complete), pins 440/440, pins and
+reports unchanged. Engine scenario + boot tests 876/0, sim 39/39, game-test 34/0, tsc + lint.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SXyjJiBWqY7i2mFmB
+---
+ .llm/defect-fix-plan.md                       |  7 +++
+ .llm/godot-defects-copied.md                  |  1 +
+ web/packages/engine/src/engine/defects.ts     |  4 +-
+ web/packages/engine/src/state/hash.ts         |  4 +-
+ web/packages/engine/src/stratagems/boot.ts    | 46 +++++++++++++++
+ web/packages/engine/src/stratagems/index.ts   |  1 +
+ .../engine/src/stratagems/registry.ts         | 29 +++++++++-
+ .../engine/test/boot-managers.test.ts         | 58 ++++++++++++++++++-
+ .../engine/test/support/scenarios/harness.ts  |  5 ++
+ web/packages/game-test/src/scenario.ts        |  7 ++-
+ 10 files changed, 154 insertions(+), 8 deletions(-)
+ create mode 100644 web/packages/engine/src/stratagems/boot.ts
+
+diff --git a/.llm/defect-fix-plan.md b/.llm/defect-fix-plan.md
+index a890d5c05..9e256bb4e 100644
+--- a/.llm/defect-fix-plan.md
++++ b/.llm/defect-fix-plan.md
+@@ -1182,6 +1182,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
+ - **Re-baseline**: none for the human-only guard (AI-vs-AI unchanged). Test `ai/test/rapid-ingress-no-stall.test.ts` (ai3 branch). The y2-command branch's `engine/test/movement-rapid-ingress-stuck.test.ts` pins the engine side.
+ - **Owner**: AI3. **Risk**: L. **Wave**: 1.
+ 
++#### AI3-SM-BOOT: a save without a stratagem_manager section keeps the BOOT armies' faction stratagems
++- **Rule**: faction stratagems belong to the army's faction / detachment (11e Core Rules, Stratagems; codex detachment rules). A Custodes Shield Host army has Shield Host stratagems, not Ork Kult of Speed ones.
++- **Class**: wrong rules state. GameState.load_from_snapshot restores StratagemManager only `if state.has("stratagem_manager")` (GameState.gd:1780-1784). GameState._ready's _load_default_armies (recon_stomps for P1, custodes_lions for P2) has registered Kult of Speed / Lions of the Emperor definitions and lists, and they stay. So the loaded armies' own faction stratagems are missing, and the boot ones are offered instead. This is the same class as Godot's F5 / LIVE-4 fix, which covers only saves WITH the section. Oracle: `40k/tools/parity/export_boot_manager_goldens.gd` (all 43 committed fixtures without the section; their armies all differ from the boot ones).
++- **Fix (web)**: `engine/src/stratagems/boot.ts applyBootStratagemManager`, called at load (game-test prepareLoadedState, the scenario harness). Faithful: the boot lists, plus `stratagem_manager.registry_factions` (TS-only, outside the extended hash) so the registry keeps the boot definitions; load_faction_stratagems_for_player clears it, as in Godot. Fixed: load_all_faction_stratagems for the loaded factions. In FIXED_DEFECT_IDS.
++- **Re-baseline**: none for recorded games (their saves have the section). Scenario rows on the 43 fixtures can change in faithful mode (the boot stratagems are offered): see AI3's report.
++- **Owner**: AI3 (load), Y2 (stratagem registry). **Risk**: M. **Wave**: 4.
++
+ #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
+ - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
+ - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.
+diff --git a/.llm/godot-defects-copied.md b/.llm/godot-defects-copied.md
+index 22d1b3d2c..1de1ac8a8 100644
+--- a/.llm/godot-defects-copied.md
++++ b/.llm/godot-defects-copied.md
+@@ -156,6 +156,7 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
+ - **AI3-2** `_decide_reserves_arrival` / `evaluate_rapid_ingress`: the logged / recorded `centroid` (`spot_in`) is candidate 0 even when an alternate placement was used. Log and decision record only. `phases/reserves.ts`, `phases/movement-reactive.ts`.
+ - **AI3-3** `_generate_strategic_reserves_candidates` round 2: the "not in the opponent's zone" polygon merges every opponent deployment zone into one polygon. `phases/reserves.ts`.
+ - **AI3-4** `_finalize_movement_decision`: the intent `dest` can be Vector2.INF for a unit without a positioned model (distance_to then INF); unreachable from the decider today. `eval/turn-plan.ts`.
++- **AI3-SM-BOOT (copied + fixed behind the switch)** A save without a `stratagem_manager` section never runs StratagemManager.load_state (GameState.gd:1780-1784), so the BOOT armies' faction stratagems stay: GameState._load_default_armies applies recon_stomps (Orks, Kult of Speed) for P1 and custodes_lions (Adeptus Custodes, Lions of the Emperor) for P2, and their definitions and per-player lists remain whatever the save's armies. Verified on all 43 committed fixtures without the section (`40k/tools/parity/export_boot_manager_goldens.gd`, `engine/test/boot-managers.test.ts`); in each, the armies differ from the boot ones. Faithful: `engine/src/stratagems/boot.ts` (`GODOT DEFECT AI3-SM-BOOT`) gives the boot lists, and `stratagem_manager.registry_factions` keeps the boot definitions in the registry until load_faction_stratagems_for_player. Fixed: load_all_faction_stratagems for the loaded factions.
+ - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
+ 
+ 
+diff --git a/web/packages/engine/src/engine/defects.ts b/web/packages/engine/src/engine/defects.ts
+index 9c6d0016a..cf32b6623 100644
+--- a/web/packages/engine/src/engine/defects.ts
++++ b/web/packages/engine/src/engine/defects.ts
+@@ -22,7 +22,7 @@
+ /** Every copied defect the switch can gate (plan §5, minus port notes / already fixed / data-only rows). */
+ export const GODOT_DEFECT_IDS = [
+   'AI1-1', 'AI1-2', 'AI1-3', 'AI1-4', 'AI1-7', 'AI1-8', 'AI2-1', 'AI2-F1', 'AI2-F2', 'AI2-F3', 'AI3-1',
+-  'AI3-2', 'AI3-3', 'AI3-RI1', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE',
++  'AI3-2', 'AI3-3', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE',
+   'AI4-SUGGEST-ALTS', 'AI4-SUGGEST-DISEMBARK', 'B-8', 'C1-1', 'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4',
+   'D-CAT-5', 'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2', 'D-DMG-4', 'D-KW-1', 'D-STRAT-2',
+   'D-STRAT-3', 'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2', 'I-6', 'PM1', 'PM3', 'R1',
+@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
+ export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
+ 
+ /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
+-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Y2-1', 'Y2-4'];
++export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-RI1', 'AI3-SM-BOOT', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Y2-1', 'Y2-4'];
+ 
+ /** True = reproduce Godot's behaviour for `id` in this context. */
+ export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
+diff --git a/web/packages/engine/src/state/hash.ts b/web/packages/engine/src/state/hash.ts
+index 1ae155e57..717087a74 100644
+--- a/web/packages/engine/src/state/hash.ts
++++ b/web/packages/engine/src/state/hash.ts
+@@ -72,11 +72,13 @@ function stripTimestamps(v: CanonicalValue): CanonicalValue {
+  * (get_state_for_save) does not have, so Godot's extended hash never saw them:
+  * mission_manager.objective_contested_state (src/missions/state.ts),
+  * mission_manager.action_use_counts (ActionsManager._use_counts, src/missions/primary/actions.ts),
+- * secondary_missions.rng / .while_active_vp_this_window (src/missions/secondary/state.ts).
++ * secondary_missions.rng / .while_active_vp_this_window (src/missions/secondary/state.ts),
++ * stratagem_manager.registry_factions (src/stratagems/registry.ts, AI3-SM-BOOT).
+  */
+ export const EXTENDED_HASH_TS_ONLY: { readonly [dump: string]: readonly string[] } = Object.freeze({
+   mission_manager: Object.freeze(['objective_contested_state', 'action_use_counts']),
+   secondary_missions: Object.freeze(['rng', 'while_active_vp_this_window']),
++  stratagem_manager: Object.freeze(['registry_factions']),
+ });
+ 
+ /**
+diff --git a/web/packages/engine/src/stratagems/boot.ts b/web/packages/engine/src/stratagems/boot.ts
+new file mode 100644
+index 000000000..263b3f919
+--- /dev/null
++++ b/web/packages/engine/src/stratagems/boot.ts
+@@ -0,0 +1,46 @@
++// StratagemManager's state after loading a save that has no "stratagem_manager" section
++// (GameState.load_from_snapshot restores it only `if state.has("stratagem_manager")`,
++// GameState.gd:1780-1784): the manager keeps what the process had — in a fresh process, its
++// boot state. GameState._ready's _load_default_armies applies recon_stomps (Orks, Kult of
++// Speed) for P1 and custodes_lions (Adeptus Custodes, Lions of the Emperor) for P2, and
++// ArmyListManager.apply_army_to_game_state registers each army's faction stratagems
++// (load_faction_stratagems_for_player): their definitions and per-player id lists stay, whatever
++// armies the save has (AI3-SM-BOOT). Oracle: 40k/tools/parity/export_boot_manager_goldens.gd
++// -> test/fixtures/godot-boot-manager-goldens.json (test/boot-managers.test.ts).
++
++import type { EngineContext } from '../engine/context.ts';
++import { godotDefect } from '../engine/defects.ts';
++import { str as gdStr } from '../compat/format.ts';
++import { REGISTRY_FACTIONS, get, loadAllFactionStratagemsDiffs, loadFactionStratagemsFor } from './registry.ts';
++import type { Dict, State } from './registry.ts';
++
++/** GameState._load_default_armies' factions (40k/armies/recon_stomps.json, custodes_lions.json `faction`). */
++export const GODOT_BOOT_FACTIONS: { readonly [player: string]: Readonly<Dict> } = Object.freeze({
++  '1': Object.freeze({ name: 'Orks', points: 2000, detachment: 'Kult of Speed' }),
++  '2': Object.freeze({ name: 'Adeptus Custodes', points: 2000, detachment: 'Lions of the Emperor' }),
++});
++
++/**
++ * Fills state.stratagem_manager for a save that has no such section. Godot-faithful
++ * (godotDefect AI3-SM-BOOT): the boot armies' lists and definitions (registry_factions); fixed:
++ * load_all_faction_stratagems for the loaded factions (what load_state does for a save WITH the
++ * section). Returns whether the section was filled in.
++ */
++export function applyBootStratagemManager(ctx: EngineContext, state: State): boolean {
++  if (Object.prototype.hasOwnProperty.call(state, 'stratagem_manager')) return false;
++  const dump: Dict = { usage_history: { '1': [], '2': [] }, active_effects: [], player_faction_stratagems: { '1': [], '2': [] } };
++  // GODOT DEFECT AI3-SM-BOOT: no load_state runs, so the boot armies' faction stratagems stay registered and listed.
++  if (godotDefect(ctx, 'AI3-SM-BOOT')) {
++    for (const p of ['1', '2']) dump.player_faction_stratagems[p] = loadFactionStratagemsFor(ctx, { ...GODOT_BOOT_FACTIONS[p] }).map((s) => gdStr(get(s, 'id', '')));
++    dump[REGISTRY_FACTIONS] = { '1': { ...GODOT_BOOT_FACTIONS['1'] }, '2': { ...GODOT_BOOT_FACTIONS['2'] } };
++    state.stratagem_manager = dump;
++    ctx.logger.info('StratagemManager: the save has no stratagem_manager section — the boot armies\' faction stratagems stay (Kult of Speed / Lions of the Emperor; AI3-SM-BOOT)');
++    return true;
++  }
++  state.stratagem_manager = dump;
++  for (const c of loadAllFactionStratagemsDiffs(ctx, state)) {
++    if (c.op !== 'set' || !c.path.startsWith('stratagem_manager.player_faction_stratagems.')) continue;
++    dump.player_faction_stratagems[c.path.split('.').pop()!] = c.value;
++  }
++  return true;
++}
+diff --git a/web/packages/engine/src/stratagems/index.ts b/web/packages/engine/src/stratagems/index.ts
+index 51956a6f2..c11f7a023 100644
+--- a/web/packages/engine/src/stratagems/index.ts
++++ b/web/packages/engine/src/stratagems/index.ts
+@@ -1,5 +1,6 @@
+ // Stratagem framework (checklist 2.8): StratagemManager.gd 11e framework.
+ export * from './registry.ts';
++export * from './boot.ts';
+ export * from './validate.ts';
+ export * from './apply.ts';
+ export * from './use.ts';
+diff --git a/web/packages/engine/src/stratagems/registry.ts b/web/packages/engine/src/stratagems/registry.ts
+index 54863a6de..a72e9a6fa 100644
+--- a/web/packages/engine/src/stratagems/registry.ts
++++ b/web/packages/engine/src/stratagems/registry.ts
+@@ -190,8 +190,12 @@ export interface Registry {
+  * registries). [] for no/unknown faction.
+  */
+ export function loadFactionStratagems(ctx: EngineContext, state: State, player: number): Dict[] {
++  return loadFactionStratagemsFor(ctx, get<Dict>(state.factions ?? {}, String(player), {}));
++}
++
++/** loadFactionStratagems for a given faction dict (state.factions[p], or the one its definitions were registered for). */
++export function loadFactionStratagemsFor(ctx: EngineContext, faction: Dict): Dict[] {
+   const t = stratagemTables(ctx);
+-  const faction = get<Dict>(state.factions ?? {}, String(player), {});
+   const name = gdStr(get(faction, 'name', ''));
+   const detachment = get<unknown>(faction, 'detachment', '');
+   const names: string[] = isDict(faction) ? namesFromFaction(faction) : [];
+@@ -221,12 +225,31 @@ export function loadAllFactionStratagemsDiffs(ctx: EngineContext, state: State):
+     const ids: string[] = [];
+     for (const s of loadFactionStratagems(ctx, state, p)) ids.push(gdStr(s.id));
+     out.push({ op: 'set', path: `${SM}.player_faction_stratagems.${p}`, value: ids });
++    // _clear_player_faction_stratagems + registering the CURRENT faction's rows: the definitions follow
++    // state.factions again (AI3-SM-BOOT's registry_factions entry, if any, goes).
++    if (has(get(managerDump(state), REGISTRY_FACTIONS, {}), String(p))) out.push({ op: 'remove', path: `${SM}.${REGISTRY_FACTIONS}.${p}` });
+   }
+   return out;
+ }
+ 
++/**
++ * TS-only key of the manager dump: per player, the faction StratagemManager's faction-stratagem
++ * DEFINITIONS were registered for when that is not state.factions[p] (Godot's `stratagems` dict is
++ * filled by load_faction_stratagems_for_player and only replaced by the next one; a save without a
++ * stratagem_manager section keeps the boot armies' rows: AI3-SM-BOOT, stratagems/boot.ts). Absent:
++ * state.factions[p]. Outside the extended hash (state/hash.ts EXTENDED_HASH_TS_ONLY).
++ */
++export const REGISTRY_FACTIONS = 'registry_factions';
++
++/** The faction player `p`'s faction-stratagem definitions come from. */
++export function registryFaction(state: State, player: number): Dict {
++  const rf = get<Dict>(managerDump(state), REGISTRY_FACTIONS, {});
++  if (isDict(rf) && has(rf, String(player)) && isDict(rf[String(player)])) return rf[String(player)];
++  return get<Dict>(state.factions ?? {}, String(player), {});
++}
++
+ function registryKey(state: State): string {
+-  return JSON.stringify([state.factions ?? null]);
++  return JSON.stringify([state.factions ?? null, get(managerDump(state), REGISTRY_FACTIONS, null)]);
+ }
+ 
+ /**
+@@ -242,7 +265,7 @@ export function registry(ctx: EngineContext, state: State): Registry {
+   const stratagems: { [id: string]: Dict } = coreStratagems(t.core);
+   const factionIds: { [p: string]: string[] } = { '1': [], '2': [] };
+   for (const p of [1, 2]) {
+-    for (const s of loadFactionStratagems(ctx, state, p)) {
++    for (const s of loadFactionStratagemsFor(ctx, registryFaction(state, p))) {
+       const id = gdStr(s.id);
+       stratagems[id] = s;
+       factionIds[String(p)].push(id);
+diff --git a/web/packages/engine/test/boot-managers.test.ts b/web/packages/engine/test/boot-managers.test.ts
+index 73f46633b..dff4141a1 100644
+--- a/web/packages/engine/test/boot-managers.test.ts
++++ b/web/packages/engine/test/boot-managers.test.ts
+@@ -18,6 +18,10 @@ import { nodeGzipCodec } from '../src/state/node-codec.ts';
+ import { loadSave, sanitizeForJson } from '../src/state/serializer.ts';
+ import { applyBootMissionManager, godotBootMissionDump } from '../src/missions/init.ts';
+ import { missionStateForSave } from '../src/missions/state.ts';
++import { applyBootStratagemManager, GODOT_BOOT_FACTIONS } from '../src/stratagems/boot.ts';
++import { loadAllFactionStratagemsDiffs, playerFactionStratagemIds, registry, REGISTRY_FACTIONS } from '../src/stratagems/registry.ts';
++import { withGodotDefectsFixed } from '../src/engine/defects.ts';
++import { applyChanges } from '../src/core/diff.ts';
+ 
+ type Dict = { [k: string]: any };
+ const canon = (v: unknown): string => JSON.stringify(sanitizeForJson(v));
+@@ -80,7 +84,7 @@ test('faction / unit ability managers, AI turn history, measuring tape: the boot
+   }
+ });
+ 
+-test('stratagem_manager: Godot keeps the BOOT armies\' faction stratagem lists for a save without the section (not copied yet: a Godot defect — the decision is with the coordinator)', () => {
++test('stratagem_manager: Godot keeps the BOOT armies\' faction stratagem lists for a save without the section (AI3-SM-BOOT)', () => {
+   // GameState._load_default_armies: recon_stomps (Orks, Kult of Speed) for P1, custodes_lions (Lions of the Emperor)
+   // for P2; ArmyListManager.apply_army_to_game_state -> load_faction_stratagems_for_player. No load_state runs for
+   // such a save, so those lists (and definitions) stay — in all of the committed fixtures without the section the
+@@ -92,3 +96,55 @@ test('stratagem_manager: Godot keeps the BOOT armies\' faction stratagem lists f
+   assert.ok(without.length > 0);
+   for (const [name, row] of without) assert.equal(canon(ALL.dumps[row.stratagem_manager]), canon(sm), `${name}: the boot lists stay`);
+ });
++
++const loadFixture = (name: string): Dict => {
++  const r = loadSave(readFileSync(new URL(`${name}.w40ksave`, SAVES)), { codec: nodeGzipCodec }) as Dict;
++  assert.ok(r.ok, `${name}: loads`);
++  return r.state as Dict;
++};
++const smFixtures = Object.entries(ALL.fixtures as Dict).filter(([, r]) => 'stratagem_manager' in r).map(([f]) => f);
++
++test('AI3-SM-BOOT faithful: every fixture without the section gets Godot\'s boot lists, and the registry holds the boot definitions', () => {
++  const boot = ALL.boot.stratagem_manager as Dict;
++  for (const name of smFixtures) {
++    const state = loadFixture(name);
++    const c = ctx();
++    assert.equal(applyBootStratagemManager(c, state as never), true);
++    for (const p of ['1', '2']) assert.deepEqual(state.stratagem_manager.player_faction_stratagems[p], boot.player_faction_stratagems[p], `${name}: P${p} list`);
++    assert.deepEqual(state.stratagem_manager.usage_history, { '1': [], '2': [] });
++    assert.deepEqual(state.stratagem_manager.active_effects, []);
++    const reg = registry(c, state as never).stratagems;
++    for (const p of [1, 2]) for (const id of playerFactionStratagemIds(state as never, p)) assert.ok(id in reg, `${name}: ${id} has its (boot) definition`);
++    assert.deepEqual(state.stratagem_manager[REGISTRY_FACTIONS], { '1': { ...GODOT_BOOT_FACTIONS['1'] }, '2': { ...GODOT_BOOT_FACTIONS['2'] } });
++  }
++});
++
++test('AI3-SM-BOOT fixed: the lists are load_all_faction_stratagems for the loaded factions, no registry_factions', () => {
++  for (const name of smFixtures) {
++    const state = loadFixture(name);
++    const c = withGodotDefectsFixed(ctx(), 'AI3-SM-BOOT');
++    assert.equal(applyBootStratagemManager(c, state as never), true);
++    assert.equal(REGISTRY_FACTIONS in state.stratagem_manager, false);
++    const want = structuredClone(state) as Dict;
++    applyChanges(want as never, loadAllFactionStratagemsDiffs(c, want as never) as never);
++    for (const p of ['1', '2']) assert.deepEqual(state.stratagem_manager.player_faction_stratagems[p], want.stratagem_manager.player_faction_stratagems[p], `${name}: P${p}`);
++  }
++});
++
++test('a later load_faction_stratagems_for_player puts the definitions back on the loaded factions (registry_factions cleared)', () => {
++  const state = loadFixture(smFixtures[0]);
++  const c = ctx();
++  applyBootStratagemManager(c, state as never);
++  applyChanges(state as never, loadAllFactionStratagemsDiffs(c, state as never) as never);
++  for (const p of ['1', '2']) {
++    const fname = String(state.factions?.[p]?.name ?? '');
++    if (fname === '' || fname === 'Unknown') continue; // Godot returns early: the boot entry stays
++    assert.equal(p in (state.stratagem_manager[REGISTRY_FACTIONS] ?? {}), false, `P${p} cleared`);
++  }
++});
++
++test('a save with the stratagem_manager section is left alone', () => {
++  const state = { meta: {}, factions: {}, stratagem_manager: { usage_history: { 1: ['x'] } } } as Dict;
++  assert.equal(applyBootStratagemManager(ctx(), state as never), false);
++  assert.deepEqual(state.stratagem_manager, { usage_history: { 1: ['x'] } });
++});
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 0cfce13b4..82e33f75a 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -84,6 +84,7 @@ import { GREAT_WOLF as SW_GREAT_WOLF, hasDet as swHasDet, howlingOnslaughtActive
+ import { battleShockStepWindowOpened } from '../../../src/phases/command/phase.ts';
+ import { canVoluntarilyDiscard, createActiveMission, drawMissionsToHandTx, getActiveMissions, getPendingSecondaryScores, isInitialized as isSecondaryInitialized, missionById, playerSecondaryState, SmmWork, voluntaryDiscardTx } from '../../../src/missions/secondary/index.ts';
+ import { isGameComplete } from '../../../src/core/queries.ts';
++import { applyBootStratagemManager } from '../../../src/stratagems/boot.ts';
+ import { applyBootMissionManager, initializeMission, mmCheckAllObjectives, smmInitializeForGame, smmSetupTacticalDeck } from '../../../src/missions/init.ts';
+ import { missionState } from '../../../src/missions/state.ts';
+ import { pendingGuardChoice } from '../../../src/missions/secondary/interactions.ts';
+@@ -676,6 +677,10 @@ export class ScenarioRun {
+     // replaced by load_all_faction_stratagems() for the loaded factions, so a save whose lists predate its armies
+     // (boot-time defaults, an older detachment) carries no owner-less faction stratagem (Z1).
+     if (savedStratagemManager) applyStateChanges(this.state, loadAllFactionStratagemsDiffs(this.ctx, this.state) as never);
++    // (AI3) No section: no load_state, so StratagemManager keeps the boot armies' faction stratagems (definitions and
++    // lists: Kult of Speed / Lions of the Emperor) — GODOT DEFECT AI3-SM-BOOT, stratagems/boot.ts (fixed: rebuilt for the
++    // loaded factions).
++    else applyBootStratagemManager(this.ctx, this.state);
+     // The debug log (DebugLogger + FileAccess bindings): set after createContext, which would format every thunk.
+     const entries = this.logEntries;
+     const keep = (level: string) => (m: LogMessage): void => {
+diff --git a/web/packages/game-test/src/scenario.ts b/web/packages/game-test/src/scenario.ts
+index 7e9213e8d..329f9f7a7 100644
+--- a/web/packages/game-test/src/scenario.ts
++++ b/web/packages/game-test/src/scenario.ts
+@@ -10,6 +10,7 @@ import { SeedSource } from '@w40k/engine/rng';
+ import { sanitizeForJson } from '@w40k/engine/state';
+ import { createEngineContext, stampTokenLoadouts } from '@w40k/engine/engine-context';
+ import { applyBootMissionManager } from '@w40k/engine/missions';
++import { applyBootStratagemManager } from '@w40k/engine/stratagems';
+ import type { EngineData, Logger } from '@w40k/engine/engine';
+ import type { EngineContext, State } from '@w40k/engine/core';
+ import type { Dict } from './api.ts';
+@@ -98,7 +99,11 @@ export function prepareLoadedState(state: State, scenario: Scenario, data: Engin
+   reloadTerrainLayout(state, data);
+   // GameState.load_from_snapshot: a save with no mission_manager section keeps MissionManager's boot mission
+   // (its autoload _ready: take_and_hold, Battlefield Dominance for both players; GameState.gd:1790).
+-  applyBootMissionManager(createEngineContext(data, { initialState: state }), state);
++  // ... and StratagemManager's boot armies' faction stratagems (AI3-SM-BOOT; the fixed profile rebuilds them for the
++  // loaded factions).
++  const bootCtx = createEngineContext(data, { initialState: state });
++  applyBootMissionManager(bootCtx, state);
++  applyBootStratagemManager(bootCtx, state);
+   // ScenarioRunner: tell Main._ready() to honour the loaded state.
+   state.meta.from_save = true;
+   // disable_ai: player types -> HUMAN in the loaded game_config.
+-- 
+2.43.0
+

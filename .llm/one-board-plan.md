@@ -219,3 +219,28 @@ terrain, objectives — in a `<g class="map">` faded over the photo, as the calc
 byte-identical without them). The photo is unit-tested only: its markup is one `<image>` copied from
 boardview.mjs, and a live check needs the calc's photo upload + 4-corner rectification flow.
 Every calc overlay now has a producer.
+
+## S3 finding (C1, 2026-12-24): the calc and the engine draw different tables
+
+`calcBoardView` (engine data: Godot's `40k/terrain_layouts`) vs the calc's `@w40k/data/terrain-11e`
+(gen-calc-terrain.mjs: the official Event Companion geometry, v1.2 PDF-measured polygons + the v1.4
+layouts that replaced 26 of them whole), all 45 layouts, empty armies:
+
+- 42 / 45 layouts: a piece vertex more than 0.5" from the engine's (up to 52": different pieces);
+- 31: piece ids / counts differ; 41: an objective more than 0.05" off (up to 16");
+- 26: 6 objectives in the calc, 5 in the engine. Even the closest (disruption_vs_disruption_1) is 1.3" / 0.35".
+
+So S3's gate ("zones / terrain / objectives equal to today's boardview.mjs SVG") cannot hold with the
+engine's layout, and the what-if's calc start already plays on Godot's terrain, not the player's table.
+Decisions asked of the coordinator (C1's recommendation first):
+
+- D1 drawing: the calc keeps its official geometry (a `calcMapView` from terrain-11e, ×40; units from
+  the tokens); gate = today's boardSvg map, element by element.
+- D2 play (S6): calc-started engine states take the calc's layout (an optional override in
+  `calcTableToState` deps, Z2's file); Godot parity does not apply to calc tables.
+- D3 look: a theme option in `renderBoardSvg` (calc palette, inch strokes, hosted-objective outline,
+  3.79" ring), default output byte-identical.
+- D4 (user): whether Godot / the engine adopt the EC v1.2/v1.4 geometry (moves every recording).
+
+Done meanwhile: `apps/calc/src/livetable.mjs` (calc armies + placed tokens -> CalcLiveTable), checked
+against the what-if's calc-live fixtures (both identical) — C1 56d81af02.

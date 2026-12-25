@@ -1,0 +1,16 @@
+import { open, phase, buttons, shot, avail, state, resume, clickAct, takeHandoff, toScreen } from './lib.mjs';
+const { ctx, page, errors } = await open();
+await resume(page);
+const a = await toScreen(page, 30, 0), b = await toScreen(page, 44, 12);
+await page.screenshot({ path: `${'/tmp/claude-0/s/494198057284/scratchpad/play'}/p08-battlewagon-corner.png`, clip: { x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y } });
+const bw = await page.evaluate(() => { const g = document.querySelector('#board-host svg [data-unit="U_BATTLEWAGON_A"], #board-host svg [data-unit-id="U_BATTLEWAGON_A"]'); return g ? g.outerHTML.slice(0, 600) : 'no element with data-unit=U_BATTLEWAGON_A'; });
+console.log('BW svg:', bw);
+const sample = await page.evaluate(() => { const g = document.querySelector('#board-host svg [data-unit]'); return g ? g.outerHTML.slice(0, 300) : 'none'; });
+console.log('sample unit svg:', sample);
+await clickAct(page, 'ROLL_OFF_FIRST_TURN', 'Roll');
+await page.waitForTimeout(500); await takeHandoff(page);
+console.log(JSON.stringify(await phase(page)));
+console.log('avail', (await avail(page)).map((x) => `${x.type}: ${x.description ?? ''}`).join(' | '));
+console.log((await buttons(page)).filter((b) => !b.startsWith('|') && !/\|Use$/.test(b)).join('\n'));
+await shot(page, 'p09-after-first-turn-roll');
+await ctx.close();

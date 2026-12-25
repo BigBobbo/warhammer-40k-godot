@@ -1,7 +1,0 @@
-{
-  "summary": "Charge move: Q / E turn the model you are dragging",
-  "changes": [
-    "While dragging a vehicle or other non-round base in the charge move, Q / E turn it 15° per press",
-    "The turn is kept when you drop the model and is applied when you press Confirm Charge Moves"
-  ]
-}

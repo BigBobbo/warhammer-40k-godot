@@ -15,7 +15,7 @@
 // Answers are engine actions handed to UiEvents.onAction.
 
 import type { Action, EngineContext } from '@w40k/engine/core';
-import { cloneValue, dispatch } from '@w40k/engine/core';
+import { closestHiTarget11e } from '@w40k/engine/phases/charge';
 import { base } from '@w40k/engine/engine/windows';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
 import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests, secondaryReviewAfterReplace, secondaryReviewRequest } from './missions.ts';
@@ -24,7 +24,7 @@ import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests, meleeSavesRequest } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { fightStepTags, assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -50,6 +50,11 @@ export interface PromptOption {
   then?: readonly Action[];
   /** Shown but not clickable (a locked Discard with its reason in `detail`, a toggle already on). */
   disabled?: boolean;
+  /**
+   * A short status tag shown after the label as "[tag]" (FightController's step rows: Pile In [Engaged] / [Charged],
+   * Consolidate [Ongoing] / [Engaging] / [Objective (NML 1)] / [No move possible] — _add_step_unit_row).
+   */
+  tag?: string;
 }
 
 export interface DecisionRequest {
@@ -65,12 +70,20 @@ export interface DecisionRequest {
   dice?: DiceBlockView[];
   /** Always show each option's group as its row label (a row per unit whose buttons share a label: CounterOffensiveDialog). */
   grouped?: boolean;
+  /** The other seats' text instead of "Waiting for Player N…" (FightController._show_step_panel_waiting's note). */
+  waitingText?: string;
   /**
    * A seat-local review no engine decision waits on (SecondaryMissionReviewDialog: its Continue is UI bookkeeping
    * in Godot): raised only on its own player's seat, never as the other seat's "Waiting for …" (a rejoined client
    * would otherwise show it over the decision the game is really waiting on).
    */
   local?: boolean;
+  /**
+   * A Godot side-panel section shown as a prompt here (the Ork WAAAGH! / PLANT DA WAAAGH! BANNER blocks of
+   * CommandController._setup_waaagh_subsection: buttons in the Command panel, not a modal): queued after every modal
+   * decision (the GuardDialog / Condemn / relic popups sit over that panel in Godot — tutorial gap #12, T7).
+   */
+  panel?: boolean;
   /** multi: pick between min and max of `options`; submit(ids) builds the answer. */
   pick?: {
     min: number;
@@ -278,14 +291,15 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
     // Pile-in / consolidate: each offered unit as a board move (forms.ts; consolidation mode / objectives from the engine).
     if (spec.id === 'ConsolidateDialog' || spec.id === 'PileInDialog') {
       const build = spec.id === 'PileInDialog' ? pileInRequest : consolidateRequest;
-      const opts = uses.flatMap((a) => build(state, String(a.unit_id ?? ''), ctx)?.options ?? []);
+      const step = fightStepTags(ctx, state, spec.id === 'PileInDialog' ? 'PILE_IN' : 'CONSOLIDATE', uses.map((a) => String(a.unit_id ?? '')));
+      const opts = uses.flatMap((a) => (build(state, String(a.unit_id ?? ''), ctx)?.options ?? []).map((o) => (step.tags[String(a.unit_id ?? '')] ? { ...o, tag: step.tags[String(a.unit_id ?? '')] } : o)));
       if (opts.length > 0) uses = [];
       const d = decline[0];
       if (opts.length > 0) {
         // The moving unit's owner answers (Godot's FightController opens the dialog for the unit's player): in the
         // opponent's Fight phase the offered PILE_IN carries no player and `player` falls back to the active one.
         const mover = Number(opts[0].action.player ?? player);
-        out.push({ key: `phase:${spec.id}:${mover}`, dialog: spec.id, variant: spec.variant, player: mover, title: spec.title, options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: { ...d, player: mover } as Action } });
+        out.push({ key: `phase:${spec.id}:${mover}`, dialog: spec.id, variant: spec.variant, player: mover, title: spec.title, ...(step.waiting ? { waitingText: step.waiting(mover) } : {}), options: opts.map((o) => ({ ...o, group: unitLabel(state, String(o.action.unit_id)) })), decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: { ...d, player: mover } as Action } });
         continue;
       }
     }
@@ -304,6 +318,10 @@ export function phaseRequests(ctx: EngineContext, state: State, available?: Avai
       options,
       decline: d === undefined ? undefined : { id: 'decline', label: String(d.description ?? titleCase(String(d.type))), tone: 'decline', action: d as Action },
       dice,
+      // Godot's battle-shock tests are a Command-panel section (CommandController: "▶ RESOLVE BATTLE-SHOCK" + a button per
+      // unit), not a dialog opened at the phase start: a side-panel section, queued after the modal mission dialogs and,
+      // among the panel sections, in phase order (the WAAAGH! block first, as before the panel ordering) — Z1, tutorial gap #12
+      ...(spec.id === 'BattleShockSequenceDialog' ? { panel: true } : {}),
     });
   }
   return out;
@@ -329,8 +347,11 @@ function heroicInterventionRequest(ctx: EngineContext, state: State, player: num
     const cost = previewCpCost(ctx, state, player, 'heroic_intervention', uid);
     if (cost < base) cheaper = true;
     for (const [mode, label] of [['leap_to_defend', 'Leap to Defend'], ['into_the_fray', 'Into the Fray']] as const) {
-      // Dry run on a copy: ChargePhase refuses an ineligible Into the Fray in process_action, not validate.
-      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action) || !dispatch(ctx, cloneValue(state) as State, { ...a, mode } as unknown as Action).success) continue;
+      // ChargePhase refuses a mode with no target in process_action, not validate: ask its own target query
+      // (_closest_hi_target_11e) rather than dry-run the use, which rolls the 2D6 (a seed drawn from the
+      // game's stream; in live play there may be none to give: AI4 G6/G7).
+      if (!engineAccepts(ctx, state, { ...a, mode } as unknown as Action)) continue;
+      if (closestHiTarget11e(state, uid, player, mode === 'into_the_fray' ? 6.0 : 12.0, mode !== 'into_the_fray') === '') continue;
       options.push({
         id: `HeroicInterventionDialog:${uid}:${mode}`,
         label: `${label} (${cost} CP)`,
@@ -522,7 +543,9 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  return [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  const all = [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  // Godot side-panel sections (DecisionRequest.panel) last: the modal dialogs open over them.
+  return all.some((r) => r.panel === true) ? [...all.filter((r) => r.panel !== true), ...all.filter((r) => r.panel === true)] : all;
 }
 
 /**
@@ -710,7 +733,7 @@ function optionButtons(req: DecisionRequest, acts: ActionList, hl: { [k: string]
       const btns = opts
         .map((o) => {
           if (o.highlight?.length) hl[o.id] = o.highlight;
-          if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}>${esc(o.label)}</button>`;
+          if (o.board) return `<button type="button" class="uk-btn uk-primary" data-uk-board="${req.options.indexOf(o)}"${o.highlight?.length ? ` data-uk-highlight="${esc(o.id)}"` : ''}${o.tag ? ` data-uk-tag="${esc(o.tag)}"` : ''}>${esc(o.label)}${o.tag ? ` <span class="uk-step-tag">[${esc(o.tag)}]</span>` : ''}</button>`;
           return actionButton(acts.push(o.action, o.then), o.label, { cls: o.tone === 'decline' ? 'uk-ghost' : 'uk-primary', title: o.detail, highlight: o.highlight?.length ? o.id : undefined, disabled: o.disabled });
         })
         .join('');
@@ -744,7 +767,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     ? `<div class="uk-prompt-dice">${req.dice.map((b) => `<div class="uk-dice-block"><b>${esc(b.label)}</b> <span class="uk-muted">${esc(b.unit)}</span><div class="uk-dice">${b.rolls.map((r) => `<span class="uk-die">${r.value}</span>`).join('')}</div><div class="uk-tiny uk-muted">${esc(b.summary)}</div></div>`).join('')}</div>`
     : '';
   let body = '';
-  if (theirs) body = `<div class="uk-waiting">Waiting for Player ${req.player}…</div>`;
+  if (theirs) body = `<div class="uk-waiting">${esc(req.waitingText ?? `Waiting for Player ${req.player}…`)}</div>`;
   else if (req.variant === 'multi' && req.pick) {
     const on = new Set(req.pick.selected ?? []);
     // grouped: a heading per option group (FixedMissionSelectionDialog's categories) and each option's detail line.
@@ -773,7 +796,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
     body = `${req.options.length > 0 ? optionButtons(req, acts, hl) : ''}<table class="uk-table">${tr}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
   } else body = optionButtons(req, acts, hl);
   if (!theirs && req.options.some((o) => o.board)) {
-    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
+    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn" data-uk-submit="board-stay" style="display:none"></button><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
   }
   const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
   // ReactiveDecisionUI: the "Examine Board" toggle above the answer buttons, the standing no-timer hint, and the
@@ -829,6 +852,15 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
       if (v?.valid) ok.removeAttribute('disabled');
       else ok.setAttribute('disabled', '');
     }
+    // PileInDialog "Skip (No Movement)" / ConsolidateDialog "Confirm (No Models Move)" (PileInDialog.gd:94,
+    // ConsolidateDialog.gd:115): the picked unit's move with no model moving, whatever is drafted
+    // (FightController._on_pile_in_skipped / _on_consolidate_skipped send movements {}; never SKIP_PILE_IN)
+    const sk = p.el.querySelector('[data-uk-submit="board-stay"]') as HTMLElement | null;
+    if (sk) {
+      const on = still();
+      sk.style.display = on ? '' : 'none';
+      sk.textContent = active?.kind === 'consolidate' ? 'Confirm (No Models Move)' : 'Skip (No Movement)';
+    }
   };
   const activate = (m: BoardMove | null): void => {
     active = m;
@@ -868,6 +900,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
     }
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
     if (t === null || current === null) return;
+    if (t.getAttribute('data-uk-submit') === 'board-stay') {
+      if (active !== null && still()) events.onAction?.(active.action({}));
+      return;
+    }
     if (t.getAttribute('data-uk-submit') === 'board') {
       if (active === null) return;
       const d = draft ?? (still() ? {} : null);

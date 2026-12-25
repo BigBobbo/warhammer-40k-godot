@@ -156,6 +156,8 @@ export function validateConfirm(rt: FightRt): Validation {
   return { valid: errors.length === 0, errors };
 }
 
+// GODOT DEFECT Y6-13: like FightPhase._validate_roll_dice (FightPhase.gd:1382), the activation's stage is not
+// checked, so a ROLL_DICE while a staged activation is paused restarts it with fresh hit dice.
 export function validateRollDice(rt: FightRt): Validation {
   const errors: string[] = [];
   if (rt.L.confirmed_attacks.length === 0) errors.push('No confirmed attacks to resolve');

@@ -1,0 +1,39 @@
+{
+  "id": "card_psy_chaff_volley",
+  "flow": "shooting",
+  "passes": 1,
+  "description": "Never-offered card e2e: PSY-CHAFF VOLLEY (Custodes, Null Maiden Vigil) — the Prosecutors shoot the Gretchin; when they have shot, P1 is offered the card in unit_has_shot, uses it and picks the Gretchin (StratagemTargetDialog). Godot set-up: 40k/tests/scenarios/sp/cus11e_psy_chaff_volley set-up (H.setup: Moment Shackle spent, Custodes unreadied, P2 0 CP).",
+  "fixture": "cus11e_c5_active",
+  "rng_seed": 42,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "1": "Null Maiden Vigil"
+    },
+    "cp": {
+      "1": 20,
+      "2": 0
+    },
+    "erase_flags": [
+      "cus11e_readied"
+    ],
+    "writes": [
+      {
+        "path": "units.U_TRAJANN_A.flags.moment_shackle_used",
+        "value": true
+      }
+    ]
+  },
+  "shooters": [
+    "U_PROSECUTORS_A"
+  ],
+  "targets": {
+    "U_PROSECUTORS_A": "U_GRETCHIN_C"
+  },
+  "expect_used": [
+    "faction_ac_null_maiden_vigil_psy_chaff_volley"
+  ],
+  "steps": []
+}

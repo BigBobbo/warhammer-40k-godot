@@ -9,7 +9,7 @@
 
 import { applyBatches } from './apply.ts';
 import { sameHashes, stateHashes, syncHashes } from './hash.ts';
-import { PROTOCOL_VERSION } from './protocol.ts';
+import { PROTOCOL_VERSION, sanitizeNote } from './protocol.ts';
 import { FIXED_DEFECT_IDS } from '@w40k/engine/engine';
 import type { ClientMessage, Dict, GameOver, ResultMessage, RngShare, ServerMessage, StateHashes } from './protocol.ts';
 import type { Decision } from './decisions.ts';
@@ -26,6 +26,11 @@ export interface ClientOptions {
   localEffect?: (state: Dict) => void;
   /** Called for every message after it was handled (UI hook). */
   onMessage?: (msg: ServerMessage, client: NetClient) => void;
+  /**
+   * Checked before an action (submit / decide) leaves this client: a string refuses it here — the room never sees it,
+   * and the client receives an ordinary `rejected` message with that reason (a tutorial's "not that one" gate).
+   */
+  gate?: (action: Dict) => string | null;
 }
 
 export interface DesyncRecord {
@@ -43,7 +48,8 @@ export class NetClient {
   seq = -1;
   readonly desyncs: DesyncRecord[] = [];
   readonly rejections: Array<{ actionType: string; reason: string; ref?: string }> = [];
-  readonly notes: Array<{ player: number; text: string }> = [];
+  /** The Game Log notes the room sent (each `n` once, in order; a legacy `log_note` has n 0 and this client's seq). */
+  readonly notes: Array<{ player: number; text: string; seq: number; n: number }> = [];
   /** Seats the room reported (dis)connected. */
   readonly presence = new Map<number, boolean>();
   errors: string[] = [];
@@ -82,16 +88,39 @@ export class NetClient {
 
   /** Godot submit_action: send an action to the room (the result comes back as a broadcast). */
   submit(action: Dict, ref?: string): void {
+    if (this.gated(action, ref)) return;
     this.o.send(ref === undefined ? { t: 'action', action } : { t: 'action', action, ref });
   }
 
   /** Answer an open decision (Room.decide): the room fills in action.player. */
   decide(id: string, action: Dict, ref?: string): void {
+    if (this.gated(action, ref)) return;
     this.o.send(ref === undefined ? { t: 'decide', id, action } : { t: 'decide', id, action, ref });
   }
 
+  /** ClientOptions.gate refused `action`: a local `rejected` (true), else false. */
+  private gated(action: Dict, ref?: string): boolean {
+    const why = this.o.gate?.(action) ?? null;
+    if (why === null) return false;
+    const actionType = String(action.type ?? '');
+    this.receive(ref === undefined ? { t: 'rejected', actionType, reason: why } : { t: 'rejected', actionType, reason: why, ref });
+    return true;
+  }
+
+  /**
+   * Godot NetworkManager.send_log_note: post a note to the shared Game Log (sanitized here as GameEventLog.sanitize_note;
+   * the room sanitizes again). False when nothing was sent (an empty note). The note comes back as a `note` message.
+   */
+  sendNote(text: string): boolean {
+    const clean = sanitizeNote(text);
+    if (clean === '') return false;
+    this.o.send({ t: 'note', text: clean });
+    return true;
+  }
+
+  /** The older name of sendNote. */
   note(text: string): void {
-    this.o.send({ t: 'log_note', text });
+    this.sendNote(text);
   }
 
   /** Surrender: the room ends the game and the other seat wins (a `game_over` with reason 'concede'). */
@@ -143,8 +172,14 @@ export class NetClient {
       case 'presence':
         this.presence.set(msg.player, msg.connected);
         break;
+      case 'note':
+        if (!this.notes.some((x) => x.n === msg.n)) {
+          this.notes.push({ player: msg.player, text: msg.text, seq: msg.seq, n: msg.n });
+          this.notes.sort((a, b) => a.n - b.n);
+        }
+        break;
       case 'log_note':
-        this.notes.push({ player: msg.player, text: msg.text });
+        this.notes.push({ player: msg.player, text: msg.text, seq: this.seq, n: 0 });
         break;
       case 'error':
         this.errors.push(msg.reason);

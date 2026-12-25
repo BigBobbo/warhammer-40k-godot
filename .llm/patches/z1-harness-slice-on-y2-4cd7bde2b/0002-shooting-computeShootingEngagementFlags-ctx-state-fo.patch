@@ -1,0 +1,111 @@
+From ee860290d76adbb4afcadfe7c69c8cc1bb8afdc5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 03:26:21 +0000
+Subject: [PATCH 2/6] shooting: computeShootingEngagementFlags(ctx, state) for
+ the scenario harness (phase._compute_engagement_flags)
+
+Exported from @w40k/engine/phases/shooting: runs the ported ShootingPhase.computeEngagementFlags on the
+live state (Godot writes GameState directly, ShootingPhase.gd:470) and returns the changes applied.
+For Z1's six ork11e scenario cuts (goaded_into_action, grot_shields, hulking_brutes,
+reactive_core_then_codex, reactive_dont_offer_again, speediest_freeks). Test: shooting-engagement-flags.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RgrkGSgN5Jvryecn2
+---
+ .../engine/src/phases/shooting/index.ts       | 15 +++++-
+ .../test/shooting-engagement-flags.test.ts    | 50 +++++++++++++++++++
+ 2 files changed, 64 insertions(+), 1 deletion(-)
+ create mode 100644 web/packages/engine/test/shooting-engagement-flags.test.ts
+
+diff --git a/web/packages/engine/src/phases/shooting/index.ts b/web/packages/engine/src/phases/shooting/index.ts
+index 8e46b11e0..88fe6a3d8 100644
+--- a/web/packages/engine/src/phases/shooting/index.ts
++++ b/web/packages/engine/src/phases/shooting/index.ts
+@@ -6,7 +6,7 @@
+ 
+ import type { Change } from '../../core/diff.ts';
+ import type { Action, EngineContext, PhaseHandler, ProcessResult, State } from '../../core/registry.ts';
+-import type { Tx } from '../../core/tx.ts';
++import { Tx } from '../../core/tx.ts';
+ import { Phase } from '../../state/schema.ts';
+ import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
+ import { baseValidate } from '../base.ts';
+@@ -23,6 +23,19 @@ export * as firingDeck from './firing-deck.ts';
+ export * as shootingQueries from './queries.ts';
+ export { availableActions, phaseShootingSummary, currentShootingState, hasUnitActedThisPhase, validateLoadedState } from './queries.ts';
+ 
++/**
++ * `phase._compute_engagement_flags()` for a scenario harness (Godot scenarios call it on the live
++ * ShootingPhase after repositioning units, ShootingPhase.gd:470): writes every deployed unit's
++ * flags.in_engagement on `state`, as Godot writes GameState directly, through the ported
++ * ShootingPhase.computeEngagementFlags (the one the phase entry runs). Returns the changes applied;
++ * the "Unit U_X is in engagement range" lines go to ctx.logger, as the phase's own log does.
++ */
++export function computeShootingEngagementFlags(ctx: EngineContext, state: State): Change[] {
++  const tx = new Tx(state);
++  shootingFor(ctx, state, tx).computeEngagementFlags();
++  return tx.batches.flatMap((b) => b.changes);
++}
++
+ /** ShootingPhase.gd's own process_action / enter / exit, inside the window framework. */
+ const core: PhaseHandler = {
+   phase: Phase.SHOOTING,
+diff --git a/web/packages/engine/test/shooting-engagement-flags.test.ts b/web/packages/engine/test/shooting-engagement-flags.test.ts
+new file mode 100644
+index 000000000..393c8dd79
+--- /dev/null
++++ b/web/packages/engine/test/shooting-engagement-flags.test.ts
+@@ -0,0 +1,50 @@
++// computeShootingEngagementFlags: `phase._compute_engagement_flags()` for a scenario harness
++// (ShootingPhase.gd:470): every deployed unit's flags.in_engagement from the live positions,
++// written on the state as Godot writes GameState directly.
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { createContext } from '../src/engine/context.ts';
++import { PhaseRegistry } from '../src/core/registry.ts';
++import { SeedSource } from '../src/rng/seeds.ts';
++import { nodeEngineData } from '../src/replay/node-data.ts';
++import { registerCodexModules } from '../src/codex/register.ts';
++import { Phase } from '../src/state/schema.ts';
++import { computeShootingEngagementFlags } from '../src/phases/shooting/index.ts';
++
++// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON
++type Dict = { [k: string]: any };
++const ctx = () => createContext({ registry: new PhaseRegistry(), data: nodeEngineData(), codex: registerCodexModules(), seeds: new SeedSource({ freshSeed: () => 1 }), seats: { isAi: () => false, networked: false } });
++const model = (id: string, x: number, y: number): Dict => ({ id, position: { x, y }, base_mm: 32, base_type: 'circular', alive: true, wounds: 1, current_wounds: 1 });
++const unit = (id: string, owner: number, x: number, extra: Dict = {}): Dict => ({ id, owner, status: 2, meta: { name: id, keywords: ['INFANTRY'], stats: { toughness: 4, save: 4 } }, models: [model(`${id}_m`, x, 400)], ...extra });
++const board = (gapPx: number): Dict => ({
++  meta: { active_player: 1, phase: Phase.SHOOTING, battle_round: 1 },
++  players: { '1': { cp: 3 }, '2': { cp: 3 } },
++  units: {
++    U_A: unit('U_A', 1, 400, { flags: {} }),
++    U_B: unit('U_B', 2, 400 + gapPx),
++    U_C: unit('U_C', 2, 2000, { flags: { in_engagement: true } }),
++    U_R: unit('U_R', 2, 400, { status: 1 }),
++  },
++  phase_state: { shooting: {} },
++});
++
++test('base to base: both units engaged; the far one cleared; a unit not deployed untouched', () => {
++  const b = board(32);
++  const changes = computeShootingEngagementFlags(ctx(), b as never);
++  assert.equal(b.units.U_A.flags.in_engagement, true);
++  assert.equal(b.units.U_B.flags.in_engagement, true, 'flags dict created, then set');
++  assert.equal(b.units.U_C.flags.in_engagement, false, 'a stale true is cleared');
++  assert.equal(b.units.U_R.flags, undefined, 'status != DEPLOYED: skipped');
++  assert.ok(changes.some((c: Dict) => c.path === 'units.U_B.flags') && changes.some((c: Dict) => c.path === 'units.U_A.flags.in_engagement' && c.value === true));
++  // A second call with nothing moved writes nothing.
++  assert.deepEqual(computeShootingEngagementFlags(ctx(), b as never), []);
++});
++
++test('moved apart: both cleared', () => {
++  const b = board(32);
++  computeShootingEngagementFlags(ctx(), b as never);
++  b.units.U_B.models[0].position.x = 1400;
++  computeShootingEngagementFlags(ctx(), b as never);
++  assert.equal(b.units.U_A.flags.in_engagement, false);
++  assert.equal(b.units.U_B.flags.in_engagement, false);
++});
+-- 
+2.43.0
+

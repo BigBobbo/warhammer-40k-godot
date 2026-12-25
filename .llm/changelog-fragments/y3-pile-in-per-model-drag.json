@@ -1,7 +1,0 @@
-{
-  "summary": "Pile In / Consolidate: dragging moves the one model you grab, as in the desktop game",
-  "changes": [
-    "In a pile-in or consolidate move, a drag now moves only the model you press (Shift-drag, or long-press then drag on a phone, moves the whole unit)",
-    "Picked models (Pick models) still move together; Auto Pile In still places the whole unit"
-  ]
-}

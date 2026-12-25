@@ -25,6 +25,8 @@
 //   * The save broadcast id (static counter + wall clock) is a per-phase
 //     counter in phase_state (transport concern, §5.1).
 
+import { emitVerboseCombatLog } from './combat-log.ts';
+import { gameLog, gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
@@ -77,6 +79,7 @@ import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
 import { boardShare, boardShareShared, boardSource } from '../../core/board-share.ts';
 import { hazardGameLogLine } from '../../damage/hazardous.ts';
 import { windowHoldDeadlyDemise } from '../../engine/windows/events.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { baseEnter, baseExit, currentPlayer, getUnit, isUnitDestroyedCheck, loadRng, saveRng } from '../base.ts';
 import { unported } from '../unported.ts';
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
@@ -175,6 +178,18 @@ export function dropShooting(tx: Tx): void {
 }
 
 /** BasePhase.create_result(success, changes, error, additional_data). */
+/**
+ * The sequential pause (Y4-13): a weapon sequence under way (resolution_state.mode sequential / sequential_staged /
+ * fast) that waits between weapons or after the last one (no staged hit / wound stage pending: those are Y4-16), or
+ * the single-weapon pause after a miss (phase awaiting_confirmation, Y4-14). Only CONTINUE_SEQUENCE /
+ * COMPLETE_SHOOTING_FOR_UNIT move on from there.
+ */
+export function atSequentialPause(L: Dict): boolean {
+  const rs = (L.resolution_state ?? {}) as Dict;
+  if (gdStr(rs.phase ?? '') === 'awaiting_confirmation') return true;
+  return ['sequential', 'sequential_staged', 'fast'].includes(gdStr(rs.mode ?? '')) && gdStr(rs.stage ?? '') === '';
+}
+
 export function createResult(success: boolean, changes: Change[] = [], error = '', extra: Dict = {}): ProcessResult {
   const r: ProcessResult = { success, phase: PHASE } as ProcessResult;
   if (success) r.changes = changes;
@@ -776,7 +791,12 @@ export class ShootingPhase {
       case 'CLEAR_ASSIGNMENT': return gdStr(payloadOf(action).weapon_id ?? '') === '' ? { valid: false, errors: ['Missing weapon_id'] } : { valid: true, errors: [] };
       case 'CLEAR_ALL_ASSIGNMENTS': return { valid: true, errors: [] };
       case 'CONFIRM_TARGETS': return this.validateConfirmTargets();
-      case 'RESOLVE_SHOOTING': return L.confirmed_assignments.length === 0 ? { valid: false, errors: ['No confirmed targets to resolve'] } : { valid: true, errors: [] };
+      case 'RESOLVE_SHOOTING':
+        if (L.confirmed_assignments.length === 0) return { valid: false, errors: ['No confirmed targets to resolve'] };
+        // GODOT DEFECT Y4-13 (copied; fix plan .llm/defect-fix-plan.md): _validate_resolve_shooting accepts it at the sequential pause (re-rolls the attack).
+        // Fixed: refused there (04.03 each weapon attacks once; 15.02 is the only full re-roll).
+        if (!godotDefect(this.ctx, 'Y4-13') && atSequentialPause(L)) return { valid: false, errors: ['The weapons are already resolving — continue to the next weapon or complete shooting'] };
+        return { valid: true, errors: [] };
       case 'RESOLVE_WEAPON_SEQUENCE': return this.validateResolveWeaponSequence(action);
       case 'CANCEL_WEAPON_ORDER': return this.validateCancelWeaponOrder();
       case 'SKIP_UNIT': return gdStr(action.actor_unit_id ?? '') === '' ? { valid: false, errors: ['Missing actor_unit_id'] } : { valid: true, errors: [] };
@@ -1538,6 +1558,7 @@ export class ShootingPhase {
         blocks.push(blk);
       }
       this.log(`AI saves (11e allocation, order ${gdStr(batch.order_used)}): ${gdStr(sd.target_unit_name ?? 'Unknown')} - ${gdInt(batch.saves_passed)} passed, ${gdInt(batch.saves_failed)} failed → ${cas} casualties`);
+      emitVerboseCombatLog(this.ctx, this.state, [], blocks, cas, 'shooting_saves'); // ShootingPhase.gd:3803
     }
     return { changes: allChanges, casualties: total, dice_blocks: blocks };
   }
@@ -1940,7 +1961,11 @@ export class ShootingPhase {
         fu.translation = vec(0, 0);
         fu.reference = solveReactiveMove(this.orkMoveEnv, 'surge', unitId, origin, Number(fu.max_inches), { surge_target: gdStr(fu.surge_target) }, this.state);
         positions = { ...origin };
-        this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} is riled up — re-rolled the D6: ${gdInt(fu.roll)}`);
+        {
+          const rmsg = `${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} is riled up — re-rolled the D6: ${gdInt(fu.roll)}`;
+          this.log(rmsg);
+          gameLog(this.ctx, gdInt(fu.player), rmsg, () => `GameEventLog: P${gdInt(fu.player)}: ${rmsg}`); // ShootingPhase.gd:5657
+        }
         break;
       }
       case 'ORK11E_REACTIVE_MOVE_CONFIRM': {
@@ -1963,7 +1988,11 @@ export class ShootingPhase {
   ork11eFinishReactiveMove(diffs: Change[], moved: boolean): ProcessResult {
     const fu = dictOf(this.L._ork11e_followup);
     const unitId = gdStr(fu.unit_id);
-    this.log(`${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} ${moved ? `made its ${gdStr(fu.kind)} move` : 'did not move'}`);
+    {
+      const msg = `${gdStr(fu.source)}: ${this.unitDisplayName(unitId)} ${moved ? `made its ${gdStr(fu.kind)} move` : 'did not move'}`;
+      this.log(msg);
+      gameLog(this.ctx, gdInt(fu.player), msg, () => `GameEventLog: P${gdInt(fu.player)}: ${msg}`); // ShootingPhase.gd:5676
+    }
     const ended = { player: fu.player, unit_id: unitId, source: fu.source, moved };
     this.L._ork11e_followup = {};
     this.emit('ork11e_reactive_move_ended', ended);
@@ -1988,11 +2017,15 @@ export class ShootingPhase {
     };
     const assignments = forcedShootAssignments(host, unitId, targetId, board);
     if (assignments.length === 0) {
-      this.log(`${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`);
+      const noneMsg = `${source}: ${unitName} has no ranged weapon that can target ${targetName} — no attacks`;
+      this.log(noneMsg);
+      gameLog(this.ctx, player, noneMsg, () => `GameEventLog: P${player}: ${noneMsg}`); // add_player_entry (ShootingPhase.gd:5793)
       return;
     }
     const weaponNames = assignments.map((a) => gdStr(dictOf(getWeaponProfile(gdStr(a.weapon_id), board, { legacy: loadout.legacy })).name ?? a.weapon_id));
-    this.log(`${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`);
+    const header = `${source}: ${unitName} shoots ${targetName} (normal shooting, auto-resolved) with ${weaponNames.join(', ')}`;
+    this.log(header);
+    gameLogEntry(this.ctx, 'combat_header', `P${player}: ${header}`); // add_combat_header (ShootingPhase.gd:5800)
     const res = resolveShoot(createAttackEnv(this.ctx, board, loadout), { type: 'SHOOT', actor_unit_id: unitId, payload: { assignments } }, board, this.ctx.seeds.make()) as Dict;
     const diffs = (res.diffs ?? []) as Change[];
     let hits = 0;
@@ -2397,4 +2430,7 @@ export const SHOOTING_WINDOW_SPEC: WindowPhaseSpec = {
   attackingUnitId: (w) => gdStr(shootingFor(w.ctx, w.state, w.tx).L.active_shooter_id ?? ''),
   resolvesDeadlyDemise: true,
   resolveDeadlyDemise: (w, unitId) => shootingFor(w.ctx, w.state, w.tx).resolveDeadlyDemiseAfterWindow(unitId),
+  // _window_exempt_action (ShootingPhase.gd:1449): a burst of player assignments continues while its first action's
+  // deferred unit_selected_to_shoot window is pending (held in _sts_held_actions).
+  windowExempt: (ctx, state, type) => type === 'ASSIGN_TARGET' && new ShootingPhase(ctx, state, null).stsDeferredHoldActive(),
 };

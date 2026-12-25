@@ -1,7 +1,0 @@
-{
-  "summary": "Online games: an unpicked Beacon card no longer leaves a dead prompt after the Command phase",
-  "changes": [
-    "If the Command phase ended before you picked your Beacon unit (e.g. the turn timer ran out), the Beacon prompt no longer lingers into the Movement phase with buttons the game refuses, and the game no longer waits on it.",
-    "As in the desktop game, the card stays pending and its Beacon prompt comes back at the start of your next Command phase."
-  ]
-}

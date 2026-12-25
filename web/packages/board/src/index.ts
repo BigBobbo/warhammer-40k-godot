@@ -19,7 +19,7 @@ export type { BoardSession, ContextFactory, DispatchOutcome, EngineTables, Histo
 export * as flows from './flows.ts';
 export * as setup from './setup.ts';
 export type { SaveFile, SessionRecipe, NewGameConfig, SetupTables } from './setup.ts';
-export { NetBoardSession } from './net-session.ts';
+export { NetBoardSession, SPECTATOR_REFUSAL } from './net-session.ts';
 export type { NetClientLike, NetMessage } from './net-session.ts';
 export type { RoomDecision } from './session.ts';
 export type { BoardDraft, BoardMoveSpec, BoardPickSpec } from './interact.ts';

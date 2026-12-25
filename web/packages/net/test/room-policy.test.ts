@@ -44,7 +44,7 @@ test('spectators: off by default, token and cap checked; they get the snapshot, 
   assert.equal(w.client.seq, room.currentSeq);
   assert.deepEqual(w.client.hashes(), stateHashes(room.state));
   assert.deepEqual(w.client.state, JSON.parse(JSON.stringify(room.state)));
-  assert.deepEqual(w.client.notes, [{ player: 2, text: 'gl hf' }]);
+  assert.deepEqual(w.client.notes, [{ player: 2, text: 'gl hf', seq: room.currentSeq, n: 1 }]);
   assert.deepEqual(room.spectatorIds(), ['w1']);
 });
 

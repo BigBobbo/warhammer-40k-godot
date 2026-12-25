@@ -31,15 +31,31 @@ critic.py promote   (after YOU agree) copy case pairs into tests/ai_cases/
 
 ## Run
 
-Game running windowed with the MCP bridge (see CLAUDE.md), `claude` CLI on PATH.
+Two runners for `collect` and `verify` (`--runner`, default `node`, or `AI_LAB_RUNNER`);
+every other stage is the same. `claude` CLI on PATH either way.
+
+- **node** (no Godot; `cd web && npm ci` once): each seed is one game on the Node benchmark
+  runner (`web/tools/ai-lab/critic-collect.ts`). The start is PlanSimulator's game from
+  `--army1/--army2/--zone/--layout/--mission/--disposition1/--disposition2/--layout-variant`
+  (the same flags and defaults as Godot; `web/tools/ai-lab/plan-sim-start.ts` builds it with
+  MainMenu's new-game set-up and the AI plays it from Formations), or `--fixture` (a
+  `.w40ksave` name or path, or `bundle:<replay bundle>`; a bundle needs its recorded seed).
+  The screenshots come from the web game app with the K-card overlay drawn in
+  (`web/tools/mcp/critic-shots.ts`, headless Chromium); verify is
+  `web/tools/ai-lab/critic-verify.ts`. Mapping and gaps: `.llm/critic-web-port.md`.
+- **godot**: the game running windowed with the MCP bridge (see CLAUDE.md), PlanSimulator.
 
 ```bash
 cd 40k/tools/llm_critic
-python3 critic.py all --seeds 7001 --label first_look            # full pipeline
-python3 critic.py all --seeds 7001-7003 --seat 1 --max-round 3    # P1 only
-python3 critic.py collect --army1 custodes_lions --army2 custodes_lions --phases MOVEMENT,SHOOTING
+python3 critic.py all --seeds 7001 --label web_first             # Node runner, Godot's default game
+python3 critic.py all --seeds 7001 --army2 orks --disposition1 disruption --disposition2 purge_the_foe --layout ''
+python3 critic.py all --seeds 4001 --fixture bundle:cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz \
+    --max-round 2 --label web_bundle                             # Node runner from a replay bundle
+python3 critic.py all --runner godot --seeds 7001 --label first_look   # Godot, full pipeline
+python3 critic.py all --runner godot --seeds 7001-7003 --seat 1 --max-round 3    # P1 only
+python3 critic.py collect --runner godot --army1 custodes_lions --army2 custodes_lions --phases MOVEMENT,SHOOTING
 python3 critic.py review runs/<run> --fresh --review-model claude-opus-5-5
-python3 critic.py verify runs/<run>          # game closed; marks Repro in REPORT.md
+python3 critic.py verify runs/<run>          # godot: game closed; marks Repro in REPORT.md
 python3 critic.py report runs/<run>
 python3 critic.py promote runs/<run> s7001_r2_p1_shooting_1
 ```

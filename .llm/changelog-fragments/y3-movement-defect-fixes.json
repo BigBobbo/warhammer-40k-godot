@@ -1,9 +1,0 @@
-{
-  "summary": "Four Movement-phase rules fixes for new games (games loaded from Godot saves keep Godot's behaviour).",
-  "changes": [
-    "A model standing exactly at the board's corner (0, 0) now counts for engagement and for moving through enemy bases",
-    "\"Confirm move\" is only offered when the move can actually be confirmed (e.g. not for a Fall Back that still ends in engagement range); Reset is always there",
-    "While an Advance roll waits for your Command Re-roll decision, no other move can start and the phase cannot end, so the Advance can no longer be re-rolled for free",
-    "Rapid Ingress: if the arriving unit cannot be set up, you can back out — the unit stays in reserves and the CP is refunded (the game no longer gets stuck)"
-  ]
-}

@@ -72,11 +72,13 @@ function stripTimestamps(v: CanonicalValue): CanonicalValue {
  * (get_state_for_save) does not have, so Godot's extended hash never saw them:
  * mission_manager.objective_contested_state (src/missions/state.ts),
  * mission_manager.action_use_counts (ActionsManager._use_counts, src/missions/primary/actions.ts),
- * secondary_missions.rng / .while_active_vp_this_window (src/missions/secondary/state.ts).
+ * secondary_missions.rng / .while_active_vp_this_window (src/missions/secondary/state.ts),
+ * stratagem_manager.registry_factions (src/stratagems/registry.ts, AI3-SM-BOOT).
  */
 export const EXTENDED_HASH_TS_ONLY: { readonly [dump: string]: readonly string[] } = Object.freeze({
   mission_manager: Object.freeze(['objective_contested_state', 'action_use_counts']),
   secondary_missions: Object.freeze(['rng', 'while_active_vp_this_window']),
+  stratagem_manager: Object.freeze(['registry_factions']),
 });
 
 /**

@@ -9,15 +9,20 @@ cases; a final pass groups recurring flaws into improvement proposals for a
 human to validate.
 
 Stages (run all, or one at a time against an existing run dir):
-  collect     seeded AI-vs-AI game(s) under PlanSimulator; at sampled decision
-              points freeze (Engine.time_scale 0), capture the suggestion
-              (capture.gd) + board (../llm_commander/snapshot.gd), save the
-              position, unfreeze.                         [needs the game]
+  collect     seeded AI-vs-AI game(s); at sampled decision points capture the
+              suggestion + board, save the position. --runner node (default,
+              AI_LAB_RUNNER): the Node benchmark runner, PlanSimulator's game
+              from --army1/--army2/--zone/... or --fixture
+              (web/tools/ai-lab/critic-collect.ts) + web-game screenshots
+              (web/tools/mcp/critic-shots.ts), no Godot. --runner godot:
+              PlanSimulator over the MCP bridge, frozen with Engine.time_scale 0
+              (capture.gd, ../llm_commander/snapshot.gd).  [godot: needs the game]
   review      one `claude -p` call per captured decision -> verdict JSON.
   synthesize  one `claude -p` call over the flagged reviews, with read access
               to the AI source, -> grouped improvement proposals.
   verify      reload each flagged position in a fresh game and check the AI
-              still suggests the same thing (some drift)  [close the game first]
+              still suggests the same thing (some drift). node: critic-verify.ts;
+              godot: tests/run_ai_test_cases.sh            [godot: close the game first]
   report      REPORT.md; flagged positions get a "bad" test case + a copy in
               user://saves/ so they show up in the in-game Load menu.
   promote     copy reviewed case pairs into tests/ai_cases/ (after YOU agree).
@@ -50,6 +55,7 @@ import rules_context  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.abspath(os.path.join(HERE, "..", ".."))  # 40k/
+WEB = os.path.abspath(os.path.join(PROJECT, "..", "web"))
 # The game's MCP bridge. Several critic games can run side by side: start each
 # game with GODOT_MCP_PORT=<port> and this script with the same CRITIC_BRIDGE_PORT.
 BRIDGE = ("127.0.0.1", int(os.environ.get("CRITIC_BRIDGE_PORT", "9080")))
@@ -117,6 +123,8 @@ def read_jsonl(path):
 # ---------------------------------------------------------------- collect
 
 def collect(args, run_dir):
+    if args.runner == "node":
+        return collect_node(args, run_dir)
     capture_src = load_gd(os.path.join(HERE, "capture.gd"))
     roster_src = load_gd(os.path.join(HERE, "roster.gd"))
     terrain_src = load_gd(os.path.join(HERE, "terrain.gd"))
@@ -188,6 +196,48 @@ def collect(args, run_dir):
         n_total += n_game
         print(f"  seed {seed} done: {n_game} decisions captured in {time.time() - t0:.0f}s", flush=True)
     out.close()
+    return n_total
+
+
+def collect_node(args, run_dir):
+    """collect on Node (.llm/critic-web-port.md): each seed is one game on the Node benchmark
+    runner (critic-collect.ts writes bundles.jsonl, the roster / terrain / mission files, the saves
+    and cases); then the web game draws the screenshots (critic-shots.ts). The start is --fixture
+    when given, else PlanSimulator's game from --army1/--army2/--zone/--layout/--mission/
+    --disposition1/--disposition2/--layout-variant (plan-sim-start.ts), as on Godot."""
+    run_name = os.path.basename(run_dir.rstrip("/"))
+    user_dir = os.path.join(USERDATA, "llm_critic", run_name)
+    n_total = 0
+    for seed in parse_seeds(args.seeds):
+        if args.fixture:
+            start = ["--fixture", args.fixture]
+        else:
+            start = ["--army1", args.army1, "--army2", args.army2, "--zone", args.zone, "--layout", args.layout,
+                     "--mission", args.mission, "--disposition1", args.disposition1,
+                     "--disposition2", args.disposition2, "--layout-variant", str(args.layout_variant)]
+        cmd = ["node", "tools/ai-lab/critic-collect.ts", "--run-dir", run_dir, "--user-dir", user_dir,
+               "--seed", str(seed)] + start + ["--phases", args.phases,
+               "--per-phase", str(args.per_phase), "--stride", str(args.stride),
+               "--max-captures", str(args.max_captures), "--max-round", str(args.max_round),
+               "--seat", str(args.seat), "--max-seconds", str(args.max_seconds)]
+        proc = subprocess.run(cmd, cwd=WEB, capture_output=True, text=True)
+        n = 0
+        for line in proc.stdout.splitlines():
+            if line.startswith("CAPTURED "):
+                n = int(line.split()[1])
+            else:
+                print(line, flush=True)
+        if proc.returncode != 0:
+            print(f"  critic-collect exited {proc.returncode}: {proc.stderr[-1500:]}", flush=True)
+        n_total += n
+    if n_total and not args.no_shots:
+        print("  screenshots on the web game...", flush=True)
+        proc = subprocess.run(["node", "tools/mcp/critic-shots.ts", run_dir, user_dir], cwd=WEB, capture_output=True, text=True)
+        for line in proc.stdout.splitlines():
+            if not line.startswith("[critic-shots]"):
+                print(line, flush=True)
+        if proc.returncode != 0:
+            print(f"  critic-shots exited {proc.returncode}: {proc.stderr[-1500:]}", flush=True)
     return n_total
 
 
@@ -664,8 +714,12 @@ def verify(args, run_dir):
         print("no flagged cases to verify", flush=True)
         return
     print(f"reloading {len(cases)} flagged position(s) to check they reproduce...", flush=True)
-    proc = subprocess.run(["bash", "tests/run_ai_test_cases.sh"] + cases, cwd=PROJECT,
-                          capture_output=True, timeout=args.verify_timeout)
+    if args.runner == "node":
+        proc = subprocess.run(["node", "tools/ai-lab/critic-verify.ts"] + cases, cwd=WEB,
+                              capture_output=True, timeout=args.verify_timeout)
+    else:
+        proc = subprocess.run(["bash", "tests/run_ai_test_cases.sh"] + cases, cwd=PROJECT,
+                              capture_output=True, timeout=args.verify_timeout)
     # the runner's structured per-case results (what the AI picks on reload)
     rpath = os.path.join(USERDATA, "ai_case_results_current.json")
     raw = json.load(open(rpath)) if os.path.exists(rpath) else {}
@@ -787,8 +841,13 @@ def main():
     ap.add_argument("stage", choices=["all", "collect", "review", "synthesize", "report", "verify", "promote", "value"])
     ap.add_argument("run_dir", nargs="?", help="existing run dir (all stages but collect/all)")
     ap.add_argument("cases", nargs="*", help="promote: case ids")
+    ap.add_argument("--runner", choices=["node", "godot"], default=os.environ.get("AI_LAB_RUNNER", "node"),
+                    help="collect / verify on the Node runner + web game (default) or the live Godot game")
     g = ap.add_argument_group("collect")
     g.add_argument("--seeds", default="7001")
+    g.add_argument("--fixture", default="",
+                   help="node runner: start from this save (name / path) or bundle:<replay bundle> "
+                        "instead of the PlanSimulator game from --army1/--army2/--zone/...")
     g.add_argument("--label", default="run")
     g.add_argument("--army1", default="custodes_lions")
     g.add_argument("--army2", default="custodes_lions")

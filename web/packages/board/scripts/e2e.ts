@@ -88,6 +88,16 @@ const { chromium } = (await import('playwright')) as unknown as {
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const ONLY = arg('only', '');
+// --rot=90: the whole suite on turned boards (the view rotation; the demo reads window.__W40K_ROT)
+const ROT = Number(arg('rot', '0'));
+if (ROT) {
+  const newContext = browser.newContext.bind(browser);
+  browser.newContext = async (o?: unknown) => {
+    const c = await newContext(o) as { addInitScript?(f: string): Promise<void> } & Awaited<ReturnType<typeof newContext>>;
+    await c.addInitScript?.(`window.__W40K_ROT = ${ROT};`);
+    return c;
+  };
+}
 
 const failures: string[] = [];
 const check = (ok: boolean, what: string): void => {
@@ -153,12 +163,11 @@ try {
  * here #AttackAssignmentDialog #AllToTargetButton / #ConfirmButton.
  */
 /**
- * Disembark placement (parity gaps 7 + 11, AI2 tutorial T3; Godot DisembarkController): save grenade_dupes, P1's
- * Kommandos in a Battlewagon, Movement phase. The host's 'disembark' board move (ui-kit disembarkPlacementRequest:
- * CONFIRM_DISEMBARK payload.positions in model order) is started here as the kit does. A click 2" off the hull places
- * the squad wholly within 3" (the plain 2x5 grid there is refused); a placed ghost model drags alone (red when out of
- * range, green back in); Escape cancels the placement through onMoveCancel (DisembarkController.gd:444); the host's
- * Confirm disembarks the unit.
+ * Disembark placement (Godot DisembarkController; Z1's Gut Hatch gap): save grenade_dupes, P1's Kommandos in a
+ * Battlewagon, Movement phase. The host's 'disembark' board move (ui-kit disembarkPlacementRequest: CONFIRM_DISEMBARK
+ * payload.positions in model order) is started here as the kit does. The models go down one per click, each judged as
+ * Godot's _validate_disembark_position does (a model aimed past 3" is refused); Undo takes the last back; Escape
+ * cancels the placement through onMoveCancel (DisembarkController.gd:444); the host's Confirm disembarks the unit.
  */
 /** MovementController: a drop STAGES the move; "End This Unit's Move" (#end-unit-move, CONFIRM_UNIT_MOVE) ends it. */
 async function endUnitMove(page: Page): Promise<boolean> {
@@ -178,8 +187,10 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
   const U = 'U_KOMMANDOS_A';
   const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
     page.evaluate((q: { x: number; y: number }) => {
+      // (a tap on the panel below the board scrolls the page on a phone: bring the board back first)
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
       const svg = document.querySelector('#board svg') as SVGSVGElement;
-      const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!);
+      const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
       return { x: p.x, y: p.y };
     }, { x, y });
   const tapAt = async (x: number, y: number): Promise<void> => {
@@ -190,16 +201,6 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
       await page.mouse.down();
       await page.mouse.up();
     }
-  };
-  const dragFrom = async (a: { x: number; y: number }, b: { x: number; y: number }, during?: () => Promise<void>): Promise<void> => {
-    const s0 = await toScreen(a.x, a.y);
-    const s1 = await toScreen(b.x, b.y);
-    await page.mouse.move(s0.x, s0.y);
-    await page.mouse.down();
-    await page.mouse.move((s0.x + s1.x) / 2, (s0.y + s1.y) / 2, { steps: 3 });
-    await page.mouse.move(s1.x, s1.y, { steps: 3 });
-    if (during) await during();
-    await page.mouse.up();
   };
   await page.goto(`${url}?save=grenade_dupes&phase=7&seed=1&auto=0`);
   await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -224,36 +225,77 @@ async function disembark(device: object, SFX: string, PHONE: boolean): Promise<v
   }, U);
   check((await page.locator('#board').getAttribute('data-move')) === 'disembark', 'disembark: the board move is on (data-move="disembark")');
   check((await page.locator('#board svg g.disembark-range').count()) === 1, 'disembark: the 3" range outline is drawn round the Battlewagon');
-  // the click: 2" past the hull's long side, where the 2x5 grid is refused (its far row reaches past 3")
-  const click = { x: hull.x, y: hull.y + hull.hw + 80 };
-  await tapAt(click.x, click.y);
-  const r = await page.evaluate(() => {
-    const { ui } = (window as any).__board;
-    const d = ui.draft() ?? {};
-    return { n: Object.keys(d).length, v: (window as any).__spec.validate(d), ghost: document.querySelector('#board svg g.ghost.draft')?.getAttribute('data-valid') ?? '' };
-  });
-  check(r.n === 10 && r.v.valid && r.ghost === 'true', `disembark: one click 2" off the hull places all 10 Kommandos wholly within 3" (green; ${r.n} drafted, ${r.v.valid ? 'valid' : r.v.errors.join(', ')})`);
-  await page.screenshot({ path: join(out, `board-p5-disembark-fit${SFX}.png`), fullPage: true });
-  // a placed ghost model drags alone: out past 3" (red), then back (green)
-  const g0 = await page.evaluate(() => (window as any).__board.ui.draft()['0']);
-  const far = { x: g0.x, y: g0.y + 200 };
-  let redDuring = '';
-  await dragFrom(g0, far, async () => {
-    redDuring = (await page.locator('#board svg g.ghost.draft').getAttribute('data-valid')) ?? '';
-  });
-  const after = await page.evaluate(() => { const d = (window as any).__board.ui.draft(); return { p0: d['0'], p1: d['1'], v: (window as any).__spec.validate(d) }; });
-  check(redDuring === 'false' && Math.abs(after.p0.y - far.y) < 2 && !after.v.valid, `disembark: a placed ghost model drags alone (red while past 3"; dropped at ${Math.round(after.p0.x)},${Math.round(after.p0.y)}: ${after.v.valid ? 'valid?!' : after.v.errors[0]})`);
-  await page.screenshot({ path: join(out, `board-p5-disembark-drag-red${SFX}.png`), fullPage: true });
-  await dragFrom(far, g0);
-  const back = await page.evaluate(() => { const d = (window as any).__board.ui.draft(); return { p0: d['0'], v: (window as any).__spec.validate(d), ghost: document.querySelector('#board svg g.ghost.draft')?.getAttribute('data-valid') ?? '' }; });
-  check(back.v.valid && back.ghost === 'true' && Math.hypot(back.p0.x - g0.x, back.p0.y - g0.y) < 2, 'disembark: dragged back into range, the placement is green again');
-  // Escape cancels the placement (DisembarkController.gd:444): the host is told, the move ends, the unit stays embarked
-  if (!PHONE) {
-    await page.keyboard.press('Escape');
-    const c = await page.evaluate((u: string) => ({ cancelled: (window as any).__cancelled, move: document.querySelector('#board')?.getAttribute('data-move') ?? '', emb: (window as any).__board.session.state.units[u].embarked_in }), U);
-    check(JSON.stringify(c.cancelled) === JSON.stringify([U]) && c.move === '' && !!c.emb, `disembark: Escape cancels the placement (onMoveCancel ${JSON.stringify(c.cancelled)}, move ended, still embarked in ${c.emb})`);
-    await page.evaluate(() => (window as any).__board.ui.beginMove((window as any).__spec));
-    await tapAt(click.x, click.y);
+  // Godot's DisembarkController: one model per click, each judged as it goes down (wholly within 3" of the hull, clear of
+  // other models, out of Engagement Range); the panel counts them; Undo takes the last back; the host's Confirm sends.
+  // Setup (not under test): ten spots in two rows along the hull's long side that the engine takes as a whole.
+  const spots: Array<{ x: number; y: number }> | null = await page.evaluate((u: string) => {
+    const { session } = (window as any).__board;
+    const st = session.state;
+    const t = st.units[st.units[u].embarked_in].models[0];
+    const hw = (t.base_dimensions.width * 40) / 25.4 / 2;
+    const hl = (t.base_dimensions.length * 40) / 25.4 / 2;
+    const r = (Number(st.units[u].models[0].base_mm ?? 32) * 40) / 25.4 / 2;
+    const n = st.units[u].models.filter((m: any) => m.alive !== false).length;
+    const spec = (window as any).__spec;
+    // bases 12 px apart: a tap lands within a few px of its spot (a phone's screen px is ~4.5 board px)
+    for (const side of [1, -1]) for (const along of ['y', 'x']) for (const gap of [4, 6, 8]) {
+      const row1 = (along === 'y' ? hw : hl) + r + gap;
+      const ps = Array.from({ length: n }, (_v, i) => {
+        const k = i % 5 - 2;
+        const off = side * (row1 + Math.floor(i / 5) * (2 * r + 12));
+        return along === 'y' ? { x: t.position.x + k * (2 * r + 12), y: t.position.y + off } : { x: t.position.x + off, y: t.position.y + k * (2 * r + 12) };
+      });
+      // clear of every model on the table too (Godot's _validate_disembark_position; the engine's CONFIRM_DISEMBARK does not check it)
+      const clear = ps.every((p) => Object.entries(st.units).every(([id, ou]: [string, any]) => id === u || id === st.units[u].embarked_in || ou.models.every((om: any) => {
+        if (om.alive === false || !om.position) return true;
+        const or = om.base_dimensions ? (Math.max(Number(om.base_dimensions.length ?? 0), Number(om.base_dimensions.width ?? 0)) * 40) / 25.4 / 2 : (Number(om.base_mm ?? 32) * 40) / 25.4 / 2;
+        return Math.hypot(om.position.x - p.x, om.position.y - p.y) > r + or + 6;
+      })));
+      if (clear && spec.validate(Object.fromEntries(ps.map((p, i) => [String(i), p]))).valid) return ps;
+    }
+    return null;
+  }, U);
+  check(spots !== null, `disembark setup: ten spots wholly within 3" of the hull the engine takes (${JSON.stringify(spots?.slice(0, 2))} …)`);
+  const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? '', placed: Number(g?.getAttribute('data-placed') ?? -1), disembark: g?.getAttribute('data-disembark') ?? '', models: document.querySelector('#disembark-place #deploy-models')?.textContent ?? '' }; });
+  const d0 = await dd();
+  check(d0.disembark === 'true' && d0.placed === 0 && /Models: 0\/10/.test(d0.models) && (await page.locator('#disembark-place #deploy-formation').count()) === 0, `disembark: the per-model draft and its counter, no formations ("${d0.models.slice(0, 40)}")`);
+  if (spots) {
+    // a model aimed 5" off the hull is refused (red, not placed)
+    // straight out from the hull's long side, 6" past it (the range check, not an overlap, refuses it)
+    const far = { x: hull.x, y: hull.y + (hull.y + hull.hw + 240 < 2360 ? 1 : -1) * (hull.hw + 240) };
+    const fs = await toScreen(far.x, far.y);
+    await page.mouse.move(fs.x, fs.y, { steps: 3 });
+    for (let k = 0; k < 30 && (await dd()).valid === ''; k++) await new Promise((r) => setTimeout(r, 50));
+    const red = await dd();
+    await tapAt(far.x, far.y);
+    const afterFar = await dd();
+    check(red.valid === 'false' && afterFar.placed === 0, `disembark: a model aimed past 3" is red and not placed (${afterFar.placed} placed)`);
+    for (const p of spots) {
+      const s = await toScreen(p.x, p.y);
+      await page.mouse.move(s.x, s.y, { steps: 2 });
+      await tapAt(p.x, p.y);
+    }
+    const d1 = await dd();
+    const v1 = await page.evaluate(() => { const { ui } = (window as any).__board; const d = ui.draft() ?? {}; return { n: Object.keys(d).length, v: (window as any).__spec.validate(d), verdict: document.querySelector('#disembark-place #deploy-host-verdict')?.getAttribute('data-valid') ?? '', own: !!document.querySelector('#disembark-place #deploy-confirm') }; });
+    check(d1.placed === 10 && v1.n === 10 && v1.v.valid && v1.verdict === 'true' && !v1.own, `disembark: ten taps place the ten Kommandos one by one; the host's draft is legal (${v1.n} drafted; ${v1.v.valid ? 'valid' : v1.v.errors.join(', ')}), no board Confirm`);
+    await page.screenshot({ path: join(out, `board-p5-disembark-per-model${SFX}.png`), fullPage: true });
+    // Undo takes the last model back (DisembarkController undo)
+    await page.locator('#disembark-place #deploy-undo').click();
+    const d2 = await dd();
+    check(d2.placed === 9 && Object.keys((await page.evaluate(() => (window as any).__board.ui.draft())) ?? {}).length === 9, `disembark: Undo takes the last model back (${d2.placed} placed, the host's draft too)`);
+    await tapAt(spots[9].x, spots[9].y);
+    // Escape cancels the placement (DisembarkController.gd:444): the host is told, the move ends, the unit stays embarked
+    if (!PHONE) {
+      await page.keyboard.press('Escape');
+      const c = await page.evaluate((u: string) => ({ cancelled: (window as any).__cancelled, move: document.querySelector('#board')?.getAttribute('data-move') ?? '', emb: (window as any).__board.session.state.units[u].embarked_in, draft: !!document.querySelector('#board svg g.deploy-draft') }), U);
+      check(JSON.stringify(c.cancelled) === JSON.stringify([U]) && c.move === '' && !!c.emb && !c.draft, `disembark: Escape cancels the placement (onMoveCancel ${JSON.stringify(c.cancelled)}, move ended, still embarked in ${c.emb})`);
+      await page.evaluate(() => (window as any).__board.ui.beginMove((window as any).__spec));
+      for (const p of spots) {
+        const s = await toScreen(p.x, p.y);
+        await page.mouse.move(s.x, s.y, { steps: 2 });
+        await tapAt(p.x, p.y);
+      }
+    }
   }
   // the host's Confirm: CONFIRM_DISEMBARK with the drafted positions
   const ok = await page.evaluate((u: string) => {
@@ -299,7 +341,7 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
   const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> =>
     page.evaluate((q: { x: number; y: number }) => {
       const svg = document.querySelector('#board svg') as SVGSVGElement;
-      const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!);
+      const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
       return { x: p.x, y: p.y };
     }, { x, y });
   const drag = async (from: { x: number; y: number }, to: { x: number; y: number }, shift = false): Promise<void> => {
@@ -350,6 +392,76 @@ async function planner(device: object, SFX: string, PHONE: boolean): Promise<voi
     await page.keyboard.press('Equal');
     await page.keyboard.press('Equal');
     check(Number(await page.evaluate(() => (window as any).__board.ui.viewZoom)) > 1.2, 'planner: \'=\' zooms the board camera over the planner');
+  }
+  // C1's planner hooks (the calc on BoardUI): a tap goes to the host (tapUnit, both taps of a double-tap) and the board
+  // shows the host's selection / target; the host's attributes are on the tokens; models mode drags one base without
+  // Shift; a host tool takes the gesture (pointer, inches); a desktop left-drag on empty board pans
+  {
+    const tapTok = async (u: string): Promise<void> => {
+      const q = await page.evaluate((id: string) => { const g = document.querySelector(`#board svg g.unit[data-unit="${id}"] g.model`)!; g.scrollIntoView({ block: 'center', inline: 'center' }); const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, u);
+      if (PHONE) await page.touchscreen.tap(q.x, q.y);
+      else {
+        await page.mouse.move(q.x, q.y);
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+    };
+    await page.evaluate(() => (window as any).__board.ui.fitBoard());
+    const n0 = (await calls()).length;
+    await tapTok(info.one);
+    await tapTok(info.one);
+    const t1 = await page.evaluate(([one, n]: [string, number]) => ({ taps: (window as any).__board.hooks.calls.slice(n).filter((c: string) => c.startsWith('tapUnit')), sel: (window as any).__board.ui.selected, cls: document.querySelector(`#board svg g.unit[data-unit="${one}"]`)?.classList.contains('selected') ?? false }), [info.one, n0] as [string, number]);
+    check(t1.taps.length === 2 && t1.taps.every((c: string) => c === `tapUnit ${info.tkOne}`) && t1.sel === info.one && t1.cls, `planner hooks: both taps of a double-tap reach the host (${t1.taps.join(' | ')}); the board shows its selection (${t1.sel})`);
+    await page.evaluate((tk: string) => { const b = (window as any).__board; b.hooks.setTarget(tk); b.ui.render(); }, info.tkTwo);
+    const t2 = await page.evaluate(([two, one, tkOne]: string[]) => ({ chosen: document.querySelector(`#board svg g.unit[data-unit="${two}"]`)?.classList.contains('chosen') ?? false, tok: !!document.querySelector(`#board svg g.unit[data-unit="${one}"][data-tok="${tkOne}"]`), model: !!document.querySelector(`#board svg g.unit[data-unit="${one}"] g.model[data-tok-model="${tkOne}:0"]`) }), [info.two, info.one, info.tkOne]);
+    check(t2.chosen && t2.tok && t2.model, `planner hooks: the host's target is drawn as chosen; its attributes are on g.unit / g.model (${JSON.stringify(t2)})`);
+    // models mode: a plain drag on model 1 of the squad moves that base alone
+    await page.evaluate((tk: string) => (window as any).__board.hooks.setModels(tk), info.tkOne);
+    const m0 = await pos(info.one);
+    const nm = (await calls()).length;
+    await drag(m0[1], { x: m0[1].x, y: m0[1].y + 60 });
+    const m1 = await pos(info.one);
+    const cm = (await calls()).slice(nm);
+    const rest = m1.every((p, i) => i === 1 || Math.hypot(p.x - m0[i].x, p.y - m0[i].y) < 0.5);
+    check(cm.some((c) => c.startsWith(`moveModel ${info.tkOne} 1 `)) && Math.abs(m1[1].y - m0[1].y - 60) < 3 && rest, `planner hooks: models mode drags one base without Shift (${cm.slice(-2).join(' | ')})`);
+    await page.evaluate(() => (window as any).__board.hooks.setModels(null));
+    // a host tool takes the gesture: down on the squad's base, move, up; the board selects / moves / pans nothing
+    await page.evaluate(() => (window as any).__board.hooks.setTool(true));
+    const before = await page.evaluate(() => ({ vb: document.querySelector('#board svg')!.getAttribute('viewBox'), n: (window as any).__board.hooks.calls.length }));
+    const a = m1[2];
+    await drag(a, { x: a.x + 160, y: a.y + 40 });
+    const tool = await page.evaluate(([b0]: [any]) => { const b = (window as any).__board; return { ev: b.hooks.toolEvents, vb: document.querySelector('#board svg')!.getAttribute('viewBox'), calls: b.hooks.calls.slice(b0.n) }; }, [before] as [any]);
+    // (the host also hears hover moves before the press: the gesture starts at its 'down')
+    const fromDown = tool.ev.slice(Math.max(0, tool.ev.findIndex((x: any) => x.phase === 'down')));
+    const phases = fromDown.map((x: any) => x.phase);
+    const down = fromDown.find((x: any) => x.phase === 'down');
+    const m2 = await pos(info.one);
+    check(phases[0] === 'down' && phases.includes('move') && phases[phases.length - 1] === 'up' && down?.unitTk === info.tkOne && down?.modelIndex === 2 && Math.abs(down.x - a.x / 40) < 0.3 && tool.calls.length === 0 && tool.vb === before.vb && Math.hypot(m2[2].x - a.x, m2[2].y - a.y) < 0.5,
+      `planner hooks: a host tool takes the gesture (${phases[0]} … ${phases[phases.length - 1]}, ${phases.length} events; down on ${down?.unitTk} model ${down?.modelIndex} at ${down?.x.toFixed(1)}",${down?.y.toFixed(1)}"); the board moved, selected and panned nothing`);
+    await page.evaluate(() => (window as any).__board.hooks.setTool(false));
+    // desktop: a left-drag on empty board pans the zoomed camera
+    if (!PHONE) {
+      await page.keyboard.press('Equal');
+      await page.keyboard.press('Equal');
+      const empty = await page.evaluate(() => {
+        const svg = document.querySelector('#board svg') as SVGSVGElement;
+        const r = svg.getBoundingClientRect();
+        for (let y = r.y + 40; y < Math.min(r.bottom, 860) - 40; y += 30) for (let x = r.x + 40; x < r.right - 40; x += 30) {
+          const el = document.elementFromPoint(x, y);
+          if (el && svg.contains(el) && !el.closest('g.unit') && !el.closest('[data-objective]')) return { x, y };
+        }
+        return null;
+      });
+      const vb0 = await page.evaluate(() => document.querySelector('#board svg')!.getAttribute('viewBox'));
+      if (empty) {
+        await page.mouse.move(empty.x, empty.y);
+        await page.mouse.down();
+        await page.mouse.move(empty.x + 80, empty.y + 60, { steps: 5 });
+        await page.mouse.up();
+      }
+      const vb1 = await page.evaluate(() => document.querySelector('#board svg')!.getAttribute('viewBox'));
+      check(!!empty && vb1 !== vb0, `planner hooks: a desktop left-drag on empty board pans the camera (viewBox ${vb0} -> ${vb1})`);
+    }
   }
   await page.screenshot({ path: join(out, `board-p5-planner${SFX}.png`), fullPage: true });
   await ctx.close();
@@ -457,7 +569,7 @@ async function longPress(device: object, SFX: string): Promise<void> {
       return { u, locked, models: session.state.units[u].models.map((m: any, i: number) => ({ k: String(i), x: m.position?.x ?? 0, y: m.position?.y ?? 0, alive: m.alive !== false })).filter((m: any) => m.alive && !locked.includes(m.k)) };
     });
   const screen = (x: number, y: number): Promise<{ x: number; y: number }> =>
-    page.evaluate((q: { x: number; y: number }) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
+    page.evaluate((q: { x: number; y: number }) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
   const fingerDrag = async (from: { x: number; y: number }, by: { x: number; y: number }, holdMs: number): Promise<string> => {
     const a = await screen(from.x, from.y);
     const b = await screen(from.x + by.x, from.y + by.y);
@@ -508,7 +620,7 @@ async function melee(device: object, SFX: string, PHONE: boolean): Promise<void>
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
       const svg = document.querySelector('#board svg') as SVGSVGElement;
       const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
-      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
       return { x: p.x, y: p.y };
     }, unit);
   const clickUnit = async (unit: string): Promise<void> => {
@@ -711,7 +823,7 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
       const svg = document.querySelector('#board svg') as SVGSVGElement;
       const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
-      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
       return { x: p.x, y: p.y };
     }, unit);
   const clickUnit = async (unit: string): Promise<void> => {
@@ -892,7 +1004,7 @@ async function custodes(device: object, SFX: string, PHONE: boolean): Promise<vo
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
       const svg = document.querySelector('#board svg') as SVGSVGElement;
       const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
-      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+      const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
       return { x: p.x, y: p.y };
     }, unit);
   const tap = async (unit: string): Promise<void> => {
@@ -1030,7 +1142,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       ([u, ddx, ddy]: [string, number, number]) => {
         document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement;
         const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
-        const p = new DOMPoint(m.position.x + ddx, m.position.y + ddy).matrixTransform(svg.getScreenCTM()!);
+        const p = new DOMPoint(m.position.x + ddx, m.position.y + ddy).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
         return { x: p.x, y: p.y };
       },
       [unit, dx, dy],
@@ -1573,7 +1685,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const hp = await page.evaluate(() => {
       const c = document.querySelector('#board svg circle.objective[data-objective="obj_home_2"]') as SVGCircleElement;
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
-      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!);
       return { x: q.x, y: q.y };
     });
     await page.mouse.move(hp.x, hp.y);
@@ -1631,7 +1743,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const at = await page.evaluate((id: string) => {
       const c = document.querySelector(`#board svg circle.objective[data-objective="${id}"]`) as SVGCircleElement;
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
-      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      const q = new DOMPoint(Number(c.getAttribute('cx')), Number(c.getAttribute('cy'))).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!);
       return { x: q.x, y: q.y };
     }, obj);
     await page.mouse.move(at.x, at.y);
@@ -1665,6 +1777,12 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(n >= 1, `${c.name}: the card is offered on ${c.unit}${c.press ? ` after ${c.press}` : ''}${n > 1 ? ` (${n} options: its secondary pick)` : ''}`);
     if (n === 0) continue;
     if (c.sid === 'cus11e_katah_calistus') await page.screenshot({ path: join(out, `board-p5-katah-card${SFX}.png`), fullPage: true });
+    // Z4 W2 (StratagemDialog is modal): while the shooter's window waits, its targets / weapons are greyed and inert
+    if (c.sid === 'cus11e_katah_salvus') {
+      const sc = await page.evaluate(() => { const el = document.querySelector<HTMLElement>('#shoot-controls'); return { inert: !!el?.inert, win: el?.dataset.window ?? '', weapons: el?.querySelectorAll('button[data-ui="weapon"]').length ?? 0 }; });
+      check(sc.inert && sc.win === 'true' && sc.weapons > 0, `${c.name}: while the window waits the shooter's targets / weapons stand down (inert, ${sc.weapons} weapon buttons greyed)`);
+      await page.screenshot({ path: join(out, `board-w2-window-modal${SFX}.png`), fullPage: !PHONE });
+    }
     // the option's affected unit: its secondary pick when it has one (GET BACK IN DA RACE: a SPEED FREEKS unit within 6")
     const affected = (await card.first().getAttribute('data-secondary')) || c.unit;
     const f0 = await page.evaluate((u: string) => JSON.stringify((window as any).__board.session.state.units[u].flags ?? {}), affected);
@@ -1687,7 +1805,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(await has('#fight-draft-start'), `g70 #461: ${GU}'s consolidation (only its Blade Champion left) offers "Move models one by one"`);
     await page.locator('#fight-draft-start').click();
     const from = await page.evaluate((u: string) => ({ ...(window as any).__board.session.state.units[u].models[0].position }), BC);
-    const toScr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [x, y]);
+    const toScr = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [x, y]);
     const a = await toScr(from.x, from.y);
     const b = await toScr(dest.x, dest.y);
     await page.mouse.move(a.x, a.y);
@@ -1813,7 +1931,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) return; ui.run(F.declineWindowAction(w)); } });
     const at = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate(([bx, by]: number[]) => {
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
-      const p = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      const p = new DOMPoint(bx, by).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!);
       return { x: p.x, y: p.y };
     }, [x, y]);
     const tape = (): Promise<any> => page.evaluate(() => { const b = (window as any).__board; const t = b.ui.tape; return { armed: t.measureModeActive, measuring: t.isMeasuring, n: t.measurements.length, d: t.measurements.map((m: any) => m.distance), hint: !!document.querySelector('#measure-mode-hint'), svg: document.querySelectorAll('#board svg g.measuring-tape g.measurement').length, h: b.session.history.length }; });
@@ -2009,7 +2127,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const badges = await page.evaluate((o: string) => { const g = document.querySelector(`#board svg g.objective-labels[data-objective="${o}"]`); return { tt: g?.querySelector('text.objective-tempting')?.textContent, loot: g?.querySelector('text.objective-loot')?.textContent, ttFill: g?.querySelector('text.objective-tempting')?.getAttribute('fill'), lootFill: g?.querySelector('text.objective-loot')?.getAttribute('fill') }; }, BOBJ);
     check(badges.tt === 'TEMPTING TARGET (P2)' && badges.ttFill === 'rgb(255,153,26)', `parity #8: Tempting Target badge (${badges.tt}, ${badges.ttFill})`);
     check(badges.loot === 'LOOT OBJECTIVE (P2)' && badges.lootFill === 'rgb(0,255,51)', `parity #8: LOOT OBJECTIVE badge (${badges.loot}, ${badges.lootFill})`);
-    const clip = await page.evaluate((o: string) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ob = (window as any).__board.session.state.board.objectives.find((q: any) => q.id === o); const m = svg.getScreenCTM()!; const c = new DOMPoint(ob.position.x, ob.position.y).matrixTransform(m); const r = 240 * m.a; return { x: Math.max(0, c.x - r), y: Math.max(0, c.y + window.scrollY - r), width: 2 * r, height: 2 * r }; }, BOBJ);
+    const clip = await page.evaluate((o: string) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ob = (window as any).__board.session.state.board.objectives.find((q: any) => q.id === o); const m = ((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!; const c = new DOMPoint(ob.position.x, ob.position.y).matrixTransform(m); const r = 240 * Math.hypot(m.a, m.b); return { x: Math.max(0, c.x - r), y: Math.max(0, c.y + window.scrollY - r), width: 2 * r, height: 2 * r }; }, BOBJ);
     await page.screenshot({ path: join(out, `board-parity-8-objective-badges${SFX}.png`), fullPage: true, clip });
   }
 
@@ -2028,7 +2146,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(!!lp && lp.model === 'm1' && /\[11\/11\]$/.test(lp.text) && lp.fill === 'rgb(153,179,77)', `parity #9: the Lootas plate "${lp?.text}" under m1 in the Ork accent colour (${lp?.fill})`);
     check(JSON.stringify(t0.dashes.filter((k: string) => k.startsWith('U_LOOTAS_A/'))) === JSON.stringify(['U_LOOTAS_A/m10', 'U_LOOTAS_A/m11', 'U_LOOTAS_A/m9']) && t0.amber === 'rgb(255,184,31)', `parity #9: amber dashes on the Lootas' special weapons (${t0.dashes.join(' ')})`);
     check(['U_LOOTAS_A', 'U_BOYZ_F', 'U_MEGANOBZ_L'].every((u) => t0.rings.includes(u)) && !t0.rings.some((u: string) => !/^U_(LOOTAS|BOYZ|MEGANOBZ)/.test(u)), `parity #9: model-type rings on the mixed-profile mobs only (${[...new Set(t0.rings)].join(', ')})`);
-    const shot = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ms = (window as any).__board.session.state.units.U_LOOTAS_A.models as any[]; const ctm = svg.getScreenCTM()!; const pts = ms.map((m) => new DOMPoint(m.position.x, m.position.y).matrixTransform(ctm)); const pad = 90 * ctm.a; const x0 = Math.min(...pts.map((p) => p.x)) - pad; const x1 = Math.max(...pts.map((p) => p.x)) + pad; const y0 = Math.min(...pts.map((p) => p.y)) - pad; const y1 = Math.max(...pts.map((p) => p.y)) + pad; const b = svg.getBoundingClientRect(); const L = Math.max(b.left, x0); const T = Math.max(b.top, y0); return { x: L, y: T + window.scrollY, width: Math.min(b.right, x1) - L, height: Math.min(b.bottom, y1) - T }; });
+    const shot = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; const ms = (window as any).__board.session.state.units.U_LOOTAS_A.models as any[]; const ctm = ((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!; const pts = ms.map((m) => new DOMPoint(m.position.x, m.position.y).matrixTransform(ctm)); const pad = 90 * Math.hypot(ctm.a, ctm.b); const x0 = Math.min(...pts.map((p) => p.x)) - pad; const x1 = Math.max(...pts.map((p) => p.x)) + pad; const y0 = Math.min(...pts.map((p) => p.y)) - pad; const y1 = Math.max(...pts.map((p) => p.y)) + pad; const b = svg.getBoundingClientRect(); const L = Math.max(b.left, x0); const T = Math.max(b.top, y0); return { x: L, y: T + window.scrollY, width: Math.min(b.right, x1) - L, height: Math.min(b.bottom, y1) - T }; });
     await page.screenshot({ path: join(out, `board-parity-9-token-markers${SFX}.png`), fullPage: true, clip: shot });
     await page.locator('#panel button[data-action-type="END_SCORING"]').click();
     await page.waitForSelector('#board svg g.coherency-warnings', { timeout: 10000 }).catch(() => {});
@@ -2816,8 +2934,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
         const svg = document.querySelector('#board svg') as SVGSVGElement;
         const pos = (window as any).__board.session.state.units[u].models[Number(k)].position;
-        const a = new DOMPoint(pos.x, pos.y).matrixTransform(svg.getScreenCTM()!);
-        const b = new DOMPoint(tx, ty).matrixTransform(svg.getScreenCTM()!);
+        const a = new DOMPoint(pos.x, pos.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
+        const b = new DOMPoint(tx, ty).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
         return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y } };
       }, [U, m.k, m.to.x, m.to.y]);
         await page.mouse.move(pts.a.x, pts.a.y);
@@ -3048,7 +3166,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const spot = await page.evaluate(() => { const { ui } = (window as any).__board; for (const [x, y] of [[320, 2280], [280, 2280], [360, 2280], [320, 2240]]) if (ui.placementVerdict(x, y).valid) return { x, y }; return null; });
     check(spot !== null, `a legal arrival spot near (8", 57") (${JSON.stringify(spot)})`);
     if (spot) {
-      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
       await page.mouse.move(sp.x, sp.y);
       await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
       // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
@@ -3352,7 +3470,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       page.evaluate(([bx, by]: [number, number]) => {
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
         const svg = document.querySelector('#board svg') as SVGSVGElement;
-        const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
+        const q = new DOMPoint(bx, by).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
         return { x: q.x, y: q.y };
       }, [x, y]);
     const ms0 = (await models()).sort((a, b) => a.x - b.x);
@@ -3581,7 +3699,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       }
       const pos = session.state.units.U_GRETCHIN_C.models.find((m: any) => m.alive !== false).position;
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
-      const ctm = (document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!;
+      const ctm = ((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!;
       const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(ctm); return { x: q.x, y: q.y }; };
       return [at(pos.x, pos.y), at(pos.x + d[0], pos.y + d[1]), { x: d[0], y: d[1] }];
     });
@@ -3882,7 +4000,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check((await page.evaluate(() => (window as any).__board.session.state.phase_state?.shooting?.active_shooter_id ?? '')) === SH && p.length === 1 && p[0].w === first, `back to ${SH} at once (nothing staged) and its weapon staged again`);
       } else check(false, 'row 27 setup: another unit that can shoot');
     }
-    check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').startsWith('→ ') && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "→ target", the others "(Click to Select)"');
+    check(((await page.locator(`#weapon-tree .weapon-row[data-weapon="${first}"] .weapon-target`).textContent()) ?? '').match(/^\d+→\[A\] /) !== null && (await page.locator('#weapon-tree .weapon-row .weapon-target', { hasText: '(Click to Select)' }).count()) === n - 1, 'its row reads "N→[A] target" (_refresh_weapon_row_split_text: bearer count + chip letter), the others "(Click to Select)"');
     await page.screenshot({ path: join(out, `board-p5-weapon-tree${SFX}.png`), fullPage: true });
     // Godot labels its panel buttons; no action id shows ("SELECT_SHOOTER: …", "Next END_SHOOTING: …"); the target
     // sits in its own column on the weapon's line (ShootingController's Tree), not wrapped under it.
@@ -4253,7 +4371,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const m = st.units[u].models.filter((q: any) => q.alive !== false).sort((a: any, b: any) => Math.hypot(a.position.x - t.position.x, a.position.y - t.position.y) - Math.hypot(b.position.x - t.position.x, b.position.y - t.position.y))[0];
       return { id: String(m.id), x: m.position.x, y: m.position.y, tx: t.position.x, ty: t.position.y };
     }, SU);
-    const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
+    const toScreen = (x: number, y: number): Promise<{ x: number; y: number }> => page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, { x, y });
     const dragTo = async (bx: number, by: number, during?: () => Promise<void>): Promise<void> => {
       // the grabbed model mid-screen first (the phone's panel pushes the board below the fold after the roll)
       await page.evaluate(([u, id]: string[]) => document.querySelector(`#board svg g.unit[data-unit="${u}"] g.model[data-model="${id}"]`)?.scrollIntoView({ block: 'center', inline: 'center' }), [SU, geo.id]);
@@ -4535,7 +4653,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const m = p.models[vi];
       const pos = ui.session.state.units[m.unitId].models.find((q: any) => String(q.id) === m.modelId).position;
       document.querySelector('#board')!.scrollIntoView({ block: 'start' });
-      const q = new DOMPoint(pos.x, pos.y).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!);
+      const q = new DOMPoint(pos.x, pos.y).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!);
       return { x: q.x, y: q.y };
     }, firstVi);
     await page.mouse.move(firstAt.x, firstAt.y);
@@ -4881,6 +4999,90 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await shooterOf()) === s1 && (await tv.count()) === 0, 'parity #12: a Tab hold (> 0.2 s) shows the threat view and does not cycle');
   }
 
+  // Z4-5 / Z4-6 / Z4-7: the board's copied Godot defects, fixed behind the switch (godotDefect(ctx, 'Z4-n'); &fixed= sets
+  // the game's meta.rules_profile). Each case runs faithful (Godot's look, unchanged) then fixed, with a screenshot of each.
+  {
+    const toBoard = (bx: number, by: number): Promise<{ x: number; y: number }> => page.evaluate(([x, y]: number[]) => {
+      const ctm = (document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!;
+      const q = new DOMPoint(x, y).matrixTransform(ctm);
+      return { x: q.x, y: q.y };
+    }, [bx, by]);
+    // Z4-5: Trajann with Unstoppable Destroyer (a 4" fight move; TEST SETUP &enh) piles in 3.5" — Godot colours the path
+    // "over" (red) past a hard-coded 3"; fixed, it is green up to the unit's own cap (as the arrow / the engine say)
+    for (const fixed of [false, true]) {
+      await page.goto(`${url}?save=cus11e_c7_fight&phase=10&seed=1&auto=0&enh=U_TRAJANN_A:Unstoppable Destroyer${fixed ? '&fixed=Z4-5' : ''}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 4; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start window
+      const prof = await page.evaluate(() => JSON.stringify((window as any).__board.session.state.meta.rules_profile ?? null));
+      await clickUnit('U_TRAJANN_A');
+      const fm = page.locator('#board svg g.fight-move[data-unit="U_TRAJANN_A"][data-kind="pile_in"]');
+      check((await fm.getAttribute('data-cap')) === '4', `Z4-5 ${fixed ? 'fixed' : 'faithful'}: Trajann (Unstoppable Destroyer) piles in up to 4" (profile ${prof})`);
+      // a legal 3.5" (140 px) pile-in — the engine's own verdict
+      const d = await page.evaluate(() => {
+        const { session, F } = (window as any).__board;
+        for (let a = 0; a < 32; a++) {
+          const dx = Math.round(140 * Math.cos((a * Math.PI) / 16));
+          const dy = Math.round(140 * Math.sin((a * Math.PI) / 16));
+          if (Math.abs(Math.hypot(dx, dy) - 140) < 0.5 && session.trial([F.fightMoveAction(session.state, 'PILE_IN', 'U_TRAJANN_A', dx, dy, null)]).valid) return [dx, dy];
+        }
+        return null;
+      });
+      check(d !== null, `Z4-5: a legal 3.5" pile-in for Trajann (${JSON.stringify(d)})`);
+      if (d) {
+        await drag('U_TRAJANN_A', d[0], d[1], async () => {
+          await page.waitForSelector('#board svg g.fight-move g.pile-in-path', { timeout: 10000 });
+          const path = fm.locator('g.pile-in-path').first();
+          const ok = await path.getAttribute('data-ok');
+          const inches = Number(await path.getAttribute('data-inches'));
+          const stroke = await path.locator('line').first().getAttribute('stroke');
+          check(inches > 3 && inches < 4 && ok === String(fixed) && stroke === (fixed ? 'rgb(77,255,128)' : 'rgb(255,102,51)'),
+            `Z4-5 ${fixed ? 'fixed: the 3.5" path is green (within the 4" cap)' : 'faithful: the 3.5" path is red (past Godot\'s hard-coded 3")'} (${inches}", data-ok ${ok}, ${stroke})`);
+          await page.screenshot({ path: join(out, `z4-fix-5-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+        });
+      }
+    }
+    // Z4-6: the G grid on a 44" x 60" battlefield — Godot draws 60" x 44"; fixed, the battlefield's own size
+    for (const fixed of [false, true]) {
+      await page.goto(`${url}?save=custodes_lions_pretrigger&seed=1&auto=0${fixed ? '&fixed=Z4-6' : ''}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      const c = await page.evaluate(() => { const r = document.querySelector('#board svg')!.getBoundingClientRect(); document.querySelector('#board')!.scrollIntoView({ block: 'start' }); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      await page.mouse.move(c.x, c.y);
+      await page.keyboard.press('g');
+      const grid = page.locator('#board svg g.tactical-grid');
+      const size = await page.evaluate(() => { const b = (window as any).__board.session.state.board?.size ?? {}; return `${b.width}x${b.height}`; });
+      const wh = `${await grid.getAttribute('data-w')}x${await grid.getAttribute('data-h')}`;
+      const lastV = await grid.locator(`line[x1="${fixed ? 1760 : 2400}"][y1="0"]`).getAttribute('y2');
+      check(size === '44x60' && (await grid.locator('line').count()) === 106 && wh === (fixed ? '44x60' : '60x44') && lastV === (fixed ? '2400' : '1760'),
+        `Z4-6 ${fixed ? 'fixed: the grid is the 44" x 60" battlefield (last vertical line at 44", full height)' : 'faithful: Godot\'s 60" x 44" grid on the 44" x 60" battlefield'} (${wh}, board ${size})`);
+      await page.screenshot({ path: join(out, `z4-fix-6-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+      await page.keyboard.press('g');
+    }
+    // Z4-7: X held beside a destroyed model that kept its position — Godot's probe counts it as a viewer; fixed, only alive models
+    for (const fixed of [false, true]) {
+      await page.goto(`${url}?save=ork11e_ab_command&seed=1&auto=0${fixed ? '&fixed=Z4-7' : ''}`);
+      await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+      const dead = await page.evaluate(() => {
+        document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+        for (const u of Object.values((window as any).__board.session.state.units) as any[]) for (const m of u.models ?? []) if (m.alive === false && m.position) return { x: Number(m.position.x), y: Number(m.position.y) };
+        return null;
+      });
+      check(dead !== null, 'Z4-7: the save has a destroyed model that kept its position');
+      if (!dead) continue;
+      const at = await toBoard(dead.x + 30, dead.y);
+      await page.mouse.move(at.x, at.y, { steps: 2 });
+      await page.keyboard.down('x');
+      await page.waitForSelector('#board svg g.los-probe', { timeout: 5000 });
+      const probe = page.locator('#board svg g.los-probe');
+      const nDead = await probe.locator('g.probe-model[data-dead="true"]').count();
+      const nAlive = await probe.locator('g.probe-model[data-dead="false"]').count();
+      const vis = Number(await probe.getAttribute('data-visible'));
+      check(fixed ? nDead === 0 && nAlive > 0 && vis === nAlive : nDead > 0 && vis === nDead + nAlive,
+        `Z4-7 ${fixed ? 'fixed: only alive models see the cursor' : 'faithful: destroyed models are counted as viewers'} (${vis} visible: ${nAlive} alive, ${nDead} destroyed)`);
+      await page.screenshot({ path: join(out, `z4-fix-7-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+      await page.keyboard.up('x');
+    }
+  }
+
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
   await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
@@ -4935,7 +5137,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await new Promise((r) => setTimeout(r, 450));
     await page.screenshot({ path: join(out, `board-parity-5-shooting-line${SFX}.png`), fullPage: true });
   }
-  await press('RESOLVE_SHOOTING', SHOOTER);
+  // the weapon order (several weapon types): Godot's WeaponOrderDialog "Fast Roll All" (RESOLVE_WEAPON_SEQUENCE);
+  // RESOLVE_SHOOTING is no longer offered as a button there (Godot's ShootingController never sends it, Y4-16)
+  check((await page.locator('#weapon-order li').count()) > 0, 'WeaponOrderDialog: the firing order listed');
+  await page.locator('#weapon-order-fast').click();
   check(await has('#dice tr[data-context="to_hit"]'), 'hit rolls in the dice panel');
   for (let i = 0; i < 6 && (await has('#panel button[data-action-type="ALLOCATE_SAVES"]')); i++) {
     await press('ALLOCATE_SAVES');
@@ -4977,7 +5182,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   const g0 = await alive('U_GRETCHIN_A');
   await clickUnit('U_GRETCHIN_A');
   await press('CONFIRM_TARGETS');
-  await press('RESOLVE_SHOOTING', 'U_ALLARUS_CUSTODIANS_A');
+  // the recording's seats were AI: Godot's AIPlayer answered the weapon order with RESOLVE_SHOOTING (a player has no
+  // button for it: Y4-16), so it is sent as the AI did, for the recorded dice
+  check((await page.locator('#weapon-order li').count()) > 0, 'WeaponOrderDialog shown at the weapon order');
+  await page.evaluate((u: string) => (window as any).__board.ui.run({ type: 'RESOLVE_SHOOTING', actor_unit_id: u }), 'U_ALLARUS_CUSTODIANS_A');
   await press('ALLOCATE_SAVES');
   check(await has('#panel button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]'), 'sequence dialog: Complete shooting');
   await press('COMPLETE_SHOOTING_FOR_UNIT');
@@ -5196,7 +5404,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       return null;
     }, consolidator);
     if (one) {
-      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
       // one model: Shift-drag on a keyboard; on the phone (no Shift: Y1's iPhone gap) Pick models, tap the model, Pick models again
       if (one.model && PHONE) {
         await clickUnit(consolidator);
@@ -5272,7 +5480,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const spot = await page.evaluate(([cx, cy]: number[]) => { const { ui } = (window as any).__board; for (const [dx, dy] of [[0, 0], [40, 0], [-40, 0], [0, 40], [0, -40], [80, 0], [-80, 0]]) if (ui.placementVerdict(cx + dx, cy + dy).valid) return { x: cx + dx, y: cy + dy }; return null; }, [centre.x, centre.y]);
     check(spot !== null && (await page.locator('#reinforce').getAttribute('data-placement')) === 'deep_strike', `Deep Strike rules: a legal spot at the AI's arrival (${JSON.stringify(spot)})`);
     if (spot) {
-      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      const sp = await page.evaluate(([bx, by]: number[]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
       await page.mouse.move(sp.x, sp.y);
       await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
       // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
@@ -5300,7 +5508,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       page.evaluate(([bx, by]: [number, number]) => {
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
         const svg = document.querySelector('#board svg') as SVGSVGElement;
-        const q = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!);
+        const q = new DOMPoint(bx, by).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
         return { x: q.x, y: q.y };
       }, [x, y]);
     // inside an enemy model's exclusion disc: refused with MovementPhase's own reason (overlap / wall / edge / >8")
@@ -5347,6 +5555,51 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Y1 g70 seq 103 (S1): an arrival draft left half-placed when its phase ends must not hold the selection. Godot's
+  // reinforcement placement ends with the Movement phase; the board used to keep `placing` with a model down, and
+  // select() then refused every other unit ("Undo the placed models before switching units")
+  {
+    await page.goto(`${url}?live=reserves`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const RU = 'U_DEFFKOPTAS_B';
+    await page.locator(`#reserves button[data-unit="${RU}"]`).click();
+    await page.locator('#reinforce #place-deep-strike').click();
+    const one = await page.evaluate((u: string) => {
+      const { session } = (window as any).__board;
+      const st = session.state;
+      const ms = st.units[u].models;
+      for (let y = 200; y < 2200; y += 40) for (let x = 200; x < 1560; x += 40) {
+        const p = { x, y };
+        if (session.validate({ type: 'PLACE_REINFORCEMENT', unit_id: u, player: st.meta.active_player, placement_type: 'deep_strike', model_positions: ms.map((_m: any, j: number) => (j === 0 ? p : null)) }).valid) return p;
+      }
+      return null;
+    }, RU);
+    check(one !== null, `stale arrival setup: a legal spot for one Deffkopta (${JSON.stringify(one)})`);
+    if (one) {
+      const q = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const p2 = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: p2.x, y: p2.y }; }, [one.x, one.y] as [number, number]);
+      await page.mouse.move(q.x, q.y, { steps: 3 });
+      for (let k = 0; k < 40 && (await page.evaluate(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') ?? '')) !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+      await page.mouse.down();
+      await page.mouse.up();
+      const placed = await page.evaluate(() => Number(document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-placed') ?? -1));
+      check(placed === 1, `stale arrival setup: one model down (${placed}), the rest not`);
+      const phase0 = await page.evaluate(() => (window as any).__board.session.phase);
+      await page.locator('#panel button[data-action-type="END_MOVEMENT"]').first().click();
+      for (let i = 0; i < 4; i++) {
+        const w = await page.evaluate(() => { const { F, session } = (window as any).__board; return !!F.pendingWindow(session.state); });
+        if (!w) break;
+        await page.evaluate(() => { const { ui, F, session } = (window as any).__board; ui.run(F.declineWindowAction(F.pendingWindow(session.state))); });
+      }
+      const after = await page.evaluate(() => ({ phase: (window as any).__board.session.phase, placing: (window as any).__board.ui.placing, draft: !!document.querySelector('#board svg g.deploy-draft') }));
+      check(after.phase !== phase0 && after.placing === '' && !after.draft, `the phase ends (${phase0} -> ${after.phase}): the half-placed arrival is dropped (placing "${after.placing}", draft ${after.draft})`);
+      // a tap on another unit selects it
+      const other = await page.evaluate((u: string) => { const st = (window as any).__board.session.state; return Object.keys(st.units).find((id) => id !== u && Number(st.units[id].owner) === Number(st.meta.active_player) && st.units[id].models.some((m: any) => m.alive !== false && m.position)) ?? ''; }, RU);
+      await clickUnit(other);
+      const sel = await page.evaluate(() => ({ sel: (window as any).__board.ui.selected, err: (window as any).__board.ui.error ?? '' }));
+      check(sel.sel === other && !/Undo the placed models/.test(sel.err), `a tap on ${other} selects it ("${sel.sel}"${sel.err ? `; ${sel.err}` : ''})`);
+    }
+  }
+
   // parity #11 (arrivals): a unit arriving from reserves is set up model by model (Main._place_reinforcement_unit ->
   // DeploymentController reinforcement mode): each model judged by MovementPhase as it goes down, Confirm Deploy -> ONE
   // PLACE_REINFORCEMENT with every model where it was clicked
@@ -5360,14 +5613,14 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator('#reinforce #place-deep-strike').click();
     // the ghost's facing (the default enemy-facing): hover the board once and read it off the ghost
     await page.mouse.move(200, 200);
-    const q00 = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; svg.scrollIntoView({ block: 'start' }); const q = new DOMPoint(880, 1200).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; });
+    const q00 = await page.evaluate(() => { const svg = document.querySelector('#board svg') as SVGSVGElement; svg.scrollIntoView({ block: 'start' }); const q = new DOMPoint(880, 1200).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: q.x, y: q.y }; });
     await page.mouse.move(q00.x, q00.y, { steps: 2 });
     await page.waitForFunction(() => !!document.querySelector('#board svg g.deploy-draft g.ghost-model'), undefined, { timeout: 10000 });
     const rot = await page.evaluate(() => (Number(/rotate\(([-\d.]+)\)/.exec(document.querySelector('#board svg g.deploy-draft g.ghost-model')?.getAttribute('transform') ?? '')?.[1] ?? 0) * Math.PI) / 180);
     // the spots: a compact block of rows of 3 (bases 1" apart, so the unit is coherent —
     // a single column of 6 breaks the 9" envelope and Confirm refuses it, as Godot's DeploymentController.confirm does),
     // each model judged by MovementPhase's own arrival validator at that facing
-    const col = await page.evaluate(([u, r]: [string, number]) => {
+    const colFar = await page.evaluate(([u, r]: [string, number]) => {
       const { session } = (window as any).__board;
       const st = session.state;
       const ms = st.units[u].models;
@@ -5380,13 +5633,20 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       // a block of rows of 3, bases 1" apart, anywhere more than 8" from the enemy (Deep Strike)
       for (let y = 100; y < H - 2 * s; y += 20) for (let x = 100; x < W - 3 * s; x += 20) {
         const spots = Array.from({ length: n }, (_v, i) => ({ x: x + (i % 3) * s, y: y + Math.floor(i / 3) * s }));
-        if (spots.every((p, i) => one(i, p))) return spots;
+        if (!spots.every((p, i) => one(i, p))) continue;
+        // and a spot >9" from the block for the last model, legal on its own (Z3 B3: Confirm out of coherency)
+        const last = spots[n - 1];
+        for (const [ox, oy] of [[0, 480], [0, -480], [480, 0], [-480, 0], [400, 400], [-400, 400], [400, -400], [-400, -400]]) {
+          const far = { x: last.x + ox, y: last.y + oy };
+          if (far.x > 80 && far.y > 80 && far.x < W - 80 && far.y < H - 80 && one(n - 1, far)) return { spots, far };
+        }
       }
       return null;
     }, [RU, rot] as [string, number]);
+    const col = colFar?.spots ?? null;
     check(col !== null && (await page.evaluate(() => !!(window as any).__board.ui.deployDraft?.arrival)), `arrival per model: the Deffkoptas' draft is an arrival (${col?.length} spots in a block, Deep Strike rules)`);
     if (col) {
-      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
+      const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
       const dd = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), arrival: g?.getAttribute('data-arrival'), discs: g?.querySelectorAll('circle.exclusion').length ?? 0, models: document.querySelector('#reinforce #deploy-models')?.textContent ?? '' }; });
       // the exclusion clamp (DeploymentController._clamped_placement_position, SettingsService.placement_clamp_to_exclusion
       // on): a point 1" inside a red disc holds the ghost on the disc's edge (green), a dashed tether to the pointer
@@ -5413,6 +5673,14 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         check(!!p0 && Math.hypot(p0.x - heldAt.held.x, p0.y - heldAt.held.y) < 1, `the click places the model where it is held (${JSON.stringify(p0)})`);
         await page.locator('#reinforce #deploy-undo').click();
       }
+      const far = colFar!.far;
+      const putAt = async (p: { x: number; y: number }): Promise<void> => {
+        const q = await toScreen(p.x, p.y);
+        await page.mouse.move(q.x, q.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await dd()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        await page.mouse.down();
+        await page.mouse.up();
+      };
       for (let i = 0; i < col.length; i++) {
         const q = await toScreen(col[i].x, col[i].y);
         await page.mouse.move(q.x, q.y, { steps: 3 });
@@ -5420,6 +5688,18 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         if (i === 0) {
           const d0 = await dd();
           check(d0.valid === 'true' && d0.arrival === 'true' && d0.discs > 0 && d0.placed === 0 && new RegExp(`Models: 0/${col.length}`).test(d0.models), `arrival per model: one green ghost, the no-go discs, "Models: 0/${col.length}" in the reserves panel`);
+        }
+        if (i === col.length - 1 && far) {
+          // Z3 B3 (DeploymentController.confirm): the last model >9" away, Confirm sends nothing; the red error toast says why
+          await putAt(far);
+          const hb = await page.evaluate(() => (window as any).__board.session.history.length);
+          await page.locator('#reinforce #deploy-confirm').click();
+          const b3 = await page.evaluate((h: number) => ({ sent: (window as any).__board.session.history.length - h, tone: document.querySelector<HTMLElement>('#board-toast')?.dataset.tone ?? '', text: document.querySelector('#board-toast')?.textContent ?? '', shown: document.querySelector<HTMLElement>('#board-toast')?.hidden === false }), hb);
+          check(b3.sent === 0 && b3.shown && b3.tone === 'error' && b3.text.startsWith('Cannot deploy: ') && b3.text.includes('out of coherency'), `arrival per model: Confirm out of coherency sends nothing; the red error toast "${b3.text.slice(0, 80)}…"`);
+          await page.screenshot({ path: join(out, `board-arrival-coherency-toast${SFX}.png`), fullPage: !PHONE });
+          await page.locator('#reinforce #deploy-undo').click();
+          await putAt(col[i]);
+          continue;
         }
         await page.mouse.down();
         await page.mouse.up();
@@ -5454,13 +5734,44 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     });
     check(spot !== null, `a legal Rapid Ingress set-up (${JSON.stringify(spot)})`);
     if (spot) {
-      const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
+      const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y]);
       await page.mouse.move(sp.x, sp.y);
       await page.waitForFunction(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') === 'true', undefined, { timeout: 10000 });
       check((await page.locator('#board svg g.deploy-draft circle.exclusion').count()) > 0, 'Rapid Ingress: exclusion discs drawn');
       await page.screenshot({ path: join(out, `board-p5-rapid-ingress-place${SFX}.png`), fullPage: true });
-      // the whole arrival at the legal spot (BoardUI.placeAt): the board sets an arrival up model by model, as Godot (parity #11)
-      await page.evaluate(([x, y]: number[]) => (window as any).__board.ui.placeAt(x, y), [spot.x, spot.y]);
+      // Z3 B1 / Y1: the Rapid Ingress set-up with the #rapid-ingress panel's own controls, model by model by real clicks
+      // (Godot: Main._begin_rapid_ingress_placement -> the deployment controller in reinforcement mode), then its Confirm
+      // Deploy. Setup (not under test): spots along a battlefield edge the phase accepts, at the ghost's facing.
+      const riDraft = () => page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { valid: g?.getAttribute('data-valid') ?? null, placed: Number(g?.getAttribute('data-placed') ?? -1), arrival: g?.getAttribute('data-arrival') ?? '', models: document.querySelector('#rapid-ingress #deploy-models')?.textContent ?? '' }; });
+      const r0 = await riDraft();
+      check(r0.arrival === 'true' && r0.placed === 0 && /Models: 0\/\d+/.test(r0.models) && (await page.locator('#rapid-ingress #deploy-confirm').count()) === 0, `Rapid Ingress: the #rapid-ingress panel shows the arrival draft's controls ("${r0.models.slice(0, 40)}"), no Confirm yet`);
+      const riSpots: Array<{ x: number; y: number }> | null = await page.evaluate((u: string) => {
+        const { session } = (window as any).__board;
+        const ms = session.state.units[u].models;
+        const n = ms.length;
+        const rot = (Number(/rotate\(([-\d.]+)\)/.exec(document.querySelector('#board svg g.deploy-draft g.ghost-model')?.getAttribute('transform') ?? '')?.[1] ?? 0) * Math.PI) / 180;
+        const W = Number(session.state.board?.size?.width ?? 44) * 40;
+        const H = Number(session.state.board?.size?.height ?? 60) * 40;
+        const ok = (ps: any[]): boolean => session.validate({ type: 'PLACE_RAPID_INGRESS_REINFORCEMENT', unit_id: u, player: 2, model_positions: ps, model_rotations: ps.map(() => rot) }).valid;
+        for (const edge of ['right', 'left', 'top', 'bottom']) for (const inset of [50, 60, 70, 80, 90]) for (const pitch of [130, 140, 150, 160]) for (let t = 100; t < Math.max(W, H) - 100; t += 40) {
+          const ps = Array.from({ length: n }, (_v, i) => (edge === 'right' ? { x: W - inset - (i % 2) * pitch, y: t + Math.floor(i / 2) * pitch } : edge === 'left' ? { x: inset + (i % 2) * pitch, y: t + Math.floor(i / 2) * pitch } : edge === 'top' ? { x: t + Math.floor(i / 2) * pitch, y: inset + (i % 2) * pitch } : { x: t + Math.floor(i / 2) * pitch, y: H - inset - (i % 2) * pitch }));
+          if (ps.some((p) => p.x < 0 || p.y < 0 || p.x > W || p.y > H)) continue;
+          if (ok(ps)) return ps;
+        }
+        return null;
+      }, RIU);
+      check(riSpots !== null, `Rapid Ingress: legal per-model spots along an edge (${JSON.stringify(riSpots?.slice(0, 2))} …)`);
+      for (const p of riSpots ?? []) {
+        const q = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const p2 = new DOMPoint(bx, by).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!); return { x: p2.x, y: p2.y }; }, [p.x, p.y] as [number, number]);
+        await page.mouse.move(q.x, q.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await riDraft()).valid !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+      const r1 = await riDraft();
+      check(!!riSpots && r1.placed === riSpots.length && (await page.locator('#rapid-ingress #deploy-confirm').count()) === 1, `Rapid Ingress: every model down by clicks, Confirm Deploy in the #rapid-ingress panel ("${r1.models.slice(0, 48)}")`);
+      await page.screenshot({ path: join(out, `board-ri-confirm${SFX}.png`), fullPage: !PHONE });
+      await page.locator('#rapid-ingress #deploy-confirm').click();
       // (the phase then moves on to SHOOTING, where the controller's auto-select may follow)
       const last = await page.evaluate(() => { const h = (window as any).__board.session.history; return [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? { type: 'none' }; });
       check(last.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT' && last.unit_id === RIU && last.player === 2, `dispatched ${last.type} for ${last.unit_id} (P${last.player})`);
@@ -5470,8 +5781,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
 
   // Y5's ui-kit contract (dba24f0d): the host's Rapid Ingress set-up prompt hands the board a 'reinforcement' BoardMove
   // (rapidIngressPlacementRequest: model_positions in model order, validated by the engine). Here the spec is built in the
-  // page as ui-kit builds it (setup, not under test); the set-up is a real pointer move + click on the board, the
-  // prompt's Confirm sends spec.action(draft).
+  // page as ui-kit builds it (setup, not under test); the set-up is the per-model arrival draft by real clicks (Godot's
+  // reinforcement mode), each draft handed to the host (onDraft), and the prompt's Confirm sends spec.action(draft).
   {
     await page.goto(`${url}?live=rapid-ingress`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -5488,22 +5799,36 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         validate: (d: any) => { const v = s.validate(spec.action(d)); return { valid: v.valid, errors: v.valid ? [] : [v.reason] }; },
       };
       b.riSpec = spec;
+      b.drafts = [];
+      b.ui.opts.onDraft = (d: any) => b.drafts.push(d);
       b.ui.beginMove(spec);
-      let at: { x: number; y: number } | null = null;
-      for (let y = 40; y < 2400 && !at; y += 40) for (const x of [40, 1720]) if (b.ui.draftPlace(x, y).valid) { at = { x, y }; break; }
-      b.ui.beginMove(spec); // the search left a draft: start the request again
-      return at;
+      // setup (not under test): per-model spots along an edge the phase accepts as a whole
+      const W = Number(s.state.board?.size?.width ?? 44) * 40;
+      const H = Number(s.state.board?.size?.height ?? 60) * 40;
+      for (const edge of ['right', 'left']) for (const inset of [50, 60, 70, 80, 90]) for (const pitch of [130, 140, 150, 160]) for (let t = 100; t < H - 100; t += 40) {
+        const ps = Array.from({ length: n }, (_v, i) => ({ x: edge === 'right' ? W - inset - (i % 2) * pitch : inset + (i % 2) * pitch, y: t + Math.floor(i / 2) * pitch }));
+        if (ps.some((p) => p.y > H)) continue;
+        if (spec.validate(Object.fromEntries(ps.map((p, i) => [String(i), p]))).valid) return ps;
+      }
+      return null;
     }, RIU);
-    check(spot !== null, `'reinforcement' BoardMove: a legal set-up spot for ${RIU} (${JSON.stringify(spot)})`);
+    check(spot !== null, `'reinforcement' BoardMove: legal per-model set-up spots for ${RIU} (${JSON.stringify(spot?.slice(0, 2))} …)`);
     if (spot) {
-      const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform((document.querySelector('#board svg') as SVGSVGElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [spot.x, spot.y] as [number, number]);
-      await page.mouse.move(sp.x, sp.y, { steps: 6 });
-      check((await page.locator('#board svg g.ghost.draft').count()) === 1, "'reinforcement' BoardMove: the formation follows the pointer (draft ghost)");
-      check((await page.locator('#board svg g.ghost.draft circle.exclusion[data-kind="enemy"]').count()) > 0, "'reinforcement' BoardMove: the 8\" exclusion discs around enemy models (Godot _show_deep_strike_exclusion)");
-      await page.mouse.down();
-      await page.mouse.up();
-      const d = await page.evaluate(() => { const b = (window as any).__board; const dr = b.ui.draft(); return { n: Object.keys(dr ?? {}).length, v: dr ? b.riSpec.validate(dr) : null }; });
-      check(d.n > 0 && d.v?.valid === true, `the click places the unit's ${d.n} models (validate: ${JSON.stringify(d.v)})`);
+      // Godot's reinforcement mode: the board's per-model arrival draft (Main._begin_rapid_ingress_placement), not a formation
+      const p0 = await page.evaluate(() => { const g = document.querySelector('#board svg g.deploy-draft'); return { arrival: g?.getAttribute('data-arrival') ?? '', models: document.querySelector('#rapid-ingress #deploy-models')?.textContent ?? '' }; });
+      check(p0.arrival === 'true' && /Models: 0\/\d+/.test(p0.models), `'reinforcement' BoardMove: the per-model arrival draft and its counter ("${p0.models.slice(0, 40)}")`);
+      const dd = () => page.evaluate(() => document.querySelector('#board svg g.deploy-draft')?.getAttribute('data-valid') ?? '');
+      for (const [i, p] of spot.entries()) {
+        const sp = await page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const q = new DOMPoint(bx, by).matrixTransform(((document.querySelector('#board svg g.w40k-rot') ?? document.querySelector('#board svg')) as SVGGraphicsElement).getScreenCTM()!); return { x: q.x, y: q.y }; }, [p.x, p.y] as [number, number]);
+        await page.mouse.move(sp.x, sp.y, { steps: 3 });
+        for (let k = 0; k < 40 && (await dd()) !== 'true'; k++) await new Promise((r) => setTimeout(r, 50));
+        if (i === 0) check((await page.locator('#board svg g.deploy-draft circle.exclusion[data-kind="enemy"]').count()) > 0, "'reinforcement' BoardMove: the 8\" exclusion discs around enemy models (Godot _show_deep_strike_exclusion)");
+        await page.mouse.down();
+        await page.mouse.up();
+      }
+      const d = await page.evaluate(() => { const b = (window as any).__board; const dr = b.ui.draft(); return { n: Object.keys(dr ?? {}).length, v: dr ? b.riSpec.validate(dr) : null, sent: b.drafts.length, last: Object.keys(b.drafts[b.drafts.length - 1] ?? {}).length, own: !!document.querySelector('#rapid-ingress #deploy-confirm'), host: !!document.querySelector('#rapid-ingress #deploy-confirm-host') }; });
+      check(d.n === spot.length && d.v?.valid === true && d.last === spot.length && d.sent > spot.length, `the clicks place the unit's ${d.n} models one by one; each draft goes to the host (${d.sent} onDraft calls; validate: ${JSON.stringify(d.v)})`);
+      check(!d.own && d.host, "'reinforcement' BoardMove: no board Confirm Deploy (the prompt's Confirm sends)");
       await page.screenshot({ path: join(out, `board-ri-reinforcement-boardmove${SFX}.png`), fullPage: true });
       const r = await page.evaluate(() => { const b = (window as any).__board; const ok = b.ui.run(b.riSpec.action(b.ui.draft())); b.ui.beginMove(null); const h = b.session.history; return { ok, last: [...h].reverse().find((x: any) => x.action.type === 'PLACE_RAPID_INGRESS_REINFORCEMENT')?.action ?? null }; });
       check(r.ok && r.last?.unit_id === RIU && r.last?.player === 2, `Confirm (the prompt's button): PLACE_RAPID_INGRESS_REINFORCEMENT for ${RIU} accepted`);
@@ -5701,8 +6026,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, [unit, far.adj?.locked ?? []] as [string, string[]]);
     check(!!sn && Math.abs(sn.left - 0.4) < 0.02, `row 60 setup: a free model can get 0.4" short of an enemy base on its 3" (${JSON.stringify(sn)})`);
     if (sn && Math.abs(sn.left - 0.4) < 0.02) {
-      const a = await page.evaluate((q: any) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.from);
-      const b = await page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.at);
+      const a = await page.evaluate((q: any) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.from);
+      const b = await page.evaluate((q: any) => { const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, sn.at);
       await page.mouse.move(a.x, a.y);
       await page.mouse.down();
       await page.mouse.move(b.x, b.y, { steps: 10 });
@@ -5752,7 +6077,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(!(await hasK('.uk-hud #hud')), "kit: the board's own HUD is off (ui-kit's phase bar / missions instead)");
     // board -> panels: a click on a unit shows it on the ui-kit unit card
     const UNIT = 'U_CUSTODIAN_GUARD_B';
-    const pt = await page.evaluate((u: string) => { document.querySelector('.uk-board-slot')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[u].models[0]; const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, UNIT);
+    const pt = await page.evaluate((u: string) => { document.querySelector('.uk-board-slot')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[u].models[0]; const p = new DOMPoint(m.position.x, m.position.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, UNIT);
     await page.mouse.move(pt.x, pt.y);
     await page.mouse.down();
     await page.mouse.up();
@@ -5799,7 +6124,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(dd !== null, `kit: a legal pile-in for ${u} (${JSON.stringify(dd)})`);
     if (dd) {
       const h0 = await page.evaluate(() => (window as any).__board.session.history.length);
-      const pts = await page.evaluate(([unit, dx, dy]: [string, number, number]) => { const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[unit].models.find((q: any) => q.alive !== false); const a = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); const b = new DOMPoint(m.position.x + dx, m.position.y + dy).matrixTransform(svg.getScreenCTM()!); return [a.x, a.y, b.x, b.y]; }, [u, dd[0], dd[1]]);
+      const pts = await page.evaluate(([unit, dx, dy]: [string, number, number]) => { const svg = document.querySelector('.uk-board-slot svg') as SVGSVGElement; const m = (window as any).__board.session.state.units[unit].models.find((q: any) => q.alive !== false); const a = new DOMPoint(m.position.x, m.position.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); const b = new DOMPoint(m.position.x + dx, m.position.y + dy).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return [a.x, a.y, b.x, b.y]; }, [u, dd[0], dd[1]]);
       await page.mouse.move(pts[0], pts[1]);
       await page.mouse.down();
       await page.mouse.move(pts[2], pts[3], { steps: 8 });
@@ -5887,7 +6212,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.goto(`${url}?save=mirror_orks_2000_predeploy&auto=0`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
     const U = 'U_STORMBOYZ_A';
-    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
     const spots = await page.evaluate((u: string) => {
       const { session } = (window as any).__board;
       const st = session.state;
@@ -5926,6 +6251,69 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       await page.locator('#deploy-confirm').click();
       const res = await page.evaluate(([u, h]: [string, number]) => { const s = (window as any).__board.session; const a = s.history.slice(h).map((x: any) => x.action); return { types: a.map((x: any) => x.type), status: s.state.units[u].status, pos: s.state.units[u].models.map((m: any) => m.position && [Math.round(m.position.x), Math.round(m.position.y)]) }; }, [U, h0] as [string, number]);
       check(res.types[0] === 'DEPLOY_UNIT' && res.status === 2 && JSON.stringify(res.pos) === JSON.stringify(spots.map((p: any) => [Math.round(p.x), Math.round(p.y)])), `MA-15: Confirm deploys every model where it was clicked (${res.types.join(',')})`);
+      // gap-sweep row 65 (Main T5-UX10 _on_deployment_side_changed -> focus_on_deployment_zone): the deploying side is
+      // now P2, so the camera zooms to P2's zone (its bounding box with 20% padding, centred)
+      await new Promise((r) => setTimeout(r, 150));
+      const cam = () => page.evaluate(() => {
+        const b = document.querySelector('#board') as HTMLElement;
+        const vb = (b.querySelector('svg')?.getAttribute('viewBox') ?? '').split(/\s+/).map(Number);
+        const st = (window as any).__board.session.state;
+        const z = st.board.deployment_zones.find((q: any) => q.player === 2).poly.map((q: any) => ({ x: q.x * 40, y: q.y * 40 }));
+        const zc = { x: (Math.max(...z.map((q: any) => q.x)) + Math.min(...z.map((q: any) => q.x))) / 2, y: (Math.max(...z.map((q: any) => q.y)) + Math.min(...z.map((q: any) => q.y))) / 2 };
+        return { focus: b.dataset.focusZone ?? '', zoom: Number(b.dataset.zoom ?? 1), brief: b.dataset.briefPan ?? '', vb, zc, active: Number(st.meta.active_player), toast: (document.getElementById('board-toast') as HTMLElement | null)?.hidden === false ? document.getElementById('board-toast')!.textContent : '' };
+      });
+      const c1 = await cam();
+      const inView = (p: { x: number; y: number }, vb: number[]) => p.x >= vb[0] && p.x <= vb[0] + vb[2] && p.y >= vb[1] && p.y <= vb[1] + vb[3];
+      // (this map's zones are as wide as the board: in the portrait frame the fit view already holds the width, so the
+      // focus zooms no further and pans (a phone) to centre the zone; Godot's landscape window zooms to 0.75)
+      check(c1.active === 2 && c1.focus === '2' && inView(c1.zc, c1.vb), `row 65: the side change to P2 focuses P2's deployment zone (zoom ${c1.zoom}, view ${c1.vb.map(Math.round).join(' ')}, zone centre ${Math.round(c1.zc.x)},${Math.round(c1.zc.y)})`);
+      // TEST SETUP (the zoom math on a zone smaller than the view): P2's zone made a 12" x 12" square in a corner, then
+      // focused through the public call the side change uses -> zoomed in, the square's corners all in view
+      const sq = await page.evaluate(() => {
+        const { ui, session } = (window as any).__board;
+        const z = session.state.board.deployment_zones.find((q: any) => q.player === 2);
+        const keep = z.poly;
+        z.poly = [{ x: 30, y: 46 }, { x: 42, y: 46 }, { x: 42, y: 58 }, { x: 30, y: 58 }];
+        const ok = ui.focusDeploymentZone(2);
+        const b = document.querySelector('#board') as HTMLElement;
+        const vb = (b.querySelector('svg')?.getAttribute('viewBox') ?? '').split(/\s+/).map(Number);
+        z.poly = keep;
+        return { ok, zoom: Number(b.dataset.zoom ?? 1), vb };
+      });
+      const corners = [[1200, 1840], [1680, 1840], [1680, 2320], [1200, 2320]].map(([x, y]) => ({ x, y }));
+      check(sq.ok && sq.zoom > 1.5 && corners.every((p) => inView(p, sq.vb)), `row 65 (test setup: a 12" zone): the focus zooms in to fit it (zoom ${sq.zoom}, view ${sq.vb.map(Math.round).join(' ')})`);
+      await page.screenshot({ path: join(out, `board-row65-focus-zone${SFX}.png`), fullPage: true });
+      await page.evaluate(() => (window as any).__board.ui.fitBoard());
+      // P2-40: an AI seat's DEPLOY_UNIT -> "<unit> deployed" (3 s) and the camera pans there, then returns (1.5 s hold)
+      const p2 = await page.evaluate(() => {
+        const { ui, session } = (window as any).__board;
+        ui.aiSeats = [2];
+        const st = session.state;
+        const ids = ui.available().actions.filter((a: any) => a.type === 'DEPLOY_UNIT').map((a: any) => String(a.unit_id));
+        for (const u of ids) {
+          const ms = st.units[u].models;
+          if (ms.length > 3) continue;
+          const step = (Number(ms[0].base_mm ?? 32) / 25.4) * 40 + 40;
+          for (let y = 80; y < 2360; y += 40) for (let x = 80; x < 1700; x += 40) {
+            const a = { type: 'DEPLOY_UNIT', unit_id: u, model_positions: ms.map((_m: any, i: number) => ({ x: x + i * step, y })), model_rotations: ms.map(() => 0) };
+            if (session.validate(a).valid) return { u, name: String(st.units[u].meta?.name ?? u), a };
+          }
+        }
+        return null;
+      });
+      check(p2 !== null, `row 65: a P2 unit with a legal set-up (${p2?.u})`);
+      if (p2) {
+        const z0 = (await cam()).zoom;
+        await page.evaluate((a: any) => (window as any).__board.ui.run(a), p2.a);
+        await new Promise((r) => setTimeout(r, 150));
+        const c2 = await cam();
+        const pos = { x: p2.a.model_positions[0].x, y: p2.a.model_positions[0].y };
+        check(c2.toast === `${p2.name} deployed` && c2.brief === `${Math.round(pos.x)},${Math.round(pos.y)}` && inView(pos, c2.vb), `row 65: the AI seat's deploy toasts "${c2.toast}" and the camera pans to it (${c2.brief})`);
+        await page.screenshot({ path: join(out, `board-row65-opponent-deployed${SFX}.png`), fullPage: true });
+        await new Promise((r) => setTimeout(r, 2200));
+        const c3 = await cam();
+        check(c3.brief === '' && Math.abs(c3.zoom - z0) < 0.01, `row 65: after the hold the camera returns (zoom ${c3.zoom} == ${z0})`);
+      }
     }
   }
 
@@ -5935,7 +6323,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   {
     await page.goto(`${url}?save=bw_load_deploy_pretrigger&auto=0`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
-    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y] as [number, number]);
     // TEST SETUP to reach P2: P1 puts one unit down whole (BoardUI.placeAt)
     const p1 = await page.evaluate(() => {
       const { ui } = (window as any).__board;
@@ -6011,7 +6399,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         document.querySelector('#board')!.scrollIntoView({ block: 'start' });
         const svg = document.querySelector('#board svg') as SVGSVGElement;
         const m = (window as any).__board.session.state.units[u].models.find((q: any) => q.alive !== false);
-        const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!);
+        const q = new DOMPoint(m.position.x, m.position.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
         return { x: q.x, y: q.y };
       }, unit);
       await page.mouse.move(p.x, p.y);
@@ -6049,7 +6437,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check((await where()).includes('DEPLOYMENT'), `DEPLOYMENT (${await where()})`);
 
     // deployment by pointer placement (engine-validated), reserves when nothing fits
-    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(svg.getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
+    const toScreen = (x: number, y: number) => page.evaluate(([bx, by]: [number, number]) => { document.querySelector('#board')!.scrollIntoView({ block: 'start' }); const svg = document.querySelector('#board svg') as SVGSVGElement; const p = new DOMPoint(bx, by).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: p.x, y: p.y }; }, [x, y]);
     // parity #11 (rows 46/49/50): per-model deployment (DeploymentController formation_mode SINGLE: a click per model into
     // temp_positions, Q / E rotate, Ctrl+Z undo, Confirm Deploy -> one DEPLOY_UNIT), with the coherency helpers: the dashed
     // line to the nearest placed model (GhostVisual._draw_coherency_line :176-213), its distance (DeploymentController

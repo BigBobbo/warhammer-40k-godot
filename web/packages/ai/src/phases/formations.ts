@@ -12,6 +12,7 @@
 import { gdClamp, gdFormat, gdMax, isValidFloat, isValidInt, str } from '@w40k/engine/compat';
 import { findSupremeCommanderUnit, setupQueries } from '@w40k/engine/phases/setup';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, isEmpty, stableSort, stripEdges, truthy, type Dict } from '../gd.ts';
 import { getParam, getParamInt } from '../params.ts';
@@ -68,12 +69,12 @@ export function decideFormations(c: AiContext, snapshot: Dict, available: readon
 /** _choose_warlord: only when no warlord is designated; attached characters first, then wounds. */
 export function chooseWarlord(c: AiContext, snapshot: Dict, actions: readonly Dict[], player: number): Dict {
   const all = unitsOf(snapshot);
-  // AI4 FIX (not copied — .llm/godot-defects-copied.md AI4-SUPREME): Godot's _choose_warlord ignores
-  // Supreme Commander ("This model must be your Warlord", FormationsPhase._validate_designate_warlord /
-  // CONFIRM_FORMATIONS), so an army with one (Ghazghkull Thraka, Trajann Valoris) whose warlord the AI
-  // scored elsewhere — or that came with another warlord already set — could never confirm. The AI
-  // designates the Supreme Commander whenever it is offered.
-  const supreme = findSupremeCommanderUnit(snapshot as never, player);
+  // GODOT DEFECT AI4-SUPREME: Godot's _choose_warlord ignores Supreme Commander ("This model must be your
+  // Warlord", FormationsPhase._validate_designate_warlord / CONFIRM_FORMATIONS), so an army with one
+  // (Ghazghkull Thraka, Trajann Valoris) whose warlord the AI scored elsewhere — or that came with another
+  // warlord already set — can never confirm (R1-7: FORMATIONS-start games loop on CONFIRM_FORMATIONS).
+  // Fixed: the AI designates the Supreme Commander whenever it is offered.
+  const supreme = godotDefect(c.engine, 'AI4-SUPREME') ? '' : findSupremeCommanderUnit(snapshot as never, player);
   if (supreme !== '' && !truthy(get(metaOf(get(all, supreme, {}) as Dict), 'is_warlord', false))) {
     const a = actions.find((x) => str(get(x, 'unit_id', '')) === supreme);
     if (a !== undefined) {

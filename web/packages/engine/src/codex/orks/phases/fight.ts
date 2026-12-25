@@ -60,6 +60,8 @@ export interface FodInterceptResult {
   phase_diffs: Change[];
   /** log_phase_message lines, in order. */
   log: string[];
+  /** The lines Godot also adds to the Game Log (GameEventLog.add_combat_result("  " + msg)), in order. */
+  gel: string[];
   /** dice_log blocks (also emitted as dice_rolled). */
   dice: Dict[];
 }
@@ -76,7 +78,7 @@ const ARD_SCRIPTS = ['OrkDetachments11e'];
  * rewritten copy is returned.
  */
 export function fodIntercept(env: HookEnv, changes: readonly Change[], fightGroupIds: FightGroupIds, makeRng: MakeRng): FodInterceptResult {
-  const out: FodInterceptResult = { changes: changes.map((c) => ({ ...c }) as Change), phase_diffs: [], log: [], dice: [] };
+  const out: FodInterceptResult = { changes: changes.map((c) => ({ ...c }) as Change), phase_diffs: [], log: [], gel: [], dice: [] };
   if (changes.length === 0) return out;
   const { ctx, state } = env;
   const all = units(state);
@@ -152,6 +154,7 @@ export function fodIntercept(env: HookEnv, changes: readonly Change[], fightGrou
       kept ? 'NOT REMOVED — it stays on the battlefield until its unit has fought or the end of the phase' : 'removed'
     }`;
     out.log.push(msg);
+    out.gel.push(msg); // FightPhase.gd:3159 gel.add_combat_result("  " + msg)
     ctx.logger.info(`FightPhase: [ork11e FOD] ${msg}`);
     const rawNeeded = Math.min(Math.max(fodPass - mod, 1), 7);
     if (kept && (ard || Object.keys(swFod).length > 0)) ardSources.set(uid, source);
@@ -192,11 +195,13 @@ export interface FodRemoveResult {
   /** BasePhase._ev_destroyed_by entries Godot sets (unit -> the destroyer recorded at the roll). */
   destroyed_by: Dict;
   log: string[];
+  /** The lines Godot also adds to the Game Log (GameEventLog.add_combat_result("  " + msg)). */
+  gel: string[];
 }
 
 /** FightPhase._ork11e_fod_remove(unit_ids, reason): removal diffs for the models Fight On Death kept. */
 export function fodRemove(state: Dict, unitIds: readonly unknown[], reason: string): FodRemoveResult {
-  const out: FodRemoveResult = { diffs: [], phase_diffs: [], destroyed_by: {}, log: [] };
+  const out: FodRemoveResult = { diffs: [], phase_diffs: [], destroyed_by: {}, log: [], gel: [] };
   const all = units(state);
   const local = fightLocal(state);
   const rolled: Dict = { ...dictOr(local._ork11e_fod_rolled) };
@@ -220,7 +225,9 @@ export function fodRemove(state: Dict, unitIds: readonly unknown[], reason: stri
     out.diffs.push({ op: 'set', path: `units.${uid}.flags.${FLAG_FOD_PENDING}`, value: [] } as Change);
     if (Object.prototype.hasOwnProperty.call(destroyer, uid)) out.destroyed_by[uid] = gstr(destroyer[uid]);
     const source = gstr(dictOr(unit.flags)[FLAG_FOD_SOURCE] ?? 'Fight On Death');
-    out.log.push(`${source}: ${labels.length} model(s) of ${gstr(dictOr(unit.meta).name ?? uid)} removed from the battlefield (${reason}): ${labels.join(', ')}`);
+    const removed = `${source}: ${labels.length} model(s) of ${gstr(dictOr(unit.meta).name ?? uid)} removed from the battlefield (${reason}): ${labels.join(', ')}`;
+    out.log.push(removed);
+    out.gel.push(removed); // FightPhase.gd:3206 gel.add_combat_result("  " + msg)
   }
   if (rolledChanged) out.phase_diffs.push({ op: 'set', path: `${FIGHT}._ork11e_fod_rolled`, value: rolled } as Change);
   return out;
