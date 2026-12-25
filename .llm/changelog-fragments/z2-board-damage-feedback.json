@@ -1,8 +1,0 @@
-{
-  "summary": "Hits and kills are shown on the game board",
-  "changes": [
-    "A model that loses wounds flashes red and a \"-N\" floats up from it",
-    "A slain model bursts with a red ring, debris and a skull",
-    "When a whole unit is wiped out, \"DESTROYED: unit name\" rises over where it stood"
-  ]
-}

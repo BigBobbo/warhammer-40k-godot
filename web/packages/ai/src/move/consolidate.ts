@@ -6,6 +6,7 @@
 
 import { add, clampf, dist, gdFormat, isZero, maxf, minf, mulS, normalized, str, sub, vec, type V } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import { atan2f } from '../f32math.ts';
 import { gdFloat, gdInt, get, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { getModelPosition, getUnitCentroid } from '../eval/damage.ts';
@@ -23,11 +24,14 @@ import {
   mergeAttachedCharFightMovements,
   pileInPositionCollides,
   placedEntry,
+  exactFightMoveCollides,
+  repairFightMoveCoherency,
   ringSearch,
   type Movements,
 } from './fight-move-common.ts';
 
 export { angleDifference };
+
 
 /** 12.08 Objective gate: 3" + the 20 mm marker radius (ConsolidationMove.OBJECTIVE_RANGE_INCHES). */
 const OBJECTIVE_RANGE_PX = 3.78740157 * PIXELS_PER_INCH;
@@ -99,7 +103,12 @@ export function computeConsolidateAction(c: FightAiContext, snapshot: Dict, unit
   const out: Dict = { type: 'CONSOLIDATE', unit_id: unitId, movements, _ai_description: description };
   // Tell FightPhase which objective this move was solved toward (12.08).
   if (mode === 'OBJECTIVE' && chosenId !== '') out.chosen_objective = chosenId;
-  return out;
+  // GODOT DEFECT AI2-FIGHT-MOVE-COHERENCY: Godot never re-checks the unit's coherency after the solve; the fixed AI holds
+  // moves until the phase accepts the CONSOLIDATE.
+  if (godotDefect(c.engine, 'AI2-FIGHT-MOVE-COHERENCY') || n === 0) return out;
+  const fixed = repairFightMoveCoherency(c, snapshot, unitId, { ...out, player });
+  delete fixed.player;
+  return fixed;
 }
 
 /**
@@ -374,6 +383,9 @@ export function computeConsolidateMovementsEngagement(c: FightAiContext, snapsho
     return l;
   };
 
+  // GODOT DEFECT AI2-OVAL-CONSOLIDATE: the fixed solver also runs the engine's exact overlap test (oriented bases, walls).
+  const exact = !godotDefect(c.engine, 'AI2-OVAL-CONSOLIDATE');
+  const ownPos = new Map<string, V>(modelEntries.map((e) => [e.id, e.pos]));
   for (const entry of modelEntries) {
     const mid = entry.id;
     const startPos = entry.pos;
@@ -417,7 +429,8 @@ export function computeConsolidateMovementsEngagement(c: FightAiContext, snapsho
     const canReachB2b = currentCenterDist - b2bCenterDist <= consolidateRangePx;
 
     let candidatePos: V | null = null;
-    const collides = (p: V) => pileInPositionCollides(p, baseMm, friendlyObstacles, enemyObstacles, placedPositions, baseType, baseDimensions);
+    const collides = (p: V) => pileInPositionCollides(p, baseMm, friendlyObstacles, enemyObstacles, placedPositions, baseType, baseDimensions)
+      || (exact && exactFightMoveCollides(c, snapshot, unitId, model, p, ownPos));
 
     if (canReachB2b) {
       // GODOT DEFECT (AI2-F2): "far side" is approach angle + PI measured from the
@@ -502,6 +515,7 @@ export function computeConsolidateMovementsEngagement(c: FightAiContext, snapsho
 
     movements[str(modelIndex)] = candidatePos;
     placedPositions.push(placedEntry(candidatePos, model));
+    ownPos.set(mid, candidatePos);
   }
 
   return movements;
@@ -545,6 +559,9 @@ export function computeConsolidateMovementsObjective(c: FightAiContext, snapshot
 
   // Closest to the objective first.
   stableSort(modelEntries, (a, b) => a.dist_to_obj < b.dist_to_obj);
+  // GODOT DEFECT AI2-OVAL-CONSOLIDATE: the fixed solver also runs the engine's exact overlap test (oriented bases, walls).
+  const exact = !godotDefect(c.engine, 'AI2-OVAL-CONSOLIDATE');
+  const ownPos = new Map<string, V>(modelEntries.map((e) => [e.id, e.pos]));
 
   for (const entry of modelEntries) {
     const mid = entry.id;
@@ -572,7 +589,8 @@ export function computeConsolidateMovementsObjective(c: FightAiContext, snapshot
     let candidatePos = clampToBoard(add(startPos, mulS(direction, desiredMovePx)));
 
     const allObstacles: Obstacle[] = [...deployedModels, ...placedPositions];
-    const collides = (p: V) => positionCollidesWithDeployed(p, baseMm, allObstacles, 2.0, baseType, baseDimensions);
+    const collides = (p: V) => positionCollidesWithDeployed(p, baseMm, allObstacles, 2.0, baseType, baseDimensions)
+      || (exact && exactFightMoveCollides(c, snapshot, unitId, model, p, ownPos));
     if (collides(candidatePos)) {
       const alt = ringSearch(candidatePos, startPos, myRadius, consolidateRangePx, target, collides);
       if (alt === null) {
@@ -601,6 +619,7 @@ export function computeConsolidateMovementsObjective(c: FightAiContext, snapshot
 
     movements[str(modelIndex)] = candidatePos;
     placedPositions.push(placedEntry(candidatePos, model));
+    ownPos.set(mid, candidatePos);
   }
 
   return movements;

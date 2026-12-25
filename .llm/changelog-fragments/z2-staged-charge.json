@@ -1,8 +1,0 @@
-{
-  "summary": "Charge moves are placed first, then confirmed (as in the desktop game)",
-  "changes": [
-    "After a charge roll, dragging the unit or pressing Snap to Contact now places the models as green ghosts; nothing is final until you press Confirm Charge Moves.",
-    "Undo Last Model steps back one placement; a placement a model cannot make (too far, moving away, overlapping) is refused with the reason.",
-    "If no legal charge move exists for the roll, the board says so next to Skip Charge."
-  ]
-}

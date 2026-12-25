@@ -1,8 +1,0 @@
-{
-  "summary": "Snap to Contact now always finds a legal charge after a successful charge roll",
-  "changes": [
-    "Snap to Contact falls back to the AI's charge formation, then to a tight block around the target, when the model-by-model snap would break coherency or the 1\" rule",
-    "Units led by attached characters (e.g. Boyz with a Warboss and Painboss) snap in as one coherent block",
-    "Charge targets are inferred from where the models end, as in Godot"
-  ]
-}

@@ -850,6 +850,9 @@ body.v3d-on { overflow: hidden; }
 .terrain-key span { display: inline-flex; align-items: center; gap: 4px; }
 .terrain-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .board-3d-btn { position: absolute; top: 8px; right: 8px; z-index: 2; min-height: 32px; padding: 4px 10px; background: rgba(255,255,255,0.92); box-shadow: 0 1px 3px rgba(0,0,0,0.25); }
+.board-whatif-btn { top: 48px; }
+/* a phone: the icon only, so it covers less of the map */
+@media (max-width: 600px) { .board-whatif-btn .lbl { display: none; } }
 /* 3D Board: find a unit, the picked unit's panel */
 .v3d-find { max-width: 11em; min-height: 36px; border-radius: 18px; padding: 4px 10px; background: rgba(30,33,38,0.9); color: #f2f2f2; border: 1px solid #555; font: inherit; font-size: 14px; }
 .v3d-sel { position: absolute; left: 8px; right: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 40px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px 10px; border-radius: 12px; background: rgba(20,22,26,0.88); color: #fff; border: 1px solid #fff7c2; max-width: 640px; }
@@ -1126,3 +1129,12 @@ details.pc-opp > summary { font-size: 13px; }
 .calc-whatif-bar .grow { flex: 1; }
 .calc-whatif-app { max-width: 1100px; margin: 0 auto; }
 body.whatif-open { overflow: hidden; }
+
+/* 🔮 Simulate (one board, S6): the what-if over the calc, then the live game on the board it hands over to */
+.whatif-ov { position: fixed; inset: 0; z-index: 60; background: var(--bg, #fff); overflow: auto; display: flex; flex-direction: column; }
+.whatif-ov-bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg, #fff); border-bottom: 1px solid var(--line, #ddd); }
+.whatif-ov-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.whatif-body { padding: 8px 12px 24px; }
+.calc-live { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 12px; align-items: start; }
+.calc-live-board { min-width: 0; }
+@media (max-width: 760px) { .calc-live { grid-template-columns: 1fr; } }

@@ -374,6 +374,9 @@ async function gameHalf(): Promise<void> {
     const snapped = new Set<string>();
     const fighterTapped = new Set<string>();
     const repeats = new Map<string, number>();
+    const finishPresses: Array<{ where: string; label: string; otherHas: number }> = [];
+    const finishSamples: Array<{ where: string; p1: number; p2: number }> = [];
+    let lastFinishSig = '';
     const fightProbe = new Set<string>();
     const promptRepeats = new Map<string, number>();
     const usedKatah = new Set<string>();
@@ -448,7 +451,7 @@ async function gameHalf(): Promise<void> {
         }
       }
       const s = await info(page);
-      if (s.over) { vpByRound[String(s.round)] = `${s.vp1}-${s.vp2}`; finalVp = `${s.vp1}-${s.vp2}`; if (ONLINE && dev2) { await dev2.page.waitForSelector('#game-over', { timeout: 20000 }).catch(() => undefined); check((await dev2.page.locator('#game-over').count()) === 1, `[online] the game-over screen on the phone too (${String(await dev2.page.locator('#game-over').textContent().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 80)})`); await shotOf(dev1.page, 'game-over-host'); await shotOf(dev2.page, 'game-over-phone'); await syncCheck('game over'); } note(`VP after battle round ${s.round} (final): P1 ${s.vp1} · P2 ${s.vp2}`); note(`game over (${s.turn}): ${(await page.locator('#game-over').textContent().catch(() => '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)}`); await shot('game-over'); break; }
+      if (s.over) { vpByRound[String(s.round)] = `${s.vp1}-${s.vp2}`; finalVp = `${s.vp1}-${s.vp2}`; if (ONLINE && dev2) { const goSel = '#overlay #game-over'; await dev2.page.waitForSelector(goSel, { timeout: 20000 }).catch(() => undefined); check((await dev2.page.locator(goSel).count()) === 1, `[online] the game-over screen on the phone too (${String(await dev2.page.locator(goSel).textContent().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 80)})`); await shotOf(dev1.page, 'game-over-host'); await shotOf(dev2.page, 'game-over-phone'); await syncCheck('game over'); } note(`VP after battle round ${s.round} (final): P1 ${s.vp1} · P2 ${s.vp2}`); note(`game over (${s.turn}): ${(await page.locator('#overlay #game-over').textContent().catch(() => '') ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)}`); await shot('game-over'); break; }
       if (s.history > logged) {
         const add = await page.evaluate((from: number) => {
           const ui = (window as any).__game.play.mounted.ui; const st = ui.session.state;
@@ -468,6 +471,14 @@ async function gameHalf(): Promise<void> {
         windowsSeen.set(s.window.id, set);
       }
       const sig = `${s.round}/${s.phase}/${s.active}/${s.history}/${s.window?.id ?? ''}/${s.prompt?.title ?? ''}`;
+      // online Fight: sample both screens' phase-bar "Finish Pile Ins / Consolidations" (Y5 6f6cb0935: only the
+      // piling / consolidating seat's screen offers it; never both at once)
+      if (ONLINE && dev2 && s.phase === PH.FIGHT && sig !== lastFinishSig) {
+        lastFinishSig = sig;
+        const finRe = /^\s*Finish (Pile Ins?|Consolidat\w*)\s*$/;
+        const [h1, h2] = await Promise.all([dev1.page, dev2.page].map((pg) => pg.locator('.uk-phase-bar button:not([disabled])', { hasText: finRe }).count().catch(() => 0)));
+        if (h1 + h2 > 0) finishSamples.push({ where: `R${s.round} P${s.active} #${s.history}`, p1: h1, p2: h2 });
+      }
       if (!s.mine && s.history - phaseH0 > 250) {
         const d = await page.evaluate(() => { const g = (window as any).__game; const h = g.play.mounted.ui.session.history; return { acts: h.slice(-40).map((x: any) => { const a = x.recorded ?? x.action; return `${a?.type}${a?.actor_unit_id ? ' ' + a.actor_unit_id : a?.unit_id ? ' ' + a.unit_id : ''}${x.result?.success === false || x.error ? ' REJECTED ' + String(x.result?.error ?? x.error ?? '').slice(0, 120) : ''}`; }), lines: (g.lines ?? []).filter((l: string) => /\[ai\]/.test(l)).slice(-40), seed: g.play?.local?.room?.state?.meta?.rng_seed ?? null }; });
         say(`OPPONENT LOOP dump: ${JSON.stringify(d, null, 1).slice(0, 7000)}`);
@@ -478,6 +489,25 @@ async function gameHalf(): Promise<void> {
       if (Date.now() - lastBeat > 20000) { lastBeat = Date.now(); say(`  .. ${sig} ${s.turn} mine=${s.mine}`); }
       if (sig === lastSig) stuck++;
       else { stuck = 0; lastSig = sig; }
+      // the pile-in / consolidation step's own end (the phase bar's "Finish Pile Ins" / "Finish Consolidation", Godot's
+      // FightController end button) when the seat's pile_in / consolidate decision stays open with nothing else to press
+      if (stuck > 0 && stuck % 10 === 0) {
+        const fin = page.locator('.uk-phase-bar button:not([disabled])', { hasText: /^\s*Finish (Pile Ins?|Consolidat\w*)\s*$/ }).first();
+        if (s.mine && (await fin.count()) && (await fin.isVisible().catch(() => false))) {
+          const label = String((await fin.textContent()) ?? '').trim();
+          // online: the other screen must not offer the same End (Godot FightController: the half's End is on the
+          // piling / consolidating player's client only; Y5 6f6cb0935)
+          const other = ONLINE && dev2 ? (page === dev1.page ? dev2.page : dev1.page) : null;
+          const otherHas = other ? await other.locator('.uk-phase-bar button:not([disabled])', { hasText: /^\s*Finish (Pile Ins?|Consolidat\w*)\s*$/ }).count() : 0;
+          finishPresses.push({ where: `R${s.round} P${s.active}`, label, otherHas });
+          await fin.click().catch(() => undefined);
+          const gate = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) .uk-primary[data-uk-action]:not([disabled])').first();
+          await gate.waitFor({ state: 'visible', timeout: 1500 }).then(() => gate.click()).catch(() => undefined);
+          await page.waitForTimeout(300);
+          note(`R${s.round} P${s.active} phase bar: pressed "${label}" -> ${(await info(page)).history > s.history ? 'sent' : 'no action'}`);
+          continue;
+        }
+      }
       if (stuck > 0 && stuck % 40 === 0) {
         // WORKAROUND (logged as a gap): a room decision for the seat to move that no prompt / button renders
         const wa = await page.evaluate((useCustodes: boolean) => {
@@ -505,7 +535,8 @@ async function gameHalf(): Promise<void> {
           return { kind: d.kind, answered: true, action: a, offered: (d.data.available_stratagems ?? []).map((x: any) => x.stratagem?.id) };
         }, true);
         if (wa) {
-          note(`GAP: room decision ${wa.kind} for the seat to move has no prompt/button — answered by session.decide: ${JSON.stringify(wa).slice(0, 400)}`);
+          const btns = await page.evaluate(() => [...document.querySelectorAll('#board-host button:not([disabled]), .uk-hud-prompt button:not([disabled]), .uk-phase-bar button:not([disabled])')].filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => `${(b.textContent ?? '').trim().slice(0, 40)}${(b as HTMLElement).dataset.actionType ? `[${(b as HTMLElement).dataset.actionType}]` : ''}`).slice(0, 30));
+          note(`GAP: room decision ${wa.kind} for the seat to move has no prompt/button — answered by session.decide: ${JSON.stringify(wa).slice(0, 400)} · enabled buttons: ${JSON.stringify(btns)}`);
           await shot(`gap-hidden-decision-${wa.kind}-R${s.round}`);
           continue;
         }
@@ -592,6 +623,19 @@ async function gameHalf(): Promise<void> {
           const k = `submit:${s.history}:${s.prompt.title}`;
           repeats.set(k, (repeats.get(k) ?? 0) + 1);
           note(`R${s.round} P${s.active} "${s.prompt.title}": submit -> ${JSON.stringify(why).slice(0, 700)}`);
+          // Battle Formations with a Supreme Commander (Ghazghkull Thraka in the 'orks' P2 list, whose file marks a
+          // Warboss as Warlord): FormationsPhase._validate_warlord_designation refuses the Confirm and names the
+          // character, as Godot does — the player picks it in the "Warlord:" select (Z1's builder-driver step, wave 10).
+          const warlordSel = page.locator('.uk-hud-prompt select[data-uk-assign="warlord"]');
+          if (/must be your Warlord/.test(why.problem) && (await warlordSel.count())) {
+            const named = why.problem.match(/^(?:[A-Z_]+: )?(.+?) has /)?.[1] ?? '';
+            const opts = await warlordSel.locator('option').evaluateAll((os: any[]) => os.map((o) => ({ v: o.value as string, t: (o.textContent ?? '') as string })));
+            const pick = opts.find((o: { v: string; t: string }) => o.v !== '' && named !== '' && o.t.includes(named));
+            if (pick) {
+              await warlordSel.selectOption(pick.v);
+              note(`R${s.round} P${s.active} formations: Warlord -> ${pick.t} (${named} has Supreme Commander)`);
+            }
+          }
           if ((repeats.get(k) ?? 0) > 3) { check(false, `"${s.prompt.title}" Confirm does nothing (${JSON.stringify(why).slice(0, 300)})`); await shot('submit-stuck'); break; }
           continue;
         }
@@ -604,9 +648,25 @@ async function gameHalf(): Promise<void> {
           const k = `${s.round}:${s.history}:${kind}`;
           const n = (promptRepeats.get(k) ?? 0) + 1;
           promptRepeats.set(k, n);
+          // the prompt's own "Skip (No Movement)" / "Confirm (No Models Move)" (Y5's board-stay footer) when it has one;
+          // else the unit panel's button, in the Controls tab (a phone shows one HUD tab at a time: open it first, as a
+          // player would; a click on the hidden tab only times out while the turn timer runs, Y6's SEED 24 root cause)
+          const stay = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) [data-uk-submit="board-stay"]:not([disabled])').first();
+          if ((await stay.count()) && n <= 3) {
+            const h0 = s.history;
+            await stay.click({ timeout: 5000 }).catch(() => undefined);
+            await page.waitForTimeout(250);
+            note(`R${s.round} P${s.active} "${s.prompt.title}": pressed the prompt's "${String((await stay.textContent().catch(() => '')) ?? '').trim()}" -> ${(await info(page)).history > h0 ? 'accepted' : 'no action'}`);
+            continue;
+          }
           if ((await b.count()) && n <= 3) {
             const h0 = s.history;
-            await b.click().catch(() => undefined);
+            if (!(await b.isVisible().catch(() => false))) {
+              const tab = page.locator('[data-uk-hud-tab="controls"]:visible');
+              if (await tab.count()) await tab.first().click({ force: true }).catch(() => undefined);
+            }
+            await b.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
+            await b.click({ timeout: 5000 }).catch(() => undefined);
             await page.waitForTimeout(250);
             const r = await page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; return { h: ui.session.history.length, rej: ui.session.lastRejection ?? null }; });
             note(`R${s.round} P${s.active} "${s.prompt.title}": pressed the panel's ${kind} (no model moved) -> ${r.h > h0 ? 'accepted' : `refused ${JSON.stringify(r.rej).slice(0, 200)}`}`);
@@ -769,6 +829,29 @@ async function gameHalf(): Promise<void> {
         if (assigning && await ft.count() && !(await page.locator('#board-host #fight-targets button[data-ui="fight-target"].on').count())) { await ft.first().click().catch(() => undefined); await page.waitForTimeout(200); continue; }
         const wpn = page.locator('#board-host #weapons button[data-ui="attack"]').first();
         if (assigning && await wpn.count()) { note(`R${s.round} P${s.active} attack with ${String(await wpn.textContent()).trim()}`); await wpn.click().catch(() => undefined); await page.waitForTimeout(250); continue; }
+        // the board panel's own attack form (FightController's AttackAssignmentDialog in the Controls pane, board/
+        // attack-dialog.ts, with no HUD prompt): "Fight!" sends the assignments; "Best Weapons ✨" first when Fight!
+        // alone does nothing (the builder driver's step, e2e-custodes-codex-game.ts)
+        if (assigning && fav.includes('ASSIGN_ATTACKS_UI')) {
+          const fightBtn = page.locator('#board-host button:not([disabled])', { hasText: /^\s*Fight!\s*$/ }).first();
+          if (await fightBtn.count() && await fightBtn.isVisible().catch(() => false)) {
+            const fk = `${s.round}:${s.history}:fight!`;
+            const fn = (repeats.get(fk) ?? 0) + 1;
+            repeats.set(fk, fn);
+            if (fn <= 4) {
+              if (fn >= 2) {
+                const best = page.locator('#board-host button:not([disabled])', { hasText: /Best Weapons/ }).first();
+                if (await best.count()) await best.click().catch(() => undefined);
+                await page.waitForTimeout(150);
+              }
+              await fightBtn.click().catch(() => undefined);
+              await page.waitForTimeout(300);
+              const h1 = (await info(page)).history;
+              note(`R${s.round} P${s.active} board attack form: pressed "Fight!"${fn >= 2 ? ' (after Best Weapons)' : ''} -> ${h1 > s.history ? 'sent' : 'no action'}`);
+              continue;
+            }
+          }
+        }
         const step = await clickFirstAction(page, ['CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONTINUE_TO_WOUNDS', 'CONTINUE_TO_SAVES', 'ALLOCATE_SAVES', 'APPLY_MELEE_SAVES', 'END_PILE_IN', 'END_CONSOLIDATION', 'PILE_IN', 'SELECT_FIGHTER']);
         if (step) {
           const rk = `${s.history}:${step}`;
@@ -818,6 +901,13 @@ async function gameHalf(): Promise<void> {
     writeFileSync(join(SHOT_DIR, 'actions.log'), actLog.join('\n'));
     writeFileSync(join(SHOT_DIR, 'journal.json'), JSON.stringify({ mode: MODE + (NETWORKED_BASELINE ? '+networked' : ''), seed: process.env.SEED ?? '', deploy: process.env.DEPLOY ?? '', vpByRound, finalVp, windows: Object.fromEntries([...windowsSeen].map(([k, v]) => [k, [...v]])), uses, notes: journal, errors }, null, 1));
     say(`--- VP by battle round: ${JSON.stringify(vpByRound)} final ${finalVp}`);
+    if (ONLINE) {
+      say(`--- phase-bar Finish presses: ${finishPresses.map((f) => `${f.where} "${f.label}" (other screen offers it: ${f.otherHas})`).join('; ') || 'none'}`);
+      check(finishPresses.every((f) => f.otherHas === 0), `[online] "Finish Pile Ins / Consolidations" is on the owning seat's screen only (${finishPresses.length} press(es), the other screen never offered it)`);
+      const both = finishSamples.filter((f) => f.p1 > 0 && f.p2 > 0);
+      say(`--- Fight steps with a phase-bar Finish shown: ${finishSamples.length} (P1 screen ${finishSamples.filter((f) => f.p1 > 0).length}, phone ${finishSamples.filter((f) => f.p2 > 0).length})`);
+      check(both.length === 0, `[online] never both screens offer "Finish Pile Ins / Consolidations" at once (${finishSamples.length} Fight steps showed it on one screen${both.length ? `; both at ${both.slice(0, 3).map((f) => f.where).join(', ')}` : ''})`);
+    }
     if (process.env.COMPARE && existsSync(process.env.COMPARE)) {
       const base = JSON.parse(readFileSync(process.env.COMPARE, 'utf8'));
       check(JSON.stringify(base.vpByRound) === JSON.stringify(vpByRound) && base.finalVp === finalVp, `[compare] VP by round equal to the ${base.mode} run of SEED ${base.seed} (${JSON.stringify(base.vpByRound)} vs ${JSON.stringify(vpByRound)})`);

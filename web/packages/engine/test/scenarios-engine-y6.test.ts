@@ -60,5 +60,13 @@ test(`the converted setup / Shooting / Fight / Scoring scenarios (${inScope.leng
   // now plays and fails at step 10 exactly as Godot does (expected-y6.json: Godot scenario defect, _known_failures.txt).
   // 264: engaged_vehicle_confirm_split_11e now plays ShootingController's sole-target auto-assign (Y4) and fails at #13
   // (pending assignments 6 vs 2) exactly as Godot does: Y4 ran run_scenarios.sh, Godot fails at #13 and #18 with 2 vs 6.
-  assert.ok(pass >= 264, `${pass} scenarios pass`);
+  // 262 (Z1): iss052b_gone_to_ground_11e and iss15_hidden_shot_stamp_11e's passes were false: each was cut at a
+  // TerrainManager setup script (the scenario's own terrain piece) before its first assert. With TerrainManager bound
+  // they play on and fail at steps 16 / 22, asserts Godot fails too (Z1 ran run_scenarios.sh 2026-12-24: Godot FAIL
+  // steps 15, 16, 20, 25, 44 and 18-20, 22, 24, 26, 30-32; expected-y6.json, _known_failures.txt).
+  // 261 (AI3): scout_drag_then_end_phase_persists's pass was false: it was cut at Main.deployment_controller.confirm()
+  // before its first scout assert. With the Deployment confirm and Main's scout controller emulated it plays on and fails
+  // at step 44 (model y 240, not 400) as Godot does: the PhaseActionButton press raises the end-phase confirm, so
+  // END_SCOUT_PHASE is never routed (Main._on_phase_action_pressed :12900-12920); _known_failures.txt lists it at 48/5.
+  assert.ok(pass >= 261, `${pass} scenarios pass`);
 });

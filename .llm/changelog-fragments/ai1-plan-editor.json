@@ -1,8 +1,0 @@
-{
-  "summary": "Web game: Plan Editor — set an army up alone, give its units intents and save it as an AI plan",
-  "changes": [
-    "New 'Plan Editor' on the main menu: pick an army, a deployment zone and a terrain layout, then declare its Battle Formations and deploy it on an empty board (no opponent; the roll-off is taken for you and deployment stays open).",
-    "Once everything is placed, the INTENTS panel lets you give units a job — Hold Objective (click the objective on the board), Push Centre, Screen, Reserve until round 2 or 3, Hunt Characters — shown as badges on the board.",
-    "'Save as Plan' records the board and the intents as an AI plan (refused with the reason if it is not valid); it appears in AI Plans and can be picked for the AI in a Versus the AI game."
-  ]
-}

@@ -1,8 +1,0 @@
-{
-  "summary": "Combat Calc: \"What if…\" on the live table compares your options with exact play-outs on the game engine",
-  "changes": [
-    "Play › Table has a new \"🔀 What if…\" button: it opens the what-if on the table as it stands, from the start of this turn",
-    "Build options from the moves the engine allows (end a phase, move a unit on the mini board, …); the AI plays both sides on, 200 times per option with the same dice for every option, and the table shows win %, VP and points lost with the difference from letting the AI play",
-    "It loads on first use, so the calc opens as fast as before"
-  ]
-}

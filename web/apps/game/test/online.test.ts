@@ -167,3 +167,60 @@ test('a mid-game state (a what-if branch: StartOptions.midGame) starts as it is 
   assert.equal(viaMid.room.currentSeq, 0, 'midGame: no START_GAME');
   assert.deepEqual(JSON.parse(JSON.stringify(viaMid.room.state)), JSON.parse(JSON.stringify(inCommand)), 'midGame: the whole state (phase locals included) as handed over');
 });
+
+test('LocalOptions.gate (PlayDeps.hooks.gate, the tutorial): a refused action never reaches the room; the seat gets a rejected message; the rest plays on', () => {
+  const s = opening.script;
+  const blocked = String(s[0].action.type);
+  const msgs: Array<[number, string]> = [];
+  let allow = false;
+  const g = LocalGame.create({ roomId: 'g-gate', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2], onMessage: (p, m) => void msgs.push([p, m.t]), gate: (seat, a) => (!allow && String(a.type) === blocked ? `Not that one — P${seat}` : null) }, cloneValue(opening.source.initialState), {});
+  g.begin();
+  const p = Math.trunc(Number(s[0].action.player ?? g.room.state.meta.active_player));
+  const seq0 = g.room.currentSeq;
+  g.client(p).submit(s[0].action, 'ui1');
+  assert.equal(g.room.currentSeq, seq0, 'the room did not see it');
+  assert.deepEqual(g.client(p).rejections.at(-1), { actionType: blocked, reason: `Not that one — P${p}`, ref: 'ui1' });
+  assert.ok(msgs.some(([q, t]) => q === p && t === 'rejected'), 'the seat was told (onMessage)');
+  allow = true;
+  g.client(p).submit(s[0].action);
+  assert.equal(g.room.currentSeq, seq0 + 1, `allowed now: ${JSON.stringify(g.client(p).rejections.at(-1))}`);
+});
+
+test('P2-41 continue in single-player (StartOptions.continueFrom): the room goes on at its result, decisions and dice stream included', () => {
+  const s = opening.script;
+  const step = (g: LocalGame, i: number): void => {
+    const p = Math.trunc(Number(s[i].action.player ?? g.room.state.meta.active_player));
+    const before = g.room.currentSeq;
+    g.client(p).submit(s[i].action);
+    assert.equal(g.room.currentSeq, before + 1, `script ${i}: ${JSON.stringify(g.client(p).rejections.at(-1))}`);
+  };
+  // the reference: one room plays 60 actions
+  const ref = LocalGame.create({ roomId: 'ref', kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
+  ref.begin();
+  for (let i = 0; i < 60; i++) step(ref, i);
+  // the online room (stored under its id) plays 30, then the game goes on on this device under the same id
+  const kv = new MapKv();
+  const logs: string[] = [];
+  const online = LocalGame.create({ roomId: 'g-online', kv, ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1, 2] }, cloneValue(opening.source.initialState), { bundle: 'cf_g01', mode: 'host' });
+  online.begin();
+  for (let i = 0; i < 30; i++) step(online, i);
+  const seq = online.room.currentSeq;
+  const hashAt = stateHashes(online.room.state);
+  const opts = { roomId: 'g-online', kv, ctxFor: () => freshContext(opening.source), localEffect, humanSeats: [1], logger: { info: (m: string) => logs.push(m), warn: (m: string) => logs.push(`WARN ${m}`) } };
+  const g = LocalGame.create(opts, cloneValue(online.room.state), { bundle: 'cf_g01', mode: 'vs_ai' }, { midGame: true, continueFrom: { seq, roomState: online.room.roomState() } });
+  online.close();
+  assert.equal(g.room.currentSeq, seq, 'the room goes on at the online game\'s result (no START_GAME)');
+  assert.ok(g.started, 'an AI seat does not wait for a START_GAME');
+  assert.deepEqual(stateHashes(g.room.state), hashAt);
+  assert.equal((JSON.parse(kv.getItem('w40k-net:g-online:record')!) as { config: { mode: string } }).config.mode, 'vs_ai', 'the stored room is replaced: Resume reopens the continued game');
+  assert.ok(logs.some((l) => l.includes(`continues the online game at seq ${seq}`)), logs.join('\n'));
+  g.connect();
+  for (const q of [1, 2]) assert.deepEqual(g.client(q).hashes(), hashAt, `seat ${q} gets the snapshot at #${seq}`);
+  for (let i = 30; i < 60; i++) step(g, i);
+  assert.deepEqual(stateHashes(g.room.state), stateHashes(ref.room.state), 'the rest of the game plays as in one room (the dice stream goes on)');
+  g.close();
+  const back = LocalGame.resume(opts)!;
+  assert.equal(back.room.currentSeq, ref.room.currentSeq, 'a reload resumes the continued game');
+  assert.deepEqual(stateHashes(back.room.state), stateHashes(ref.room.state));
+  ref.close();
+});

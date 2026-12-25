@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { boardAction, boardDrag } from './board-drive.ts';
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
 const arg = (name: string, def: string): string => {
@@ -67,7 +68,8 @@ interface Page {
   screenshot(o: unknown): Promise<unknown>;
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
   evaluate<T>(f: string): Promise<T>;
-  mouse: { click(x: number, y: number): Promise<void> };
+  waitForFunction(f: string, a?: unknown, o?: { timeout?: number }): Promise<unknown>;
+  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
 }
 const { chromium } = (await import('playwright')) as unknown as {
   chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
@@ -81,84 +83,40 @@ const check = (ok: boolean, what: string): void => {
   if (!ok) failures.push(what);
 };
 
-/** Select the i-th pickable unit: a click on its group, else (the group's centre is open board) on its first model. */
-async function selectUnit(pg: Page, i: number): Promise<boolean> {
-  for (const sel of [`#whatif-board g.wi-unit.pick >> nth=${i}`, `#whatif-board g.wi-unit.pick >> nth=${i} >> circle >> nth=0`]) {
-    try {
-      await pg.locator(sel).click({ timeout: 3000 });
-      if (await pg.locator('#whatif-board g.wi-unit.sel').count()) return true;
-    } catch {
-      // the board background (or another token) takes the click: try the next way
-    }
+/** The board's actions on offer (the panel's buttons), for the log. */
+const panelActions = (pg: Page): Promise<string[]> => pg.evaluate<string[]>(`[...document.querySelectorAll('#whatif-board-panel button[data-action-type], #whatif-board-panel button[data-ui="decline-window"]')].map((b) => b.dataset.actionType ?? b.dataset.ui ?? '')`);
+
+/**
+ * The option builder's "end the root's phase" on the board: End Command on a Command-phase root (Orks vs Custodes).
+ * A root paused at a stratagem window first declines it from the board panel (Iron Hands vs Space Wolves opens at
+ * the Command phase's phase-start window), then ends the phase.
+ */
+async function endPhase(pg: Page): Promise<boolean> {
+  const decline = '#whatif-board-panel button[data-ui="decline-window"]';
+  for (let i = 0; i < 4; i++) {
+    process.stdout.write(`board panel (${SOURCE}): ${JSON.stringify(await panelActions(pg))}\n`);
+    if (await boardAction(pg, 'END_COMMAND')) return true;
+    if ((await pg.locator(decline).count()) === 0) break;
+    await pg.locator(decline).first().click();
   }
   return false;
-}
-
-/**
- * A 4" board move for the third option: the first pickable unit and target the engine accepts. Targets,
- * in board pixels (40 per inch) from the unit's centre: 4" toward the board's middle, 4" away, 4" left, right.
- */
-async function boardMove(pg: Page): Promise<string> {
-  const n = await pg.locator('#whatif-board g.wi-unit.pick').count();
-  const offsets = [[0, 1], [0, -1], [-1, 0], [1, 0]] as const;
-  for (let i = 0; i < n; i++) {
-    for (const [ox, oy] of offsets) {
-      if (!(await selectUnit(pg, i))) {
-        process.stdout.write(`board move: unit ${i} takes no click\n`);
-        break;
-      }
-      const pt = await pg.evaluate<{ x: number; y: number } | null>(`(() => {
-        const svg = document.querySelector('#whatif-board'); const g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
-        const cs = [...g.querySelectorAll('circle')]; const cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length; const cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
-        const toMiddle = cy < 1200 ? 1 : -1;
-        const p = new DOMPoint(cx + ${ox} * 160, cy + ${oy} * toMiddle * 160).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
-      })()`);
-      if (!pt) break;
-      await pg.mouse.click(pt.x, pt.y);
-      // No note: the click landed on something other than open board (terrain, another unit).
-      const note = (await pg.locator('#whatif-board-note').count()) ? ((await pg.locator('#whatif-board-note').textContent()) ?? '') : '';
-      if (/moves \d/.test(note)) return note;
-      process.stdout.write(`board move: unit ${i} to (${pt.x.toFixed(0)}, ${pt.y.toFixed(0)}): "${note}"\n`);
-      if (await pg.locator('[data-wi="board-clear"]').count()) await pg.locator('[data-wi="board-clear"]').click();
-    }
-  }
-  return '';
-}
-
-const chipTexts = (pg: Page): Promise<string[]> => pg.evaluate<string[]>(`[...document.querySelectorAll('#whatif-legal .chip')].map((c) => c.textContent)`);
-
-/**
- * The option builder's "end the root's phase": End Command on a Command-phase root (Orks vs Custodes).
- * A root paused at a stratagem window first declines it (Iron Hands vs Space Wolves opens at the
- * Command phase's phase-start window), then ends the phase.
- */
-async function endPhase(pg: Page): Promise<void> {
-  for (let i = 0; i < 4; i++) {
-    const chips = await chipTexts(pg);
-    process.stdout.write(`legal chips (${SOURCE}): ${JSON.stringify(chips.slice(0, 12).map((t) => (t ?? '').slice(0, 60)))}\n`);
-    if (chips.some((t) => /^END_[A-Z_]+|^End /i.test(t ?? ''))) {
-      await pg.locator('#whatif-legal .chip:text-matches("^(END_[A-Z_]+|End )", "i")').first().click();
-      return;
-    }
-    if (!chips.some((t) => /^DECLINE_/.test(t ?? ''))) break;
-    await pg.locator('#whatif-legal .chip:text-matches("^DECLINE_")').first().click();
-  }
-  throw new Error(`no phase-end action reachable from ${SOURCE}`);
 }
 
 async function setup(pg: Page): Promise<void> {
   await pg.goto(`${url}?scenario=40k&ai&fresh&workers=${WORKERS}${WARM ? '' : '&nowarm'}`);
   await pg.waitForSelector('#whatif-options', { timeout: 60000 });
   await pg.locator('#whatif-source').selectOption(SOURCE);
+  // Options are played on the builder board (@w40k/board BoardUI).
   await pg.locator('#whatif-add').click();
-  await endPhase(pg);
+  await pg.waitForSelector('#whatif-board svg', { timeout: 60000 });
+  check(await endPhase(pg), `End Command from the board panel (a phase-start window declined first) (${SOURCE})`);
   await pg.locator('#whatif-label').fill('Straight to movement');
   await pg.locator('#whatif-save-option').click();
   await pg.locator('#whatif-add').click();
+  await pg.waitForSelector('#whatif-board svg', { timeout: 60000 });
   await endPhase(pg);
-  process.stdout.write(`after the phase end (${SOURCE}): ${JSON.stringify((await chipTexts(pg)).slice(0, 12).map((t) => (t ?? '').slice(0, 60)))}, ${await pg.locator('#whatif-board g.wi-unit.pick').count()} pickable unit(s)\n`);
-  const note = await boardMove(pg);
-  check(note !== '', `board move for the third option ("${note}")`);
+  const moved = await boardDrag(pg, 4);
+  check(moved !== '', `board drag of 4" for the third option, checked by the engine (${moved})`);
   await pg.locator('#whatif-label').fill('Push one unit 4" forward');
   await pg.locator('#whatif-save-option').click();
 }

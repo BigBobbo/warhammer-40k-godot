@@ -30,9 +30,16 @@ export interface WatchSetup {
   /** AI seeds: seat 2's is aiSeed, seat 1's aiSeed + 7919 (default seed + 1); the in-action deciders' (default seed + 2). */
   aiSeed?: number;
   inActionSeed?: number;
+  /**
+   * Extra meta.game_config keys, merged over the new game's (MainMenu's game_config), e.g. { player1_plan, player2_plan }
+   * (a plan path or "none": Main._apply_configured_plans, on the seats AND the room's in-action deciders).
+   */
+  gameConfig?: Dict;
   /** AI plans per seat (an AiPlan dict, as AIPlayer.set_player_plan takes it). */
   plans?: { 1?: Dict; 2?: Dict };
-  /** ms each AI waits after an action (default 400, "Normal"). */
+  /** The AI speed preset (0 Fast, 1 Normal (default), 2 Slow, 3 Step-by-step: game_config.ai_speed). */
+  aiSpeed?: number;
+  /** A custom delay, ms each AI waits after an action, instead of the preset's (Normal: 200). */
   speedMs?: number;
   /** Start paused (Step / Resume from the topbar or the returned handle). */
   paused?: boolean;
@@ -74,6 +81,10 @@ export async function startWatch(d: PlayDeps, tables: SetupTables, s: WatchSetup
     createdAt: Date.now(),
     playerTypes: { 1: 'AI', 2: 'AI' },
   });
+  if (s.gameConfig !== undefined) {
+    const meta = ((state as Dict).meta ??= {}) as Dict;
+    meta.game_config = { ...((meta.game_config ?? {}) as Dict), ...s.gameConfig };
+  }
   const plans: { [seat: number]: Dict } = {};
   if (s.plans?.[1] !== undefined) plans[1] = s.plans[1];
   if (s.plans?.[2] !== undefined) plans[2] = s.plans[2];
@@ -84,6 +95,7 @@ export async function startWatch(d: PlayDeps, tables: SetupTables, s: WatchSetup
     aiSeed: s.aiSeed ?? seed + 1,
     inActionSeed: s.inActionSeed ?? seed + 2,
     ...(Object.keys(plans).length > 0 ? { plans } : {}),
+    ...(s.aiSpeed !== undefined ? { aiSpeed: s.aiSpeed } : {}),
     ...(s.speedMs !== undefined ? { watchDelayMs: s.speedMs } : {}),
     ...(s.paused === true ? { watchPaused: true } : {}),
   };

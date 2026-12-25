@@ -323,7 +323,12 @@ async function play(vp: string): Promise<Dict> {
       page.evaluate(() => {
         const g = (globalThis as unknown as { __game: Dict }).__game;
         const st = g.getState();
-        return JSON.stringify([st.meta?.phase, st.meta?.active_player, st.meta?.battle_round, g.play?.mounted?.ui?.session?.history?.length ?? -1, g.pendingWindow()]);
+        // The HUD prompt on screen too: a seat-local close (__UI_CANCEL__, e.g. the Ork WAAAGH! "Not now") changes no
+        // state, and the next prompt can carry the same button (PLANT DA WAAAGH! BANNER's "Not now"), so a press that
+        // swapped the prompt is progress, not a no-effect press.
+        const pr = document.querySelector('.uk-prompt[data-uk-dialog]');
+        const prompt = pr === null ? '' : `${pr.getAttribute('data-uk-dialog') ?? ''}|${pr.getAttribute('aria-label') ?? ''}`;
+        return JSON.stringify([st.meta?.phase, st.meta?.active_player, st.meta?.battle_round, g.play?.mounted?.ui?.session?.history?.length ?? -1, g.pendingWindow(), prompt]);
       });
     const waitingOn = async (): Promise<string> => {
       const w = await page.evaluate(() => (globalThis as unknown as { __game: { pendingWindow(): { player: number; window_id: string } | null } }).__game.pendingWindow());

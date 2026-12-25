@@ -12,6 +12,7 @@ import { str as gdStr } from '../../compat/format.ts';
 import { canUseStratagem } from '../../stratagems/validate.ts';
 import { useStratagem } from '../../stratagems/use.ts';
 import { createResult } from './phase.ts';
+import type { Dict } from '../../missions/util.ts';
 import type { ShootingPhase } from './phase.ts';
 
 /** _validate_use_stratagem (ShootingPhase.gd:8140-8160). */
@@ -41,7 +42,15 @@ export function processUseStratagem(sp: ShootingPhase, action: Action): ProcessR
   const stratagemId = gdStr(action.stratagem_id ?? '');
   const targetUnitId = gdStr(action.target_unit_id ?? '');
   const currentPlayer = sp.currentPlayer();
-  const result = useStratagem(sp.ctx, sp.state, sp.tx, currentPlayer, stratagemId, targetUnitId);
+  // Two Godot paths reach the use: the AI's USE_STRATAGEM through ShootingPhase._process_use_stratagem
+  // (ShootingPhase.gd:8171), which calls use_stratagem(player, id, target) WITHOUT the action's context (the same
+  // Godot defect as FightPhase's, ledger Y6-12), and a human's Stratagem-panel use (Main._on_stratagem_panel_use_
+  // requested -> _prompt_stratagem_targets, Main.gd:16262), which calls use_stratagem(player, id, unit,
+  // {"enemy_unit_id": ...}) itself: EXPLOSIVES / CRUSHING IMPACT and the Ork friendly + enemy picks. The web's panel
+  // sends that use as this action, so the context is forwarded for a human seat and dropped for an AI seat.
+  const raw = action.context;
+  const context = !sp.ctx.seats.isAi(currentPlayer) && raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Dict) : {};
+  const result = useStratagem(sp.ctx, sp.state, sp.tx, currentPlayer, stratagemId, targetUnitId, context);
   if (!result.success) return createResult(false, [], gdStr(result.error ?? 'Stratagem use failed'));
   const stratName = gdStr(result.stratagem_name ?? stratagemId);
   sp.debug(`ShootingPhase: Stratagem ${stratName} used (target=${targetUnitId})`);

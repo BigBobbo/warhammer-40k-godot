@@ -56,6 +56,7 @@ import { add, dist, divS, dot, f, gdFormat, gdMin, intMod, length, maxf, minf, m
 import { godotDefect } from '@w40k/engine/engine';
 import { canMoveThrough11e, isPointInPolygonPx, isPointInPreparedPolygonPx, polygonBoundsPx, preparePolygonPx, segmentIntersectsSegmentPx, segmentMissesPolygonPx, segmentTruthyHitsPolygonEdgePx, type PolygonBounds } from '@w40k/engine/geometry';
 import { isTrackedState, stateEpoch } from '@w40k/engine/core';
+import { legCostInches } from '@w40k/engine/preview/movement';
 import { geomModel } from '@w40k/engine/missions';
 import { NotPortedError, type AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stripEdges, truthy, type Dict } from '../gd.ts';
@@ -232,6 +233,30 @@ export function moveTerrainGateFailure(c: AiContext, destinations: Dict, origina
     const penIn = estimateMoveTerrainPenalty(c, orig, d, kws, unit);
     if (rawPx + penIn * PIXELS_PER_INCH > moveCapPx + 0.5) {
       return gdFormat('%s %.1f" + %.1f" > %.1f"', [str(mid), rawPx / PIXELS_PER_INCH, penIn, moveCapPx / PIXELS_PER_INCH]);
+    }
+  }
+  return '';
+}
+
+/**
+ * GODOT DEFECT AI3-MOVE-CAP (fixed): with FIX_MOVE_TERRAIN_11E off (Godot's shipped 0.0) the placement fallbacks of a
+ * normal move (resolveMovementCollision's spiral, tryFormationMove's rings) cap a candidate by its raw distance only,
+ * while MovementPhase._validate_stage_model_move charges distance + _get_movement_terrain_penalty (difficult ground
+ * +2" per piece, vertical climb) against the move cap, so a spot across difficult ground is refused ("would exceed
+ * movement cap"). This asks the engine's own cost (legCostInches, the function the validator uses) for every
+ * destination: "" when each fits moveCapPx.
+ */
+export function engineMoveCapFailure(c: AiContext, destinations: Dict, originalPositions: OriginalPositions, unit: Dict, moveCapPx: number): string {
+  const unitId = str(get(unit, 'id', ''));
+  if (unitId === '') return '';
+  for (const mid of Object.keys(destinations)) {
+    const orig = origGet(originalPositions, mid);
+    if (orig === null) continue;
+    const dp = destinations[mid] as unknown[];
+    const d = vec(gdFloat(dp[0]), gdFloat(dp[1]));
+    const costIn = legCostInches(c.engine, c.gameState.state, unitId, orig, d);
+    if (costIn * PIXELS_PER_INCH > moveCapPx + 0.5) {
+      return gdFormat('%s %.1f" (engine cost) > %.1f"', [str(mid), costIn, moveCapPx / PIXELS_PER_INCH]);
     }
   }
   return '';

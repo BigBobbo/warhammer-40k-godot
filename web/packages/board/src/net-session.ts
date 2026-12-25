@@ -18,7 +18,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { computeStateHash } from '@w40k/engine/state';
 import { gameLogLines } from './flows.ts';
 import type { GameLogLine } from './flows.ts';
-import { engineVerdict, phaseSignals } from './session.ts';
+import { engineVerdict, phaseSignals, stepLog } from './session.ts';
 import type { BoardSession, DispatchOutcome, EngineTables, HistoryEntry, RoomDecision, TrialState, Verdict } from './session.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
@@ -36,7 +36,7 @@ export interface NetClientLike {
 
 /** The server messages the session reacts to (@w40k/net protocol, structurally). */
 export type NetMessage =
-  | { t: 'result'; seq: number; action: Dict; by: number; events?: unknown[] }
+  | { t: 'result'; seq: number; action: Dict; by: number; events?: unknown[]; result?: Dict }
   | { t: 'rejected'; actionType: string; reason: string; ref?: string }
   | { t: 'snapshot' | 'catch_up' | string; [k: string]: unknown };
 
@@ -70,6 +70,8 @@ export class NetBoardSession implements BoardSession {
   lastEvents: Dict[] = [];
   /** BoardSession.gameLog: the Game Log lines of every room result (any seat's: the AI's and the opponent's too). */
   gameLog: GameLogLine[] = [];
+  /** BoardSession.lastResults: the last result's phase result (the room's `result`: dice, log_text, save_data_list; UI only). */
+  lastResults: Array<{ action: Dict; result: Dict }> = [];
   /** The room's last refusal of this seat's action. */
   lastRejection: { actionType: string; reason: string } | null = null;
   #inFlight = 0;
@@ -92,6 +94,9 @@ export class NetBoardSession implements BoardSession {
   get ctx(): EngineContext {
     const st = this.state;
     if (this.#ctx === null || this.#ctxFor !== st) {
+      // The client's context only validates and dry-runs (the room rolls the real dice): a fixed seed, as trialState's,
+      // so a dry run that rolls (the HI dialog's USE_HEROIC_INTERVENTION probe, ui-kit prompt.ts) does not throw
+      // "SeedSource: no seed available" (G7: a page error at every End Charge Phase with an intervention pending).
       this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: () => false, networked: true }, seeds: previewSeeds() });
       this.#ctxFor = st;
     }
@@ -116,8 +121,9 @@ export class NetBoardSession implements BoardSession {
     if (msg.t === 'result') {
       const r = msg as Extract<NetMessage, { t: 'result' }>;
       const signals = phaseSignals(r.events);
-      this.history.push({ action: r.action, recorded: r.action, hash: this.hash, by: r.by, ...(signals ? { signals } : {}) });
+      this.history.push({ action: r.action, recorded: r.action, hash: this.hash, by: r.by, ...(signals ? { signals } : {}), log: stepLog(r.events, r.result, this.state) });
       this.lastEvents = (r.events ?? []) as Dict[];
+      this.lastResults = [{ action: r.action, result: (r.result ?? {}) as Dict }];
       this.gameLog.push(...gameLogLines(this.lastEvents));
       // GameEventLog._max_entries on web (800)
       if (this.gameLog.length > 800) this.gameLog.splice(0, this.gameLog.length - 800);

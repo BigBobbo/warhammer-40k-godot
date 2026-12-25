@@ -120,6 +120,36 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
     so every objective is clickable (Godot's panel can sit over one). Cancel is web-only.
   - The badges are sized in board px for the fitted board (Godot draws 15 px text at the editor camera's zoom).
 
+- **Deviation (simulator, details):**
+  - Games run headless in @w40k/sim Web Workers:
+    - one game per worker at a time, up to 4 workers;
+    - each game is a fresh engine state and AI memory, so Godot's reset-between-games list does not apply.
+  - Seeds are `seed_base + i`, as Godot. Results do not depend on the number of workers: in the e2e, seed 1000
+    gave 54–66 in all three runs, two with 2 workers and one with 1.
+  - "Plan hits" (PlanSimulator._plan_adherence) are counted from the play-out trace:
+    - per seat, the DEPLOY_UNIT / retrofit PLACE_IN_RESERVES actions whose description says "from plan '…'";
+    - these are exactly the decisions whose record has decision_type "deployment" and source "plan:…".
+  - "Seconds" is each game's wall time in its worker lane.
+  - "Show results file" becomes "Download results" (the same `{summary, games}` JSON).
+  - **"Watch game k" (coordinator, 2026-12-24): the same game the row reports, frame-exact.**
+    - The seed is re-run with recording on (`sim-record-worker.ts`). The simulator is deterministic per seed:
+      unit test `Watch game k` gives the same result and final state hash with and without recording.
+    - The worker builds R1's StoredReplay (`w40k-web-replay` v1, `sim-record.ts`):
+      - the state after the phase start;
+      - per dispatch, the engine's write batches, plus a Room-style `untracked` batch for writes outside the Tx.
+    - The replay viewer plays it with `applyBatches`, with no engine and no dice.
+    - The page checks the recording's final VP and round against the row before showing it.
+    - Until R1's viewer (7acf06cd8) is in this build, the recording is downloaded for Replays › Open a recording file.
+    - Untracked writes seen (seed 1000, all recorded): the loadout memo
+      (`units.*._loadout_version` / `_loadout_checked` / `models` on SHOOT / END_SHOOTING) and the
+      `mission_manager.kills_*` counters on ROLL_DICE. These are engine defects at their source, as the Room logs them.
+  - "Play again live" (AI4's `startWatch`, ui/watch.ts, in cp19) plays the same setup live, with its own dice:
+    the armies, layout, zone, mission, seed, and the seats' plans as `GameConfig.plans` (AIPlayer.set_player_plan).
+    Exit returns to the simulator. A seat set to "None" plays live with no plan (the e2e reads the seats' status:
+    P1 '', P2 the Grip). The in-action deciders take the plans from `game_config`, which startWatch leaves unset.
+    For the same reason the AI Turn Summary's plan line reads "(auto-matched)" where the simulator's game_config
+    would make it "(assigned)". The AI turn cards take each seat's own plan (play.ts planOf: `this.ais.get(p)`).
+
 ## 8. Progress
 
 - **Step 1 (done):**
@@ -201,6 +231,30 @@ a fresh AI memory, so nothing leaks between games. The simulator's determinism c
   `rulesProfileChange()` after `buildNewGame`, with the same two lines as `newGame()`. It is deferred because
   Y1's commit adds the same imports to `app.ts`. Y1's cp17 `armyItems()` will replace the editor's `armyList()`
   call site.
+
+- **Step 4 (done, except the Watch button's wiring): the Battle Simulator.**
+  - Main menu **Battle Simulator** (PlanSimulatorUI): two armies, a plan or None per seat, zone, layout,
+    1–20 games, seeds 1000+.
+  - Run fills a row per game (Game, Seed, Result, VP, Round, Plan hits P1/P2, Seconds) and shows the measured
+    time per game with the time left.
+  - Cancel run keeps the games already played. Then come the summary (build_summary) and Download results.
+  - Code:
+    - `apps/game/src/plans/sim-scenario.ts`: sim's AI game with `applyConfiguredPlans` on each play-out's
+      memory (PlanSimulator._install_plans; "none" = suppress);
+    - `sim-worker.ts`: registers the scenario in the worker;
+    - `simulator-model.ts`: `_normalise`, `_collect_result`, `build_summary`, the rows, the estimate;
+    - `simulator.ts`: the screen.
+  - Tests:
+    - `apps/game/test/plan-simulator.test.ts` (4), including an in-process plan-sim game where seat 2 deploys
+      from the Grip and seat 1 suppresses plans;
+    - e2e `apps/game/e2e/plan-simulator.ts` (`npm run test:e2e:plan-simulator`), 18/18 on desktop + iPhone 13
+      (2 full games at ~4 s each: plan hits 0/13; download; cancel after 1 of 3; phone 1 game).
+  - "Watch game k" records the row's game frame-exact (see §7). The e2e `plan-simulator.ts` is now 21/21:
+    Watch game 2's recording ends at the row's 50 - 73, round 5.
+  - Left, once in a checkpoint here:
+    - open the recording in R1's viewer (`app.watchReplay(r)` or equivalent, agreed with R1);
+    - ~~show "Play again live" through AI4's `startWatch`~~ done after the cp19 merge: e2e `plan-simulator.ts` 27/27
+      (the row's setup as a watch game, P2 deploys from the Grip, Exit back to the 2 rows).
 
 ## 9. Touch points and questions for the coordinator (answered in §7)
 

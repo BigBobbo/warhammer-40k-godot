@@ -17,6 +17,7 @@
 
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
 import { getActiveMissions } from '@w40k/engine/missions/secondary';
+import { Phase } from '@w40k/engine/state';
 import type { Dict } from './protocol.ts';
 
 export interface Decision {
@@ -156,12 +157,19 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: flagged('awaiting_reactive_stratagem'),
     timeout: decline('DECLINE_REACTIVE_STRATAGEM'),
   },
-  // 03.03: one decision per OWNER of an out-of-coherency unit (Godot ScoringController._on_coherency_removal_required
-  // shows each seat only its own entries; the engine raises one event for the active player with every entry, split by
-  // decisionEvents below), open while that owner still has a unit pending
+  // 03.03: networked, one decision per OWNER of an out-of-coherency unit (Godot ScoringController._on_coherency_removal_required
+  // shows each seat only its own entries when networked; the engine raises one event for the active player with every
+  // entry, split by decisionEvents below). Hot-seat / vs AI (not networked): ONE decision for the active player listing
+  // every entry (Godot: one CoherencyRemovalDialog with both players' rows). Open while an owner it lists still has a
+  // unit pending.
   coherency_removal: {
     responses: fixed('REMOVE_MODEL_FOR_COHERENCY'),
-    open: (state, d) => flagged('_awaiting_coherency_removal')(state) && coherencyPending(state).some((e) => Math.trunc(Number(e?.player ?? 0)) === d.player),
+    open: (state, d) => {
+      if (!flagged('_awaiting_coherency_removal')(state)) return false;
+      const listed = new Set((Array.isArray(d.data.pending) ? (d.data.pending as Dict[]) : []).map((e) => Math.trunc(Number(e?.player ?? 0))).filter((p) => p > 0));
+      if (listed.size === 0) listed.add(d.player);
+      return coherencyPending(state).some((e) => listed.has(Math.trunc(Number(e?.player ?? 0))));
+    },
     timeout: () => null, // 03.03 removals have no generic answer
   },
   acrobatic_escape: {
@@ -213,13 +221,53 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     responses: (data) => (INTERACTION_ACTION[String(data.interaction_type ?? '')] === undefined ? [] : [INTERACTION_ACTION[String(data.interaction_type)]]),
     decider: (p, data) => (String(data.interaction_type ?? '') === 'drawer_selects_unit' ? drawerOf(p, data) : other(drawerOf(p, data))),
     acting: drawerOf,
-    open: (state, d) => getActiveMissions(state, d.actingPlayer).some((m) => String((m as Dict).id ?? '') === String(d.data.mission_id ?? '') && (m as Dict).pending_interaction === true),
+    // Open while the card is pending AND it is the drawer's Command phase: Godot answers it only there (the
+    // CommandController dialogs; RESOLVE_* is a CommandPhase action). A card left pending at END_COMMAND (Beacon:
+    // _auto_resolve_pending_interaction has no branch for it, a turn-timer END_COMMAND) closes with the phase and
+    // reopens at the drawer's next Command phase (carriedInteractionEvents: CommandController._check_pending_interactions).
+    open: (state, d) =>
+      inDrawersCommand(state, d.actingPlayer) &&
+      getActiveMissions(state, d.actingPlayer).some((m) => String((m as Dict).id ?? '') === String(d.data.mission_id ?? '') && (m as Dict).pending_interaction === true),
     key: (data) => String(data.mission_id ?? ''),
-    timeout: () => null, // END_COMMAND auto-resolves it (CommandPhase._auto_resolve_pending_interaction)
+    timeout: () => null, // END_COMMAND auto-resolves Marked for Death / A Tempting Target (CommandPhase._auto_resolve_pending_interaction); a Beacon stays pending
   },
 };
 
+/** The Command phase of `player` (the active player): where a when-drawn card is answered. */
+function inDrawersCommand(state: Dict, player: number): boolean {
+  const meta = (state.meta ?? {}) as Dict;
+  return Number(meta.phase) === Phase.COMMAND && Math.trunc(Number(meta.active_player ?? 0)) === player;
+}
+
+/**
+ * The when-drawn cards still pending for the active player in their Command phase, as the `decision_required`
+ * events their draw raised (deck.ts): a card left pending at an earlier END_COMMAND (Beacon) is asked again —
+ * Godot CommandController._check_pending_interactions re-shows its dialog on Command phase entry. The room opens
+ * the ones it has not open already (same key).
+ */
+export function carriedInteractionEvents(state: Dict): Dict[] {
+  const meta = (state.meta ?? {}) as Dict;
+  const player = Math.trunc(Number(meta.active_player ?? 0));
+  if (!inDrawersCommand(state, player)) return [];
+  return (getActiveMissions(state, player) as Dict[])
+    .filter((m) => m.pending_interaction === true)
+    .map((m) => ({ type: 'decision_required', kind: 'secondary_interaction', player, data: { mission_id: String(m.id ?? ''), interaction_type: m.interaction_type, details: m.interaction_details ?? {} } }));
+}
+
 const GENERIC: KindSpec = { responses: () => [] };
+
+/**
+ * A kind the state cannot describe (no `open`) and any action of its seat answers (no fixed responses: GENERIC — the
+ * 11e Pile In / Consolidate step halves pile_in / consolidate, sweeping_advance, codex_reactive_move). The room
+ * re-evaluates it against the engine's offers when the game moves on without that seat's own action
+ * (Room.updateDecisions). Not a state predicate: an `open` kind is modal (Room.submit refuses the other seats while it
+ * is pending), and a 12.06 OVERRUN pile_in nobody is offered (GODOT DEFECT Y6-7) must not block the opponent's
+ * END_CONSOLIDATION (net human-game cf_g01 R3 #162).
+ */
+export function reevaluatedByOffers(kind: string): boolean {
+  const spec = kindSpec(kind);
+  return spec.open === undefined && spec.responses({}).length === 0;
+}
 
 export function kindSpec(kind: string): KindSpec {
   return DECISION_KINDS[kind] ?? GENERIC;
@@ -242,16 +290,20 @@ function coherencyPending(state: Dict): Dict[] {
 }
 
 /**
- * The decision events an engine event stands for (asDecisionEvent, then a coherency_removal split per owner: each
- * seat answers for its own units — Godot ScoringController filters the pending list by entry.player).
+ * The decision events an engine event stands for (asDecisionEvent, then — networked — a coherency_removal split per
+ * owner: each seat answers for its own units; Godot ScoringController filters the pending list by entry.player only
+ * when networked. Hot-seat / vs AI keep the one event: the active player's single dialog with every row).
  */
-export function decisionEvents(raw: Dict | null | undefined): Dict[] {
+export function decisionEvents(raw: Dict | null | undefined, networked = true): Dict[] {
   const ev = asDecisionEvent(raw);
   if (ev === null) return [];
   if (ev.kind !== 'coherency_removal') return [ev];
   const pending = (((ev.data ?? {}) as Dict).pending ?? []) as Dict[];
   const owners = [...new Set(pending.map((e) => Math.trunc(Number(e?.player ?? 0))).filter((p) => p > 0))];
   if (owners.length === 0) return [ev];
+  // not networked: one decision — the only owner's (vs AI: the human's units at the end of the AI's turn), else the
+  // active player's with both players' rows (hot-seat: one dialog on the shared screen)
+  if (!networked) return [owners.length === 1 ? { ...ev, player: owners[0] } : ev];
   return owners.map((p) => ({ ...ev, player: p, data: { ...((ev.data ?? {}) as Dict), pending: pending.filter((e) => Math.trunc(Number(e?.player ?? 0)) === p) } }));
 }
 

@@ -19,6 +19,7 @@
     "./endphase": "./src/endphase.ts",
     "./codex": "./src/codex/index.ts",
     "./missions": "./src/missions.ts",
+    "./save-load": "./src/save-load.ts",
     "./ui-kit.css": "./src/ui-kit.css"
   },
   "scripts": {

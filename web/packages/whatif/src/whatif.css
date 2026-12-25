@@ -30,39 +30,43 @@
 .wi-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 #whatif-trace ol { max-height: 240px; overflow: auto; }
 
-/* Option builder: the mini board (board.ts) next to the grouped legal actions. */
+/* Option builder: @w40k/board (BoardUI) — the board next to its action panel — or, for a
+   state with no board (mini scenario), the grouped legal actions. */
 .wi-build-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
-#whatif-board-help { flex: 1 1 100%; }
 .wi-build-grid > .wi-legal:only-child { grid-column: 1 / -1; }
 .wi-legal { display: grid; gap: 8px; max-height: 420px; overflow: auto; align-content: start; }
 .wi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .wi-group .title { font-weight: 600; margin-bottom: 4px; }
 .wi-group[data-group="unit"] { padding: 6px; border-radius: 8px; background: var(--surface-3); }
 .wi-board-wrap { display: grid; gap: 6px; }
-.wi-board { display: block; width: 100%; height: auto; max-height: 520px; border-radius: 8px; background: #e9e6dc; touch-action: manipulation; }
-.wi-board-bg { fill: transparent; cursor: crosshair; }
-.wi-zone { opacity: .16; pointer-events: none; }
-.wi-zone.p1 { fill: var(--series-1, #3987e5); }
-.wi-zone.p2 { fill: #d03b3b; }
-.wi-terrain { fill: #8a8478; opacity: .45; stroke: #5c574d; stroke-width: 3; pointer-events: none; }
-.wi-obj .range { fill: none; stroke: #b8962e; stroke-width: 4; stroke-dasharray: 12 10; pointer-events: none; }
-.wi-obj .marker { fill: #b8962e; pointer-events: none; }
-.wi-unit circle { stroke: #fff; stroke-width: 3; }
-.wi-unit.p1 circle { fill: var(--series-1, #3987e5); }
-.wi-unit.p2 circle { fill: #d03b3b; }
-.wi-unit:not(.pick) { opacity: .75; }
-.wi-unit.pick { cursor: pointer; }
-.wi-unit.pick:hover circle { stroke: var(--text-primary); }
-.wi-unit.sel circle { stroke: #ffcf33; stroke-width: 8; }
-.wi-ghost { fill: none; stroke-width: 4; stroke-dasharray: 8 6; pointer-events: none; }
-.wi-ghost.p1 { stroke: var(--series-1, #3987e5); }
-.wi-ghost.p2 { stroke: #d03b3b; }
-.wi-trail { stroke: var(--text-muted); stroke-width: 3; stroke-dasharray: 6 6; pointer-events: none; }
+.wi-board svg { display: block; width: 100%; height: auto; max-height: 640px; border-radius: 8px; touch-action: none; }
+.wi-board svg g.unit { cursor: pointer; }
+.wi-board svg g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
+.wi-board svg g.unit.selected .model > :first-child { stroke: #ffcf33; stroke-width: 7; }
+.wi-board svg g.unit.target .model > :first-child { stroke: #d03b3b; stroke-width: 6; stroke-dasharray: 10 5; }
+.wi-board svg g.unit.chosen .model > :first-child { stroke: #d03b3b; stroke-width: 8; stroke-dasharray: none; }
+.wi-board svg g.unit.highlight .model > :first-child { stroke: #a35ee5; stroke-width: 6; }
+/* BoardUI's panel (its own markup: where / hash + Undo / actions / window / decisions / dice). */
+.wi-board-side { display: grid; gap: 6px; font-size: 13px; max-height: 640px; overflow: auto; align-content: start; }
+.wi-board-panel .where { font-weight: 600; }
+.wi-board-panel .hash code { font-size: 11px; color: var(--text-muted); }
+.wi-board-panel .cp { color: var(--text-muted); font-weight: 400; margin-left: 6px; }
+.wi-board-panel button { font: inherit; margin: 2px 2px; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--border, #d6d3c9); background: var(--surface-2, #fff); cursor: pointer; }
+.wi-board-panel button:hover { background: var(--surface-3, #eeebe2); }
+.wi-board-panel button.on { background: #ffcf33; }
+.wi-board-panel button:disabled { opacity: .5; cursor: default; }
+.wi-board-panel .hint { color: var(--text-muted); font-size: 12px; }
+.wi-board-panel .na { color: #b5651d; }
+.wi-board-panel #error { padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, #d03b3b 14%, transparent); }
+.wi-board-panel #window { padding: 8px; border: 2px solid #ffcf33; border-radius: 8px; }
+.wi-board-panel .decision { padding: 8px; border: 2px solid var(--series-1, #3987e5); border-radius: 8px; }
+.wi-board-panel ul { padding-left: 18px; margin: 4px 0; }
 
 /* Phone: one column, the table scrolls sideways, touch-sized controls. */
 @media (max-width: 640px) {
   .wi-build-grid { grid-template-columns: 1fr; }
-  .wi-board { max-height: 60vh; }
+  .wi-board svg { max-height: 70vh; }
+  .wi-board-side { max-height: none; }
   .wi-opt .row { flex-wrap: wrap; row-gap: 6px; }
   .wi-opt .row > b { flex-basis: 100%; }
   .wi-run { gap: 8px; }

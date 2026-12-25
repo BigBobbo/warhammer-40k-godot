@@ -1,6 +1,0 @@
-{
-  "summary": "Web game: a new invite link rejoins after the host left",
-  "changes": [
-    "Fixed: when the host left an online game and sent a new invite link, opening it in the same browser tab did nothing. It now joins the host's new code straight away (as \"Join again\" does)"
-  ]
-}

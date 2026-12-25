@@ -27,6 +27,7 @@ import {
   ownTerritoryRect,
   unitHasExcludedKeyword,
 } from '../zones.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import { unitInObjectiveRange } from './interactions.ts';
 import { MAX_VP_PER_TACTICAL_SCORING_11E } from './state.ts';
 import type { SecondaryMissionsDump } from './state.ts';
@@ -67,6 +68,18 @@ function controlAtStart(v: SmmView): Dict {
 
 function destroyedThisTurn(v: SmmView): Dict[] {
   return arrOf(v.d.units_destroyed_this_turn).map(dictOf);
+}
+
+/**
+ * The units destroyed this turn that an ENEMY of `player` owned, or every one of them while the game reproduces
+ * Godot's copied defect `id` (Y1-2..Y1-5: the checks below count the player's own losses too). The 11e cards'
+ * text is "an enemy unit ... destroyed" (missionCards.json no-prisoners / a-grievous-blow / bring-it-down /
+ * overwhelming-force); the 11e deck scores through the owner-filtered counters below, so it is latent there.
+ */
+function destroyedForChecks(v: SmmView, player: number, id: 'Y1-2' | 'Y1-3' | 'Y1-4' | 'Y1-5'): Dict[] {
+  const all = destroyedThisTurn(v);
+  if (godotDefectOn(v.state, id)) return all;
+  return all.filter((d) => gdIntOf(get(d, 'owner', 0)) !== player);
 }
 
 /** `_active_actions[str(player)]` */
@@ -413,20 +426,20 @@ export function checkAllEnemyCharactersDestroyed(v: SmmView, player: number): bo
  * GODOT DEFECT: counts EVERY unit destroyed this turn, the player's own
  * included (no owner filter; the 11e deck does not use this check).
  */
-// GODOT DEFECT Y1-2 (copied; fix plan .llm/defect-fix-plan.md): no owner filter (own destroyed units count).
-export function checkEnemyUnitDestroyedThisTurn(v: SmmView, _player: number): boolean {
-  return destroyedThisTurn(v).length > 0;
+export function checkEnemyUnitDestroyedThisTurn(v: SmmView, player: number): boolean {
+  // GODOT DEFECT Y1-2 (fix plan .llm/defect-fix-plan.md): no owner filter (own destroyed units count) — fixed mode: enemy units only
+  return destroyedForChecks(v, player, 'Y1-2').length > 0;
 }
 
 /**
  * SMM._check_infantry_horde_destroyed.
  * GODOT DEFECT: no owner filter (own hordes count; not in the 11e deck).
  */
-// GODOT DEFECT Y1-3 (copied; fix plan .llm/defect-fix-plan.md): no owner filter.
-export function checkInfantryHordeDestroyed(v: SmmView, _player: number, params: Dict): boolean {
+export function checkInfantryHordeDestroyed(v: SmmView, player: number, params: Dict): boolean {
   const required = Number(get(params, 'count', 1));
   let n = 0;
-  for (const d of destroyedThisTurn(v)) if (truthy(get(d, 'is_infantry', false)) && Number(get(d, 'starting_strength', 0)) >= 13) n += 1;
+  // GODOT DEFECT Y1-3 (fix plan .llm/defect-fix-plan.md): no owner filter — fixed mode: enemy hordes only
+  for (const d of destroyedForChecks(v, player, 'Y1-3')) if (truthy(get(d, 'is_infantry', false)) && Number(get(d, 'starting_strength', 0)) >= 13) n += 1;
   return n >= required;
 }
 
@@ -434,11 +447,11 @@ export function checkInfantryHordeDestroyed(v: SmmView, _player: number, params:
  * SMM._check_monster_vehicle_destroyed.
  * GODOT DEFECT: no owner filter (own MONSTER/VEHICLE losses count; not in the 11e deck).
  */
-// GODOT DEFECT Y1-4 (copied; fix plan .llm/defect-fix-plan.md): no owner filter.
-export function checkMonsterVehicleDestroyed(v: SmmView, _player: number, params: Dict): boolean {
+export function checkMonsterVehicleDestroyed(v: SmmView, player: number, params: Dict): boolean {
   const required = Number(get(params, 'count', 1));
   let n = 0;
-  for (const d of destroyedThisTurn(v)) if (truthy(get(d, 'is_monster', false)) || truthy(get(d, 'is_vehicle', false))) n += 1;
+  // GODOT DEFECT Y1-4 (fix plan .llm/defect-fix-plan.md): no owner filter — fixed mode: enemy MONSTER / VEHICLE units only
+  for (const d of destroyedForChecks(v, player, 'Y1-4')) if (truthy(get(d, 'is_monster', false)) || truthy(get(d, 'is_vehicle', false))) n += 1;
   return n >= required;
 }
 
@@ -467,9 +480,9 @@ export function checkGammaTargetDestroyed(v: SmmView, _player: number, mission: 
  * GODOT DEFECT: no owner filter (own units destroyed near an objective count;
  * the 11e card scores through the per-count counter instead).
  */
-// GODOT DEFECT Y1-5 (copied; fix plan .llm/defect-fix-plan.md): no owner filter.
-export function checkOverwhelmingForce(v: SmmView, _player: number): boolean {
-  for (const d of destroyedThisTurn(v)) if (truthy(get(d, 'was_near_objective', false))) return true;
+export function checkOverwhelmingForce(v: SmmView, player: number): boolean {
+  // GODOT DEFECT Y1-5 (fix plan .llm/defect-fix-plan.md): no owner filter — fixed mode: enemy units only
+  for (const d of destroyedForChecks(v, player, 'Y1-5')) if (truthy(get(d, 'was_near_objective', false))) return true;
   return false;
 }
 

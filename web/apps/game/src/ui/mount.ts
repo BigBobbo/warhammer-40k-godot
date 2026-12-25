@@ -4,7 +4,8 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
-import { formationsRequest, logEntryFromDispatch, mountHud, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
+import { loadAiData, RELEASES } from './data.ts';
+import { abilityLogEntries, formationsRequest, logEntryFromDispatch, mountHud, noteEntry, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
 import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
 import { availableActionsFor } from '@w40k/board/actions';
@@ -12,7 +13,8 @@ import { decisionAnswers, decisionLabel } from '@w40k/board/flows';
 import { BoardUI } from '@w40k/board/interact';
 import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
-import { loadAiData } from './data.ts';
+// the web Combat Calc's attack math (apps/calc/src/engine.mjs, aliased in vite.config.mjs): the HUD's Mathhammer tab
+import { simulate } from '@w40k/calc-engine';
 
 type Dict = { [key: string]: unknown };
 
@@ -23,14 +25,23 @@ export interface Mounted {
   setSession(s: BoardSession, viewer: number): void;
   /** Redraw after a server message. */
   refresh(): void;
+  /** Extra game-log entries from the host (e.g. the AI turn summary cards, ai-turns-view.ts), merged by seq. */
+  setExtraLog(f: (() => readonly LogEntry[]) | null): void;
 }
 
 /**
- * opts.origin: a line pinned at the top of the game log (a game started from a what-if branch: GameConfig.origin).
- * opts.isAiSeat: the game's AI seats (the K card does not re-ask for their decisions).
- * opts.readOnly (the replay viewer, Godot ReplayUI): the board and HUD show the state; no form, prompt or action is offered.
+ * mountBoard options. origin: a line pinned at the top of the game log (a game started from a what-if branch:
+ * GameConfig.origin). isAiSeat: the game's AI seats (AI4's K suggestion does not re-ask for their decisions;
+ * BoardUIOptions.isAiSeat). readOnly (the replay viewer, Godot ReplayUI): the board and HUD show the state; no form,
+ * prompt or action is offered.
  */
-export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: { readOnly?: boolean; origin?: string; isAiSeat?: (player: number) => boolean } = {}): Mounted {
+export interface MountOptions {
+  readOnly?: boolean;
+  origin?: string;
+  isAiSeat?: (player: number) => boolean;
+}
+
+export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: MountOptions = {}): Mounted {
   let s = session;
   let seat = viewer;
   const log: LogEntry[] = [];
@@ -42,29 +53,97 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   const BOARD_DIALOGS: readonly string[] = ['AttackAssignmentDialog'];
   // eslint-disable-next-line prefer-const -- the model/handlers closures read `ui` before it is assigned (const would hit the TDZ), as in board/demo/kit.ts
   let ui: BoardUI;
-  const model = (): UiModel => ({ ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never });
+  // The room's verdict (game_over: concede, turn timeout, disconnect; Godot NetworkManager.game_over) for ui-kit's
+  // UiModel.gameOver (Y5 9666c088e): the phase bar, the Stratagems pane and the prompts go inert as on meta.game_ended.
+  const roomGameOver = (): { winner: number; reason: string } | null => (s as unknown as { client?: { gameOver?: { winner: number; reason: string } | null } }).client?.gameOver ?? null;
+  const model = (): UiModel => {
+    const m: UiModel = { ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never };
+    const over = roomGameOver();
+    return over === null ? m : Object.assign(m, { gameOver: over });
+  };
+  // The HUD's Game Log / Dice tabs (Godot's GameEventLog + the dice log): one entry per step of the session's history,
+  // from what the session kept with the step (HistoryEntry.log: its events, its phase result's dice, the round / phase
+  // after it), so a step that arrived while this screen showed the other seat (hot-seat) is complete too:
+  // - the step's text: a stratagem use named (ui-kit logEntryFromDispatch: the engine's useLogText, the CP spent from
+  //   the players' CP before it, when the step is seen as it arrives) and its Game Log lines (free abilities, codex
+  //   rules: game_log events);
+  // - its dice (ProcessResult.dice: hit / wound / save blocks, charge and advance rolls): the Dice tab and the entry;
+  // - the round / phase it was taken in (the previous step's, i.e. the state before it), so the log groups it there;
+  // - the passive-ability lines its events carry (GameEventLog.add_ability_entry, C1: entering a phase), their own
+  //   'ability' entries after it (GameLogPanel's Abilities filter, off by default);
+  // and the players' notes (GameLogPanel's note box -> GameEventLog.add_player_note), after the step they follow.
+  const named = new Map<number, string>();
+  const notes: Array<{ after: number; entry: LogEntry }> = [];
+  const startMeta = { round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0) };
+  // A room's notes (Y1, @w40k/net: NetClient.sendNote / notes; Godot NetworkManager.send_log_note -> log_note_received,
+  // every seat, kept for a rejoin): each placed after the step it followed (its room seq, against the client's last
+  // seq). Duck-typed: a client without sendNote keeps the local path.
+  type NoteClient = { sendNote(text: string): boolean; notes?: ReadonlyArray<{ player: number; text: string; seq: number; n: number }>; seq?: number };
+  const noteClient = (): NoteClient | null => {
+    const c = (s as unknown as { client?: Partial<NoteClient> }).client;
+    return c !== undefined && typeof c.sendNote === 'function' ? (c as NoteClient) : null;
+  };
+  const roomNotes = (): Array<{ after: number; entry: LogEntry }> => {
+    const c = noteClient();
+    if (c === null || !Array.isArray(c.notes)) return [];
+    const last = Number(c.seq ?? -1);
+    return c.notes.flatMap((n) => {
+      const after = Math.max(0, Math.min(s.history.length, s.history.length - (last - Number(n.seq))));
+      const entry = noteEntry(after, s.state as never, Number(n.player), String(n.text));
+      return entry === null ? [] : [{ after, entry }];
+    });
+  };
+  let extraLog: (() => readonly LogEntry[]) | null = null;
   const syncLog = (): void => {
     log.length = 0;
     if (origin) log.push({ seq: 0, ...originAt, type: 'NOTE', text: origin });
+    const all = [...notes, ...roomNotes()];
+    const pushNotes = (after: number): void => {
+      for (const n of all) if (n.after === after) log.push(n.entry);
+    };
+    pushNotes(0);
+    let before = s.history.length > 0 && s.history[0].log === undefined ? { round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0) } : startMeta;
     s.history.forEach((h, i) => {
       const r = h.recorded as Dict;
-      log.push({ seq: i + 1, round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0), player: Number(r.player ?? 0), type: String(r.type ?? ''), text: named.get(i + 1) ?? String(r._log_text ?? r.type ?? ''), actorUnitId: String(r.actor_unit_id ?? r.unit_id ?? '') || undefined });
+      const sl = h.log;
+      const after = sl ? { round: sl.round, phase: sl.phase } : { round: Number(s.state.meta?.battle_round ?? 0), phase: Number(s.state.meta?.phase ?? 0) };
+      log.push({
+        seq: i + 1,
+        round: before.round,
+        phase: before.phase,
+        player: Number(r.player ?? 0),
+        type: String(r.type ?? ''),
+        text: named.get(i + 1) ?? stepText(i + 1, r, sl?.events) ?? String(r._log_text ?? r.type ?? ''),
+        actorUnitId: String(r.actor_unit_id ?? r.unit_id ?? '') || undefined,
+        dice: sl?.dice && sl.dice.length > 0 ? [...sl.dice] as Dict[] : undefined,
+      });
+      if (sl) log.push(...abilityLogEntries(i + 1, { meta: { battle_round: after.round, phase: after.phase } } as never, sl.events));
+      pushNotes(i + 1);
+      before = after;
     });
+    // the host's own entries (fractional seq: after the step they follow)
+    if (extraLog !== null) {
+      log.push(...extraLog());
+      log.sort((a, b) => a.seq - b.seq);
+    }
   };
-  // The stratagem a step used, named in the log (ui-kit logEntryFromDispatch: the engine's useLogText, the CP spent from
-  // the players' CP before it), and its Game Log lines (free abilities, codex rules: game_log events): read when the
-  // step's result arrives (its events are the session's lastEvents then).
-  const named = new Map<number, string>();
+  // A step's own Game Log lines (and its stratagem use named): not the passive-ability lines, which are their own entries.
+  const ownLines = (events: readonly Dict[] | undefined): boolean => (events ?? []).some((e) => e?.type === 'stratagem_used' || (e?.type === 'game_log' && e.entry_type !== 'ability'));
+  const stepText = (n: number, a: Dict, events: readonly Dict[] | undefined, before?: unknown): string | undefined => {
+    if (!ownLines(events)) return undefined;
+    const entry = logEntryFromDispatch(n, s.state as never, { success: true, phase: Number(s.state.meta?.phase ?? 0), action: a as never, events: events ?? [] }, a as never, { ctx: s.ctx, before: before as never });
+    return entry?.text;
+  };
+  // The step seen as it arrives: its stratagem's CP read from the players' CP before it (the session keeps no CP history).
   let seenSteps = s.history.length;
   let cpBefore: Dict = structuredClone((s.state.players ?? {}) as Dict);
   const nameStep = (): void => {
     const n = s.history.length;
-    const events = (s.lastEvents ?? []) as Dict[];
-    if (n === seenSteps + 1 && events.some((e) => e?.type === 'stratagem_used' || e?.type === 'game_log')) {
-      const a = s.history[n - 1].recorded as Dict;
-      const before = { ...s.state, players: cpBefore } as never;
-      const entry = logEntryFromDispatch(n, s.state as never, { success: true, phase: Number(s.state.meta?.phase ?? 0), action: a as never, events }, a as never, { ctx: s.ctx, before });
-      if (entry) named.set(n, entry.text);
+    if (n === seenSteps + 1) {
+      const h = s.history[n - 1];
+      const events = (h.log?.events ?? s.lastEvents ?? []) as Dict[];
+      const text = stepText(n, h.recorded as Dict, events, { ...s.state, players: cpBefore });
+      if (text !== undefined) named.set(n, text);
     }
     seenSteps = n;
     cpBefore = structuredClone((s.state.players ?? {}) as Dict);
@@ -76,12 +155,31 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
         hud.prompt(null);
         return;
       }
-      ui.run(a as Dict);
+      // (debug) what a prompt press does: the seat shown, the session's in-flight state, its open room decisions
+      const sd = s as unknown as { pending?: boolean; openDecisions?(): Array<{ kind: string; responses: string[] }> };
+      console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} (player ${String((a as Dict).player ?? '-')}); pending ${String(sd.pending ?? false)}; decisions ${JSON.stringify((sd.openDecisions?.() ?? []).map((d) => `${d.kind}:${d.responses.join('|')}`))}`);
+      const ok = ui.run(a as Dict);
+      if (!ok) console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} not sent (${String(ui.error ?? '')})`);
     },
     onSelectUnit: (u) => ui.select(u ?? ''),
     onHighlight: (ids) => ui.setHighlights(ids),
     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
-  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS });
+    // GameLogPanel's note box -> Main._on_log_note_submitted -> GameEventLog.add_player_note ("P<n> note: …"): the
+    // note goes in after the last step, from the seat at this screen
+    onNote: (text) => {
+      // a room: send it (the room broadcasts it back to every seat, this one included); else the local Game Log
+      const c = noteClient();
+      if (c !== null) {
+        c.sendNote(text);
+        return;
+      }
+      const entry = noteEntry(s.history.length, s.state as never, seat, text);
+      if (entry === null) return;
+      notes.push({ after: s.history.length, entry });
+      syncLog();
+      hud.update(model());
+    },
+  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never });
   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
@@ -189,6 +287,8 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d),
     // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
     aiData: loadAiData,
+    // an AI test case's game_version (AISuggestionTestCases._game_version: version_history.json releases[0])
+    gameVersion: RELEASES[0]?.version ?? '',
     ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}) });
   refresh();
   return {
@@ -202,6 +302,10 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     },
     refresh() {
       ui.render();
+      refresh();
+    },
+    setExtraLog(f) {
+      extraLog = f;
       refresh();
     },
   };

@@ -18,7 +18,7 @@
 
 import { enterPipeline, exitPipeline, trackState } from './epoch.ts';
 import type { Change, DiffIssue, ReverseOp } from './diff.ts';
-import { applyReverse } from './diff.ts';
+import { applyReverse, cloneValue } from './diff.ts';
 import type { EngineEvent } from './events.ts';
 import { addActionToPhaseLog } from './history.ts';
 import { completePhase, enterPhase, runDeferredCompletions } from './phase-machine.ts';
@@ -27,6 +27,7 @@ import type { Action, EngineContext, ProcessResult, State } from './registry.ts'
 import { onActionTaken } from './turn-order.ts';
 import { Tx } from './tx.ts';
 import { withGameLogSink } from './game-log.ts';
+import { unitNeedsLoadoutStamp } from '../data/loadout/view.ts';
 import type { AppliedBatch, TxObserver } from './tx.ts';
 
 export type DispatchFailure =
@@ -68,6 +69,33 @@ export interface DispatchOptions {
   observer?: DispatchObserver;
 }
 
+/**
+ * The units a run may stamp a loadout into (RulesEngine._ensure_loadout_resolved: a query writes the unit's
+ * _loadout_version / _loadout_checked and its models' loadouts in place, as Godot does, and Godot's hashes include
+ * them). Read when a run starts; recordLoadoutStamps then records the ones stamped during the run as a batch.
+ */
+function unstampedUnits(state: State): string[] {
+  const units = state.units;
+  if (units === null || typeof units !== 'object') return [];
+  const out: string[] = [];
+  for (const id of Object.keys(units)) if (unitNeedsLoadoutStamp(units[id])) out.push(id);
+  return out;
+}
+
+/** The loadout stamps made during the run (in place, by queries), recorded as one 'loadout_stamp' batch (not re-applied). */
+function recordLoadoutStamps(tx: Tx, state: State, ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  const changes: Change[] = [];
+  for (const id of ids) {
+    const u = state.units?.[id];
+    if (u === undefined || u === null || unitNeedsLoadoutStamp(u)) continue;
+    changes.push({ op: 'set', path: `units.${id}._loadout_version`, value: u._loadout_version });
+    if (Object.prototype.hasOwnProperty.call(u, '_loadout_checked')) changes.push({ op: 'set', path: `units.${id}._loadout_checked`, value: cloneValue(u._loadout_checked) });
+    changes.push({ op: 'set', path: `units.${id}.models`, value: cloneValue(u.models) });
+  }
+  tx.recordApplied('loadout_stamp', changes);
+}
+
 function finish(tx: Tx, base: Omit<DispatchResult, 'batches' | 'changes' | 'reverse' | 'events' | 'issues'>): DispatchResult {
   return { ...base, batches: tx.batches, changes: tx.allChanges(), reverse: tx.reverse, events: tx.events, issues: tx.issues };
 }
@@ -85,6 +113,7 @@ export function dispatch(ctx: EngineContext, state: State, action: Action, opts:
 function dispatchRun(ctx: EngineContext, state: State, action: Action, opts: DispatchOptions = {}): DispatchResult {
   trackState(state);
   const tx = new Tx(state, opts.observer);
+  const unstamped = unstampedUnits(state);
   return withGameLogSink(tx, () => {
     const phase = Number(state.meta.phase);
     const type = String(action.type ?? '');
@@ -134,6 +163,7 @@ function dispatchRun(ctx: EngineContext, state: State, action: Action, opts: Dis
     // The phase's execute_action override, after BasePhase.execute_action returned (kill scan).
     handler.afterAction?.(ctx, state, action, tx);
     runDeferredCompletions(ctx, state, tx);
+    recordLoadoutStamps(tx, state, unstamped);
 
     return finish(tx, { success: true, phase, action: recorded, result: rest });
   });
@@ -157,10 +187,12 @@ export function endOfFrame(ctx: EngineContext, state: State, opts: DispatchOptio
 
 function endOfFrameRun(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
   const tx = new Tx(state, opts.observer);
+  const unstamped = unstampedUnits(state);
   return withGameLogSink(tx, () => {
     const phase = Number(state.meta.phase);
     ctx.registry.get(phase)?.endOfFrame?.(ctx, state, tx);
     runDeferredCompletions(ctx, state, tx);
+    recordLoadoutStamps(tx, state, unstamped);
     return finish(tx, { success: true, phase });
   });
 }
@@ -178,10 +210,12 @@ export function startPhase(ctx: EngineContext, state: State, opts: DispatchOptio
 function startPhaseRun(ctx: EngineContext, state: State, opts: DispatchOptions = {}): DispatchResult {
   trackState(state);
   const tx = new Tx(state, opts.observer);
+  const unstamped = unstampedUnits(state);
   return withGameLogSink(tx, () => {
     const phase = Number(state.meta.phase);
     enterPhase(ctx, state, tx, phase);
     runDeferredCompletions(ctx, state, tx);
+    recordLoadoutStamps(tx, state, unstamped);
     return finish(tx, { success: true, phase });
   });
 }

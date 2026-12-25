@@ -1,9 +1,0 @@
-{
-  "summary": "What-if: play-outs stop at the end of the current battle round by default; longer runs are a setting",
-  "changes": [
-    "What-if comparisons now play each option to the end of the start's battle round by default (\"Round N (fastest)\"), so 3 options x 200 play-outs take about 30-40 s. Pick a later round or \"Full game (slowest)\" in Horizon for longer runs; the same seeds give the same table",
-    "What-if with the AI: an option that starts by answering a stratagem window (e.g. declining one at the start of the Command phase) is now played as built, instead of every play-out being refused",
-    "What-if board: an attached character is no longer offered as a unit to move on its own; move its bodyguard unit (the character moves with it)",
-    "What-if: after a run, picking a longer horizon shows the next run's estimated time before you press Run (scaled from the last run, marked as an estimate)"
-  ]
-}

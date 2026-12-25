@@ -1,0 +1,11 @@
+{
+  "id": "twin_game_log_ability_filter",
+  "twin_of": "40k/tests/scenarios/sp/game_log_ability_filter.json",
+  "description": "Twin of game_log_ability_filter in the web game app: the Game Log's Filter opens chips with an 'Abilities' chip OFF by default; entering the Shooting phase logs the units' always-on abilities as ability entries (UnitAbilityManager.on_phase_start -> add_ability_entry), hidden until the chip is turned on.",
+  "fixture": "shooting_phase",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

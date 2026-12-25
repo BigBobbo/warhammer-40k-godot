@@ -22,6 +22,6 @@ export type { SaveFile, SessionRecipe, NewGameConfig, SetupTables } from './setu
 export { NetBoardSession, SPECTATOR_REFUSAL } from './net-session.ts';
 export type { NetClientLike, NetMessage } from './net-session.ts';
 export type { RoomDecision } from './session.ts';
-export type { BoardDraft, BoardMoveSpec } from './interact.ts';
+export type { BoardDraft, BoardMoveSpec, BoardPickSpec } from './interact.ts';
 export { movePreview, movePreviewSvg, RUN_COLOURS } from './move-preview.ts';
 export type { MovePreview, MovePreviewInput } from './move-preview.ts';

@@ -34,6 +34,7 @@ import { gdCapitalize } from '../../rules/modifier-ledger.ts';
 import { getActionMissionsForPlayer } from '../../missions/secondary/queries.ts';
 import { MISSIONS_ACTIONS_MANAGER, missionActionStartedHook } from '../../missions/primary/actions.ts';
 import { unported } from '../unported.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { createResult } from './phase.ts';
 import type { ShootingPhase } from './phase.ts';
 import { secondaryMissions } from './ports.ts';
@@ -112,13 +113,13 @@ export const DEFAULT_MISSION_ACTIONS: MissionActionsPort = Object.freeze({
   has_on_mission_action_started_11e: (): boolean => true,
   on_mission_action_started_11e: (ctx: EngineContext, sp: ShootingPhase, actionId: string, unitId: string, player: number): void => missionActionStartedHook(ctx, sp, actionId, unitId, player),
   // GODOT DEFECT R1-5 (copied; fix plan .llm/defect-fix-plan.md): Scorched Earth BURN_OBJECTIVE never offered (MissionManager lost the burn functions).
-  // GODOT DEFECT Y4-10 (copied; fix plan .llm/defect-fix-plan.md): 10e mission actions call MissionManager functions that do not exist (Godot crashes; TS throws).
-  get_burnable_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_burnable_objectives_for_unit'),
-  register_burn_action: (): boolean => unported(MM_10E_DEFECT, 'MissionManager.register_burn_action'),
-  get_ritual_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_ritual_objectives_for_unit'),
-  register_ritual_action: (): boolean => unported(MM_10E_DEFECT, 'MissionManager.register_ritual_action'),
-  get_terraformable_objectives_for_unit: (): Dict[] => unported(MM_10E_DEFECT, 'MissionManager.get_terraformable_objectives_for_unit'),
-  register_terraform_action: (): boolean => unported(MM_10E_DEFECT, 'MissionManager.register_terraform_action'),
+  // GODOT DEFECT Y4-10 (copied; fix plan .llm/defect-fix-plan.md): 10e mission actions call MissionManager functions that do not exist (Godot crashes; TS throws). Fixed: no objectives, the action refused (10e missions are not 11e content).
+  get_burnable_objectives_for_unit: (ctx: EngineContext): Dict[] => (godotDefect(ctx, 'Y4-10') ? unported(MM_10E_DEFECT, 'MissionManager.get_burnable_objectives_for_unit') : []),
+  register_burn_action: (ctx: EngineContext): boolean => (godotDefect(ctx, 'Y4-10') ? unported(MM_10E_DEFECT, 'MissionManager.register_burn_action') : false),
+  get_ritual_objectives_for_unit: (ctx: EngineContext): Dict[] => (godotDefect(ctx, 'Y4-10') ? unported(MM_10E_DEFECT, 'MissionManager.get_ritual_objectives_for_unit') : []),
+  register_ritual_action: (ctx: EngineContext): boolean => (godotDefect(ctx, 'Y4-10') ? unported(MM_10E_DEFECT, 'MissionManager.register_ritual_action') : false),
+  get_terraformable_objectives_for_unit: (ctx: EngineContext): Dict[] => (godotDefect(ctx, 'Y4-10') ? unported(MM_10E_DEFECT, 'MissionManager.get_terraformable_objectives_for_unit') : []),
+  register_terraform_action: (ctx: EngineContext): boolean => (godotDefect(ctx, 'Y4-10') ? unported(MM_10E_DEFECT, 'MissionManager.register_terraform_action') : false),
 });
 
 /** ctx.services.MissionManager over the defaults. */

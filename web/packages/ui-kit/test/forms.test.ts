@@ -206,6 +206,23 @@ test('PileInDialog / ConsolidateDialog: offered before every recorded PILE_IN / 
   assert.ok(seen.PILE_IN > 0 && seen.CONSOLIDATE > 0);
 });
 
+test('PileInDialog board move (Y3, FightController pivots): a draft entry\'s `rotation` goes in `rotations`; a model only turned where it stands is no movement', () => {
+  const i = source.steps.findIndex((st) => st.action?.type === 'PILE_IN');
+  const a = source.steps[i].action!;
+  const s = before(i);
+  const req = pileInRequest(s, String(a.unit_id), ctx)!;
+  const bm = req.options[0].board!;
+  const models = (s.units[String(a.unit_id)].models as Array<{ position: { x: number; y: number } }>);
+  const moved = { x: models[0].position.x, y: models[0].position.y - 20, rotation: 0.5 };
+  const still = { x: models[1].position.x, y: models[1].position.y, rotation: -0.25 };
+  const act = bm.action({ '0': moved, '1': still }) as Action & { movements: Record<string, unknown>; rotations?: Record<string, number> };
+  assert.deepEqual(act.movements, { '0': { x: moved.x, y: moved.y } });
+  assert.deepEqual(act.rotations, { '0': 0.5, '1': -0.25 });
+  const plain = bm.action({ '0': { x: moved.x, y: moved.y } }) as Action & { movements: Record<string, unknown>; rotations?: unknown };
+  assert.deepEqual(plain.movements, { '0': { x: moved.x, y: moved.y } });
+  assert.equal(plain.rotations, undefined, 'no turn, no rotations key');
+});
+
 // ── formations / game over / save-load ──────────────────────────────────
 
 test('GameOverDialog: from the final recorded state (meta.game_ended, winner); nothing mid-game', () => {
@@ -328,6 +345,42 @@ test('board moves: the pile-in prompt hands the board a BoardMove; drafts are ju
   ok(ctx, cloneValue(s) as State, sent2[0]);
   p2.destroy();
 });
+
+test("PileInDialog 'Skip (No Movement)' / ConsolidateDialog 'Confirm (No Models Move)': the picked unit's move with no movements, as Godot's skip buttons send it", () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const cases = [
+    { kind: 'PILE_IN', dialog: 'PileInDialog', label: 'Skip (No Movement)' },
+    { kind: 'CONSOLIDATE', dialog: 'ConsolidateDialog', label: 'Confirm (No Models Move)' },
+  ];
+  for (const c of cases) {
+    const i = source.steps.findIndex((st, k) => st.action?.type === c.kind && caps.has(k - 1));
+    assert.ok(i > 0, `a recorded ${c.kind}`);
+    const a = source.steps[i].action as Action & { movements: { [k: string]: { x: number; y: number } } };
+    const s = caps.get(i - 1)!;
+    const req = pendingRequests(ctx, s).find((r) => r.dialog === c.dialog)!;
+    assert.ok(req, `${c.dialog} before step ${i}`);
+    const sent: Action[] = [];
+    // every offered unit (the step's prompt), nothing picked yet: no skip button shown
+    const p = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, { onAction: (x) => sent.push(x) }, req);
+    const skip = p.el.querySelector('[data-uk-submit="board-stay"]') as unknown as HTMLElement;
+    assert.ok(skip, 'the skip button is in the board-move footer');
+    if (req.options.filter((o) => o.board).length > 1) assert.equal(skip.style.display, 'none', 'hidden until a unit is picked');
+    // pick the recorded unit: its skip button shows, labelled as Godot's dialog
+    const idx = req.options.findIndex((o) => o.board && o.action.unit_id === a.unit_id);
+    (p.el.querySelector(`[data-uk-board="${idx}"]`) as unknown as HTMLElement).click();
+    assert.equal(skip.style.display, '');
+    assert.equal(skip.textContent, c.label);
+    // a draft on the board does not change it: Godot's skip sends movements {} (FightController._on_pile_in_skipped)
+    if (a.movements && Object.keys(a.movements).length) p.setDraft(a.movements);
+    skip.click();
+    assert.equal(sent.length, 1);
+    assert.deepEqual([sent[0].type, sent[0].unit_id, sent[0].movements], [c.kind, a.unit_id, {}]);
+    ok(ctx, cloneValue(s) as State, sent[0]);
+    p.destroy();
+  }
+});
+
 
 test('board moves: an Objective Consolidation option carries its objective into the move', () => {
   const caps = new Map<number, State>();
@@ -793,6 +846,52 @@ test('Rapid Ingress for the reacting player (Z3 core_rapid_ingress_reactive: cus
   assert.equal(pendingRequests(hum, handed).find((q) => q.player === 2)?.dialog, 'RapidIngressDialog');
 });
 
+test('Rapid Ingress set-up: no way back in a Godot-faithful game (Main._begin_rapid_ingress_placement has none: GODOT DEFECT Y3-5); with Y3-5 fixed the prompt\'s "Cancel Rapid Ingress" sends the DECLINE the engine accepts (cus11e_c5_reactive)', async () => {
+  const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
+  const { SeedSource } = await import('@w40k/engine/rng');
+  const { FIXED_DEFECT_IDS, godotDefectsWithout } = await import('@w40k/engine/engine');
+  const { mountHud } = await import('../src/hud.ts');
+  const setUp = (fixed: boolean): { hum: EngineContext; s: State } => {
+    const s = loadGodotSave('cus11e_c5_reactive');
+    s.units.U_CUSTODIAN_WARDENS_A.status = UnitStatus.IN_RESERVES;
+    for (const m of s.units.U_CUSTODIAN_WARDENS_A.models as State[]) m.position = null;
+    const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 4242, counter: 0 }), ...(fixed ? { settings: { godotDefects: godotDefectsWithout('Y3-5') } } : {}) });
+    s.meta.phase = Phase.MOVEMENT;
+    startPhase(hum, s);
+    ok(hum, s, { type: 'END_MOVEMENT', player: 1 });
+    ok(hum, s, { type: 'USE_RAPID_INGRESS', player: 2, unit_id: 'U_CUSTODIAN_WARDENS_A', actor_unit_id: 'U_CUSTODIAN_WARDENS_A', payload: { unit_id: 'U_CUSTODIAN_WARDENS_A' } } as Action);
+    return { hum, s };
+  };
+  const back = { type: 'DECLINE_RAPID_INGRESS', player: 2, actor_unit_id: '' } as Action;
+  // Faithful: the set-up prompt, and the engine refuses the DECLINE after USE: no button for it.
+  {
+    const { hum, s } = setUp(false);
+    const req = pendingRequests(hum, s).find((q) => q.player === 2)!;
+    assert.deepEqual([req.dialog, req.variant, req.title], ['RapidIngressDialog', 'board', 'Place Custodian Wardens']);
+    assert.equal(dispatch(hum, cloneValue(s), back).success, false, 'Godot refuses DECLINE after USE');
+    assert.equal(req.decline, undefined, 'no way back, as in Godot');
+  }
+  // Fixed: offered exactly when the engine accepts it; once Y3-5 is fixed in this build, it is there and works.
+  {
+    const { hum, s } = setUp(true);
+    const req = pendingRequests(hum, s).find((q) => q.player === 2)!;
+    const accepted = dispatch(hum, cloneValue(s), back).success;
+    assert.equal(req.decline !== undefined, accepted, 'the button iff the engine accepts the back-out');
+    if (FIXED_DEFECT_IDS.includes('Y3-5')) assert.ok(accepted, 'Y3-5 fixed in this build: the back-out is accepted');
+    if (req.decline !== undefined) {
+      assert.equal(req.decline.label, 'Cancel Rapid Ingress');
+      const sent: Action[] = [];
+      const hud = mountHud(docHost(), { ctx: hum, state: s, viewer: 2, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) });
+      (hud.panels.prompt.el.querySelector('.uk-prompt-foot [data-uk-action]') as unknown as HTMLElement).click();
+      hud.destroy();
+      assert.deepEqual(sent, [back]);
+      ok(hum, s, sent[0]);
+      assert.equal(Number(s.units.U_CUSTODIAN_WARDENS_A.status), UnitStatus.IN_RESERVES, 'the unit stays in reserves');
+      assert.equal(pendingRequests(hum, s).find((q) => q.dialog === 'RapidIngressDialog'), undefined, 'the set-up prompt is gone');
+    }
+  }
+});
+
 test('AttackAssignmentDialog is not raised again once the attacks are confirmed (Y6: after the defender\'s window the engine owes ROLL_DICE; re-sending ASSIGN + CONFIRM looped, and on a phone it covered Roll dice)', async () => {
   const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
   const { SeedSource } = await import('@w40k/engine/rng');
@@ -826,4 +925,30 @@ test('AttackAssignmentDialog is not raised again once the attacks are confirmed 
   assert.ok(av().some((a) => a.type === 'ROLL_DICE'), 'ROLL_DICE owed');
   assert.ok(av().some((a) => a.type === 'ASSIGN_ATTACKS_UI'), 'the engine still offers the template');
   assert.equal(pendingRequests(hum, s).find((q) => q.dialog === 'AttackAssignmentDialog'), undefined, 'no second attack form');
+});
+
+test('Unit card: a transport shows what it carries (Main.show_unit_card transport_contents_label; Godot scenario transport_deploy_shows_embarked_units on audit_374_kunnin): "Carrying:\\n  • Kommandos (10 models)"; the passengers\' own card shows none', async () => {
+  const { loadGodotSave, humanContextFor } = await import('./codex-astartes-scenarios.ts');
+  const { unitCardView } = await import('../src/unit-card.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const s = loadGodotSave('audit_374_kunnin');
+  // The scenario's set-up: the Battlewagon back in its owner's undeployed list, in Deployment.
+  s.units.U_BATTLEWAGON_G.status = UnitStatus.UNDEPLOYED;
+  s.meta.phase = Phase.DEPLOYMENT;
+  s.meta.active_player = Number(s.units.U_BATTLEWAGON_G.owner);
+  const ctx = humanContextFor(s);
+  const model = { ctx, state: s, viewer: Number(s.meta.active_player), log: [], selectedUnitId: 'U_BATTLEWAGON_G' };
+  assert.equal(unitCardView(model, 'U_BATTLEWAGON_G').carrying, 'Carrying:\n  • Kommandos (10 models)');
+  assert.equal(unitCardView(model, 'U_KOMMANDOS_H').carrying, null, 'not a transport: no label');
+  const hud = mountHud(docHost(), model);
+  const el = hud.panels.unit.el.querySelector('[data-uk-carrying]') as unknown as HTMLElement;
+  assert.ok(el, 'on the card');
+  assert.equal(el.textContent, 'Carrying:\n  • Kommandos (10 models)');
+  hud.update({ ...model, selectedUnitId: 'U_KOMMANDOS_H' });
+  assert.equal(hud.panels.unit.el.querySelector('[data-uk-carrying]'), null);
+  // An empty transport: "Carrying: (empty)".
+  const e = JSON.parse(JSON.stringify(s)) as State;
+  e.units.U_BATTLEWAGON_G.transport_data.embarked_units = [];
+  assert.equal(unitCardView({ ...model, state: e }, 'U_BATTLEWAGON_G').carrying, 'Carrying: (empty)');
+  hud.destroy();
 });

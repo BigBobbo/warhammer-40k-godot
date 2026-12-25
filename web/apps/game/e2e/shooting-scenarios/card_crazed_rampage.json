@@ -1,0 +1,119 @@
+{
+  "id": "card_crazed_rampage",
+  "flow": "fight",
+  "passes": 1,
+  "description": "Never-offered card e2e: CRAZED RAMPAGE (Orks, Dread Mob) — Custodian Guard C placed around the Deff Dread (1 wound left), charged and fighting first; P2 is offered the card when the Guard target the Dread and uses it. Godot set-up: 40k/tests/scenarios/sp/ork11e_crazed_rampage set-up (Custodes unreadied).",
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 42,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "2": "Dread Mob"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "erase_flags": [
+      "cus11e_readied"
+    ],
+    "writes": [
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.0.position",
+        "value": {
+          "x": 1104,
+          "y": 1591.244
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.1.position",
+        "value": {
+          "x": 1040,
+          "y": 1591.244
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.2.position",
+        "value": {
+          "x": 1296,
+          "y": 1591.244
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.3.position",
+        "value": {
+          "x": 1360,
+          "y": 1591.244
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.4.position",
+        "value": {
+          "x": 1040,
+          "y": 1527.244
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.0.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.0.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.1.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.1.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.2.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.2.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.3.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.3.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.4.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.4.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.flags.fights_first",
+        "value": true
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.flags.charged_this_turn",
+        "value": true
+      },
+      {
+        "path": "units.U_DEFF_DREAD_A.models.0.current_wounds",
+        "value": 1
+      }
+    ]
+  },
+  "shooters": [
+    "U_CUSTODIAN_GUARD_C"
+  ],
+  "expect_used": [
+    "faction_ork_dread_mob_crazed_rampage"
+  ],
+  "steps": []
+}

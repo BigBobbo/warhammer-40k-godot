@@ -29,6 +29,7 @@ type Dict = { [key: string]: any };
 
 export { PX_PER_INCH } from './markup.ts';
 import { PX_PER_INCH } from './markup.ts';
+import { letterLabel, unitColorMap } from './unit-visuals.ts';
 
 /** TokenDrawUtils.draw_status_tick's flag order (TokenDrawUtils.gd:172-183). */
 function statusTickOf(f: Dict): UnitView['statusTick'] {
@@ -60,7 +61,7 @@ function actedThisPhase(state: Dict, id: string, u: Dict): boolean {
   }
 }
 
-/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228). */
+/** FactionPalettes._match_faction + get_player_border_color (FactionPalettes.gd:139-157, 205-228), 0..1 RGB. */
 export function borderColor(state: Dict, player: number): [number, number, number] {
   const name = String((isDict(state.factions) && isDict(state.factions[String(player)]) ? state.factions[String(player)].name : '') ?? '').toLowerCase();
   if (name.includes('custode')) return [0.85, 0.7, 0.2];
@@ -104,6 +105,28 @@ export interface ModelView {
   typeRing: string;
   /** parity #9: RulesEngine.get_special_weapon_model_ids holds it (ViewOptions.specialWeaponModels) */
   specialWeapon: boolean;
+  /** MOVEMENT: drawn at its staged destination (STAGE_MODEL_MOVE, not yet ended with "End This Unit's Move") */
+  staged?: boolean;
+}
+
+/**
+ * MovementController shows a staged model where it was dropped: the unfinished active moves' staged_moves
+ * (MovementPhase.active_moves[actor].staged_moves {model_id, model_source_unit_id, dest, rotation}), keyed
+ * `${sourceUnitId}:${modelId}`. The engine writes the positions on CONFIRM_UNIT_MOVE.
+ */
+export function stagedPositions(state: Dict): Map<string, { x: number; y: number; rotation: number | null }> {
+  const out = new Map<string, { x: number; y: number; rotation: number | null }>();
+  const moves = isDict(state.phase_state) && isDict(state.phase_state.movement) && isDict(state.phase_state.movement.active_moves) ? state.phase_state.movement.active_moves : {};
+  for (const [actor, md] of Object.entries(moves as Dict)) {
+    if (!isDict(md) || md.completed === true || !Array.isArray(md.staged_moves)) continue;
+    for (const sm of md.staged_moves) {
+      if (!isDict(sm)) continue;
+      const d = pt(sm.dest);
+      if (!d) continue;
+      out.set(`${String(sm.model_source_unit_id ?? actor)}:${String(sm.model_id ?? '')}`, { x: d.x, y: d.y, rotation: sm.rotation === undefined || sm.rotation === null ? null : num(sm.rotation) });
+    }
+  }
+  return out;
 }
 
 export interface UnitView {
@@ -135,6 +158,10 @@ export interface UnitView {
   katahReadied: boolean;
   /** parity #9: TokenVisual._draw_unit_name_label (null: no name or no model with wounds left) */
   plate: NamePlate | null;
+  /** Row 68: the squad's token colour (GameState.unit_visuals[id].color, auto-assigned from the faction palette), rrggbb */
+  color: string;
+  /** Row 68: TokenVisual._get_letter_label, the letter under each base but the name plate's (custom label or auto) */
+  letter: string;
   models: ModelView[];
 }
 
@@ -301,8 +328,10 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
   }
 
   const units: UnitView[] = [];
+  const unitColors = unitColorMap(state);
   const offBoard: BoardView['offBoard'] = [];
   const all = isDict(state.units) ? state.units : {};
+  const staged = stagedPositions(state);
   for (const id of Object.keys(all)) {
     const u = all[id];
     if (!isDict(u)) continue;
@@ -320,7 +349,8 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
       if (!isDict(m)) continue;
       const alive = m.alive !== false;
       if (!alive && !opts.includeDead) continue;
-      const p = pt(m.position);
+      const st = staged.get(`${id}:${String(m.id ?? '')}`);
+      const p = st ?? pt(m.position);
       if (!p) continue;
       models.push({
         unitId: id,
@@ -328,7 +358,8 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
         owner,
         x: p.x,
         y: p.y,
-        rotationDeg: (num(m.rotation) * 180) / Math.PI,
+        rotationDeg: ((st && st.rotation !== null ? st.rotation : num(m.rotation)) * 180) / Math.PI,
+        ...(st ? { staged: true } : {}),
         base: baseView(m),
         alive,
         wounded: alive && num(m.current_wounds, num(m.wounds, 1)) < num(m.wounds, 1),
@@ -347,7 +378,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const cx = src.reduce((s, m) => s + m.x, 0) / src.length;
     const cy = src.reduce((s, m) => s + m.y, 0) / src.length;
     const kws = Array.isArray(meta.keywords) ? meta.keywords.map(String) : [];
-    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), models });
+    units.push({ id, name, owner, keywords: kws, cx, cy, battleShocked: isDict(u.flags) && u.flags.battle_shocked === true, statusTick: statusTickOf(isDict(u.flags) ? u.flags : {}), fought: isDict(u.flags) && u.flags.has_fought === true, engagedPriority: isDict(u.flags) && u.flags.is_engaged === true && u.flags.has_fought !== true ? num(u.flags.fight_priority, 1) : null, exhausted: actedThisPhase(state, id, u), selectColor: selectionColor(state, owner), katahReadied: isDict(u.flags) && u.flags.cus11e_readied === true, plate: namePlate(state, u), color: unitColors[id] ?? '', letter: letterLabel(state, id), models });
   }
 
   const m = isDict(state.meta) ? state.meta : {};

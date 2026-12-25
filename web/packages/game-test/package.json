@@ -20,6 +20,8 @@
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "test:e2e": "node scripts/e2e.ts",
+    "test:twins": "node twins/run.ts",
+    "twins:derive": "node twins/derive.ts",
     "test:e2e:turn": "node scripts/app-turn.ts",
     "test:e2e:s-panel": "node scripts/s-panel.ts",
     "test:e2e:suggest": "node scripts/suggest.ts",

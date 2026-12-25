@@ -4,10 +4,16 @@
 // initializeMission), Join (code / invite link), Resume (games stored in this browser),
 // Settings. The game screen is PlayScreen (play.ts).
 import { buildNewGame, setupOptions } from '@w40k/board/setup';
+import { mountSecondaryModePicker, secondaryChoicesConfig, secondaryChoicesMissing } from '@w40k/ui-kit';
+import { createEngineContext } from '@w40k/engine/engine-context';
+import { applyChanges } from '@w40k/engine/core';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
 import { CloudArmies, addCloudArmies, cloudBaseUrl } from '../core/cloud-armies.ts';
 import type { ArmyOption } from '../core/cloud-armies.ts';
+import { mountGameSettings } from './settings-screen.ts';
+import { dispositionChoice } from '../core/dispositions.ts';
 import type { GameMode, Settings } from '../core/settings.ts';
 import { unseenReleases, versionBadge } from '../core/whats-new.ts';
 import { forgetGame, formatCode, normalizeCode, parseInvite, randomToken, resumable, saveGame as saveLobby } from '../core/lobby.ts';
@@ -20,16 +26,22 @@ import type { PlanBrowserModel } from '../plans/model.ts';
 import type { AiData } from '@w40k/ai/data';
 import { browserPlanFiles } from '../plans/storage.ts';
 import { prepareEditorState } from '../plans/editor-model.ts';
+import { SimulatorView } from '../plans/simulator.ts';
 import { PlayScreen } from './play.ts';
+import { startWatch } from './watch.ts';
+import type { WatchSetup } from './watch.ts';
 import { PHASE_NAMES, parseGodotJson } from '@w40k/engine/state';
 import { branchMover, branchWhere, originNote, parseWhatIfHash, takeHandoff, withSeats } from '../core/handoff.ts';
 import type { WhatIfHandoff } from '../core/handoff.ts';
-import type { GameConfig } from './play.ts';
+import type { GameConfig, PlayHooks } from './play.ts';
 import { bundleSource, isBundle, isStoredReplay, memoryReplayStore, PHASE_NAMES as REPLAY_PHASE_NAMES, replaySource } from '../core/replay.ts';
-import type { ReplayMeta, ReplaySource, ReplayStore } from '../core/replay.ts';
+import type { ReplayMeta, ReplaySource, ReplayStore, StoredReplay } from '../core/replay.ts';
 import { idbReplayStore } from './replay-store.ts';
 import { ReplayViewer } from './replay-viewer.ts';
+import { mountSaveLoad } from './save-load.ts';
+import * as Tut from './tutorial/index.ts';
 
+type Dict = { [key: string]: unknown };
 const esc = (s: unknown): string => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const MODE_LABELS: { [m in GameMode]: string } = { hotseat: 'Hot-seat (two players, this device)', vs_ai: 'Versus the AI', watch: 'Watch AI vs AI', host: 'Host an online game', join: 'Join an online game' };
 
@@ -41,6 +53,8 @@ export class App {
   private cloud: CloudArmies | null = null;
   readonly lines: string[] = [];
   private installPrompt: { prompt(): Promise<void> } | null = null;
+  /** The Battle Simulator while it is open (tests read it). */
+  simulator: SimulatorView | null = null;
   /** Recorded games (Godot ReplayManager's user://replays/): IndexedDB, in memory where the browser has none. */
   readonly replays: ReplayStore = typeof indexedDB === 'undefined' ? memoryReplayStore() : idbReplayStore();
   private viewer: ReplayViewer | null = null;
@@ -193,9 +207,12 @@ export class App {
       <div id="version" title="${esc(latest?.summary ?? '')}">${esc(versionBadge(RELEASES))}</div>
       <nav class="menu-buttons">
         <button id="btn-new" class="primary">New game</button>
+        <button id="btn-load">Load game</button>
+        <button id="btn-tutorial" data-tutorial="menu-button">Tutorial</button>
         <button id="btn-join">Join online game</button>
         <button id="btn-replays">Replays</button>
         <button id="btn-plans">AI Plans</button>
+        <button id="btn-simulator" title="Run the same battle again and again, AI vs AI, to compare plans">Battle Simulator</button>
         <button id="btn-plan-editor" title="Set an army up on the board with no opponent — a sandbox for writing an AI plan. Stays in Deployment when you are done.">Plan Editor</button>
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
@@ -209,10 +226,13 @@ export class App {
       </div>`);
     const on = (id: string, f: () => void): void => document.getElementById(id)?.addEventListener('click', f);
     on('btn-new', () => void this.newGame());
+    on('btn-load', () => void this.loadMenu());
+    on('btn-tutorial', () => this.tutorialScreen());
     on('btn-join', () => this.joinScreen());
     on('btn-replays', () => void this.replaysScreen());
     on('btn-plans', () => void this.plansScreen());
     on('btn-plan-editor', () => void this.planEditorScreen());
+    on('btn-simulator', () => void this.simulatorScreen());
     on('btn-settings', () => this.settingsScreen());
     on('btn-seen', () => {
       this.settings.lastSeenVersion = latest?.version ?? '';
@@ -226,6 +246,66 @@ export class App {
       forgetGame(localStorage, b.dataset.forget!, b.dataset.role as OnlineGame['role']);
       this.menu();
     }));
+  }
+
+  // ── tutorial (AI2, Phase 5 row 9: Godot's Basic Training; ui/tutorial/) ──
+
+  /** The lesson picker (TutorialPickerPanel); Start boots the lesson as a local vs-AI game. */
+  tutorialScreen(): void {
+    const voice = Tut.tutorialVoice(localStorage);
+    const opts = {
+      lessons: Tut.lessons((l: string) => this.log(l)),
+      kv: localStorage,
+      voice,
+      extraHtml: Tut.voiceToggleHtml(voice),
+      onStart: (id: string, course: boolean) => { unwire(); void this.startLesson(id, course); },
+      onClose: () => { unwire(); this.menu(); },
+    };
+    this.screen('tutorial', Tut.pickerHtml(opts));
+    const unwire = Tut.wirePicker(this.root, opts);
+    Tut.wireVoiceToggle(this.root, localStorage, () => { unwire(); this.tutorialScreen(); });
+  }
+
+  /** TutorialManager.start_lesson: boot, then the instructor card over the game; Next Lesson chains (course). */
+  async startLesson(id: string, course: boolean): Promise<void> {
+    const found = Tut.lessons().find((l) => l.id === id);
+    const lesson = found ? Tut.applyOverrides(found) : undefined;
+    if (!lesson) return this.tutorialScreen();
+    this.screen('tutorial', '<p class="loading">Loading the lesson…</p>');
+    try {
+      const tables = await this.getTables();
+      const state = await Tut.bootLessonState(lesson, tables, armyText);
+      Tut.markStarted(localStorage, id);
+      const seed = Number(lesson.boot.rng_seed ?? 4242);
+      const cfg: GameConfig = { mode: 'vs_ai', label: `Tutorial — ${lesson.title}`, seed, aiSeed: seed + 1, inActionSeed: seed + 2 };
+      const roomId = `tut-${id}-${randomToken(6)}`;
+      let ctl: Tut.TutorialController | null = null;
+      const hooks: PlayHooks = { gate: (seat, a) => ctl?.gate(seat, a) ?? null, onResult: (seat, m) => ctl?.onResult(seat, m) };
+      const play = new PlayScreen(Object.assign(this.deps(), { hooks }), cfg, roomId);
+      this.play = play;
+      await play.startNew(state);
+      const leave = (): void => {
+        play.close();
+        forgetGame(localStorage, roomId, 'host'); // a lesson is not a game to resume
+        this.menu();
+      };
+      const next = Tut.nextLesson(id);
+      ctl = new Tut.TutorialController({
+        lesson, course, hasNext: next !== null, kv: localStorage,
+        voice: () => Tut.tutorialVoice(localStorage), device: Tut.tutorialDevice,
+        parent: this.root,
+        view: { state: () => (play.client(1)?.state ?? {}) as { [k: string]: unknown }, root: () => this.root, selectedUnit: () => this.root.querySelector<HTMLElement>('#sel[data-unit]')?.dataset.unit ?? '' },
+        submit: (a) => play.client(1)?.submit(a as never),
+        exitToMenu: leave,
+        next: () => { play.close(); forgetGame(localStorage, roomId, 'host'); if (next) void this.startLesson(next.id, course); else this.menu(); },
+        log: (l) => this.log(l),
+      });
+      ctl.start();
+    } catch (e) {
+      this.log(`TutorialManager: lesson '${id}' failed to boot: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      this.screen('tutorial', `<p class="warn">The lesson could not start: ${esc(String(e))}</p><div class="buttons"><button id="tut-back">Back</button></div>`);
+      document.getElementById('tut-back')?.addEventListener('click', () => this.tutorialScreen());
+    }
   }
 
   // ── new game ─────────────────────────────────────────────────────────
@@ -251,25 +331,33 @@ export class App {
         <label>Terrain layout <select id="terrain"></select></label>
         <label>Deployment ${sel('deployment', opts.deployments, ng.deployment)}</label>
         <label>Seed <input id="seed" type="number" min="0" value="${ng.seed}"></label>
+        <div id="secondaries-host"></div>
         <div class="buttons"><button id="btn-start" class="primary">Start</button> <button id="btn-back">Back</button></div>
         <p id="setup-problems" class="warn"></p>
       </form>`);
     const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
     const v = (id: string): string => ($(id) as HTMLInputElement | HTMLSelectElement).value;
-    const fillLayouts = (): void => {
+    // a disposition / layout change snaps the deployment to the layout's recommended one; opening the form keeps
+    // the last game's deployment (picked by hand or not) unless its layout is not offered any more
+    const fillLayouts = (initial = false): void => {
       const ls = opts.layoutsFor(v('p1-disp'), v('p2-disp'));
       $('terrain').innerHTML = ls.map((l) => `<option value="${esc(l.id)}" data-deployments="${esc(l.deployments.join(','))}"${l.id === ng.terrain ? ' selected' : ''}>${esc(l.name)}</option>`).join('');
-      syncDeployment();
+      if (!initial || !ls.some((l) => l.id === ng.terrain)) syncDeployment();
     };
     const syncDeployment = (): void => {
       const o = ($('terrain') as HTMLSelectElement).selectedOptions[0];
       const rec = (o?.dataset.deployments ?? '').split(',').filter(Boolean);
       if (rec.length && !rec.includes(v('deployment'))) ($('deployment') as HTMLSelectElement).value = rec[0];
     };
-    $('p1-disp').addEventListener('change', fillLayouts);
-    $('p2-disp').addEventListener('change', fillLayouts);
+    $('p1-disp').addEventListener('change', () => fillLayouts());
+    $('p2-disp').addEventListener('change', () => fillLayouts());
     $('terrain').addEventListener('change', syncDeployment);
-    fillLayouts();
+    fillLayouts(true);
+    // MainMenu P2-85 "Secondary Missions:" (ui-kit mountSecondaryModePicker): Tactical / Fixed per player, Fixed opens
+    // FixedMissionSelectionDialog; the choice is kept with the other new-game picks.
+    const picker = mountSecondaryModePicker($('secondaries-host'), createEngineContext(tables as never, { initialState: { meta: {} } as never }) as never, { choices: ng.secondaries }, {
+      onChange: (c) => this.log(`new game: secondaries ${JSON.stringify(c)}`),
+    });
     // PM-7a: the "AI Plan" picker under the AI seat's army (vs AI: seat 2), rebuilt when the army or the
     // deployment changes (MainMenu._refresh_plan_dropdowns), shown only while that seat is the AI's. The AI
     // data loads in the background on the first vs-AI pick: the form (Start included) never waits for it,
@@ -298,6 +386,39 @@ export class App {
       this.p2Plan = v('p2-plan');
     });
     fillPlans();
+    // MainMenu._refresh_disposition_options (11e 25.04): each seat's Force Disposition follows its army — the ones its
+    // detachments do not give are greyed out, and a new army defaults the seat to the army's own pick (core/dispositions.ts).
+    // The army JSON is read as Start reads it (a cloud army is downloaded once and cached).
+    const dispArmy: { [p: number]: string } = { 1: '', 2: '' };
+    const dispToken: { [p: number]: number } = { 1: 0, 2: 0 };
+    const refreshDisposition = async (p: 1 | 2): Promise<void> => {
+      const armyId = v(`p${p}-army`);
+      const token = ++dispToken[p];
+      let army: { [k: string]: unknown } | null = null;
+      try {
+        const isCloud = armyOptions.some((o) => o.id === armyId && o.source === 'cloud');
+        army = JSON.parse(await (isCloud ? cloud.armyText(armyId) : armyText(armyId))) as { [k: string]: unknown };
+      } catch (e) {
+        this.log(`P${p} disposition options: army '${armyId}' not readable (${e instanceof Error ? e.message : String(e)}): every disposition stays`);
+      }
+      const dd = document.getElementById(`p${p}-disp`) as HTMLSelectElement | null;
+      if (dd === null || token !== dispToken[p]) return; // the screen was left, or the army changed again meanwhile
+      const changed = dispArmy[p] !== armyId;
+      dispArmy[p] = armyId;
+      const c = dispositionChoice(tables.armyTables, army, opts.dispositions, dd.value, changed);
+      for (const o of Array.from(dd.options)) o.disabled = c.disabled.includes(o.value);
+      dd.title = c.tooltip;
+      this.log(`P${p} disposition options for '${armyId}': allowed ${JSON.stringify(c.allowed)}, declared '${c.declared}' -> ${c.target}`);
+      if (c.target !== dd.value) {
+        dd.value = c.target;
+        fillLayouts();
+        fillPlans(); // a set value fires no change event: the AI-plan picker follows the disposition too
+      }
+    };
+    $('p1-army').addEventListener('change', () => void refreshDisposition(1));
+    $('p2-army').addEventListener('change', () => void refreshDisposition(2));
+    void refreshDisposition(1);
+    void refreshDisposition(2);
     $('btn-back').addEventListener('click', () => this.menu());
     // MainMenu._load_cloud_armies / _on_cloud_armies_loaded: on opening the screen and on Refresh Cloud Armies.
     const loadCloud = async (): Promise<void> => {
@@ -341,7 +462,14 @@ export class App {
     void loadCloud();
     $('btn-start').addEventListener('click', async () => {
       const mode = v('mode') as GameMode;
-      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode };
+      // _on_start_button_pressed: a Fixed player without two missions picks them first (their dialog opens instead)
+      const missing = secondaryChoicesMissing(picker.choices());
+      if (missing !== null) {
+        this.log(`new game: Player ${missing} must select 2 fixed secondary missions before starting`);
+        picker.open(missing);
+        return;
+      }
+      this.settings.newGame = { armies: { 1: v('p1-army'), 2: v('p2-army') }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, deployment: v('deployment'), terrain: v('terrain'), seed: Math.trunc(Number(v('seed')) || 0), mode, secondaries: picker.choices() };
       this.save();
       ($('btn-start') as HTMLButtonElement).disabled = true;
       try {
@@ -351,8 +479,13 @@ export class App {
         if (isCloud(v('p1-army')) || isCloud(v('p2-army'))) $('btn-start').textContent = 'Downloading armies...';
         const [t1, t2] = await Promise.all([textOf(v('p1-army')), textOf(v('p2-army'))]);
         const seed = this.settings.newGame.seed;
-        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : mode === 'watch' ? { playerTypes: { 1: 'AI' as const, 2: 'AI' as const } } : {}) });
+        const { state, problems } = buildNewGame(tables, { armies: { 1: { name: v('p1-army'), text: t1 }, 2: { name: v('p2-army'), text: t2 } }, dispositions: { 1: v('p1-disp'), 2: v('p2-disp') }, terrain: v('terrain'), deployment: v('deployment'), seed, gameId: `game-${Date.now()}`, createdAt: Date.now(), extraConfig: secondaryChoicesConfig({}, picker.choices()), ...(mode === 'vs_ai' ? { playerTypes: { 1: 'HUMAN' as const, 2: 'AI' as const } } : mode === 'watch' ? { playerTypes: { 1: 'AI' as const, 2: 'AI' as const } } : {}) });
         if (problems.length) this.log(`army problems: ${problems.join('; ')}`);
+        // a NEW game plays the rules fixes this build has (C1's defect switch: meta.rules_profile = { fixed: FIXED_DEFECT_IDS },
+        // nothing when there are none); loads, resumes, joins and what-if branches keep the profile their state carries
+        const profile = rulesProfileChange();
+        applyChanges(state as never, profile as never);
+        if (profile.length) this.log(`rules profile: fixed ${JSON.stringify((profile[0].value as { fixed: string[] }).fixed)}`);
         const label = `${v('p1-army').replace(/_/g, ' ')} vs ${v('p2-army').replace(/_/g, ' ')} · ${($('deployment') as HTMLSelectElement).selectedOptions[0]?.textContent ?? ''}`;
         // MainMenu's game_config: "player<N>_plan" = _selected_plan_value(N) ("" Auto, "none", or a plan path)
         const gc = (state.meta as { game_config: Record<string, unknown> }).game_config;
@@ -375,7 +508,41 @@ export class App {
   }
 
   private deps() {
-    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays };
+    return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays, saveSettings: (st: Settings) => {
+      this.settings = st;
+      this.save();
+    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }) => this.continueVsAi(state, cfg, from), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg) };
+  }
+
+  /**
+   * P2-41 "Continue in single-player": the online game goes on here as a vs-AI game. `from`: the online room it
+   * continues (same room id, result number and room bookkeeping: StartOptions.continueFrom); else a mid-game start.
+   */
+  private async continueVsAi(state: Dict, cfg: GameConfig, from?: { roomId: string; seq: number; roomState: Dict }): Promise<void> {
+    const roomId = from?.roomId ?? `g-${randomToken(9)}`;
+    try {
+      this.play = new PlayScreen(this.deps(), cfg, roomId);
+      await this.play.startNew(state, undefined, from ? { midGame: true, continueFrom: { seq: from.seq, roomState: from.roomState } } : { midGame: true });
+    } catch (e) {
+      this.log(`continue in single-player failed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+      this.menu();
+    }
+  }
+
+  // ── save & load (save-load.ts) ───────────────────────────────────────
+
+  /** MainMenu._on_load_button_pressed: the Save & Load dialog over the menu (no game: load only). */
+  private async loadMenu(): Promise<void> {
+    const sl = mountSaveLoad({ root: this.root, current: () => null, canLoad: () => true, startLoaded: (st, cfg) => this.startLoaded(st, cfg), log: (l) => this.log(l) }, { hotkeys: false });
+    await sl.dialog.show();
+  }
+
+  /** A loaded save replaces the running game (if any) with a new local game from its state. */
+  private async startLoaded(state: { [k: string]: unknown }, cfg: GameConfig): Promise<void> {
+    await this.getTables();
+    this.play?.close();
+    this.play = new PlayScreen(this.deps(), cfg, `g-${randomToken(9)}`);
+    await this.play.startNew(state);
   }
 
   // ── resume / join ────────────────────────────────────────────────────
@@ -485,15 +652,78 @@ export class App {
     }
   }
 
-  private async watch(source: ReplaySource): Promise<void> {
+  /**
+   * Watch a recording made elsewhere in the app (the Battle Simulator's "Watch game k": a StoredReplay built in
+   * its worker; not stored). `onExit`: where the viewer's Exit / Esc goes (default: the Replays screen).
+   */
+  async watchReplay(r: StoredReplay, opts: { onExit?: () => void } = {}): Promise<void> {
+    if (!isStoredReplay(r)) throw new Error('watchReplay: not a w40k-web-replay recording');
+    await this.watch(replaySource(r), opts.onExit);
+  }
+
+  private async watch(source: ReplaySource, onExit?: () => void): Promise<void> {
     this.screen('replay-viewer', '<p class="loading">Loading the replay…</p>');
     const tables = await this.getTables();
     this.log(`replay: watching "${source.title}" (${source.count} events, ${REPLAY_PHASE_NAMES[Number(source.stateAt(0).meta?.phase)] ?? '?'} start)`);
     const host = this.root.querySelector('#replay-viewer') as HTMLElement;
-    this.viewer = new ReplayViewer({ root: host, source, tables: tables as never, onExit: () => void this.replaysScreen(), log: (l) => this.log(l) });
+    this.viewer = new ReplayViewer({ root: host, source, tables: tables as never, onExit: onExit ?? (() => void this.replaysScreen()), log: (l) => this.log(l) });
   }
 
   // ── settings ─────────────────────────────────────────────────────────
+
+  // ── Battle Simulator (PlanSimulatorUI, PM-9) ────────────────────────
+
+  async simulatorScreen(): Promise<void> {
+    this.screen('simulator', '<p class="loading">Loading the game data…</p>');
+    const [tables, data] = await Promise.all([this.getTables(), loadAiData()]);
+    const host = document.getElementById('simulator');
+    if (host === null) return;
+    this.simulator = new SimulatorView({
+      host,
+      tables,
+      data,
+      files: browserPlanFiles(localStorage),
+      armies: armyList().map((a) => ({ id: a.name, name: a.name.replace(/_/g, ' ') })),
+      armyText: (n) => armyText(n),
+      log: (l) => this.log(l),
+      close: () => {
+        void this.simulator?.dispose();
+        this.simulator = null;
+        this.menu();
+      },
+      // "Watch game k" in R1's replay viewer (App.watchReplay, claude/w40k-r1-recordings e1ca5cd7d) once it is in this
+      // build; Exit returns to this simulator with its results. Without it the recording is downloaded.
+      // "Play again live": the row's setup, seed and plans as a live AI-vs-AI watch game (AI4's startWatch); Exit
+      // returns to this simulator with its results.
+      watch: (setup) => this.playSimLive(setup),
+      ...(this.replayViewer() !== null ? { openReplay: (r) => this.replayViewer()!(r as never, { onExit: () => this.backToSimulator() }) } : {}),
+    });
+  }
+
+  /** R1's App.watchReplay when this build has it. */
+  private replayViewer(): ((r: unknown, o: { onExit?: () => void }) => Promise<void>) | null {
+    const f = (this as unknown as { watchReplay?: (r: unknown, o: { onExit?: () => void }) => Promise<void> }).watchReplay;
+    return typeof f === 'function' ? f.bind(this) : null;
+  }
+
+  /** PlanSimulatorUI "Watch": the game again, live on the board (the same armies, layout, seed and plans). */
+  private async playSimLive(setup: WatchSetup): Promise<void> {
+    const tables = await this.getTables();
+    this.play?.close();
+    const w = await startWatch({ ...this.deps(), exit: () => {
+      this.play = null;
+      this.backToSimulator();
+    } }, tables, setup);
+    this.play = w.play;
+    if (w.problems.length) this.log(`PlanSimulator: live game army problems: ${w.problems.join('; ')}`);
+  }
+
+  private backToSimulator(): void {
+    const sim = this.simulator;
+    if (sim === null) return this.menu();
+    this.screen('simulator', '');
+    sim.reattach(document.getElementById('simulator') as HTMLElement);
+  }
 
   // ── Plan Editor (MainMenu PM-4: its own army and zone pickers) ───────
 
@@ -559,24 +789,18 @@ export class App {
   }
 
   settingsScreen(): void {
-    const s = this.settings;
-    this.screen('settings', `<h2>Settings</h2>
-      <form id="settings-form" onsubmit="return false">
-        <label>Your name <input id="set-name" maxlength="40" value="${esc(s.playerName)}"></label>
-        <label>Turn timer (seconds, 0 = off; online games you host) <input id="set-timer" type="number" min="0" max="3600" value="${s.turnTimerS}"></label>
-        <label><input id="set-handoff" type="checkbox"${s.hotseatHandoff ? ' checked' : ''}> Hot-seat: cover the board between players</label>
-        <label>Relay server (blank = this site) <input id="set-relay" placeholder="wss://…" value="${esc(s.relayUrl)}"></label>
-        <label><input id="set-debug" type="checkbox"${s.showNetDebug ? ' checked' : ''}> Show sync details (seq, state hash)</label>
-        <div class="buttons"><button id="btn-save-settings" class="primary">Save</button> <button id="btn-back">Back</button></div>
-        <p id="settings-status"></p>
-      </form>`);
-    const $ = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
-    $('btn-back').addEventListener('click', () => this.menu());
-    $('btn-save-settings').addEventListener('click', () => {
-      this.settings = { ...this.settings, playerName: $('set-name').value, turnTimerS: Number($('set-timer').value), hotseatHandoff: $('set-handoff').checked, relayUrl: $('set-relay').value.trim(), showNetDebug: $('set-debug').checked };
-      this.save();
-      this.settings = loadSettings(localStorage);
-      $('settings-status').textContent = 'Saved.';
+    // Godot's SettingsMenu (ui-kit mountSettings) under the web's own Online fields (settings-screen.ts)
+    this.screen('settings', '');
+    mountGameSettings(this.root.querySelector('#settings') as HTMLElement, {
+      inGame: false,
+      get: () => this.settings,
+      save: (s) => {
+        this.settings = s;
+        this.save();
+        this.settings = loadSettings(localStorage);
+      },
+      close: () => this.menu(),
     });
   }
+
 }

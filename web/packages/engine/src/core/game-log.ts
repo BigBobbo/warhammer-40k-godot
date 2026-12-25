@@ -51,6 +51,8 @@ export interface GameLogLine {
   text: string;
   /** add_combat_header / add_combat_detail / add_combat_result / add_info_entry: shown as written, no "P<n>:". */
   entry?: GameLogEntryType;
+  /** add_ability_entry (gameLogAbility): a passive-ability line, GameLogPanel's 'Abilities' filter (hidden by default). */
+  ability?: true;
 }
 
 const isObj = (v: unknown): v is { [k: string]: unknown } => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -66,7 +68,7 @@ export function gameLogLinesOf(events: readonly unknown[] | undefined): GameLogL
   for (const e of events ?? []) {
     if (!isObj(e)) continue;
     if (typeof e.text === 'string' && e.text === '') continue;
-    if (e.type === 'game_log' && typeof e.text === 'string') out.push({ player: Number(e.player ?? 0), text: e.text });
+    if (e.type === 'game_log' && typeof e.text === 'string') out.push(e.entry_type === 'ability' ? { player: Number(e.player ?? 0), text: e.text, ability: true } : { player: Number(e.player ?? 0), text: e.text });
     else if (e.type === 'game_log_entry' && typeof e.text === 'string') out.push({ player: 0, text: e.text, entry: (e.entry ?? 'info') as GameLogEntryType });
     else if (e.type === 'phase_signal' && e.name === 'game_event_log' && isObj(e.data) && typeof e.data.text === 'string') out.push({ player: Number(e.data.player ?? 0), text: e.data.text });
   }
@@ -76,4 +78,13 @@ export function gameLogLinesOf(events: readonly unknown[] | undefined): GameLogL
 /** How a line reads in the log: "P<n>: text" for a player entry, the text as written for a combat / info line. */
 export function gameLogLineText(l: GameLogLine): string {
   return l.entry !== undefined ? l.text : `P${l.player}: ${l.text}`;
+}
+
+/** GameEventLog.add_ability_entry(player, text): a passive / always-on ability line (Godot entry type 'ability', which
+ *  GameLogPanel files under its 'Abilities' filter, hidden by default). The logger line is Godot's _add_entry
+ *  DebugLogger line ("GameEventLog: P<player>: <text>"); the event is a game_log event with entry_type 'ability'. */
+export function gameLogAbility(ctx: Pick<EngineContext, 'logger'>, player: number, text: string): void {
+  ctx.logger.info(() => `GameEventLog: P${player}: ${text}`);
+  const tx = SINKS[SINKS.length - 1];
+  if (tx !== undefined) tx.emit({ type: 'game_log', player, text, entry_type: 'ability' });
 }

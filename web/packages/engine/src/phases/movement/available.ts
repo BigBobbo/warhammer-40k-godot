@@ -15,18 +15,19 @@
 
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { str as gdStr, fixedExact } from '../../compat/format.ts';
 import { availableMoveTypes, getMoveType } from '../../rules/movetypes/registry.ts';
 import { canDisembark } from '../../rules/transports.ts';
 import { currentPlayer, getUnit, unitsForPlayer } from '../base.ts';
-import { unitHasDeepStrike } from '../setup/queries.ts';
+import { unitHasDeepStrike, unitIsAircraft } from '../setup/queries.ts';
 import { mctx, logPhase } from './context.ts';
 import type { MCtx } from './context.ts';
 import { isUnitEngagedMp } from './geometry.ts';
 import { activeMoves, ml } from './local.ts';
 import type { Dict } from './local.ts';
-import { moveEnv } from './moves.ts';
+import { moveEnv, validateConfirmUnitMove } from './moves.ts';
 import { lightningDescentReserves, reservesForPlayer } from './index.ts';
 import { surgeMoveInches } from './transports.ts';
 
@@ -67,6 +68,12 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       const ru = getUnit(state, rid);
       const att = ru.attached_to ?? '';
       if (present(att) && att !== '') continue;
+      // GODOT DEFECT AI4-RI-NULLPOS: Godot offers every reserve unit, also one whose models are all dead (destroyed in
+      // reserves at the end of battle round 3, status still IN_RESERVES). Fixed behind the switch: not offered.
+      if (!godotDefect(ctx, 'AI4-RI-NULLPOS') && !((ru.models ?? []) as Dict[]).some((mo) => (mo.alive ?? true) !== false)) {
+        ctx.logger.info(() => `MovementPhase: ${rid} has no models left — not offered PLACE_REINFORCEMENT (AI4-RI-NULLPOS fixed)`);
+        continue;
+      }
       const reserveType = gdStr(ru.reserve_type ?? 'strategic_reserves');
       let label = reserveType === 'deep_strike' ? 'Deep Strike' : 'Reserves';
       const charNames: string[] = [];
@@ -130,11 +137,13 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
   // Active moves: completion read from the synced flags.moved (T2-12).
   // GODOT DEFECT Y3-3: CONFIRM_UNIT_MOVE is offered for every unfinished active move, even when
   // _validate_confirm_unit_move will refuse it (broken coherency, a Fall Back ending in engagement
-  // range). Copied as-is; RESET_UNIT_MOVE (always offered beside it) is the way out.
+  // range). Copied as-is; RESET_UNIT_MOVE (always offered beside it) is the way out. Fixed (03.01 / 09.07): offered
+  // only when _validate_confirm_unit_move accepts it.
+  const y33 = godotDefect(ctx, 'Y3-3');
   const am = activeMoves(state);
   for (const id of Object.keys(am)) {
     if ((getUnit(state, id).flags ?? {}).moved) continue;
-    actions.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id, description: 'Confirm move' });
+    if (y33 || validateConfirmUnitMove(m, { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id }).valid === true) actions.push({ type: 'CONFIRM_UNIT_MOVE', actor_unit_id: id, description: 'Confirm move' });
     actions.push({ type: 'RESET_UNIT_MOVE', actor_unit_id: id, description: 'Reset move' });
     if ((am[id].model_moves ?? []).length > 0 || (am[id].staged_moves ?? []).length > 0) {
       actions.push({ type: 'UNDO_LAST_MODEL_MOVE', actor_unit_id: id, description: 'Undo last model' });
@@ -219,6 +228,24 @@ export function movementAvailableActions(ctx: EngineContext, state: State): Dict
       filtered.push({ type: TYPE_FOR_MT[mt], actor_unit_id: uid, description: `${LABEL_FOR_MT[mt]} ${uName}` });
       ctx.logger.info(() => `MovementPhase: [11e] top-up offering ${TYPE_FOR_MT[mt]} for ${uid}`);
     }
+  }
+  // GODOT DEFECT AI4-AIRCRAFT-MOVE (fixed, 23.02 via Godot B7): an AIRCRAFT unit can only make ingress moves, which
+  // _validate_begin_normal_move / _validate_begin_advance enforce, so neither is offered to it (REMAIN_STATIONARY stays).
+  if (!godotDefect(ctx, 'AI4-AIRCRAFT-MOVE')) {
+    const aircraft = new Map<string, boolean>();
+    const isAc = (uid: string): boolean => {
+      if (!aircraft.has(uid)) aircraft.set(uid, unitIsAircraft(state, uid));
+      return aircraft.get(uid)!;
+    };
+    for (let i = filtered.length - 1; i >= 0; i--) {
+      const a = filtered[i];
+      if ((a.type === 'BEGIN_NORMAL_MOVE' || a.type === 'BEGIN_ADVANCE') && isAc(gdStr(a.actor_unit_id ?? ''))) filtered.splice(i, 1);
+    }
+  }
+  // GODOT DEFECT Y3-4 (fixed, 15.02): while the Advance roll waits for its Command Re-roll decision the phase's validate
+  // refuses these, so they are not offered either (Godot offers them and accepts a second BEGIN_ADVANCE).
+  if (ml(state)._awaiting_reroll_decision && !godotDefect(ctx, 'Y3-4')) {
+    return filtered.filter((a) => !(String(a.type).startsWith('BEGIN_') || a.type === 'REMAIN_STATIONARY' || a.type === 'END_MOVEMENT'));
   }
   return filtered;
 }

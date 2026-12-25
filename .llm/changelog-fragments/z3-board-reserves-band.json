@@ -1,7 +1,0 @@
-{
-  "summary": "Arriving from Strategic Reserves shows where the unit may be set up",
-  "changes": [
-    "When a unit arrives from Strategic Reserves, the board shows the green band within 6\" of the battlefield edges where it may be set up.",
-    "Before the third battle round, the part of that band inside your opponent's deployment zone is shown in red as barred."
-  ]
-}

@@ -105,11 +105,17 @@ try {
       return status();
     };
 
-    // 1. WAAAGH! (CommandController._setup_waaagh_subsection).
+    // 1. WAAAGH! (CommandController._setup_waaagh_subsection). A Command-panel button in Godot, so the phase's mission
+    // dialog comes first (AI2 tutorial gap 12; test/codex-orks.test.ts "Prompt order"): g03 P2 Command holds
+    // Punishment's Condemn choice. Answer it, then the WAAAGH! block, with Z1's seat-local "Not now".
     let p = await open('ork_waaagh');
+    check(p.dialog === 'CondemnChoiceDialog', `${vp.name} ork_waaagh: the mission dialog first (${p.dialog})`);
+    const keep = await answer('Keep Current Picks');
+    check(keep.ok === 'true', `${vp.name} ork_waaagh: Condemn answered (${keep.text})`);
+    p = await prompt();
     check(p.dialog === 'OrkWaaaghBox', `${vp.name} ork_waaagh: prompt ${p.dialog}`);
     check(/WAAAGH!/.test(p.text) && /All Ork units with the Waaagh! ability are riled up until the end of the next turn/.test(p.text), `${vp.name} ork_waaagh: heading and 11e description`);
-    check(JSON.stringify(p.buttons) === JSON.stringify(['CALL DA WAAAGH!']), `${vp.name} ork_waaagh: buttons ${JSON.stringify(p.buttons)}`);
+    check(JSON.stringify(p.buttons) === JSON.stringify(['CALL DA WAAAGH!', 'Not now']), `${vp.name} ork_waaagh: buttons ${JSON.stringify(p.buttons)}`);
     await shot('ork_waaagh');
     let st = await answer('CALL DA WAAAGH!');
     check(st.ok === 'true' && /CALL_WAAAGH: ok/.test(st.text), `${vp.name} WAAAGH! called (${st.text})`);
@@ -134,6 +140,11 @@ try {
 
     // 3. PLANT DA WAAAGH! BANNER: shown after the WAAAGH! block, as Godot lists the sections.
     p = await open('ork_banner');
+    // the same g03 Command phase: Punishment's Condemn first (as ork_waaagh above), then the WAAAGH! block
+    check(p.dialog === 'CondemnChoiceDialog', `${vp.name} ork_banner: the mission dialog first (${p.dialog})`);
+    const kept = await answer('Keep Current Picks');
+    check(kept.ok === 'true', `${vp.name} ork_banner: Condemn answered (${kept.text})`);
+    p = await prompt();
     check(p.dialog === 'OrkWaaaghBox', `${vp.name} ork_banner: the WAAAGH! block first (${p.dialog})`);
     st = await answer('CALL DA WAAAGH!');
     check(st.ok === 'true', `${vp.name} ork_banner: WAAAGH! called (${st.text})`);

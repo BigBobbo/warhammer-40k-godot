@@ -9,6 +9,7 @@
     "./state": "./src/state/index.ts",
     "./state/node": "./src/state/node-codec.ts",
     "./core": "./src/core/index.ts",
+    "./core/game-log": "./src/core/game-log.ts",
     "./engine": "./src/engine/index.ts",
     "./codex": "./src/codex/index.ts",
     "./phases/state": "./src/phases/state.ts",

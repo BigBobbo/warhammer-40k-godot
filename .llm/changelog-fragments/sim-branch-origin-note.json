@@ -1,6 +1,0 @@
-{
-  "summary": "Game: a game started from a what-if branch says where it came from",
-  "changes": [
-    "The game log's first line of a branch played from the what-if is \"Started from what-if: <option> — <its steps>\", and the start screen lists those steps"
-  ]
-}

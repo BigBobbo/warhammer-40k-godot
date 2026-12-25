@@ -1,0 +1,12 @@
+{
+  "id": "twin_dice_log",
+  "twin_of": "40k/tests/scenarios/sp/dice_log_structured_steps.json",
+  "description": "Twin of the Godot dice-log rendering scenarios (dice_grouped_log_render, dice_icons_simple_cards, dice_log_structured_steps, inline_dice_log_render, resolution_log_dice_icons) in the web game app: real rolls from play (Shoot All Remaining, the defender's Roll saves), then the Dice tab and the Game Log are checked for what those scenarios assert: the rolls shown as dice, grouped by value (xN), as attack steps (hit / wound / save), and inside the game-log combat entry.",
+  "fixture": "audit_370_bgnt_shoot",
+  "rng_seed": 42,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

@@ -1,0 +1,61 @@
+[0.1s] g70 (replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz): room at action #33 (R1 phase 6, active P2), seed counter 3; P1 human (desktop), P2 AI; the human uses /Waaagh|Unleash|Sweeping/
+(node:11659) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+[2.5s] pages ready
+[2.5s] progress: seq 1, R1 phase 6, active P2, human clicks 0; last: ; room: P2 END_COMMAND; waitingOn P1, decisions [["stratagem_window",1]], last result "Battle-shock step: waiting for Player 2's stratagem decision"
+[4.2s] codex prompt on the human page: Waaagh — CALL DA WAAAGH!
+[5.0s] policy step not offered by the engine at seq 32 (played passively): button: no CONFIRM_DISEMBARK button for U_BURNA_BOYZ_A
+[5.5s] policy step not offered by the engine at seq 34 (played passively): shooting: 1 assignment(s) made for U_BIG_MEK_B but no CONFIRM_TARGETS button
+[11.3s] policy step not offered by the engine at seq 67 (played passively): button: no USE_RAPID_INGRESS button for U_TANKBUSTAS_A
+[14.0s] policy step not offered by the engine at seq 67 (played passively): button: no USE_RAPID_INGRESS button for U_TANKBUSTAS_A
+[14.6s] policy loop (accepted, no progress): seq 67 R2 phase 7: {"type":"USE_RAPID_INGRESS","unit_id":"U_TANKBUSTAS_A","_ai_description":"AI uses Rapid Ingress — Tankbustas arrives from Strategic Reserves","player":1}; last result {"success":true,"rapid_ingress_used":true,"rapid_ingress_unit_id":"U_DEFFKOPTAS_A","rapid_ingress_player":1}; engine offers [{"type":"END_MOVEMENT","description":"End Movement Phase"}]
+[54.3s] AI page at stall: {"ring":["  Available: END_MOVEMENT","AIPlayer: Player 2 executing: END_MOVEMENT (End Movement Phase)","AIPlayer: Player 2 deciding in phase 7 with 1 available actions","AIDecisionMaker: Deciding for phase 7, player 2, 1 available actions (round=2, strategy=AGGRESSIVE, archetype=ELITE)","  Available: END_MOVEMENT","AIPlayer: Player 2 executing: END_MOVEMENT (End Movement Phase)","AIPlayer: Player 2 deciding in phase 7 with 1 available actions","AIDecisionMaker: Deciding for phase 7, player 2, 1 available actions (round=2, strategy=AGGRESSIVE, archetype=ELITE)","  Available: END_MOVEMENT","AIPlayer: Player 2 executing: END_MOVEMENT (End Movement Phase)","AIPlayer: Player 2 deciding in phase 7 with 1 available actions","AIDecisionMaker: Deciding for phase 7, player 2, 1 available actions (round=2, strategy=AGGRESSIVE, archetype=ELITE)","  Available: END_MOVEMENT","AIPlayer: Player 2 executing: END_MOVEMENT (End Movement Phase)"],"last":"acted","inflight":0,"mism":["room refused our END_MOVEMENT: waiting for P1 (rapid_ingress)","room refused our END_MOVEMENT: waiting for P1 (rapid_ingress)","room refused our END_MOVEMENT: waiting for P1 (rapid_ingress)"],"rej":[{"actionType":"END_MOVEMENT","reason":"waiting for P1 (rapid_ingress)"},{"actionType":"END_MOVEMENT","reason":"waiting for P1 (rapid_ingress)"},{"actionType":"END_MOVEMENT","reason":"waiting for P1 (rapid_ingress)"}]}
+[54.3s] AI driver at stall: {"avail":["END_MOVEMENT"],"isAi1":false,"isAi2":true,"aiSeats2":true,"active":2,"outcome":"acted"}
+[54.3s] human page at stall: {"net":{"connected":"true","seq":"67","hash":"1501321097","desyncs":"0","ended":"false","waiting":"me","pending":"false","rejections":"0"},"buttons":["place/: Set up (Rapid Ingress)"],"rej":[]}
+[54.3s] room decisions: [{"id":"d66.1","kind":"rapid_ingress","player":1,"actingPlayer":1,"phase":7,"data":{"eligible_units":[{"unit_id":"U_DEFFKOPTAS_A","unit_name":"Deffkoptas","reserve_type":"deep_strike"},{"unit_id":"U_DEFFKOPTAS_B","unit_name":"Deffkoptas","reserve_type":"deep_strike"},{"unit_id":"U_LOOTAS_C","unit_name":"Lootas","reserve_type":"strategic_reserves"},{"unit_id":"U_TANKBUSTAS_A","unit_name":"Tankbustas + Big Mek","reserve_type":"strategic_reserves"}]},"responses":["USE_RAPID_INGRESS","DECLINE_RAPID_INGRESS","PLACE_RAPID_INGRESS_REINFORCEMENT"],"openedSeq":66}]; engine offers: [{"type":"END_MOVEMENT","description":"End Movement Phase"}]
+[54.3s] last results:
+  #58 P2 {"type":"CONFIRM_UNIT_MOVE","actor_unit_id":"U_CUSTODIAN_GUARD_B","player":2} -> {}
+  #59 P2 {"type":"REMAIN_STATIONARY","actor_unit_id":"U_CUSTODIAN_GUARD_D","_ai_description":"Custodian Guard Sodality Delta holds obj_center (sole holder — leaving would drop control)","player":2} -> {}
+  #60 P2 {"type":"BEGIN_NORMAL_MOVE","actor_unit_id":"U_PROSECUTORS_A","_ai_description":"Prosecutor Squad screens at (483,663) — deny deep strike near home objective obj_home_2","player":2} -> {}
+  #61 P2 {"type":"STAGE_MODEL_MOVE","actor_unit_id":"U_PROSECUTORS_A","player":2,"payload":{"model_id":"m3","dest":[342.21826171875,1250.4114990234375],"rotation":0}} -> {}
+  #62 P2 {"type":"STAGE_MODEL_MOVE","actor_unit_id":"U_PROSECUTORS_A","player":2,"payload":{"model_id":"m4","dest":[387.8572998046875,1274.409423828125],"rotation":0}} -> {}
+  #63 P2 {"type":"STAGE_MODEL_MOVE","actor_unit_id":"U_PROSECUTORS_A","player":2,"payload":{"model_id":"m2","dest":[339.6057434082031,1377.8651123046875],"rotation":0}} -> {}
+  #64 P2 {"type":"STAGE_MODEL_MOVE","actor_unit_id":"U_PROSECUTORS_A","player":2,"payload":{"model_id":"m1","dest":[362.8988952636719,1423.6802978515625],"rotation":0}} -> {}
+  #65 P2 {"type":"CONFIRM_UNIT_MOVE","actor_unit_id":"U_PROSECUTORS_A","player":2} -> {}
+  #66 P2 {"type":"END_MOVEMENT","_ai_description":"End Movement Phase","player":2} -> {}
+  #67 P1 {"type":"USE_RAPID_INGRESS","unit_id":"U_DEFFKOPTAS_A","player":1} -> {}
+[54.3s] shooting locals: {}
+[54.3s] AI ring tail: ["AIPlayer: Player 2 deciding in phase 7 with 1 available actions","AIDecisionMaker: Deciding for phase 7, player 2, 1 available actions (round=2, strategy=AGGRESSIVE, archetype=ELITE)","  Available: END_MOVEMENT","AIPlayer: Player 2 executing: END_MOVEMENT (End Movement Phase)","AIPlayer: Player 2 deciding in phase 7 with 1 available actions","AIDecisionMaker: Deciding for phase 7, player 2, 1 available actions (round=2, strategy=AGGRESSIVE, archetype=ELITE)","  Available: END_MOVEMENT","AIPlayer: Player 2 executing: END_MOVEMENT (End Movement Phase)"]
+[54.3s] last result data: {"success":true,"rapid_ingress_used":true,"rapid_ingress_unit_id":"U_DEFFKOPTAS_A","rapid_ingress_player":1}
+[54.3s] fight locals: {}
+[54.3s] dump: /tmp/claude-0/s/494198057284/scratchpad/ah-h1-desktop/stall-g70-seq67.json.gz (state before #65, rebuilt hashes match the room; results #65..#67)
+[54.3s] human clicks: 20 ({"codex prompt":1,"phase action":3}), refused 0, assisted 0
+[54.3s] codex prompt Waaagh: seen (seq 29 R1 phase 6: CALL DA WAAAGH!); used (seq 30: CALL_WAAAGH: CALL DA WAAAGH!)
+[54.3s] codex prompt Unleash the Lions: not seen; not used
+[54.3s] codex prompt Neutronium: not seen; not used
+[54.3s] codex prompt Sweeping Advance: not seen; not used
+[54.3s] active human: 84 decisions asked, 16 performed through the board ({"DECLINE_WINDOW_STRATAGEM":1,"ALLOCATE_SAVES":1,"REPLACE_SECONDARY_MISSION":1,"END_COMMAND":1,"SKIP_CHARGE":9,"END_CHARGE":1,"END_SCORING":1,"USE_RAPID_INGRESS":1}), 0 without effect, 4 not offered by the engine (played passively)
+[54.3s] policy loop [USE_RAPID_INGRESS]: seq 67 R2 phase 7: {"type":"USE_RAPID_INGRESS","unit_id":"U_TANKBUSTAS_A","_ai_description":"AI uses Rapid Ingress — Tankbustas arrives from Strategic Reserves","player":1}; last result {"success":true,"rapid_ingress_used":true,"rapid_ingress_unit_id":"U_DEFFKOPTAS_A","rapid_ingress_player":1}; engine offers [{"type":"END_MOVEMENT","description":"End Movement Phase"}]
+[54.3s] PASS the active human performed AI-policy decisions through the board (16)
+[54.3s] PASS the human used a codex prompt matching /Waaagh|Unleash|Sweeping/ (Waaagh)
+[54.3s] FAIL page 1 (human) reloaded mid-game (seq -1)
+[54.3s] FAIL room host restarted from SQLite mid-game (seq -1)
+[54.3s] FAIL game end reached: round 2, winner Pundefined, 67 results
+[54.3s] FAIL the human seat was played by clicking the board's buttons only (20 clicks, 0 assisted)
+[54.4s] PASS page 1: final #67 hash 1501321097 = room #67 1501321097
+[54.4s] PASS page 1: 0 desyncs
+[54.4s] FAIL page 1 shows the game over
+[54.4s] PASS page 2: final #67 hash 1501321097 = room #67 1501321097
+[54.4s] PASS page 2: 0 desyncs
+[54.4s] FAIL page 2 shows the game over
+[54.4s] AI page replica: {"resyncs":23,"mismatches":["room refused our END_MOVEMENT: waiting for P1 (rapid_ingress)","room refused our END_MOVEMENT: waiting for P1 (rapid_ingress)","room refused our END_MOVEMENT: waiting for P1 (rapid_ingress)","room refused our END_MOVEMENT: waiting for P1 (rapid_ingress)"]}; room hashes {"state":1501321097,"extended":1661483464}
+[55.4s] screenshots: /tmp/claude-0/s/494198057284/scratchpad/ah-h1-desktop
+[55.4s] FAILED:
+- stalled at seq 67 (phase 7, R2, active P2, waiting on P1, decisions [["rapid_ingress",1]])
+- page 1 (human) reloaded mid-game (seq -1)
+- room host restarted from SQLite mid-game (seq -1)
+- game end reached: round 2, winner Pundefined, 67 results
+- the human seat was played by clicking the board's buttons only (20 clicks, 0 assisted)
+- page 1 shows the game over
+- page 2 shows the game over
+EXIT 1

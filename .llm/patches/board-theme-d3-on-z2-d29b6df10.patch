@@ -1,0 +1,326 @@
+diff --git a/web/packages/board/src/index.ts b/web/packages/board/src/index.ts
+index a80ba044d..4dad28d2f 100644
+--- a/web/packages/board/src/index.ts
++++ b/web/packages/board/src/index.ts
+@@ -1,13 +1,13 @@
+ // @w40k/board — SVG board renderer (plan Phase 5.1). See README.md.
+ export { boardView, PX_PER_INCH } from './view.ts';
+ export type { BaseView, BoardView, ModelView, ObjectiveView, TerrainView, UnitView, ViewOptions, ZoneView } from './view.ts';
+-export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svgEscape } from './svg.ts';
++export { renderBoardSvg, DEFAULT_COLORS, LAYER_SLOTS, n as svgNumber, esc as svgEscape, paintAttrs } from './svg.ts';
+ export type { BoardLayer, BoardLayerSlot } from './svg.ts';
+ export { calcBoardView, calcTableToState, longAxisTurn } from './calc.ts';
+ export type { CalcLiveTable, CalcTableDeps, CalcTableResult } from './calc.ts';
+ export { rangeRingsLayer, detectRingLayer, screenLayer, arriveLayer, dangerLayer, cellRects, trailsLayer, startOutlineLayer, measureLayer, seeLayer, heatLayer, sightLinesLayer, sightShadeLayer, shadeBody, photoLayer, MAP_OVER_PHOTO, fmtIn, shapeSvg as calcShapeSvg, layerModels, CALC_COLORS, CALC_BOARD } from './layers.ts';
+ export type { LayerModel, ArriveZones, CellGrid, CalcFootprint, TrailRecord, LayoutPiece, SightTarget, ShadeCanvas } from './layers.ts';
+-export type { SvgOptions } from './svg.ts';
++export type { SvgOptions, BoardTheme, ThemePaint } from './svg.ts';
+ export { stateAtAction, actionCount, actionLabel, PHASE_NAMES } from './bundle.ts';
+ export type { BundleLike } from './bundle.ts';
+ export { stateBeforeAction, firstActionInPhase, findAction, segmentStart, bundleActionPhase, phaseBoundary, ANCHORS, resolveAnchor } from './bundle.ts';
+diff --git a/web/packages/board/src/svg.ts b/web/packages/board/src/svg.ts
+index 04f053fd0..c530029c0 100644
+--- a/web/packages/board/src/svg.ts
++++ b/web/packages/board/src/svg.ts
+@@ -10,7 +10,7 @@
+ // data-terrain) for the Phase 5 controllers and the e2e tests.
+ 
+ import { boardView, PX_PER_INCH } from './view.ts';
+-import type { BaseView, BoardView, ModelView, ViewOptions } from './view.ts';
++import type { BaseView, BoardView, ModelView, ObjectiveView, TerrainView, ViewOptions, ZoneView } from './view.ts';
+ import { objectiveLabelsSvg } from './objective-markers.ts';
+ import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
+ import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
+@@ -40,6 +40,47 @@ export interface BoardLayer {
+   interactive?: boolean;
+ }
+ 
++/**
++ * One element's paint under a theme: SVG presentation attributes (board px). `r` overrides a circle's radius (an
++ * objective's ring / marker); `attrs` is extra raw markup appended to the element (e.g. a data-* attribute).
++ */
++export interface ThemePaint {
++  fill: string;
++  fillOpacity?: number;
++  stroke: string;
++  strokeOpacity?: number;
++  strokeWidth: number;
++  dash?: string;
++  r?: number;
++  attrs?: string;
++}
++
++/**
++ * A board theme (one board, decision D3: the Combat Calc draws its map with renderBoardSvg). Every field is optional;
++ * a field left out draws as without a theme, so `{}` (or no theme) is byte-identical to the default output.
++ *   battlefield  the battlefield rectangle's fill (and an edge)
++ *   grid         false: no 6" grid
++ *   mapGroupId   the map (grid, zones, terrain, objectives) in `<g class="map" id=…>` (opacity: mapOpacity, default 1)
++ *   zone         each deployment zone's paint
++ *   terrain      each terrain piece's paint
++ *   objective    per objective, drawn in order (outlines / ring, then the marker): `hostOutline` outlines each piece
++ *                in `hosts` (the terrain listed in its hosts, area pieces when the view knows the class), `ring` the
++ *                range circle, `marker` the marker; null = not drawn. `hosts` is what the callback gets to choose from.
++ */
++export interface BoardTheme {
++  battlefield?: { fill: string; stroke?: string; strokeWidth?: number };
++  grid?: boolean;
++  mapGroupId?: string;
++  zone?: (z: ZoneView) => ThemePaint;
++  terrain?: (t: TerrainView) => ThemePaint;
++  objective?: (o: ObjectiveView, hosts: TerrainView[]) => { hostOutline?: ThemePaint | null; ring?: ThemePaint | null; marker?: ThemePaint | null };
++}
++
++/** A ThemePaint as attributes (leading space). */
++export function paintAttrs(p: ThemePaint): string {
++  return ` fill="${esc(p.fill)}"${p.fillOpacity !== undefined ? ` fill-opacity="${n(p.fillOpacity)}"` : ''} stroke="${esc(p.stroke)}"${p.strokeOpacity !== undefined ? ` stroke-opacity="${n(p.strokeOpacity)}"` : ''} stroke-width="${n(p.strokeWidth)}"${p.dash ? ` stroke-dasharray="${esc(p.dash)}"` : ''}${p.attrs ? ` ${p.attrs}` : ''}`;
++}
++
+ export interface SvgOptions extends ViewOptions {
+   /**
+    * The battlefield surface (parity #29): 'grass' = BoardVisual's default grass texture, its 6" grid colour and its
+@@ -71,6 +112,8 @@ export interface SvgOptions extends ViewOptions {
+   width?: number;
+   /** Player colours. */
+   colors?: { [player: number]: { fill: string; stroke: string; zone: string } };
++  /** The map's look (BoardTheme; D3). Default: none, the output unchanged. */
++  theme?: BoardTheme;
+ }
+ 
+ export const DEFAULT_COLORS: { [player: number]: { fill: string; stroke: string; zone: string } } = {
+@@ -332,22 +375,34 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+   const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false ? '' : silhouetteCategoryForKeywords(u.keywords));
+   out.push(silhouetteDefs(v.units.filter((u) => u.models.some((m) => m.alive)).map(glyphOf).filter((c): c is SilhouetteCategory => c !== '')));
+   const grass = opts.surface === 'grass';
+-  out.push(grass ? grassSurfaceSvg(v.widthPx, v.heightPx) : `<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="#c9c2a6"/>`);
++  const th = opts.theme ?? {};
++  const bf = th.battlefield;
++  out.push(grass ? grassSurfaceSvg(v.widthPx, v.heightPx) : `<rect class="battlefield" x="0" y="0" width="${n(v.widthPx)}" height="${n(v.heightPx)}" fill="${bf ? esc(bf.fill) : '#c9c2a6'}"${bf?.stroke ? ` stroke="${esc(bf.stroke)}" stroke-width="${n(bf.strokeWidth ?? 1)}"` : ''}/>`);
+   slot('under-map');
+   const faded = opts.mapOpacity !== undefined && opts.mapOpacity !== 1;
+-  if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
+-  // 1" grid every 6" (BoardVisual: Color(0.2, 0.45, 0.2, 0.2) on the grass)
+-  out.push(grass ? '<g class="grid" stroke="rgb(51,115,51)" stroke-opacity="0.2" stroke-width="1">' : '<g class="grid" stroke="#b5ae92" stroke-width="1">');
+-  for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
+-  for (let y = 240; y < v.heightPx; y += 240) out.push(`<line x1="0" y1="${n(y)}" x2="${n(v.widthPx)}" y2="${n(y)}"/>`);
+-  out.push('</g>');
++  if (th.mapGroupId !== undefined) out.push(`<g class="map" id="${esc(th.mapGroupId)}" opacity="${n(opts.mapOpacity ?? 1)}">`);
++  else if (faded) out.push(`<g class="map" opacity="${n(opts.mapOpacity!)}">`);
++  if (th.grid !== false) {
++    // 1" grid every 6" (BoardVisual: Color(0.2, 0.45, 0.2, 0.2) on the grass)
++    out.push(grass ? '<g class="grid" stroke="rgb(51,115,51)" stroke-opacity="0.2" stroke-width="1">' : '<g class="grid" stroke="#b5ae92" stroke-width="1">');
++    for (let x = 240; x < v.widthPx; x += 240) out.push(`<line x1="${n(x)}" y1="0" x2="${n(x)}" y2="${n(v.heightPx)}"/>`);
++    for (let y = 240; y < v.heightPx; y += 240) out.push(`<line x1="0" y1="${n(y)}" x2="${n(v.widthPx)}" y2="${n(y)}"/>`);
++    out.push('</g>');
++  }
+   if (grass) out.push(boardFrameSvg(v.widthPx, v.heightPx));
+   out.push('<g class="zones">');
+-  for (const z of v.zones) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
++  for (const z of v.zones) {
++    if (th.zone) out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}"${paintAttrs(th.zone(z))}/>`);
++    else out.push(`<polygon class="zone" data-player="${z.player}" points="${pts(z.points)}" fill="${col(z.player).zone}" fill-opacity="0.12" stroke="${col(z.player).zone}" stroke-opacity="0.6" stroke-width="3" stroke-dasharray="12 8"/>`);
++  }
+   out.push('</g>');
+   slot('under-terrain');
+   out.push('<g class="terrain">');
+   for (const t of v.terrain) {
++    if (th.terrain) {
++      out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}"${paintAttrs(th.terrain(t))}/>`);
++      continue;
++    }
+     const fill = TERRAIN_FILL[t.type] ?? '#7d7466';
+     const op = t.category === 'dense' || t.heightCategory === 'tall' ? 0.75 : 0.5;
+     out.push(`<polygon class="terrain-piece" data-terrain="${esc(t.id)}" data-type="${esc(t.type)}" points="${pts(t.points)}" fill="${fill}" fill-opacity="${op}" stroke="#3b362d" stroke-width="2"/>`);
+@@ -367,18 +422,27 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}):
+   out.push('</g>');
+   slot('under-objectives');
+   out.push('<g class="objectives">');
+-  for (const o of v.objectives) {
++  if (th.objective) {
++    // themed: per objective, its host outlines / ring, then its marker (the calc's order)
++    for (const o of v.objectives) {
++      const hosts = v.terrain.filter((t) => (o.hosts ?? []).includes(t.id) && (t.pieceClass === undefined || t.pieceClass === 'area'));
++      const p = th.objective(o, hosts);
++      if (p.hostOutline) for (const h of hosts) out.push(`<polygon class="objective-host" data-objective="${esc(o.id)}" data-terrain="${esc(h.id)}" points="${pts(h.points)}"${paintAttrs(p.hostOutline)}/>`);
++      if (p.ring) out.push(`<circle class="objective-range" data-objective="${esc(o.id)}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(p.ring.r ?? o.controlR)}"${paintAttrs(p.ring)}/>`);
++      if (p.marker) out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(p.marker.r ?? o.markerR)}"${paintAttrs(p.marker)}/>`);
++    }
++  } else for (const o of v.objectives) {
+     const c = o.controller > 0 ? col(o.controller).fill : '#ffffff';
+     out.push(`<circle class="objective-range" data-objective="${esc(o.id)}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.controlR)}" fill="none" stroke="${c}" stroke-width="2" stroke-dasharray="6 6"/>`);
+   }
+-  for (const o of v.objectives) {
++  if (!th.objective) for (const o of v.objectives) {
+     const c = o.controller > 0 ? col(o.controller).fill : '#f2e6b8';
+     out.push(`<circle class="objective" data-objective="${esc(o.id)}" data-controller="${o.controller}" cx="${n(o.x)}" cy="${n(o.y)}" r="${n(o.markerR)}" fill="${c}" stroke="#2b2b2b" stroke-width="3"/>`);
+   }
+   // parity #8: ObjectiveVisual's id / control-state labels and badges (z 2: over the circles, under the tokens' z 10)
+   if ((opts.objectiveLabels ?? opts.labels) !== false) for (const o of v.objectives) out.push(objectiveLabelsSvg(o));
+   out.push('</g>');
+-  if (faded) out.push('</g>');
++  if (th.mapGroupId !== undefined || faded) out.push('</g>');
+   slot('under-units');
+   out.push('<g class="units">');
+   for (const u of v.units) {
+diff --git a/web/packages/board/src/view.ts b/web/packages/board/src/view.ts
+index c2614200b..18937d713 100644
+--- a/web/packages/board/src/view.ts
++++ b/web/packages/board/src/view.ts
+@@ -148,6 +148,8 @@ export interface TerrainView {
+   size: { x: number; y: number };
+   /** parity #33: the piece's walls (TerrainManager terrain.walls: start / end in px, type solid / window / door) */
+   walls: Array<{ a: { x: number; y: number }; b: { x: number; y: number }; type: string }>;
++  /** the layout's piece class ('area' | 'feature', terrain piece_class), when the state carries it (renderBoardSvg themes) */
++  pieceClass?: string;
+ }
+ 
+ export interface ZoneView {
+@@ -174,6 +176,8 @@ export interface ObjectiveView {
+   lootObjective: number;
+   /** MissionManager.refresh_card_action_visuals_11e's badge lines (TRIANGULATED (P1), …) */
+   cardBadges: string[];
++  /** the terrain pieces hosting it (objective source_pieces), when the state carries them (renderBoardSvg themes) */
++  hosts?: string[];
+ }
+ 
+ export interface BoardView {
+@@ -255,7 +259,9 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
+     if (points.length < 3) continue;
+     const pt = (v: unknown): { x: number; y: number } => (Array.isArray(v) ? { x: num(v[0]), y: num(v[1]) } : isDict(v) ? { x: num(v.x), y: num(v.y) } : { x: 0, y: 0 });
+     const walls = (Array.isArray(t.walls) ? t.walls : []).filter(isDict).map((w) => ({ a: pt(w.start), b: pt(w.end), type: String(w.type ?? 'solid') }));
+-    terrain.push({ id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls, position: pt(t.position), size: pt(t.size) });
++    const tv: TerrainView = { id: String(t.id ?? ''), type: String(t.type ?? ''), category: String(t.category ?? ''), heightCategory: String(t.height_category ?? ''), points, walls, position: pt(t.position), size: pt(t.size) };
++    if (t.piece_class !== undefined && t.piece_class !== null) tv.pieceClass = String(t.piece_class);
++    terrain.push(tv);
+   }
+ 
+   const mm = isDict(state.mission_manager) ? state.mission_manager : {};
+@@ -289,6 +295,7 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
+       temptingTarget: tempting[id] ?? 0,
+       lootObjective: lootOf(id),
+       cardBadges: getObjectiveBadges11e(state as never, id),
++      ...(Array.isArray(o.source_pieces) ? { hosts: o.source_pieces.map(String) } : {}),
+     });
+   }
+ 
+diff --git a/web/packages/board/test/theme.test.ts b/web/packages/board/test/theme.test.ts
+new file mode 100644
+index 000000000..305291fc5
+--- /dev/null
++++ b/web/packages/board/test/theme.test.ts
+@@ -0,0 +1,115 @@
++// renderBoardSvg themes (one board, decision D3: the Combat Calc draws its map through the shared renderer).
++// - No theme (and `theme: {}`) is byte-identical to the output before themes existed: sha256 of 8 renders (two recorded
++//   games, their first and last snapshots, default and grass + scatter), frozen at board d29b6df10 before the change.
++// - A theme paints the battlefield, zones, terrain and objectives (host outlines / ring / marker, per objective),
++//   drops the grid, groups the map; walls and the scatter props still draw under it.
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { gunzipSync } from 'node:zlib';
++import { createHash } from 'node:crypto';
++import { parseGodotJson } from '@w40k/engine/state';
++import { boardView, renderBoardSvg } from '../src/index.ts';
++import type { BoardTheme } from '../src/index.ts';
++
++// eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles)
++type Dict = { [k: string]: any };
++const load = (f: string): Dict => parseGodotJson(new TextDecoder().decode(gunzipSync(readFileSync(new URL(`../../engine/test/fixtures/replay/${f}`, import.meta.url))))) as Dict;
++const FILES: { [k: string]: string } = { cf: 'cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz', g03: 'g03_cvo_disruption_vs_purge_the_foe_2_4003.json.gz' };
++const OPTS: { [k: string]: object } = { default: {}, scatter: { scatter: true, surface: 'grass' } };
++// [game, snapshot, options, sha256 before themes]
++const BEFORE: Array<[string, string, string, string]> = [
++  ['cf', 'initial', 'default', 'a6a92b2b052b0811057a96f0199dcab1e0b7c2ceeb9d7dcff5cc64e1c6385f3e'],
++  ['cf', 'initial', 'scatter', '4d22c34e443763acc57d26932b948d3c09227e9885ce88b4462c1b966c4fb39d'],
++  ['cf', 'final', 'default', '198b8900b79c827028a910219cd94c3df2d4f3aeebd17301fd14283b3994e3f7'],
++  ['cf', 'final', 'scatter', 'aba55c89a05cfc75b645231fbc7d4920174d28fcace7941392520b6e2fa48ccf'],
++  ['g03', 'initial', 'default', 'e85871e58d4f3fe20ab7b758ef2389f62352df8464f52499b222a7db0dbb9a2c'],
++  ['g03', 'initial', 'scatter', '9a15dd99dcdebad40c4c3416b240b2f9951bc42619e72fd54dbeddb289be451c'],
++  ['g03', 'final', 'default', 'eaf4ddcdef18ec2e17407ec60ea5d87e55cf773d0850585af62d403b8bff069c'],
++  ['g03', 'final', 'scatter', '3412ae3f9f7ff3620feee608b9a611f9f140eb95261cec2a70c00f8290f55968'],
++];
++const sha = (s: string): string => createHash('sha256').update(s).digest('hex');
++
++test('no theme / theme {}: byte-identical to the renderer before themes (8 renders, two games)', () => {
++  const games: { [k: string]: Dict } = {};
++  for (const [g, snap, o, want] of BEFORE) {
++    games[g] ??= load(FILES[g]);
++    const st = snap === 'initial' ? games[g].initial_snapshot : games[g].final_snapshot;
++    assert.equal(sha(renderBoardSvg(st, OPTS[o])), want, `${g} ${snap} ${o}: unchanged`);
++    assert.equal(sha(renderBoardSvg(st, { ...OPTS[o], theme: {} })), want, `${g} ${snap} ${o}: theme {} unchanged`);
++  }
++});
++
++const CALC: BoardTheme = {
++  battlefield: { fill: '#ebe6d8', stroke: '#8a8170', strokeWidth: 4.8 },
++  grid: false,
++  mapGroupId: 'board-map',
++  zone: (z) => ({ fill: z.player === 1 ? '#2a78d6' : '#d95926', fillOpacity: 0.13, stroke: z.player === 1 ? '#2a78d6' : '#d95926', strokeOpacity: 0.55, strokeWidth: 3.2 }),
++  terrain: (t) => ({ fill: t.pieceClass === 'area' ? '#bdb5a3' : '#4c8c5e', fillOpacity: t.pieceClass === 'area' ? 1 : 0.75, stroke: '#6b6152', strokeWidth: 2.4, attrs: `data-cat="${t.pieceClass === 'area' ? '' : t.category}"` }),
++  objective: (_o, hosts) => ({
++    hostOutline: hosts.length ? { fill: 'none', stroke: '#111', strokeWidth: 7.2, dash: '28 16' } : null,
++    ring: hosts.length ? null : { fill: '#fff', stroke: '#111', strokeWidth: 3.2, r: 151.6 },
++    marker: { fill: '#111', stroke: '#111', strokeWidth: 4.8, r: 31.6 },
++  }),
++};
++
++function tinyState(): Dict {
++  const sq = (x: number, y: number, s: number): number[][] => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
++  return {
++    meta: { phase: 7, battle_round: 1, active_player: 1 },
++    board: {
++      size: { width: 44, height: 60 },
++      deployment_zones: [{ player: 1, poly: [{ x: 0, y: 0 }, { x: 44, y: 0 }, { x: 44, y: 12 }] }],
++      terrain_features: [
++        { id: 'area-1', type: 'ruins', piece_class: 'area', category: 'dense', height_category: 'tall', polygon: sq(400, 400, 200), walls: [{ start: { x: 400, y: 400 }, end: { x: 600, y: 400 }, type: 'solid' }] },
++        { id: 'wall-1', type: 'ruins', piece_class: 'feature', category: 'light', height_category: 'low', polygon: sq(420, 420, 40), parent_area_id: 'area-1' },
++      ],
++      objectives: [
++        { id: 'obj_a', position: { x: 500, y: 500 }, radius_mm: 40, zone: 'no_mans_land', source_pieces: ['area-1', 'wall-1'] },
++        { id: 'obj_b', position: { x: 1000, y: 1600 }, radius_mm: 40, zone: 'no_mans_land' },
++      ],
++    },
++    units: {},
++  };
++}
++
++test('the view carries the piece class and the objective hosts when the state has them', () => {
++  const v = boardView(tinyState());
++  assert.deepEqual(v.terrain.map((t) => t.pieceClass), ['area', 'feature']);
++  assert.deepEqual(v.objectives.map((o) => o.hosts), [['area-1', 'wall-1'], undefined]);
++});
++
++test('a theme paints the map: battlefield, no grid, map group, zones, terrain, host outline / ring / marker per objective', () => {
++  const svg = renderBoardSvg(tinyState(), { theme: CALC, mapOpacity: 0.45, labels: false, hud: false, stateStyles: false, objectiveLabels: false });
++  assert.match(svg, /<rect class="battlefield" x="0" y="0" width="1760" height="2400" fill="#ebe6d8" stroke="#8a8170" stroke-width="4.8"\/>/);
++  assert.doesNotMatch(svg, /class="grid"/, 'no grid');
++  assert.match(svg, /<g class="map" id="board-map" opacity="0.45">/);
++  assert.match(svg, /<polygon class="zone" data-player="1" points="0,0 1760,0 1760,480" fill="#2a78d6" fill-opacity="0.13" stroke="#2a78d6" stroke-opacity="0.55" stroke-width="3.2"\/>/);
++  assert.match(svg, /<polygon class="terrain-piece" data-terrain="area-1" data-type="ruins" points="400,400 600,400 600,600 400,600" fill="#bdb5a3" fill-opacity="1" stroke="#6b6152" stroke-width="2.4" data-cat=""\/>/);
++  assert.match(svg, /data-terrain="wall-1"[^>]*fill="#4c8c5e" fill-opacity="0.75"[^>]*data-cat="light"\/>/);
++  // obj_a is hosted by area-1 (an area; wall-1 is a feature): its outline, no ring, then its marker
++  const a = svg.indexOf('class="objective-host" data-objective="obj_a" data-terrain="area-1"');
++  const am = svg.indexOf('class="objective" data-objective="obj_a"');
++  assert.ok(a > 0 && am > a, 'obj_a: host outline, then marker');
++  assert.doesNotMatch(svg, /objective-host" data-objective="obj_a" data-terrain="wall-1"/, 'only area hosts are outlined');
++  assert.doesNotMatch(svg, /objective-range" data-objective="obj_a"/, 'a hosted objective has no ring');
++  assert.match(svg, /<polygon class="objective-host" data-objective="obj_a" data-terrain="area-1" points="400,400 600,400 600,600 400,600" fill="none" stroke="#111" stroke-width="7.2" stroke-dasharray="28 16"\/>/);
++  assert.match(svg, /<circle class="objective" data-objective="obj_a" data-controller="0" cx="500" cy="500" r="31.6" fill="#111" stroke="#111" stroke-width="4.8"\/>/);
++  // obj_b is in the open: its ring, then its marker
++  const b = svg.indexOf('class="objective-range" data-objective="obj_b"');
++  assert.ok(b > am && svg.indexOf('class="objective" data-objective="obj_b"') > b, 'per objective, in order');
++  assert.match(svg, /<circle class="objective-range" data-objective="obj_b" cx="1000" cy="1600" r="151.6" fill="#fff" stroke="#111" stroke-width="3.2"\/>/);
++  // the map group closes after the objectives, before the units
++  assert.ok(svg.indexOf('</g>', svg.lastIndexOf('class="objective"')) < svg.indexOf('<g class="units">'));
++});
++
++test('under a theme the walls and the scatter props still draw; a partial theme leaves the rest as default', () => {
++  const svg = renderBoardSvg(tinyState(), { theme: CALC, scatter: true });
++  assert.match(svg, /<g class="walls"/, 'walls');
++  assert.match(svg, /class="wall" data-terrain="area-1"/);
++  const plain = renderBoardSvg(tinyState(), { scatter: true });
++  const deco = (s: string): string => s.slice(s.indexOf('<g class="terrain">'), s.indexOf('<g class="walls"')).replace(/<polygon class="terrain-piece"[^>]*\/>/g, '');
++  assert.equal(deco(svg), deco(plain), 'the same scatter props as without the theme');
++  const partial = renderBoardSvg(tinyState(), { theme: { grid: false } });
++  assert.equal(partial, renderBoardSvg(tinyState()).replace(/<g class="grid"[^]*?<\/g>\n/, ''), 'grid: false only drops the grid');
++});

@@ -25,7 +25,8 @@
 // which Godot never lists) and PLACE_IN_RESERVES (DeploymentPhase keeps it in
 // validate/process as an AI fallback but excludes it from get_available_actions:
 // reserves are declared in Formations).
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
+import { godotDefectsWithout } from '../src/engine/defects.ts';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -318,6 +319,31 @@ test('redeployment: a Razgit unit is skipped without slots and offers SEND_TO_ST
   assert.deepEqual(redeploymentPhase.validate(ctx, s, offers[0] as Action).errors, ['Unit does not have a redeployment ability: R']);
   assert.equal(offers[1].description, "Razgit's Magik Map: Send Lootas to Strategic Reserves");
   assert.deepEqual(redeploymentPhase.availableActions(fam(1, false), s).map((a) => a.type), ['BEGIN_REDEPLOY', 'SKIP_REDEPLOY'], 'no Magik Map: no Strategic Reserves offer');
+});
+
+describe('fixed: Y2-4', () => {
+  // Razgit's Magik Map is a 10th-edition Freebooter Krew enhancement, not 11e content (user decision, C1 source
+  // check): its unit is not offered BEGIN_REDEPLOY (Godot offers one _validate_begin_redeploy always refuses).
+  test('a Razgit unit gets Strategic Reserves / skip only, no redeploy offer', () => {
+    const s = baseState(Phase.REDEPLOYMENT, { active_player: 1 });
+    s.units = { R: { id: 'R', owner: 1, status: UnitStatus.DEPLOYED, flags: {}, meta: { name: 'Lootas', keywords: ['INFANTRY'], abilities: [] }, models: [{ id: 'm1', alive: true, base_mm: 32, position: { x: 100, y: 100 } }] } };
+    s.phase_state = { redeploy: { current_redeploy_player: 1, redeploy_units_pending: { '1': ['R'], '2': [] }, redeploy_units_completed: [], active_redeploy: {} } };
+    const ctx = makeCtx(redeploymentPhase, {
+      settings: { godotDefects: godotDefectsWithout('Y2-4') },
+      services: {
+        ...DEFAULT_SERVICES,
+        FactionAbilityManager: {
+          ...DEFAULT_SERVICES.FactionAbilityManager,
+          get_razgit_redeploys_remaining: () => 1,
+          has_razgit_magik_map: () => true,
+          is_razgit_redeploy_available: () => true,
+          get_redeploy_enhancement_name: () => "Razgit's Magik Map",
+        },
+      },
+    });
+    const offers = assertOffersValidate(ctx, redeploymentPhase, s);
+    assert.deepEqual(offers.map((a) => a.type), ['SEND_TO_STRATEGIC_RESERVES', 'SKIP_REDEPLOY']);
+  });
 });
 
 test('scout: reserve Scouts get SCOUT_RESERVES_DEPLOY (template) + keep-in-reserves; END only when nothing is pending', () => {

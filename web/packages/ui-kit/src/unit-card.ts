@@ -66,6 +66,8 @@ export interface UnitCardView {
   enhancements: string[];
   points: string;
   warlord: boolean;
+  /** Main.show_unit_card's transport_contents_label: "Carrying:\n  • <name> (N models)" per embarked unit, "Carrying: (empty)"; null for a unit without transport_data. */
+  carrying: string | null;
 }
 
 const STATS: ReadonlyArray<[string, string]> = [
@@ -210,7 +212,25 @@ export function unitCardView(model: UiModel, unitId: string | null | undefined):
     enhancements: ((meta.enhancements ?? []) as unknown[]).map((e) => (isDict(e) ? String(e.name ?? '') : String(e))).filter((x) => x !== ''),
     points: meta.points === undefined ? '' : num(meta.points),
     warlord: meta.is_warlord === true,
+    carrying: transportContents(state, u),
   };
+}
+
+/** Main._get_transport_contents_lines + show_unit_card: what a transport carries (shared with the deployment list's sub-rows). */
+export function transportContentsLines(state: State, u: Dict): string[] {
+  if (!isDict(u.transport_data)) return [];
+  return ((u.transport_data.embarked_units ?? []) as unknown[]).flatMap((e) => {
+    const eu = state.units?.[String(e)] as Dict | undefined;
+    if (!isDict(eu) || Object.keys(eu).length === 0) return [];
+    const n = ((eu.models ?? []) as unknown[]).length;
+    return [`${String(eu.meta?.name ?? e)} (${n} ${n === 1 ? 'model' : 'models'})`];
+  });
+}
+
+function transportContents(state: State, u: Dict): string | null {
+  if (!isDict(u.transport_data)) return null;
+  const lines = transportContentsLines(state, u);
+  return lines.length > 0 ? `Carrying:\n  • ${lines.join('\n  • ')}` : 'Carrying: (empty)';
 }
 
 function weaponTable(rows: readonly WeaponRow[], type: 'Ranged' | 'Melee'): string {
@@ -241,13 +261,14 @@ export function unitCardHtml(v: UnitCardView, opts: { datasheet?: boolean } = {}
     v.attachedTo ? `<div class="uk-tiny">Attached to <a href="#" data-uk-unit="${esc(v.attachedTo.id)}">${esc(v.attachedTo.name)}</a></div>` : '',
     v.attached.length ? `<div class="uk-tiny">Leaders: ${v.attached.map((a) => `<a href="#" data-uk-unit="${esc(a.id)}">${esc(a.name)}</a>`).join(', ')}</div>` : '',
   ].join('');
+  const carrying = v.carrying !== null ? `<div class="uk-tiny uk-carrying" data-uk-carrying style="white-space:pre-wrap">${esc(v.carrying)}</div>` : '';
   const toggle = `<button type="button" class="uk-btn uk-link" data-uk-toggle="uk-open">${opts.datasheet ? 'Hide datasheet' : 'Datasheet'}</button>`;
-  if (!opts.datasheet) return `${head}<div class="uk-chips">${chips}</div>${life}${stats}${links}${toggle}`;
+  if (!opts.datasheet) return `${head}<div class="uk-chips">${chips}</div>${life}${stats}${links}${carrying}${toggle}`;
   const abilities = v.abilities.length
     ? `<section class="uk-abilities"><h4>Abilities</h4>${v.abilities.map((a) => `<details><summary>${esc(a.name)}${a.type ? ` <span class="uk-muted uk-tiny">${esc(a.type)}</span>` : ''}</summary><p>${esc(a.description)}</p></details>`).join('')}</section>`
     : '';
   const enh = v.enhancements.length ? `<div class="uk-tiny">Enhancements: ${v.enhancements.map(esc).join(', ')}</div>` : '';
-  return `${head}<div class="uk-chips">${chips}</div>${life}${stats}${links}${toggle}
+  return `${head}<div class="uk-chips">${chips}</div>${life}${stats}${links}${carrying}${toggle}
 <div class="uk-datasheet">${weaponTable(v.weapons, 'Ranged')}${weaponTable(v.weapons, 'Melee')}${abilities}${enh}
 <section class="uk-keywords"><h4>Keywords</h4><p>${v.keywords.map(esc).join(', ')}</p></section></div>`;
 }

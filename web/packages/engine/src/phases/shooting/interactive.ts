@@ -793,6 +793,7 @@ export function cus11ePrimeTargetReroll(sp: ShootingPhase, stage: string): boole
   return sp.ctx.codex.any('single_reroll_available', { ctx: sp.ctx, state: sp.state }, sp.getUnit(sp.L.active_shooter_id) as never, st as never);
 }
 
+/** _cus11e_reroll_label (ShootingPhase.gd:4434): the staged dock's re-roll row label (PRIME TARGET), '' when none. */
 export function cus11eRerollLabel(sp: ShootingPhase, stage: string): string {
   if (cus11ePrimeTargetReroll(sp, stage)) return `PRIME TARGET (free) — click a ${stage === 'hits' ? 'hit' : 'wound'} die to re-roll it:`;
   return '';
@@ -873,6 +874,7 @@ export function stagedContinueToWounds(sp: ShootingPhase, pause = true): Process
   const currentIndex = gdInt(rs.current_index ?? 0);
   const weaponOrder = arrOf(rs.weapon_order);
   const rng = sp.ctx.seeds.make();
+  if (Object.keys(hitContext).length === 0) sp.debug(`ShootingPhase: staged wound roll of ${weaponId} with an empty hit_context (no eligible model) — Godot logs a SCRIPT ERROR (RulesEngine.gd:3096) and resolves it as no wounds`);
   const wres = resolveShootWounds(sp.env, hitContext, sp.state, rng);
   L.pending_one_shot_diffs.push(...arrOf(wres.one_shot_diffs));
   sp.ork11eNoteHits(gdStr(hitContext.target_unit_id ?? ''), gdInt(hitContext.hits ?? 0));

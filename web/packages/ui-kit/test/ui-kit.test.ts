@@ -13,6 +13,7 @@ import { Window } from 'happy-dom';
 import { cloneValue, dispatch } from '@w40k/engine/core';
 import type { Action } from '@w40k/engine/core';
 import { engineContextFor } from '@w40k/engine/replay';
+import { SeedSource } from '@w40k/engine/rng';
 import { getVpSummary } from '@w40k/engine/missions/primary';
 import { getActiveMissions } from '@w40k/engine/missions/secondary';
 import { heroicInterventionEligibleUnits11e } from '@w40k/engine/stratagems';
@@ -217,6 +218,20 @@ test('charge_hi: the Heroic Intervention template becomes Leap to Defend / Into 
   assert.equal(actions[actions.length - 1].type, 'DECLINE_HEROIC_INTERVENTION');
   for (const a of actions) accepted(sc, a);
   snapshot('charge_hi.prompt', hud.panels.prompt.el.innerHTML);
+});
+
+test('charge_hi: building the Heroic Intervention prompt rolls no dice: no seed drawn, and none needed (AI4 G6/G7: the app has no seed to spare)', () => {
+  const sc = scenarios().scenarios.find((s) => s.id === 'charge_hi')!;
+  const want = pendingRequests(scenarios().ctx, sc.state).find((r) => r.dialog === 'HeroicInterventionDialog')!;
+  // Test mode: the prompt must not advance the game's dice counter (a dry-run USE_HEROIC_INTERVENTION rolls 2D6).
+  const seeds = new SeedSource({ testModeSeed: 12345, counter: 7 });
+  const tm = pendingRequests(engineContextFor(scenarios().source, { seeds }), sc.state).find((r) => r.dialog === 'HeroicInterventionDialog');
+  assert.equal(seeds.counter, 7, 'no seed drawn to build the prompt');
+  assert.deepEqual(tm?.options.map((o) => o.id), want.options.map((o) => o.id));
+  // Live play without a seed to give (the app's SeedSource throws "no seed available"): the same prompt.
+  const none = new SeedSource({ freshSeed: () => { throw new Error('SeedSource: no seed available'); } });
+  const live = pendingRequests(engineContextFor(scenarios().source, { seeds: none }), sc.state).find((r) => r.dialog === 'HeroicInterventionDialog');
+  assert.deepEqual(live?.options.map((o) => o.id), want.options.map((o) => o.id));
 });
 
 test('requestFromResult: the CHARGE_ROLL result (awaiting_reroll) raises the re-roll prompt with its dice; both answers are accepted', () => {

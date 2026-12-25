@@ -1,7 +1,0 @@
-{
-  "summary": "Game: \"Play this branch\" versus the AI — choose your side",
-  "changes": [
-    "Playing a what-if branch versus the AI, you choose which player you are (default: the side to move); the AI plays the other",
-    "If the AI's side is to move when the branch starts, it takes its turn straight away instead of waiting"
-  ]
-}
