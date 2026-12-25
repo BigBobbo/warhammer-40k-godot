@@ -478,8 +478,15 @@ async function gameHalf(): Promise<void> {
           dev1 = await openPage({ ...DESKTOP, storageState: storage }, 'P1-restarted');
           await dev1.page.goto(`${gameUrl}/`);
           await ready(dev1.page);
+          await shotOf(dev1.page, 'k3b-R3-host-menu-before-resume');
           await dev1.page.click(`[data-resume="${roomId}"][data-role="host"]`);
-          await dev1.page.waitForSelector('#lobby-code', { timeout: 30000 });
+          await dev1.page.waitForSelector('#lobby-code', { timeout: 30000 }).catch(async (e: unknown) => {
+            // what the restarted host shows instead of the lobby (the resume's own error / dialog), then fail as before
+            await shotOf(dev1.page, 'k4-R3-host-resume-no-lobby');
+            say(`host resume: no #lobby-code — body: ${String(await dev1.page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 600)}`);
+            say(`host resume: app log tail: ${JSON.stringify(await dev1.page.evaluate(() => ((window as any).__game?.lines ?? []).slice(-15)).catch(() => []))}`);
+            throw e;
+          });
           invite = String(await dev1.page.inputValue('#invite-link'));
           await shotOf(dev1.page, 'k4-R3-host-resumed-lobby');
           // P2's phone shows "The host left the relay. Ask them for the new code, then Join again": the player taps
