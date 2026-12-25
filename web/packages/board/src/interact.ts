@@ -41,7 +41,7 @@ import { confirmedPaths, confirmedPathsSvg, engagementRings, engagementRingsSvg,
 import { PX_PER_INCH } from './markup.ts';
 import { pivotCostPreview, reinforcementExclusionBubbles, reinforcementPlacementPreview, unitMovePreview } from '@w40k/engine/preview/movement';
 import { chargeModelDrop } from '@w40k/engine/preview/charge';
-import { setupQueries } from '@w40k/engine/phases/setup';
+import { placement, setupQueries } from '@w40k/engine/phases/setup';
 import type { GroupDragPreview, MovePreview } from './move-preview.ts';
 import { orks } from '@w40k/engine/codex';
 import { hoverForecast, previewEnv, weaponRows } from '@w40k/engine/preview/shooting';
@@ -114,6 +114,12 @@ export interface BoardUIOptions {
    * ones; Godot's defaults for the rest. A Settings screen that rebinds calls BoardUI.setBindings.
    */
   bindings?: readonly HotkeyBinding[];
+  /**
+   * How far a zoomed-in camera may pan past the board edge, as a fraction of the view's own size (default 0: exactly to
+   * the edge). The calc's board passes 0.25 (boardview setView: x within [-0.25 w, W - 0.75 w]); an axis the whole
+   * board fits in stays centred either way.
+   */
+  panMargin?: number;
   board: HTMLElement;
   panel: HTMLElement;
   /** LiveSession, or any BoardSession (e.g. a networked adapter: pending, no undo). */
@@ -194,10 +200,28 @@ export interface BoardUIOptions {
   isAiSeat?: (player: number) => boolean;
   aiData?: () => Promise<AiData>;
   /**
-   * The view's rotation (a web addition: Godot has no board rotation), clockwise: 0 | 90 | 180 | 270. View only - the
+   * The view's rotation (Godot's Main.rotate_board_view), clockwise: 0 | 90 | 180 | 270. View only - the
    * state, actions, saves and sync never see it. Change it with setRotation().
    */
   rotation?: number;
+  /**
+   * Extra raw attributes on the board's root <svg> (e.g. a host's own id, as the Combat Calc's board: id="board-svg").
+   * The board owns class / viewBox / data-*: don't repeat those (a duplicate attribute is dropped by the parser).
+   */
+  svgAttrs?: string;
+  /** How far out the camera zooms: below 1 the whole board is in view with room round it, centred (the Combat Calc: 1 / 1.6). Default 1 (Godot: the fit view). */
+  minZoom?: number;
+  /** The map's opacity (its theme's map group), asked at each draw: the calc fades it over a table photo. Default 1. */
+  mapOpacity?: () => number;
+  /** The deployment zones drawn in every phase, as in Deployment (the Combat Calc's planner board); else Godot's (Z toggles them). */
+  zonesAlways?: boolean;
+  /** Board -> host: the player turned the view (the Board button / V): the new rotation, e.g. to keep it for next time. */
+  onRotate?: (deg: number) => void;
+  /**
+   * The Board turn button (Godot's TouchInputAdapter "Board": rotate_board_view(PI / 2)) in the panel's view controls
+   * on a desktop (the touch toolbar has it on a touch screen). Default true.
+   */
+  rotateButton?: boolean;
   /** The build's version (40k/data/version_history.json releases[0]): an AI test case's game_version. */
   gameVersion?: string;
 }
@@ -718,14 +742,14 @@ export class BoardUI {
     const H = this.#boardH;
     // zoomed (the camera): the viewBox is the board window W / z x H / z at (camX, camY); else the fit view, panned
     // (the zoomed window has the frame's aspect, so it fills the frame: no letterbox once zoomed in)
-    const zf = this.#zoom > 1 ? this.#frame() : null;
+    const zf = this.#zoom !== 1 ? this.#frame() : null;
     if (zf) svg.setAttribute('viewBox', `${this.#camX} ${this.#camY} ${zf.r.width / (zf.s0 * this.#zoom)} ${zf.r.height / (zf.s0 * this.#zoom)}`);
     else svg.setAttribute('viewBox', `0 ${this.#pan} ${W} ${H}`);
     this.opts.board.dataset.pan = String(Math.round(this.#pan));
     this.opts.board.dataset.zoom = this.#zoom.toFixed(2);
   }
 
-  // ------------------------------------------------------------------ view rotation (web addition; rotate.ts)
+  // ------------------------------------------------------------------ view rotation (Main.rotate_board_view; rotate.ts)
 
   /** The view's rotation, clockwise (0 / 90 / 180 / 270): view only. */
   #rot: BoardRotation = 0;
@@ -755,6 +779,26 @@ export class BoardUI {
     return boardToView(this.#rot, turned ? this.#boardH : this.#boardW, turned ? this.#boardW : this.#boardH, x, y);
   }
 
+  /**
+   * The player's turn (Main.rotate_board_view(PI / 2): +90° clockwise, snapped to a quarter; the Board button, the
+   * rotate_board key V): the view turns and the host hears it (onRotate).
+   */
+  rotateBoard(): void {
+    this.setRotation(this.#rot + 90);
+    this.opts.onRotate?.(this.#rot);
+  }
+
+  /** An action's key as bound now (a host's Settings may rebind it), e.g. 'V'; '' when unbound. */
+  #keyName(id: string): string {
+    return this.#keys.binding(id)?.key ?? '';
+  }
+
+  /** renderBoardSvg's markup with the host's svgAttrs on its root <svg>. */
+  #withSvgAttrs(svg: string): string {
+    const a = this.opts.svgAttrs;
+    return a ? svg.replace(/^<svg\b/, `<svg ${a}`) : svg;
+  }
+
   /** Where the board is drawn (and overlays go): the turned group, or the SVG itself at rotation 0. */
   #drawRoot(svg: Element): SVGGraphicsElement {
     return ((this.#rot ? svg.querySelector('g.w40k-rot') : null) ?? svg) as SVGGraphicsElement;
@@ -770,6 +814,10 @@ export class BoardUI {
   #camX = 0;
   #camY = 0;
   static readonly MAX_ZOOM = 6;
+  /** BoardUIOptions.minZoom (at most 1). */
+  get #minZoom(): number {
+    return Math.min(1, Math.max(0.1, this.opts.minZoom ?? 1));
+  }
 
   /** The camera zoom (1 = the whole board fitted). */
   get viewZoom(): number {
@@ -794,8 +842,9 @@ export class BoardUI {
     const h = f.r.height / (f.s0 * this.#zoom);
     const W = this.#boardW;
     const H = this.#boardH + this.#maxPan;
-    this.#camX = w >= W ? (W - w) / 2 : Math.max(0, Math.min(W - w, this.#camX));
-    this.#camY = h >= H ? (H - h) / 2 : Math.max(0, Math.min(H - h, this.#camY));
+    const k = Math.max(0, Number(this.opts.panMargin ?? 0) || 0);
+    this.#camX = w >= W ? (W - w) / 2 : Math.max(-k * w, Math.min(W - w + k * w, this.#camX));
+    this.#camY = h >= H ? (H - h) / 2 : Math.max(-k * h, Math.min(H - h + k * h, this.#camY));
   }
 
   /**
@@ -808,18 +857,18 @@ export class BoardUI {
     const cx = clientX ?? f.r.left + f.r.width / 2;
     const cy = clientY ?? f.r.top + f.r.height / 2;
     const z0 = this.#zoom;
-    const zr = Math.max(1, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
+    const zr = Math.max(this.#minZoom, Math.min(BoardUI.MAX_ZOOM, z0 * factor));
     // back to exactly the fit view (1.25 * 0.8 rounding)
-    const z1 = zr < 1 + 1e-6 ? 1 : zr;
+    const z1 = Math.abs(zr - 1) < 1e-6 ? 1 : zr;
     if (Math.abs(z1 - z0) < 1e-6) return;
     // the board point under (cx, cy) now: the fit view is letterboxed (ox, oy), the zoomed window fills the frame
-    const bx = z0 > 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
-    const by = z0 > 1 ? this.#camY + (cy - f.r.top) / (z0 * f.s0) : this.#pan + (cy - f.r.top - f.oy) / f.s0;
+    const bx = z0 !== 1 ? this.#camX + (cx - f.r.left) / (z0 * f.s0) : (cx - f.r.left - f.ox) / f.s0;
+    const by = z0 !== 1 ? this.#camY + (cy - f.r.top) / (z0 * f.s0) : this.#pan + (cy - f.r.top - f.oy) / f.s0;
     this.#zoom = z1;
     this.#camX = bx - (cx - f.r.left) / (z1 * f.s0);
     this.#camY = by - (cy - f.r.top) / (z1 * f.s0);
     this.#clampCam();
-    if (z1 <= 1) {
+    if (z1 === 1) {
       this.#zoom = 1;
       this.#pan = Math.max(0, Math.min(this.#maxPan, this.#camY));
     }
@@ -844,7 +893,7 @@ export class BoardUI {
   panBy(dxClient: number, dyClient: number): void {
     const f = this.#frame();
     if (!f) return;
-    if (this.#zoom <= 1) {
+    if (this.#zoom === 1) {
       if (this.#maxPan <= 0) return;
       this.#pan = Math.max(0, Math.min(this.#maxPan, this.#pan - dyClient / f.s0));
     } else {
@@ -960,8 +1009,10 @@ export class BoardUI {
     if (!this.#touchToolbarOn()) return '';
     const tools: Array<[string, string, string, boolean, boolean]> = [
       ['zoom-in', '+', 'Zoom in', false, this.#zoom >= BoardUI.MAX_ZOOM],
-      ['zoom-out', '−', 'Zoom out', false, this.#zoom <= 1],
+      ['zoom-out', '−', 'Zoom out', false, this.#zoom <= this.#minZoom],
       ['fit', 'Fit', 'Fit the whole board on screen', false, false],
+      // TouchInputAdapter._build_toolbar: "Board" (rotate_board_view(PI / 2)), after Fit
+      ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90° (${this.#keyName('rotate_board')})`, false, false] as (typeof tools)[number]]),
       ['tape', 'Tape', 'Measuring tape (tap again to close)', this.tape.measureModeActive, false],
       ['los', 'LoS', 'Line-of-sight overview (tap again to close)', this.losHeld, false],
       ['info', 'Info', "Open the selected unit's datasheet", this.datasheetUnit !== '', false],
@@ -985,7 +1036,10 @@ export class BoardUI {
     if (id === 'zoom-in') this.zoomAt(1.25);
     else if (id === 'zoom-out') this.zoomAt(1 / 1.25);
     else if (id === 'fit') this.fitBoard();
-    else if (id === 'tape') this.tape.toggleMeasureMode();
+    else if (id === 'board-rotate') {
+      this.rotateBoard();
+      return;
+    } else if (id === 'tape') this.tape.toggleMeasureMode();
     else if (id === 'los') this.setLosOverview(!this.losHeld);
     else if (id === 'info') this.datasheetUnit = this.datasheetUnit !== '' ? '' : this.selected && this.state.units?.[this.selected] ? this.selected : '';
     else if (id === 'esc') this.opts.board.ownerDocument.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -1069,7 +1123,7 @@ export class BoardUI {
     if (r.width <= 0 || r.height <= 0) return;
     const scale = Math.min(r.width / W, r.height / H);
     // the camera is the player's while zoomed (the automatic reveal waits for Fit)
-    if (this.#zoom > 1) {
+    if (this.#zoom !== 1) {
       this.#scale = scale * this.#zoom;
       return;
     }
@@ -1082,14 +1136,18 @@ export class BoardUI {
       const key = Math.round(x / 16);
       const hit0 = tops.get(key);
       if (hit0 !== undefined) return hit0;
+      // walk up while something covers the board; a thin strip of board under a panel that stops a few px short of the
+      // edge (Y6: the desktop Pile In prompt) is not where the cover ends: only 32 px of board in a row is
       let y = boardBottom - 1;
+      let cover = boardBottom;
       while (y > boardTop) {
         const hit = document.elementFromPoint(x, y);
-        if (!hit || svg.contains(hit) || hit === this.opts.board) break;
+        if (hit && !svg.contains(hit) && hit !== this.opts.board) cover = y;
+        else if (cover - y > 32) break;
         y -= 6;
       }
-      tops.set(key, y + 1);
-      return y + 1;
+      tops.set(key, cover);
+      return cover;
     };
     this.#scale = scale;
     this.#maxPan = Math.max(0, ...[0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => (boardBottom - visibleAt(r.left + r.width * fx)) / scale));
@@ -1750,8 +1808,20 @@ export class BoardUI {
   /** The action that sets the placed unit up with its formation centred at (x, y): DEPLOY_UNIT, or the reserves arrival (Y3's reinforcementPlacementPreview builds it). */
   #placeAction(x: number, y: number): Dict {
     if (!this.placingReinforcement()) return deployAction(this.state, this.placing, x, y);
-    const pos = arrivalPositions(this.state, this.placing, x, y);
-    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() }).action;
+    const rot = this.#arrivalFacing();
+    const pos = arrivalPositions(this.state, this.placing, x, y, rot, this.#placementTypeFor());
+    return reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => rot), placementType: this.#placementTypeFor() }).action;
+  }
+
+  /**
+   * The facing a reserves arrival's formation is judged and sent at: the per-model ghost's own (the draft's last placed
+   * model, else the enemy-facing default), so a spot the whole-unit verdict calls legal is one where clicking each
+   * model of the formation is legal too (Y1 cf_g01 seq 188: 6 Deffkopta ovals at rotation 0 vs the ghost's -20°).
+   */
+  #arrivalFacing(): number {
+    const d = this.deployDraft;
+    if (d && d.unitId === this.placing) return DD.ghostRotation(this.state, d);
+    return DD.defaultFacing(this.state, Number(this.state.units?.[this.placing]?.owner ?? 1));
   }
 
   /** The placement_type the arrival carries: the DeepStrikePlacementDialog choice, for a PLACE_REINFORCEMENT only (Main's Rapid Ingress set-up sends none). */
@@ -1784,13 +1854,55 @@ export class BoardUI {
     }
   }
 
+  /**
+   * The Rapid Ingress back-out (GODOT DEFECT Y3-5, fixed): the chosen unit stays in reserves, the CP is refunded and the
+   * phase ends as after a plain decline. Offered only where the engine accepts DECLINE_RAPID_INGRESS once a unit has been
+   * picked (Godot-faithful games refuse it: no button), whether the board or a host's move owns the set-up.
+   */
+  #riBackOut(player: number): boolean {
+    try {
+      return this.session.validate({ type: 'DECLINE_RAPID_INGRESS', player }).valid;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Cancel Rapid Ingress: any half-placed set-up of the unit is dropped, then DECLINE_RAPID_INGRESS is sent. */
+  cancelRapidIngress(): Verdict {
+    const ri = F.rapidIngressPending(this.state);
+    if (!ri || !this.#riBackOut(ri.player)) return { valid: false, reason: 'no Rapid Ingress to cancel', failedAt: -1 };
+    // the back-out is phase-level: a host's set-up move of the unit (the RapidIngressDialog card's) ends first (onMoveCancel)
+    if (this.#move?.spec.unitId === ri.unitId) this.cancelMove();
+    if (this.placing === ri.unitId) {
+      this.placing = '';
+      this.#placeAt = null;
+      this.#draft = null;
+      this.#draftStep = null;
+      this.#lift = null;
+    }
+    const out = this.runAll([{ type: 'DECLINE_RAPID_INGRESS', player: ri.player }]);
+    this.render();
+    return out;
+  }
+
+  /** The placed unit's reserves-arrival formation centred at (x, y) board px, at the per-model ghost's facing: the spots to click one model at a time. */
+  arrivalFormation(x: number, y: number): Array<{ x: number; y: number }> {
+    return this.placing ? arrivalPositions(this.state, this.placing, x, y, this.#arrivalFacing(), this.#placementTypeFor()) : [];
+  }
+
   /** The verdict for setting the placed unit up centred at (x, y) board px (a reserves arrival: the phase validator's own per-model errors). */
   placementVerdict(x: number, y: number): Verdict {
     if (!this.placing) return { valid: false, reason: 'no unit being placed', failedAt: -1 };
     if (this.placingReinforcement()) {
-      const pos = arrivalPositions(this.state, this.placing, x, y);
-      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => 0), placementType: this.#placementTypeFor() });
-      return { valid: p.valid, reason: p.errors.join('; '), failedAt: p.valid ? -1 : 0 };
+      const rot = this.#arrivalFacing();
+      const pos = arrivalPositions(this.state, this.placing, x, y, rot, this.#placementTypeFor());
+      const p = reinforcementPlacementPreview(this.session.ctx, this.state as never, this.placing, pos, { rotations: pos.map(() => rot), placementType: this.#placementTypeFor() });
+      if (!p.valid) return { valid: false, reason: p.errors.join('; '), failedAt: 0 };
+      // Confirm refuses an arrival out of coherency (DeploymentController.confirm), which the phase's validator does not
+      // check: neither does a formation the board calls legal
+      const ms = (this.state.units[this.placing].models ?? []) as Dict[];
+      const coh = placement.checkUnitCoherency(ms.map((m, i) => ({ ...m, position: pos[i], rotation: rot, alive: true })) as never);
+      return coh.coherent ? { valid: true, reason: '', failedAt: -1 } : { valid: false, reason: `out of coherency: ${coh.offenders.length} model(s) not within 2" of another model or 9" of every other model`, failedAt: 0 };
     }
     return this.session.trial([deployAction(this.state, this.placing, x, y)]);
   }
@@ -4435,7 +4547,9 @@ export class BoardUI {
   #pointerDown(e: PointerEvent): void {
     this.#resetTokenHover();
     if (this.#plannerPointer('down', e)) return;
-    const g = (e.target as Element).closest('g.unit') as SVGGElement | null;
+    // (a planner host's grab area: the press is on the base PlannerHooks.grabAt names)
+    const tgt = this.#plannerTarget(e);
+    const g = tgt.closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
     // the probe turned on from the touch row: a tap puts it there (LineOfSightManager follows the cursor; a phone has none)
@@ -4468,8 +4582,8 @@ export class BoardUI {
     }
     // an armed board pick (row 93) owns the left click: no drag, the unit / objective under it is the pick
     if (this.boardPick) {
-      const ug = (e.target as Element).closest('g.unit') as SVGGElement | null;
-      this.#down = { unitId: ug?.getAttribute('data-unit') ?? '', x: p.x, y: p.y, objective: (e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '' };
+      const ug = tgt.closest('g.unit') as SVGGElement | null;
+      this.#down = { unitId: ug?.getAttribute('data-unit') ?? '', x: p.x, y: p.y, objective: tgt.closest('[data-objective]')?.getAttribute('data-objective') ?? '' };
       e.preventDefault();
       return;
     }
@@ -4533,7 +4647,7 @@ export class BoardUI {
     // the manual save pick step: a click on a candidate model toggles it (AllocationGroupOverlay _toggle_pick)
     const ms = this.#manualSaves;
     if (ms) {
-      const mg = (e.target as Element).closest('g.model');
+      const mg = tgt.closest('g.model');
       const unit = mg?.closest('g.unit')?.getAttribute('data-unit') ?? '';
       const model = mg?.getAttribute('data-model') ?? '';
       for (let bi = 0; bi < ms.preview.batches.length; bi++) {
@@ -4571,7 +4685,7 @@ export class BoardUI {
       e.preventDefault();
       return;
     }
-    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? ((e.target as Element).closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '', additive: this.additivePick(e) };
+    this.#down = { unitId: clicked, x: p.x, y: p.y, objective: clicked === '' ? (tgt.closest('[data-objective]')?.getAttribute('data-objective') ?? '') : '', additive: this.additivePick(e) };
     if (clicked === '') {
       // MovementController drag-box: Shift-drag (or the armed Box select) on empty board selects the selected unit's models
       if ((e.shiftKey || this.boxArmed) && this.#groupable() !== '') {
@@ -4583,7 +4697,7 @@ export class BoardUI {
       // a drag on empty board pans the view while a panel covers part of it (the phone's prompt panel)
       // (and, zoomed in, the camera in both directions)
       // (the calc planner: a desktop left-drag on empty board pans too, as the calc's own board does)
-      if ((this.#maxPan > 0 || this.#zoom > 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+      if ((this.#maxPan > 0 || this.#zoom !== 1 || this.session.free) && !this.placing && !this.#move) this.#panDrag = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
       return;
     }
     const acting = F.actingUnit(this.state, clicked);
@@ -4597,7 +4711,7 @@ export class BoardUI {
     }
     const kind = this.#dragKind(acting);
     if (!kind) return;
-    const mg = (e.target as Element).closest('g.model');
+    const mg = tgt.closest('g.model');
     const key = F.groupKey(clicked, mg?.getAttribute('data-model') ?? '');
     // touch: while Box select is armed a tap on one of the unit's models picks / unpicks it (no Ctrl / Shift on a phone)
     if (this.boxArmed && mg && acting === this.#groupable()) {
@@ -4936,7 +5050,7 @@ export class BoardUI {
   /** PlannerHooks.pointer's event: board inches and the unit / model under the pointer. */
   #plannerEvent(phase: PlannerPointerEvent['phase'], e: PointerEvent, p: { x: number; y: number }): PlannerPointerEvent {
     const pl = this.#planner()!;
-    const t = e.target as Element;
+    const t = phase === 'move' ? (e.target as Element) : this.#plannerTarget(e);
     const uid = (t.closest?.('g.unit') as Element | null)?.getAttribute('data-unit') ?? '';
     const mg = t.closest?.('g.model') as Element | null;
     const ev: PlannerPointerEvent = { phase, x: p.x / 40, y: p.y / 40, target: t };
@@ -4947,6 +5061,42 @@ export class BoardUI {
       if (i >= 0) ev.modelIndex = i;
     }
     return ev;
+  }
+
+  /**
+   * The element a press is on: the target itself on a unit's base (or with no PlannerHooks.grabAt), else the base of
+   * the unit whose grab area the host says is there (the calc's formation band), else the target.
+   */
+  #plannerTarget(e: PointerEvent): Element {
+    const t = e.target as Element;
+    const pl = this.#planner();
+    if (!pl?.hooks.grabAt || t.closest?.('g.unit')) return t;
+    const p = this.#point(e);
+    const hit = p ? pl.hooks.grabAt(p.x / 40, p.y / 40) : null;
+    if (!hit) return t;
+    const uid = pl.unitIdOf(hit.tk);
+    const ug = uid ? this.opts.board.querySelector(`g.unit[data-unit="${uid}"]`) : null;
+    if (!ug) return t;
+    const mid = String((((this.state.units?.[uid]?.models ?? []) as Dict[])[hit.i] ?? {}).id ?? '');
+    return ug.querySelector(`g.model[data-model="${mid}"]`) ?? ug.querySelector('g.model') ?? ug;
+  }
+
+  /** PlannerHooks.dragAt: the drag in progress (dx, dy board px), one base (`only` names one model) or the whole unit. */
+  #plannerDragAt(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null | undefined): void {
+    const pl = this.#planner();
+    if (!pl?.hooks.dragAt) return;
+    const models = (this.state.units?.[unitId]?.models ?? []) as Dict[];
+    // (`only` holds F.groupKey(unit, model) keys)
+    const one = only && only.size === 1 && only.size < models.length ? [...only][0]! : null;
+    const i = one === null ? -1 : models.findIndex((m) => F.groupKey(unitId, String(m.id)) === one);
+    const tk = pl.tokenOf(unitId);
+    if (i >= 0) {
+      const at = models[i]!.position as Dict;
+      pl.hooks.dragAt(tk, i, (Number(at.x) + dx) / 40, (Number(at.y) + dy) / 40);
+      return;
+    }
+    const u = pl.hooks.units().find((x) => x.tk === tk);
+    if (u) pl.hooks.dragAt(tk, null, u.x + dx / 40, u.y + dy / 40);
   }
 
   /** The host tool's gesture (PlannerHooks.pointer): true when the host took the event. */
@@ -5235,7 +5385,7 @@ export class BoardUI {
     if (pd) {
       if (!pd.moved && Math.hypot(e.clientX - pd.x0, e.clientY - pd.y0) < 6) return;
       pd.moved = true;
-      this.panBy(this.#zoom > 1 ? e.clientX - pd.lx : 0, e.clientY - pd.ly);
+      this.panBy(this.#zoom !== 1 ? e.clientX - pd.lx : 0, e.clientY - pd.ly);
       pd.lx = e.clientX;
       pd.ly = e.clientY;
       return;
@@ -5369,6 +5519,7 @@ export class BoardUI {
     }
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
     this.#overlay(d.preview ?? null, d);
+    this.#plannerDragAt(d.unitId, d.dx, d.dy, d.only);
     if (!this.#raf) {
       this.#raf = requestAnimationFrame(() => {
         this.#raf = 0;
@@ -5524,6 +5675,7 @@ export class BoardUI {
     const ui = t.dataset.ui;
     const st = this.state;
     if (ui === 'undo') this.undo();
+    else if (ui === 'board-rotate') this.rotateBoard();
     else if (ui === 'fight-draft') this.startFightDraft(String(t.dataset.unit ?? ''));
     // the step section's unit row (_on_pile_in_step_unit_chosen / _on_consolidation_unit_chosen): the unit is picked as a tap
     // picks it (a Custodes step window first, routeStepUnit); its move is then drafted on the battlefield
@@ -5683,6 +5835,7 @@ export class BoardUI {
       }
     }
     else if (ui === 'place') this.startPlacing(String(t.dataset.unit), t.dataset.placement ?? '');
+    else if (ui === 'cancel-rapid-ingress') this.cancelRapidIngress();
     else if (ui === 'cancel-place' && this.#hostArrival()) this.cancelMove();
     else if (ui === 'cancel-place') {
       this.placing = '';
@@ -5840,7 +5993,7 @@ export class BoardUI {
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
     const plr = this.#planner();
-    board.innerHTML = rotateBoardMarkup(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.zoneLook() }), this.#rot);
+    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -5912,6 +6065,13 @@ export class BoardUI {
     } else if (!e.repeat && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'fit_view_board')) {
       this.fitBoard();
       this.#cameraEvent('fit');
+      return true;
+    }
+    // Main rotate_board (V): the view +90°. (Godot also binds V to toggle_vp_timeline, which Main._input checks first,
+    // so in Godot the key opens the VP timeline; the web has no VP-timeline key, so V turns the board as its binding says)
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'rotate_board')) {
+      this.rotateBoard();
+      this.#cameraEvent('rotate');
       return true;
     }
     if (this.#toggleKeyDown(e, plain)) return true;
@@ -7397,7 +7557,7 @@ export class BoardUI {
     const v = at.verdict;
     const st = v === null ? 'pending' : v.valid ? 'legal' : 'illegal';
     const colour = st === 'illegal' ? '#e01e1e' : st === 'legal' ? '#1ea84a' : '#888';
-    const pos = this.placingReinforcement() ? arrivalPositions(this.state, this.placing, at.x, at.y) : formationPositions(this.state, this.placing, at.x, at.y);
+    const pos = this.placingReinforcement() ? arrivalPositions(this.state, this.placing, at.x, at.y, this.#arrivalFacing(), this.#placementTypeFor()) : formationPositions(this.state, this.placing, at.x, at.y);
     const parts: string[] = [];
     if (this.placingReinforcement()) {
       // the no-go discs: 8" (edge to edge) around every enemy model, 12" around Omni-scramblers (Godot's reserves overlay)
@@ -7405,9 +7565,10 @@ export class BoardUI {
         parts.push(`<circle class="exclusion" data-kind="${esc(b.kind)}" cx="${b.center.x}" cy="${b.center.y}" r="${b.radius_px}" fill="#e01e1e" fill-opacity="0.035" stroke="#e01e1e" stroke-opacity="0.3" stroke-width="2"/>`);
       }
     }
+    const facing = this.placingReinforcement() ? (this.#arrivalFacing() * 180) / Math.PI : 0;
     (unit.models as Dict[]).forEach((m, i) => {
       if (m.alive === false || !pos[i]) return;
-      parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
+      parts.push(`<g class="ghost-model" transform="translate(${pos[i].x} ${pos[i].y})${facing ? ` rotate(${Math.round(facing * 100) / 100})` : ''}">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.45" stroke="${colour}" stroke-width="3"`)}</g>`);
     });
     if (v && !v.valid) {
       const reason = v.reason.length > 90 ? `${v.reason.slice(0, 88)}…` : v.reason;
@@ -7993,6 +8154,8 @@ export class BoardUI {
     out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
     const touchTools = this.#touchToolsHtml();
     if (touchTools) out.push(touchTools);
+    // a desktop: the Board turn in the panel's view controls (on a touch screen the toolbar above has it)
+    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90° (${esc(this.#keyName('rotate_board'))})">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
@@ -8317,9 +8480,12 @@ export class BoardUI {
     if (tray) {
       out.push(`<div id="reserves"><b>Reserves</b> ${reserves
         .map(([id, u]) => {
-          const now = av.actions.some((a) => REINFORCE.has(String(a.type)) && actionUnit(a) === id);
+          // destroyed while in reserves (every model dead; Godot's ReservesPanel row reads "— 0 models"): never arrives
+          const ms = (u.models ?? []) as Dict[];
+          const wiped = ms.length > 0 && ms.every((m) => m.alive === false);
+          const now = !wiped && av.actions.some((a) => REINFORCE.has(String(a.type)) && actionUnit(a) === id);
           const kind = String(u.reserve_type ?? '').replace(/_/g, ' ') || 'reserves';
-          return `<button data-ui="select" data-unit="${esc(id)}" data-reserve="${esc(String(u.reserve_type ?? ''))}" data-can-arrive="${now}" class="p${u.owner}${id === this.selected ? ' on' : ''}"${now ? '' : ' disabled'}>${esc(this.#name(id))} <small>(${esc(kind)}${now ? '' : ', not now'})</small></button>`;
+          return `<button data-ui="select" data-unit="${esc(id)}" data-reserve="${esc(String(u.reserve_type ?? ''))}" data-can-arrive="${now}" data-destroyed="${wiped}" class="p${u.owner}${wiped ? ' destroyed' : ''}${id === this.selected ? ' on' : ''}"${now ? '' : ' disabled'}${wiped ? ' style="text-decoration:line-through;opacity:0.6"' : ''}>${esc(this.#name(id))} <small>(${esc(kind)}${wiped ? ', destroyed — 0 models' : now ? '' : ', not now'})</small></button>`;
         })
         .join(' ')}</div>`);
     }
@@ -8331,12 +8497,12 @@ export class BoardUI {
       if (lines === null) return '';
       return `<div class="carrying" data-transport="${esc(id)}"><span class="hint">⤷ Carrying:${lines.length ? '' : ' (empty)'}</span>${lines.map((l) => `<div class="carrying-line hint">• ${esc(l)}</div>`).join('')}</div>`;
     };
-    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}</button>${carrying(o.id)}`).join(' ')}</div>`);
+    if (offShown.length) out.push(`<div id="offboard-units"><b>Off the board</b> ${offShown.map((o) => `<button data-ui="select" data-unit="${esc(o.id)}" data-why="${esc(o.why)}" title="${esc(o.why)}" class="p${o.owner}${o.id === this.selected ? ' on' : ''}">${esc(o.name)}${o.why === 'destroyed in reserves' ? ' <small>(destroyed in reserves)</small>' : ''}</button>${carrying(o.id)}`).join(' ')}</div>`);
 
     // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
     const ri = F.rapidIngressPending(st);
     if (ri && (!s.seat || s.seat === ri.player)) {
-      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}</div>`);
+      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}${this.#riBackOut(ri.player) ? ` <button data-ui="cancel-rapid-ingress" data-player="${ri.player}" id="cancel-rapid-ingress">Cancel Rapid Ingress (keep in reserves, CP refunded)</button>` : ''}</div>`);
     }
 
     // a disembark (the host's 'disembark' board move): DisembarkController's placement, one model per click

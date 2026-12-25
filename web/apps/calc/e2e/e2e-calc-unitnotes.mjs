@@ -43,7 +43,7 @@ try {
     await page.fill(`textarea[data-side="${side}"]`, text);
     await page.tap(`button[data-action="parse"][data-side="${side}"]`);
   };
-  const toScreen = (x, y) => page.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+  const toScreen = (x, y) => page.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
   async function tapTok(tk) {
     await page.locator('#board-host').scrollIntoViewIfNeeded();
     const t = (await board()).tokens.find(x => x.tk === tk), p = await toScreen(t.x, t.y);

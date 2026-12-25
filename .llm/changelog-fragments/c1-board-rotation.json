@@ -1,0 +1,8 @@
+{
+  "summary": "The game board can be turned a quarter at a time (the Board button or V)",
+  "changes": [
+    "The Board button (in the touch toolbar on a phone, under the board controls on a desktop) and the V key turn the board view 90° at a time, as in the desktop game; it only changes your view, not the game",
+    "Your device remembers the turn for the next game",
+    "Everything works on a turned board: tapping, dragging, pinch and wheel zoom, panning, rulers and measuring; labels stay upright"
+  ]
+}

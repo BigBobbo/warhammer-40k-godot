@@ -1,4 +1,5 @@
-// The board's view rotation (a web addition: Godot has no board rotation; USER DECISION 2026-12-24, C1). View only:
+// The board's view rotation: Godot's Main.rotate_board_view (Main.gd:8085: +90° per press, snapped to a quarter turn;
+// the rotate_board key V, the touch toolbar's "Board"), on the web board (USER DECISION 2026-12-24, C1). View only:
 // the state, the actions, saves, replays and online sync never see it; each player / tab turns its own view.
 // The board markup (renderBoardSvg) goes inside one group, <g class="w40k-rot" transform="matrix(…)">, and the SVG's
 // viewBox takes the turned size, so the camera (zoom / pan on the viewBox) works in VIEW coordinates unchanged and
@@ -51,9 +52,15 @@ export function viewToBoard(rot: BoardRotation, W: number, H: number, x: number,
   }
 }
 
-/** The CSS that keeps texts upright on a turned board (each text turned back about its own box). */
+/**
+ * The CSS that keeps texts upright on a turned board: each text, and each label box drawn behind one (rect.lbl, a
+ * unit's name plate), turned back about its own box (they carry no transform attribute of their own to override).
+ */
 export const ROTATION_CSS = [90, 180, 270]
-  .map((r) => `.w40k-board[data-rot="${r}"] g.w40k-rot text { transform-box: fill-box; transform-origin: center; transform: rotate(${-r}deg); }`)
+  .map((r) => {
+    const sel = ['text', 'rect.lbl', 'g.name-plate rect'].map((q) => `.w40k-board[data-rot="${r}"] g.w40k-rot ${q}`).join(', ');
+    return `${sel} { transform-box: fill-box; transform-origin: center; transform: rotate(${-r}deg); }`;
+  })
   .join('\n');
 
 /**

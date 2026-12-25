@@ -1,0 +1,12 @@
+[88.4s] AI page at stall: {"ring":["  Available: ASSIGN_ATTACKS_UI","  Available: CANCEL_FIGHTER_SELECTION","AIDecisionMaker: T7-29 fight target eval Custodian Guard Beta vs Wazdakka Gutsmek: damage=5.56, strategic=26.14, weapon='Guardian spear – Melee'","AIDecisionMaker: T7-29 fight target optimized — Custodian Guard Beta selects 'Guardian spear – Melee' vs Wazdakka Gutsmek (damage: 5.56, score: 26.14, primaries: 1, EA: 0)","AIPlayer: Player 1 executing: ASSIGN_ATTACKS (Custodian Guard Beta fights Wazdakka Gutsmek with Guardian spear – Melee — expected 5.6 melee dmg vs 10 HP)","AIPlayer: Player 1 deciding in phase 10 with 1 available actions","AIDecisionMaker: Deciding for phase 10, player 1, 1 available actions (round=2, strategy=AGGRESSIVE, archetype=MELEE)","  Available: CONFIRM_AND_RESOLVE_ATTACKS","AIPlayer: Player 1 executing: CONFIRM_AND_RESOLVE_ATTACKS (Confirm fight attacks)","AIPlayer: Player 1 deciding in phase 10 with 2 available actions","AIDecisionMaker: Deciding for phase 10, player 1, 2 available actions (round=2, strategy=AGGRESSIVE, archetype=MELEE)","  Available: ASSIGN_ATTACKS_UI","  Available: ROLL_DICE","AIPlayer: Player 1 executing: ROLL_DICE (Roll fight dice)"],"last":"idle","inflight":0,"mism":[],"rej":[]}
+[88.4s] AI driver at stall: {"avail":["CONTINUE_TO_WOUNDS"],"isAi1":true,"isAi2":false,"aiSeats2":false,"active":1,"fighter":"U_CUSTODIAN_GUARD_B","owner":1,"sel":1,"stage":"hits_pending","outcome":"idle"}
+[88.4s] human page at stall: {"net":{"connected":"true","seq":"206","hash":"4080491081","desyncs":"0","ended":"false","waiting":"me","pending":"false","rejections":"1"},"buttons":[],"rej":[{"actionType":"USE_HEROIC_INTERVENTION","reason":"No unit specified for Heroic Intervention","ref":"ui117"}]}
+[88.4s] room decisions: []; engine offers: [{"type":"CONTINUE_TO_WOUNDS","description":"Roll to wound for the paused weapon"}]
+[88.4s] dump: /tmp/claude-0/s/940092856748/scratchpad/hg-eb/stall-cf_g01-seq206.json.gz (state before #204, rebuilt hashes match the room; results #204..#206)
+[89.7s] FAILED:
+- stalled at seq 206 (phase 10, R2, active P1, waiting on P2, decisions [])
+- page 2 (human) reloaded mid-game (seq -1)
+- room host restarted from SQLite mid-game (seq -1)
+- game end reached: round 2, winner Pundefined, 206 results
+- page 1 shows the game over
+- page 2 shows the game over

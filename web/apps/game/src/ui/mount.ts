@@ -286,7 +286,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (answers.length === 0) return null;
     return { key: `room:${d.kind}`, dialog: 'RoomDecision', variant: 'choose', player: d.player, title: decisionLabel(d.kind), options: answers.map((a, i) => ({ id: String(i), label: String(a.description ?? a.type), action: a as never, tone: 'primary' })) };
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d),
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d), rotation: savedRotation(), onRotate: saveRotation,
     // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
     aiData: loadAiData,
     // an AI test case's game_version (AISuggestionTestCases._game_version: version_history.json releases[0])
@@ -312,4 +312,23 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       refresh();
     },
   };
+}
+
+// The board view's turn (the Board button / V; @w40k/board rotate.ts): this device's choice, kept for the next game.
+// View only: the game, its saves and the other seat never see it.
+const ROTATION_KEY = 'w40k-board-rot';
+function savedRotation(): number {
+  try {
+    return Number(globalThis.localStorage?.getItem(ROTATION_KEY) ?? 0) || 0;
+  } catch {
+    return 0;
+  }
+}
+function saveRotation(deg: number): void {
+  try {
+    globalThis.localStorage?.setItem(ROTATION_KEY, String(deg));
+  } catch {
+    // (no storage: the turn lasts this page)
+  }
+  console.log(`[game] board view rotation ${deg}° (kept on this device)`);
 }

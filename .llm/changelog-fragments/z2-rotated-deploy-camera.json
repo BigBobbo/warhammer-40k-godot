@@ -1,0 +1,6 @@
+{
+  "summary": "On a turned board, the deployment camera looks at the right spot",
+  "changes": [
+    "On a turned board, the camera's focus on a deployment zone and its brief pan to an opponent's new unit look at the right spot"
+  ]
+}

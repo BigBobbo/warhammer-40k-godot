@@ -172,7 +172,7 @@ try {
   await page.locator('button[data-action="board-place"][data-side="B"]', { hasText: 'Hellblaster' }).first().tap();
   const toks = await page.evaluate(() => window.__calc.board().tokens);
   const tA = toks.find(t => t.tk.startsWith('A:')), tB = toks.find(t => t.tk.startsWith('B:'));
-  const toScreen = (x, y) => page.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(svg.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
+  const toScreen = (x, y) => page.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform((document.getElementById('board-rot') ?? svg).getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
   await page.locator('#board-svg').scrollIntoViewIfNeeded();
   // drag the Hellblasters to 12" of the unit (in range of their plasma)
   const dy = (tA.y + 12) - tB.y, dx = tA.x - tB.x;

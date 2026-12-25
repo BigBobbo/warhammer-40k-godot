@@ -119,9 +119,9 @@ try {
       };
       await reveal();
       const tools = await page.evaluate(() => [...document.querySelectorAll('#touch-tools button[data-touch]')].map((b) => b.getAttribute('data-touch')));
-      // Godot's (zoom, Fit, Tape, LoS, Info, Esc), then the keyboard-only tools a phone had no key for (Z4: Threat, Clear,
+      // Godot's (zoom, Fit, Board, Tape, LoS, Info, Esc; C1's board turn), then the keyboard-only tools a phone had no key for (Z4: Threat, Clear,
       // Vision, Probe, Rings, Grid, and Hint with the AI data)
-      check(/^zoom-in,zoom-out,fit,tape,los,info,esc,threat,clear,vision,probe,rings,grid(,hint)?$/.test(tools.join(',')), `${dev}: the touch controls show in the board's panel (${tools.join(', ')})`);
+      check(/^zoom-in,zoom-out,fit,board-rotate,tape,los,info,esc,threat,clear,vision,probe,rings,grid(,hint)?$/.test(tools.join(',')), `${dev}: the touch controls show in the board's panel (${tools.join(', ')})`);
       const tap = async (id: string): Promise<void> => {
         await reveal();
         await page.locator(`#touch-tools button[data-touch="${id}"]`).first().tap();
@@ -139,14 +139,17 @@ try {
       await page.waitForTimeout(200);
       const c2 = await cam(page);
       check(during.gesture === 'on' && Math.abs(c2.zoom - 2.5) < 0.08 && Math.abs(c2.scale / c0.scale - c2.zoom) < 0.02, `${dev}: a two-finger pinch zooms about the fingers (${c1.zoom} x 2 -> ${c2.zoom}; ${c2.scale.toFixed(3)} px per board px)`);
-      // a two-finger drag: the camera follows the fingers (the view moves right / down -> the window's x / y fall)
+      // a two-finger drag: the camera follows the fingers (the view moves right / down -> the window's x / y fall). One
+      // more "+" first: the game's phone board slot is short, so at 2.5x the board still fits across (nothing to pan in x)
+      await tap('zoom-in');
+      const c2p = await cam(page);
       const p = { x: ctr.x, y: ctr.y };
       await touch(client, 'touchStart', [{ x: p.x - 30, y: p.y, id: 3 }, { x: p.x + 30, y: p.y, id: 4 }]);
       for (let k = 1; k <= 6; k++) await touch(client, 'touchMove', [{ x: p.x - 30 + 10 * k, y: p.y + 8 * k, id: 3 }, { x: p.x + 30 + 10 * k, y: p.y + 8 * k, id: 4 }]);
       await touch(client, 'touchEnd', []);
       await page.waitForTimeout(200);
       const c3 = await cam(page);
-      check(c3.vb[0] < c2.vb[0] - 1 && c3.vb[1] < c2.vb[1] - 1 && Math.abs(c3.zoom - c2.zoom) < 0.01, `${dev}: a two-finger drag pans the camera (x ${c2.vb[0].toFixed(0)} -> ${c3.vb[0].toFixed(0)}, y ${c2.vb[1].toFixed(0)} -> ${c3.vb[1].toFixed(0)})`);
+      check(c3.vb[0] < c2p.vb[0] - 1 && c3.vb[1] < c2p.vb[1] - 1 && Math.abs(c3.zoom - c2p.zoom) < 0.01, `${dev}: a two-finger drag pans the camera (zoom ${c2p.zoom}; x ${c2p.vb[0].toFixed(0)} -> ${c3.vb[0].toFixed(0)}, y ${c2p.vb[1].toFixed(0)} -> ${c3.vb[1].toFixed(0)})`);
       const pev = await camEvents();
       check(pev.includes('zoom_in') && pev.some((g) => g.startsWith('pan_')), `${dev}: + / pinch / two-finger pan are announced as w40k-camera events (${[...new Set(pev)].join(', ')})`);
       await page.screenshot({ path: join(OUT, `touch-camera-zoomed-${dev}.png`) });
