@@ -183,6 +183,17 @@ test('P2-41 continue in single-player: the AI takes the departed seat (Main.gd _
   assert.equal(continueAloneNote(2), 'Continuing in single-player — Player 2 is now AI');
 });
 
+test('opponentDeciding: an opponent who is not connected decides nothing — no blocker (the lobby / host-gone panel shows instead)', () => {
+  const sw = [{ kind: 'stratagem_window', player: 2 }];
+  // Z3 z3-full-online SEED 24: the host restarted while P2's movement_phase_start window was open; P2 is offline
+  assert.equal(opponentDeciding(1, 2, sw, false), null);
+  assert.equal(opponentDeciding(1, 2, sw, true)?.title, "Waiting for opponent's stratagem decision...");
+  // the guest's side: the host is offline
+  assert.equal(opponentDeciding(2, 1, [{ kind: 'fire_overwatch', player: 1 }], false), null);
+  // the default (presence not passed) keeps the old behaviour
+  assert.equal(opponentDeciding(1, 2, sw)?.player, 2);
+});
+
 test('MA-42 opponentDeciding: online, the board waits while the seat the room waits on answers a reactive decision', () => {
   const ow = [{ kind: 'fire_overwatch', player: 2 }];
   assert.deepEqual(opponentDeciding(1, 2, ow), { player: 2, kind: 'fire_overwatch', title: "Waiting for opponent's Fire Overwatch decision...", detail: 'Your opponent is deciding — the game continues when they respond.' });

@@ -128,7 +128,11 @@ export interface OpponentDecidingView {
  * ("Waiting for opponent's <name> decision..."). null: nothing to block. `waiting` = the client's decisions another
  * seat is making (NetClient.waiting).
  */
-export function opponentDeciding(mySeat: number, waitingOn: number, waiting: Iterable<{ kind: string; player: number }>): OpponentDecidingView | null {
+export function opponentDeciding(mySeat: number, waitingOn: number, waiting: Iterable<{ kind: string; player: number }>, opponentOnline = true): OpponentDecidingView | null {
+  // an opponent who is not connected cannot decide: no blocker — the host's lobby panel (the new relay code and invite)
+  // or the guest's host-gone panel must show instead, or the opponent can never rejoin (Z3 z3-full-online SEED 24: the
+  // host restarted during P2's movement_phase_start window and stayed behind "Waiting for opponent's ... decision")
+  if (!opponentOnline) return null;
   if (waitingOn <= 0 || waitingOn === mySeat) return null;
   for (const w of waiting) {
     if (w.player !== waitingOn || w.player === mySeat) continue;
