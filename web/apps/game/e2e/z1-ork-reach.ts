@@ -39,7 +39,7 @@ kase('scarper', {
   END_MOVE,
   OVERWATCH_SKIP,
   { expect: "i.window && i.window.id === 'enemy_ended_move' && i.window.player === 2", what: 'enemy_ended_move window for Player 2' },
-  { handoff: true, label: 'hand off to P2' },
+  { expect: "!i.handoff && !document.querySelector('#handoff') && /^You: P2 /.test(i.turn)", what: "reactive seat change: no hot-seat cover, Player 2 has the screen (Godot HandoffManager; play.ts reactiveSeatChange)" },
   { expect: offered('faction_ork_runt_swarm_scarper'), what: 'P2 sees SCARPER!' },
   { click: 'Gretchin Alpha', group: 'SCARPER', label: 'P2: SCARPER! on Gretchin Alpha' },
   { expect: "i.cp[1] === 6 && i.log.at(-1).endsWith('P2 USE_WINDOW_STRATAGEM')", what: 'SCARPER!: 1 CP spent (7 -> 6)' },
@@ -68,7 +68,7 @@ kase('whirligig_evasion', {
   END_MOVE,
   OVERWATCH_SKIP,
   { expect: "i.window && i.window.id === 'enemy_ended_move' && i.window.player === 2", what: 'enemy_ended_move window for Player 2' },
-  { handoff: true, label: 'hand off to P2' },
+  { expect: "!i.handoff && !document.querySelector('#handoff') && /^You: P2 /.test(i.turn)", what: "reactive seat change: no hot-seat cover, Player 2 has the screen (Godot HandoffManager; play.ts reactiveSeatChange)" },
   { expect: offered('faction_ork_flyboyz_whirligig_evasion'), what: 'P2 sees WHIRLIGIG EVASION' },
   { click: 'Deffkoptas', group: 'WHIRLIGIG', label: 'P2: WHIRLIGIG EVASION on the Deffkoptas' },
   { expect: "i.cp[1] === 6 && i.log.at(-1).endsWith('P2 USE_WINDOW_STRATAGEM')", what: 'WHIRLIGIG EVASION: 1 CP spent (7 -> 6)' },
@@ -94,7 +94,7 @@ kase('while_their_backs_are_turned', {
   { click: 'End Movement Phase', in: 'page', label: 'P1: End Movement Phase (phase bar)' },
   { click: 'End Movement Phase', in: 'prompt', optional: true, label: "PhaseEndConfirm: End Movement Phase (unmoved units stay stationary)" },
   { expect: "i.phase === 7 && i.window && i.window.id === 'movement_phase_end' && i.window.player === 2", what: 'movement_phase_end window for Player 2 (the phase waits)' },
-  { handoff: true, label: 'hand off to P2' },
+  { expect: "!i.handoff && !document.querySelector('#handoff') && /^You: P2 /.test(i.turn)", what: "reactive seat change: no hot-seat cover, Player 2 has the screen (Godot HandoffManager; play.ts reactiveSeatChange)" },
   { expect: offered('faction_ork_taktikal_brigade_while_their_backs_are_turned'), what: 'P2 sees WHILE THEIR BACKS ARE TURNED' },
   { click: 'Boyz', group: 'WHILE THEIR BACKS', label: 'P2: WHILE THEIR BACKS ARE TURNED on the Boyz' },
   { expect: "i.cp[1] === 6 && i.log.some((l) => l.endsWith('P2 USE_WINDOW_STRATAGEM'))", what: 'WHILE THEIR BACKS ARE TURNED: 1 CP spent (7 -> 6)' },
@@ -115,7 +115,7 @@ kase('supreme_kunnin', { fixture: 'ork11e_ab_enemy_move', transition_to_phase: P
   END_MOVE,
   OVERWATCH_SKIP,
   { expect: "i.window && i.window.id === 'enemy_ended_move' && i.window.player === 1", what: 'enemy_ended_move window for Player 1' },
-  { handoff: true, label: 'hand off to P1' },
+  { expect: "!i.handoff && !document.querySelector('#handoff') && /^You: P1 /.test(i.turn)", what: "reactive seat change: no hot-seat cover, Player 1 has the screen (Godot HandoffManager; play.ts reactiveSeatChange)" },
   { expect: offered('ork11e_ab_supreme_kunnin'), what: "P1 sees SUPREME KUNNIN'" },
   { expect: "i.prompt.buttons.includes('Normal move up to D6\"') && !i.prompt.buttons.some((b) => /5\"/.test(b))", what: "the card offers 'Normal move up to D6\"' only (not riled up: no 5\" option), as Godot" },
   { click: 'Normal move up to D6', group: 'Supreme Kunnin', label: "P1: Supreme Kunnin' (normal move up to D6\")" },
@@ -134,7 +134,7 @@ kase('morgogs_finkin_cap', { fixture: 'ork11e_enh_brute_enemy_move', transition_
   { click: 'End Movement Phase', in: 'prompt', optional: true, label: "PhaseEndConfirm: End Movement Phase (unmoved units stay stationary)" },
   // (no decline here: P1's movement_phase_end window comes first; P2's phase_end cards follow it)
   { expect: "i.window && i.window.id === 'movement_phase_end' && i.window.player === 1", what: 'movement_phase_end window for Player 1' },
-  { handoff: true, label: 'hand off to P1' },
+  { expect: "!i.handoff && !document.querySelector('#handoff') && /^You: P1 /.test(i.turn)", what: "reactive seat change: no hot-seat cover, Player 1 has the screen (Godot HandoffManager; play.ts reactiveSeatChange)" },
   { expect: offered('ork11e_ab_enh_morgogs_finkin_cap'), what: "P1 sees MORGOG'S FINKIN' CAP" },
   { click: 'Warboss', group: 'Morgog', label: "P1: Morgog's Finkin' Cap" },
   MINE('U_WARBOSS_A'),
@@ -372,11 +372,6 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
         await snap(`FAILED ${st.what}`, false);
         break;
       }
-      continue;
-    }
-    // the hot-seat cover: epic-bell a7d4ea926 shows none when the window's player takes the device straight away — skip then
-    if ('handoff' in st && !(await page.locator('#handoff button').first().waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false))) {
-      say(`     (no hot-seat cover: ${label} skipped)`);
       continue;
     }
     // a whole-unit drag (Y3 fb1e3813a: in Movement a plain drag moves ONE model; Shift held on the press moves the unit)
