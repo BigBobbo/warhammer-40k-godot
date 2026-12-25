@@ -1,6 +1,0 @@
-{
-  "summary": "Fight phase: an engaging consolidation forces every enemy unit it reaches that has not fought",
-  "changes": [
-    "New games: when a unit consolidates into enemy units that have not been selected to fight this phase, each of them must now fight (12.08) — including units that were eligible earlier in the phase or whose player had passed"
-  ]
-}

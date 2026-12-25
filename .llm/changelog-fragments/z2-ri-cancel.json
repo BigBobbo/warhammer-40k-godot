@@ -1,6 +1,0 @@
-{
-  "summary": "Rapid Ingress can be cancelled from the board when the game's rules allow backing out",
-  "changes": [
-    "The board's Rapid Ingress panel shows \"Cancel Rapid Ingress (keep in reserves, CP refunded)\" in games that play the Rapid Ingress back-out fix; Godot-faithful games show no button"
-  ]
-}

@@ -1,6 +1,0 @@
-{
-  "summary": "Destroyed units stay destroyed after loading a save",
-  "changes": [
-    "Loading a save no longer brings destroyed units back to life (seen with units destroyed in reserves at the end of battle round 3). New games only; replays of older games play as recorded."
-  ]
-}

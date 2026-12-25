@@ -1,7 +1,0 @@
-{
-  "summary": "Movement: a unit whose move is ended can't be dragged again, and its picked models are let go",
-  "changes": [
-    "After End This Unit's Move (or an auto-confirm), dragging that unit again no longer stages models that could never be confirmed",
-    "The models picked with Ctrl+A / Select all / a box are cleared when the unit's move is confirmed, as in the desktop game"
-  ]
-}
