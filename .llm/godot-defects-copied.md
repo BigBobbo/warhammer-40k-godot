@@ -469,3 +469,11 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 
 ## From the what-if mid-game e2e (session SIM)
 - **SIM-1** UNLEASH THE LIONS (`CustodesCodexOther._unleash_apply`, CustodesCodexOther.gd:524: `src.duplicate(true)`) builds each one-model unit `<id>_L<n>` as a deep copy of the source, so every split unit keeps the whole unit's `meta.points` (a 5-model Allarus unit at 275 becomes 5 × 275 = 1375 pts on the board). Any sum of `meta.points` over the units (army totals, points destroyed / lost) then over-counts the split unit. The engine port copies this as-is (`codex/custodes/stratagems/other.ts` `unleashApply`). Workaround, metrics only: `@w40k/sim` `forceCount` (`sim/src/metrics.ts`, marked `GODOT DEFECT SIM-1`) counts the source and its split units (flag `cus11e_unleashed_from`) as one unit whose points are shared equally by its parts. Found on g20 (Orks vs Custodes) at R2: "They lose" read −563 pts before the workaround. Games and hashes are unaffected. Fix after Phase 4: give the split units `meta.points` = the source's points ÷ the alive models, in both engines.
+
+## Godot UI defects behind the switch (faithful profile = Godot's display; fixed profile = the web's)
+- **Y5-UI-1** (switch: `godotDefect(ctx,'Y5-UI-1')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`) `ShootingController._refresh_shooter_status` (ShootingController.gd:1509-1531) reads `effect_plus_one_to_hit` /
+  `effect_plus_one_to_wound`, flags nothing sets (EffectPrimitives.gd:196/201 write `effect_plus_one_hit` /
+  `effect_plus_one_wound`), so Godot never shows "+1 to Hit" / "+1 to Wound"; it also drops the `failed` re-roll scope.
+  The web unit card's "▸" effects chip (ui-kit `unit-card.ts effectTags`): Godot-faithful profile = Godot's readout; fixed
+  profile (new games) reads the engine vocabulary, so it shows "+1 to Hit", "+1 to Wound", "Re-roll failed / non-critical
+  hits" where Godot shows nothing. Display only. Test: ui-kit `test/unit-card-effects.test.ts` (both profiles).

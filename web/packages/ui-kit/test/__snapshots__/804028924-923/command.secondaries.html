@@ -1,3 +1,16 @@
+<section class="uk-obj-control">
+<h4 class="uk-h">Objective control</h4>
+<ul class="uk-objs">
+<li class="uk-obj uk-p1" data-uk-objective="obj_home_1" data-uk-controller="1">HOME 1 [P1]: Adeptus Custodes (codex-free)</li>
+<li class="uk-obj uk-p2" data-uk-objective="obj_home_2" data-uk-controller="2">HOME 2 [P2]: Orks (codex-free)</li>
+<li class="uk-obj uk-p1" data-uk-objective="obj_nml_1" data-uk-controller="1">NML 1 [NML]: Adeptus Custodes (codex-free)</li>
+<li class="uk-obj uk-p2" data-uk-objective="obj_nml_2" data-uk-controller="2">NML 2 [NML]: Orks (codex-free)</li>
+<li class="uk-obj uk-p1" data-uk-objective="obj_center" data-uk-controller="1">CENTER [NML]: Adeptus Custodes (codex-free)</li>
+</ul>
+<div class="uk-obj-sum">
+<span class="uk-p1">P1: 3</span> <span class="uk-p2">P2: 2</span>
+</div>
+</section>
 <h3 class="uk-h">Secondaries <span class="uk-muted uk-tiny">Round 2</span>
 </h3>
 <section class="uk-sec-player uk-p1 uk-mine" data-uk-player="1">
@@ -11,18 +24,32 @@
 <div>
 <b>Engage on All Fronts</b> <span class="uk-muted uk-tiny">Battlefield Supremacy</span>
 </div>
+<ul class="uk-mission-conds">
+<li class="uk-unmet" data-uk-met="false">
+<span class="uk-cond-mark">-</span>3VP  Presence in 3+ table quarters</li>
+<li class="uk-unmet" data-uk-met="false">
+<span class="uk-cond-mark">-</span>5VP  Presence in 4+ table quarters</li>
+</ul>
 <div class="uk-tiny">0 VP scored · scores end of your turn</div>
 </li>
 <li class="uk-mission" data-uk-mission="bring_it_down">
 <div>
 <b>Bring it Down</b> <span class="uk-muted uk-tiny">Purge the Enemy</span>
 </div>
+<ul class="uk-mission-conds">
+<li class="uk-unmet" data-uk-met="false">
+<span class="uk-cond-mark">-</span>5VP  Per enemy model (W10+) destroyed</li>
+</ul>
 <div class="uk-tiny">0 VP scored · scores end of either turn</div>
 </li>
 <li class="uk-mission" data-uk-mission="behind_enemy_lines">
 <div>
 <b>Behind Enemy Lines</b> <span class="uk-muted uk-tiny">Shadow Operations</span>
 </div>
+<ul class="uk-mission-conds">
+<li class="uk-unmet" data-uk-met="false">
+<span class="uk-cond-mark">-</span>3VP  1+ units in opponent's deployment zone</li>
+</ul>
 <div class="uk-tiny">0 VP scored · scores end of your turn</div>
 </li>
 </ul>
@@ -38,12 +65,20 @@
 <div>
 <b>Plunder</b> <span class="uk-muted uk-tiny">Shadow Operations</span>
 </div>
+<ul class="uk-mission-conds">
+<li class="uk-unmet" data-uk-met="false">
+<span class="uk-cond-mark">-</span>5VP  Plunder action completed this turn</li>
+</ul>
 <div class="uk-tiny">0 VP scored · scores end of your turn</div>
 </li>
 <li class="uk-mission" data-uk-mission="no_prisoners">
 <div>
 <b>No Prisoners</b> <span class="uk-muted uk-tiny">Purge the Enemy</span>
 </div>
+<ul class="uk-mission-conds">
+<li class="uk-unmet" data-uk-met="false">
+<span class="uk-cond-mark">-</span>2VP  Per enemy unit destroyed this turn</li>
+</ul>
 <div class="uk-tiny">0 VP scored · scores end of either turn</div>
 </li>
 </ul>

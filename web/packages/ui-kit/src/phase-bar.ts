@@ -69,6 +69,12 @@ export interface PhaseBarView {
   /** The phase-ending action the handler offers (END_CHARGE, END_MOVEMENT, ...), if any. */
   endAction: Action | null;
   endLabel: string;
+  /**
+   * The End button is this seat's to press: its turn (hot-seat / local), or — networked — the END_* belongs to the
+   * viewer (FightController.gd:2741-2746 / :2893: the pile-in / consolidation half's End is on the piling player's
+   * client only, whosever turn it is; the other client waits).
+   */
+  endMine: boolean;
   /** The game is over (model.ts isGameOver): the End button stays, disabled (Main: "Game is complete, cannot advance phase"); the strip says so. */
   gameOver: boolean;
   /** With gameOver: the winner (0 = draw / unknown). */
@@ -95,6 +101,7 @@ export function phaseBarView(model: UiModel): PhaseBarView {
     endAction: end === null ? null : ({ ...end, player: Number(end.player ?? active) } as Action),
     // Main._get_phase_action_label: "End Shooting Phase", "End Turn", "Finish Pile Ins", "Pass (Unable to Fight)".
     endLabel: end === null ? '' : phaseActionLabel(s, end as Action),
+    endMine: end === null ? false : model.ctx?.seats?.networked === true ? Number(end.player ?? active) === model.viewer : active === model.viewer,
     gameOver: isGameOver(model),
     winner: isGameOver(model) ? gameOverWinner(model) : 0,
   };
@@ -108,7 +115,7 @@ export function phaseBarHtml(v: PhaseBarView): { html: string; actions: Action[]
   const players = v.players
     .map((p) => `<div class="uk-score uk-p${p.player}${p.player === v.activePlayer ? ' uk-active' : ''}" data-uk-player="${p.player}" title="${esc(p.faction)}"><span class="uk-score-p">P${p.player}${p.player === v.viewer ? '·you' : ''}</span><span class="uk-vp">${p.vp} VP</span><span class="uk-cp">${p.cp} CP</span></div>`)
     .join('');
-  const end = v.endAction !== null && v.yourTurn ? actionButton(acts.push(v.endAction), v.endLabel || 'End phase', { cls: 'uk-primary uk-end', disabled: v.gameOver, title: v.gameOver ? 'Game is complete' : undefined }) : '';
+  const end = v.endAction !== null && v.endMine ? actionButton(acts.push(v.endAction), v.endLabel || 'End phase', { cls: 'uk-primary uk-end', disabled: v.gameOver, title: v.gameOver ? 'Game is complete' : undefined }) : '';
   const html = `<div class="uk-bar-round">Round <b>${v.round}</b>/${v.maxRounds}</div>${steps}<div class="uk-bar-turn${v.gameOver ? ' uk-over' : v.yourTurn ? ' uk-yours' : ''}">${v.gameOver ? `Game over — ${v.winner > 0 ? `Player ${v.winner} wins` : 'draw'}` : v.yourTurn ? 'Your turn' : `Player ${v.activePlayer}'s turn`}</div><div class="uk-scores">${players}</div>${end}`;
   return { html, actions: acts.list };
 }

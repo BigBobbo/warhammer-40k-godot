@@ -1,0 +1,59 @@
+From 836402957d6595bcf3bc5936ed9695fb65c01c6c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 07:34:31 +0000
+Subject: [PATCH] game app: Skip Overwatch starts ON as in Godot; the overwatch
+ e2e turns it off first
+
+mount.ts: mountHud skipOverwatch: true (Main.tscn AutoDeclineOverwatch
+button_pressed = true; coordinator 2026-12-24). Y1: keep the player's choice
+via onSkipOverwatch in settings. e2e/shooting.ts (flow 'overwatch'): a player
+who wants to fire overwatch turns 'Skip Overwatch' off first, as in Godot
+(every seat's HUD; online the defender's page). Needs ui-kit 559aed8fd +
+the deciding-seat fix (Y5).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/e2e/shooting.ts | 10 ++++++++++
+ web/apps/game/src/ui/mount.ts |  4 +++-
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/web/apps/game/e2e/shooting.ts b/web/apps/game/e2e/shooting.ts
+index d281f605b..ba461abba 100644
+--- a/web/apps/game/e2e/shooting.ts
++++ b/web/apps/game/e2e/shooting.ts
+@@ -214,6 +214,16 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
+   }
+   await page.waitForFunction((ph: number) => Number((window as any).__game?.play?.mounted?.ui?.session?.state?.meta?.phase) === ph, opts.phase, { timeout: 30000 });
+   await shot(`phase-${opts.phase}`);
++  // OVERWATCH: the app starts with Godot's "Skip Overwatch" ON (FIRE OVERWATCH auto-declined); a player who wants to
++  // fire overwatch turns it off first, as in Godot (every seat's HUD: online, the defender's page)
++  if (opts.flow === 'overwatch') {
++    for (const pg of on ? on.pages : [page]) {
++      const box = pg.locator('.uk-skip-overwatch input');
++      const visible = await box.isVisible().catch(() => false);
++      if (visible && (await box.isChecked())) await box.uncheck();
++      check(visible && !(await box.isChecked()), `${id}: Skip Overwatch turned off on P${on ? on.pages.indexOf(pg) + 1 : 'hot-seat'} before the overwatch window`);
++    }
++  }
+   let ended = false;
+   const tried = new Set<string>();
+   const shooterSteps = new Map<string, number>();
+diff --git a/web/apps/game/src/ui/mount.ts b/web/apps/game/src/ui/mount.ts
+index dafad1504..351345bdd 100644
+--- a/web/apps/game/src/ui/mount.ts
++++ b/web/apps/game/src/ui/mount.ts
+@@ -79,7 +79,9 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
+     onSelectUnit: (u) => ui.select(u ?? ''),
+     onHighlight: (ids) => ui.setHighlights(ids),
+     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
+-  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS });
++    // Godot's "Skip Overwatch" HUD toggle starts ON (Main.tscn AutoDeclineOverwatch button_pressed = true; coordinator
++    // 2026-12-24: match Godot). Y1: keep the player's choice in settings via onSkipOverwatch.
++  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, skipOverwatch: true });
+   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
+   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
+   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
+-- 
+2.43.0
+

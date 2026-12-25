@@ -57,12 +57,12 @@ interface Loc {
   screenshot(o: { path: string }): Promise<unknown>;
   evaluateAll<R>(fn: (els: Element[]) => R): Promise<R>;
   waitFor(o?: unknown): Promise<void>;
-  locator(s: string, o?: { hasText?: string }): Loc;
+  locator(s: string, o?: { hasText?: string | RegExp }): Loc;
 }
 interface Page {
   goto(u: string): Promise<unknown>;
   reload(): Promise<unknown>;
-  locator(s: string, o?: { hasText?: string; has?: Loc }): Loc;
+  locator(s: string, o?: { hasText?: string | RegExp; has?: Loc }): Loc;
   on(e: string, f: (x: { message?: string; text?(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
   waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
@@ -100,6 +100,7 @@ const EXPECT: { [id: string]: string | null } = {
   readied_brawlers: 'DisembarkDialog',
   reactive_custodes: 'StratagemDialog',
   rapid_ingress: 'RapidIngressDialog',
+  tank_shock: 'TankShockDialog',
   melee_saves: 'WoundAllocation',
 };
 
@@ -294,6 +295,12 @@ try {
     await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
     st = await status();
     check(st.ok === 'true' && /DECLINE_COMMAND_REROLL: ok/.test(st.text), `${vp.name} decline re-roll dispatched (${st.text})`);
+    // ChargeController's status block (Unit tab, Z2 sweep rows 36 / 39): the kept 6" roll is a failed charge.
+    if (await page.locator('[data-uk-hud-tab="unit"]').first().isVisible()) await page.locator('[data-uk-hud-tab="unit"]').first().click();
+    const cfail = page.locator('.uk-charge-host [data-uk-failed]').first();
+    const cfailText = ((await cfail.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim();
+    check((await cfail.isVisible().catch(() => false)) && /^\[INSUFFICIENT_ROLL\] .+ \(rolled \d+"\)/.test(cfailText) && /^Charges: \d+ completed, \d+ eligible$/.test(((await page.locator('.uk-charge-host [data-uk-charge-count]').textContent()) ?? '').trim()), `${vp.name} charge status: the failed charge listed ("${cfailText.slice(0, 90)}")`);
+    await shot('charge-failed-list');
     check((await page.locator('.uk-hud-prompt .uk-prompt').count()) === 0, `${vp.name} prompt closed after the answer`);
     await shot('charge_reroll-answered');
 
@@ -304,6 +311,53 @@ try {
     st = await status();
     check(st.ok === 'true' && /USE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Fire Overwatch used through the window (${st.text})`);
     await shot('movement_window-answered');
+    // Godot's "Skip Overwatch" HUD toggle (Main.gd:16354-16366; Z2 sweep row 6): shown in the Movement phase; turning it
+    // on with the FIRE OVERWATCH-only window up declines the window for the player — no prompt left. (Same hash: reload.)
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    const ow = page.locator('.uk-hud .uk-skip-overwatch');
+    check(await ow.isVisible(), `${vp.name} Skip Overwatch: the toggle shows in the Movement phase`);
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="StratagemDialog"]').count()) === 1, `${vp.name} Skip Overwatch off: the FIRE OVERWATCH window is the prompt`);
+    await ow.locator('input').check();
+    st = await status();
+    check(st.ok === 'true' && /DECLINE_WINDOW_STRATAGEM: ok/.test(st.text), `${vp.name} Skip Overwatch on: the window is declined for the player (${st.text})`);
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="StratagemDialog"]').count()) === 0, `${vp.name} Skip Overwatch on: no overwatch prompt left`);
+    await shot('skip-overwatch-on');
+
+    // Online Fight, both seats (Y6 / Z3: the non-piling seat's "Finish Pile Ins" sent the other player's END_PILE_IN and
+    // the room refused it): the piling player's screen has the End (outside its turn); the active player's does not.
+    await page.goto(`${url}#online_pile_in`);
+    await page.waitForFunction('window.__ukReady === true');
+    const pileSeat = await page.locator('#demo-viewer').inputValue();
+    const endBtn = page.locator('.uk-phase-bar .uk-end');
+    const endText = ((await endBtn.first().textContent().catch(() => '')) ?? '').trim();
+    check((await endBtn.count()) === 1 && /^Finish (Pile Ins|Consolidations)$/.test(endText), `${vp.name} online: P${pileSeat} (the piling player) has "${endText}"`);
+    await shot('online-pile-in-own-seat');
+    const otherSeat = pileSeat === '1' ? '2' : '1';
+    await page.locator('#demo-viewer').selectOption(otherSeat);
+    await page.waitForFunction('window.__ukReady === true');
+    check((await page.locator('.uk-phase-bar .uk-end').count()) === 0, `${vp.name} online: P${otherSeat} (the active player, not piling) has no End button`);
+    await shot('online-pile-in-other-seat');
+    await page.locator('#demo-viewer').selectOption(pileSeat);
+    await page.locator('.uk-phase-bar .uk-end').click();
+    const gateOrSent = await page.locator('.uk-hud-prompt [data-uk-dialog]').first().getAttribute('data-uk-dialog').catch(() => null);
+    if (gateOrSent) await page.locator('.uk-hud-prompt .uk-primary[data-uk-action]').first().click();
+    st = await status();
+    check(st.ok === 'true' && /^END_(PILE_IN|CONSOLIDATION): ok/.test(st.text), `${vp.name} online: the piling player's End is accepted (${st.text})`);
+
+    // TANK SHOCK (g39): use it from the TankShockDialog; Godot's TankShockResultDialog follows (dice, mortal wounds,
+    // Toughness) from the phase's tank_shock_result signal; OK closes it with no engine action (Z2 sweep row 50).
+    await page.goto(`${url}#tank_shock`);
+    await page.waitForFunction('window.__ukReady === true');
+    await page.locator('.uk-hud-prompt [data-uk-dialog="TankShockDialog"] [data-uk-action]').first().click();
+    st = await status();
+    check(st.ok === 'true' && /USE_TANK_SHOCK: ok/.test(st.text), `${vp.name} tank shock: used (${st.text})`);
+    const tsr = page.locator('.uk-hud-prompt [data-uk-dialog="TankShockResultDialog"]');
+    const tsrText = (await tsr.textContent().catch(() => '')) ?? '';
+    check((await tsr.count()) === 1 && /TANK SHOCK Result/.test(tsrText) && /rammed into/.test(tsrText) && /5\+ = mortal wound/.test(tsrText) && (await tsr.locator('.uk-die').count()) > 0, `${vp.name} tank shock: the result card with its dice ("${tsrText.replace(/\s+/g, ' ').slice(0, 120)}")`);
+    await shot('tank-shock-result');
+    await tsr.locator('[data-uk-action]', { hasText: 'OK' }).click();
+    check((await page.locator('.uk-hud-prompt [data-uk-dialog="TankShockResultDialog"]').count()) === 0, `${vp.name} tank shock: OK closes the result card`);
 
     // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested), Godot scenario ork11e_dread_power:
     // Stratagems tab -> DREAD POWER Use -> "DREAD POWER / Select your unit" -> Deff Dread -> USE_STRATAGEM accepted.
@@ -346,10 +400,44 @@ try {
     await page.locator('.uk-phase-bar .uk-end').click();
     check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 1, `${vp.name} End Phase asks about untested battle-shock units`);
     const bsButtons = (await page.locator('.uk-hud-prompt [data-uk-action]').allTextContents()).map((t) => t.trim());
-    check(bsButtons.includes('Auto-resolve & end') && bsButtons.includes('Back'), `${vp.name} Godot's battle-shock buttons (${bsButtons.join(' / ')})`);
+    check(bsButtons.includes('Auto-resolve & end') && bsButtons.includes('Back') && bsButtons.some((b) => /Roll them now/.test(b)), `${vp.name} Godot's battle-shock buttons (${bsButtons.join(' / ')})`);
+    // the primary option is still the phase end (hosts / e2e drivers take it): Auto-resolve & end
+    check(((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"] .uk-primary[data-uk-action]').first().textContent()) ?? '').trim() === 'Auto-resolve & end', `${vp.name} battle-shock gate: the primary option ends the phase`);
     await shot('end-phase-confirm');
     await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').click();
     check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 0, `${vp.name} Back closes the question`);
+    // "▶  Roll them now" (BattleShockConfirmationDialog.gd:84-96, Z2 sweep row 92): the question closes with nothing sent
+    // and the state's prompts resume (the drawn-missions review, then the Battle-shock tests).
+    await page.locator('.uk-phase-bar .uk-end').click();
+    const before92 = await status();
+    await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Roll them now' }).click();
+    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockConfirmationDialog"]').count()) === 0 && (await status()).text === before92.text, `${vp.name} Roll them now: the question closes, nothing sent`);
+    for (let i = 0; i < 3 && (await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Continue' }).first().click();
+    check((await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="BattleShockSequenceDialog"]').count()) === 1, `${vp.name} Roll them now: the Battle-shock tests are the prompt`);
+    await shot('battle-shock-roll-them-now');
+    // The prompt's footprint for the board's overlay-aware fit (Z2): --uk-prompt-h on .uk-hud is the laid-out panel's height.
+    const foot = await page.locator('.uk-hud').evaluateAll((els: Element[]) => {
+      const hud = els[0] as HTMLElement;
+      const panel = hud.querySelector('.uk-hud-prompt > .uk-panel') as HTMLElement | null;
+      return { v: hud.style.getPropertyValue('--uk-prompt-h'), h: panel ? Math.round(panel.getBoundingClientRect().height) : -1 };
+    });
+    check(foot.h > 0 && foot.v === `${foot.h}px`, `${vp.name} --uk-prompt-h is the prompt's height (${foot.v} vs ${foot.h}px)`);
+    // ...the player rolls the test; Godot's roll call then ends the Command phase (end_phase_after)
+    await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: /^Battle-shock test for / }).first().click();
+    for (let i = 0; i < 5 && (await page.locator('.uk-hud-prompt [data-uk-dialog="CommandRerollDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt .uk-prompt-foot [data-uk-action]').first().click();
+    await page.waitForTimeout(300);
+    st = await status();
+    check(st.ok === 'true' && /^END_COMMAND: ok/.test(st.text) && ((await page.locator('.uk-phase-bar .uk-step.uk-current').textContent()) ?? '').trim() !== 'Command', `${vp.name} Roll them now: after the last test the Command phase ends (${st.text})`);
+    await shot('battle-shock-roll-them-now-ended');
+    // "Roll the rest for me": every remaining test rolled, the phase left to the player
+    await page.reload();
+    await page.waitForFunction('window.__ukReady === true');
+    for (let i = 0; i < 3 && (await page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"]').count()) === 1; i++) await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Continue' }).first().click();
+    await page.locator('.uk-hud-prompt [data-uk-action]', { hasText: 'Roll the rest for me' }).click();
+    await page.waitForTimeout(300);
+    st = await status();
+    check(/BATTLE_SHOCK_TEST: ok|DECLINE_COMMAND_REROLL: ok/.test(st.text) && (await page.locator('.uk-hud-prompt [data-uk-dialog="BattleShockSequenceDialog"]').count()) === 0 && ((await page.locator('.uk-phase-bar .uk-step.uk-current').textContent()) ?? '').trim() === 'Command', `${vp.name} Roll the rest for me: the tests are rolled, still the Command phase (${st.text})`);
+    await shot('battle-shock-roll-the-rest');
 
     // shooting: weapon order -> the resolution dock (staged dice, Command Re-roll), through the live engine.
     await page.goto(`${url}#shooting`);
@@ -397,6 +485,17 @@ try {
       await page.locator('[data-uk-hud-tab="missions"]').click();
       await shot('command-missions');
     }
+    // Missions tab: each active card's live progress (SecondaryMissionPanel, Z2 sweep rows 94 / 110): a "+"/"-" row per
+    // condition with its VP and Godot's text.
+    if (await page.locator('[data-uk-hud-tab="missions"]').first().isVisible()) await page.locator('[data-uk-hud-tab="missions"]').first().click();
+    const condRows = page.locator('[data-uk-tabpane="missions"] .uk-mission-conds li');
+    const firstCond = ((await condRows.first().textContent().catch(() => '')) ?? '').trim();
+    check((await condRows.count()) > 0 && /^[+-]\d+VP {2}\S/.test(firstCond) && (await condRows.first().isVisible()), `${vp.name} missions tab: condition progress rows ("${firstCond}")`);
+    // Objective control (ScoringController, Z2 sweep row 95): one line per objective, then the counts.
+    const objLines = page.locator('[data-uk-tabpane="missions"] .uk-obj-control [data-uk-objective]');
+    const objSum = ((await page.locator('[data-uk-tabpane="missions"] .uk-obj-sum').first().textContent().catch(() => '')) ?? '').trim();
+    check((await objLines.count()) > 0 && /^[A-Z0-9 ]+ \[(P1|P2|NML|[a-z_]+)\]: \S/.test(((await objLines.first().textContent()) ?? '').trim()) && /^P1: \d+ P2: \d+/.test(objSum), `${vp.name} missions tab: objective control lines + counts ("${objSum}")`);
+    await shot('command-missions-progress');
     await page.locator('[data-uk-hud-tab="dice"]').click();
     check(await page.locator('.uk-dice-log').first().isVisible(), `${vp.name} dice tab shows the dice log`);
     await shot('command-dice');

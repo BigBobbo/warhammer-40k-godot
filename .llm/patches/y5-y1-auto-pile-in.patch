@@ -1,0 +1,64 @@
+From 2877859c07476b985c82a6a73fae7fc675e6c5bb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 05:21:14 +0000
+Subject: [PATCH] game app: Auto Pile In / Auto Consolidate in the fight prompt
+ (tutorial gap 1)
+
+mount.ts wires the ui-kit prompt's UiEvents.autoMove to AI2's solver
+(@w40k/ai/move/auto-fight-move autoFightMoveDraft, with ai_config.json via
+loadAiData and the picked 12.08 objective) on the live state, and
+UiEvents.onMoveDraft to Z2's BoardUI.loadMoveDraft (the ghosts).
+Checked by Y6's fight e2e autoMoveCheck (separate patch to Y6).
+
+Needs: Y5 50fdc7dd0 (ui-kit), AI2 f0bcd4eae, Z2 66c37f676.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S6xaEDJ2qm4wNsUde
+---
+ web/apps/game/src/ui/mount.ts | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/web/apps/game/src/ui/mount.ts b/web/apps/game/src/ui/mount.ts
+index f6169eba1..3c6ea886f 100644
+--- a/web/apps/game/src/ui/mount.ts
++++ b/web/apps/game/src/ui/mount.ts
+@@ -11,6 +11,9 @@ import { availableActionsFor } from '@w40k/board/actions';
+ import { BoardUI } from '@w40k/board/interact';
+ import type { BoardMoveSpec } from '@w40k/board/interact';
+ import type { BoardSession } from '@w40k/board/session';
++import { autoFightMoveDraft } from '@w40k/ai/move/auto-fight-move';
++import type { AiData } from '@w40k/ai';
++import { loadAiData } from './data.ts';
+ 
+ type Dict = { [key: string]: unknown };
+ 
+@@ -65,6 +68,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
+     seenSteps = n;
+     cpBefore = structuredClone((s.state.players ?? {}) as Dict);
+   };
++  // Auto Pile In / Auto Consolidate (PileInDialog.gd:77 -> FightController.auto_pile_in_movements): the AI's solver
++  // (AI2 @w40k/ai/move/auto-fight-move) with ai_config.json's overrides, as AIDecisionMaker reads them; until the
++  // data is in, the solver's defaults.
++  let aiData: AiData | undefined;
++  loadAiData().then((d) => { aiData = d; }, (e) => console.warn('[game mount] AI data not loaded: Auto Pile In uses the solver defaults', e));
+   const hud = mountHud(host, model(), {
+     onAction: (a) => {
+       if (String((a as Dict).type ?? '').startsWith('__UI_')) {
+@@ -80,6 +88,14 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
+     onSelectUnit: (u) => ui.select(u ?? ''),
+     onHighlight: (ids) => ui.setHighlights(ids),
+     onBoardMove: (m) => ui?.beginMove((m ?? null) as BoardMoveSpec | null),
++    autoMove: (m) => {
++      if (m.kind !== 'pile_in' && m.kind !== 'consolidate') return null;
++      // the live state (this seat's copy), never one captured at mount
++      const d = autoFightMoveDraft(s.ctx, s.state as never, m.kind, m.unitId, m.player, { data: aiData, forcedObjectiveId: m.objective ?? '' });
++      console.info(`[game mount] Auto ${m.kind} ${m.unitId}: ${Object.keys(d).length} model(s)${aiData ? '' : ' (solver defaults)'}`);
++      return d;
++    },
++    onMoveDraft: (d) => void ui?.loadMoveDraft(d),
+   }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS });
+   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
+   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
+-- 
+2.43.0
+

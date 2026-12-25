@@ -1,0 +1,14 @@
+{
+  "summary": "Web game: Tank Shock result card, Battle-shock roll call, live mission progress and objective control, charge status, Auto Pile In",
+  "changes": [
+    "Fight phase: \"Auto Pile In\" / \"Auto Consolidate\" move the whole unit for you (the same moves the AI would make) for you to review, with \"Reset Positions\" to start again, as in the desktop game",
+    "Charge phase: after a TANK SHOCK, a result card shows the dice rolled, the mortal wounds dealt and the models destroyed, as in the desktop game",
+    "Command phase: ending the phase with untested Battle-shock units now also offers \"Roll them now\", as in the desktop game",
+    "Missions tab: each active secondary shows its live progress — every condition with its VP, met in green, and a green border with \"+N VP\" when it would score now, as in the desktop game",
+    "Missions tab: an \"Objective control\" list shows who holds each objective (or that it is contested), the totals per player and each player's mission markers, as in the desktop game's scoring panel",
+    "Charge phase: the Unit tab shows how many charges are done and still possible, and lists each failed charge with the reason (hover for the rule), as in the desktop game",
+    "Online games: \"Finish Pile Ins\" / \"Finish Consolidations\" now show only on the screen of the player whose half it is (pressing it on the other screen did nothing)",
+    "Command phase: \"Roll them now\" ends the phase for you once the last Battle-shock test is rolled, and the Battle-shock prompt has \"Roll the rest for me\", as in the desktop game",
+    "Pile In / Consolidate prompts now say how to move: drag a model (Shift-drag moves the whole unit), Q / E or right-drag turns a vehicle, up to 3\" each"
+  ]
+}

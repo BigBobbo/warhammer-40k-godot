@@ -73,12 +73,34 @@ export interface UiEvents {
   onHighlight?(unitIds: readonly string[] | null): void;
   /** A 'board' prompt option became active (forms.ts BoardMove): the board enters drag mode for it; null ends it. */
   onBoardMove?(move: import('./forms.ts').BoardMove | null): void;
+  /**
+   * Auto Pile In / Auto Consolidate (PileInDialog.gd:77, ConsolidateDialog.gd:96 -> FightController.auto_pile_in_movements /
+   * auto_consolidate_movements): the host's solver for a pile-in / consolidate move (the AI's, @w40k/ai). Returns the
+   * draft (BoardDraft keys: model index, "<char_unit_id>:<index>" for attached characters); {} or null when no model
+   * moves. Without it the prompt shows no Auto button.
+   */
+  autoMove?(move: import('./forms.ts').BoardMove): import('./forms.ts').BoardDraft | null;
+  /** The prompt made the move's draft itself (Auto, Reset Positions: {}): the board shows it as the drafted move (ghosts). */
+  onMoveDraft?(draft: import('./forms.ts').BoardDraft): void;
   /** The Game Log's note box (GameLogPanel.note_submitted): the trimmed text; the host adds log.ts noteEntry() (and sends it to the peer). */
   onNote?(text: string): void;
   /** "Examine Board" on a reactive window (ReactiveDecisionUI): the window is folded to its "Back to the … decision" bar; the host keeps board clicks blocked (looking is not acting). */
   onExamine?(on: boolean, decision: string | null): void;
   /** A short notice (Main._show_toast: "Finish the open stratagem decision first (Player 2)"). */
   onNotice?(text: string): void;
+  /**
+   * The prompt's footprint over the board changed (open, close, resize; null when none is shown, or while it is hidden
+   * for a board pick): client px. The HUD also sets --uk-prompt-h on its root and dispatches a bubbling
+   * 'uk-prompt-rect' CustomEvent with the same detail (the board listens at document level: its overlay-aware fit).
+   */
+  onPromptRect?(rect: { top: number; bottom: number; left: number; right: number } | null): void;
+  /**
+   * "Pick on board" (CommandController._begin_board_pick): the prompt is hidden and the board arms a pick over
+   * `eligible` (Z2's BoardUI.beginBoardPick takes this object as is). Without it the prompts show no "Pick on board".
+   */
+  boardPick?(pick: import('./prompt.ts').BoardPickRequest): void;
+  /** Disarm a pick the prompt started (its request went away): BoardUI.endBoardPick(true). */
+  endBoardPick?(): void;
 }
 
 export interface Panel {
