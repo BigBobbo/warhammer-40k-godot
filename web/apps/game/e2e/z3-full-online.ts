@@ -224,9 +224,15 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40 };
   }, [unitId, inches, deg]);
   if (!g) return 'no position / no enemy';
-  // a plain drag on a model moves the whole unit (the board: Shift-drag moves one model), staged (STAGE_MODEL_MOVE);
-  // the move goes in with "End This Unit's Move" (CONFIRM_UNIT_MOVE), as in Godot's MovementController — a refused
-  // end is Reset, as a player would
+  // a drag moves one model (STAGE_MODEL_MOVE); a player moves the whole unit by selecting all its models first —
+  // Select All (Ctrl+A, MovementController._select_all_unit_models) — then one drag on a picked model moves the group.
+  // The move goes in with "End This Unit's Move" (CONFIRM_UNIT_MOVE); a refused end is Reset, as a player would.
+  const many = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length > 1, unitId);
+  if (many) {
+    await page.mouse.move(g.a.x, g.a.y);
+    await page.keyboard.press('Control+a');
+    await page.waitForTimeout(80);
+  }
   const n = 1;
   const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y;
   let valid = '', reason = '';
