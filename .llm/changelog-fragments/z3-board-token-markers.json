@@ -1,8 +1,0 @@
-{
-  "summary": "Unit name plates with model counts, special-weapon markers and model-type rings on the board",
-  "changes": [
-    "Each unit's name now sits on a small plate under its lead model, with how many models are left (e.g. Boyz [19/20]); it moves to the next model when the first one dies.",
-    "Models carrying a special or heavy weapon (a Loota's Kustom Mega-blasta, a Spanner) show four amber dashes around their base.",
-    "In mixed squads (a Nob among Boyz, Lootas and their Spanner) each model type has its own coloured ring."
-  ]
-}

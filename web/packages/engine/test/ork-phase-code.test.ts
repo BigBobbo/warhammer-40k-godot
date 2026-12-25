@@ -6,7 +6,7 @@
 // Fight On Death sections, test_ork_army_rules_11e.gd A) and are ported with
 // the phases.
 
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createContext, PhaseRegistry } from '../src/core/index.ts';
@@ -20,6 +20,7 @@ import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { registerCodexModules } from '../src/codex/index.ts';
 import { orkCommandPhase as CMD, orkFightPhase as FIGHT, orkMovementPhase as MOVE, orkShootingPhase as SHOOT } from '../src/codex/orks/index.ts';
 import { vec } from '../src/compat/f32.ts';
+import { GODOT_FAITHFUL, godotDefectsWithout } from '../src/engine/defects.ts';
 
 type Dict = { [k: string]: any };
 const ctx = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules() });
@@ -208,4 +209,62 @@ test('CALL_WAAAGH writes its Game Log line (FactionAbilityManager.gd:312-314 Gam
   const res = withGameLogSink(tx, () => CMD.handleCallWaaagh({ ctx, state: s }, 1));
   assert.ok(res.success);
   assert.deepEqual(tx.events.filter((e) => e.type === 'game_log'), [{ type: 'game_log', player: 1, text: `WAAAGH! Called — ${waaaghEffectsSummary()}!` }]);
+});
+
+// ---------------------------------------------------------------- fixed: Z1-P1
+// Kannonwagon, Big Booms (Warhammer Legends faction pack, 11e v1.2; checked by C1 on Wahapedia): "In your Shooting
+// phase, just after selecting a target for this model's supa-kannon, roll one D6 for the target unit and every other
+// unit within 3" of that unit: on a 5+, the unit being rolled for is struck by a concussive wave. After this model has
+// finished making its attacks against that target unit this phase, each unit struck by a concussive wave this phase
+// suffers D3 mortal wounds." Godot reads the ability from the top-level `abilities` (never set on army units: no wave,
+// GODOT DEFECT Z1-P1, copied by default: the test above). Fixed: meta.abilities.
+describe('fixed: Z1-P1', () => {
+  const m = (id: string, x: number) => ({ id, alive: true, base_mm: 32, wounds: 2, current_wounds: 2, position: { x: x * 40, y: 400 } });
+  const wagon = (): Dict => ({
+    meta: { active_player: 1 },
+    units: {
+      KW: { id: 'KW', owner: 1, meta: { name: 'Kannonwagon', abilities: [{ name: 'Big Booms' }], weapons: [{ name: 'Supa-kannon' }] }, models: [m('k1', 0)] },
+      T: { id: 'T', owner: 2, meta: { name: 'Target' }, models: [m('t1', 30), m('t2', 31)] },
+      NEAR: { id: 'NEAR', owner: 2, meta: { name: 'Near' }, models: [m('n1', 32), m('n2', 33)] },
+      FAR: { id: 'FAR', owner: 2, meta: { name: 'Far' }, models: [m('f1', 50)] },
+    },
+  });
+
+  test('the wave is rolled for the target and every other unit within 3" of it (meta.abilities)', async () => {
+    const { GodotRng } = await import('../src/rng/index.ts');
+    const s = wagon();
+    assert.deepEqual(SHOOT.rollBigBoomsConcussiveWave(s, 'KW', 'T', new GodotRng(7n)), [], 'Godot-faithful: no wave');
+    const r = SHOOT.rollBigBoomsConcussiveWave(s, 'KW', 'T', new GodotRng(7n), false);
+    assert.deepEqual(r.map((x) => x.unit_id), ['T', 'NEAR'], 'two D6: the target and the unit within 3"');
+    const ref = new GodotRng(7n);
+    assert.deepEqual(r.map((x) => x.roll), [ref.randiRange(1, 6), ref.randiRange(1, 6)]);
+    for (const x of r) assert.equal(x.struck, x.roll >= 5, '5+ struck');
+    // "every other unit within 3\"": the Kannonwagon itself too, when it is that close (Godot leaves it out)
+    s.units.KW.models[0].position = { x: 29 * 40, y: 400 };
+    assert.deepEqual(SHOOT.rollBigBoomsConcussiveWave(s, 'KW', 'T', new GodotRng(7n), false).map((x) => x.unit_id).sort(), ['KW', 'NEAR', 'T']);
+  });
+
+  test('through the hooks (ctx.settings.godotDefects without Z1-P1): struck units suffer D3 mortal wounds after the attacks', async () => {
+    const { SeedSource } = await import('../src/rng/seeds.ts');
+    const s = wagon();
+    const c = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), seeds: new SeedSource({ testModeSeed: 1001, counter: 0 }), settings: { godotDefects: godotDefectsWithout('Z1-P1') } } as never);
+    const faithful = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), seeds: new SeedSource({ testModeSeed: 1001, counter: 0 }), settings: { godotDefects: GODOT_FAITHFUL } } as never);
+    assert.equal(SHOOT.bigBoomsOnAssignment({ ctx: faithful, state: s }, { type: 'ASSIGN_TARGET' }, 'KW', 'kannonwagon_supa-kannon', 'T').pending, null, 'faithful: nothing pending');
+    // seeds whose first two D6 include a 5+, so a wave lands (the rolls are the action RNG's: rng_for_action)
+    let res: { pending: Dict | null; log: string[] } = { pending: null, log: [] };
+    let seed = 1001;
+    for (; seed < 1100 && res.pending === null; seed++) {
+      const cs = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), seeds: new SeedSource({ testModeSeed: seed, counter: 0 }), settings: { godotDefects: godotDefectsWithout('Z1-P1') } } as never);
+      res = SHOOT.bigBoomsOnAssignment({ ctx: cs, state: s }, { type: 'ASSIGN_TARGET' }, 'KW', 'kannonwagon_supa-kannon', 'T');
+    }
+    assert.ok(res.pending !== null, 'a seed with a struck unit');
+    const pending = res.pending as Dict;
+    assert.deepEqual((pending.rolls as Dict[]).map((x) => x.unit_id), ['T', 'NEAR'], 'two D6 rolled');
+    const struck = pending.struck_unit_ids as string[];
+    assert.ok(struck.length > 0 && struck.every((u) => (pending.rolls as Dict[]).find((x) => x.unit_id === u)!.roll >= 5));
+    const mw = SHOOT.bigBoomsMortalWounds({ ctx: c, state: s }, {}, [pending]);
+    for (const u of struck) assert.ok(mw.diffs.some((d) => String(d.path).startsWith(`units.${u}.`)), `${u} suffers mortal wounds`);
+    assert.ok(mw.log.every((l) => /^Big Booms: \w+ suffers [123] mortal wound\(s\)$/.test(l)) && mw.log.length === struck.length, 'D3 each');
+    assert.ok(!mw.diffs.some((d) => String(d.path).startsWith('units.FAR.')), 'the unit beyond 3" is untouched');
+  });
 });

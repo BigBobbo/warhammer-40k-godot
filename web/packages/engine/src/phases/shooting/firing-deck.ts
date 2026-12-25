@@ -31,6 +31,7 @@ import { isHazardousWeapon, isOneShotWeapon, isPistolWeapon } from '../../weapon
 import { createResult } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { godotDefect } from '../../engine/defects.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -87,8 +88,9 @@ export function computeFiringDeckPlan(sp: ShootingPhase, transportId: string, el
     if (Object.keys(embarked).length === 0) continue;
     const kws = arrOf(dictOf(embarked.meta ?? {}).keywords ?? []);
     // GODOT DEFECT Y4-7 (copied; fix plan .llm/defect-fix-plan.md): the auto plan charges MEGA ARMOUR / JUMP PACK 2 firing-deck slots; 24.14 counts models.
+    // Fixed: every model costs 1 of the X slots (24.14 "Select up to X models embarked within this TRANSPORT", txt:3713-3717).
     let slotCost = 1;
-    for (const mk of multiKeywords) {
+    for (const mk of godotDefect(sp.ctx, 'Y4-7') ? multiKeywords : []) {
       if (kws.includes(mk)) {
         slotCost = 2;
         break;

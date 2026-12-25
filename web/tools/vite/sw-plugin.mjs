@@ -8,7 +8,11 @@
 //   ];
 // exactly in that shape: one CACHE literal on one line, one single-quoted SHELL entry per line (the e2e tests
 // grep the literal and parse the entries). SHELL = './' + every file the build wrote under the app's outDir,
-// sorted, except sw.js and *.map.
+// sorted, except sw.js and *.map, and except the app's LAZY files.
+//
+// LAZY (`const LAZY = [ … ];`, the same one-entry-per-line shape, empty for most apps): the files matching the app's
+// swLazy names (tools/vite/apps.mjs; ./assets/<name>-<hash>.<ext>). Not downloaded at install: cached on first use,
+// and copied over from an older version's cache when unchanged.
 //
 // (A2) The output directory is the RESOLVED one (configResolved → build.outDir), never a value captured when the
 // config was written: `vite build --outDir …/dist-next/calc` (the release fixture) and build-all.mjs (which builds
@@ -42,9 +46,30 @@ export function shellFor(outDir) {
   return ['./', ...listFiles(outDir).filter(f => f !== './sw.js' && !f.endsWith('.map'))];
 }
 
+/** Does './assets/<file>' carry one of the swLazy names (the part before the content hash)? */
+export function isLazyAsset(f, names) {
+  const m = /^\.\/assets\/(.+)-[\w-]{8}\.[a-z0-9]+$/.exec(f);
+  return !!m && names.includes(m[1]);
+}
+
+/**
+ * Split an app's files into SHELL (precached) and LAZY (cached on first use) by its swLazy names. Every name must
+ * match at least one file: a renamed chunk would otherwise be precached again without anyone noticing.
+ */
+export function splitShell(files, names = []) {
+  const lazy = files.filter(f => isLazyAsset(f, names));
+  const missing = names.filter(n => !lazy.some(f => isLazyAsset(f, [n])));
+  if (missing.length) throw new Error(`sw-plugin: swLazy name(s) ${missing.join(', ')} match no ./assets/<name>-<hash> file`);
+  return { shell: files.filter(f => !lazy.includes(f)), lazy };
+}
+
 /** The sw.js text for an app: the template filled with its cache name and SHELL. */
-export function renderServiceWorker({ app, version, shell }) {
+export function renderServiceWorker({ app, version, shell, lazy = [] }) {
   if (!/^[a-z][a-z0-9-]*$/.test(app)) throw new Error(`sw-plugin: bad app id ${JSON.stringify(app)}`);
+  for (const u of lazy) {
+    if (!/^\.\/assets\/[^'\\\n\r]+$/.test(u)) throw new Error(`sw-plugin: LAZY entry ${JSON.stringify(u)} must be a ./assets/ file`);
+    if (shell.includes(u)) throw new Error(`sw-plugin: ${u} is in both SHELL and LAZY`);
+  }
   for (const u of shell) {
     // the entries are written single-quoted and parsed back by a quote regex: refuse anything that would break that
     if (/['\\\n\r]/.test(u)) throw new Error(`sw-plugin: SHELL entry ${JSON.stringify(u)} cannot be written single-quoted`);
@@ -52,9 +77,12 @@ export function renderServiceWorker({ app, version, shell }) {
   }
   const tpl = readFileSync(TEMPLATE, 'utf8');
   const shellLine = "const SHELL = ['__W40K_SHELL__'];";
+  const lazyLine = "const LAZY = ['__W40K_LAZY__'];";
   if (!tpl.includes(shellLine)) throw new Error(`sw-plugin: ${TEMPLATE} lost its line ${shellLine}`);
+  if (!tpl.includes(lazyLine)) throw new Error(`sw-plugin: ${TEMPLATE} lost its line ${lazyLine}`);
   return tpl
     .replace(shellLine, () => ['const SHELL = [', ...shell.map(u => `  '${u}',`), '];'].join('\n'))
+    .replace(lazyLine, () => ['const LAZY = [', ...lazy.map(u => `  '${u}',`), '];'].join('\n'))
     .replaceAll('__W40K_CACHE__', `w40k-${app}-${version}`)
     .replaceAll('__W40K_TITLE__', TITLES[app] || app)
     .replaceAll('__W40K_APP__', app);
@@ -66,7 +94,7 @@ export function renderKillswitch({ app, version }) {
     .replaceAll('__W40K_APP__', app);
 }
 
-export function swPlugin({ app, killswitch = false } = {}) {
+export function swPlugin({ app, lazy: lazyNames = [], killswitch = false } = {}) {
   let outDir = null;
   let written = false;
   return {
@@ -92,9 +120,9 @@ export function swPlugin({ app, killswitch = false } = {}) {
           console.error(`[w40k-sw] ${app}: KILL SWITCH written to ${target} (PWA_KILLSWITCH=${app})`);
           return;
         }
-        const shell = shellFor(outDir);
-        writeFileSync(target, renderServiceWorker({ app, version, shell }));
-        console.error(`[w40k-sw] ${app}: ${target} cache w40k-${app}-${version}, SHELL ${shell.length} entries`);
+        const { shell, lazy } = splitShell(shellFor(outDir), lazyNames);
+        writeFileSync(target, renderServiceWorker({ app, version, shell, lazy }));
+        console.error(`[w40k-sw] ${app}: ${target} cache w40k-${app}-${version}, SHELL ${shell.length} entries, LAZY ${lazy.length}`);
       },
     },
   };

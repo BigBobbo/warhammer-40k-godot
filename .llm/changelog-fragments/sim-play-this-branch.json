@@ -1,7 +1,0 @@
-{
-  "summary": "What-if: \"Play this branch\" opens the game at that exact position",
-  "changes": [
-    "In the what-if (Combat Calc › Play › Table › What if…), \"▶ Play this branch\" now opens the game app in a new tab at the position after that option, instead of downloading a file",
-    "Choose hot-seat or versus the AI (and which side you play), then Start: the game goes on from exactly where the what-if left it, mid-phase included"
-  ]
-}

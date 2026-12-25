@@ -1,0 +1,11 @@
+{
+  "id": "twin_game_log_long_entry",
+  "twin_of": "40k/tests/scenarios/sp/game_log_long_entry_expandable.json",
+  "description": "Twin of game_log_long_entry_expandable in the web game app: a long game-log entry is never silently cut off. A long note typed into the log's note box (the longest the box keeps) is shown whole in the Game Log.",
+  "fixture": "custodian_guard_dupes",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

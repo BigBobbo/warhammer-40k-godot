@@ -1,7 +1,0 @@
-{
-  "summary": "Game: ask the AI for a suggestion (K)",
-  "changes": [
-    "The game's Controls panel now has \"Suggest (K)\": the AI shows what it would do on this turn (the card and its board overlay), without taking the action",
-    "In hot-seat and vs-AI games, Accept carries the suggestion out for you; online games still refuse it, as before"
-  ]
-}

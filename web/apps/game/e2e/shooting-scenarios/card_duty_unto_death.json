@@ -1,0 +1,56 @@
+{
+  "id": "card_duty_unto_death",
+  "flow": "fight",
+  "passes": 1,
+  "description": "Never-offered card e2e: DUTY UNTO DEATH (Custodes, Auric Champions) — the Boyz (charged, fight first) attack Custodian Guard A (1 wound per model); P1 is offered the card in enemy_targets_unit_fight and uses it. Godot set-up: 40k/tests/scenarios/sp/cus11e_duty_unto_death set-up (H.setup: Trajann's Moment Shackle spent, Custodes unreadied).",
+  "fixture": "cus11e_c5_active",
+  "rng_seed": 42,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "1": "Auric Champions"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "erase_flags": [
+      "cus11e_readied"
+    ],
+    "writes": [
+      {
+        "path": "units.U_TRAJANN_A.flags.moment_shackle_used",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_B.flags.fights_first",
+        "value": true
+      },
+      {
+        "path": "units.U_BOYZ_B.flags.charged_this_turn",
+        "value": true
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_A.models.0.current_wounds",
+        "value": 1
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_A.models.1.current_wounds",
+        "value": 1
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_A.models.2.current_wounds",
+        "value": 1
+      }
+    ]
+  },
+  "shooters": [
+    "U_BOYZ_B"
+  ],
+  "expect_used": [
+    "faction_ac_auric_champions_duty_unto_death"
+  ],
+  "steps": []
+}

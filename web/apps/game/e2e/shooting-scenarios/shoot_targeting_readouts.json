@@ -1,0 +1,13 @@
+{
+  "id": "shoot_targeting_readouts",
+  "flow": "shooting",
+  "passes": 1,
+  "readouts": { "kind": "assign", "shooter": "U_TANKBUSTAS_A", "weapon": "busta_rokkit_launcha___hunter_ranged", "target": "U_TELEMON_HEAVY_DREADNOUGHT_I" },
+  "description": "Player-side e2e (Z2 sweep rows 10, 12, 14-21): ShootingController's targeting readouts in the game app (hot-seat, Orks): the SELECT SHOOTER list (the Tankbustas picked there, tagged [ACTIVE]), keyword badges + tooltip, 'All → <target> [range T Sv (models)] ~dmg' quick-assign labels, the FORECAST card of the picked hunter rokkits; aimed at the Telemon: '1→[A] Telemon…', CURRENT TARGETS '1× … (AP…) → [A] …', 'Confirm (1 weapons, N unassigned)', NOT EVERY MODEL CAN SHOOT (only 1 of 6), COMBINED FORECAST, 'Apply to N Remaining Weapons', which then aims the rest.",
+  "fixture": "ork11e_ab_shoot",
+  "rng_seed": 7,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "expect_dialogs": ["readouts:done"],
+  "steps": []
+}

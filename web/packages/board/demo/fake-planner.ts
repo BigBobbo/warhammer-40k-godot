@@ -8,6 +8,11 @@ type Dict = { [key: string]: any };
 
 export interface FakePlanner extends PlannerHooks {
   calls: string[];
+  /** test controls (the calc's sel2, models mode, an armed tool) */
+  setTarget(tk: string | null): void;
+  setModels(tk: string | null): void;
+  setTool(on: boolean): void;
+  toolEvents: Array<{ phase: string; x: number; y: number; unitTk?: string; modelIndex?: number }>;
 }
 
 export function fakePlanner(state: Dict): FakePlanner {
@@ -40,12 +45,33 @@ export function fakePlanner(state: Dict): FakePlanner {
   let before: string | null = null;
   const calls: string[] = [];
   const unit = (tk: string): PlannerUnit => units.find((u) => u.tk === tk)!;
+  let sel: string | null = null;
+  let tgt: string | null = null;
+  let modelsTk: string | null = null;
+  let tool = false;
+  const toolEvents: FakePlanner['toolEvents'] = [];
   return {
     calls,
+    toolEvents,
+    setTarget: (tk) => void (tgt = tk),
+    setModels: (tk) => void (modelsTk = tk),
+    setTool: (on) => void (tool = on),
     board: { w, h },
     units: () => units,
-    selected: () => null,
-    tapUnit: (tk) => void calls.push(`tapUnit ${tk}`),
+    selected: () => sel,
+    tapUnit: (tk) => {
+      calls.push(`tapUnit ${tk}`);
+      if (tk) sel = tk;
+    },
+    target: () => tgt,
+    modelsOf: () => modelsTk,
+    pointer: (ev) => {
+      if (!tool) return false;
+      toolEvents.push({ phase: ev.phase, x: ev.x, y: ev.y, unitTk: ev.unitTk, modelIndex: ev.modelIndex });
+      return true;
+    },
+    unitAttrs: (tk) => `data-tok="${tk}"`,
+    modelAttrs: (tk, i) => `data-tok-model="${tk}:${i}"`,
     moveUnit(tk, x, y) {
       calls.push(`moveUnit ${tk} ${x.toFixed(2)},${y.toFixed(2)}`);
       before ??= snap();

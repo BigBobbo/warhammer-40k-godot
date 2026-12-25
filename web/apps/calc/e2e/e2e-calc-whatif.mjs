@@ -15,6 +15,7 @@ import { join, dirname, delimiter } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { startRelay, launchOptions, shotDir, WEB_SHOT_DIR } from '../../../tools/e2e/harness.mjs';
+import { boardAction, boardDrag } from '@w40k/whatif/testing/board-drive';
 
 const require = createRequire(import.meta.url);
 let pw;
@@ -29,6 +30,23 @@ const CUST = readFileSync(join(here, '..', 'fixtures', 'nr-custodes-1995.txt'), 
 const argN = process.argv.indexOf('--n');
 const N = argN > 0 ? Number(process.argv[argN + 1]) : 40;
 const WORKERS = 4;
+
+// As apps/game/e2e/end-phase.ts pressEndPhase (an app may not import another app's files, tools/check-boundaries.mjs
+// rule 4): press ui-kit's phase bar End, then the End-Phase gate's primary option when one asks ("Go Back" when off).
+const END_PHASE_GATES = ['PhaseEndConfirm', 'BattleShockConfirmationDialog', 'ChargeConfirmFirstDialog', 'DeploymentSummaryDialog', 'EndFightConfirmationDialog', 'ShootingPhaseSummaryDialog'];
+async function pressEndPhase(page) {
+  const end = page.locator('.uk-phase-bar .uk-end:not([disabled])').first();
+  if (!(await end.count())) return '';
+  const label = String((await end.textContent()) ?? '').trim() || 'End phase';
+  await end.click({ timeout: 3000 }).catch(() => undefined);
+  const gate = page.locator(END_PHASE_GATES.map(d => `.uk-hud-prompt [data-uk-dialog="${d}"]`).join(', ')).first();
+  await gate.waitFor({ state: 'visible', timeout: 1500 }).catch(() => undefined);
+  if (!(await gate.count())) return label;
+  const yes = gate.locator('.uk-primary[data-uk-action]:not([disabled])').first();
+  if (await yes.count()) { await yes.click({ timeout: 3000 }).catch(() => undefined); return label; }
+  await gate.locator('.uk-prompt-foot [data-uk-action]').first().click({ timeout: 3000 }).catch(() => undefined);
+  return '';
+}
 
 let failures = 0;
 function check(label, cond, detail = '') {
@@ -89,39 +107,21 @@ try {
   await shot('calc_whatif_1_open.png');
 
   // --- three options: the AI baseline, straight to movement, a 4" board move
-  const chips = () => page.$$eval('#whatif-legal .chip', els => els.map(e => e.textContent));
+  // The option builder is the @w40k/board BoardUI board (C1 x SIM: the mini board and its END_/DECLINE_ chips are
+  // gone): the phase ends from the board panel's buttons, a move is a drag on the board (whatif/scripts/board-drive.ts).
+  const decline = '#whatif-board-panel button[data-ui="decline-window"]';
+  const panelActions = () => page.$$eval('#whatif-board-panel button[data-action-type], #whatif-board-panel button[data-ui="decline-window"]', els => els.map(b => b.dataset.actionType ?? b.dataset.ui ?? ''));
   async function endPhase() {
+    await page.waitForSelector('#whatif-board svg', { timeout: 60000 });
     for (let i = 0; i < 4; i++) {
-      const c = await chips();
-      if (c.some(t => /^END_[A-Z_]+|^End /i.test(t))) { await page.locator('#whatif-legal .chip:text-matches("^(END_[A-Z_]+|End )", "i")').first().click(); return; }
-      if (!c.some(t => /^DECLINE_/.test(t))) break;
-      await page.locator('#whatif-legal .chip:text-matches("^DECLINE_")').first().click();
+      if (await boardAction(page, 'END_COMMAND')) return;
+      if ((await page.locator(decline).count()) === 0) break;
+      await page.locator(decline).first().click();
     }
-    throw new Error(`no phase end among ${JSON.stringify(await chips())}`);
+    throw new Error(`no End Command on the board panel among ${JSON.stringify(await panelActions())}`);
   }
-  async function boardMove() {
-    const n = await page.locator('#whatif-board g.wi-unit.pick').count();
-    for (let i = 0; i < n; i++) {
-      for (const [ox, oy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
-        let sel = false;
-        for (const s of [`#whatif-board g.wi-unit.pick >> nth=${i}`, `#whatif-board g.wi-unit.pick >> nth=${i} >> circle >> nth=0`]) {
-          try { await page.locator(s).click({ timeout: 3000 }); if (await page.locator('#whatif-board g.wi-unit.sel').count()) { sel = true; break; } } catch { /* next */ }
-        }
-        if (!sel) break;
-        const pt = await page.evaluate(([ox2, oy2]) => {
-          const svg = document.querySelector('#whatif-board'), g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
-          const cs = [...g.querySelectorAll('circle')], cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length, cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
-          const p = new DOMPoint(cx + ox2 * 160, cy + oy2 * (cy < 1200 ? 1 : -1) * 160).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
-        }, [ox, oy]);
-        if (!pt) break;
-        await page.mouse.click(pt.x, pt.y);
-        const note = (await page.locator('#whatif-board-note').count()) ? ((await page.textContent('#whatif-board-note')) ?? '') : '';
-        if (/moves \d/.test(note)) return note;
-        if (await page.locator('[data-wi="board-clear"]').count()) await page.click('[data-wi="board-clear"]');
-      }
-    }
-    return '';
-  }
+  // the unit dragged once the engine accepted and confirmed its move ('' when none could)
+  const boardMove = () => boardDrag(page, 4);
   await page.click('#whatif-add');
   await endPhase();
   await page.fill('#whatif-label', 'Straight to movement');
@@ -129,12 +129,16 @@ try {
   await page.click('#whatif-add');
   await endPhase();
   const note = await boardMove();
-  check('a board move the engine accepts for the third option', note !== '', note);
+  check('a 4" board drag the engine accepts for the third option (BoardUI)', note !== '', note);
   await page.fill('#whatif-label', 'Push one unit 4"');
   await page.click('#whatif-save-option');
   check('3 options: the AI baseline and two of mine', (await page.locator('#whatif-options .wi-opt').count()) === 3);
   const acts = await page.$$eval('#whatif-options .wi-acts', els => els.map(e => e.textContent.trim()));
-  check('the options read as the game log would (descriptions; a move is one line "<unit>: normal move N\"")', /End Command Phase/.test(acts[1]) && /^End Command Phase → .+: normal move \d+\.\d"$/.test(acts[2]) && !acts.some(t => /STAGE_MODEL_MOVE|actor_unit_id/.test(t)), JSON.stringify(acts));
+  // The builder board (C1) plays every seat as a human, so the stratagem windows the move opens are answered on the
+  // board and recorded in the option (the engine's legal list gives those answers no description); the board's own
+  // steps are named from the legal list ("End Command Phase", "Move <unit>"), the move's steps as one line.
+  const MOVE_LINE = 'End Command Phase → (Move [^→]+ → )?(DECLINE_WINDOW_STRATAGEM window_id=\\w+ → )*[^→]+: normal move \\d+\\.\\d"( → DECLINE_WINDOW_STRATAGEM window_id=\\w+)*';
+  check('the options read as the game log would (descriptions; a move is one line "<unit>: normal move N\"")', acts[1] === 'End Command Phase' && new RegExp(`^${MOVE_LINE}$`).test(acts[2]) && !acts.some(t => /STAGE_MODEL_MOVE|CONFIRM_UNIT_MOVE|actor_unit_id|END_COMMAND/.test(t)), JSON.stringify(acts));
 
   // --- run N play-outs each
   await page.fill('#whatif-n', String(N));
@@ -190,7 +194,7 @@ try {
   await game.click('[data-uk-hud-tab="log"]');
   await game.waitForSelector('.uk-log-entry[data-uk-cat="note"]', { timeout: 10000 }).catch(() => null);
   const logNote = (await game.locator('.uk-log-entry[data-uk-cat="note"]').count()) ? (await game.textContent('.uk-log-entry[data-uk-cat="note"]')).trim() : '';
-  check('the game log starts with where the game came from ("Started from what-if: <option> — <its steps>")', /^Note Started from what-if: Push one unit 4" · .* — End Command Phase → .+: normal move \d+\.\d"$/.test(logNote), logNote);
+  check('the game log starts with where the game came from ("Started from what-if: <option> — <its steps>")', new RegExp(`^Note Started from what-if: Push one unit 4" · .* — ${MOVE_LINE}$`).test(logNote), logNote);
   await game.screenshot({ path: join(SHOTS, 'calc_whatif_5_game_log.png') });
   check('no page errors in the game', gerrs.length === 0, gerrs.join(' | '));
   await game.close();
@@ -214,8 +218,11 @@ try {
   for (let i = 0; i < 240 && !aiActed; i++) {
     aiActed = await game2.evaluate(() => (window.__game.play.local.room.log ?? []).some(r => r.by === 2));
     if (aiActed) break;
-    // the game app's own e2e advance(): the phase-moving buttons first (confirm / end), then a room decision
-    for (const sel of ['#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
+    // the game app's own e2e advance() (apps/game/e2e/custodes.ts): the phase ends from @w40k/ui-kit's phase bar End
+    // and its End-Phase gate (apps/game/e2e/end-phase.ts pressEndPhase: the board under the game's HUD lists no END_*
+    // button any more), then a room decision, a window to decline, a confirm
+    if (await pressEndPhase(game2)) { await game2.waitForTimeout(250); continue; }
+    for (const sel of ['.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
       const b = game2.locator(sel).first();
       if (await b.count()) { await b.click({ timeout: 3000 }).catch(() => {}); break; }
     }

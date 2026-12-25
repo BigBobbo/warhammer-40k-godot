@@ -122,3 +122,26 @@ test('B2B: a model already in base contact (<= 0.1") is locked — a red X + "B2
   assert.match(svg, /<g class="b2b"[^>]*><path d="M[^"]+" stroke="rgb\(255,77,77\)" stroke-opacity="0.8" stroke-width="3"\/><text[^>]*font-size="16"[^>]*>B2B<\/text><\/g>/);
   assert.ok(!svg.includes('move-cap') && !svg.includes('pile-in-arrow'));
 });
+
+// ---- GODOT DEFECT Z4-5 fixed behind the switch: the path is coloured against the unit's own fight-move cap
+test('Z4-5: a 3.5" pile-in under a 4" cap (Unstoppable Destroyer) — faithful paints the path "over" (3"), fixed does not', async () => {
+  const { godotDefectsWithout } = await import('@w40k/engine/engine');
+  const s = fight('cus11e_c7_fight');
+  const unit = 'U_TRAJANN_A';
+  // TEST SETUP: Trajann carries Unstoppable Destroyer (cus11e_enh_unstoppable_destroyer's own setup: meta.enhancements)
+  s.state.units[unit].meta.enhancements = ['Unstoppable Destroyer'];
+  const base = fightMoveAids(s.ctx, s.state, unit, 'pile_in')!;
+  assert.equal(base.capInches, 4);
+  assert.equal(base.overInches, 3, 'faithful: the hard-coded 3"');
+  const m0 = base.models[0];
+  const d = Math.hypot(m0.aim!.x - m0.original.x, m0.aim!.y - m0.original.y);
+  const to = { [m0.key]: { x: m0.original.x + ((m0.aim!.x - m0.original.x) / d) * 140, y: m0.original.y + ((m0.aim!.y - m0.original.y) / d) * 140 } };
+  const faithful = fightMoveAids(s.ctx, s.state, unit, 'pile_in', to)!;
+  assert.equal(faithful.models[0].valid, true, 'the arrow says the 3.5" move is fine');
+  assert.match(fightMoveSvg(faithful), /data-inches="3.50" data-ok="false"/);
+  const fctx = { ...(s.ctx as unknown as { settings: object }), settings: { ...(s.ctx as unknown as { settings: object }).settings, godotDefects: godotDefectsWithout('Z4-5') } } as never;
+  const fixed = fightMoveAids(fctx, s.state, unit, 'pile_in', to)!;
+  assert.ok(Math.abs(fixed.overInches - 4.05) < 1e-9);
+  assert.match(fightMoveSvg(fixed), /data-inches="3.50" data-ok="true"/);
+  assert.match(fightMoveSvg(fixed), /stroke="rgb\(77,255,128\)"/, 'the valid green path');
+});

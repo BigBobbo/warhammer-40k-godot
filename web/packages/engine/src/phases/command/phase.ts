@@ -19,6 +19,7 @@
 // (CommandPhase.gd:1707-1888, 2658-2775) stop with UnportedRuleError naming their owner. The Space
 // Marines doctrine / Howling Onslaught actions call their codex hooks.
 
+import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { addActionToPhaseLog } from '../../core/history.ts';
 import { completePhase } from '../../core/phase-machine.ts';
@@ -33,6 +34,7 @@ import { applyStickyObjectives } from '../../missions/secured.ts';
 import { countDestroyedUnitsThisRound } from '../../missions/kills.ts';
 import { arrOf, dictOf, gdIntOf, get, gdStr, isDict } from '../../missions/util.ts';
 import { withStratagemWindows } from '../../engine/windows/handler.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { base, getPendingStratagemWindowDecider, setBase, windowCtx } from '../../engine/windows/state.ts';
 import type { WindowCtx, WindowEntry, WindowPhaseSpec } from '../../engine/windows/state.ts';
 import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/queue.ts';
@@ -543,6 +545,8 @@ function handleSw11eDoctrine(ctx: EngineContext, state: State, tx: Tx, action: A
   const res = dictOf(type === 'SELECT_COMBAT_DOCTRINE' ? ctx.codex.first('select_doctrine_diffs', env, player, gdStr(action.doctrine_key ?? '')) : ctx.codex.first('skip_doctrine_diffs', env, player));
   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', 'Combat Doctrines: not available')));
   logPhase(ctx, state, `COMBAT DOCTRINES: Player ${player} — ${gdStr(get(res, 'message', ''))}`);
+  // GameEventLog.add_player_entry(player, message) on a selection (CommandPhase.gd:1676-1679; Z5).
+  if (type === 'SELECT_COMBAT_DOCTRINE') gameLog(ctx, player, gdStr(get(res, 'message', '')));
   addActionToPhaseLog(state, tx, { type, player, doctrine: gdStr(get(res, 'doctrine', '')), turn: battleRoundOf(state) });
   const out = createResult(true, arrOf(get(res, 'diffs', [])) as Change[]);
   out.message = gdStr(get(res, 'message', ''));
@@ -557,6 +561,8 @@ function handleHowlingOnslaught(ctx: EngineContext, state: State, tx: Tx): Proce
   const res = dictOf(ctx.codex.first('use_howling_onslaught_diffs', { ctx, state, tx }, player));
   if (!get(res, 'success', false)) return createResult(false, [], gdStr(get(res, 'error', '')));
   logPhase(ctx, state, `HOWLING ONSLAUGHT: Player ${player} — ${gdStr(get(res, 'message', ''))}`);
+  // GameEventLog.add_player_entry(player, message) (CommandPhase.gd:1696-1698; Z5).
+  gameLog(ctx, player, gdStr(get(res, 'message', '')));
   const out = createResult(true, arrOf(get(res, 'diffs', [])) as Change[]);
   out.message = gdStr(get(res, 'message', ''));
   return out;
@@ -569,6 +575,12 @@ export function validateCommand(ctx: EngineContext, state: State, action: Action
   const b = baseValidate(action);
   if (b !== null) return b;
   const type = gdStr(action.type ?? '');
+  // GODOT DEFECT Y2-1: CommandPhase.validate_action refuses nothing else while a battle-shock test's Command Re-roll
+  // decision waits (END_COMMAND leaves the paused test behind and the queue tests it again: a free re-roll). Fixed:
+  // 08.03 the battle-shock roll is made, 15.02 Command Re-roll decides it -- only that decision is accepted meanwhile.
+  if (!godotDefect(ctx, 'Y2-1') && L(state)._awaiting_reroll_decision && type !== 'USE_COMMAND_REROLL' && type !== 'DECLINE_COMMAND_REROLL') {
+    return { valid: false, errors: ['Awaiting the Command Re-roll decision for a battle-shock test (Use or Decline it first)'] };
+  }
   const player = currentPlayer(state);
   let errors: string[] = [];
   switch (type) {

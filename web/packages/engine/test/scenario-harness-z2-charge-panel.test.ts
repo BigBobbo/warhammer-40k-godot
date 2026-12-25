@@ -24,8 +24,9 @@ test('classify: the charge panel rows / buttons and its reads are mapped (charge
   assert.equal(read('var cc = tree.root.get_node("Main").charge_controller\nvar out = []\nfor i in range(cc.unit_selector.get_item_count()):\n\tout.append(str(cc.unit_selector.get_item_metadata(i)))\nreturn ",".join(out)'), 'charge_panel');
   assert.equal(read('var cc = tree.root.get_node("Main").charge_controller\nvar out = []\nfor i in cc.target_list.get_selected_items():\n\tout.append(str(cc.target_list.get_item_metadata(i)))\nreturn ",".join(out)'), 'charge_panel');
   assert.equal(read('main.charge_controller.active_unit_id'), 'charge_panel');
-  // any other charge_controller use is still a UI cut
-  assert.notEqual(read('main.charge_controller.models_to_move.size()'), 'charge_panel');
+  // (AI3 batch 5 maps models_to_move and the rest of the controller's state: scenario-harness-ai3-charge-ctl.test.ts)
+  // its visuals are still a UI cut
+  assert.notEqual(read('main.charge_controller.range_visual.get_child_count()'), 'charge_panel');
 });
 
 test('Blitz Brigade charge: pick the Battlewagon row, click Custodian Guard Delta, Declare, Roll -> the free Unstoppable Momentum re-roll (every converted step passes)', () => {

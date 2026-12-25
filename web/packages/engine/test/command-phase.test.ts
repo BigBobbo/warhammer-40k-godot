@@ -12,11 +12,12 @@
 //   * Ports of the Godot tests of the 2.11 row: test_command_phase_start_once,
 //     test_cp_grant_382, test_iss065_at_half_battleshock, unit/test_battle_shock
 //     (its CommandPhase parts), test_secondary_swap_draw_11e (through the phase).
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createContext } from '../src/engine/context.ts';
+import { godotDefectsWithout } from '../src/engine/defects.ts';
 import type { EngineContext } from '../src/engine/context.ts';
 import { dispatch, startPhase } from '../src/core/pipeline.ts';
 import { Phase, UnitStatus } from '../src/state/schema.ts';
@@ -365,6 +366,31 @@ test('Command Re-roll pauses a failed test; declining resolves the original roll
   assert.equal(used.success, true, used.error);
   assert.equal(cp(s, 1), 3, 'Command Re-roll costs 1 CP (4 -> 3)');
   assert.equal(ctx.seeds.counter, counter, 'the persistent _rng: no test-seed counter tick');
+});
+
+describe('fixed: Y2-1', () => {
+  // 08.03 (core rules txt:1243): the active player makes one battle-shock roll per unit; 15.02 Command Re-roll
+  // (txt:2651-2672) re-rolls that roll. While its decision waits nothing else may happen (Godot accepts END_COMMAND,
+  // leaving the paused test behind for a second roll: GODOT DEFECT Y2-1).
+  test('the re-roll pause refuses every action but USE_COMMAND_REROLL / DECLINE_COMMAND_REROLL', () => {
+    const ctx = ctxWith({ settings: { godotDefects: godotDefectsWithout('Y2-1') } as never });
+    const u = unit('U_T', 1, 10, 4);
+    u.meta.stats.leadership = 12;
+    const s = commandState({ U_T: u, U_X: unit('U_X', 1, 10, 4) }, { cp: [3, 3] });
+    enter(ctx, s);
+    const t = act(ctx, s, { type: 'BATTLE_SHOCK_TEST', unit_id: 'U_T' });
+    assert.equal((t.result as Obj).awaiting_reroll, true, 'paused for the decision');
+    for (const a of [{ type: 'END_COMMAND' }, { type: 'BATTLE_SHOCK_TEST', unit_id: 'U_X' }, { type: 'USE_STRATAGEM', stratagem_id: 'insane_bravery', target_unit_id: 'U_X' }]) {
+      const v = commandPhase.validate(ctx, s, a);
+      assert.equal(v.valid, false, `${a.type} refused during the decision`);
+      assert.match(String(v.errors?.[0] ?? ''), /Command Re-roll decision/);
+    }
+    assert.equal(commandPhase.validate(ctx, s, { type: 'DECLINE_COMMAND_REROLL' }).valid, true);
+    assert.equal(commandPhase.validate(ctx, s, { type: 'USE_COMMAND_REROLL' }).valid, true);
+    const d = act(ctx, s, { type: 'DECLINE_COMMAND_REROLL' });
+    assert.equal(d.success, true, d.error);
+    assert.equal(commandPhase.validate(ctx, s, { type: 'END_COMMAND' }).valid, true, 'once decided, the phase goes on');
+  });
 });
 
 test('Insane Bravery auto-passes a queued test (no dice, no flag change)', () => {

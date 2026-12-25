@@ -194,6 +194,10 @@ Repro, no browser needed:
 - `dispatch(ctx, state, {type: 'CONTINUE_SEQUENCE', player: 1})` throws the TypeError above.
 - Owners: the engine throw → Y4 (+ Z3 for the Custodes hook); the auto-action retry → Z2 / board.
 
+### cp21: G12 root-caused and fixed (GODOT DEFECT Y4-18)
+
+The Caladius's third weapon (`twin_lastrum_bolt_cannon_ranged` -> Boyz Alpha) has no model left in range / LoS when the staged Fast-roll sequence reaches it (the visible Boyz died to weapons 1-2). `resolve_shoot_hits` returns `hit_context {}` ("No eligible models in range/LoS") and the wound stage reads keys off the empty dict: a GDScript error in Godot, a TypeError in the port, so the room rejected `CONTINUE_SEQUENCE` (G12; G13 was the board retrying it, gone since the cp20 train). Copied as **Y4-18** and fixed behind the switch (`engine/src/attack/ranged.ts resolveShootWounds`: no wounds, next weapon), in FIXED_DEFECT_IDS. The strict gate (`--rules-profile fixed`, both viewports) reports 0 gaps on cp21. Tests: `engine/test/shooting-staged-resolve-defect.test.ts` (Y4-18).
+
 ### What Godot does at each gap (port this, do not invent)
 
 Paths are under `40k/`. The behaviour was traced in code, not run. The key lines were spot-checked: HandoffManager.gd:20-22, ChargeController.gd:1389 and :3568-3574, PileInDialog.gd:94, AttackAssignmentDialog.gd:2837-2840, FightController.gd:4506, and Main.gd (no Heroic Intervention references).

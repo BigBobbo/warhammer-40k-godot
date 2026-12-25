@@ -33,6 +33,8 @@ import { flagsOf, get, gdInt, isDict, isEmpty, metaName, modelsOf } from './runt
 import { groupIds } from './helpers.ts';
 import { coercePos, modelOverlapsAnyWall } from '../setup/placement.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { godotDefect } from '../../engine/defects.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 /** OrkCodexFight.FLAG_FOD_* / FOD_PASS, OrkDetachments11e.ARD_AS_NAILS_* (Z1's constants). */
 export { FLAG_FOD_MODE, FLAG_FOD_SOURCE, FLAG_FOD_PENDING, FOD_PASS, ARD_AS_NAILS_PASS, ARD_AS_NAILS_MODE } from '../../codex/orks/phases/fight.ts';
@@ -68,11 +70,39 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
     fodIntercept: (diffs: Change[]) => fodIntercept(rt, diffs),
     reportSecondary: secondaryReporter(rt),
     phaseName: 'FightPhase',
+    // the cascade scans the live state: its writes go through the Tx (tracked: replays / net carry them)
+    apply: (diffs: readonly Change[]) => rt.apply(diffs),
+    applied: (diffs: readonly Change[]) => rt.tx.recordApplied('mid_action', diffs),
     // 18.05 emergency disembark set-up: Measurement.model_overlaps_any_wall (walls + 11e solid-terrain endpoints)
     transport: { terrainBlocks: (m: Dict, kw: readonly unknown[]) => modelOverlapsAnyWall(rt.ctx, rt.state, m, coercePos(m.position), Number(m.rotation ?? 0), kw) },
   });
   for (const k of Object.keys(reported)) (rt.L._kill_reported_units as Dict)[k] = true;
-  for (const line of res.log) rt.log(line);
+  // GODOT DEFECT Y6-17 (as resolveDeadlyDemiseIfApplicable below): the cascade's Deadly Demise lines reach only the
+  // debug log in Godot (_check_kill_diffs -> _resolve_deadly_demise_if_applicable -> log_phase_message); fixed: the
+  // Game Log too, credited to the owner of the unit the "triggered for <unit>!" line names
+  const showDd = !godotDefect(rt.ctx, 'Y6-17'); // GODOT DEFECT Y6-17 fixed: the roll in the Game Log
+  // one Game Log line per roll, in a player's wording (the debug-log lines above stay Godot's): a "triggered for <unit>!"
+  // line opens a roll, its "roll of N" / "N mortal wound(s)" line closes it (none: rolled 6, no wounds landed)
+  let open: { name: string; v: string; owner: number } | null = null;
+  const close = (roll: number, mw: number, units: number): void => {
+    if (open !== null) gameLog(rt.ctx, open.owner || rt.activePlayer(), deadlyDemiseGameLogText(open.name, open.v, roll, mw, units));
+    open = null;
+  };
+  for (const line of res.log) {
+    rt.log(line);
+    if (!showDd) continue;
+    const trig = /^Deadly Demise (.+) triggered for (.+)!$/.exec(line);
+    const miss = /^Deadly Demise .+: roll of (\d+) — did not trigger/.exec(line);
+    const hit = /^Deadly Demise .+: (\d+) mortal wound\(s\) dealt to (\d+) unit\(s\)$/.exec(line);
+    if (trig !== null) {
+      close(6, 0, 0);
+      const nameOf = (u: string): string => String(get(get(rt.unit(u), 'meta', {}), 'display_name', get(get(rt.unit(u), 'meta', {}), 'name', u)));
+      const uid = res.destroyed.find((u) => nameOf(u) === trig[2]) ?? '';
+      open = { name: trig[2]!, v: trig[1]!, owner: uid !== '' ? gdInt(get(rt.unit(uid), 'owner', 0)) : 0 };
+    } else if (miss !== null) close(Number(miss[1]), 0, 0);
+    else if (hit !== null) close(6, Number(hit[1]), Number(hit[2]));
+  }
+  close(6, 0, 0);
   for (const uid of res.destroyed) rt.tx.emit({ type: 'unit_destroyed', unitId: uid, player: gdInt(get(rt.unit(uid), 'owner', 0)), by: null });
   return res;
 }
@@ -141,6 +171,11 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
   const v = getDeadlyDemiseValue(rt.state, unitId);
   if (v === '') return;
   const name = metaName(rt.unit(unitId), unitId);
+  // GODOT DEFECT Y6-17: Godot writes the Deadly Demise lines (the roll included) only to the debug log
+  // (BasePhase.log_phase_message -> DebugLogger), so its player never sees the roll. Fixed profile: they also go to the
+  // Game Log (GameEventLog.add_player_entry, core gameLog), credited to the destroyed unit's owner.
+  const shown = !godotDefect(rt.ctx, 'Y6-17'); // GODOT DEFECT Y6-17 fixed: the roll in the Game Log
+  const owner = gdInt(get(rt.unit(unitId), 'owner', 0));
   rt.log(() => `Deadly Demise ${v} triggered for ${name}!`);
   const careen: Change[] = [];
   const dd = resolveDeadlyDemise(rt.env, unitId, v, rt.state, rt.makeRng(), careen);
@@ -150,9 +185,19 @@ export function resolveDeadlyDemiseIfApplicable(rt: FightRt, unitId: string): vo
     if (diffs.length > 0) {
       rt.apply(diffs);
       rt.log(() => `Deadly Demise ${v}: ${dd.total_mortal_wounds} mortal wound(s) dealt to ${dd.per_target.length} unit(s)`);
+      if (shown) gameLog(rt.ctx, owner, deadlyDemiseGameLogText(name, v, 6, dd.total_mortal_wounds, dd.per_target.length));
       checkKillDiffs(rt, diffs);
-    }
+    } else if (shown) gameLog(rt.ctx, owner, deadlyDemiseGameLogText(name, v, 6, 0, 0));
   } else {
     rt.log(() => `Deadly Demise ${v}: roll of ${dd.trigger_roll} — did not trigger (needed 6)`);
+    if (shown) gameLog(rt.ctx, owner, deadlyDemiseGameLogText(name, v, dd.trigger_roll, 0, 0));
   }
+}
+
+/** Y6-17 fixed: one Deadly Demise roll as the Game Log shows it (Godot's debug-log lines are unchanged). */
+export function deadlyDemiseGameLogText(name: string, v: string, roll: number, mw: number, units: number): string {
+  const head = `${name} destroyed — Deadly Demise ${v}`;
+  if (roll !== 6) return `${head}: rolled ${roll}, needed 6, no effect`;
+  if (mw <= 0) return `${head}: rolled 6, no effect`;
+  return `${head}: rolled 6 — ${mw} mortal wound${mw === 1 ? '' : 's'} to ${units} unit${units === 1 ? '' : 's'} within 6"`;
 }

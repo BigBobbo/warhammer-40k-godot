@@ -1,7 +1,0 @@
-{
-  "summary": "Charge: Skip Charge after the roll; Snap to Contact reaches targets at the edge of the roll",
-  "changes": [
-    "After a successful charge roll, a Skip Charge button lets you give the charge up when no legal move suits you",
-    "Snap to Contact now also finds a legal charge when the roll only just reaches engagement range"
-  ]
-}

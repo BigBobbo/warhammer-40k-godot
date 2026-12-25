@@ -16,9 +16,10 @@
 //
 //   node scripts/run-all.ts [--only <substring>] [--md PATH] [--json PATH]
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { convertScenario, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR, UI_EMULATION_ACTS } from '@w40k/engine/testing/scenarios';
+import { compare, convertScenario, hasExpectation, Interpreter, parseScript, readFixtureInfo, ScenarioRun, SCENARIO_FIXTURES_DIR, ScriptRuntimeError, UI_EMULATION_ACTS, UnsupportedScript } from '@w40k/engine/testing/scenarios';
 import type { ConvertedScenario, FixtureInfo, Scenario as HarnessScenario } from '@w40k/engine/testing/scenarios';
 import { UnportedRuleError } from '@w40k/engine/phases/setup';
 import { installGameTestApi } from '../src/api.ts';
@@ -26,15 +27,21 @@ import type { GameTestApi } from '../src/api.ts';
 import { harnessHost } from '../src/harness-host.ts';
 import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
 import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
-import { snapToContact } from '@w40k/board/flows';
+import { autoShootPlan, snapToContact } from '@w40k/board/flows';
+import { availableActionsFor } from '@w40k/board/actions';
 import { stratagemPanelNext, stratagemPanelRoute } from '@w40k/ui-kit';
+import { boardView } from '@w40k/board/view';
 import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
 
 /** The UI models the engine harness cannot import: Y4's AttackAssignmentDialog model (board src/attack-dialog.ts). */
 const UI_HOOKS: ScenarioUiHooks = {
+  // Main's TokenLayer as the board draws it (Z2): one token per live model on the board, with its ka'tah readied badge
+  boardTokens: (state) => boardView(state as never).units.flatMap((u) => u.models.filter((m) => m.alive).map((m) => ({ unitId: u.id, modelId: m.modelId, katahReadied: u.katahReadied }))),
   attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
   // Main._on_stratagem_panel_use_requested: the S panel's prompt chain (Y5's ui-kit port).
   stratagemPanel: { route: (ctx, state, player, sid) => stratagemPanelRoute(ctx, state, player, sid) as never, next: (a) => stratagemPanelNext(a as never) as never },
+  // ShootingController._build_auto_shoot_plan (Y4's board port, Z5): Shoot All Remaining's plan over the offered SELECT_SHOOTERs
+  autoShootPlan: (ctx, state) => autoShootPlan(ctx, state as never, availableActionsFor(ctx, state as never).actions as never),
   // MovementController._clamp_group_drag_vector (the board's port, Z2): drag_board's group drag
   groupDragClamp: (state, unitId, members, dx, dy) => {
     const p = groupDragPreview(state as never, unitId, members, dx, dy, true);
@@ -54,10 +61,11 @@ const UI_HOOKS: ScenarioUiHooks = {
 import { fakeWindow, inProcessPage } from '../src/inprocess.ts';
 import { GameDriver } from '../src/playwright.ts';
 import type { ScenarioReport } from '../src/playwright.ts';
-import { aiChargeMove, aiSeats, aiSuggest } from './ai-seats.ts';
+import { aiAutoConsolidate, aiAutoPileIn, aiChargeMove, aiSeats, aiSuggest } from './ai-seats.ts';
 import { fixtureFile, REPO } from './host-server.ts';
 import { textLogger } from '@w40k/engine/engine';
-import { loadSave } from '@w40k/engine/state';
+import { loadSave, serializeGameState } from '@w40k/engine/state';
+import { armyListManagerHost, isStartClick, MainMenuModel, menuGameStateHost, menuTree, menuUiGlobals, UnsupportedMenuScript } from '../src/menu-start.ts';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 
 const arg = (name: string, def: string): string => {
@@ -158,7 +166,98 @@ async function runOne(f: string): Promise<Row> {
   base.steps = Array.isArray(sc.steps) ? sc.steps.length : 0;
   if (sc.multiplayer) return { ...base, conversion: 'multiplayer', reason: 'multiplayer peers (host + client)', owner: 'net (Y1)' };
   base.armies = sc.fixture ? armiesOf(String(sc.fixture)) : '';
-  if (!sc.fixture) return { ...base, conversion: 'no fixture', reason: 'no fixture (Main default state / builder flow)', owner: 'app shell (Y1)' };
+  if (!sc.fixture) return runFromMenu(base, sc);
+  return runWithFixture(base, sc, f);
+}
+
+const MENU_SAVES = mkdtempSync(join(tmpdir(), 'run-all-menu-'));
+/**
+ * Menu scenarios Godot fails at the same step with the same value (R1 ran them on Godot 4.4.1 at 0d5f65bfd:
+ * run_scenarios.sh, exit 1): stale expectations, not the model's (the menu's default dispositions now come from
+ * the armies: recon_stomps -> reconnaissance, custodes_lions -> disruption).
+ */
+const GODOT_FAILS_TOO: { [id: string]: string } = {
+  main_menu_defaults: 'R1 Godot run: step 2 expected take_and_hold_mirror_1, got disruption_vs_reconnaissance_1',
+  terrain_11e_menu_matchup: 'R1 Godot run: step 3 expected take_and_hold_mirror_1, got disruption_vs_reconnaissance_1',
+};
+const NEUTRAL_ACTS = new Set(['wait_seconds', 'wait_frames', 'wait_for_tweens', 'screenshot']);
+
+/**
+ * A scenario without a fixture starts on Godot's MainMenu scene (ScenarioRunner: no save loaded, no scene change).
+ * Its steps up to Start run against the MainMenu model (src/menu-start.ts) through the harness's GDScript interpreter
+ * (`main` / tree.current_scene = the menu, ArmyListManager); Start (click_node .../StartButton) builds the game
+ * MainMenu._initialize_game_with_config builds (buildNewGame from the menu's config), which is written as a
+ * temporary save and played from there like a fixture (the steps after Start). disable_ai is not applied: in Godot it
+ * acts before the menu, and Start's game_config re-seats the menu's AI players (AIPlayer reconfigures from it).
+ * A step the model does not keep ends the run like a UI cut.
+ */
+/** Who owns a menu scenario's remaining (UI) part: its web counterpart, by subject. */
+function menuOwner(r: Row): string {
+  const id = r.id;
+  if (/^tut_/.test(id)) return 'tutorial (AI2: the web tutorial and its e2e)';
+  if (/^pm(\d|_)/.test(id)) return 'Plan Editor / PlanManager (AI1: the plan-tools port)';
+  if (/builder/.test(id)) return 'Army Builder (Z1: builder e2e)';
+  if (r.file.startsWith('visual/')) return 'visual / menu layout (Y1 / Z5 twins)';
+  return 'menu UI (Y1 / Z5 twins); MainMenu model (R1)';
+}
+
+async function runFromMenu(base: Row, sc: HarnessScenario): Promise<Row> {
+  const steps = (sc.steps ?? []) as Array<Record<string, unknown>>;
+  const start = steps.findIndex((s) => isStartClick(s));
+  const notStarted = { ...base, conversion: 'menu', owner: menuOwner(base) };
+  let menu: MainMenuModel;
+  try {
+    menu = new MainMenuModel(REPO);
+  } catch (e) {
+    return { ...notStarted, outcome: 'fail', reason: 'MainMenu model set-up error', detail: (e as Error).message };
+  }
+  const gameState = menuGameStateHost(menu);
+  const interp = new Interpreter({ main: menu, tree: menuTree(menu), ArmyListManager: armyListManagerHost(menu), GameState: gameState, ...menuUiGlobals(menu, gameState) });
+  let played = 0;
+  let asserts = 0;
+  const upto = start >= 0 ? start : steps.length;
+  for (let i = 0; i < upto; i++) {
+    const st = steps[i];
+    if (NEUTRAL_ACTS.has(String(st.act))) { played++; continue; }
+    if (st.act !== 'execute_script' && st.act !== 'wait_for_script') {
+      return { ...notStarted, outcome: asserts > 0 ? 'pass' : 'unsupported', played, cut: `${i} ${String(st.act)}`, reason: asserts > 0 ? '' : `menu step ${String(st.act)} before Start (no MainMenu equivalent)` };
+    }
+    let v: unknown;
+    try {
+      v = interp.run(parseScript(String(st.script ?? ''), st.act === 'wait_for_script' ? true : !!st.multiline));
+    } catch (e) {
+      if (e instanceof UnsupportedMenuScript || e instanceof UnsupportedScript) {
+        return { ...notStarted, outcome: asserts > 0 ? 'pass' : 'unsupported', played, cut: `${i} execute_script (menu: ${(e as Error).message.slice(0, 100)})`, reason: asserts > 0 ? '' : `MainMenu script outside the model before any assert (${(e as Error).message.slice(0, 120)})` };
+      }
+      const msg = e instanceof ScriptRuntimeError ? e.message : String(e);
+      return { ...notStarted, outcome: 'fail', played, reason: 'MainMenu script error', detail: `step ${i}: ${msg}` };
+    }
+    if (hasExpectation(st)) {
+      const r = compare(st, v, `step ${i}`);
+      if (r.status !== 'pass') {
+        const g = GODOT_FAILS_TOO[String(base.id)];
+        return { ...notStarted, outcome: 'fail', played, reason: g ? `fails in Godot too (${g})` : 'MainMenu expectation differs', owner: g ? 'Godot (parity)' : notStarted.owner, detail: r.error ?? '' };
+      }
+      // A game assert reads the armies, the game state or the menu's choices (the config Start builds the game from);
+      // which scene is up (get_script().resource_path, current_scene.name) or a control's look is a UI read.
+      if (/ArmyListManager|GameState|_options\b|_dropdown\b|available_armies_ids|get_item_text/.test(String(st.script ?? ''))) asserts++;
+    } else if (st.act === 'wait_for_script' && !v) return { ...notStarted, outcome: 'fail', played, reason: 'MainMenu wait_for_script never true', detail: `step ${i}` };
+    played++;
+  }
+  if (start < 0) return { ...notStarted, outcome: asserts > 0 ? 'pass' : 'unsupported', played, reason: asserts > 0 ? '' : 'MainMenu only (no Start, no assert)' };
+  // Start: the game MainMenu builds, saved and played from there.
+  const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
+  const g = menu.startState(seed);
+  const save = join(MENU_SAVES, `${String(sc.id ?? 'menu').replace(/[^\w-]/g, '_')}.w40ksave`);
+  writeFileSync(save, serializeGameState(g.state as never, { codec: nodeGzipCodec }));
+  const rest: HarnessScenario = { ...sc, fixture: save, steps: steps.slice(start + 1) } as HarnessScenario;
+  delete (rest as Record<string, unknown>).disable_ai;
+  const r = await runWithFixture({ ...base, armies: `${String(g.state.factions?.['1']?.name ?? '?')} vs ${String(g.state.factions?.['2']?.name ?? '?')}` }, rest, base.file);
+  const shift = (t: string): string => t.replace(/^(\d+)/, (n) => String(Number(n) + start + 1)).replace(/step (\d+)/, (_m, n) => `step ${Number(n) + start + 1}`);
+  return { ...r, conversion: `menu start + ${r.conversion}`, steps: base.steps, played: played + 1 + r.played, cut: r.cut ? shift(r.cut) : '', detail: r.detail ? shift(r.detail) : '' };
+}
+
+async function runWithFixture(base: Row, sc: HarnessScenario, f: string): Promise<Row> {
   const fx = info(String(sc.fixture));
   if (fx === null) return { ...base, conversion: 'fixture missing', reason: 'fixture not in the repo', owner: '-', detail: String(sc.fixture) };
   const conv: ConvertedScenario = convertScenario(sc, f.split('/').pop() as string, fx);
@@ -174,7 +273,7 @@ async function runOne(f: string): Promise<Row> {
   let run: ScenarioRun;
   try {
     const seed = typeof sc.rng_seed === 'number' && sc.rng_seed >= 0 ? sc.rng_seed : 0;
-    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, { ...UI_HOOKS, chargeMove: aiChargeMove(seed), suggest: aiSuggest() });
+    run = new ScenarioRun({ id: conv.id, ...conv.options, steps: [] } as HarnessScenario, conv.status === 'needs_ai' ? aiSeats(seed) : null, { ...UI_HOOKS, chargeMove: aiChargeMove(seed), autoPileIn: aiAutoPileIn(seed), autoConsolidate: aiAutoConsolidate(seed), suggest: aiSuggest() });
   } catch (e) {
     if (e instanceof UnportedRuleError) return { ...base, outcome: 'blocked', reason: 'UnportedRuleError at set-up', owner: e.item, detail: e.message };
     return { ...base, outcome: 'fail', reason: 'set-up error', owner, detail: (e as Error).message };
@@ -261,6 +360,16 @@ const t0 = Date.now();
  * is a decision cut: neither pass nor fail, and not open work. Keyboard steps (simulate_key) are not the pad.
  */
 const PAD_GATE = /\b(simulate_joy_\w+|pad_cursor_glide|InputDeviceManager)\b/;
+/** Scenarios about Godot's camera itself: camera_pan_unsticks_on_focus_change. */
+const CAMERA_SUBJECT: ReadonlySet<string> = new Set(['camera_pan_unsticks_on_focus_change']);
+/**
+ * Camera scenarios the web now has a camera for, covered by a Playwright twin on that board (coordinator, 2026-12-24):
+ * run-all cannot emulate them until that board is in this tree, so a cut there names the twin instead of "no camera".
+ */
+const CAMERA_TWIN: ReadonlyMap<string, string> = new Map([
+  ['ork11e_ctrl_a_select_all_no_pan', "covered by Z1's Playwright twin (claude/w40k-z1-orks aae0d2aa4, z1-ctrl-a-select-all-twin-on-z2-454ec7167.patch) on Z2's Ctrl+A + camera (454ec7167); run-all emulation once Z2's board is in this tree"],
+]);
+
 function decisionCut(r: Row): Row {
   // W: Godot's weapon_range_panel is unbound by default and W pans the camera; the web board has no camera
   // (the whole board is always in view) — coordinator, wave 8.
@@ -268,7 +377,17 @@ function decisionCut(r: Row): Row {
     const step = ((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ keycode?: string }> }).steps ?? [])[Number(r.cut.trim().split(' ')[0])];
     if (step?.keycode === 'W') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (W pans Godot\'s camera; the web board has none)', owner: '-' };
   }
-  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason}`)) return r;
+  // Scenarios whose SUBJECT is Godot's camera (not ones that only read view_offset for screen coordinates) cut at a
+  // camera script are the same decision as W: the web board has no camera. Named, so an in-scope scenario is never hidden.
+  const twin = CAMERA_TWIN.get(r.id);
+  if (twin !== undefined && r.cut.trim() !== '') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: `decision-cut: ${twin}`, owner: 'Z2 / Z1 (twin)' };
+  if (CAMERA_SUBJECT.has(r.id) && r.cut.trim() !== '') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (the scenario tests Godot\'s camera; the web board has none)', owner: '-' };
+  // The cut step's own script counts too when nothing was played before it (Z5): with InputDeviceManager's KBM members
+  // bound, a pad-glyph scenario's first script now cuts on its OTHER Godot reach (e.g. Main._get_phase_button_text), so
+  // its reason no longer names the device manager. A pass row (an engine prefix played) keeps its pass, as before.
+  const cutAt = r.outcome === 'pass' ? null : /^(\d+) /.exec(r.cut.trim());
+  const cutScript = cutAt === null ? '' : String((((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ script?: string }> }).steps ?? [])[Number(cutAt[1])] ?? {}).script ?? '');
+  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason} ${cutScript}`)) return r;
   return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: gamepad (pad input dropped from the port by the user\'s decision)', owner: '-' };
 }
 

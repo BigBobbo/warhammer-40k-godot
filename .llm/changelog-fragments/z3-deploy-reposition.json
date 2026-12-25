@@ -1,8 +1,0 @@
-{
-  "summary": "Deployment: pick up a model you have already placed and move it before confirming",
-  "changes": [
-    "While setting up a unit, Shift+click (tap on a phone) a model you have placed to pick it up; it follows the pointer and a click puts it down",
-    "The picked-up model can be turned with Q / E; Escape or right-click leaves it where it was",
-    "The coherency line, distance and circles measure the picked-up model against the rest of the unit"
-  ]
-}

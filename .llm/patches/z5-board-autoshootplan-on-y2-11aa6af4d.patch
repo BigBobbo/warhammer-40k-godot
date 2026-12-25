@@ -1,0 +1,223 @@
+From e00823e2cca8d046b90033363d01af7f5299c81d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 02:29:29 +0000
+Subject: [PATCH] scenarios harness (Z5): Shoot All Remaining takes Y4's board
+ plan (ui.autoShootPlan)
+
+At Y4's request: the harness no longer builds ShootingController._build_auto_shoot_plan itself; the plan is the
+board's port (@w40k/board/flows autoShootPlan over availableActionsFor's SELECT_SHOOTERs), injected by game-test
+run-all as ui.autoShootPlan (as snapToContact is). With no hook the press is unsupported, not a silent pass. The harness
+keeps the queue pump only (one SHOOT, held while a window or a follow-up decider is pending). The run test moves to
+game-test/test/scenario-shoot-all.test.ts (the engine package cannot import the board).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SfMjnn8AoFT6abrFR
+---
+ .../test/scenario-harness-z5-bindings.test.ts | 20 +-----
+ .../engine/test/support/scenarios/harness.ts  | 71 ++++---------------
+ web/packages/game-test/scripts/run-all.ts     |  5 +-
+ .../game-test/test/scenario-shoot-all.test.ts | 43 +++++++++++
+ 4 files changed, 62 insertions(+), 77 deletions(-)
+ create mode 100644 web/packages/game-test/test/scenario-shoot-all.test.ts
+
+diff --git a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+index 7c21dc7a2..2c150671f 100644
+--- a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
++++ b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+@@ -178,25 +178,7 @@ test('block 7 mappings', () => {
+   assert.equal(cls(id, 17).map, 'use_window_offer');
+ });
+ 
+-test('ork11e_auto_shoot_grab_it: plays with no cut (the queue waits through the GRAB IT move, then resumes)', () => {
+-  const id = 'ork11e_auto_shoot_grab_it';
+-  const sc = scenario(id);
+-  const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+-  assert.equal(c.status, 'converted');
+-  const r = runConverted(c);
+-  assert.equal(r.outcome, 'pass', `${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
+-  assert.equal(r.runtimeCut, undefined, `run-time cut ${JSON.stringify(r.runtimeCut)}`);
+-});
+-
+-test('Shoot All: the OK button is not found until a script names the shown confirmation', () => {
+-  const id = 'ork11e_auto_shoot_grab_it';
+-  const sc = scenario(id);
+-  const steps = sc.steps.filter((_, i) => i !== 9); // no naming script
+-  const c = convertScenario({ ...sc, steps }, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
+-  const r = runConverted(c);
+-  assert.equal(r.outcome, 'fail');
+-  assert.match(String(r.error ?? ''), /ShootAllOk/);
+-});
++// ork11e_auto_shoot_grab_it's run (the plan is the board's autoShootPlan): game-test/test/scenario-shoot-all.test.ts.
+ 
+ test('Unstoppable Destroyer ConsolidateDialog: mode picker reads, Objective pick, Confirm sends chosen_mode / chosen_objective', () => {
+   const id = 'cus11e_enh_unstoppable_destroyer';
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index dc23695a4..e238a21e9 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -282,6 +282,11 @@ export interface ScenarioUiHooks {
+    * `${attached unit}:${model}`) — the board's flows snapToContact; null when no model could move.
+    */
+   snapToContact?: (ctx: EngineContext, state: State, unitId: string) => Dict | null;
++  /**
++   * ShootingController._build_auto_shoot_plan (Shoot All Remaining, T5-UX3): one entry per unit with its SHOOT
++   * assignments — Y4's board port (@w40k/board/flows autoShootPlan) over the offered actions (Z5).
++   */
++  autoShootPlan?: (ctx: EngineContext, state: State) => ReadonlyArray<{ unitId: string; assignments: Dict[] }>;
+   /**
+    * Main._on_stratagem_panel_use_requested (the S panel's Use, Main.gd:15968-16300): Y5's @w40k/ui-kit stratagem-panel.ts
+    * stratagemPanelRoute (the prompt chain: StratagemTargetDialog / StratagemChoiceDialog / ReviveSetupDialog, a refusal,
+@@ -3272,69 +3277,21 @@ export class ScenarioRun {
+    * - _execute_auto_shoot: one SHOOT {assignments} per plan entry queued; _dispatch_next_auto_shoot at once, then on a
+    *   0.3 s timer after each dispatch. A pending stratagem window or a follow-up decider (> 0) makes the timer wait
+    *   (framework F8); an empty queue ends the sequence (_finish_auto_shoot: _refresh_unit_list(), auto-select).
+-   * Time: the 0.3 s timers advance on wait_seconds / wait_for_script polls (autoShootTick). The controller's own
+-   * weapon_assignments for the active shooter are not modelled (the harness's controller assigns through the phase).
++   * Time: the 0.3 s timers advance on wait_seconds / wait_for_script polls (autoShootTick). The plan is the board's
++   * (ui.autoShootPlan, Y4), whose busy-shooter rule reads the phase's pending assignments.
+    */
+   private autoShoot: { queue: Dict[]; inProgress: boolean; confirm: Dict[] | null; confirmNamed: boolean } = { queue: [], inProgress: false, confirm: null, confirmNamed: false };
+   /** Nodes a scenario script renamed (`b.name = "X"`): the renamed path -> the harness's own path for that node. */
+   private nodeAliases = new Map<string, string>();
+ 
+-  /** ShootingController._build_auto_shoot_plan (ShootingController.gd:4551-4618) over the live state (create_snapshot). */
++  /**
++   * ShootingController._build_auto_shoot_plan (ShootingController.gd:4551-4618): Y4's port in the board
++   * (@w40k/board/flows autoShootPlan over the offered SELECT_SHOOTERs), as run-all injects it (ui.autoShootPlan).
++   */
+   autoShootPlan(): Dict[] {
+-    const sp = new ShootingPhase(this.ctx, this.state, null);
+-    const board = this.state as Dict;
+-    const shot = (sp.L.units_that_shot ?? []) as string[];
+-    const loadout = loadoutOf(this.ctx);
+-    const deps = createAttackEnv(this.ctx, board, loadout).targeting;
+-    const plan: Dict[] = [];
+-    for (const [unitId, unit] of sp.unitsForPlayer(sp.currentPlayer())) {
+-      if (!sp.canUnitShoot(unit) || shot.includes(unitId)) continue;
+-      // 19.01: an attached CHARACTER's guns fire in its bodyguard's SHOOT.
+-      if (sp.shootingActorFor(unitId) !== unitId) continue;
+-      const eligible = getEligibleTargets(unitId, board, deps) as Dict;
+-      if (Object.keys(eligible).length === 0) continue;
+-      const nearest = this.autoShootNearest(unitId, eligible);
+-      if (nearest === '') continue;
+-      // MA-14: model_ids grouped per weapon; only weapons in range of the nearest target.
+-      const weapons = getUnitWeapons(unitId, board, loadout) as { [mid: string]: string[] };
+-      const byWeapon = new Map<string, string[]>();
+-      for (const [mid, ws] of Object.entries(weapons)) {
+-        for (const w of ws) {
+-          const list = byWeapon.get(w) ?? [];
+-          if (!list.includes(mid)) list.push(mid);
+-          byWeapon.set(w, list);
+-        }
+-      }
+-      const inRange = ((eligible[nearest] as Dict).weapons_in_range ?? []) as string[];
+-      const assignments: Dict[] = [];
+-      for (const [w, mids] of byWeapon) if (inRange.includes(w)) assignments.push({ weapon_id: w, target_unit_id: nearest, model_ids: mids });
+-      if (assignments.length === 0) continue;
+-      const meta = (unit.meta ?? {}) as Dict;
+-      plan.push({ unit_id: unitId, unit_name: meta.display_name ?? meta.name ?? unitId, assignments, target_names: [(eligible[nearest] as Dict).unit_name ?? nearest], weapon_count: assignments.length });
+-    }
+-    return plan;
+-  }
+-
+-  /** ShootingController._find_nearest_target: the eligible target with the least model-to-model distance (alive models; first wins ties). */
+-  private autoShootNearest(unitId: string, eligible: Dict): string {
+-    const units = (this.state.units ?? {}) as Dict;
+-    const shooter = units[unitId] as Dict | undefined;
+-    if (!shooter) return '';
+-    let best = '';
+-    let bestD = Infinity;
+-    for (const tid of Object.keys(eligible)) {
+-      const target = units[tid] as Dict | undefined;
+-      if (!target) continue;
+-      for (const sm of (shooter.models ?? []) as Dict[]) {
+-        if (sm.alive === false) continue;
+-        for (const tm of (target.models ?? []) as Dict[]) {
+-          if (tm.alive === false) continue;
+-          const d = modelDistance(geomModel(sm), geomModel(tm));
+-          if (d < bestD) { bestD = d; best = tid; }
+-        }
+-      }
+-    }
+-    return best;
++    const hook = this.ui.autoShootPlan;
++    if (!hook) throw new UnsupportedScript('ShootingController._build_auto_shoot_plan: no plan model injected (run-all injects @w40k/board autoShootPlan)');
++    return hook(this.ctx, this.state).map((e) => ({ unit_id: e.unitId, assignments: e.assignments }));
+   }
+ 
+   /** ShootAllRemainingButton (ShootingController._on_shoot_all_remaining_pressed). */
+diff --git a/web/packages/game-test/scripts/run-all.ts b/web/packages/game-test/scripts/run-all.ts
+index f30092b9d..113f9ad97 100644
+--- a/web/packages/game-test/scripts/run-all.ts
++++ b/web/packages/game-test/scripts/run-all.ts
+@@ -26,7 +26,8 @@ import type { GameTestApi } from '../src/api.ts';
+ import { harnessHost } from '../src/harness-host.ts';
+ import { AttackAssignmentModel } from '@w40k/board/attack-dialog';
+ import { groupDragPreview, movePreview } from '@w40k/board/move-preview';
+-import { snapToContact } from '@w40k/board/flows';
++import { autoShootPlan, snapToContact } from '@w40k/board/flows';
++import { availableActionsFor } from '@w40k/board/actions';
+ import { stratagemPanelNext, stratagemPanelRoute } from '@w40k/ui-kit';
+ import { boardView } from '@w40k/board/view';
+ import type { ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
+@@ -38,6 +39,8 @@ const UI_HOOKS: ScenarioUiHooks = {
+   attackDialog: (ctx, state, fighterId, targets) => new AttackAssignmentModel(ctx, state as never, fighterId, targets),
+   // Main._on_stratagem_panel_use_requested: the S panel's prompt chain (Y5's ui-kit port).
+   stratagemPanel: { route: (ctx, state, player, sid) => stratagemPanelRoute(ctx, state, player, sid) as never, next: (a) => stratagemPanelNext(a as never) as never },
++  // ShootingController._build_auto_shoot_plan (Y4's board port, Z5): Shoot All Remaining's plan over the offered SELECT_SHOOTERs
++  autoShootPlan: (ctx, state) => autoShootPlan(ctx, state as never, availableActionsFor(ctx, state as never).actions as never),
+   // MovementController._clamp_group_drag_vector (the board's port, Z2): drag_board's group drag
+   groupDragClamp: (state, unitId, members, dx, dy) => {
+     const p = groupDragPreview(state as never, unitId, members, dx, dy, true);
+diff --git a/web/packages/game-test/test/scenario-shoot-all.test.ts b/web/packages/game-test/test/scenario-shoot-all.test.ts
+new file mode 100644
+index 000000000..7d08b74d2
+--- /dev/null
++++ b/web/packages/game-test/test/scenario-shoot-all.test.ts
+@@ -0,0 +1,43 @@
++// ShootingController "Shoot All Remaining" in the scenario harness (Z5) with the board's plan injected as run-all does
++// (Y4's @w40k/board/flows autoShootPlan): ork11e_auto_shoot_grab_it plays every converted step — the queue holds the
++// second unit's SHOOT while the GRAB IT move is in progress, then resumes (framework F8).
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { convertScenario, readFixtureInfo, ScenarioRun } from '@w40k/engine/testing/scenarios';
++import type { Scenario, ScenarioUiHooks } from '@w40k/engine/testing/scenarios';
++import { autoShootPlan } from '@w40k/board/flows';
++import { availableActionsFor } from '@w40k/board/actions';
++
++const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
++const ID = 'ork11e_auto_shoot_grab_it';
++const hooks: ScenarioUiHooks = { autoShootPlan: (ctx, state) => autoShootPlan(ctx, state as never, availableActionsFor(ctx, state as never).actions as never) };
++
++function converted(drop: number[] = []) {
++  const sc = JSON.parse(readFileSync(SP + ID + '.json', 'utf8')) as Scenario & { steps: unknown[] };
++  return convertScenario({ ...sc, steps: sc.steps.filter((_, i) => !drop.includes(i)) } as never, `${ID}.json`, readFixtureInfo(String(sc.fixture)));
++}
++
++test(`${ID}: every converted step passes with the board's plan`, () => {
++  const c = converted();
++  assert.equal(c.cut, undefined, `no cut: ${JSON.stringify(c.cut)}`);
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as Scenario, null, hooks);
++  for (const s of c.steps) assert.equal(run.step(s).status, 'pass', `step ${String(s._i)} ${String(s.act)}`);
++});
++
++test(`${ID}: the OK button is not found until a script names the shown confirmation`, () => {
++  const c = converted([9]);
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as Scenario, null, hooks);
++  const at = c.steps.findIndex((s) => s.act === 'shoot_all_ok');
++  for (const s of c.steps.slice(0, at)) assert.equal(run.step(s).status, 'pass');
++  assert.equal(run.step(c.steps[at]).status, 'fail');
++});
++
++test(`${ID}: with no plan model the Shoot All press is unsupported, not a silent pass`, () => {
++  const c = converted();
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as Scenario, null);
++  const at = c.steps.findIndex((s) => s.act === 'auto_shoot_read');
++  for (const s of c.steps.slice(0, at)) run.step(s);
++  assert.equal(run.step(c.steps[at]).status, 'unsupported');
++});
+-- 
+2.43.0
+

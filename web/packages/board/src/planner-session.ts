@@ -58,6 +58,30 @@ export interface PlannerHooks {
   redo(): boolean;
   reach?(tk: string): { move: number; advance: number; charge: number };
   trail?(tk: string): unknown;
+  /** The host's second pick (the calc's target, sel2): drawn as the chosen unit. */
+  target?(): string | null;
+  /** While it names a unit, a drag on one of its bases moves that base alone, no Shift (the calc's models mode). */
+  modelsOf?(): string | null;
+  /**
+   * A host tool's gesture (the calc's ruler, base-to-base markers, sight pick, Scout ghost): true = the host took it,
+   * and BoardUI does nothing with it (no select, no drag, no pan). A gesture the host takes on 'down' sends it every
+   * 'move' and the 'up' too.
+   */
+  pointer?(ev: PlannerPointerEvent): boolean;
+  /** Raw attributes on a unit's g.unit (e.g. 'data-tok="A:u3"'); not data-unit / data-model / class (the board's own). */
+  unitAttrs?(tk: string): string;
+  /** Raw attributes on model i's g.model. */
+  modelAttrs?(tk: string, i: number): string;
+}
+
+/** A board pointer event for PlannerHooks.pointer: board inches, the unit / model under it. */
+export interface PlannerPointerEvent {
+  phase: 'down' | 'move' | 'up';
+  x: number;
+  y: number;
+  unitTk?: string;
+  modelIndex?: number;
+  target: Element;
 }
 
 const MM_PER_IN = 25.4;

@@ -1,0 +1,361 @@
+[0.6s] app http://127.0.0.1:43371/game/
+[0.9s] --- [desktop] scarper
+[6.5s]      (optional "End This Unit's Move" not shown: skipped)
+[8.9s]      (optional "Skip Overwatch" not shown: skipped)
+[9.4s] PASS [desktop] scarper: enemy_ended_move window for Player 2
+[9.9s] PASS [desktop] scarper: P2 sees SCARPER!
+[10.5s] PASS [desktop] scarper: SCARPER!: 1 CP spent (7 -> 6)
+[10.5s] PASS [desktop] scarper: the board offers P2 the Gretchin's reactive move (#reactive-move, mine)
+[10.5s] PASS [desktop] scarper: mark the Gretchin
+[13.7s]      (optional "End This Unit's Move" not shown: skipped)
+[14.1s] PASS [desktop] scarper: SCARPER!: the Gretchin moved, the move is done (P1 has the phase back)
+[14.1s] PASS [desktop] scarper: no app errors
+[14.1s] --- [desktop] whirligig_evasion
+[19.7s]      (optional "End This Unit's Move" not shown: skipped)
+[22.1s]      (optional "Skip Overwatch" not shown: skipped)
+[22.6s] PASS [desktop] whirligig_evasion: enemy_ended_move window for Player 2
+[23.1s] PASS [desktop] whirligig_evasion: P2 sees WHIRLIGIG EVASION
+[23.7s] PASS [desktop] whirligig_evasion: WHIRLIGIG EVASION: 1 CP spent (7 -> 6)
+[23.7s] PASS [desktop] whirligig_evasion: the board offers the reactive move of U_DEFFKOPTAS_A (#reactive-move, mine)
+[23.7s] PASS [desktop] whirligig_evasion: mark U_DEFFKOPTAS_A
+[26.6s]      (optional "End This Unit's Move" not shown: skipped)
+[27.0s] PASS [desktop] whirligig_evasion: WHIRLIGIG EVASION: the Deffkoptas moved; the reactive move is done
+[27.0s] PASS [desktop] whirligig_evasion: no app errors
+[27.0s] --- [desktop] while_their_backs_are_turned
+[32.6s]      (optional "End This Unit's Move" not shown: skipped)
+[33.1s] PASS [desktop] while_their_backs_are_turned: Custodian Guard A fell back
+[33.7s] PASS [desktop] while_their_backs_are_turned: movement_phase_end window for Player 2 (the phase waits)
+[34.2s] PASS [desktop] while_their_backs_are_turned: P2 sees WHILE THEIR BACKS ARE TURNED
+[34.8s] PASS [desktop] while_their_backs_are_turned: WHILE THEIR BACKS ARE TURNED: 1 CP spent (7 -> 6)
+[34.8s] PASS [desktop] while_their_backs_are_turned: the board offers the reactive move of U_BOYZ_B (#reactive-move, mine)
+[34.8s] PASS [desktop] while_their_backs_are_turned: mark U_BOYZ_B
+[38.1s]      (optional "End This Unit's Move" not shown: skipped)
+[38.5s] PASS [desktop] while_their_backs_are_turned: the Boyz moved; the Movement phase ends once the reactive move is done
+[38.5s] PASS [desktop] while_their_backs_are_turned: no app errors
+[38.5s] --- [desktop] supreme_kunnin
+[41.7s]      (optional "No stratagem" not shown: skipped)
+[44.6s]      (optional "No stratagem" not shown: skipped)
+[48.3s]      (optional "End This Unit's Move" not shown: skipped)
+[50.7s]      (optional "Skip Overwatch" not shown: skipped)
+[51.2s] PASS [desktop] supreme_kunnin: enemy_ended_move window for Player 1
+[51.6s] PASS [desktop] supreme_kunnin: P1 sees SUPREME KUNNIN'
+[51.6s] PASS [desktop] supreme_kunnin: the card offers 'Normal move up to D6"' only (not riled up: no 5" option), as Godot
+[52.2s] PASS [desktop] supreme_kunnin: an ability: no CP spent
+[52.2s] PASS [desktop] supreme_kunnin: the board offers the reactive move of U_NAZDREG_A (#reactive-move, mine)
+[52.2s] PASS [desktop] supreme_kunnin: mark U_NAZDREG_A
+[54.8s]      (optional "End This Unit's Move" not shown: skipped)
+[55.2s] PASS [desktop] supreme_kunnin: SUPREME KUNNIN': Nazdreg moved 1" (P1 CONFIRM_UNIT_MOVE)
+[55.2s] PASS [desktop] supreme_kunnin: no app errors
+[55.3s] --- [desktop] morgogs_finkin_cap
+[58.4s]      (optional "No stratagem" not shown: skipped)
+[61.4s]      (optional "No stratagem" not shown: skipped)
+[61.8s] PASS [desktop] morgogs_finkin_cap: movement_phase_end window for Player 1
+[62.3s] PASS [desktop] morgogs_finkin_cap: P1 sees MORGOG'S FINKIN' CAP
+[62.8s] PASS [desktop] morgogs_finkin_cap: the board offers the reactive move of U_WARBOSS_A (#reactive-move, mine)
+[62.8s] PASS [desktop] morgogs_finkin_cap: mark U_WARBOSS_A
+[65.5s]      (optional "End This Unit's Move" not shown: skipped)
+[65.9s] PASS [desktop] morgogs_finkin_cap: MORGOG'S FINKIN' CAP: the Warboss moved 1"
+[65.9s] PASS [desktop] morgogs_finkin_cap: no app errors
+[66.0s] --- [desktop] gut_hatch
+[69.2s]      (optional "Continue" not shown: skipped)
+[71.6s]      (optional "No stratagem" not shown: skipped)
+[72.6s]   [desktop gut_hatch] after selecting the Morkanaut: {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":{"id":"unit_selected_to_move","player":1,"offers":["faction_ork_war_horde_fungus_fuel_injection"]},"prompt":{"dialog":"StratagemDialog","theirs":false,"title":"Unit Selected To Move — Player 1","text":" Unit Selected To Move — Player 1Player 1Movement phase stratagem windowFUNGUS-FUEL INJECTION · 1 CPMorkanaut 🔍 Examine BoardLook around the board before you choose — this window comes straight back.This window waits for you — nothing is declined automatically.No stratagem","buttons":["Morkanaut","No stratagem"]},"decisions":["stratagem_window:P1"],"log":["#1 P0 START_GAME","#2 P0 SCENARIO_TRANSITION_TO_PHASE","#3 P1 BEGIN_NORMAL_MOVE"]}
+[72.6s]      buttons: []
+[74.6s]      (optional "Cancel" not shown: skipped)
+[79.0s]      (optional "End This Unit's Move" not shown: skipped)
+[79.5s] PASS [desktop] gut_hatch: unit_ended_normal_move: Gut Hatch offered
+[79.5s]   [desktop gut_hatch] gut hatch window: {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":{"id":"unit_ended_normal_move","player":1,"offers":["ork11e_ab_gut_hatch"]},"prompt":{"dialog":"StratagemDialog","theirs":false,"title":"Unit Ended Normal Move — Player 1","text":" Unit Ended Normal Move — Player 1Player 1Movement phase stratagem windowGut Hatch · AbilityMorkanaut 🔍 Examine BoardLook around the board before you choose — this window comes straight back.This window waits for you — nothing is declined automatically.No stratagem","buttons":["Morkanaut","No stratagem"]},"decisions":["stratagem_window:P1"],"log":["#2 P0 SCENARIO_TRANSITION_TO_PHASE","#3 P1 BEGIN_NORMAL_MOVE","#4 P1 DECLINE_WINDOW_STRATAGEM","#5 P1 BEGIN_NORMAL_MOVE","#6 P1 STAGE_MODEL_MOVE","#7 P1 CONFIRM_UNIT_MOVE"]}
+[79.5s]      buttons: []
+[80.1s] PASS [desktop] gut_hatch: an ability: no CP spent
+[80.1s] PASS [desktop] gut_hatch: Gut Hatch starts the Nobz' disembark: DisembarkDialog (Disembark / Stay Embarked), as Godot
+[80.6s]   [desktop gut_hatch] placing: {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"DisembarkDialog","theirs":false,"title":"Place Nobz","text":" Place NobzPlayer 1Disembark: NobzSet up wholly within 3\" of Morkanaut · Not within Engagement Range of enemy models · READIED BRAWLERS — Assault Disembark (18.06): no further move this phase, can still chargeDrag the models on the board.Confirm moveStay Embarked","buttons":["Disembark: Nobz","Confirm move","Stay Embarked"]},"decisions":[],"log":["#4 P1 DECLINE_WINDOW_STRATAGEM","#5 P1 BEGIN_NORMAL_MOVE","#6 P1 STAGE_MODEL_MOVE","#7 P1 CONFIRM_UNIT_MOVE","#8 P1 USE_WINDOW_STRATAGEM","#9 P1 DISEMBARK_UNIT"]}
+[80.6s]      buttons: ["DISEMBARK_UNIT|DISEMBARK_UNIT: Disembark Nobz from Morkanaut","END_MOVEMENT|END_MOVEMENT: End Movement Phase"]
+[80.6s]    tapAt 40,19.2 -> {"x":783.6999999999999,"y":329.28}
+[81.0s]      placeTry 40,19.2: overlaps …
+[81.0s]    tapAt 40,19.3 -> {"x":783.6999999999999,"y":330.41166666666663}
+[81.4s]      placeTry 40,19.3: overlaps …
+[81.4s]    tapAt 40,19.4 -> {"x":783.6999999999999,"y":331.5433333333333}
+[81.8s]      placeTry 40,19.4: Model must …
+[81.8s]    tapAt 40,19.5 -> {"x":783.6999999999999,"y":332.67499999999995}
+[82.2s]      placeTry 40,19.5: Model must …
+[82.2s]    tapAt 40,19.6 -> {"x":783.6999999999999,"y":333.8066666666666}
+[82.6s]      placeTry 40,19.6: Model must …
+[82.6s]    tapAt 40,12 -> {"x":783.6999999999999,"y":247.79999999999998}
+[83.0s]      placeTry 40,12: overlaps …
+[83.0s]    tapAt 40,12.1 -> {"x":783.6999999999999,"y":248.93166666666667}
+[83.4s]      placeTry 40,12.1: overlaps …
+[83.4s]    tapAt 40,11.9 -> {"x":783.6999999999999,"y":246.66833333333332}
+[83.8s]      placeTry 40,11.9: Model must …
+[83.8s]    tapAt 36.4,15.7 -> {"x":742.9599999999999,"y":289.6716666666666}
+[84.2s]      placeTry 36.4,15.7: Model must …
+[84.2s]    tapAt 43.2,15.7 -> {"x":819.9133333333333,"y":289.6716666666666}
+[84.6s]      placeTry 43.2,15.7: Model must …
+[84.6s] PASS [desktop] gut_hatch: GAP (Z2 board, disembark placement): the board places the Nobz only as formationPositions' fixed 5-wide row (setup.ts), no per-model placement or drag (placedKind: no 'draft' drag) — next to the Morkanaut's 109x170 mm oval at the table edge no click is legal (overlaps / not wholly within 3"); Godot's DisembarkController places the models one by one (ork11e_readied_brawlers clicks a column)
+[85.2s] PASS [desktop] gut_hatch: Stay Embarked closes the disembark (the Nobz stay in the Morkanaut)
+[85.2s] PASS [desktop] gut_hatch: no app errors
+[85.3s] --- [desktop] readied_brawlers
+[88.7s]      (optional "Continue" not shown: skipped)
+[91.2s]      (optional "No stratagem" not shown: skipped)
+[91.6s] PASS [desktop] readied_brawlers: set-up: the Flash Gitz and the Tankbustas are embarked in the Battlewagon
+[94.1s]      (optional "No stratagem" not shown: skipped)
+[96.6s]      (optional "Cancel" not shown: skipped)
+[100.6s]      (optional "End This Unit's Move" not shown: skipped)
+[101.0s] PASS [desktop] readied_brawlers: unit_ended_normal_move: READIED BRAWLERS offered
+[101.7s] PASS [desktop] readied_brawlers: READIED BRAWLERS: 1 CP spent; the DisembarkDialog with the READIED BRAWLERS block
+[101.7s]   [desktop readied_brawlers] readied brawlers disembark: {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"DisembarkDialog","theirs":false,"title":"Disembark Unit","text":" Disembark UnitPlayer 1Do you want to disembark Flash Gitz from Battlewagon? READIED BRAWLERS — Assault Disembark (18.06) • The disembarked unit cannot move further this phase • The disembarked unit CAN still declare a charge Disembark Rules: • Models must be placed wholly within 3\" of the transport","buttons":["Disembark","Stay Embarked"]},"decisions":[],"log":["#2 P0 SCENARIO_SYSTEM_WRITES","#3 P0 SCENARIO_TRANSITION_TO_PHASE","#4 P1 BEGIN_NORMAL_MOVE","#5 P1 STAGE_MODEL_MOVE","#6 P1 CONFIRM_UNIT_MOVE","#7 P1 USE_WINDOW_STRATAGEM"]}
+[101.7s]      buttons: ["END_MOVEMENT|END_MOVEMENT: End Movement Phase"]
+[102.3s]   [desktop readied_brawlers] placing: {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"DisembarkDialog","theirs":false,"title":"Place Flash Gitz","text":" Place Flash GitzPlayer 1Disembark: Flash GitzSet up wholly within 3\" of Battlewagon · Not within Engagement Range of enemy models · READIED BRAWLERS — Assault Disembark (18.06): no further move this phase, can still chargeDrag the models on the board.Confirm moveStay Embarked","buttons":["Disembark: Flash Gitz","Confirm move","Stay Embarked"]},"decisions":[],"log":["#3 P0 SCENARIO_TRANSITION_TO_PHASE","#4 P1 BEGIN_NORMAL_MOVE","#5 P1 STAGE_MODEL_MOVE","#6 P1 CONFIRM_UNIT_MOVE","#7 P1 USE_WINDOW_STRATAGEM","#8 P1 DISEMBARK_UNIT"]}
+[102.3s]      buttons: ["DISEMBARK_UNIT|DISEMBARK_UNIT: Disembark Flash Gitz from Battlewagon","END_MOVEMENT|END_MOVEMENT: End Movement Phase"]
+[102.3s]    tapAt 11.5,9.6 -> {"x":461.17499999999995,"y":220.64}
+[102.7s]      placeTry 11.5,9.6: Model must …
+[102.7s]    tapAt 11.5,9.9 -> {"x":461.17499999999995,"y":224.035}
+[103.2s]      placeTry 11.5,9.9: Model must …
+[103.2s]    tapAt 11.5,10.2 -> {"x":461.17499999999995,"y":227.43}
+[103.6s]      placeTry 11.5,10.2: Model must …
+[103.6s]    tapAt 11.5,9.3 -> {"x":461.17499999999995,"y":217.245}
+[104.0s] PASS [desktop] readied_brawlers: click a spot south of the Battlewagon (the formation is placed there) (placed at 11.5,9.3)
+[104.7s] PASS [desktop] readied_brawlers: READIED BRAWLERS: the Flash Gitz disembarked from the moved Battlewagon
+[104.7s] PASS [desktop] readied_brawlers: then the Tankbustas are asked (DisembarkDialog)
+[105.3s] PASS [desktop] readied_brawlers: the Tankbustas stay embarked
+[105.8s] PASS [desktop] readied_brawlers: the disembarked Flash Gitz cannot move further: the engine takes no move (18.06)
+[105.8s] PASS [desktop] readied_brawlers: no app errors
+[105.8s] --- [desktop] makari
+[109.0s]      (optional "Continue" not shown: skipped)
+[109.5s] PASS [desktop] makari: Makari offered
+[110.5s] PASS [desktop] makari: USE_WINDOW_STRATAGEM ork11e_ab_makari recorded
+[110.5s] PASS [desktop] makari: no app errors
+[110.5s] --- [desktop] da_jump
+[113.7s]      (optional "Continue" not shown: skipped)
+[114.1s] PASS [desktop] da_jump: Da Jump offered
+[114.6s] PASS [desktop] da_jump: USE_WINDOW_STRATAGEM ork11e_ab_da_jump recorded
+[114.6s] PASS [desktop] da_jump: no app errors
+[114.7s] --- [desktop] clever_know_wotz
+[118.0s]      (optional "Continue" not shown: skipped)
+[120.4s]      (optional "No stratagem" not shown: skipped)
+[121.5s] PASS [desktop] clever_know_wotz: Clever Know-wotz offered
+[124.1s]      (optional "Gunwagon" not shown: skipped)
+[124.6s] PASS [desktop] clever_know_wotz: USE_WINDOW_STRATAGEM ork11e_ab_clever_know_wotz recorded
+[124.6s] PASS [desktop] clever_know_wotz: no app errors
+[124.6s] --- [desktop] drive_by_skorchin
+[127.9s]      (optional "Continue" not shown: skipped)
+[130.3s]      (optional "No stratagem" not shown: skipped)
+[131.3s] PASS [desktop] drive_by_skorchin: Drive-by Skorchin' offered
+[133.9s]      (optional "Shield-Captain" not shown: skipped)
+[134.4s] PASS [desktop] drive_by_skorchin: USE_WINDOW_STRATAGEM ork11e_ab_drive_by_skorchin recorded
+[134.4s] PASS [desktop] drive_by_skorchin: no app errors
+[134.4s] --- [desktop] get_back_in_da_race
+[137.8s]      (optional "Continue" not shown: skipped)
+[140.2s]      (optional "No stratagem" not shown: skipped)
+[141.3s] PASS [desktop] get_back_in_da_race: Get Back in da Race offered
+[143.9s]      (optional "Warbikers" not shown: skipped)
+[144.3s] PASS [desktop] get_back_in_da_race: USE_WINDOW_STRATAGEM ork11e_ab_get_back_in_da_race recorded
+[144.3s] PASS [desktop] get_back_in_da_race: no app errors
+[144.3s] --- [desktop] keep_huntin
+[147.6s]      (optional "Continue" not shown: skipped)
+[150.1s]      (optional "No stratagem" not shown: skipped)
+[151.1s] PASS [desktop] keep_huntin: Keep Huntin' offered
+[153.7s]      (optional "Beast Snagga Boyz" not shown: skipped)
+[154.2s] PASS [desktop] keep_huntin: USE_WINDOW_STRATAGEM ork11e_ab_keep_huntin recorded
+[154.2s] PASS [desktop] keep_huntin: no app errors
+[154.2s] --- [desktop] da_boss_is_watchin
+[157.5s]      (optional "Continue" not shown: skipped)
+[157.9s] PASS [desktop] da_boss_is_watchin: Da Boss is Watchin' offered
+[158.4s] PASS [desktop] da_boss_is_watchin: USE_WINDOW_STRATAGEM ork11e_ab_enh_da_boss_is_watchin recorded
+[158.4s] PASS [desktop] da_boss_is_watchin: no app errors
+[158.5s] --- [desktop] fungus_fuel_injection
+[161.8s]      (optional "Continue" not shown: skipped)
+[162.9s] PASS [desktop] fungus_fuel_injection: FUNGUS-FUEL INJECTION offered
+[163.6s] PASS [desktop] fungus_fuel_injection: USE_WINDOW_STRATAGEM faction_ork_war_horde_fungus_fuel_injection recorded
+[163.6s] PASS [desktop] fungus_fuel_injection: no app errors
+[163.6s] --- [desktop] dreadherder
+[166.9s]      (optional "Continue" not shown: skipped)
+[169.4s]      (optional "No stratagem" not shown: skipped)
+[170.9s] PASS [desktop] dreadherder: Dreadherder offered
+[171.5s] PASS [desktop] dreadherder: USE_WINDOW_STRATAGEM ork11e_ab_enh_dreadherder recorded
+[171.5s] PASS [desktop] dreadherder: no app errors
+[171.5s] --- [desktop] drive_by_bustin
+[175.2s]      (optional "Continue" not shown: skipped)
+[176.9s] PASS [desktop] drive_by_bustin: DRIVE-BY BUSTIN' offered
+[177.6s] PASS [desktop] drive_by_bustin: USE_WINDOW_STRATAGEM faction_ork_wreckas_drive_by_bustin recorded
+[177.6s] PASS [desktop] drive_by_bustin: no app errors
+[177.6s] --- [phone] scarper
+[183.5s]      (optional "End This Unit's Move" not shown: skipped)
+[186.0s]      (optional "Skip Overwatch" not shown: skipped)
+[186.5s] PASS [phone] scarper: enemy_ended_move window for Player 2
+[187.1s] PASS [phone] scarper: P2 sees SCARPER!
+[187.7s] PASS [phone] scarper: SCARPER!: 1 CP spent (7 -> 6)
+[187.7s] PASS [phone] scarper: the board offers P2 the Gretchin's reactive move (#reactive-move, mine)
+[187.7s] PASS [phone] scarper: mark the Gretchin
+[191.1s]      (optional "End This Unit's Move" not shown: skipped)
+[191.6s] PASS [phone] scarper: SCARPER!: the Gretchin moved, the move is done (P1 has the phase back)
+[191.6s] PASS [phone] scarper: no app errors
+[191.6s] --- [phone] whirligig_evasion
+[197.5s]      (optional "End This Unit's Move" not shown: skipped)
+[200.0s]      (optional "Skip Overwatch" not shown: skipped)
+[200.6s] PASS [phone] whirligig_evasion: enemy_ended_move window for Player 2
+[201.1s] PASS [phone] whirligig_evasion: P2 sees WHIRLIGIG EVASION
+[201.8s] PASS [phone] whirligig_evasion: WHIRLIGIG EVASION: 1 CP spent (7 -> 6)
+[201.8s] PASS [phone] whirligig_evasion: the board offers the reactive move of U_DEFFKOPTAS_A (#reactive-move, mine)
+[201.8s] PASS [phone] whirligig_evasion: mark U_DEFFKOPTAS_A
+[204.7s]      (optional "End This Unit's Move" not shown: skipped)
+[205.2s] PASS [phone] whirligig_evasion: WHIRLIGIG EVASION: the Deffkoptas moved; the reactive move is done
+[205.2s] PASS [phone] whirligig_evasion: no app errors
+[205.2s] --- [phone] while_their_backs_are_turned
+[211.1s]      (optional "End This Unit's Move" not shown: skipped)
+[211.7s] PASS [phone] while_their_backs_are_turned: Custodian Guard A fell back
+[212.4s] PASS [phone] while_their_backs_are_turned: movement_phase_end window for Player 2 (the phase waits)
+[212.9s] PASS [phone] while_their_backs_are_turned: P2 sees WHILE THEIR BACKS ARE TURNED
+[213.6s] PASS [phone] while_their_backs_are_turned: WHILE THEIR BACKS ARE TURNED: 1 CP spent (7 -> 6)
+[213.6s] PASS [phone] while_their_backs_are_turned: the board offers the reactive move of U_BOYZ_B (#reactive-move, mine)
+[213.6s] PASS [phone] while_their_backs_are_turned: mark U_BOYZ_B
+[217.0s]      (optional "End This Unit's Move" not shown: skipped)
+[217.5s] PASS [phone] while_their_backs_are_turned: the Boyz moved; the Movement phase ends once the reactive move is done
+[217.5s] PASS [phone] while_their_backs_are_turned: no app errors
+[217.5s] --- [phone] supreme_kunnin
+[220.9s]      (optional "No stratagem" not shown: skipped)
+[223.9s]      (optional "No stratagem" not shown: skipped)
+[227.8s]      (optional "End This Unit's Move" not shown: skipped)
+[230.3s]      (optional "Skip Overwatch" not shown: skipped)
+[230.8s] PASS [phone] supreme_kunnin: enemy_ended_move window for Player 1
+[231.4s] PASS [phone] supreme_kunnin: P1 sees SUPREME KUNNIN'
+[231.4s] PASS [phone] supreme_kunnin: the card offers 'Normal move up to D6"' only (not riled up: no 5" option), as Godot
+[232.0s] PASS [phone] supreme_kunnin: an ability: no CP spent
+[232.0s] PASS [phone] supreme_kunnin: the board offers the reactive move of U_NAZDREG_A (#reactive-move, mine)
+[232.0s] PASS [phone] supreme_kunnin: mark U_NAZDREG_A
+[234.7s]      (optional "End This Unit's Move" not shown: skipped)
+[235.2s] PASS [phone] supreme_kunnin: SUPREME KUNNIN': Nazdreg moved 1" (P1 CONFIRM_UNIT_MOVE)
+[235.2s] PASS [phone] supreme_kunnin: no app errors
+[235.2s] --- [phone] morgogs_finkin_cap
+[238.6s]      (optional "No stratagem" not shown: skipped)
+[241.6s]      (optional "No stratagem" not shown: skipped)
+[242.1s] PASS [phone] morgogs_finkin_cap: movement_phase_end window for Player 1
+[242.6s] PASS [phone] morgogs_finkin_cap: P1 sees MORGOG'S FINKIN' CAP
+[243.2s] PASS [phone] morgogs_finkin_cap: the board offers the reactive move of U_WARBOSS_A (#reactive-move, mine)
+[243.2s] PASS [phone] morgogs_finkin_cap: mark U_WARBOSS_A
+[246.0s]      (optional "End This Unit's Move" not shown: skipped)
+[246.5s] PASS [phone] morgogs_finkin_cap: MORGOG'S FINKIN' CAP: the Warboss moved 1"
+[246.5s] PASS [phone] morgogs_finkin_cap: no app errors
+[246.5s] --- [phone] gut_hatch
+[250.0s]      (optional "Continue" not shown: skipped)
+[252.5s]      (optional "No stratagem" not shown: skipped)
+[253.5s]   [phone gut_hatch] after selecting the Morkanaut: {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":{"id":"unit_selected_to_move","player":1,"offers":["faction_ork_war_horde_fungus_fuel_injection"]},"prompt":{"dialog":"StratagemDialog","theirs":false,"title":"Unit Selected To Move — Player 1","text":" Unit Selected To Move — Player 1Player 1Movement phase stratagem windowFUNGUS-FUEL INJECTION · 1 CPMorkanaut 🔍 Examine BoardLook around the board before you choose — this window comes straight back.This window waits for you — nothing is declined automatically.No stratagem","buttons":["Morkanaut","No stratagem"]},"decisions":["stratagem_window:P1"],"log":["#1 P0 START_GAME","#2 P0 SCENARIO_TRANSITION_TO_PHASE","#3 P1 BEGIN_NORMAL_MOVE"]}
+[253.5s]      buttons: []
+[255.5s]      (optional "Cancel" not shown: skipped)
+[260.2s]      (optional "End This Unit's Move" not shown: skipped)
+[260.7s] PASS [phone] gut_hatch: unit_ended_normal_move: Gut Hatch offered
+[260.7s]   [phone gut_hatch] gut hatch window: {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":{"id":"unit_ended_normal_move","player":1,"offers":["ork11e_ab_gut_hatch"]},"prompt":{"dialog":"StratagemDialog","theirs":false,"title":"Unit Ended Normal Move — Player 1","text":" Unit Ended Normal Move — Player 1Player 1Movement phase stratagem windowGut Hatch · AbilityMorkanaut 🔍 Examine BoardLook around the board before you choose — this window comes straight back.This window waits for you — nothing is declined automatically.No stratagem","buttons":["Morkanaut","No stratagem"]},"decisions":["stratagem_window:P1"],"log":["#2 P0 SCENARIO_TRANSITION_TO_PHASE","#3 P1 BEGIN_NORMAL_MOVE","#4 P1 DECLINE_WINDOW_STRATAGEM","#5 P1 BEGIN_NORMAL_MOVE","#6 P1 STAGE_MODEL_MOVE","#7 P1 CONFIRM_UNIT_MOVE"]}
+[260.7s]      buttons: []
+[261.3s] PASS [phone] gut_hatch: an ability: no CP spent
+[261.3s] PASS [phone] gut_hatch: Gut Hatch starts the Nobz' disembark: DisembarkDialog (Disembark / Stay Embarked), as Godot
+[261.9s]   [phone gut_hatch] placing: {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"DisembarkDialog","theirs":false,"title":"Place Nobz","text":" Place NobzPlayer 1Disembark: NobzSet up wholly within 3\" of Morkanaut · Not within Engagement Range of enemy models · READIED BRAWLERS — Assault Disembark (18.06): no further move this phase, can still chargeDrag the models on the board.Confirm moveStay Embarked","buttons":["Disembark: Nobz","Confirm move","Stay Embarked"]},"decisions":[],"log":["#4 P1 DECLINE_WINDOW_STRATAGEM","#5 P1 BEGIN_NORMAL_MOVE","#6 P1 STAGE_MODEL_MOVE","#7 P1 CONFIRM_UNIT_MOVE","#8 P1 USE_WINDOW_STRATAGEM","#9 P1 DISEMBARK_UNIT"]}
+[261.9s]      buttons: ["DISEMBARK_UNIT|DISEMBARK_UNIT: Disembark Nobz from Morkanaut","END_MOVEMENT|END_MOVEMENT: End Movement Phase"]
+[261.9s]    tapAt 40,19.2 -> {"x":266.4,"y":286.95687499999997}
+[262.3s]      placeTry 40,19.2: overlaps …
+[262.3s]    tapAt 40,19.3 -> {"x":266.4,"y":287.3535416666667}
+[262.7s]      placeTry 40,19.3: overlaps …
+[262.8s]    tapAt 40,19.4 -> {"x":266.4,"y":287.7502083333333}
+[263.2s]      placeTry 40,19.4: Model must …
+[263.2s]    tapAt 40,19.5 -> {"x":266.4,"y":288.146875}
+[263.6s]      placeTry 40,19.5: Model must …
+[263.6s]    tapAt 40,19.6 -> {"x":266.4,"y":288.54354166666667}
+[264.0s]      placeTry 40,19.6: Model must …
+[264.0s]    tapAt 40,12 -> {"x":266.4,"y":258.396875}
+[264.4s]      placeTry 40,12: overlaps …
+[264.4s]    tapAt 40,12.1 -> {"x":266.4,"y":258.79354166666667}
+[264.8s]      placeTry 40,12.1: overlaps …
+[264.9s]    tapAt 40,11.9 -> {"x":266.4,"y":258.0002083333333}
+[265.3s]      placeTry 40,11.9: Model must …
+[265.3s]    tapAt 36.4,15.7 -> {"x":252.11999999999998,"y":273.07354166666664}
+[265.7s]      placeTry 36.4,15.7: Model must …
+[265.7s]    tapAt 43.2,15.7 -> {"x":279.09333333333336,"y":273.07354166666664}
+[266.1s]      placeTry 43.2,15.7: Model must …
+[266.1s] PASS [phone] gut_hatch: GAP (Z2 board, disembark placement): the board places the Nobz only as formationPositions' fixed 5-wide row (setup.ts), no per-model placement or drag (placedKind: no 'draft' drag) — next to the Morkanaut's 109x170 mm oval at the table edge no click is legal (overlaps / not wholly within 3"); Godot's DisembarkController places the models one by one (ork11e_readied_brawlers clicks a column)
+[266.8s] PASS [phone] gut_hatch: Stay Embarked closes the disembark (the Nobz stay in the Morkanaut)
+[266.8s] PASS [phone] gut_hatch: no app errors
+[266.8s] --- [phone] readied_brawlers
+[270.3s]      (optional "Continue" not shown: skipped)
+[272.8s]      (optional "No stratagem" not shown: skipped)
+[273.3s] PASS [phone] readied_brawlers: set-up: the Flash Gitz and the Tankbustas are embarked in the Battlewagon
+[275.8s]      (optional "No stratagem" not shown: skipped)
+[278.3s]      (optional "Cancel" not shown: skipped)
+[282.3s]      (optional "End This Unit's Move" not shown: skipped)
+[282.8s] PASS [phone] readied_brawlers: unit_ended_normal_move: READIED BRAWLERS offered
+[283.5s] PASS [phone] readied_brawlers: READIED BRAWLERS: 1 CP spent; the DisembarkDialog with the READIED BRAWLERS block
+[283.5s]   [phone readied_brawlers] readied brawlers disembark: {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"DisembarkDialog","theirs":false,"title":"Disembark Unit","text":" Disembark UnitPlayer 1Do you want to disembark Flash Gitz from Battlewagon? READIED BRAWLERS — Assault Disembark (18.06) • The disembarked unit cannot move further this phase • The disembarked unit CAN still declare a charge Disembark Rules: • Models must be placed wholly within 3\" of the transport","buttons":["Disembark","Stay Embarked"]},"decisions":[],"log":["#2 P0 SCENARIO_SYSTEM_WRITES","#3 P0 SCENARIO_TRANSITION_TO_PHASE","#4 P1 BEGIN_NORMAL_MOVE","#5 P1 STAGE_MODEL_MOVE","#6 P1 CONFIRM_UNIT_MOVE","#7 P1 USE_WINDOW_STRATAGEM"]}
+[283.5s]      buttons: ["END_MOVEMENT|END_MOVEMENT: End Movement Phase"]
+[284.2s]   [phone readied_brawlers] placing: {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"DisembarkDialog","theirs":false,"title":"Place Flash Gitz","text":" Place Flash GitzPlayer 1Disembark: Flash GitzSet up wholly within 3\" of Battlewagon · Not within Engagement Range of enemy models · READIED BRAWLERS — Assault Disembark (18.06): no further move this phase, can still chargeDrag the models on the board.Confirm moveStay Embarked","buttons":["Disembark: Flash Gitz","Confirm move","Stay Embarked"]},"decisions":[],"log":["#3 P0 SCENARIO_TRANSITION_TO_PHASE","#4 P1 BEGIN_NORMAL_MOVE","#5 P1 STAGE_MODEL_MOVE","#6 P1 CONFIRM_UNIT_MOVE","#7 P1 USE_WINDOW_STRATAGEM","#8 P1 DISEMBARK_UNIT"]}
+[284.2s]      buttons: ["DISEMBARK_UNIT|DISEMBARK_UNIT: Disembark Flash Gitz from Battlewagon","END_MOVEMENT|END_MOVEMENT: End Movement Phase"]
+[284.2s]    tapAt 11.5,9.6 -> {"x":153.35,"y":248.87687499999998}
+[284.6s]      placeTry 11.5,9.6: Model must …
+[284.6s]    tapAt 11.5,9.9 -> {"x":153.35,"y":250.066875}
+[285.1s]      placeTry 11.5,9.9: Model must …
+[285.1s]    tapAt 11.5,10.2 -> {"x":153.35,"y":251.256875}
+[285.5s]      placeTry 11.5,10.2: Model must …
+[285.5s]    tapAt 11.5,9.3 -> {"x":153.35,"y":247.686875}
+[285.9s] PASS [phone] readied_brawlers: click a spot south of the Battlewagon (the formation is placed there) (placed at 11.5,9.3)
+[286.8s] PASS [phone] readied_brawlers: READIED BRAWLERS: the Flash Gitz disembarked from the moved Battlewagon
+[286.8s] PASS [phone] readied_brawlers: then the Tankbustas are asked (DisembarkDialog)
+[287.4s] PASS [phone] readied_brawlers: the Tankbustas stay embarked
+[288.1s] PASS [phone] readied_brawlers: the disembarked Flash Gitz cannot move further: the engine takes no move (18.06)
+[288.1s] PASS [phone] readied_brawlers: no app errors
+[288.1s] --- [phone] makari
+[291.5s]      (optional "Continue" not shown: skipped)
+[292.0s] PASS [phone] makari: Makari offered
+[293.1s] PASS [phone] makari: USE_WINDOW_STRATAGEM ork11e_ab_makari recorded
+[293.1s] PASS [phone] makari: no app errors
+[293.1s] --- [phone] da_jump
+[296.4s]      (optional "Continue" not shown: skipped)
+[296.9s] PASS [phone] da_jump: Da Jump offered
+[297.5s] PASS [phone] da_jump: USE_WINDOW_STRATAGEM ork11e_ab_da_jump recorded
+[297.5s] PASS [phone] da_jump: no app errors
+[297.5s] --- [phone] clever_know_wotz
+[300.9s]      (optional "Continue" not shown: skipped)
+[303.4s]      (optional "No stratagem" not shown: skipped)
+[304.5s] PASS [phone] clever_know_wotz: Clever Know-wotz offered
+[307.2s]      (optional "Gunwagon" not shown: skipped)
+[307.7s] PASS [phone] clever_know_wotz: USE_WINDOW_STRATAGEM ork11e_ab_clever_know_wotz recorded
+[307.7s] PASS [phone] clever_know_wotz: no app errors
+[307.7s] --- [phone] drive_by_skorchin
+[311.1s]      (optional "Continue" not shown: skipped)
+[313.6s]      (optional "No stratagem" not shown: skipped)
+[314.8s] PASS [phone] drive_by_skorchin: Drive-by Skorchin' offered
+[317.4s]      (optional "Shield-Captain" not shown: skipped)
+[317.9s] PASS [phone] drive_by_skorchin: USE_WINDOW_STRATAGEM ork11e_ab_drive_by_skorchin recorded
+[317.9s] PASS [phone] drive_by_skorchin: no app errors
+[317.9s] --- [phone] get_back_in_da_race
+[321.3s]      (optional "Continue" not shown: skipped)
+[323.7s]      (optional "No stratagem" not shown: skipped)
+[324.9s] PASS [phone] get_back_in_da_race: Get Back in da Race offered
+[327.6s]      (optional "Warbikers" not shown: skipped)
+[328.1s] PASS [phone] get_back_in_da_race: USE_WINDOW_STRATAGEM ork11e_ab_get_back_in_da_race recorded
+[328.1s] PASS [phone] get_back_in_da_race: no app errors
+[328.1s] --- [phone] keep_huntin
+[331.6s]      (optional "Continue" not shown: skipped)
+[334.1s]      (optional "No stratagem" not shown: skipped)
+[335.2s] PASS [phone] keep_huntin: Keep Huntin' offered
+[337.9s]      (optional "Beast Snagga Boyz" not shown: skipped)
+[338.4s] PASS [phone] keep_huntin: USE_WINDOW_STRATAGEM ork11e_ab_keep_huntin recorded
+[338.4s] PASS [phone] keep_huntin: no app errors
+[338.5s] --- [phone] da_boss_is_watchin
+[341.7s]      (optional "Continue" not shown: skipped)
+[342.2s] PASS [phone] da_boss_is_watchin: Da Boss is Watchin' offered
+[342.8s] PASS [phone] da_boss_is_watchin: USE_WINDOW_STRATAGEM ork11e_ab_enh_da_boss_is_watchin recorded
+[342.8s] PASS [phone] da_boss_is_watchin: no app errors
+[342.8s] --- [phone] fungus_fuel_injection
+[346.3s]      (optional "Continue" not shown: skipped)
+[347.6s] PASS [phone] fungus_fuel_injection: FUNGUS-FUEL INJECTION offered
+[348.3s] PASS [phone] fungus_fuel_injection: USE_WINDOW_STRATAGEM faction_ork_war_horde_fungus_fuel_injection recorded
+[348.3s] PASS [phone] fungus_fuel_injection: no app errors
+[348.3s] --- [phone] dreadherder
+[351.7s]      (optional "Continue" not shown: skipped)
+[354.2s]      (optional "No stratagem" not shown: skipped)
+[355.8s] PASS [phone] dreadherder: Dreadherder offered
+[356.4s] PASS [phone] dreadherder: USE_WINDOW_STRATAGEM ork11e_ab_enh_dreadherder recorded
+[356.4s] PASS [phone] dreadherder: no app errors
+[356.5s] --- [phone] drive_by_bustin
+[360.3s]      (optional "Continue" not shown: skipped)
+[362.2s] PASS [phone] drive_by_bustin: DRIVE-BY BUSTIN' offered
+[363.1s] PASS [phone] drive_by_bustin: USE_WINDOW_STRATAGEM faction_ork_wreckas_drive_by_bustin recorded
+[363.1s] PASS [phone] drive_by_bustin: no app errors
+[363.2s] 162/162 passed; screenshots + steps.md in /home/user/warhammer-40k-godot/web/test-results/game-z1-ork-reach
+EXIT 0

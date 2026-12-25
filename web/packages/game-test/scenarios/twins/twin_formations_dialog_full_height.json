@@ -1,0 +1,11 @@
+{
+  "id": "twin_formations_dialog_full_height",
+  "twin_of": "40k/tests/scenarios/sp/formations_dialog_full_height.json",
+  "description": "Twin of formations_dialog_full_height in the web game app: the Declare Battle Formations dialog is a PRE-BATTLE step, so it uses almost the full screen height (Godot: top below the HUD bar, bottom 48 px above the screen edge) and every row of it can be reached.",
+  "fixture": "audit_378_formations",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

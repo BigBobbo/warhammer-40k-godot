@@ -15,6 +15,7 @@
 // Razgit's Magik Map / Castellan's Mark / codex redeploy enhancements go
 // through FactionAbilityManagerPort (2.8; stub throws when an army has one).
 
+import { godotDefect } from '../../engine/defects.ts';
 import type { Change } from '../../core/diff.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
@@ -273,9 +274,11 @@ export function redeploymentAvailableActions(ctx: EngineContext, state: State): 
     const isRazgit = !unitHasRedeploy(state, id);
     if (isRazgit && razgitRemaining <= 0) continue;
     // GODOT DEFECT Y2-4 (copied): a Razgit's Magik Map unit is offered BEGIN_REDEPLOY, but
-    // _validate_begin_redeploy refuses every unit without a redeploy ability.
+    // _validate_begin_redeploy refuses every unit without a redeploy ability. Fixed (user decision): the
+    // enhancement is 10e Freebooter Krew content, not 11e, so no redeploy is offered for it.
+    const offerRedeploy = !isRazgit || godotDefect(ctx, 'Y2-4');
     if (!Object.prototype.hasOwnProperty.call(active, id)) {
-      out.push({ type: 'BEGIN_REDEPLOY', unit_id: id, description: `Redeploy ${name(id)}` });
+      if (offerRedeploy) out.push({ type: 'BEGIN_REDEPLOY', unit_id: id, description: `Redeploy ${name(id)}` });
       if (isRazgit && fam.has_razgit_magik_map(ctx, state, cur)) {
         out.push({ type: 'SEND_TO_STRATEGIC_RESERVES', unit_id: id, description: `${fam.get_redeploy_enhancement_name(ctx, state, cur)}: Send ${name(id)} to Strategic Reserves` });
       }

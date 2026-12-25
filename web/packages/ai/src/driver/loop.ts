@@ -18,6 +18,7 @@
 
 import { dispatch, startPhase, type Action, type DispatchObserver, type DispatchResult, type EngineContext, type State } from '@w40k/engine/core';
 import { queries } from '@w40k/engine/core';
+import { godotDefect } from '@w40k/engine/engine';
 import { Phase, PHASE_NAMES } from '@w40k/engine/state';
 import type { LoadoutContext } from '@w40k/engine/data';
 import { createAiContext, type AiContext, type AiContextOptions } from '../context.ts';
@@ -33,7 +34,7 @@ import { shootingFor } from '@w40k/engine/phases/shooting';
 import { handleFailedDeployment } from './deploy-fallback.ts';
 import { handleFailedReinforcement } from './reinforcement-fallback.ts';
 import { availableActions } from './available.ts';
-import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
+import { ACTIVATION_STEPS, activeFighterOwner, fightSelectingPlayer, pendingSavesAttacker, humanDefenderWindowPending, humanFightTurnPending, humanSecondaryInteractionPending, pendingReactiveWindowPlayer, pendingSavesDefender, pendingWindowDecider, suppressedForRollOff } from './gates.ts';
 import type { SubmitResult } from './interfaces.ts';
 import { afterMovementBegin, onPhaseChangedResets, onUnitMoveBegun, type MoveDriverIo } from './movement.ts';
 import { executeAiScoutMovement, type ScoutDriver } from './scout.ts';
@@ -371,6 +372,18 @@ export class AiDriver implements ScoutDriver {
   submitReactive(player: number, decision: Dict): void {
     this.defer(() => {
       if (this.gameOver()) return;
+      // GODOT DEFECT AI4-REROLL-DOUBLE: a Command Re-roll answer queued by command_reroll_opportunity can be stale by
+      // the time it runs (the movement retry's synchronous DECLINE answered first): Godot sends it anyway and the
+      // engine refuses it ("Not awaiting a Command Re-roll decision"). Fixed behind the switch: a stale answer is dropped.
+      const rt = String(get(decision, 'type', ''));
+      if ((rt === 'USE_COMMAND_REROLL' || rt === 'DECLINE_COMMAND_REROLL') && !godotDefect(this.engine, 'AI4-REROLL-DOUBLE')) {
+        const handler = this.engine.registry.get(Number(this.state.meta?.phase));
+        const v = handler?.validate(this.engine, this.state, decision as Action);
+        if (v !== undefined && !v.valid && ((v.errors ?? []) as unknown[]).some((e) => String(e).includes('Not awaiting a Command Re-roll decision'))) {
+          this.c.log(`AIPlayer: Reactive ${rt} for ${String(get(decision, 'actor_unit_id', '?'))} dropped — the re-roll was already answered (AI4-REROLL-DOUBLE fixed)`);
+          return;
+        }
+      }
       // _execute_reactive_action_deferred (AIPlayer.gd:1806-1812): the decision goes into
       // _action_log (the game record's action_log, actions_taken) before it is routed.
       appendActionLog(this.mem.driver, { phase: Number(this.state.meta?.phase), action_type: get(decision, 'type', ''), description: get(decision, '_ai_description', String(get(decision, 'type', 'unknown'))), player });
@@ -526,10 +539,19 @@ export class AiDriver implements ScoutDriver {
     const d = pendingSavesDefender(this.state);
     // the attacker: the active player, or in the Fight phase the active fighter's owner (the opponent's unit
     // fights in your turn too: then the active player defends — AI2's driver gap, all-human engine seats)
-    const attacker = activeFighterOwner(this.state) || active;
+    const fighterOwner = activeFighterOwner(this.state);
+    // ... and when the save batch names its attacker, that one: Fire Overwatch's snap shots hit the ACTIVE player's
+    // unit (the overwatching player shoots out of turn), so the active player is the defender (Z4 g70 seq 238)
+    const attacker = pendingSavesAttacker(this.state) || fighterOwner || active;
     if (d <= 0 || d === attacker || !this.isAi(d)) return false;
+    // GODOT DEFECT AI2-F3: when the fighting seat is an AI too (both seats driven by the AI, the engine pausing
+    // for the active player's melee saves), Godot's AIDecisionMaker answers them with an empty save_results_list
+    // (phases/fight.ts, faithful). Leave that seat to it unless the fix is on; a human attacker still gets the rolls.
+    // Only when the defender IS the active player (a non-active unit fighting in the active player's turn): the
+    // active AI's own fighter attacking the other AI seat is the ordinary case, rolled here (ALLOCATE_SAVES).
+    if (fighterOwner > 0 && d === active && this.isAi(fighterOwner) && godotDefect(this.engine, 'AI2-F3')) return false;
     if (this.deferred.length > 0) return true;
-    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${active}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
+    this.c.log(`AIPlayer: Player ${d} (AI) owes the saves of Player ${attacker}'s attack — rolling them (computer allocation, as the save overlay's auto mode)`);
     this.submitReactive(d, { type: 'ALLOCATE_SAVES', player: d, payload: {}, _ai_description: 'AI defender rolls its saves (computer allocation)' });
     return true;
   }

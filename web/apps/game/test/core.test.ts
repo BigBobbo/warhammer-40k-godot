@@ -9,7 +9,7 @@ import { compareVersions, latestReleases, unseenReleases, versionBadge } from '.
 import type { VersionHistory } from '../src/core/whats-new.ts';
 import { CODE_CHARS, LOBBY_KEY, formatCode, forgetGame, inviteToHash, loadGames, normalizeCode, parseInvite, randomToken, resumable, saveGame } from '../src/core/lobby.ts';
 import type { OnlineGame } from '../src/core/lobby.ts';
-import { NO_DISCONNECT, RECONNECT_GRACE_S, disconnectView, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, timerView } from '../src/core/hud.ts';
+import { NO_DISCONNECT, RECONNECT_GRACE_S, continueAloneNote, continueAloneSeat, disconnectView, opponentDeciding, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../src/core/hud.ts';
 
 class MapKv {
   readonly m = new Map<string, string>();
@@ -37,6 +37,9 @@ test('settings: defaults on first run, round trip, field-by-field repair of a da
   assert.equal(fixed.turnTimerS, 0, 'clamped');
   assert.equal(fixed.relayUrl, '', 'only ws(s) URLs');
   assert.equal(fixed.hotseatHandoff, true);
+  assert.equal(DEFAULT_SETTINGS.coverLabels, false, 'Terrain cover labels: off by default (Godot SettingsService)');
+  assert.equal(normalizeSettings({ coverLabels: 'on' }).coverLabels, false, 'a bad value: the default');
+  assert.equal(normalizeSettings({ coverLabels: true }).coverLabels, true);
   assert.equal(fixed.newGame.mode, 'hotseat');
   assert.equal(fixed.newGame.seed, 1);
   assert.deepEqual(fixed.newGame.armies, { 1: 'orks', 2: DEFAULT_SETTINGS.newGame.armies[2] });
@@ -123,6 +126,17 @@ test('HUD: turn timer view, disconnect grace (P2-41), hot-seat handoff, game ove
   assert.deepEqual(handoffAfter({ showing: 2, pending: 0 }, 2, human, false), { showing: 2, pending: 0 }, 'off: the shown seat keeps the screen');
   assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, (p) => p === 1, false), { showing: 1, pending: 0 }, 'off: an AI seat never gets the device either');
   assert.deepEqual(handoffAfter({ showing: 1, pending: 2 }, 1, human, true), { showing: 1, pending: 0 }, 'back to the shown seat (an out-of-turn answer): uncover');
+  // reactive decisions (Godot HandoffManager.gd:20-22): P1's Fire Overwatch window in P2's Movement is shown to P1 at once,
+  // and the game goes back to P2 the same way; a new turn (the active player changed) and the pre-battle phases cover
+  assert.deepEqual(handoffAfter({ showing: 2, pending: 0 }, 1, human, true, true), { showing: 1, pending: 0 }, 'reactive: switched, not covered');
+  assert.deepEqual(handoffAfter({ showing: 1, pending: 0 }, 2, human, true, true), { showing: 2, pending: 0 }, 'back from it: not covered');
+  assert.deepEqual(handoffAfter({ showing: 2, pending: 0 }, 1, (p) => p === 2, true, true), { showing: 2, pending: 0 }, 'reactive: an AI seat never gets the device');
+  assert.equal(reactiveSeatChange(7, 2, 2), true, "P2's Movement, P2 still active: P1's window is reactive");
+  assert.equal(reactiveSeatChange(11, 2, 2), true, 'Scoring: a coherency removal of the other seat is reactive');
+  assert.equal(reactiveSeatChange(6, 2, 1), false, "the active player changed (P2's turn starts): a handoff seam");
+  assert.equal(reactiveSeatChange(0, 1, 1), false, 'Formations: the secret declarations swap is covered');
+  assert.equal(reactiveSeatChange(1, 2, 1), false, 'Deployment: covered as before');
+  assert.equal(reactiveSeatChange(3, 1, 1), false, 'the roll-offs: covered as before');
 
   assert.deepEqual(gameOverText(1, 'concede', 1), { title: 'Victory!', detail: 'Player 1 wins by surrender' });
   assert.deepEqual(gameOverText(1, 'turn_timeout', 2), { title: 'Defeat', detail: 'Player 1 wins on turn timeouts' });
@@ -158,4 +172,54 @@ test('seats: vs AI is human P1 / AI P2 unless the game says aiSeat 1 (a what-if 
   for (const mode of ['hotseat', 'host', 'join'] as const) {
     assert.deepEqual([humanSeatsOf(mode, 1), aiSeatsOf(mode, 1)], [[1, 2], []], `${mode}: no AI seat (aiSeat ignored)`);
   }
+});
+
+test('P2-41 continue in single-player: the AI takes the departed seat (Main.gd _on_disconnect_continue_single_player)', () => {
+  assert.equal(continueAloneSeat(1, 2), 2); // the host's guest left
+  assert.equal(continueAloneSeat(2, 1), 1); // a guest whose host left
+  assert.equal(continueAloneSeat(2, 0), 1); // the departed seat unknown: the one that is not mine
+  assert.equal(continueAloneSeat(1, 0), 2);
+  assert.throws(() => continueAloneSeat(1, 1), /this player's own/);
+  assert.equal(continueAloneNote(2), 'Continuing in single-player — Player 2 is now AI');
+});
+
+test('MA-42 opponentDeciding: online, the board waits while the seat the room waits on answers a reactive decision', () => {
+  const ow = [{ kind: 'fire_overwatch', player: 2 }];
+  assert.deepEqual(opponentDeciding(1, 2, ow), { player: 2, kind: 'fire_overwatch', title: "Waiting for opponent's Fire Overwatch decision...", detail: 'Your opponent is deciding — the game continues when they respond.' });
+  assert.equal(opponentDeciding(1, 2, [{ kind: 'stratagem_window', player: 2 }])?.title, "Waiting for opponent's stratagem decision...");
+  assert.equal(opponentDeciding(2, 2, ow), null, 'my own decision: my dialog, no block');
+  assert.equal(opponentDeciding(1, 1, ow), null, 'the room waits on me');
+  assert.equal(opponentDeciding(1, 0, ow), null, 'waiting on nobody known');
+  assert.equal(opponentDeciding(1, 2, [{ kind: 'secondary_interaction', player: 2 }]), null, 'not a reactive window (Godot has no MA-42 overlay for it)');
+  assert.equal(opponentDeciding(1, 2, [{ kind: 'fire_overwatch', player: 1 }]), null, 'the waiting decision is not the decider the room waits on');
+});
+
+test('settings: SettingsMenu values (SettingsService) and key bindings persist; hot-seat cover / cover labels are mirrored, not stored twice', async () => {
+  const { fromSettingsMenu, normalizeSettings, settingsMenuValues, DEFAULT_SETTINGS } = await import('../src/core/settings.ts');
+  const { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } = await import('@w40k/ui-kit');
+  const s0 = normalizeSettings({});
+  assert.deepEqual([s0.godot, s0.bindings], [{}, null], 'defaults: nothing stored');
+  const v0 = settingsMenuValues(s0);
+  assert.equal(v0.hotseat_handoff_enabled, DEFAULT_SETTINGS.hotseatHandoff);
+  assert.equal(v0.show_terrain_cover_labels, DEFAULT_SETTINGS.coverLabels);
+  assert.equal(v0.master_volume, SETTINGS_DEFAULTS.master_volume);
+  // A menu change: only non-default values are kept; the two mirrored keys land in the app fields.
+  const s1 = fromSettingsMenu(s0, { ...v0, master_volume: 0.3, hotseat_handoff_enabled: false, show_terrain_cover_labels: true });
+  assert.deepEqual(s1.godot, { master_volume: 0.3 });
+  assert.deepEqual([s1.hotseatHandoff, s1.coverLabels], [false, true]);
+  // A stored record round-trips; unknown keys and wrong types are dropped field by field.
+  const s2 = normalizeSettings(JSON.parse(JSON.stringify({ ...s1, godot: { ...s1.godot, nope: 1, music_volume: 'loud' } })));
+  assert.deepEqual(s2.godot, { master_volume: 0.3 });
+  assert.equal(settingsMenuValues(s2).master_volume, 0.3);
+  // Bindings: a full table is kept, a partial one falls back to the defaults (null).
+  const rebound = HOTKEY_BINDINGS.map((b) => (b.id === HOTKEY_BINDINGS[0].id ? { ...b, key: 'F9' } : { ...b }));
+  assert.equal(normalizeSettings({ bindings: rebound }).bindings?.[0].key, 'F9');
+  assert.equal(normalizeSettings({ bindings: rebound.slice(1) }).bindings, null);
+});
+
+test('settings: the new-game secondaries choice (MainMenu P2-85) persists; a damaged record falls back to Tactical', () => {
+  const s = normalizeSettings({ newGame: { secondaries: { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down', 'extra'] }, 2: { mode: 'bogus', missions: ['x'] } } } });
+  assert.deepEqual(s.newGame.secondaries, { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down'] }, 2: { mode: 'tactical', missions: [] } });
+  assert.deepEqual(normalizeSettings({}).newGame.secondaries, DEFAULT_SETTINGS.newGame.secondaries);
+  assert.deepEqual(DEFAULT_SETTINGS.newGame.secondaries, { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } });
 });

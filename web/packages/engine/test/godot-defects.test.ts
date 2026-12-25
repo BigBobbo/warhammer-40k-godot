@@ -29,6 +29,7 @@ test('a context is Godot-faithful by default: every copied defect reproduced', (
 
 test('the fixes this build implements are known ids, sorted and unique; a game with no fixes stamps nothing', () => {
   for (const id of FIXED_DEFECT_IDS) assert.ok(isGodotDefectId(id), id);
+  for (const id of ['Y4-10', 'Y4-13'] as const) assert.ok(FIXED_DEFECT_IDS.includes(id), id);
   assert.deepEqual([...FIXED_DEFECT_IDS], [...new Set(FIXED_DEFECT_IDS)].sort(), 'FIXED_DEFECT_IDS sorted and unique');
   assert.deepEqual(rulesProfileChange([]), []);
   assert.deepEqual(rulesProfileChange(), FIXED_DEFECT_IDS.length === 0 ? [] : [{ op: 'set', path: 'meta.rules_profile', value: { fixed: [...FIXED_DEFECT_IDS] } }]);
@@ -59,7 +60,9 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
   assert.deepEqual(canPlayRulesProfile(undefined), { ok: true, missing: [] });
-  assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }), { ok: false, missing: ['Y1-2'] });
+  // a defect this build does not fix yet (the first one; Y1-2 was the example until its fix landed)
+  const unfixed = GODOT_DEFECT_IDS.find((id) => !(FIXED_DEFECT_IDS as readonly string[]).includes(id))!;
+  assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }, ['Y1-2', 'Y1-3']), { ok: true, missing: [] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['FROM-A-NEWER-BUILD'] }, ['Y1-2']), { ok: false, missing: ['FROM-A-NEWER-BUILD'] });
 });

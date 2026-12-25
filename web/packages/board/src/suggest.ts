@@ -321,13 +321,31 @@ export function suggestionOverlaySvg(state: Dict, d: Dict, hover: { ri: number; 
  * The card (AISuggestionBreakdownPanel): the header (title, subtitle, ◀ / ▶ when the AI's unit order has 2+ units, ✕),
  * the breakdown (buildBreakdown: what the AI would do and why) and the footer (Accept + its status).
  */
-export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string, cycle: readonly string[] = [], expanded: ReadonlySet<string> = new Set()): string {
+/** AISuggestionBreakdownPanel's ReviewStatus default text (show_breakdown resets it for every new suggestion). */
+export const REVIEW_HINT = 'Mark this call to save the position as an AI test case (re-checked by tests/run_ai_test_cases.sh).';
+
+/** The card's review row: the note being typed, the ReviewStatus line (ok: green / red / null: dim), the saved files. */
+export interface CardReview {
+  note: string;
+  status: string;
+  ok: boolean | null;
+  /** The last saved case's files (the card offers them as downloads). */
+  files: readonly string[];
+}
+
+export function suggestionCardHtml(s: Suggestion, accept: { ok: boolean; reason: string }, status: string, cycle: readonly string[] = [], expanded: ReadonlySet<string> = new Set(), review: CardReview = { note: '', status: REVIEW_HINT, ok: null, files: [] }): string {
   const m = s.meta;
   const b = buildBreakdown(s.decision, m, expanded);
   const out = [`<div id="ai-suggestion" data-type="${esc(String(s.decision.type ?? ''))}" data-player="${Number(m.player ?? 0)}" data-actor="${esc(String(s.decision.actor_unit_id ?? s.decision.unit_id ?? ''))}" data-records="${b.records}" data-candidates="${b.candidates}">`];
   const nav = cycle.length >= 2 ? ` <button data-ui="ai-cycle" data-step="-1" id="ai-prev" title="Previous unit">◀</button><button data-ui="ai-cycle" data-step="1" id="ai-next" title="Next unit">▶</button>` : '';
   out.push(`<div class="ai-head"><b>AI Suggestion</b>${nav} <button data-ui="ai-close" id="ai-close" title="Close (Esc)">✕</button><div class="hint" id="ai-subtitle">${esc(b.subtitle)}</div></div>`);
   out.push(`<div id="ai-breakdown">${b.html}</div>`);
+  // Review row: turn this suggestion into a regression test case (Body/Review/Col: Row [NoteEdit, Good call, Bad call], ReviewStatus)
+  const rc = ` data-ok="${review.ok === null ? '' : review.ok}" style="font-size:0.85em;color:${review.ok === null ? '#a8a08c' : review.ok ? '#99e699' : '#f29a8c'}"`;
+  out.push(`<div id="ai-review"><div class="ai-review-row"><input type="text" id="ai-note" style="min-width:12em" data-ui-input="ai-note" placeholder="Note: what should it have done? (optional)" value="${esc(review.note)}" autocomplete="off"> <button data-ui="ai-case" data-verdict="good" id="ai-good-call" title="Save this position as a test case the AI must keep getting right">Good call</button> <button data-ui="ai-case" data-verdict="bad" id="ai-bad-call" title="Save this position as a test case that fails until the AI chooses differently">Bad call</button></div>`);
+  out.push(`<div id="ai-review-status"${rc}>${esc(review.status).replace(/\n/g, '<br>')}</div>`);
+  if (review.files.length > 0) out.push(`<button data-ui="ai-case-download" id="ai-case-download" title="Download the saved case's files (copy them into 40k/tests/ai_cases/ to commit the case)">⬇ Download case files</button>`);
+  out.push('</div>');
   if (Object.keys(s.decision).length > 0) out.push(`<div id="ai-accept-row"><button data-ui="ai-accept" id="ai-accept"${accept.ok ? ` title="Do this for me: the game carries out the suggested action exactly as the AI would"` : ` disabled title="${esc(accept.reason)}"`}>✔ Accept</button> <span id="ai-accept-status">${esc(status)}</span></div>`);
   out.push('</div>');
   return out.join('');

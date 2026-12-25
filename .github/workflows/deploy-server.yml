@@ -14,6 +14,11 @@ on:
     # workspace's package.json (engine, ai and the spikes too: a mismatch with the lockfile fails
     # it); the build runs build-all.mjs and check-dist.mjs and reads tsconfig.json, its base and the
     # tsconfigs it references. tools/data/ generates the 40kdc RAW_DATA chunks the apps ship.
+    # Since the calc's what-if (SIM 39998af73; D2 in .llm/whatif-ui-design.md, the one board of
+    # .llm/one-board-plan.md S6) the calc bundles the engine, the sim, the what-if and the AI that plays
+    # its play-outs, so their sources reach production and must redeploy it (A20 now keeps only the
+    # spikes and the e2e tooling out). The calc's board (@w40k/board: map, layers, the live game's
+    # BoardUI) and its @w40k/ui-kit come with the one board (.llm/one-board-plan.md S3-S6, C1).
     paths:
       - 'server/**'
       - 'web/apps/**'
@@ -22,6 +27,12 @@ on:
       - 'web/packages/builder-core/**'
       - 'web/packages/three-calc/**'
       - 'web/packages/version/**'
+      - 'web/packages/ai/**'
+      - 'web/packages/engine/**'
+      - 'web/packages/sim/**'
+      - 'web/packages/whatif/**'
+      - 'web/packages/board/**'
+      - 'web/packages/ui-kit/**'
       - 'web/packages/*/package.json'
       - 'web/packages/*/tsconfig.json'
       - 'web/spikes/*/package.json'

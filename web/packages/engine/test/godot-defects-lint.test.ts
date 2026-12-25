@@ -15,8 +15,7 @@ const PACKAGES = fileURLToPath(new URL('../../', import.meta.url));
 const PLAN = fileURLToPath(new URL('../../../../.llm/defect-fix-plan.md', import.meta.url));
 
 /** id -> the owner branch that carries its site (and will carry its marker). */
-const MARKER_ON_OWNER_BRANCH: Record<string, string> = {
-};
+const MARKER_ON_OWNER_BRANCH: Record<string, string> = {};
 
 function sources(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {

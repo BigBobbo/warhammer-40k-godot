@@ -9,6 +9,8 @@
 import { SeedSource } from '@w40k/engine/rng';
 import { sanitizeForJson } from '@w40k/engine/state';
 import { createEngineContext, stampTokenLoadouts } from '@w40k/engine/engine-context';
+import { applyBootMissionManager } from '@w40k/engine/missions';
+import { applyBootStratagemManager } from '@w40k/engine/stratagems';
 import type { EngineData, Logger } from '@w40k/engine/engine';
 import type { EngineContext, State } from '@w40k/engine/core';
 import type { Dict } from './api.ts';
@@ -101,6 +103,13 @@ function freshSeedSource(): () => number {
 /** ScenarioRunner steps 3-3b and Main._recreate_unit_visuals on the loaded state (in place). */
 export function prepareLoadedState(state: State, scenario: Scenario, data: EngineData): void {
   reloadTerrainLayout(state, data);
+  // GameState.load_from_snapshot: a save with no mission_manager section keeps MissionManager's boot mission
+  // (its autoload _ready: take_and_hold, Battlefield Dominance for both players; GameState.gd:1790).
+  // ... and StratagemManager's boot armies' faction stratagems (AI3-SM-BOOT; the fixed profile rebuilds them for the
+  // loaded factions).
+  const bootCtx = createEngineContext(data, { initialState: state });
+  applyBootMissionManager(bootCtx, state);
+  applyBootStratagemManager(bootCtx, state);
   // ScenarioRunner: tell Main._ready() to honour the loaded state.
   state.meta.from_save = true;
   // disable_ai: player types -> HUMAN in the loaded game_config.

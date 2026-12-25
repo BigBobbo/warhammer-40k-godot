@@ -1,7 +1,0 @@
-{
-  "summary": "Web game (new games): the AI's Rapid Ingress follows the Deep Strike rules for Deep Strike set-ups and never leaves you waiting on a set-up the game refuses",
-  "changes": [
-    "Fixed: when the AI brought a Deep Strike unit in with Rapid Ingress and its first spot was blocked, it only accepted fallback spots within 6\" of a board edge (the Strategic Reserves rule) instead of anywhere more than 8\" from your units",
-    "Fixed: on your turn, if the AI's Rapid Ingress set-up would be refused (for example, models out of coherency), the AI now declines Rapid Ingress instead of leaving your Movement phase waiting forever"
-  ]
-}

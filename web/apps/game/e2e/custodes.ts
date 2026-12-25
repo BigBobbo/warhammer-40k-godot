@@ -170,7 +170,7 @@ async function play(device: object, SFX: string): Promise<void> {
   page.on('pageerror', (e: Error) => errors.push(String(e)));
   page.on('console', (m: any) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
   const shot = (name: string): Promise<unknown> => page.screenshot({ path: join(out, `${name}${SFX}.png`) });
-  const done = { ability: '', katah: '', stratagem: '', reactive: '' };
+  const done = { ability: '', katah: '', stratagem: '', reactive: '', aiRing: '' };
   try {
     await page.goto(`${base}/`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
@@ -192,6 +192,15 @@ async function play(device: object, SFX: string): Promise<void> {
       const s = await info(page);
       if (s.over) { check(false, `game over before round 2 (${s.turn})`); break; }
       if (s.round >= 2 && s.phase === PH.COMMAND) break;
+      // Z3 parity #10: during the AI seat's turn the board rings the unit the AI acts with (AIUnitHighlight; the app sets
+      // BoardUI.aiSeats) — the board element's data-ai-highlight is "<unit>:<colour>" while it shows
+      if (!done.aiRing && s.active === 2 && s.phase >= PH.COMMAND) {
+        const ring = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('[data-ai-highlight]')].map((e) => e.dataset.aiHighlight ?? '').find((v) => v !== '') ?? '');
+        if (ring) {
+          done.aiRing = `${ring} (R${s.round} ph${s.phase})`;
+          await shot('custodes-6-ai-ring');
+        }
+      }
       const sig = `${s.round}/${s.phase}/${s.active}/${s.history}/${s.window?.id ?? ''}/${s.prompt?.title ?? ''}`;
       if (sig === lastSig) stuck++;
       else { stuck = 0; lastSig = sig; if (step % 1 === 0) say(`R${s.round} ph${s.phase} P${s.active} h${s.history} ${s.mine ? 'MINE' : 'wait'} win=${s.window ? `${s.window.id}/P${s.window.player}:${s.window.offers.join(',')}` : '-'} prompt=${s.prompt ? `${s.prompt.title} [${s.prompt.groups.join(' | ')}]` : '-'}`); }
@@ -302,6 +311,7 @@ async function play(device: object, SFX: string): Promise<void> {
     check(!!done.katah, `a ka'tah was chosen (${done.katah || 'none offered'})`);
     check(!!done.stratagem, `a Custodes stratagem was used (${done.stratagem || 'none offered'})`);
     check(!!done.reactive, `the defender's reactive stratagem prompt was shown and answered (${done.reactive || 'never shown'})`);
+    check(!!done.aiRing, `during the AI's turn the board rings the AI's acting unit (${done.aiRing || 'never shown'})`);
   } catch (e) {
     check(false, `e2e threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
     await shot('threw').catch(() => undefined);

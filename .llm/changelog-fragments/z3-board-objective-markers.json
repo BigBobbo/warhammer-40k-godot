@@ -1,8 +1,0 @@
-{
-  "summary": "Objectives on the board now show their name, who controls them, and their mission markers, and flash when control changes",
-  "changes": [
-    "Every objective on the board shows its name (HOME 1, CENTER, …) and who holds it: the controlling army's name in its colour, CONTESTED, or Uncontrolled.",
-    "When an objective changes hands, its control circle flashes three times (as in the desktop game).",
-    "A Tempting Target card and the Orks' HERE BE LOOT pick are marked under the objective they point at, along with the 11th-edition card-action markers (Triangulated, Intel, …)."
-  ]
-}
