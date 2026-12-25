@@ -51,6 +51,8 @@ export interface UiModel {
    * NetworkManager.game_over -> Main._on_network_game_over). meta.game_ended covers the engine's own end.
    */
   gameOver?: { winner?: number; reason?: string } | null;
+  /** The game's VP timeline (vp-timeline.ts vpTimelineFromSteps: Main._vp_timeline_history), for the HUD's VP Timeline panel. */
+  vpTimeline?: readonly import('./vp-timeline.ts').VpTimelineEntry[];
 }
 
 /** The game is over: the engine ended it (meta.game_ended) or the host did (UiModel.gameOver). Nothing is asked or offered then. */

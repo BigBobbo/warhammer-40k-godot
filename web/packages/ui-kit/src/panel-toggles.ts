@@ -4,8 +4,7 @@
 //   focus_log_note (C): the caret in the game log's note box (GameLogPanel.focus_note_input);
 //   toggle_reserves_panel (P): ReservesPanel — both players' units in Reserves (ReservesData.collect / summary, the
 //     deadline note); the web panel lists them (arrivals stay on the board's own Reserves buttons);
-//   toggle_vp_timeline (V): Main._toggle_vp_timeline_panel (T-099) — the primary VP events of this session
-//     (MissionManager.victory_points_scored -> _record_vp_timeline_entry: round, player, +points, reason) and totals.
+//   (toggle_vp_timeline, V: Y5's vp-timeline.ts.)
 
 import type { EngineContext, State } from '@w40k/engine/core';
 import { setupQueries } from '@w40k/engine/phases/setup';
@@ -150,41 +149,4 @@ export function reservesPanelHtml(v: ReservesPanelView, closeKey = 'P'): string 
     + '</div>';
   return `<div class="uk-overlay-panel uk-reserves-panel" data-uk-overlay="reserves" role="dialog" aria-label="Reserves"><div class="uk-res-title"><b>RESERVES</b><button type="button" class="uk-btn" data-uk-overlay-close="reserves">Close (${esc(closeKey)})</button></div>`
     + `<div class="uk-tiny${v.urgent ? ' uk-warn' : ''}" data-uk-res-note>${esc(v.note)}</div><div class="uk-res-cols">${v.columns.map(col).join('')}</div></div>`;
-}
-
-// ── VP Timeline (V) ───────────────────────────────────────────────────
-
-/** Main._record_vp_timeline_entry. */
-export interface VpTimelineEntry {
-  round: number;
-  player: number;
-  points: number;
-  reason: string;
-}
-
-/**
- * The timeline's entries from a room result's events: MissionManager.victory_points_scored (primary VP; the web engine
- * also reports secondary VP as victory_points_scored with reason 'secondary', which Godot's SecondaryMissionManager
- * signals separately and the timeline does not record). `round`: the battle round when the result arrived.
- */
-export function vpTimelineEntriesFrom(events: readonly unknown[], round: number): VpTimelineEntry[] {
-  const out: VpTimelineEntry[] = [];
-  for (const e of events as Dict[]) {
-    if (!e || e.type !== 'victory_points_scored' || e.reason === 'secondary' || e.missionId !== undefined) continue;
-    out.push({ round, player: Number(e.player ?? 0), points: Number(e.points ?? 0), reason: String(e.reason ?? '') });
-  }
-  return out;
-}
-
-/** Main._toggle_vp_timeline_panel + _refresh_vp_timeline_panel: "VP Timeline", rows R / P / +n / reason, the totals. */
-export function vpTimelinePanelHtml(entries: readonly VpTimelineEntry[], closeKey = 'V'): string {
-  let p1 = 0;
-  let p2 = 0;
-  const rows = entries.map((e) => {
-    if (e.player === 1) p1 += e.points;
-    else p2 += e.points;
-    return `<div class="uk-vpt-row" data-uk-vpt-player="${e.player}"><span>R${e.round}</span><span class="uk-vpt-p${e.player === 1 ? 1 : 2}">P${e.player}</span><span>+${e.points}</span><span>${esc(e.reason)}</span></div>`;
-  });
-  const body = entries.length === 0 ? '<div class="uk-muted" data-uk-vpt-empty>(no VP scored yet)</div>' : `${rows.join('')}<div class="uk-vpt-totals" data-uk-vpt-totals>Totals — P1: ${p1}   P2: ${p2}</div>`;
-  return `<div class="uk-overlay-panel uk-vp-timeline" data-uk-overlay="vp_timeline" role="dialog" aria-label="VP Timeline"><div class="uk-res-title"><b>VP Timeline</b></div><div class="uk-vpt-list">${body}</div><div class="uk-tiny uk-muted">Press ${esc(closeKey)} to close</div></div>`;
 }

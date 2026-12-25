@@ -63,10 +63,14 @@ export interface SettingsBoard {
   setCoverLabels?(on: boolean): void;
 }
 
-/** Push these settings to a mounted board (at mount and after every Settings change). */
-export function applySettingsToBoard(board: SettingsBoard, s: Settings): void {
+/**
+ * Push these settings to a mounted board (at mount and after every Settings change). `bindings`: the key table the
+ * game plays with (the host passes ui-kit gameBindings(ctx, s.bindings): the game's profile adjusts rotate_board,
+ * GODOT DEFECT Y5-UI-V); default the stored table as is.
+ */
+export function applySettingsToBoard(board: SettingsBoard, s: Settings, bindings: readonly HotkeyBinding[] = bindingsOf(s)): void {
   const b = boardSettingsOf(s);
   if (board.setBoardSettings) board.setBoardSettings(b);
   else board.setCoverLabels?.(b.coverLabels);
-  board.setBindings?.(bindingsOf(s));
+  board.setBindings?.(bindings);
 }

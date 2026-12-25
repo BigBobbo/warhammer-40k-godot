@@ -1,8 +1,7 @@
-// Main's panel keys (W12-3): ReservesPanel (P: ReservesData.collect / summary, the deadline note) and the VP Timeline
-// (V: Main._record_vp_timeline_entry from MissionManager.victory_points_scored), and the S / M / U pane map.
+// Main's panel keys (W12-3): ReservesPanel (P: ReservesData.collect / summary, the deadline note) and the S / M / U pane map.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PANEL_TOGGLE_KEYS, formatPoints, reservesEntries, reservesPanelHtml, reservesPanelView, vpTimelineEntriesFrom, vpTimelinePanelHtml } from '../src/panel-toggles.ts';
+import { PANEL_TOGGLE_KEYS, formatPoints, reservesEntries, reservesPanelHtml, reservesPanelView } from '../src/panel-toggles.ts';
 import { HOTKEY_BINDINGS } from '../src/hotkeys.ts';
 
 const IN_RESERVES = 7;
@@ -41,20 +40,6 @@ test('ReservesPanel: headers with (YOU), totals, the deadline note by battle rou
   assert.equal(r3.urgent, true);
   const html = reservesPanelHtml(v);
   assert.ok(html.includes('<b>RESERVES</b>') && html.includes('Close (P)') && html.includes('data-uk-res-unit="U_ALLARUS"') && html.includes('data-uk-res-empty'));
-});
-
-test('VP Timeline: primary victory_points_scored events only, rows and totals; empty text', () => {
-  const ev = [
-    { type: 'victory_points_scored', player: 1, points: 5, reason: 'Take and Hold' },
-    { type: 'victory_points_scored', player: 2, points: 4, reason: 'secondary', missionId: 'assassination' },
-    { type: 'phase_changed' },
-    { type: 'victory_points_scored', player: 2, points: 3, reason: 'Take and Hold' },
-  ];
-  const rows = vpTimelineEntriesFrom(ev, 2);
-  assert.deepEqual(rows, [{ round: 2, player: 1, points: 5, reason: 'Take and Hold' }, { round: 2, player: 2, points: 3, reason: 'Take and Hold' }]);
-  const html = vpTimelinePanelHtml(rows);
-  assert.ok(html.includes('<b>VP Timeline</b>') && html.includes('>R2<') && html.includes('>+5<') && html.includes('Totals — P1: 5   P2: 3') && html.includes('Press V to close'));
-  assert.ok(vpTimelinePanelHtml([]).includes('(no VP scored yet)'));
 });
 
 test('S / M / U name the Stratagems / Missions / Army panes, and the bindings exist with those keys', () => {

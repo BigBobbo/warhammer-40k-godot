@@ -427,11 +427,10 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-hud:not(.uk-phone)[data-uk-hidden~='stratagems'] [data-uk-tabpane='stratagems'],
 .uk-hud:not(.uk-phone)[data-uk-hidden~='missions'] [data-uk-tabpane='missions'],
 .uk-hud:not(.uk-phone)[data-uk-hidden~='army'] [data-uk-tabpane='army'] { display: none !important; }
-/* P / V: ReservesPanel and the VP Timeline over the board (Main: anchored right, 15%-85% high, 320 px wide) */
+/* P: ReservesPanel over the board (Main: anchored right, 15%-85% high) */
 .uk-hud-overlay { position: fixed; top: 15vh; right: 20px; z-index: 60; max-height: 70vh; overflow: auto; }
 .uk-hud-overlay[hidden] { display: none; }
 .uk-overlay-panel { background: var(--uk-panel); border: 1px solid var(--uk-line); border-radius: var(--uk-radius); padding: 10px; width: min(560px, calc(100vw - 40px)); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
-.uk-vp-timeline { width: min(320px, calc(100vw - 40px)); }
 .uk-res-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
 .uk-res-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
 .uk-phone .uk-res-cols { grid-template-columns: 1fr; }
@@ -439,7 +438,24 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-res-row { padding: 4px 0; border-top: 1px solid var(--uk-line); }
 .uk-res-ds { color: rgb(255, 184, 89); }
 .uk-res-sr { color: rgb(140, 191, 255); }
-.uk-vpt-row { display: grid; grid-template-columns: 30px 28px 40px 1fr; gap: 4px; padding: 2px 0; }
-.uk-vpt-p1 { color: rgb(102, 153, 255); }
-.uk-vpt-p2 { color: rgb(255, 102, 102); }
-.uk-vpt-totals { text-align: center; border-top: 2px solid rgba(212, 175, 55, 0.4); margin-top: 6px; padding-top: 4px; }
+/* VP Timeline panel (Main._toggle_vp_timeline_panel: right edge, 15%-85% of the height, 320px wide, over the HUD) */
+.uk-vp-timeline { position: absolute; right: 20px; top: 15%; bottom: 15%; width: 320px; z-index: 30; display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--uk-panel, #1b1e27); border: 1px solid rgba(232, 196, 119, 0.5); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); }
+.uk-vp-timeline[hidden] { display: none; }
+.uk-vpt-title { font-size: 21px; text-align: center; color: var(--uk-accent, #e8c477); }
+.uk-vpt-sep { height: 2px; background: rgba(232, 196, 119, 0.4); flex: none; }
+.uk-vpt-scroll { flex: 1; overflow-y: auto; min-height: 0; }
+.uk-vpt-list { list-style: none; margin: 0; padding: 0; }
+.uk-vpt-row { display: flex; gap: 6px; font-size: 16px; align-items: baseline; }
+.uk-vpt-round { min-width: 30px; }
+.uk-vpt-p { min-width: 28px; font-weight: 700; }
+.uk-vpt-p1 { color: #6699ff; }
+.uk-vpt-p2 { color: #ff6666; }
+.uk-vpt-pts { min-width: 40px; }
+.uk-vpt-reason { flex: 1; overflow-wrap: anywhere; }
+.uk-vpt-totals { font-size: 17px; text-align: center; white-space: pre; margin-top: 4px; }
+.uk-vpt-empty { font-size: 16px; opacity: 0.55; }
+.uk-vpt-hint { font-size: 16px; text-align: center; opacity: 0.6; background: none; border: 0; color: inherit; cursor: pointer; padding: 2px; }
+.uk-vpt-open-host { margin-bottom: 6px; }
+.uk-hud.uk-phone .uk-vp-timeline { left: 8px; right: 8px; width: auto; top: 10%; bottom: 10%; }
+/* the score chips' VP opens the VP Timeline (the phone's way in: no V key) */
+.uk-score button.uk-vp { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }

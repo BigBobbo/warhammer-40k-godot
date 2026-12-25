@@ -5,9 +5,10 @@
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
 import { loadAiData, RELEASES } from './data.ts';
-import { abilityLogEntries, formationsRequest, logEntryFromDispatch, mountHud, noteEntry, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
+import { abilityLogEntries, formationsRequest, logEntryFromDispatch, mountHud, noteEntry, pendingRequests, requestFromEvent, requestFromResult, vpTimelineFromSteps } from '@w40k/ui-kit';
 import type { DecisionRequest, HotkeyBinding, Hud, LogEntry, UiModel, VpTimelineEntry } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
+import { gameBindings } from '@w40k/ui-kit';
 import { availableActionsFor } from '@w40k/board/actions';
 import { decisionAnswers, decisionLabel } from '@w40k/board/flows';
 import { BoardUI } from '@w40k/board/interact';
@@ -29,6 +30,8 @@ export interface Mounted {
   refresh(): void;
   /** Extra game-log entries from the host (e.g. the AI turn summary cards, ai-turns-view.ts), merged by seq. */
   setExtraLog(f: (() => readonly LogEntry[]) | null): void;
+  /** The key bindings in play: the player's, with rotate_board per GODOT DEFECT Y5-UI-V (the hotkey card shows these). */
+  bindings: readonly HotkeyBinding[];
 }
 
 /**
@@ -43,10 +46,8 @@ export interface MountOptions {
   isAiSeat?: (player: number) => boolean;
   /** BoardUIOptions.autoAssignSingleTarget (a tutorial lesson's boot.auto_assign_single_target: false). */
   autoAssignSingleTarget?: boolean;
-  /** Settings > Controls' key table for the HUD's panel keys (S / M / U / P / V / C / H); default KeybindingManager's. */
-  bindings?: readonly HotkeyBinding[];
-  /** Main._vp_timeline_history (the V panel): the host collects it from the room's results. */
-  vpTimeline?: () => readonly VpTimelineEntry[];
+  /** The player's key bindings (Settings › Controls, KeybindingManager; null / absent: Godot's defaults). */
+  bindings?: readonly HotkeyBinding[] | null;
 }
 
 export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: MountOptions = {}): Mounted {
@@ -64,8 +65,24 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   // The room's verdict (game_over: concede, turn timeout, disconnect; Godot NetworkManager.game_over) for ui-kit's
   // UiModel.gameOver (Y5 9666c088e): the phase bar, the Stratagems pane and the prompts go inert as on meta.game_ended.
   const roomGameOver = (): { winner: number; reason: string } | null => (s as unknown as { client?: { gameOver?: { winner: number; reason: string } | null } }).client?.gameOver ?? null;
+  // The VP Timeline (Main._vp_timeline_history, T-099): the steps' victory_points_scored events, each in the round it
+  // was played in (the state before it), rebuilt when the history grows.
+  let vpCache: { n: number; list: readonly VpTimelineEntry[] } = { n: -1, list: [] };
+  const vpTimeline = (): readonly VpTimelineEntry[] => {
+    if (vpCache.n === s.history.length) return vpCache.list;
+    let round = startMeta.round;
+    const steps = s.history.map((h) => {
+      const step = { round, events: (h.log?.events ?? []) as Dict[] };
+      if (h.log) round = h.log.round;
+      return step;
+    });
+    vpCache = { n: s.history.length, list: vpTimelineFromSteps(steps) };
+    return vpCache.list;
+  };
+  // The player's bindings with rotate_board per GODOT DEFECT Y5-UI-V (ui-kit hotkeys.ts gameBindings): the board, the HUD and the hotkey card.
+  const bindings = gameBindings(s.ctx, opts.bindings);
   const model = (): UiModel => {
-    const m: UiModel = { ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never };
+    const m: UiModel = { ctx: s.ctx, state: s.state, viewer: seat, log, selectedUnitId: ui?.selected || null, available: available as never, vpTimeline: vpTimeline() };
     const over = roomGameOver();
     return over === null ? m : Object.assign(m, { gameOver: over });
   };
@@ -202,7 +219,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     onMoveDraft: (d) => void ui?.loadMoveDraft(d),
     // Godot's "Skip Overwatch" HUD toggle starts ON (Main.tscn AutoDeclineOverwatch button_pressed = true; coordinator
     // 2026-12-24: match Godot). Y1: keep the player's choice in settings via onSkipOverwatch.
-  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never, skipOverwatch: true, ...(opts.bindings !== undefined ? { bindings: opts.bindings } : {}), ...(opts.vpTimeline !== undefined ? { vpTimeline: opts.vpTimeline } : {}) });
+  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never, skipOverwatch: true, bindings });
   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
@@ -307,7 +324,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (answers.length === 0) return null;
     return { key: `room:${d.kind}`, dialog: 'RoomDecision', variant: 'choose', player: d.player, title: decisionLabel(d.kind), options: answers.map((a, i) => ({ id: String(i), label: String(a.description ?? a.type), action: a as never, tone: 'primary' })) };
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d), rotation: savedRotation(), onRotate: saveRotation,
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d), rotation: savedRotation(), onRotate: saveRotation, bindings,
     // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
     aiData: loadAiData,
     // an AI test case's game_version (AISuggestionTestCases._game_version: version_history.json releases[0])
@@ -318,6 +335,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   return {
     ui,
     hud,
+    bindings,
     setSession(next, v) {
       s = next;
       seat = v;

@@ -20,11 +20,11 @@ import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
-import { applySettingsToBoard, bindingsOf, engineSettingsOf } from '../core/applied-settings.ts';
+import { applySettingsToBoard, engineSettingsOf } from '../core/applied-settings.ts';
 import type { SettingsBoard } from '../core/applied-settings.ts';
 import { mountGameSettings } from './settings-screen.ts';
-import { hotkeyActions, mountHotkeyHelp, vpTimelineEntriesFrom } from '@w40k/ui-kit';
-import type { HotkeyHelp, VpTimelineEntry } from '@w40k/ui-kit';
+import { gameBindings, hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
+import type { HotkeyHelp } from '@w40k/ui-kit';
 import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
@@ -158,9 +158,6 @@ export class PlayScreen {
   private handoffActive = 0;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
-  /** Main._vp_timeline_history (the V panel; 200 kept, as Godot) and the result seqs already read. */
-  private vpTimeline: VpTimelineEntry[] = [];
-  private readonly vpSeen = new Set<number>();
   private recorder: ReplayRecorder | null = null;
   private replaySaving: Promise<void> | null = null;
   private replayFresh = false;
@@ -402,14 +399,6 @@ export class PlayScreen {
       this.pendingMessages.push([seat, m]);
       return;
     }
-    // Main._record_vp_timeline_entry (the V panel): primary VP from each result once (hot-seat feeds both seats), in the
-    // battle round it was scored in (the state before the result: an END_SCORING that also starts the next round)
-    if (m.t === 'result' && !this.vpSeen.has(m.seq)) {
-      this.vpSeen.add(m.seq);
-      const round = Number(this.sessions[seat]?.state.meta?.battle_round ?? 0);
-      const add = vpTimelineEntriesFrom(m.events ?? [], round);
-      if (add.length > 0) this.vpTimeline = [...this.vpTimeline, ...add].slice(-200);
-    }
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
     if (m.t === 'rejected') this.d.log(`P${seat}: ${m.actionType} rejected: ${m.reason}`);
@@ -457,13 +446,13 @@ export class PlayScreen {
       const c = this.client(p);
       if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch', isAi: (q) => aiSeats(this.cfg).includes(q) });
     }
-    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p), ...(this.cfg.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}), bindings: bindingsOf(this.d.settings), vpTimeline: () => this.vpTimeline });
+    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p), ...(this.cfg.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}), bindings: this.d.settings.bindings });
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
     // Settings (Godot SettingsService, read by each system): board texture, scatter, cover labels (Z4 parity #12), the
     // drag / placement clamps, the LoS overview's out-of-range check and Settings > Controls' key table (applied-settings.ts)
-    applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, this.d.settings);
+    applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, this.d.settings, gameBindings(this.mounted.ui.session.ctx, this.d.settings.bindings));
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if ((this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
     // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the
@@ -479,7 +468,7 @@ export class PlayScreen {
     // HotkeyHelpOverlay (ui-kit mountHotkeyHelp): Shift+/ (the hotkey_help binding, as rebound in Settings) or "?"
     // toggles the card, Esc closes it; the ? button is the phone's way in (no keyboard).
     this.hotkeyHelp?.destroy();
-    this.hotkeyHelp = mountHotkeyHelp(root.querySelector('#game') as HTMLElement, this.d.settings.bindings ?? undefined);
+    this.hotkeyHelp = mountHotkeyHelp(root.querySelector('#game') as HTMLElement, this.mounted.bindings);
     root.querySelector('#btn-hotkey-help')!.addEventListener('click', () => this.hotkeyHelp?.toggle());
     root.querySelector('#btn-surrender')?.addEventListener('click', () => {
       this.confirmSurrender = true;
@@ -1008,8 +997,9 @@ export class PlayScreen {
         // the board's settings apply at once (Godot's systems listen to SettingsService's *_changed signals); the rules
         // settings (auto-allocate, vehicle collision) are the room's from the game's start / resume (contextFor)
         if (this.mounted) {
-          applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, s);
-          this.mounted.hud.setBindings(bindingsOf(s));
+          applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, s, gameBindings(this.mounted.ui.session.ctx, s.bindings));
+          // the HUD's keys: the rebound table through ui-kit gameBindings (the game's profile: Y5-UI-V's V / Shift+V)
+          this.mounted.hud.setBindings(gameBindings(this.mounted.ui.session.ctx, s.bindings));
         }
         this.hotkeyHelp?.destroy();
         this.hotkeyHelp = mountHotkeyHelp(this.d.root.querySelector('#game') as HTMLElement, s.bindings ?? undefined);

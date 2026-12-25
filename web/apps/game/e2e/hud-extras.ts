@@ -225,10 +225,10 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
   await page.keyboard.press('Escape');
   check(!(await res.isVisible().catch(() => false)), `${name}: Esc closes the Reserves panel`);
   await page.keyboard.press('v');
-  const vpt = page.locator('.uk-hud-overlay [data-uk-overlay="vp_timeline"]');
+  const vpt = page.locator('.uk-vp-timeline'); // Y5's VP Timeline panel (ui-kit vp-timeline.ts)
   await vpt.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
   const vptText = (await vpt.innerText().catch(() => '')).replace(/\s+/g, ' ');
-  check(/VP Timeline/.test(vptText) && /\(no VP scored yet\)/.test(vptText) && /Press V to close/.test(vptText), `${name}: V opens the VP Timeline (R1: "${vptText}")`);
+  check(/VP Timeline/.test(vptText) && /\(no VP scored yet\)/.test(vptText) && (phone ? /Tap to close/ : /Press V to close/).test(vptText), `${name}: V opens the VP Timeline (R1: "${vptText}")`);
   await page.keyboard.press('v');
   check(!(await vpt.isVisible().catch(() => false)), `${name}: V again closes it`);
   await page.keyboard.press('c');

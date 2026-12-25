@@ -26,8 +26,8 @@ import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
 import { HOTKEY_BINDINGS, hotkeyActions } from './hotkeys.ts';
 import type { HotkeyBinding } from './hotkeys.ts';
-import { PANEL_TOGGLE_KEYS, reservesPanelHtml, reservesPanelView, vpTimelinePanelHtml } from './panel-toggles.ts';
-import type { VpTimelineEntry } from './panel-toggles.ts';
+import { PANEL_TOGGLE_KEYS, reservesPanelHtml, reservesPanelView } from './panel-toggles.ts';
+import { vpTimelinePanelHtml } from './vp-timeline.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
@@ -57,12 +57,14 @@ export interface Hud {
   /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
   prompt(req: DecisionRequest | null | undefined): void;
   tab(name: HudTab): void;
+  /** The VP Timeline panel (Main._toggle_vp_timeline_panel, V): toggle, or set with `on`; returns whether it is open. */
+  vpTimeline(on?: boolean): boolean;
   /** The key table the HUD's keys follow (Settings > Controls; default KeybindingManager's). */
   setBindings(bindings: readonly HotkeyBinding[]): void;
   /** S / M / U: hide or show a pane (desktop), or switch to its tab and back (phone). */
   togglePane(name: HudTab): void;
-  /** P / V: the Reserves panel / the VP Timeline over the board (null closes). */
-  overlay(name: 'reserves' | 'vp_timeline' | null): void;
+  /** P: the Reserves panel over the board (null closes). */
+  overlay(name: 'reserves' | null): void;
   /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
   setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
   destroy(): void;
@@ -70,7 +72,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the key table (Settings > Controls) for the HUD's own keys */ bindings?: readonly HotkeyBinding[]; /** Main._vp_timeline_history (the host collects it from the room's results) for the V panel */ vpTimeline?: () => readonly VpTimelineEntry[] } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the player's key bindings (Settings › Controls; default Godot's) for the HUD's own keys (V, H) */ bindings?: readonly HotkeyBinding[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -90,6 +92,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   ${opts.simulate ? '<div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="calc"></div>' : ''}
 </aside>
 <div class="uk-hud-prompt"></div>
+<section class="uk-panel uk-vp-timeline" role="dialog" aria-label="VP Timeline" hidden></section>
 <div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>
 <div class="uk-hud-overlay" hidden></div>`;
   host.appendChild(root);
@@ -306,13 +309,13 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   root.addEventListener('click', onTab);
   const win = doc.defaultView;
   // Main._unhandled_input's panel keys (panel-toggles.ts): toggle_mathhammer (H) shows / hides the Mathhammer pane (back
-  // to the tab before it); S / M / U the Stratagems / Missions / Army panes; C the log's note box; P / V the Reserves
-  // panel / the VP Timeline over the board. Keys typed into a field, and keys the board took first, are not ours.
+  // to the tab before it); V the VP Timeline (vp-timeline.ts); S / M / U the Stratagems / Missions / Army panes; C the
+  // log's note box; P the Reserves panel over the board. Keys typed into a field, and keys the board took first, are not ours.
   let bindings: readonly HotkeyBinding[] = opts.bindings ?? HOTKEY_BINDINGS;
   let beforeCalc: HudTab = opts.tab ?? 'unit';
   let beforeToggle: HudTab = opts.tab ?? 'unit';
   const hiddenPanes = new Set<HudTab>();
-  let overlayName: 'reserves' | 'vp_timeline' | null = null;
+  let overlayName: 'reserves' | null = null;
   const keyOf = (id: string): string => bindings.find((b) => b.id === id)?.key || '—';
   const renderOverlay = (): void => {
     const el = q('.uk-hud-overlay');
@@ -322,10 +325,26 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       return;
     }
     el.hidden = false;
-    el.innerHTML = overlayName === 'reserves'
-      ? reservesPanelHtml(reservesPanelView(current.ctx, current.state, current.viewer), keyOf('toggle_reserves_panel'))
-      : vpTimelinePanelHtml(opts.vpTimeline?.() ?? [], keyOf('toggle_vp_timeline'));
+    el.innerHTML = reservesPanelHtml(reservesPanelView(current.ctx, current.state, current.viewer), keyOf('toggle_reserves_panel'));
   };
+  // The VP Timeline panel (Main._toggle_vp_timeline_panel): an overlay on the right, V toggles it. Godot has no touch
+  // affordance for it (its "Board" toolbar key synthesizes V); the Missions tab carries a "VP Timeline" button here
+  // (WEB DEVIATION: phones have no V key), and the panel's "Press V to close" line closes it on a tap.
+  const vpPanel = q('.uk-vp-timeline');
+  const vpHost = doc.createElement('div');
+  vpHost.className = 'uk-vpt-open-host';
+  vpHost.innerHTML = '<button type="button" class="uk-btn uk-vpt-open" data-uk-vpt-open title="VP Timeline (V)">📈 VP Timeline</button>';
+  const missionsPane = q('[data-uk-tabpane="missions"]');
+  missionsPane.insertBefore(vpHost, missionsPane.firstChild);
+  const paintVp = (m: UiModel): void => {
+    if (vpPanel.hidden) return;
+    vpPanel.innerHTML = vpTimelinePanelHtml(m.vpTimeline ?? [], root.classList.contains('uk-phone') ? 'Tap to close' : 'Press V to close');
+  };
+  root.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.('[data-uk-vpt-open]')) hud.vpTimeline(true);
+    else if (t?.closest?.('[data-uk-vpt-close]')) hud.vpTimeline(false);
+  });
   const onKey = (e: KeyboardEvent): void => {
     if (e.defaultPrevented) return;
     const t = e.target as HTMLElement | null;
@@ -337,6 +356,12 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     }
     if (e.repeat) return;
     const acts = hotkeyActions(e, bindings);
+    // Main._input "toggle_vp_timeline" (V; T-099). A binding without modifiers leaves them to the caller: Shift+V is
+    // the board's rotate_board when Y5-UI-V is fixed (the app's bindings), so V with a modifier is not the timeline.
+    if (acts.includes('toggle_vp_timeline') && !(e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) {
+      hud.vpTimeline();
+      return;
+    }
     if (opts.simulate && acts.includes('toggle_mathhammer')) {
       const now = root.getAttribute('data-uk-tab-active') as HudTab;
       if (now === 'calc') hud.tab(beforeCalc);
@@ -363,7 +388,6 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       return;
     }
     if (acts.includes('toggle_reserves_panel')) hud.overlay(overlayName === 'reserves' ? null : 'reserves');
-    else if (acts.includes('toggle_vp_timeline')) hud.overlay(overlayName === 'vp_timeline' ? null : 'vp_timeline');
   };
   root.addEventListener('click', (e) => {
     const c = (e.target as HTMLElement | null)?.closest?.('[data-uk-overlay-close]');
@@ -422,6 +446,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
       showOwToggle(m);
       paintCharge(m);
+      paintVp(m);
       autoBattleShock(m);
       hud.prompt(promptReq);
     },
@@ -455,6 +480,15 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
         toastTimer = null;
       }, 3000);
       events.onNotice?.(text);
+    },
+    vpTimeline(on) {
+      const open = on ?? vpPanel.hidden;
+      if (open === !vpPanel.hidden) return open;
+      vpPanel.hidden = !open;
+      root.classList.toggle('uk-vpt-shown', open);
+      if (open) paintVp(current);
+      console.info(`[ui-kit hud] VP timeline panel ${open ? `opened, ${(current.vpTimeline ?? []).length} entries` : 'closed'}`);
+      return open;
     },
     tab(name) {
       root.setAttribute('data-uk-tab-active', name);

@@ -381,6 +381,7 @@ Y2 / Y5 and outside this defect.
 | 1 | D-STRAT-3 | rules bug | Y5 | L | no second roll / no unported throw on empty CRUSHING IMPACT | §A |
 | 1 | Y5-2 | rules bug | Y5 | L | refuse APPLY_CHARGE_MOVE while a re-roll decision is pending | §C |
 | 1 | Y5-UI-1 | UI defect | Y5 | L | unit card effects chip shows +1 to Hit / Wound and every re-roll scope | §C |
+| 1 | Y5-UI-V | UI defect | Y5 | L | V is the VP Timeline only; rotate_board gets Shift+V (fixed) | §C |
 | 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield | §A |
 | 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits | §C |
 | 2 | Y1-1 | rules bug | Y1 | M | apply reserve alive=false before SMM report in turn-end.ts | §C |
@@ -1664,6 +1665,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI defect` (the player is not told of an active +1 to hit / wound).
 - **Fix (web)**: ui-kit `unit-card.ts effectTags` / `unitCardView`: behind `!godotDefect(ctx,'Y5-UI-1')` the "▸" effects chip reads the engine vocabulary (+1 to Hit / Wound, Re-roll failed / non-critical); the faithful profile shows Godot's readout exactly. In `FIXED_DEFECT_IDS` (new games play it fixed).
 - **Re-baseline**: none (UI only). Tests: ui-kit `test/unit-card-effects.test.ts` (both profiles). **Owner**: Y5. **Risk**: L. **Wave**: 1.
+
+#### Y5-UI-V — V is bound twice: the board view never turns by key
+- **Rule**: n/a (controls). Godot `KeybindingManager._register_defaults` binds both `rotate_board` (:40) and `toggle_vp_timeline` (:128) to V; `Main._input` (:7115) handles the VP Timeline first, so `rotate_board` (`Main._unhandled_input` :7399) never fires — the view turns only by the touch toolbar's "Board" button.
+- **Class**: `UI defect` (a documented key that does nothing).
+- **Fix (web)**: ui-kit `hotkeys.ts gameBindings` (used by `ui/mount.ts` for the board, the HUD and the hotkey card): faithful = `rotate_board` unbound, V is the HUD's VP Timeline; fixed = `rotate_board` on Shift+V (agreed with C1, 2026-12-24); a player's own rebinding is kept. The HUD's V handler ignores V with a modifier. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (controls only). Tests: ui-kit `test/game-bindings.test.ts` (both profiles), ui-kit `test/vp-timeline.test.ts` (Shift+V is not the timeline), `e2e/player-features.ts` step 1. **Owner**: Y5. **Risk**: L. **Wave**: 12.
 
 #### Y5-3 — deferred objective recompute lands in the next action
 - **Rule**: 14.02 "At the end of each phase and turn, to determine a player's level of control" (txt:2409) — mid-phase timing is not a rules requirement.

@@ -1,0 +1,4 @@
+PASS networked HI: P2's END_CHARGE (true) -> seat P1 is asked, per unit (Into the Fray for the Contemptor)
+PASS networked HI: Into the Fray used, the move is pending (#hi-move U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H) and the room still holds the decision (heroic_intervention)
+FAIL networked HI: no stale Leap / Fray / No HI buttons (10) and no path-less "Apply Heroic Intervention movement" (["Apply Heroic Intervention movement for U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"])
+- networked HI: no stale Leap / Fray / No HI buttons (10) and no path-less "Apply Heroic Intervention movement" (["Apply Heroic Intervention movement for U_CONTEMPTOR-ACHILLUS_DREADNOUGHT_H"])
