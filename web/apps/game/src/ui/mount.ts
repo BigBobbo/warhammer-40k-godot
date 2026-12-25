@@ -15,6 +15,8 @@ import type { BoardMoveSpec } from '@w40k/board/interact';
 import type { BoardSession } from '@w40k/board/session';
 // the web Combat Calc's attack math (apps/calc/src/engine.mjs, aliased in vite.config.mjs): the HUD's Mathhammer tab
 import { simulate } from '@w40k/calc-engine';
+import { autoFightMoveDraft } from '@w40k/ai/move/auto-fight-move';
+import type { AiData } from '@w40k/ai';
 
 type Dict = { [key: string]: unknown };
 
@@ -150,6 +152,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     seenSteps = n;
     cpBefore = structuredClone((s.state.players ?? {}) as Dict);
   };
+  // Auto Pile In / Auto Consolidate (PileInDialog.gd:77 -> FightController.auto_pile_in_movements): the AI's solver
+  // (AI2 @w40k/ai/move/auto-fight-move) with ai_config.json's overrides, as AIDecisionMaker reads them; until the
+  // data is in, the solver's defaults.
+  let aiData: AiData | undefined;
+  loadAiData().then((d) => { aiData = d; }, (e) => console.warn('[game mount] AI data not loaded: Auto Pile In uses the solver defaults', e));
   const hud = mountHud(host, model(), {
     onAction: (a) => {
       if (opts.readOnly) return;
@@ -181,7 +188,17 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       syncLog();
       hud.update(model());
     },
-  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never });
+    autoMove: (m) => {
+      if (m.kind !== 'pile_in' && m.kind !== 'consolidate') return null;
+      // the live state (this seat's copy), never one captured at mount
+      const d = autoFightMoveDraft(s.ctx, s.state as never, m.kind, m.unitId, m.player, { data: aiData, forcedObjectiveId: m.objective ?? '' });
+      console.info(`[game mount] Auto ${m.kind} ${m.unitId}: ${Object.keys(d).length} model(s)${aiData ? '' : ' (solver defaults)'}`);
+      return d;
+    },
+    onMoveDraft: (d) => void ui?.loadMoveDraft(d),
+    // Godot's "Skip Overwatch" HUD toggle starts ON (Main.tscn AutoDeclineOverwatch button_pressed = true; coordinator
+    // 2026-12-24: match Godot). Y1: keep the player's choice in settings via onSkipOverwatch.
+  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never, skipOverwatch: true });
   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).

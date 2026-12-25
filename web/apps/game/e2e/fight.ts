@@ -240,6 +240,8 @@ function specs(): Spec[] {
     O('unbridled-carnage', 'UNBRIDLED CARNAGE', 'unbridled_carnage', flag('U_BOYZ_B', 'ork11e_plus_attacks_melee')),
     O('armed-to-da-teef', 'ARMED TO DA TEEF (plain: re-roll 1s)', 'armed_to_da_teef', flag('U_MEGANOBZ_A', 'effect_reroll_hits', 'ones')),
     O('armed-to-da-teef-variant', 'ARMED TO DA TEEF + variant (Waaagh!: re-roll non-crits)', 'armed_to_da_teef_riled_non_crit', flag('U_MEGANOBZ_A', 'effect_reroll_hits', 'non_crit')),
+    // the same use in a game playing GODOT DEFECT Y5-UI-1 fixed (a new game's profile): the unit card names the scope
+    O('armed-to-da-teef-variant-fixed', 'ARMED TO DA TEEF + variant, rules profile fixed Y5-UI-1 (unit card effects chip)', 'armed_to_da_teef_riled_non_crit', flag('U_MEGANOBZ_A', 'effect_reroll_hits', 'non_crit'), { fixed: ['Y5-UI-1'] }),
     { id: 'orks-is-never-beaten', row: 'ORKS IS NEVER BEATEN', fam: 'orks', golden: 'oinb_declined', use: { type: 'window', sid: 'faction_ork_war_horde_orks_is_never_beaten', window: 'enemy_targets_unit_fight', target: 'U_MEGANOBZ_A' }, anyTarget: true, effect: either(tFlag(/never|fod|fight_on_death|oinb/), effectActive(/never_beaten/)), dice: 'save' },
     { id: 'too-arrogant-to-die', row: 'TOO ARROGANT TO DIE', fam: 'orks', golden: 'armed_to_da_teef', use: { type: 'window', sid: 'faction_ork_bully_boyz_too_arrogant_to_die', window: 'enemy_targets_unit_fight', target: 'U_MEGANOBZ_A' }, anyTarget: true, effect: either(tFlag(/arrogant|fnp|feel_no_pain/), effectActive(/too_arrogant/)), dice: 'save' },
     O('crazed-rampage', 'CRAZED RAMPAGE', 'crazed_rampage', either(flag('U_DEFF_DREAD_A', 'ork11e_fod_pending'), anyFlag('U_DEFF_DREAD_A', /crazed|fod/)), { dice: 'save' }),
@@ -734,6 +736,7 @@ async function boardMove(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string
   let detail = '';
   await b.click();
   await page.waitForTimeout(250);
+  await autoMoveCheck(r, kind, unitId, label);
   const k = await uncoveredModel(page, unitId);
   if (k < 0) return { ok: false, covered: true, detail: `every model of ${unitId} is under the prompt panel (no part of the unit can be dragged; the board does not scroll)` };
   for (const inches of objective ? [Math.min(3, dir.d), 2, 1, 2.9, 0.5] : [0.5, 1, 1.5, 2.5, 0.25, -0.5]) {
@@ -758,6 +761,50 @@ async function boardMove(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string
     }
   }
   return { ok: false, detail: `no legal drag found (last: ${detail})` };
+}
+
+/**
+ * Auto Pile In / Auto Consolidate (PileInDialog.gd:77, ConsolidateDialog.gd:96 -> FightController.auto_*_movements),
+ * once per kind and device: the prompt's Auto button fills the draft with the AI's solver (the board shows the
+ * ghosts, the engine judges it), Reset Positions clears it. The drag path below then runs as before.
+ */
+const AUTO_DONE = new Set<string>();
+async function autoMoveCheck(r: Run, kind: 'Pile in' | 'Consolidate', unitId: string, label: string): Promise<void> {
+  const key = `${r.dev}:${kind}`;
+  if (AUTO_DONE.has(key)) return;
+  AUTO_DONE.add(key);
+  const page = r.page;
+  const name = kind === 'Pile in' ? 'Auto Pile In' : 'Auto Consolidate';
+  const step = `${name} (${kind === 'Pile in' ? 'PileInDialog.gd:77' : 'ConsolidateDialog.gd:96'}): the solver's move drafted for review, Reset Positions clears it`;
+  const auto = prompt(page).locator('[data-uk-submit="board-auto"]');
+  if (!(await auto.isVisible().catch(() => false))) {
+    ROWS.push({ step, device: r.dev, result: 'FAIL', detail: `no visible "${name}" button in the ${kind} prompt for ${unitId}`, shots: [await r.shot(`${label}-no-auto`)], owner: 'Y5 (ui-kit) / Y1 (mount.ts autoMove)' });
+    return;
+  }
+  const text = String(await auto.textContent());
+  await auto.click();
+  await page.waitForTimeout(400);
+  const ghosts = await page.locator('svg g.ghost.draft .ghost-model').count();
+  const stEl = prompt(page).locator('[data-uk-board-status]');
+  const valid = await stEl.getAttribute('data-uk-valid').catch(() => '');
+  const status = String(await stEl.textContent().catch(() => '')).slice(0, 120);
+  const shots = [await r.shot(`${label}-auto`)];
+  let resetOk = ghosts === 0;
+  let resetDetail = 'nothing drafted, no Reset';
+  const reset = prompt(page).locator('[data-uk-submit="board-reset"]');
+  if (ghosts > 0) {
+    if (await reset.isVisible().catch(() => false)) {
+      await reset.click();
+      await page.waitForTimeout(300);
+      const after = await page.locator('svg g.ghost.draft .ghost-model').count();
+      resetOk = after === 0;
+      resetDetail = `Reset Positions -> ${after} ghost(s)`;
+      shots.push(await r.shot(`${label}-auto-reset`));
+    } else resetDetail = 'no Reset Positions button after the draft';
+  }
+  const ok = text === name && resetOk && ((ghosts > 0 && valid === 'true') || (ghosts === 0 && /no legal move/.test(status)));
+  ROWS.push({ step, device: r.dev, result: ok ? 'PASS' : 'FAIL', detail: `${unitId}: "${text}" -> ${ghosts} ghost model(s), engine ${valid === 'true' ? 'legal' : `"${status}"`}; ${resetDetail}`, shots, owner: ok ? undefined : 'Y5 / AI2 / Z2' });
+  say(`    ${ok ? 'PASS' : 'FAIL'} ${name}: ${ghosts} ghost(s), ${valid}, ${resetDetail}`);
 }
 
 /** The board's own pile-in / consolidation drag (no prompt): tap the unit, drag it; the board dispatches on the drop. */
@@ -875,6 +922,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
   let lastSig = '';
   let stuck = 0;
   let effectDone = false;
+  let chipChecked = false;
   let afterUseDice = -1;
   const maxSteps = Number(process.env.MAX_STEPS ?? 300);
   for (let step = 0; step < maxSteps; step++) {
@@ -893,6 +941,24 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
     // ── after the use: play on until the dice that show the effect ──
     if (p.used && !p.used.failed && !effectDone) {
       const st = await roomState(page);
+      // the unit card's "▸" effects chip (ui-kit unit-card.ts effectTags; Z2 sweep row 11): a stratagem that set the
+      // target's effect_reroll_hits (ARMED TO DA TEEF: 'ones' / 'non_crit') shows on the HUD's Unit tab once it is selected
+      const tgt = String(spec.use?.target ?? '');
+      const rr = String(st.units?.[tgt]?.flags?.effect_reroll_hits ?? '');
+      if (!chipChecked && tgt !== '' && rr !== '') {
+        chipChecked = true;
+        await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.select(u), tgt);
+        const tab = page.locator('[data-uk-hud-tab="unit"]').first();
+        if (await tab.isVisible().catch(() => false)) await tab.click();
+        await page.waitForTimeout(200);
+        const chip = ((await page.locator('[data-uk-chip="effects"]').first().textContent().catch(() => '')) ?? '').trim();
+        // GODOT DEFECT Y5-UI-1: a Godot-faithful game shows Godot's readout (no 'non_crit' scope); a fixed game names it
+        const faithful = await page.evaluate(() => { const gd = (window as any).__game.play.mounted.ui.session.ctx?.settings?.godotDefects; return gd === undefined || gd.has('Y5-UI-1'); });
+        const want = rr === 'ones' ? 'Re-roll hit 1s' : rr === 'all' ? 'Re-roll all hits' : faithful ? '' : rr === 'non_crit' ? 'Re-roll non-critical hits' : `Re-roll ${rr}`;
+        const okChip = want === '' ? chip === '' : chip.includes(want);
+        await shot('unit-card-effects');
+        row(`${spec.row}: the unit card shows the active effect`, okChip ? 'PASS' : 'FAIL', `${tgt} effect_reroll_hits=${rr} (${faithful ? 'Godot-faithful' : 'fixed'} profile): chip "${chip}"${want === '' ? ' (Godot shows nothing)' : ''}`, okChip ? undefined : 'Y5 (ui-kit unit card)');
+      }
       const dl = (st.phase_state?.fight?.dice_log ?? []) as Obj[];
       const fresh = dl.slice(Math.max(0, afterUseDice));
       const wanted = spec.dice === 'none' || spec.dice === undefined || (spec.dice === 'attack' && fresh.some((d) => /hit_roll_melee|wound_roll_melee/.test(String(d.context)))) || (spec.dice === 'save' && fresh.some((d) => /save|fnp|feel/.test(String(d.context))));

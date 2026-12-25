@@ -245,6 +245,16 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
   }
   await page.waitForFunction((ph: number) => Number((window as any).__game?.play?.mounted?.ui?.session?.state?.meta?.phase) === ph, opts.phase, { timeout: 30000 });
   await shot(`phase-${opts.phase}`);
+  // OVERWATCH: the app starts with Godot's "Skip Overwatch" ON (FIRE OVERWATCH auto-declined); a player who wants to
+  // fire overwatch turns it off first, as in Godot (every seat's HUD: online, the defender's page)
+  if (opts.flow === 'overwatch') {
+    for (const pg of on ? on.pages : [page]) {
+      const box = pg.locator('.uk-skip-overwatch input');
+      const visible = await box.isVisible().catch(() => false);
+      if (visible && (await box.isChecked())) await box.uncheck();
+      check(visible && !(await box.isChecked()), `${id}: Skip Overwatch turned off on P${on ? on.pages.indexOf(pg) + 1 : 'hot-seat'} before the overwatch window`);
+    }
+  }
   let ended = false;
   const tried = new Set<string>();
   const shooterSteps = new Map<string, number>();
