@@ -144,6 +144,17 @@ async function advance(page: Page): Promise<string> {
   const ro = page.locator('#rolloff-ai button[data-act="rolloff-ai"]').first();
   if (await ro.count()) { await ro.click({ timeout: 3000 }).catch(() => undefined); return 'rolloff-ai'; }
   for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+    // the phase's End button: the game app's board shows no END_* repeat under the host HUD (board phaseEnds 'host',
+    // a37a00a40) — Godot's phase-action button in the top bar (Main._on_phase_action_pressed), with its own confirm
+    // prompt (ui-kit endphase.ts), which the prompt step answers next
+    if (sel.startsWith('#phase-actions button[data-action-type^="END_"]')) {
+      const end = page.locator('.uk-phase-bar .uk-end:not([disabled])', { hasText: /^\s*End\b/ }).first();
+      if ((await end.count()) && (await end.isVisible().catch(() => false))) {
+        const t = String((await end.textContent()) ?? '').trim();
+        await end.click({ timeout: 3000 }).catch(() => undefined);
+        return `phase bar "${t}"`;
+      }
+    }
     const b = page.locator(`#board-host ${sel}`).first();
     if (await b.count()) {
       const t = (await b.getAttribute('data-action-type')) ?? sel;
