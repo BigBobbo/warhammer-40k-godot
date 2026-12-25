@@ -64,7 +64,9 @@ setInterval(() => {
 }, 200);
 
 await link.connect();
-session = new NetBoardSession(link.client as never, tables as never, seat);
+// the other seat is the AI's (the room's humanSeats = [seat]): the session's context must know it, or the board misjudges
+// the AI's turns (cf_g01 seq 206: no "Show Wound Roll ▶" for the defender of an AI fighter, the room waited on it)
+session = new NetBoardSession(link.client as never, tables as never, seat, { isAi: (p) => p !== seat });
 ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `online · you are P${seat}`, onChange: () => { dirty = true; } });
 (window as unknown as { __human: unknown }).__human = { link, session, ui, seat };
 document.body.dataset.ready = '1';

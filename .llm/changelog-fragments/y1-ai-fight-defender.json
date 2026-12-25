@@ -1,0 +1,6 @@
+{
+  "summary": "Vs the AI and online: the defender of an AI unit's melee attacks gets \"Show Wound Roll\" again",
+  "changes": [
+    "When an AI unit's melee attacks paused before the wound roll, the human defender saw a disabled \"Roll to Wound\" and the game waited forever; the board now knows which seats the AI plays and shows \"Show Wound Roll ▶\" / \"Show Saving Throws ▶\"."
+  ]
+}
