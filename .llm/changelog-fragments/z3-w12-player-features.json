@@ -1,10 +1,10 @@
 {
-  "summary": "Web game: Settings now change the game, a ruler and the panel keys work, a human can play Player 2 against an AI Player 1, seat names, the tutorial offer for new players and the 40kdc-data credit",
+  "summary": "Web game: Settings now change the game, a ruler and more panel keys, a human can play Player 2 against an AI Player 1, seat names, the tutorial offer for new players and the 40kdc-data credit",
   "changes": [
     "Settings now take effect in the game: the board texture (Grass, Mud, Desert, Stone, Felt, None), terrain scatter, the move and Deep Strike drag limits and the line-of-sight overlay's out-of-range check change the board at once; 'Computer allocates wounds' and the vehicle collision option apply from your next game.",
     "Keys you change in Settings > Controls now work on the board too, not just in the shortcuts list.",
     "Ruler: press R, then drag on the board to measure in inches (Shift+R for a private ruler, Esc to put it away). The AI turn replay now opens from its 'AI turns' button, as R is the ruler in the desktop game too.",
-    "Panel keys: S, M and U hide or show the Stratagems, Missions and Army panels (on a phone they switch tabs); P opens the Reserves panel for both players; V opens the VP Timeline; C jumps to the game log's note box.",
+    "Panel keys: S, M and U hide or show the Stratagems, Missions and Army panels (on a phone they switch tabs); P opens the Reserves panel for both players; C jumps to the game log's note box.",
     "New game: choose Human or AI for each player, so you can play Player 2 against an AI Player 1. Each AI player gets its own AI Plan (both in AI vs AI), and you can name the players. The names show on the 'Pass the device' screen.",
     "First time here? The main menu offers the Basic Training tutorial once, until you start a real game or finish a lesson.",
     "The main menu credits the army data: 'Powered by 40kdc-data'."
