@@ -2965,6 +2965,21 @@ export class BoardUI {
     this.setGroup(unitId, next);
   }
 
+  /**
+   * MovementController._on_unit_move_confirmed (MovementController.gd:2147-2153): "The confirmed unit's multi-selection
+   * dies with its move — a selection that outlives the confirm ... group-drags the wrong models". Whatever confirmed it
+   * (End This Unit's Move, a unit switch's auto-confirm, End Movement, a networked room), a group whose unit's move is
+   * completed is let go.
+   */
+  #dropConfirmedGroup(): void {
+    if (!this.groupUnit || this.session.phase !== F.Phase.MOVEMENT || this.session.free) return;
+    if (F.activeMove(this.state, this.groupUnit)?.completed !== true) return;
+    console.info(`[board] MovementController: ${this.groupUnit}'s move is confirmed — its model selection is cleared`);
+    this.group.clear();
+    this.groupUnit = '';
+    this.groupNote = '';
+  }
+
   /** MovementController._select_all_unit_models (Ctrl+A). */
   selectAllModels(): void {
     const u = this.#groupable();
@@ -3994,9 +4009,14 @@ export class BoardUI {
     if (phase === F.Phase.MOVEMENT) {
       // a reactive normal move (SWIFT AS THE EAGLE, SCARPER!, ...): only its unit moves, by its owner — often not the active player
       const mrm = F.movementReactiveMove(st);
-      if (mrm) return unitId === mrm.unitId && (!this.session.seat || this.session.seat === mrm.player) && F.activeMove(st, unitId) ? 'move' : null;
+      // a completed move is spent: Godot clears active_unit_id / active_mode on the confirm (MovementController.gd:2152) and a
+      // moved unit offers no mode again, so _start_model_drag has nothing to drag (the phase would still take a STAGE:
+      // _validate_stage_model_move does not look at `completed`, and nothing could confirm it afterwards)
+      const am = F.activeMove(st, unitId);
+      if (am?.completed === true) return null;
+      if (mrm) return unitId === mrm.unitId && (!this.session.seat || this.session.seat === mrm.player) && am ? 'move' : null;
       if (Number(u.owner) !== Number(st.meta?.active_player)) return null;
-      if (F.activeMove(st, unitId)) return 'move';
+      if (am) return 'move';
       return this.session.validate({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: unitId }).valid ? 'move' : null;
     }
     // ScoutController (24.32): the active player's Scout unit, dragged as a whole (BEGIN / SET_SCOUT_MODEL_DEST / CONFIRM)
@@ -5789,6 +5809,7 @@ export class BoardUI {
     const { board } = this.opts;
     this.#syncPlannerSelection();
     this.#endStalePlacement();
+    this.#dropConfirmedGroup();
     this.#syncHostArrival();
     // _hover_forecast_still_valid: a new state (a shot assigned, the saves, the next shooter) re-checks the card
     if (this.#hfEl) this.#showForecast();

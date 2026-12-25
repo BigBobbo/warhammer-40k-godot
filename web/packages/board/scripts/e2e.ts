@@ -3669,8 +3669,27 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         const all8 = ms8.every((m) => { const a = ms7.find((q) => q.id === m.id)!; return Math.abs(m.x - a.x - st7[0]) < 1 && Math.abs(m.y - a.y - st7[1]) < 1; });
         check(all8 && (await n()) === 0, `Shift-drag: the whole unit staged by the step, nothing left picked (${ms8.length} models)`);
         await page.screenshot({ path: join(out, `board-move-shift-unit${SFX}.png`), fullPage: true });
+        // MovementController._on_unit_move_confirmed: the confirm clears the multi-selection and the unit's activation is
+        // spent (active_unit_id / active_mode cleared): a drag on it no longer carries anything
+        await page.locator('#group-select button[data-ui="group-all"]').click();
+        check((await n()) === ms0.length, 'before the confirm: Select all picks the staged unit');
+        await page.locator('#end-unit-move').click();
+        const done = await page.evaluate((u: string) => (window as any).__board.session.state.phase_state.movement.active_moves[u]?.completed === true, GU);
+        check(done && (await page.evaluate(() => (window as any).__board.ui.group.size)) === 0, `End This Unit's Move: ${GU}'s move is completed and its picked models are let go (Godot clears the selection on the confirm)`);
+        const hDone = await page.locator('#board').getAttribute('data-hash');
+        const ms9 = await models();
+        const c0 = await at(ms9[0].x, ms9[0].y);
+        const c1 = await at(ms9[0].x, ms9[0].y - 40);
+        await page.keyboard.down('Shift');
+        await page.mouse.move(c0.x, c0.y);
+        await page.mouse.down();
+        await page.mouse.move(c1.x, c1.y, { steps: 8 });
+        const ghostDone = await page.locator('#board svg g.ghost').count();
+        await page.mouse.up();
+        await page.keyboard.up('Shift');
+        check(ghostDone === 0 && (await page.locator('#board').getAttribute('data-hash')) === hDone, `a confirmed unit does not drag again (no ghost, nothing sent: ${ghostDone} ghost)`);
       }
-      await page.locator('#reset-unit').click();
+      if (await page.locator('#reset-unit').count()) await page.locator('#reset-unit').click();
     }
   }
 
