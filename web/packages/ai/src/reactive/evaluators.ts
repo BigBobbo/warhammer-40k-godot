@@ -49,6 +49,7 @@ import {
   getEnemyUnits, getObjectives, getUnitsForPlayer, modelBoundingRadiusPx, posOf, resolveFormationCollisions, unitHasMeleeWeapons,
   unitHasRangedWeapons, type Obstacle, type ZoneBounds,
 } from '../util.ts';
+import { findArrivalPlacement } from '../move/arrival-placement.ts';
 import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
 import { scoreDefensiveStratagemTarget } from './window.ts';
 
@@ -757,6 +758,13 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
       if (positions.length === 0) {
         c.log(`AIDecisionMaker: [RAPID INGRESS]   ${unitName} (${riTryType}) — no valid placement found`);
         continue;
+      }
+      // GODOT DEFECT AI5-RESERVE-PLACE (switch): as in phases/reserves.ts, the set-up is one the phase accepts.
+      if (!godotDefect(c.engine, 'AI5-RESERVE-PLACE')) {
+        const ap = findArrivalPlacement(c, unit, unitId, riTryType, positions, enemyModelPositions, defendingPlayer, true);
+        if (ap === null) continue;
+        riBest = { ...ap, placement_type: riTryType };
+        break;
       }
       const models = get(unit, 'models', []) as Dict[];
       let aliveCount = 0;

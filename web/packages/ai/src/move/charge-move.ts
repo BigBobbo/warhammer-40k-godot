@@ -141,8 +141,8 @@ function cmStartMin(ctx: CmCtx, model: Dict, start: V): number {
 }
 
 /** _cm_feasible: a candidate endpoint against every constraint the phase validator applies. */
-function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { ok: boolean; edge_in: number; move_in: number } {
-  const res = { ok: false, edge_in: Infinity, move_in: 0.0 };
+function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { ok: boolean; edge_in: number; move_in: number; cost_in: number } {
+  const res = { ok: false, edge_in: Infinity, move_in: 0.0, cost_in: Infinity };
   if (end.x < BASE_MARGIN_PX || end.x > BOARD_WIDTH_PX - BASE_MARGIN_PX || end.y < BASE_MARGIN_PX || end.y > BOARD_HEIGHT_PX - BASE_MARGIN_PX) return res;
   const movePx = dist(start, end);
   if (movePx < 1.0) return res;
@@ -205,7 +205,7 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { 
   // the base may cross it at all, so ChargePhase refuses e.g. a Vehicle's path through a ruin ("charge path is
   // blocked by solid terrain (rule 13.06)"). Fixed: the phase validator's own traversal test on the straight path.
   if (ctx.solid_terrain && !canMoveThrough11e(ctx.keywords.map(String), placement.pxToPoint(start), placement.pxToPoint(end), terrainFeaturesMemo(c.gameState.state as never), [], placement.geomModel(model)).allowed) return res;
-  return { ok: true, edge_in: endMin, move_in: moveIn };
+  return { ok: true, edge_in: endMin, move_in: moveIn, cost_in: moveIn + pen };
 }
 
 interface OrderEntry { model: Dict; unit_id: string; pr?: number; d2: number }
@@ -401,16 +401,10 @@ function cmRepairCloseObligation(c: AiContext, ctx: CmCtx, paths: Dict, mds: Mod
   }
 }
 
-/** _compute_charge_move(snapshot, unit_id, rolled_distance, target_ids, player, action_type) */
-export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, rolled: number, targetIdsIn: readonly unknown[], player: number,
-  actionType = 'APPLY_CHARGE_MOVE', geometry?: CfGeometry): Dict {
+/** The placement context of one charge move: obstacles, declared target models, other enemies; and the attached riders. */
+function buildCmCtx(c: AiContext, snapshot: Dict, unitId: string, unit: Dict, rolled: number, targetIds: readonly unknown[], player: number,
+  actionType: string, geometry?: CfGeometry): { ctx: CmCtx; riders: string[] } {
   const units = get(snapshot, 'units', {}) as Dict;
-  const unit = get(units, unitId, {}) as Dict;
-  if (isEmpty(unit)) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: 'Skip charge (unit not found)' };
-  const unitName = dn(unit, unitId);
-  const alive = getAliveModelsWithPositions(unit);
-  if (alive.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no alive models)` };
-  const targetIds = targetIdsIn.slice();
   const kws = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
   const ctx: CmCtx = {
     g: geometry ?? engineCfGeometry(c.engine, c.gameState.state),
@@ -453,6 +447,64 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
       else if (isEnemy) ctx.non_target_models.push(dup);
     }
   }
+  return { ctx, riders };
+}
+
+/**
+ * AI5-CHARGE-REACH (not in Godot): the smallest charge roll with which some model of the unit has a legal straight
+ * move into engagement range of `targetId` (inches, terrain cost included), or Infinity when a roll of 12 has none.
+ * The same endpoints and checks the charge move itself uses; the 4 closest models against their 3 closest targets.
+ */
+export function chargeReachNeed(c: AiContext, snapshot: Dict, unitId: string, targetId: string, player: number): number {
+  const unit = get(get(snapshot, 'units', {}), unitId, {}) as Dict;
+  if (isEmpty(unit)) return Infinity;
+  const { ctx } = buildCmCtx(c, snapshot, unitId, unit, 12.0 + 0.005, [targetId], player, 'APPLY_CHARGE_MOVE');
+  if (ctx.target_models.length === 0) return Infinity;
+  const pairs = getAliveModelsWithPositions(unit).map((model) => {
+    const near = ctx.target_models.map((te) => ({ te, d: cmEdgeIn(ctx.g, model, te.model) }));
+    stableSort(near, (a, b) => a.d < b.d);
+    return { model, near };
+  });
+  stableSort(pairs, (a, b) => a.near[0].d < b.near[0].d);
+  let best = Infinity;
+  const steps = 24;
+  for (const { model, near } of pairs.slice(0, 4)) {
+    const start = getModelPosition(model) as V;
+    for (const { te, d: startEdge } of near.slice(0, 3)) {
+      if (startEdge > 12.0) continue;
+      const tm = te.model;
+      const tpos = getModelPosition(tm) as V;
+      for (const gap of [ctx.er_in - 0.05, 0.98, 0.1]) {
+        for (let si = 0; si < steps; si++) {
+          const ang = (TAU * si) / steps;
+          const d = vec(Math.cos(ang), Math.sin(ang));
+          const tR = modelRadiusTowardPx(gdInt(bmm(tm)), btype(tm), bdims(tm), d, brot(tm));
+          const mR = modelRadiusTowardPx(gdInt(bmm(model)), btype(model), bdims(model), { x: -d.x, y: -d.y }, brot(model));
+          const pos = add(tpos, mulS(d, tR + mR + gap * PIXELS_PER_INCH));
+          // Cheap cull: the straight line alone is no better than what is already found.
+          if (dist(start, pos) / PIXELS_PER_INCH >= best) continue;
+          const fz = cmFeasible(c, ctx, model, start, pos);
+          if (!fz.ok) continue;
+          // 11.02: the target itself must also be within the roll.
+          best = Math.min(best, Math.max(fz.cost_in, startEdge));
+        }
+      }
+    }
+  }
+  return best;
+}
+
+/** _compute_charge_move(snapshot, unit_id, rolled_distance, target_ids, player, action_type) */
+export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, rolled: number, targetIdsIn: readonly unknown[], player: number,
+  actionType = 'APPLY_CHARGE_MOVE', geometry?: CfGeometry): Dict {
+  const units = get(snapshot, 'units', {}) as Dict;
+  const unit = get(units, unitId, {}) as Dict;
+  if (isEmpty(unit)) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: 'Skip charge (unit not found)' };
+  const unitName = dn(unit, unitId);
+  const alive = getAliveModelsWithPositions(unit);
+  if (alive.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no alive models)` };
+  const targetIds = targetIdsIn.slice();
+  const { ctx, riders } = buildCmCtx(c, snapshot, unitId, unit, rolled, targetIds, player, actionType, geometry);
   if (ctx.target_models.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no target positions)` };
 
   const movers: Dict[] = alive.slice();
@@ -522,4 +574,48 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
   const payload: Dict = { per_model_paths: paths, per_model_rotations: {} };
   if (actionType === 'APPLY_CHARGE_MOVE') payload.target_unit_ids = targetIds;
   return { type: actionType, actor_unit_id: unitId, payload, _ai_description: desc };
+}
+
+/**
+ * GODOT DEFECT AI2-CHARGE-VALIDATE fixed: the charge move the planner built, checked by the Charge phase's own
+ * validator before it is sent. The planner's coherency / 11.04 checks are its own (unmoved riders, the 1" sweep), and
+ * Godot sends what they pass; a refused move then fails the charge (the driver's SKIP_CHARGE). Fixed: when the phase
+ * would refuse it, models are taken back (they stay where they are: the validator skips unmoved models), one, then two
+ * at a time, newest first; the first set the phase accepts is sent, else the charge fails here (SKIP_CHARGE, which
+ * AI2-CHARGE-FAIL-LISTED lists).
+ */
+export function validateChargeMove(c: AiContext, snapshot: Dict, action: Dict, player: number): Dict {
+  if (str(get(action, 'type', '')) !== 'APPLY_CHARGE_MOVE') return action;
+  const handler = c.engine.registry.get(Number(get(get(snapshot, 'meta', {}), 'phase', -1)));
+  if (handler === undefined) return action;
+  const payload = (get(action, 'payload', {}) ?? {}) as Dict;
+  const paths = (get(payload, 'per_model_paths', {}) ?? {}) as Dict;
+  const rots = (get(payload, 'per_model_rotations', {}) ?? {}) as Dict;
+  const without = (drop: readonly string[]): Dict => {
+    const p: Dict = {}, r: Dict = {};
+    for (const k of Object.keys(paths)) if (!drop.includes(k)) p[k] = paths[k];
+    for (const k of Object.keys(rots)) if (!drop.includes(k)) r[k] = rots[k];
+    return { ...action, payload: { ...payload, per_model_paths: p, per_model_rotations: r } };
+  };
+  const check = (a: Dict): { valid: boolean; errors: string[] } => {
+    const v = handler.validate(c.engine, snapshot as never, { ...a, player } as never) as { valid?: boolean; errors?: unknown[] };
+    return { valid: v.valid === true, errors: (v.errors ?? []).map(String) };
+  };
+  const first = check(action);
+  if (first.valid) return action;
+  const unitId = str(get(action, 'actor_unit_id', ''));
+  const keys = Object.keys(paths).reverse();
+  const tries: string[][] = [];
+  for (let i = 0; i < keys.length; i++) tries.push([keys[i]]);
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) tries.push([keys[i], keys[j]]);
+  for (const drop of tries) {
+    if (drop.length >= keys.length) continue;
+    const cand = without(drop);
+    if (check(cand).valid) {
+      c.log(`AIDecisionMaker: [AI2-CHARGE-VALIDATE] ${unitId}: ${drop.join(', ')} hold(s) — the phase would refuse the planned move (${first.errors[0] ?? ''})`);
+      return cand;
+    }
+  }
+  c.log(`AIDecisionMaker: [AI2-CHARGE-VALIDATE] ${unitId}: no accepted charge move (${first.errors[0] ?? ''}) — the charge fails`);
+  return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `${dn(get(get(snapshot, 'units', {}), unitId, {}) as Dict, unitId)} cannot complete the charge move — charge fails (${first.errors[0] ?? 'refused'})` };
 }

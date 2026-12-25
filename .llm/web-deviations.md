@@ -75,6 +75,24 @@ Simulate never loads them, so the offline e2e leaves them out of the files it ex
 
 Everything else in the calc (and every file of the other apps: their `swLazy` is empty) is still precached whole.
 
+## Board view rotation (C1, USER DECISION 2026-12-24): Godot's rotate_board_view, on the web board
+
+Godot turns the board view: Main.rotate_board_view(PI / 2) (Main.gd:8085: +90° per press, snapped to a quarter turn,
+about the board centre), from the rotate_board key (V, KeybindingManager.gd:40) and the touch toolbar's "Board" button
+(TouchInputAdapter.gd:942); labels stay upright (DeploymentZoneVisual / GhostVisual). The web board does the same
+(`@w40k/board` rotate.ts; BoardUIOptions.rotation, setRotation, viewRotation, rotateBoard, onRotate). Where it differs:
+
+| What | Godot | Web | Why | Tested by |
+|---|---|---|---|---|
+| The V key | Bound to rotate_board AND toggle_vp_timeline; Main._input checks the VP timeline first, so V opens the VP timeline and never turns the board (TouchInputAdapter.gd:981 says so) | V (rotate_board, rebindable through BoardUIOptions.bindings) turns the board | the web has no VP-timeline key; the binding's own name says rotate | `apps/game/e2e/rotate.ts` (desktop: V -> 180°) |
+| The Board button on a desktop | only the touch toolbar has it | also in the board panel's view controls ("Rotate board"); the touch toolbar has "Board" after Fit as in Godot | a desktop player has no other button for it | `apps/game/e2e/rotate.ts` (desktop + phone) |
+| Kept between games | no (view_rotation resets) | the game app keeps this device's turn (localStorage `w40k-board-rot`) | a phone held sideways wants it every game | `apps/game/e2e/rotate.ts` (a reload comes back turned) |
+| The calc | its own 🔄 since long before | on ?board=ui the calc's 🔄 is BoardUI's rotation | one board | `apps/calc/e2e/e2e-calc-board-gestures-90.mjs` (`CALC_BOARD=ui`) |
+
+View only, as in Godot: the state, actions, saves, replays and online sync never see it; each player turns their own
+view. Pointers map through the turned group's CTM; the camera works in view coordinates. Proof beyond the rows: the whole
+board e2e suite runs turned (`node scripts/e2e.ts --rot 90`, desktop + phone), `packages/board/test/rotation.test.ts`.
+
 ## Pile-in / consolidate move: Shift-drag moves the whole unit (Y3)
 
 Godot's PileInDialog / ConsolidateDialog (FightController `_start_model_drag_pile_in` → `_model_id_at_pos`) drags the
@@ -85,8 +103,19 @@ plain drag (and a plain touch drag), and adds one **web-only extra**:
 |---|---|---|---|---|
 | Shift-drag (desktop) / long-press then drag (touch) in a pile-in or consolidate move | — (a drag is always one model) | Moves the **whole unit** by the same vector (locked base-contact models stay; the 3" cap and pivot costs still clamp it) | A quick way to move a large unit that keeps its formation; additive, the Godot gesture is unchanged | board e2e "row 60 / 61" (Shift-drag 10" held at 3"), `--only longpress` (phone: quick drag = one model, long-press = whole unit) |
 
-Elsewhere (Movement, Charge, the board's direct pile-in drag without the dialog) a plain drag still moves the unit and
-Shift-drag one model, as before. The modifier is swapped only inside the pile-in / consolidate move.
+Movement is the same since wave 11 (next section). Elsewhere (Charge, the board's direct pile-in drag without the
+dialog) a plain drag still moves the unit and Shift-drag one model.
+
+## Movement move: Shift-drag moves the whole unit (Y3, coordinator decision for wave 11)
+
+Godot's MovementController (`_handle_single_model_selection` → `_start_model_drag` → `_get_model_at_position`) carries
+the **one model pressed**; to move several, the player picks them first (Ctrl+A `_select_all_unit_models`, a drag box,
+Ctrl-click) and a press on a picked model drags the group (`_start_group_movement`, formation kept; a drop where only
+some fit places those and keeps the rest picked). The web does all of that the same way, and adds one **web-only extra**:
+
+| Gesture | Godot | Web | Why | Tested by |
+|---|---|---|---|---|
+| Shift-drag (desktop) / long-press then drag (touch) on a model of the unit moving | — (a drag is one model; Shift mid-drag drops a path corner) | Moves the **whole unit** as a group of every model: the group drop, so a drop the whole unit can't make places the models that fit and keeps the rest picked with "Placed N of M models — …". Shift pressed **during** a drag still drops a corner, as Godot. | A quick way to move a whole unit without Ctrl+A first; additive, the Godot gestures are unchanged | board e2e "Movement drag modes" (desktop + phone: plain drag = one model, Shift-drag = whole unit + partial drop, Ctrl+A / box + drag = the group), `--only longpress` (phone: quick finger drag = one model, long-press = whole unit) |
 
 ## Charge targets: a tap adds (touch)
 
@@ -100,13 +129,6 @@ Shift-drag one model, as before. The modifier is swapped only inside the pile-in
 |---|---|---|---|---|
 | Token look in the letter style | Ring colour mode (the default): a neutral base, the squad's colour as an inner band (FactionRing), a thin teal / magenta player-slot ring on the rim (SlotRing). | The squad-colour band is drawn (same geometry: mid 0.74 r, max(3.5, 0.18 r) wide); the base keeps the web board's player-colour fill and stroke instead of the neutral base + slot ring. | The player-colour fill already marks the side on the web board; changing every token's base is a separate look change for the whole board (the Calc's output is frozen). | board e2e "row 68" (ring = squad colour), unit-visuals.test.ts |
 | Change Color / Change Label | Right-click menu (desktop). | Desktop: the same. **Touch: no right-click, so no menu** (the unit card still shows the stats). | A long-press is the single-model drag on touch. | board e2e "row 68" (desktop) |
-
-## Board view rotation (C1, USER DECISION 2026-12-24; a web addition: Godot has no board rotation)
-
-| What | Web behaviour | Why | Tested by |
-|---|---|---|---|
-| The shared board (`@w40k/board` BoardUI): `rotation` option, `setRotation(deg)`, `viewRotation` (0 / 90 / 180 / 270, clockwise) | The view turns a quarter at a time. View only: the state, actions, saves, replays and online sync never see it; each player / tab turns its own view. Pointers map to board coordinates through the turned group's CTM, so tap / drag / pinch / wheel / pan, rulers, base to base, sight, ghosts and staged moves behave as unturned. Texts stay upright; the HUD caption stays at the view's top-left. The camera starts fitted after a turn. | A landscape screen shows the long table sideways (the calc has had its 🔄 since 1.1xx); the user asked for it on the game board too. | `packages/board/test/rotation.test.ts` (matrices, board <-> view, markup), the whole board e2e suite run turned (`node scripts/e2e.ts --rot 90`, desktop + phone), `apps/calc/e2e/e2e-calc-board-gestures.mjs` with `CALC_ROT=90` (every calc gesture turned, both board paths, `fixtures/board-gestures-90.golden.json`) |
-| The calc's ?board=ui path | The calc's 🔄 is BoardUI's view rotation (it was hidden there while P3 was open). | One board: the calc's turn and the game board's are the same feature. | the same gesture e2e (`CALC_BOARD=ui CALC_ROT=90`) |
 
 ## Web vs Godot: deliberate deviations and open UI questions (Z3: Save & Load, deployment strip / camera)
 

@@ -13,7 +13,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { DIALOGS, SCRIPT_DIALOGS, mountHotkeyHelp, mountGameOver, mountSettings, mountMathhammer, attackAssignmentRequest, characterAttachRequest, confirmRequest, fixedMissionsRequest, formationsRequest, mountHud, mountPrompt, pendingRequests, pileInRequest, requestFromResult, transportEmbarkRequest, logEntryFromDispatch, noteEntry } from '../src/index.ts';
 import type { DecisionRequest, Hud, LogEntry, State, UiModel } from '../src/index.ts';
 
-interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string; target?: string }
+interface DemoScenario { id: string; title: string; step: number; viewer: number; selectedUnitId: string | null; state: State; log: LogEntry[]; game?: string; target?: string; /** an online seat (ctx.seats.networked): the HUD shows only this seat's own actions */ networked?: boolean }
 // Written by `npm run demo:states` into demo/public (fetched: the typecheck does not need the file).
 const SCENARIOS = (await (await fetch('./states.json')).json()) as DemoScenario[];
 
@@ -24,9 +24,9 @@ const seat = $<HTMLSelectElement>('#demo-viewer');
 for (const s of SCENARIOS) pick.add(new Option(`${s.id} — ${s.title}`, s.id));
 
 /** A human seat at both chairs: windows stay open for the UI to answer (no AI decider). */
-function contextFor(state: State): EngineContext {
+function contextFor(state: State, networked = false): EngineContext {
   // Dice from a fixed test seed (reproducible screenshots); a real host passes its session's seeds.
-  return engineContextFor({ initialState: state } as never, { windowDecider: null, seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: 4001, counter: 0 }) });
+  return engineContextFor({ initialState: state } as never, { windowDecider: null, seats: { isAi: () => false, networked }, seeds: new SeedSource({ testModeSeed: 4001, counter: 0 }) });
 }
 
 /** The host-raised FormationsDeclarationDialog (Main opens it in Declare Battle Formations): null outside it. */
@@ -91,7 +91,7 @@ function onAction(a: Action): void {
   const entry: LogEntry = logEntryFromDispatch(++seq, state, r, a, { ctx, before }) ?? { seq, round: Number(state.meta?.battle_round ?? 0), phase: r.phase, player: Number(a.player ?? 0), type: String(a.type), text: String(a.type) };
   model = { ...model, state, log: [...(model.log ?? []), entry] };
   hud?.update(model);
-  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined, ctx) ?? formations(state));
+  hud?.prompt(requestFromResult(state, r.action ?? a, r.result as State | undefined, ctx, r.events as unknown as State[]) ?? formations(state));
   if (hud) hud.boardSlot.innerHTML = boardPlot(model.state);
 }
 
@@ -108,7 +108,7 @@ function onNote(text: string): void {
 function load(id: string): void {
   const sc = SCENARIOS.find((s) => s.id === id) ?? SCENARIOS[0];
   const state = cloneValue(sc.state) as State;
-  ctx = contextFor(state);
+  ctx = contextFor(state, sc.networked === true);
   model = { ctx, state, viewer: Number(seat.value || sc.viewer), log: sc.log, selectedUnitId: sc.selectedUnitId };
   seq = sc.log.length;
   hud?.destroy();

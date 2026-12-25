@@ -16,6 +16,7 @@ import { AiDriver } from '@w40k/ai/driver/loop';
 import type { RngShare } from '../src/protocol.ts';
 import type { EngineTables, InActionAi } from './ai-game/seat.ts';
 import { lockstepContext } from './ai-game/seat.ts';
+import { arrivalPositions } from '@w40k/board/setup';
 
 /** The untyped JSON of actions and state, with the fields read here. */
 interface Dict {
@@ -202,13 +203,46 @@ async function modelAt(page: Page, unitId: string): Promise<{ x: number; y: numb
   }, unitId);
 }
 
+/**
+ * The press on a unit opens its unit_selected_to_* stratagem window (Movement, Shooting, Charge), and until it is answered
+ * the room offers only the window's answers (Y3 / Z1 play-test: no BEGIN_ADVANCE, REMAIN_STATIONARY timed out, no
+ * zero-move confirm): answer it the way the policy does when it moves the unit — decline (No stratagem).
+ */
+async function declineSelectWindow(page: Page): Promise<void> {
+  const phase = await page.evaluate(() => Number((window as unknown as { __human: { session: { state: { meta?: { phase?: unknown } } } } }).__human.session.state.meta?.phase ?? -1));
+  // Movement (unit_selected_to_move), Shooting (unit_selected_to_shoot: a readied Custodes unit's ka'tah window, Z4 W1 —
+  // the policy's clone resolves it inside SELECT_SHOOTER and returns SHOOT, the room keeps waiting on the window, target
+  // assignment and End Shooting are refused) and Charge
+  if (phase !== 7 && phase !== 8 && phase !== 9) return;
+  const sel = '#decline-window, .uk-prompt button:text-is("No stratagem")';
+  const seen = await page.waitForSelector(sel, { state: 'visible', timeout: phase === 7 ? 700 : 500 }).then(() => true, () => false);
+  if (!seen) return;
+  if (await clickSel(page, sel)) await page.waitForTimeout(300);
+}
+
 /** Tap the unit's token (the board selects it); true when the board's selection is the unit. */
+/** Why the last tapUnit did not select its unit: the element at the tap point, the selection after it (Z2 asked). */
+let lastTapMiss = '';
+
 export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
+  lastTapMiss = '';
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const at = await modelAt(page, unitId);
-  if (at) await press(page, await screenAt(page, at.x, at.y));
+  const pt = at ? await screenAt(page, at.x, at.y) : null;
+  // what is under the tap point before the press (a token of another unit, a panel, an overlay ...)
+  const hit = pt ? await page.evaluate(([x, y]: [number, number]) => {
+    const e = document.elementFromPoint(x, y);
+    if (!e) return 'nothing';
+    const g = e.closest('[data-unit], [data-unit-id], [id]');
+    return `${e.tagName.toLowerCase()}${e.getAttribute('class') ? `.${String(e.getAttribute('class')).split(/\s+/).join('.')}` : ''}${g ? ` in ${g.tagName.toLowerCase()}${g.id ? `#${g.id}` : ''}${g.getAttribute('data-unit') ? `[data-unit=${g.getAttribute('data-unit')}]` : ''}${g.getAttribute('data-unit-id') ? `[data-unit-id=${g.getAttribute('data-unit-id')}]` : ''}` : ''}`;
+  }, [pt.x, pt.y] as [number, number]).catch(() => '?') : '';
+  if (pt) await press(page, pt);
   const sel = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected);
-  if (sel === unitId) return true;
+  if (sel !== unitId) lastTapMiss = at ? `tap at board (${at.x.toFixed(0)}, ${at.y.toFixed(0)}) = screen (${pt!.x.toFixed(0)}, ${pt!.y.toFixed(0)}) hit ${hit}; selected after: "${sel}"` : `no alive model with a position for ${unitId}; selected "${sel}"`;
+  if (sel === unitId) {
+    await declineSelectWindow(page);
+    return true;
+  }
   // off the board (reserves / embarked): the panel's select button for it
   const b = page.locator(`button[data-ui="select"][data-unit="${unitId}"], button[data-ui="place"][data-unit="${unitId}"]`).first();
   if (await b.count()) {
@@ -243,16 +277,17 @@ async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string>
  * spot is pulled back along the line (as a player watching the red ghost would), released where it turns legal.
  * Returns the fraction used (0: no legal spot; the drag is taken back to the start and released there).
  */
-async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null, grab: { x: number; y: number } | null = null): Promise<number> {
+async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null, grab: { x: number; y: number } | null = null, whole = false): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves); grab: that model, no Shift (picked models)
+  // whole: a Movement-phase move, where a plain drag carries ONE model (Godot's MovementController) and Shift-drag the whole unit
   const at = one ?? grab ?? (await modelAt(page, unitId));
   if (!at) return 0;
   const p0 = await screenAt(page, at.x, at.y);
   await page.mouse.move(p0.x, p0.y);
-  if (one) await page.keyboard.down('Shift');
+  if (one || whole) await page.keyboard.down('Shift');
   await page.mouse.down();
-  if (one) await page.keyboard.up('Shift');
+  if (one || whole) await page.keyboard.up('Shift');
   let used = 0;
   for (const f of [1, 0.9, 0.75, 0.6, 0.45, 0.3, 0.15]) {
     const p = await screenAt(page, at.x + dx * f, at.y + dy * f);
@@ -291,6 +326,273 @@ function meanShift(state: StateView, unitId: string, dest: Map<string, { x: numb
 }
 
 /** Set the unit up from reserves / deployment near board px `c`: the board's Place button, then pointer moves until the placement ghost is legal, then a click. */
+/** Click a (visible, enabled) button; on the phone HUD first open the tab that holds it (Z3: controls / prompt). */
+async function clickInTab(page: Page, sel: string, tab: 'controls' | 'prompt'): Promise<boolean> {
+  if (await clickSel(page, sel)) return true;
+  const t = page.locator(`[data-uk-hud-tab="${tab}"]`).filter({ visible: true });
+  if ((await t.count()) === 0) return false;
+  await t.first().click({ force: true }).catch(() => undefined);
+  await page.waitForTimeout(150);
+  return clickSel(page, sel);
+}
+
+/**
+ * A reserves arrival / Rapid Ingress set-up by real clicks (Z3 z1-arrival-clicks README, "What the runner should click";
+ * driver apps/game/e2e/z3-arrival-clicks.ts): the board sets an arrival up model by model (g.deploy-draft[data-arrival],
+ * one click per model, #deploy-confirm), and a Rapid Ingress through the prompt card's own board move (its
+ * button[data-uk-board], one board click until the card reads "Move is legal.", its Confirm move). null: the board
+ * offers neither (an older board: the one-click ghost placement below).
+ */
+/** Start a reserves arrival on the board: the Rapid Ingress card's board button / #place-rapid-ingress, else the reserves tray's unit and its #reinforce place button. */
+async function enterArrival(page: Page, unitId: string, rapid: boolean): Promise<boolean> {
+  const card = '.uk-prompt[data-uk-dialog="RapidIngressDialog"]';
+  let started = false;
+  if (rapid) started = (await clickInTab(page, `${card} button[data-uk-board]`, 'prompt')) || (await clickInTab(page, '#place-rapid-ingress', 'controls'));
+  if (!started && (await clickInTab(page, `#reserves button[data-unit="${unitId}"]`, 'controls'))) {
+    started = (await clickInTab(page, '#reinforce #place-deep-strike', 'controls')) || (await clickInTab(page, '#reinforce #place-reserve', 'controls')) || (await clickInTab(page, '#reinforce #place-strategic-reserves', 'controls'));
+  }
+  return started;
+}
+
+/**
+ * The whole unit down at the verdict-legal spot nearest `c`, searched over the whole board (BoardUI.placeAt: the
+ * formation the board's placement preview judges), in a placement draft already open. Null: no draft open.
+ */
+async function placeAtNearestLegal(page: Page, c: { x: number; y: number }): Promise<{ ok: boolean; why: string } | null> {
+  if (!(await page.evaluate(() => (window as unknown as HumanWin).__human.ui.deployDraft !== null))) return null;
+  const at = await page.evaluate(([cx, cy]: [number, number]) => {
+    const ui = (window as unknown as HumanWin).__human.ui;
+    for (let r = 0; r <= 2400; r += r < 80 ? 20 : 80) {
+      for (let k = 0; k < (r === 0 ? 1 : 16); k++) {
+        const x = cx + Math.cos((k * Math.PI) / 8) * r;
+        const y = cy + Math.sin((k * Math.PI) / 8) * r;
+        if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
+        try {
+          if (ui.placementVerdict(x, y).valid) return { d: r, v: ui.placeAt(x, y) };
+        } catch {
+          // a spot the preview cannot judge
+        }
+      }
+    }
+    return null;
+  }, [c.x, c.y] as [number, number]);
+  if (at?.v.valid) return { ok: true, why: at.d === 0 ? '' : `set up at the nearest legal spot, ${(at.d / 40).toFixed(1)}" away` };
+  await clickSel(page, 'button[data-ui="cancel-place"]');
+  return { ok: false, why: at ? `placeAt refused: ${at.v.reason}` : 'no legal spot for the whole unit' };
+}
+
+async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean, state: StateView | null = null): Promise<{ ok: boolean; why: string } | null> {
+  const card = '.uk-prompt[data-uk-dialog="RapidIngressDialog"]';
+  if (!(await enterArrival(page, unitId, rapid))) return null;
+  // a budget for the per-model attempts (the perform step times out at 30 s; on a phone 110 clicks took longer, cf_g01
+  // seq 225): past it the caller falls back to the board's whole-unit placement
+  const t0 = Date.now();
+  const inBudget = (): boolean => Date.now() - t0 < 15000;
+  await page.waitForTimeout(200);
+  const draft = (): Promise<{ present: boolean; placed: number; total: number; legal: boolean }> =>
+    page.evaluate((cs: string) => {
+      const g = document.querySelector('#board svg g.deploy-draft[data-arrival="true"]') ?? document.querySelector('g.deploy-draft[data-arrival="true"]');
+      const dm = document.querySelector('#deploy-models');
+      return { present: !!g, placed: Number(g?.getAttribute('data-placed') ?? 0), total: Number(dm?.getAttribute('data-total') ?? -1), legal: /Move is legal\./.test(document.querySelector(cs)?.textContent ?? '') };
+    }, card);
+  const d0 = await draft();
+  const cardMove = rapid && (await page.locator(card).count()) > 0 && !d0.present;
+  if (!d0.present && !cardMove) {
+    // the board started a one-click placement instead (an older board): leave it, the caller's placement starts afresh
+    await clickSel(page, 'button[data-ui="cancel-place"]');
+    return null;
+  }
+  // spots: the AI's own model positions first, then, for each spot the whole-unit verdict calls legal, a line of models
+  const alive = await page.evaluate((u: string) => ((window as unknown as HumanWin).__human.session.state.units?.[u]?.models ?? []).filter((m) => m.alive !== false).length, unitId);
+  // the draft's own size (it includes the attached characters: Tankbustas + Big Mek is 7, not the unit's 6) when the
+  // panel shows no counter
+  const draftSize = await page.evaluate(() => {
+    const d = (window as unknown as { __human: { ui: { deployDraft?: { positions?: unknown[] } | null } } }).__human.ui.deployDraft;
+    return Array.isArray(d?.positions) ? d.positions.length : -1;
+  }).catch(() => -1);
+  const total = d0.total > 0 ? d0.total : draftSize > 0 ? draftSize : alive;
+  const moreAt = await page.evaluate(([u, k]: [string, number]) => {
+    const ui = (window as unknown as { __human: { ui: { placementVerdict(x: number, y: number): { valid: boolean } }; session: { state: { units?: { [id: string]: { models?: Array<{ base_mm?: unknown }> } | undefined } } } } }).__human;
+    const ms = ui.session.state.units?.[u]?.models ?? [];
+    const step = Math.max((Math.max(32, ...ms.map((m) => Number(m.base_mm ?? 32))) * 40) / 25.4, 32) + 10;
+    const pts: Array<[number, number]> = [];
+    const centres: Array<[number, number]> = [];
+    const spots: Array<[number, number]> = [];
+    for (let y = 60; y < 2400 && pts.length < 40 * k; y += 40) {
+      for (let x = 60; x < 1700 && pts.length < 40 * k; x += 40) {
+        let ok = false;
+        try {
+          ok = ui.ui.placementVerdict(x, y).valid;
+        } catch {
+          // a spot the preview cannot judge
+        }
+        // a compact block (rows of ceil(sqrt(k))): a line of 7 models with a 40 mm base spans more than 9" (coherency)
+        const cols = Math.ceil(Math.sqrt(k));
+        // spots at least 5" apart: the next block after a refused one is somewhere else, not one grid step over
+        if (ok && centres.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 200)) ok = false;
+        // (the board's own formation is judged legal there by the verdict itself: no corner check for it)
+        if (ok && spots.length < 12 && !spots.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 200)) spots.push([x, y]);
+        // the block reaches (cols - 1) / 2 steps out from its centre: its corners must be legal spots too, or its outer
+        // models land in the 9" no-go discs / terrain and the per-model draft refuses them (cf_g01 seq 406: 2/6 placed)
+        const ext = ((Math.ceil(Math.sqrt(k)) - 1) / 2) * step + step / 2;
+        for (const [dx, dy] of [[-ext, -ext], [ext, -ext], [-ext, ext], [ext, ext]]) {
+          if (!ok) break;
+          try {
+            ok = ui.ui.placementVerdict(x + dx, y + dy).valid;
+          } catch {
+            ok = false;
+          }
+        }
+        if (ok) centres.push([x, y]);
+        if (ok) for (let i = 0; i < k; i++) pts.push([x + ((i % cols) - (cols - 1) / 2) * step, y + (Math.floor(i / cols) - (Math.ceil(k / cols) - 1) / 2) * step]);
+      }
+    }
+    return { pts, centres, spots };
+  }, [unitId, total] as [string, number]);
+  const more = moreAt.pts;
+  const refusals = new Set<string>();
+  // one attempt: click the spots in order until every model is down (the per-model draft) or the card reads legal
+  const refusedWhy = async (): Promise<string> =>
+    page.evaluate(() => String((window as unknown as { __human: { ui: { error?: unknown } } }).__human.ui.error ?? '') || (document.querySelector('[data-reason]')?.getAttribute('data-reason') ?? '')).catch(() => '');
+  // one attempt. perModel (the AI's spots, the board's formation, a block: one point per model, in order): a refused click
+  // does not advance the draft — the SAME model is next (Z2) — so retry that model (nudge 20 px, then E: rotate the ghost
+  // 15°, as a player does) before giving up; never move on to the next model's point. Otherwise (a ring of candidate
+  // points for the leftover models): click them in turn
+  const attempt = async (cand: Array<[number, number]>, perModel = true): Promise<{ have: number; legal: boolean; tries: number }> => {
+    let have = (await draft()).placed;
+    let legal = false;
+    let tries = 0;
+    const click = async (x: number, y: number): Promise<boolean> => {
+      tries++;
+      await press(page, await screenAt(page, x, y));
+      await page.waitForTimeout(150);
+      const d = await draft();
+      if (cardMove && d.legal) legal = true;
+      if (d.placed > have) {
+        have = d.placed;
+        return true;
+      }
+      if (refusals.size < 6) {
+        const why = await refusedWhy();
+        if (why) refusals.add(why.slice(0, 160));
+      }
+      return false;
+    };
+    if (!perModel || cardMove) {
+      for (let i = 0; i < cand.length && tries < 80; i++) {
+        if (!cardMove && have >= total) break;
+        await click(cand[i][0], cand[i][1]);
+        if (legal) break;
+      }
+      return { have, legal, tries };
+    }
+    // (a small budget: perform has 30 s, and a phone tap is slow)
+    const nudges: Array<[number, number]> = [[0, 0], [20, 0], [-20, 0]];
+    while (have < total && tries < 60) {
+      // (each per-model attempt starts from an empty draft: the point for the next model is cand[have])
+      const i = have;
+      if (i >= cand.length) break;
+      const [x, y] = cand[i];
+      let ok = false;
+      for (let turn = 0; turn < 2 && !ok; turn++) {
+        if (turn > 0) {
+          await page.keyboard.press('e');
+          await page.waitForTimeout(80);
+        }
+        for (const [dx, dy] of nudges) if (!ok) ok = await click(x + dx, y + dy);
+      }
+      if (!ok) break;
+    }
+    return { have, legal, tries };
+  };
+  let viaApi = false;
+  let apiRefusal = '';
+  // a click on Confirm Deploy the board refuses (out of coherency ...: Z2 b7138ac61 shows a red toast) leaves the unit
+  // placing with its draft — then the confirm did not happen (Z2, g70 seq 101: the arrival never landed and the draft
+  // stayed up into the Charge phase)
+  const landed = async (): Promise<boolean> => {
+    await page.waitForTimeout(300);
+    return page.evaluate((u: string) => (window as unknown as HumanWin).__human.ui.placing !== u, unitId).catch(() => true);
+  };
+  const confirm = async (): Promise<boolean> => {
+    if ((await clickInTab(page, '#deploy-confirm', 'controls')) || (await clickInTab(page, `${card} button:text-is("Confirm move")`, 'prompt'))) {
+      if (await landed()) return true;
+      apiRefusal = `Confirm clicked but the board kept the draft: ${await page.evaluate(() => (document.querySelector('.toast, .uk-toast, [data-ui="toast"], #board-error, .error')?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)).catch(() => '')}`;
+      return false;
+    }
+    // every model is down but the panel has no Confirm Deploy at all (Z2 board: the #rapid-ingress panel shows "click to
+    // set up" while the per-model arrival draft is active — the #reinforce panel has the controls; the game app's prompt
+    // card has its own Confirm move): confirm through the method behind the missing button, reported as a board gap
+    const d = await draft();
+    if (cardMove || !d.present || d.placed < total || (await page.locator('#deploy-confirm').count()) > 0) return false;
+    const v = await page.evaluate(() => (window as unknown as { __human: { ui: { confirmDeploy?(): { valid: boolean; reason?: string } } } }).__human.ui.confirmDeploy?.() ?? null).catch(() => null);
+    viaApi = v?.valid === true;
+    if (v !== null && !viaApi) apiRefusal = String(v.reason ?? 'refused');
+    return viaApi;
+  };
+  const diag = (): Promise<string> =>
+    page.evaluate((cs: string) => {
+      const t = (q: string): string => (document.querySelector(q)?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      const cb = document.querySelector('#deploy-confirm') as HTMLButtonElement | null;
+      return `confirm ${cb ? `${cb.disabled ? 'disabled' : 'enabled'}${cb.offsetParent === null ? ', hidden' : ''}` : 'absent'}; models "${t('#deploy-models')}"; banner "${t('#coherency-banner')}"; error "${t('.error, #board-error, [data-ui="error"]')}"; card "${t(cs).slice(0, 120)}"`;
+    }, card);
+  // the AI's own spots first; when they do not finish the set-up (or Confirm stays off), Reset and set the unit up as one
+  // block at the first spot the whole-unit verdict calls legal (a coherent formation — mixing the AI's spots with spots
+  // elsewhere breaks coherency, and Confirm then sends nothing)
+  let r = ai.length > 0 ? await attempt(ai.map((q): [number, number] => [q.x, q.y])) : { have: 0, legal: false, tries: 0 };
+  // the AI's positions can be fewer than the draft's models (an attached character: the AI's PLACE lists the unit's 6,
+  // the board's draft has 7 with the Big Mek): the rest next to the AI's models (rings around them), keeping coherency
+  // (also the Rapid Ingress card's move, per model since Z2 f4534911a: one tap per model until the card reads legal)
+  if (ai.length > 0 && (cardMove ? !r.legal : r.have > 0 && r.have < total)) {
+    const near: Array<[number, number]> = [];
+    for (const rr of [60, 90, 120, 160]) for (const q of ai) for (let k = 0; k < 8; k++) near.push([q.x + Math.cos((k * Math.PI) / 4) * rr, q.y + Math.sin((k * Math.PI) / 4) * rr]);
+    const r1 = await attempt(near, false);
+    r = { have: r1.have, legal: r1.legal, tries: r.tries + r1.tries };
+  }
+  let usedAi = ai.length > 0 && (cardMove ? r.legal : r.have >= total);
+  let done = usedAi && (await confirm());
+  let notes = '';
+  if (!done) {
+    if (usedAi) notes = `the AI's spots: ${await diag()}; `;
+    if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
+    usedAi = false;
+    // the board's own arrival formation (setup.arrivalPositions: what its whole-unit verdict judged) at each legal spot,
+    // clicked model by model — a player clicking where the board's formation preview shows the models
+    if (state !== null) {
+      for (let b = 0; b < moreAt.spots.length && b < 8 && !done && inBudget(); b++) {
+        if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
+        const [cx, cy] = moreAt.spots[b];
+        // the board's own spots to click (Z2 697caa2b3: BoardUI.arrivalFormation — the compact block at the ghost facing
+        // its verdict judges); an older board: setup.arrivalPositions
+        const fromUi = await page.evaluate(([x, y]: [number, number]) => {
+          const ui = (window as unknown as { __human: { ui: { arrivalFormation?(x: number, y: number): Array<{ x: number; y: number }> } } }).__human.ui;
+          return ui.arrivalFormation ? ui.arrivalFormation(x, y) : null;
+        }, [cx, cy] as [number, number]).catch(() => null);
+        const pos = fromUi ?? arrivalPositions(state as unknown as { [k: string]: unknown }, unitId, cx, cy);
+        const r2 = await attempt(pos.map((q): [number, number] => [q.x, q.y]));
+        r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
+        done = (cardMove ? r.legal : r.have >= total) && (await confirm());
+      }
+    }
+    // one block at a time (`more` is k points per verdict-legal spot): a block that does not take every model, or whose
+    // Confirm the board refuses, is Reset before the next one — mixing models of different blocks breaks coherency
+    // (cf_g01 seq 586: 6 Warbikers down over three blocks, 3 out of coherency, Confirm refused)
+    for (let b = 0; !done && b * total < more.length && b < 12 && inBudget(); b++) {
+      if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
+      const r2 = await attempt(more.slice(b * total, (b + 1) * total));
+      r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
+      done = (cardMove ? r.legal : r.have >= total) && (await confirm());
+    }
+  }
+  if (!done) {
+    const why = `${notes}${cardMove ? `the Rapid Ingress card's board move (${r.legal ? 'legal' : 'never legal'})` : `the arrival draft placed ${r.have}/${total}`} in ${r.tries} click(s), no Confirm sent — ${await diag()}${refusals.size ? `; refused clicks: ${[...refusals].join(' | ')}` : ''}${apiRefusal ? `; ui.confirmDeploy refused: ${apiRefusal.slice(0, 200)}` : ''}`;
+    await clickSel(page, 'button[data-ui="cancel-place"]');
+    return { ok: false, why };
+  }
+  if (viaApi) return { ok: true, why: `every model set up by clicks${usedAi ? ' at the AI\'s spots' : ` away from the AI's spots (${r.tries} click(s))`}, but the panel had no Confirm Deploy — confirmed with ui.confirmDeploy (board gap: the #rapid-ingress panel lacks the deploy controls)` };
+  return { ok: true, why: usedAi ? '' : `set up by clicks away from the AI's spots (${r.tries} click(s)${cardMove ? ', the Rapid Ingress card\'s board move' : ''}${notes ? `; ${notes.replace(/; $/, '')}` : ''})` };
+}
+
 async function placeNear(page: Page, unitId: string, c: { x: number; y: number }): Promise<{ ok: boolean; why: string }> {
   if (!(await clickSel(page, `button[data-ui="place"][data-unit="${unitId}"], button[data-ui="select"][data-unit="${unitId}"]`))) return { ok: false, why: `no Place / select button for ${unitId}` };
   const placing = await page.evaluate(() => (window as unknown as HumanWin).__human.ui.placing);
@@ -298,27 +600,8 @@ async function placeNear(page: Page, unitId: string, c: { x: number; y: number }
   // deployment and reserves arrivals: the board sets a unit up model by model (Godot's DeploymentController). The AI's
   // set-up goes down whole, at the legal spot nearest its centroid (BoardUI.placeAt: the same formation the board's
   // placement preview judges), so the game goes on as recorded (the pointer placement below: a board without the draft)
-  if (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.deployDraft !== null)) {
-    const at = await page.evaluate(([cx, cy]: [number, number]) => {
-      const ui = (window as unknown as HumanWin).__human.ui;
-      for (let r = 0; r <= 2400; r += r < 80 ? 20 : 80) {
-        for (let k = 0; k < (r === 0 ? 1 : 16); k++) {
-          const x = cx + Math.cos((k * Math.PI) / 8) * r;
-          const y = cy + Math.sin((k * Math.PI) / 8) * r;
-          if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
-          try {
-            if (ui.placementVerdict(x, y).valid) return { d: r, v: ui.placeAt(x, y) };
-          } catch {
-            // a spot the preview cannot judge
-          }
-        }
-      }
-      return null;
-    }, [c.x, c.y] as [number, number]);
-    if (at?.v.valid) return { ok: true, why: at.d === 0 ? '' : `set up at the nearest legal spot, ${(at.d / 40).toFixed(1)}" away` };
-    await clickSel(page, 'button[data-ui="cancel-place"]');
-    return { ok: false, why: at ? `placeAt refused: ${at.v.reason}` : 'no legal spot for the whole unit' };
-  }
+  const whole = await placeAtNearestLegal(page, c);
+  if (whole !== null) return whole;
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const R = 40; // px per inch
   const spots: Array<[number, number]> = [[0, 0]];
@@ -405,6 +688,45 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   const unit = unitOf(a);
   const same = (b: Dict): boolean => unitOf(b) === unit;
 
+  // Rapid Ingress as a player does it on the board (Z1 play-test, g70 R2 Movement: the board offers it as room-decision
+  // buttons "Rapid Ingress: <unit>", which the per-unit USE_RAPID_INGRESS lookup missed, so the passive fallback took the
+  // first unit and the policy kept asking for USE): a unit already chosen (the board's "#rapid-ingress" set-up panel is
+  // up) -> set THAT unit up; else the room decision's button for the policy's unit (by unit id, else by its name)
+  if (type === 'USE_RAPID_INGRESS') {
+    const chosen = await page.evaluate(() => document.querySelector('#rapid-ingress')?.getAttribute('data-unit') ?? '');
+    if (chosen) {
+      const pl = (await arriveByClicks(page, chosen, [], true, state)) ?? (await placeNear(page, chosen, { x: 880, y: 1200 }));
+      return pl.ok
+        ? { done: true, what: `place ${chosen} (Rapid Ingress set-up${pl.why ? `, ${pl.why}` : ''})`, ...(unit !== chosen ? { gap: `rapid-ingress: the board set up ${chosen}, the policy wanted ${unit}` } : {}) }
+        : { done: false, what: `place ${chosen}`, gap: `rapid-ingress placement: no legal spot for ${chosen} (${pl.why})` };
+    }
+    // the unit's name as the room decision lists it (several units can share a prefix: match it exactly — Z3)
+    // (meta.display_name: "Lootas Gamma" — the name the card and the board list; meta.name is the datasheet's)
+    const meta = (state.units?.[unit] as { meta?: { name?: unknown; display_name?: unknown } } | undefined)?.meta;
+    const name = String(meta?.display_name ?? meta?.name ?? '');
+    // the prompt card (RapidIngressDialog): one fieldset per unit, legend "[DS] <name>" / "[SR] <name>", its "Arrive (1 CP)"
+    const groups = page.locator('.uk-prompt[data-uk-dialog="RapidIngressDialog"] fieldset.uk-opt-group');
+    const legends = (await groups.locator('legend').allTextContents()).map((t) => t.trim().replace(/^\[(DS|SR)\]\s*/, ''));
+    const gi = name === '' ? -1 : legends.indexOf(name);
+    if (gi >= 0) {
+      const tab = page.locator('[data-uk-hud-tab="prompt"]').filter({ visible: true });
+      if ((await tab.count()) > 0) await tab.first().click({ force: true }).catch(() => undefined);
+      if (await groups.nth(gi).locator('button', { hasText: /Arrive/ }).first().click({ timeout: 3000 }).then(() => true, () => false)) return { done: true, what: `USE_RAPID_INGRESS ${unit} (Rapid Ingress card: "${legends[gi]}" Arrive)` };
+    }
+    // the board's room-decision buttons "Rapid Ingress: <name>" (desktop)
+    const btns = page.locator('.decision.room button[data-ui="room-decide"]');
+    const n = await btns.count();
+    for (let i = 0; i < n; i++) {
+      const b = btns.nth(i);
+      const t = String(await b.textContent()).trim();
+      const id = (await b.getAttribute('data-unit')) ?? (await b.getAttribute('data-unit-id')) ?? '';
+      if (/Rapid Ingress/i.test(t) && (id === unit || (id === '' && name !== '' && t.replace(/^Rapid Ingress:\s*/i, '') === name))) {
+        await b.click();
+        return { done: true, what: `USE_RAPID_INGRESS ${unit} (room decision "${t}")` };
+      }
+    }
+  }
+
   // a unit's move: one drag (the board begins a normal move itself and STAGES the models on the drop), then the
   // MovementController's "End This Unit's Move" (#end-unit-move: CONFIRM_UNIT_MOVE) when the AI's step ends the move
   if (type === 'BEGIN_NORMAL_MOVE' || type === 'STAGE_MODEL_MOVE' || type === 'CONFIRM_UNIT_MOVE') {
@@ -426,7 +748,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }
-    const f = await dragUnit(page, unit, sh.dx, sh.dy);
+    const f = await dragUnit(page, unit, sh.dx, sh.dy, 'g.ghost', null, null, true);
     if (f > 0) {
       const ends = d.actions.some((b) => same(b) && b.type === 'CONFIRM_UNIT_MOVE');
       if (ends) await page.waitForSelector('#unit-move #end-unit-move:not([disabled])', { timeout: 3000 }).catch(() => undefined);
@@ -436,7 +758,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     return { done: false, what: `drag ${unit}`, gap: `move-drag: no legal spot along the AI's ${(Math.hypot(sh.dx, sh.dy) / 40).toFixed(1)}" translation of ${unit} (per-model destinations are not a single drag)` };
   }
   if (MOVE_BEGIN.has(type)) {
-    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     if (await clickSel(page, `#actions button[data-action-type="${type}"], button[data-action-type="${type}"][data-unit="${unit}"]`)) return { done: true, what: `${type} ${unit}` };
     return { done: false, what: type, gap: `button: no ${type} button for ${unit}` };
   }
@@ -449,7 +771,18 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     // all null — AIPlayer would have its placement refused and leave the unit in reserves, but a human seat owes the
     // set-up): a player sets the unit up wherever the board allows, from the board's centre
     const c = c0 ?? { x: 880, y: 1200 };
-    const pl = await placeNear(page, unit, c);
+    // an arrival on a board that sets arrivals up model by model: real clicks per model (Z3); else the one-click placement
+    const aiPts = ((a.model_positions ?? p.model_positions ?? []) as unknown[]).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
+    let pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state) : null) ?? (await placeNear(page, unit, c));
+    // the per-model arrival found no set-up the board confirms (cf_g01 seq 319 on 82d53a16e: the AI's Deffkoptas row is
+    // out of coherency, and no compact block near it fit): the board's whole-unit placement at the nearest legal spot
+    // anywhere on the board, as the deployment path does — else, in the faithful profile, a used Rapid Ingress has no
+    // way back (GODOT DEFECT Y3-5) and the game deadlocks on the runner, not on the board
+    if (!pl.ok && type !== 'DEPLOY_UNIT' && (await enterArrival(page, unit, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT'))) {
+      const whole = await placeAtNearestLegal(page, c);
+      if (whole?.ok) pl = { ok: true, why: `the per-model arrival found no set-up (${pl.why.slice(0, 300)}); the whole unit set up with the board's placement${whole.why ? `, ${whole.why}` : ''}` };
+      else if (whole !== null) pl = { ok: false, why: `${pl.why}; whole-unit placement: ${whole.why}` };
+    }
     if (c0 === null) {
       if (pl.ok) return { done: true, what: `place ${unit} (the AI planned no positions; ${pl.why || 'at the board centre'})`, gap: `placement: the AI's ${type} for ${unit} has no positions; set up where the board allows` };
       return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}, and no legal spot on the board (${pl.why})` };
@@ -465,11 +798,14 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   if (type === 'SKIP_CHARGE' && unit) {
     if ((await page.locator('#skip-charge').count()) === 0) await tapUnit(page, unit);
     if (await clickSel(page, '#skip-charge, button[data-ui="skip-charge"]')) return { done: true, what: `SKIP_CHARGE ${unit} (Skip Charge)` };
+    // no per-unit Skip (Godot shows none for a unit with no target in 12"; Y5 B2): when the policy charges with no unit
+    // this step, the player's End Charge Phase skips every remaining one
+    if (!d.actions.some((x) => x.type === 'DECLARE_CHARGE') && (await clickSel(page, 'button[data-action-type="END_CHARGE"]'))) return { done: true, what: `SKIP_CHARGE ${unit} (End Charge Phase: no Skip Charge for it, no charge declared)` };
   }
 
   // charge: toggle each target, declare
   if (type === 'DECLARE_CHARGE') {
-    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     const targets = ((a.payload?.target_unit_ids ?? []) as unknown[]).map(String);
     // Z2 row 35 (Godot ChargeController): a plain click picks one target alone; Ctrl+click adds the others
     for (const [i, t] of targets.entries()) if (!(await clickSel(page, `#charge-targets button[data-ui="charge-target"][data-target="${t}"]:not(.on)`, i > 0 ? ['Control'] : []))) {
@@ -481,7 +817,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   }
   if (type === 'APPLY_CHARGE_MOVE' || type === 'APPLY_HEROIC_INTERVENTION_MOVE') {
     // the Heroic Intervention panel's own select button, else a tap on the unit
-    if (!(type === 'APPLY_HEROIC_INTERVENTION_MOVE' && (await clickSel(page, `#hi-move button[data-ui="select"][data-unit="${unit}"]`))) && !(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(type === 'APPLY_HEROIC_INTERVENTION_MOVE' && (await clickSel(page, `#hi-move button[data-ui="select"][data-unit="${unit}"]`))) && !(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     // the staged charge (Z2 79a0f60eb, ChargeController): Snap / a drop place the models, Confirm Charge Moves makes the move
     if (type === 'APPLY_CHARGE_MOVE' && (await clickSel(page, '#snap-to-contact')) && (await clickSel(page, '#confirm-charge'))) return { done: true, what: `snap-to-contact + confirm ${unit}` };
     if (type === 'APPLY_CHARGE_MOVE') await clickSel(page, '#undo-charge-model');
@@ -506,7 +842,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       return { valid: v.valid, why: (v.errors ?? []).join('; ') || String(v.reason ?? '') };
     }, a as unknown).catch(() => ({ valid: true, why: '' }));
     if (!aiVerdict.valid) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${unit} is refused by the engine on this state (${aiVerdict.why}); played passively` };
-    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}` };
+    if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     const mv = (a.movements ?? a.payload?.movements ?? {}) as Dict;
     const dest = new Map<string, { x: number; y: number }>();
     // "<n>": the unit's model n; "<UNIT>:<n>": model n of a character attached to it (Godot's pile-in keys for the group)
@@ -644,6 +980,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     if (!(await page.locator(`#shoot-targets`).count()) || (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.selected)) !== unit) {
       if (!(await clickSel(page, `button[data-action-type="SELECT_SHOOTER"][data-unit="${unit}"]`))) await tapUnit(page, unit);
       if (!(await page.locator('#shoot-targets').count())) await clickSel(page, `#actions button[data-action-type="SELECT_SHOOTER"]`);
+      // the selection opens the unit's unit_selected_to_shoot window (Z4 W1): answer it before assigning targets
+      await declineSelectWindow(page);
     }
     let n = 0;
     const seen = new Set<string>();
@@ -715,6 +1053,10 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   // screen offers only the dock's own step there, "Roll to Wound ▶" / "Continue to Saving Throws ▶" (Godot, Y4-16), so the
   // human takes that (g68 R3 seq 108; the AI's action resolves the weapon without the pause, which no human control does)
   if (type === 'CONTINUE_SEQUENCE' && (await clickSel(page, '#shoot-stage #shoot-stage-continue'))) return { done: true, what: 'staged dock step (for the AI\'s CONTINUE_SEQUENCE)' };
+  // the AI's RESOLVE_SHOOTING while the weapon order is asked (resolution_state.phase awaiting_weapon_order): a human's
+  // screen offers Godot's WeaponOrderDialog there, never a Resolve button (ShootingController never sends RESOLVE_SHOOTING,
+  // Y4-16); its "Fast Roll All" resolves every weapon at once, as the AI's action does (cf_g01 seq 95, the Wartrike)
+  if (type === 'RESOLVE_SHOOTING' && (await clickSel(page, '#weapon-order #weapon-order-fast'))) return { done: true, what: 'WeaponOrderDialog Fast Roll All (for the AI\'s RESOLVE_SHOOTING)' };
   if (unit && (await tapUnit(page, unit)) && (await clickSel(page, btn(unit)))) return { done: true, what: `${type} ${unit}` };
   // the policy ends the phase while this seat's stratagem window is still open (g68 R2 seq 79: END_FIGHT over P1's
   // phase_end SUPERHUMAN FOCUS window): ending it passes on the window, which the board asks first — Decline, then the END

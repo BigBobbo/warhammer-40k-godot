@@ -31,6 +31,7 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
 import type { DmCall } from './decision-maker.ts';
 import { nearestObjectivePos } from '../eval/shoot-range.ts';
 import { computeMovementTowardTarget } from '../move/compute.ts';
+import { attachMoveWaypoints } from '../decide.ts';
 
 /**
  * The counter / skip-list resets of AIPlayer._on_phase_changed (:1074-1088):
@@ -192,9 +193,20 @@ export function executePendingAdvanceMove(c: AiContext, player: number, decision
     } else {
       decision._ai_model_destinations = nd;
       c.log(gdFormat('AIPlayer: Recomputed %d model destinations for %s', [Object.keys(nd).length, unitId]));
+      // GODOT DEFECT AI3-REPLAN-WAYPOINTS (copied): Godot replaces the destinations only (AIPlayer.gd:1688-1693), so a
+      // re-plan that doglegs round a solid feature (TWO-LEG) is staged as a straight line through it (13.06 refused)
+      // and an old plan's waypoints stay with the new destinations. Fixed: the re-plan's own waypoints go with it.
+      if (!godotDefect(c.engine, 'AI3-REPLAN-WAYPOINTS')) decision._ai_model_waypoints = replanWaypoints(c, unitId, nd);
     }
   }
   executeAiMovement(c, player, decision, io);
+}
+
+/** AI3-REPLAN-WAYPOINTS (fixed): the TWO-LEG waypoints computeMovementTowardTarget logged for these destinations. */
+function replanWaypoints(c: AiContext, unitId: string, dests: Dict): Dict {
+  const r: Dict = { actor_unit_id: unitId, _ai_model_destinations: dests };
+  attachMoveWaypoints(c, r);
+  return (get(r, '_ai_model_waypoints', {}) as Dict);
 }
 
 /** _execute_ai_movement */
@@ -264,7 +276,9 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
     const scaled = moveStat * scale;
     const nd = computeMovementTowardTarget(c, unitFresh, unitId, target, scaled, snapshot, enemies, 0.0, [], objs);
     if (isEmpty(nd)) continue;
-    result = tryStageAndConfirm(c, player, unitId, nd, description, origin, unitName, {}, io);
+    // GODOT DEFECT AI3-REPLAN-WAYPOINTS (copied): the retry stages straight lines only; fixed: with the retry's waypoints.
+    const ndWps = godotDefect(c.engine, 'AI3-REPLAN-WAYPOINTS') ? {} : replanWaypoints(c, unitId, nd);
+    result = tryStageAndConfirm(c, player, unitId, nd, description, origin, unitName, ndWps, io);
     if (result === 'success') {
       c.log(gdFormat('AIPlayer: Movement succeeded at recomputed %.0f%% scale for %s', [scale * 100, unitId]));
       return true;

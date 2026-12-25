@@ -33,3 +33,45 @@ desktop at the board's own moves) — one ai-illegal-move left, a different rule
 - Engine probe at the seq 661 dump: the engine offers APPLY_CHARGE_MOVE for U_STOMPA_A and END_CHARGE, not a
   SKIP_CHARGE for it — the board shows exactly that (Snap to Contact, End Charge Phase). Driver-side: the AI's
   SKIP_CHARGE after a rolled charge is not an engine-offered action.
+
+## g70 select-unit on Z2 40a59d6ac (for Z2)
+
+`z2board-gap-g70-select-unit-seq103.json.gz` — `human-game.ts --bundle replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz
+--root g70 --human 1 --active` (faithful profile) on Z2 40a59d6ac + Y1 runner 96395f83e. The room's state before #103 (R2
+Charge, rebuilt from seq 0, hashes match; `phase_state.charge` empty: no pending / active charge), the AI's DECLARE_CHARGE
+U_BATTLEWAGON_B -> U_ALLARUS_CUSTODIANS_A. The runner's tap: board (1260, 1930) = screen (414, 627) hit `circle in
+g[data-unit=U_BATTLEWAGON_B]`; selected after: "U_DEFFKOPTAS_B" (the unit set up by clicks earlier, in Movement, before
+#103). Phone: screen (275, 414), same hit and selection.
+
+## g70 --human 2 counter_offensive stall (for AI4)
+
+Z2 40a59d6ac + Y1 runner 831f1769f (active-human.ts) + the AI-page stall dump of human-game.ts (this commit), `--bundle
+replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz --root g70 --active --human 2` desktop, faithful;
+reproduced twice (seq 371, then 375). The room waits on P1 (AI seat) for counter_offensive (d370.1, USE / DECLINE_COUNTER_OFFENSIVE).
+- `z2board-ai-page-stall-g70-seq375.json.gz` — the AI page: replica seq 375 (in sync, 0 resyncs, nothing in flight),
+  client.decisions = [counter_offensive for P1], driver.available() = [CONTINUE_TO_WOUNDS], deferred [], the ring (40),
+  driver memory, the replica's state.
+- (The room's own stall dump was not written in this run; the room's decisions and last results are in the run log
+  lines quoted to AI4.)
+
+## cf_g01 per-model arrival refused at the board's own formation (for Z2)
+
+`z2board-arrival-clicks-gap-cf_g01-placement-seq188.json.gz` — Z2 84388d079 + Y6 ae27b2d95 + Y1 runner (this commit), `human-game.ts --active`
+(cf_g01, human P2, desktop). U_DEFFKOPTAS_B (6 Deffkoptas, 75x42 mm ovals) arriving from reserves: the runner clicks the
+AI's spots, then for each spot the whole-unit verdict calls legal clicks the board's own formation
+(`setup.arrivalPositions`) model by model, then compact blocks. Best 5/6 placed; refusals: "Model m3/m5 cannot be set up
+overlapping a wall", "... a model of U_DEFFKILLA_WARTRIKE_A/B", "Cannot overlap with existing models" (its own placed
+models). `BoardUI.placeAt` at a verdict-legal spot accepts the same unit's formation whole. Question: does the per-model
+draft orient the ovals differently from arrivalPositions / the whole-unit verdict (so a player clicking where the preview
+shows the models gets overlaps)?
+
+## cf_g01 seq 253: Rapid Ingress used with no legal set-up anywhere (deadlock)
+
+`z2board-ri-deadlock-cf_g01-seq253.json.gz` — Z2 84388d079 + Y6 ae27b2d95 + Y1 runner (this commit), `human-game.ts
+--active` (cf_g01, human P2, desktop and phone, faithful; deterministic). R3 Movement (P1 active): the human seat's policy
+used Rapid Ingress for U_WARBIKERS_C (6 Warbikers, 75x42 mm ovals, strategic reserves). Its PLACE positions are refused
+(bases reach 6.1" from the edge; models 11.6" apart: coherency). Offline probe on this state with the engine's
+`reinforcementPlacementPreview`: the board's own formation (`setup.arrivalPositions`) at every 20 px of the board at
+rotations 0 / -20° / ±90° — 41 412 tries, 0 legal (walls, off-board, other units); compact 3x2 / 2x3 / 6x1 blocks at every
+20 px — 0 legal. After USE the room offers only PLACE (no DECLINE), so the game cannot go on: the room waits on P2's
+rapid_ingress decision forever.

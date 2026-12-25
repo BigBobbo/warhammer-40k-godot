@@ -55,6 +55,7 @@ interface Page {
   goto(u: string): Promise<unknown>;
   evaluate<T>(f: string | ((a: unknown) => unknown), a?: unknown): Promise<T>;
   mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+  keyboard: { down(key: string): Promise<void>; up(key: string): Promise<void> };
   locator(s: string): Loc;
   on(e: string, f: (x: { text(): string; type?(): string }) => void): void;
   screenshot(o: unknown): Promise<unknown>;
@@ -204,6 +205,13 @@ try {
   const failed = (await p40.locator('#whatif-errors').count()) > 0;
   check(r40.length === 3 || failed, `40k: 3 options x 20 play-outs ran (${r40.length} rows${failed ? '; play-outs that stopped are listed' : ''})`);
   await p40.screenshot({ path: join(out, 'whatif-40k-run.png'), fullPage: true });
+  // A Godot save with no mission / stratagem sections: Godot keeps its boot managers (take_and_hold, the boot armies'
+  // faction stratagems; AI3 7602ab3d8 / 819d5d0b8), and so does the what-if once the save is loaded (applySaveBoot).
+  await p40.locator('#whatif-file').setInputFiles(resolve(web, '../40k/tests/saves/audit_382_cp_grant.w40ksave'));
+  await p40.waitForFunction("document.querySelector('#whatif-message')?.textContent.includes('audit_382')", undefined, { timeout: 30000 });
+  const bootMsg = (await p40.locator('#whatif-message').textContent()) ?? '';
+  check(/no mission or stratagem sections: the boot mission \(Take and Hold\) and the boot faction stratagems apply, as in Godot/.test(bootMsg), `a save without mission / stratagem sections keeps Godot's boot managers: "${bootMsg.slice(0, 200)}"`);
+  await p40.screenshot({ path: join(out, 'whatif-save-boot.png'), fullPage: true });
   // A Godot replay bundle at action N as the start.
   await p40.locator('#whatif-file').setInputFiles(resolve(web, 'packages/engine/test/fixtures/replay/g11_cvc_take_and_hold_mirror_2_4011.json.gz'));
   await p40.waitForFunction("document.querySelector('#whatif-message')?.textContent.includes('replay bundle')", undefined, { timeout: 30000 });

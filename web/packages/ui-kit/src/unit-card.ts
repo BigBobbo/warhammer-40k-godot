@@ -5,6 +5,9 @@
 // attached characters and enhancements. Everything is read from the unit dict
 // and engine queries; nothing is computed here that the engine decides.
 
+import { vocabulary } from '@w40k/engine/effects';
+import { godotDefect } from '@w40k/engine/engine';
+const { FLAG_LETHAL_HITS, FLAG_PLUS_ONE_HIT, FLAG_PLUS_ONE_WOUND, FLAG_REROLL_HITS, FLAG_REROLL_WOUNDS, FLAG_SUSTAINED_HITS } = vocabulary;
 import { UNIT_STATUS_NAMES } from '@w40k/engine/state';
 import { cloneValue } from '@w40k/engine/core';
 import { generateWeaponId, getUnitWeapons } from '@w40k/engine/data';
@@ -92,6 +95,39 @@ const FLAG_CHIPS: ReadonlyArray<[string, string, 'good' | 'bad' | 'info']> = [
   ['has_fought', 'Has fought', 'info'],
 ];
 
+/**
+ * ShootingController._refresh_shooter_status's ability tags (ShootingController.gd:1509-1531): the unit's active
+ * effect flags in words ("Re-roll hit 1s", "+1 to Hit", "Lethal Hits", ...), Godot's order.
+ * GODOT DEFECT Y5-UI-1 (switchable): that readout tests effect_plus_one_to_hit / effect_plus_one_to_wound, flags nothing
+ * sets — EffectPrimitives' are effect_plus_one_hit / effect_plus_one_wound (EffectPrimitives.gd:196/201) — and knows
+ * only the 'ones' / 'all' re-roll scopes, so Godot never shows "+1 to Hit", "+1 to Wound", "Re-roll failed …" or the
+ * Orks' "Re-roll non-critical …". `faithful` (the Godot profile) shows exactly what Godot shows; the fixed profile
+ * reads the engine's vocabulary in full.
+ */
+export function effectTags(flags: Dict, faithful = false): string[] {
+  const out: string[] = [];
+  const rr = (v: unknown, what: string): void => {
+    if (v === 'ones') out.push(`Re-roll ${what} 1s`);
+    else if (v === 'all') out.push(`Re-roll all ${what}s`);
+    else if (faithful) return;
+    else if (v === 'failed') out.push(`Re-roll failed ${what}s`);
+    else if (v === 'non_crit') out.push(`Re-roll non-critical ${what}s`);
+  };
+  rr(flags[FLAG_REROLL_WOUNDS], 'wound');
+  rr(flags[FLAG_REROLL_HITS], 'hit');
+  if (faithful) {
+    // Godot's own (never-set) keys: kept so the faithful profile is Godot's readout exactly
+    if (flags.effect_plus_one_to_hit === true) out.push('+1 to Hit');
+    if (flags.effect_plus_one_to_wound === true) out.push('+1 to Wound');
+  } else {
+    if (flags[FLAG_PLUS_ONE_HIT] === true) out.push('+1 to Hit');
+    if (flags[FLAG_PLUS_ONE_WOUND] === true) out.push('+1 to Wound');
+  }
+  if (flags[FLAG_LETHAL_HITS] === true) out.push('Lethal Hits');
+  if (flags[FLAG_SUSTAINED_HITS] === true || (!faithful && typeof flags[FLAG_SUSTAINED_HITS] === 'number' && Number(flags[FLAG_SUSTAINED_HITS]) > 0)) out.push('Sustained Hits');
+  return out;
+}
+
 function weaponName(w: Dict): string {
   return String(w.name ?? '');
 }
@@ -166,6 +202,10 @@ export function unitCardView(model: UiModel, unitId: string | null | undefined):
     engaged = flags.in_engagement === true;
   }
   if (engaged) chips.unshift({ key: 'engaged', label: 'Engaged', tone: 'bad' });
+  // GODOT DEFECT Y5-UI-1: the Godot-faithful profile shows Godot's readout (no "+1 to Hit" / "+1 to Wound" ...)
+  const faithful = model.ctx?.settings !== undefined ? godotDefect(model.ctx, 'Y5-UI-1') : false;
+  const effects = effectTags(flags, faithful);
+  if (effects.length > 0) chips.push({ key: 'effects', label: `▸ ${effects.join(', ')}`, tone: 'info' });
   if (u.embarked_in) chips.push({ key: 'embarked', label: `Embarked in ${unitLabel(state, String(u.embarked_in))}`, tone: 'info' });
   const rawWeapons = ((meta.weapons ?? []) as Dict[]).filter(isDict);
   const carriers = carriersByName(id, state, (model.ctx?.data as Dict | undefined)?.loadout as LoadoutContext | undefined, rawWeapons);

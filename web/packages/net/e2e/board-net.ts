@@ -69,6 +69,7 @@ interface Loc {
 }
 interface Page {
   mouse: { move(x: number, y: number, o?: unknown): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+  keyboard: { down(k: string): Promise<void>; up(k: string): Promise<void> };
   evaluate<T>(f: string | ((a: any) => T), a?: unknown): Promise<T>;
   waitForFunction(f: string | ((a: any) => unknown), a?: unknown, o?: unknown): Promise<unknown>;
   goto(u: string): Promise<unknown>;
@@ -133,7 +134,10 @@ try {
     const a = await screenOf(seat, unit);
     const b = await screenOf(seat, unit, dx, dy);
     await page.mouse.move(a.x, a.y);
+    // Movement: a plain drag carries ONE model (Godot's MovementController); Shift-drag moves the whole unit
+    await page.keyboard.down('Shift');
     await page.mouse.down();
+    await page.keyboard.up('Shift');
     await page.mouse.move(b.x, b.y, { steps: 12 });
     await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
     if (during) await during();

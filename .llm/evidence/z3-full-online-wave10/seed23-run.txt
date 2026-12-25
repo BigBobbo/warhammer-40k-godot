@@ -1,0 +1,30 @@
+[2.9s] PASS [builder] 5 units in the roster (Shield-Captain, Blade Champion, Custodian Guard, Custodian Wardens, Allarus Custodians)
+[3.4s] PASS [builder] saved to the cloud as Z3_E2E_Custodes_Online: Guardians of the Throne, Shield-Captain warlord with Eagle's Eye
+[3.4s] PASS [builder] no page errors
+[5.2s] PASS [game] Refresh Cloud Armies lists the Custodes army as "Z3 E2E Custodes Online (Cloud)" (got "Z3 E2E Custodes Online (Cloud)")
+[8.9s] PASS [online] P2 joined from the invite on a phone (lobby closed)
+[39.3s] PASS [game] Start downloads the cloud army and starts the game ()
+[39.4s] PASS [game] P1 detachment Guardians of the Throne (Guardians of the Throne)
+[39.4s] PASS [game] P1 faction stratagems loaded (6: faction_ac_guardians_of_the_throne_superhuman_focus, faction_ac_guardians_of_the_throne_shield_of_honour, faction_ac_guardians_of_the_throne_unlimited_endurance, faction_ac_guardians_of_the_throne_swift_as_the_eagle, faction_ac_guardians_of_the_th
+[39.4s] PASS [game] Eagle's Eye on the Shield-Captain in the game (["Eagle's Eye"])
+[370.3s] PASS [online] start of battle round 2: both screens at #98 hash 1866048894 (phone #98 1866048894, desyncs 0)
+[377.0s] PASS [online] R2 before the phone is killed: both screens at #103 hash 2828323275 (phone #103 2828323275, desyncs 0)
+[377.3s] PASS [online] R2: P2's phone browser closed -> the host shows the disconnect dialog (room at #103, waiting on P1)
+[380.2s] PASS [online] R2: P2 rejoined from the invite in a new phone browser (dialog closed)
+[380.2s] PASS [online] R2 after the phone rejoined: both screens at #103 hash 2828323275 (phone #103 2828323275, desyncs 0)
+[922.3s] PASS [online] start of battle round 3: both screens at #856 hash 1705335592 (phone #856 1705335592, desyncs 0)
+[929.2s] PASS [online] R3 before the host restarts: both screens at #860 hash 3849726371 (phone #860 3849726371, desyncs 0)
+[929.4s] PASS [online] R3: the host browser closed -> the phone shows "host left — waiting for a new code"
+[934.5s] PASS [online] R3: the host resumed the room from the menu (new code); P2 tapped Join again and pasted the new invite
+[934.5s] PASS [online] R3 after the host restart: both screens at #860 hash 3849726371 (phone #860 3849726371, desyncs 0)
+[1729.7s] PASS [online] start of battle round 4: both screens at #1781 hash 3186402965 (phone #1781 3186402965, desyncs 0)
+[3100.6s] PASS [online] start of battle round 5: both screens at #3272 hash 1770679267 (phone #3272 1770679267, desyncs 0)
+[3881.4s] PASS [online] the game-over screen on the phone too (Victory!Player 2 wins on victory pointsMain menu)
+[3882.3s] PASS [online] game over: both screens at #3733 hash 1881464857 (phone #3733 1881464857, desyncs 0)
+[3883.0s] PASS [game] battle rounds 1-6 played (now You: P1 · R5 · Game over — Player 2 wins)
+[3883.7s] PASS [online] "Finish Pile Ins / Consolidations" is on the owning seat's screen only (0 press(es), the other screen never offered it)
+[3883.7s] PASS [online] never both screens offer "Finish Pile Ins / Consolidations" at once (0 Fight steps showed it on one screen)
+[3883.7s] PASS [game] a Martial Ka'tah stance was chosen (6)
+[3883.7s] PASS [game] a Guardians of the Throne stratagem was used (faction_ac_guardians_of_the_throne_prime_target, faction_ac_guardians_of_the_throne_shield_of_honour)
+[3883.7s] PASS [game] no page errors
+[3884.0s] 29/29 passed; screenshots in /home/user/warhammer-40k-godot/web/test-results/game-z3-full-online-seed23

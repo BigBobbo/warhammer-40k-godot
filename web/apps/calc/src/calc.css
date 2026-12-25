@@ -844,6 +844,8 @@ body.v3d-on { overflow: hidden; }
 .v3d-note { position: absolute; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); color: #cfd3d8; font-size: 12px; text-shadow: 0 1px 2px #000; pointer-events: none; }
 /* the 🧊 3D button on the map's corner */
 #board-host { position: relative; }
+/* the Board on BoardUI: the calc writes each model's letter (tok-letters, its datasheet's first) over the bases, not BoardUI's unit letter */
+#board-ui-host .letter-labels { display: none; }
 /* the map's terrain-category key (fixed map colours, as on the board itself) */
 .terrain-key { position: absolute; left: 10px; bottom: 10px; z-index: 2; display: flex; gap: 8px; padding: 2px 7px; border-radius: 6px;
   background: rgba(255,255,255,0.88); color: #2b2a26; font-size: 11px; line-height: 18px; box-shadow: 0 1px 2px rgba(0,0,0,0.2); pointer-events: none; }
@@ -955,7 +957,13 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 .seg.roll-seg button { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; }
 
 /* Practice score sheet (boardview scoreCardHtml) */
-.score-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+/* table-layout: fixed - the table is exactly its card's width whatever the font's metrics (Rnd / Obj / Total have em
+   widths, the four score boxes share the rest); an auto layout grew past the tablet's 239 px opponent column with a
+   wider sans (Web CI e2e-calc-score, 2026-12-25). */
+.score-tbl { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+.score-tbl col.sc-c-rnd { width: 2.6em; }
+.score-tbl col.sc-c-tot { width: 3em; }
+.score-tbl col.sc-c-obj { width: 2.2em; }
 .score-tbl th { font-weight: 600; color: var(--text-secondary); text-align: left; padding: 2px 2px; font-size: 12px; }
 .score-tbl td { padding: 2px 1px; vertical-align: middle; }
 .score-tbl td.num { text-align: right; font-variant-numeric: tabular-nums; }
@@ -970,6 +978,8 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 .score-tbl .sc-in::-webkit-outer-spin-button, .score-tbl .sc-in::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .score-tbl .sc-in { -moz-appearance: textfield; appearance: textfield; }
 .tri-army .score-card { padding: 8px 6px; }
+/* the narrow opponent column (tablet): the headers a size down, so their longest words ("Secondary", "phase", "Opp's") fit */
+.tri-army .score-tbl thead th, .tri-army .score-tbl thead tr + tr th { font-size: 10px; padding: 2px 1px; }
 .pc-head { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 14px; }
 .pc-card { font-size: 13px; line-height: 1.35; }
 .pc-card .pc-when { margin-top: 6px; }
@@ -977,7 +987,10 @@ body:has(#game-dock) .board-dock { bottom: calc(var(--bar-h) + 6px); }
 .pc-card .pc-lines li { margin: 1px 0; }
 details.pc-opp { margin-top: 8px; }
 details.pc-opp > summary { font-size: 13px; }
-.score-tbl .sc-in { width: 2.4em; min-height: 32px; padding: 2px 3px; text-align: right; font-size: 14px; }
+/* The boxes are 2.4em wide when there is room and shrink when there is not (a percentage width gives the column no
+   min-content width from the box): with a wider sans (DejaVu Sans, the CI runner's system-ui) a fixed 2.4em pushed the
+   Total column out of the tablet's 239 px opponent column (Web CI e2e-calc-score, 2026-12-25). */
+.score-tbl .sc-in { width: 100%; max-width: 2.4em; min-width: 0; box-sizing: border-box; min-height: 32px; padding: 2px 3px; text-align: right; font-size: 14px; }
 .chip-note { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-secondary); }
 /* Play (1.193.0): the full tracker in a sheet over the lower part of the map, above the game bar */
 .tracker-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(var(--bar-h, 54px) + 10px + env(safe-area-inset-bottom)); z-index: 30; max-width: 1240px; margin: 0 auto; max-height: min(62vh, calc(100vh - var(--bar-h, 54px) - 90px)); display: flex; flex-direction: column; background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 -8px 24px rgba(0,0,0,.22); }

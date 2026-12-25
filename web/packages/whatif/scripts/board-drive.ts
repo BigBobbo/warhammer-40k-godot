@@ -6,6 +6,7 @@ export interface DragPage {
   evaluate<T>(f: string): Promise<T>;
   waitForFunction(f: string, arg?: unknown, o?: { timeout?: number }): Promise<unknown>;
   mouse: { move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+  keyboard: { down(key: string): Promise<void>; up(key: string): Promise<void> };
   locator(sel: string): { click(o?: unknown): Promise<void>; count(): Promise<number>; first(): { click(o?: unknown): Promise<void> } };
 }
 
@@ -51,15 +52,39 @@ export async function boardDrag(pg: DragPage, inches = 3): Promise<string> {
       if (!pts) break;
       const s0 = await stages(pg);
       await pg.mouse.move(pts.a.x, pts.a.y);
+      // the whole unit: Shift held on the press (Godot's MovementController, Y3 fb1e3813a: a plain drag carries ONE model,
+      // which a 3" drag would take out of coherency, so End This Unit's Move stays disabled)
+      await pg.keyboard.down('Shift');
       await pg.mouse.down();
+      await pg.keyboard.up('Shift');
       await pg.mouse.move(pts.b.x, pts.b.y, { steps: 12 });
       await pg.waitForFunction(`(() => { const g = document.querySelector('#whatif-board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== null && g.getAttribute('data-valid') !== ''; })()`, undefined, { timeout: 15000 }).catch(() => undefined);
+      // a red ghost (the unit cannot end there as a whole): pulled back along the line, as a player watching it would
+      // (Y3's active-human dragUnit), released where it turns green; none: released at the start (nothing to move)
+      const verdict = (): Promise<string> => pg.evaluate<string>(`document.querySelector('#whatif-board svg g.ghost')?.getAttribute('data-valid') ?? ''`);
+      if ((await verdict()) === 'false') {
+        let ok = false;
+        for (const f of [0.9, 0.75, 0.6, 0.45, 0.3, 0.15]) {
+          await pg.mouse.move(pts.a.x + (pts.b.x - pts.a.x) * f, pts.a.y + (pts.b.y - pts.a.y) * f, { steps: 3 });
+          await pg.waitForFunction(`(() => { const g = document.querySelector('#whatif-board svg g.ghost'); return !!g && (g.getAttribute('data-valid') ?? '') !== ''; })()`, undefined, { timeout: 5000 }).catch(() => undefined);
+          if ((await verdict()) === 'true') {
+            console.log(`  [board-drive] ${id} ${len}" x${sign}: red ghost, green at ${f} of the way`);
+            ok = true;
+            break;
+          }
+        }
+        if (!ok) {
+          await pg.mouse.move(pts.a.x, pts.a.y, { steps: 3 });
+          console.log(`  [board-drive] ${id} ${len}" x${sign}: no legal spot along the line — released at the start`);
+        }
+      }
       await pg.mouse.up();
       const decline = '#whatif-board-panel button[data-ui="decline-window"]';
       const declineAll = async (): Promise<void> => {
         for (let i = 0; i < 4 && (await pg.locator(decline).count()) > 0; i++) await pg.locator(decline).first().click();
       };
-      const confirm = `#whatif-board-panel button[data-action-type="CONFIRM_UNIT_MOVE"]`;
+      // (an enabled one: a drop the engine refuses for coherency leaves it disabled; the next try drags again)
+      const confirm = `#whatif-board-panel button[data-action-type="CONFIRM_UNIT_MOVE"]:not([disabled])`;
       // Confirm Move only when this drop staged the models: the BEGIN alone also offers it, and confirming then would
       // record a move of 0" (nothing staged), which is not the drag this helper reports
       if ((await confirms(pg)) === c0 && (await stages(pg)) > s0 && (await pg.locator(confirm).count()) > 0) await pg.locator(confirm).first().click();
@@ -67,6 +92,14 @@ export async function boardDrag(pg: DragPage, inches = 3): Promise<string> {
         // a window the move's end opens (e.g. an enemy's reaction to it) is declined, as a player passing would
         await declineAll();
         return id;
+      }
+      // a drop that staged models the engine will not end the move with (End This Unit's Move disabled, e.g. a group
+      // drop placed in part): Reset Unit puts them back before the next try, as a player would
+      if ((await confirms(pg)) === c0 && (await stages(pg)) > s0) {
+        const why = await pg.evaluate<string>(`document.querySelector('#whatif-board-panel #end-unit-move-why')?.textContent ?? ''`);
+        console.log(`  [board-drive] ${id} ${len}" x${sign}: staged, not ended (${why || 'no reason shown'}) — Reset Unit`);
+        const reset = '#whatif-board-panel button[data-action-type="RESET_UNIT_MOVE"]:not([disabled])';
+        if ((await pg.locator(reset).count()) > 0) await pg.locator(reset).first().click();
       }
       // the press sent BEGIN_NORMAL_MOVE and a stratagem window opened (unit_selected_to_move): decline it as a player
       // would, then drag the same unit again (once per unit)

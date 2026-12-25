@@ -341,7 +341,9 @@ export function boardView(state: Dict, opts: ViewOptions = {}): BoardView {
     const status = num(u.status, UnitStatus.DEPLOYED);
     const embarked = u.embarked_in !== null && u.embarked_in !== undefined && String(u.embarked_in) !== '';
     if (embarked || status === UnitStatus.IN_RESERVES || status === UnitStatus.UNDEPLOYED) {
-      offBoard.push({ id, name, owner, why: embarked ? `embarked in ${String(u.embarked_in)}` : status === UnitStatus.IN_RESERVES ? 'in reserves' : 'not deployed' });
+      // a unit destroyed while in reserves (every model dead, the status still IN_RESERVES, as Godot leaves it)
+      const wiped = Array.isArray(u.models) && u.models.length > 0 && u.models.every((m: unknown) => isDict(m) && m.alive === false);
+      offBoard.push({ id, name, owner, why: embarked ? `embarked in ${String(u.embarked_in)}` : status === UnitStatus.IN_RESERVES ? (wiped ? 'destroyed in reserves' : 'in reserves') : 'not deployed' });
       continue;
     }
     const models: ModelView[] = [];

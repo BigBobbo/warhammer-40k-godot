@@ -30,6 +30,7 @@
     "test:e2e:z3-vs-ai-live": "node e2e/z3-vs-ai-live.ts",
     "test:e2e:z3-full-online": "node ../../tools/e2e/ensure-built.mjs && node e2e/z3-full-online.ts",
     "test:e2e:fight": "node e2e/fight.ts",
+    "test:e2e:rotate": "node e2e/rotate.ts",
     "test:e2e:rolloff": "node e2e/rolloff.ts",
     "test:e2e:replays": "node e2e/replays.ts",
     "test:e2e:plans": "node e2e/plans.ts",
@@ -43,7 +44,8 @@
     "test:e2e:plan-simulator": "node e2e/plan-simulator.ts",
     "test:e2e:ai-turns": "node e2e/ai-turns.ts",
     "test:e2e:ai-thought-links": "node e2e/ai-thought-links.ts",
-    "test:e2e:ai-fight-defender": "node e2e/ai-fight-defender.ts"
+    "test:e2e:ai-fight-defender": "node e2e/ai-fight-defender.ts",
+    "test:e2e:continue-replay": "node e2e/continue-replay.ts"
   },
   "devDependencies": {
     "@w40k/engine": "*",

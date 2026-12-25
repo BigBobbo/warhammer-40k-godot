@@ -1,13 +1,14 @@
 // End-to-end (one board P0, the planner -> BoardUI move): every gesture of the calc's Board, by real pointer events,
 // recorded as a path-independent trace (board inches, selections, modes) and compared with a golden trace. The golden
-// is the calc's own board today (fixtures/board-gestures.golden.json); the BoardUI path (CALC_BOARD=ui: /calc/?board=ui,
-// one board P1) must reproduce it, gesture by gesture, before the old board code can go. A gesture a path cannot do yet
+// is the calc's own board's (fixtures/board-gestures.golden.json; CALC_BOARD=legacy: /calc/?board=legacy, kept for one
+// release); the Board on BoardUI (the default since one board P5: /calc/?board=ui) must reproduce it, gesture by
+// gesture, before the old board code can go. A gesture a path cannot do yet
 // is reported as PENDING with the reason (the map rotation on the BoardUI path, parked for the user), never skipped
 // silently. Phone (Pixel 7: taps, pinch), then a desktop (mouse: wheel).
 //
-//   cd web && npm run test:e2e:calc:gestures                 (the calc's board, compared with the golden)
-//   CALC_BOARD=ui npm run test:e2e:calc:gestures             (the BoardUI path)
-//   node apps/calc/e2e/e2e-calc-board-gestures.mjs --update  (rewrite the golden from the calc's board)
+//   cd web && npm run test:e2e:calc:gestures                 (the Board on BoardUI, compared with the golden)
+//   CALC_BOARD=legacy npm run test:e2e:calc:gestures         (the calc's own board)
+//   CALC_BOARD=legacy node apps/calc/e2e/e2e-calc-board-gestures.mjs --update  (rewrite the golden from the calc's board)
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, dirname } from 'path';
@@ -24,12 +25,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dbDir = mkdtempSync(join(tmpdir(), 'w40k-calc-gestures-'));
 const SHOTS = shotDir('CALC_SHOTS', { fallback: WEB_SHOT_DIR });
 const fx = (n) => readFileSync(join(here, '..', 'fixtures', n), 'utf8');
-const PATH = process.env.CALC_BOARD === 'ui' ? 'ui' : 'calc';
+// (the URL names the board either way: ?board=legacy is the calc's own board, ?board=ui the Board on BoardUI)
+const PATH = process.env.CALC_BOARD === 'legacy' ? 'calc' : 'ui';
 // CALC_ROT=90: every gesture on the map turned a quarter (the 🔄 button first), against its own golden
 const ROT = Number(process.env.CALC_ROT ?? 0);
 const GOLDEN = join(here, '..', 'fixtures', ROT ? `board-gestures-${ROT}.golden.json` : 'board-gestures.golden.json');
 const UPDATE = process.argv.includes('--update');
-if (UPDATE && PATH !== 'calc') throw new Error('--update writes the golden from the calc\'s own board (CALC_BOARD unset)');
+if (UPDATE && PATH !== 'calc') throw new Error('--update writes the golden from the calc\'s own board (CALC_BOARD=legacy)');
 
 // What the BoardUI path cannot do yet, with the reason (each is listed as PENDING, not compared). The map rotation is
 // BoardUI's view rotation since the user's P3 decision (nothing pending there).
@@ -83,6 +85,19 @@ async function run(browser, dev, tag) {
   page.on('pageerror', e => errs.push(String(e)));
   const touch = !!dev;
   const tapAt = async (p) => (touch ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
+  // a double-tap as the player makes it: two taps 60 ms apart by their input times (CDP event timestamps), however
+  // long the page takes over the first (Playwright's taps wait for it, so under load they came out further apart)
+  const doubleTapAt = async (p) => {
+    const cdp = await ctx.newCDPSession(page), t0 = Date.now() / 1000;
+    const steps = [['down', 0], ['up', 0.01], ['down', 0.06], ['up', 0.07]];
+    if (touch) {
+      for (const [k, dt] of steps) await cdp.send('Input.dispatchTouchEvent', { type: k === 'down' ? 'touchStart' : 'touchEnd', touchPoints: k === 'down' ? [{ x: p.x, y: p.y, id: 1 }] : [], timestamp: t0 + dt });
+    } else {
+      await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, timestamp: t0 - 0.01 });
+      for (const [k, dt] of steps) await cdp.send('Input.dispatchMouseEvent', { type: k === 'down' ? 'mousePressed' : 'mouseReleased', x: p.x, y: p.y, button: 'left', buttons: k === 'down' ? 1 : 0, clickCount: dt < 0.05 ? 1 : 2, timestamp: t0 + dt });
+    }
+    await cdp.detach();
+  };
   // board points on screen, scrolled into view first (as a player scrolls to them): centred on their midpoint
   const inView = async (pts) => {
     const vh = page.viewportSize().height;
@@ -107,7 +122,7 @@ async function run(browser, dev, tag) {
   const dbg = () => page.evaluate(() => { const d = window.__calc.board(); return { g: d.gestures, tokens: d.tokens, units: d.units.map(u => ({ tk: u.tk, x: u.x, y: u.y, models: u.models.map(m => ({ dx: m.dx, dy: m.dy })) })), st: d.stepTokens }; });
   const out = {};
 
-  await page.goto(`${BASE}/calc/${PATH === 'ui' ? '?board=ui' : ''}`);
+  await page.goto(`${BASE}/calc/${PATH === 'ui' ? '?board=ui' : '?board=legacy'}`);
   await page.waitForSelector('textarea[data-side="A"]', { timeout: 30000 });
   await page.fill('textarea[data-side="A"]', fx('gw-space-wolves-2000.txt'));
   await tapSel('button[data-action="parse"][data-side="A"]');
@@ -144,7 +159,7 @@ async function run(browser, dev, tag) {
         // (another unit may cover the ghost's centre)
         const vx = u0.x - sc0.x, vy = u0.y - sc0.y, n = Math.hypot(vx, vy) || 1;
         await inView([[sc0.x, sc0.y]]);
-        const grab = await page.evaluate((tk) => {
+        let grab = await page.evaluate((tk) => {
           for (const el of document.querySelectorAll(`[data-scout="${tk}"] *`)) {
             const r = el.getBoundingClientRect(); if (!r.width) continue;
             const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -152,6 +167,13 @@ async function run(browser, dev, tag) {
           }
           return null;
         }, u.tk);
+        // (the BoardUI path draws the ghost in a layer that takes no pointer hits: a ghost base with no unit over it)
+        if (!grab) {
+          for (const m of u.models) {
+            const q = await G.toScreen(page, sc0.x + m.dx, sc0.y + m.dy);
+            if (await page.evaluate(([cx, cy]) => { const el = document.elementFromPoint(cx, cy); return !!el && !el.closest('[data-tok], g.unit, button, a'); }, [q.x, q.y])) { grab = q; break; }
+          }
+        }
         if (grab) {
           const o = await G.toScreen(page, 0, 0), e = await G.toScreen(page, vx / n, vy / n);
           await page.mouse.move(grab.x, grab.y); await page.mouse.down();
@@ -205,7 +227,7 @@ async function run(browser, dev, tag) {
   d = await dbg();
   const uA = d.units.find(u => u.tk === unitA.tk);
   const [pA] = await inView([baseOf(uA)]);
-  await tapAt(pA); await page.waitForTimeout(60); await tapAt(pA);
+  await doubleTapAt(pA);
   await page.waitForTimeout(300);
   const mOn = (await dbg()).g.modelsOf;
   // the base farthest from the unit's centre, 1" further out (clear of the other bases)

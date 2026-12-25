@@ -345,6 +345,35 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
    its ScrollContainer (Z5 twin: the Formations prompt ran 355-977px on a 900px viewport). */
 .uk-hud-prompt > .uk-panel [data-uk-submit="assign"], .uk-hud-prompt > .uk-panel [data-uk-submit="pick"] { position: sticky; bottom: 0; z-index: 2; display: block; width: 100%; margin-top: 6px; box-shadow: 0 6px 0 0 var(--uk-panel, #1b1e27), 0 -10px 12px -2px var(--uk-panel, #1b1e27); }
 
+/* Godot's "Skip Overwatch" CheckButton (Main.tscn HUD_Bottom AutoDeclineOverwatch): Movement phase only (11e). */
+.uk-skip-overwatch { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--uk-muted, #b8b3a6); padding: 2px 8px; cursor: pointer; user-select: none; }
+.uk-skip-overwatch[hidden] { display: none; }
+.uk-skip-overwatch input { margin: 0; }
+
+/* Mission cards' live progress (SecondaryMissionPanel._build_mission_card): green border + "+N VP" when VP is available
+   now; condition rows "+" met (green) / "-" unmet. */
+.uk-mission.uk-vp-now { border: 2px solid #4dcc4d; }
+.uk-vp-badge { color: #33ff4d; font-weight: 700; margin-left: 4px; }
+.uk-mission-conds { list-style: none; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.uk-mission-conds li { display: flex; gap: 4px; white-space: pre-wrap; }
+.uk-mission-conds .uk-cond-mark { width: 12px; flex: none; font-weight: 700; }
+.uk-mission-conds .uk-met { color: #4dff4d; }
+.uk-mission-conds .uk-unmet { color: #9a7a7a; }
+
+/* Objective control (ScoringController._build_objective_control_section): per-objective controller, the counts, markers. */
+.uk-obj-control { margin-bottom: 8px; }
+.uk-objs { list-style: none; margin: 4px 0; padding: 0; font-size: 13px; }
+.uk-objs .uk-p1, .uk-obj-sum .uk-p1 { color: var(--uk-p1, #6fa0ff); }
+.uk-objs .uk-p2, .uk-obj-sum .uk-p2 { color: var(--uk-p2, #ff6b6b); }
+.uk-objs .uk-contested, .uk-obj-sum .uk-contested { color: #cccc4d; }
+.uk-objs .uk-uncontrolled { color: #9e9985; }
+.uk-obj-sum { font-weight: 700; font-size: 13px; display: flex; gap: 8px; }
+.uk-obj-markers { color: #8ce6ff; margin-top: 2px; }
+
+/* ChargeController's status block (Charge phase, Unit tab): the counts and the FAILED CHARGES list. */
+.uk-charge-status { margin-bottom: 8px; }
+.uk-charge-fails { list-style: none; margin: 4px 0; padding: 0; }
+.uk-charge-fail { background: rgba(38, 26, 26, 0.9); border: 1px solid rgba(153, 51, 51, 0.8); border-radius: 3px; padding: 6px; margin-bottom: 4px; font-size: 13px; }
 /* Mathhammer gap controls (mathhammer.ts): Attackers (select multiple), Select Multiple Defenders, Custom Defender Stats, the comparison table */
 .uk-mh-compare { width: 100%; border-collapse: collapse; font-size: 0.85em; }
 .uk-mh-compare th, .uk-mh-compare td { padding: 0.2em 0.3em; border-bottom: 1px solid #3a3d45; text-align: right; }
@@ -389,3 +418,7 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-log-details[open] .uk-closed { display: none; }
 .uk-log-details[open] .uk-open { display: inline; }
 .uk-log-detail { white-space: pre-wrap; font-size: 12px; }
+/* "Pick on board": the prompt hides while the board picks (CommandController._begin_board_pick "reshow"). */
+.uk-panel.uk-board-picking { display: none !important; }
+.uk-btn.uk-board-pick { margin-top: 6px; }
+.uk-table td > .uk-btn.uk-board-pick { margin-top: 0; white-space: nowrap; }

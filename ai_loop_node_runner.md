@@ -18,6 +18,14 @@ node tools/ai_lab/loop_match.ts --bench-fixture=<fixture> --bench-seed=<N> --log
   `bundle:cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz`, Custodes P1 vs Orks P2, 11e missions).
   Legacy save fixtures score no primary VP on Node yet (Godot's 10e `hold_objectives` is not
   ported): use `bundle:` starts when VP matter.
+- Add `--bench-rules-profile=fixed` to play what a NEW game in the app plays (every fix in
+  `FIXED_DEFECT_IDS`). Without it the runner is Godot-faithful and AI fixes behind the defect switch
+  do nothing. `fixed,-<ID>` leaves one fix out (A/B on the same seed).
+- Search and Destroy starts: `bundle:cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008.json.gz` (Orks P1
+  vs Custodes P2), or `asym_2000_predeploy` with `--bench-11e --bench-dispositions=take_and_hold,purge_the_foe
+  --bench-layout=take_and_hold_vs_purge_the_foe_2` (Custodes P1 vs Orks P2, the AI deploys).
+- In a git worktree check that `web/node_modules/@w40k/*` resolves into THIS tree: a symlinked
+  `web/node_modules` makes every match run the other checkout's code.
 - Same seed = the same game, every time (dice, decks and AI noise are seeded): a stall reproduces
   from its seed; a fix is checked by replaying the same seed.
 - Output: the last stdout line is the structured result, already in the status-file format:

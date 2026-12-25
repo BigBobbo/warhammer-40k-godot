@@ -5,7 +5,9 @@
 // A save naming board.terrain_layout gets that layout's terrain when the caller passes the
 // layouts (Godot's GameState.load_from_snapshot reloads it: loadSave LoadOptions.layouts).
 
-import type { State } from '@w40k/engine/core';
+import type { EngineContext, State } from '@w40k/engine/core';
+import { applyBootMissionManager } from '@w40k/engine/missions';
+import { applyBootStratagemManager } from '@w40k/engine/stratagems';
 import { base64ToBytes, isCompressed, loadSave } from '@w40k/engine/state';
 import type { LoadOptions } from '@w40k/engine/state';
 
@@ -54,4 +56,18 @@ export async function loadRootFile(bytes: Uint8Array, gunzip: Gunzip = browserGu
   }
   if (isEngineState(parsed)) return { ok: true, state: parsed, kind: 'state', note: 'Engine state' };
   return { ok: false, error: 'Not a save or a state: no meta / units / players' };
+}
+
+/**
+ * A Godot save without a mission_manager / stratagem_manager section loads in Godot with its boot managers'
+ * state kept (the take_and_hold mission with Battlefield Dominance for both players; the boot armies' faction
+ * stratagems, GODOT DEFECT AI3-SM-BOOT behind the defect switch). The engine copies that once an engine
+ * context exists (AI3 7602ab3d8 / 819d5d0b8): call this for a 'save' root only — an engine-state root carries
+ * its own sections. Mutates `state`; returns what was filled in (for the page's note), empty when nothing was.
+ */
+export function applySaveBoot(ctx: EngineContext, state: State): string[] {
+  const out: string[] = [];
+  if (applyBootMissionManager(ctx, state)) out.push('the boot mission (Take and Hold)');
+  if (applyBootStratagemManager(ctx, state)) out.push('the boot faction stratagems');
+  return out;
 }

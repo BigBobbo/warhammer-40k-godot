@@ -19,6 +19,7 @@ import { applyStateChanges, applyStrictOps, cloneValue, dispatch, startPhase } f
 import { SeedSource } from '@w40k/engine/rng';
 import { Phase, parseGodotJson } from '@w40k/engine/state';
 import { pendingRequests } from '../src/prompt.ts';
+import { phaseActions } from '../src/phase-bar.ts';
 import { loadSource } from '../test/fixture.ts';
 import { ScenarioRun, SCENARIO_FIXTURES_DIR } from '@w40k/engine/testing/scenarios';
 
@@ -172,6 +173,39 @@ const out = [
     }
     const s = run.state as Rec;
     return { id: 's_panel', title: 'Movement — DREAD POWER from the Stratagem panel (Godot scenario ork11e_dread_power)', step: 0, viewer: Number(s.meta.active_player), selectedUnitId: null, state: s, log: [], game: 'ork11e_dread_power' };
+  })(),
+  // Online Fight (Y6 / Z3 online stall): cf_g01's first Fight state where the engine offers the NON-active player's
+  // END_PILE_IN / END_CONSOLIDATION; networked seats — the phase bar's End belongs to that player's screen only.
+  ((): Record<string, unknown> => {
+    const source = loadSource();
+    const net = engineContextFor(source, { windowDecider: null, seats: { isAi: () => false, networked: true } });
+    let found: Rec | null = null;
+    let endPlayer = 0;
+    replaySegments(source, Phase.FIGHT, {
+      assistUnportedEntry: true,
+      atHashPoint: (st) => {
+        if (found !== null) return;
+        const end = phaseActions(net, st as never).find((a) => /^END_(PILE_IN|CONSOLIDATION)$/.test(String(a.type)) && Number(a.player) !== Number(st.meta.active_player));
+        if (end !== undefined) {
+          found = cloneValue(st);
+          endPlayer = Number(end.player);
+        }
+      },
+    });
+    if (found === null) throw new Error('cf_g01: no Fight state with the other player\'s END_PILE_IN');
+    return { id: 'online_pile_in', title: "Fight online — the other player's pile-in half (cf_g01, networked seats)", step: 0, viewer: endPlayer, selectedUnitId: null, state: found, log: [], networked: true };
+  })(),
+  // TANK SHOCK (g39, human seats): the Charge phase waits on the TankShockDialog; using it raises Godot's
+  // TankShockResultDialog from the phase's tank_shock_result signal (Z2 sweep row 50).
+  ((): Record<string, unknown> => {
+    const g39 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g39_ovw_priority_assets_vs_reconnaissance_3_4039.json.gz', import.meta.url)));
+    const hum = engineContextFor(g39, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+    const caps = new Map<number, Rec>();
+    replaySegments(g39, Phase.CHARGE, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st)) });
+    const k = g39.steps.findIndex((st, i) => st.action?.type === 'USE_TANK_SHOCK' && caps.has(i - 1));
+    const s = caps.get(k - 1)!;
+    if (!pendingRequests(hum, s as never).some((r) => r.dialog === 'TankShockDialog')) throw new Error('g39: no Tank Shock prompt');
+    return { id: 'tank_shock', title: 'Charge — TANK SHOCK and its result card (g39)', step: k - 1, viewer: Number(g39.steps[k].action!.player ?? s.meta.active_player), selectedUnitId: null, state: s, log: [], game: 'g39' };
   })(),
 ];
 writeFileSync(`${dir}states.json`, JSON.stringify(out));

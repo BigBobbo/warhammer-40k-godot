@@ -68,6 +68,18 @@ export interface PlannerHooks {
    * 'move' and the 'up' too.
    */
   pointer?(ev: PlannerPointerEvent): boolean;
+  /**
+   * The unit whose grab area is under (x, y) inches when the press is on none of the board's bases (the calc's pads
+   * round its bases and the band between them), and its base nearest there; null: none. BoardUI then takes the press
+   * as on that base (a select, a drag of the unit).
+   */
+  grabAt?(x: number, y: number): { tk: string; i: number } | null;
+  /**
+   * A drag in progress (before the drop moves it with moveUnit / moveModel): base i of the unit at (x, y) inches, or
+   * the whole unit (i null) with its position at (x, y). For a host's live readouts (the calc's "3.0\" / 7\"" label);
+   * the host must not change the units here.
+   */
+  dragAt?(tk: string, i: number | null, x: number, y: number): void;
   /** Raw attributes on a unit's g.unit (e.g. 'data-tok="A:u3"'); not data-unit / data-model / class (the board's own). */
   unitAttrs?(tk: string): string;
   /** Raw attributes on model i's g.model. */

@@ -20,6 +20,7 @@ import {
   characterAttachRequest,
   consolidateRequest,
   disembarkPlacementRequest,
+  combatDisembarkCouldApply,
   disembarkRequest,
   firingDeckRequest,
   formationsRequest,
@@ -160,6 +161,66 @@ test('DisembarkDialog on a real recording (g25, R1 SM/SW 2.1.0): the Captain lea
   const after = ok(c, cloneValue(s) as State, sent[0]);
   assert.equal(after.units[unit].embarked_in ?? null, null);
   assert.equal(disembarkRequest(c, after, unit), null, 'not embarked any more: no dialog');
+});
+
+test('DisembarkDialog "Use Combat Disembark (18.04)" (DisembarkDialog.gd:126-185, Z2 sweep row 7): offered only with a foe near the transport; 6" set-up sent as can_setup_tactical=false', () => {
+  const g25 = loadSource(fileURLToPath(new URL('./fixtures/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.v2.1.0.json.gz', import.meta.url)));
+  const k = g25.steps.findIndex((st) => st.action?.type === 'CONFIRM_DISEMBARK');
+  const rec = g25.steps[k].action as Action & { payload: { positions: Array<{ x: number; y: number }> } };
+  const s0 = cloneValue(g25.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of g25.steps[i].batches ?? []) applyStateChanges(s0 as never, b.changes);
+    if (g25.steps[i].residual?.length) applyStrictOps(s0 as never, g25.steps[i].residual!);
+  }
+  const c = engineContextFor(g25);
+  const unit = String(rec.actor_unit_id);
+  const tid = String(s0.units[unit].embarked_in);
+  const t = s0.units[tid];
+  const player = Number(s0.units[unit].owner);
+  // Godot's dialog shows the tick only for a transport that has not moved / advanced / fallen back
+  const s = cloneValue(s0) as State;
+  s.units[tid].flags = { ...(s.units[tid].flags ?? {}), moved: false, advanced: false, fell_back: false };
+  // No foe near the transport: one answer (Disembark), as Godot shows no tick.
+  for (const e of Object.values(s.units) as State[]) if (Number(e.owner) !== player && e.embarked_in == null) for (const m of e.models ?? []) if (m.position) m.position = { x: 40 * 60 + m.position.x % 40, y: m.position.y };
+  assert.equal(combatDisembarkCouldApply(s, unit), false);
+  assert.deepEqual(disembarkRequest(c, s, unit)!.options.map((o) => o.id), ['disembark']);
+  // A foe beside the hull, on the side away from Godot's set-up: Combat Disembark is offered.
+  const hull = (t.models as State[])[0].position as { x: number; y: number };
+  const cx = rec.payload.positions.reduce((a, p) => a + p.x, 0) / rec.payload.positions.length;
+  const cy = rec.payload.positions.reduce((a, p) => a + p.y, 0) / rec.payload.positions.length;
+  const len = Math.hypot(hull.x - cx, hull.y - cy) || 1;
+  const foeId = Object.keys(s.units).find((id) => Number(s.units[id].owner) !== player && s.units[id].embarked_in == null && (s.units[id].models ?? []).some((m: State) => m.alive !== false && m.position))!;
+  const foe = (s.units[foeId].models as State[]).find((m) => m.alive !== false && m.position)!;
+  foe.position = { x: hull.x + ((hull.x - cx) / len) * 40 * 5, y: hull.y + ((hull.y - cy) / len) * 40 * 5 };
+  assert.equal(combatDisembarkCouldApply(s, unit), true);
+  const ask = disembarkRequest(c, s, unit)!;
+  assert.deepEqual(ask.options.map((o) => o.id), ['disembark', 'combat']);
+  const combat = ask.options[1];
+  assert.equal(combat.label, 'Use Combat Disembark (18.04)');
+  assert.deepEqual(combat.action.payload, { can_setup_tactical: false });
+  // The engine accepts it; the placement it leads to is the 6" Combat Disembark (the board's ring follows maxInches).
+  const r1 = dispatch(c, cloneValue(s) as State, combat.action);
+  assert.equal(r1.success, true, String(r1.error));
+  const place = requestFromResult(s, combat.action, r1.result as State, c)!;
+  const move = place.options[0].board!;
+  assert.equal(move.kind, 'disembark');
+  assert.equal(move.maxInches, 6);
+  assert.match(move.notes.join(' '), /Combat Disembark \(18\.04\): set up wholly within 6"/);
+  const tactical = requestFromResult(s, ask.options[0].action, dispatch(c, cloneValue(s) as State, ask.options[0].action).result as State, c)!;
+  assert.equal(tactical.options[0].board!.maxInches, 3);
+  // The engine judges the draft at 6": too far says 6" (3" for the plain disembark).
+  const draft = Object.fromEntries(rec.payload.positions.map((pos, i) => [String(i), pos]));
+  const far = { ...draft, '0': { x: rec.payload.positions[0].x + 600, y: rec.payload.positions[0].y } };
+  assert.match(move.validate(far).errors.join(), /wholly within 6"/);
+  assert.match(tactical.options[0].board!.validate(far).errors.join(), /wholly within 3"/);
+  // Confirm sends CONFIRM_DISEMBARK with can_setup_tactical=false; the engine applies the combat mode (battle-shocked, no charge).
+  assert.equal(move.validate(draft).valid, true, move.validate(draft).errors.join());
+  const sent = move.action(draft);
+  assert.equal((sent.payload as State).can_setup_tactical, false);
+  const after = ok(c, cloneValue(s) as State, sent);
+  assert.equal(after.units[unit].embarked_in ?? null, null);
+  assert.equal(after.units[unit].flags?.battle_shocked, true);
+  assert.equal(after.units[unit].flags?.cannot_charge, true);
 });
 
 // ── fight from Godot's recorded states (the request offers the recorded action) ──
@@ -382,6 +443,61 @@ test("PileInDialog 'Skip (No Movement)' / ConsolidateDialog 'Confirm (No Models 
 });
 
 
+test('PileInDialog / ConsolidateDialog: Auto Pile In / Auto Consolidate load the host solver\'s draft for review, Reset Positions clears it (tutorial gap 1)', () => {
+  const caps = new Map<number, State>();
+  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const cases = [
+    { kind: 'PILE_IN', dialog: 'PileInDialog', label: 'Auto Pile In', none: 'Auto pile-in: no legal move (models already in base contact or no enemy in reach)' },
+    { kind: 'CONSOLIDATE', dialog: 'ConsolidateDialog', label: 'Auto Consolidate', none: 'Auto consolidate: no legal move (models already in base contact or no enemy in reach)' },
+  ];
+  for (const c of cases) {
+    const i = source.steps.findIndex((st, k) => st.action?.type === c.kind && caps.has(k - 1) && Object.keys((st.action?.movements ?? {}) as object).length > 0);
+    assert.ok(i > 0, `a recorded ${c.kind} with models moved`);
+    const a = source.steps[i].action as Action & { movements: { [k: string]: { x: number; y: number } } };
+    const s = caps.get(i - 1)!;
+    const req = pendingRequests(ctx, s).find((r) => r.dialog === c.dialog)!;
+    const only = { ...req, options: req.options.filter((o) => o.board && o.action.unit_id === a.unit_id).slice(0, 1) };
+    // Without a solver: no Auto button (Godot's dialog always has one; the host decides here).
+    const p0 = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, {}, only);
+    assert.equal((p0.el.querySelector('[data-uk-submit="board-auto"]') as unknown as HTMLElement).style.display, 'none');
+    p0.destroy();
+    // The host's solver (here: the movements Godot recorded for this move) answers the Auto button.
+    const asked: string[] = [];
+    const shown: object[] = [];
+    const sent: Action[] = [];
+    let result: { [k: string]: { x: number; y: number } } | null = {};
+    const p = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, { onAction: (x) => sent.push(x), autoMove: (m) => (asked.push(`${m.kind}:${m.unitId}`), result), onMoveDraft: (d) => shown.push(d) }, only);
+    const auto = p.el.querySelector('[data-uk-submit="board-auto"]') as unknown as HTMLElement;
+    const reset = p.el.querySelector('[data-uk-submit="board-reset"]') as unknown as HTMLElement;
+    const confirm = p.el.querySelector('[data-uk-submit="board"]') as unknown as HTMLElement;
+    assert.equal(auto.style.display, '');
+    assert.equal(auto.textContent, c.label);
+    assert.equal(reset.style.display, 'none', 'nothing to reset before a draft');
+    // No legal move: Godot's status line; the draft and the board are untouched.
+    auto.click();
+    assert.deepEqual(asked, [`${c.kind === 'PILE_IN' ? 'pile_in' : 'consolidate'}:${a.unit_id}`]);
+    assert.equal(p.el.querySelector('[data-uk-board-status]')?.textContent, c.none);
+    assert.equal(shown.length, 0);
+    // A solved move: the board shows it (onMoveDraft), the engine judges it, Reset appears, Confirm sends it.
+    result = a.movements;
+    auto.click();
+    assert.deepEqual(shown, [a.movements]);
+    assert.equal(p.el.querySelector('[data-uk-board-status]')?.getAttribute('data-uk-valid'), 'true');
+    assert.equal(reset.style.display, '');
+    // Reset Positions: the board's draft cleared ({}), Confirm back to the no-move answer.
+    reset.click();
+    assert.deepEqual(shown[shown.length - 1], {});
+    assert.equal(reset.style.display, 'none');
+    auto.click();
+    assert.ok(!confirm.hasAttribute('disabled'));
+    confirm.click();
+    assert.equal(sent.length, 1);
+    assert.deepEqual([sent[0].type, sent[0].unit_id, sent[0].movements], [c.kind, a.unit_id, a.movements]);
+    ok(ctx, cloneValue(s) as State, sent[0]);
+    p.destroy();
+  }
+});
+
 test('board moves: an Objective Consolidation option carries its objective into the move', () => {
   const caps = new Map<number, State>();
   replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
@@ -460,6 +576,45 @@ test('TankShockDialog on g39 (human seats): the engine\'s USE_TANK_SHOCK templat
   assert.ok(mine, `Godot's target ${rec.payload.target_unit_id} offered (${req.options.map((o) => (o.action.payload as State).target_unit_id)})`);
   ok(hum, cloneValue(s) as State, mine.action);
   ok(hum, cloneValue(s) as State, req.decline!.action);
+});
+
+test('TankShockResultDialog on g39 (Z2 sweep row 50): USE_TANK_SHOCK\'s tank_shock_result signal becomes Godot\'s result card (dice 5+, mortal wounds, Toughness); OK only closes it; none for an AI charger', () => {
+  const g39 = loadSource(fileURLToPath(new URL('../../engine/test/fixtures/replay-astartes/g39_ovw_priority_assets_vs_reconnaissance_3_4039.json.gz', import.meta.url)));
+  const hum = engineContextFor(g39, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const caps = new Map<number, State>();
+  replaySegments(g39, Phase.CHARGE, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+  const k = g39.steps.findIndex((st, i) => st.action?.type === 'USE_TANK_SHOCK' && caps.has(i - 1));
+  const rec = g39.steps[k].action as Action & { payload: { target_unit_id: string } };
+  const s = cloneValue(caps.get(k - 1)!) as State;
+  const req = pendingRequests(hum, s).find((r) => r.dialog === 'TankShockDialog')!;
+  const use = req.options.find((o) => (o.action.payload as State)?.target_unit_id === rec.payload.target_unit_id)!;
+  const before = cloneValue(s) as State;
+  const r = dispatch(hum, s, use.action);
+  assert.equal(r.success, true, String(r.error));
+  const sig = (r.events as unknown as State[]).find((e) => e.type === 'phase_signal' && e.name === 'tank_shock_result')!;
+  assert.ok(sig, 'the engine emits tank_shock_result');
+  const res = sig.data.result as State;
+  // Without the dispatch's events: nothing new (the old behaviour); with them: the result card.
+  assert.notEqual(requestFromResult(before, use.action, r.result as State, hum)?.dialog, 'TankShockResultDialog');
+  const card = requestFromResult(s, use.action, r.result as State, hum, r.events as unknown as State[])!;
+  assert.equal(card.dialog, 'TankShockResultDialog');
+  assert.equal(card.title, 'TANK SHOCK Result');
+  assert.equal(card.player, Number(use.action.player ?? s.meta.active_player));
+  assert.deepEqual(card.dice![0].rolls.map((d) => d.value), res.dice_rolls);
+  assert.deepEqual(card.dice![0].rolls.map((d) => d.hit), (res.dice_rolls as number[]).map((v) => v >= 5));
+  assert.match(card.body!, / rammed into /);
+  assert.match(card.body!, new RegExp(`Roll ${res.dice_count}D6 \\(Toughness ${res.toughness}, 5\\+ = mortal wound\\):`));
+  assert.match(card.body!, Number(res.mortal_wounds) > 0 ? new RegExp(`${res.mortal_wounds} mortal wounds? dealt!`) : /No mortal wounds dealt\./);
+  // OK closes it: no engine action.
+  const sent: Action[] = [];
+  const p = mountPrompt(docHost(), { ctx: hum, state: s, viewer: card.player }, { onAction: (a) => sent.push(a) }, card);
+  assert.match(p.el.textContent ?? '', /TANK SHOCK Result/);
+  (p.el.querySelector('[data-uk-action]') as unknown as HTMLElement).click();
+  assert.deepEqual(sent.map((a) => a.type), ['__UI_CANCEL__']);
+  p.destroy();
+  // An AI charger: Godot skips the card.
+  const ai = engineContextFor(g39, { windowDecider: null, seats: { isAi: (pl: number) => pl === card.player, networked: false } });
+  assert.notEqual(requestFromResult(s, use.action, r.result as State, ai, r.events as unknown as State[])?.dialog, 'TankShockResultDialog');
 });
 
 // ── Counter-Offensive on cf_g01 (Godot's AI used it twice; human seats here) ──
@@ -951,4 +1106,74 @@ test('Unit card: a transport shows what it carries (Main.show_unit_card transpor
   e.units.U_BATTLEWAGON_G.transport_data.embarked_units = [];
   assert.equal(unitCardView({ ...model, state: e }, 'U_BATTLEWAGON_G').carrying, 'Carrying: (empty)');
   hud.destroy();
+});
+
+test('03.03 coherency removal (Y3 G1): hot-seat / vs AI = ONE CoherencyRemovalDialog with both players\' rows, the active player\'s (ScoringController.gd:797-811); networked = one per owner', async () => {
+  const { coherencyRemovalRequests } = await import('../src/prompt.ts');
+  const { loadGodotSave } = await import('./codex-astartes-scenarios.ts');
+  const s = loadGodotSave('cus11e_c5_reactive');
+  // Manual set-up (the scoring phase's own pending list shape: ScoringPhase._describe_coherency_offenders): one
+  // incoherent unit per player, P1 active.
+  const u = (p: number): string => Object.keys(s.units).find((id) => Number(s.units[id].owner) === p && ((s.units[id].models ?? []) as State[]).length > 1)!;
+  const m = (id: string): string => String(((s.units[id].models as State[])[0] as State).id);
+  s.meta.active_player = 1;
+  s.phase_state = { ...(s.phase_state ?? {}), scoring: { _awaiting_coherency_removal: true, _coherency_removal_pending: [1, 2].map((p) => ({ unit_id: u(p), player: p, offenders: [m(u(p))], offender_details: [] })) } } as never;
+  const hot = coherencyRemovalRequests(s, { networked: false });
+  assert.equal(hot.length, 1, 'one dialog on the shared screen');
+  assert.equal(hot[0].player, 1, 'the active player answers it');
+  assert.deepEqual([...new Set(hot[0].options.map((o) => String(o.group).replace(/^.* \(Player (\d)\)$/, '$1')))].sort(), ['1', '2'], 'rows of both players, "(Player N)"');
+  const net = coherencyRemovalRequests(s, { networked: true });
+  assert.deepEqual(net.map((r) => r.player), [1, 2], 'networked: each seat its own units');
+  assert.deepEqual(coherencyRemovalRequests(s).map((r) => r.player), [1, 2], 'default (no opts): per owner, as before');
+  // Only P2 has a unit pending (vs AI: the human's units at the end of the AI's turn): that owner answers.
+  (s.phase_state as State).scoring._coherency_removal_pending = (s.phase_state as State).scoring._coherency_removal_pending.filter((e: State) => e.player === 2);
+  assert.equal(coherencyRemovalRequests(s, { networked: false })[0].player, 2);
+});
+
+test('boardMoveCancelled (Z2 BoardUI onMoveCancel, Esc during a placed move): READIED BRAWLERS placement -> SKIP_ASSAULT_DISEMBARK (the engine accepts it); a plain disembark placement -> a local dismiss (null)', async () => {
+  const { gunzipSync } = await import('node:zlib');
+  const { readFileSync } = await import('node:fs');
+  const { parseGodotJson } = await import('@w40k/engine/state');
+  const { mountHud, boardMoveCancelled } = await import('../src/hud.ts');
+  // READIED BRAWLERS: Godot's human pause (as the READIED BRAWLERS test), Disembark sent, its placement prompt open.
+  const g = parseGodotJson(gunzipSync(readFileSync(fileURLToPath(new URL('../../engine/test/fixtures/godot-readied-brawlers.json.gz', import.meta.url)))).toString('utf8')) as State;
+  const c = (g.cases as State[]).find((x) => x.kind === 'human')!;
+  const s = cloneValue(c.state) as State;
+  s.meta.phase = Phase.MOVEMENT;
+  const hum = engineContextFor({ initialState: s } as never, { windowDecider: null, seats: { isAi: () => false, networked: false } });
+  const entered = cloneValue(s) as State;
+  startPhase(hum, entered);
+  s.phase_state = { base: { _window_followup_pending: c.members._window_followup_pending }, movement: { ...(entered.phase_state.movement as State), _ork11e_assault_disembark: cloneValue(c.members._ork11e_assault_disembark) } };
+  const player = Number(c.player);
+  const ask = pendingRequests(hum, s)[0];
+  const r1 = dispatch(hum, s, ask.options[0].action);
+  assert.equal(r1.success, true, r1.error ?? '');
+  const place = requestFromResult(s, ask.options[0].action, r1.result as State, hum)!;
+  const hud = mountHud(docHost(), { ctx: hum, state: s, viewer: player, log: [], selectedUnitId: null });
+  hud.prompt(place);
+  assert.equal(hud.panels.prompt.request()?.key, place.key);
+  const a = boardMoveCancelled(hud);
+  assert.equal(a?.type, 'SKIP_ASSAULT_DISEMBARK');
+  assert.notEqual(hud.panels.prompt.request()?.key, place.key, 'the placement prompt is gone');
+  ok(hum, s, a as Action);
+  // No board-move prompt open: nothing to do.
+  assert.equal(boardMoveCancelled(hud), null);
+  hud.destroy();
+  // A plain disembark (g25's Captain leaving the Repulsor): the placement prompt is dismissed, nothing sent.
+  const g25 = loadSource(fileURLToPath(new URL('./fixtures/g25_mvw_take_and_hold_vs_purge_the_foe_3_4025.v2.1.0.json.gz', import.meta.url)));
+  const k = g25.steps.findIndex((st) => st.action?.type === 'CONFIRM_DISEMBARK');
+  const rec = g25.steps[k].action as Action;
+  const s2 = cloneValue(g25.initialState) as State;
+  for (let i = 0; i < k; i++) {
+    for (const b of g25.steps[i].batches ?? []) applyStateChanges(s2 as never, b.changes);
+    if (g25.steps[i].residual?.length) applyStrictOps(s2 as never, g25.steps[i].residual!);
+  }
+  const c2 = engineContextFor(g25);
+  const placement = disembarkPlacementRequest(c2, s2, String(rec.actor_unit_id))!;
+  const hud2 = mountHud(docHost(), { ctx: c2, state: s2, viewer: Number(rec.player), log: [], selectedUnitId: null });
+  hud2.prompt(placement);
+  assert.equal(hud2.panels.prompt.request()?.key, placement.key);
+  assert.equal(boardMoveCancelled(hud2), null, 'a local dismiss');
+  assert.notEqual(hud2.panels.prompt.request()?.key, placement.key);
+  hud2.destroy();
 });

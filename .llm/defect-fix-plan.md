@@ -355,6 +355,9 @@ Y2 / Y5 and outside this defect.
 | 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
 | 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
 | 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
+| 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) | §D |
+| 2 | Y6-19 | rules | Y6 | L | the consolidating unit's own fight is not reopened by its consolidation (12.08 forces only enemy units) | §D |
+| 2 | Y6-20 | rules | Y6 | L | an Engaging Consolidation forces every engaged enemy unit not yet selected to fight, including ones eligible earlier (12.08) | §D |
 | 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
 | 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
 | 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
@@ -377,6 +380,7 @@ Y2 / Y5 and outside this defect.
 | 1 | Y4-13 | rules bug | Y4 | L | refuse RESOLVE_SHOOTING at the sequential pause | §A |
 | 1 | D-STRAT-3 | rules bug | Y5 | L | no second roll / no unported throw on empty CRUSHING IMPACT | §A |
 | 1 | Y5-2 | rules bug | Y5 | L | refuse APPLY_CHARGE_MOVE while a re-roll decision is pending | §C |
+| 1 | Y5-UI-1 | UI defect | Y5 | L | unit card effects chip shows +1 to Hit / Wound and every re-roll scope | §C |
 | 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield | §A |
 | 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits | §C |
 | 2 | Y1-1 | rules bug | Y1 | M | apply reserve alive=false before SMM report in turn-end.ts | §C |
@@ -409,6 +413,9 @@ Y2 / Y5 and outside this defect.
 | 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
 | 3 | AI4-RI-NULLPOS | rules bug (engine + AI) | AI4 (Y3 engine, AI3 evaluator) | M | RI and PLACE_REINFORCEMENT offers skip units with no alive model; validator refuses a set-up with nothing / an alive model unplaced; AI skips such units | §B |
 | 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 | §B |
+| 4 | AI5-RESERVE-PLACE | AI quality (AI-only path) | AI loop | M | plan reserve set-ups the Movement phase accepts (walls, whole bases, several formations) | §B |
+| 4 | AI5-ORK-AGGRESSION | AI tuning (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | Orks' faction aggression 1.2 -> 2.2 (a profile value wins) | §B |
+| 4 | AI5-CHARGE-REACH | AI quality (AI-only path) | AI loop | L | price a charge by its cheapest legal end position, not the line to the target's centre | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
 | 3 | Y1-6 | rules bug | Y1 | M | base-aware edge/territory test in checkUnitsNearBoardEdges | §C |
@@ -427,6 +434,8 @@ Y2 / Y5 and outside this defect.
 | 3 | Y4-5 | rules bug | Y4 | M | bodyguard check on the working board | §A |
 | 3 | Y4-7 | rules bug | Y4 | M | firing deck counts models, not slot cost (rules call) | §A |
 | R | R1-6 | rules bug | Y4 (+AI4, AI1, R1) | H | processShoot: open the reactive window for any defender when !godotDefect('R1-6'); re-record the corpus at the freeze | §E |
+| 3 | R1-8 | rules bug (save/load) | R1 | L | validateUnitData: keep alive=false models with wounds left dead when !godotDefectOn(data, 'R1-8') — FIXED (behind the switch) | §E |
+| 3 | R1-9 | rules bug (save/load) | R1 | L | validateUnitData: keep a fight-on-death pending model (alive, 0 wounds) alive when !godotDefectOn(data, 'R1-9') — FIXED (behind the switch) | §E |
 | 3 | Y4-17 | rules bug | Y4 (Z4) | M | apply auto_single_reroll_hit on the atomic SHOOT path | §B |
 | 3 | D-STRAT-2 | rules bug | Y5 | M | record CRUSHING IMPACT under crushing_impact with its cost | §A |
 | 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths | §A |
@@ -1207,6 +1216,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
+#### AI2-CHARGE-VALIDATE: the AI sends a charge move its own checks pass but the Charge phase refuses
+- **Rule**: 11.04 charge move (every model that can end within 1" of a target must; 03.03 coherency over the attached unit), as ChargePhase validates it.
+- **Class**: AI decision quality. The planner's own coherency and 1" sweep (`_cm_unit_coherent`, `_cm_repair_close_obligation`) differ from the validator at the edges, e.g. an unmoved rider. APPLY_CHARGE_MOVE is refused and the driver fails the charge. Sweep after the wave-10 train, fixed profile, 50 seeds × 2: 0 + 2 refusals, the last two CHARGE kinds.
+- **Godot**: the same. AIDecisionMaker sends the planned move; AIPlayer's failure path then sends SKIP_CHARGE.
+- **Fix (web)**: `ai/src/move/charge-move.ts validateChargeMove`, called from `ai/src/phases/charge.ts`. With `!godotDefect(c.engine,'AI2-CHARGE-VALIDATE')`, the phase validator vets the planned move. If it would be refused, models are taken back (they stay put), one and then two at a time, newest first. The first set the phase accepts is sent; otherwise the AI fails the charge itself (SKIP_CHARGE, listed via AI2-CHARGE-FAIL-LISTED).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-validate.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.
@@ -1266,6 +1283,27 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**, all with `!godotDefect(ctx,'AI4-RI-NULLPOS')`: `engine/src/phases/movement/end.ts rapidIngressEligibleUnits` skips units with no alive model. `engine/src/phases/movement/reserves.ts validatePlaceRapidIngressReinforcement` refuses a unit with no alive model and any alive model without a position. `ai/src/reactive/evaluators.ts evaluateRapidIngress` (and `ai/src/phases/movement-reactive.ts`) skips a unit with no alive model and requires the formation to place every alive model. PLACE_REINFORCEMENT (own-turn reserves arrival, same Godot gap; Y3 asked to fold it into this switch): `engine/src/phases/movement/available.ts` does not offer a reserve unit with no alive model; `reserves.ts validatePlaceReinforcement` refuses the same two cases (shared `arrivalNullPosErrors`); `ai/src/phases/reserves.ts decideReservesArrivalIn` skips a unit with no alive model and requires every alive model placed. UI side (not engine): the board's reserves tray (`board/src/interact.ts`) still lists a dead reserve unit as a disabled "not now" button, not as destroyed (Z2).
 - **Re-baseline**: faithful: none (bench x4 identical, replay unchanged). Fixed: `ai/test/rapid-ingress-nullpos.test.ts` (Z2's state), `engine/test/movement-rapid-ingress-nullpos.test.ts`, `ai/test/reinforcement-nullpos.test.ts` (own-turn PLACE_REINFORCEMENT on Z2's state, P2's movement).
 - **Owner**: AI4, with Y3 (movement engine) and AI3 (evaluator). **Risk**: M. **Wave**: 3.
+
+#### AI5-RESERVE-PLACE: the AI plans reserve set-ups the phase refuses, and the units die in reserve
+- **Rule**: 20.04 INGRESS MOVE: "Set up your unit wholly within the set-up distance of one or more battlefield edges"; 03.02 set-up may not overlap walls or models.
+- **Class**: AI quality (AI-only path). _decide_reserves_arrival / evaluate_rapid_ingress test model centres against the 6" band, never look at walls, and know one formation (a block spaced by the round base size). The phase refuses the set-up, the five random retries (_handle_failed_reinforcement) fail the same way, and P1-37 destroys the unit at the end of round 3. Measured: 66 Ork units in 20 Search and Destroy games (3.3 of 17 per game) never arrived.
+- **Fix (web)**: `ai/src/move/arrival-placement.ts findArrivalPlacement`, used by `ai/src/phases/reserves.ts` and `ai/src/reactive/evaluators.ts evaluateRapidIngress` with `!godotDefect(ctx,'AI5-RESERVE-PLACE')`: ranked spots x rows / blocks / columns spaced by the true base shape (two facings for ovals); the first one the Movement phase's own `validate` accepts. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful). Tests: `ai/test/reserve-charge-fixed-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: M. **Wave**: 4.
+
+#### AI5-CHARGE-REACH: a charge's terrain cost is priced on one line, to the target model's centre
+- **Rule**: 11.04: a charging model may end anywhere within engagement range of its target; the engine's own roll check (_detour_charge_cost) tries 24 end positions round the target.
+- **Class**: AI quality (AI-only path). _evaluate_best_charge adds _estimate_charge_terrain_penalty over closest pair centre-to-centre, so a target reachable round a corner reads as a 20-35" climb and is skipped as under 3%.
+- **Fix (web)**: `ai/src/move/charge-move.ts chargeReachNeed`, used by `ai/src/phases/charge.ts evaluateBestCharge` with `!godotDefect(ctx,'AI5-CHARGE-REACH')`: when the straight line pays terrain, the roll needed is the cheapest legal end position (the charge move's own feasibility checks), never above Godot's price. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none. Tests: `ai/test/reserve-charge-fixed-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
+
+#### AI5-ORK-AGGRESSION: the Orks play for objectives and leave charges on the table
+- **Rule**: n/a (AI playing style).
+- **Class**: AI quality. The user asked for Orks that take risks to destroy units. FACTION_AGGRESSION_ORKS is 1.2, under the 1.5 at which the charge scorer seeds a gang-up.
+- **Fix (web)**: `ai/src/eval/threat.ts getFactionAggression` (charge.ts reads it too). With `!godotDefect(ctx,'AI5-ORK-AGGRESSION')` Orks use 2.2 unless a profile / config sets another value. **Opt-in only: NOT in FIXED_DEFECT_IDS** (tuning, not a Godot defect; coordinator decision 2026-12-24, the first goal is a straight Godot transfer). A game opts in with a rules profile that lists it (`rulesProfileChange([...FIXED_DEFECT_IDS, 'AI5-ORK-AGGRESSION'])`; bench: `--bench-rules-profile=fixed,+AI5-ORK-AGGRESSION`, see web/tools/ai-lab/README.md; `OPT_IN_DEFECT_IDS` in engine/src/engine/defects.ts). Measured over 40 Search and Destroy games: +30% charges declared and made, kills and VP unchanged within noise.
+- **Re-baseline**: none. Test: `ai/test/reserve-charge-fixed-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
 
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
 - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).
@@ -1393,6 +1431,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: AI quality. AIDecisionMaker._plan_dogleg picks the waypoint around a solid feature with terrain checks only; AIPlayer stages the waypoint first and the engine refuses it when it lands on another model ("Cannot end move on top of another model"), then the straight line, which crosses the dense feature the dogleg was for. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-dogleg-waypoint.json.gz` (Telemon around catwalk-25); every movement refusal left after the other fixes (18 in 200 games) is this one.
 - **Fix (web)**: `ai/src/move/compute.ts planDogleg` + `doglegWaypointOccupied`. With `!godotDefect(ctx,'AI3-DOGLEG-WAYPOINT')` a waypoint where a model of the unit would overlap another model is skipped. In FIXED_DEFECT_IDS.
 - **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-REPLAN-WAYPOINTS: a re-planned move keeps the old (or no) TWO-LEG waypoints
+- **Rule**: 13.06 Terrain and Movement: a model cannot move through a dense feature over 2".
+- **Class**: AI quality (AI-only path). AIPlayer._execute_pending_advance_move (AIPlayer.gd:1688-1693) and the staging-failure retries replace a move's destinations with a re-plan but not its waypoints: a re-plan that doglegs round a solid feature (TWO-LEG) is staged as a straight line through it, which the Movement phase refuses, and an earlier plan's waypoints stay with the new destinations. Found by AI2's fixed-profile sweep on the wave-10 epic-bell (seed 27, the only movement refusal left): `ai/test/fixtures/refusal-sweep/ai3-stage-dense-generator-s27.json.gz` (Battlewagon Advance re-rolled to 15", dogleg round generator-38).
+- **Fix (web)**: `ai/src/driver/movement.ts executePendingAdvanceMove` and the retries in `executeAiMovement`. With `!godotDefect(ctx,'AI3-REPLAN-WAYPOINTS')` the re-plan's own waypoints (attachMoveWaypoints over the new destinations) are staged with it. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none. Test `ai/test/replan-waypoints-fixed-ai3.test.ts`.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
@@ -1613,6 +1658,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug` (move made with dice still being re-rolled; decision then re-rolls a charge that already moved).
 - **Fix (web)**: `src/phases/charge/phase.ts` `validateApplyChargeMove` (:356): behind `!godotDefect(ctx,'Y5-2')` refuse while `l.awaiting_reroll_decision || l.awaiting_ability_reroll` (same guard as :240).
 - **Re-baseline**: none found pins it (AI answers the pause first); add fixed-mode test in `test/charge-phase.test.ts`. **Owner**: Y5. **Risk**: L. **Wave**: 1.
+
+#### Y5-UI-1 — the shooter readout never shows "+1 to Hit" / "+1 to Wound" (wrong flag names)
+- **Rule**: n/a (display). Godot `ShootingController._refresh_shooter_status` (:1509-1531) reads `effect_plus_one_to_hit` / `effect_plus_one_to_wound`, which nothing sets (EffectPrimitives.gd:196/201 write `effect_plus_one_hit` / `effect_plus_one_wound`), and knows only the `ones` / `all` re-roll scopes (`failed`, the Orks' `non_crit` show nothing).
+- **Class**: `UI defect` (the player is not told of an active +1 to hit / wound).
+- **Fix (web)**: ui-kit `unit-card.ts effectTags` / `unitCardView`: behind `!godotDefect(ctx,'Y5-UI-1')` the "▸" effects chip reads the engine vocabulary (+1 to Hit / Wound, Re-roll failed / non-critical); the faithful profile shows Godot's readout exactly. In `FIXED_DEFECT_IDS` (new games play it fixed).
+- **Re-baseline**: none (UI only). Tests: ui-kit `test/unit-card-effects.test.ts` (both profiles). **Owner**: Y5. **Risk**: L. **Wave**: 1.
 
 #### Y5-3 — deferred objective recompute lands in the next action
 - **Rule**: 14.02 "At the end of each phase and turn, to determine a player's level of control" (txt:2409) — mid-phase timing is not a rules requirement.
@@ -2103,6 +2154,27 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Re-baseline**: none (game_log events are not state). `engine/test/fight-deadly-demise-log-y6-17.test.ts` pins both profiles on both paths (held window; kill scan); the fight e2e's Deadly Demise case plays it fixed (All to Target on the 1-wound Battlewagon) and shows the Game Log row on desktop and phone.
 - **Owner**: Y6. **Risk**: L. **Wave**: 2.
 
+#### Y6-18 — a fighter can be selected while the COUNTER-OFFENSIVE offer is open
+- **Rule**: 15.12 COUNTER-OFFENSIVE is used "just after an enemy unit has fought"; the next selection follows the answer.
+- **Class**: rules-validation. `FightPhase._validate_select_fighter` (FightPhase.gd:707-745) checks the Pile In step and the sequencer's picker, never `awaiting_counter_offensive`; only the modal CounterOffensiveDialog stops a selection. A SELECT_FIGHTER sent while the offer is open is accepted, the unit fights, and the offer stays open (`awaiting_counter_offensive` true) with its unit list from before that fight. Seen in Y1's net human-game g70 seq 370-375 (AI4): after the Big Mek's Counter-Offensive was refused (Y6-16), Stormboyz were selected and fought under the open offer, which still listed them.
+- **Fix (web)**: `phases/fight/validate.ts validateSelectFighter`: with `!godotDefect(ctx,'Y6-18')`, refused while `awaiting_counter_offensive` ("Waiting for Player N's COUNTER-OFFENSIVE decision — use or decline it first (15.12)"). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (the engine's own available actions already list only USE / DECLINE while the offer is open; the AI driver's seat gate matches). `engine/test/fight-select-during-co-y6-18.test.ts` pins both profiles on AI2's y6-co-dead-bodyguard state.
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
+
+#### Y6-19 — a unit's own consolidation into engagement reopens its fight
+- **Rule**: 12.08 AFTER MOVING (Engaging Consolidation): "If one or more enemy units engaged with your unit have not been selected to fight this phase, your opponent must select each of those units" — only ENEMY units become eligible; the moving unit's fight step is over.
+- **Class**: rules. `_forced_fights_pending_11e` (FightPhase.gd:4360) is `sequencer_11e.has_eligible(...)`: any unit engaged and not fought. A unit that was eligible earlier in the phase (stamped `was_eligible_to_fight`) but never fought and was not engaged when the Consolidate step began (so `_begin_consolidation_step_11e` did not mark it) consolidates into engagement: the sequencer now finds it eligible, so the opponent's consolidation half is refused (12.08 "forced fights first") and its owner is offered SELECT_FIGHTER for the mover; a real forced enemy is even offered after it (the sequencer picks the mover's side first). Seen in Y1's net human-game cf_g01 seq 604 (P2's Stormboyz Beta; the room's consolidate decision for P1 stayed open).
+- **Fix (web)**: `phases/fight/flow.ts processConsolidate`: with `!godotDefect(ctx,'Y6-19')`, the moving unit (with its attached characters) is marked done in the sequencer (`markFought`; `units_that_fought` and the fight-done flags unchanged). The 12.08 scan and its forced selection are unchanged. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none for faithful games. `engine/test/fight-consolidate-mover-y6-19.test.ts`: Y1's seq-604 state with the move replayed (faithful: SELECT_FIGHTER Stormboyz Beta + END_FIGHT; fixed: P1's CONSOLIDATE / END_CONSOLIDATION), and a harness board where the mover tags an unfought enemy (faithful: the mover is offered a fight; fixed: only the enemy, then the step resumes).
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
+
+#### Y6-20 — the 12.08 scan skips enemy units that were eligible but never selected
+- **Rule**: 12.08 AFTER MOVING (Engaging Consolidation): "If one or more enemy units engaged with your unit have not been selected to fight this phase, your opponent must select each of those units, one at a time; when each is selected, it becomes eligible to fight and is selected to fight (12.04)."
+- **Class**: rules. `_scan_newly_eligible_units_after_consolidation` (FightPhase.gd:4778) leaves out every unit stamped `was_eligible_to_fight`. An enemy unit that was eligible this phase but never selected is therefore not forced when the move engages it: (A) one whose foe died before it was selected, not engaged when the step began, gets no forced prompt (the sequencer still sees it, so the fight falls to the picker while the next consolidation half is offered); (B) one whose player passed (p.74), closed by `_begin_consolidation_step_11e` (marked fought, `fight_done_turn`), never fights.
+- **Fix (web)**: `phases/fight/flow.ts`: with `!godotDefect(ctx,'Y6-20')`, the scan counts a stamped ENEMY unit when this move engages it (the static "engaged with anything" check stays unstamped-only), and `processConsolidate` reopens each forced unit the step's start closed (sequencer `fought` entry removed, `fight_done_turn` cleared) so its owner can select it. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none for faithful games. `engine/test/fight-consolidate-scan-y6-20.test.ts` (fight harness): A and B, faithful vs fixed.
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
+
 ### §E: R1-1..6 recordings, SIM-1
 
 
@@ -2153,6 +2225,26 @@ tree yet (grep: 0 hits), so every "Fix (web)" below assumes it.
 - **Fix (web)**: `engine/src/phases/shooting/phase.ts` processShoot :1236 (ShootingPhase.gd:3018-3019): open the window when `has_opportunities && (godotDefect(ctx,'R1-6') ? isPlayerHuman(def) : true)`. Add the missing `GODOT DEFECT R1-6` marker (no TS marker today). The `ai_atomic` resume already exists (:1636 USE, :1659 DECLINE → resolveAiShoot). The AI already answers for an AI defender (`ai/src/driver/reactive.ts` :23/:63 evaluateReactiveStratagem). Not checked: whether the AI-vs-AI driver loop hands control to the defender seat mid-SHOOT.
 - **Re-baseline**: faithful mode is the default set and keeps every Godot-recording gate unchanged. That covers the engine corpora (`test/fixtures/replay` 18, `replay-ai-parity` 16, `replay-astartes` 12, `replay-coverage` 15, `replay-extra` 11, `replay-legacy-2.0`, `replay-movement`, `replay-bundle-asym-1001`), `ai/test/ai-replay.test.ts`, `ai/test/parity-games.test.ts`, and `sim/test/godot-turn.test.ts`. godot-turn must pass the full set explicitly, because sim/what-if default to the empty set. In fixed mode, every TS AI-vs-AI play-out with a shooting attack on a unit that has an offer changes: `whatif/scripts/bench-game.ts` and `sim/scripts/bench.ts` hash baselines, `sim/test/fixtures/scenarios-ai-expected.json`, and possibly `whatif/test/fixtures/exit-ratchet.json`. New tests: an engine test where an AI SHOOT targets an AI-owned Bully Boyz Nobz unit, the window opens, and DECLINE gives the old casualties; an AI-vs-AI TS game that logs an `enemy_targets_unit_shooting` decision. Re-record plan: at the post-Phase-4 freeze (plan §10 decision 9, one clean Godot commit), drop `_is_player_human` at ShootingPhase.gd:3019 and re-export every AI-vs-AI bundle (in practice the whole corpus: 114 bundles, 4800 SHOOT). Each new bundle or MANIFEST records the defect set of the Godot that made it, and the replayer builds `godotDefects` from that. Old bundles keep the full set until retired, then the faithful R1-6 branch is deleted. Before re-recording, a TS A/B on the bench seeds (faithful vs `{all} − R1-6`) must show the first divergence only at a SHOOT with a defender offer.
 - **Owner**: Y4 (shooting site), with AI4 (driver hand-off), AI1 (reactive evaluator) and R1 (re-record). **Risk**: H. It flips the whole AI-vs-AI corpus, and it newly exposes "until attacked" flag-lifetime bugs in shooting (cf. Y6-8 for fight, Z5-B2), which are not checked for the shooting window. **Wave**: R (the "re-records corpus" step: outside waves 1–3, per R1).
+
+#### R1-8 — a unit destroyed without damage comes back to life on save -> load
+- **Found**: coordinator / Z2 (`board/test/fixtures/z2_dead_reserves_seq439.w40ksave`, a room game at seq 439, round 4): three Ork units destroyed in strategic reserves had every model `alive=false` with `current_wounds` 4 left.
+- **Rule**: 11e 20.04: strategic reserves units not set up by the end of the third battle round are destroyed. A destroyed model is gone for the rest of the battle; nothing in the rules revives it on a save / load.
+- **Cause**: two Godot behaviours together. `ScoringPhase._destroy_remaining_reserves` (ScoringPhase.gd:961-1006) writes only `models.N.alive = false`, leaving `current_wounds`. `StateSerializer._validate_unit_data` (StateSerializer.gd:814-823), run by `deserialize_game_state` on every load, "repairs" `alive=false` with `current_wounds > 0` to `alive=true`. Godot revives these units on every load as the port did.
+- **Other kill paths checked (2026-12-24)**: coherency removal, desperate-escape hazards, overwatch and the codex mortal-wound helpers write `current_wounds = 0` with `alive=false`. Combat-disembark hazard casualties: `applyMortalWounds11e` returns destroyed models in `remaining` at 0, so the disembark writes wounds 0 too (engine repro: 3 MW on 3 W2 models -> model 0 destroyed, remaining [0, 0]). Ork Fight On Death removal: Godot's recorded states show the removed models dead with 0 wounds (g101 #840 Warboss, g124 #372 Kommandos, g59 #936 Chaplain). UNLEASH THE LIONS: the codex step removes the split-off models from the source unit (g11 / g13 / g03), nothing is left dead. So the reserves cull is the one live dead-with-wounds case found; R1-8 covers any other on load.
+- **Related, opposite direction (not R1-8)**: while a Fight On Death roll keeps models on the battlefield (`flags.ork11e_fod_pending`), they are `alive=true` with `current_wounds = 0` (g124 #367: 8 Kommandos; g101 #827, g59 #928), and the loader's other repair ("alive=true with 0 wounds -> alive=false", same function, Godot too) kills them on a save / load during that window: engine repro on g124 #367, 8 -> 0 alive, both profiles. Fixed as **R1-9** (below).
+- **Class**: `rules bug` (save/load). TS copy: `engine/src/state/serializer.ts` validateUnitData (the repair), `phases/scoring/turn-end.ts` destroyRemainingReserves.
+- **Fix (web)**: FIXED behind the switch. validateUnitData keeps such a model dead (alive and wounds as saved, a warning instead of the repair) when `!godotDefectOn(data, 'R1-8')`, whatever rule killed it. The other repair (alive with 0 wounds -> dead) is unchanged in both profiles.
+- **Re-baseline**: none. Faithful output unchanged (save goldens, Godot saves: no rules_profile). Pinned by `engine/test/save-dead-reserves-r1-8.test.ts` (the real round-3 cull through END_SCORING, then save -> load: faithful revives; R1-8 alone keeps the unit dead with its wounds over two round trips; a new game of this build stays dead with its wounds).
+- **Owner**: R1 (save/load). **Risk**: L. **Wave**: 3.
+
+#### R1-9 — a model a fight-on-death roll keeps on the battlefield dies on save -> load
+- **Found**: R1, checking R1-8's kill paths (2026-12-24) on Godot's recordings: g124 #367 (8 Ork Kommandos), g101 #827 (Warboss), g59 #928 (Space Marines Chaplain).
+- **Rule**: Codex: Orks Fight On Death / 'Ard as Nails (and the SW / SM / Custodes fight-on-death rules): a model that passes its roll is not removed; it stays on the battlefield until its unit has fought or the phase ends. A save / load in that window must not remove it.
+- **Cause**: `FightPhase._ork11e_fod_intercept` (FightPhase.gd:3068-3175) rewrites the kill's `alive=false` to `alive=true` for a kept model while the damage write (`current_wounds = 0`) stands, and lists its index in the unit's `flags.ork11e_fod_pending` (the list every fight-on-death rule shares) until `_ork11e_fod_remove`. `StateSerializer._validate_unit_data` (StateSerializer.gd:814-818, every `deserialize_game_state`) "repairs" alive with 0 wounds to `alive=false`, so every kept model dies on load (engine repro on g124 #367: 8 -> 0). Godot does the same.
+- **Class**: `rules bug` (save/load). TS copy: `engine/src/state/serializer.ts` validateUnitData, `codex/orks/phases/fight.ts` fodIntercept / fodRemove.
+- **Fix (web)**: FIXED behind the switch. validateUnitData keeps such a model alive (a warning instead of the repair) when `!godotDefectOn(data, 'R1-9')` and its index is in its unit's `ork11e_fod_pending`. Any other alive model at 0 wounds is still repaired to dead.
+- **Re-baseline**: none. Faithful output unchanged. Pinned by `engine/test/save-fod-pending-r1-9.test.ts` on Godot's own states: g124 #367 faithful 8 -> 0, fixed 8 stay, `fodRemove` still removes them, and Godot's results #368-#372 applied on the loaded state reach Godot's units at #372; the SM Chaplain (g59 #928) both profiles; a non-pending 0-wounds model still repaired.
+- **Owner**: R1 (save/load). **Risk**: L. **Wave**: 3.
 
 #### SIM-1 — UNLEASH THE LIONS split units each keep the whole unit's meta.points
 - **Rule**: custodes/RULES.md:119 UNLEASH THE LIONS "Your unit is split into separate units, each containing one model. These new units each have a starting strength of 1." Points are not stated. No core rule reads points during play.

@@ -10,10 +10,12 @@ import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Action } from '@w40k/engine/core';
 import { isGameOver } from './model.ts';
 import type { Panel, UiEvents, UiModel } from './model.ts';
-import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
-import { mountPrompt, pendingRequests, shownTo } from './prompt.ts';
+import { mountArmyStrip, mountPhaseBar, phaseActions } from './phase-bar.ts';
+import { BS_ROLL_NOW, BS_ROLL_REST, mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
+import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
+import { Phase } from '@w40k/engine/state';
 import { endPhaseRequest } from './endphase.ts';
-import type { DecisionRequest } from './prompt.ts';
+import type { DecisionRequest, PromptPickState } from './prompt.ts';
 import type { BoardDraft } from './forms.ts';
 import { mountSecondaries } from './secondaries.ts';
 import { PANEL_USE, mountStratagems } from './stratagems.ts';
@@ -23,6 +25,7 @@ import { mountUnitCard } from './unit-card.ts';
 import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
 import { hotkeyActions } from './hotkeys.ts';
+import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
 export type HudTab = (typeof HUD_TABS)[number];
@@ -58,7 +61,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -104,7 +107,42 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
   const skip = new Set<string>(opts.skipDialogs ?? []);
   // A host-ended game (UiModel.gameOver: concede, timeout) asks nothing more, as meta.game_ended does in phaseRequests.
-  const pickPrompt = (m: UiModel): DecisionRequest | null => (isGameOver(m) ? null : pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null);
+  // Skip Overwatch (Main.gd:16354-16366): FIRE OVERWATCH dropped from the viewer's windows; a window left empty is
+  // declined at once, once per window (a re-render before the answer lands does not send it twice).
+  let skipOw = opts.skipOverwatch === true;
+  const autoDeclined = new Set<string>();
+  /** Skip Overwatch on one request: the request to show (null: none), declining a FIRE OVERWATCH-only window once. */
+  const skipOw1 = (r0: DecisionRequest, viewer: number): DecisionRequest | null => {
+    // only the deciding player's screen answers (another seat's window shows as "Waiting for Player N"; a hot-seat
+    // decline sent from the mover's screen before the handoff was refused and never retried)
+    if (!skipOw || r0.player !== viewer) return r0;
+    const { req: r, decline } = skipOverwatch(r0);
+    if (decline === null) return r;
+    if (!autoDeclined.has(r0.key)) {
+      autoDeclined.add(r0.key);
+      console.info(`[ui-kit hud] Skip Overwatch is ON — FIRE OVERWATCH dropped from ${r0.key}; nothing else offered: declined for Player ${r0.player}`);
+      queueMicrotask(() => events.onAction?.(decline));
+    }
+    return null;
+  };
+  const pickPrompt = (m: UiModel): DecisionRequest | null => {
+    if (isGameOver(m)) return null;
+    const pending = pendingRequests(m.ctx, m.state, m.available);
+    // a window that is no longer open is forgotten: its key (window:<window_id>) comes back with the next turn's
+    // window, which must be declined again (else it stays open, unanswered and unshown, from the 2nd time on)
+    for (const k of [...autoDeclined]) {
+      if (!pending.some((r) => r.key === k)) {
+        autoDeclined.delete(k);
+        console.debug(`[ui-kit hud] Skip Overwatch: ${k} answered — its next opening is declined again`);
+      }
+    }
+    for (const r0 of pending) {
+      if (dismissed.has(r0.key) || skip.has(r0.dialog) || !shownTo(r0, m.viewer)) continue;
+      const r = skipOw1(r0, m.viewer);
+      if (r !== null) return r;
+    }
+    return null;
+  };
   // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested): a prompt chain, the use, or a toast.
   const runPanel = (route: StratagemPanelRoute): void => {
     if (route.kind === 'prompt') hud.prompt(route.request);
@@ -126,12 +164,67 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       else events.onAction?.(a);
     },
   };
+  // Battle-shock roll call (CommandController): "Roll the rest for me" sends the remaining BATTLE_SHOCK_TESTs one per
+  // update (a Command Re-roll pause is declined so the roll stands, _on_bs_auto_resolve_requested); "Roll them now"
+  // ends the Command phase once no test is left and nothing else is asked (start_battle_shock_sequence end_phase_after).
+  let bsRollRest = false;
+  let bsEndAfter = false;
+  let bsLastKey = '';
+  const autoBattleShock = (m: UiModel): void => {
+    if (!bsRollRest && !bsEndAfter) return;
+    if (Number(m.state.meta?.phase) !== Phase.COMMAND || isGameOver(m)) {
+      bsRollRest = false;
+      bsEndAfter = false;
+      return;
+    }
+    const acts = phaseActions(m.ctx, m.state, m.available);
+    const mine = (a: Action): boolean => Number(a.player ?? m.state.meta?.active_player ?? 0) === m.viewer;
+    const untested = (getUntestedBattleShockUnits(m.state as never) as unknown[]).length;
+    let next: Action | null = null;
+    if (bsRollRest) {
+      next = (acts.find((a) => a.type === 'DECLINE_COMMAND_REROLL' && mine(a as Action)) ?? acts.find((a) => a.type === 'BATTLE_SHOCK_TEST' && mine(a as Action)) ?? null) as Action | null;
+      if (next === null) bsRollRest = false;
+    }
+    // Main._on_battle_shock_sequence_finished: END_COMMAND once the roll call is over (no test left, no Command Re-roll
+    // question open), whatever else the phase shows
+    if (next === null && bsEndAfter && untested === 0 && !acts.some((a) => a.type === 'DECLINE_COMMAND_REROLL')) {
+      const end = acts.find((a) => a.type === 'END_COMMAND') as Action | undefined;
+      if (end !== undefined) {
+        bsEndAfter = false;
+        next = { ...end, player: Number(end.player ?? m.state.meta?.active_player ?? m.viewer) };
+      }
+    }
+    if (next === null) return;
+    // once per state of the roll call (a re-render before the answer lands does not send it twice)
+    const key = `${String(next.type)}:${String(next.unit_id ?? next.actor_unit_id ?? '')}:${untested}`;
+    if (key === bsLastKey) return;
+    bsLastKey = key;
+    const send = next;
+    console.info(`[ui-kit hud] Battle-shock auto: ${String(send.type)} ${String(send.unit_id ?? '')}`);
+    queueMicrotask(() => events.onAction?.(send));
+  };
+  // "Pick on board": one pick state across the prompt's re-mounts (mountPrompt opts.pickState).
+  const pickState: PromptPickState = { picking: null, held: null };
   const promptEvents: UiEvents = {
     ...events,
     onAction(a) {
       const next = stratagemPanelNext(a);
       if (next !== null) {
         runPanel(next);
+        return;
+      }
+      if (a.type === BS_ROLL_NOW) {
+        // "▶  Roll them now": the question closes; END_COMMAND follows the last test (autoBattleShock)
+        bsEndAfter = true;
+        console.info('[ui-kit hud] Battle-shock: roll them now — End Command Phase after the last test');
+        hud.prompt(null);
+        autoBattleShock(current);
+        return;
+      }
+      if (a.type === BS_ROLL_REST) {
+        bsRollRest = true;
+        console.info('[ui-kit hud] Battle-shock: roll the rest for me');
+        autoBattleShock(current);
         return;
       }
       if (a.type === '__UI_CANCEL__') {
@@ -159,9 +252,36 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
     dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
     ...(opts.simulate ? { calc: mountMathhammerPanel(q('[data-uk-tabpane="calc"]'), model, { simulate: opts.simulate }) } : {}),
-    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || isGameOver(model) ? pickPrompt(model) : undefined),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || skipOw || isGameOver(model) ? pickPrompt(model) : undefined, { pickState }),
   };
   let promptReq: DecisionRequest | null | undefined;
+  // ChargeController's status block (Charges: N completed, M eligible + FAILED CHARGES), on top of the Unit tab in the
+  // Charge phase only (charge-status.ts).
+  const chargeHost = doc.createElement('div');
+  chargeHost.className = 'uk-charge-host';
+  const unitPane = q('[data-uk-tabpane="unit"].uk-hud-pane');
+  unitPane.insertBefore(chargeHost, unitPane.firstChild);
+  const paintCharge = (m: UiModel): void => {
+    const v = chargeStatusView(m);
+    chargeHost.hidden = v === null;
+    chargeHost.innerHTML = v === null ? '' : chargeStatusHtml(v);
+  };
+  paintCharge(model);
+  // The "Skip Overwatch" CheckButton (Main.tscn HUD_Bottom AutoDeclineOverwatch): shown in the Movement phase only at
+  // 11e (Main.gd:13225-13232: 15.08's single overwatch timing is the end of the opponent's Movement phase).
+  const owToggle = doc.createElement('label');
+  owToggle.className = 'uk-skip-overwatch';
+  owToggle.title = 'Auto-decline all Fire Overwatch opportunities';
+  owToggle.innerHTML = `<input type="checkbox" data-uk-skip-overwatch${skipOw ? ' checked' : ''}> Skip Overwatch`;
+  q('.uk-hud-top').appendChild(owToggle);
+  const showOwToggle = (m: UiModel): void => void (owToggle.hidden = Number(m.state.meta?.phase) !== Phase.MOVEMENT);
+  showOwToggle(model);
+  owToggle.addEventListener('change', (e) => {
+    skipOw = (e.target as HTMLInputElement).checked;
+    console.info(`[ui-kit hud] Skip Overwatch ${skipOw ? 'ON' : 'OFF'}`);
+    opts.onSkipOverwatch?.(skipOw);
+    hud.prompt(promptReq);
+  });
   const sheetArmy = q('.uk-hud-army-sheet');
   const placeArmy = (): void => {
     const phone = (root.getBoundingClientRect().width || doc.defaultView?.innerWidth || 1024) < 760;
@@ -190,7 +310,44 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     }
   };
   doc.addEventListener('keydown', onKey);
-  const onResize = (): void => placeArmy();
+  // The prompt's footprint over the board (Godot pins its step dialogs to the bottom: DialogUtils.popup_at_bottom; its
+  // camera pans the board's edge clear of them). Published for the board's overlay-aware fit (Z2): --uk-prompt-h on the
+  // root, a bubbling 'uk-prompt-rect' CustomEvent and events.onPromptRect — on open, close and resize, deduplicated.
+  let lastRect: string | null = null;
+  let destroyed = false;
+  const measurePrompt = (): void => {
+    if (destroyed) return;
+    const el = panels.prompt.el;
+    const r = el.getBoundingClientRect();
+    const rect = el.hidden || el.classList.contains('uk-board-picking') || r.width <= 0 || r.height <= 0
+      ? null
+      : { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right) };
+    const key = JSON.stringify(rect);
+    if (key === lastRect) return;
+    lastRect = key;
+    root.style.setProperty('--uk-prompt-h', `${rect ? rect.bottom - rect.top : 0}px`);
+    console.info(`[ui-kit hud] prompt rect: ${rect ? `${rect.left},${rect.top} – ${rect.right},${rect.bottom}` : 'none'}`);
+    const CE = win?.CustomEvent;
+    if (CE) root.dispatchEvent(new CE('uk-prompt-rect', { bubbles: true, detail: rect }));
+    events.onPromptRect?.(rect);
+  };
+  const RO = (win as (Window & { ResizeObserver?: typeof ResizeObserver }) | null)?.ResizeObserver;
+  const promptObserver = RO ? new RO(() => measurePrompt()) : null;
+  let observed: HTMLElement | null = null;
+  /** After a (re-)mount: watch the new prompt element and measure once laid out. */
+  const watchPrompt = (): void => {
+    const el = panels.prompt.el;
+    if (promptObserver && observed !== el) {
+      if (observed) promptObserver.unobserve(observed);
+      promptObserver.observe(el);
+      observed = el;
+    }
+    queueMicrotask(measurePrompt);
+  };
+  const onResize = (): void => {
+    placeArmy();
+    measurePrompt();
+  };
   win?.addEventListener('resize', onResize);
   placeArmy();
 
@@ -202,6 +359,9 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     update(m) {
       current = m;
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
+      showOwToggle(m);
+      paintCharge(m);
+      autoBattleShock(m);
       hud.prompt(promptReq);
     },
     prompt(req) {
@@ -209,8 +369,10 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       const was = panels.prompt.examineKey();
       remounting = true;
       panels.prompt.destroy();
-      const pick = req ?? pickPrompt(current);
-      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was });
+      // a host-raised window (the app's decision event -> requestFromEvent) goes through Skip Overwatch too, for its seat
+      const own = req != null ? skipOw1(req, current.viewer) : req;
+      const pick = req != null && own === null ? pickPrompt(current) : (own ?? pickPrompt(current));
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was, pickState });
       remounting = false;
       // A new request ends the look (Godot: stop_examining on every resolution path).
       if (was !== null && !panels.prompt.examining()) {
@@ -218,6 +380,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
         events.onExamine?.(false, null);
       }
       root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+      watchPrompt();
     },
     setDraft: (d) => panels.prompt.setDraft(d),
     notice(text) {
@@ -239,13 +402,33 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     destroy() {
       if (toastTimer !== null) clearTimeout(toastTimer);
       win?.removeEventListener('resize', onResize);
+      promptObserver?.disconnect();
+      destroyed = true;
       doc.removeEventListener('keydown', onKey);
       root.removeEventListener('click', onTab);
+      if (pickState.picking !== null) events.endBoardPick?.();
       for (const p of Object.values(panels)) p.destroy();
       root.remove();
     },
   };
   hud.tab(opts.tab ?? 'unit');
   root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+  watchPrompt();
   return hud;
+}
+
+/**
+ * The board's onMoveCancel (BoardUI: Escape during a placed move, or the host's cancelMove; DisembarkController.
+ * _cancel_disembark -> MovementController._on_disembark_canceled): the HUD's open board-move prompt is dismissed and
+ * its decline returned when it is an engine action the host must send (READIED BRAWLERS: SKIP_ASSAULT_DISEMBARK);
+ * null for a local dismiss (a plain disembark: DISEMBARK_UNIT changed no state) or when no board-move prompt is open.
+ *   ui = new BoardUI({ ..., onMoveCancel: () => { const a = boardMoveCancelled(hud); if (a) ui.run(a); } })
+ */
+export function boardMoveCancelled(hud: Hud): Action | null {
+  const req = hud.panels.prompt.request();
+  if (req === null || !req.options.some((o) => o.board)) return null;
+  const decline = req.decline?.action ?? null;
+  console.info(`[ui-kit] board move cancelled: ${req.dialog} (${req.key}) dismissed${decline && !String(decline.type).startsWith('__UI_') ? `, sends ${String(decline.type)}` : ''}`);
+  hud.prompt(null);
+  return decline !== null && !String(decline.type).startsWith('__UI_') ? decline : null;
 }

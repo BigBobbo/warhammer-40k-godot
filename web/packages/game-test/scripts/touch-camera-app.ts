@@ -119,9 +119,10 @@ try {
       };
       await reveal();
       const tools = await page.evaluate(() => [...document.querySelectorAll('#touch-tools button[data-touch]')].map((b) => b.getAttribute('data-touch')));
-      // Godot's (zoom, Fit, Tape, LoS, Info, Esc), then the keyboard-only tools a phone had no key for (Z4: Threat, Clear,
-      // Vision, Probe, Rings, Grid, and Hint with the AI data)
-      check(/^zoom-in,zoom-out,fit,tape,los,info,esc,threat,clear,vision,probe,rings,grid(,hint)?$/.test(tools.join(',')), `${dev}: the touch controls show in the board's panel (${tools.join(', ')})`);
+      // Godot's (zoom, Fit, Board, Tape, LoS, Info, Esc: TouchInputAdapter._build_toolbar, "Board" = rotate_board_view after
+      // Fit), then the keyboard-only tools a phone had no key for (Z4: Threat, Clear, Vision, Probe, Rings, Grid, and Hint
+      // with the AI data)
+      check(/^zoom-in,zoom-out,fit,board-rotate,tape,los,info,esc,threat,clear,vision,probe,rings,grid(,hint)?$/.test(tools.join(',')), `${dev}: the touch controls show in the board's panel (${tools.join(', ')})`);
       const tap = async (id: string): Promise<void> => {
         await reveal();
         await page.locator(`#touch-tools button[data-touch="${id}"]`).first().tap();
