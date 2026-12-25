@@ -6,7 +6,8 @@
 // src/rules/attachments.ts canAttach / attachCharacter. On ork11e_o34_active the
 // Warboss already leads the Boyz; two more Warbosses are copies of it.
 //
-// Note (Godot behaviour, copied): FormationsPhase._validate_declare_leader_attachment
+// Note (Godot behaviour, copied; GODOT DEFECT Z1-BG1, fixed behind the switch in
+// test/ork-bodyguard-z1-bg1.test.ts): FormationsPhase._validate_declare_leader_attachment
 // and the deployment ATTACH_CHARACTER_DEPLOYMENT check count one unit per role
 // at 11e and never consult Bodyguard; only this manager check grants the cap of 2.
 import { test } from 'node:test';
