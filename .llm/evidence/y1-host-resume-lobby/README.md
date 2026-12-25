@@ -1,6 +1,6 @@
 # Online host restart during the opponent's open decision (Z3 z3-full-online SEED 24)
 
-Fix commit 0f359db5e (game app: an offline opponent decides nothing). Reproduction: Z3's driver
+Fix commit cab0ac2a4 (game app: an offline opponent decides nothing). Reproduction: Z3's driver
 `apps/game/e2e/z3-full-online.ts` at 1f9cf6311 (claude/w40k-z3b-space-wolves), `SEED=24`, on epic-bell a7d4ea926 + the fix.
 
 - R3, P2 (Orks, phone) active with its `movement_phase_start` stratagem window open ("Waiting for Player 2 to decide on a
