@@ -8055,7 +8055,8 @@ export class BoardUI {
     if (manual) out.push(manual);
     if (stagePause && prompts) out.push(this.#shootStageHtml(stagePause));
     if (fightSel) out.push(this.#fightSelectHtml(fightSel));
-    if (av.phase === F.Phase.FIGHT || this.#fightDone !== null) {
+    // the game is over (GameOverDialog over everything): no FightResolutionDock buttons are left behind
+    if (!over && (av.phase === F.Phase.FIGHT || this.#fightDone !== null)) {
       const fd = this.#fightStageHtml(fightPause);
       if (fd) out.push(fd);
     }
