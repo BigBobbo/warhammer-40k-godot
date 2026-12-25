@@ -70,12 +70,6 @@ async function cont(c: Ctx): Promise<void> {
   await c.page.click('[data-tut-action="continue"]');
   await wait(c, 500);
 }
-async function skip(c: Ctx, why: string): Promise<void> {
-  say(`  ${c.dev} ${c.lesson}: Skip Step on '${await step(c)}' (${why})`);
-  await unfold(c);
-  await c.page.click('[data-tut-action="skip"]');
-  await wait(c, 500);
-}
 const visible = (c: Ctx, sel: string): Promise<boolean> => c.page.locator(sel).first().isVisible().catch(() => false);
 async function click(c: Ctx, sel: string, ms = 800): Promise<void> {
   await c.page.locator(sel).first().click();
@@ -483,11 +477,12 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     if (await on(c, 'review_missions', 'start')) await press(c, '.uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"] button', /^Continue$/);
     if (await on(c, 'mission_choice', 'review')) {
       // the web shows the Ork WAAAGH! prompt before the guards (gap 12): call it, then Keep Auto Picks
-      if (await visible(c, '.uk-prompt[data-uk-dialog="OrkWaaaghBox"]')) await click(c, '.uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary', 1500);
+      await press(c, '.uk-prompt button, .uk-hud-prompt button', /^CALL DA WAAAGH!$/);
       await shot(c, 'guards');
-      await click(c, '.uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button', 1500);
+      if (!(await press(c, '.uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button, .uk-hud-prompt button', /Keep Auto Picks/))) await click(c, '.uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button', 1500);
     }
-    if ((await step(c)) === 'waaagh') await click(c, '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary', 1500);
+    // the box docks as a HUD prompt on a phone: the button by its text, or the command panel's #call-waaagh
+    if ((await step(c)) === 'waaagh' && !(await press(c, '#call-waaagh, .uk-prompt button, .uk-hud-prompt button', /CALL DA WAAAGH/))) await click(c, '#call-waaagh', 1500);
     if ((await step(c)) === 'stratagems' && (await visible(c, '.uk-tab[data-uk-hud-tab="stratagems"]'))) await click(c, '.uk-tab[data-uk-hud-tab="stratagems"]');
     if (await on(c, 'end_command', 'stratagems')) {
       await shot(c, 'stratagems');
