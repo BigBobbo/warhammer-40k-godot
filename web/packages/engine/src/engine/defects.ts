@@ -24,17 +24,17 @@ export const GODOT_DEFECT_IDS = [
   'AI1-1', 'AI1-2', 'AI1-3', 'AI1-4', 'AI1-7', 'AI1-8', 'AI2-1', 'AI2-C1', 'AI2-CHARGE-FAIL-LISTED',
   'AI2-CHARGE-SOLID-TERRAIN', 'AI2-F1', 'AI2-F2', 'AI2-F3', 'AI2-FIGHT-MOVE-COHERENCY', 'AI2-HI-COHERENCY',
   'AI2-HI-MODE', 'AI2-OVAL-CONSOLIDATE', 'AI2-PILEIN-TARGETS', 'AI3-1', 'AI3-2', 'AI3-3', 'AI3-ADV-CAP',
-  'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP', 'AI3-MOVE-DEAD',
-  'AI3-MOVE-TERRAIN', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE',
-  'AI4-RI-NULLPOS', 'AI4-RI-PLACE', 'AI4-SUGGEST-ALTS', 'AI4-SUGGEST-DISEMBARK', 'AI4-SUPREME', 'B-8', 'C1-1',
-  'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4', 'D-CAT-5', 'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2', 'D-DMG-4',
-  'D-KW-1', 'D-STRAT-2', 'D-STRAT-3', 'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2', 'I-6',
-  'PM1', 'PM3', 'R1', 'R1-5', 'R1-6', 'R2', 'R5', 'SIM-1', 'U2', 'U3', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7',
-  'Y1-1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y1-6', 'Y1-7', 'Y1-8', 'Y2-1', 'Y2-2', 'Y2-4', 'Y2-5', 'Y3-1', 'Y3-2',
-  'Y3-3', 'Y3-4', 'Y3-5', 'Y4-10', 'Y4-12', 'Y4-13', 'Y4-15', 'Y4-16', 'Y4-17', 'Y4-18', 'Y4-2', 'Y4-3', 'Y4-4',
-  'Y4-5', 'Y4-6', 'Y4-7', 'Y4-9', 'Y5-2', 'Y5-5', 'Y5-UI-1', 'Y6-10', 'Y6-12', 'Y6-13', 'Y6-16', 'Y6-17', 'Y6-5', 'Y6-6',
-  'Y6-7', 'Y6-8', 'Y6-9', 'Z1-D3', 'Z1-E1', 'Z1-GEL-1', 'Z1-KR1', 'Z1-M1', 'Z1-P1', 'Z3-1', 'Z3-2', 'Z3-4', 'Z3-5',
-  'Z3-6', 'Z3-7', 'Z3-8', 'Z4-1', 'Z4-2', 'Z4-5', 'Z4-6', 'Z4-7', 'Z5-A1', 'Z5-A2', 'Z5-B2', 'Z5-C1', 'Z5-C2',
+  'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN',
+  'AI3-RI1', 'AI3-SM-BOOT', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-NULLPOS',
+  'AI4-RI-PLACE', 'AI4-SUGGEST-ALTS', 'AI4-SUGGEST-DISEMBARK', 'AI4-SUPREME', 'B-8', 'C1-1', 'D-CAT-1', 'D-CAT-2',
+  'D-CAT-3', 'D-CAT-4', 'D-CAT-5', 'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2', 'D-DMG-4', 'D-KW-1', 'D-STRAT-2',
+  'D-STRAT-3', 'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2', 'I-6', 'PM1', 'PM3', 'R1',
+  'R1-5', 'R1-6', 'R2', 'R5', 'SIM-1', 'U2', 'U3', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'Y1-1', 'Y1-2', 'Y1-3',
+  'Y1-4', 'Y1-5', 'Y1-6', 'Y1-7', 'Y1-8', 'Y2-1', 'Y2-2', 'Y2-4', 'Y2-5', 'Y3-1', 'Y3-2', 'Y3-3', 'Y3-4', 'Y3-5',
+  'Y4-10', 'Y4-12', 'Y4-13', 'Y4-15', 'Y4-16', 'Y4-17', 'Y4-18', 'Y4-2', 'Y4-3', 'Y4-4', 'Y4-5', 'Y4-6', 'Y4-7',
+  'Y4-9', 'Y5-2', 'Y5-5', 'Y5-UI-1', 'Y6-10', 'Y6-12', 'Y6-13', 'Y6-16', 'Y6-17', 'Y6-18', 'Y6-5', 'Y6-6', 'Y6-7',
+  'Y6-8', 'Y6-9', 'Z1-D3', 'Z1-E1', 'Z1-GEL-1', 'Z1-KR1', 'Z1-M1', 'Z1-P1', 'Z3-1', 'Z3-2', 'Z3-4', 'Z3-5', 'Z3-6',
+  'Z3-7', 'Z3-8', 'Z4-1', 'Z4-2', 'Z4-5', 'Z4-6', 'Z4-7', 'Z5-A1', 'Z5-A2', 'Z5-B2', 'Z5-C1', 'Z5-C2',
 ] as const;
 
 export type GodotDefectId = (typeof GODOT_DEFECT_IDS)[number];
@@ -49,7 +49,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
 export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
 
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI2-C1', 'AI2-CHARGE-FAIL-LISTED', 'AI2-CHARGE-SOLID-TERRAIN', 'AI2-F3', 'AI2-FIGHT-MOVE-COHERENCY', 'AI2-HI-COHERENCY', 'AI2-HI-MODE', 'AI2-OVAL-CONSOLIDATE', 'AI2-PILEIN-TARGETS', 'AI3-1', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-NULLPOS', 'AI4-RI-PLACE', 'AI4-SUPREME', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'D-VS-1', 'PM1', 'X1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y2-1', 'Y2-4', 'Y3-1', 'Y3-3', 'Y3-4', 'Y3-5', 'Y4-10', 'Y4-13', 'Y4-18', 'Y4-7', 'Y5-2', 'Y5-UI-1', 'Y6-16', 'Y6-17', 'Z1-E1', 'Z1-KR1', 'Z1-P1', 'Z3-7', 'Z3-8', 'Z4-5', 'Z4-6', 'Z4-7'];
+export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI2-C1', 'AI2-CHARGE-FAIL-LISTED', 'AI2-CHARGE-SOLID-TERRAIN', 'AI2-F3', 'AI2-FIGHT-MOVE-COHERENCY', 'AI2-HI-COHERENCY', 'AI2-HI-MODE', 'AI2-OVAL-CONSOLIDATE', 'AI2-PILEIN-TARGETS', 'AI3-1', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-NULLPOS', 'AI4-RI-PLACE', 'AI4-SUPREME', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'D-VS-1', 'PM1', 'X1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y2-1', 'Y2-4', 'Y3-1', 'Y3-3', 'Y3-4', 'Y3-5', 'Y4-10', 'Y4-13', 'Y4-18', 'Y4-7', 'Y5-2', 'Y5-UI-1', 'Y6-16', 'Y6-17', 'Y6-18', 'Z1-E1', 'Z1-KR1', 'Z1-P1', 'Z3-7', 'Z3-8', 'Z4-5', 'Z4-6', 'Z4-7'];
 
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {

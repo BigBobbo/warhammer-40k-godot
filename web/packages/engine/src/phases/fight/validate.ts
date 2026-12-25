@@ -2,6 +2,7 @@
 // functions), 11e only.
 
 import type { Validation } from '../../core/registry.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { attachedUnitModels, attachedUnitTargetId, isAttachedCharacter } from '../../rules/attached.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import type { ConsolidationMove, PileInMove } from '../../rules/movetypes/fight-moves.ts';
@@ -54,6 +55,10 @@ export function validateSelectFighter(rt: FightRt, action: Dict): Validation {
   const unit = rt.unit(uid);
   if (isEmpty(unit)) return bad('Unit not found');
   if (rt.L.pile_in_step_11e === STEP_ACTIVE) return bad('The Pile In step (12.02) must finish before units are selected to fight');
+  // GODOT DEFECT Y6-18: _validate_select_fighter has no check for an open COUNTER-OFFENSIVE offer (only the modal
+  // CounterOffensiveDialog stops a selection), so a fighter selected while it is open fights with the offer left
+  // standing: awaiting_counter_offensive stays true and its unit list goes stale. Fixed: refused until it is answered.
+  if (rt.L.awaiting_counter_offensive && !godotDefect(rt.ctx, 'Y6-18')) return bad(`Waiting for Player ${gdInt(rt.L.counter_offensive_player)}'s COUNTER-OFFENSIVE decision — use or decline it first (15.12)`); // GODOT DEFECT Y6-18 fixed
   const seq = rt.L.sequencer_11e;
   if (seq === null) return bad('Fight sequencer not initialized');
   // Godot's validator calls next_selection, which advances picker/step on the RefCounted (FightSequencer.gd).

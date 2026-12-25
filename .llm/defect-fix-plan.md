@@ -355,6 +355,7 @@ Y2 / Y5 and outside this defect.
 | 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
 | 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
 | 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
+| 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) | §D |
 | 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
 | 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
 | 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
@@ -2108,6 +2109,13 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Class**: UI-only. `FightPhase._resolve_deadly_demise_if_applicable` (FightPhase.gd:519-557) reports "Deadly Demise X triggered for <unit>!", "... roll of N — did not trigger (needed 6)" and "... N mortal wound(s) dealt to M unit(s)" through `log_phase_message`, which is `DebugLogger.info` only (BasePhase.gd:468): no dice log entry, no GameEventLog line, so the player never sees the roll. Reported by Y4 / Z1 from the fight e2e's Deadly Demise case.
 - **Fix (web)**: with `!godotDefect(ctx,'Y6-17')` each roll also puts ONE line in the Game Log (`core/game-log.ts gameLog`, Godot's GameEventLog.add_player_entry), in a player's wording, credited to the destroyed unit's owner: "<unit> destroyed — Deadly Demise D6: rolled 2, needed 6, no effect" / "…: rolled 6 — 4 mortal wounds to 2 units within 6″" / "…: rolled 6, no effect" (`kill.ts deadlyDemiseGameLogText`). The debug-log lines keep Godot's text in both profiles. Both paths: `resolveDeadlyDemiseIfApplicable` (the held window) and the kill scan, the usual path (`checkKillDiffs` reads `damage/destruction.ts killScan`'s `res.log` lines: a "triggered for <unit>!" line opens a roll, its "roll of N" / "N mortal wound(s)" line closes it; the owner is found by name in `res.destroyed`). No state change. In FIXED_DEFECT_IDS.
 - **Re-baseline**: none (game_log events are not state). `engine/test/fight-deadly-demise-log-y6-17.test.ts` pins both profiles on both paths (held window; kill scan); the fight e2e's Deadly Demise case plays it fixed (All to Target on the 1-wound Battlewagon) and shows the Game Log row on desktop and phone.
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
+
+#### Y6-18 — a fighter can be selected while the COUNTER-OFFENSIVE offer is open
+- **Rule**: 15.12 COUNTER-OFFENSIVE is used "just after an enemy unit has fought"; the next selection follows the answer.
+- **Class**: rules-validation. `FightPhase._validate_select_fighter` (FightPhase.gd:707-745) checks the Pile In step and the sequencer's picker, never `awaiting_counter_offensive`; only the modal CounterOffensiveDialog stops a selection. A SELECT_FIGHTER sent while the offer is open is accepted, the unit fights, and the offer stays open (`awaiting_counter_offensive` true) with its unit list from before that fight. Seen in Y1's net human-game g70 seq 370-375 (AI4): after the Big Mek's Counter-Offensive was refused (Y6-16), Stormboyz were selected and fought under the open offer, which still listed them.
+- **Fix (web)**: `phases/fight/validate.ts validateSelectFighter`: with `!godotDefect(ctx,'Y6-18')`, refused while `awaiting_counter_offensive` ("Waiting for Player N's COUNTER-OFFENSIVE decision — use or decline it first (15.12)"). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (the engine's own available actions already list only USE / DECLINE while the offer is open; the AI driver's seat gate matches). `engine/test/fight-select-during-co-y6-18.test.ts` pins both profiles on AI2's y6-co-dead-bodyguard state.
 - **Owner**: Y6. **Risk**: L. **Wave**: 2.
 
 ### §E: R1-1..6 recordings, SIM-1
