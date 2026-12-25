@@ -579,7 +579,9 @@ export class SaveLoadDialog {
     const name = raw === '' ? defaultSaveName(new Date(this.#now())) : sanitizeSaveName(raw);
     const go = async (): Promise<void> => {
       await this.save(name);
-      input.value = '';
+      // the field as drawn now (a redraw keeps what was typed: clear the live one)
+      const live = this.el.querySelector('#sl-name') as HTMLInputElement | null;
+      if (live) live.value = '';
     };
     if (this.#all.some((e) => e.name === name)) this.#ask(`A save file named '${name}' already exists.\nDo you want to overwrite it?`, go);
     else await go();
@@ -684,6 +686,11 @@ export class SaveLoadDialog {
     const rows = this.#shown.length
       ? this.#shown.map((e, i) => `<button class="uk-sl-row${i === this.#selected ? ' on' : ''}" data-sl="select" data-index="${i}" data-name="${esc(e.name)}" aria-pressed="${i === this.#selected}" title="${esc(saveTooltip(e))}">${esc(saveDisplayName(e))}</button>`).join('')
       : `<div class="uk-sl-empty">${esc(this.#filter.trim() ? `No saves match "${this.#filter.trim()}".` : 'No saved games yet.')}</div>`;
+    // the save name typed so far survives a redraw (show() draws at once, then again when the store's list arrives:
+    // a name typed in between was lost; Godot's LineEdit is never rebuilt)
+    const nameEl = this.el.querySelector('#sl-name') as HTMLInputElement | null;
+    const typed = nameEl?.value ?? '';
+    const typing = !!nameEl && nameEl.ownerDocument.activeElement === nameEl;
     const confirm = this.#confirm ? `<div class="uk-sl-confirm" role="alertdialog"><p>${esc(this.#confirm.text).replace(/\n/g, '<br>')}</p><button data-sl="confirm-yes" class="uk-sl-primary">OK</button> <button data-sl="confirm-no">Cancel</button></div>` : '';
     this.#body.innerHTML = `<h3 class="uk-sl-title">SAVE &amp; LOAD GAME</h3>
 <div class="uk-h">Create New Save</div>
@@ -696,6 +703,8 @@ export class SaveLoadDialog {
 <div class="uk-sl-actions">${canLoad ? `<button data-sl="load" id="sl-load"${sel ? '' : ' disabled'}>Load</button> ` : ''}<button data-sl="delete" id="sl-delete"${sel ? '' : ' disabled'}>Delete</button> <button data-sl="export" id="sl-export"${sel ? '' : ' disabled'}>Export</button> <button data-sl="import" id="sl-import">Import</button></div>
 <div class="uk-sl-actions">${this.#h.mainMenu ? '<button data-sl="menu" id="sl-menu">Main Menu</button> ' : ''}<button data-sl="close" id="sl-close">Close</button></div>
 ${this.#message ? `<div class="uk-sl-msg" role="status">${esc(this.#message)}</div>` : ''}${confirm}`;
+    if (typed !== '') (this.el.querySelector('#sl-name') as HTMLInputElement).value = typed;
+    if (typing && !keepFilterFocus) (this.el.querySelector('#sl-name') as HTMLInputElement | null)?.focus();
     if (keepFilterFocus) {
       const f = this.el.querySelector('#sl-filter') as HTMLInputElement | null;
       f?.focus();

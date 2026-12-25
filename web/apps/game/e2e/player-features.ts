@@ -18,6 +18,10 @@
 //   7 Redeployment (web addition: Godot has no player UI for it): "Redeploy Witchseekers" opens the set-up prompt, a
 //     real drag (mouse; one finger on the phone) drafts the unit's new place ("Move is legal."), Confirm sends each
 //     SET_REDEPLOY_MODEL_POS and CONFIRM_REDEPLOY: the unit is moved, the phase moves on (scenario redeploy_placement)
+//   8 Load a save into an online game (WebLobby SAVE-15: host only): the host (desktop, then phone) saves, plays on,
+//     loads the save: a new hosted room from it with a fresh invite; the old room's guest gets Connection Lost; the
+//     guest's own Load is refused (Godot's "Only host can load games in multiplayer"); with the new invite the guest
+//     (the other device) gets the loaded state
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -337,13 +341,115 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
   await ctx.close();
 }
 
+// ── 8 Load a save into an online game (WebLobby SAVE-15 "Resume Saved Game": host only) ──────────────
+type Game = { getState(): { meta: { phase: number; battle_round: number } }; play: { roomId: string; hosted?: unknown; guest?: { link: { client: { state: { meta: { phase: number; battle_round: number } } } } } } };
+async function openOnline(ctxOpts: Dict, who: string, relayUrl: string, errors: string[]): Promise<Page> {
+  const ctx = await browser.newContext(ctxOpts);
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => errors.push(`${who}: ${String(e)}`));
+  pg.on('console', (m) => {
+    if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(`${who}: ${m.text()}`);
+  });
+  await pg.goto(srv.url);
+  await pg.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  await pg.click('#btn-settings');
+  await pg.fill('#set-relay', relayUrl);
+  await pg.click('#btn-save-settings');
+  return pg;
+}
+const guestJoin = async (guest: Page, invite: string): Promise<void> => {
+  await guest.goto('about:blank'); // a hash-only navigation would not reload the page
+  await guest.goto(invite);
+  await guest.waitForSelector('#game #board-host svg', { timeout: 60000 });
+};
+const guestMeta = (guest: Page): Promise<{ phase: number; round: number; room: string } | null> =>
+  guest.evaluate(() => {
+    const p = (window as unknown as { __game: Game }).__game.play;
+    const st = p?.guest?.link.client.state;
+    return st ? { phase: Number(st.meta.phase), round: Number(st.meta.battle_round), room: String(p.roomId) } : null;
+  });
+async function runOnline(name: string, hostOpts: Dict, guestOpts: Dict, relayUrl: string): Promise<void> {
+  const errors: string[] = [];
+  const host = await openOnline(hostOpts, 'host', relayUrl, errors);
+  const guest = await openOnline(guestOpts, 'guest', relayUrl, errors);
+  const shot = (pg: Page, step: string) => pg.screenshot({ path: join(out, `player-features-${name}-${step}.png`) });
+  await host.goto(`${srv.url}?scenario=movement_lock_mode&mode=host`);
+  await host.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
+  await host.waitForSelector('#invite-link', { timeout: 30000 });
+  await guestJoin(guest, await host.inputValue('#invite-link'));
+  await host.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 20000 }).catch(() => undefined);
+  const room0 = await host.evaluate(() => (window as unknown as { __game: Game }).__game.play.roomId);
+  // the host saves (the Save & Load dialog), then the game goes on past the save
+  await host.locator('#btn-save-load').click();
+  await host.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
+  await host.fill('#sl-name', 'W12 online');
+  await host.locator('#sl-save').click();
+  if (!(await host.locator('.uk-sl-row[data-name="W12 online"]').waitFor({ timeout: 10000 }).then(() => true, () => false))) {
+    await shot(host, '8-debug-save');
+    const lines = await host.evaluate(() => ((window as unknown as { __game: { lines: string[] } }).__game.lines ?? []).filter((l) => /save-load/.test(l)).slice(-5));
+    throw new Error(`the host's save is not listed: ${JSON.stringify(lines)}`);
+  }
+  await host.locator('#sl-close').click();
+  const saved = await host.evaluate(() => { const m = (window as unknown as { __game: Game }).__game.getState().meta; return { phase: Number(m.phase), round: Number(m.battle_round) }; });
+  const on = await playOn(host, `Number(st.meta.phase) !== ${saved.phase}`);
+  const moved = await host.evaluate(() => Number((window as unknown as { __game: Game }).__game.getState().meta.phase));
+  for (let t = 0; t < 20 && (await guestMeta(guest))?.phase !== moved; t++) await guest.waitForTimeout(250);
+  check(on.note === 'ok' && (await guestMeta(guest))?.phase === moved, `${name} 8: set-up — online game (host P1, guest P2), host saved "W12 online" in phase ${saved.phase}, the game went on to phase ${moved} on both pages (${on.note})`);
+  // the guest cannot load (Godot's SaveLoadDialog hides Load when the peer is not the host)
+  await guest.locator('#btn-save-load').click();
+  await guest.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
+  const guestLoads = await guest.locator('#save-load-dialog [data-sl="load"], #save-load-dialog [data-sl="slot-load"]').count();
+  await shot(guest, '8-guest-no-load');
+  await guest.locator('#sl-close').click();
+  check(guestLoads === 0, `${name} 8: the guest's Save & Load has no Load (${guestLoads} load buttons)`);
+  // the host loads it: a new hosted room from the save, its invite in the lobby panel
+  await host.locator('#btn-save-load').click();
+  await host.locator('.uk-sl-row[data-name="W12 online"]').click();
+  await host.locator('#sl-load').click();
+  await host.locator('[data-sl="confirm-yes"]').click();
+  await host.waitForFunction((r) => { const p = (window as unknown as { __game: Game }).__game.play; return !!p?.hosted && p.roomId !== r; }, room0, { timeout: 30000 });
+  await host.waitForSelector('#invite-link', { timeout: 30000 });
+  const loaded = await host.evaluate(() => { const g = (window as unknown as { __game: Game }).__game; const m = g.getState().meta; return { phase: Number(m.phase), round: Number(m.battle_round), room: g.play.roomId, hosted: !!g.play.hosted }; });
+  check(loaded.hosted && loaded.phase === saved.phase && loaded.round === saved.round, `${name} 8: the host's Load starts a new hosted room ${loaded.room} from the save (R${loaded.round} phase ${loaded.phase} == saved R${saved.round} phase ${saved.phase}); the lobby panel shows its invite`);
+  await shot(host, '8-host-loaded-invite');
+  await guest.waitForSelector('#host-gone, #disconnect-dialog', { timeout: 20000 }).catch(() => undefined);
+  const gone = await guest.evaluate(() => ({ goneEl: !!document.getElementById('host-gone'), overlay: (document.querySelector('#overlay')?.firstElementChild as HTMLElement | null)?.id ?? '', hostGone: !!(window as unknown as { __game: { play: { guest?: { link: { hostGone: boolean } } } } }).__game.play?.guest?.link.hostGone }));
+  await shot(guest, '8-guest-old-room');
+  check(gone.hostGone && (gone.goneEl || gone.overlay === 'disconnect-dialog'), `${name} 8: the guest of the old room is told the host left (the Connection Lost dialog / host-gone panel: ${JSON.stringify(gone)})`);
+  // the guest joins the new invite and plays the loaded game
+  await guestJoin(guest, await host.inputValue('#invite-link'));
+  await host.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 20000 }).catch(() => undefined);
+  let gm = await guestMeta(guest);
+  for (let t = 0; t < 20 && gm?.room !== loaded.room; t++) {
+    await guest.waitForTimeout(250);
+    gm = await guestMeta(guest);
+  }
+  const lobbyGone = !(await host.locator('#lobby-panel').count());
+  check(gm !== null && gm.room === loaded.room && gm.phase === saved.phase && gm.round === saved.round && lobbyGone, `${name} 8: the guest joins with the new invite and gets the loaded state (${JSON.stringify(gm)}); the host's lobby panel closes`);
+  await guest.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+  await shot(guest, '8-guest-joined-loaded');
+  check(errors.length === 0, `${name} 8: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+  await host.context().close();
+  await guest.context().close();
+}
+
+const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
+let relay: { start(): Promise<number>; close(): Promise<void> } | null = null;
 try {
-  await run('desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, false);
+  await run('desktop', DESKTOP, false);
   await run('phone', { ...devices['iPhone 13'] }, true);
+  if (want('8')) {
+    const { LegacyRelay } = (await import('@w40k/net/test-support/legacy-relay')) as unknown as { LegacyRelay: new () => { start(): Promise<number>; close(): Promise<void> } };
+    relay = new LegacyRelay();
+    const relayUrl = `ws://127.0.0.1:${await relay.start()}`;
+    await runOnline('desktop', DESKTOP, { ...devices['iPhone 13'] }, relayUrl);
+    await runOnline('phone', { ...devices['iPhone 13'] }, DESKTOP, relayUrl);
+  }
 } catch (e) {
   check(false, `crashed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
 } finally {
   await browser.close();
+  await relay?.close();
   await srv.close();
 }
 const failed = results.filter((r) => !r.ok).length;
