@@ -1,7 +1,0 @@
-{
-  "summary": "Online: a resumed game shows the new invite code even while your opponent has a decision open",
-  "changes": [
-    "Online: if you (the host) close the game while your opponent has a stratagem or other decision open, then resume it from the menu, the game now shows the new code and invite link so they can rejoin. Before, it only said the opponent was deciding, and there was no way to get them back in.",
-    "Online: likewise, if the host leaves while the game is waiting on their decision, your screen now offers Join again instead of only the waiting banner."
-  ]
-}

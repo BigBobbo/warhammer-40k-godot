@@ -161,19 +161,6 @@ async function advance(page: Page): Promise<string> {
       await b.click({ timeout: 3000 }).catch(() => undefined);
       return t;
     }
-    // wave 10: under the game's HUD the board panel offers no END_* (BoardUI phaseEnds 'host'); the phase ends from the
-    // phase bar's End button (Godot's PhaseActionButton), with PhaseEndConfirm when it asks. Tried where the panel's
-    // END_* was, so the order of the steps is unchanged. ("Finish Pile Ins / Consolidation" keeps its own handling.)
-    if (sel.startsWith('#phase-actions button[data-action-type^="END_"]')) {
-      const end = page.locator('.uk-phase-bar .uk-end:not([disabled])').first();
-      const label = (await end.count()) ? String((await end.textContent()) ?? '').trim() : '';
-      if (label !== '' && /^End /.test(label) && (await end.isVisible().catch(() => false))) {
-        await end.click({ timeout: 3000 }).catch(() => undefined);
-        const gate = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs) .uk-primary[data-uk-action]:not([disabled])').first();
-        await gate.waitFor({ state: 'visible', timeout: 1500 }).then(() => gate.click()).catch(() => undefined);
-        return `phase bar: ${label}`;
-      }
-    }
   }
   return '';
 }

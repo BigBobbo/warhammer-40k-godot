@@ -5550,7 +5550,10 @@ export class BoardUI {
       const p = this.#point(e);
       if (p && e.button === 2) this.#rrotMove(p);
       this.#rrotEnd(p);
-      if (e.button === 2) return; // the right button let go: the drag goes on
+      // the right button let go with the left still held: the drag goes on. A pointerup only comes with the LAST button
+      // up, so a right release here after the left one (left let go mid-turn, seen as a pointermove) ends the drag too:
+      // fall through to the drop (Godot: the left release ends the drag whatever the right button does)
+      if (e.button === 2 && e.buttons & 1) return;
     }
     if (this.#frot) {
       const p = this.#point(e);

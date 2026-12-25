@@ -224,7 +224,10 @@ export class Room {
     // AI, but FightPhase offers only P1's END_CONSOLIDATION, which Godot's UI shows the human and which ends the phase.
     let offered: Set<number> | null | undefined;
     const unoffered = (p: number): boolean => {
-      if (offered === undefined) offered = this.offeredSeats();
+      // an unseated phase end (END_FIGHT) next to offers that do name seats is left out (cf_g01 seq 604 on Y1's branch:
+      // the AI's consolidate decision held the turn while FightPhase offered only P2's remaining-step SELECT_FIGHTER and
+      // END_FIGHT — with END_FIGHT read as "anybody's" the room kept waiting on the AI, which had nothing to do)
+      if (offered === undefined) offered = this.offeredSeats(true);
       return offered !== null && offered.size > 0 && !offered.has(p);
     };
     // A HUMAN seat's open decision goes first: its dialog is modal (Godot) and the AI's flow waits on it (g70 R5 #818:
@@ -257,8 +260,8 @@ export class Room {
     // and had nothing to press).
     const phase = Number(this.state.meta?.phase);
     if (phase === Phase.ROLL_OFF || phase === Phase.FIRST_TURN_ROLLOFF) {
-      if (offered === undefined) offered = this.offeredSeats();
-      if (offered !== null && offered.size === 1) return [...offered][0];
+      const ro = this.offeredSeats(); // its own reading: an unseated roll-off offer is no conclusion
+      if (ro !== null && ro.size === 1) return [...ro][0];
     }
     return Math.trunc(Number(this.state.meta?.active_player ?? 0));
   }
@@ -267,14 +270,23 @@ export class Room {
    * The seats the current phase offers actions to: each offer's `player`, else the owner of the unit it names.
    * Null when an offer has neither (it may be anybody's: no conclusion), or there is no offers hook / it threw.
    */
-  private offeredSeats(): Set<number> | null {
+  private offeredSeats(skipUnseatedEnd = false): Set<number> | null {
     const h = this.ctx.registry.get(Number(this.state.meta?.phase)) as unknown as { availableActions?: (ctx: unknown, state: State) => Array<{ player?: unknown }> } | undefined;
     if (h?.availableActions === undefined) return null;
     try {
-      const offers = h.availableActions(this.ctx, cloneValue(this.state)) as Array<{ player?: unknown; unit_id?: unknown; actor_unit_id?: unknown }>;
+      const offers = h.availableActions(this.ctx, cloneValue(this.state)) as Array<{ player?: unknown; unit_id?: unknown; actor_unit_id?: unknown; type?: unknown }>;
       const units = (this.state.units ?? {}) as { [id: string]: { owner?: unknown } | undefined };
+      // `skipUnseatedEnd` (waitingOn): a phase's own end (END_FIGHT, END_MOVEMENT, ...) naming neither a player nor a
+      // unit says nothing about who must act when other offers do name a seat: it is left out then (cf_g01 seq 604:
+      // P2's SELECT_FIGHTER + END_FIGHT -> P2). Offered alone it stays no conclusion: the engine offers END_MOVEMENT
+      // while the opponent's Rapid Ingress decision is pending, and taking it for the active player's turn let P1 end
+      // the phase again and again (net ai-game after the SQLite restart). Any other unseated offer stays no conclusion
+      // too: MovementPhase's USE_RAPID_INGRESS is the deciding (non-active) seat's.
+      const unseatedEnd = (a: { player?: unknown; unit_id?: unknown; actor_unit_id?: unknown; type?: unknown }): boolean =>
+        (a.player === undefined || a.player === null) && String(a.unit_id ?? a.actor_unit_id ?? '') === '' && /^END_/.test(String(a.type ?? ''));
+      const named = skipUnseatedEnd && offers.some((a) => !unseatedEnd(a)) ? offers.filter((a) => !unseatedEnd(a)) : offers;
       // an offer's seat: its player, else the owner of the unit it names (CONSOLIDATE {unit_id}); neither: unknown
-      const seats = offers.map((a) => (a.player !== undefined && a.player !== null ? Math.trunc(Number(a.player)) : Math.trunc(Number(units[String(a.unit_id ?? a.actor_unit_id ?? '')]?.owner ?? 0))));
+      const seats = named.map((a) => (a.player !== undefined && a.player !== null ? Math.trunc(Number(a.player)) : Math.trunc(Number(units[String(a.unit_id ?? a.actor_unit_id ?? '')]?.owner ?? 0))));
       if (seats.some((p) => !(p > 0))) return null;
       return new Set(seats);
     } catch {

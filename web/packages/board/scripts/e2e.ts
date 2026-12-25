@@ -3675,8 +3675,32 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         await page.mouse.up();
         const r1 = deg(await rotOf());
         check(Math.abs(r1 - r0 - 30) <= 2, `the drop staged the carried model's turn (${r1 - r0}°, 30° asked)`);
+        // the other release order: the left lets go mid-turn (a pointermove, buttons = 2), then the right (the pointerup,
+        // the last button up) — the drag must end there and drop, not leave the ghost following a button-less mouse
+        const pts2 = await page.evaluate((u: string) => {
+          const st = (window as any).__board.session.state;
+          const sm = st.phase_state.movement.active_moves[u]?.staged_moves?.[0];
+          const m = st.units[u].models.find((q: any) => q.alive !== false);
+          const c = sm ? sm.dest : m.position;
+          const svg = document.querySelector('#board svg') as SVGSVGElement;
+          const at = (x: number, y: number) => { const q = new DOMPoint(x, y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!); return { x: q.x, y: q.y }; };
+          const g = { x: c.x + 8, y: c.y };
+          return { grab: at(c.x + 20, c.y), carry: at(c.x + 28, c.y), turn: at(g.x + 20 * Math.cos(Math.PI / 6), g.y + 20 * Math.sin(Math.PI / 6)), away: at(c.x + 60, c.y + 60) };
+        }, RU);
+        await page.mouse.move(pts2.grab.x, pts2.grab.y);
+        await page.mouse.down();
+        await page.mouse.move(pts2.carry.x, pts2.carry.y, { steps: 4 });
+        await page.mouse.down({ button: 'right' });
+        await page.mouse.up(); // the left first
+        await page.mouse.move(pts2.turn.x, pts2.turn.y, { steps: 6 });
+        await page.mouse.up({ button: 'right' });
+        const r2 = deg(await rotOf());
+        check(Math.abs(r2 - r1 - 30) <= 2, `left released before right: the right release drops the turn (${r2 - r1}°, 30° asked)`);
+        await page.mouse.move(pts2.away.x, pts2.away.y, { steps: 4 });
+        check((await page.locator('#board svg g.ghost .ghost-model').count()) === 0, 'left released before right: no ghost left following the button-less mouse');
+        check(deg(await rotOf()) === r2, 'left released before right: nothing more staged by the button-less move');
         // back to +15° so the confirm check below holds
-        await page.evaluate(([u, rot]: [string, number]) => { const { ui, F } = (window as any).__board; const st = ui.session.state; ui.runAll(F.rotateInPlaceActions(st, u, F.pivotableKeys(st, u), rot)); }, [RU, (-(r1 - 15) * Math.PI) / 180] as [string, number]);
+        await page.evaluate(([u, rot]: [string, number]) => { const { ui, F } = (window as any).__board; const st = ui.session.state; ui.runAll(F.rotateInPlaceActions(st, u, F.pivotableKeys(st, u), rot)); }, [RU, (-(r2 - 15) * Math.PI) / 180] as [string, number]);
         check(await endUnitMove(page), "End This Unit's Move after the turn");
         const fin = await page.evaluate((u: string) => Number((window as any).__board.session.state.units[u].models.find((m: any) => m.alive !== false).rotation ?? 0), RU);
         check(deg(fin) === 15, `CONFIRM_UNIT_MOVE wrote the turn (${deg(fin)}°)`);
