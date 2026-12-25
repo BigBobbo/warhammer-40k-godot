@@ -127,7 +127,16 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   };
   const pickPrompt = (m: UiModel): DecisionRequest | null => {
     if (isGameOver(m)) return null;
-    for (const r0 of pendingRequests(m.ctx, m.state, m.available)) {
+    const pending = pendingRequests(m.ctx, m.state, m.available);
+    // a window that is no longer open is forgotten: its key (window:<window_id>) comes back with the next turn's
+    // window, which must be declined again (else it stays open, unanswered and unshown, from the 2nd time on)
+    for (const k of [...autoDeclined]) {
+      if (!pending.some((r) => r.key === k)) {
+        autoDeclined.delete(k);
+        console.debug(`[ui-kit hud] Skip Overwatch: ${k} answered — its next opening is declined again`);
+      }
+    }
+    for (const r0 of pending) {
       if (dismissed.has(r0.key) || skip.has(r0.dialog) || !shownTo(r0, m.viewer)) continue;
       const r = skipOw1(r0, m.viewer);
       if (r !== null) return r;

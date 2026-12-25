@@ -91,6 +91,28 @@ test('HUD "Skip Overwatch": off shows the FIRE OVERWATCH window; on (the toggle 
   }
 });
 
+test('HUD "Skip Overwatch": the same window opening again (the next turn\'s movement_phase_end) is declined again', async () => {
+  const { host } = doc();
+  const sent: Action[] = [];
+  const hud = mountHud(host, { ctx, state: sc.state, viewer: sc.viewer, log: [], selectedUnitId: null }, { onAction: (a) => sent.push(a) }, { skipOverwatch: true });
+  await tick();
+  assert.deepEqual(sent.map((a) => a.type), ['DECLINE_WINDOW_STRATAGEM']);
+  // the decline lands: the window closes
+  const after = cloneValue(sc.state) as State;
+  const r = dispatch(ctx, after, sent[0]);
+  assert.equal(r.success, true, String(r.error));
+  assert.equal(windowRequest(after), null, 'the engine closed the window');
+  hud.update({ ctx, state: after, viewer: sc.viewer, log: [], selectedUnitId: null });
+  await tick();
+  assert.equal(sent.length, 1, 'no second decline while the window is closed');
+  // a later turn: the same window id opens again for the same seat -> declined again, nothing shown
+  hud.update({ ctx, state: sc.state, viewer: sc.viewer, log: [], selectedUnitId: null });
+  await tick();
+  assert.equal(hud.panels.prompt.request(), null);
+  assert.deepEqual(sent.map((a) => a.type), ['DECLINE_WINDOW_STRATAGEM', 'DECLINE_WINDOW_STRATAGEM']);
+  hud.destroy();
+});
+
 test('HUD "Skip Overwatch" also covers a host-raised window (the app\'s decision event -> hud.prompt(req)): declined once, nothing shown', async () => {
   const { host } = doc();
   const sent: Action[] = [];
