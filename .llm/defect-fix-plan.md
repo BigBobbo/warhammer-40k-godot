@@ -1419,6 +1419,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
+#### AI3-REPLAN-WAYPOINTS: a re-planned move keeps the old (or no) TWO-LEG waypoints
+- **Rule**: 13.06 Terrain and Movement: a model cannot move through a dense feature over 2".
+- **Class**: AI quality (AI-only path). AIPlayer._execute_pending_advance_move (AIPlayer.gd:1688-1693) and the staging-failure retries replace a move's destinations with a re-plan but not its waypoints: a re-plan that doglegs round a solid feature (TWO-LEG) is staged as a straight line through it, which the Movement phase refuses, and an earlier plan's waypoints stay with the new destinations. Found by AI2's fixed-profile sweep on the wave-10 epic-bell (seed 27, the only movement refusal left): `ai/test/fixtures/refusal-sweep/ai3-stage-dense-generator-s27.json.gz` (Battlewagon Advance re-rolled to 15", dogleg round generator-38).
+- **Fix (web)**: `ai/src/driver/movement.ts executePendingAdvanceMove` and the retries in `executeAiMovement`. With `!godotDefect(ctx,'AI3-REPLAN-WAYPOINTS')` the re-plan's own waypoints (attachMoveWaypoints over the new destinations) are staged with it. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none. Test `ai/test/replan-waypoints-fixed-ai3.test.ts`.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.
