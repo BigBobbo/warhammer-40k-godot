@@ -343,14 +343,51 @@ async function clickInTab(page: Page, sel: string, tab: 'controls' | 'prompt'): 
  * button[data-uk-board], one board click until the card reads "Move is legal.", its Confirm move). null: the board
  * offers neither (an older board: the one-click ghost placement below).
  */
-async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean, state: StateView | null = null): Promise<{ ok: boolean; why: string } | null> {
+/** Start a reserves arrival on the board: the Rapid Ingress card's board button / #place-rapid-ingress, else the reserves tray's unit and its #reinforce place button. */
+async function enterArrival(page: Page, unitId: string, rapid: boolean): Promise<boolean> {
   const card = '.uk-prompt[data-uk-dialog="RapidIngressDialog"]';
   let started = false;
   if (rapid) started = (await clickInTab(page, `${card} button[data-uk-board]`, 'prompt')) || (await clickInTab(page, '#place-rapid-ingress', 'controls'));
   if (!started && (await clickInTab(page, `#reserves button[data-unit="${unitId}"]`, 'controls'))) {
     started = (await clickInTab(page, '#reinforce #place-deep-strike', 'controls')) || (await clickInTab(page, '#reinforce #place-reserve', 'controls')) || (await clickInTab(page, '#reinforce #place-strategic-reserves', 'controls'));
   }
-  if (!started) return null;
+  return started;
+}
+
+/**
+ * The whole unit down at the verdict-legal spot nearest `c`, searched over the whole board (BoardUI.placeAt: the
+ * formation the board's placement preview judges), in a placement draft already open. Null: no draft open.
+ */
+async function placeAtNearestLegal(page: Page, c: { x: number; y: number }): Promise<{ ok: boolean; why: string } | null> {
+  if (!(await page.evaluate(() => (window as unknown as HumanWin).__human.ui.deployDraft !== null))) return null;
+  const at = await page.evaluate(([cx, cy]: [number, number]) => {
+    const ui = (window as unknown as HumanWin).__human.ui;
+    for (let r = 0; r <= 2400; r += r < 80 ? 20 : 80) {
+      for (let k = 0; k < (r === 0 ? 1 : 16); k++) {
+        const x = cx + Math.cos((k * Math.PI) / 8) * r;
+        const y = cy + Math.sin((k * Math.PI) / 8) * r;
+        if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
+        try {
+          if (ui.placementVerdict(x, y).valid) return { d: r, v: ui.placeAt(x, y) };
+        } catch {
+          // a spot the preview cannot judge
+        }
+      }
+    }
+    return null;
+  }, [c.x, c.y] as [number, number]);
+  if (at?.v.valid) return { ok: true, why: at.d === 0 ? '' : `set up at the nearest legal spot, ${(at.d / 40).toFixed(1)}" away` };
+  await clickSel(page, 'button[data-ui="cancel-place"]');
+  return { ok: false, why: at ? `placeAt refused: ${at.v.reason}` : 'no legal spot for the whole unit' };
+}
+
+async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean, state: StateView | null = null): Promise<{ ok: boolean; why: string } | null> {
+  const card = '.uk-prompt[data-uk-dialog="RapidIngressDialog"]';
+  if (!(await enterArrival(page, unitId, rapid))) return null;
+  // a budget for the per-model attempts (the perform step times out at 30 s; on a phone 110 clicks took longer, cf_g01
+  // seq 225): past it the caller falls back to the board's whole-unit placement
+  const t0 = Date.now();
+  const inBudget = (): boolean => Date.now() - t0 < 15000;
   await page.waitForTimeout(200);
   const draft = (): Promise<{ present: boolean; placed: number; total: number; legal: boolean }> =>
     page.evaluate((cs: string) => {
@@ -522,7 +559,7 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     // the board's own arrival formation (setup.arrivalPositions: what its whole-unit verdict judged) at each legal spot,
     // clicked model by model — a player clicking where the board's formation preview shows the models
     if (state !== null) {
-      for (let b = 0; b < moreAt.spots.length && b < 8 && !done; b++) {
+      for (let b = 0; b < moreAt.spots.length && b < 8 && !done && inBudget(); b++) {
         if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
         const [cx, cy] = moreAt.spots[b];
         // the board's own spots to click (Z2 697caa2b3: BoardUI.arrivalFormation — the compact block at the ghost facing
@@ -540,7 +577,7 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     // one block at a time (`more` is k points per verdict-legal spot): a block that does not take every model, or whose
     // Confirm the board refuses, is Reset before the next one — mixing models of different blocks breaks coherency
     // (cf_g01 seq 586: 6 Warbikers down over three blocks, 3 out of coherency, Confirm refused)
-    for (let b = 0; !done && b * total < more.length && b < 12; b++) {
+    for (let b = 0; !done && b * total < more.length && b < 12 && inBudget(); b++) {
       if ((await draft()).placed > 0) await clickInTab(page, '#deploy-reset', 'controls');
       const r2 = await attempt(more.slice(b * total, (b + 1) * total));
       r = { have: r2.have, legal: r2.legal, tries: r.tries + r2.tries };
@@ -563,27 +600,8 @@ async function placeNear(page: Page, unitId: string, c: { x: number; y: number }
   // deployment and reserves arrivals: the board sets a unit up model by model (Godot's DeploymentController). The AI's
   // set-up goes down whole, at the legal spot nearest its centroid (BoardUI.placeAt: the same formation the board's
   // placement preview judges), so the game goes on as recorded (the pointer placement below: a board without the draft)
-  if (await page.evaluate(() => (window as unknown as HumanWin).__human.ui.deployDraft !== null)) {
-    const at = await page.evaluate(([cx, cy]: [number, number]) => {
-      const ui = (window as unknown as HumanWin).__human.ui;
-      for (let r = 0; r <= 2400; r += r < 80 ? 20 : 80) {
-        for (let k = 0; k < (r === 0 ? 1 : 16); k++) {
-          const x = cx + Math.cos((k * Math.PI) / 8) * r;
-          const y = cy + Math.sin((k * Math.PI) / 8) * r;
-          if (x < 20 || y < 20 || x > 1740 || y > 2380) continue;
-          try {
-            if (ui.placementVerdict(x, y).valid) return { d: r, v: ui.placeAt(x, y) };
-          } catch {
-            // a spot the preview cannot judge
-          }
-        }
-      }
-      return null;
-    }, [c.x, c.y] as [number, number]);
-    if (at?.v.valid) return { ok: true, why: at.d === 0 ? '' : `set up at the nearest legal spot, ${(at.d / 40).toFixed(1)}" away` };
-    await clickSel(page, 'button[data-ui="cancel-place"]');
-    return { ok: false, why: at ? `placeAt refused: ${at.v.reason}` : 'no legal spot for the whole unit' };
-  }
+  const whole = await placeAtNearestLegal(page, c);
+  if (whole !== null) return whole;
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   const R = 40; // px per inch
   const spots: Array<[number, number]> = [[0, 0]];
@@ -755,7 +773,16 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const c = c0 ?? { x: 880, y: 1200 };
     // an arrival on a board that sets arrivals up model by model: real clicks per model (Z3); else the one-click placement
     const aiPts = ((a.model_positions ?? p.model_positions ?? []) as unknown[]).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
-    const pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state) : null) ?? (await placeNear(page, unit, c));
+    let pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state) : null) ?? (await placeNear(page, unit, c));
+    // the per-model arrival found no set-up the board confirms (cf_g01 seq 319 on 82d53a16e: the AI's Deffkoptas row is
+    // out of coherency, and no compact block near it fit): the board's whole-unit placement at the nearest legal spot
+    // anywhere on the board, as the deployment path does — else, in the faithful profile, a used Rapid Ingress has no
+    // way back (GODOT DEFECT Y3-5) and the game deadlocks on the runner, not on the board
+    if (!pl.ok && type !== 'DEPLOY_UNIT' && (await enterArrival(page, unit, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT'))) {
+      const whole = await placeAtNearestLegal(page, c);
+      if (whole?.ok) pl = { ok: true, why: `the per-model arrival found no set-up (${pl.why.slice(0, 300)}); the whole unit set up with the board's placement${whole.why ? `, ${whole.why}` : ''}` };
+      else if (whole !== null) pl = { ok: false, why: `${pl.why}; whole-unit placement: ${whole.why}` };
+    }
     if (c0 === null) {
       if (pl.ok) return { done: true, what: `place ${unit} (the AI planned no positions; ${pl.why || 'at the board centre'})`, gap: `placement: the AI's ${type} for ${unit} has no positions; set up where the board allows` };
       return { done: false, what: type, gap: `placement: no positions in ${JSON.stringify(a).slice(0, 200)}, and no legal spot on the board (${pl.why})` };
