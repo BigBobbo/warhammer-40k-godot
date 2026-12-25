@@ -1,8 +1,0 @@
-{
-  "summary": "Right-drag turns models again, and right-click still opens the unit menu",
-  "changes": [
-    "A right-drag on a model that can pivot (in Movement, or in a pile-in / consolidate) turns it again; a right-click without turning opens the unit's menu",
-    "When an online game ends in the middle of a fight, the fight's roll buttons disappear with every other action",
-    "On a turned board, the camera's focus on a deployment zone and its brief pan to an opponent's new unit look at the right spot"
-  ]
-}
