@@ -453,3 +453,29 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-res-p2 { color: #ff6666; }
 .uk-res-deadline { color: #e9dfc4; }
 .uk-res-deadline.uk-res-last { color: #ff7359; font-weight: 700; }
+
+/* PhaseTransitionBanner: a 110px full-width bar across the middle, gold rules top and bottom; slide down + fade in 0.4s,
+   hold 2.5s, slide up + fade out 0.35s (3.25s in all). Clicks pass through. */
+.uk-phase-banner { position: fixed; left: 0; right: 0; top: 50%; height: 110px; margin-top: -55px; z-index: 40; pointer-events: none; background: rgba(20, 15, 10, 0.92); border-top: 2px solid var(--uk-accent, #e8c477); border-bottom: 2px solid var(--uk-accent, #e8c477); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-align: center; opacity: 0; }
+.uk-phase-banner[hidden] { display: none; }
+.uk-phase-banner.uk-pb-show { animation: uk-pb-anim 3.25s linear forwards; }
+@keyframes uk-pb-anim {
+  0% { opacity: 0; transform: translateY(-30px); animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1); }
+  12.3% { opacity: 1; transform: translateY(0); }
+  89.2% { opacity: 1; transform: translateY(0); animation-timing-function: ease-in; }
+  100% { opacity: 0; transform: translateY(-30px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .uk-phase-banner.uk-pb-show { animation: none; opacity: 1; transform: none; }
+}
+.uk-pb-title { font-size: 28px; font-weight: 700; color: #e9dfc4; letter-spacing: 0.03em; }
+.uk-pb-round { font-size: 17px; font-weight: 600; }
+.uk-pb-round.uk-pb-p1 { color: var(--uk-p1, #6699ff); }
+.uk-pb-round.uk-pb-p2 { color: var(--uk-p2, #ff6666); }
+.uk-pb-rules { font-size: 16px; color: rgba(233, 223, 196, 0.7); max-width: 90%; }
+.uk-pb-line { position: absolute; top: 35%; height: 2px; background: rgba(232, 196, 119, 0.5); }
+.uk-pb-l { left: 10%; right: 65%; }
+.uk-pb-r { left: 65%; right: 10%; }
+.uk-hud.uk-phone .uk-pb-title { font-size: 20px; }
+.uk-hud.uk-phone .uk-pb-rules { font-size: 13px; }
+.uk-hud.uk-phone .uk-pb-line { display: none; }

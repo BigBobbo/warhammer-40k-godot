@@ -5,6 +5,9 @@
 //     it (GODOT DEFECT Y5-UI-V: the board's rotate_board under the fixed profile)
 //   2 Reserves badge (ReservesBadge.gd): the top bar shows both players' units in Reserves and the arrival deadline,
 //     matching the game state, on screen on both layouts
+//   3 Phase transition banner (PhaseTransitionBanner.gd): End Movement Phase (a real click + Godot's question) shows
+//     "◎  SHOOTING PHASE  ◎", the round / faction and the rules brief over the board, then it goes; the phone run uses
+//     prefers-reduced-motion (no slide / fade)
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync } from 'node:fs';
@@ -131,6 +134,35 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     check(/^Units still in Reserves:/.test(tip) && /• \[(DS|SR)\] /.test(tip), `${name} 2: its tooltip lists the units ("${tip.split('\n').slice(0, 4).join(' / ')}…")`);
     await badge.scrollIntoViewIfNeeded();
     await shot('2-reserves-badge');
+  }
+
+  // ── 3 Phase transition banner ────────────────────────────────────────
+  if (want('3')) {
+    // the phone run plays it with prefers-reduced-motion: the banner shows without its slide / fade
+    if (phone) await page.emulateMedia({ reducedMotion: 'reduce' });
+    await scenario(page, 'movement_lock_mode');
+    const banner = page.locator('.uk-phase-banner');
+    // (the scenario's own move to the Movement phase after the HUD is up shows a banner too: let it go first)
+    await banner.waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+    const atStart = await banner.isVisible();
+    await page.locator('.uk-phase-bar .uk-end').click();
+    // Godot's End-Phase question ("End Movement Phase?"), answered by its primary button
+    const ask = page.locator('.uk-hud-prompt .uk-prompt [data-uk-action].uk-primary').first();
+    if (await ask.isVisible().catch(() => false)) await ask.click();
+    await banner.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    await page.waitForTimeout(phone ? 200 : 900); // into the hold
+    const title = ((await banner.locator('[data-uk-pb-title]').textContent().catch(() => '')) ?? '').trim();
+    const body = (await banner.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    const anim = await banner.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { name: cs.animationName, opacity: cs.opacity, pe: cs.pointerEvents };
+    });
+    await shot('3-phase-banner');
+    check(!atStart && title === '◎  SHOOTING PHASE  ◎' && /Round 1 • .+ Select units to shoot\./.test(body) && anim.pe === 'none', `${name} 3: End Movement Phase shows the banner "${title}" ("${body.slice(title.length, title.length + 70).trim()}…"), clicks pass through (pointer-events ${anim.pe}, at start ${atStart})`);
+    check(phone ? anim.name === 'none' && anim.opacity === '1' : anim.name === 'uk-pb-anim', `${name} 3: ${phone ? 'prefers-reduced-motion: no animation, shown at once' : 'animated (slide + fade keyframes)'} (animation ${anim.name}, opacity ${anim.opacity})`);
+    await banner.waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+    check(!(await banner.isVisible()), `${name} 3: the banner goes after its 3.25s`);
+    if (phone) await page.emulateMedia({ reducedMotion: 'no-preference' });
   }
 
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

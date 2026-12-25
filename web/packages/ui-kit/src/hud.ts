@@ -27,6 +27,7 @@ import type { Simulate } from './mathhammer.ts';
 import { hotkeyActions } from './hotkeys.ts';
 import type { HotkeyBinding } from './hotkeys.ts';
 import { vpTimelinePanelHtml } from './vp-timeline.ts';
+import { BANNER_HOLD, BANNER_SLIDE_IN, BANNER_SLIDE_OUT, phaseBannerHtml, phaseBannerView } from './phase-banner.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
@@ -86,6 +87,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
 </aside>
 <div class="uk-hud-prompt"></div>
 <section class="uk-panel uk-vp-timeline" role="dialog" aria-label="VP Timeline" hidden></section>
+<div class="uk-phase-banner" role="status" aria-live="polite" hidden></div>
 <div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
   host.appendChild(root);
   const q = (sel: string): HTMLElement => root.querySelector(sel) as HTMLElement;
@@ -320,6 +322,34 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     if (t?.closest?.('[data-uk-vpt-open]')) hud.vpTimeline(true);
     else if (t?.closest?.('[data-uk-vpt-close]')) hud.vpTimeline(false);
   });
+  // PhaseTransitionBanner (Main._on_phase_changed): on every phase change after the HUD is up, the banner slides in,
+  // holds and slides out (phase-banner.ts; CSS keyframes, none under prefers-reduced-motion), clicks pass through.
+  const banner = q('.uk-phase-banner');
+  let bannerPhase = Number(model.state?.meta?.phase ?? -1);
+  let bannerTimer: ReturnType<typeof setTimeout> | null = null;
+  const showBanner = (m: UiModel): void => {
+    const v = phaseBannerView(m.state);
+    if (bannerTimer !== null) clearTimeout(bannerTimer);
+    banner.innerHTML = phaseBannerHtml(v);
+    banner.hidden = false;
+    banner.classList.remove('uk-pb-show');
+    void banner.offsetWidth; // restart the animation (show_phase_banner kills a running tween)
+    banner.classList.add('uk-pb-show');
+    banner.setAttribute('data-uk-pb-phase', String(v.phase));
+    console.info(`[ui-kit hud] PhaseTransitionBanner: ${v.title} (${v.round}) — ${v.rules}`);
+    bannerTimer = setTimeout(() => {
+      banner.hidden = true;
+      banner.classList.remove('uk-pb-show');
+      bannerTimer = null;
+    }, (BANNER_SLIDE_IN + BANNER_HOLD + BANNER_SLIDE_OUT) * 1000);
+    (bannerTimer as unknown as { unref?(): void }).unref?.(); // (a Node test host: the banner never keeps it alive)
+  };
+  const checkBanner = (m: UiModel): void => {
+    const phase = Number(m.state?.meta?.phase ?? -1);
+    if (phase === bannerPhase) return;
+    bannerPhase = phase;
+    if (!isGameOver(m)) showBanner(m);
+  };
   const onKey = (e: KeyboardEvent): void => {
     if (e.defaultPrevented) return;
     const t = e.target as HTMLElement | null;
@@ -393,6 +423,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       showOwToggle(m);
       paintCharge(m);
       paintVp(m);
+      checkBanner(m);
       autoBattleShock(m);
       hud.prompt(promptReq);
     },
@@ -448,6 +479,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       doc.removeEventListener('keydown', onKey);
       root.removeEventListener('click', onTab);
       if (pickState.picking !== null) events.endBoardPick?.();
+      if (bannerTimer !== null) clearTimeout(bannerTimer);
       for (const p of Object.values(panels)) p.destroy();
       root.remove();
     },
