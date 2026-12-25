@@ -39,11 +39,6 @@ export interface MountOptions {
   readOnly?: boolean;
   origin?: string;
   isAiSeat?: (player: number) => boolean;
-  /**
-   * ShootingController.auto_assign_single_target (default true): a tutorial lesson's boot.auto_assign_single_target
-   * (T4: false, so the lesson's assign steps have something left for the player to do).
-   */
-  autoAssignSingleTarget?: boolean;
 }
 
 export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: MountOptions = {}): Mounted {
@@ -294,8 +289,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     aiData: loadAiData,
     // an AI test case's game_version (AISuggestionTestCases._game_version: version_history.json releases[0])
     gameVersion: RELEASES[0]?.version ?? '',
-    ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}),
-    ...(opts.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
+    ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}) });
   refresh();
   return {
     ui,
