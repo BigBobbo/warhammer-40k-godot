@@ -3,25 +3,14 @@
   "root": "orks-vs-custodes",
   "seeds": "1-10",
   "stalls": 0,
-  "refused": {
-   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): catwalk#": 1
-  },
+  "refused": {},
   "offList": {}
  },
  "fixed-swap": {
   "root": "orks-vs-custodes",
   "seeds": "1-10",
   "stalls": 0,
-  "refused": {
-   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): catwalk#": 5,
-   "MOVEMENT | CONFIRM_UNIT_MOVE | Unit coherency broken: # model(s) out of coherency — every model must be within #\" of a mate AND within #\" of every other model in the unit": 3,
-   "MOVEMENT | BEGIN_FALL_BACK | unit not on the battlefield": 2,
-   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): corner#ruin#left#": 2,
-   "MOVEMENT | DECLINE_COMMAND_REROLL | Not awaiting a Command Re#roll decision": 1,
-   "MOVEMENT | STAGE_MODEL_MOVE | Cannot end move on top of another model": 1,
-   "MOVEMENT | STAGE_MODEL_MOVE | Dense terrain blocks this model's path (rule #): corner#ruin#balanced#left#": 1,
-   "MOVEMENT | STAGE_MODEL_MOVE | Model cannot be placed beyond the board edge": 1
-  },
+  "refused": {},
   "offList": {}
  }
 }

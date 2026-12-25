@@ -575,3 +575,47 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, 
   if (actionType === 'APPLY_CHARGE_MOVE') payload.target_unit_ids = targetIds;
   return { type: actionType, actor_unit_id: unitId, payload, _ai_description: desc };
 }
+
+/**
+ * GODOT DEFECT AI2-CHARGE-VALIDATE fixed: the charge move the planner built, checked by the Charge phase's own
+ * validator before it is sent. The planner's coherency / 11.04 checks are its own (unmoved riders, the 1" sweep), and
+ * Godot sends what they pass; a refused move then fails the charge (the driver's SKIP_CHARGE). Fixed: when the phase
+ * would refuse it, models are taken back (they stay where they are: the validator skips unmoved models), one, then two
+ * at a time, newest first; the first set the phase accepts is sent, else the charge fails here (SKIP_CHARGE, which
+ * AI2-CHARGE-FAIL-LISTED lists).
+ */
+export function validateChargeMove(c: AiContext, snapshot: Dict, action: Dict, player: number): Dict {
+  if (str(get(action, 'type', '')) !== 'APPLY_CHARGE_MOVE') return action;
+  const handler = c.engine.registry.get(Number(get(get(snapshot, 'meta', {}), 'phase', -1)));
+  if (handler === undefined) return action;
+  const payload = (get(action, 'payload', {}) ?? {}) as Dict;
+  const paths = (get(payload, 'per_model_paths', {}) ?? {}) as Dict;
+  const rots = (get(payload, 'per_model_rotations', {}) ?? {}) as Dict;
+  const without = (drop: readonly string[]): Dict => {
+    const p: Dict = {}, r: Dict = {};
+    for (const k of Object.keys(paths)) if (!drop.includes(k)) p[k] = paths[k];
+    for (const k of Object.keys(rots)) if (!drop.includes(k)) r[k] = rots[k];
+    return { ...action, payload: { ...payload, per_model_paths: p, per_model_rotations: r } };
+  };
+  const check = (a: Dict): { valid: boolean; errors: string[] } => {
+    const v = handler.validate(c.engine, snapshot as never, { ...a, player } as never) as { valid?: boolean; errors?: unknown[] };
+    return { valid: v.valid === true, errors: (v.errors ?? []).map(String) };
+  };
+  const first = check(action);
+  if (first.valid) return action;
+  const unitId = str(get(action, 'actor_unit_id', ''));
+  const keys = Object.keys(paths).reverse();
+  const tries: string[][] = [];
+  for (let i = 0; i < keys.length; i++) tries.push([keys[i]]);
+  for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) tries.push([keys[i], keys[j]]);
+  for (const drop of tries) {
+    if (drop.length >= keys.length) continue;
+    const cand = without(drop);
+    if (check(cand).valid) {
+      c.log(`AIDecisionMaker: [AI2-CHARGE-VALIDATE] ${unitId}: ${drop.join(', ')} hold(s) — the phase would refuse the planned move (${first.errors[0] ?? ''})`);
+      return cand;
+    }
+  }
+  c.log(`AIDecisionMaker: [AI2-CHARGE-VALIDATE] ${unitId}: no accepted charge move (${first.errors[0] ?? ''}) — the charge fails`);
+  return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `${dn(get(get(snapshot, 'units', {}), unitId, {}) as Dict, unitId)} cannot complete the charge move — charge fails (${first.errors[0] ?? 'refused'})` };
+}
