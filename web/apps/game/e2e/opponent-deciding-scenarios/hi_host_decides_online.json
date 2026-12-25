@@ -1,0 +1,14 @@
+{
+  "id": "hi_host_decides_online",
+  "fixture": "audit_370_bgnt_shoot",
+  "edition": 11,
+  "transition_to_phase": 9,
+  "test_setup_after_transition": true,
+  "description": "Host-gone while the HOST decides: hi_decline_online's set-up (the Warboss 2.5\" from the Shield-Captain) with P2 the active player, so when P2 (the guest, phone) ends the Charge phase the Heroic Intervention offer is P1's (the host's). The host then leaves the relay with its own decision open.",
+  "test_setup": {
+    "writes": [
+      { "path": "units.U_WARBOSS_C.models.0.position", "value": { "x": 933.24, "y": 1343.63 } },
+      { "path": "meta.active_player", "value": 2 }
+    ]
+  }
+}
