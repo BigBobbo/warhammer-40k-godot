@@ -546,6 +546,9 @@ export function applyPermanentStatesInPlace(work: Dict, newPhase: number): void 
   }
 }
 
+/** OrkAbilities11e.display(slug) (the ability's printed name; AIDecisionMaker reads it for its log lines). */
+export { display } from './abilities-helpers.ts';
+
 /** Reached a Godot path this port does not cover yet. */
 export function orkUnported(site: string, detail = ''): never {
   return unported('3.2 Orks', site, detail);
