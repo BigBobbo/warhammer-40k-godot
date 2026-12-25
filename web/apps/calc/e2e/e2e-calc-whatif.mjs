@@ -222,7 +222,10 @@ try {
     // and its End-Phase gate (apps/game/e2e/end-phase.ts pressEndPhase: the board under the game's HUD lists no END_*
     // button any more), then a room decision, a window to decline, a confirm
     if (await pressEndPhase(game2)) { await game2.waitForTimeout(250); continue; }
-    for (const sel of ['.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])']) {
+    for (const sel of ['.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])',
+      // a decision the HUD's prompt panel puts to you (ui-kit prompt.ts, e.g. A Tempting Target in the AI's Command phase:
+      // you pick its objective, the AI waits for it): decline where offered, else the first answer
+      '.uk-hud-prompt .uk-prompt:not(.uk-theirs) .uk-prompt-foot button[data-uk-action]:not([disabled])', '.uk-hud-prompt .uk-prompt:not(.uk-theirs) button[data-uk-action]:not([disabled])']) {
       const b = game2.locator(sel).first();
       if (await b.count()) { await b.click({ timeout: 3000 }).catch(() => {}); break; }
     }

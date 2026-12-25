@@ -1,7 +1,8 @@
 // The new-game form's mission / map choices and the hot-seat hand-off cover, Chromium desktop
 // (1280x800) and iPhone 13, by real clicks (Godot MainMenu: dispositions -> terrain layouts
 // filtered by the pairing -> the layout's recommended deployments; ArmyListManager seats):
-//   1 each seat's disposition is picked (not the default), the terrain list follows the pair
+//   1 each seat takes a list whose detachments give several dispositions and picks one of those (not the one
+//     shown; the others are greyed out, MainMenu._refresh_disposition_options), the terrain list follows the pair
 //     (TerrainManager matchup layouts), a layout is picked and the deployment snaps to the one it
 //     recommends (desktop: then another deployment is picked by hand); the seed is typed
 //   2 Start: the started game's state carries every choice (meta.game_config dispositions /
@@ -50,8 +51,8 @@ const errors: string[] = [];
 const shot = (page: Page, name: string): Promise<unknown> => page.screenshot({ path: join(out, `${name}.png`) });
 const ready = (page: Page): Promise<unknown> => page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
 
-interface Opt { value: string; text: string; deployments: string[] }
-const options = (page: Page, id: string): Promise<Opt[]> => page.locator(`#${id} option`).evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => ({ value: o.value, text: (o.textContent ?? '').trim(), deployments: (o.dataset.deployments ?? '').split(',').filter(Boolean) })));
+interface Opt { value: string; text: string; deployments: string[]; disabled: boolean }
+const options = (page: Page, id: string): Promise<Opt[]> => page.locator(`#${id} option`).evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => ({ value: o.value, text: (o.textContent ?? '').trim(), deployments: (o.dataset.deployments ?? '').split(',').filter(Boolean), disabled: o.disabled })));
 const value = (page: Page, id: string): Promise<string> => page.inputValue(`#${id}`);
 
 /** The started game's room state (a hot-seat / vs-AI game runs its Room in the page). */
@@ -67,17 +68,34 @@ interface Picks { mode: string; p1Army: string; p2Army: string; p1Disp: string; 
  * deployment snaps to one it recommends), then another recommended deployment. `pick` chooses
  * the option index among the candidates (desktop and phone take different ones).
  */
+/** The seats' lists per run: each army's detachments give more than one Force Disposition (sw11e_gw_import_2000 three,
+ *  declaring Take and Hold; the codex test lists two). */
+const ARMIES: { [tag: string]: { p1: string; p2: string } } = {
+  desktop: { p1: 'sw11e_gw_import_2000', p2: 'sm11e_codex_test' },
+  phone: { p1: 'sw11e_codex_test', p2: 'sw11e_gw_import_2000' },
+};
+
 async function fillForm(page: Page, tag: string, mode: string, seed: number, pick: (n: number) => number, ownDeployment: boolean, p2Fixed: boolean): Promise<Picks> {
   await page.click('#btn-new');
   await page.waitForSelector('#btn-start', { timeout: 60000 });
   await page.selectOption('#mode', mode);
+  // each seat's Force Disposition follows its army (11e 25.04, MainMenu._refresh_disposition_options: the ones the
+  // army's detachments do not give are greyed out). The default lists give ONE each, so the seats take lists whose
+  // detachments give several, and the picks below are among the offered (enabled) ones, as a player can pick them.
+  for (const [id, army] of [['p1-army', ARMIES[tag].p1], ['p2-army', ARMIES[tag].p2]] as const) {
+    await page.selectOption(`#${id}`, army);
+    const seat = id === 'p1-army' ? 'p1-disp' : 'p2-disp';
+    await page.waitForFunction((s) => Array.from((document.getElementById(s) as HTMLSelectElement).options).some((o) => o.disabled), seat, { timeout: 15000 });
+  }
   const disp = await options(page, 'p1-disp');
-  check(disp.length >= 2, `${tag}: the form offers ${disp.length} dispositions (${disp.map((o) => o.value).join(', ')})`);
+  const offered = { 1: (await options(page, 'p1-disp')).filter((o) => !o.disabled), 2: (await options(page, 'p2-disp')).filter((o) => !o.disabled) };
+  check(disp.length >= 2 && offered[1].length >= 2 && offered[2].length >= 2,
+    `${tag}: the form lists ${disp.length} dispositions (${disp.map((o) => o.value).join(', ')}); the armies offer P1 ${offered[1].map((o) => o.value).join('/')} (${ARMIES[tag].p1}), P2 ${offered[2].map((o) => o.value).join('/')} (${ARMIES[tag].p2})`);
   const layoutsBefore = (await options(page, 'terrain')).map((o) => o.value);
-  // each seat a disposition other than the one shown (the remembered / default pair)
+  // each seat an offered disposition other than the one shown (the army's own / first legal pick)
   for (const [id, k] of [['p1-disp', 1], ['p2-disp', 2]] as const) {
     const cur = await value(page, id);
-    const others = disp.filter((o) => o.value !== cur);
+    const others = offered[k].filter((o) => o.value !== cur);
     await page.selectOption(`#${id}`, others[pick(others.length + k) % others.length].value);
   }
   const p1Disp = await value(page, 'p1-disp');

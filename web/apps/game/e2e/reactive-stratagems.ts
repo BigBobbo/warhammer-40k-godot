@@ -67,7 +67,7 @@ const CASES: Case[] = [
     detachment: 'Bully Boyz',
     setup: (j) => place(j, 'U_NOBZ_A', [[41.0, 35.0], [42.6, 35.0], [41.0, 36.6], [42.6, 36.6], [41.8, 38.2]]),
     target: 'U_NOBZ_A',
-    targetName: /^Nobz/,
+    targetName: /^(All )?→ Nobz\b/,
     strat: /HULKING BRUTES/,
     // ork11e_hulking_brutes step 34: the +1 CP upgrade (every ranged attack)
     option: /^Upgrade on Nobz \(2 CP\)/,
@@ -81,7 +81,7 @@ const CASES: Case[] = [
     detachment: 'Kult of Speed',
     setup: (j) => place(j, 'U_WARBIKERS_A', [0, 1, 2].map((i) => [42.0, 34.0 + 3.2 * i] as [number, number])),
     target: 'U_WARBIKERS_A',
-    targetName: /^Warbikers/,
+    targetName: /^(All )?→ Warbikers\b/,
     strat: /SPEEDIEST FREEKS/,
     option: /^Warbikers\b/,
     path: 'units.U_WARBIKERS_A.flags.ork11e_speediest_freeks',
@@ -94,7 +94,7 @@ const CASES: Case[] = [
     detachment: 'Runt Swarm',
     setup: (j) => place(j, 'U_KOMMANDOS_A', Array.from({ length: 10 }, (_, i) => [[37.0, 38.5, 40.0, 41.5, 43.0][i % 5], [39.5, 41.0][Math.floor(i / 5)]] as [number, number])),
     target: 'U_FLASH_GITZ_A',
-    targetName: /^Flash Gitz/,
+    targetName: /^(All )?→ Flash Gitz\b/,
     strat: /GROT SHIELDS/,
     // ork11e_grot_shields steps 28 / 36: Use on Gretchin C, then the unit it shields (StratagemTargetDialog)
     option: /^Gretchin\b/,
@@ -168,7 +168,8 @@ async function runCase(name: string, page: Page, c: Case, errors: string[]): Pro
   await page.waitForTimeout(300);
   await page.getByRole('button', { name: 'No stratagem' }).first().click({ timeout: 4000 }).catch(() => undefined);
   await page.waitForTimeout(300);
-  await page.getByRole('button', { name: c.targetName }).first().click({ timeout: 5000 });
+  // the targeting panel's quick-assign row (ShootingController _refresh_quick_assign_buttons, Z2 parity: "All → <name>  [range T Sv (models)]  ~dmg", "→ <name> ..." once a weapon is picked)
+  await page.locator('#shoot-targets button[data-ui="shoot-target"]', { hasText: c.targetName }).first().click({ timeout: 5000 });
   await page.waitForTimeout(300);
   await page.locator('button[data-action-type="CONFIRM_TARGETS"]:visible').first().click({ timeout: 5000 });
   await page.waitForTimeout(500);

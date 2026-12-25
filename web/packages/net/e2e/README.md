@@ -1,9 +1,10 @@
 # @w40k/net browser e2e (two players over real sockets)
 
 `board-net.ts` runs a `Room` for cf_g01 behind a `WsRoomHost` in Node and opens two Chromium
-pages (`board-net/`), each `@w40k/board`'s `BoardUI` over a `NetBoardSession`
-(`board-net/net-board-session.ts`: the board ↔ net adapter — previews run the engine locally,
-drops are sent to the room, the state is the `NetClient`'s). It needs `@w40k/board` (Z2) in the
+pages (`board-net/`), each `@w40k/board`'s `BoardUI` over `@w40k/board/net-session`'s
+`NetBoardSession`, the one the game app runs (the board ↔ net adapter — previews run the engine
+locally, every action is sent to the room, the state is the `NetClient`'s). A drop stages the
+models; the page ends the move with "End This Unit's Move", as a player does. It needs `@w40k/board` (Z2) in the
 workspace, so it is outside this package's tsconfig and `npm test`:
 
 ```

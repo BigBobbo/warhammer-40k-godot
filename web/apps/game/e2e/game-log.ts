@@ -91,7 +91,10 @@ async function drive(page: Page, name: string, types: string[], done: () => Prom
     } else {
       const byType = async (): Promise<string> => {
         for (const t of types) {
-          const b = page.locator(`button[data-action-type="${t}"]:visible`).first();
+          // the tapped unit's own button when the panel lists one per unit (SELECT_FIGHTER after both pile-ins: the
+          // tap made before them no longer holds a selection, and the first row is another fighter)
+          const mine = tap !== '' ? page.locator(`button[data-action-type="${t}"][data-unit="${tap}"]:visible`).first() : null;
+          const b = mine !== null && (await mine.count()) ? mine : page.locator(`button[data-action-type="${t}"]:visible`).first();
           if (await b.count()) {
             await b.scrollIntoViewIfNeeded().catch(() => undefined);
             const ok = await b.click({ timeout: 5000 }).then(() => true, async (e: unknown) => {
@@ -162,7 +165,8 @@ async function shoot(name: string, page: Page, errors: string[]): Promise<void> 
   await page.getByRole('button', { name: 'No stratagem' }).first().click({ timeout: 5000 }).catch(() => undefined);
   await page.locator('button[data-action-type="SELECT_SHOOTER"]:visible').first().click({ timeout: 5000 });
   await page.getByRole('button', { name: 'No stratagem' }).first().click({ timeout: 5000 }).catch(() => undefined);
-  await page.getByRole('button', { name: /^Custodian Guard Sodality/ }).first().click({ timeout: 5000 });
+  // the targeting panel's quick-assign row (ShootingController _refresh_quick_assign_buttons, Z2 parity: "All → <name>  [range T Sv (models)]  ~dmg", "→ <name> ..." once a weapon is picked)
+  await page.locator('#shoot-targets button[data-ui="shoot-target"]', { hasText: /^(All )?→ Custodian Guard Sodality\b/ }).first().click({ timeout: 5000 });
   // the unit is done shooting: in the phase's units_that_shot (ShootingPhase: the sequence's last weapon resolved)
   const hasShot = () => page.evaluate((u: string) => {
     const st = (window as unknown as Win).__game!.getState() as { phase_state?: { shooting?: { units_that_shot?: string[] } } };

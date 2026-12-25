@@ -1,0 +1,6 @@
+{
+  "summary": "Game over: no fight re-roll buttons are left on the board panel",
+  "changes": [
+    "When an online game ends mid-fight (e.g. a turn timeout), the fight dice panel and its re-roll buttons disappear with the rest of the actions"
+  ]
+}

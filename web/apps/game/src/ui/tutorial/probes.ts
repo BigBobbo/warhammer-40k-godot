@@ -2,6 +2,7 @@
 // the lessons' GDScript snippets answered by name (scriptKey) from the engine state, the board UI and the DOM,
 // and where an anchor is on screen. Mappings from the DOM survey of 2026-12-24 (ui-kit = Y5, board = Z2).
 import { scriptKey, walkPath, type Anchor, type Device, type Dict, type Probe, type Voice } from '@w40k/tutorial';
+import { hotkeyActions } from '@w40k/ui-kit';
 
 /** What the tutorial reads from the running game. */
 export interface GameView {
@@ -21,6 +22,10 @@ const UNIT = (id: string): string => `.uk-board-slot svg.w40k-board g.units > g.
 /** Godot node path (its last segments) -> the web element's selector. Missing controls are absent here. */
 export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   PhaseActionButton: '.uk-phase-bar .uk-end',
+  // T1 controls_reference: ui-kit's hotkey card (mountHotkeyHelp), shown while not [hidden] (Shift+/, ?, the ? button)
+  HotkeyHelpOverlay: '.uk-hotkey-help:not([hidden])',
+  // MovementPanel's End This Unit's Move: the board's staged move (Y3 f87d180f2)
+  ConfirmMoveButton: '#end-unit-move',
   EndCommandPhaseButton: '.uk-phase-bar .uk-end',
   CallWaaaghButton: '#call-waaagh, .uk-prompt[data-uk-dialog="OrkWaaaghBox"] .uk-btn.uk-primary',
   MovementUnitList: '.uk-army-strip',
@@ -35,9 +40,10 @@ export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   SnapToContactButton: '#snap-to-contact',
   ConfirmChargeButton: '#confirm-charge', // Z2's staged charge (79a0f60eb); absent before it
   'PileInStepPanel/UnitList': '.uk-prompt[data-uk-dialog="PileInDialog"]',
-  'FightSelectionPanel/UnitList': '#actions [data-action-type="SELECT_FIGHTER"]',
-  FightSelectionPanel: '#actions [data-action-type="SELECT_FIGHTER"]',
-  FightResolutionDock: '.uk-prompt[data-uk-dialog="WoundAllocation"], .uk-tab[data-uk-hud-tab="dice"]',
+  // FightController's UNITS THAT CAN FIGHT list and the fight resolution dock (Y4 86d7a6db6)
+  'FightSelectionPanel/UnitList': '#fight-select-units',
+  FightSelectionPanel: '#fight-select',
+  FightResolutionDock: '#fight-stage, .uk-prompt[data-uk-dialog="WoundAllocation"]',
   PileInDialog: '.uk-prompt[data-uk-dialog="PileInDialog"]',
   'PileInDialog/Content/Buttons/ConfirmButton': '.uk-prompt[data-uk-dialog="PileInDialog"] [data-uk-submit="board"]',
   AttackAssignmentDialog: '#AttackAssignmentDialog',
@@ -111,6 +117,17 @@ const phaseState = (st: Dict, section: string): Dict => (((st.phase_state ?? {})
 
 type Snippet = (view: GameView, st: Dict, captured: Dict) => unknown;
 
+/** T3: the wagon's facing — its latest staged rotation in the move in progress, else the model's own. */
+function wagonFacing(st: Dict): number {
+  const m0 = ((unit(st, 'U_BATTLEWAGON_T').models ?? []) as Dict[])[0] ?? {};
+  const staged = (((phaseState(st, 'movement').active_moves as Dict | undefined)?.U_BATTLEWAGON_T as Dict | undefined)?.staged_moves ?? []) as Dict[];
+  for (let i = staged.length - 1; i >= 0; i--) {
+    const sm = staged[i];
+    if (String(sm.model_id ?? '') === String(m0.id ?? '') && sm.rotation !== undefined && sm.rotation !== null && Number.isFinite(Number(sm.rotation))) return Number(sm.rotation);
+  }
+  return Number(m0.rotation ?? 0);
+}
+
 /**
  * Main.camera_gesture_used: the board camera's gestures from REAL input (Z2's w40k-camera CustomEvent, emitted
  * on wheel / pinch / two-finger pan / empty-board drag / the touch +/-; fitBoard does not emit), latched until the
@@ -124,6 +141,29 @@ function wagonDeployRotation(v: GameView): number | null {
   const g = first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.draft-model[data-index="0"], svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.ghost-model[data-index="0"]');
   const m = /rotate\(\s*(-?[\d.]+)/.exec(g?.getAttribute('transform') ?? '');
   return m ? (Number(m[1]) * Math.PI) / 180 : null;
+}
+
+/**
+ * T2 rotate_wagon: the turns made while the wagon's deploy draft is up — its turn buttons (⟲ / ⟳,
+ * [data-ui="deploy-rotate"], 15° a tap: a phone, where no ghost follows a finger) and the rotate keys.
+ */
+const WAGON_TURN = { listening: false, deg: 0 };
+function listenWagonTurns(v: GameView): void {
+  if (WAGON_TURN.listening || typeof document === 'undefined') return;
+  WAGON_TURN.listening = true;
+  document.addEventListener('click', (e) => {
+    const b = (e.target as Element | null)?.closest?.('[data-ui="deploy-rotate"]') as HTMLElement | null;
+    if (!b || !first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')) return;
+    WAGON_TURN.deg += 15 * Number(b.dataset.dir ?? 0);
+  }, true);
+  // and the rotate keys (Q / E, rotate_left / rotate_right): pressed before the first poll, the ghost's first facing is
+  // already turned, so the transform alone can miss them
+  document.addEventListener('keydown', (e) => {
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || !first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')) return;
+    const acts = hotkeyActions(e);
+    if (acts.includes('rotate_left')) WAGON_TURN.deg -= 15;
+    else if (acts.includes('rotate_right')) WAGON_TURN.deg += 15;
+  }, true);
 }
 
 const CAMERA_GESTURES = new Set<string>();
@@ -167,6 +207,8 @@ export const SNIPPETS: { [key: string]: Snippet } = {
   // compares with BoardState.get_default_facing_for_player; the board does not export defaultFacing, so the facing
   // the wagon's ghost first shows (the default until Q / E is pressed) stands in for it.
   [scriptKey('t2_musterin', 'rotate_wagon', 'done')]: (v) => {
+    listenWagonTurns(v);
+    if (Math.abs((WAGON_TURN.deg * Math.PI) / 180) > 0.5) return true;
     const rot = wagonDeployRotation(v);
     if (rot === null) return false;
     WAGON_FACE.start ??= rot;
@@ -176,6 +218,8 @@ export const SNIPPETS: { [key: string]: Snippet } = {
   [scriptKey('t2_musterin', 'deploy_wagon', 'done')]: (v, st) => Number(unit(st, 'U_BATTLEWAGON_T').status) === 2 || Number(first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-placed') ?? 0) >= 1,
   // T2 nudge_wagon: the wagon's placed model lifted (Z3's deploy lift: g.deploy-draft[data-lifted], Shift+click /
   // tap), then dropped again (Godot is_repositioning / reposition_commits). The drop latches once a lift was seen.
+  // nudge_wagon on_enter: dc.reposition_commits = 0 -> forget a lift seen before the step
+  [scriptKey('t2_musterin', 'nudge_wagon', 'on_enter')]: () => { WAGON_FACE.lifted = false; return null; },
   [scriptKey('t2_musterin', 'nudge_wagon', 'checklist:lift_model')]: (v) => {
     const lifted = (first(v.root(), 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"]')?.getAttribute('data-lifted') ?? '') !== '';
     if (lifted) WAGON_FACE.lifted = true;
@@ -200,8 +244,9 @@ export const SNIPPETS: { [key: string]: Snippet } = {
     return Object.values((md?.model_distances ?? {}) as Dict).some((d) => Number(d) > 0.01);
   },
   // T3 wagon_turn: the wagon's facing changed since step entry
-  [scriptKey('t3_get_movin', 'wagon_turn', 'capture:rot0')]: (_v, st) => Number(walkPath(st, 'units.U_BATTLEWAGON_T.models.0.rotation') ?? 0),
-  [scriptKey('t3_get_movin', 'wagon_turn', 'done')]: (_v, st, c) => Math.abs(Number(walkPath(st, 'units.U_BATTLEWAGON_T.models.0.rotation') ?? 0) - Number(c.rot0 ?? 0)) > 0.05,
+  // (Godot's MovementController writes the turn into the model; the web stages it: active_moves' staged_moves[].rotation)
+  [scriptKey('t3_get_movin', 'wagon_turn', 'capture:rot0')]: (_v, st) => wagonFacing(st),
+  [scriptKey('t3_get_movin', 'wagon_turn', 'done')]: (_v, st, c) => Math.abs(wagonFacing(st) - Number(c.rot0 ?? 0)) > 0.05,
   // T4 aim_first_gun: distinct weapons assigned
   [scriptKey('t4_dakka', 'aim_first_gun', 'done')]: (_v, st) => new Set(((phaseState(st, 'shooting').pending_assignments ?? []) as Dict[]).map((a) => String(a.weapon_id ?? ''))).size,
   // T4 aim_da_rest: every selectable weapon row assigned

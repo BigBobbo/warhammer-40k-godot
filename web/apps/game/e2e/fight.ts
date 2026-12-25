@@ -1110,6 +1110,21 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
         await shot('step-prompt');
         const before = s.lastSeq;
         if ((await uncoveredModel(page, spec.use!.target!)) < 0) {
+          // the unit is under the prompt: the board panel's step section row (FightController's eligible-unit list)
+          // is the other way a player picks it (fight-panels.ts -> BoardUI.select -> routeStepUnit)
+          const stepRow = page.locator(`#board-host #fight-step button[data-unit="${spec.use!.target}"]`).first();
+          if ((await stepRow.count()) && (await showInControls(r, `#board-host #fight-step button[data-unit="${spec.use!.target}"]`))) {
+            let clicked = true;
+            await stepRow.click({ timeout: 3000 }).catch(() => { clicked = false; });
+            await page.waitForTimeout(500);
+            const log = await roomLog(page, before);
+            const s2 = await snap(page);
+            if (clicked && s2.window?.id === spec.use!.window) {
+              row(`${spec.row}: tap the unit in the ${stepWin === 'PILE_IN' ? 'Pile In' : 'Consolidate'} step (step-unit route)`, 'PASS', `every model of ${spec.use!.target} is under the ${pr.title} prompt panel (the board does not scroll), so picked from the board panel's ${stepWin === 'PILE_IN' ? 'Pile In' : 'Consolidate'} step row -> recorded ${log.map((e) => e.action.type).join(', ') || 'nothing'}; window now ${s2.window.id}/P${s2.window.player}: ${s2.window.offers.map((o: Obj) => o.name).join(', ')}`);
+              await shot('step-row-picked');
+              continue;
+            }
+          }
           row(`${spec.row}: tap the unit in the ${stepWin === 'PILE_IN' ? 'Pile In' : 'Consolidate'} step (step-unit route)`, 'BLOCKED', `every model of ${spec.use!.target} is under the ${pr.title} prompt panel (the board pane does not scroll it into view), so it cannot be tapped`, 'Y5 (prompt panel height on the phone) / Z2 (board pan)');
           await page.evaluate((u: string) => (window as any).__game.play.mounted.ui.select(u), spec.use!.target!);
           BYPASSES.push(`${r.dev}: BoardUI.select(${spec.use!.target}) for the covered tap (${spec.id})`);
