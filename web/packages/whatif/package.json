@@ -13,6 +13,7 @@
     "./session": "./src/session.ts",
     "./calc-table": "./src/calc-table.ts",
     "./testing/calc-engine-scenario": "./src/testing/calc-engine-scenario.ts",
+    "./testing/board-drive": "./scripts/board-drive.ts",
     "./whatif.css": "./src/whatif.css",
     "./legal": "./src/legal.ts",
     "./bundle": "./src/bundle.ts",

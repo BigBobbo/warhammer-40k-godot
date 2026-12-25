@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boardAction, boardDrag } from './board-drive.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
@@ -68,7 +69,7 @@ interface Page {
   waitForSelector(s: string, o?: unknown): Promise<unknown>;
   waitForFunction(f: string, a?: unknown, o?: unknown): Promise<unknown>;
   evaluate<T>(f: string): Promise<T>;
-  mouse: { click(x: number, y: number): Promise<void> };
+  mouse: { click(x: number, y: number): Promise<void>; move(x: number, y: number, o?: { steps?: number }): Promise<void>; down(): Promise<void>; up(): Promise<void> };
 }
 const { chromium } = (await import('playwright')) as unknown as {
   chromium: { launch(o?: unknown): Promise<{ newContext(o?: unknown): Promise<{ newPage(): Promise<Page> }>; close(): Promise<void> }> };
@@ -82,29 +83,23 @@ const check = (ok: boolean, what: string): void => {
   if (!ok) failures.push(what);
 };
 
-/** Click a unit on the mini board, then a point 4" further toward the enemy; first unit that takes the move. */
-async function boardMove(pg: Page): Promise<string> {
-  const n = await pg.locator('#whatif-board g.wi-unit.pick').count();
-  for (let i = 0; i < n; i++) {
-    // A unit drawn under the board (e.g. not on the table) cannot take a click: try the next one.
-    try {
-      await pg.locator('#whatif-board g.wi-unit.pick').nth(i).click({ timeout: 3000 });
-    } catch {
-      continue;
-    }
-    const pt = await pg.evaluate<{ x: number; y: number } | null>(`(() => {
-      const svg = document.querySelector('#whatif-board'); const g = svg && svg.querySelector('g.wi-unit.sel'); if (!g) return null;
-      const cs = [...g.querySelectorAll('circle')]; const cx = cs.reduce((a, c) => a + Number(c.getAttribute('cx')), 0) / cs.length; const cy = cs.reduce((a, c) => a + Number(c.getAttribute('cy')), 0) / cs.length;
-      const p = new DOMPoint(cx, cy + (cy < 1200 ? 160 : -160)).matrixTransform(svg.getScreenCTM()); return { x: p.x, y: p.y };
-    })()`);
-    if (!pt) continue;
-    await pg.mouse.click(pt.x, pt.y);
-    // No note: the click landed on something other than open board (terrain, another unit).
-    const note = (await pg.locator('#whatif-board-note').count()) ? ((await pg.locator('#whatif-board-note').textContent()) ?? '') : '';
-    if (/moves \d/.test(note)) return note;
-    if (await pg.locator('[data-wi="board-clear"]').count()) await pg.locator('[data-wi="board-clear"]').click();
+/** The board panel's actions on offer, for a failure message. */
+const panelActions = (pg: Page): Promise<string[]> => pg.evaluate<string[]>(`[...document.querySelectorAll('#whatif-board-panel button[data-action-type], #whatif-board-panel button[data-ui="decline-window"]')].map((b) => b.dataset.actionType ?? b.dataset.ui ?? '')`);
+
+/**
+ * End the start's phase from the board panel (@w40k/board BoardUI: the what-if mini board and its END_/DECLINE_
+ * chips are gone, C1): a stratagem window open at the start is declined first, as a player passing would.
+ */
+async function endPhase(pg: Page, type: string): Promise<boolean> {
+  const decline = '#whatif-board-panel button[data-ui="decline-window"]';
+  await pg.waitForSelector('#whatif-board svg', { timeout: 60000 });
+  for (let i = 0; i < 4; i++) {
+    if (await boardAction(pg, type)) return true;
+    if ((await pg.locator(decline).count()) === 0) break;
+    await pg.locator(decline).first().click();
   }
-  return '';
+  process.stdout.write(`board panel: ${JSON.stringify(await panelActions(pg))}\n`);
+  return false;
 }
 
 type Row = { id: string; valid: string; win: string; margin: string };
@@ -144,12 +139,13 @@ try {
 
   // Options: the AI baseline is there by default; add "end movement now" and a board move.
   await page.locator('#whatif-add').click();
-  await page.locator('#whatif-legal .chip:text-matches("END_MOVEMENT|End Movement", "i")').first().click();
+  check(await endPhase(page, 'END_MOVEMENT'), 'End Movement from the board panel (a window declined first)');
   await page.locator('#whatif-label').fill('End movement now (nobody moves)');
   await page.locator('#whatif-save-option').click();
   await page.locator('#whatif-add').click();
-  const note = await boardMove(page);
-  check(note !== '', `board move for the third option ("${note}")`);
+  await page.waitForSelector('#whatif-board svg', { timeout: 60000 });
+  const note = await boardDrag(page, 4);
+  check(note !== '', `board drag of 4" for the third option, checked by the engine ("${note}")`);
   await page.locator('#whatif-label').fill('Push one unit 4" toward the enemy');
   await page.locator('#whatif-save-option').click();
   const labels = await page.evaluate<string[]>(`[...document.querySelectorAll('#whatif-options .wi-opt')].map((o) => o.textContent.trim().slice(0, 60))`);

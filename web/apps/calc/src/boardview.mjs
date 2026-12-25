@@ -6664,7 +6664,7 @@ export function boardAction(action, el) {
     case 'board-upd-place': b.placing = el.dataset.tk || null; b.sel = b.placing; b.sel2 = null; if (b.placing) console.log(`[board] place by tapping: ${b.placing}`); refreshBoard(); return null;
     case 'board-upd-same': { const lv = livePlan(); if (!lv) return null; (lv.seen ??= {})[el.dataset.tk] = 'same'; if (b.placing === el.dataset.tk) { b.placing = (updateRows()?.todo ?? [])[0]?.tk ?? null; b.sel = b.placing; } persistBoard(); refreshBoard(); return null; }
     case 'board-upd-rest': { const lv = livePlan(); if (!lv) return null; for (const r of updateRows()?.todo ?? []) (lv.seen ??= {})[r.tk] = 'same'; b.placing = null; persistBoard(); refreshBoard(); return null; }
-    case 'board-pick': if (el.dataset.tk) { b.sel = el.dataset.tk; b.sel2 = null; refreshBoard(); } return null;
+    // ('board-pick' is handled once, at the top of this switch: a second label for it here was unreachable)
     case 'board-advise-share': sharePrompt(); return null;
     case 'board-log-toggle': b.logOpen = !b.logOpen; refreshBoard(); return null;
     case 'board-log-optin': { const st2 = logStore(); st2.optIn = !st2.optIn; logSave(st2); console.log(`[board] prediction record: sending finished games ${st2.optIn ? 'on' : 'off'}`); refreshBoard(); return null; }

@@ -191,3 +191,30 @@ test('describeActions: an option as the player reads it: descriptions, and a uni
   // an unfinished move (no CONFIRM) stays as its raw steps
   assert.equal(describeActions(acts.slice(0, 1))[0].startsWith('BEGIN_NORMAL_MOVE'), true);
 });
+
+// C1 x SIM: the board's own actions carry no description (its End Command button sends { type: 'END_COMMAND' }), so
+// SIM's option lines ("End Command Phase → Boyz: normal move 4.0\"", the "Started from what-if" game-log note) read
+// TYPE key=value. The builder names each board step from the legal list it was taken from (controller legalAt).
+test('legalDescription: a board step named from the legal list it was taken from (End Command Phase, Move <unit>); move steps left to describeMoves', async () => {
+  const { describeActions, describeMoves, legalDescription } = await import('../src/options.ts');
+  const scenario = await createScenario({ policy: 'legal' });
+  const root = calcRoot('orks-vs-custodes');
+  const entered = stateAfter(scenario, root, [], 11, { startPhase: true });
+  const legal0 = legalIn(scenario, entered.state, 11).actions;
+  assert.equal(legalDescription({ type: 'END_COMMAND' } as Action, legal0), 'End Command Phase');
+  assert.equal(legalDescription({ type: 'END_COMMAND', player: 1, payload: {} } as Action, legal0), 'End Command Phase', 'player / an empty payload do not tell actions apart');
+  assert.equal(legalDescription({ type: 'END_MOVEMENT' } as Action, legal0), undefined, 'not on offer: no name');
+  assert.equal(legalDescription({ type: 'END_COMMAND', description: 'mine' } as Action, legal0), 'mine', 'a step that has one keeps it');
+  const end = { type: 'END_COMMAND' } as Action;
+  const inMove = stateAfter(scenario, root, [end], 11, { startPhase: true }).state;
+  const legal1 = legalIn(scenario, inMove, 11).actions;
+  const uid = 'U_BATTLEWAGON_A';
+  const moved = unitMoveActions(inMove, uid, 0, 160, 'BEGIN_NORMAL_MOVE') as Action[];
+  const want = legal1.find((a) => a.type === 'BEGIN_NORMAL_MOVE' && a.actor_unit_id === uid)?.description;
+  assert.ok(want, 'the legal list names the move');
+  assert.equal(legalDescription(moved[0], legal1), want);
+  assert.equal(legalDescription({ type: 'BEGIN_NORMAL_MOVE', actor_unit_id: 'U_NOT_THERE' } as Action, legal1), undefined, 'another unit: no match');
+  assert.equal(legalDescription(moved.at(-1)!, legal1), undefined, 'CONFIRM is named by describeMoves, not the list');
+  const named = [{ ...end, description: legalDescription(end, legal0) }, ...moved] as Action[];
+  assert.deepEqual(describeActions(describeMoves(root, named)), ['End Command Phase', 'Battlewagon: normal move 4.0"']);
+});

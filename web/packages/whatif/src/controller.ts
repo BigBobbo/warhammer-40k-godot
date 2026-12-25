@@ -15,7 +15,7 @@ import { adaptReport, luckSummary, margins } from './adapt.ts';
 import { loadStartFile } from './files.ts';
 import { isBundleSource } from './bundle.ts';
 import type { CalcTableDeps } from './calc-table.ts';
-import { BASELINE, defaultLabel, describeMoves, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
+import { BASELINE, defaultLabel, describeMoves, legalDescription, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
 import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
 import { applyDefaultHorizon, DEFAULT_HORIZON, loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
@@ -102,7 +102,9 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   if (!sources().some((x) => x.id === s.sourceId)) s = fresh();
 
   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
-  let builder: (BuilderView & { after: State }) | null = null;
+  // legalAt: the legal list after the first i steps (refreshBuilder), so a board step is named from the list it was
+  // taken from (legalDescription); entries past the steps are dropped when the board undoes.
+  let builder: (BuilderView & { after: State; legalAt?: Map<number, Action[]> }) | null = null;
   // The option builder's board: @w40k/board's BoardUI on a LiveSession from the root (one board
   // for the calc, the game and the what-if). Its elements live across re-renders (re-attached).
   let board: { session: LiveSession; ui: BoardUI; boardEl: HTMLElement; panelEl: HTMLElement } | null = null;
@@ -144,7 +146,15 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   const refreshBuilder = (): void => {
     if (!builder) return;
     // With the board, the option is the board session's history (every drag, button and prompt answer).
-    if (board) builder.steps = board.session.history.map((h) => structuredClone(h.action) as Action);
+    if (board) {
+      const legalAt = (builder.legalAt ??= new Map());
+      builder.steps = board.session.history.map((h, i) => {
+        const a = structuredClone(h.action) as Action;
+        const d = legalAt.has(i) ? legalDescription(a, legalAt.get(i)!) : undefined;
+        return d && a.description !== d ? { ...a, description: d } : a;
+      });
+      for (const k of [...legalAt.keys()]) if (k > builder.steps.length) legalAt.delete(k);
+    }
     // The same check the play-outs make: the option's actions from the root, through the sim.
     const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed(), { startPhase: source().startPhase });
     builder.after = r.state;
@@ -159,6 +169,8 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
       builder.notice = `The scenario lists no actions here (${e instanceof Error ? e.message : String(e)}).${board ? ' The board still offers what the engine accepts.' : ''}`;
     }
     builder.legal = legal.actions;
+    // the list the board's next step is taken from (named on the next refresh)
+    if (board && r.ok) builder.legalAt?.set(builder.steps.length, legal.actions);
     builder.actor = legal.actor;
     builder.where = legal.where;
     builder.phase = Number(r.state.meta?.phase);

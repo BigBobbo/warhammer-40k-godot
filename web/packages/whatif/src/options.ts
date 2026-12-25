@@ -115,6 +115,31 @@ export function describeMoves(root: State, actions: readonly Action[]): Action[]
   return out;
 }
 
+/** Fields that do not tell two actions apart (panel text, the engine's own log text, the acting player). */
+const NOT_IDENTITY = new Set(['description', '_log_text', 'player']);
+const identity = (a: Action): string => {
+  const keys = Object.keys(a)
+    .filter((k) => !NOT_IDENTITY.has(k) && !(k === 'payload' && a[k] !== null && typeof a[k] === 'object' && Object.keys(a[k] as object).length === 0))
+    .sort();
+  return JSON.stringify(keys.map((k) => [k, a[k]]));
+};
+
+/**
+ * The engine's description of `a` in the legal list it was taken from (`legal`: the actions on offer just before it),
+ * or undefined. The board (@w40k/board BoardUI) dispatches its own actions without the legal list's text (its
+ * End Command button sends { type: 'END_COMMAND' }), so the builder names them from the list ("End Command Phase",
+ * "Move Boyz"), as the chips did and the game log reads. A move's own steps (STAGE / RESET / CONFIRM) are not named
+ * here: describeMoves names a finished move from where its models ended. An action that already has one keeps it.
+ */
+export function legalDescription(a: Action, legal: readonly Action[]): string | undefined {
+  if (typeof a.description === 'string' && a.description !== '') return a.description;
+  const t = String(a.type);
+  if (MOVE_STEP.test(t) && !t.startsWith('BEGIN_')) return undefined;
+  const id = identity(a);
+  const hit = legal.find((l) => l.type === a.type && identity(l) === id);
+  return typeof hit?.description === 'string' && hit.description !== '' ? hit.description : undefined;
+}
+
 /** "U_BATTLEWAGON_A" -> "Battlewagon A" (a unit id when no name is at hand). */
 function prettyId(uid: string): string {
   const w = uid.replace(/^U_/, '').split('_').filter(Boolean).map((x) => x.toLowerCase());
