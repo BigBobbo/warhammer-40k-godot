@@ -52,15 +52,15 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
       touch_orky: "Tap [b]Boyz[/b] under [b]Off the board[/b] (or in da army list), den tap [b]Disembark Boyz from Battlewagon[/b] to get 'em out.",
     },
   },
-  't3_get_movin/boyz_move_after_disembark': {
-    gap: 5,
-    why: 'no staged move: a web drop sends BEGIN + STAGE + CONFIRM_UNIT_MOVE at once, so the confirm is allowed and the drop locks the move in',
-    allowAdd: ['CONFIRM_UNIT_MOVE'],
+
+  't3_get_movin/disembark_place': {
+    gap: null,
+    why: 'wording: the web places the 10 Boyz one click each and sets the attached Warboss up with them, then Confirm move locks the disembark in (Godot: 11 clicks, the Warboss last, locked on the last one)',
     prompt: {
-      kbm: "The wagon hasn't moved yet, so the Boyz get their own move too. Click a Boy, hit [b]Select all[/b] under the unit to grab the whole squad, then one drag shifts them all. Dropping them locks the move in.",
-      kbm_orky: "Da wagon ain't moved yet, so da Boyz get their own move too. Click a Boy, hit [b]Select all[/b] under da unit to grab da whole mob, den one drag shifts 'em all. Droppin' 'em locks it in.",
-      touch: "The wagon hasn't moved yet, so the Boyz get their own move too. Tap a Boy, then [b]Select all[/b] to grab the whole squad; one drag shifts them all. Letting go locks the move in.",
-      touch_orky: "Da wagon ain't moved yet, so da Boyz get their own move too. Tap a Boy, den [b]Select all[/b] to grab da whole mob; one drag shifts 'em all. Lettin' go locks it in.",
+      kbm: "Click a spot inside the glowing ring for [b]each[/b] Boy — [b]10[/b] clicks. The [b]Warboss[/b] is part of the squad, so he gets out with them. Keep them close together and not on top of each other, then click [b]Confirm move[/b].",
+      kbm_orky: "Click a spot inside da glowin' ring for [b]each[/b] Boy — [b]10[/b] clicks. Da [b]Warboss[/b] is part of da mob, so he gets out wiv 'em. Keep 'em close an' not on top of each uvver, den click [b]Confirm move[/b].",
+      touch: "Tap a spot inside the glowing ring for [b]each[/b] Boy — [b]10[/b] taps. The [b]Warboss[/b] gets out with them. Keep them close together, then tap [b]Confirm move[/b].",
+      touch_orky: "Tap a spot inside da glowin' ring for [b]each[/b] Boy — [b]10[/b] taps. Da [b]Warboss[/b] gets out wiv 'em. Keep 'em close, den tap [b]Confirm move[/b].",
     },
   },
   't3_get_movin/wagon_mode': {
@@ -74,22 +74,7 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
     },
     hint: { text: 'The Advance button is in the unit\'s actions on the right. The dice add to the wagon\'s move.', text_orky: 'Da Advance button\'s in da unit\'s actions on da right. Da dice add to da wagon\'s move.' },
   },
-  't3_get_movin/wagon_move': {
-    gap: 5,
-    why: 'no staged move: one web drop is the whole move (BEGIN + STAGE + CONFIRM_UNIT_MOVE), so the confirm is allowed and the drop ends the step',
-    allowAdd: ['CONFIRM_UNIT_MOVE'],
-    // not on STAGE_MODEL_MOVE (Godot's done): the drop's CONFIRM_UNIT_MOVE comes after it, and end_phase's gate refuses it
-    done: { any: [{ action: { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: 'U_BATTLEWAGON_T' } }, { state: 'units.U_BATTLEWAGON_T.flags.moved', equals: true }] },
-    prompt: {
-      kbm: "Drag the wagon's hull forward and drop it. The ruler shows the inches as you drag; dropping it locks the move in, so pick your spot before you let go.",
-      kbm_orky: "Drag da wagon's hull forward an' drop it. Da ruler shows da inches as ya drag; droppin' it locks da move in, so pick yer spot before ya let go.",
-      touch: "Drag the wagon's hull forward and lift your finger to drop it. The ruler shows the inches; letting go locks the move in.",
-      touch_orky: "Drag da wagon's hull forward an' lift yer finger to drop it. Da ruler shows da inches; lettin' go locks it in.",
-    },
-    hint: { text: 'Grab the middle of the hull. Too far and the drop is refused — try a shorter drag.', text_orky: 'Grab da middle of da hull. Too far an\' da drop gets refused — try a shorter drag.' },
-  },
-  't3_get_movin/wagon_turn': { gap: 6, why: 'no rotate keys or buttons while moving a vehicle on the web', skip: true },
-  't3_get_movin/wagon_confirm': { gap: 5, why: 'no separate End This Unit\'s Move on the web: the drop in wagon_move already locked the move in', skip: true },
+
 
   // ── T6 ──
   't6_krumpin/pile_in_move': {

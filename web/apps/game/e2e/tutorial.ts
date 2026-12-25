@@ -296,9 +296,38 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
 
   async t3_get_movin(c) {
     if (await on(c, 'intro', 'start')) await cont(c);
-    if (await on(c, 'disembark_start', 'intro')) await skip(c, 'gaps 7 + 11: the one-click squad cannot fit 3" of the wagon, and the placement cannot be left');
-    if (await on(c, 'disembark_place', 'disembark start')) await skip(c, 'gap 7');
-    if (await on(c, 'boyz_move_after_disembark', 'disembark place')) await skip(c, 'the Boyz are still embarked (gap 7)');
+    if (await on(c, 'disembark_start', 'intro')) {
+      await press(c, 'button[data-ui="select"]', /^Boyz/);
+      await shot(c, 'disembark-select');
+      await press(c, 'button', /^Disembark Boyz/);
+      await shot(c, 'disembark-start');
+    }
+    if (await on(c, 'disembark_place', 'disembark start')) {
+      // one click a model, two columns beside the hull (wholly within 3"), then Confirm move
+      const w = await centre(c, model('U_BATTLEWAGON_T'));
+      const k = await ppi(c);
+      const spots: Array<[number, number]> = [];
+      for (const dx of [2.9, 4.25]) for (const dy of [-2.6, -1.3, 0, 1.3, 2.6]) spots.push([dx, dy]);
+      for (const [dx, dy] of spots) {
+        if (!(await visible(c, 'svg.w40k-board g.deploy-draft[data-disembark="true"]'))) break;
+        const placed = await c.page.getAttribute('svg.w40k-board g.deploy-draft', 'data-placed');
+        await c.page.mouse.move(w.x + dx * k, w.y + dy * k, { steps: 2 });
+        await c.page.mouse.click(w.x + dx * k, w.y + dy * k);
+        await wait(c, 250);
+        if ((await c.page.getAttribute('svg.w40k-board g.deploy-draft', 'data-placed').catch(() => null)) === placed) say(`  ${c.dev} ${c.lesson}: disembark click at +${dx}",+${dy}" placed nothing`);
+      }
+      await shot(c, 'disembark-placed');
+      await press(c, '.uk-prompt button, .uk-hud-prompt button, button', /^Confirm move$/);
+      await wait(c, 800);
+    }
+    if (await on(c, 'boyz_move_after_disembark', 'disembark place')) {
+      await click(c, model('U_BOYZ_T'), 600);
+      if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="group-all"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
+      await click(c, 'button[data-ui="group-all"]', 400);
+      await dragBy(c, await centre(c, model('U_BOYZ_T')), Math.round(1.5 * (await ppi(c))), 0);
+      await shot(c, 'boyz-moved');
+      await click(c, '#end-unit-move', 1200);
+    }
     if (await on(c, 'wagon_mode', 'Boyz move')) {
       await click(c, model('U_BATTLEWAGON_T'));
       await click(c, 'button[data-action-type="BEGIN_ADVANCE"]', 1200);
@@ -311,7 +340,25 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await dragBy(c, await centre(c, model('U_BATTLEWAGON_T')), 0, Math.round(3 * (await ppi(c))));
       await shot(c, 'wagon-moved');
     }
-    if (await on(c, 'end_phase', 'move the wagon')) await endPhase(c, /End Movement Phase/);
+    if (await on(c, 'wagon_turn', 'move the wagon')) {
+      if (c.dev === 'phone') for (let i = 0; i < 2; i++) await click(c, '#rotate-right', 400); // the turn buttons after the drop
+      else {
+        // grab the hull and keep holding it, then E twice (15° a tap)
+        const h = await centre(c, model('U_BATTLEWAGON_T'));
+        await c.page.mouse.move(h.x, h.y);
+        await c.page.mouse.down();
+        await c.page.mouse.move(h.x, h.y + 4, { steps: 2 });
+        for (let i = 0; i < 2; i++) {
+          await c.page.keyboard.press('e');
+          await wait(c, 200);
+        }
+        await c.page.mouse.up();
+        await wait(c, 800);
+      }
+      await shot(c, 'wagon-turned');
+    }
+    if (await on(c, 'wagon_confirm', 'turn the wagon')) await click(c, '#end-unit-move', 1200);
+    if (await on(c, 'end_phase', 'confirm the wagon')) await endPhase(c, /End Movement Phase/);
   },
 
   async t4_dakka(c) {

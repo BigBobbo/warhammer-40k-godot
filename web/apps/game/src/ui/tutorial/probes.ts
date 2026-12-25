@@ -115,6 +115,17 @@ const phaseState = (st: Dict, section: string): Dict => (((st.phase_state ?? {})
 
 type Snippet = (view: GameView, st: Dict, captured: Dict) => unknown;
 
+/** T3: the wagon's facing — its latest staged rotation in the move in progress, else the model's own. */
+function wagonFacing(st: Dict): number {
+  const m0 = ((unit(st, 'U_BATTLEWAGON_T').models ?? []) as Dict[])[0] ?? {};
+  const staged = (((phaseState(st, 'movement').active_moves as Dict | undefined)?.U_BATTLEWAGON_T as Dict | undefined)?.staged_moves ?? []) as Dict[];
+  for (let i = staged.length - 1; i >= 0; i--) {
+    const sm = staged[i];
+    if (String(sm.model_id ?? '') === String(m0.id ?? '') && sm.rotation !== undefined && sm.rotation !== null && Number.isFinite(Number(sm.rotation))) return Number(sm.rotation);
+  }
+  return Number(m0.rotation ?? 0);
+}
+
 /**
  * Main.camera_gesture_used: the board camera's gestures from REAL input (Z2's w40k-camera CustomEvent, emitted
  * on wheel / pinch / two-finger pan / empty-board drag / the touch +/-; fitBoard does not emit), latched until the
@@ -223,8 +234,9 @@ export const SNIPPETS: { [key: string]: Snippet } = {
     return Object.values((md?.model_distances ?? {}) as Dict).some((d) => Number(d) > 0.01);
   },
   // T3 wagon_turn: the wagon's facing changed since step entry
-  [scriptKey('t3_get_movin', 'wagon_turn', 'capture:rot0')]: (_v, st) => Number(walkPath(st, 'units.U_BATTLEWAGON_T.models.0.rotation') ?? 0),
-  [scriptKey('t3_get_movin', 'wagon_turn', 'done')]: (_v, st, c) => Math.abs(Number(walkPath(st, 'units.U_BATTLEWAGON_T.models.0.rotation') ?? 0) - Number(c.rot0 ?? 0)) > 0.05,
+  // (Godot's MovementController writes the turn into the model; the web stages it: active_moves' staged_moves[].rotation)
+  [scriptKey('t3_get_movin', 'wagon_turn', 'capture:rot0')]: (_v, st) => wagonFacing(st),
+  [scriptKey('t3_get_movin', 'wagon_turn', 'done')]: (_v, st, c) => Math.abs(wagonFacing(st) - Number(c.rot0 ?? 0)) > 0.05,
   // T4 aim_first_gun: distinct weapons assigned
   [scriptKey('t4_dakka', 'aim_first_gun', 'done')]: (_v, st) => new Set(((phaseState(st, 'shooting').pending_assignments ?? []) as Dict[]).map((a) => String(a.weapon_id ?? ''))).size,
   // T4 aim_da_rest: every selectable weapon row assigned
