@@ -59,6 +59,7 @@ function mount(req: Req, res: Res, next: () => void): void {
   res.setHeader('content-type', type);
   res.end(readFileSync(file));
 }
+process.env.VITE_W40K_TEST_HOOK = '1'; // a test build: main.ts installs window.__game and ?scenario= (release builds leave them out)
 const { build, preview } = (await import('vite')) as unknown as { build(c: unknown): Promise<unknown>; preview(c: unknown): Promise<{ resolvedUrls: { local: string[] }; close(): Promise<void> }> };
 const outDir = join(web, '.build', 'game-e2e-rotate');
 const configFile = join(app, 'vite.config.mjs');
@@ -156,22 +157,36 @@ async function run(dev: string | null, tag: string): Promise<void> {
   for (const u of mover.slice(0, 6)) {
     for (const [dx, dy] of [[0, 80], [0, -80], [80, 0], [-80, 0]]) {
       const m0 = u.ms[0];
-      await page.locator('#board-host svg').scrollIntoViewIfNeeded();
-      const a = await screenOf(page, m0.x, m0.y), b = await screenOf(page, m0.x + dx, m0.y + dy);
-      if (touch) {
-        // a phone: one finger (CDP touch events, as a hand on the screen)
-        const cdp = await ctx.newCDPSession(page);
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
-        for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * k) / 10, y: a.y + ((b.y - a.y) * k) / 10, id: 1 }] });
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await cdp.detach();
-      } else {
-        await page.mouse.move(a.x, a.y);
-        await page.mouse.down();
-        for (let k = 1; k <= 10; k++) await page.mouse.move(a.x + ((b.x - a.x) * k) / 10, a.y + ((b.y - a.y) * k) / 10);
-        await page.mouse.up();
+      const drag = async (): Promise<void> => {
+        await page.locator('#board-host svg').scrollIntoViewIfNeeded();
+        const a = await screenOf(page, m0.x, m0.y), b = await screenOf(page, m0.x + dx, m0.y + dy);
+        if (touch) {
+          // a phone: one finger (CDP touch events, as a hand on the screen)
+          const cdp = await ctx.newCDPSession(page);
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+          for (let k = 1; k <= 10; k++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x + ((b.x - a.x) * k) / 10, y: a.y + ((b.y - a.y) * k) / 10, id: 1 }] });
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          await cdp.detach();
+        } else {
+          await page.mouse.move(a.x, a.y);
+          await page.mouse.down();
+          for (let k = 1; k <= 10; k++) await page.mouse.move(a.x + ((b.x - a.x) * k) / 10, a.y + ((b.y - a.y) * k) / 10);
+          await page.mouse.up();
+        }
+        await page.waitForTimeout(400);
+      };
+      await drag();
+      // the move's start can open a stratagem window (unit_selected_to_move, e.g. Fungus Fuel Injection): no
+      // stratagem, then the drag again on the move now begun
+      const none = page.locator('.uk-hud-prompt button', { hasText: 'No stratagem' }).first();
+      if (await none.count()) {
+        await (touch ? none.tap() : none.click());
+        await page.waitForTimeout(300);
+        await drag();
       }
-      await page.waitForTimeout(400);
+      // a refused drag (e.g. ending on another model) stages nothing: the next direction, the move still open
+      const legal = await page.evaluate(() => (window as any).__game.play.mounted.ui.last?.verdict?.valid === true);
+      if (!legal) continue;
       // a staged move: its confirm button
       for (const t of ['CONFIRM_UNIT_MOVE']) {
         const c = page.locator(`#board-host button[data-action-type="${t}"]`).first();
