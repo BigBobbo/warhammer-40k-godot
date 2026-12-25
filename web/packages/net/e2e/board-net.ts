@@ -64,6 +64,8 @@ const base = server.resolvedUrls.local[0];
 interface Loc {
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
+  waitFor(o?: unknown): Promise<void>;
+  click(o?: unknown): Promise<void>;
 }
 interface Page {
   mouse: { move(x: number, y: number, o?: unknown): Promise<void>; down(): Promise<void>; up(): Promise<void> };
