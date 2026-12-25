@@ -13,6 +13,7 @@ import { branch, KeyedSeedSource, resolveSeeds, runPlayout, toSeed } from '@w40k
 import type { BranchReport, Choice, Executor, JsonValue, RunStats, Scenario, ScenarioRef } from '@w40k/sim';
 import { adaptReport, luckSummary, margins } from './adapt.ts';
 import { loadStartFile } from './files.ts';
+import { applySaveBoot } from './load.ts';
 import { isBundleSource } from './bundle.ts';
 import type { CalcTableDeps } from './calc-table.ts';
 import { BASELINE, defaultLabel, describeMoves, legalDescription, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
@@ -528,9 +529,21 @@ ${luck}
       message = `Loaded ${file.name} (${res.note}). Pick a point of the game, or any action number. A recorded game is not kept after a reload.`;
     } else {
       state = res.state;
+      // a Godot save without mission / stratagem sections keeps Godot's boot managers (AI3; 'save' roots only)
+      let boot: string[] = [];
+      const missing = (b: string[]): string => (b.length === 2 ? 'mission or stratagem sections' : b[0].includes('mission') ? 'mission section' : 'stratagem section');
+      if (res.kind === 'save') {
+        try {
+          boot = applySaveBoot(o.scenario.createContext(new KeyedSeedSource(draftSeed()), state), state);
+          if (boot.length) console.log(`[whatif] ${file.name}: no ${missing(boot)} in the save, kept ${boot.join(' and ')} as Godot does`);
+        } catch (e) {
+          console.warn(`[whatif] ${file.name}: the boot managers could not be applied: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
       fileSource = stateSource(FILE_ID, `File: ${file.name}`, res.state, res.startPhase);
       if (o.storage) saveLoadedFile(o.storage, { name: file.name, note: res.note, state: res.state, startPhase: res.startPhase });
       message = `Loaded ${file.name} (${res.note}).`;
+      if (boot.length) message += ` The save has no ${missing(boot)}: ${boot.join(' and ')} apply, as in Godot.`;
       if (res.kind === 'calc' && res.warnings?.length) message += ` ${res.warnings.slice(0, 3).join(' ')}`;
     }
     s.sourceId = FILE_ID;
