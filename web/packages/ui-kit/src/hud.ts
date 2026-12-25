@@ -24,7 +24,10 @@ import type { StratagemPanelRoute } from './stratagem-panel.ts';
 import { mountUnitCard } from './unit-card.ts';
 import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
-import { hotkeyActions } from './hotkeys.ts';
+import { HOTKEY_BINDINGS, hotkeyActions } from './hotkeys.ts';
+import type { HotkeyBinding } from './hotkeys.ts';
+import { PANEL_TOGGLE_KEYS, reservesPanelHtml, reservesPanelView, vpTimelinePanelHtml } from './panel-toggles.ts';
+import type { VpTimelineEntry } from './panel-toggles.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
@@ -54,6 +57,12 @@ export interface Hud {
   /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
   prompt(req: DecisionRequest | null | undefined): void;
   tab(name: HudTab): void;
+  /** The key table the HUD's keys follow (Settings > Controls; default KeybindingManager's). */
+  setBindings(bindings: readonly HotkeyBinding[]): void;
+  /** S / M / U: hide or show a pane (desktop), or switch to its tab and back (phone). */
+  togglePane(name: HudTab): void;
+  /** P / V: the Reserves panel / the VP Timeline over the board (null closes). */
+  overlay(name: 'reserves' | 'vp_timeline' | null): void;
   /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
   setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
   destroy(): void;
@@ -61,7 +70,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the key table (Settings > Controls) for the HUD's own keys */ bindings?: readonly HotkeyBinding[]; /** Main._vp_timeline_history (the host collects it from the room's results) for the V panel */ vpTimeline?: () => readonly VpTimelineEntry[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -81,7 +90,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   ${opts.simulate ? '<div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="calc"></div>' : ''}
 </aside>
 <div class="uk-hud-prompt"></div>
-<div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
+<div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>
+<div class="uk-hud-overlay" hidden></div>`;
   host.appendChild(root);
   const q = (sel: string): HTMLElement => root.querySelector(sel) as HTMLElement;
   const boardMain = q('.uk-hud-board');
@@ -295,20 +305,70 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   };
   root.addEventListener('click', onTab);
   const win = doc.defaultView;
-  // Main._unhandled_input "toggle_mathhammer" (H): show / hide the Mathhammer pane (back to the tab before it).
+  // Main._unhandled_input's panel keys (panel-toggles.ts): toggle_mathhammer (H) shows / hides the Mathhammer pane (back
+  // to the tab before it); S / M / U the Stratagems / Missions / Army panes; C the log's note box; P / V the Reserves
+  // panel / the VP Timeline over the board. Keys typed into a field, and keys the board took first, are not ours.
+  let bindings: readonly HotkeyBinding[] = opts.bindings ?? HOTKEY_BINDINGS;
   let beforeCalc: HudTab = opts.tab ?? 'unit';
+  let beforeToggle: HudTab = opts.tab ?? 'unit';
+  const hiddenPanes = new Set<HudTab>();
+  let overlayName: 'reserves' | 'vp_timeline' | null = null;
+  const keyOf = (id: string): string => bindings.find((b) => b.id === id)?.key || '—';
+  const renderOverlay = (): void => {
+    const el = q('.uk-hud-overlay');
+    if (overlayName === null) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    el.innerHTML = overlayName === 'reserves'
+      ? reservesPanelHtml(reservesPanelView(current.ctx, current.state, current.viewer), keyOf('toggle_reserves_panel'))
+      : vpTimelinePanelHtml(opts.vpTimeline?.() ?? [], keyOf('toggle_vp_timeline'));
+  };
   const onKey = (e: KeyboardEvent): void => {
-    if (!opts.simulate || e.defaultPrevented) return;
+    if (e.defaultPrevented) return;
     const t = e.target as HTMLElement | null;
     if (t !== null && /^(INPUT|SELECT|TEXTAREA)$/.test(String(t.tagName))) return;
-    if (!hotkeyActions(e).includes('toggle_mathhammer')) return;
-    const now = root.getAttribute('data-uk-tab-active') as HudTab;
-    if (now === 'calc') hud.tab(beforeCalc);
-    else {
-      beforeCalc = now;
-      hud.tab('calc');
+    if (e.key === 'Escape' && overlayName !== null) {
+      hud.overlay(null);
+      e.preventDefault();
+      return;
     }
+    if (e.repeat) return;
+    const acts = hotkeyActions(e, bindings);
+    if (opts.simulate && acts.includes('toggle_mathhammer')) {
+      const now = root.getAttribute('data-uk-tab-active') as HudTab;
+      if (now === 'calc') hud.tab(beforeCalc);
+      else {
+        beforeCalc = now;
+        hud.tab('calc');
+      }
+      return;
+    }
+    const pane = acts.map((a) => PANEL_TOGGLE_KEYS[a]).find((x) => x !== undefined);
+    if (pane !== undefined) {
+      hud.togglePane(pane);
+      return;
+    }
+    if (acts.includes('focus_log_note')) {
+      // GameLogPanel.focus_note_input (Main: falls through when the log is hidden or on the Dice tab)
+      if (root.classList.contains('uk-phone') || root.getAttribute('data-uk-tab-active') === 'dice') hud.tab('log');
+      const input = root.querySelector('.uk-log-note-input') as HTMLInputElement | null;
+      if (input !== null) {
+        input.focus();
+        e.preventDefault();
+        console.info('[ui-kit hud] focus_log_note: the caret is in the log note box');
+      }
+      return;
+    }
+    if (acts.includes('toggle_reserves_panel')) hud.overlay(overlayName === 'reserves' ? null : 'reserves');
+    else if (acts.includes('toggle_vp_timeline')) hud.overlay(overlayName === 'vp_timeline' ? null : 'vp_timeline');
   };
+  root.addEventListener('click', (e) => {
+    const c = (e.target as HTMLElement | null)?.closest?.('[data-uk-overlay-close]');
+    if (c) hud.overlay(null);
+  });
   doc.addEventListener('keydown', onKey);
   // The prompt's footprint over the board (Godot pins its step dialogs to the bottom: DialogUtils.popup_at_bottom; its
   // camera pans the board's edge clear of them). Published for the board's overlay-aware fit (Z2): --uk-prompt-h on the
@@ -358,6 +418,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     panels,
     update(m) {
       current = m;
+      if (overlayName !== null) renderOverlay();
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
       showOwToggle(m);
       paintCharge(m);
@@ -398,6 +459,32 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     tab(name) {
       root.setAttribute('data-uk-tab-active', name);
       for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));
+    },
+    setBindings(b) {
+      bindings = b;
+      if (overlayName !== null) renderOverlay();
+    },
+    togglePane(name) {
+      if (root.classList.contains('uk-phone')) {
+        // one pane at a time: the key switches to it, and again goes back
+        const now = root.getAttribute('data-uk-tab-active') as HudTab;
+        if (now === name) hud.tab(beforeToggle === name ? 'unit' : beforeToggle);
+        else {
+          beforeToggle = now;
+          hud.tab(name);
+        }
+      } else {
+        if (hiddenPanes.has(name)) hiddenPanes.delete(name);
+        else hiddenPanes.add(name);
+        if (hiddenPanes.size === 0) root.removeAttribute('data-uk-hidden');
+        else root.setAttribute('data-uk-hidden', [...hiddenPanes].join(' '));
+      }
+      console.info(`[ui-kit hud] panel ${name}: ${root.classList.contains('uk-phone') ? `tab ${root.getAttribute('data-uk-tab-active')}` : hiddenPanes.has(name) ? 'hidden' : 'shown'}`);
+    },
+    overlay(name) {
+      overlayName = name;
+      renderOverlay();
+      console.info(`[ui-kit hud] overlay: ${name ?? 'closed'}`);
     },
     destroy() {
       if (toastTimer !== null) clearTimeout(toastTimer);

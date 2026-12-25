@@ -6,7 +6,7 @@
 // hot-seat swaps the session when the device changes hands.
 import { loadAiData, RELEASES } from './data.ts';
 import { abilityLogEntries, formationsRequest, logEntryFromDispatch, mountHud, noteEntry, pendingRequests, requestFromEvent, requestFromResult } from '@w40k/ui-kit';
-import type { DecisionRequest, Hud, LogEntry, UiModel } from '@w40k/ui-kit';
+import type { DecisionRequest, HotkeyBinding, Hud, LogEntry, UiModel, VpTimelineEntry } from '@w40k/ui-kit';
 import { Phase } from '@w40k/engine/state';
 import { availableActionsFor } from '@w40k/board/actions';
 import { decisionAnswers, decisionLabel } from '@w40k/board/flows';
@@ -43,6 +43,10 @@ export interface MountOptions {
   isAiSeat?: (player: number) => boolean;
   /** BoardUIOptions.autoAssignSingleTarget (a tutorial lesson's boot.auto_assign_single_target: false). */
   autoAssignSingleTarget?: boolean;
+  /** Settings > Controls' key table for the HUD's panel keys (S / M / U / P / V / C / H); default KeybindingManager's. */
+  bindings?: readonly HotkeyBinding[];
+  /** Main._vp_timeline_history (the V panel): the host collects it from the room's results. */
+  vpTimeline?: () => readonly VpTimelineEntry[];
 }
 
 export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: MountOptions = {}): Mounted {
@@ -198,7 +202,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     onMoveDraft: (d) => void ui?.loadMoveDraft(d),
     // Godot's "Skip Overwatch" HUD toggle starts ON (Main.tscn AutoDeclineOverwatch button_pressed = true; coordinator
     // 2026-12-24: match Godot). Y1: keep the player's choice in settings via onSkipOverwatch.
-  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never, skipOverwatch: true });
+  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never, skipOverwatch: true, ...(opts.bindings !== undefined ? { bindings: opts.bindings } : {}), ...(opts.vpTimeline !== undefined ? { vpTimeline: opts.vpTimeline } : {}) });
   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).

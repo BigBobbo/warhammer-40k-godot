@@ -20,11 +20,11 @@ import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
-import { applySettingsToBoard, engineSettingsOf } from '../core/applied-settings.ts';
+import { applySettingsToBoard, bindingsOf, engineSettingsOf } from '../core/applied-settings.ts';
 import type { SettingsBoard } from '../core/applied-settings.ts';
 import { mountGameSettings } from './settings-screen.ts';
-import { hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
-import type { HotkeyHelp } from '@w40k/ui-kit';
+import { hotkeyActions, mountHotkeyHelp, vpTimelineEntriesFrom } from '@w40k/ui-kit';
+import type { HotkeyHelp, VpTimelineEntry } from '@w40k/ui-kit';
 import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
@@ -158,6 +158,9 @@ export class PlayScreen {
   private handoffActive = 0;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
+  /** Main._vp_timeline_history (the V panel; 200 kept, as Godot) and the result seqs already read. */
+  private vpTimeline: VpTimelineEntry[] = [];
+  private readonly vpSeen = new Set<number>();
   private recorder: ReplayRecorder | null = null;
   private replaySaving: Promise<void> | null = null;
   private replayFresh = false;
@@ -399,6 +402,14 @@ export class PlayScreen {
       this.pendingMessages.push([seat, m]);
       return;
     }
+    // Main._record_vp_timeline_entry (the V panel): primary VP from each result once (hot-seat feeds both seats), in the
+    // battle round it was scored in (the state before the result: an END_SCORING that also starts the next round)
+    if (m.t === 'result' && !this.vpSeen.has(m.seq)) {
+      this.vpSeen.add(m.seq);
+      const round = Number(this.sessions[seat]?.state.meta?.battle_round ?? 0);
+      const add = vpTimelineEntriesFrom(m.events ?? [], round);
+      if (add.length > 0) this.vpTimeline = [...this.vpTimeline, ...add].slice(-200);
+    }
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
     if (m.t === 'rejected') this.d.log(`P${seat}: ${m.actionType} rejected: ${m.reason}`);
@@ -446,7 +457,7 @@ export class PlayScreen {
       const c = this.client(p);
       if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch', isAi: (q) => aiSeats(this.cfg).includes(q) });
     }
-    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p), ...(this.cfg.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
+    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p), ...(this.cfg.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}), bindings: bindingsOf(this.d.settings), vpTimeline: () => this.vpTimeline });
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
@@ -847,10 +858,10 @@ export class PlayScreen {
     this.aiThoughts = thoughts;
     for (const [p, b] of this.pendingThoughts.splice(0)) thoughts.add(p, b);
     mounted.setExtraLog(() => [...view.cards, ...thoughts.entries]);
-    // Web: a button for the panel (a phone has no R key), next to the AI's status
+    // Web: a button for the panel, next to the AI's status (R is the RulerTool's in Godot's input order, and a phone has no keys)
     const btn = document.createElement('button');
     btn.id = 'btn-ai-turns';
-    btn.title = 'AI Turn Replay (R)';
+    btn.title = 'AI Turn Replay';
     btn.textContent = 'AI turns';
     btn.addEventListener('click', () => view.toggle());
     game.querySelector('#topbar')?.insertBefore(btn, game.querySelector('#btn-surrender'));
@@ -989,7 +1000,10 @@ export class PlayScreen {
         this.d.saveSettings?.(s);
         // the board's settings apply at once (Godot's systems listen to SettingsService's *_changed signals); the rules
         // settings (auto-allocate, vehicle collision) are the room's from the game's start / resume (contextFor)
-        if (this.mounted) applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, s);
+        if (this.mounted) {
+          applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, s);
+          this.mounted.hud.setBindings(bindingsOf(s));
+        }
         this.hotkeyHelp?.destroy();
         this.hotkeyHelp = mountHotkeyHelp(this.d.root.querySelector('#game') as HTMLElement, s.bindings ?? undefined);
       },

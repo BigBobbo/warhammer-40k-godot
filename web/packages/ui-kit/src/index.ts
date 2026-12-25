@@ -18,6 +18,7 @@ export * from './endphase.ts';
 export * from './codex/index.ts';
 export * from './hotkeys.ts';
 export * from './game-over.ts';
+export * from './panel-toggles.ts';
 export * from './settings.ts';
 export * from './mathhammer.ts';
 export * from './missions.ts';

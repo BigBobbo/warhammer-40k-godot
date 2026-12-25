@@ -422,3 +422,24 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-panel.uk-board-picking { display: none !important; }
 .uk-btn.uk-board-pick { margin-top: 6px; }
 .uk-table td > .uk-btn.uk-board-pick { margin-top: 0; white-space: nowrap; }
+
+/* Main._unhandled_input's panel keys (panel-toggles.ts): S / M / U hide a pane on desktop (the phone switches tabs) */
+.uk-hud:not(.uk-phone)[data-uk-hidden~='stratagems'] [data-uk-tabpane='stratagems'],
+.uk-hud:not(.uk-phone)[data-uk-hidden~='missions'] [data-uk-tabpane='missions'],
+.uk-hud:not(.uk-phone)[data-uk-hidden~='army'] [data-uk-tabpane='army'] { display: none !important; }
+/* P / V: ReservesPanel and the VP Timeline over the board (Main: anchored right, 15%-85% high, 320 px wide) */
+.uk-hud-overlay { position: fixed; top: 15vh; right: 20px; z-index: 60; max-height: 70vh; overflow: auto; }
+.uk-hud-overlay[hidden] { display: none; }
+.uk-overlay-panel { background: var(--uk-panel); border: 1px solid var(--uk-line); border-radius: var(--uk-radius); padding: 10px; width: min(560px, calc(100vw - 40px)); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+.uk-vp-timeline { width: min(320px, calc(100vw - 40px)); }
+.uk-res-title { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+.uk-res-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+.uk-phone .uk-res-cols { grid-template-columns: 1fr; }
+.uk-res-head { font-weight: 600; }
+.uk-res-row { padding: 4px 0; border-top: 1px solid var(--uk-line); }
+.uk-res-ds { color: rgb(255, 184, 89); }
+.uk-res-sr { color: rgb(140, 191, 255); }
+.uk-vpt-row { display: grid; grid-template-columns: 30px 28px 40px 1fr; gap: 4px; padding: 2px 0; }
+.uk-vpt-p1 { color: rgb(102, 153, 255); }
+.uk-vpt-p2 { color: rgb(255, 102, 102); }
+.uk-vpt-totals { text-align: center; border-top: 2px solid rgba(212, 175, 55, 0.4); margin-top: 6px; padding-top: 4px; }

@@ -1,8 +1,9 @@
 // The AI's turns in the game screen (Godot Main.gd T7-19 / T7-56): every finished AI thinking sequence becomes an
-// "AI Turn Summary" card in the game log (AITurnSummaryPanel -> GameEventLog.add_ai_turn_summary), and the R key
-// (KeybindingManager toggle_replay_panel) opens the AI Turn Replay panel (AITurnReplayPanel: All Turns / one turn,
-// < and > to page, X to close). The data is core/ai-turns.ts's tracker over the room's results.
-// Web: the topbar also gets an "AI turns" button (a phone has no R key).
+// "AI Turn Summary" card in the game log (AITurnSummaryPanel -> GameEventLog.add_ai_turn_summary), and the AI Turn
+// Replay panel (AITurnReplayPanel: All Turns / one turn, < and > to page, X to close). The data is core/ai-turns.ts's
+// tracker over the room's results. KeybindingManager gives toggle_replay_panel R, but Main checks ruler_tool (also R)
+// first, so in Godot R arms the RulerTool; the web keeps that order (the board takes R) and the topbar's "AI turns"
+// button opens the panel (a phone has no keys either). The panel's key still answers when no board tool took it.
 import type { ServerMessage } from '@w40k/net';
 import type { LogEntry } from '@w40k/ui-kit';
 import { AiTurnTracker, REPLAY_EMPTY_TEXT, buildTurnSummary, planLine, replayNext, replayPanelView, replayPrev } from '../core/ai-turns.ts';
@@ -90,6 +91,9 @@ export class AiTurnsView {
   readonly #onKey = (e: KeyboardEvent): void => {
     if (!this.h.root.isConnected) return this.dispose(); // the game screen is gone
     if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    // Main._unhandled_input's order: the board's tools take a key first (T31: R arms the RulerTool, which KeybindingManager
+    // also gives toggle_replay_panel, so Godot's R never reaches the replay panel; the topbar button opens it)
+    if (e.defaultPrevented) return;
     const t = e.target as HTMLElement | null;
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
     if (e.key === 'r' || e.key === 'R') {

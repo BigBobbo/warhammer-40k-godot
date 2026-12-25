@@ -189,6 +189,78 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
   });
   check(rules.auto === true && rules.veh === false && rules.surface === 'desert', `${name}: the next game's room plays with Computer allocates wounds on (EngineSettings ${JSON.stringify(rules)}) and keeps the desert board`);
 
+  // ── 4d Main's panel keys (W12-3): S / M / U hide and show the Stratagems / Missions / Army panes (a phone switches to
+  //    the tab and back), P the Reserves panel, V the VP Timeline, C the log's note box, R the RulerTool (drag = live
+  //    inches, Shift+R private, Esc exits) ──
+  const blur = (): Promise<void> => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await blur();
+  const paneShown = (pane: string): Promise<boolean> => page.locator(`.uk-hud-side [data-uk-tabpane="${pane}"], .uk-hud-left[data-uk-tabpane="${pane}"]`).first().isVisible();
+  const tabNow = (): Promise<string> => page.locator('.uk-hud').getAttribute('data-uk-tab-active').then((v) => v ?? '');
+  const toggles: string[] = [];
+  for (const [key, pane] of [['s', 'stratagems'], ['m', 'missions'], ['u', 'army']] as const) {
+    if (phone) {
+      const t0 = await tabNow();
+      await page.keyboard.press(key);
+      const t1 = await tabNow();
+      await page.keyboard.press(key);
+      const t2 = await tabNow();
+      toggles.push(`${key}:${t0}>${t1}>${t2}`);
+      check(t1 === pane && t2 === t0, `${name}: ${key.toUpperCase()} switches to the ${pane} tab and back (${t0} > ${t1} > ${t2})`);
+    } else {
+      const v0 = await paneShown(pane);
+      await page.keyboard.press(key);
+      const v1 = await paneShown(pane);
+      await page.keyboard.press(key);
+      const v2 = await paneShown(pane);
+      toggles.push(`${key}:${v0}>${v1}>${v2}`);
+      check(v0 && !v1 && v2, `${name}: ${key.toUpperCase()} hides the ${pane} pane and shows it again (${v0} > ${v1} > ${v2})`);
+    }
+  }
+  await page.keyboard.press('p');
+  const res = page.locator('.uk-hud-overlay [data-uk-overlay="reserves"]');
+  await res.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+  const resText = (await res.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4d-reserves-panel.png`) });
+  check(/RESERVES/.test(resText) && /Player 1 — Adeptus Custodes/.test(resText) && /Caladius Grav-tank/.test(resText) && /Reserves cannot arrive until Battle Round 2/.test(resText), `${name}: P opens the Reserves panel (both players, the Caladius in P1's column, the round-1 note): "${resText.slice(0, 160)}"`);
+  await page.keyboard.press('Escape');
+  check(!(await res.isVisible().catch(() => false)), `${name}: Esc closes the Reserves panel`);
+  await page.keyboard.press('v');
+  const vpt = page.locator('.uk-hud-overlay [data-uk-overlay="vp_timeline"]');
+  await vpt.waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+  const vptText = (await vpt.innerText().catch(() => '')).replace(/\s+/g, ' ');
+  check(/VP Timeline/.test(vptText) && /\(no VP scored yet\)/.test(vptText) && /Press V to close/.test(vptText), `${name}: V opens the VP Timeline (R1: "${vptText}")`);
+  await page.keyboard.press('v');
+  check(!(await vpt.isVisible().catch(() => false)), `${name}: V again closes it`);
+  await page.keyboard.press('c');
+  const noteFocused = await page.evaluate(() => (document.activeElement as HTMLElement | null)?.classList.contains('uk-log-note-input') ?? false);
+  check(noteFocused, `${name}: C puts the caret in the game log's note box`);
+  await blur();
+  if (phone) await page.locator('[data-uk-hud-tab="controls"]').click().catch(() => undefined);
+  // RulerTool: R arms it, a drag on the board from (10", 10") to (10", 16") reads 6.0", Shift+R is private, Esc exits
+  await page.keyboard.press('r');
+  const pts = await page.evaluate(() => {
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    svg.scrollIntoView({ block: 'center' });
+    const ctm = svg.getScreenCTM()!;
+    const a = new DOMPoint(400, 400).matrixTransform(ctm);
+    const b = new DOMPoint(400, 640).matrixTransform(ctm);
+    return { ax: a.x, ay: a.y, bx: b.x, by: b.y };
+  });
+  await page.mouse.move(pts.ax, pts.ay);
+  await page.mouse.down();
+  await page.mouse.move(pts.bx, pts.by, { steps: 8 });
+  const live = await page.evaluate(() => document.querySelector('#board-host svg g.ruler-tool')?.getAttribute('data-inches') ?? '');
+  await page.mouse.up();
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4d-ruler.png`) });
+  const r1 = await page.evaluate(() => { const r = (window as unknown as { __game: { play: { mounted: { ui: { ruler: Dict } } } } }).__game.play.mounted.ui.ruler; return { active: r.active, priv: r.private, text: document.querySelector('#board-host svg g.ruler-tool text')?.textContent ?? '' }; });
+  check(live === '6.0' && r1.active === true && r1.priv === false && r1.text === '6.0"', `${name}: R arms the RulerTool and a drag reads its length live (${live}", label ${String(r1.text)}, public)`);
+  await page.keyboard.press('Shift+R');
+  const priv = await page.evaluate(() => (window as unknown as { __game: { play: { mounted: { ui: { ruler: Dict } } } } }).__game.play.mounted.ui.ruler.private);
+  await page.keyboard.press('Escape');
+  const off = await page.evaluate(() => ({ active: (window as unknown as { __game: { play: { mounted: { ui: { ruler: Dict } } } } }).__game.play.mounted.ui.ruler.active, line: document.querySelectorAll('#board-host svg g.ruler-tool').length }));
+  check(priv === true && off.active === false && off.line === 0, `${name}: Shift+R makes it private; Esc puts it away and clears the line`);
+  say(`  panel toggles: ${toggles.join(' ')}`);
+
   // ── 4b hotkey help (HotkeyHelpOverlay): Shift+/ on desktop, the ? button on a phone; Esc / again closes ──
   const help = page.locator('.uk-hotkey-help');
   if (phone) await page.click('#btn-hotkey-help');
