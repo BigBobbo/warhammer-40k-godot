@@ -64,9 +64,12 @@ const base = server.resolvedUrls.local[0];
 interface Loc {
   getAttribute(n: string): Promise<string | null>;
   textContent(): Promise<string | null>;
+  waitFor(o?: unknown): Promise<void>;
+  click(o?: unknown): Promise<void>;
 }
 interface Page {
   mouse: { move(x: number, y: number, o?: unknown): Promise<void>; down(): Promise<void>; up(): Promise<void> };
+  keyboard: { down(k: string): Promise<void>; up(k: string): Promise<void> };
   evaluate<T>(f: string | ((a: any) => T), a?: unknown): Promise<T>;
   waitForFunction(f: string | ((a: any) => unknown), a?: unknown, o?: unknown): Promise<unknown>;
   goto(u: string): Promise<unknown>;
