@@ -139,6 +139,11 @@ try {
     await page.waitForFunction(() => { const g = document.querySelector('#board svg g.ghost'); return !!g && g.getAttribute('data-valid') !== ''; }, undefined, { timeout: 10000 });
     if (during) await during();
     await page.mouse.up();
+    // a drop only stages the models (MovementController, board cef675451): the player ends the move with
+    // "End This Unit's Move" (#end-unit-move: CONFIRM_UNIT_MOVE), as on the board's player path
+    const end = page.locator('#unit-move #end-unit-move:not([disabled])');
+    await end.waitFor({ timeout: 10000 });
+    await end.click();
   };
   const unitX = (seat: number, unit: string): Promise<number> => pages[seat].evaluate((u: string) => (window as any).__net.session.state.units[u].models[0].position.x, unit);
 
@@ -160,7 +165,8 @@ try {
     check((await pages[1].locator('#board svg g.ghost').getAttribute('data-valid')) === 'true', 'page 1: green ghost while dragging (local engine trial)');
     await pages[1].screenshot({ path: join(out, 'p1-2-dragging.png'), fullPage: true });
   });
-  await pages[2].waitForFunction((s: string) => Number(document.getElementById('net')?.dataset.seq) >= Number(s), String(seq0 + 3), { timeout: 15000 }).catch(() => undefined);
+  for (let t = 0; t < 150 && !(room.currentSeq > seq0 && room.lastResult().action.type === 'CONFIRM_UNIT_MOVE'); t++) await new Promise((r) => setTimeout(r, 100));
+  await pages[2].waitForFunction((s: string) => Number(document.getElementById('net')?.dataset.seq) >= Number(s), String(room.currentSeq), { timeout: 15000 }).catch(() => undefined);
   check(room.currentSeq >= seq0 + 3, `the room applied the move (results #${seq0 + 1}..#${room.currentSeq})`);
   check(room.lastResult().action.type === 'CONFIRM_UNIT_MOVE' && room.lastResult().by === 1, 'last result: P1\'s CONFIRM_UNIT_MOVE');
   await synced('after P1\'s move');
@@ -197,8 +203,15 @@ try {
   await synced('after page 2 reconnects');
   const caughtUp = await pages[2].evaluate(() => { const r = (window as any).__net.link.received; return r[r.length - 1]?.t ?? ''; });
   check(caughtUp === 'catch_up', `page 2 got a catch_up (${caughtUp})`);
-  const same = await pages[2].evaluate(() => JSON.stringify((window as any).__net.link.client.state));
-  check(same === JSON.stringify(room.state), 'page 2\'s whole state equals the room\'s');
+  // the board stores each squad's token colour in its replica (GameState.unit_visuals, board 40a59d6ac: Main.gd:9788's
+  // first-draw auto-assign, outside the hash, saved with the game); the room never draws, so it has none. The rest of
+  // the replica must equal the room's, and the two pages must have drawn the same colours.
+  const replica = await pages[2].evaluate(() => JSON.stringify((window as any).__net.link.client.state));
+  const { unit_visuals: vis2, ...game2 } = JSON.parse(replica);
+  const { unit_visuals: visRoom, ...gameRoom } = room.state as any;
+  check(JSON.stringify(game2) === JSON.stringify(gameRoom), `page 2's whole state equals the room's (unit_visuals aside: room ${visRoom === undefined ? 'none' : 'has them'})`);
+  const vis1 = await pages[1].evaluate(() => JSON.stringify((window as any).__net.link.client.state.unit_visuals ?? null));
+  check(vis2 !== undefined && JSON.stringify(vis2) === vis1, `both pages drew the same squad colours (${Object.keys(vis2 ?? {}).length} units)`);
   const desyncs = await Promise.all([1, 2].map((s) => pages[s].evaluate(() => (window as any).__net.link.client.desyncs.length)));
   check(desyncs.every((d) => d === 0), `no desyncs (${desyncs.join(', ')})`);
   await Promise.all([1, 2].map((s) => pages[s].screenshot({ path: join(out, `p${s}-6-reconnected.png`), fullPage: true })));

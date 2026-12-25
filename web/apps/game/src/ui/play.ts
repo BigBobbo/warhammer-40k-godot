@@ -65,6 +65,9 @@ export interface GameConfig {
   /** Watch mode: a custom delay (ms after each action) instead of the preset's, and whether it starts paused. */
   watchDelayMs?: number;
   watchPaused?: boolean;
+  /** A tutorial lesson's boot.auto_assign_single_target (ShootingController.auto_assign_single_target): false keeps
+   *  the sole-target auto-assign off, so the lesson teaches aiming each gun. Absent = the board's default (on). */
+  autoAssignSingleTarget?: boolean;
 }
 
 export interface PlayDeps {
@@ -425,9 +428,9 @@ export class PlayScreen {
     </div>`;
     for (const p of [1, 2]) {
       const c = this.client(p);
-      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch' });
+      if (c !== null && (this.local !== null || p === this.seat)) this.sessions[p] = new NetBoardSession(c as never, this.d.tables as never, p, { networked: this.local === null, spectator: this.cfg.mode === 'watch', isAi: (q) => aiSeats(this.cfg).includes(q) });
     }
-    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p) });
+    this.mounted = mountBoard(root.querySelector('#board-host') as HTMLElement, this.sessions[this.seat], this.seat, () => this.caption(), { origin: this.cfg.origin, isAiSeat: (p) => aiSeats(this.cfg).includes(p), ...(this.cfg.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
     // the board's AI-turn visuals (AIUnitHighlight rings, the AI's targeting line, token slides: Z3 parity #10) follow
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
@@ -600,15 +603,19 @@ export class PlayScreen {
       html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
     } else if (this.handoff.pending !== 0) {
       html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p>Player ${this.handoff.pending}'s move.</p><button data-act="handoff" class="seat${this.handoff.pending}">I'm Player ${this.handoff.pending}</button></div>`;
+    } else if (this.hosted && (c.presence.get(2) !== true)) {
+      // the guest is not connected: the code / invite comes first, also while the room waits on that guest's decision
+      // (a host resumed with the guest's stratagem window open would otherwise show only "Player 2 is deciding" and
+      // never the new code the guest needs to rejoin)
+      const link = `${location.origin}${location.pathname}${this.inviteHash}`;
+      html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
+    } else if (this.guest?.link.hostGone) {
+      // likewise the guest's way back (Join again) while the room waits on the host's decision
+      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>. Or <button data-act="dc-ai" title="The AI takes the host\'s side; the game goes on on this device">Continue in single-player</button></div>';
     } else if (this.opponentDeciding() !== null) {
       // MA-42: the other seat answers a reactive decision; this board waits (Godot's input-blocking overlay)
       const w = this.opponentDeciding() as OpponentDecidingView;
       html = `<div class="blocker" id="opponent-deciding" data-kind="${esc(w.kind)}" data-player="${w.player}"><div class="banner"><b>${esc(w.title)}</b><br><span>${esc(w.detail)}</span></div></div>`;
-    } else if (this.hosted && (c.presence.get(2) !== true)) {
-      const link = `${location.origin}${location.pathname}${this.inviteHash}`;
-      html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
-    } else if (this.guest?.link.hostGone) {
-      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>. Or <button data-act="dc-ai" title="The AI takes the host\'s side; the game goes on on this device">Continue in single-player</button></div>';
     }
     ov.innerHTML = html;
     ov.dataset.open = html ? '1' : '';
@@ -619,7 +626,8 @@ export class PlayScreen {
     if (this.cfg.mode !== 'host' && this.cfg.mode !== 'join') return null;
     const c = this.client();
     if (c === null || this.ended() !== null) return null;
-    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values());
+    // (the other seat's presence: an offline opponent decides nothing — the lobby / host-gone panel shows instead)
+    return opponentDeciding(this.seat, c.waitingOn, c.waiting.values(), c.presence.get(this.seat === 1 ? 2 : 1) === true);
   }
 
   /** The window key listeners this screen adds in mount(). */

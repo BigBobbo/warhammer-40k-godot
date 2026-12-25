@@ -6246,7 +6246,8 @@ export class BoardUI {
   focusDeploymentZone(player: number): boolean {
     const f = this.#frame();
     const zone = (((this.state.board ?? {}) as Dict).deployment_zones ?? []).find((z: Dict) => Number(z.player) === player) as Dict | undefined;
-    const poly = ((zone?.poly ?? zone?.polygon ?? []) as Dict[]).map((q) => ({ x: Number(q.x) * 40, y: Number(q.y) * 40 }));
+    // (a turned view: the zone's corners in view coordinates, where the camera works, as fitSelection does)
+    const poly = ((zone?.poly ?? zone?.polygon ?? []) as Dict[]).map((q) => this.#toView(Number(q.x) * 40, Number(q.y) * 40));
     if (!f || poly.length === 0) return false;
     const xs = poly.map((q) => q.x);
     const ys = poly.map((q) => q.y);
@@ -6266,7 +6267,9 @@ export class BoardUI {
   focusOnPositionBriefly(x: number, y: number, holdMs = 1500): void {
     const keep = this.#briefPan ?? { zoom: this.#zoom, camX: this.#camX, camY: this.#camY, pan: this.#pan };
     if (this.#briefPan) clearTimeout(this.#briefPan.timer);
-    this.#setCamera(Math.max(4 / 3, Math.min(10 / 3, this.#zoom)), x, y);
+    // (the camera works in view coordinates: a turned view centres the point's turned place)
+    const v = this.#toView(x, y);
+    this.#setCamera(Math.max(4 / 3, Math.min(10 / 3, this.#zoom)), v.x, v.y);
     this.opts.board.dataset.briefPan = `${Math.round(x)},${Math.round(y)}`;
     const timer = setTimeout(() => {
       this.#briefPan = null;
@@ -6281,7 +6284,7 @@ export class BoardUI {
     this.#briefPan = { ...keep, timer };
   }
 
-  /** The camera at zoom `z` centred on the board point (cx, cy) (clamped to the board), as fitSelection sets it. */
+  /** The camera at zoom `z` centred on the VIEW point (cx, cy) (#toView of a board point; clamped to the board), as fitSelection sets it. */
   #setCamera(z: number, cx: number, cy: number): void {
     const f = this.#frame();
     if (!f) return;

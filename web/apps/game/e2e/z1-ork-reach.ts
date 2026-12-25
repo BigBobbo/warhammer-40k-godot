@@ -91,7 +91,8 @@ kase('while_their_backs_are_turned', {
   { drag: 'U_CUSTODIAN_GUARD_A', dx: 0, dy: -4, label: 'drag the Guard 4" away' },
   END_MOVE,
   { expect: 'st.units.U_CUSTODIAN_GUARD_A.flags.fell_back === true', what: 'Custodian Guard A fell back' },
-  { action: 'END_MOVEMENT', label: 'P1: End Movement Phase' },
+  { click: 'End Movement Phase', in: 'page', label: 'P1: End Movement Phase (phase bar)' },
+  { click: 'End Movement Phase', in: 'prompt', optional: true, label: "PhaseEndConfirm: End Movement Phase (unmoved units stay stationary)" },
   { expect: "i.phase === 7 && i.window && i.window.id === 'movement_phase_end' && i.window.player === 2", what: 'movement_phase_end window for Player 2 (the phase waits)' },
   { handoff: true, label: 'hand off to P2' },
   { expect: offered('faction_ork_taktikal_brigade_while_their_backs_are_turned'), what: 'P2 sees WHILE THEIR BACKS ARE TURNED' },
@@ -129,8 +130,9 @@ kase('supreme_kunnin', { fixture: 'ork11e_ab_enemy_move', transition_to_phase: P
 // ── MORGOG'S FINKIN' CAP (Brute Bosses enhancement): end of the opponent's Movement phase (ork11e_enh_morgogs_finkin_cap) ──
 kase('morgogs_finkin_cap', { fixture: 'ork11e_enh_brute_enemy_move', transition_to_phase: PH.MOVEMENT, rng_seed: 42 }, [
   NO_STRAT,
-  { action: 'END_MOVEMENT', label: 'P2: End Movement Phase' },
-  NO_STRAT,
+  { click: 'End Movement Phase', in: 'page', label: 'P2: End Movement Phase (phase bar)' },
+  { click: 'End Movement Phase', in: 'prompt', optional: true, label: "PhaseEndConfirm: End Movement Phase (unmoved units stay stationary)" },
+  // (no decline here: P1's movement_phase_end window comes first; P2's phase_end cards follow it)
   { expect: "i.window && i.window.id === 'movement_phase_end' && i.window.player === 1", what: 'movement_phase_end window for Player 1' },
   { handoff: true, label: 'hand off to P1' },
   { expect: offered('ork11e_ab_enh_morgogs_finkin_cap'), what: "P1 sees MORGOG'S FINKIN' CAP" },
@@ -160,11 +162,10 @@ kase('gut_hatch', { fixture: 'ork11e_ab_move', transition_to_phase: PH.MOVEMENT,
   { expect: "i.prompt.dialog === 'DisembarkDialog' && i.prompt.buttons.includes('Disembark')", what: "Gut Hatch starts the Nobz' disembark: DisembarkDialog (Disembark / Stay Embarked), as Godot" },
   { click: 'Disembark', in: 'prompt', label: 'Disembark' },
   { dump: 'placing' },
-  placeTry([[40, 19.2], [40, 19.3], [40, 19.4], [40, 19.5], [40, 19.6], [40, 12.0], [40, 12.1], [40, 11.9], [36.4, 15.7], [43.2, 15.7]], 'click a spot next to the Morkanaut (the formation is placed there)',
-    "GAP (Z2 board, disembark placement): the board places the Nobz only as formationPositions' fixed 5-wide row (setup.ts), no per-model placement or drag (placedKind: no 'draft' drag) — next to the Morkanaut's 109x170 mm oval at the table edge no click is legal (overlaps / not wholly within 3\"); Godot's DisembarkController places the models one by one (ork11e_readied_brawlers clicks a column)",
+  placeTry([], 'place the Nobz next to the Morkanaut, model by model (was GAP: fixed formation only, fixed by Z2 f4534911a)', '',
     [[37.05, 15.5], [37.05, 14.1], [37.05, 16.9], [37.05, 12.7], [37.05, 18.3], [37.3, 13.4], [37.3, 17.6], [37.6, 12.2], [37.6, 18.8], [38.4, 11.6], [38.4, 19.4], [36.2, 15.5], [36.2, 14.1], [36.2, 16.9]]),
   { click: 'Confirm move', in: 'prompt', label: 'Confirm move' },
-  { expect: "st.units.U_NOBZ_A.embarked_in == null && st.units.U_NOBZ_A.models.every((m) => m.position) && st.units.U_NOBZ_A.flags.disembarked === true", what: 'Gut Hatch: the Nobz disembarked from the moved Morkanaut' },
+  { expect: "st.units.U_NOBZ_A.embarked_in == null && st.units.U_NOBZ_A.models.every((m) => m.position) && i.log.at(-1).endsWith('P1 CONFIRM_DISEMBARK')", what: 'Gut Hatch: the Nobz disembarked from the moved Morkanaut (CONFIRM_DISEMBARK)' },
 ]);
 
 // ── READIED BRAWLERS (Blitz Brigade, 1 CP): the Battlewagon (Flash Gitz + Tankbustas embarked) ends a 2" move; the
@@ -196,7 +197,7 @@ kase('readied_brawlers', {
   { dump: 'readied brawlers disembark' },
   { click: 'Disembark', in: 'prompt', label: 'Disembark (the first embarked unit)' },
   { dump: 'placing' },
-  placeTry([[11.5, 9.6], [11.5, 9.9], [11.5, 10.2], [11.5, 9.3]], 'click a spot south of the Battlewagon (the formation is placed there)'),
+  placeTry([], 'place the Flash Gitz south of the Battlewagon, model by model', '', [[11.5, 9.4], [9.8, 9.4], [13.2, 9.4], [8.1, 9.4], [14.9, 9.4], [10.6, 11.0], [12.4, 11.0], [8.9, 11.0], [14.1, 11.0], [7.2, 7.9], [15.8, 7.9]]),
   { click: 'Confirm move', in: 'prompt', label: 'Confirm move' },
   { expect: "st.units.U_FLASH_GITZ_A.embarked_in == null && st.units.U_FLASH_GITZ_A.models.every((m) => m.position) && i.log.at(-1).endsWith('P1 CONFIRM_DISEMBARK')", what: 'READIED BRAWLERS: the Flash Gitz disembarked from the moved Battlewagon' },
   { expect: "i.prompt && i.prompt.dialog === 'DisembarkDialog' && /Tankbustas/.test(i.prompt.text)", what: 'then the Tankbustas are asked (DisembarkDialog)' },
@@ -289,15 +290,10 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
           n = n2;
         }
         const valid = await page.locator('#disembark-place #deploy-host-verdict[data-valid="true"]').count();
-        check(valid > 0, `[${dev}] ${c.id}: ${label} — per-model: ${n}/${total} models placed round the hull, the draft is legal${valid ? '' : ` (${String(await page.locator('#disembark-place').textContent()).slice(0, 200)})`}`);
+        check(valid > 0, `[${dev}] ${c.id}: ${label} — per-model: ${n}/${total} models placed, the draft is legal${valid ? '' : ` (${String(await page.locator('#disembark-place').textContent()).slice(0, 200)})`}`);
         await snap(`${label} (per model)`, valid > 0);
         if (!valid) break;
-        await runStep(page, { click: 'Confirm move', in: 'prompt', label: 'Confirm move' });
-        await settle(page);
-        const ok = await page.evaluate(() => { const u = (window as any).__game.play.local.room.state.units.U_NOBZ_A; return u.embarked_in == null && u.models.every((m: any) => m.position); });
-        check(ok, `[${dev}] ${c.id}: Gut Hatch: the Nobz disembarked next to the moved Morkanaut, model by model (was GAP: fixed formation only)`);
-        await snap('disembarked', ok);
-        break;
+        continue;
       }
       let placed = '';
       for (const [x, y] of (st as unknown as { placeTry: Array<[number, number]> }).placeTry) {
@@ -342,6 +338,11 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
         await snap(`FAILED ${st.what}`, false);
         break;
       }
+      continue;
+    }
+    // the hot-seat cover: epic-bell a7d4ea926 shows none when the window's player takes the device straight away — skip then
+    if ('handoff' in st && !(await page.locator('#handoff button').first().waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false))) {
+      say(`     (no hot-seat cover: ${label} skipped)`);
       continue;
     }
     try {

@@ -39,6 +39,8 @@ export interface MountOptions {
   readOnly?: boolean;
   origin?: string;
   isAiSeat?: (player: number) => boolean;
+  /** BoardUIOptions.autoAssignSingleTarget (a tutorial lesson's boot.auto_assign_single_target: false). */
+  autoAssignSingleTarget?: boolean;
 }
 
 export function mountBoard(host: HTMLElement, session: BoardSession, viewer: number, caption: () => string, opts: MountOptions = {}): Mounted {
@@ -289,7 +291,8 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     aiData: loadAiData,
     // an AI test case's game_version (AISuggestionTestCases._game_version: version_history.json releases[0])
     gameVersion: RELEASES[0]?.version ?? '',
-    ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}) });
+    ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}),
+    ...(opts.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
   refresh();
   return {
     ui,

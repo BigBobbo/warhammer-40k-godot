@@ -205,6 +205,7 @@ type StepBody =
   | { at: [number, number]; label?: string } // a board point, in inches
   | { placeAt: [number, number]; label?: string } // the unit being placed set up whole there (BoardUI.placeAt; the board places model by model), in inches
   | { atAny: Array<[number, number]>; label?: string } // the first of these board points not covered (e.g. by the prompt sheet)
+  | { placeEach: Array<[number, number]>; label?: string } // per-model set-up: tap these points in turn (skipping covered ones) until every model of the draft is down (#deploy-models data-placed = data-total)
   | { handoff: true; label?: string } // the hot-seat cover's "I'm Player N" button
   | { drag: string; dx: number; dy: number; all?: boolean; label?: string } // a unit's first model (every alive model with `all`), by inches
   | { dragTry: string; dx: number; dys: number[]; label?: string } // drags by each dy in turn until the room takes one (the board refuses an illegal drop)
@@ -259,6 +260,29 @@ export async function runStep(page: Page, st: Step): Promise<void> {
     if (!pick) throw new Error(`every candidate point is covered: ${JSON.stringify(st.atAny)}`);
     say(`     atAny -> ${JSON.stringify(pick)}`);
     await tapAt(page, pick[0], pick[1]);
+  }
+  else if ('placeEach' in st) {
+    // the board places an arrival model by model (Godot DeploymentController, single mode): one tap per model; a tap
+    // that does not raise data-placed was refused (overlap, too close to an enemy ...) and the next point is tried
+    const count = (): Promise<[number, number]> => page.evaluate(() => { const e = document.querySelector('#deploy-models'); return e ? [Number(e.getAttribute('data-placed')), Number(e.getAttribute('data-total'))] : [0, 0]; });
+    let [n, total] = await count();
+    for (const [x, y] of st.placeEach) {
+      if (total > 0 && n >= total) break;
+      const free = await page.evaluate(([px, py]: [number, number]) => {
+        const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+        const q = new DOMPoint(px * 40, py * 40).matrixTransform(svg.getScreenCTM()!);
+        const el = document.elementFromPoint(q.x, q.y);
+        return !!el && svg.contains(el);
+      }, [x, y] as [number, number]);
+      if (!free) continue;
+      await tapAt(page, x, y);
+      await settle(page);
+      const [n2, t2] = await count();
+      if (n2 <= n) say(`     placeEach ${x},${y}: refused`);
+      [n, total] = [n2, t2];
+    }
+    if (total === 0 || n < total) throw new Error(`placeEach: ${n}/${total} models placed (${String(await page.locator('#deploy-models').textContent().catch(() => '?')).slice(0, 160)})`);
+    say(`     placeEach: ${n}/${total} models placed`);
   }
   else if ('handoff' in st) await page.locator('#handoff button').first().click();
   else if ('dragTry' in st) {
@@ -383,14 +407,16 @@ kase('ork_war_cry_reactive', { fixture: 'cus11e_c5_active', prep: { detachments:
   { click: 'Battle-shock test for Custodian Guard', in: 'prompt', label: 'P1 tests Custodian Guard' },
   { expect: "i.window.id === 'command_phase_main' && i.window.player === 1", what: "P1's Command-phase ka'tah window first" },
   { click: 'No stratagem', in: 'prompt', label: 'P1 declines' },
-  { expect: "i.handoff && i.window.id === 'ork11e_war_cry' && i.window.player === 2 && i.prompt.theirs", what: 'hot-seat cover: War Cry waits for Player 2', online: "i.window.id === 'ork11e_war_cry' && i.window.player === 2 && i.prompt.theirs && /Waiting for Player 2/.test(i.prompt.text)" },
-  { handoff: true, label: 'hand off to P2' },
+  // (wave 10, Godot HandoffManager parity: a reactive seat change in a battle round — another player's window or
+  //  decision while the active player stays the same, and the way back — shows no hot-seat cover; online: the joiner's device)
+  { expect: "!i.handoff && i.window.id === 'ork11e_war_cry' && i.window.player === 2 && !i.prompt.theirs && /^You: P2 /.test(i.turn)", what: "no hot-seat cover (reactive): War Cry goes straight to Player 2's screen", online: "i.window.id === 'ork11e_war_cry' && i.window.player === 2 && i.prompt.theirs && /Waiting for Player 2/.test(i.prompt.text)" },
+  { handoff: true, mode: 'online', label: 'hand off to P2' },
   { expect: "!i.prompt.theirs && i.prompt.buttons.includes('Use War Cry')", what: 'P2 sees WAR CRY (Waaagh!)' },
   { rejoin: true, mode: 'online', label: "P2's browser killed mid-Command, the invite reopened" },
   { expect: "i.window.id === 'ork11e_war_cry' && i.window.player === 2 && !i.prompt.theirs && i.prompt.buttons.includes('Use War Cry') && i.decisions.includes('stratagem_window:P2')", what: 'P2 resumed at the same pending decision (the War Cry window)', mode: 'online' },
   { click: 'Use War Cry', in: 'prompt', label: 'P2: War Cry' },
   { expect: "st.faction_ability_manager.waaagh_active['2'] === true && st.units.U_BOYZ_B.flags.effect_invuln === 5", what: "War Cry: P2's Orks riled up in P1's turn" },
-  { expect: "i.handoff && i.decisions.includes('command_reroll:P1')", what: 'cover hands back to P1', online: "i.prompt.theirs && i.prompt.dialog === 'CommandRerollDialog' && /Waiting for Player 1/.test(i.prompt.text) && i.decisions.includes('command_reroll:P1')" },
+  { expect: "!i.handoff && i.decisions.includes('command_reroll:P1') && /^You: P1 /.test(i.turn) && i.prompt && i.prompt.dialog === 'CommandRerollDialog' && !i.prompt.theirs", what: "back to P1 with no cover (reactive): P1's Command Re-roll", online: "i.prompt.theirs && i.prompt.dialog === 'CommandRerollDialog' && /Waiting for Player 1/.test(i.prompt.text) && i.decisions.includes('command_reroll:P1')" },
   // was GAP (Y5, ui-kit, online): the rejoined phone showed P1's "Secondary Missions Drawn" (P1's missions) instead of
   // waiting on P1's Command Re-roll — fixed in Y5 add77563 (the review is seat-local; another seat's prompt is "Waiting for Player N…")
 ]);
@@ -430,17 +456,22 @@ kase('cus_unstoppable_momentum', { fixture: 'cus11e_c5_active', prep: { detachme
   { click: 'Telemon Heavy Dreadnought', group: 'UNSTOPPABLE MOMENTUM', label: 'UNSTOPPABLE MOMENTUM' },
   { expect: 'i.cp[0] === 7 && st.units.U_TELEMON_A.flags.cus11e_unstoppable_momentum === true && st.units.U_TELEMON_A.flags.ork11e_mobile === true', what: 'UNSTOPPABLE MOMENTUM: 1 CP, the Telemon has MOBILE' },
   { click: 'No stratagem', in: 'prompt', label: "decline the ka'tah" },
-  { drag: 'U_TELEMON_A', dx: 0, dy: -2, label: 'drag the Telemon 2" (the move)' },
+  { drag: 'U_TELEMON_A', dx: 0, dy: -2, label: 'drag the Telemon 2" (the move, staged)' },
+  // (Y3 wave 10, Godot MovementController: a drop stages the model; End This Unit's Move confirms the move)
+  { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "End This Unit's Move" },
   { expect: "i.log.some((l) => l.endsWith('CONFIRM_UNIT_MOVE')) && Math.abs(st.units.U_TELEMON_A.models[0].position.y - 1758.74) < 1", what: 'the Telemon moved 2" on the board' },
 ]);
 kase('cus_swift_as_the_eagle_reactive', { fixture: 'cus11e_c5_reactive', prep: { detachments: { '2': 'Guardians of the Throne' }, move_to: { U_NOBZ_A: [23.0, 35.0] } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
   { tap: 'U_NOBZ_A', label: 'P1 selects the Nobz' },
   { action: 'BEGIN_NORMAL_MOVE', label: 'Move (normal)', optional: true },
-  { drag: 'U_NOBZ_A', dx: 0, dy: 0.5, label: 'drag the Nobz 0.5"' },
-  { expect: "i.handoff && i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs", what: 'enemy_ended_move: hot-seat cover, waiting for Player 2', online: "i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs" },
+  { drag: 'U_NOBZ_A', dx: 0, dy: 0.5, label: 'drag the Nobz 0.5" (staged)' },
+  { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "End This Unit's Move" },
+  // (wave 10, Godot HandoffManager parity: a reactive seat change in a battle round — another player's window or
+  //  decision while the active player stays the same, and the way back — shows no hot-seat cover; online: the joiner's device)
+  { expect: "!i.handoff && i.window.id === 'enemy_ended_move' && i.window.player === 2 && !i.prompt.theirs && /^You: P2 /.test(i.turn)", what: "enemy_ended_move: no hot-seat cover (reactive), Player 2's window on screen", online: "i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs" },
   { restartHost: true, mode: 'online', label: "HOST restart: P1's browser closed mid-Movement (P2's window pending), reopened, room resumed" },
   { expect: "i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs && i.decisions.includes('stratagem_window:P2')", what: 'the resumed host is at the same pending decision (P2 enemy_ended_move window)', mode: 'online' },
-  { handoff: true, label: 'hand off to P2' },
+  { handoff: true, mode: 'online', label: 'hand off to P2' },
   { expect: offered('faction_ac_guardians_of_the_throne_swift_as_the_eagle') + " && i.prompt.buttons.includes('Custodian Guard Sodality Beta')", what: 'P2 sees SWIFT AS THE EAGLE' },
   { click: 'Custodian Guard Sodality Beta', group: 'SWIFT AS THE EAGLE', label: 'P2: SWIFT AS THE EAGLE' },
   { expect: "i.cp[1] === 7 && !!document.getElementById('reactive-move')", what: 'SWIFT AS THE EAGLE: 1 CP, a 5" reactive move for Custodian Guard B' },
@@ -448,11 +479,13 @@ kase('cus_swift_as_the_eagle_reactive', { fixture: 'cus11e_c5_reactive', prep: {
   // (the drop also needs Y3's movementAllowsCrossTurnAction: P2's STAGE_MODEL_MOVE in P1's turn)
   { expect: "!i.handoff && st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true'", what: "P2 keeps the device: the Swift move is P2's to make", online: "st.phase_state.movement._reactive_move_owner === 2 && document.getElementById('reactive-move')?.getAttribute('data-mine') === 'true' && window.__game.play.client().waitingOn === 2" },
   { expect: "(window.__z3cgb = st.units.U_CUSTODIAN_GUARD_B.models.map((m) => m.position.y)) && true", what: 'mark Custodian Guard B' },
-  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, label: 'P2 drags Custodian Guard B 2" away from the Nobz (the Swift move)' },
-  { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('P2 CONFIRM_UNIT_MOVE')) && st.units.U_CUSTODIAN_GUARD_B.models.every((m, k) => Math.abs(m.position.y - window.__z3cgb[k] - 80) < 0.5)", what: 'SWIFT AS THE EAGLE: Custodian Guard B moved 2", the move confirmed on the drop' },
-  { expect: "i.handoff && /Player 1/.test(document.querySelector('#handoff')?.textContent ?? '')", what: "the cover returns to P1 (the phase is P1's again)", online: "window.__game.play.client().waitingOn === 1" },
-  { handoff: true, label: 'back to P1' },
-  { expect: "!i.prompt && !!document.querySelector('#board-host button[data-action-type=END_MOVEMENT]')", what: 'P1 can go on (End Movement Phase offered)' },
+  { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, label: 'P2 drags Custodian Guard B 2" away from the Nobz (the Swift move, staged)' },
+  { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "P2: End This Unit's Move" },
+  { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('P2 CONFIRM_UNIT_MOVE')) && st.units.U_CUSTODIAN_GUARD_B.models.every((m, k) => Math.abs(m.position.y - window.__z3cgb[k] - 80) < 0.5)", what: "SWIFT AS THE EAGLE: Custodian Guard B moved 2\", the move confirmed with End This Unit's Move" },
+  { expect: "!i.handoff && /^You: P1 /.test(i.turn)", what: "back to P1 with no cover (reactive; the phase is P1's again)", online: "window.__game.play.client().waitingOn === 1" },
+  { handoff: true, mode: 'online', label: 'back to P1' },
+  // (wave 10: End Movement Phase is the phase bar's button, .uk-phase-bar .uk-end, as Godot's PhaseActionButton)
+  { expect: "!i.prompt && /End Movement Phase/.test(document.querySelector('.uk-phase-bar .uk-end')?.textContent ?? '') && !document.querySelector('.uk-phase-bar .uk-end').disabled", what: 'P1 can go on (End Movement Phase offered)' },
 ]);
 kase('cus_golden_light', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Dread Host' }, status: { U_CUSTODIAN_WARDENS_A: 7 }, model_fields: { U_CUSTODIAN_WARDENS_A: { position: null } } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
   { click: '(reserves)', label: 'reserves tray: Custodian Wardens' },
@@ -465,15 +498,19 @@ kase('cus_golden_light', { fixture: 'cus11e_c5_active', prep: { detachments: { '
   { expect: 'i.cp[0] === 6 && st.units.U_CUSTODIAN_WARDENS_A.flags.cus11e_golden_light === true && st.units.U_CUSTODIAN_WARDENS_A.status === 2 && st.units.U_CUSTODIAN_WARDENS_A.models.every((m) => m.position && m.position.y === 1520)', what: 'GOLDEN LIGHT: 2 CP, the Wardens set up on the board' },
 ]);
 kase('core_rapid_ingress_reactive', { fixture: 'cus11e_c5_reactive', prep: { status: { U_CUSTODIAN_WARDENS_A: 7 }, model_fields: { U_CUSTODIAN_WARDENS_A: { position: null } } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
-  { action: 'END_MOVEMENT', label: 'P1 ends the Movement phase' },
-  { expect: "i.handoff && i.decisions.includes('rapid_ingress:P2')", what: 'Rapid Ingress decision for P2: hot-seat cover', online: "i.decisions.includes('rapid_ingress:P2')" },
-  { handoff: true, label: 'hand off to P2' },
+  { click: 'End Movement Phase', in: 'page', label: 'P1 ends the Movement phase (phase bar)' },
+  { click: 'End Movement Phase', in: 'prompt', optional: true, label: 'PhaseEndConfirm: End Movement Phase (unmoved units stay stationary)' },
+  // (wave 10, Godot HandoffManager parity: a reactive seat change in a battle round — another player's window or
+  //  decision while the active player stays the same, and the way back — shows no hot-seat cover; online: the joiner's device)
+  { expect: "!i.handoff && i.decisions.includes('rapid_ingress:P2') && /^You: P2 /.test(i.turn)", what: 'Rapid Ingress decision for P2: no hot-seat cover (reactive), on P2\'s screen', online: "i.decisions.includes('rapid_ingress:P2')" },
+  { handoff: true, mode: 'online', label: 'hand off to P2' },
   // was GAP (Y5, ui-kit): no RapidIngressDialog prompt for the open rapid_ingress decision — fixed in Y5 6b4e74f7a (dba24f0d)
   { expect: "i.prompt.dialog === 'RapidIngressDialog' && !i.prompt.theirs && i.prompt.buttons.includes('Arrive (1 CP)') && i.decisions.includes('rapid_ingress:P2')", what: 'P2 sees Rapid Ingress Available (Arrive 1 CP / Decline)' },
   { click: 'Arrive (1 CP)', in: 'prompt', label: 'P2: RAPID INGRESS (Custodian Wardens)' },
   { expect: "i.cp[1] === 7 && i.log.some((l) => l.endsWith('P2 USE_RAPID_INGRESS')) && st.phase_state.movement._rapid_ingress_unit_id === 'U_CUSTODIAN_WARDENS_A'", what: 'RAPID INGRESS: 1 CP, the Wardens to be set up' },
   { click: 'Rapid Ingress: Custodian Wardens', in: 'prompt', label: 'the set-up (board move)' },
-  { atAny: [[41, 42], [41, 50], [3, 50], [41, 56], [3, 56], [22, 57], [10, 57]], label: 'click an arrival spot (an edge, >8" from enemies)' },
+  // (the board sets an arrival up model by model: one click per Warden, along the edge, >8" from enemies)
+  { placeEach: [[41, 42], [41, 44], [41, 40], [41, 46], [39.4, 42], [39.4, 44], [41, 50], [41, 52], [41, 48], [3, 50], [3, 52], [3, 48], [41, 56], [41, 54], [3, 56], [3, 54], [22, 57], [24, 57], [20, 57], [10, 57], [12, 57], [8, 57]], label: 'click an arrival spot for each Warden (an edge, >8" from enemies)' },
   { click: 'Confirm move', in: 'prompt', label: 'Confirm move' },
   { expect: "i.log.some((l) => l.endsWith('P2 PLACE_RAPID_INGRESS_REINFORCEMENT')) && st.units.U_CUSTODIAN_WARDENS_A.status !== 7 && st.units.U_CUSTODIAN_WARDENS_A.models.every((m) => !!m.position)", what: 'RAPID INGRESS: the Wardens set up on the board' },
   { expect: "!i.decisions.includes('rapid_ingress:P2')", what: 'the Rapid Ingress decision is closed' },
@@ -488,7 +525,9 @@ kase('ork_impending_krunch', { fixture: 'ork11e_orks_active', prep: { detachment
   { expect: "i.prompt.dialog === 'CommandRerollDialog' && st.phase_state.charge.pending_charges.U_BATTLEWAGON_A.distance === 8", what: 'charge roll 8 (2+6)' },
   { click: 'Keep original charge roll', in: 'prompt', label: 'keep the roll' },
   { click: 'Decline Command Re-roll', in: 'prompt', label: 'no Command Re-roll' },
-  { drag: 'U_BATTLEWAGON_A', dx: 0, dy: 3, label: 'drag the Battlewagon 3" (a legal charge move)' },
+  { drag: 'U_BATTLEWAGON_A', dx: 0, dy: 3, label: 'drag the Battlewagon 3" (a legal charge move, staged)' },
+  // (Z2 wave 10, Godot ChargeController: the drop stages the model; Confirm Charge Moves applies the charge move)
+  { click: 'Confirm Charge Moves', in: 'board', label: 'Confirm Charge Moves' },
   // was GAP (Z2, board): APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE sent as one batch, refused once APPLY opened this window — fixed in Z2 0767a148
   { expect: "i.log.some((l) => l.endsWith('P1 APPLY_CHARGE_MOVE')) && !i.log.some((l) => l.endsWith('COMPLETE_UNIT_CHARGE')) && i.window.id === 'unit_ended_charge_move' && " + offered('faction_ork_blitz_brigade_impending_krunch'), what: 'the charge move stands; IMPENDING KRUNCH offered (unit_ended_charge_move) before the charge completes' },
   { click: 'Battlewagon', group: 'IMPENDING KRUNCH', label: 'IMPENDING KRUNCH' },
