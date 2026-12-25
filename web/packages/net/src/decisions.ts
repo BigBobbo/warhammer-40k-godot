@@ -50,8 +50,8 @@ interface KindSpec {
   closesOnAnswer?: boolean;
   /** A key that identifies the same decision re-emitted (dedupe). */
   key?: (data: Dict) => string;
-  /** The timeout answer (null: none). */
-  timeout?: (d: Decision) => Dict | null;
+  /** The timeout answer (null: none); `state` is the room's (a decision past its offer answers differently). */
+  timeout?: (d: Decision, state?: Dict) => Dict | null;
   /**
    * An AI seat's open decision holds the turn (Room.waitingOn) only while this is true (undefined: always).
    * A HUMAN seat's always holds it (the dialog is modal on its screen).
@@ -148,7 +148,14 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   heroic_intervention: {
     responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION', 'APPLY_HEROIC_INTERVENTION_MOVE', 'ABORT_HEROIC_INTERVENTION_MOVE'),
     open: (state) => flagged('awaiting_heroic_intervention')(state) || anySection(state, (sec) => sec.heroic_intervention_pending_charge !== null && typeof sec.heroic_intervention_pending_charge === 'object' && Object.keys(sec.heroic_intervention_pending_charge as Dict).length > 0),
-    timeout: decline('DECLINE_HEROIC_INTERVENTION'),
+    // past the offer (USE_HEROIC_INTERVENTION rolled, the move pending: awaiting_heroic_intervention false) the engine
+    // refuses DECLINE ("Not awaiting Heroic Intervention decision"), so a timeout mid-move would leave the room waiting on
+    // the AFK defender: it gives the move up instead, the unit's "Heroic Intervention fails"
+    // (ABORT_HEROIC_INTERVENTION_MOVE, ChargePhase offers it while the move is pending)
+    timeout: (d, state) => {
+      const hi = pendingHeroicInterventionMove(state);
+      return hi !== null ? { type: 'ABORT_HEROIC_INTERVENTION_MOVE', actor_unit_id: hi.unitId, player: hi.player > 0 ? hi.player : d.actingPlayer, auto_timeout: true } : decline('DECLINE_HEROIC_INTERVENTION')(d);
+    },
   },
   tank_shock: { responses: fixed('USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'), open: flagged('awaiting_tank_shock'), timeout: decline('DECLINE_TANK_SHOCK') },
   epic_challenge: {
@@ -371,7 +378,17 @@ export function stillOpen(d: Decision, state: Dict, applied: { type: string; by:
 }
 
 /** The answer a timeout gives (null: none). */
-export function timeoutAnswer(d: Decision): Dict | null {
+export function timeoutAnswer(d: Decision, state?: Dict): Dict | null {
   const t = kindSpec(d.kind).timeout;
-  return t ? t(d) : null;
+  return t ? t(d, state) : null;
+}
+
+/** ChargePhase's Heroic Intervention move pending (the unit, its player), else null. */
+export function pendingHeroicInterventionMove(state: Dict | undefined): { unitId: string; player: number } | null {
+  const ch = (state?.phase_state?.charge ?? null) as Dict | null;
+  if (ch === null || typeof ch !== 'object' || ch.awaiting_heroic_intervention === true) return null;
+  const unitId = String(ch.heroic_intervention_unit_id ?? '');
+  const pc = ch.heroic_intervention_pending_charge;
+  if (unitId === '' || pc === null || typeof pc !== 'object' || Object.keys(pc as Dict).length === 0) return null;
+  return { unitId, player: Math.trunc(Number(ch.heroic_intervention_player ?? 0)) };
 }

@@ -1,0 +1,6 @@
+{
+  "summary": "Online: the turn timer no longer stalls on a Heroic Intervention move left unfinished",
+  "changes": [
+    "If the player making a Heroic Intervention move runs out of time, the move is given up (Heroic Intervention fails) and the game goes on, instead of waiting on them forever."
+  ]
+}
