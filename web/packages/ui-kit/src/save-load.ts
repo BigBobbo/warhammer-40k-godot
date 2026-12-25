@@ -5,7 +5,7 @@
 //   * the saves live in the browser (IndexedDB; idbSaveStore), named; "quicksave" and "slot_1".."slot_5" as in Godot;
 //   * the dialog: "SAVE & LOAD GAME" — Create New Save (name, or a timestamp), Save Slots 1..5 (Save / Load / X),
 //     Existing Saves (filter, sort, list, preview), Load / Delete / Export / Import, Main Menu / Close, with Godot's
-//     confirmation texts; the hotkeys: quick save "[", quick load "]", Ctrl+1..5 save to a slot, Shift+1..5 load one
+//     confirmation texts; the hotkeys: quick save "[", quick load "]", Alt+1..5 save to a slot (Godot: Ctrl+1..5, web-deviations #1), Shift+1..5 load one
 //     (KeybindingManager defaults; Main._unhandled_input).
 // The host (the game app) supplies the current state and what "load" means (a new game from the loaded state).
 
@@ -374,7 +374,7 @@ export async function saveGameTo(store: SaveStore, name: string, state: State, n
 
 export type SaveLoadKey = { kind: 'quick_save' } | { kind: 'quick_load' } | { kind: 'save_slot'; slot: number } | { kind: 'load_slot'; slot: number };
 
-/** The save / load bindings (HOTKEY_BINDINGS: quick_save "[", quick_load "]", save_slot_N Ctrl+N, load_slot_N Shift+N). */
+/** The save / load bindings (HOTKEY_BINDINGS: quick_save "[", quick_load "]", save_slot_N Alt+N (Godot Ctrl+N: web-deviations #1), load_slot_N Shift+N). */
 export function saveLoadHotkey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, bindings: readonly HotkeyBinding[] = HOTKEY_BINDINGS): SaveLoadKey | null {
   for (const id of hotkeyActions(e, bindings)) {
     if (id === 'quick_save') return { kind: 'quick_save' };
@@ -688,7 +688,7 @@ export class SaveLoadDialog {
     this.#body.innerHTML = `<h3 class="uk-sl-title">SAVE &amp; LOAD GAME</h3>
 <div class="uk-h">Create New Save</div>
 <div class="uk-sl-new"><input id="sl-name" type="text" placeholder="Enter save name (leave empty for timestamp)" maxlength="200"${canSave ? '' : ' disabled'}> <button data-sl="save" id="sl-save" class="uk-sl-primary"${saveOff}>Save</button></div>
-<div class="uk-h">Save Slots (Ctrl+1..5 save, Shift+1..5 load)</div>
+<div class="uk-h">Save Slots (Alt+1..5 save, Shift+1..5 load)</div>
 <div class="uk-sl-slots">${slots}</div>
 <div class="uk-h">Existing Saves</div>
 <div class="uk-sl-tools"><label>Filter: <input id="sl-filter" type="text" placeholder="Search by name..." value="${esc(this.#filter)}"></label> <label>Sort: <select id="sl-sort">${SORT_MODES.map((m) => `<option value="${m.id}"${m.id === this.#sort ? ' selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label> <button data-sl="refresh" title="Reload the list of saved games">⟳ Refresh</button></div>

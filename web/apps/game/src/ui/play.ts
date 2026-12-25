@@ -23,7 +23,7 @@ import type { Settings } from '../core/settings.ts';
 import { applySettingsToBoard, engineSettingsOf } from '../core/applied-settings.ts';
 import type { SettingsBoard } from '../core/applied-settings.ts';
 import { mountGameSettings } from './settings-screen.ts';
-import { gameBindings, hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
+import { HOTKEY_BINDINGS, gameBindings, hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
 import type { HotkeyHelp } from '@w40k/ui-kit';
 import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
@@ -494,6 +494,7 @@ export class PlayScreen {
       loadRefusedText: this.cfg.mode === 'host' ? 'Loading a save into an online game is not supported yet' : undefined,
       startLoaded: (st, cfg) => this.d.loadGame!(st, cfg),
       mainMenu: () => this.leave(),
+      bindings: () => (this.mounted ? gameBindings(this.mounted.ui.session.ctx, this.d.settings.bindings) : (this.d.settings.bindings ?? HOTKEY_BINDINGS)),
       log: (l) => this.d.log(l),
     });
     root.querySelector('#btn-save-load')!.addEventListener('click', () => void this.saveLoad?.dialog.show());

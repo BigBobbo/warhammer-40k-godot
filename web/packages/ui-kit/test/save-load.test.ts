@@ -15,6 +15,7 @@ import {
   saveFactionText, saveGameTo, saveGameType, saveLoadHotkey, savePhaseName, saveRoundText, saveText, saveTimestampText, saveTooltip, sanitizeSaveName, slotLabel, sortAndFilter, stateHash,
 } from '../src/save-load.ts';
 import type { SaveEntry, SaveLoadHooks, SaveMetadata } from '../src/save-load.ts';
+import { HOTKEY_BINDINGS } from '../src/hotkeys.ts';
 import type { State } from '../src/model.ts';
 
 const GOLDENS = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/save-dialog-godot.json', import.meta.url)), 'utf8')) as {
@@ -116,15 +117,23 @@ test('saveText / loadText round-trip the state hash; slotLabel reads "<P1> vs <P
   assert.equal(slotLabel(null), '[Empty]');
 });
 
-test('saveLoadHotkey: "[" quick save, "]" quick load, Ctrl+1..5 save slot, Shift+1..5 load slot; nothing else', () => {
+test('saveLoadHotkey: "[" quick save, "]" quick load, Alt+1..5 save slot (web-deviations #1), Shift+1..5 load slot; nothing else', () => {
   const k = (code: string, key: string, m: { ctrl?: boolean; shift?: boolean; alt?: boolean } = {}) => saveLoadHotkey({ code, key, ctrlKey: !!m.ctrl, shiftKey: !!m.shift, altKey: !!m.alt, metaKey: false });
   assert.deepEqual(k('BracketLeft', '['), { kind: 'quick_save' });
   assert.deepEqual(k('BracketRight', ']'), { kind: 'quick_load' });
+  // Mac Option+1 types '¡': the key code decides
+  const macOption = ['¡', '™', '£', '¢', '∞'];
   for (let s = 1; s <= MAX_SAVE_SLOTS; s++) {
-    assert.deepEqual(k(`Digit${s}`, String(s), { ctrl: true }), { kind: 'save_slot', slot: s });
+    assert.deepEqual(k(`Digit${s}`, String(s), { alt: true }), { kind: 'save_slot', slot: s });
+    assert.deepEqual(k(`Digit${s}`, macOption[s - 1], { alt: true }), { kind: 'save_slot', slot: s });
+    assert.equal(k(`Digit${s}`, String(s), { ctrl: true }), null, "Godot's Ctrl+N is the browser's tab switch: not the default");
     assert.deepEqual(k(`Digit${s}`, '!', { shift: true }), { kind: 'load_slot', slot: s });
   }
-  assert.equal(k('Digit6', '6', { ctrl: true }), null);
+  // rebinding (Settings › Controls) is honoured: slot 3 back on Ctrl+3
+  const rebound = HOTKEY_BINDINGS.map((b) => (b.id === 'save_slot_3' ? { ...b, mods: { ctrl: true } } : b));
+  assert.deepEqual(saveLoadHotkey({ code: 'Digit3', key: '3', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false }, rebound), { kind: 'save_slot', slot: 3 });
+  assert.equal(saveLoadHotkey({ code: 'Digit3', key: '3', ctrlKey: false, shiftKey: false, altKey: true, metaKey: false }, rebound), null);
+  assert.equal(k('Digit6', '6', { alt: true }), null);
   assert.equal(k('Digit1', '1'), null);
   assert.equal(k('BracketLeft', '[', { alt: true }), null);
 });
@@ -165,7 +174,7 @@ test('SaveLoadDialog: Godot layout (title, Create New Save, 5 slots, filter, sor
   assert.equal(dlg.el.style.zIndex, String(UI_MODAL_Z));
   assert.equal(UI_MODAL_Z, 2000);
   const text = dlg.el.textContent ?? '';
-  for (const s of ['SAVE & LOAD GAME', 'Create New Save', 'Save Slots (Ctrl+1..5 save, Shift+1..5 load)', 'Existing Saves', 'No saved games yet.', 'Select a save file', 'to see preview']) assert.ok(text.includes(s), s);
+  for (const s of ['SAVE & LOAD GAME', 'Create New Save', 'Save Slots (Alt+1..5 save, Shift+1..5 load)', 'Existing Saves', 'No saved games yet.', 'Select a save file', 'to see preview']) assert.ok(text.includes(s), s);
   assert.equal($('#sl-name').getAttribute('placeholder'), 'Enter save name (leave empty for timestamp)');
   assert.equal($('#sl-filter').getAttribute('placeholder'), 'Search by name...');
   assert.deepEqual([...dlg.el.querySelectorAll('#sl-sort option')].map((o) => o.textContent), ['Date (Newest)', 'Date (Oldest)', 'Name (A-Z)', 'Name (Z-A)', 'Game Type']);

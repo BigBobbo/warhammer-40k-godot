@@ -1,8 +1,8 @@
 // Save & Load in the game app (session Z3): @w40k/ui-kit's SaveLoadDialog (Godot's SaveLoadDialog) over the
 // browser's IndexedDB, opened from the game's topbar (Main's Save/Load menu entry) and from the main menu's
 // "Load game" (MainMenu._on_load_button_pressed), with Main._unhandled_input's hotkeys while a game runs:
-// "[" quick save, "]" quick load, Ctrl+1..5 save to a slot, Shift+1..5 load one (the browser keeps Ctrl+1..8 for
-// its tabs in most browsers: the slots stay reachable from the dialog).
+// "[" quick save, "]" quick load, Alt+1..5 save to a slot (Godot: Ctrl+1..5, which Chrome / Edge keep for their tabs:
+// web-deviations #1), Shift+1..5 load one — all as rebound in Settings › Controls (`bindings`).
 // A load replaces the current game with a new local one (hot-seat, or vs AI when the save's P2 is the AI) started
 // from the loaded state; the game's settings (seed, label) ride in the save's metadata (web_game). As in Godot (Main.
 // _refresh_after_load -> PhaseManager.transition_to_phase(saved phase)), the new game enters the saved phase again
@@ -11,6 +11,7 @@
 import { computeExtendedStateHash, computeStateHash } from '@w40k/engine/state';
 import { SaveLoadDialog, idbSaveStore, saveLoadHotkey } from '@w40k/ui-kit/save-load';
 import type { SaveRecord } from '@w40k/ui-kit/save-load';
+import type { HotkeyBinding } from '@w40k/ui-kit';
 import type { GameConfig } from './play.ts';
 
 type Dict = { [key: string]: unknown };
@@ -28,6 +29,8 @@ export interface SaveLoadHost {
   /** start a new local game from a loaded state */
   startLoaded(state: Dict, cfg: GameConfig): Promise<void>;
   mainMenu?: () => void;
+  /** the key table in force (Settings › Controls; default HOTKEY_BINDINGS) */
+  bindings?: () => readonly HotkeyBinding[];
   log(line: string): void;
 }
 
@@ -107,7 +110,7 @@ export function mountSaveLoad(h: SaveLoadHost, opts: { hotkeys: boolean } = { ho
   });
   const onKey = (e: KeyboardEvent): void => {
     if (dialog.visible || typing(e.target)) return;
-    const k = saveLoadHotkey(e);
+    const k = saveLoadHotkey(e, h.bindings?.());
     if (k === null) return;
     e.preventDefault();
     e.stopPropagation();
