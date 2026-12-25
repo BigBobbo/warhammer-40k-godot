@@ -1,0 +1,7 @@
+{
+  "summary": "Shooting: Esc backs out, and Tab tells you when there is no one left to cycle to",
+  "changes": [
+    "New: Esc in the Shooting phase deselects the shooter and clears its weapon assignments; on the weapon-order step it goes back to the targets instead (never mid-roll)",
+    "New: Tab / Shift+Tab says \"No other units to cycle to\" when the current shooter is the only one left, and \"No units left to shoot\" when every unit has shot"
+  ]
+}

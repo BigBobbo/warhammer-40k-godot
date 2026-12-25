@@ -1,0 +1,13 @@
+{
+  "id": "shoot_keys_esc_tab",
+  "flow": "shooting",
+  "passes": 1,
+  "keys": { "shooter": "U_TANKBUSTAS_A", "target": "U_TELEMON_HEAVY_DREADNOUGHT_I" },
+  "description": "Player-side e2e (Z2 sweep rows 31/32): ShootingController's keys in the game app (hot-seat, Orks). Esc with assignments made deselects the Tankbustas and clears them ('Deselected shooter (Esc)'); Esc on the weapon-order step (three weapon types) goes back to the targets (CANCEL_WEAPON_ORDER). Then every shooter is skipped (N), cycling with Shift+Tab: with one left Shift+Tab says 'No other units to cycle to', with none 'No units left to shoot — Start ends the phase'.",
+  "fixture": "ork11e_ab_shoot",
+  "rng_seed": 7,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "expect_dialogs": ["keys:done"],
+  "steps": []
+}

@@ -225,7 +225,7 @@ interface ReadoutsSpec { kind: 'assign' | 'list'; shooter: string; weapon?: stri
 
 interface SplitPickerSpec { shooter: string; weapon: string; steps: { target?: string; expect: 'assign' | 'split' | 'move' | 'info' | 'undo'; max?: number; n?: number; cancel?: boolean; after: { [target: string]: number }; undo_disabled?: boolean }[] }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec; readouts?: ReadoutsSpec }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec; readouts?: ReadoutsSpec; keys?: { shooter: string; target: string } }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -317,6 +317,95 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         await shot('ability-choice-assigned');
       }
       run.dialogs.set('ability:done', 1);
+      break;
+    }
+    // Z2 sweep rows 31 / 32: Esc (deselect the shooter, clearing its assignments; back out of the weapon order) and the
+    // Tab-cycle toasts ("No other units to cycle to", "No units left to shoot — Start ends the phase")
+    if (opts.keys && !run.dialogs.has('keys:done') && !v.prompt) {
+      const ks = opts.keys;
+      const L = (): Promise<{ active: string; pend: number; rs: string; offered: string[] }> => page.evaluate(() => { const ui = (window as any).__game.play.mounted.ui; const sh = ui.session.state.phase_state?.shooting ?? {}; return { active: String(sh.active_shooter_id ?? ''), pend: (sh.pending_assignments ?? []).length, rs: String(sh.resolution_state?.phase ?? ''), offered: (ui.available().actions as any[]).filter((a: any) => a.type === 'SELECT_SHOOTER').map((a: any) => String(a.actor_unit_id)) }; });
+      const decline = async (): Promise<boolean> => {
+        if (!(await promptOpen(page))) return false;
+        const no = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button, .uk-hud-prompt .uk-prompt button:text-matches("^No stratagem|Decline", "i")').first();
+        if (await no.count()) await no.click();
+        await page.waitForTimeout(250);
+        return true;
+      };
+      const toast = async (): Promise<string> => ((await page.locator('#board-toast:not([hidden])').textContent().catch(() => '')) ?? '').trim();
+      // the shooter, its windows declined
+      if ((await L()).active !== ks.shooter) {
+        await tapUnit(page, ks.shooter);
+        await page.waitForTimeout(300);
+        const sb = page.locator(`#board-host #actions button[data-action-type="SELECT_SHOOTER"][data-unit="${ks.shooter}"]`).first();
+        if ((await L()).active !== ks.shooter && (await sb.count())) await sb.click();
+        await page.waitForTimeout(300);
+        if (i > 40) { check(false, `${id}: ${ks.shooter} never became the active shooter`); break; }
+        continue;
+      }
+      for (let k = 0; k < 6 && (await decline()); k++);
+      // row 31 a: assignments made, Esc -> cleared, the shooter deselected in the panel
+      await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${ks.target}"]`).first().click();
+      await page.waitForTimeout(350);
+      for (let k = 0; k < 6 && (await decline()); k++);
+      const a0 = await L();
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(350);
+      const a1 = await L();
+      const note = ((await page.locator('#board-toast:not([hidden])').textContent().catch(() => '')) ?? '').trim();
+      const sel = await page.evaluate(() => String((window as any).__game.play.mounted.ui.selected ?? ''));
+      check(a0.pend > 0 && a1.pend === 0 && note === 'Deselected shooter (Esc)' && sel === '', `${id}: Esc deselects ${ks.shooter} — its ${a0.pend} assignment(s) cleared (${a1.pend} left), "${note}", panel selection "${sel}"`);
+      await shot('keys-esc-deselect');
+      // row 31 b: the weapon order asked (several weapon types), Esc -> back to the targets (CANCEL_WEAPON_ORDER);
+      // the deselected shooter is tapped again first (its targets show with it selected)
+      await tapUnit(page, ks.shooter);
+      await page.waitForTimeout(300);
+      await page.locator(`#board-host button[data-ui="shoot-target"][data-target="${ks.target}"]`).first().click();
+      await page.waitForTimeout(350);
+      const cf = page.locator('#board-host button[data-action-type="CONFIRM_TARGETS"]').first();
+      if (await cf.count()) await cf.click();
+      await page.waitForTimeout(400);
+      // the defender's reactive window comes first (hot-seat: the handoff, then its prompt, declined), then the order
+      for (let k = 0; k < 20 && (await L()).rs !== 'awaiting_weapon_order'; k++) {
+        const ho = page.locator('#overlay button').first();
+        if (await ho.isVisible().catch(() => false)) { await ho.click(); await page.waitForTimeout(250); continue; }
+        if (!(await decline())) await page.waitForTimeout(250);
+      }
+      const b0 = await L();
+      await shot('keys-weapon-order');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
+      const b1 = await L();
+      check(b0.rs === 'awaiting_weapon_order' && b1.rs !== 'awaiting_weapon_order' && b1.pend > 0 && b1.active === ks.shooter, `${id}: Esc on the weapon-order step goes back to the targets (resolution ${b0.rs || '-'} -> ${b1.rs || '-'}; ${b1.pend} assignment(s) kept; shooter ${b1.active})`);
+      await shot('keys-esc-weapon-order');
+      // row 32: skip every shooter (N), cycling with Shift+Tab, until one is left, then none
+      for (let k = 0; k < 60; k++) {
+        if (await decline()) continue;
+        const c = await L();
+        const others = c.offered.filter((u) => u !== c.active);
+        if (c.active !== '' && others.length > 0) { await page.keyboard.press('n'); await page.waitForTimeout(300); continue; }
+        if (c.active === '' && others.length > 1) { await page.keyboard.press('Shift+Tab'); await page.waitForTimeout(300); continue; }
+        if (c.active === '' && others.length === 1) { await page.keyboard.press('Shift+Tab'); await page.waitForTimeout(400); continue; }
+        break;
+      }
+      for (let k = 0; k < 6 && (await decline()); k++);
+      const c1 = await L();
+      await page.locator('#board-toast').waitFor({ state: 'hidden', timeout: 4000 }).catch(() => undefined);
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForTimeout(250);
+      const t1 = await toast();
+      check(c1.active !== '' && c1.offered.filter((u) => u !== c1.active).length === 0 && t1 === 'No other units to cycle to', `${id}: one shooter left (${c1.active}): Shift+Tab says "${t1}"`);
+      await shot('keys-tab-no-other');
+      await page.keyboard.press('n');
+      await page.waitForTimeout(400);
+      // (a window opened by that skip stays up: answering it can end the phase before the key is tried)
+      const c2 = await L();
+      await page.locator('#board-toast').waitFor({ state: 'hidden', timeout: 4000 }).catch(() => undefined);
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForTimeout(250);
+      const t2 = await toast();
+      check(c2.offered.length === 0 && t2 === 'No units left to shoot — Start ends the phase', `${id}: nothing left to shoot (${c2.active || 'no shooter'}; offered ${c2.offered.join(',') || '-'}): Shift+Tab says "${t2}"`);
+      await shot('keys-tab-none-left');
+      run.dialogs.set('keys:done', 1);
       break;
     }
     // the targeting readouts (Z2 sweep rows 10 / 12-21 / 30)
@@ -1151,7 +1240,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker, readouts: sc.readouts });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker, readouts: sc.readouts, keys: sc.keys });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);
