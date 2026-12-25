@@ -1,7 +1,1 @@
-{
- "shooting_phase_summary_table": {
-  "outcome": "fail",
-  "at": 13,
-  "cause": "AI seat rolls the AI defender's saves itself (AI4 2fce8a8e, in cp13: AiDriver #answerAiDefenderSaves) before the scenario's AllocationGroupOverlay Done; in Godot the overlay's auto mode holds the batch until Done (APPLY_SAVES). Harness emulates the overlay (savesDone). Fix requested from AI4: a DriverOptions flag the harness sets"
- }
-}
+{}

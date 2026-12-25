@@ -876,6 +876,29 @@ function liveFresh(lv, g = gameNow()) { return !!lv?.stamp && lv.stamp.round ===
  * table, made from the plan on screen the first time; off: back to the plan that was on screen before it).
  */
 /** For Play's game bar: is the live table on screen, and are its positions confirmed for the turn on the tracker? */
+/**
+ * The live table as it stands, for the what-if (whatif-table.mjs liveTableFor): the layout, which zone side A has,
+ * the "now" step's tokens with the models as the board draws them (embarked units: { in: transport }), and the
+ * units marked not in this game / battle-shocked. null when no live table is on.
+ */
+export function boardWhatIfInput() {
+  const lv = livePlan(), l = currentLayout();
+  if (!lv || !l) return null;
+  const steps = curSteps(), now = steps[steps.length - 1]?.tokens ?? {};
+  const tokens = {};
+  for (const t of placedIn(now)) tokens[t.tk] = { x: t.x, y: t.y, rot: t.rot ?? 0, models: t.models.map(m => ({ dx: m.dx, dy: m.dy, label: m.label, leader: !!m.leader, rot: m.rot ?? 0 })) };
+  for (const [tk, tr] of embarkedIn(now)) tokens[tk] = { x: 0, y: 0, in: tr };
+  const on = (o) => Object.keys(o ?? {}).filter(k => o[k]);
+  return { layout: l.id, deployment: l.deployment, zoneA: zoneOf('A'), tokens, out: on(lv.out), shock: on(lv.shock) };
+}
+/** Open the what-if on the live table (whatif.mjs, loaded on first use: the engine, the AI and the worker pool). */
+async function openWhatIf() {
+  const input = boardWhatIfInput();
+  if (!input) { console.log('[board] what-if: no live table'); return; }
+  console.log(`[board] what-if: opening on the live table (${Object.keys(input.tokens).length} tokens)`);
+  const { openWhatIf: open } = await import('./whatif.mjs');
+  await open(input, { armies: ctx.state.armies, game: gameNow() });
+}
 export function boardLiveStatus() { const lv = livePlan(); return lv ? { live: true, fresh: liveFresh(lv) } : { live: false, fresh: true }; }
 /** Is the live table on screen (rather than a plan)? */
 export const boardIsLive = () => !!livePlan();
@@ -1089,6 +1112,7 @@ function liveBarHtml() {
       <span class="grow small"><b>🔴 Live table</b> · ${head}${g.started ? '' : ' <span class="muted">(no game on the tracker yet: Play)</span>'}</span>
       ${liveSource() ? `<button class="chip nocheck${b.vsPlan ? ' on' : ''}" data-action="board-vs-plan" id="board-vs-plan" aria-pressed="${!!b.vsPlan}" title="Dashed bases: where your plan has your units at the end of this round">📐 vs plan</button>` : ''}
       ${toPlan ? `<button class="chip nocheck" data-action="board-to-plan" id="board-to-plan" data-n="${toPlan.moves.length}" ${toPlan.moves.length ? '' : 'disabled'} title="${toPlan.moves.length ? `Move your ${toPlan.moves.length} unit${toPlan.moves.length === 1 ? '' : 's'} that are not where “${esc(toPlan.name)}” has them at ${esc(toPlan.step)}; then move any that went differently` : `Your units are where “${esc(toPlan.name)}” has them at ${esc(toPlan.step)}`}">⇢ Move to plan${toPlan.moves.length ? ` (${toPlan.moves.length})` : ''}</button>` : ''}
+      ${!g.over ? `<button class="chip nocheck" data-action="board-whatif-table" id="board-whatif-open" title="Compare your options on the game engine: the AI plays on from the start of this turn, 200 times for each option, the same dice for each">🔀 What if…</button>` : ''}
       ${onNow ? `<button class="btn ${fresh ? 'ghost' : 'primary'}" data-action="board-live-confirm" id="board-live-confirm">${fresh ? '✓ Positions current' : '✓ Positions are current'}</button>`
     : `<button class="btn primary" data-action="board-step" data-i="${nowIdx}" id="board-live-now">Go to now</button>`}
     </div>
@@ -6903,7 +6927,7 @@ export function boardAction(action, el) {
     case 'board-upd-place': b.placing = el.dataset.tk || null; b.sel = b.placing; b.sel2 = null; if (b.placing) console.log(`[board] place by tapping: ${b.placing}`); refreshBoard(); return null;
     case 'board-upd-same': { const lv = livePlan(); if (!lv) return null; (lv.seen ??= {})[el.dataset.tk] = 'same'; if (b.placing === el.dataset.tk) { b.placing = (updateRows()?.todo ?? [])[0]?.tk ?? null; b.sel = b.placing; } persistBoard(); refreshBoard(); return null; }
     case 'board-upd-rest': { const lv = livePlan(); if (!lv) return null; for (const r of updateRows()?.todo ?? []) (lv.seen ??= {})[r.tk] = 'same'; b.placing = null; persistBoard(); refreshBoard(); return null; }
-    case 'board-pick': if (el.dataset.tk) { b.sel = el.dataset.tk; b.sel2 = null; refreshBoard(); } return null;
+    // ('board-pick' is handled once, at the top of this switch: a second label for it here was unreachable)
     case 'board-advise-share': sharePrompt(); return null;
     case 'board-log-toggle': b.logOpen = !b.logOpen; refreshBoard(); return null;
     case 'board-log-optin': { const st2 = logStore(); st2.optIn = !st2.optIn; logSave(st2); console.log(`[board] prediction record: sending finished games ${st2.optIn ? 'on' : 'off'}`); refreshBoard(); return null; }
@@ -6915,6 +6939,8 @@ export function boardAction(action, el) {
       return null;
     }
     case 'board-playout': runPlayOut(); return null;
+    // Play › Table "🔀 What if…" (SIM, whatif.mjs); 'board-whatif' is the map's 🔮 Simulate (C1, whatiftab.mjs) below
+    case 'board-whatif-table': void openWhatIf(); return null;
     case 'board-playout-log': b.playLog = !b.playLog; refreshBoard(); return null;
     case 'board-playout-plan': if (playOutToPlan()) { b.sel = b.sel2 = null; return 'render'; } return null;
     // ---- the coach's card

@@ -21,6 +21,7 @@
 // Not ported: _show_ai_movement_paths (UI; its AI-RNG node-name draw was removed
 // from Godot before the bundles were recorded, plan §10.2a).
 
+import { godotDefect } from '@w40k/engine/engine';
 import { add, dist, divS, gdFormat, mulS, normalized, length, str, sub, vec, type V } from '@w40k/engine/compat';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
@@ -137,6 +138,14 @@ export function afterMovementBegin(c: AiContext, player: number, decision: Dict,
     executePendingAdvanceMove(c, player, decision, unitId, io, moveCapOf(unitId));
     return;
   }
+  // GODOT DEFECT AI3-ADV-CAP (copied): an Advance whose roll resolved at once (no re-roll pause)
+  // stages the destinations planned for M+2", whatever was rolled; a low roll is refused
+  // ("would exceed movement cap") and the retries shrink the move to a fraction of M.
+  // Fixed: re-plan for the rolled cap, as the deferred (re-roll / window) path does.
+  if (type === 'BEGIN_ADVANCE' && !godotDefect(c.engine, 'AI3-ADV-CAP')) {
+    executePendingAdvanceMove(c, player, decision, unitId, io, moveCapOf(unitId));
+    return;
+  }
   executeAiMovement(c, player, decision, io);
 }
 
@@ -210,9 +219,26 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
       if (pos !== null && typeof pos === 'object') origin.set(mid, vec(gdFloat(get(pos, 'x', 0)), gdFloat(get(pos, 'y', 0))));
     }
   }
+  // GODOT DEFECT AI3-MOVE-DEAD (copied): the unit can be destroyed by its own move (a battle-shocked
+  // Fall Back's Desperate Escape tests at BEGIN); Godot still re-begins it, tries Desperate Escape and
+  // REMAIN_STATIONARY, and the engine refuses each ("unit not on the battlefield").
+  // Fixed: a destroyed unit stops here.
+  const destroyedFix = !godotDefect(c.engine, 'AI3-MOVE-DEAD');
+  const destroyed = (unit?: Dict): boolean => {
+    if (!destroyedFix) return false;
+    for (const m of get(unit ?? get(get(io.snapshot(), 'units', {}), unitId, {}), 'models', []) as Dict[]) if (get(m, 'alive', true)) return false;
+    c.log(`AIPlayer: ${unitId} was destroyed during its move — no further movement attempts`);
+    const dmc = io.dm?.(player);
+    if (dmc === undefined) clearMovementIntent(c, player, unitId);
+    else dmc.dm.clearMovementIntent(dmc.c, player, unitId);
+    return true;
+  };
+  if (destroyed(unitData)) return false;
   const moveType = str(get(decision, 'type', 'BEGIN_NORMAL_MOVE'));
   let result = tryStageAndConfirm(c, player, unitId, destinations, description, origin, unitName, get(decision, '_ai_model_waypoints', {}) as Dict, io);
   if (result === 'success') return true;
+
+  if (destroyed()) return false;
 
   // Held across the re-begin submits below (Godot reads its snapshot copy): copy the unit (driver snapshots may be live views).
   const unitFresh = structuredClone(get(get(io.snapshot(), 'units', {}), unitId, {})) as Dict;
@@ -222,6 +248,9 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
     const rebegin = io.submit({ type: moveType, actor_unit_id: unitId, player });
     if (!rebegin.success) break;
     if (get(rebegin, 'awaiting_reroll', false)) {
+      // GODOT DEFECT AI4-REROLL-DOUBLE (copied): the re-begin's command_reroll_opportunity has
+      // already queued the reactive handler's deferred answer; this synchronous decline answers
+      // first, so the deferred one is refused later ("Not awaiting a Command Re-roll decision").
       drv.currentPhaseActions += 1;
       const declined = io.submit({ type: 'DECLINE_COMMAND_REROLL', actor_unit_id: unitId, player, _ai_description: `${unitName} keeps its advance roll (movement retry)` });
       if (!declined.success) break;
@@ -240,7 +269,9 @@ export function executeAiMovement(c: AiContext, player: number, decision: Dict, 
       c.log(gdFormat('AIPlayer: Movement succeeded at recomputed %.0f%% scale for %s', [scale * 100, unitId]));
       return true;
     } else if (result !== 'staging_failed') break;
+    if (destroyed()) return false;
   }
+  if (destroyed()) return false;
   if (get(decision, ACCEPT_FLAG, false)) {
     c.log(`AIPlayer: ACCEPT-SUGGESTION movement for ${unitId} could not be staged — leaving it for the player`);
     return false;

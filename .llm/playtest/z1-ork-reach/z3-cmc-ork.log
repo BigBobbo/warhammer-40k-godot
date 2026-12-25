@@ -1,0 +1,89 @@
+[0.6s] app http://127.0.0.1:38839/game/
+[2.6s] PASS [desktop] ork_command_abilities: WAAAGH! offered (OrkWaaaghBox)
+[3.1s] PASS [desktop] ork_command_abilities: CALL_WAAAGH applied
+[3.1s] PASS [desktop] ork_command_abilities: WAAAGH! effect: Orks riled up (5+ invuln flag)
+[3.1s] PASS [desktop] ork_command_abilities: battle-shock tests listed
+[3.6s] PASS [desktop] ork_command_abilities: battle_shock_step_start window prompt
+[3.6s] PASS [desktop] ork_command_abilities: Crude Surgery, Fix Dat Armour Up, Push Dat Bit Back In, Full Throttle offered
+[3.6s] PASS [desktop] ork_command_abilities: Boyz C at 10 wounds
+[4.2s] PASS [desktop] ork_command_abilities: Crude Surgery: Boyz C healed (2 models back)
+[4.2s] PASS [desktop] ork_command_abilities: Big Mek at 2 wounds
+[4.7s] PASS [desktop] ork_command_abilities: Fix Dat Armour Up: Big Mek healed 3 (2 -> 5)
+[5.2s] PASS [desktop] ork_command_abilities: Push Dat Bit Back In: a Beast Snagga Boy returned
+[5.7s] PASS [desktop] ork_command_abilities: Full Throttle: Wazdakka has the Shokk Attack Engine (now offered)
+[6.2s] PASS [desktop] ork_command_abilities: Shokk Attack Engine: Wazdakka placed in strategic reserves (off the board)
+[6.2s] PASS [desktop] ork_command_abilities: Gretchin failed the test (2 vs Ld 8): Command Re-roll offered
+[6.8s] PASS [desktop] ork_command_abilities: unit_battle_shocked: That'll Learn Ya + BREAKIN' HEADS offered
+[7.3s] PASS [desktop] ork_command_abilities: That'll Learn Ya: Gretchin no longer battle-shocked, one Gretchin slain
+[7.3s] PASS [desktop] ork_command_abilities: back to the battle-shock list (Big Mek left)
+[7.3s] PASS [desktop] ork_command_abilities: no app errors
+[9.3s] PASS [desktop] ork_breakin_heads: battle-shock tests listed
+[9.8s] PASS [desktop] ork_breakin_heads: battle_shock_step_start window prompt
+[10.9s] PASS [desktop] ork_breakin_heads: BREAKIN' HEADS offered for the battle-shocked Gretchin
+[11.4s] PASS [desktop] ork_breakin_heads: BREAKIN' HEADS: 1 CP spent, Gretchin not battle-shocked, D3 (2) slain
+[11.4s] PASS [desktop] ork_breakin_heads: HUD shows 6 CP
+[11.4s] PASS [desktop] ork_breakin_heads: no app errors
+[13.9s] PASS [desktop] ork_mob_mentality: MOB MENTALITY offered (Boyz Alpha, 20 models -> Boyz Beta)
+[14.4s] PASS [desktop] ork_mob_mentality: MOB MENTALITY: 1 CP, Boyz Beta auto-pass (flag set)
+[14.4s] PASS [desktop] ork_mob_mentality: Boyz Beta not battle-shocked
+[14.4s] PASS [desktop] ork_mob_mentality: no app errors
+[15.4s] PASS [desktop] ork_da_boss: Da Boss: +1 CP at the battle round start (7 -> 8 Command, -> 9 Da Boss)
+[15.4s] PASS [desktop] ork_da_boss: HUD shows P1 9 CP
+[15.4s] PASS [desktop] ork_da_boss: no app errors
+[17.5s] PASS [desktop] ork_war_cry_reactive: P1's Command-phase ka'tah window first
+[18.0s] PASS [desktop] ork_war_cry_reactive: hot-seat cover: War Cry waits for Player 2
+[18.5s] PASS [desktop] ork_war_cry_reactive: P2 sees WAR CRY (Waaagh!)
+[19.1s] PASS [desktop] ork_war_cry_reactive: War Cry: P2's Orks riled up in P1's turn
+[19.1s] PASS [desktop] ork_war_cry_reactive: cover hands back to P1
+[19.1s] PASS [desktop] ork_war_cry_reactive: no app errors
+[22.4s] PASS [desktop] ork_impending_krunch: charge roll 8 (2+6)
+[24.5s] PASS [desktop] ork_impending_krunch: the charge move stands; IMPENDING KRUNCH offered (unit_ended_charge_move) before the charge completes
+[25.2s] PASS [desktop] ork_impending_krunch: IMPENDING KRUNCH: 1 CP, Custodian Guard F fail the battle-shock roll at -1 (4+2) and are battle-shocked
+[25.2s] PASS [desktop] ork_impending_krunch: then Tank Shock is asked (the charge not completed yet)
+[25.9s] PASS [desktop] ork_impending_krunch: Godot's order: APPLY_CHARGE_MOVE > window > DECLINE_TANK_SHOCK > COMPLETE_UNIT_CHARGE
+[25.9s] PASS [desktop] ork_impending_krunch: no app errors
+[27.6s] PASS [phone] ork_command_abilities: WAAAGH! offered (OrkWaaaghBox)
+[28.1s] PASS [phone] ork_command_abilities: CALL_WAAAGH applied
+[28.1s] PASS [phone] ork_command_abilities: WAAAGH! effect: Orks riled up (5+ invuln flag)
+[28.1s] PASS [phone] ork_command_abilities: battle-shock tests listed
+[28.7s] PASS [phone] ork_command_abilities: battle_shock_step_start window prompt
+[28.7s] PASS [phone] ork_command_abilities: Crude Surgery, Fix Dat Armour Up, Push Dat Bit Back In, Full Throttle offered
+[28.7s] PASS [phone] ork_command_abilities: Boyz C at 10 wounds
+[29.3s] PASS [phone] ork_command_abilities: Crude Surgery: Boyz C healed (2 models back)
+[29.3s] PASS [phone] ork_command_abilities: Big Mek at 2 wounds
+[29.8s] PASS [phone] ork_command_abilities: Fix Dat Armour Up: Big Mek healed 3 (2 -> 5)
+[30.4s] PASS [phone] ork_command_abilities: Push Dat Bit Back In: a Beast Snagga Boy returned
+[30.9s] PASS [phone] ork_command_abilities: Full Throttle: Wazdakka has the Shokk Attack Engine (now offered)
+[31.5s] PASS [phone] ork_command_abilities: Shokk Attack Engine: Wazdakka placed in strategic reserves (off the board)
+[31.5s] PASS [phone] ork_command_abilities: Gretchin failed the test (2 vs Ld 8): Command Re-roll offered
+[32.1s] PASS [phone] ork_command_abilities: unit_battle_shocked: That'll Learn Ya + BREAKIN' HEADS offered
+[32.6s] PASS [phone] ork_command_abilities: That'll Learn Ya: Gretchin no longer battle-shocked, one Gretchin slain
+[32.6s] PASS [phone] ork_command_abilities: back to the battle-shock list (Big Mek left)
+[32.6s] PASS [phone] ork_command_abilities: no app errors
+[34.7s] PASS [phone] ork_breakin_heads: battle-shock tests listed
+[35.3s] PASS [phone] ork_breakin_heads: battle_shock_step_start window prompt
+[36.5s] PASS [phone] ork_breakin_heads: BREAKIN' HEADS offered for the battle-shocked Gretchin
+[37.1s] PASS [phone] ork_breakin_heads: BREAKIN' HEADS: 1 CP spent, Gretchin not battle-shocked, D3 (2) slain
+[37.1s] PASS [phone] ork_breakin_heads: HUD shows 6 CP
+[37.1s] PASS [phone] ork_breakin_heads: no app errors
+[39.7s] PASS [phone] ork_mob_mentality: MOB MENTALITY offered (Boyz Alpha, 20 models -> Boyz Beta)
+[40.3s] PASS [phone] ork_mob_mentality: MOB MENTALITY: 1 CP, Boyz Beta auto-pass (flag set)
+[40.3s] PASS [phone] ork_mob_mentality: Boyz Beta not battle-shocked
+[40.3s] PASS [phone] ork_mob_mentality: no app errors
+[41.3s] PASS [phone] ork_da_boss: Da Boss: +1 CP at the battle round start (7 -> 8 Command, -> 9 Da Boss)
+[41.3s] PASS [phone] ork_da_boss: HUD shows P1 9 CP
+[41.3s] PASS [phone] ork_da_boss: no app errors
+[43.4s] PASS [phone] ork_war_cry_reactive: P1's Command-phase ka'tah window first
+[44.0s] PASS [phone] ork_war_cry_reactive: hot-seat cover: War Cry waits for Player 2
+[44.5s] PASS [phone] ork_war_cry_reactive: P2 sees WAR CRY (Waaagh!)
+[45.1s] PASS [phone] ork_war_cry_reactive: War Cry: P2's Orks riled up in P1's turn
+[45.1s] PASS [phone] ork_war_cry_reactive: cover hands back to P1
+[45.1s] PASS [phone] ork_war_cry_reactive: no app errors
+[48.6s] PASS [phone] ork_impending_krunch: charge roll 8 (2+6)
+[50.7s] PASS [phone] ork_impending_krunch: the charge move stands; IMPENDING KRUNCH offered (unit_ended_charge_move) before the charge completes
+[51.4s] PASS [phone] ork_impending_krunch: IMPENDING KRUNCH: 1 CP, Custodian Guard F fail the battle-shock roll at -1 (4+2) and are battle-shocked
+[51.4s] PASS [phone] ork_impending_krunch: then Tank Shock is asked (the charge not completed yet)
+[52.1s] PASS [phone] ork_impending_krunch: Godot's order: APPLY_CHARGE_MOVE > window > DECLINE_TANK_SHOCK > COMPLETE_UNIT_CHARGE
+[52.1s] PASS [phone] ork_impending_krunch: no app errors
+[52.2s] 86/86 passed; screenshots + steps.md in /home/user/warhammer-40k-godot/web/test-results/game-z3-cmc
+EXIT 0

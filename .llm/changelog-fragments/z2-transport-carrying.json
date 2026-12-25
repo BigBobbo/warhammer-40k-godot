@@ -1,6 +1,0 @@
-{
-  "summary": "Deployment list shows what each transport is carrying",
-  "changes": [
-    "During deployment, a transport's row in the unit list is followed by \"⤷ Carrying:\" and one line per embarked unit (name and model count), or \"(empty)\"."
-  ]
-}

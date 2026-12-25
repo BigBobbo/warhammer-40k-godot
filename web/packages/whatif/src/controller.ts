@@ -10,15 +10,15 @@ import { BoardUI } from '@w40k/board/interact';
 import type { BoardUIOptions } from '@w40k/board/interact';
 import { LiveSession } from '@w40k/board/session';
 import { branch, KeyedSeedSource, resolveSeeds, runPlayout, toSeed } from '@w40k/sim';
-import type { BranchReport, Choice, Executor, JsonValue, Scenario, ScenarioRef } from '@w40k/sim';
+import type { BranchReport, Choice, Executor, JsonValue, RunStats, Scenario, ScenarioRef } from '@w40k/sim';
 import { adaptReport, luckSummary, margins } from './adapt.ts';
 import { loadStartFile } from './files.ts';
 import { isBundleSource } from './bundle.ts';
 import type { CalcTableDeps } from './calc-table.ts';
-import { BASELINE, defaultLabel, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
+import { BASELINE, defaultLabel, describeMoves, legalDescription, legalIn, nextOptionId, stateAfter, whereOf } from './options.ts';
 import { effectiveHorizon, errorsHtml, esc, histogramHtml, luckHtml, optionsHtml, runHtml, sourceHtml, statsHtml } from './render.ts';
 import type { BuilderView, PolicyPreset } from './render.ts';
-import { loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
+import { applyDefaultHorizon, DEFAULT_HORIZON, loadLoadedFile, loadSession, saveLoadedFile, saveSession } from './session.ts';
 import type { RunSettings, StorageLike, WhatIfSession } from './session.ts';
 import { stateSource } from './sources.ts';
 import { hasBoardUnits } from './legal.ts';
@@ -41,6 +41,8 @@ export interface MountOptions {
   /** "Play this branch": the state after the option. Default: download it as JSON. */
   onPlayBranch?: (state: State, option: Choice) => void;
   defaultN?: number;
+  /** Default horizon of a new session: stop after this battle round (clamped to the start's round), null = the whole game. Default DEFAULT_HORIZON (1: the end of the start's round). */
+  defaultHorizon?: number | null;
   /** Loading a Combat Calc live table: the deployment-zone / terrain-layout tables (engine data). */
   calcDeps?: () => Promise<CalcTableDeps>;
   /** Display-only clock for the run time (data-ms); never reaches the sim. */
@@ -60,6 +62,8 @@ export interface MountOptions {
 
 export interface WhatIfHandle {
   readonly session: WhatIfSession;
+  /** The executor's timing split of the last run (worker compute / scenario load / idle), when it keeps one. */
+  readonly lastRunStats: RunStats | null;
   /** Resolves when the current run (if any) has finished or was cancelled. */
   idle(): Promise<void>;
   destroy(): void;
@@ -86,18 +90,21 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
     point: null,
     options: [structuredClone(BASELINE) as Choice],
     baseline: BASELINE.id,
-    run: { n: o.defaultN ?? 200, seedBase: null, untilRound: null, policy: policies[0].id },
+    run: { n: o.defaultN ?? 200, seedBase: null, untilRound: o.defaultHorizon === undefined ? DEFAULT_HORIZON : o.defaultHorizon, policy: policies[0].id },
   });
   const FILE_ID = 'file';
   let fileSource: RootSource | null = null;
   const saved = o.storage ? loadLoadedFile(o.storage) : null;
   if (saved) fileSource = stateSource(FILE_ID, `File: ${saved.name}`, saved.state as State, saved.startPhase === true);
   const sources = (): RootSource[] => (fileSource ? [...o.sources, fileSource] : o.sources);
-  let s: WhatIfSession = (o.storage ? loadSession(o.storage) : null) ?? fresh();
+  const loaded = o.storage ? loadSession(o.storage) : null;
+  let s: WhatIfSession = loaded ? applyDefaultHorizon(loaded, o.defaultHorizon === undefined ? DEFAULT_HORIZON : o.defaultHorizon) : fresh();
   if (!sources().some((x) => x.id === s.sourceId)) s = fresh();
 
   let rootCache: { key: string; state: State; hash: number; timeline: TimelinePoint[] } | null = null;
-  let builder: (BuilderView & { after: State }) | null = null;
+  // legalAt: the legal list after the first i steps (refreshBuilder), so a board step is named from the list it was
+  // taken from (legalDescription); entries past the steps are dropped when the board undoes.
+  let builder: (BuilderView & { after: State; legalAt?: Map<number, Action[]> }) | null = null;
   // The option builder's board: @w40k/board's BoardUI on a LiveSession from the root (one board
   // for the calc, the game and the what-if). Its elements live across re-renders (re-attached).
   let board: { session: LiveSession; ui: BoardUI; boardEl: HTMLElement; panelEl: HTMLElement } | null = null;
@@ -139,7 +146,15 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
   const refreshBuilder = (): void => {
     if (!builder) return;
     // With the board, the option is the board session's history (every drag, button and prompt answer).
-    if (board) builder.steps = board.session.history.map((h) => structuredClone(h.action) as Action);
+    if (board) {
+      const legalAt = (builder.legalAt ??= new Map());
+      builder.steps = board.session.history.map((h, i) => {
+        const a = structuredClone(h.action) as Action;
+        const d = legalAt.has(i) ? legalDescription(a, legalAt.get(i)!) : undefined;
+        return d && a.description !== d ? { ...a, description: d } : a;
+      });
+      for (const k of [...legalAt.keys()]) if (k > builder.steps.length) legalAt.delete(k);
+    }
     // The same check the play-outs make: the option's actions from the root, through the sim.
     const r = stateAfter(o.scenario, root().state, builder.steps, draftSeed(), { startPhase: source().startPhase });
     builder.after = r.state;
@@ -154,6 +169,8 @@ export function mount(el: HTMLElement, o: MountOptions): WhatIfHandle {
       builder.notice = `The scenario lists no actions here (${e instanceof Error ? e.message : String(e)}).${board ? ' The board still offers what the engine accepts.' : ''}`;
     }
     builder.legal = legal.actions;
+    // the list the board's next step is taken from (named on the next refresh)
+    if (board && r.ok) builder.legalAt?.set(builder.steps.length, legal.actions);
     builder.actor = legal.actor;
     builder.where = legal.where;
     builder.phase = Number(r.state.meta?.phase);
@@ -456,10 +473,13 @@ ${luck}
       case 'save-option': {
         if (!builder || builder.steps.length === 0) return;
         const label = builder.label.trim() || defaultLabel(builder.steps);
+        // Each finished board move named as the game log would say it ("Battlewagon: normal move 4.0""): the option's
+        // lines (describeActions) and the handed-over branch's steps read like the game, not the engine's fields.
+        const actions = describeMoves(root().state, builder.steps);
         if (builder.editing) {
           const opt = s.options.find((x) => x.id === builder!.editing);
-          if (opt) Object.assign(opt, { label, actions: builder.steps });
-        } else s.options.push({ id: nextOptionId(s.options.map((x) => x.id)), label, actions: builder.steps });
+          if (opt) Object.assign(opt, { label, actions });
+        } else s.options.push({ id: nextOptionId(s.options.map((x) => x.id)), label, actions });
         builder = null;
         board = null;
         persist();
@@ -561,6 +581,7 @@ ${luck}
         break;
       case 'horizon':
         s.run.untilRound = t.value === '' ? null : Number(t.value);
+        s.run.horizonChosen = true;
         break;
       case 'policy':
         s.run.policy = t.value;
@@ -585,6 +606,9 @@ ${luck}
   return {
     get session() {
       return s;
+    },
+    get lastRunStats() {
+      return executor?.lastRunStats?.() ?? null;
     },
     idle: () => runPromise,
     destroy() {

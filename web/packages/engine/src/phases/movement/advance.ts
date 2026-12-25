@@ -24,6 +24,7 @@ import { appendDiceLog, ml, mlGet, putMove, setMl } from './local.ts';
 import type { Dict } from './local.ts';
 import { openSelectedToMoveWindows, unitMovement } from './moves.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { gameLog } from '../../core/game-log.ts';
 
 const truthy = (v: unknown): boolean => v !== null && v !== undefined && v !== false && v !== 0 && v !== '';
 const gdInt = (v: unknown): number => Math.trunc(Number(v ?? 0)) || 0;
@@ -252,6 +253,15 @@ export function resolveAdvanceRoll(m: MCtx, unitId: string, advanceRollIn: numbe
   appendDiceLog(m.state, m.tx, { unit_id: unitId, unit_name: name, type: 'Advance', roll: advanceRoll, result: `Move cap = ${Math.trunc(totalMove)}" (M ${Math.trunc(moveInches)}" + ${advanceRoll}")` });
   m.tx.emit({ type: 'phase_signal', name: 'unit_move_begun', data: { unit_id: unitId, mode: 'ADVANCE' } });
   logPhase(m, () => `Advance: ${name} → D6 = ${advanceRoll} → Move cap = ${Math.trunc(totalMove)}"`);
+  // GameEventLog.add_player_entry(owner, ...) (MovementPhase.gd:1592-1605): the advance roll as the player sees it.
+  {
+    const owner = gdInt(unit.owner ?? 0);
+    const tail = `total move = ${Math.trunc(totalMove)}" (M ${Math.trunc(moveInches)}" + ${advanceRoll}")`;
+    const text = ewg !== 0 && isRoll
+      ? `${name} advances: rolled [${advanceRoll - ewg}] ${ewg >= 0 ? '+' : ''}${ewg} ('ERE WE GO) = ${advanceRoll} — ${tail}`
+      : `${name} advances: rolled [${advanceRoll}] — ${tail}`;
+    gameLog(m.ctx, owner, text, () => `GameEventLog: P${owner}: ${text}`);
+  }
   const changes: Change[] = [
     { op: 'set', path: `units.${unitId}.flags.advanced`, value: true },
     { op: 'set', path: `units.${unitId}.flags.move_cap_inches`, value: totalMove },
@@ -287,6 +297,9 @@ export function processUseCommandReroll(m: MCtx, action: Action): ProcessResult 
   const free = gdStr(data.free_ability ?? '');
   if (free !== '') {
     logPhase(m, () => `${free}: ${unitName} re-rolls its advance roll ${oldRoll} (free)`);
+    // GameEventLog.add_player_entry (MovementPhase.gd:1647).
+    const text = `${free}: ${unitName} re-rolls its advance roll (free) — was ${oldRoll}`;
+    gameLog(m.ctx, player, text, () => `GameEventLog: P${player}: ${text}`);
   } else {
     const r = executeCommandReroll(m.ctx, m.state, m.tx, player, unitId, { roll_type: 'advance_roll', original_rolls: [oldRoll], unit_name: unitName });
     if (!r.success) {

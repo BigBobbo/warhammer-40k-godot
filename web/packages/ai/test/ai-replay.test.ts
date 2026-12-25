@@ -7,18 +7,11 @@
 // (COMMAND, Y2): the gate is "every recorded action up to that point is
 // reproduced exactly and the run stops with not_ported" — never a mismatch.
 // As phases land the reproduced prefix grows; the floors below only go up.
-//
-// With the engine's recorded-missions stand-in for 2.10's primary half
-// (--missions, engine/test/support/recorded-missions.ts) the driver also plays
-// battle round 1's COMMAND (Y2) and MOVEMENT (Y3; available actions from AI3's
-// test shim until Y3's get_available_actions lands) phases: the codex-free games
-// reproduce both exactly and stop at SHOOTING (no engine Shooting phase yet, Y4);
-// the codex games stop inside COMMAND on codex rules their owners have not ported.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { REPLAY_DIR, bundlePath } from './support/setup-oracle.ts';
-import { loadRecordedMissions, replayOne } from '../scripts/ai-replay.ts';
+import { replayOne } from '../scripts/ai-replay.ts';
 import { Phase } from '@w40k/engine/state';
 import { engineRegistry } from '@w40k/engine/replay';
 
@@ -35,7 +28,7 @@ for (const file of bundles) {
     // 'check' snapshots: any AI write into a snapshot, or a stale read, fails the run (test/snapshot-guard.test.ts);
     // writeCheck: AI decisions (decide, reactive handlers, window / in-action deciders) perform zero
     // writes to the live state (LiveStateWrite names the path) — networked replicas rely on it.
-    const r = replayOne(bundlePath(file), false, false, 'check', true);
+    const r = replayOne(bundlePath(file), false, 'check', true);
     const s = r.stop;
     assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
     if (FULL_GAMES) {
@@ -48,18 +41,5 @@ for (const file of bundles) {
   });
 }
 
-const SHOOTING = 8;
-// Retired once FULL_GAMES holds (coordinator): the real 2.10 path (Y1) + every phase handler
-// play the whole game, asserted exactly above; the stand-in copies Godot's mission state and
-// cannot follow a game past the phases it was written for.
-for (const file of FULL_GAMES ? [] : bundles) {
-  test(`AI driver + recorded-missions stand-in: ${file}`, async () => {
-    await loadRecordedMissions();
-    const base = replayOne(bundlePath(file)).matched;
-    const r = replayOne(bundlePath(file), false, true, 'check');
-    const s = r.stop;
-    assert.ok(s === null || s.reason === 'not_ported', `${file}: ${s?.reason} at #${s?.index}: ${s?.detail}`);
-    assert.ok(r.matched >= base, `${file}: ${r.matched} < ${base} without the stand-in`);
-    if (file.startsWith('cf_')) assert.ok(s === null || s.phase >= SHOOTING, `${file}: codex-free game stopped in phase ${s?.phase}: ${s?.detail}`);
-  });
-}
+// The recorded-missions stand-in tests (engine/test/support/recorded-missions.ts) are retired: FULL_GAMES holds, so
+// every game is asserted whole and exact above (the real 2.10 path, Y1, and every phase handler).

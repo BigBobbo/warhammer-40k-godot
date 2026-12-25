@@ -76,6 +76,8 @@ export interface TraceEntry {
   choice?: true;
   /** The handler result's `dice` (Godot's dice log entries), when it had any. */
   dice?: unknown;
+  /** The game log's line for the action (the engine's recorded `_log_text`), when it has one. */
+  logText?: string;
 }
 
 export interface PlayoutResult {
@@ -198,6 +200,8 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
         if (isChoice) entry.choice = true;
         const dice = r.result?.dice;
         if (dice !== undefined) entry.dice = structuredClone(dice);
+        const logText = (r.action as { _log_text?: unknown } | undefined)?._log_text;
+        if (typeof logText === 'string' && logText !== '') entry.logText = logText;
         trace.push(entry);
       }
       return r;
@@ -224,6 +228,8 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
     const driverStarts = opts.startPhase === true && scenario.drive !== undefined && choice === null;
     seeds.setCursor(cursorOf(state, ENTRY_ORDINAL));
     if (choice?.diceCounter) seeds.useGodotScheme(choice.diceCounter.testModeSeed, choice.diceCounter.counter);
+    // The option's actions (and the phase entry before them) under the seats the builder checked them with.
+    if (choice) scenario.holdAi?.(ctx, true);
     if (opts.startPhase && !driverStarts) {
       if (scenario.start) scenario.start(ctx, state, opts.observer);
       else startPhase(ctx, state, opts.observer ? { observer: opts.observer } : {});
@@ -262,6 +268,7 @@ export function runPlayoutState(scenario: Scenario, root: State, choice: Choice 
         if (!step({ type: 'DECLINE_WINDOW_STRATAGEM', player: Number(pend.player ?? 0), window_id: String(pend.window_id) } as Action, true, null)) break;
       }
       seeds.setBase(seed);
+      scenario.holdAi?.(ctx, false);
     }
     seeds.useKeyed();
 

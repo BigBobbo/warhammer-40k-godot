@@ -126,3 +126,49 @@ test('after game over the Stratagems pane offers nothing (Z3 Phase 6 evidence: C
     hud.destroy();
   }
 });
+
+test('the phase bar after game over: "Game over — Player N wins" instead of the turn, End disabled — for the engine\'s end (meta.game_ended) and for a host-ended game (UiModel.gameOver: a room concede / turn timeout) mid-turn, where no prompt or stratagem is offered either', async () => {
+  const { recordedPoints } = await import('./fixture.ts');
+  const { scenarios } = await import('./scenarios.ts');
+  const { mountHud } = await import('../src/hud.ts');
+  const { phaseBarView } = await import('../src/phase-bar.ts');
+  const { ctx } = scenarios();
+  const mk = () => {
+    const w = new Window();
+    const host = w.document.createElement('div');
+    w.document.body.appendChild(host);
+    return host as unknown as HTMLElement;
+  };
+  // The engine's end: cf_g01's final state.
+  const { points } = recordedPoints();
+  const fin = points[points.length - 1].state;
+  const winner = Number(fin.meta.winner ?? 0);
+  const v = phaseBarView({ ctx, state: fin, viewer: Number(fin.meta.active_player), log: [], selectedUnitId: null });
+  assert.equal(v.gameOver, true);
+  const h1 = mountHud(mk(), { ctx, state: fin, viewer: Number(fin.meta.active_player), log: [], selectedUnitId: null }, {});
+  assert.equal(h1.panels.phaseBar.el.querySelector('.uk-bar-turn')!.textContent, `Game over — ${winner > 0 ? `Player ${winner} wins` : 'draw'}`);
+  assert.ok(h1.panels.phaseBar.el.querySelector('.uk-end')!.hasAttribute('disabled'));
+  h1.destroy();
+  // A host-ended game mid-turn: the shooting scenario (a prompt pending, End Shooting Phase on) after a room concede.
+  const sc = scenarios().scenarios.find((s) => s.id === 'shooting')!;
+  const live = { ctx, state: sc.state, viewer: sc.viewer, log: [], selectedUnitId: null };
+  const before = mountHud(mk(), live, {});
+  assert.ok(before.panels.prompt.request() !== null, 'a prompt while the game runs');
+  assert.ok(!before.panels.phaseBar.el.querySelector('.uk-end')?.hasAttribute('disabled'), 'End on while the game runs');
+  before.destroy();
+  const sent: unknown[] = [];
+  const over = mountHud(mk(), { ...live, gameOver: { winner: 2, reason: 'concede' } }, { onAction: (a) => sent.push(a) });
+  assert.equal(over.panels.prompt.request(), null, 'no prompt');
+  assert.equal(over.panels.phaseBar.el.querySelector('.uk-bar-turn')!.textContent, 'Game over — Player 2 wins');
+  const end = over.panels.phaseBar.el.querySelector('.uk-end') as unknown as HTMLElement | null;
+  if (end) {
+    assert.ok(end.hasAttribute('disabled'));
+    end.click();
+  }
+  assert.ok([...over.panels.stratagems.el.querySelectorAll('[data-uk-action]')].every((b) => b.hasAttribute('disabled')), 'no stratagem usable');
+  // An update keeps it so (the HUD re-mounts the prompt).
+  over.update({ ...live, gameOver: { winner: 2, reason: 'concede' } });
+  assert.equal(over.panels.prompt.request(), null);
+  assert.deepEqual(sent, []);
+  over.destroy();
+});

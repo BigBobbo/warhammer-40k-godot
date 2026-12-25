@@ -353,6 +353,8 @@ Y2 / Y5 and outside this defect.
 | 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers | §D |
 | 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
 | 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
+| 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
+| 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
 | 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
 | 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
 | 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
@@ -405,6 +407,8 @@ Y2 / Y5 and outside this defect.
 | 2 | Z5-C1 | rules bug (diff-pipeline) | Z5 (+Y4) | M | Aquilon spend returned as diffs, applied by the attack pipeline | §D |
 | 2 | D-VS-1 (#27) | Godot-intended (not a bug) | Y4 | L | keep the gate; count [CLOSE-QUARTERS] as the pistol category | §A |
 | 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
+| 3 | AI4-RI-NULLPOS | rules bug (engine + AI) | AI4 (Y3 engine, AI3 evaluator) | M | RI and PLACE_REINFORCEMENT offers skip units with no alive model; validator refuses a set-up with nothing / an alive model unplaced; AI skips such units | §B |
+| 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
 | 3 | Y1-6 | rules bug | Y1 | M | base-aware edge/territory test in checkUnitsNearBoardEdges | §C |
@@ -1031,6 +1035,20 @@ into their coded alias where the list says "=" / "extends" / "same family".
 
 ---
 
+#### Z3-8 — a Deep Strike arrival may be set up off the battlefield (bodyguard never bounds-tested)
+- **Rule**: 24.09 DEEP STRIKE "set it up anywhere on the battlefield"; 03.02 / 20.04 (set-up is on the battlefield).
+- **Class**: `rules bug` (accepts an illegal set-up). Godot: `_collect_arrival_groups` sets `check_board_bounds` for attached CHARACTERS only, and `IngressMove.validate_setup` has no on-board test. Live check: `.llm/evidence/z1-arrival-clicks/godot/result-ds-offboard.json`.
+- **Fix (web)**: `engine/src/phases/movement/reserves.ts validateSetupOverlaps`, behind `!godotDefect(ctx,'Z3-8')`: test every arriving model with `modelOutsideBoard` (the shape-aware `Measurement.model_outside_board`). This covers PLACE_REINFORCEMENT and PLACE_RAPID_INGRESS_REINFORCEMENT.
+- **Re-baseline**: none (faithful unchanged). Test `engine/test/movement-reinforcement-offboard.test.ts`.
+- **Owner**: Z3. **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
+
+#### Z3-7 — a pending Rapid Ingress pick is lost on save / load (the CP stays spent)
+- **Rule**: 15.07 RAPID INGRESS (the unit is set up at the end of the opponent's Movement phase, once the stratagem is used). Saving the game is not a rules event.
+- **Class**: `state lost on load`. Godot: `MovementPhase._on_phase_enter` (MovementPhase.gd:286-289) clears the pick when the load re-enters the phase. The use record and the CP stay, the set-up is refused and Rapid Ingress is not offered again. Live check: `.llm/evidence/z1-arrival-clicks/godot/`.
+- **Fix (web)**: `engine/src/phases/movement/index.ts onEnter`, behind `!godotDefect(ctx,'Z3-7')`: rebuild `_rapid_ingress_unit_id` / `_rapid_ingress_player` from the RAPID INGRESS use of this battle round, made in this Movement phase (record's active player = the phase's), on a unit still IN_RESERVES. Then emit `decision_required` kind `rapid_ingress` so the room re-opens the decision. Normal play never re-enters a phase holding such a record: the next Movement phase has the other active player.
+- **Re-baseline**: none. Faithful mode is unchanged and no recording loads mid-pick. Tests: `engine/test/movement-rapid-ingress-load.test.ts` (both modes); game app `apps/game/e2e/z3-arrival-clicks.ts RI_LOAD=z3-7`.
+- **Owner**: Z3 (save / load). **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
@@ -1123,6 +1141,72 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: every AI consolidation in the replays and `ai/test/charge-move-oracle.test.ts` / cf-decision-oracle are unchanged. Add a fixed-mode test: the first wrap slot lies beyond the enemy.
 - **Owner**: AI2. **Risk**: M (every AI consolidation moves). **Wave**: 4.
 
+#### AI2-C1: the AI's charge formation coherency pre-check is weaker than the charge phase's
+- **Rule**: 03.03 UNIT COHERENCY (within 2" of a mate AND within 9" of every other model), over the attached unit (04.01: CHARACTERs included).
+- **Class**: AI decision quality (lost charges in AI-vs-AI play).
+- **Fix (web)**: `ai/src/move/charge-move.ts computeChargeMove`. With `!godotDefect(c.engine,'AI2-C1')`, place the attached CHARACTER models too (path keys `<char unit>:<model>`), require each endpoint within the 9" span of every placed model, and judge the formation with the engine's `checkUnitCoherency`; still incoherent: SKIP_CHARGE as before.
+- **Measured** (AI2, 2026-12-24): refused formations then SKIP_CHARGE: ironhands-vs-wolves 7/90 declared charges, orks-vs-custodes 10/88, g20 8/383; 23 of the 25 refusals were coherency.
+- **Re-baseline**: faithful: none. Fixed: AI-vs-AI play changes (wave 3 second baselines). Fixed-mode test: `ai/test/charge-move-fixed-ai2-c1.test.ts`.
+- **Owner**: AI2. **Risk**: M. **Wave**: 3.
+
+#### AI2-OVAL-CONSOLIDATE: the AI's pile-in + consolidate collision check treats oval bases as circles and ignores walls
+- **Rule**: 12.08 CONSOLIDATE moves follow the normal movement restrictions: no model may move through or end on another model, or through terrain it cannot cross. FightPhase refuses the move ("would overlap with <unit>/<i>", "would overlap with walls").
+- **Class**: AI decision quality: the AI's CONSOLIDATE is refused. Found by Z2 in Y1's human-game dump (cf_g01 seq 846, U_DEFFKOPTAS_B 42x75 mm ovals: m4/m5 end 98 px apart along their 118 px long axis, and in a wall).
+- **Godot**: the same. `_pile_in_position_collides` -> `_position_collides_with_deployed` (AIDecisionMaker.gd:21271, 24779) compares `_model_movement_radius_px` circles ((length + width) / 4 for ovals and rectangles, :24741) and checks no walls. The TS port is line for line (`ai/src/move/fight-move-common.ts pileInPositionCollides`, `util.ts`), and reproduces the recorded refused move exactly.
+- **Fix (web)**: `ai/src/move/pile-in.ts` and `ai/src/move/consolidate.ts` (engagement and objective solvers), through `fight-move-common.ts exactFightMoveCollides`. With `!godotDefect(c.engine,'AI2-OVAL-CONSOLIDATE')`, a candidate must also pass the engine's exact test, as `fight/validate.ts validateNoOverlaps` runs it: oriented base shapes (`measurement.shapesOverlap`) against every other alive model, with the moving unit's models where this solve has put them, plus `modelOverlapsAnyWall`. Godot's circle check stays, so the fixed solver only rejects more candidates (none left: the model holds).
+- **Pile-in**: the same check, the same defect (Y1: the Deffkoptas' PILE_IN refused for a wall overlap, seq 814); covered by the same id.
+- **Re-baseline**: faithful: none (goldens and oracles unchanged). Fixed-mode test: `ai/test/fight-move-fixed-ai2-oval.test.ts` (the two dumps, consolidate seq 846 and pile-in seq 814: faithful = the refused move; fixed = accepted).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-PILEIN-TARGETS: the AI's pile-in aims at the closest enemy of any unit, not the 12.03 pile-in targets
+- **Rule**: 12.03 PILE IN: "If your unit is engaged, select every enemy unit it is engaged with. Otherwise, select one or more enemy units within 5\" of your unit." Each moved model must end closer to the closest pile-in target (FightPhase / PileInMove.model_move_allowed).
+- **Class**: AI decision quality: the AI's PILE_IN is refused. Found by Y1 in the human game, fixed profile, phone run: cf_g01 seq 597, U_STORMBOYZ_B engaged with U_CUSTODIAN_GUARD_D; its m5 aims at U_CUSTODIAN_GUARD_B ("Model 4: each moved model must end closer to the closest pile-in target (12.03)").
+- **Godot**: the same. Godot documents it and ships the fix switched off: `FIX_PILEIN_TARGETS_11E` (11e rules audit CH-09, AIDecisionMaker.gd:1997-2010, default 0.0; :21436). The TS port has the parameterised fix and reproduces the refused move exactly.
+- **Fix (web)**: `ai/src/move/pile-in.ts computePileInMovements`. With `!godotDefect(c.engine,'AI2-PILEIN-TARGETS')`, the CH-09 path is on whatever the parameter says (it is still read first, so decision records keep it).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/pile-in-fixed-ai2-targets.test.ts` (the dump: faithful = the recorded refused move; fixed = accepted).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-FIGHT-MOVE-COHERENCY: the AI's pile-in / consolidate never re-checks the unit's coherency
+- **Rule**: 03.03 UNIT COHERENCY after a pile-in / consolidation move (FightPhase validates the whole Attached unit: within 2" of a mate AND within 9" of every other model).
+- **Class**: AI decision quality: the AI's PILE_IN / CONSOLIDATE is refused. Measured by the AI-vs-AI refusal sweep (whatif/scripts/ai-refusal-sweep.ts, orks-vs-custodes, 50 seeds, fixed profile): CONSOLIDATE "unit not in coherency" 28 + 18 and PILE_IN "Unit coherency broken" 10 + 10 refusals (normal + swapped seats).
+- **Godot**: the same. Its solver says so itself ("coherency is not re-checked", the FIX_PILEIN_TARGETS_11E note, AIDecisionMaker.gd:2008).
+- **Fix (web)**: `ai/src/move/fight-move-common.ts repairFightMoveCoherency`, called by `computePileInAction` and `computeConsolidateAction`. With `!godotDefect(c.engine,'AI2-FIGHT-MOVE-COHERENCY')`, while the phase would refuse the action (its own validate, on the AI's snapshot), the newest move of a model out of coherency is taken back (else the newest move of all), until the phase accepts it. If no subset is accepted, the solver's move goes as before, to the driver's failure path.
+- **Measured fixed** (same sweep): every pile-in / consolidate coherency, overlap, engagement and objective-range refusal is gone. The PILE_IN / USE_COUNTER_OFFENSIVE refusals with a dead bodyguard are the fight phase's, routed to Y6.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/fight-move-fixed-ai2-coherency.test.ts` (sweep dumps, fixtures/ai-sweep).
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-COHERENCY: the AI's Heroic Intervention move has the charge move's weak coherency pre-check
+- **Rule**: 03.03 over the attached unit, as ChargePhase validates the Heroic Intervention move.
+- **Class**: AI decision quality: the AI's APPLY_HEROIC_INTERVENTION_MOVE is refused, and the driver then aborts the Heroic Intervention. Sweep: 8 + 17 refusals.
+- **Godot**: the same. `_compute_charge_move` serves both moves with `_cm_unit_coherent` (2" mate only); AI2-C1 fixed it on the charge path only.
+- **Fix (web)**: `ai/src/move/charge-move.ts` (full_coherency on the HI path) and `ai/src/phases/charge.ts`. With `!godotDefect(c.engine,'AI2-HI-COHERENCY')`, the HI move is planned with the engine's 11e coherency over the attached unit; if the phase would still refuse it, the AI returns ABORT_HEROIC_INTERVENTION_MOVE itself (the outcome the driver's failure path gave).
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/fight-move-fixed-ai2-coherency.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-CHARGE-FAIL-LISTED: after a charge roll the list offers only the move, though SKIP_CHARGE is legal there
+- **Rule**: 11e Charge phase: a charging unit that cannot make a legal charge move fails its charge.
+- **Class**: engine action list (decision exposure). The AI sends SKIP_CHARGE for a rolled unit when no legal charge move exists ("cannot complete the charge move — charge fails"), as Godot's AI does. ChargePhase validates it there too: `_validate_skip_charge` checks only "already acted". But `get_available_actions` lists only APPLY_CHARGE_MOVE for a rolled unit. So a list-driven client (the board, Y1's human-game runner) sees an AI action that isn't offered: Y1 cf_g01 fixed-profile seq 661/662, U_STOMPA_A.
+- **Godot**: the same (ChargePhase.gd get_available_actions, the "roll made" branch; AIDecisionMaker.gd:19974).
+- **Fix (web)**: `engine/src/phases/charge/phase.ts chargeAvailableActions`. With `!godotDefect(ctx,'AI2-CHARGE-FAIL-LISTED')`, the rolled unit's entry adds `{type:'SKIP_CHARGE', description:'Charge fails — <name> does not make a charge move'}` after APPLY_CHARGE_MOVE. Validation and processing are unchanged.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fail-listed-ai2.test.ts` (Y1's dump).
+- **Owner**: AI2 (engine charge list: Y5 notified). **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-MODE: the AI picks the Heroic Intervention mode from the bodyguard alone, falling back to leap_to_defend
+- **Rule**: 11e 15.11 Heroic Intervention. LEAP TO DEFEND: a charged enemy within 12". INTO THE FRAY: an enemy within 6". ChargePhase measures from the whole attached group (`closestHiTarget11e`).
+- **Class**: AI decision quality. USE_HEROIC_INTERVENTION is refused with "No eligible charged enemy within 12" target (leap_to_defend)": the CP isn't spent and the window stays open until the AI declines. Sweep: 3 + 1 refusals.
+- **Godot**: the same (AIDecisionMaker.gd:28005-28016, `_get_closest_model_distance_inches(best_unit, e)`; no target falls back to leap_to_defend).
+- **Fix (web)**: `ai/src/reactive/charge-fight.ts evaluateHeroicIntervention`. With `!godotDefect(c.engine,'AI2-HI-MODE')`, keep the chosen mode if the engine's `closestHiTarget11e` finds a target for it, else the other mode if it does, else DECLINE_HEROIC_INTERVENTION.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-CHARGE-SOLID-TERRAIN: the AI's charge planner sends paths through solid terrain
+- **Rule**: 13.06: a model that may not move through a terrain feature (e.g. a Vehicle through a ruin) can't charge through it.
+- **Class**: AI decision quality. APPLY_CHARGE_MOVE is refused with "charge path is blocked by solid terrain (rule 13.06)", and the driver then skips the charge. Sweep: 0 + 1 refusals.
+- **Godot**: the same. `_cm_feasible` prices terrain (the charge penalty) but never asks whether the base may cross it; ChargePhase `_validate_no_solid_terrain_on_paths` does.
+- **Fix (web)**: `ai/src/move/charge-move.ts cmFeasible`. With `!godotDefect(c.engine,'AI2-CHARGE-SOLID-TERRAIN')`, a candidate whose straight path fails `canMoveThrough11e` (the validator's test) is infeasible.
+- **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
 #### AI2-F3: the AI melee-save fallback sends an empty save list, so no damage is applied
 - **Rule**: 05.03 SAVE ROLLS: "The opposing player makes one save roll for each attack that wounded the target" (txt:801), then 05.04 INFLICT DAMAGE (txt:805).
 - **Class**: rules bug (AI-only path). It is reached only when an AI seat must answer APPLY_MELEE_SAVES. The web driver normally answers through `ALLOCATE_SAVES` (`ai/src/driver/loop.ts #answerAiDefenderSaves`). APPLY_MELEE_SAVES appears in 0 replays.
@@ -1168,6 +1252,20 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: cf_g08 (#272, #465) and cf_g02 (#363) are unchanged in ai-replay / parity. USE_RAPID_INGRESS appears in 64 replay files. Fixed-mode: extend `ai/test/rapid-ingress-no-stall.test.ts` (ai3 branch) to AI-vs-AI.
 - **Owner**: AI4 (driver), with AI3 (evaluator). **Risk**: M. **Wave**: 3.
 - **Done (AI4 810b0401f, `claude/w40k-ai4-driver`)**, behind the switch: `rapidIngress` validates the placement on a copy before USE, for every seat, and declines when it would be refused. The id is in FIXED_DEFECT_IDS on that branch. The engine's refund half stays Y3-5. AI4 reports bench / survey / replay unchanged; on that branch it also drops AI4-REROLL-DOUBLE and AI4-AIRCRAFT-MOVE from MARKER_ON_OWNER_BRANCH (marked in its tree).
+
+#### AI4-CO-ATTACHED: the Counter-Offensive offer lists a character whose bodyguard is destroyed; the phase refuses it
+- **Rule**: 19.05 "If a Bodyguard unit is destroyed, the CHARACTER unit attached to it ... is no longer part of an Attached unit" (its own unit again). 15.12 COUNTER-OFFENSIVE: select one of your units that is eligible to fight.
+- **Class**: rules bug (offer vs validation). StratagemManager.get_counter_offensive_eligible_units uses RulesEngine.is_attached_character (alive bodyguard), so it offers the character. FightPhase._validate_use_counter_offensive uses _fight_is_attached_character (any attached_to), so it refuses the character and would accept the dead bodyguard. Godot's AI picks the offered character and the USE is refused; a web room keeps waiting on the open decision (Y1 g70 seq 371).
+- **Fix (web)**: `ai/src/driver/reactive.ts counterOffensive`. With `!godotDefect(ctx,'AI4-CO-ATTACHED')` the AI weighs only offered units whose USE_COUNTER_OFFENSIVE the phase's validation accepts (validateOnCopy); with none it declines. Engine side (offer and check agree on 19.05) is **Y6-16** (Y6, f6223d475). With Y6-16 also fixed the phase accepts the character, so the filter keeps it. The AI guard stays for the other offer-vs-validation gaps (the same fixture offers Stormboyz, which already fought; the phase refuses it). Backstop: a USE that is still refused is followed at once by DECLINE_COUNTER_OFFENSIVE (Y6's advice), so the offer never stays open.
+- **Re-baseline**: faithful: none. Bench x4 identical, replay 39/39. Fixed: `ai/test/counter-offensive-attached.test.ts` (Y1's stall state as a fixture).
+- **Owner**: AI4 (driver), with Y6 (engine). **Risk**: M. **Wave**: 3.
+
+#### AI4-RI-NULLPOS: Rapid Ingress and own-turn reserves arrival offer, plan and accept a unit with no models left (all-null set-up)
+- **Rule**: 20.04 INGRESS MOVE / 24.10: the arriving unit is set up (every model placed). A destroyed unit has nothing to set up. 03.03 coherency is checked over the whole unit.
+- **Class**: rules bug (engine offer + validator) plus AI decision bug (evaluator). Found by Z2's human-game --active (cf_g01, human P2, seq 439): Deffkoptas B, Warbikers C and D destroyed in reserves (status still IN_RESERVES) were offered; the AI planned six null positions and the validator accepted them.
+- **Fix (web)**, all with `!godotDefect(ctx,'AI4-RI-NULLPOS')`: `engine/src/phases/movement/end.ts rapidIngressEligibleUnits` skips units with no alive model. `engine/src/phases/movement/reserves.ts validatePlaceRapidIngressReinforcement` refuses a unit with no alive model and any alive model without a position. `ai/src/reactive/evaluators.ts evaluateRapidIngress` (and `ai/src/phases/movement-reactive.ts`) skips a unit with no alive model and requires the formation to place every alive model. PLACE_REINFORCEMENT (own-turn reserves arrival, same Godot gap; Y3 asked to fold it into this switch): `engine/src/phases/movement/available.ts` does not offer a reserve unit with no alive model; `reserves.ts validatePlaceReinforcement` refuses the same two cases (shared `arrivalNullPosErrors`); `ai/src/phases/reserves.ts decideReservesArrivalIn` skips a unit with no alive model and requires every alive model placed. UI side (not engine): the board's reserves tray (`board/src/interact.ts`) still lists a dead reserve unit as a disabled "not now" button, not as destroyed (Z2).
+- **Re-baseline**: faithful: none (bench x4 identical, replay unchanged). Fixed: `ai/test/rapid-ingress-nullpos.test.ts` (Z2's state), `engine/test/movement-rapid-ingress-nullpos.test.ts`, `ai/test/reinforcement-nullpos.test.ts` (own-turn PLACE_REINFORCEMENT on Z2's state, P2's movement).
+- **Owner**: AI4, with Y3 (movement engine) and AI3 (evaluator). **Risk**: M. **Wave**: 3.
 
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
 - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).
@@ -1241,6 +1339,62 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none for the human-only guard (AI-vs-AI unchanged). Test `ai/test/rapid-ingress-no-stall.test.ts` (ai3 branch). The y2-command branch's `engine/test/movement-rapid-ingress-stuck.test.ts` pins the engine side.
 - **Owner**: AI3. **Risk**: L. **Wave**: 1.
 
+#### AI3-MOVE-CAP: a normal move's placement fallbacks cap raw distance only, so a spot across difficult ground is refused
+- **Rule**: 13.03 / 13.08 movement through terrain: the engine charges distance + `_get_movement_terrain_penalty` (difficult ground +2" per piece, vertical climb) against the unit's Move.
+- **Class**: AI decision quality. STAGE_MODEL_MOVE is refused with "Model m# would exceed movement cap", and the driver then keeps the unit where it is. Sweep (fixed, 50 seeds): 10 + 4 refusals; regression net (seeds 1-10) on the checkpoint-22 merged tree: 1 (seed 8, R4, Telemon Heavy Dreadnought: 9.0" + 4.0" difficult ground > 10").
+- **Godot**: the same. With `FIX_MOVE_TERRAIN_11E` at its shipped 0.0, the per-model clamp uses the charge penalty (28" on that path, so a 1" target), the collision resolver (`_resolve_movement_collision` spiral) and the formation fallback then place the model by raw distance <= `move_cap_px` (the terrain-aware tests and `_move_terrain_gate_failure` run only with the flag on). MovementPhase `_validate_stage_model_move` uses the movement penalty.
+- **Fix (web)**: `ai/src/move/collision.ts tryMoveWithCollisionCheck` / `tryFormationMove`. With `!godotDefect(c.engine,'AI3-MOVE-CAP')` (and the flag off), a placement whose engine cost (`compute.ts engineMoveCapFailure` = `@w40k/engine/preview/movement legCostInches`, the validator's own distance + penalty) exceeds the planner's cap is rejected, and the caller's fraction ladder retries shorter.
+- **Re-baseline**: faithful: none. Fixed mode: the what-if refusal sweep net (`whatif/test/ai-refusal-sweep.test.ts`, seed 8 no longer refused); unit test `ai/test/move-cap-fixed-ai3.test.ts`.
+- **Owner**: AI3 (fixed at checkpoint 22). **Risk**: L. **Wave**: 3.
+#### AI3-SM-BOOT: a save without a stratagem_manager section keeps the BOOT armies' faction stratagems
+- **Rule**: faction stratagems belong to the army's faction / detachment (11e Core Rules, Stratagems; codex detachment rules). A Custodes Shield Host army has Shield Host stratagems, not Ork Kult of Speed ones.
+- **Class**: wrong rules state. GameState.load_from_snapshot restores StratagemManager only `if state.has("stratagem_manager")` (GameState.gd:1780-1784). GameState._ready's _load_default_armies (recon_stomps for P1, custodes_lions for P2) has registered Kult of Speed / Lions of the Emperor definitions and lists, and they stay. So the loaded armies' own faction stratagems are missing, and the boot ones are offered instead. This is the same class as Godot's F5 / LIVE-4 fix, which covers only saves WITH the section. Oracle: `40k/tools/parity/export_boot_manager_goldens.gd` (all 43 committed fixtures without the section; their armies all differ from the boot ones).
+- **Fix (web)**: `engine/src/stratagems/boot.ts applyBootStratagemManager`, called at load (game-test prepareLoadedState, the scenario harness). Faithful: the boot lists, plus `stratagem_manager.registry_factions` (TS-only, outside the extended hash) so the registry keeps the boot definitions; load_faction_stratagems_for_player clears it, as in Godot. Fixed: load_all_faction_stratagems for the loaded factions. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none for recorded games (their saves have the section). Scenario rows on the 43 fixtures can change in faithful mode (the boot stratagems are offered): see AI3's report.
+- **Owner**: AI3 (load), Y2 (stratagem registry). **Risk**: M. **Wave**: 4.
+
+#### AI3-ADV-CAP: an Advance resolved at once stages destinations planned for M+2"
+- **Rule**: 10.05 ADVANCE: the unit's Move for the move is M + the D6 rolled. A plan made for M+2" can exceed a roll of 1.
+- **Class**: AI quality (AI-only path). AIPlayer._execute_next_action (AIPlayer.gd:2715-2727) re-plans for the rolled cap only when BEGIN_ADVANCE paused (re-roll offer / stratagem window, `_execute_pending_advance_move`). When the roll resolves at once (no CP, re-roll used this phase), `_execute_ai_movement` stages the M+2" plan: on a roll of 1 the engine refuses every model ("would exceed movement cap"), and the retries recompute at 75/50/25% of M; on a roll of 3+ the extra inches are unused. Found by AI2's AI-vs-AI refusal sweep (`.llm/evidence/ai2-sweep/ai3-stage-move-cap.json.gz`: Allarus M7, roll 1, cap 8", planned 8.55").
+- **Fix (web)**: `ai/src/driver/movement.ts afterMovementBegin`. With `!godotDefect(ctx,'AI3-ADV-CAP')`, BEGIN_ADVANCE goes through `executePendingAdvanceMove` with the phase's real cap. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful). Fixed-profile AI play changes.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-MOVE-DEAD: the movement retries continue for a unit its own move destroyed
+- **Rule**: a destroyed unit is not on the battlefield and cannot be selected to move (11e Core Rules).
+- **Class**: AI-only (refused actions, no state change). A battle-shocked unit's Fall Back takes Desperate Escape tests at BEGIN_FALL_BACK; if they destroy it, the staging fails and AIPlayer._execute_ai_movement (AIPlayer.gd:2771-2870) re-begins the move at each scale, tries Desperate Escape and REMAIN_STATIONARY: the engine refuses each ("unit not on the battlefield"). Evidence: `.llm/evidence/ai2-sweep/ai3-fall-back-not-on-board.json.gz`.
+- **Fix (web)**: `ai/src/driver/movement.ts executeAiMovement`. With `!godotDefect(ctx,'AI3-MOVE-DEAD')`, a unit with no models alive stops after a failed attempt (its movement intent is cleared). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-MOVE-TERRAIN: the Normal/Advance planner ignores the engine's terrain cost and 13.06 gate
+- **Rule**: 13.06 Terrain and Movement: climbing onto terrain costs the vertical distance; dense features block a model's path.
+- **Class**: AI quality (AI-only path). Godot already has the fix as the AI param FIX_MOVE_TERRAIN_11E (AIDecisionMaker.gd:1909-1928, _estimate_move_terrain_penalty / _move_path_blocked / _move_terrain_gate_failure), but it ships at 0: the planner prices a Normal/Advance move with the charge cost and gates it with the legacy polygon rule, so the engine refuses a destination that pays a climb ("would exceed movement cap": a Battlewagon Advance re-plan of 13.0" + 2" climb over a 14" cap) or crosses dense terrain. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-climb-*.json.gz`.
+- **Fix (web)**: `ai/src/move/compute.ts moveTerrainFixOn`. With `!godotDefect(ctx,'AI3-MOVE-TERRAIN')` the fix is on whatever the param (same seat rule). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful).
+- **Owner**: AI3. **Risk**: M (changes fixed-profile movement plans). **Wave**: 4.
+
+#### AI3-FALLBACK-GATES: the fall-back planner checks neither 13.06 dense terrain, the terrain cost nor coherency
+- **Rule**: 13.06 (dense terrain, climb cost); 05.03 unit coherency at the end of a move.
+- **Class**: AI quality. AIDecisionMaker._compute_fall_back_destinations / _try_fall_back_positions check the path with the legacy polygon rule and the cap with the straight-line distance, and never check coherency after the perpendicular collision offsets: the engine refuses the stage ("Dense terrain blocks this model's path (rule 13.06)") or the confirm ("Unit coherency broken"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-dense-terrain.json.gz`, `ai3-confirm-coherency.json.gz`; AI3's re-run `ai/test/fixtures/refusal-sweep/ai3-stage-fallback-order.json.gz` (Meganobz m1 staged onto m3).
+- **Fix (web)**: `ai/src/phases/engaged.ts computeFallBackDestinations` + `fallBackGateFailure`. With `!godotDefect(ctx,'AI3-FALLBACK-GATES')` a candidate is skipped (next fraction / direction) when a model's path fails can_move_through_11e on its own base, its distance plus the engine terrain cost exceeds M, a model would land on a mate the driver has not staged yet (the engine checks each stage against the mates at their start), or the unit would be out of coherency. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: M. **Wave**: 4.
+
+#### AI3-EDGE-MARGIN: model centres are clamped 30 px from the board edge, inside a 40 mm base
+- **Rule**: a model cannot be placed beyond the battlefield edge (engine: the base's bounds inside the board).
+- **Class**: AI quality. AIDecisionMaker.BASE_MARGIN_PX = 30 px is the centre margin at every clamp of the movement planner; a 40 mm base's radius is 31.5 px (bigger bases more), so the engine refuses the stage ("Model cannot be placed beyond the board edge"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-board-edge.json.gz`.
+- **Fix (web)**: `ai/src/move/collision.ts edgeMarginPx` (max(30 px, bounding radius + 0.5 px)), used by tryMoveWithCollisionCheck, tryFormationMove, resolveMovementCollision and the fall-back planner (`phases/engaged.ts`). Not changed: scout, reserves, reactive placements, pile-in/consolidate/charge (AI2) and the dogleg waypoint (a refused waypoint falls back to the straight line). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-DOGLEG-WAYPOINT: the TWO-LEG waypoint is checked against terrain only
+- **Rule**: a model cannot end a move (here: the staged waypoint) on top of another model.
+- **Class**: AI quality. AIDecisionMaker._plan_dogleg picks the waypoint around a solid feature with terrain checks only; AIPlayer stages the waypoint first and the engine refuses it when it lands on another model ("Cannot end move on top of another model"), then the straight line, which crosses the dense feature the dogleg was for. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-dogleg-waypoint.json.gz` (Telemon around catwalk-25); every movement refusal left after the other fixes (18 in 200 games) is this one.
+- **Fix (web)**: `ai/src/move/compute.ts planDogleg` + `doglegWaypointOccupied`. With `!godotDefect(ctx,'AI3-DOGLEG-WAYPOINT')` a waypoint where a model of the unit would overlap another model is skipped. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.
@@ -1286,6 +1440,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `engine/src/attack/ranged.ts resolveAssignmentHits` (:593, `if (!staged)`). `resolveShootUntilWounds` uses path 'staged' for the AI's SHOOT (`shooting/phase.ts resolveAiShoot` :1295) as well as for the human dock. Add an `autoRerolls` flag passed from the atomic SHOOT / non-staged RESOLVE_SHOOTING. With `!godotDefect(ctx,'Y4-17')`, call `auto_single_reroll_hit` there. Keep the human staged dock's manual pick. No GODOT DEFECT marker in this tree; the y2-command branch has only the ledger line.
 - **Re-baseline**: faithful replays that use the grant stay as they are: replay-coverage g111 / g124, replay-extra g68 (Custodes PRIME TARGET), replay-astartes g27 / g45 and replay-ai-parity g54 (Gladiator Lancer grant). Y6's `export_shooting_goldens.gd` goldens (y6 branch) also stay. Fixed mode changes those games and the sim / what-if hashes. Add a fixed-mode test: a failed hit is re-rolled on SHOOT.
 - **Owner**: Y4 (with Z4 for the Custodes hook). **Risk**: M. **Wave**: 3.
+
+#### Y4-18: a staged weapon left with no eligible models crashes the wound stage; the shooter is stuck
+- **Rule**: 10.07 / 13 SELECT TARGETS: a model that cannot see or reach the target makes no attacks; the unit's other weapons still resolve. Godot re-validates at resolve time (`RulesEngine._resolve_assignment_hits` SPLIT-FIRE filter, RulesEngine.gd:2216-2228) and returns `hit_context {}` with "No eligible models in range/LoS".
+- **Class**: rules bug (crash). In the staged dock path `_staged_roll_hits` stashes that empty context and (Fast roll) `_staged_continue_to_wounds` calls `resolve_shoot_wounds({})`; `_resolve_assignment_wounds` reads `hit_context["assignment"]` off the empty dict (a GDScript runtime error). The port throws reading `actor.id` (Custodes `merge_attack_mods`), so CONTINUE_SEQUENCE / CONTINUE_TO_WOUNDS are rejected: app-turn gap G12 ("Next weapon (N left)" does nothing; only Complete shooting moves on), on cp15 the board's auto-continue retry loop (G13).
+- **Fix (web)**: `engine/src/attack/ranged.ts resolveShootWounds`. With `!godotDefect(ctx,'Y4-18')` (env.ctx), an empty hit context resolves as no wounds (`save_data_list: []`), so the shared no-wounds tail goes on to the next weapon. In FIXED_DEFECT_IDS (new games).
+- **Re-baseline**: none faithful. (Merge of claude/w40k-y4-shooting 56ad41904: Y4's 4b9e8f86b verified the faithful outcome headless on Godot 4.4.1: after the SCRIPT ERROR at RulesEngine.gd:3096 the typed `resolve_shoot_wounds` returns `{ dice [], no_wounds false, save_data_list [] }` and ShootingPhase finishes the weapon as one that caused no wounds; the faithful path now answers exactly that instead of throwing. Fixed mode answers `no_wounds: true`.) Godot's recorded games never reach it (their AI uses the atomic SHOOT, whose `resolveShootUntilWounds` returns on an empty context). Repro: `.llm/repro/g12-g13-continue-sequence-cp15.json.gz`; the AI4 strict app gate (`game-test/scripts/app-turn.ts --strict --rules-profile fixed`) on desktop T1 P1 (the Caladius's third weapon). Pinned by `engine/test/shooting-staged-resolve-defect.test.ts` (Y4-18 tests).
+- **Owner**: Y4 (fixed at checkpoint 21). **Risk**: L. **Wave**: 2.
 
 #### Summary
 
@@ -1586,6 +1747,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `crash / stall`.
 - **Fix (web)**: y3 branch `src/phases/movement/end.ts` `validateDeclineRapidIngress` (~:607) + its process: behind `!godotDefect(ctx,'Y3-5')` accept DECLINE (or a cancel) with a selected unplaced `_rapid_ingress_unit_id`, clear it and refund the CP. AI side (AI3-RI1) already declines up front.
 - **Re-baseline**: `test/movement-rapid-ingress-stuck.test.ts` (oracle `export_rapid_ingress_stuck_goldens.gd`) faithful; add fixed-mode exit test. **Owner**: Y3 (AI3 for the AI evaluator). **Risk**: L. **Wave**: 1.
+- **Done (Z3, coordinator request 2026-12-24, Y1 cf_g01 seq 253 deadlock)**: `engine/src/phases/movement/end.ts` `validateDeclineRapidIngress` accepts DECLINE for a picked, unplaced unit behind `!godotDefect(ctx,'Y3-5')`. `processDeclineRapidIngress` then takes the use back (`takeBackRapidIngressUse`): the CP is refunded (the use's STRATAGEM_USED `cp_cost`), the usage record and the ingress effect are removed, the unit stays in reserves and the phase ends as after a plain decline. ui-kit `rapidIngressPlacementRequest` offers "Cancel Rapid Ingress (keep in reserves, CP refunded)" whenever the engine accepts that DECLINE. In FIXED_DEFECT_IDS. Tests: `engine/test/movement-rapid-ingress-backout.test.ts` (both modes, on the dump); `ui-kit/test/rapid-ingress-backout.test.ts`; game app `apps/game/e2e/z3-arrival-clicks.ts` `CASES=ri-backout-fixed,ri-backout-faithful` (real clicks, D+P). The AI side (do not use RI without a legal set-up) is AI4-RI-PLACE.
 
 #### Z1-M1 — synchronous movement_phase_end stratagem flag outlives its clear
 - **Rule**: 14.03 secured objective persists (txt:2427-2431); codex DUBIOUS RESTRAINT (orks Stratagems.csv), IMPENETRABLE BASTION (custodes Stratagems.csv). The flag is bookkeeping: no reader found in engine src besides the codex `clear` (`codex/orks/stratagems/movement.ts:937`, `codex/custodes/stratagems/movement.ts:234`).
@@ -1881,19 +2043,19 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Rule**: 12.04 / 12.08: the unit's move distance. Custodes Unstoppable Destroyer / Dacatarai allow 6".
 - **Class**: UI-only. `PileInMovementVisual._draw_movement_path` (:91-110), while the arrow's verdict uses the cap. Copied at `board/src/engagement.ts pathSvg` (`claude/w40k-z4-custodes-stratagems`).
 - **Fix (web)**: colour the path against the unit's cap when fixed. **Owner**: Z4. **Risk**: L. **Wave**: 4
-- **Done (Z4 b5ae2a2f7)**: fixed behind the switch in `board/src` and listed in FIXED_DEFECT_IDS on Z4's branch.
+- **Done (Z4, claude/w40k-z4-custodes-stratagems)**: behind the switch, in `FIXED_DEFECT_IDS`. `fightMoveAids` sets `overInches` = cap + 0.05" tolerance (the arrow's own verdict) when `!godotDefect(ctx,'Z4-5')`, else 3". Tests: board `engagement.test.ts` (Trajann + Unstoppable Destroyer, 3.5" pile-in), board e2e `z4-fix-5-*`.
 
 #### Z4-6 — the 1" grid is drawn 60" × 44" on a 44" × 60" board
 - **Rule**: n/a (display). The board is `state.board.size` 44 × 60.
 - **Class**: UI-only. `Main._toggle_grid_overlay` (Main.gd:15531-15583). Copied at `board/src/toggles.ts gridSvg` (Z4 d3238ce3f).
 - **Fix (web)**: read `state.board.size` when fixed. **Owner**: Z4. **Risk**: L. **Wave**: 4
-- **Done (Z4 b5ae2a2f7)**: fixed behind the switch in `board/src` and listed in FIXED_DEFECT_IDS on Z4's branch.
+- **Done (Z4, claude/w40k-z4-custodes-stratagems)**: behind the switch, in `FIXED_DEFECT_IDS`. `gridSvg(ctx, state)` uses `boardRectPx(state)` when `!godotDefect(ctx,'Z4-6')`. Tests: board `toggles.test.ts`, board e2e `z4-fix-6-*`.
 
 #### Z4-7 — the LoS probe draws sight lines from destroyed models
 - **Rule**: 01 / 13: destroyed models are removed and cannot see.
 - **Class**: UI-only. `LineOfSightManager._get_all_deployed_models` (:300-322) skips only undeployed units and unpositioned models. Copied at `board/src/toggles.ts losProbe` (Z4 d3238ce3f).
 - **Fix (web)**: skip dead models when fixed. **Owner**: Z4. **Risk**: L. **Wave**: 4
-- **Done (Z4 b5ae2a2f7)**: fixed behind the switch in `board/src` and listed in FIXED_DEFECT_IDS on Z4's branch.
+- **Done (Z4, claude/w40k-z4-custodes-stratagems)**: behind the switch, in `FIXED_DEFECT_IDS`. `losProbe(ctx, state, target)` skips `alive === false` when `!godotDefect(ctx,'Z4-7')`; probe models carry `data-dead`. Tests: board `toggles.test.ts` (ork11e_ab_command), board e2e `z4-fix-7-*`.
 
 #### Z3-5 — the Infiltrators exclusion line is labelled "9\" exclusion" while it is drawn at 8" (11e)
 - **Rule**: 24.20 INFILTRATORS: "it can be set up anywhere on the battlefield that is more than 8\" horizontally from your opponent's deployment zone and all enemy units" (txt:3759-3764). Godot draws the line from `GameConstants.infiltrators_min_enemy_distance_inches()`, which is 8 at 11e.
@@ -1926,6 +2088,20 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Fix (web)**: `phases/fight/index.ts processUseStratagem`. With `!godotDefect(ctx,'Y6-12')`, forward the context for every seat (drop the `!rt.ctx.seats.isAi(player)` condition). Marker on `claude/w40k-y6-fight`.
 - **Re-baseline**: `test/fight-use-stratagem-context.test.ts` case 2 stays faithful; add a fixed-mode case. Any AI-vs-AI recording where the AI used a fight stratagem with a context changes, so it needs the fixed corpus.
 - **Owner**: Y6. **Risk**: M. **Wave**: 3.
+
+#### Y6-16 — the fight still treats a dead bodyguard's CHARACTER as attached
+- **Rule**: 19.05 — when a bodyguard unit has no models left, its attached CHARACTERs are units of their own again.
+- **Class**: rules bug. `FightPhase._fight_is_attached_character` (FightPhase.gd:3989) checks the `attached_to` back-pointer and the bodyguards' `attached_characters` lists, but not whether the bodyguard still has a model. `RulesEngine.is_attached_character` / `attached_unit_target_id` (RulesEngine.gd:4267-4286) and the FightSequencer do check it, so the character is listed as a fighter of its own while the fight's validators refuse its PILE_IN / CONSOLIDATE / USE_COUNTER_OFFENSIVE ("is an attached character — select its bodyguard") and the 12.02 / 12.07 steps skip it. Found by AI2's AI-vs-AI refusal sweep (fixed profile, 50 games per seat order): about 31/28 USE_COUNTER_OFFENSIVE and 21/27 PILE_IN refusals, the largest refusal kind (dumps `.llm/evidence/ai2-sweep/y6-*-dead-bodyguard.json.gz` on `claude/w40k-ai2-charge-fight` dd6e576d1).
+- **Fix (web)**: `phases/fight/helpers.ts fightIsAttachedCharacter`: with `!godotDefect(ctx,'Y6-16')` it returns `rules/attached.ts isAttachedCharacter` (the 19.05 guard). In FIXED_DEFECT_IDS.
+- **Re-baseline**: `engine/test/fight-dead-bodyguard-y6-16.test.ts` pins both profiles (AI2's two states). Faithful replays and goldens are unchanged; a fixed-profile game where a bodyguard is wiped out before its character fights changes (the character piles in / consolidates / can be Counter-Offensived on its own).
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
+
+#### Y6-17 — the Deadly Demise roll goes only to the debug log
+- **Rule**: n/a (presentation). A Deadly Demise roll is a game roll the players see.
+- **Class**: UI-only. `FightPhase._resolve_deadly_demise_if_applicable` (FightPhase.gd:519-557) reports "Deadly Demise X triggered for <unit>!", "... roll of N — did not trigger (needed 6)" and "... N mortal wound(s) dealt to M unit(s)" through `log_phase_message`, which is `DebugLogger.info` only (BasePhase.gd:468): no dice log entry, no GameEventLog line, so the player never sees the roll. Reported by Y4 / Z1 from the fight e2e's Deadly Demise case.
+- **Fix (web)**: with `!godotDefect(ctx,'Y6-17')` each roll also puts ONE line in the Game Log (`core/game-log.ts gameLog`, Godot's GameEventLog.add_player_entry), in a player's wording, credited to the destroyed unit's owner: "<unit> destroyed — Deadly Demise D6: rolled 2, needed 6, no effect" / "…: rolled 6 — 4 mortal wounds to 2 units within 6″" / "…: rolled 6, no effect" (`kill.ts deadlyDemiseGameLogText`). The debug-log lines keep Godot's text in both profiles. Both paths: `resolveDeadlyDemiseIfApplicable` (the held window) and the kill scan, the usual path (`checkKillDiffs` reads `damage/destruction.ts killScan`'s `res.log` lines: a "triggered for <unit>!" line opens a roll, its "roll of N" / "N mortal wound(s)" line closes it; the owner is found by name in `res.destroyed`). No state change. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (game_log events are not state). `engine/test/fight-deadly-demise-log-y6-17.test.ts` pins both profiles on both paths (held window; kill scan); the fight e2e's Deadly Demise case plays it fixed (All to Target on the 1-wound Battlewagon) and shows the Game Log row on desktop and phone.
+- **Owner**: Y6. **Risk**: L. **Wave**: 2.
 
 ### §E: R1-1..6 recordings, SIM-1
 

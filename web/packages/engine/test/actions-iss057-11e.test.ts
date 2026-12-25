@@ -20,12 +20,12 @@
 //  * PhaseManager._complete_actions_11e on GameState -> completeActions11e on
 //    a state (the fixture's autoload state, as the Godot test uses the live one).
 import { MISSION_CARDS } from './support/mission-cards.ts';
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createContext } from '../src/engine/index.ts';
 import { PhaseRegistry, applyStateChanges } from '../src/core/index.ts';
 import { Tx } from '../src/core/tx.ts';
-import { ActionRegistry, canStartAction, completeActions, completeActions11e, definitionsFor, initializeDispositions11e, missionActionDefinitions, onUnitMoved, startAction } from '../src/missions/primary/index.ts';
+import { ActionRegistry, canStartAction, completeActions, completeActions11e, definitionsFor, getStartableActions, initializeDispositions11e, missionActionDefinitions, onUnitMoved, startAction } from '../src/missions/primary/index.ts';
 import type { StartActionResult } from '../src/missions/primary/index.ts';
 import { availableShootingTypes } from '../src/rules/shootingtypes/index.ts';
 import { getMoveType } from '../src/rules/movetypes/index.ts';
@@ -198,3 +198,30 @@ test('derived registry: hold_position only when no card registers a mission acti
   assert.deepEqual(missionActionDefinitions(loaded).map((x) => x.id), ['mission_sabotage_p1', 'mission_sabotage_p2']);
 });
 
+
+describe('fixed: PM1 (no placeholder HOLD POSITION action)', () => {
+  // Godot registers hold_position as a placeholder "usable ... before a mission pack is provided" (ActionsManager.gd:35-50);
+  // 11e 16.01: "The actions players can use can be found in other publications such as mission packs"
+  // (docs/rules/40k_11th_edition_core_rules.txt:2792-2796) and no 11e source defines HOLD POSITION. Fixed: only the
+  // mission cards' actions exist (the board's meta.rules_profile, godotDefectOn).
+  const fixed = (s: O): O => {
+    s.meta = { ...(s.meta ?? {}), rules_profile: { fixed: ['PM1'] } };
+    return s;
+  };
+  test('a game whose cards register no action has none: no START_ACTION is offered', () => {
+    const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() });
+    // the eligible INFANTRY unit of this file's board (no mission card registers anything there), faithful: Godot's
+    // Hold Position is startable — so the fixed check below is not vacuous
+    assert.deepEqual(getStartableActions(ctx, 'U_INF', board(), 1, 1).map((a) => a.id), ['hold_position'], 'faithful: Hold Position');
+    assert.deepEqual(definitionsFor(fixed(initialState())).map(([id]) => id), [], 'fixed: no definitions without card actions');
+    assert.deepEqual(getStartableActions(ctx, 'U_INF', fixed(board()), 1, 1), [], 'fixed: nothing to start (no START_ACTION)');
+  });
+  test('a game whose cards register actions offers only those', () => {
+    const ctx = createContext({ data: { missionCards: MISSION_CARDS }, registry: new PhaseRegistry() });
+    const state = fixed(initialState());
+    initializeDispositions11e(ctx, state, new Tx(state), 'priority_assets', 'priority_assets');
+    assert.deepEqual(definitionsFor(state).map(([id]) => id), ['mission_sabotage_p1', 'mission_sabotage_p2']);
+    const offered = new Set(Object.keys(state.units ?? {}).flatMap((uid) => getStartableActions(ctx, uid, state, 1, 1).map((a) => a.id)));
+    assert.ok(!offered.has('hold_position'), `offered: ${[...offered].join(', ')}`);
+  });
+});

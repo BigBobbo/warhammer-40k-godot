@@ -1,8 +1,0 @@
-{
-  "summary": "Disembark and Rapid Ingress set-ups place models one at a time",
-  "changes": [
-    "Disembarking now places the models one at a time, like the desktop game: each must be wholly within 3\" of the transport, and Undo takes the last one back. Units can now get out next to large transports such as the Morkanaut.",
-    "The Rapid Ingress prompt's set-up also places models one at a time, with the model counter on the board; the prompt's Confirm sends it.",
-    "A reserves set-up left half-placed when the phase ends no longer stops you from selecting other units."
-  ]
-}

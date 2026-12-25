@@ -1,6 +1,0 @@
-{
-  "summary": "Web game (new games): Wimp-kickaz checks whether the enemy is engaged with the Nobz on the board the fall-back is worked out on.",
-  "changes": [
-    "Wimp-kickaz forces Desperate Escape (and gives -1 to its hazard rolls when the Nobz are riled up) only when the falling-back enemy unit is engaged with the Nobz where the move is evaluated, not because of where the units stood before. The Godot game keeps its old behaviour; saved and recorded games replay as before."
-  ]
-}

@@ -1,0 +1,112 @@
+From b341f8edb2b6575053f4f7b5de07d4088acadf97 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 23:37:35 +0000
+Subject: [PATCH] ui-kit: PileInDialog 'Skip (No Movement)' / ConsolidateDialog
+ 'Confirm (No Models Move)' beside Confirm move (G11)
+
+FightController._on_pile_in_skipped / _on_consolidate_skipped send PILE_IN /
+CONSOLIDATE with movements {} (Godot never sends SKIP_PILE_IN). prompt.ts: the
+board-move footer shows that button for the picked unit while the engine
+accepts the empty move (still()), whatever is drafted; label per kind as
+PileInDialog.gd:94 / ConsolidateDialog.gd:115. One footer button, not one per
+unit: the step prompt keeps its one row of unit buttons (a per-unit option grew
+it over the board). forms.test: both kinds, hidden until a unit is picked, a
+draft ignored, the engine applies the empty move (red without).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S7iiTtmDTmbJxDziQ
+---
+ web/packages/ui-kit/src/prompt.ts      | 15 ++++++++++-
+ web/packages/ui-kit/test/forms.test.ts | 36 ++++++++++++++++++++++++++
+ 2 files changed, 50 insertions(+), 1 deletion(-)
+
+diff --git a/web/packages/ui-kit/src/prompt.ts b/web/packages/ui-kit/src/prompt.ts
+index e91339b1e..9bb4aa63f 100644
+--- a/web/packages/ui-kit/src/prompt.ts
++++ b/web/packages/ui-kit/src/prompt.ts
+@@ -765,7 +765,7 @@ export function promptHtml(req: DecisionRequest | null, viewer: number): { html:
+     body = `${req.options.length > 0 ? optionButtons(req, acts, hl) : ''}<table class="uk-table">${tr}</table><div class="uk-tiny uk-warn" data-uk-problem></div><button type="button" class="uk-btn uk-primary" data-uk-submit="assign">${esc(a.submitLabel ?? 'Confirm')}</button>`;
+   } else body = optionButtons(req, acts, hl);
+   if (!theirs && req.options.some((o) => o.board)) {
+-    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
++    body += `<div class="uk-board-move"><div class="uk-board-notes uk-tiny uk-muted" data-uk-board-notes></div><div class="uk-board-status uk-tiny" data-uk-board-status>Pick a move, then drag the models on the board.</div><button type="button" class="uk-btn" data-uk-submit="board-stay" style="display:none"></button><button type="button" class="uk-btn uk-primary" data-uk-submit="board" disabled>Confirm move</button></div>`;
+   }
+   const decline = !theirs && req.decline ? `<div class="uk-prompt-foot">${actionButton(acts.push(req.decline.action, req.decline.then), req.decline.label, { cls: 'uk-ghost' })}</div>` : '';
+   // ReactiveDecisionUI: the "Examine Board" toggle above the answer buttons, the standing no-timer hint, and the
+@@ -821,6 +821,15 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents
+       if (v?.valid) ok.removeAttribute('disabled');
+       else ok.setAttribute('disabled', '');
+     }
++    // PileInDialog "Skip (No Movement)" / ConsolidateDialog "Confirm (No Models Move)" (PileInDialog.gd:94,
++    // ConsolidateDialog.gd:115): the picked unit's move with no model moving, whatever is drafted
++    // (FightController._on_pile_in_skipped / _on_consolidate_skipped send movements {}; never SKIP_PILE_IN)
++    const sk = p.el.querySelector('[data-uk-submit="board-stay"]') as HTMLElement | null;
++    if (sk) {
++      const on = still();
++      sk.style.display = on ? '' : 'none';
++      sk.textContent = active?.kind === 'consolidate' ? 'Confirm (No Models Move)' : 'Skip (No Movement)';
++    }
+   };
+   const activate = (m: BoardMove | null): void => {
+     active = m;
+@@ -860,6 +869,10 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents
+     }
+     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-submit]') as HTMLElement | null;
+     if (t === null || current === null) return;
++    if (t.getAttribute('data-uk-submit') === 'board-stay') {
++      if (active !== null && still()) events.onAction?.(active.action({}));
++      return;
++    }
+     if (t.getAttribute('data-uk-submit') === 'board') {
+       if (active === null) return;
+       const d = draft ?? (still() ? {} : null);
+diff --git a/web/packages/ui-kit/test/forms.test.ts b/web/packages/ui-kit/test/forms.test.ts
+index 09de918a2..16c11fb39 100644
+--- a/web/packages/ui-kit/test/forms.test.ts
++++ b/web/packages/ui-kit/test/forms.test.ts
+@@ -329,6 +329,42 @@ test('board moves: the pile-in prompt hands the board a BoardMove; drafts are ju
+   p2.destroy();
+ });
+ 
++test("PileInDialog 'Skip (No Movement)' / ConsolidateDialog 'Confirm (No Models Move)': the picked unit's move with no movements, as Godot's skip buttons send it", () => {
++  const caps = new Map<number, State>();
++  replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
++  const cases = [
++    { kind: 'PILE_IN', dialog: 'PileInDialog', label: 'Skip (No Movement)' },
++    { kind: 'CONSOLIDATE', dialog: 'ConsolidateDialog', label: 'Confirm (No Models Move)' },
++  ];
++  for (const c of cases) {
++    const i = source.steps.findIndex((st, k) => st.action?.type === c.kind && caps.has(k - 1));
++    assert.ok(i > 0, `a recorded ${c.kind}`);
++    const a = source.steps[i].action as Action & { movements: { [k: string]: { x: number; y: number } } };
++    const s = caps.get(i - 1)!;
++    const req = pendingRequests(ctx, s).find((r) => r.dialog === c.dialog)!;
++    assert.ok(req, `${c.dialog} before step ${i}`);
++    const sent: Action[] = [];
++    // every offered unit (the step's prompt), nothing picked yet: no skip button shown
++    const p = mountPrompt(docHost(), { ctx, state: s, viewer: Number(a.player) }, { onAction: (x) => sent.push(x) }, req);
++    const skip = p.el.querySelector('[data-uk-submit="board-stay"]') as unknown as HTMLElement;
++    assert.ok(skip, 'the skip button is in the board-move footer');
++    if (req.options.filter((o) => o.board).length > 1) assert.equal(skip.style.display, 'none', 'hidden until a unit is picked');
++    // pick the recorded unit: its skip button shows, labelled as Godot's dialog
++    const idx = req.options.findIndex((o) => o.board && o.action.unit_id === a.unit_id);
++    (p.el.querySelector(`[data-uk-board="${idx}"]`) as unknown as HTMLElement).click();
++    assert.equal(skip.style.display, '');
++    assert.equal(skip.textContent, c.label);
++    // a draft on the board does not change it: Godot's skip sends movements {} (FightController._on_pile_in_skipped)
++    if (a.movements && Object.keys(a.movements).length) p.setDraft(a.movements);
++    skip.click();
++    assert.equal(sent.length, 1);
++    assert.deepEqual([sent[0].type, sent[0].unit_id, sent[0].movements], [c.kind, a.unit_id, {}]);
++    ok(ctx, cloneValue(s) as State, sent[0]);
++    p.destroy();
++  }
++});
++
++
+ test('board moves: an Objective Consolidation option carries its objective into the move', () => {
+   const caps = new Map<number, State>();
+   replaySegments(source, Phase.FIGHT, { assistUnportedEntry: true, atHashPoint: (st, step) => void caps.set(step.step, cloneValue(st) as State) });
+-- 
+2.43.0
+

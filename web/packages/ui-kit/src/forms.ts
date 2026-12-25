@@ -21,7 +21,7 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { generateWeaponId } from '@w40k/engine/data';
 import { firingDeck, shootingFor } from '@w40k/engine/phases/shooting';
-import { consolidationContext } from '@w40k/engine/phases/fight';
+import { consolidationContext, consolidationStepData, fightConsolidationDistance } from '@w40k/engine/phases/fight';
 import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
 import { Phase, UnitStatus } from '@w40k/engine/state';
 import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
@@ -59,7 +59,8 @@ export function engineValidate(ctx: EngineContext, state: State, a: Action): { v
 }
 
 /** A model placement the board drafts: model index -> {x, y} in px (PILE_IN / CONSOLIDATE `movements`). */
-export type BoardDraft = { [modelIndex: string]: { x: number; y: number } };
+/** `rotation`: a pile-in / consolidate model's new facing when it was turned (FightController current_model_rotations). */
+export type BoardDraft = { [modelIndex: string]: { x: number; y: number; rotation?: number } };
 
 /**
  * The board-move contract (agreed with @w40k/board): a 'board' prompt option
@@ -310,6 +311,9 @@ export function rapidIngressPlacementRequest(ctx: EngineContext, state: State): 
   const notes = [`Rapid Ingress: placing ${String(u.meta?.name ?? uid)} (${ds ? 'Deep Strike' : 'Strategic Reserves'}) — >8" from enemies${ds ? '' : ' — within 6" of board edge'}`];
   if (Number(state.meta?.battle_round ?? 1) < 3 && !ds) notes.push("Before the third battle round: not within your opponent's deployment zone");
   const board = boardMove(ctx, state, 'reinforcement', uid, player, base, notes);
+  // A way back out (the unit stays in reserves, the CP refunded) when the engine takes a DECLINE now: the rules
+  // profile with GODOT DEFECT Y3-5 fixed. Godot has none after USE (a unit with no legal set-up deadlocks the game).
+  const back: Action = { type: 'DECLINE_RAPID_INGRESS', player, actor_unit_id: '' }; // MovementController._on_rapid_ingress_declined
   return {
     key: `rapid-ingress-place:${uid}`,
     dialog: 'RapidIngressDialog',
@@ -317,6 +321,10 @@ export function rapidIngressPlacementRequest(ctx: EngineContext, state: State): 
     player,
     title: `Place ${unitLabel(state, uid)}`,
     options: [{ id: 'place', label: `Rapid Ingress: ${unitLabel(state, uid)}`, tone: 'primary', highlight: [uid], action: base, board }],
+    // Godot's set-up (Main._begin_rapid_ingress_placement) has no way back: after USE the DECLINE is refused
+    // (GODOT DEFECT Y3-5), so no button. A game playing Y3-5 fixed accepts the DECLINE after USE (the unit stays
+    // in reserves, the stratagem is given back): offered only then. Godot has no label for it.
+    ...(engineAccepts(ctx, state, back) ? { decline: { id: 'back-out', label: 'Cancel Rapid Ingress', tone: 'decline' as const, action: back } } : {}),
   };
 }
 
@@ -623,6 +631,41 @@ function moveStep(kind: 'PILE_IN' | 'CONSOLIDATE', state: State, unitId: string,
   };
 }
 
+/**
+ * FightController's step-section tags and waiting note for the 11e Pile In / Consolidate step (the phone has no room for
+ * the board panel's section next to this prompt): the tag per unit (_populate_pile_in_step_panel: [Engaged] /
+ * [Charged] from the phase's pile_in_step data; _populate_consolidation_step_panel: [Ongoing] / [Engaging] /
+ * [Objective (<label>)] / [No move possible] from _build_consolidation_step_data_11e) and _show_step_panel_waiting's
+ * "Waiting for Player N to finish their … moves...". Outside the step (an overrun pile-in): no tags, no note.
+ */
+export function fightStepTags(ctx: EngineContext | undefined, state: State, kind: 'PILE_IN' | 'CONSOLIDATE', unitIds: readonly string[]): { tags: { [unitId: string]: string }; waiting: ((player: number) => string) | null } {
+  const fl = (state.phase_state?.fight ?? {}) as Dict;
+  const tags: { [unitId: string]: string } = {};
+  if (kind === 'PILE_IN') {
+    if (Number(fl.pile_in_step_11e ?? 0) !== 1) return { tags, waiting: null };
+    const eligible = ((fl._pending_pile_in_step_data as Dict | undefined)?.eligible_units ?? {}) as Dict;
+    for (const u of unitIds) if (isDict(eligible[u])) tags[u] = eligible[u].engaged === true ? 'Engaged' : 'Charged';
+    return { tags, waiting: (p) => `Waiting for Player ${p} to finish their pile-in moves...` };
+  }
+  if (Number(fl.consolidation_step_11e ?? 0) !== 1) return { tags, waiting: null };
+  if (ctx !== undefined) {
+    let eligible: Dict = {};
+    try {
+      eligible = ((consolidationStepData(ctx, state, [...unitIds]) as Dict).eligible_units ?? {}) as Dict;
+    } catch {
+      eligible = {};
+    }
+    for (const u of unitIds) {
+      const info = eligible[u];
+      if (!isDict(info)) continue;
+      const mode = String(info.mode ?? '');
+      const label = String(info.objective_label ?? '');
+      tags[u] = mode === 'ongoing' ? 'Ongoing' : mode === 'engaging' ? 'Engaging' : mode === 'objective' ? (label !== '' ? `Objective (${label})` : 'Objective') : 'No move possible';
+    }
+  }
+  return { tags, waiting: (p) => `Waiting for Player ${p} to finish their consolidation moves...` };
+}
+
 /** A BoardMove whose drafts become `movements` (pile-in / consolidate) or `payload.positions` (disembark) of `base`. */
 function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], unitId: string, player: number, base: Action, notes: string[], objective?: string): BoardMove {
   const action = (draft: BoardDraft): Action => {
@@ -635,6 +678,22 @@ function boardMove(ctx: EngineContext, state: State, kind: BoardMove['kind'], un
       // A set-up from reserves: model_positions in model order (null for a model not placed).
       const models = (state.units?.[unitId]?.models ?? []) as unknown[];
       return { ...base, model_positions: models.map((_m, i) => draft[String(i)] ?? null) };
+    }
+    if (kind === 'pile_in' || kind === 'consolidate') {
+      // FightController get_pile_in_movements / get_pile_in_rotations: a turned model's facing goes in `rotations`; a
+      // model only turned where it stands is no movement
+      const movements: Dict = {};
+      const rotations: Dict = {};
+      for (const [k, e] of Object.entries(draft)) {
+        const turned = typeof e.rotation === 'number';
+        if (turned) rotations[k] = e.rotation;
+        const sep = k.indexOf(':');
+        const m = ((state.units?.[sep < 0 ? unitId : k.slice(0, sep)] as Dict | undefined)?.models as Dict[] | undefined)?.[Number(sep < 0 ? k : k.slice(sep + 1))];
+        const p = m?.position as Dict | undefined;
+        const still = !!p && Math.hypot(Number(e.x) - Number(p.x), Number(e.y) - Number(p.y)) <= 0.01;
+        if (!(turned && still)) movements[k] = { x: e.x, y: e.y };
+      }
+      return { ...base, movements, ...(Object.keys(rotations).length > 0 ? { rotations } : {}) };
     }
     return { ...base, movements: { ...draft } };
   };
@@ -658,6 +717,11 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
   } catch {
     return req;
   }
+  // ConsolidateDialog's reach (FightController._fight_move_base_cap / _get_consolidation_distance): 3", or more
+  // (Drive-by Krumpin', effect_consolidate_max, the Custodes fight_move_cap fold: UNSTOPPABLE DESTROYER 4")
+  const reach = fightConsolidationDistance(ctx, state, unitId);
+  const modes = ((c.available_modes ?? []) as unknown[]).map(String);
+  if (modes.length >= 2) return consolidateModeRequest(ctx, state, unitId, req, c, modes, reach);
   if (String(c.mode ?? '') !== 'objective') return { ...req, body: `${req.body} Mode: ${String(c.mode || 'engagement')}.`, options: req.options.map((o) => (o.board ? { ...o, board: { ...o.board, notes: [...o.board.notes, `12.08 mode: ${String(c.mode || 'engagement')}`] } } : o)) };
   const base = req.options[0];
   const opts = ((c.objective_options ?? []) as Dict[]).map((o) => {
@@ -665,6 +729,46 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
     return { ...base, id: `obj:${String(o.id)}`, label: `Consolidate: ${unitLabel(state, unitId)} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`Objective Consolidation (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id)) };
   });
   return opts.length === 0 ? req : { ...req, body: 'Objective Consolidation: end within range of the chosen objective (12.08).', options: opts };
+}
+
+const CONSOLIDATION_MODE_LABELS: Dict = { ongoing: 'Ongoing', engaging: 'Engaging', objective: 'Objective' };
+
+/**
+ * ConsolidateDialog's mode picker (ConsolidateDialog._build_mode_picker, :362-395) when the phase offers more than
+ * one mode (12.08 free choice, e.g. Codex: Adeptus Custodes UNSTOPPABLE DESTROYER): "<source> — mode:" with one
+ * "<Mode> Consolidation" per available mode, the context re-derived for the picked mode
+ * (FightController.set_consolidate_mode_11e -> get_consolidation_context_11e(unit, '', mode)). Objective mode lists
+ * the objectives of that context (_build_objective_picker). The CONSOLIDATE carries chosen_mode, and
+ * chosen_objective in Objective mode (FightController's confirm, :2700-2708).
+ */
+function consolidateModeRequest(ctx: EngineContext, state: State, unitId: string, req: DecisionRequest, c: Dict, modes: string[], reach: number): DecisionRequest {
+  const base = req.options[0];
+  const name = unitLabel(state, unitId);
+  const source = String(c.free_choice_source ?? 'Free choice');
+  const options: PromptOption[] = [];
+  for (const m of modes) {
+    let cm: Dict;
+    try {
+      cm = consolidationContext(ctx, state, unitId, '', m);
+    } catch {
+      continue;
+    }
+    if (String(cm.mode ?? '') !== m) continue;
+    const label = `${String(CONSOLIDATION_MODE_LABELS[m] ?? m)} Consolidation`;
+    if (m === 'objective') {
+      for (const o of (cm.objective_options ?? []) as Dict[]) {
+        const action = { ...base.action, chosen_mode: m, chosen_objective: String(o.id) };
+        const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id));
+        options.push({ ...base, id: `mode:${m}:${String(o.id)}`, label: `${label}: ${name} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: { ...board, maxInches: reach } });
+      }
+      continue;
+    }
+    const action = { ...base.action, chosen_mode: m };
+    const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08)`]);
+    options.push({ ...base, id: `mode:${m}`, label: `${label}: ${name}`, action, board: { ...board, maxInches: reach } });
+  }
+  if (options.length === 0) return req;
+  return { ...req, body: `${source} — mode: pick any consolidation mode whose own condition holds (engaged / enemy within 3" / objective within 3"). Move up to ${reach.toFixed(1)}".`, options };
 }
 
 // ── save / load (host storage) ───────────────────────────────────────────

@@ -35,6 +35,19 @@ const BASE = server.base;
 const sw = readFileSync(join(DIST, 'calc', 'sw.js'), 'utf8');
 const SHELL = parseShell(sw), LAZY = parseLazy(sw);
 const CACHE = /const CACHE = '([^']+)';/.exec(sw)[1];
+// Play › Table "🔀 What if…" (SIM's whatif.mjs, boardview openWhatIf): its whatif / whatif-sim chunks and the LAZY files
+// only they reach (their own copies of the engine data tables). LAZY too, but Simulate never loads them.
+const distText = (u) => readFileSync(join(DIST, 'calc', u === './' ? 'index.html' : u.slice(2)), 'utf8');
+const fileName = (u) => u.slice(u.lastIndexOf('/') + 1);
+const WHATIF_TABLE = new Set(LAZY.filter(u => /\/whatif-/.test(u)));
+for (let grew = true; grew;) {
+  grew = false;
+  for (const u of [...WHATIF_TABLE]) if (u.endsWith('.js')) for (const f of LAZY) if (!WHATIF_TABLE.has(f) && distText(u).includes(fileName(f))) { WHATIF_TABLE.add(f); grew = true; }
+}
+for (const o of [...SHELL, ...LAZY.filter(u => !WHATIF_TABLE.has(u))].filter(u => /\.(js|html)$/.test(u) || u === './')) {
+  const t = distText(o);
+  for (const f of [...WHATIF_TABLE]) if (!/\/whatif-/.test(f) && t.includes(fileName(f))) WHATIF_TABLE.delete(f);
+}
 
 /** The LAZY files this version's cache holds. */
 const lazyCached = (page) => page.evaluate(async ([name, lazy]) => {
@@ -103,8 +116,10 @@ try {
 
   // online: the first open caches what it loads
   await simulateAndPlay(page, 'online', { setUp: true });
-  // (Simulate's files: every LAZY file but the Board-on-BoardUI chunk, which only ?board=ui loads, one board P1)
-  const SIMULATE = LAZY.filter(u => !/\/boardui-/.test(u));
+  // (Simulate's files: every LAZY file but the Board-on-BoardUI chunk, which only ?board=ui loads, one board P1, and the
+  // Play › Table "🔀 What if…" files (WHATIF_TABLE above), which Simulate never loads)
+  const SIMULATE = LAZY.filter(u => !/\/boardui-/.test(u) && !WHATIF_TABLE.has(u));
+  console.log(`  (LAZY: ${LAZY.length}; Play › Table what-if only: ${WHATIF_TABLE.size})`);
   const kept = await lazyCached(page);
   check(`online first open: the Simulate files it loaded are in the cache now (${SIMULATE.filter(u => kept.includes(u)).length} of ${SIMULATE.length})`,
     SIMULATE.every(u => kept.includes(u)), `missing ${SIMULATE.filter(u => !kept.includes(u)).join(', ')}`);

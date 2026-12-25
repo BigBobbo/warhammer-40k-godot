@@ -3,6 +3,7 @@
 export * from './model.ts';
 export * from './unit-card.ts';
 export * from './log.ts';
+export * from './dice-format.ts';
 export * from './stratagems.ts';
 export * from './stratagem-panel.ts';
 export * from './secondaries.ts';
@@ -20,3 +21,5 @@ export * from './game-over.ts';
 export * from './settings.ts';
 export * from './mathhammer.ts';
 export * from './missions.ts';
+export * from './new-game.ts';
+export * from './save-load.ts';

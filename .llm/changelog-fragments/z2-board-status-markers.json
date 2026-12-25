@@ -1,8 +1,0 @@
-{
-  "summary": "The game board shows what each unit has done this turn",
-  "changes": [
-    "A coloured bar under each model shows the unit's action this turn: green moved, blue shot, purple performed an action, orange charged, red fought",
-    "Units that have fought get a dark wash and a green check mark; engaged units show crossed swords (red and gold when they fight first, grey when they fight last)",
-    "Units that have already acted in the current phase are dimmed"
-  ]
-}

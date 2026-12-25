@@ -1,7 +1,0 @@
-{
-  "summary": "Board: selecting a unit whose move opens a stratagem window (Custodes CALISTUS on a readied unit) opens that window first, as in Godot",
-  "changes": [
-    "Movement: pressing or selecting a readied Custodes unit now starts its Normal Move and shows the CALISTUS card straight away, as Godot does on selection; once it is answered the unit can be dragged (before, dragging it straight away stopped on a red 'Waiting for Player 1 to decide on a stratagem' and moved nothing)",
-    "The same applies to every move window opened by selection (for example the Orks' GET BACK IN DA RACE)"
-  ]
-}

@@ -34,12 +34,13 @@ import {
 import { applyArmyArchetypeToStrategy, getArmyStrategyModifiers, getRoundStrategyModifiers } from '../eval/strategy.ts';
 import { dn, getUnitsForPlayer, modelMovementRadiusPx, positionCollidesWithDeployed, posOf, type Obstacle } from '../util.ts';
 import { getDeployedModelsExcludingUnit } from './scout.ts';
-import { isPositionNearEnemy, pathBlockedByTerrain } from '../move/compute.ts';
+import { edgeMarginPx } from '../move/collision.ts';
+import { canMoveThrough11eAdapter, estimateMoveTerrainPenalty, isPositionNearEnemy, pathBlockedByTerrain } from '../move/compute.ts';
+import { godotDefect } from '@w40k/engine/engine';
 
 const PIXELS_PER_INCH = AI_CONSTS.PIXELS_PER_INCH.value as number;
 const BOARD_WIDTH_PX = AI_CONSTS.BOARD_WIDTH_PX.value as number;
 const BOARD_HEIGHT_PX = AI_CONSTS.BOARD_HEIGHT_PX.value as number;
-const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
 
 /** _engagement_range_px (11e: 2"). */
 export const engagementRangePx = (): number => engagementRangeInches(11) * PIXELS_PER_INCH;
@@ -296,12 +297,24 @@ export function computeFallBackDestinations(c: AiContext, unit: Dict, unitId: st
   const terrainFeatures = get(get(snapshot, 'board', {}), 'terrain_features', []) as unknown[];
   const unitKeywords = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
 
+  // GODOT DEFECT AI3-FALLBACK-GATES (copied): the fall-back planner checks paths with the legacy polygon rule
+  // and the cap with the straight-line distance only, and never checks the unit's coherency, so the engine
+  // refuses a stage through dense terrain (13.06), a climb over the cap, or the confirm (coherency, 05.03).
+  // Fixed: a candidate the engine would refuse is skipped (next fraction / direction).
+  const gates = !godotDefect(c.engine, 'AI3-FALLBACK-GATES');
   const directionsToTry = buildFallBackDirections(c, retreatDirection);
   for (const direction of directionsToTry) {
     for (const fraction of [1.0, 0.75, 0.5, 0.25]) {
       const moveVector = mulS(mulS(direction, movePx), fraction);
       const destinations = tryFallBackPositions(c, aliveModels, moveVector, enemies, unit, deployedModels, gdInt(gdFloat(baseMm)), str(baseType), baseDimensions as Dict,
         originalPositions, movePx, terrainFeatures, unitKeywords);
+      if (gates && !isEmpty(destinations)) {
+        const why = fallBackGateFailure(c, unit, aliveModels, destinations, moveInches, unitKeywords);
+        if (why !== '') {
+          c.log(gdFormat('AIDecisionMaker: [AI3-FALLBACK-GATES] %s fall back (%.1f, %.1f) x%.2f rejected: %s', [unitId, direction.x, direction.y, fraction, why]));
+          continue;
+        }
+      }
       if (!isEmpty(destinations)) {
         if (fraction < 1.0) c.log(gdFormat('AIDecisionMaker: Fall-back using %.0f%% move in direction (%.1f, %.1f)', [fraction * 100, direction.x, direction.y]));
         return destinations;
@@ -310,6 +323,52 @@ export function computeFallBackDestinations(c: AiContext, unit: Dict, unitId: st
   }
   c.log(`AIDecisionMaker: Could not find valid fall-back destinations for ${unitId}`);
   return {};
+}
+
+/**
+ * AI3-FALLBACK-GATES (fixed profile): why the engine would refuse these fall-back destinations, "" when it
+ * would accept them: the 13.06 dense-terrain gate on each model's own base, the per-model cap with the
+ * engine's terrain cost (MovementPhase._get_movement_terrain_penalty), no model landing on a mate the
+ * driver has not staged yet, and the unit's coherency at confirm.
+ */
+export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: readonly Dict[], destinations: Dict, moveInches: number, unitKeywords: readonly unknown[]): string {
+  const extra: string[] = truthy(get(get(unit, 'flags', {}), 'ork11e_mobile', false)) ? ['MOBILE'] : [];
+  const finalModels: Dict[] = [];
+  for (const model of get(unit, 'models', []) as Dict[]) {
+    if (!get(model, 'alive', true)) continue;
+    const mid = str(get(model, 'id', ''));
+    const dp = destinations[mid] as number[] | undefined;
+    finalModels.push(dp === undefined ? model : { ...model, position: { x: dp[0], y: dp[1] } });
+  }
+  for (const model of aliveModels) {
+    const mid = str(get(model, 'id', ''));
+    const dp = destinations[mid] as number[] | undefined;
+    const from = getModelPosition(model);
+    if (dp === undefined || from === null) continue;
+    const to = vec(dp[0], dp[1]);
+    const shape = { position: from, base_mm: get(model, 'base_mm', 32), base_type: get(model, 'base_type', 'circular'), base_dimensions: get(model, 'base_dimensions', {}), rotation: get(model, 'rotation', 0.0) };
+    const trav = canMoveThrough11eAdapter(c, unitKeywords, from, to, extra, shape);
+    if (!trav.allowed) return `${mid} dense terrain ${trav.blockers.join(', ')}`;
+    const total = dist(from, to) / PIXELS_PER_INCH + estimateMoveTerrainPenalty(c, from, to, unitKeywords, unit);
+    if (total > moveInches + 0.02) return gdFormat('%s %.2f" > %.1f" with terrain', [mid, total, moveInches]);
+  }
+  // The driver stages in destination order, and the engine checks each stage against the mates still at
+  // their start (MovementPhase._position_overlaps_other_models): a model may not land on a mate not yet moved.
+  const order = Object.keys(destinations);
+  for (let i = 0; i < order.length; i++) {
+    const mi = aliveModels.find((m) => str(get(m, 'id', '')) === order[i]);
+    const dp = destinations[order[i]] as number[];
+    if (mi === undefined) continue;
+    for (const mj of aliveModels) {
+      const jid = str(get(mj, 'id', ''));
+      const j = order.indexOf(jid);
+      if (j >= 0 && j <= i) continue;
+      const pj = getModelPosition(mj);
+      if (pj !== null && c.measurement.shapesOverlap(vec(dp[0], dp[1]), mi, 0.0, pj, mj, gdFloat(get(mj, 'rotation', 0.0)))) return `${order[i]} lands on ${jid} before it moves`;
+    }
+  }
+  if (finalModels.length > 1 && !c.measurement.checkUnitCoherency(finalModels).coherent) return 'coherency';
+  return '';
 }
 
 function firstBaseRadiusPx(unit: Dict): number {
@@ -490,14 +549,15 @@ export function tryFallBackPositions(c: AiContext, aliveModels: readonly Dict[],
   terrainFeatures: readonly unknown[], unitKeywords: readonly unknown[]): Dict {
   const destinations: Dict = {};
   const placed: Obstacle[] = [];
+  const edgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   for (const model of aliveModels) {
     const modelId = get(model, 'id', '') as string;
     if (modelId === '') continue;
     const modelPos = getModelPosition(model);
     if (modelPos === null) continue;
     let dest = add(modelPos, moveVector);
-    dest = vec(clampD(dest.x, BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX), dest.y);
-    dest = vec(dest.x, clampD(dest.y, BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX));
+    dest = vec(clampD(dest.x, edgeM, BOARD_WIDTH_PX - edgeM), dest.y);
+    dest = vec(dest.x, clampD(dest.y, edgeM, BOARD_HEIGHT_PX - edgeM));
 
     const origPos = originalPositions.has(modelId) ? originalPositions.get(modelId)! : modelPos;
     // original_positions.get(model_id, model_pos): an INF (null) origin makes distance_to INF -> reject, as Godot.
@@ -535,11 +595,12 @@ export function resolveFallBackPosition(c: AiContext, dest: V, moveVector: V, ba
   let perp = normalized(vec(-moveVector.y, moveVector.x));
   if (veq(perp, { x: 0, y: 0 })) perp = vec(1, 0);
   const baseRadius = modelMovementRadiusPx(baseMm, baseType, baseDimensions);
+  const edgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   for (const multiplier of [1.0, -1.0, 2.0, -2.0, 3.0, -3.0, 4.0, -4.0]) {
     const offset = mulS(mulS(perp, baseRadius), multiplier);
     const candidate = add(dest, offset);
-    if (candidate.x < BASE_MARGIN_PX || candidate.x > BOARD_WIDTH_PX - BASE_MARGIN_PX) continue;
-    if (candidate.y < BASE_MARGIN_PX || candidate.y > BOARD_HEIGHT_PX - BASE_MARGIN_PX) continue;
+    if (candidate.x < edgeM || candidate.x > BOARD_WIDTH_PX - edgeM) continue;
+    if (candidate.y < edgeM || candidate.y > BOARD_HEIGHT_PX - edgeM) continue;
     if (originalPos !== null && moveCapPx > 0.0) {
       if (dist(originalPos, candidate) > moveCapPx + 1.0) continue;
     }

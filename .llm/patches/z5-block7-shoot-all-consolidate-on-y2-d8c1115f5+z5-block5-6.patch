@@ -1,0 +1,610 @@
+From 0b14c4b29ec76bbfbb76e4044d929a30cabd2dd4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:18:53 +0000
+Subject: [PATCH 3/4] scenarios harness (Z5, cuts block 7): Shoot All
+ Remaining, Unstoppable Destroyer ConsolidateDialog, S-panel direct use
+
+Harness (Z5's last Orks / Custodes rows on Y2's cut list):
+- ShootingController "Shoot All Remaining" (ShootingController.gd:4512-4752): ShootAllRemainingButton builds
+  _build_auto_shoot_plan (nearest eligible target by model-to-model distance, every in-range weapon, model ids per
+  weapon); the ConfirmationDialog's OK (once a script names it) queues one SHOOT per entry, dispatched at once and on
+  0.3 s timers that WAIT while a stratagem window or a follow-up decider is pending (framework F8); the queue's end
+  re-runs the auto-select (skipped while the sequence runs, :1410). Timers advance on wait_seconds / wait_for_script
+  polls. Reads: plan size, _auto_shoot_in_progress, _auto_shoot_queue.size().
+- A StratagemDialog card button a script renamed (Use_<sid>_<uid> -> alias) is clickable by its new name.
+- FightController._on_consolidation_unit_chosen with no step window: the ConsolidateDialog opens with the 12.08
+  context (get_consolidation_context_11e); Unstoppable Destroyer's mode picker (label, items, pick ->
+  set_consolidate_mode_11e), consolidate_context_11e.mode, _fight_move_base_cap(); Confirm sends chosen_mode /
+  chosen_objective as _on_consolidate_confirmed does.
+- Main._on_stratagem_panel_use_requested(sid) called by a script (S panel route, "%s/%d" read).
+
+ui-kit (Y5's stratagem-panel.ts, sent to Y5): stratagemPanelRoute's F14 refusal asks the PHASE's
+get_pending_stratagem_window_decider (Movement / Shooting follow-up owners: GRAB IT, GOADED, SCARPER!, READIED
+BRAWLERS), as Main.gd:15978 does, not only the base pending window.
+
+Complete: ork11e_grab_it_last_shooter, ork11e_auto_shoot_grab_it, cus11e_enh_unstoppable_destroyer (Orks/Custodes
+complete 210 -> 213 on 2cdef7ab5 + blocks 5/6; same fails; auto_consolidate_closest_opponents and
+consolidate_menu_visibility play further).
+
+game-test run-all.ts: the gamepad decision cut also reads the cut step's own script (block 5 bound InputDeviceManager's KBM
+members, so 715 / 717 pad-glyph scripts cut on Main._get_phase_button_text and lost the decision-cut label).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SfMjnn8AoFT6abrFR
+---
+ .../test/scenario-harness-z5-bindings.test.ts |  53 +++-
+ .../engine/test/support/scenarios/classify.ts |  40 +++
+ .../engine/test/support/scenarios/harness.ts  | 277 +++++++++++++++++-
+ .../engine/test/support/scenarios/run.ts      |   2 +-
+ web/packages/game-test/scripts/run-all.ts     |   7 +-
+ web/packages/ui-kit/src/stratagem-panel.ts    |   8 +-
+ 6 files changed, 379 insertions(+), 8 deletions(-)
+
+diff --git a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+index 7914c027a..7c21dc7a2 100644
+--- a/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
++++ b/web/packages/engine/test/scenario-harness-z5-bindings.test.ts
+@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+ import { fileURLToPath } from 'node:url';
+ import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
+-import { readFixtureInfo } from './support/scenarios/harness.ts';
++import { readFixtureInfo, ScenarioRun } from './support/scenarios/harness.ts';
+ import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
+ import { runConverted } from './support/scenarios/run.ts';
+ 
+@@ -163,3 +163,54 @@ for (const id of ['cus11e_ab_mobile_hunter', 'ork11e_deferred_window_panel_refre
+     assert.equal(r.runtimeCut, undefined, `${id}: run-time cut ${JSON.stringify(r.runtimeCut)}`);
+   });
+ }
++
++// Block 7 (Z5's Orks rows): Main._on_stratagem_panel_use_requested called by a script, ShootingController's
++// Shoot All Remaining (plan, confirmation, the 0.3 s SHOOT queue that waits on windows and follow-ups), and a
++// StratagemDialog Use button a script renamed.
++test('block 7 mappings', () => {
++  assert.equal(cls('ork11e_grab_it_last_shooter', 44).map, 's_panel_use_direct');
++  const id = 'ork11e_auto_shoot_grab_it';
++  assert.deepEqual([6, 20, 21].map((i) => cls(id, i).args), [{ read: 'plan_size' }, { read: 'in_progress' }, { read: 'queue_size' }]);
++  assert.equal(cls(id, 7).map, 'shoot_all_remaining');
++  assert.equal(cls(id, 9).map, 'shoot_all_confirm_name');
++  assert.equal(cls(id, 11).map, 'shoot_all_ok');
++  assert.deepEqual(cls(id, 15).args, { sid: 'faction_ork_wreckas_grab_it', alias: 'UseGrabItFirst' });
++  assert.equal(cls(id, 17).map, 'use_window_offer');
++});
++
++test('ork11e_auto_shoot_grab_it: plays with no cut (the queue waits through the GRAB IT move, then resumes)', () => {
++  const id = 'ork11e_auto_shoot_grab_it';
++  const sc = scenario(id);
++  const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
++  assert.equal(c.status, 'converted');
++  const r = runConverted(c);
++  assert.equal(r.outcome, 'pass', `${r.outcome} at ${String(r.failedAt)} ${String(r.error ?? '')}`);
++  assert.equal(r.runtimeCut, undefined, `run-time cut ${JSON.stringify(r.runtimeCut)}`);
++});
++
++test('Shoot All: the OK button is not found until a script names the shown confirmation', () => {
++  const id = 'ork11e_auto_shoot_grab_it';
++  const sc = scenario(id);
++  const steps = sc.steps.filter((_, i) => i !== 9); // no naming script
++  const c = convertScenario({ ...sc, steps }, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
++  const r = runConverted(c);
++  assert.equal(r.outcome, 'fail');
++  assert.match(String(r.error ?? ''), /ShootAllOk/);
++});
++
++test('Unstoppable Destroyer ConsolidateDialog: mode picker reads, Objective pick, Confirm sends chosen_mode / chosen_objective', () => {
++  const id = 'cus11e_enh_unstoppable_destroyer';
++  assert.deepEqual([27, 28, 29, 33, 34].map((i) => cls(id, i).args?.read), ['mode_label_begins', 'mode_items', 'context_mode', 'context_mode', 'base_cap']);
++  assert.deepEqual(cls(id, 31).args, { index: 2 });
++  const sc = scenario(id);
++  const c = convertScenario(sc, `sp/${id}.json`, readFixtureInfo(String(sc.fixture)));
++  assert.equal(c.status, 'converted');
++  const run = new ScenarioRun({ id: c.id, ...c.options, steps: [] }, null);
++  const logger = run.ctx.logger as unknown as { info: (m: unknown) => void };
++  const info = logger.info.bind(logger);
++  const lines: string[] = [];
++  logger.info = (m: unknown) => { lines.push(String(typeof m === 'function' ? (m as () => string)() : m)); info(m); };
++  for (const st of c.steps) assert.equal(run.step(st).status, 'pass', `step ${String(st._i)} ${st.act}`);
++  // Objective mode's chosen_objective rode the CONSOLIDATE (FightPhase logs the marker it consolidates toward).
++  assert.ok(lines.some((l) => /U_BLADE_CHAMPION_A consolidates toward \S+/.test(l)), 'CONSOLIDATE carried the chosen objective');
++});
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 6fadaa0a8..3c214890f 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -173,6 +173,12 @@ export function windowDialogClick(node: string): string | null {
+     if (node === `${AGO}PickPanel/PickVBox/PickButtons/ConfirmRemovalButton`) return 'saves_confirm_removal';
+   }
+   if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/Use_[^/]+$/.test(node)) return 'use_window_offer';
++  // A card button a script renamed (harness.ts windowUseRename keeps the alias; an unknown name finds no node) (Z5).
++  if (/^\/root\/StratagemDialog\/Content\/StratScroll\/StratList\/Card_[^/]+\/Buttons\/[^/]+$/.test(node)) return 'use_window_offer';
++  // ShootingController "Shoot All Remaining" (harness.ts shootAll*): the panel button, and the confirmation's OK once a
++  // script has named it (SHOOT_ALL_CONFIRM_NAME) (Z5).
++  if (node === '/root/Main/HUD_Right/VBoxContainer/ShootingScrollContainer/ShootingPanel/DeclarationBox/ShootAllRemainingButton') return 'shoot_all_remaining';
++  if (node === '/root/ShootAllConfirm/ShootAllButtons/ShootAllOk') return 'shoot_all_ok';
+   if (/^\/root\/Stratagem(Target|Choice)Dialog\/Content\/(Pick|Choice)_[^/]+$/.test(node)) return 'pick_window_secondary';
+   // The S (Stratagem) panel (Y5; harness.ts sPanel*): StratagemPanelButton (Main._toggle_stratagem_panel), a row's Use
+   // (Main._on_stratagem_panel_use_requested: the prompt chain, then StratagemManager.use_stratagem) and the
+@@ -388,6 +394,22 @@ const PRESS_BUTTON_BY_TEXT = /^var want := \[((?:"[^"]+"(?:, )?)+)\]\nvar q = \[
+ /** Main._get_phase_action_label's labels (the phase-end confirm's ok_button_text; the fight steps' own labels). */
+ const PHASE_ACTION_LABELS: ReadonlySet<string> = new Set(['End Deployment', 'End Redeployment', 'End Scout Moves', 'End Command Phase', 'End Movement Phase', 'End Shooting Phase', 'End Charge Phase', 'Finish Pile Ins', 'Finish Consolidations', 'Pass (Unable to Fight)', 'End Fight Phase', 'End Turn']);
+ 
++/**
++ * (Z5) Main._on_stratagem_panel_use_requested(sid) called directly (the S panel's Use path, without the click), then the
++ * script reads whether a StratagemTargetDialog opened and the CP spent: harness.ts sPanelUseDirect.
++ */
++/** (Z5) Names the shown "Shoot All Remaining" ConfirmationDialog's OK button so a step can click it. */
++const SHOOT_ALL_CONFIRM_NAME = 'for c in tree.root.get_children():\n\tif c is ConfirmationDialog and c.title == "Shoot All Remaining" and c.visible:\n\t\tc.name = "ShootAllConfirm"\n\t\tc.get_ok_button().get_parent().name = "ShootAllButtons"\n\t\tc.get_ok_button().name = "ShootAllOk"\n\t\treturn true\nreturn false';
++/** (Z5) Renames the StratagemDialog Use button of the pending window's ctx.unit_id; returns that uid or "". */
++const WINDOW_USE_RENAME = /^var w = PhaseManager\.get_current_phase_instance\(\)\.get_pending_stratagem_window\(\)\nvar uid = str\(w\.get\("ctx", \{\}\)\.get\("unit_id", ""\)\)\nvar d = tree\.root\.get_node\("StratagemDialog"\)\nvar b = d\.get_node_or_null\("Content\/StratScroll\/StratList\/Card_([\w-]+)\/Buttons\/Use_\1_" \+ uid\)\nif b == null:\n\treturn ""\nb\.name = "(\w+)"\nreturn uid$/;
++/** (Z5) ShootingController's Shoot All Remaining reads (harness.ts autoShootRead). */
++const AUTO_SHOOT_READS: { [src: string]: string } = {
++  'var sc = tree.root.get_node("Main").shooting_controller\nsc._refresh_unit_list(false)\nreturn sc._build_auto_shoot_plan().size()': 'plan_size',
++  'main.shooting_controller._auto_shoot_in_progress': 'in_progress',
++  'main.shooting_controller._auto_shoot_queue.size()': 'queue_size',
++};
++const S_PANEL_USE_DIRECT = /^var cp = int\(GameState\.state\["players"\]\["([12])"\]\["cp"\]\)\nSceneRefs\.main\(\)\._on_stratagem_panel_use_requested\("([\w-]+)"\)\nreturn "%s\/%d" % \[str\(tree\.root\.get_node_or_null\("StratagemTargetDialog"\) == null\), int\(GameState\.state\["players"\]\["\1"\]\["cp"\]\) - cp\]$/;
++
+ /**
+  * (Z5) Main._on_disconnect_continue_single_player(N) (Main.gd:12632): the departed seat goes to the AI, the other stays
+  * human; then the script reads AIPlayer.enabled / is_ai_player back.
+@@ -447,6 +469,24 @@ export function knownScript(src: string): { what: string; map: string; args?: {
+   // Main's camera framed on a point (Camera2D position / zoom and the view transform; AI3): no game effect, and
+   // drag_board / click coordinates are board px, so later steps do not depend on it.
+   if (CAMERA_FRAME.test(src)) return { what: 'camera framing (view transform only)', map: 'noop' };
++  {
++    // (Z5) ConsolidateDialog's Unstoppable Destroyer mode picker and FightController's consolidation reads (harness.ts consolidateDialogRead / consolidateModePick).
++    const t = src.trim();
++    const lbl = /^tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModePickerLabel"\)\.text\.begins_with\("([^"\\]*)"\)$/.exec(t);
++    if (lbl) return { what: 'ConsolidateDialog ModePickerLabel', map: 'consolidate_dialog_read', args: { read: 'mode_label_begins', text: lbl[1] } };
++    if (/^var ob = tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModeOption"\)\nvar out = \[\]\nfor i in range\(ob\.item_count\):\n\tout\.append\(ob\.get_item_text\(i\)\)\n(?:print\([^\n]*\)\n)?return " \| "\.join\(out\)$/.test(t)) return { what: 'ConsolidateDialog ModeOption items', map: 'consolidate_dialog_read', args: { read: 'mode_items' } };
++    if (t === 'str(tree.current_scene.get_node("FightController").consolidate_context_11e.get("mode", ""))') return { what: 'FightController.consolidate_context_11e.mode', map: 'consolidate_dialog_read', args: { read: 'context_mode' } };
++    if (t === 'tree.current_scene.get_node("FightController")._fight_move_base_cap()') return { what: 'FightController._fight_move_base_cap()', map: 'consolidate_dialog_read', args: { read: 'base_cap' } };
++    const pick = /^var ob = tree\.root\.get_node\("ConsolidateDialog\/Content\/ModePicker\/ModeOption"\)\nob\.select\((\d+)\)\nob\.item_selected\.emit\(\1\)\nreturn ob\.get_item_text\(ob\.selected\)$/.exec(t);
++    if (pick) return { what: `ConsolidateDialog ModeOption pick ${pick[1]}`, map: 'consolidate_mode_pick', args: { index: Number(pick[1]) } };
++  }
++  if (src === SHOOT_ALL_CONFIRM_NAME) return { what: 'name the Shoot All Remaining ConfirmationDialog OK button', map: 'shoot_all_confirm_name' };
++  const wur = WINDOW_USE_RENAME.exec(src);
++  if (wur) return { what: `rename StratagemDialog Use_${wur[1]}_<window unit> to ${wur[2]}`, map: 'window_use_rename', args: { sid: wur[1], alias: wur[2] } };
++  const asr = AUTO_SHOOT_READS[src.trim()];
++  if (asr !== undefined) return { what: `ShootingController Shoot All Remaining read (${asr})`, map: 'auto_shoot_read', args: { read: asr } };
++  const spd = S_PANEL_USE_DIRECT.exec(src);
++  if (spd) return { what: `Main._on_stratagem_panel_use_requested("${spd[2]}")`, map: 's_panel_use_direct', args: { cp_player: Number(spd[1]), sid: spd[2] } };
+   const tk = AI_TAKEOVER.exec(src);
+   if (tk && tk[2] === tk[1] && Number(tk[3]) === 3 - Number(tk[1])) return { what: `AI takes over player ${tk[1]} (disconnect, continue single-player)`, map: 'ai_takeover', args: { player: Number(tk[1]), returns: true } };
+   const ec = END_CONSOLIDATION_IF.exec(src);
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 3c57a7be7..70a35e471 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -41,7 +41,8 @@ import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/r
+ import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection, selectableUnits } from '../../../src/rules/fight-sequencer.ts';
+ import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
+ import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage, fightConsolidationDistance, fightEffectiveMoveCap } from '../../../src/phases/fight/index.ts';
+-import { fightReactiveMoveInfo } from '../../../src/phases/fight/preview.ts';
++import { consolidationContext, fightReactiveMoveInfo } from '../../../src/phases/fight/preview.ts';
++import { fightBaseMoveCap } from '../../../src/rules/movement.ts';
+ import { existsSync, readFileSync } from 'node:fs';
+ import { gdFormat } from '../../../src/compat/format.ts';
+ import { gunzipSync } from 'node:zlib';
+@@ -403,6 +404,15 @@ const PHASE_MEMBER_DECLARED_IN: Readonly<Record<string, readonly number[]>> = {
+   heroic_intervention_unit_id: [Phase.CHARGE], // ChargePhase.gd
+ };
+ 
++/** ConsolidateDialog's ModeOption item text (_MODE_LABELS, else String.capitalize) + " Consolidation". */
++function consolidateModeLabel(m: string): string {
++  const labels: Dict = { ongoing: 'Ongoing', engaging: 'Engaging', objective: 'Objective' };
++  return `${String(labels[m] ?? m.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '))} Consolidation`;
++}
++
++/** ShootingController's auto-shoot timer (get_tree().create_timer(0.3), ShootingController.gd:4694, 4721). */
++const AUTO_SHOOT_TIMER_S = 0.3;
++
+ export class ScenarioRun {
+   readonly ctx: EngineContext;
+   ai: ScenarioAi | null = null;
+@@ -1184,6 +1194,12 @@ export class ScenarioRun {
+         this.endOfFrame();
+       }
+     }
++    if (s.wait === true && this.ai === null) {
++      // (Z5) Shoot All Remaining's 0.3 s timers fire while the step polls.
++      const timeout = Number(s.timeout_s ?? 10);
++      const poll = Number(s.poll_s ?? 0.25);
++      for (let t = 0; !ok() && this.autoShoot.inProgress && t < timeout; t += poll) this.autoShootTick(Math.max(1, Math.floor(poll / AUTO_SHOOT_TIMER_S + 1e-9)));
++    }
+     if (!ok()) throw new UnsupportedScript(`Game Log wait: ${short()} (the harness log holds a subset of Godot's lines)`);
+     return this.mappedOutcome(s, { status: 'pass' }, true);
+   }
+@@ -2362,6 +2378,44 @@ export class ScenarioRun {
+     return this.windowDispatch({ type: 'DECLINE_COUNTER_OFFENSIVE', player: Number(L!.counter_offensive_player) }, 'Counter-Offensive Decline');
+   }
+ 
++  /**
++   * (Z5) ConsolidateDialog's mode picker (ConsolidateDialog._build_mode_picker, shown only when the context offers 2+
++   * modes: Codex: Adeptus Custodes Unstoppable Destroyer) and FightController's consolidation reads.
++   * - mode_label_begins: ModePickerLabel "<free_choice_source> — mode:"; mode_items: "<Mode> Consolidation" per mode.
++   * - context_mode: FightController.consolidate_context_11e.mode; base_cap: _fight_move_base_cap() (3" outside a move).
++   */
++  private consolidateDialogRead(s: ScenarioStep): StepOutcome {
++    const d = this.moveDialog;
++    const open = d !== null && d.kind !== 'pile_in' && d.ctx11 !== undefined && Number(this.state.meta.phase) === Phase.FIGHT;
++    if (s.read === 'context_mode') return this.mappedOutcome(s, { status: 'pass' }, open ? String(d!.ctx11!.mode ?? '') : '');
++    if (s.read === 'base_cap') return this.mappedOutcome(s, { status: 'pass' }, open ? fightBaseMoveCap(fightMoveEnv(this.ctx, this.state), d!.unitId) : 3.0);
++    const modes = open ? ((d!.ctx11!.available_modes ?? []) as unknown[]).map(String) : [];
++    if (modes.length < 2) return { status: 'fail', error: 'script error: no ConsolidateDialog/Content/ModePicker node' };
++    if (s.read === 'mode_label_begins') return this.mappedOutcome(s, { status: 'pass' }, `${String(d!.ctx11!.free_choice_source ?? 'Free choice')} — mode:`.startsWith(String(s.text)));
++    return this.mappedOutcome(s, { status: 'pass' }, modes.map(consolidateModeLabel).join(' | '));
++  }
++
++  /**
++   * (Z5) ModeOption.select(i) + item_selected.emit(i) (ConsolidateDialog._on_mode_option_selected ->
++   * FightController.set_consolidate_mode_11e): the context is re-derived for that mode; a mode whose condition does not
++   * hold keeps the old one (the picker snaps back). Returns the selected item's text.
++   */
++  private consolidateModePick(s: ScenarioStep): StepOutcome {
++    const d = this.moveDialog;
++    const modes = d !== null && d.kind !== 'pile_in' && d.ctx11 !== undefined ? ((d.ctx11.available_modes ?? []) as unknown[]).map(String) : [];
++    if (modes.length < 2 || Number(this.state.meta.phase) !== Phase.FIGHT) return { status: 'fail', error: 'script error: no ConsolidateDialog/Content/ModePicker node' };
++    const i = Number(s.index);
++    if (i >= 0 && i < modes.length) {
++      const c = consolidationContext(this.ctx, this.state, d!.unitId, '', modes[i]);
++      if (String(c.mode ?? '') === modes[i]) {
++        d!.ctx11 = c;
++        this.ctx.logger.info(`[scenario harness] Consolidation mode for ${d!.unitId} set to ${modes[i]}`);
++      }
++    }
++    const sel = modes.indexOf(String(d!.ctx11!.mode ?? ''));
++    return this.mappedOutcome(s, { status: 'pass' }, sel >= 0 ? consolidateModeLabel(modes[sel]) : '');
++  }
++
+   /**
+    * The 11e Pile In / Consolidate step's unit row (FightController._on_pile_in_step_unit_chosen / _on_consolidation_step_unit_chosen):
+    * when the owner has a stratagem for the step window (Custodes / Space Marines: _cus11e_route_step_unit) the click sends
+@@ -2379,6 +2433,14 @@ export class ScenarioRun {
+     const windowId = which === 'pile_in' ? 'unit_selected_to_pile_in' : 'unit_selected_to_consolidate';
+     const env = { ctx: this.ctx, state: this.state };
+     const routed = this.ctx.codex.anyOf('player_has_window_stratagem', ['CustodesCodex11e', 'SMCodex11e'], env, owner, windowId);
++    if (!routed && which === 'consolidation' && !this.ctx.seats.isAi(owner)) {
++      // (Z5) _on_consolidation_unit_chosen -> _on_consolidate_required: the ConsolidateDialog opens for the unit (no action
++      // yet), with the 12.08 context (and the Unstoppable Destroyer mode picker); its Confirm with no model dragged
++      // sends CONSOLIDATE (moveDialogConfirm). Dragging models is not emulated.
++      this.moveDialog = { kind: 'consolidate', unitId: uid, ctx11: consolidationContext(this.ctx, this.state, uid) };
++      this.ctx.logger.info(`[scenario harness] ConsolidateDialog for ${uid}: mode ${String(this.moveDialog.ctx11!.mode ?? '')}`);
++      return { status: 'pass' };
++    }
+     if (!routed) throw new UnsupportedScript(`${prefix}${uid}: the ${which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog'} + interactive movement (no step window for P${owner}) is not emulated`);
+     return this.windowDispatch({ type: which === 'pile_in' ? 'CUS11E_SELECT_PILE_IN_UNIT' : 'CUS11E_SELECT_CONSOLIDATION_UNIT', unit_id: uid, player: owner }, `${prefix}${uid}`);
+   }
+@@ -2388,11 +2450,16 @@ export class ScenarioRun {
+    * (FightPhase._cus11e_step_unit_ready -> cus11e_step_unit_ready -> _on_pile_in_required / _on_consolidate_required):
+    * the engine raises it as the codex_reactive_move decision {kind, unit_id, max_inches}.
+    */
+-  private moveDialog: { kind: string; unitId: string } | null = null;
++  private moveDialog: { kind: string; unitId: string; ctx11?: Dict } | null = null;
+ 
+   private noteMoveDialog(events: Array<{ type: string; kind?: string; data?: Dict }> | undefined): void {
+     for (const e of events ?? []) {
+-      if (e.type === 'decision_required' && e.kind === 'codex_reactive_move' && e.data !== undefined) this.moveDialog = { kind: String(e.data.kind ?? ''), unitId: String(e.data.unit_id ?? '') };
++      if (e.type === 'decision_required' && e.kind === 'codex_reactive_move' && e.data !== undefined) {
++        const kind = String(e.data.kind ?? '');
++        const unitId = String(e.data.unit_id ?? '');
++        // _on_consolidate_required resolves the 12.08 context up front (get_consolidation_context_11e) (Z5).
++        this.moveDialog = kind === 'pile_in' ? { kind, unitId } : { kind, unitId, ctx11: consolidationContext(this.ctx, this.state, unitId) };
++      }
+     }
+   }
+ 
+@@ -2407,7 +2474,14 @@ export class ScenarioRun {
+     if (!kindOk || Number(this.state.meta.phase) !== Phase.FIGHT) return optional ? { status: 'pass' } : { status: 'fail', error: `${which === 'pile_in' ? 'PileInDialog' : 'ConsolidateDialog'} not shown` };
+     this.moveDialog = null;
+     const owner = Number(((this.state.units ?? {}) as Dict)[d!.unitId]?.owner ?? this.state.meta.active_player);
+-    return this.windowDispatch({ type: which === 'pile_in' ? 'PILE_IN' : 'CONSOLIDATE', unit_id: d!.unitId, movements: {}, rotations: {}, player: owner }, `${which} dialog Confirm`);
++    const action: Dict = { type: which === 'pile_in' ? 'PILE_IN' : 'CONSOLIDATE', unit_id: d!.unitId, movements: {}, rotations: {}, player: owner };
++    // _on_consolidate_confirmed (FightController.gd:2697-2708): Unstoppable Destroyer's chosen mode, Objective mode's objective (Z5).
++    const c11 = d!.ctx11;
++    if (which === 'consolidation' && c11 !== undefined) {
++      if (Object.prototype.hasOwnProperty.call(c11, 'available_modes')) action.chosen_mode = String(c11.mode ?? '');
++      if (String(c11.mode ?? '') === 'objective' && String(c11.objective ?? '') !== '') action.chosen_objective = String(c11.objective);
++    }
++    return this.windowDispatch(action, `${which} dialog Confirm`);
+   }
+ 
+   /**
+@@ -2868,6 +2942,7 @@ export class ScenarioRun {
+    * window's matching offer; with a secondary pick the dialog opens and the Pick_/Choice_ click sends it.
+    */
+   private useWindowOffer(node: string, optional: boolean): StepOutcome {
++    node = this.nodeAliases.get(node) ?? node; // a button a script renamed (Z5)
+     const missing = (why: string): StepOutcome => (optional ? { status: 'pass' } : { status: 'fail', error: `click_node ${node}: ${why}` });
+     if (!hasPendingStratagemWindow(this.state)) {
+       if (Number(this.state.meta.phase) === Phase.SHOOTING && (this.state.phase_state as Dict)?.shooting?.awaiting_reactive_stratagem === true) return this.useReactiveOffer(node, optional);
+@@ -2972,6 +3047,167 @@ export class ScenarioRun {
+     return this.sPanelApply(hook.route(this.ctx, this.state, player, sid), `S panel ${sid}`);
+   }
+ 
++  /**
++   * (Z5) A script calling Main._on_stratagem_panel_use_requested(sid) directly (no panel click: the panel need not be open,
++   * and Main's own checks decide), then reading `"%s/%d" % [StratagemTargetDialog is null, CP spent by cp_player]`.
++   */
++  private sPanelUseDirect(s: ScenarioStep): StepOutcome {
++    const hook = this.ui.stratagemPanel;
++    if (!hook) throw new UnsupportedScript('Main._on_stratagem_panel_use_requested: no panel model injected (run-all injects @w40k/ui-kit stratagemPanelRoute)');
++    const cpOf = (): number => Math.trunc(Number(((this.state.players as Dict)?.[String(s.cp_player)] as Dict)?.cp ?? 0));
++    const cp0 = cpOf();
++    const o = this.sPanelApply(hook.route(this.ctx, this.state, this.sPanelPlayer(), String(s.sid)), `Main._on_stratagem_panel_use_requested(${String(s.sid)})`);
++    if (o.status !== 'pass') return o;
++    const noTargetDialog = this.sPanelPrompt === null || this.sPanelPrompt.dialog !== 'StratagemTargetDialog';
++    return this.mappedOutcome(s, { status: 'pass' }, `${String(noTargetDialog)}/${cpOf() - cp0}`);
++  }
++
++  /**
++   * (Z5) ShootingController "Shoot All Remaining" (T5-UX3, ShootingController.gd:4512-4752), human seat, single player:
++   * - ShootAllRemainingButton (_on_shoot_all_remaining_pressed): _build_auto_shoot_plan; an empty plan only logs, else a
++   *   ConfirmationDialog "Shoot All Remaining" (its OK "Shoot All" runs the plan built at the press). Disabled
++   *   ("Auto-shooting...") while a sequence runs.
++   * - _execute_auto_shoot: one SHOOT {assignments} per plan entry queued; _dispatch_next_auto_shoot at once, then on a
++   *   0.3 s timer after each dispatch. A pending stratagem window or a follow-up decider (> 0) makes the timer wait
++   *   (framework F8); an empty queue ends the sequence (_finish_auto_shoot: _refresh_unit_list(), auto-select).
++   * Time: the 0.3 s timers advance on wait_seconds / wait_for_script polls (autoShootTick). The controller's own
++   * weapon_assignments for the active shooter are not modelled (the harness's controller assigns through the phase).
++   */
++  private autoShoot: { queue: Dict[]; inProgress: boolean; confirm: Dict[] | null; confirmNamed: boolean } = { queue: [], inProgress: false, confirm: null, confirmNamed: false };
++  /** Nodes a scenario script renamed (`b.name = "X"`): the renamed path -> the harness's own path for that node. */
++  private nodeAliases = new Map<string, string>();
++
++  /** ShootingController._build_auto_shoot_plan (ShootingController.gd:4551-4618) over the live state (create_snapshot). */
++  autoShootPlan(): Dict[] {
++    const sp = new ShootingPhase(this.ctx, this.state, null);
++    const board = this.state as Dict;
++    const shot = (sp.L.units_that_shot ?? []) as string[];
++    const loadout = loadoutOf(this.ctx);
++    const deps = createAttackEnv(this.ctx, board, loadout).targeting;
++    const plan: Dict[] = [];
++    for (const [unitId, unit] of sp.unitsForPlayer(sp.currentPlayer())) {
++      if (!sp.canUnitShoot(unit) || shot.includes(unitId)) continue;
++      // 19.01: an attached CHARACTER's guns fire in its bodyguard's SHOOT.
++      if (sp.shootingActorFor(unitId) !== unitId) continue;
++      const eligible = getEligibleTargets(unitId, board, deps) as Dict;
++      if (Object.keys(eligible).length === 0) continue;
++      const nearest = this.autoShootNearest(unitId, eligible);
++      if (nearest === '') continue;
++      // MA-14: model_ids grouped per weapon; only weapons in range of the nearest target.
++      const weapons = getUnitWeapons(unitId, board, loadout) as { [mid: string]: string[] };
++      const byWeapon = new Map<string, string[]>();
++      for (const [mid, ws] of Object.entries(weapons)) {
++        for (const w of ws) {
++          const list = byWeapon.get(w) ?? [];
++          if (!list.includes(mid)) list.push(mid);
++          byWeapon.set(w, list);
++        }
++      }
++      const inRange = ((eligible[nearest] as Dict).weapons_in_range ?? []) as string[];
++      const assignments: Dict[] = [];
++      for (const [w, mids] of byWeapon) if (inRange.includes(w)) assignments.push({ weapon_id: w, target_unit_id: nearest, model_ids: mids });
++      if (assignments.length === 0) continue;
++      const meta = (unit.meta ?? {}) as Dict;
++      plan.push({ unit_id: unitId, unit_name: meta.display_name ?? meta.name ?? unitId, assignments, target_names: [(eligible[nearest] as Dict).unit_name ?? nearest], weapon_count: assignments.length });
++    }
++    return plan;
++  }
++
++  /** ShootingController._find_nearest_target: the eligible target with the least model-to-model distance (alive models; first wins ties). */
++  private autoShootNearest(unitId: string, eligible: Dict): string {
++    const units = (this.state.units ?? {}) as Dict;
++    const shooter = units[unitId] as Dict | undefined;
++    if (!shooter) return '';
++    let best = '';
++    let bestD = Infinity;
++    for (const tid of Object.keys(eligible)) {
++      const target = units[tid] as Dict | undefined;
++      if (!target) continue;
++      for (const sm of (shooter.models ?? []) as Dict[]) {
++        if (sm.alive === false) continue;
++        for (const tm of (target.models ?? []) as Dict[]) {
++          if (tm.alive === false) continue;
++          const d = modelDistance(geomModel(sm), geomModel(tm));
++          if (d < bestD) { bestD = d; best = tid; }
++        }
++      }
++    }
++    return best;
++  }
++
++  /** ShootAllRemainingButton (ShootingController._on_shoot_all_remaining_pressed). */
++  private shootAllPressed(s: ScenarioStep): StepOutcome {
++    if (Number(this.state.meta.phase) !== Phase.SHOOTING || this.ctx.seats.networked) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
++    if (this.autoShoot.inProgress) return { status: 'pass' }; // disabled ("Auto-shooting...")
++    const plan = this.autoShootPlan();
++    this.ctx.logger.info(`[scenario harness] Shoot All Remaining: plan of ${plan.length} unit(s)`);
++    if (plan.length > 0) this.autoShoot = { ...this.autoShoot, confirm: plan, confirmNamed: false };
++    return { status: 'pass' };
++  }
++
++  /** ConfirmationDialog "Shoot All Remaining" OK ("Shoot All"): _execute_auto_shoot(plan). */
++  private shootAllOk(s: ScenarioStep): StepOutcome {
++    const plan = this.autoShoot.confirm;
++    if (plan === null || !this.autoShoot.confirmNamed) return s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` };
++    this.autoShoot = { queue: plan.map((e) => ({ type: 'SHOOT', actor_unit_id: String(e.unit_id), payload: { assignments: structuredClone(e.assignments) } })), inProgress: true, confirm: null, confirmNamed: false };
++    this.ctx.logger.info(`[scenario harness] T5-UX3: Starting auto-shoot for ${plan.length} units`);
++    this.autoShootDispatchNext();
++    return { status: 'pass' };
++  }
++
++  /** ShootingController._dispatch_next_auto_shoot (one timer callback). */
++  private autoShootDispatchNext(): void {
++    if (!this.autoShoot.inProgress) return;
++    const sp = new ShootingPhase(this.ctx, this.state, null);
++    if (Number(this.state.meta.phase) === Phase.SHOOTING && (hasPendingStratagemWindow(this.state) || sp.pendingStratagemWindowDecider() > 0)) return; // waits 0.3 s more
++    const action = this.autoShoot.queue.shift();
++    if (action === undefined) {
++      // _finish_auto_shoot: _refresh_unit_list() (auto_select = true)
++      this.autoShoot = { queue: [], inProgress: false, confirm: null, confirmNamed: false };
++      this.ctx.logger.info('[scenario harness] T5-UX3: Auto-shoot sequence complete');
++      if (Number(this.state.meta.phase) === Phase.SHOOTING) this.shootingAutoSelect(0);
++      return;
++    }
++    this.ctx.logger.info(`[scenario harness] T5-UX3: Auto-shooting unit ${String(action.actor_unit_id)}, ${this.autoShoot.queue.length} remaining in queue`);
++    this.controllerDispatch(action, 0, true);
++  }
++
++  /** `n` of the auto-shoot sequence's 0.3 s timers fire. */
++  private autoShootTick(n: number): void {
++    for (let i = 0; i < n && this.autoShoot.inProgress; i++) this.autoShootDispatchNext();
++  }
++
++  /** main.shooting_controller reads: _build_auto_shoot_plan().size() (after _refresh_unit_list(false)), _auto_shoot_in_progress, _auto_shoot_queue.size(). */
++  private autoShootRead(s: ScenarioStep): StepOutcome {
++    if (Number(this.state.meta.phase) !== Phase.SHOOTING) throw new UnsupportedScript('main.shooting_controller outside the Shooting phase');
++    const v = s.read === 'plan_size' ? this.autoShootPlan().length : s.read === 'in_progress' ? this.autoShoot.inProgress : this.autoShoot.queue.length;
++    return this.mappedOutcome(s, { status: 'pass' }, v);
++  }
++
++  /** The "name the Shoot All confirmation's OK button" script: true (and the names hold) while the dialog is shown. */
++  private shootAllConfirmName(s: ScenarioStep): StepOutcome {
++    const shown = this.autoShoot.confirm !== null;
++    if (shown) this.autoShoot.confirmNamed = true;
++    return this.mappedOutcome(s, { status: 'pass' }, shown);
++  }
++
++  /**
++   * A script renaming the StratagemDialog's Use button of the pending window's ctx.unit_id
++   * (Card_<sid>/Buttons/Use_<sid>_<uid> -> `alias`): returns the uid, or "" when the dialog has no such button.
++   */
++  private windowUseRename(s: ScenarioStep): StepOutcome {
++    if (!hasPendingStratagemWindow(this.state)) throw new UnsupportedScript('StratagemDialog rename: no stratagem window is open');
++    const w = getPendingStratagemWindow(this.state) as Dict;
++    const uid = String(((w.ctx ?? {}) as Dict).unit_id ?? '');
++    const sid = String(s.sid);
++    const offer = ((w.offers ?? []) as Dict[]).find((o) => validateNodeName(String(o.stratagem_id ?? '')) === sid);
++    const has = offer !== undefined && ((offer.targets ?? []) as Dict[]).some((t) => String(t.unit_id ?? '') === uid);
++    if (!has) return this.mappedOutcome(s, { status: 'pass' }, '');
++    const card = `/root/StratagemDialog/Content/StratScroll/StratList/Card_${sid}/Buttons/`;
++    this.nodeAliases.set(`${card}${String(s.alias)}`, `${card}Use_${sid}_${uid !== '' ? uid : 'none'}`);
++    return this.mappedOutcome(s, { status: 'pass' }, uid);
++  }
++
+   /** A panel route: a prompt opens; a refusal / no target is Main's toast (nothing happens); a use is StratagemManager.use_stratagem. */
+   private sPanelApply(route: PanelRoute, what: string): StepOutcome {
+     this.sPanelPrompt = null;
+@@ -3419,6 +3655,8 @@ export class ScenarioRun {
+     const sp = new ShootingPhase(this.ctx, this.state, null);
+     if (String(sp.L.active_shooter_id ?? '') !== '') return;
+     if (hasPendingStratagemWindow(this.state) || sp.pendingStratagemWindowDecider() > 0) return;
++    // ShootingController.gd:1410: auto-select skipped while Shoot All Remaining is running (Z5).
++    if (this.autoShoot.inProgress) return;
+     const shot = (sp.L.units_that_shot ?? []) as string[];
+     for (const [id, unit] of sp.unitsForPlayer(sp.currentPlayer())) {
+       if (sp.shootingActorFor(id) !== id) continue;
+@@ -4241,6 +4479,8 @@ export class ScenarioRun {
+               this.endOfFrame();
+             }
+           }
++          // (Z5) The Shoot All Remaining sequence's 0.3 s timers.
++          if (this.autoShoot.inProgress && s.act === 'wait_seconds') this.autoShootTick(Math.floor(Number(s.seconds ?? 0) / AUTO_SHOOT_TIMER_S + 1e-9));
+           return { status: 'pass' };
+         }
+         case 'screenshot':
+@@ -4468,6 +4708,22 @@ export class ScenarioRun {
+           const owner = Number(((this.state.units ?? {}) as Dict)[uid]?.owner ?? this.state.meta.active_player);
+           return this.windowDispatch({ type: 'SELECT_FIGHTER', unit_id: uid, player: owner }, `Fight_${uid}`);
+         }
++        case 's_panel_use_direct':
++          return this.sPanelUseDirect(s);
++        case 'consolidate_dialog_read':
++          return this.consolidateDialogRead(s);
++        case 'consolidate_mode_pick':
++          return this.consolidateModePick(s);
++        case 'shoot_all_remaining':
++          return this.shootAllPressed(s);
++        case 'shoot_all_ok':
++          return this.shootAllOk(s);
++        case 'shoot_all_confirm_name':
++          return this.shootAllConfirmName(s);
++        case 'auto_shoot_read':
++          return this.autoShootRead(s);
++        case 'window_use_rename':
++          return this.windowUseRename(s);
+         case 'ai_takeover': {
+           // Main._on_disconnect_continue_single_player(N) (Main.gd:12632): NetworkManager.finalize_disconnect_as_single_player,
+           // AIPlayer.ai_players[N] = true / [other] = false, enabled, _request_evaluation (the AI answers what the departed
+@@ -4598,6 +4854,19 @@ export class ScenarioRun {
+               actual = evalScript();
+             }
+           }
++          if (s.act === 'wait_for_script' && this.autoShoot.inProgress) {
++            // (Z5) no AI seat, Shoot All Remaining running: its 0.3 s timers fire while the step polls.
++            const timeout = Number(s.timeout_s ?? 60.0);
++            const poll = Math.max(0.1, Number(s.poll_s ?? 1.0));
++            for (let elapsed = 0.0; ;) {
++              const o = compare(probe, actual, what);
++              if (o.status === 'pass' || !this.autoShoot.inProgress) return o;
++              this.autoShootTick(Math.max(1, Math.floor(poll / AUTO_SHOOT_TIMER_S + 1e-9)));
++              elapsed += poll;
++              actual = evalScript();
++              if (!(elapsed <= timeout)) return compare(probe, actual, what);
++            }
++          }
+           // wait_for_script polls; with no AI seat the engine has no frames: the state cannot change while waiting.
+           return compare(probe, actual, what);
+         }
+diff --git a/web/packages/engine/test/support/scenarios/run.ts b/web/packages/engine/test/support/scenarios/run.ts
+index ae33e0a3f..f25280fe7 100644
+--- a/web/packages/engine/test/support/scenarios/run.ts
++++ b/web/packages/engine/test/support/scenarios/run.ts
+@@ -28,7 +28,7 @@ export interface RunResult {
+ }
+ 
+ /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
+-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm', 'sw_doctrine_button', 'command_end_button', 'sw_howling_button', 'key_shoot_skip', 'decline_text', 'end_consolidation_if', 'examine_board_toggle', 'ai_takeover']);
++export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal', 'sweeping_confirm_text', 'confirm_targets_text', 'action_only_button', 'action_choice_pick', 'game_log_tab', 'phase_action_text', 'dice_tray_label', 's_panel_toggle', 's_panel_use', 's_panel_hide', 's_panel_revive_confirm', 's_panel_revive_cancel', 'roll_call_button', 'roll_call_read', 'token_badges', 'event_log_count', 'movement_list_select', 'board_click', 'deploy_ctl', 'unit_card_confirm', 'sw_doctrine_button', 'command_end_button', 'sw_howling_button', 'key_shoot_skip', 'decline_text', 'end_consolidation_if', 'examine_board_toggle', 'ai_takeover', 's_panel_use_direct', 'shoot_all_remaining', 'shoot_all_ok', 'shoot_all_confirm_name', 'auto_shoot_read', 'window_use_rename', 'consolidate_dialog_read', 'consolidate_mode_pick']);
+ 
+ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
+   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
+diff --git a/web/packages/game-test/scripts/run-all.ts b/web/packages/game-test/scripts/run-all.ts
+index b96c7543e..165113256 100644
+--- a/web/packages/game-test/scripts/run-all.ts
++++ b/web/packages/game-test/scripts/run-all.ts
+@@ -271,7 +271,12 @@ function decisionCut(r: Row): Row {
+     const step = ((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ keycode?: string }> }).steps ?? [])[Number(r.cut.trim().split(' ')[0])];
+     if (step?.keycode === 'W') return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: no camera (W pans Godot\'s camera; the web board has none)', owner: '-' };
+   }
+-  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason}`)) return r;
++  // The cut step's own script counts too when nothing was played before it (Z5): with InputDeviceManager's KBM members
++  // bound, a pad-glyph scenario's first script now cuts on its OTHER Godot reach (e.g. Main._get_phase_button_text), so
++  // its reason no longer names the device manager. A pass row (an engine prefix played) keeps its pass, as before.
++  const cutAt = r.outcome === 'pass' ? null : /^(\d+) /.exec(r.cut.trim());
++  const cutScript = cutAt === null ? '' : String((((JSON.parse(readFileSync(join(ROOT, r.file), 'utf8')) as { steps?: Array<{ script?: string }> }).steps ?? [])[Number(cutAt[1])] ?? {}).script ?? '');
++  if (!/^pad_/.test(r.id) && !PAD_GATE.test(`${r.cut} ${r.reason} ${cutScript}`)) return r;
+   return { ...r, outcome: 'decision_cut', engineOutcome: r.outcome, reason: 'decision-cut: gamepad (pad input dropped from the port by the user\'s decision)', owner: '-' };
+ }
+ 
+diff --git a/web/packages/ui-kit/src/stratagem-panel.ts b/web/packages/ui-kit/src/stratagem-panel.ts
+index 19bbb32a8..8a0b28b35 100644
+--- a/web/packages/ui-kit/src/stratagem-panel.ts
++++ b/web/packages/ui-kit/src/stratagem-panel.ts
+@@ -20,6 +20,9 @@
+ import type { Action, EngineContext } from '@w40k/engine/core';
+ import { deliciousSquigsPreview, deliciousSquigsTargets } from '@w40k/engine/codex';
+ import { getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
++import { movementPendingWindowDecider } from '@w40k/engine/phases/movement';
++import { shootingPendingWindowDecider } from '@w40k/engine/phases/shooting';
++import { Phase } from '@w40k/engine/state';
+ import { canUseStratagem, getStratagem, isFactionStratagem, resolveCoreId, stratagemEnemyTargets, windowUnitDisplayName } from '@w40k/engine/stratagems';
+ import type { Dict, State } from './model.ts';
+ import type { DecisionRequest, PromptOption } from './prompt.ts';
+@@ -150,7 +153,10 @@ const cloneish = (s: State): State => JSON.parse(JSON.stringify(s)) as State;
+  */
+ export function stratagemPanelRoute(ctx: EngineContext, state: State, player: number, stratagemId: string): StratagemPanelRoute {
+   // A stratagem window / its follow-up owns the phase: the panel must not slip a use past the window's gate.
+-  const decider = getPendingStratagemWindowDecider(state);
++  // get_pending_stratagem_window_decider is the PHASE's (Godot's virtual): Movement adds the reactive move / assault
++  // disembark follow-up, Shooting the reactive / surge follow-up (F14: GRAB IT / GOADED / READIED BRAWLERS / SCARPER!).
++  const phase = Number(state.meta?.phase);
++  const decider = phase === Phase.MOVEMENT ? movementPendingWindowDecider(ctx, state) : phase === Phase.SHOOTING ? shootingPendingWindowDecider(ctx, state) : getPendingStratagemWindowDecider(state);
+   if (decider > 0) {
+     // Main logs which ("a stratagem window" / "a stratagem follow-up move"); the toast names the decider.
+     const what = hasPendingStratagemWindow(state) ? 'a stratagem window' : 'a stratagem follow-up move';
+-- 
+2.43.0
+

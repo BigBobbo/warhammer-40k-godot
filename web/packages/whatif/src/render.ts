@@ -5,7 +5,7 @@
 import type { Action } from '@w40k/engine/core';
 import type { Choice } from '@w40k/sim';
 import type { Diff, OptionRow, WhatIfView } from './adapt.ts';
-import { describeAction } from './options.ts';
+import { describeAction, describeActions } from './options.ts';
 import { actionKind, KIND_LABEL, KIND_ORDER, mentionsUnit } from './legal.ts';
 import type { ActionKind } from './legal.ts';
 import type { RunSettings } from './session.ts';
@@ -42,7 +42,7 @@ ${canLuck ? `<button class="btn ghost small" data-wi="luck" id="whatif-luck-run"
 
 function actionLines(actions: readonly Action[]): string {
   if (actions.length === 0) return '<span class="muted">no actions: the AI plays from here</span>';
-  return actions.map((a) => esc(describeAction(a))).join(' → ');
+  return describeActions(actions).map(esc).join(' → ');
 }
 
 export interface BuilderView {
@@ -133,6 +133,23 @@ export function effectiveHorizon(untilRound: number | null, startRound: number):
 }
 
 /**
+ * The next run's time from the last run's speed, for the chosen horizon: the same horizon as the last
+ * run -> "this run ≈ N s"; another one -> scaled by the battle rounds each covers from the start's
+ * round (the full game counted as up to `maxRound`), marked as an estimate ("≈ N s, estimated from
+ * the last run to round R"). Rounds differ in cost (a later round can hold more combat), so a scaled
+ * figure is a guide, not a measurement.
+ */
+export function runEstimate(n: number, rate: { perSecond: number; untilRound: number | null; options: number }, until: number | null, first: number, maxRound: number): string {
+  const covered = (u: number | null): number => Math.max(1, (u ?? maxRound) - first + 1);
+  const same = rate.untilRound === until;
+  const sec = Math.max(1, Math.round(((n * Math.max(1, rate.options)) / rate.perSecond) * (same ? 1 : covered(until) / covered(rate.untilRound))));
+  const shown = sec >= 120 ? `${Math.round(sec / 60)} min` : `${sec} s`;
+  return same
+    ? `<span id="whatif-estimate" data-s="${sec}" data-scaled="0">this run ≈ ${shown}</span>`
+    : `<span id="whatif-estimate" data-s="${sec}" data-scaled="1">this run ≈ ${shown} (estimated from the last run ${rate.untilRound === null ? 'of the full game' : `to round ${rate.untilRound}`})</span>`;
+}
+
+/**
  * The Run row. Horizon: the end of a battle round from the start's round on (faster, scored at that
  * point) or the whole game (slowest, the final VP). `rate`: the last compare run's play-outs per second
  * and its horizon, to judge the next run's time.
@@ -146,7 +163,7 @@ export function runHtml(s: RunSettings, derivedSeed: number, policies: readonly 
   ].join('');
   const horizonName = (u: number | null) => (u === null ? 'full game' : `to round ${u}`);
   const est = rate && rate.perSecond > 0
-    ? `<span class="tiny muted" id="whatif-rate" data-rate="${rate.perSecond.toFixed(3)}">last run ${rate.perSecond.toFixed(1)} play-outs/s (${horizonName(rate.untilRound)})${rate.untilRound === until ? ` · this run ≈ ${Math.max(1, Math.round((s.n * Math.max(1, rate.options)) / rate.perSecond))} s` : ''}</span>`
+    ? `<span class="tiny muted" id="whatif-rate" data-rate="${rate.perSecond.toFixed(3)}">last run ${rate.perSecond.toFixed(1)} play-outs/s (${horizonName(rate.untilRound)}) · ${runEstimate(s.n, rate, until, first, maxRound)}</span>`
     : '';
   const pol = policies.length > 1 ? `<label class="tiny">Play <select class="sel" data-wi-input="policy" id="whatif-policy">${policies.map((p) => `<option value="${esc(p.id)}"${p.id === s.policy ? ' selected' : ''}>${esc(p.label)}</option>`).join('')}</select></label>` : '';
   const prog = running

@@ -1,7 +1,0 @@
-{
-  "summary": "Hover a model to see its unit's stats; the screen edge shows whose turn it is",
-  "changes": [
-    "Resting the mouse on a model for half a second shows a card with the unit's M/T/Sv/W/OC, invulnerable save, models and wounds left, its status (battle-shocked, engaged, charged, …), keywords and that model's weapons.",
-    "A coloured frame around the screen shows the active player's faction colour and flashes when the turn passes."
-  ]
-}

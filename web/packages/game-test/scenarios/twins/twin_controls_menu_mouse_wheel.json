@@ -1,0 +1,11 @@
+{
+  "id": "twin_controls_menu_mouse_wheel",
+  "twin_of": "40k/tests/scenarios/sp/controls_menu_mouse_wheel.json",
+  "description": "Twin of controls_menu_mouse_wheel in the web game app: Settings > Controls documents mouse-wheel zoom (a 'Zoom In / Out' row with 'Mouse Wheel' in its Mouse section).",
+  "fixture": "audit_baseline_postdeploy",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

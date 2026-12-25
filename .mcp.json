@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "w40k-game": {
+      "command": "node",
+      "args": ["web/tools/mcp/playwright-game.ts"],
+      "env": { "SKIP_BUILD": "0" }
+    }
+  }
+}

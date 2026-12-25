@@ -9,6 +9,7 @@
 // The room is duck-typed (RoomLike): game-test does not depend on @w40k/net.
 
 import { runDeferredCompletions, transitionToPhase, Tx } from '@w40k/engine/core';
+import { withGameLogSink } from '@w40k/engine/core/game-log';
 import type { EngineContext, State } from '@w40k/engine/core';
 import type { Dict, DispatchSummary, GameHost } from './api.ts';
 import { createEngineHost } from './engine-host.ts';
@@ -59,9 +60,13 @@ export function transitionRoomToPhase(room: RoomLike, phase: number, after?: (ro
   const out = step.call(room, { type: 'SCENARIO_TRANSITION_TO_PHASE', phase }, 0, () => {
     const before = Number(room.state.meta?.phase ?? -1);
     const tx = new Tx(room.state);
-    transitionToPhase(room.ctx, room.state, tx, phase, { hasCurrent: true });
-    runDeferredCompletions(room.ctx, room.state, tx);
-    after?.(room, tx);
+    // as the pipeline runs a phase change (core/pipeline.ts): the game-log events (GameEventLog lines, e.g. the
+    // passive-ability entries UnitAbilityManager.on_phase_start writes) go to this result
+    withGameLogSink(tx, () => {
+      transitionToPhase(room.ctx, room.state, tx, phase, { hasCurrent: true });
+      runDeferredCompletions(room.ctx, room.state, tx);
+      after?.(room, tx);
+    });
     return { success: true, phase: before, batches: tx.batches, changes: tx.allChanges(), reverse: tx.reverse, events: tx.events, issues: tx.issues };
   });
   if (!out.ok) throw new Error(`room-host: transition to phase ${phase} rejected: ${out.reason ?? '?'}`);

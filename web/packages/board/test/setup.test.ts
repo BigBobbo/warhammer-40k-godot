@@ -119,3 +119,17 @@ function drive2Deployment(s: LiveSession): void {
   }
   assert.equal(s.phase, 1, 'DEPLOYMENT');
 }
+
+test('buildNewGame extraConfig: MainMenu P2-85 Fixed secondaries in game_config reach the secondaries set-up (the two missions active, fixed mode)', () => {
+  const tables = setupTables();
+  const base = { armies: { 1: { name: 'adeptus_custodes', text: armyText('adeptus_custodes') }, 2: { name: 'orks', text: armyText('orks') } }, dispositions: { 1: 'take_and_hold', 2: 'disruption' }, deployment: 'hammer_anvil', terrain: '', seed: 7 };
+  const tactical = S.buildNewGame(tables, base).state;
+  const fixed = S.buildNewGame(tables, { ...base, extraConfig: { player1_secondary_mode: 'fixed', player1_fixed_missions: ['assassination', 'bring_it_down'], player2_secondary_mode: 'tactical', player2_fixed_missions: [] } }).state;
+  assert.equal(((fixed.meta as Dict).game_config as Dict).player1_secondary_mode, 'fixed', 'kept in meta.game_config');
+  // SecondaryMissionManager's player_state (state.secondary_missions)
+  const ps = (st: Dict, p: number): Dict => (((st.secondary_missions as Dict).player_state as Dict)[String(p)] as Dict);
+  assert.equal(ps(fixed, 1).mode, 'fixed');
+  assert.deepEqual((ps(fixed, 1).active as Dict[]).map((m) => String(m.id)).sort(), ['assassination', 'bring_it_down'], 'P1 plays the two fixed missions');
+  assert.notEqual(ps(fixed, 2).mode, 'fixed', 'P2 stays tactical');
+  assert.notEqual(ps(tactical, 1).mode, 'fixed', 'without extraConfig: tactical');
+});

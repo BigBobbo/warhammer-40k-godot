@@ -146,7 +146,7 @@ function validateModelPosition(ctx: EngineContext, state: State, pos: V, unit: D
 }
 
 /** DeploymentPhase._validate_infiltrators_position (11e 24.20: more than 8"). */
-function validateInfiltratorsPosition(ctx: EngineContext, state: State, pos: V, unit: Dict, i: number, owner: number, rotation: number): string[] {
+export function validateInfiltratorsPosition(ctx: EngineContext, state: State, pos: V, unit: Dict, i: number, owner: number, rotation: number): string[] {
   const infiltrateMin = 8.0;
   const models = (unit.models ?? []) as Dict[];
   if (i >= models.length) return ['Model index out of range'];

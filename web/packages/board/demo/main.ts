@@ -11,7 +11,7 @@
 //     &seats=recorded  AI seats answer windows with the recorded decisions instead
 //     &warm=1          enter mid-phase with the running phase's members rebuilt (the windows Godot answered stay
 //                      answered): e.g. &bundle=g28_wvc_disruption_vs_purge_the_foe_1_4028&live=440 (a FIGHT PILE_IN)
-//     &kit             inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
+//     &kit             (a bundle or ?save=) inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems,
 //                      missions, log, dice, prompts); the board's controls in its "Controls" tab
 //     &bundle=NAME    another replay fixture (engine/test/fixtures/replay{,-astartes}/NAME.json.gz; g03_... = Custodes)
 //     &legacy=1       ... its exporter 2.0.0 copy (replay-legacy-2.0)
@@ -187,6 +187,17 @@ async function runSave(name: string): Promise<void> {
     entry.units[undeploy].status = 0;
     entry.meta.active_player = Number(entry.units[undeploy].owner ?? 1);
   }
+  // &enh=UNIT:Name|Name — TEST SETUP (an army-list edit): UNIT carries these enhancements (meta.enhancements)
+  const enh = params.get('enh');
+  if (enh) {
+    const [uid, names] = enh.split(':');
+    const u = entry.units?.[uid];
+    if (u) u.meta = { ...(u.meta ?? {}), enhancements: names.split('|') };
+  }
+  // &fixed=ID,ID — the game's rules profile (meta.rules_profile.fixed): these copied Godot defects play fixed
+  // (the context takes ctx.settings.godotDefects from it); absent = Godot-faithful
+  const fixed = params.get('fixed');
+  if (fixed) entry.meta.rules_profile = { fixed: fixed.split(',').filter((x) => x !== '').sort() };
   const det = params.get('detachments');
   if (det) {
     const [p, names] = det.split(':');
@@ -194,7 +205,7 @@ async function runSave(name: string): Promise<void> {
     flows.addDetachments(probe.ctx, entry, Number(p), names.split('|'));
   }
   const session = liveSessionFromRecipe(tables, recipe(entry));
-  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}${scouts ? ` · test setup: ${scouts.split(':')[0]} has Scouts ${scouts.split(':')[1]}"` : ''}`;
+  const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}${scouts ? ` · test setup: ${scouts.split(':')[0]} has Scouts ${scouts.split(':')[1]}"` : ''}${enh ? ` · test setup: ${enh.split(':')[0]} + ${enh.split(':')[1]}` : ''}${fixed ? ` · fixed: ${fixed}` : ''}`;
   $('label').textContent = label;
   if (params.has('seat')) {
     // &seat=N: seat N of a real @w40k/net Room over an InProcessLink (the game app's LocalGame wiring), so
@@ -242,6 +253,16 @@ async function runSave(name: string): Promise<void> {
     // &panMargin=F: the calc's looser camera clamp (BoardUIOptions.panMargin; the calc passes 0.25)
     const pui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session: planner, caption: () => `${label} · planner (free placement)`, autoActions: false, panMargin: Number(params.get('panMargin') ?? 0) || 0 });
     (window as unknown as { __board: unknown }).__board = { ui: pui, session: planner, hooks, F: flows };
+    return;
+  }
+  // &kit: the save inside @w40k/ui-kit's HUD (the game app's composition: ui-kit's prompts, e.g. the PileInDialog board move)
+  if (params.has('kit')) {
+    const host = document.createElement('div');
+    host.id = 'kit';
+    document.body.appendChild(host);
+    (document.querySelector('.wrap') as HTMLElement).hidden = true;
+    const kit = mountKit(host, session, () => label);
+    (window as unknown as { __board: unknown }).__board = { ui: kit.ui, hud: kit.hud, session, F: flows };
     return;
   }
   const ui = new BoardUI({ rotation: DEMO_ROT, board: $('board'), panel: $('panel'), session, caption: () => label, autoActions: params.get('auto') !== '0', aiData: loadAiData });

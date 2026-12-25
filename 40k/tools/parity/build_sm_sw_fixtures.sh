@@ -60,4 +60,27 @@ build orks_bw_custodes_2000_predeploy --p1=battlewagons --p2=custodes_lions
 build custodes_orks_bw_2000_predeploy --p1=custodes_lions --p2=battlewagons
 python3 "$HERE/make_formations_fixture.py" orks_bw_custodes_2000_predeploy orks_bw_custodes_2000_preformations
 python3 "$HERE/make_formations_fixture.py" custodes_orks_bw_2000_predeploy custodes_orks_bw_2000_preformations
+
+# g79, g80 (AI1: PURGATION SWEEP, a Null Maiden Vigil stratagem on a WITCHSEEKER SQUAD's [TORRENT] shot).
+python3 "$HERE/make_custodes_nmv_army_list.py"
+cp "$HERE/fixtures/armies/custodes_nmv_2000.json" "$USERDIR/armies/"
+build custodes_nmv_orks_2000_predeploy --p1=custodes_nmv_2000 --p2=recon_stomps
+build orks_custodes_nmv_2000_predeploy --p1=recon_stomps --p2=custodes_nmv_2000
+
+# g101-g126 (rule coverage): one Orks / Custodes list per never-played detachment, paired.
+python3 "$HERE/make_detachment_lists.py" > "$USERDIR/saves/cov_pairs.txt"
+cp "$HERE"/fixtures/armies/cov_*.json "$USERDIR/armies/"
+python3 "$HERE/make_detachment_lists.py" --swapped >> "$USERDIR/saves/cov_pairs.txt"   # g127-g152: seats swapped
+while read -r fx p1 p2; do build "$fx" --p1="$p1" --p2="$p2"; done < "$USERDIR/saves/cov_pairs.txt"
+# g153+ (rule coverage round 4): pairs aimed at the stratagems no recording fired yet, both seat orders.
+python3 "$HERE/make_detachment_lists.py" --round4 > "$USERDIR/saves/cov4_pairs.txt"
+cp "$HERE"/fixtures/armies/cov_*.json "$USERDIR/armies/"
+while read -r fx p1 p2; do build "$fx" --p1="$p1" --p2="$p2"; done < "$USERDIR/saves/cov4_pairs.txt"
+# g189+ (rule coverage round 5): lists built for the unfired stratagems' conditions, started at FORMATIONS.
+python3 "$HERE/make_detachment_lists.py" --round5 > "$USERDIR/saves/cov5_pairs.txt"
+cp "$HERE"/fixtures/armies/cov5_*.json "$USERDIR/armies/"
+while read -r fx p1 p2; do
+  build "${fx}_predeploy" --p1="$p1" --p2="$p2"
+  python3 "$HERE/make_formations_fixture.py" "${fx}_predeploy" "${fx}_preformations"
+done < "$USERDIR/saves/cov5_pairs.txt"
 echo "fixtures written to $HERE/fixtures/"

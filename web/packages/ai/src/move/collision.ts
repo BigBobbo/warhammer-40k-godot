@@ -19,6 +19,7 @@
 import { add, clamp, dist, divS, dot, f, lerp, length, mulS, normalized, sub, vec, type V } from '@w40k/engine/compat';
 import { gdFormat, str } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { atan2f } from '../f32math.ts';
 import { gdFloat, gdInt, get, has, stableSort, truthy, type Dict } from '../gd.ts';
@@ -43,6 +44,7 @@ import {
   logMoveTerrainChange,
   moveTerrainFixOn,
   moveTerrainGateFailure,
+  engineMoveCapFailure,
   normalMoveTerrainPenalty,
   pathBlockedBySolidTerrain,
 } from './compute.ts';
@@ -148,6 +150,7 @@ export function tryMoveWithCollisionCheck(
   const placedModels: MoveObstacle[] = [];
   const failedModels: { model: Dict; intended_dest: V }[] = [];
   const modelRadius = modelMovementRadiusPx(baseMm, baseType, baseDimensions);
+  const edgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   const unitKw = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
   let coherencyBaseMm = baseMm;
   for (const m of aliveModels) coherencyBaseMm = mini(coherencyBaseMm, gdInt(get(m, 'base_mm', baseMm)));
@@ -176,6 +179,9 @@ export function tryMoveWithCollisionCheck(
   c.debug(gdFormat('INTRA_OBSTACLE_DEBUG %s: built %d intra-unit obstacles, %d deployed, move_cap=%.0f', [
     unitName, intraUnitObstacles.length, deployedModels.length, moveCapPx]));
   let mtLogged = false;
+
+  // The deployed models' per-obstacle inputs, once per call (deployedModels is not changed here).
+  const deployedPre = preObstacles(deployedModels);
 
   const removeIntra = (modelId: string): void => {
     for (let i = intraUnitObstacles.length - 1; i >= 0; i--) {
@@ -211,15 +217,15 @@ export function tryMoveWithCollisionCheck(
       }
     }
 
-    dest = vec(clamp(dest.x, BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX), dest.y);
-    dest = vec(dest.x, clamp(dest.y, BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX));
+    dest = vec(clamp(dest.x, edgeM, BOARD_WIDTH_PX - edgeM), dest.y);
+    dest = vec(dest.x, clamp(dest.y, edgeM, BOARD_HEIGHT_PX - edgeM));
 
     const allObstacles = [...deployedModels, ...placedModels, ...intraUnitObstacles];
     let needsResolve = false;
 
     if (isPositionNearEnemy(c, dest, enemies, unit)) needsResolve = true;
 
-    if (!needsResolve && positionCollidesWithDeployedP(c, dest, baseMm, allObstacles, 1.0, baseType, baseDimensions, radiusFactor)) {
+    if (!needsResolve && positionCollidesPre(c, dest, baseMm, deployedPre, [...placedModels, ...intraUnitObstacles], 1.0, baseType, baseDimensions, radiusFactor)) {
       needsResolve = true;
       c.debug(gdFormat('INTRA_OBSTACLE_DEBUG %s.%s dest (%.0f,%.0f) collides (intra=%d, placed=%d, deployed=%d)', [
         unitName, modelId, dest.x, dest.y, intraUnitObstacles.length, placedModels.length, deployedModels.length]));
@@ -233,7 +239,7 @@ export function tryMoveWithCollisionCheck(
       if (pathCrossesMonsterVehicle(c, modelPos, dest, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
     }
 
-    if (!needsResolve && destReallyOverlaps(c, dest, baseMm, baseType, baseDimensions, allObstacles, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
+    if (!needsResolve && destReallyOverlapsPre(c, dest, baseMm, baseType, baseDimensions, deployedPre, [...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
 
     if (!needsResolve && placedModels.length > 0) {
       let cohOk = false;
@@ -288,21 +294,20 @@ export function tryMoveWithCollisionCheck(
         const pointsInRing = maxi(8, ring * 8);
         const trig = ringTrig(pointsInRing);
         for (let pIdx = 0; pIdx < pointsInRing; pIdx++) {
-          const candidate = boardClampedPoint(anchor.x + trig.cos[pIdx] * ringRadius, anchor.y + trig.sin[pIdx] * ringRadius);
+          const candidate = boardClampedPoint(anchor.x + trig.cos[pIdx] * ringRadius, anchor.y + trig.sin[pIdx] * ringRadius, edgeM);
 
           if (origPos !== null && moveCapPx > 0.0) {
             if (dist(origPos, candidate) > moveCapPx) continue;
           }
 
-          const allObstacles = [...deployedModels, ...placedModels, ...intraUnitObstacles];
-          if (positionCollidesWithDeployedP(c, candidate, baseMm, allObstacles, 1.0, baseType, baseDimensions, radiusFactor)) continue;
+          if (positionCollidesPre(c, candidate, baseMm, deployedPre, [...placedModels, ...intraUnitObstacles], 1.0, baseType, baseDimensions, radiusFactor)) continue;
           if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
           if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
           if (isPositionNearEnemy(c, candidate, enemies, unit)) continue;
           if (mvModels.length > 0 && origPos !== null) {
             if (pathCrossesMonsterVehicle(c, origPos, candidate, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) continue;
           }
-          if (destReallyOverlaps(c, candidate, baseMm, baseType, baseDimensions, [...deployedModels, ...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) continue;
+          if (destReallyOverlapsPre(c, candidate, baseMm, baseType, baseDimensions, deployedPre, [...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) continue;
           if (origPos !== null && moveCapPx > 0.0 && moveTerrainFixOn(c, unit)) {
             if (dist(origPos, candidate) + estimateMoveTerrainPenalty(c, origPos, candidate, unitKw, unit) * PIXELS_PER_INCH > moveCapPx) continue;
           }
@@ -345,13 +350,20 @@ export function tryMoveWithCollisionCheck(
       c.log(`AIDecisionMaker: [FIX_MOVE_TERRAIN_11E] ${unitName} engine terrain cap (${mtFail}) old=pass new=fail`);
       return {};
     }
+  } else if (moveCapPx > 0.0 && !godotDefect(c.engine, 'AI3-MOVE-CAP')) {
+    // GODOT DEFECT AI3-MOVE-CAP (fixed): a move the engine would refuse for its cap is retried shorter by the caller.
+    const capFail = engineMoveCapFailure(c, destinations, originalPositions, unit, moveCapPx);
+    if (capFail !== '') {
+      c.log(`AIDecisionMaker: [AI3-MOVE-CAP] ${unitName} engine movement cap (${capFail}) — retrying shorter`);
+      return {};
+    }
   }
 
   return destinations;
 }
 
 /** _position_collides_with_deployed with its _prof_pcd_* counters (util.ts has the predicate). */
-function positionCollidesWithDeployedP(c: AiContext, pos: V, baseMm: number, obstacles: readonly MoveObstacle[], minGapPx: number,
+export function positionCollidesWithDeployedP(c: AiContext, pos: V, baseMm: number, obstacles: readonly MoveObstacle[], minGapPx: number,
   baseType: string, baseDimensions: Dict, radiusFactor = 1.0): boolean {
   prof(c, 'pcd_calls');
   return positionCollidesWithDeployed(pos, baseMm, obstacles, minGapPx, baseType, baseDimensions, radiusFactor);
@@ -385,8 +397,19 @@ function ringTrig(points: number): RingTrig {
  * = vec(x, y), then vec(clamp(.x, margin, W - margin), .y), then vec(.x, clamp(.y, margin, H - margin)):
  * the same float32 values (fround is idempotent) with one Vector2 instead of three.
  */
-function boardClampedPoint(x: number, y: number): V {
-  return { x: f(clamp(f(x), BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX)), y: f(clamp(f(y), BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX)) };
+function boardClampedPoint(x: number, y: number, m: number): V {
+  return { x: f(clamp(f(x), m, BOARD_WIDTH_PX - m)), y: f(clamp(f(y), m, BOARD_HEIGHT_PX - m)) };
+}
+
+/**
+ * The board-edge margin of a model's centre (px).
+ * GODOT DEFECT AI3-EDGE-MARGIN (copied): AIDecisionMaker clamps every model centre to BASE_MARGIN_PX (30 px)
+ * from the edge, less than a 40 mm base's radius (31.5 px), so the engine refuses the stage
+ * ("Model cannot be placed beyond the board edge"). Fixed: at least the base's bounding radius (+0.5 px).
+ */
+export function edgeMarginPx(c: AiContext, baseMm: number, baseType: unknown, baseDimensions: unknown): number {
+  if (godotDefect(c.engine, 'AI3-EDGE-MARGIN')) return BASE_MARGIN_PX;
+  return Math.max(BASE_MARGIN_PX, modelBoundingRadiusPx(baseMm, baseType, baseDimensions) + 0.5);
 }
 
 // ---------------------------------------------------------------- formation move
@@ -424,6 +447,7 @@ export function tryFormationMove(
   destCentroid = vec(destCentroid.x, clamp(destCentroid.y, BASE_MARGIN_PX * 2, BOARD_HEIGHT_PX - BASE_MARGIN_PX * 2));
 
   const modelRadius = modelMovementRadiusPx(baseMm, baseType, baseDimensions);
+  const fmEdgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   const modelCount = aliveModels.length;
   let fmCoherencyBaseMm = baseMm;
   for (const m of aliveModels) fmCoherencyBaseMm = mini(fmCoherencyBaseMm, gdInt(get(m, 'base_mm', baseMm)));
@@ -471,8 +495,8 @@ export function tryFormationMove(
     }
 
     let modelDest = origPos !== null ? add(origPos, moveVector) : destCentroid;
-    modelDest = vec(clamp(modelDest.x, BASE_MARGIN_PX, BOARD_WIDTH_PX - BASE_MARGIN_PX), modelDest.y);
-    modelDest = vec(modelDest.x, clamp(modelDest.y, BASE_MARGIN_PX, BOARD_HEIGHT_PX - BASE_MARGIN_PX));
+    modelDest = vec(clamp(modelDest.x, fmEdgeM, BOARD_WIDTH_PX - fmEdgeM), modelDest.y);
+    modelDest = vec(modelDest.x, clamp(modelDest.y, fmEdgeM, BOARD_HEIGHT_PX - fmEdgeM));
 
     const maxRings = 40;
     for (let ring = 0; ring < maxRings; ring++) {
@@ -481,8 +505,8 @@ export function tryFormationMove(
       const trig = ring === 0 ? null : ringTrig(points);
       for (let pIdx = 0; pIdx < points; pIdx++) {
         const candidate = trig === null
-          ? boardClampedPoint(modelDest.x, modelDest.y)
-          : boardClampedPoint(modelDest.x + trig.cos[pIdx] * ringRadius, modelDest.y + trig.sin[pIdx] * ringRadius);
+          ? boardClampedPoint(modelDest.x, modelDest.y, fmEdgeM)
+          : boardClampedPoint(modelDest.x + trig.cos[pIdx] * ringRadius, modelDest.y + trig.sin[pIdx] * ringRadius, fmEdgeM);
 
         if (origPos !== null && moveCapPx > 0.0) {
           if (dist(origPos, candidate) > moveCapPx) continue;
@@ -534,6 +558,13 @@ export function tryFormationMove(
     const fmMtFail = moveTerrainGateFailure(c, destinations, originalPositions, unit, moveCapPx);
     if (fmMtFail !== '') {
       c.log(`AIDecisionMaker: [FIX_MOVE_TERRAIN_11E] ${dn(unit, '')} engine terrain cap (${fmMtFail}) old=pass new=fail`);
+      return {};
+    }
+  } else if (moveCapPx > 0.0 && !godotDefect(c.engine, 'AI3-MOVE-CAP')) {
+    // GODOT DEFECT AI3-MOVE-CAP (fixed): as tryMoveWithCollisionCheck.
+    const fmCapFail = engineMoveCapFailure(c, destinations, originalPositions, unit, moveCapPx);
+    if (fmCapFail !== '') {
+      c.log(`AIDecisionMaker: [AI3-MOVE-CAP] ${dn(unit, '')} engine movement cap (${fmCapFail}) — retrying shorter`);
       return {};
     }
   }
@@ -730,6 +761,73 @@ export function destReallyOverlaps(c: AiContext, dest: V, baseMm: number, baseTy
   return false;
 }
 
+/**
+ * Perf (not in Godot): the per-obstacle inputs destReallyOverlaps and positionCollidesWithDeployed
+ * read, computed once for a list that a caller queries many times and does not change meanwhile
+ * (tryMoveWithCollisionCheck's deployed models: every destination of every model is tested
+ * against them). Each entry is the same expression on the same obstacle the plain loops evaluate
+ * (obPos; modelBoundingRadiusPx of get(...) with the same defaults; modelMovementRadiusPx of the
+ * `??` fields), so the loops below take the same branches in the same order: same answers and the
+ * same persist.prof counts (dro_iters per obstacle visited, dro_shape per bound pass).
+ */
+export interface PreObstacles {
+  obs: readonly MoveObstacle[];
+  pos: (V | null)[];
+  bound: Float64Array;
+  moveR: Float64Array;
+}
+
+export function preObstacles(obs: readonly MoveObstacle[]): PreObstacles {
+  const pos: (V | null)[] = [];
+  const bound = new Float64Array(obs.length);
+  const moveR = new Float64Array(obs.length);
+  for (let i = 0; i < obs.length; i++) {
+    const ob = obs[i];
+    pos.push(obPos(ob));
+    bound[i] = modelBoundingRadiusPx(gdFloat(get(ob, 'base_mm', 32)), get(ob, 'base_type', 'circular'), get(ob, 'base_dimensions', {}));
+    moveR[i] = modelMovementRadiusPx(gdFloat(ob.base_mm ?? 32), ob.base_type ?? 'circular', ob.base_dimensions ?? {});
+  }
+  return { obs, pos, bound, moveR };
+}
+
+/** = destReallyOverlaps(c, dest, ..., [...pre.obs, ...rest], rotation), the pre.obs part from the precomputed inputs. */
+export function destReallyOverlapsPre(c: AiContext, dest: V, baseMm: number, baseType: string, baseDimensions: Dict,
+  pre: PreObstacles, rest: readonly MoveObstacle[], rotation = 0.0): boolean {
+  const myBound = modelBoundingRadiusPx(gdInt(baseMm), baseType, baseDimensions);
+  const mover: Dict = { position: dest, base_mm: gdInt(baseMm), base_type: baseType, base_dimensions: baseDimensions, rotation };
+  prof(c, 'dro_calls');
+  for (let i = 0; i < pre.obs.length; i++) {
+    prof(c, 'dro_iters');
+    const op = pre.pos[i];
+    if (op === null) continue;
+    if (dist(dest, op) > myBound + pre.bound[i]) continue;
+    prof(c, 'dro_shape');
+    if (modelsOverlap(c, mover, pre.obs[i] as unknown as Dict)) return true;
+  }
+  for (const ob of rest) {
+    prof(c, 'dro_iters');
+    const op = obPos(ob);
+    if (op === null) continue;
+    const obBound = modelBoundingRadiusPx(gdFloat(get(ob, 'base_mm', 32)), get(ob, 'base_type', 'circular'), get(ob, 'base_dimensions', {}));
+    if (dist(dest, op) > myBound + obBound) continue;
+    prof(c, 'dro_shape');
+    if (modelsOverlap(c, mover, ob as unknown as Dict)) return true;
+  }
+  return false;
+}
+
+/** = positionCollidesWithDeployedP(c, pos, ..., [...pre.obs, ...rest], ...), the pre.obs part from the precomputed radii. */
+export function positionCollidesPre(c: AiContext, pos: V, baseMm: number, pre: PreObstacles, rest: readonly MoveObstacle[], minGapPx: number,
+  baseType: string, baseDimensions: Dict, radiusFactor = 1.0): boolean {
+  prof(c, 'pcd_calls');
+  const mine = modelMovementRadiusPx(baseMm, baseType, baseDimensions) * radiusFactor;
+  for (let i = 0; i < pre.obs.length; i++) {
+    const other = pre.moveR[i] * radiusFactor;
+    if (dist(pos, pre.obs[i].position) < mine + other + minGapPx) return true;
+  }
+  return positionCollidesWithDeployed(pos, baseMm, rest, minGapPx, baseType, baseDimensions, radiusFactor);
+}
+
 /** _formation_really_overlaps (:16191): any proposed position really overlapping a deployed model or an earlier one. */
 export function formationReallyOverlaps(c: AiContext, modelPositions: readonly (V | null)[], baseMm: number, baseType: string,
   baseDimensions: Dict, deployedModels: readonly MoveObstacle[]): boolean {
@@ -771,6 +869,7 @@ export function resolveMovementCollision(
 
   const grid = buildObstacleGrid(c, obstacles);
   const myBound = modelBoundingRadiusPx(baseMm, baseType, baseDimensions);
+  const rcEdgeM = edgeMarginPx(c, baseMm, baseType, baseDimensions);
   const near = (at: V): MoveObstacle[] => gridNearby(c, grid, at, myBound + 8.0);
 
   const rej: { [k: string]: number } = { board: 0, cap: 0, collide: 0, wall: 0, terrain: 0, enemy: 0, mv: 0, overlap: 0, coherency: 0, tried: 0 };
@@ -801,8 +900,8 @@ export function resolveMovementCollision(
   };
 
   const rejectReason = (candidate: V): string => {
-    if (candidate.x < BASE_MARGIN_PX || candidate.x > BOARD_WIDTH_PX - BASE_MARGIN_PX) return 'board';
-    if (candidate.y < BASE_MARGIN_PX || candidate.y > BOARD_HEIGHT_PX - BASE_MARGIN_PX) return 'board';
+    if (candidate.x < rcEdgeM || candidate.x > BOARD_WIDTH_PX - rcEdgeM) return 'board';
+    if (candidate.y < rcEdgeM || candidate.y > BOARD_HEIGHT_PX - rcEdgeM) return 'board';
     if (originalPos !== null && moveCapPx > 0.0) {
       if (dist(originalPos, candidate) > moveCapPx) return 'cap';
     }

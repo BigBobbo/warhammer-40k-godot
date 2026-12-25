@@ -190,8 +190,12 @@ export interface Registry {
  * registries). [] for no/unknown faction.
  */
 export function loadFactionStratagems(ctx: EngineContext, state: State, player: number): Dict[] {
+  return loadFactionStratagemsFor(ctx, get<Dict>(state.factions ?? {}, String(player), {}));
+}
+
+/** loadFactionStratagems for a given faction dict (state.factions[p], or the one its definitions were registered for). */
+export function loadFactionStratagemsFor(ctx: EngineContext, faction: Dict): Dict[] {
   const t = stratagemTables(ctx);
-  const faction = get<Dict>(state.factions ?? {}, String(player), {});
   const name = gdStr(get(faction, 'name', ''));
   const detachment = get<unknown>(faction, 'detachment', '');
   const names: string[] = isDict(faction) ? namesFromFaction(faction) : [];
@@ -221,12 +225,31 @@ export function loadAllFactionStratagemsDiffs(ctx: EngineContext, state: State):
     const ids: string[] = [];
     for (const s of loadFactionStratagems(ctx, state, p)) ids.push(gdStr(s.id));
     out.push({ op: 'set', path: `${SM}.player_faction_stratagems.${p}`, value: ids });
+    // _clear_player_faction_stratagems + registering the CURRENT faction's rows: the definitions follow
+    // state.factions again (AI3-SM-BOOT's registry_factions entry, if any, goes).
+    if (has(get(managerDump(state), REGISTRY_FACTIONS, {}), String(p))) out.push({ op: 'remove', path: `${SM}.${REGISTRY_FACTIONS}.${p}` });
   }
   return out;
 }
 
+/**
+ * TS-only key of the manager dump: per player, the faction StratagemManager's faction-stratagem
+ * DEFINITIONS were registered for when that is not state.factions[p] (Godot's `stratagems` dict is
+ * filled by load_faction_stratagems_for_player and only replaced by the next one; a save without a
+ * stratagem_manager section keeps the boot armies' rows: AI3-SM-BOOT, stratagems/boot.ts). Absent:
+ * state.factions[p]. Outside the extended hash (state/hash.ts EXTENDED_HASH_TS_ONLY).
+ */
+export const REGISTRY_FACTIONS = 'registry_factions';
+
+/** The faction player `p`'s faction-stratagem definitions come from. */
+export function registryFaction(state: State, player: number): Dict {
+  const rf = get<Dict>(managerDump(state), REGISTRY_FACTIONS, {});
+  if (isDict(rf) && has(rf, String(player)) && isDict(rf[String(player)])) return rf[String(player)];
+  return get<Dict>(state.factions ?? {}, String(player), {});
+}
+
 function registryKey(state: State): string {
-  return JSON.stringify([state.factions ?? null]);
+  return JSON.stringify([state.factions ?? null, get(managerDump(state), REGISTRY_FACTIONS, null)]);
 }
 
 /**
@@ -242,7 +265,7 @@ export function registry(ctx: EngineContext, state: State): Registry {
   const stratagems: { [id: string]: Dict } = coreStratagems(t.core);
   const factionIds: { [p: string]: string[] } = { '1': [], '2': [] };
   for (const p of [1, 2]) {
-    for (const s of loadFactionStratagems(ctx, state, p)) {
+    for (const s of loadFactionStratagemsFor(ctx, registryFaction(state, p))) {
       const id = gdStr(s.id);
       stratagems[id] = s;
       factionIds[String(p)].push(id);
