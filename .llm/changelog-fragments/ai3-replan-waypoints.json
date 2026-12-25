@@ -1,0 +1,6 @@
+{
+  "summary": "Web game AI (new games): a re-planned move goes round terrain the way it was planned",
+  "changes": [
+    "When the AI re-plans a move (after an Advance roll, or when its first plan is refused) and the new plan goes round a ruin or other solid terrain in two legs, it now moves that way instead of trying the straight line through the terrain and being refused."
+  ]
+}

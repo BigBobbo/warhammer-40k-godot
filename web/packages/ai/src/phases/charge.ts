@@ -36,10 +36,11 @@ import { applyArmyArchetypeToStrategy, calculateTempoModifier, getArmyStrategyMo
 import { planHuntBonus } from '../plans/consume.ts';
 import {
   CHARGE_WITHIN_TOLERANCE_INCHES, ENGAGEMENT_RANGE_INCHES, calculateKillThreshold, countUnitRangedShots, engagementRangePx,
-  estimateChargeTerrainPenalty, estimateUnitRangedStrength, getFactionAggression, getMaxWeaponRange, getPointsPerWound,
+  estimateChargeTerrainPenalty, estimateUnitRangedStrength, getMaxWeaponRange, getPointsPerWound,
   getTradeEfficiency, takeRolloutOverride,
 } from '../eval/melee.ts';
-import { computeChargeMove } from '../move/charge-move.ts';
+import { getFactionAggression } from '../eval/threat.ts';
+import { chargeReachNeed, computeChargeMove } from '../move/charge-move.ts';
 import { evaluateFireOverwatch, evaluateHeroicIntervention, evaluateTankShock } from '../reactive/charge-fight.ts';
 
 type Unit = Dict;
@@ -316,7 +317,7 @@ export function scoreChargeTarget(c: AiContext, charger: Unit, target: Unit, sna
   const coordId = str(get(target, 'id', ''));
   const coord = m.caches.chargeCoordination;
   if (coordId !== '' && !coord.has(coordId)) {
-    const agg = getFactionAggression(m, snapshot, player);
+    const agg = getFactionAggression(c, snapshot, player);
     if (agg >= 1.5) {
       const seedChargerId = str(get(charger, 'id', ''));
       const tcs = getUnitCentroid(target);
@@ -373,7 +374,7 @@ export function scoreChargeTarget(c: AiContext, charger: Unit, target: Unit, sna
     }
     const combined = dmgAlready + meleeDamage;
     const hpTotal = calculateKillThreshold(target);
-    const agg = getFactionAggression(m, snapshot, player);
+    const agg = getFactionAggression(c, snapshot, player);
     const killBonus = agg >= 1.5 ? 7.0 : 5.0;
     const pileBonus = agg >= 1.5 ? 3.0 : 2.0;
     if (evFix && numAlready === 0) {
@@ -659,7 +660,17 @@ export function evaluateBestCharge(c: AiContext, snapshot: Dict, available: read
       const hasFly = unitKw.includes('FLY');
       const pair = getClosestModelPairInfo(unit, tu);
       const pen = estimateChargeTerrainPenalty(c, pair.pos_a, pair.pos_b, hasFly, unitKw);
-      const need = chargeRollNeeded(d, pen);
+      let need = chargeRollNeeded(d, pen);
+      // GODOT DEFECT AI5-CHARGE-REACH (switch): Godot prices terrain on one line, to the target model's CENTRE, so a
+      // reachable target behind a corner reads as a 30" climb; fixed = the cheapest legal end position (never dearer).
+      if (pen > 0.0 && !godotDefect(c.engine, 'AI5-CHARGE-REACH')) {
+        const reach = chargeReachNeed(c, snapshot, uid, targetId, player);
+        const reachNeed = Math.max(0.0, reach - CHARGE_WITHIN_TOLERANCE_INCHES);
+        if (reachNeed < need) {
+          c.log(gdFormat('AIDecisionMaker: [AI5-CHARGE-REACH] %s -> %s: legal end position on a roll of %.1f" (straight line priced %.1f")', [unitName, tName, reachNeed, need]));
+          need = reachNeed;
+        }
+      }
       if (pen > 0.0) {
         c.log(gdFormat('AIDecisionMaker: [CHARGE-TERRAIN] %s -> %s: raw=%.1f" terrain_penalty=+%.1f" effective=%.1f"', [unitName, tName, d - ENGAGEMENT_RANGE_INCHES, pen, need]));
       }
@@ -755,7 +766,7 @@ export function evaluateBestCharge(c: AiContext, snapshot: Dict, available: read
     for (const [ue, ts] of chargerTargets) parts.push(gdFormat('%s (%d target(s))', [dn(unitAt(snapshot, ue), ue), ts.length]));
     addThinkingStep(m, `Evaluating charges: ${parts.join(', ')}`);
   }
-  const agg = getFactionAggression(m, snapshot, player);
+  const agg = getFactionAggression(c, snapshot, player);
   if (agg > 1.0) {
     threshold /= agg;
     c.log(gdFormat('AIDecisionMaker: [FACTION] Charge threshold reduced by faction aggression %.1f (now: %.2f)', [agg, threshold]));

@@ -411,6 +411,9 @@ Y2 / Y5 and outside this defect.
 | 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
 | 3 | AI4-RI-NULLPOS | rules bug (engine + AI) | AI4 (Y3 engine, AI3 evaluator) | M | RI and PLACE_REINFORCEMENT offers skip units with no alive model; validator refuses a set-up with nothing / an alive model unplaced; AI skips such units | §B |
 | 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 | §B |
+| 4 | AI5-RESERVE-PLACE | AI quality (AI-only path) | AI loop | M | plan reserve set-ups the Movement phase accepts (walls, whole bases, several formations) | §B |
+| 4 | AI5-ORK-AGGRESSION | AI tuning (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | Orks' faction aggression 1.2 -> 2.2 (a profile value wins) | §B |
+| 4 | AI5-CHARGE-REACH | AI quality (AI-only path) | AI loop | L | price a charge by its cheapest legal end position, not the line to the target's centre | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
 | 3 | Y1-6 | rules bug | Y1 | M | base-aware edge/territory test in checkUnitsNearBoardEdges | §C |
@@ -1271,6 +1274,27 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: none (bench x4 identical, replay unchanged). Fixed: `ai/test/rapid-ingress-nullpos.test.ts` (Z2's state), `engine/test/movement-rapid-ingress-nullpos.test.ts`, `ai/test/reinforcement-nullpos.test.ts` (own-turn PLACE_REINFORCEMENT on Z2's state, P2's movement).
 - **Owner**: AI4, with Y3 (movement engine) and AI3 (evaluator). **Risk**: M. **Wave**: 3.
 
+#### AI5-RESERVE-PLACE: the AI plans reserve set-ups the phase refuses, and the units die in reserve
+- **Rule**: 20.04 INGRESS MOVE: "Set up your unit wholly within the set-up distance of one or more battlefield edges"; 03.02 set-up may not overlap walls or models.
+- **Class**: AI quality (AI-only path). _decide_reserves_arrival / evaluate_rapid_ingress test model centres against the 6" band, never look at walls, and know one formation (a block spaced by the round base size). The phase refuses the set-up, the five random retries (_handle_failed_reinforcement) fail the same way, and P1-37 destroys the unit at the end of round 3. Measured: 66 Ork units in 20 Search and Destroy games (3.3 of 17 per game) never arrived.
+- **Fix (web)**: `ai/src/move/arrival-placement.ts findArrivalPlacement`, used by `ai/src/phases/reserves.ts` and `ai/src/reactive/evaluators.ts evaluateRapidIngress` with `!godotDefect(ctx,'AI5-RESERVE-PLACE')`: ranked spots x rows / blocks / columns spaced by the true base shape (two facings for ovals); the first one the Movement phase's own `validate` accepts. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (recorded games and bench roots are faithful). Tests: `ai/test/reserve-charge-fixed-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: M. **Wave**: 4.
+
+#### AI5-CHARGE-REACH: a charge's terrain cost is priced on one line, to the target model's centre
+- **Rule**: 11.04: a charging model may end anywhere within engagement range of its target; the engine's own roll check (_detour_charge_cost) tries 24 end positions round the target.
+- **Class**: AI quality (AI-only path). _evaluate_best_charge adds _estimate_charge_terrain_penalty over closest pair centre-to-centre, so a target reachable round a corner reads as a 20-35" climb and is skipped as under 3%.
+- **Fix (web)**: `ai/src/move/charge-move.ts chargeReachNeed`, used by `ai/src/phases/charge.ts evaluateBestCharge` with `!godotDefect(ctx,'AI5-CHARGE-REACH')`: when the straight line pays terrain, the roll needed is the cheapest legal end position (the charge move's own feasibility checks), never above Godot's price. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none. Tests: `ai/test/reserve-charge-fixed-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
+
+#### AI5-ORK-AGGRESSION: the Orks play for objectives and leave charges on the table
+- **Rule**: n/a (AI playing style).
+- **Class**: AI quality. The user asked for Orks that take risks to destroy units. FACTION_AGGRESSION_ORKS is 1.2, under the 1.5 at which the charge scorer seeds a gang-up.
+- **Fix (web)**: `ai/src/eval/threat.ts getFactionAggression` (charge.ts reads it too). With `!godotDefect(ctx,'AI5-ORK-AGGRESSION')` Orks use 2.2 unless a profile / config sets another value. **Opt-in only: NOT in FIXED_DEFECT_IDS** (tuning, not a Godot defect; coordinator decision 2026-12-24, the first goal is a straight Godot transfer). A game opts in with a rules profile that lists it (`rulesProfileChange([...FIXED_DEFECT_IDS, 'AI5-ORK-AGGRESSION'])`; bench: `--bench-rules-profile=fixed,+AI5-ORK-AGGRESSION`, see web/tools/ai-lab/README.md; `OPT_IN_DEFECT_IDS` in engine/src/engine/defects.ts). Measured over 40 Search and Destroy games: +30% charges declared and made, kills and VP unchanged within noise.
+- **Re-baseline**: none. Test: `ai/test/reserve-charge-fixed-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
+
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
 - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).
 - **Class**: UI-only.
@@ -1397,6 +1421,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: AI quality. AIDecisionMaker._plan_dogleg picks the waypoint around a solid feature with terrain checks only; AIPlayer stages the waypoint first and the engine refuses it when it lands on another model ("Cannot end move on top of another model"), then the straight line, which crosses the dense feature the dogleg was for. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-dogleg-waypoint.json.gz` (Telemon around catwalk-25); every movement refusal left after the other fixes (18 in 200 games) is this one.
 - **Fix (web)**: `ai/src/move/compute.ts planDogleg` + `doglegWaypointOccupied`. With `!godotDefect(ctx,'AI3-DOGLEG-WAYPOINT')` a waypoint where a model of the unit would overlap another model is skipped. In FIXED_DEFECT_IDS.
 - **Re-baseline**: none.
+- **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-REPLAN-WAYPOINTS: a re-planned move keeps the old (or no) TWO-LEG waypoints
+- **Rule**: 13.06 Terrain and Movement: a model cannot move through a dense feature over 2".
+- **Class**: AI quality (AI-only path). AIPlayer._execute_pending_advance_move (AIPlayer.gd:1688-1693) and the staging-failure retries replace a move's destinations with a re-plan but not its waypoints: a re-plan that doglegs round a solid feature (TWO-LEG) is staged as a straight line through it, which the Movement phase refuses, and an earlier plan's waypoints stay with the new destinations. Found by AI2's fixed-profile sweep on the wave-10 epic-bell (seed 27, the only movement refusal left): `ai/test/fixtures/refusal-sweep/ai3-stage-dense-generator-s27.json.gz` (Battlewagon Advance re-rolled to 15", dogleg round generator-38).
+- **Fix (web)**: `ai/src/driver/movement.ts executePendingAdvanceMove` and the retries in `executeAiMovement`. With `!godotDefect(ctx,'AI3-REPLAN-WAYPOINTS')` the re-plan's own waypoints (attachMoveWaypoints over the new destinations) are staged with it. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none. Test `ai/test/replan-waypoints-fixed-ai3.test.ts`.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions

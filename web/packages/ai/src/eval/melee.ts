@@ -15,7 +15,7 @@ import { UnitStatus } from '@w40k/engine/state';
 import type { AiContext } from '../context.ts';
 import type { AiMemory } from '../memory.ts';
 import { getParam } from '../params.ts';
-import { gdContains, gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
+import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
 import { PIXELS_PER_INCH } from '../util.ts';
 import { getAliveModels, getModelPosition, parseAverageDamage } from './damage.ts';
 
@@ -102,16 +102,6 @@ export function getPlayerFactionName(snapshot: Dict, player: number): string {
     if (faction !== '') return str(faction);
   }
   return '';
-}
-
-/** _get_faction_aggression */
-export function getFactionAggression(m: AiMemory, snapshot: Dict, player: number): number {
-  const name = getPlayerFactionName(snapshot, player).toUpperCase();
-  if (gdContains(name, 'ORK')) return getParam(m, 'FACTION_AGGRESSION_ORKS');
-  if (gdContains(name, 'CUSTODES') || gdContains(name, 'ADEPTUS CUSTODES')) return getParam(m, 'FACTION_AGGRESSION_CUSTODES');
-  if (gdContains(name, 'WORLD EATER')) return getParam(m, 'FACTION_AGGRESSION_WORLD_EATERS');
-  if (gdContains(name, 'KHORNE')) return getParam(m, 'FACTION_AGGRESSION_KHORNE');
-  return getParam(m, 'FACTION_AGGRESSION_DEFAULT');
 }
 
 /** _take_rollout_override (ROLLOUT forced decisions; `used` written in place). */

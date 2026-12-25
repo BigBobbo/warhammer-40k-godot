@@ -24,6 +24,7 @@ import { CURRENT_DM, type DmCall } from './decision-maker.ts';
 import { gdFloat, gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
 import { takeThinkingSteps } from '../records.ts';
 import { aiTakeFreeAdvanceReroll } from '../reactive/evaluators.ts';
+import { rapidIngressSelected } from '../move/arrival-placement.ts';
 
 /** The driver surface the handlers use. */
 export interface ReactiveDriver {
@@ -118,11 +119,7 @@ const rapidIngress: ReactiveHandler = (drv, _p, data) => {
       const unitId = String(get(placement, 'unit_id', ''));
       const v = drv.validateOnCopy({ ...placement, player: dp }, (s) => {
         const ps = (s.phase_state ??= {}) as Dict;
-        const ml = (ps.movement ??= {}) as Dict;
-        ml._rapid_ingress_unit_id = unitId;
-        ml._rapid_ingress_player = dp;
-        ml._awaiting_rapid_ingress = false;
-        ml._rapid_ingress_eligible_units = [];
+        rapidIngressSelected((ps.movement ??= {}) as Dict, unitId, dp);
       });
       if (!v.valid) {
         const why = v.errors.map(String).join('; ');

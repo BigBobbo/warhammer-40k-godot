@@ -1,0 +1,810 @@
+From d42efeb1a9fb4507db93c929488bcc84978ed4bd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 21:27:47 +0000
+Subject: [PATCH] AI loop iteration 1 (nested agent, Node runner):
+ AI5-RESERVE-PLACE, AI5-CHARGE-REACH, AI5-ORK-AGGRESSION behind the defect
+ switch
+
+Produced by one MAX_ITERATIONS=1 ./ai_improve_loop.sh run on a throwaway clone of 2e91c38a5
+(no remote), reviewed by AI3. version_history.json edit moved to a changelog fragment.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5SXyjJiBWqY7i2mFmB
+---
+ .../ai-loop-iter1-ai5.json                    |   9 ++
+ .llm/defect-fix-plan.md                       |  24 +++
+ AI_IMPROVEMENT.md                             |  52 +++++++
+ ai_loop_node_runner.md                        |   8 +
+ web/packages/ai/src/eval/threat.ts            |  11 +-
+ web/packages/ai/src/move/arrival-placement.ts | 101 +++++++++++++
+ web/packages/ai/src/move/charge-move.ts       |  75 ++++++++--
+ web/packages/ai/src/phases/charge.ts          |  24 ++-
+ web/packages/ai/src/phases/reserves.ts        |  11 ++
+ web/packages/ai/src/reactive/evaluators.ts    |   9 ++
+ .../ai/test/reserve-charge-fixed-ai5.test.ts  | 141 ++++++++++++++++++
+ web/packages/engine/src/engine/defects.ts     |   4 +-
+ web/tools/ai-lab/README.md                    |   1 +
+ web/tools/ai-lab/bench.ts                     |  21 ++-
+ 14 files changed, 468 insertions(+), 23 deletions(-)
+ create mode 100644 .llm/changelog-fragments/ai-loop-iter1-ai5.json
+ create mode 100644 web/packages/ai/src/move/arrival-placement.ts
+ create mode 100644 web/packages/ai/test/reserve-charge-fixed-ai5.test.ts
+
+diff --git a/.llm/changelog-fragments/ai-loop-iter1-ai5.json b/.llm/changelog-fragments/ai-loop-iter1-ai5.json
+new file mode 100644
+index 00000000..ed1b815a
+--- /dev/null
++++ b/.llm/changelog-fragments/ai-loop-iter1-ai5.json
+@@ -0,0 +1,9 @@
++{
++  "summary": "Web game: the AI brings its reserves on, finds more charges, and plays Orks more aggressively",
++  "changes": [
++    "The AI now finds a legal spot for its reserves next to walls and with big bases (bikes, Deffkoptas). Before, those units were often refused and destroyed at the end of round 3 without ever arriving",
++    "The AI no longer skips a charge it can make because the straight line to the target crosses a ruin: it looks for a legal place to end the charge all round the target",
++    "Ork AI players take more risks and charge more often",
++    "Games already in progress keep the AI they were started with"
++  ]
++}
+diff --git a/.llm/defect-fix-plan.md b/.llm/defect-fix-plan.md
+index 8cc9c710..b68586da 100644
+--- a/.llm/defect-fix-plan.md
++++ b/.llm/defect-fix-plan.md
+@@ -352,6 +352,9 @@ Y2 / Y5 and outside this defect.
+ | 2 | Z5-C1 | rules bug (diff-pipeline) | Z5 (+Y4) | M | Aquilon spend returned as diffs, applied by the attack pipeline | §D |
+ | 2 | D-VS-1 (#27) | Godot-intended (not a bug) | Y4 | L | keep the gate; count [CLOSE-QUARTERS] as the pistol category | §A |
+ | 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
++| 4 | AI5-RESERVE-PLACE | AI quality (AI-only path) | AI loop | M | plan reserve set-ups the Movement phase accepts (walls, whole bases, several formations) | §B |
++| 4 | AI5-ORK-AGGRESSION | AI quality | AI loop | L | Orks' faction aggression 1.2 -> 2.2 (a profile value wins) | §B |
++| 4 | AI5-CHARGE-REACH | AI quality (AI-only path) | AI loop | L | price a charge by its cheapest legal end position, not the line to the target's centre | §B |
+ | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
+ | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
+ | 3 | Y1-6 | rules bug | Y1 | M | base-aware edge/territory test in checkUnitsNearBoardEdges | §C |
+@@ -1110,6 +1113,27 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
+ - **Re-baseline**: faithful: cf_g08 (#272, #465) and cf_g02 (#363) are unchanged in ai-replay / parity. USE_RAPID_INGRESS appears in 64 replay files. Fixed-mode: extend `ai/test/rapid-ingress-no-stall.test.ts` (ai3 branch) to AI-vs-AI.
+ - **Owner**: AI4 (driver), with AI3 (evaluator). **Risk**: M. **Wave**: 3.
+ 
++#### AI5-RESERVE-PLACE: the AI plans reserve set-ups the phase refuses, and the units die in reserve
++- **Rule**: 20.04 INGRESS MOVE: "Set up your unit wholly within the set-up distance of one or more battlefield edges"; 03.02 set-up may not overlap walls or models.
++- **Class**: AI quality (AI-only path). _decide_reserves_arrival / evaluate_rapid_ingress test model centres against the 6" band, never look at walls, and know one formation (a block spaced by the round base size). The phase refuses the set-up, the five random retries (_handle_failed_reinforcement) fail the same way, and P1-37 destroys the unit at the end of round 3. Measured: 66 Ork units in 20 Search and Destroy games (3.3 of 17 per game) never arrived.
++- **Fix (web)**: `ai/src/move/arrival-placement.ts findArrivalPlacement`, used by `ai/src/phases/reserves.ts` and `ai/src/reactive/evaluators.ts evaluateRapidIngress` with `!godotDefect(ctx,'AI5-RESERVE-PLACE')`: ranked spots x rows / blocks / columns spaced by the true base shape (two facings for ovals); the first one the Movement phase's own `validate` accepts. In FIXED_DEFECT_IDS.
++- **Re-baseline**: none (recorded games and bench roots are faithful). Tests: `ai/test/reserve-charge-fixed-ai5.test.ts`.
++- **Owner**: AI loop. **Risk**: M. **Wave**: 4.
++
++#### AI5-CHARGE-REACH: a charge's terrain cost is priced on one line, to the target model's centre
++- **Rule**: 11.04: a charging model may end anywhere within engagement range of its target; the engine's own roll check (_detour_charge_cost) tries 24 end positions round the target.
++- **Class**: AI quality (AI-only path). _evaluate_best_charge adds _estimate_charge_terrain_penalty over closest pair centre-to-centre, so a target reachable round a corner reads as a 20-35" climb and is skipped as under 3%.
++- **Fix (web)**: `ai/src/move/charge-move.ts chargeReachNeed`, used by `ai/src/phases/charge.ts evaluateBestCharge` with `!godotDefect(ctx,'AI5-CHARGE-REACH')`: when the straight line pays terrain, the roll needed is the cheapest legal end position (the charge move's own feasibility checks), never above Godot's price. In FIXED_DEFECT_IDS.
++- **Re-baseline**: none. Tests: `ai/test/reserve-charge-fixed-ai5.test.ts`.
++- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
++
++#### AI5-ORK-AGGRESSION: the Orks play for objectives and leave charges on the table
++- **Rule**: n/a (AI playing style).
++- **Class**: AI quality. The user asked for Orks that take risks to destroy units. FACTION_AGGRESSION_ORKS is 1.2, under the 1.5 at which the charge scorer seeds a gang-up.
++- **Fix (web)**: `ai/src/eval/threat.ts getFactionAggression` (charge.ts reads it too). With `!godotDefect(ctx,'AI5-ORK-AGGRESSION')` Orks use 2.2 unless a profile / config sets another value. In FIXED_DEFECT_IDS. Measured over 40 Search and Destroy games: +30% charges declared and made, kills and VP unchanged within noise.
++- **Re-baseline**: none. Test: `ai/test/reserve-charge-fixed-ai5.test.ts`.
++- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
++
+ #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
+ - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).
+ - **Class**: UI-only.
+diff --git a/AI_IMPROVEMENT.md b/AI_IMPROVEMENT.md
+index d5a24bdf..b8e75843 100644
+--- a/AI_IMPROVEMENT.md
++++ b/AI_IMPROVEMENT.md
+@@ -1,5 +1,57 @@
+ # AI Improvement Log
+ 
++## Session: 2026-12-24 — Orks arrive from reserve, price charges properly, and charge more (Node runner)
++
++### Starting point
++"Neither army ever kills a unit" is no longer true: baseline games have 10-20 units destroyed. The remaining
++problem was one-sided. Over 20 Search and Destroy games the Orks won 0, killed 2.6 units a game and lost 12.5.
++
++### How it was measured
++- Two Search and Destroy starts: `bundle:cf_g08_...` (Orks P1) and `asym_2000_predeploy` with the 11e layout
++  `take_and_hold_vs_purge_the_foe_2` (Orks P2, the AI deploys). Same seeds in every arm, so differences are paired.
++- Tuned on seeds 1-10, then checked on seeds 11-20, which were not looked at before (20 games per arm).
++- New bench flag `--bench-rules-profile=fixed[,-ID]`: plays what a new game in the app plays. Without it the runner is
++  Godot-faithful and fixes behind the defect switch do nothing.
++- Points destroyed is a better signal than units destroyed: a 45-point unit and a 600-point Stompa both count as 1 kill.
++
++### What was wrong, and the fixes (all behind the defect switch, in `FIXED_DEFECT_IDS`)
++
++1. **AI5-RESERVE-PLACE: a fifth of the Ork army never arrived.** 66 Ork units in 20 games (3.3 of 17 per game) were
++   destroyed in reserve at the end of round 3. The AI planned set-ups the Movement phase refuses: it ignored walls, tested
++   model centres instead of whole bases against the 6" edge band, and only knew one formation, which 75 mm bikes do not fit.
++   It now tries several formations at each ranked spot and uses the first one the phase's own validation accepts
++   (`web/packages/ai/src/move/arrival-placement.ts`; normal arrivals and Rapid Ingress). Lost in reserve: 66 -> 0.
++2. **AI5-CHARGE-REACH: reachable charges were skipped.** Terrain was priced along one line to the target model's centre, so
++   a target round a corner looked like a 20-35" climb. The AI now uses the cheapest legal end position round the target
++   (`chargeReachNeed` in `move/charge-move.ts`). Completed Ork charges +38% on seeds 1-10.
++3. **AI5-ORK-AGGRESSION: Orks take more risks.** Faction aggression 1.2 -> 2.2 (a profile value still wins). +30% charges.
++
++### Results on the held-out seeds (paired, mean +/- standard error, 20 games)
++
++| | Ork kills / game | Custodes points destroyed | Ork points lost | VP margin (Ork - Custodes) |
++|---|---|---|---|---|
++| Before | 3.10 | 837 | 1263 | -36.1 |
++| Fixes 1 + 2 | 4.20 | 1101 | 1085 | -23.0 |
++| Change | **+1.10 +/- 0.45** | **+264 +/- 91** | -178 | **+13.1 +/- 5.8** |
++
++Fix 3 on top, over 40 games: more charges, but kills (+0.05 +/- 0.3) and VP unchanged within noise. It is there because
++risk-taking Orks were asked for, not because it wins more. The Orks now trade about evenly in points but still lose most
++games on VP (1 win in 20).
++
++### Tried and not kept
++- `CHARGE_RETALIATION_WEIGHT` 0.5 -> 0.1 (ignore the fight back): kills went down (4.1 -> 3.5, 20 games, so only a hint). Reckless charges into
++  Custodes feed them units.
++- `FIX_ADV_ENGINE_PREDICATES`, and stronger enemy-seek / firing-position weights: no measurable effect.
++- `FIX_CHARGE_REROLL_ODDS` cannot be tested on Node: `unit_has_detachment_charge_reroll` is not ported and the game errors.
++
++### Next ideas
++- **Stompa charges (needs a rules decision).** The engine prices the same ground very differently: a Normal move pays about
++  4" of climb where a charge pays about 28" (`chargeTerrainPenalty`: legacy height x 2 for every overlapping piece). The
++  600-point Stompa (12 expected melee damage a fight) declared 8 charges in 20 games because of it.
++- Most Ork damage is the Stompa's and the Deffkoptas' shooting; Stormboyz do about 1 wound per charge into Custodes. Use small
++  squads for objectives and the big hitters for kills.
++- Primary VP is now the main gap (held-out seeds: Orks 23 primary + 27 secondary, Custodes 41 + 33).
++
+ ## Session: 2026-02-25 — First Kills Achieved in AI vs AI
+ 
+ ### Problem
+diff --git a/ai_loop_node_runner.md b/ai_loop_node_runner.md
+index 974223e3..c6b9a058 100644
+--- a/ai_loop_node_runner.md
++++ b/ai_loop_node_runner.md
+@@ -18,6 +18,14 @@ node tools/ai_lab/loop_match.ts --bench-fixture=<fixture> --bench-seed=<N> --log
+   `bundle:cf_g01_cvo_disruption_vs_disruption_1_4001.json.gz`, Custodes P1 vs Orks P2, 11e missions).
+   Legacy save fixtures score no primary VP on Node yet (Godot's 10e `hold_objectives` is not
+   ported): use `bundle:` starts when VP matter.
++- Add `--bench-rules-profile=fixed` to play what a NEW game in the app plays (every fix in
++  `FIXED_DEFECT_IDS`). Without it the runner is Godot-faithful and AI fixes behind the defect switch
++  do nothing. `fixed,-<ID>` leaves one fix out (A/B on the same seed).
++- Search and Destroy starts: `bundle:cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008.json.gz` (Orks P1
++  vs Custodes P2), or `asym_2000_predeploy` with `--bench-11e --bench-dispositions=take_and_hold,purge_the_foe
++  --bench-layout=take_and_hold_vs_purge_the_foe_2` (Custodes P1 vs Orks P2, the AI deploys).
++- In a git worktree check that `web/node_modules/@w40k/*` resolves into THIS tree: a symlinked
++  `web/node_modules` makes every match run the other checkout's code.
+ - Same seed = the same game, every time (dice, decks and AI noise are seeded): a stall reproduces
+   from its seed; a fix is checked by replaying the same seed.
+ - Output: the last stdout line is the structured result, already in the status-file format:
+diff --git a/web/packages/ai/src/eval/threat.ts b/web/packages/ai/src/eval/threat.ts
+index f56f85d6..588119aa 100644
+--- a/web/packages/ai/src/eval/threat.ts
++++ b/web/packages/ai/src/eval/threat.ts
+@@ -15,6 +15,7 @@
+ 
+ import { add, clamp, dist, dot, length, mulS, normalized, sub, vec, veq, gdMax, type V } from '@w40k/engine/compat';
+ import { gdFormat, isValidFloat, isValidInt, toFloat, toInt } from '@w40k/engine/compat';
++import { godotDefect } from '@w40k/engine/engine';
+ import { UnitStatus } from '@w40k/engine/state';
+ import type { AiContext } from '../context.ts';
+ import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
+@@ -45,10 +46,18 @@ const sField = (w: Dict, k: string, d: string): string => {
+ 
+ // ---------------------------------------------------------------- faction / classifiers
+ 
++/** AI5-ORK-AGGRESSION: the Orks' faction aggression in new games. */
++export const ORK_AGGRESSION_FIXED = 2.2;
++
+ /** _get_faction_aggression */
+ export function getFactionAggression(c: AiContext, snapshot: Dict, player: number): number {
+   const faction = getPlayerFactionName(c, snapshot, player).toUpperCase();
+-  if (faction.includes('ORK')) return getParam(c.mem, 'FACTION_AGGRESSION_ORKS');
++  if (faction.includes('ORK')) {
++    const agg = getParam(c.mem, 'FACTION_AGGRESSION_ORKS');
++    // GODOT DEFECT AI5-ORK-AGGRESSION (switch; AI quality, not a rule): Orks take more risks. Fixed = 2.2 in place of
++    // Godot's 1.2 (a lower charge bar, ganging up from the first charge); a profile / config value still wins.
++    return agg === AI_CONSTS.FACTION_AGGRESSION_ORKS.value && !godotDefect(c.engine, 'AI5-ORK-AGGRESSION') ? ORK_AGGRESSION_FIXED : agg;
++  }
+   else if (faction.includes('CUSTODES') || faction.includes('ADEPTUS CUSTODES')) return getParam(c.mem, 'FACTION_AGGRESSION_CUSTODES');
+   else if (faction.includes('WORLD EATER')) return getParam(c.mem, 'FACTION_AGGRESSION_WORLD_EATERS');
+   else if (faction.includes('KHORNE')) return getParam(c.mem, 'FACTION_AGGRESSION_KHORNE');
+diff --git a/web/packages/ai/src/move/arrival-placement.ts b/web/packages/ai/src/move/arrival-placement.ts
+new file mode 100644
+index 00000000..24d7927d
+--- /dev/null
++++ b/web/packages/ai/src/move/arrival-placement.ts
+@@ -0,0 +1,101 @@
++// AI5-RESERVE-PLACE (not in Godot): where a reserve unit is set up, checked with the Movement phase's own
++// validation before the AI commits to it. Godot's planner (phases/reserves.ts, evaluate_rapid_ingress) tests
++// model CENTRES against the 6" edge band, never looks at walls and knows one formation (a block spaced by the
++// round base size), so the phase refuses the set-up, the five random retries fail the same way and the unit is
++// destroyed at the end of round 3 without arriving.
++//
++// Here every ranked spot is tried with rows / columns / blocks spaced by the true base shape, each at a couple
++// of facings, and the first one the engine accepts is used.
++
++import { gdFormat, vec, type V } from '@w40k/engine/compat';
++import { Phase } from '@w40k/engine/state';
++import type { AiContext } from '../context.ts';
++import { gdFloat, get, truthy, type Dict } from '../gd.ts';
++import { modelRadiusTowardPx } from '../eval/damage.ts';
++import { BOARD_HEIGHT_PX, BOARD_WIDTH_PX, PIXELS_PER_INCH } from '../util.ts';
++
++export interface ArrivalPlacement { full_positions: (V | null)[]; rotations: number[]; centroid: V }
++
++/** Gap between neighbouring bases in a formation (inside the 2" coherency distance). */
++const GAP_PX = 0.25 * PIXELS_PER_INCH;
++/** 20.04: more than 8" from enemy models (the engine measures with the round base size). */
++const STANDOFF_PX = 8.0 * PIXELS_PER_INCH;
++
++interface Formation { offsets: V[]; rot: number; halfX: number; halfY: number }
++
++/** Rows, blocks and columns of `n` bases for one model shape, at 0 and (non-round bases) 90 degrees. */
++function formations(model: Dict, n: number): Formation[] {
++  const mm = gdFloat(get(model, 'base_mm', 32));
++  const type = get(model, 'base_type', 'circular');
++  const dims = get(model, 'base_dimensions', {});
++  const out: Formation[] = [];
++  const seen = new Set<string>();
++  for (const rot of type === 'circular' ? [0.0] : [0.0, Math.PI / 2.0]) {
++    const rx = modelRadiusTowardPx(mm, type, dims, vec(1, 0), rot);
++    const ry = modelRadiusTowardPx(mm, type, dims, vec(0, 1), rot);
++    const dx = rx * 2.0 + GAP_PX;
++    const dy = ry * 2.0 + GAP_PX;
++    for (const cols of [n, Math.ceil(n / 2), Math.ceil(n / 3), 2, 1]) {
++      const rows = Math.ceil(n / cols);
++      const key = `${rot}|${cols}`;
++      // 03.03: every model within 9" of every other one.
++      if (cols > n || seen.has(key) || Math.hypot((cols - 1) * dx - 2 * rx, (rows - 1) * dy - 2 * ry) > 9.0 * PIXELS_PER_INCH && cols * rows > 2) continue;
++      seen.add(key);
++      const offsets: V[] = [];
++      for (let i = 0; i < n; i++) offsets.push(vec(((i % cols) - (cols - 1) / 2.0) * dx, (Math.trunc(i / cols) - (rows - 1) / 2.0) * dy));
++      out.push({ offsets, rot, halfX: ((cols - 1) * dx) / 2.0 + rx, halfY: ((rows - 1) * dy) / 2.0 + ry });
++    }
++  }
++  return out;
++}
++
++/** The phase's validation of a set-up action on the live state, without dispatching it. */
++function phaseAccepts(c: AiContext, action: Dict, player: number, rapidIngress: boolean): boolean {
++  const handler = c.engine.registry.get(Phase.MOVEMENT);
++  if (handler === undefined) return true;
++  let state = c.gameState.state as Dict;
++  if (rapidIngress) {
++    // As if USE_RAPID_INGRESS had selected the unit (shallow copies: the live state is not written).
++    const ps = (state.phase_state ?? {}) as Dict;
++    const movement = { ...(ps.movement ?? {}), _rapid_ingress_unit_id: action.unit_id, _rapid_ingress_player: player, _awaiting_rapid_ingress: false, _rapid_ingress_eligible_units: [] };
++    state = { ...state, phase_state: { ...ps, movement } };
++  }
++  return handler.validate(c.engine, state as never, { ...action, player } as never).valid === true;
++}
++
++/**
++ * The first of `spots` (best first) where the unit can be set up under `placementType`, or null.
++ * `enemyModels` are alive enemy models on the table ({position, base_mm}), for the cheap stand-off cull.
++ */
++export function findArrivalPlacement(c: AiContext, unit: Dict, unitId: string, placementType: string, spots: readonly V[],
++  enemyModels: readonly { position: V; base_mm: unknown }[], player: number, rapidIngress: boolean): ArrivalPlacement | null {
++  const models = get(unit, 'models', []) as Dict[];
++  const aliveIdx: number[] = [];
++  models.forEach((m, i) => { if (truthy(get(m, 'alive', true))) aliveIdx.push(i); });
++  if (aliveIdx.length === 0) return null;
++  const shape = models[aliveIdx[0]];
++  const forms = formations(shape, aliveIdx.length);
++  const myR = (gdFloat(get(shape, 'base_mm', 32)) / 2.0 / 25.4) * PIXELS_PER_INCH;
++  const type = rapidIngress ? 'PLACE_RAPID_INGRESS_REINFORCEMENT' : 'PLACE_REINFORCEMENT';
++  let tried = 0;
++  for (const spot of spots) {
++    for (const f of forms) {
++      // Keep the whole formation on the table.
++      const cx = Math.min(Math.max(spot.x, f.halfX + 2.0), BOARD_WIDTH_PX - f.halfX - 2.0);
++      const cy = Math.min(Math.max(spot.y, f.halfY + 2.0), BOARD_HEIGHT_PX - f.halfY - 2.0);
++      const pts = f.offsets.map((o) => vec(cx + o.x, cy + o.y));
++      const tooClose = pts.some((p) => enemyModels.some((e) =>
++        Math.hypot(p.x - e.position.x, p.y - e.position.y) - myR - (gdFloat(e.base_mm) / 2.0 / 25.4) * PIXELS_PER_INCH <= STANDOFF_PX));
++      if (tooClose) continue;
++      const full: (V | null)[] = models.map(() => null);
++      aliveIdx.forEach((mi, k) => { full[mi] = pts[k]; });
++      const rotations = models.map(() => f.rot);
++      tried += 1;
++      if (!phaseAccepts(c, { type, unit_id: unitId, model_positions: full, model_rotations: rotations, placement_type: placementType }, player, rapidIngress)) continue;
++      c.log(gdFormat('AIDecisionMaker: [AI5-RESERVE-PLACE] %s (%s): legal set-up at (%.0f, %.0f) after %d engine check(s)', [unitId, placementType, cx, cy, tried]));
++      return { full_positions: full, rotations, centroid: vec(cx, cy) };
++    }
++  }
++  c.log(gdFormat('AIDecisionMaker: [AI5-RESERVE-PLACE] %s (%s): the engine refuses all %d set-ups tried over %d spot(s)', [unitId, placementType, tried, spots.length]));
++  return null;
++}
+diff --git a/web/packages/ai/src/move/charge-move.ts b/web/packages/ai/src/move/charge-move.ts
+index 0eddec90..a5d9b71a 100644
+--- a/web/packages/ai/src/move/charge-move.ts
++++ b/web/packages/ai/src/move/charge-move.ts
+@@ -125,8 +125,8 @@ function cmStartMin(ctx: CmCtx, model: Dict, start: V): number {
+ }
+ 
+ /** _cm_feasible: a candidate endpoint against every constraint the phase validator applies. */
+-function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { ok: boolean; edge_in: number; move_in: number } {
+-  const res = { ok: false, edge_in: Infinity, move_in: 0.0 };
++function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): { ok: boolean; edge_in: number; move_in: number; cost_in: number } {
++  const res = { ok: false, edge_in: Infinity, move_in: 0.0, cost_in: Infinity };
+   if (end.x < BASE_MARGIN_PX || end.x > BOARD_WIDTH_PX - BASE_MARGIN_PX || end.y < BASE_MARGIN_PX || end.y > BOARD_HEIGHT_PX - BASE_MARGIN_PX) return res;
+   const movePx = dist(start, end);
+   if (movePx < 1.0) return res;
+@@ -182,7 +182,7 @@ function cmFeasible(c: AiContext, ctx: CmCtx, model: Dict, start: V, end: V): {
+   // Perf (Godot checks walls before the model overlaps): every check here only rejects, with the
+   // same result, so the (costly) wall test runs last.
+   if (ctx.g.overlapsAnyWall(meEnd)) return res;
+-  return { ok: true, edge_in: endMin, move_in: moveIn };
++  return { ok: true, edge_in: endMin, move_in: moveIn, cost_in: moveIn + pen };
+ }
+ 
+ interface OrderEntry { model: Dict; unit_id: string; pr?: number; d2: number }
+@@ -367,16 +367,9 @@ function cmRepairCloseObligation(c: AiContext, ctx: CmCtx, paths: Dict, mds: Mod
+   }
+ }
+ 
+-/** _compute_charge_move(snapshot, unit_id, rolled_distance, target_ids, player, action_type) */
+-export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, rolled: number, targetIdsIn: readonly unknown[], player: number,
+-  actionType = 'APPLY_CHARGE_MOVE', geometry?: CfGeometry): Dict {
++/** The placement context of one charge move: obstacles, declared target models, other enemies. */
++function buildCmCtx(c: AiContext, snapshot: Dict, unitId: string, unit: Dict, rolled: number, targetIds: readonly unknown[], player: number, geometry?: CfGeometry): CmCtx {
+   const units = get(snapshot, 'units', {}) as Dict;
+-  const unit = get(units, unitId, {}) as Dict;
+-  if (isEmpty(unit)) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: 'Skip charge (unit not found)' };
+-  const unitName = dn(unit, unitId);
+-  const alive = getAliveModelsWithPositions(unit);
+-  if (alive.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no alive models)` };
+-  const targetIds = targetIdsIn.slice();
+   const kws = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
+   const ctx: CmCtx = {
+     g: geometry ?? engineCfGeometry(c.engine, c.gameState.state),
+@@ -408,6 +401,64 @@ export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string,
+       else if (isEnemy) ctx.non_target_models.push(dup);
+     }
+   }
++  return ctx;
++}
++
++/**
++ * AI5-CHARGE-REACH (not in Godot): the smallest charge roll with which some model of the unit has a legal straight
++ * move into engagement range of `targetId` (inches, terrain cost included), or Infinity when a roll of 12 has none.
++ * The same endpoints and checks the charge move itself uses; the 4 closest models against their 3 closest targets.
++ */
++export function chargeReachNeed(c: AiContext, snapshot: Dict, unitId: string, targetId: string, player: number): number {
++  const unit = get(get(snapshot, 'units', {}), unitId, {}) as Dict;
++  if (isEmpty(unit)) return Infinity;
++  const ctx = buildCmCtx(c, snapshot, unitId, unit, 12.0 + 0.005, [targetId], player);
++  if (ctx.target_models.length === 0) return Infinity;
++  const pairs = getAliveModelsWithPositions(unit).map((model) => {
++    const near = ctx.target_models.map((te) => ({ te, d: cmEdgeIn(ctx.g, model, te.model) }));
++    stableSort(near, (a, b) => a.d < b.d);
++    return { model, near };
++  });
++  stableSort(pairs, (a, b) => a.near[0].d < b.near[0].d);
++  let best = Infinity;
++  const steps = 24;
++  for (const { model, near } of pairs.slice(0, 4)) {
++    const start = getModelPosition(model) as V;
++    for (const { te, d: startEdge } of near.slice(0, 3)) {
++      if (startEdge > 12.0) continue;
++      const tm = te.model;
++      const tpos = getModelPosition(tm) as V;
++      for (const gap of [ctx.er_in - 0.05, 0.98, 0.1]) {
++        for (let si = 0; si < steps; si++) {
++          const ang = (TAU * si) / steps;
++          const d = vec(Math.cos(ang), Math.sin(ang));
++          const tR = modelRadiusTowardPx(gdInt(bmm(tm)), btype(tm), bdims(tm), d, brot(tm));
++          const mR = modelRadiusTowardPx(gdInt(bmm(model)), btype(model), bdims(model), { x: -d.x, y: -d.y }, brot(model));
++          const pos = add(tpos, mulS(d, tR + mR + gap * PIXELS_PER_INCH));
++          // Cheap cull: the straight line alone is no better than what is already found.
++          if (dist(start, pos) / PIXELS_PER_INCH >= best) continue;
++          const fz = cmFeasible(c, ctx, model, start, pos);
++          if (!fz.ok) continue;
++          // 11.02: the target itself must also be within the roll.
++          best = Math.min(best, Math.max(fz.cost_in, startEdge));
++        }
++      }
++    }
++  }
++  return best;
++}
++
++/** _compute_charge_move(snapshot, unit_id, rolled_distance, target_ids, player, action_type) */
++export function computeChargeMove(c: AiContext, snapshot: Dict, unitId: string, rolled: number, targetIdsIn: readonly unknown[], player: number,
++  actionType = 'APPLY_CHARGE_MOVE', geometry?: CfGeometry): Dict {
++  const units = get(snapshot, 'units', {}) as Dict;
++  const unit = get(units, unitId, {}) as Dict;
++  if (isEmpty(unit)) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: 'Skip charge (unit not found)' };
++  const unitName = dn(unit, unitId);
++  const alive = getAliveModelsWithPositions(unit);
++  if (alive.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no alive models)` };
++  const targetIds = targetIdsIn.slice();
++  const ctx = buildCmCtx(c, snapshot, unitId, unit, rolled, targetIds, player, geometry);
+   if (ctx.target_models.length === 0) return { type: 'SKIP_CHARGE', actor_unit_id: unitId, _ai_description: `Skip charge for ${unitName} (no target positions)` };
+ 
+   const mds: ModelDist[] = [];
+diff --git a/web/packages/ai/src/phases/charge.ts b/web/packages/ai/src/phases/charge.ts
+index 108f4fbb..3cdd77a3 100644
+--- a/web/packages/ai/src/phases/charge.ts
++++ b/web/packages/ai/src/phases/charge.ts
+@@ -15,6 +15,7 @@ import { saveProbability, woundProbability } from '@w40k/engine/attack';
+ import { hasEffectRerollCharge } from '@w40k/engine/effects';
+ import type { AiContext } from '../context.ts';
+ import type { PhasePlugin } from '../driver/interfaces.ts';
++import { godotDefect } from '@w40k/engine/engine';
+ import { Phase } from '@w40k/engine/state';
+ import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
+ import { getParam } from '../params.ts';
+@@ -35,10 +36,11 @@ import { applyArmyArchetypeToStrategy, calculateTempoModifier, getArmyStrategyMo
+ import { planHuntBonus } from '../plans/consume.ts';
+ import {
+   CHARGE_WITHIN_TOLERANCE_INCHES, ENGAGEMENT_RANGE_INCHES, calculateKillThreshold, countUnitRangedShots, engagementRangePx,
+-  estimateChargeTerrainPenalty, estimateUnitRangedStrength, getFactionAggression, getMaxWeaponRange, getPointsPerWound,
++  estimateChargeTerrainPenalty, estimateUnitRangedStrength, getMaxWeaponRange, getPointsPerWound,
+   getTradeEfficiency, takeRolloutOverride,
+ } from '../eval/melee.ts';
+-import { computeChargeMove } from '../move/charge-move.ts';
++import { getFactionAggression } from '../eval/threat.ts';
++import { chargeReachNeed, computeChargeMove } from '../move/charge-move.ts';
+ import { evaluateFireOverwatch, evaluateHeroicIntervention, evaluateTankShock } from '../reactive/charge-fight.ts';
+ 
+ type Unit = Dict;
+@@ -315,7 +317,7 @@ export function scoreChargeTarget(c: AiContext, charger: Unit, target: Unit, sna
+   const coordId = str(get(target, 'id', ''));
+   const coord = m.caches.chargeCoordination;
+   if (coordId !== '' && !coord.has(coordId)) {
+-    const agg = getFactionAggression(m, snapshot, player);
++    const agg = getFactionAggression(c, snapshot, player);
+     if (agg >= 1.5) {
+       const seedChargerId = str(get(charger, 'id', ''));
+       const tcs = getUnitCentroid(target);
+@@ -372,7 +374,7 @@ export function scoreChargeTarget(c: AiContext, charger: Unit, target: Unit, sna
+     }
+     const combined = dmgAlready + meleeDamage;
+     const hpTotal = calculateKillThreshold(target);
+-    const agg = getFactionAggression(m, snapshot, player);
++    const agg = getFactionAggression(c, snapshot, player);
+     const killBonus = agg >= 1.5 ? 7.0 : 5.0;
+     const pileBonus = agg >= 1.5 ? 3.0 : 2.0;
+     if (evFix && numAlready === 0) {
+@@ -658,7 +660,17 @@ export function evaluateBestCharge(c: AiContext, snapshot: Dict, available: read
+       const hasFly = unitKw.includes('FLY');
+       const pair = getClosestModelPairInfo(unit, tu);
+       const pen = estimateChargeTerrainPenalty(c, pair.pos_a, pair.pos_b, hasFly, unitKw);
+-      const need = chargeRollNeeded(d, pen);
++      let need = chargeRollNeeded(d, pen);
++      // GODOT DEFECT AI5-CHARGE-REACH (switch): Godot prices terrain on one line, to the target model's CENTRE, so a
++      // reachable target behind a corner reads as a 30" climb; fixed = the cheapest legal end position (never dearer).
++      if (pen > 0.0 && !godotDefect(c.engine, 'AI5-CHARGE-REACH')) {
++        const reach = chargeReachNeed(c, snapshot, uid, targetId, player);
++        const reachNeed = Math.max(0.0, reach - CHARGE_WITHIN_TOLERANCE_INCHES);
++        if (reachNeed < need) {
++          c.log(gdFormat('AIDecisionMaker: [AI5-CHARGE-REACH] %s -> %s: legal end position on a roll of %.1f" (straight line priced %.1f")', [unitName, tName, reachNeed, need]));
++          need = reachNeed;
++        }
++      }
+       if (pen > 0.0) {
+         c.log(gdFormat('AIDecisionMaker: [CHARGE-TERRAIN] %s -> %s: raw=%.1f" terrain_penalty=+%.1f" effective=%.1f"', [unitName, tName, d - ENGAGEMENT_RANGE_INCHES, pen, need]));
+       }
+@@ -754,7 +766,7 @@ export function evaluateBestCharge(c: AiContext, snapshot: Dict, available: read
+     for (const [ue, ts] of chargerTargets) parts.push(gdFormat('%s (%d target(s))', [dn(unitAt(snapshot, ue), ue), ts.length]));
+     addThinkingStep(m, `Evaluating charges: ${parts.join(', ')}`);
+   }
+-  const agg = getFactionAggression(m, snapshot, player);
++  const agg = getFactionAggression(c, snapshot, player);
+   if (agg > 1.0) {
+     threshold /= agg;
+     c.log(gdFormat('AIDecisionMaker: [FACTION] Charge threshold reduced by faction aggression %.1f (now: %.2f)', [agg, threshold]));
+diff --git a/web/packages/ai/src/phases/reserves.ts b/web/packages/ai/src/phases/reserves.ts
+index 0d5396c0..515f9d30 100644
+--- a/web/packages/ai/src/phases/reserves.ts
++++ b/web/packages/ai/src/phases/reserves.ts
+@@ -17,6 +17,7 @@
+ 
+ import { add, dist, gdFormat, gdMin, minf, mulS, snapped, str, vec, type V } from '@w40k/engine/compat';
+ import { isPointInPolygonPx } from '@w40k/engine/geometry';
++import { godotDefect } from '@w40k/engine/engine';
+ import { UnitStatus } from '@w40k/engine/state';
+ import type { AiContext } from '../context.ts';
+ import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
+@@ -40,6 +41,7 @@ import {
+   type ZoneBounds,
+ } from '../util.ts';
+ import { getAliveModelsWithPositions } from './engaged.ts';
++import { findArrivalPlacement } from '../move/arrival-placement.ts';
+ import { formationReallyOverlaps } from '../move/collision.ts';
+ import { initialObjectiveOcNeeds } from '../eval/assignment.ts';
+ import { objectivePosById, takeRolloutOverride } from './movement.ts';
+@@ -193,6 +195,15 @@ function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActi
+         c.log(`AIDecisionMaker: [ROLLOUT] ${unitName} arrives as close as allowed to ${str(get(roArrive, 'objective', ''))}`);
+       }
+ 
++      // GODOT DEFECT AI5-RESERVE-PLACE (switch): Godot plans with model centres, no walls and one formation, so the
++      // phase refuses the set-up; fixed = the first ranked spot and formation the phase itself accepts.
++      if (!godotDefect(c.engine, 'AI5-RESERVE-PLACE')) {
++        const ap = findArrivalPlacement(c, unit, unitId, tryType, positions, enemyModelPositions, player, false);
++        if (ap === null) continue;
++        best = { ...ap, placement_type: tryType };
++        break;
++      }
++
+       const models = get(unit, 'models', []) as Dict[];
+       let aliveCount = 0;
+       for (const m of models) if (truthy(get(m, 'alive', true))) aliveCount += 1;
+diff --git a/web/packages/ai/src/reactive/evaluators.ts b/web/packages/ai/src/reactive/evaluators.ts
+index 7a73095b..c47eaa69 100644
+--- a/web/packages/ai/src/reactive/evaluators.ts
++++ b/web/packages/ai/src/reactive/evaluators.ts
+@@ -33,6 +33,7 @@ import { add, clamp, dist, gdFormat, gdMax, gdRound, isValidFloat, isValidInt, m
+ import type { HookEnv } from '@w40k/engine/codex';
+ import { attachedGroupIds, smAbilityCardsA, swAbilityCards } from '@w40k/engine/codex';
+ import { isPointInPolygonPx, engagementRangeInches } from '@w40k/engine/geometry';
++import { godotDefect } from '@w40k/engine/engine';
+ import { UnitStatus } from '@w40k/engine/state';
+ import { CHARGE_WITHIN_TOLERANCE_INCHES } from '@w40k/engine/rules/movetypes';
+ import type { AiContext } from '../context.ts';
+@@ -48,6 +49,7 @@ import {
+   getEnemyUnits, getObjectives, getUnitsForPlayer, modelBoundingRadiusPx, posOf, resolveFormationCollisions, unitHasMeleeWeapons,
+   unitHasRangedWeapons, type Obstacle, type ZoneBounds,
+ } from '../util.ts';
++import { findArrivalPlacement } from '../move/arrival-placement.ts';
+ import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
+ import { scoreDefensiveStratagemTarget } from './window.ts';
+ 
+@@ -757,6 +759,13 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
+         c.log(`AIDecisionMaker: [RAPID INGRESS]   ${unitName} (${riTryType}) — no valid placement found`);
+         continue;
+       }
++      // GODOT DEFECT AI5-RESERVE-PLACE (switch): as in phases/reserves.ts, the set-up is one the phase accepts.
++      if (!godotDefect(c.engine, 'AI5-RESERVE-PLACE')) {
++        const ap = findArrivalPlacement(c, unit, unitId, riTryType, positions, enemyModelPositions, defendingPlayer, true);
++        if (ap === null) continue;
++        riBest = { ...ap, placement_type: riTryType };
++        break;
++      }
+       const models = get(unit, 'models', []) as Dict[];
+       let aliveCount = 0;
+       for (const m of models) if (truthy(get(m, 'alive', true))) aliveCount += 1;
+diff --git a/web/packages/ai/test/reserve-charge-fixed-ai5.test.ts b/web/packages/ai/test/reserve-charge-fixed-ai5.test.ts
+new file mode 100644
+index 00000000..ec4dc047
+--- /dev/null
++++ b/web/packages/ai/test/reserve-charge-fixed-ai5.test.ts
+@@ -0,0 +1,141 @@
++// AI5-RESERVE-PLACE and AI5-CHARGE-REACH (.llm/defect-fix-plan.md): fixed behind the defect switch, on the
++// Search and Destroy Orks vs Custodes recording (cf_g08).
++//   - a reserve unit's planned set-up is one the Movement phase accepts (Godot's is refused: walls, whole bases);
++//   - Rapid Ingress plans with the same check;
++//   - a charge is priced by its legal end positions: never dearer than Godot's line to the target's centre, and the
++//     roll it asks for is one the charge move can actually be made with.
++import { describe, test } from 'node:test';
++import assert from 'node:assert/strict';
++import { cloneValue, type Action, type EngineContext, type State } from '@w40k/engine/core';
++import { FIXED_DEFECT_IDS, godotDefectsWithout } from '@w40k/engine/engine';
++import type { GodotDefectId } from '@w40k/engine/engine';
++import { engineContextFor, fromBundle, nodeLoadoutContext } from '@w40k/engine/replay';
++import { Phase, UnitStatus } from '@w40k/engine/state';
++import { createAiContext, type AiContext } from '../src/context.ts';
++import { configLayers } from '../src/data.ts';
++import { getClosestModelDistanceInches, getClosestModelPairInfo } from '../src/eval/damage.ts';
++import { estimateChargeTerrainPenalty } from '../src/eval/melee.ts';
++import { ORK_AGGRESSION_FIXED, getFactionAggression } from '../src/eval/threat.ts';
++import { createAiMemory } from '../src/memory.ts';
++import { chargeReachNeed, computeChargeMove } from '../src/move/charge-move.ts';
++import { loadConfigOverrides, loadPlayerProfile } from '../src/params.ts';
++import { chargeRollNeeded } from '../src/phases/charge.ts';
++import { decideReservesArrival } from '../src/phases/reserves.ts';
++import { enginePorts } from '../src/ports/engine.ts';
++import { evaluateRapidIngress } from '../src/reactive/evaluators.ts';
++import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
++import { engineDataTables } from './support/engine-data.ts';
++
++type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- recorded bundle JSON
++
++const FILE = 'cf_g08_ovc_purge_the_foe_vs_purge_the_foe_1_4008.json.gz';
++const BUNDLE = readBundle(FILE);
++const DATA = loadAiData();
++const RESERVES = ['U_WARBIKERS_C', 'U_WARBIKERS_D', 'U_DEFFKOPTAS_A', 'U_DEFFKOPTAS_B'];
++
++/** The recorded game's final board in the Orks' (P1) round-3 Movement phase, with the Ork reserves still to arrive. */
++function rig(fixes: GodotDefectId[]): { c: AiContext; eng: EngineContext; state: State } {
++  const state: State = cloneValue(BUNDLE.final_snapshot);
++  const s = state as Obj;
++  Object.assign(s.meta, { phase: Phase.MOVEMENT, active_player: 1, battle_round: 3 });
++  s.players['1'].cp = 5;
++  for (const id of RESERVES) {
++    const u = s.units[id];
++    Object.assign(u, { status: UnitStatus.IN_RESERVES, reserve_type: id.includes('DEFFKOPTAS') ? 'deep_strike' : 'strategic_reserves' });
++    for (const m of u.models) Object.assign(m, { alive: true, position: null, current_wounds: m.wounds });
++  }
++  const eng: EngineContext = engineContextFor(fromBundle(BUNDLE, FILE), { data: engineDataTables() as never, settings: { godotDefects: godotDefectsWithout(...fixes) } });
++  const mem = createAiMemory();
++  loadConfigOverrides(mem, configLayers(DATA));
++  const c = createAiContext({ mem, data: DATA, abilityEffects: ABILITY_EFFECTS, engine: eng, state, ports: enginePorts(eng, state, nodeLoadoutContext()) });
++  return { c, eng, state };
++}
++
++const phaseErrors = (r: ReturnType<typeof rig>, action: Obj, state: Obj = r.state as Obj): string[] => {
++  const v = r.eng.registry.get(Phase.MOVEMENT)!.validate(r.eng, state as State, action as Action);
++  return v.valid ? [] : (v.errors ?? ['refused']).map(String);
++};
++
++const arrival = (r: ReturnType<typeof rig>, id: string): Obj => {
++  const before = JSON.stringify(r.state);
++  const a = decideReservesArrival(r.c, r.state as Obj, [{ type: 'PLACE_REINFORCEMENT', unit_id: id }], 1) as Obj;
++  assert.equal(JSON.stringify(r.state), before, 'planning writes nothing to the live state');
++  return a;
++};
++
++describe('fixed: AI5-RESERVE-PLACE', () => {
++  for (const id of RESERVES) {
++    test(`${id}: the planned set-up is accepted by the Movement phase`, () => {
++      const r = rig(['AI5-RESERVE-PLACE']);
++      const a = arrival(r, id);
++      assert.equal(a.type, 'PLACE_REINFORCEMENT');
++      assert.deepEqual(phaseErrors(r, { ...a, player: 1 }), []);
++    });
++  }
++
++  test('Rapid Ingress plans a set-up the phase accepts once the unit is selected', () => {
++    const r = rig(['AI5-RESERVE-PLACE']);
++    (r.state as Obj).meta.active_player = 2;
++    const d = evaluateRapidIngress(r.c, 1, RESERVES.map((unit_id) => ({ unit_id })), r.state as Obj) as Obj;
++    assert.equal(d.type, 'USE_RAPID_INGRESS');
++    const s = cloneValue(r.state) as Obj;
++    Object.assign(((s.phase_state ??= {}).movement ??= {}), { _rapid_ingress_unit_id: d.unit_id, _rapid_ingress_player: 1, _awaiting_rapid_ingress: false, _rapid_ingress_eligible_units: [] });
++    assert.deepEqual(phaseErrors(r, { ...d._placement_action, player: 1 }, s), []);
++  });
++});
++
++test('faithful: AI5-RESERVE-PLACE (Godot) plans set-ups the Movement phase refuses', () => {
++  const refused = RESERVES.filter((id) => {
++    const r = rig([]);
++    const a = arrival(r, id);
++    return a.type !== 'PLACE_REINFORCEMENT' || phaseErrors(r, { ...a, player: 1 }).length > 0;
++  });
++  assert.ok(refused.length > 0, 'at least one of the reserves is refused');
++});
++
++test('fixed: AI5-CHARGE-REACH asks for a roll the charge move can be made with, below the line-to-centre price', () => {
++  const r = rig(['AI5-CHARGE-REACH']);
++  const s = r.state as Obj;
++  (s.meta as Obj).phase = Phase.CHARGE;
++  const onBoard = (p: number): string[] => Object.keys(s.units).filter((id) => s.units[id].owner === p && s.units[id].status !== UnitStatus.IN_RESERVES
++    && s.units[id].models.some((m: Obj) => m.alive !== false && m.position));
++  let cheaper = 0;
++  let made = 0;
++  let priced = 0;
++  for (const [player, foe] of [[1, 2], [2, 1]]) {
++    for (const uid of onBoard(player)) {
++      for (const tid of onBoard(foe)) {
++        const d = getClosestModelDistanceInches(s.units[uid], s.units[tid]);
++        if (d > 12 || d <= 2) continue;
++        const pair = getClosestModelPairInfo(s.units[uid], s.units[tid]);
++        const kw = s.units[uid].meta.keywords as string[];
++        const line = chargeRollNeeded(d, estimateChargeTerrainPenalty(r.c, pair.pos_a, pair.pos_b, kw.includes('FLY'), kw));
++        const need = chargeReachNeed(r.c, s, uid, tid, player);
++        if (need > 12) continue;
++        if (need < line - 0.5) cheaper += 1;
++        assert.ok(need >= d - 1e-4, `${uid} -> ${tid}: the target itself is within the roll (${need} vs ${d})`);
++        priced += 1;
++        const a = computeChargeMove(r.c, s, uid, Math.ceil(need), [tid], player) as Obj;
++        if (a.type === 'APPLY_CHARGE_MOVE') made += 1;
++      }
++    }
++  }
++  assert.ok(priced > 0 && made === priced, `every priced roll leads to a charge move (${made} of ${priced})`);
++  assert.ok(cheaper > 0, 'some charge is cheaper than the line to the centre');
++});
++
++test('AI5-ORK-AGGRESSION: 2.2 for Orks when fixed, Godot\'s 1.2 when faithful, a profile value wins, Custodes unchanged', () => {
++  const agg = (r: ReturnType<typeof rig>, p: number) => getFactionAggression(r.c, r.state as Obj, p);
++  const fixed = rig(['AI5-ORK-AGGRESSION']);
++  const faithful = rig([]);
++  assert.equal(agg(fixed, 1), ORK_AGGRESSION_FIXED);
++  assert.equal(agg(faithful, 1), 1.2);
++  assert.equal(agg(fixed, 2), agg(faithful, 2));
++  loadPlayerProfile(fixed.c.mem, 1, { format: 'wh40k_ai_profile', version: 1, profile_name: 't', parameters: { FACTION_AGGRESSION_ORKS: 1.6 }, rules: [] });
++  fixed.c.mem.caches.currentPlayer = 1;
++  assert.equal(agg(fixed, 1), 1.6);
++});
++
++test('new games play the fixes', () => {
++  for (const id of ['AI5-RESERVE-PLACE', 'AI5-CHARGE-REACH', 'AI5-ORK-AGGRESSION'] as const) assert.ok(FIXED_DEFECT_IDS.includes(id));
++});
+diff --git a/web/packages/engine/src/engine/defects.ts b/web/packages/engine/src/engine/defects.ts
+index b3ae6854..06e453d4 100644
+--- a/web/packages/engine/src/engine/defects.ts
++++ b/web/packages/engine/src/engine/defects.ts
+@@ -23,7 +23,7 @@
+ export const GODOT_DEFECT_IDS = [
+   'AI1-1', 'AI1-2', 'AI1-3', 'AI1-4', 'AI1-7', 'AI1-8', 'AI2-1', 'AI2-F1', 'AI2-F2', 'AI2-F3', 'AI3-1',
+   'AI3-2', 'AI3-3', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-1', 'AI4-AIRCRAFT-MOVE', 'AI4-REROLL-DOUBLE', 'AI4-RI-PLACE',
+-  'AI4-SUGGEST-ALTS', 'AI4-SUGGEST-DISEMBARK', 'AI4-SUPREME', 'B-8', 'C1-1', 'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4',
++  'AI4-SUGGEST-ALTS', 'AI4-SUGGEST-DISEMBARK', 'AI4-SUPREME', 'AI5-CHARGE-REACH', 'AI5-ORK-AGGRESSION', 'AI5-RESERVE-PLACE', 'B-8', 'C1-1', 'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4',
+   'D-CAT-5', 'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2', 'D-DMG-4', 'D-KW-1', 'D-STRAT-1', 'D-STRAT-2',
+   'D-STRAT-3', 'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2', 'I-6', 'PM1', 'PM3', 'R1',
+   'R1-5', 'R1-6', 'R2', 'R5', 'SIM-1', 'U2', 'U3', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'Y1-1', 'Y1-2',
+@@ -45,7 +45,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
+ export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
+ 
+ /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
+-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-RI-PLACE', 'AI4-SUPREME', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1'];
++export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI3-1', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-RI-PLACE', 'AI4-SUPREME', 'AI5-CHARGE-REACH', 'AI5-ORK-AGGRESSION', 'AI5-RESERVE-PLACE', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1'];
+ 
+ /** True = reproduce Godot's behaviour for `id` in this context. */
+ export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
+diff --git a/web/tools/ai-lab/README.md b/web/tools/ai-lab/README.md
+index 4e4a50b8..b25c658c 100644
+--- a/web/tools/ai-lab/README.md
++++ b/web/tools/ai-lab/README.md
+@@ -45,6 +45,7 @@ so relative `--bench-out` paths land where `run_lanes.py` looks for them.
+ | `--bench-p1/p2-plan` | `validatePlan` + `setPlayerPlan`; invalid = fatal |
+ | `--bench-arm`, `--bench-git-sha`, `--bench-time-scale` | recorded in the result / provenance (Node has no frame pacing) |
+ | `--bench-max-seconds` | wall clock → `timeout` (exit 3), as Godot |
++| `--bench-rules-profile=fixed[,-ID...]` | Node only: play the build's fixed Godot defects (`FIXED_DEFECT_IDS`, what a new game in the app plays), optionally leaving some out for an A/B. Default: the start state's own profile (Godot-faithful) |
+ | `--bench-stop-round` | `completed` with `note: horizon: stopped at the start of round N`, as Godot |
+ | `--bench-difficulty` | accepted and ignored (the AI has one strength; Godot ignores it too) |
+ | `--bench-11e`, `--bench-dispositions`, `--bench-layout`, `--bench-deployment` on a **save** fixture | `_kick_off`'s 11e set-up, in Godot's order: the save's faction stratagem lists rebuilt (as Godot does when it loads a save), `_apply_bench_layout` (predeploy fixtures only: terrain layout into `board.terrain` / `terrain_features` in snapshot form, deployment zones, objectives for the deployment), `SecondaryMissionManager.initialize_for_game` (`--bench-11e`), `initialize_dispositions_11e` (`--bench-dispositions`, or the seed-derived pair under `--bench-11e`). Equal to the recorded kick-off of every replay bundle (test 1b below) |
+diff --git a/web/tools/ai-lab/bench.ts b/web/tools/ai-lab/bench.ts
+index 514f9d81..41e7ac4c 100644
+--- a/web/tools/ai-lab/bench.ts
++++ b/web/tools/ai-lab/bench.ts
+@@ -39,7 +39,7 @@ import type { Action, EngineContext, State } from '@w40k/engine/core';
+ import type { DispatchObserver } from '@w40k/engine/core';
+ import { applyTokenLoadoutStamping, engineContextFor, fromBundle, nodeLoadoutContext, stateHash } from '@w40k/engine/replay';
+ import type { ReplaySource } from '@w40k/engine/replay';
+-import { textLogger } from '@w40k/engine/engine';
++import { FIXED_DEFECT_IDS, rulesProfileChange, textLogger } from '@w40k/engine/engine';
+ import { loadSave } from '@w40k/engine/state';
+ import { nodeGzipCodec } from '@w40k/engine/state/node';
+ import { aiDataFrom, configLayers } from '@w40k/ai/data';
+@@ -101,6 +101,11 @@ export interface BenchArgs {
+    */
+   p1Ai: string;
+   p2Ai: string;
++  /**
++   * Node only: --bench-rules-profile=fixed plays the build's fixed Godot defects (FIXED_DEFECT_IDS, what a new
++   * game in the app plays), fixed,-<id> all but those; empty / faithful = the start state's own profile (recorded games: Godot-faithful).
++   */
++  rulesProfile: string;
+   /** Node only: a safety bound on AI evaluation steps (a stall without a clock). */
+   maxSteps: number;
+   /** Flags accepted and ignored, as Godot does (--bench-difficulty) or not applicable here (objective-cache modes). */
+@@ -117,7 +122,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
+   const a: BenchArgs = {
+     fixture: 'mirror_custodes_2000_postdeploy', seed: -1, out: 'test_results/bench/result.json', recordOut: '',
+     p1Profile: '', p2Profile: '', p1Plan: '', p2Plan: '', arm: '', gitSha: '', maxSeconds: 600, timeScale: 3,
+-    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', p1Ai: '', p2Ai: '', maxSteps: 200000, ignored: [], unsupported: [],
++    stopRound: 0, bench11e: false, dispositions: '', layout: '', deployment: '', override: '', p1Ai: '', p2Ai: '', rulesProfile: '', maxSteps: 200000, ignored: [], unsupported: [],
+   };
+   const val = (s: string): string => s.slice(s.indexOf('=') + 1);
+   for (const s of argv) {
+@@ -142,6 +147,7 @@ export function parseBenchArgs(argv: readonly string[]): BenchArgs {
+     else if (s.startsWith('--bench-override=')) a.override = val(s);
+     else if (s.startsWith('--bench-p1-ai=')) a.p1Ai = val(s);
+     else if (s.startsWith('--bench-p2-ai=')) a.p2Ai = val(s);
++    else if (s.startsWith('--bench-rules-profile=')) a.rulesProfile = val(s);
+     else if (s.startsWith('--exam=') || s.startsWith('--exam-out=')) a.unsupported.push(s);
+     else if (s.startsWith('--bench-')) a.ignored.push(s);
+   }
+@@ -389,6 +395,15 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
+   gc.player1_type = 'AI';
+   gc.player2_type = 'AI';
+ 
++  // --bench-rules-profile (before the engine context, which reads the state's profile).
++  // 'fixed,-ID,-ID' leaves those fixes out (an A/B of one fix on the same seeds).
++  const [profileName, ...minus] = args.rulesProfile.split(',');
++  if (profileName === 'fixed' && minus.every((m) => m.startsWith('-') && FIXED_DEFECT_IDS.includes(m.slice(1) as never))) {
++    applyStateChanges(state, rulesProfileChange(FIXED_DEFECT_IDS.filter((id) => !minus.includes(`-${id}`))));
++  } else if (args.rulesProfile !== '' && args.rulesProfile !== 'faithful') {
++    return setupError(`--bench-rules-profile: unknown profile '${args.rulesProfile}' (faithful | fixed[,-<fixed defect id>...])`);
++  }
++
+   // 2) Engine + AI, seeded as AIBenchmarkRunner seeds them.
+   const data = opts.data ?? loadAiData();
+   const engine: EngineContext = engineContextFor({ ...source, initialState: state } as ReplaySource);
+@@ -446,6 +461,8 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
+   };
+   drv = new AiDriver({
+     engine, state: st, mem, data, abilityEffects, loadout, seatDecisionMakers: seats,
++    // The AIPlayer / AIDecisionMaker lines go to the same debug log as the engine's.
++    log: opts.engineLog,
+     beforeSubmit: (s) => void applyTokenLoadoutStamping(s),
+     observer: opts.observer,
+     dispatch: (action: Action) => {
+-- 
+2.43.0
+
