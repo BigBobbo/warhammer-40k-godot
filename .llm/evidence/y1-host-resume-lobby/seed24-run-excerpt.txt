@@ -1,0 +1,6 @@
+[728.1s] PASS [online] R3 before the host restarts: both screens at #939 hash 1989905490 (phone #939 1989905490, desyncs 0)
+[728.2s] PASS [online] R3: the host browser closed -> the phone shows "host left — waiting for a new code"
+[732.0s] PASS [online] R3: the host resumed the room from the menu (new code); P2 tapped Join again and pasted the new invite
+[732.0s] PASS [online] R3 after the host restart: both screens at #939 hash 1989905490 (phone #939 1989905490, desyncs 0)
+[2277.5s] FAIL [game] threw: locator.textContent: Timeout 30000ms exceeded.
+[2279.2s] 21/22 passed; screenshots in /tmp/claude-0/s/840081718127/scratchpad/wt-fix2/web/test-results/game-z3-full-online-seed24
