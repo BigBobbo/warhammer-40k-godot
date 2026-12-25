@@ -603,19 +603,15 @@ export class PlayScreen {
       html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
     } else if (this.handoff.pending !== 0) {
       html = `<div class="dialog cover" id="handoff"><h2>Pass the device</h2><p>Player ${this.handoff.pending}'s move.</p><button data-act="handoff" class="seat${this.handoff.pending}">I'm Player ${this.handoff.pending}</button></div>`;
-    } else if (this.hosted && (c.presence.get(2) !== true)) {
-      // the guest is not connected: the code / invite comes first, also while the room waits on that guest's decision
-      // (a host resumed with the guest's stratagem window open would otherwise show only "Player 2 is deciding" and
-      // never the new code the guest needs to rejoin)
-      const link = `${location.origin}${location.pathname}${this.inviteHash}`;
-      html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
-    } else if (this.guest?.link.hostGone) {
-      // likewise the guest's way back (Join again) while the room waits on the host's decision
-      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>. Or <button data-act="dc-ai" title="The AI takes the host\'s side; the game goes on on this device">Continue in single-player</button></div>';
     } else if (this.opponentDeciding() !== null) {
       // MA-42: the other seat answers a reactive decision; this board waits (Godot's input-blocking overlay)
       const w = this.opponentDeciding() as OpponentDecidingView;
       html = `<div class="blocker" id="opponent-deciding" data-kind="${esc(w.kind)}" data-player="${w.player}"><div class="banner"><b>${esc(w.title)}</b><br><span>${esc(w.detail)}</span></div></div>`;
+    } else if (this.hosted && (c.presence.get(2) !== true)) {
+      const link = `${location.origin}${location.pathname}${this.inviteHash}`;
+      html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
+    } else if (this.guest?.link.hostGone) {
+      html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>. Or <button data-act="dc-ai" title="The AI takes the host\'s side; the game goes on on this device">Continue in single-player</button></div>';
     }
     ov.innerHTML = html;
     ov.dataset.open = html ? '1' : '';
