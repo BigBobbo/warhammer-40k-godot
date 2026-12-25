@@ -2,7 +2,9 @@ name: Automated Test Suite
 
 on:
   push:
-    branches: [ '**' ]
+    # Session branches no longer run CI on every push (2026-12-25: ~2,200 queued runs from the
+    # parallel session branches held the main deploy for hours). Pull requests and main/develop run it.
+    branches: [ main, develop ]
   pull_request:
     branches: [ main, develop ]
   workflow_dispatch:

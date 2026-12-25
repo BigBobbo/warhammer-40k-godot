@@ -26,7 +26,9 @@ on:
   # the builder-core and data packages it bundles, and the build/e2e tooling). Narrowed to those paths so an
   # engine or spike commit does not start the Godot suite (design §10 "Not resolved" 3).
   push:
-    branches: [ '**' ]
+    # Session branches no longer run CI on every push (2026-12-25: ~2,200 queued runs from the
+    # parallel session branches held the main deploy for hours). Pull requests and main/develop run it.
+    branches: [ main, develop ]
     paths:
       - '40k/**'
       - 'server/**'

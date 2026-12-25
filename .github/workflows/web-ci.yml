@@ -12,8 +12,9 @@
 #
 # Jobs:
 #   unit (1..4)  node --test shards of the builder, calc and terrain suites (web/apps/<app>/tests), the
-#                server and static suites (server/tests), the parser test, and the web/packages tests.
-#                Each suite writes its own TAP file for the guard.
+#                server and static suites (server/tests) and the parser test. Each suite writes its own
+#                TAP file for the guard.
+#   packages     the web/packages node --test suites: the engine in 4 shards, @w40k/ai, the rest.
 #   build        web/: lint (ESLint + import boundaries), typecheck, build-tool tests, npm run build
 #                (web/dist + check-dist) and the calc release fixture (web/dist-next); uploads both.
 #   smoke        server/tests/smoke.sh against a local relay serving the build job's web/dist: the
@@ -45,6 +46,9 @@ on:
       - '.dockerignore'
       - '.github/workflows/web-ci.yml'
   push:
+    # Session branches no longer run CI on every push (2026-12-25: ~2,200 queued runs from the
+    # parallel session branches held the main deploy for hours). Pull requests and main/develop run it.
+    branches: [ main, develop ]
     paths:
       - 'web/**'
       - 'server/**'
@@ -154,11 +158,6 @@ jobs:
         if: matrix.shard == 1 && !cancelled()
         run: cd web && node apps/builder/tests/parser.test.mjs 2>&1 | tee "$RUNNER_TEMP/guard/parser.log"
 
-      # A10: the web/ workspace packages (@w40k/engine) have their own node --test suites.
-      - name: web/ package tests
-        if: matrix.shard == 1 && !cancelled()
-        run: cd web && npm test -w packages --if-present
-
       - name: Upload TAP files
         if: always()
         uses: actions/upload-artifact@v4
@@ -167,6 +166,67 @@ jobs:
           path: ${{ runner.temp }}/guard
           if-no-files-found: error
           retention-days: 14
+
+  # A10: the web/ workspace packages (@w40k/engine, @w40k/ai, the board, ...) have their own node --test
+  # suites. They used to run at the end of unit shard 1, but by 2026-12 they took longer than its 25
+  # minutes (the engine alone is ~5,000 tests), so the shard was cut off every time and the deploy
+  # never ran. Now: the engine in 4 node --test shards, @w40k/ai on its own, the rest together.
+  packages:
+    name: packages (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [engine-1, engine-2, engine-3, engine-4, ai, rest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+            scripts/40kdc/package-lock.json
+
+      - name: Install server deps
+        run: cd server && npm ci
+
+      - name: Install 40kdc pipeline deps
+        run: cd scripts/40kdc && npm ci
+
+      - name: Install web deps
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: cd web && npm ci
+
+      - name: web/ package tests (${{ matrix.part }})
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          cd web
+          case "$PART" in
+            engine-*)
+              # the same glob as packages/engine's npm test, one of 4 shards
+              cd packages/engine && node --test --test-shard="${PART#engine-}/4" "test/**/*.test.ts" ;;
+            ai)
+              npm test -w packages/ai ;;
+            rest)
+              # every other workspace package with a test script (npm test -w packages minus engine and ai)
+              ws=()
+              for p in packages/*/package.json; do
+                d="$(dirname "$p")"
+                case "$d" in packages/engine|packages/ai) continue ;; esac
+                if node -e "process.exit(require('./$p').scripts?.test ? 0 : 1)"; then ws+=(-w "$d"); fi
+              done
+              echo "packages: ${ws[*]}"
+              npm test "${ws[@]}" ;;
+            *) echo "::error::unknown part $PART"; exit 1 ;;
+          esac
 
   build:
     name: build
@@ -555,7 +615,7 @@ jobs:
 
   guard:
     name: guard
-    needs: [unit, build, smoke, docker-smoke, e2e, upgrade, parity]
+    needs: [unit, packages, build, smoke, docker-smoke, e2e, upgrade, parity]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
