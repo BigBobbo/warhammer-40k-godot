@@ -10,7 +10,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { PH, SCENARIOS, arg, buttons, check, info, launchBrowser, outDirFor, results, runStep, say, settle, startApp, tapAt } from './z3-cmc-lib.ts';
+import { PH, SCENARIOS, arg, buttons, check, info, launchBrowser, outDirFor, results, runStep, say, settle, startApp, tapAt, tapUnit } from './z3-cmc-lib.ts';
 import type { Case, Dict, Page, Sc, Step } from './z3-cmc-lib.ts';
 
 const CASES: Case[] = [];
@@ -254,6 +254,40 @@ async function open(ctx: any, sc: string): Promise<Page> {
   return page;
 }
 
+/**
+ * Drag a whole unit by (dx, dy) inches: Ctrl+A (select every model of the active unit), then a plain drag of its first
+ * model — the group moves. As Godot's scenarios do (simulate_key A ctrl + drag_board); works on both boards: the current
+ * one and Y3 fb1e3813a (where a plain drag alone moves ONE model; Shift on the press = the unit, but on the current
+ * board Shift on the press moves one model, so Shift is not portable).
+ */
+async function shiftDragUnit(page: Page, unitId: string, dx: number, dy: number): Promise<void> {
+  const p = await page.evaluate(([u, ddx, ddy]: [string, number, number]) => {
+    const st = (window as any).__game.play.client().state;
+    const m = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position)[0];
+    const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+    const ctm = svg.getScreenCTM()!;
+    const a = new DOMPoint(m.position.x, m.position.y).matrixTransform(ctm);
+    const b = new DOMPoint(m.position.x + ddx * 40, m.position.y + ddy * 40).matrixTransform(ctm);
+    return { ax: a.x, ay: a.y, bx: b.x, by: b.y };
+  }, [unitId, dx, dy]);
+  // Ctrl+A groups the SELECTED unit's models: a reactive move's unit is offered but not selected yet ("Select Gretchin
+  // Alpha") — select it first when Ctrl+A found nothing to group
+  await page.keyboard.press('Control+a');
+  await page.waitForTimeout(150);
+  if ((await page.evaluate(() => (window as any).__game.play.mounted.ui.group?.size ?? 0)) === 0) {
+    const sel = page.locator(`#board-host button`).filter({ hasText: /^Select / }).first();
+    if (await sel.count()) await sel.click();
+    else await tapUnit(page, unitId);
+    await page.waitForTimeout(150);
+    await page.keyboard.press('Control+a');
+  }
+  await page.waitForTimeout(150);
+  await page.mouse.move(p.ax, p.ay);
+  await page.mouse.down();
+  for (let k = 1; k <= 8; k++) await page.mouse.move(p.ax + ((p.bx - p.ax) * k) / 8, p.ay + ((p.by - p.ay) * k) / 8);
+  await page.mouse.up();
+}
+
 const table: Array<{ dev: string; kase: string; step: string; ok: boolean; shot: string }> = [];
 async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
   const page = await open(ctx, c.sc.id);
@@ -343,6 +377,19 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
     // the hot-seat cover: epic-bell a7d4ea926 shows none when the window's player takes the device straight away — skip then
     if ('handoff' in st && !(await page.locator('#handoff button').first().waitFor({ state: 'visible', timeout: 1500 }).then(() => true, () => false))) {
       say(`     (no hot-seat cover: ${label} skipped)`);
+      continue;
+    }
+    // a whole-unit drag (Y3 fb1e3813a: in Movement a plain drag moves ONE model; Shift held on the press moves the unit)
+    if ('drag' in st && !st.all) {
+      try {
+        await shiftDragUnit(page, st.drag, st.dx, st.dy);
+        await settle(page);
+        await snap(label, true);
+      } catch (e) {
+        check(false, `[${dev}] ${c.id}: step ${label}: ${String(e).split('\n')[0]}`);
+        await snap(`FAILED ${label}`, false);
+        break;
+      }
       continue;
     }
     try {

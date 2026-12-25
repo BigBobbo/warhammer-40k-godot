@@ -371,9 +371,15 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     if (a0.y < 120 || a0.y > window.innerHeight - 120) { window.scrollBy(0, a0.y - window.innerHeight / 2); a0 = new DOMPoint(m.position.x, m.position.y).matrixTransform(svg.getScreenCTM()!); }
     const a = a0;
     const b = new DOMPoint(m.position.x + rx, m.position.y + ry).matrixTransform(svg.getScreenCTM()!);
-    return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40 };
+    return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40, before: alive.map((q: any) => `${q.position.x},${q.position.y}`) };
   }, [unitId, inches, deg]);
   if (!g) return 'no position / no enemy';
+  // the whole unit: Ctrl+A selects every model of the selected unit, then a plain drag moves the group (Godot's scenarios
+  // do the same) — Y3 fb1e3813a makes a plain drag alone move ONE model in Movement
+  if (await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((m: any) => m.alive !== false && m.position).length > 1 && (window as any).__game.play.mounted.ui.session.state.meta?.phase === 7, unitId)) {
+    await page.keyboard.press('Control+a');
+    await page.waitForTimeout(120);
+  }
   await page.mouse.move(g.a.x, g.a.y);
   await page.mouse.down();
   await page.mouse.move(g.b.x, g.b.y, { steps: 12 });
@@ -399,7 +405,9 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     await page.waitForTimeout(250);
   }
   const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0]);
-  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}, moved ${moved.toFixed(1)}"`;
+  // how many of the unit's models moved (a whole-unit drag moves all of them)
+  const nMoved = await page.evaluate(([u, before]: [string, string[]]) => { const ms = (window as any).__game.play.mounted.ui.session.state.units[u].models.filter((q: any) => q.alive !== false && q.position); return ms.filter((q: any, i: number) => `${q.position.x},${q.position.y}` !== before[i]).length; }, [unitId, g.before] as [string, string[]]);
+  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}, moved ${moved.toFixed(1)}" (${nMoved}/${g.before.length} models)`;
 }
 
 /** Tap the nearest enemy unit of `unitId` (shooting quick-assign / charge target toggle). */
