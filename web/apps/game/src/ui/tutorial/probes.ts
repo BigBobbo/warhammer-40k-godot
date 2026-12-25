@@ -39,9 +39,10 @@ export const NODE_SELECTORS: { [godotPathEnd: string]: string } = {
   SnapToContactButton: '#snap-to-contact',
   ConfirmChargeButton: '#confirm-charge', // Z2's staged charge (79a0f60eb); absent before it
   'PileInStepPanel/UnitList': '.uk-prompt[data-uk-dialog="PileInDialog"]',
-  'FightSelectionPanel/UnitList': '#actions [data-action-type="SELECT_FIGHTER"]',
-  FightSelectionPanel: '#actions [data-action-type="SELECT_FIGHTER"]',
-  FightResolutionDock: '.uk-prompt[data-uk-dialog="WoundAllocation"], .uk-tab[data-uk-hud-tab="dice"]',
+  // FightController's UNITS THAT CAN FIGHT list and the fight resolution dock (Y4 86d7a6db6)
+  'FightSelectionPanel/UnitList': '#fight-select-units',
+  FightSelectionPanel: '#fight-select',
+  FightResolutionDock: '#fight-stage, .uk-prompt[data-uk-dialog="WoundAllocation"]',
   PileInDialog: '.uk-prompt[data-uk-dialog="PileInDialog"]',
   'PileInDialog/Content/Buttons/ConfirmButton': '.uk-prompt[data-uk-dialog="PileInDialog"] [data-uk-submit="board"]',
   AttackAssignmentDialog: '#AttackAssignmentDialog',
