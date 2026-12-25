@@ -355,6 +355,39 @@ export function rapidIngressRequest(ctx: EngineContext, state: State): DecisionR
 }
 
 /**
+ * ScatterDialog (MovementController._on_scatter_opportunity, dialogs/ScatterDialog.gd): an enemy unit just ended a
+ * move within 9" of the REACTING player's Grot Tanks (phase_state.movement._awaiting_scatter, _scatter_player,
+ * _scatter_eligible_units, _scatter_trigger_unit_id — no listed actions, as Godot's get_available_actions). From the
+ * state alone: "Scatter! Available - Player N", SCATTER! / Grot Tanks - Datasheet Ability, the effect line, "Scatter!
+ * (6\" move)" per eligible unit -> USE_SCATTER {payload.unit_id} (MovementController._on_scatter_used), "Decline" ->
+ * DECLINE_SCATTER. The 6" move itself is the board's Movement reactive move (flows.movementReactiveMove).
+ */
+export function scatterRequest(_ctx: EngineContext, state: State): DecisionRequest | null {
+  if (Number(state.meta?.phase) !== Phase.MOVEMENT) return null;
+  const mv = (state.phase_state?.movement ?? {}) as Dict;
+  if (mv._awaiting_scatter !== true) return null;
+  const player = Number(mv._scatter_player ?? 0);
+  const rows = (Array.isArray(mv._scatter_eligible_units) ? mv._scatter_eligible_units : []) as Dict[];
+  const trig = String(mv._scatter_trigger_unit_id ?? '');
+  const triggerName = trig !== '' ? unitLabel(state, trig) : 'Unknown';
+  const options: PromptOption[] = rows.map((r) => {
+    const uid = String(r.unit_id ?? '');
+    return { id: `scatter:${uid}`, label: 'Scatter! (6" move)', group: String(r.unit_name ?? unitLabel(state, uid)), tone: 'primary', highlight: [uid], action: { type: 'USE_SCATTER', player, actor_unit_id: uid, payload: { unit_id: uid } } };
+  });
+  return {
+    key: `scatter:${player}`,
+    dialog: 'ScatterDialog',
+    variant: 'choose',
+    player,
+    grouped: true,
+    title: `Scatter! Available - Player ${player}`,
+    body: `SCATTER!\nGrot Tanks - Datasheet Ability\nEnemy unit ${triggerName} just ended a move within 9". Select one of your units to make a Normal move of up to 6" (no CP cost).\nSelect a unit to scatter:`,
+    options,
+    decline: { id: 'decline', label: 'Decline', tone: 'decline', action: { type: 'DECLINE_SCATTER', player, actor_unit_id: '' } },
+  };
+}
+
+/**
  * The Rapid Ingress set-up (Main._begin_rapid_ingress_placement: the deployment controller in reinforcement mode):
  * after USE_RAPID_INGRESS the chosen unit (phase_state.movement._rapid_ingress_unit_id, still in reserves) is set
  * up by its owner; PLACE_RAPID_INGRESS_REINFORCEMENT {unit_id, model_positions}, judged by the engine's

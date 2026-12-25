@@ -66,7 +66,7 @@ import {
 import { activeMoves, appendDiceLog, eraseMove, getMove, hasMove, ml, mlGet, putMove, setMl } from './local.ts';
 import { gameLog } from '../../core/game-log.ts';
 import type { Dict } from './local.ts';
-import { checkFireOverwatchOpportunity, checkKrumpAndRunOpportunity, checkScatterOpportunity } from './reactive.ts';
+import { checkFireOverwatchOpportunity, checkKrumpAndRunOpportunity, checkScatterOpportunity, confirmScatterMove } from './reactive.ts';
 import { effectiveLeadership } from './leadership.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { owned } from '../../core/diff.ts';
@@ -1063,7 +1063,9 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
 function confirmReactiveMove(m: MCtx, unitId: string, md: Dict, changes: Change[]): ProcessResult {
   // The shared reactive_normal_move follow-up (./reactive-normal.ts, Z4).
   if (gdStr(md.reactive_source ?? '') === 'ork11e') return confirmOrk11eReactiveMove(m, unitId, md, changes);
-  // OA-8 Krump and Run / OA-42 Scatter!: 10e flows (their USE_* actions are unported).
+  // OA-42 Scatter! (the Grot Tanks ability: Godot runs it at 11e)
+  if (gdStr(md.reactive_source ?? '') === 'scatter') return confirmScatterMove(m, unitId, md, changes);
+  // OA-8 Krump and Run: a 10e flow (its USE_* actions are unported).
   return unported(CODEX_ORKS, `MovementPhase._process_confirm_unit_move reactive tail (${gdStr(md.reactive_source ?? '')})`, `reactive move of ${unitId}`);
 }
 
@@ -1131,7 +1133,8 @@ export function postMovePrompts(m: MCtx, unitId: string, md: Dict, changes: Chan
   setMl(m.tx, '_ork11e_pending_move_changes', cloneStructured(changes) as unknown[]);
   checkFireOverwatchOpportunity(m, unitId, 'move end');
   if (md.mode === 'FALL_BACK' && checkKrumpAndRunOpportunity(m, unitId, changes)) return result(true, changes, '', { dice: additionalDice });
-  if (checkScatterOpportunity(m, unitId, changes)) return result(true, changes, '', { dice: additionalDice });
+  const scatter = checkScatterOpportunity(m, unitId, changes);
+  if (scatter) return result(true, changes, '', { dice: additionalDice, ...scatter });
   const eem = tryEnemyEndedMoveWindow(m, true);
   if (eem) return result(true, changes, '', { dice: additionalDice });
   return postMoveActiveAbilities(changes, additionalDice);
