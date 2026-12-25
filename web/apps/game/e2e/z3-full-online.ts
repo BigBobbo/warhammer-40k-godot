@@ -144,6 +144,17 @@ async function advance(page: Page): Promise<string> {
   const ro = page.locator('#rolloff-ai button[data-act="rolloff-ai"]').first();
   if (await ro.count()) { await ro.click({ timeout: 3000 }).catch(() => undefined); return 'rolloff-ai'; }
   for (const sel of ['button[data-action-type="CONFIRM_FORMATIONS"]', 'button[data-action-type^="ROLL_OFF"]:not([disabled])', 'button[data-action-type="CHOOSE_DEPLOYMENT"]:not([disabled])', 'button[data-action-type="CONFIRM_FIRST_TURN"]:not([disabled])', 'button[data-action-type="SKIP_SCOUT_MOVE"]:not([disabled])', '#phase-actions button[data-action-type^="END_"]:not([disabled])', '.decision.room button[data-ui="room-decide"]', '#decline-window', 'button[data-action-type^="CONFIRM_"]:not([disabled])', 'button[data-action-type^="DECLINE_"]:not([disabled])', '#phase-actions button:not([disabled])']) {
+    // the phase's End button: the game app's board shows no END_* repeat under the host HUD (board phaseEnds 'host',
+    // a37a00a40) — Godot's phase-action button in the top bar (Main._on_phase_action_pressed), with its own confirm
+    // prompt (ui-kit endphase.ts), which the prompt step answers next
+    if (sel.startsWith('#phase-actions button[data-action-type^="END_"]')) {
+      const end = page.locator('.uk-phase-bar .uk-end:not([disabled])', { hasText: /^\s*End\b/ }).first();
+      if ((await end.count()) && (await end.isVisible().catch(() => false))) {
+        const t = String((await end.textContent()) ?? '').trim();
+        await end.click({ timeout: 3000 }).catch(() => undefined);
+        return `phase bar "${t}"`;
+      }
+    }
     const b = page.locator(`#board-host ${sel}`).first();
     if (await b.count()) {
       const t = (await b.getAttribute('data-action-type')) ?? sel;
@@ -195,7 +206,10 @@ async function deployOne(page: Page, unitId: string): Promise<string> {
 /** Drag a unit toward the nearest enemy (the ghost clamps an over-range drag to the move); true when the engine moved it. */
 async function dragToward(page: Page, unitId: string, inches: number): Promise<string> {
   const tries: string[] = [];
-  for (const [deg, inch] of [[0, inches], [30, inches], [-30, inches], [60, inches * 0.8], [-60, inches * 0.8], [0, inches / 2], [90, inches / 2], [-90, inches / 2]] as Array<[number, number]>) {
+  // a big unit (each try drags every model) gets the first three directions only
+  const big = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length > 5, unitId);
+  const dirs = [[0, inches], [30, inches], [-30, inches], [60, inches * 0.8], [-60, inches * 0.8], [0, inches / 2], [90, inches / 2], [-90, inches / 2]] as Array<[number, number]>;
+  for (const [deg, inch] of big ? [dirs[0], dirs[5], dirs[1]] : dirs) {
     const r = await dragOnce(page, unitId, inch, deg);
     tries.push(r);
     if (/moved [1-9]/.test(r) || /no position/.test(r)) break;
@@ -226,16 +240,49 @@ async function dragOnce(page: Page, unitId: string, inches: number, deg: number)
     return { a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, x0: m.position.x, y0: m.position.y, enemy: best.id, dist: best.d / 40 };
   }, [unitId, inches, deg]);
   if (!g) return 'no position / no enemy';
-  await page.mouse.move(g.a.x, g.a.y);
-  await page.mouse.down();
-  await page.mouse.move(g.b.x, g.b.y, { steps: 12 });
-  await page.waitForFunction(() => { const q = document.querySelector('#board-host svg g.ghost'); return !!q && (q.getAttribute('data-valid') ?? '') !== ''; }, undefined, { timeout: 8000 }).catch(() => undefined);
-  const valid = await page.evaluate(() => document.querySelector('#board-host svg g.ghost')?.getAttribute('data-valid') ?? '');
-  const reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
-  await page.mouse.up();
-  await page.waitForTimeout(300);
-  const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0]);
-  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ghost valid=${valid}${reason ? ` (${reason})` : ''}, moved ${moved.toFixed(1)}"`;
+  // the board's move draft is per model (MovementController: each model dragged, STAGE_MODEL_MOVE; a single drag
+  // moves one model, measured on SEED 23 — Select All + one drag staged nothing from the driver): every alive model is
+  // dragged by the same vector, so the unit keeps its shape (coherency), then "End This Unit's Move" (CONFIRM_UNIT_MOVE);
+  // a refused end is Reset, as a player would
+  const n = await page.evaluate((u: string) => ((window as any).__game.play.mounted.ui.session.state.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position).length, unitId);
+  const dx = g.b.x - g.a.x, dy = g.b.y - g.a.y;
+  let valid = '', reason = '';
+  for (let k = 0; k < n; k++) {
+    const at = await page.evaluate(([u, kk]: [string, number]) => {
+      const st = (window as any).__game.play.mounted.ui.session.state;
+      const mv = st.phase_state?.movement?.active_moves?.[u] ?? st.phase_state?.active_moves?.[u];
+      const m = (st.units[u]?.models ?? []).filter((q: any) => q.alive !== false && q.position)[kk];
+      const staged = (mv?.staged_moves ?? []).filter((x: any) => String(x.model_id ?? '') === String(m.id)).pop();
+      const pos = staged?.dest ?? staged?.to ?? m.position;
+      const svg = document.querySelector('#board-host svg') as SVGSVGElement;
+      const a = new DOMPoint(pos.x, pos.y).matrixTransform(svg.getScreenCTM()!);
+      return { x: a.x, y: a.y };
+    }, [unitId, k] as [string, number]);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + dx, at.y + dy, { steps: 12 });
+    await page.waitForFunction(() => { const q = document.querySelector('#board-host svg g.ghost'); return !!q && (q.getAttribute('data-valid') ?? '') !== ''; }, undefined, { timeout: 300 }).catch(() => undefined);
+    valid = await page.evaluate(() => document.querySelector('#board-host svg g.ghost')?.getAttribute('data-valid') ?? '');
+    reason = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return g?.querySelector('.ghost-reason')?.getAttribute('data-reason') ?? g?.querySelector('.ghost-reason')?.textContent ?? ''; });
+    await page.mouse.up();
+    await page.waitForTimeout(150);
+  }
+  const endBtn = page.locator('#board-host #unit-move #end-unit-move').first();
+  let ended = '';
+  if (await endBtn.count()) {
+    if (await endBtn.isDisabled().catch(() => true)) {
+      ended = `End refused: ${String((await endBtn.getAttribute('title')) ?? '').slice(0, 120)}`;
+      const rs = page.locator('#board-host #unit-move #reset-unit:not([disabled])').first();
+      if (await rs.count()) { await rs.click().catch(() => undefined); ended += ' -> Reset Unit'; }
+    } else {
+      await endBtn.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => undefined);
+      await endBtn.click().catch(() => undefined);
+      ended = "End This Unit's Move";
+    }
+    await page.waitForTimeout(250);
+  }
+  const moved = await page.evaluate(([u, x0, y0]: [string, number, number]) => { const m = (window as any).__game.play.mounted.ui.session.state.units[u].models.find((q: any) => q.alive !== false && q.position); return m ? Math.hypot(m.position.x - x0, m.position.y - y0) / 40 : -1; }, [unitId, g.x0, g.y0] as [string, number, number]);
+  return `toward ${g.enemy} (${g.dist.toFixed(1)}"): ${n} model(s) dragged, ghost valid=${valid}${reason ? ` (${reason})` : ''}${ended ? `, ${ended}` : ''}, moved ${moved.toFixed(1)}"`;
 }
 
 /** Tap the nearest enemy unit of `unitId` (shooting quick-assign / charge target toggle). */
@@ -444,8 +491,15 @@ async function gameHalf(): Promise<void> {
           dev1 = await openPage({ ...DESKTOP, storageState: storage }, 'P1-restarted');
           await dev1.page.goto(`${gameUrl}/`);
           await ready(dev1.page);
+          await shotOf(dev1.page, 'k3b-R3-host-menu-before-resume');
           await dev1.page.click(`[data-resume="${roomId}"][data-role="host"]`);
-          await dev1.page.waitForSelector('#lobby-code', { timeout: 30000 });
+          await dev1.page.waitForSelector('#lobby-code', { timeout: 30000 }).catch(async (e: unknown) => {
+            // what the restarted host shows instead of the lobby (the resume's own error / dialog), then fail as before
+            await shotOf(dev1.page, 'k4-R3-host-resume-no-lobby');
+            say(`host resume: no #lobby-code — body: ${String(await dev1.page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 600)}`);
+            say(`host resume: app log tail: ${JSON.stringify(await dev1.page.evaluate(() => ((window as any).__game?.lines ?? []).slice(-15)).catch(() => []))}`);
+            throw e;
+          });
           invite = String(await dev1.page.inputValue('#invite-link'));
           await shotOf(dev1.page, 'k4-R3-host-resumed-lobby');
           // P2's phone shows "The host left the relay. Ask them for the new code, then Join again": the player taps
@@ -590,6 +644,22 @@ async function gameHalf(): Promise<void> {
         if (step) { note(`R${s.round} P${s.active} ${step} (instead of the "Fight —" prompt)`); await page.waitForTimeout(300); continue; }
       }
       if (s.prompt) {
+        // the End button's confirm (ui-kit endphase.ts: Godot's PhaseEndConfirmDialog and the dialogs standing in for
+        // it): OK repeats the END_* action; its footer is "Go Back" — the generic step below would press that
+        const endDlg = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog="PhaseEndConfirm"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog="ChargeConfirmFirstDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmationDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="SummaryDialog"]').first();
+        if (await endDlg.count()) {
+          const ok = endDlg.locator('.uk-primary[data-uk-action]:not([disabled])').first();
+          if (await ok.count()) {
+            const t = String((await ok.textContent()) ?? '').trim();
+            const dlgName = (await endDlg.getAttribute('data-uk-dialog', { timeout: 1000 }).catch(() => '')) ?? '';
+            const h0 = s.history;
+            await ok.click({ timeout: 3000 }).catch(() => undefined);
+            await page.waitForTimeout(200);
+            const k = `${s.round}:${s.phase}:end-confirm`;
+            if (!promptsSeen.has(k)) { promptsSeen.add(k); note(`R${s.round} ${PHASE_NAME[s.phase]} "${s.prompt.title}" (${dlgName}): pressed "${t}" -> ${(await info(page)).history > h0 ? 'sent' : 'no action'}`); }
+            continue;
+          }
+        }
         const legends = s.prompt.groups.join(' | ');
         const offers = s.window?.offers ?? [];
         // Martial Ka'tah stance (army rule): always answered, stances rotate
@@ -814,6 +884,15 @@ async function gameHalf(): Promise<void> {
       if (s.phase === PH.CHARGE) {
         const step = await clickFirstAction(page, ['CHARGE_ROLL', 'COMPLETE_UNIT_CHARGE']);
         if (step) { note(`R${s.round} P${s.active} ${step}`); await page.waitForTimeout(250); continue; }
+        // a staged charge (Snap to Contact placed the models): ChargeController's Confirm Charge Moves sends it
+        const confirmCharge = page.locator('#board-host #confirm-charge:not([disabled])').first();
+        if (await confirmCharge.count()) {
+          const h0 = s.history;
+          await confirmCharge.click().catch(() => undefined);
+          await page.waitForTimeout(300);
+          note(`R${s.round} P${s.active} Confirm Charge Moves -> ${(await info(page)).history > h0 ? 'sent' : 'no action'}`);
+          continue;
+        }
         const snap = page.locator('#board-host #snap-to-contact').first();
         if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); continue; }
         const cands: string[] = await page.evaluate(() => [...new Set((window as any).__game.play.mounted.ui.available().actions.filter((a: any) => a.type === 'DECLARE_CHARGE').map((a: any) => String(a.actor_unit_id ?? a.unit_id ?? '')))].filter(Boolean) as string[]);
