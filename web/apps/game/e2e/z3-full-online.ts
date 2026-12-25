@@ -633,7 +633,7 @@ async function gameHalf(): Promise<void> {
       if (s.prompt) {
         // the End button's confirm (ui-kit endphase.ts: Godot's PhaseEndConfirmDialog and the dialogs standing in for
         // it): OK repeats the END_* action; its footer is "Go Back" — the generic step below would press that
-        const endDlg = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog="PhaseEndConfirm"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmationDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="SummaryDialog"]').first();
+        const endDlg = page.locator('.uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog="PhaseEndConfirm"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog="ChargeConfirmFirstDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="ConfirmationDialog"], .uk-hud-prompt .uk-prompt:not(.uk-theirs)[data-uk-dialog$="SummaryDialog"]').first();
         if (await endDlg.count()) {
           const ok = endDlg.locator('.uk-primary[data-uk-action]:not([disabled])').first();
           if (await ok.count()) {
@@ -871,6 +871,15 @@ async function gameHalf(): Promise<void> {
       if (s.phase === PH.CHARGE) {
         const step = await clickFirstAction(page, ['CHARGE_ROLL', 'COMPLETE_UNIT_CHARGE']);
         if (step) { note(`R${s.round} P${s.active} ${step}`); await page.waitForTimeout(250); continue; }
+        // a staged charge (Snap to Contact placed the models): ChargeController's Confirm Charge Moves sends it
+        const confirmCharge = page.locator('#board-host #confirm-charge:not([disabled])').first();
+        if (await confirmCharge.count()) {
+          const h0 = s.history;
+          await confirmCharge.click().catch(() => undefined);
+          await page.waitForTimeout(300);
+          note(`R${s.round} P${s.active} Confirm Charge Moves -> ${(await info(page)).history > h0 ? 'sent' : 'no action'}`);
+          continue;
+        }
         const snap = page.locator('#board-host #snap-to-contact').first();
         if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); continue; }
         const cands: string[] = await page.evaluate(() => [...new Set((window as any).__game.play.mounted.ui.available().actions.filter((a: any) => a.type === 'DECLARE_CHARGE').map((a: any) => String(a.actor_unit_id ?? a.unit_id ?? '')))].filter(Boolean) as string[]);
