@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## OrkAbilities11e — Codex: Orks (11e) DATASHEET abilities (WP-O6).
 ##
@@ -1516,7 +1517,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			var cands := _enemy_heads(player, func(eid): return _is_monster_or_vehicle(eid) and within(h, eid, 24.0))
 			if cands.is_empty():
 				return []
-			cands.sort_custom(func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
+			StableSort.sort(cands, func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
 			return [_entry(h, {"secondary": _unit_options(cands, "PULSA ROKKIT: select one enemy MONSTER/VEHICLE unit within 24\"")})]
 		"bomb_squigs", "bomb_squig":
 			var h := _ctx_holder(slug, player, ctx)
@@ -1528,7 +1529,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			var cands := _enemy_heads(player, func(eid): return within(h, eid, 12.0) and _visible(h, eid))
 			if cands.is_empty():
 				return []
-			cands.sort_custom(func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
+			StableSort.sort(cands, func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
 			return [_entry(h, {"secondary": _unit_options(cands, "%s: select one visible enemy unit within 12\"" % display(slug).to_upper())})]
 		"rokkit_charge":
 			var h := _ctx_holder(slug, player, ctx)
@@ -1560,7 +1561,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			var cands := _friendly_heads(player, func(fid): return group_has_keyword(fid, kw) and (head_id(fid) == head_id(h) or within(h, fid, 6.0)))
 			if cands.is_empty():
 				return []
-			cands.sort_custom(func(a, b): return _rile_value(a) > _rile_value(b))
+			StableSort.sort(cands, func(a, b): return _rile_value(a) > _rile_value(b))
 			return [_entry(h, {"secondary": _unit_options(cands, "%s: select one friendly %s unit within 6\"" % [display(slug).to_upper(), kw])})]
 		"clever_know_wotz":
 			var h := _ctx_holder(slug, player, ctx)
@@ -1570,7 +1571,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				and not group_has_keyword(fid, "AIRCRAFT") and not group_has_keyword(fid, "TITANIC") and _own_models_within(h, fid, 3.0))
 			if cands.is_empty():
 				return []
-			cands.sort_custom(func(a, b): return unit_wounds_lost(a) > unit_wounds_lost(b))
+			StableSort.sort(cands, func(a, b): return unit_wounds_lost(a) > unit_wounds_lost(b))
 			return [_entry(h, {"secondary": _unit_options(cands, "CLEVER KNOW-WOTZ: select one friendly ORKS VEHICLE model within 3\"")})]
 		"shokk_boosta":
 			var h := _ctx_holder(slug, player, ctx)
@@ -1584,7 +1585,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			var cands := _enemy_heads(player, func(eid): return within(h, eid, 12.0) and group_flag(eid, F_FOUND_EM) == null)
 			if cands.is_empty():
 				return []
-			cands.sort_custom(func(a, b): return (1 if unit_is_hidden(a) else 0) > (1 if unit_is_hidden(b) else 0))
+			StableSort.sort(cands, func(a, b): return (1 if unit_is_hidden(a) else 0) > (1 if unit_is_hidden(b) else 0))
 			return [_entry(h, {"secondary": _unit_options(cands, "FOUND 'EM!: select one enemy unit within 12\"")})]
 		"drive_by_skorchin":
 			var h := _ctx_holder(slug, player, ctx)
@@ -1593,7 +1594,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			var cands := _enemy_heads(player, func(eid): return not _is_monster_or_vehicle(eid) and within(h, eid, 6.0) and _visible(h, eid))
 			if cands.is_empty():
 				return []
-			cands.sort_custom(func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
+			StableSort.sort(cands, func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
 			return [_entry(h, {"secondary": _unit_options(cands, "DRIVE-BY SKORCHIN': select one visible enemy unit within 6\"")})]
 		"gut_hatch":
 			var uid := str(ctx.get("unit_id", ""))
@@ -1622,7 +1623,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 			var cands := _friendly_heads(player, func(fid): return group_has_keyword(fid, "ORKS") and not fid in already)
 			if cands.is_empty():
 				return []
-			cands.sort_custom(func(a, b): return _rile_value(a) > _rile_value(b))
+			StableSort.sort(cands, func(a, b): return _rile_value(a) > _rile_value(b))
 			var left := _round() - picks if continuing else _round()
 			return [_entry(ghaz, {"label": "Ghazghkull Thraka (%d unit%s left)" % [left, "" if left == 1 else "s"],
 				"secondary": _unit_options(cands, "MAKARI, HOIST DAT BANNER!: select a friendly ORKS unit to rile up (%d left)" % left)})]
@@ -1690,7 +1691,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 					and not _target_lone_operative(eid) and (slug == "boom_bomb" or not _is_monster_or_vehicle(eid)))
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
+				StableSort.sort(cands, func(a, b): return Common.points(Common.unit(a)) > Common.points(Common.unit(b)))
 				out.append(_entry(bid, {"secondary": _unit_options(cands, "%s: select one visible enemy unit within %d\"" % [display(slug).to_upper(), int(rng_in)])}))
 			return out
 		"rokkit_barrage", "squig_barrage", "bust_em", "madcap_artillery":
@@ -1746,7 +1747,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 					and (head_id(fid) == head_id(pid) or within(pid, fid, 6.0)))
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return unit_wounds_lost(a) > unit_wounds_lost(b))
+				StableSort.sort(cands, func(a, b): return unit_wounds_lost(a) > unit_wounds_lost(b))
 				out.append(_entry(pid, {"secondary": _unit_options(cands, "PUSH DAT BIT BACK IN: select one friendly BEAST SNAGGA unit within 6\"")}))
 			return out
 		"full_throttle":

@@ -1,0 +1,23 @@
+{
+  "id": "z3_deploy_rows",
+  "covers": ["deployment.gap_sweep_check"],
+  "fixture": "asym_2000_predeploy",
+  "disable_ai": true,
+  "description": "Z3 check of Z2 sweep rows 65/71/91/105 in live Godot: deployment screen at start (zone styling, focus, progress bars), the ? card, Z toggle, a deploy by each side (toast / pan).",
+  "steps": [
+    { "act": "wait_seconds", "seconds": 1.5 },
+    { "act": "expect_state", "path": "meta.phase", "equals": 1 },
+    { "act": "screenshot", "label": "01_deployment_start" },
+    { "act": "simulate_key", "keycode": "Slash", "shift": true },
+    { "act": "wait_seconds", "seconds": 0.5 },
+    { "act": "screenshot", "label": "02_question_card" },
+    { "act": "simulate_key", "keycode": "Slash", "shift": true },
+    { "act": "wait_seconds", "seconds": 0.3 },
+    { "act": "simulate_key", "keycode": "Z" },
+    { "act": "wait_seconds", "seconds": 0.5 },
+    { "act": "screenshot", "label": "03_after_Z" },
+    { "act": "simulate_key", "keycode": "Z" },
+    { "act": "wait_seconds", "seconds": 0.5 },
+    { "act": "screenshot", "label": "04_after_Z_again" }
+  ]
+}

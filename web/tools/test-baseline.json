@@ -1,0 +1,117 @@
+{
+  "_comment": "Phase 0 test baseline (S0, .llm/phase0-workspace-design.md §5.1). test-count-guard.mjs (S1) fails CI when a suite reports fewer tests or passes than recorded here. Counts may only go up: lowering a number means editing this file in the same PR, with the reason. Recorded after the S0 fixes (no known reds left: the 2 codex-builder-parity failures, e2e-builder.mjs:78 and the e2e-terrain arlive frame check were fixed, not quarantined).",
+  "recorded": {
+    "date": "2026-12-21",
+    "commit": "96cc44a8a7d5e5a0335c3cb9ac49495cd1ee079e",
+    "node": "v22.23.5",
+    "playwright": "1.61.1",
+    "chromium": "/opt/pw-browsers/chromium (Playwright build 1243)",
+    "changelog_head": "1.227.1"
+  },
+  "unit": {
+    "builder": {
+      "cmd": "cd web && npm run test:builder",
+      "runner": "node --test",
+      "tests": 53, "pass": 53, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S8 (2026-12-22): the Army Builder moved to web/apps/builder; its 6 unit test files moved to web/apps/builder/tests (cd server && npm run test:builder forwards). 69 -> 53, no builder check removed: the 17 tests of calc-advise*.test.mjs test server code (server/calc-advise.js), stay in server/tests and are now the 'server' suite (17); parser.test.js became web/apps/builder/tests/parser.test.mjs, which this glob now also runs (+1: node --test counts the plain script as one test; its 99 assertions are still counted by 'parser'). Before S8: raised from 52 in Phase 0 S7 when calc-advise*.test.mjs joined this suite.",
+      "skipped_why": "codex-builder-parity: the 2 generate-armies.mjs comparisons skip when scripts/40kdc/node_modules is missing. S0 recorded 50 pass / 2 skipped without it; S1 raised this to 52 / 0 because web-ci.yml installs it (`cd scripts/40kdc && npm ci`), so a lost install now fails the guard instead of skipping quietly. Locally, run `cd scripts/40kdc && npm ci` first."
+    },
+    "server": {
+      "cmd": "cd server && node --test \"tests/!(static).test.mjs\"  (npm test runs these and static.test.mjs)",
+      "runner": "node --test",
+      "tests": 17, "pass": 17, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S8 (2026-12-22): server/calc-advise.js's tests (calc-advise.test.mjs, calc-advisepayload.test.mjs), counted in 'builder' from S7 until the builder's tests left server/tests."
+    },
+    "parser": {
+      "cmd": "cd web && npm run test:parser",
+      "runner": "plain node script (counts assertions, exits 1 on a failure); web/apps/builder/tests/parser.test.mjs since Phase 0 S8 (was js/parser.test.js in the legacy tree)",
+      "assertions": 99, "pass": 99, "fail": 0
+    },
+    "calc": {
+      "cmd": "cd web && npm run test:calc",
+      "runner": "node --test",
+      "tests": 599, "pass": 599, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S7 (2026-12-22): moved to web/apps/calc/tests (cd server && npm run test:calc forwards). 613 -> 599, no calc check removed: the 17 tests of calc-advise*.test.mjs (server code) stayed in server/tests and are counted in 'builder' (52 -> 69); calc-version.test.mjs (3 tests: version pin, sw.js cache name, module list) became dist-contract.test.mjs (6 source-level tests), its built-output checks now web/tools/check-dist.mjs assertions on every build (generated sw.js cache name and SHELL, version literal in the bundle). Earlier: lowered from 620 in S6 (2026-12-22): the 7 tests of terrain-version.test.mjs, which the calc suite also ran, left with Terrain Setup."
+    },
+    "terrain": {
+      "cmd": "cd web && npm run test:terrain",
+      "runner": "node --test",
+      "tests": 78, "pass": 78, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Phase 0 S6 (2026-12-22): moved to web/apps/terrain/tests (cd server && npm run test:terrain forwards). 79 -> 78: terrain-version.test.mjs (7 tests) became dist-contract.test.mjs (6 source-level tests); its built-output checks are web/tools/check-dist.mjs assertions that run on every build (map in the S6 commit)."
+    },
+    "static": {
+      "cmd": "cd server && npm run test:static",
+      "runner": "node --test",
+      "tests": 32, "pass": 32, "fail": 0, "skipped": 0, "todo": 0,
+      "note": "Added in S2 (2026-12-22): characterisation of the relay's static serving as it is before S3. S3 flips 2 of its assertions (miss .js -> 404, HEAD -> 200) in the same commit. 24 -> 32 (2026-12-22, Phase 0 final audit): the S3/S7/S8 static tests had raised the suite to 32 (the S8 commit meant to record it and did not); measured with `cd server && npm run test:static` (# tests 32, # pass 32). web/tools/test/test-baseline.test.mjs keeps this number equal to the file's top-level test() calls."
+    }
+  },
+  "e2e": {
+    "_comment": "ok = lines matching /^\\s*ok\\b/ in the script's output; every script exited 0. e2e-calc-default-list prints no ok lines: its pass marker is the final 'e2e default list: PASS'. e2e-calc-parallel runs e2e-calc.mjs in 4 shards; its summary line 'N checks ok' counts the per-shard checks too (962 = 958 + 4). per_shard_ok = labels every log prints once whatever part of the suite it ran: not counted in ok, required once per log (test-count-guard.mjs header).",
+    "builder": {
+      "e2e-builder.mjs": { "cmd": "cd web && npm run test:e2e:builder-main (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 20, "fail": 0 },
+      "e2e-custodes-codex.mjs": { "cmd": "cd web && npm run test:e2e:custodes (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 23, "fail": 0 },
+      "e2e-orks-codex.mjs": { "cmd": "cd web && npm run test:e2e:orks (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 28, "fail": 0 },
+      "e2e-codex-datasheets.mjs": { "cmd": "cd web && npm run test:e2e:codex (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 33, "fail": 0, "note": "flaky when run in parallel with other builder e2e: run builder e2e serially" },
+      "e2e-multi-detachment.mjs": { "cmd": "cd web && npm run test:e2e:multidet (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 27, "fail": 0 },
+      "e2e-gw-import-space-wolves.mjs": { "cmd": "cd web && npm run test:e2e:gw-import (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 22, "fail": 0 }
+    },
+    "terrain": {
+      "e2e-terrain.mjs": { "cmd": "cd web && npm run test:e2e:terrain (since S6: web/apps/terrain/e2e, served from web/dist)", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }
+    },
+    "calc": {
+      "e2e-calc.mjs": { "cmd": "cd web && npm run test:e2e:calc:fast (since S7: web/apps/calc/e2e, served from web/dist)", "via": "e2e-calc-parallel.mjs (E2E_SHARDS=4); CI runs E2E_SHARD=k/6, run-e2e.mjs one unsharded run", "ok": 958, "per_shard_ok": ["no console errors"], "fail": 0, "shards": { "0/4": 249, "1/4": 253, "2/4": 236, "3/4": 220 }, "note": "ok is the content count, the same for any sharding: every run (each shard, or the unsharded run) also ends with one 'no console errors' check, which the guard counts per log (per_shard_ok: exactly one passing line in every log) and not in ok. Phase 0 final audit (2026-12-22): 962 -> 958 + per_shard_ok, no check removed: 962 was the 4-shard total (958 content + 4 console checks), so an unsharded run (958 + 1 = 959) failed the guard while a 6-shard run (958 + 6 = 964) could lose 2 content checks unseen; measured unsharded 959 ok, 4 shards 250/254/237/221 = 962 ok, 6 shards 250/201/172/121/95/125 = 964 ok, each 958 content (shards above: content per shard). 960 -> 962 in S9: the release check also asserts that the 9.9.9 install downloads no data-* chunk again and fetches exactly the ./assets/ files whose names changed (the rest is copied from the old version's cache). 956 -> 960 in S7: the main flow checks one builder store with the calc's points (Termagants 55) and the [calc] boot-log order (the bundle is built without strictExecutionOrder), and the release check (§4.4, now web/dist-next/calc) checks the fixture is 9.9.9 and that the new version is cached whole (SHELL length, was >= 50 files)" },
+      "e2e-calc-3d.mjs": { "cmd": "cd web && npm run test:e2e:calc:3d", "ok": 33, "fail": 0 },
+      "e2e-calc-advance.mjs": { "cmd": "cd web && npm run test:e2e:calc:advance", "ok": 32, "fail": 0 },
+      "e2e-calc-assume.mjs": { "cmd": "cd web && npm run test:e2e:calc:assume", "ok": 25, "fail": 0 },
+      "e2e-calc-branches.mjs": { "cmd": "cd web && npm run test:e2e:calc:branches", "ok": 15, "fail": 0 },
+      "e2e-calc-charge.mjs": { "cmd": "cd web && npm run test:e2e:calc:charge", "ok": 25, "fail": 0 },
+      "e2e-calc-default-list.mjs": { "cmd": "cd web && npm run test:e2e:calc:default-list", "ok": 0, "pass_marker": "e2e default list: PASS", "fail": 0, "note": "had no npm script before S0" },
+      "e2e-calc-deploylib.mjs": { "cmd": "cd web && npm run test:e2e:calc:deploylib", "ok": 34, "fail": 0 },
+      "e2e-calc-kitcopies.mjs": { "cmd": "cd web && npm run test:e2e:calc:kitcopies", "ok": 4, "fail": 0 },
+      "e2e-calc-notes.mjs": { "cmd": "cd web && npm run test:e2e:calc:notes", "ok": 20, "fail": 0 },
+      "e2e-calc-planner.mjs": { "cmd": "cd web && npm run test:e2e:calc:planner", "ok": 38, "fail": 0, "note": "one-board S5: boardview.mjs plannerHooks (the callbacks a @w40k/board PlannerSession drives), phone + desktop" },
+      "e2e-calc-simulate.mjs": { "cmd": "cd web && npm run test:e2e:calc:simulate", "ok": 42, "fail": 0, "note": "one-board S6: the calc -> Simulate (the what-if on the Board's table) -> Play this branch -> the live game (BoardUI / LiveSession), phone + desktop" },
+      "e2e-calc-board-gestures.mjs": { "cmd": "cd web && npm run test:e2e:calc:gestures", "ok": 44, "fail": 0, "note": "one board P0 (the planner -> BoardUI move): every Board gesture by real pointer events (scout ghost, select / target, unit drag, undo / redo, models mode, ruler, base to base, sight, pinch / wheel, pan, quarter turn) as a trace compared with fixtures/board-gestures.golden.json, phone + desktop; CALC_BOARD=ui runs the BoardUI path against the same golden" },
+      "e2e-calc-board-gestures-90.mjs": { "cmd": "cd web && npm run test:e2e:calc:gestures-90", "ok": 46, "fail": 0, "note": "every Board gesture on the map turned 90° (🔄; the view rotation, USER DECISION 2026-12-24) against fixtures/board-gestures-90.golden.json, phone + desktop; CALC_BOARD=ui runs the BoardUI path" },
+      "e2e-calc-simulate-offline.mjs": { "cmd": "cd web && npm run test:e2e:calc:simulate-offline", "ok": 14, "fail": 0, "note": "sw.js LAZY (tools/vite/apps.mjs swLazy): the calc installs without the Simulate files, the first online open caches them, offline (HTTP cache off) Simulate + play-outs + Play this branch work; never opened online: a clear message. Desktop." },
+      "e2e-calc-practice.mjs": { "cmd": "cd web && npm run test:e2e:calc:practice", "ok": 19, "fail": 0 },
+      "e2e-calc-review.mjs": { "cmd": "cd web && npm run test:e2e:calc:review", "ok": 40, "fail": 0 },
+      "e2e-calc-rings.mjs": { "cmd": "cd web && npm run test:e2e:calc:rings", "ok": 15, "fail": 0 },
+      "e2e-calc-rotate.mjs": { "cmd": "cd web && npm run test:e2e:calc:rotate", "ok": 13, "fail": 0 },
+      "e2e-calc-score.mjs": { "cmd": "cd web && npm run test:e2e:calc:score", "ok": 51, "fail": 0 },
+      "e2e-calc-unitnotes.mjs": { "cmd": "cd web && npm run test:e2e:calc:unitnotes", "ok": 21, "fail": 0 },
+      "e2e-calc-wahapedia.mjs": { "cmd": "cd web && npm run test:e2e:calc:wahapedia", "ok": 16, "fail": 0 }
+    }
+  },
+  "perf": {
+    "calc_first_load_pixel7": {
+      "cmd": "node web/tools/calc-first-load.mjs 5",
+      "ready": "window.__calc.atkArmy() returns the default army",
+      "cold_median_ms": 1490,
+      "warm_median_ms": 1260,
+      "cold_ms": [2042, 1334, 1490, 1299, 1761],
+      "warm_ms": [1282, 1228, 1208, 1260, 1497],
+      "loadavg": [6.39, 7.84, 9.17],
+      "note": "Shared 4-core container with other workers running (load 6-9), no CPU throttle, local relay. An earlier run at similar load gave medians 1845 / 1454 ms, so run-to-run spread is about 20%: compare against a fresh legacy run on the same machine, not only against these numbers."
+    },
+    "calc_first_load_pixel7_s7": {
+      "cmd": "node web/tools/calc-first-load.mjs 5, interleaved 4 x legacy (STATIC_DIRS = the legacy tree from a git archive of legacy-ref.txt) and 4 x the build (web/dist), 20 loads each",
+      "date": "2026-12-22",
+      "legacy": { "cold_median_ms": 1023, "warm_median_ms": 947 },
+      "bundled": { "cold_median_ms": 970.5, "warm_median_ms": 917.5 },
+      "ratio": { "cold": 0.95, "warm": 0.97 },
+      "loadavg": [3.2, 8.3],
+      "note": "Phase 0 S7 gate (calc first load within +10%): passes. With rolldown's strictExecutionOrder on, the same interleaved measurement gave cold 1548.5 vs legacy 1341 ms (1.15x; warm 0.87x): every module, the 11 MB 40kdc data one included, was wrapped in a lazy init function. It was turned off (web/tools/vite/app-preset.mjs; the design's fallback); the calc e2e asserts the module order instead."
+    }
+  },
+  "generators_idempotent_at_head": {
+    "_comment": "A19: rerun at the S0 head, byte-for-byte equal to the committed output (git diff empty). Only these may be used as 'rerun -> git diff --exit-code' move checks in S7/S8.",
+    "server: npm run gen:calc-terrain": true,
+    "server: npm run gen:calc-stratagems": true,
+    "server: npm run gen:calc-abilities": true,
+    "python3 -I scripts/40kdc/gen_orks_builder_patch.py": true,
+    "python3 -I scripts/40kdc/gen_custodes_builder_patch.py": true,
+    "node scripts/40kdc/gen_codex_builder_patch.mjs --check": "true after the S0 regeneration (it was stale: Wardens of Ultramar, fixed in 1.227.1)"
+  }
+}

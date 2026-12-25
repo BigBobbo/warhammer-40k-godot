@@ -370,6 +370,7 @@ TESTS=(
     "tests/test_fit_board_camera.gd"
     "tests/test_fit_selection_camera.gd"
     "tests/test_unit_silhouettes.gd"
+    "tests/test_parity_oracle_fixes.gd"
 )
 
 if [ "${1:-}" = "--all" ]; then

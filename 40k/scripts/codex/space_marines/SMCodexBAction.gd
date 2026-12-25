@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## SMCodexBAction — Codex: Space Marines (11e) generic detachment stratagems
 ## that MOVE units, roll dice, force battle-shock tests, secure objectives or
@@ -422,7 +423,7 @@ static func _entry_extra(csv: String, player: int, unit_id: String, _window_id: 
 		CSV_IMPACT:
 			for eid in _engaged_enemy_heads(unit_id):
 				opts.append({"id": str(eid), "label": "%s (%d of your models engaged)" % [Common.group_label(str(eid)), _models_engaged_with(unit_id, str(eid)).size()]})
-			opts.sort_custom(func(a, b): return int(str(a.label).get_slice("(", 1).to_int()) > int(str(b.label).get_slice("(", 1).to_int()))
+			StableSort.sort(opts, func(a, b): return int(str(a.label).get_slice("(", 1).to_int()) > int(str(b.label).get_slice("(", 1).to_int()))
 			return {"secondary": {"kind": "unit", "prompt": "ARMOURED IMPACT: select one enemy unit engaged with %s — one D6 per engaged model, 3+ = 1 mortal wound" % Common.unit_name(unit_id), "options": opts}}
 		CSV_SUPPRESSION, CSV_DOMINATION:
 			for eid in _hit_enemy_heads(player, ctx):

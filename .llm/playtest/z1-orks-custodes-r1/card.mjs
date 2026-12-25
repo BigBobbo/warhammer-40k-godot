@@ -1,0 +1,11 @@
+import { open, ready, GAME, resume, shot } from './lib.mjs';
+const { ctx, page, errors } = await open();
+await page.goto(`${GAME}/`); await ready(page);
+await page.evaluate(async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); for (const k of await caches.keys()) await caches.delete(k); });
+await resume(page);
+await page.evaluate(() => window.__game.selectUnit('U_DEFFKOPTAS_A')); await page.waitForTimeout(500);
+const inv = await page.locator('[data-uk-stat="invuln"] dd').first().textContent().catch(() => null);
+console.log('Deffkoptas card Inv:', inv);
+await shot(page, 'p25-card-effective-invuln');
+console.log('errors', errors.length);
+await ctx.close();

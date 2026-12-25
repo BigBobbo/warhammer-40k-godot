@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## OrkDetachments11e — the 15 Codex: Orks (11th edition) detachment rules
 ## (WP-O34, plan O4) plus the rule choices the army rules / detachment rules
@@ -831,7 +832,7 @@ static func hop_splat_options(shooter: Dictionary, target_id: String) -> Array:
 			continue  # attached characters are hit through their unit
 		if Common.within_inches(str(uid), target_id, 3.0):
 			out.append(str(uid))
-	out.sort_custom(func(a, b): return Common.unit_distance_inches(a, target_id) < Common.unit_distance_inches(b, target_id))
+	StableSort.sort(out, func(a, b): return Common.unit_distance_inches(a, target_id) < Common.unit_distance_inches(b, target_id))
 	return out
 
 ## ShootingPhase hook once a shooter's targets are confirmed (CONFIRM_TARGETS /

@@ -8,8 +8,9 @@
 # NOT sufficient. This hook enforces that at the commit chokepoint.
 #
 # It fires on `git commit` Bash calls. If the staged changes flip any task to a
-# completed state — `**Status:** DONE` or a `| DONE |` table cell in ISSUES.md,
-# or a `[x]` checkbox in .llm/*todo*.md — the commit is BLOCKED unless EITHER:
+# completed state — `**Status:** DONE` or a `| DONE |` table cell in ISSUES.md
+# or a Markdown file under .llm/, or a `[x]` checkbox in .llm/*todo*.md — the
+# commit is BLOCKED unless EITHER:
 #   (a) a windowed scenario JSON is staged in the same commit
 #       (40k/tests/scenarios/**/*.json), proving a UI-driven check exists, OR
 #   (b) the staged ISSUES.md additions carry an explicit, auditable
@@ -18,6 +19,14 @@
 #
 # Headless-only (just a tests/test_*.gd) with no scenario and no justification
 # fails by design.
+#
+# Scope: Godot work only. ISSUES.md and the .llm/*todo*.md task lists are the
+# Godot trackers, so their markers are always checked. A marker in a .llm/ Markdown file is checked only when the
+# commit also stages a Godot change (anything under 40k/ other than
+# 40k/data/version_history.json). Web-only work (web/, server/, notes) is
+# validated by the web's own tests and e2e, per CLAUDE.md "Web-app-only changes
+# do not need the Godot checks", so it is not gated here. Non-Markdown files
+# (scripts, data) are never scanned for markers.
 #
 # Contract: stdin = PreToolUse JSON event. Exit 0 = allow. Exit 2 = block
 # (stderr is shown to the model). Any internal error fails OPEN (exit 0) so the
@@ -52,14 +61,36 @@ cd "$ROOT" 2>/dev/null || exit 0
 # Added lines (leading +, excluding the +++ file header) in the tracking files.
 # NB: pass each pathspec separately and only when present — a non-existent
 # pathspec (e.g. no .llm dir) makes `git diff` fail and emit nothing.
-added="$( {
+added_issues="$( {
   git diff --cached -U0 -- ISSUES.md 2>/dev/null
-  [ -e .llm ] && git diff --cached -U0 -- .llm 2>/dev/null
 } | grep -E '^\+' | grep -vE '^[+][+][+]' || true )"
-[ -n "$added" ] || exit 0
+added_llm_md="$( {
+  [ -e .llm ] && git diff --cached -U0 -- '.llm/*.md' '.llm/**/*.md' 2>/dev/null
+} | grep -E '^\+' | grep -vE '^[+][+][+]' || true )"
+
+# Godot scope: does this commit stage a Godot change? (40k/, except the
+# shared changelog that web releases also edit.)
+godot_staged="$(git diff --cached --name-only -- 40k 2>/dev/null | grep -vE '^40k/data/version_history\.json$' || true)"
+
+# .llm/ Markdown markers count only for Godot work; ISSUES.md and the
+# .llm/*todo*.md task lists (Godot task lists) always count.
+if [ -n "$godot_staged" ]; then
+  added="$(printf '%s\n%s\n' "$added_issues" "$added_llm_md" | grep -v '^$' || true)"
+else
+  added="$added_issues"
+fi
 
 # Did this commit mark anything COMPLETE?
-marks_done="$(printf '%s\n' "$added" | grep -iE '\*\*Status:\*\* *DONE|\| *DONE *\||\[x\]' || true)"
+# A `[x]` checkbox only counts in the todo lists (.llm/*todo*.md): notes,
+# reports and design docs under .llm/ use `[x]` for other things.
+added_todo="$( {
+  [ -e .llm ] && git diff --cached -U0 -- '.llm/*todo*.md' '.llm/**/*todo*.md' 2>/dev/null
+} | grep -E '^\+' | grep -vE '^[+][+][+]' || true )"
+[ -n "$added" ] || [ -n "$added_todo" ] || exit 0
+marks_done="$( {
+  printf '%s\n' "$added" | grep -iE '\*\*Status:\*\* *DONE|\| *DONE *\|' || true
+  printf '%s\n' "$added_todo" | grep -iE '\[x\]' || true
+} )"
 [ -n "$marks_done" ] || exit 0
 
 # Evidence (a): a windowed scenario JSON staged this commit.

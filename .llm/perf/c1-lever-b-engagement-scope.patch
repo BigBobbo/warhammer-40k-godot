@@ -1,0 +1,182 @@
+diff --git a/web/packages/engine/src/rules/engagement.ts b/web/packages/engine/src/rules/engagement.ts
+index f55e914ce..27f599a83 100644
+--- a/web/packages/engine/src/rules/engagement.ts
++++ b/web/packages/engine/src/rules/engagement.ts
+@@ -265,21 +265,58 @@ export function isTargetInFriendlyEngagement(targetUnitId: string, actorUnitId:
+ 
+ /** RulesEngine.is_unit_engaged (ISS-039): any model within engagement range of an enemy model. */
+ export function isUnitEngaged(unitId: string, board: Dict): boolean {
++  return engagedWith(unitId, board, (u) => erSetOn(board, u));
++}
++
++function engagedWith(unitId: string, board: Dict, setOf: (unit: Dict) => ErSet): boolean {
+   const units = unitsOf(board);
+   const unit = get(units, unitId, {}) as Dict;
+   if (isEmptyDict(unit)) return false;
+   const owner = vInt(get(unit, 'owner', 0));
+-  const mine = erSetOn(board, unit); // the unit's prepared models once, not per enemy unit
++  const mine = setOf(unit); // the unit's prepared models once, not per enemy unit
+   if (mine.ms.length === 0) return false;
+   for (const otherId of Object.keys(units)) {
+     if (otherId === unitId) continue;
+     const other = units[otherId] as Dict;
+     if (vInt(get(other, 'owner', 0)) === owner) continue;
+-    if (erSetsInRange(mine, erSetOn(board, other), board)) return true;
++    if (erSetsInRange(mine, setOf(other), board)) return true;
+   }
+   return false;
+ }
+ 
++/**
++ * Perf (not in Godot): the ErSets of one constant-board region, shared by its isUnitEngaged
++ * queries. A walk that asks isUnitEngaged for every unit otherwise rebuilds every other unit's
++ * ErSet per query (units x units); with the region's cache each unit's is built once. Exact under
++ * the precondition of the region's answer memo (rules/fight-sequencer.ts withEngagementMemo): the
++ * board is not written while the region holds results. Entries are keyed on the unit dicts.
++ * W40K_ENGAGEMENT_SCOPE_CHECK=1 compares every answer with isUnitEngaged and throws on a difference.
++ */
++export type EngagementScope = Map<object, unknown>;
++const SCOPE_CHECK = typeof process !== 'undefined' && process.env?.W40K_ENGAGEMENT_SCOPE_CHECK === '1';
++
++/** isUnitEngaged(unitId, board) with `scope`'s ErSets reused (see above). */
++export function isUnitEngagedInScope(unitId: string, board: Dict, scope: EngagementScope): boolean {
++  const sets = scope as Map<object, ErSet>;
++  const v = engagedWith(unitId, board, (u) => {
++    let e = sets.get(u);
++    if (e === undefined) sets.set(u, (e = erSetOn(board, u)));
++    return e;
++  });
++  if (SCOPE_CHECK && v !== isUnitEngaged(unitId, board)) throw new Error(`W40K_ENGAGEMENT_SCOPE_CHECK: isUnitEngaged(${unitId}) differs in the scope`);
++  return v;
++}
++
++/** The engagement deps whose isUnitEngaged is exactly isUnitEngaged (may use isUnitEngagedInScope). */
++const DEFAULT_IS_UNIT_ENGAGED = new WeakSet<object>();
++export function markDefaultIsUnitEngaged<F extends (id: string, board: Dict) => boolean>(f: F): F {
++  DEFAULT_IS_UNIT_ENGAGED.add(f);
++  return f;
++}
++export function isDefaultIsUnitEngaged(f: unknown): boolean {
++  return typeof f === 'function' && DEFAULT_IS_UNIT_ENGAGED.has(f);
++}
++
+ export function isUnitUnengaged(unitId: string, board: Dict): boolean {
+   return !isUnitEngaged(unitId, board);
+ }
+diff --git a/web/packages/engine/src/rules/fight-sequencer.ts b/web/packages/engine/src/rules/fight-sequencer.ts
+index 943356d00..faf0c441a 100644
+--- a/web/packages/engine/src/rules/fight-sequencer.ts
++++ b/web/packages/engine/src/rules/fight-sequencer.ts
+@@ -21,6 +21,8 @@ import { truthy } from '../core/queries.ts';
+ import type { FightSequencerState } from '../phases/state-types.ts';
+ import { attachedUnitComponentIds, isAttachedCharacter } from './attached.ts';
+ import { unitHas } from './unit-abilities.ts';
++import { isDefaultIsUnitEngaged, isUnitEngagedInScope } from './engagement.ts';
++import type { EngagementScope } from './engagement.ts';
+ import { alive, anyAlive, distIn, get, isEmpty, modelsOf, ownerOf, positioned, unitsOf } from './movetypes/common.ts';
+ import type { Dict, MoveEnv } from './movetypes/common.ts';
+ 
+@@ -99,17 +101,21 @@ export function withEngagementMemo(env: MoveEnv): MoveEnv {
+   if (MEMOIZED.has(env.eng)) return env;
+   const inner = env.eng;
+   const memo = new Map<string, boolean>();
++  // The region's ErSets too (rules/engagement.ts isUnitEngagedInScope), when the wrapped query is
++  // exactly isUnitEngaged (the default engagement deps): same precondition as the memo.
++  const scope: EngagementScope | null = isDefaultIsUnitEngaged(inner.isUnitEngaged) ? new Map() : null;
+   let memoBoard: Dict | null = null;
+   // Same keys in the same order as the wrapped deps (no shape change for their callers).
+   const eng = { ...inner };
+   eng.isUnitEngaged = (id: string, board: Dict): boolean => {
+     if (board !== memoBoard) {
+       memo.clear();
++      scope?.clear();
+       memoBoard = board;
+     }
+     let v = memo.get(id);
+     if (v === undefined) {
+-      v = inner.isUnitEngaged(id, board);
++      v = scope !== null ? isUnitEngagedInScope(id, board, scope) : inner.isUnitEngaged(id, board);
+       memo.set(id, v);
+     }
+     return v;
+diff --git a/web/packages/engine/src/rules/targeting-deps.ts b/web/packages/engine/src/rules/targeting-deps.ts
+index 9121d5339..a74092bab 100644
+--- a/web/packages/engine/src/rules/targeting-deps.ts
++++ b/web/packages/engine/src/rules/targeting-deps.ts
+@@ -7,7 +7,7 @@ import type { HookEnv } from '../codex/hooks.ts';
+ import type { WeaponTables } from '../weapons/catalog.ts';
+ import type { Dict } from '../effects/variant.ts';
+ import type { EngagementDeps, UnitDeps, WeaponDeps } from './deps.ts';
+-import { checkUnitsInEngagementRange, isTargetWithinRangeInches, isUnitEngaged, isUnitUnengaged } from './engagement.ts';
++import { checkUnitsInEngagementRange, isTargetWithinRangeInches, isUnitEngaged, isUnitUnengaged, markDefaultIsUnitEngaged } from './engagement.ts';
+ import type { RulesLog } from './engagement.ts';
+ import { createTargetingMemo, hasLosToTargetUnit } from './visibility.ts';
+ import type { TargetingMemo, VisibilityDeps } from './visibility.ts';
+@@ -17,7 +17,7 @@ import type { TargetingDeps } from './targeting.ts';
+ export function engagementDeps(vis: VisibilityDeps): EngagementDeps {
+   return {
+     checkUnitsInEngagementRange: (u1: Dict, u2: Dict, board: Dict) => checkUnitsInEngagementRange(u1, u2, board, vis.log),
+-    isUnitEngaged: (id: string, board: Dict) => isUnitEngaged(id, board),
++    isUnitEngaged: markDefaultIsUnitEngaged((id: string, board: Dict) => isUnitEngaged(id, board)),
+     isUnitUnengaged: (id: string, board: Dict) => isUnitUnengaged(id, board),
+     isTargetWithinRangeInches: (a: Dict, t: Dict, inches: number) => isTargetWithinRangeInches(a, t, inches),
+     hasLosToTargetUnit: (a: string, t: string, board: Dict) => hasLosToTargetUnit(a, t, board, vis),
+diff --git a/web/packages/engine/test/engagement-scope.test.ts b/web/packages/engine/test/engagement-scope.test.ts
+new file mode 100644
+index 000000000..bde6dfa8a
+--- /dev/null
++++ b/web/packages/engine/test/engagement-scope.test.ts
+@@ -0,0 +1,53 @@
++// rules/engagement.ts isUnitEngagedInScope + rules/fight-sequencer.ts withEngagementMemo: a constant-board
++// region shares its units' ErSets. Same answers as isUnitEngaged; used only for the default
++// engagement deps (a custom isUnitEngaged is still called); a new board object starts a new region.
++
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { isUnitEngaged, isUnitEngagedInScope } from '../src/rules/engagement.ts';
++import type { EngagementScope } from '../src/rules/engagement.ts';
++import { withEngagementMemo } from '../src/rules/fight-sequencer.ts';
++import { engagementDeps } from '../src/rules/targeting-deps.ts';
++import { createTargetingMemo } from '../src/rules/visibility.ts';
++import type { MoveEnv } from '../src/rules/movetypes/common.ts';
++
++type Dict = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any
++
++const model = (id: string, x: number, y = 100): Dict => ({ id, alive: true, base_mm: 32, position: { x, y } });
++// a (P1) at x 100, b (P2) touching it at x 150 (2" ER = 80 px), c (P2) far away, d (P1) next to c.
++const board = (): Dict => ({
++  units: {
++    a: { id: 'a', owner: 1, models: [model('a1', 100)] },
++    b: { id: 'b', owner: 2, models: [model('b1', 150)] },
++    c: { id: 'c', owner: 2, models: [model('c1', 1000)] },
++    d: { id: 'd', owner: 1, models: [model('d1', 1500, 900)] },
++  },
++});
++
++test('isUnitEngagedInScope answers as isUnitEngaged for every unit, sharing one scope', () => {
++  const b = board();
++  const scope: EngagementScope = new Map();
++  for (const id of ['a', 'b', 'c', 'd', 'missing']) assert.equal(isUnitEngagedInScope(id, b, scope), isUnitEngaged(id, b), id);
++  assert.equal(isUnitEngaged('a', b), true);
++  assert.equal(isUnitEngaged('c', b), false);
++  assert.ok(scope.size > 0 && scope.size <= 4, 'one ErSet per unit at most');
++});
++
++test('withEngagementMemo: the scope only behind the default deps; a new board object is a new region', () => {
++  const deps = engagementDeps({ memo: createTargetingMemo() });
++  const env = withEngagementMemo({ ctx: {} as never, state: {} as never, eng: deps } as MoveEnv);
++  const b1 = board();
++  assert.equal(env.eng.isUnitEngaged('a', b1), true);
++  assert.equal(env.eng.isUnitEngaged('c', b1), false);
++  // A new board (the region ends): b moved away, so a is no longer engaged.
++  const b2 = board();
++  b2.units.b.models[0].position = { x: 600, y: 100 };
++  assert.equal(env.eng.isUnitEngaged('a', b2), false);
++  // Custom deps: the wrapped query is still the one called (no scope behind it).
++  let calls = 0;
++  const custom = { ...deps, isUnitEngaged: (id: string, b: Dict): boolean => { calls++; return id === 'c'; } };
++  const env2 = withEngagementMemo({ ctx: {} as never, state: {} as never, eng: custom } as MoveEnv);
++  assert.equal(env2.eng.isUnitEngaged('c', b1), true, 'the custom answer, not the geometry');
++  assert.equal(env2.eng.isUnitEngaged('a', b1), false);
++  assert.equal(calls, 2);
++});

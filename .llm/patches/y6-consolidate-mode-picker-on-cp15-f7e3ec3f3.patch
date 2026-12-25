@@ -1,0 +1,198 @@
+From d0c12580fd392b0ef570c6b612146d22a63ec284 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 00:56:57 +0000
+Subject: [PATCH] ui-kit: ConsolidateDialog's mode picker in the Consolidate
+ prompt (12.08 free choice, UNSTOPPABLE DESTROYER)
+
+ConsolidateDialog._build_mode_picker / FightController.set_consolidate_mode_11e: when
+consolidationContext offers available_modes (>= 2; free_choice_source), consolidateRequest
+gives one move per mode ('<Mode> Consolidation: <unit>'; Objective mode once per objective
+of consolidationContext(ctx, state, u, '', 'objective').objective_options), each CONSOLIDATE
+carrying chosen_mode (+ chosen_objective), the context re-derived for that mode; the board
+reach is fightConsolidationDistance (4" with UNSTOPPABLE DESTROYER, was a fixed 3").
+test/consolidate-mode.test.ts: on the Godot-run G-FIGHT-CUS unstoppable_destroyer_consolidate
+state, the three modes, chosen_mode / chosen_objective, 4" reach, Godot's objective move legal
+on the Objective option and refused under Ongoing (red without).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5S7iiTtmDTmbJxDziQ
+---
+ web/packages/ui-kit/src/forms.ts              | 47 +++++++++-
+ .../ui-kit/test/consolidate-mode.test.ts      | 93 +++++++++++++++++++
+ 2 files changed, 139 insertions(+), 1 deletion(-)
+ create mode 100644 web/packages/ui-kit/test/consolidate-mode.test.ts
+
+diff --git a/web/packages/ui-kit/src/forms.ts b/web/packages/ui-kit/src/forms.ts
+index 2f840bcbc..ddd07a814 100644
+--- a/web/packages/ui-kit/src/forms.ts
++++ b/web/packages/ui-kit/src/forms.ts
+@@ -21,7 +21,7 @@
+ import type { Action, EngineContext } from '@w40k/engine/core';
+ import { generateWeaponId } from '@w40k/engine/data';
+ import { firingDeck, shootingFor } from '@w40k/engine/phases/shooting';
+-import { consolidationContext } from '@w40k/engine/phases/fight';
++import { consolidationContext, fightConsolidationDistance } from '@w40k/engine/phases/fight';
+ import { canUnitConsolidate, canUnitPileIn, fightTargetsInEngagement } from '@w40k/engine/rules/fight';
+ import { Phase, UnitStatus } from '@w40k/engine/state';
+ import { getUnitMeleeWeapons } from '@w40k/engine/weapons';
+@@ -658,6 +658,11 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
+   } catch {
+     return req;
+   }
++  // ConsolidateDialog's reach (FightController._fight_move_base_cap / _get_consolidation_distance): 3", or more
++  // (Drive-by Krumpin', effect_consolidate_max, the Custodes fight_move_cap fold: UNSTOPPABLE DESTROYER 4")
++  const reach = fightConsolidationDistance(ctx, state, unitId);
++  const modes = ((c.available_modes ?? []) as unknown[]).map(String);
++  if (modes.length >= 2) return consolidateModeRequest(ctx, state, unitId, req, c, modes, reach);
+   if (String(c.mode ?? '') !== 'objective') return { ...req, body: `${req.body} Mode: ${String(c.mode || 'engagement')}.`, options: req.options.map((o) => (o.board ? { ...o, board: { ...o.board, notes: [...o.board.notes, `12.08 mode: ${String(c.mode || 'engagement')}`] } } : o)) };
+   const base = req.options[0];
+   const opts = ((c.objective_options ?? []) as Dict[]).map((o) => {
+@@ -667,6 +672,46 @@ export function consolidateRequest(state: State, unitId: string, ctx?: EngineCon
+   return opts.length === 0 ? req : { ...req, body: 'Objective Consolidation: end within range of the chosen objective (12.08).', options: opts };
+ }
+ 
++const CONSOLIDATION_MODE_LABELS: Dict = { ongoing: 'Ongoing', engaging: 'Engaging', objective: 'Objective' };
++
++/**
++ * ConsolidateDialog's mode picker (ConsolidateDialog._build_mode_picker, :362-395) when the phase offers more than
++ * one mode (12.08 free choice, e.g. Codex: Adeptus Custodes UNSTOPPABLE DESTROYER): "<source> — mode:" with one
++ * "<Mode> Consolidation" per available mode, the context re-derived for the picked mode
++ * (FightController.set_consolidate_mode_11e -> get_consolidation_context_11e(unit, '', mode)). Objective mode lists
++ * the objectives of that context (_build_objective_picker). The CONSOLIDATE carries chosen_mode, and
++ * chosen_objective in Objective mode (FightController's confirm, :2700-2708).
++ */
++function consolidateModeRequest(ctx: EngineContext, state: State, unitId: string, req: DecisionRequest, c: Dict, modes: string[], reach: number): DecisionRequest {
++  const base = req.options[0];
++  const name = unitLabel(state, unitId);
++  const source = String(c.free_choice_source ?? 'Free choice');
++  const options: PromptOption[] = [];
++  for (const m of modes) {
++    let cm: Dict;
++    try {
++      cm = consolidationContext(ctx, state, unitId, '', m);
++    } catch {
++      continue;
++    }
++    if (String(cm.mode ?? '') !== m) continue;
++    const label = `${String(CONSOLIDATION_MODE_LABELS[m] ?? m)} Consolidation`;
++    if (m === 'objective') {
++      for (const o of (cm.objective_options ?? []) as Dict[]) {
++        const action = { ...base.action, chosen_mode: m, chosen_objective: String(o.id) };
++        const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08): end within range of ${String(o.label ?? o.id)}`], String(o.id));
++        options.push({ ...base, id: `mode:${m}:${String(o.id)}`, label: `${label}: ${name} onto ${String(o.label ?? o.id)} (${Number(o.distance_inches ?? 0).toFixed(1)}")`, action, board: { ...board, maxInches: reach } });
++      }
++      continue;
++    }
++    const action = { ...base.action, chosen_mode: m };
++    const board = boardMove(ctx, state, 'consolidate', unitId, req.player, action, [`${source} — ${label} (12.08)`]);
++    options.push({ ...base, id: `mode:${m}`, label: `${label}: ${name}`, action, board: { ...board, maxInches: reach } });
++  }
++  if (options.length === 0) return req;
++  return { ...req, body: `${source} — mode: pick any consolidation mode whose own condition holds (engaged / enemy within 3" / objective within 3"). Move up to ${reach.toFixed(1)}".`, options };
++}
++
+ // ── save / load (host storage) ───────────────────────────────────────────
+ 
+ export interface SaveSlot {
+diff --git a/web/packages/ui-kit/test/consolidate-mode.test.ts b/web/packages/ui-kit/test/consolidate-mode.test.ts
+new file mode 100644
+index 000000000..1bd4f2500
+--- /dev/null
++++ b/web/packages/ui-kit/test/consolidate-mode.test.ts
+@@ -0,0 +1,93 @@
++// ConsolidateDialog's mode picker in the web prompt (ConsolidateDialog._build_mode_picker; Z5's
++// cus11e_enh_unstoppable_destroyer row): when the phase offers a free choice of 12.08 consolidation mode
++// (Codex: Adeptus Custodes UNSTOPPABLE DESTROYER, WP-C46), the Consolidate prompt offers one move per mode,
++// the CONSOLIDATE carries chosen_mode (+ chosen_objective in Objective mode), and the reach is the unit's
++// consolidation distance (4"). State: the Godot-run G-FIGHT-CUS case unstoppable_destroyer_consolidate
++// (engine test fixtures), replayed to the step before Godot's CONSOLIDATE {chosen_mode: 'objective'}.
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { gunzipSync } from 'node:zlib';
++import { applyStateChanges, bumpStateEpoch, cloneValue, dispatch, enterPipeline, exitPipeline, runDeferredCompletions, startPhase, trackState, transitionToPhase, Tx } from '@w40k/engine/core';
++import type { Action, EngineContext } from '@w40k/engine/core';
++import { engineContextFor } from '@w40k/engine/replay';
++import { SeedSource } from '@w40k/engine/rng';
++import { loadSave, Phase } from '@w40k/engine/state';
++import { nodeGzipCodec } from '@w40k/engine/state/node';
++import { loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
++import { consolidateRequest } from '../src/forms.ts';
++import type { State } from '../src/model.ts';
++
++type Obj = { [k: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- golden JSON
++const PX = 40.0;
++const GOLDENS = JSON.parse(gunzipSync(readFileSync(new URL('../../engine/test/fixtures/godot-fight-custodes-goldens.json.gz', import.meta.url))).toString('utf8')) as Obj;
++const CASE = (GOLDENS.cases as Obj[]).find((c) => c.name === 'unstoppable_destroyer_consolidate')!;
++const U = 'U_CUSTODIAN_GUARD_A';
++
++/** The case's game (export_fight_custodes_goldens.gd: usage reset, 6 CP, COMMAND entry, its prep, FIGHT entry) up to its CONSOLIDATE. */
++function atConsolidate(): { ctx: EngineContext; state: State; godot: Obj } {
++  const r = loadSave(readFileSync(new URL(`../../../../40k/tests/saves/${String(CASE.fixture)}.w40ksave`, import.meta.url)), { codec: nodeGzipCodec });
++  assert.ok(r.ok);
++  const state = r.state as State;
++  const ctx = engineContextFor({ initialState: state }, { seats: { isAi: () => false, networked: false }, seeds: new SeedSource({ testModeSeed: Number(CASE.test_seed), counter: 0 }), settings: { autoAllocateWounds: true }, logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } });
++  const s = state as Obj;
++  s.stratagem_manager = { ...(s.stratagem_manager ?? {}), usage_history: { '1': [], '2': [] }, active_effects: [] };
++  s.players['1'].cp = 6;
++  s.players['2'].cp = 6;
++  s.meta.phase = Phase.COMMAND;
++  startPhase(ctx, state);
++  const prep = CASE.prep as Obj;
++  for (const [p, det] of Object.entries<string>(prep.detachments ?? {})) {
++    s.factions[p].detachment = det;
++    applyStateChanges(state, loadAllFactionStratagemsDiffs(ctx, state));
++  }
++  for (const [uid, spec] of Object.entries<Obj>(prep.place ?? {})) (s.units[uid].models as Obj[]).forEach((m, i) => void (m.position = { x: (spec.x + i * (spec.dx ?? 1)) * PX, y: (spec.y + i * (spec.dy ?? 0)) * PX }));
++  for (const [uid, n] of Object.entries<number>(prep.alive ?? {})) (s.units[uid].models as Obj[]).forEach((m, i) => { if (i >= n) { m.alive = false; m.current_wounds = 0; } });
++  for (const [uid, w] of Object.entries<number>(prep.wounds ?? {})) for (const m of s.units[uid].models as Obj[]) if (m.alive !== false) m.current_wounds = w;
++  for (const [uid, names] of Object.entries<string[]>(prep.enhancements ?? {})) s.units[uid].meta.enhancements = [...(s.units[uid].meta.enhancements ?? []), ...names];
++  bumpStateEpoch(state);
++  enterPipeline(state);
++  try {
++    trackState(state);
++    const tx = new Tx(state);
++    transitionToPhase(ctx, state, tx, Phase.FIGHT);
++    runDeferredCompletions(ctx, state, tx);
++  } finally {
++    exitPipeline(state);
++  }
++  const steps = CASE.steps as Obj[];
++  const k = steps.findIndex((st) => st.action.type === 'CONSOLIDATE');
++  for (const st of steps.slice(0, k)) {
++    const res = dispatch(ctx, state, structuredClone(st.action) as Action);
++    assert.ok(res.success, `${String(st.action.type)}: ${JSON.stringify(res.error ?? res.errors)}`);
++  }
++  return { ctx, state, godot: steps[k].action };
++}
++
++test('Consolidate prompt, UNSTOPPABLE DESTROYER: one move per available 12.08 mode, chosen_mode on the CONSOLIDATE, 4" reach', () => {
++  const { ctx, state, godot } = atConsolidate();
++  assert.equal(godot.chosen_mode, 'objective', "Godot's dialog picked Objective Consolidation");
++  const req = consolidateRequest(state, U, ctx)!;
++  assert.ok(req);
++  assert.match(String(req.body), /^Unstoppable Destroyer — mode:/);
++  // ConsolidateDialog: "<Mode> Consolidation" per mode, Objective mode once per objective of its context
++  assert.deepEqual(req.options.map((o) => [o.id, o.action.chosen_mode, o.action.chosen_objective ?? null]), [
++    ['mode:ongoing', 'ongoing', null],
++    ['mode:engaging', 'engaging', null],
++    ['mode:objective:obj_center', 'objective', 'obj_center'],
++  ]);
++  assert.match(req.options[2].label, /^Objective Consolidation: .* onto CENTER/);
++  for (const o of req.options) {
++    assert.equal(o.board?.kind, 'consolidate');
++    assert.equal(o.board?.maxInches, 4, 'UNSTOPPABLE DESTROYER: 4" (FightController._fight_move_base_cap)');
++  }
++  // Godot's own objective move, drafted on the Objective option: legal, and the action is Godot's
++  const obj = req.options[2].board!;
++  const moves = Object.fromEntries(Object.entries<Obj>(godot.movements).map(([key, v]) => [key, { x: Number(v.x), y: Number(v.y) }]));
++  assert.equal(obj.validate(moves).valid, true, JSON.stringify(obj.validate(moves).errors));
++  const sent = obj.action(moves) as Obj;
++  assert.deepEqual([sent.type, sent.unit_id, sent.chosen_mode, sent.chosen_objective], ['CONSOLIDATE', U, 'objective', 'obj_center']);
++  assert.ok(dispatch(ctx, cloneValue(state) as State, sent as Action).success);
++  // the same move under the default (Ongoing) option is refused (12.08: end closer to the closest enemy)
++  assert.equal(req.options[0].board!.validate(moves).valid, false);
++});
+-- 
+2.43.0
+

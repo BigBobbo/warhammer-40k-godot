@@ -1,5 +1,6 @@
 extends BasePhase
 class_name MovementPhase
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 const BasePhase = preload("res://phases/BasePhase.gd")
 
@@ -6689,7 +6690,7 @@ func _ork11e_greedy_disembark_payload(uid: String, group: Array, transport_id: S
 			for e in enemies:
 				near = minf(near, c.distance_to(e))
 			cands.append({"pos": c, "enemy": near})
-	cands.sort_custom(func(a, b): return a.enemy < b.enemy)
+	StableSort.sort(cands, func(a, b): return a.enemy < b.enemy)
 	var placed: Array = []
 	var out := {}
 	for entry in to_place:
@@ -6702,7 +6703,7 @@ func _ork11e_greedy_disembark_payload(uid: String, group: Array, transport_id: S
 				centroid += Vector2(float(pm.position.x), float(pm.position.y))
 			centroid /= float(placed.size())
 			order = cands.duplicate()
-			order.sort_custom(func(a, b): return a.pos.distance_squared_to(centroid) < b.pos.distance_squared_to(centroid))
+			StableSort.sort(order, func(a, b): return a.pos.distance_squared_to(centroid) < b.pos.distance_squared_to(centroid))
 		var chosen := {}
 		for cand in order:
 			var pos: Vector2 = cand.pos

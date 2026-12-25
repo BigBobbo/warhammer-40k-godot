@@ -1,0 +1,8 @@
+{
+  "summary": "Tutorial: every lesson uses the real controls again; enemy melee swings no longer stall",
+  "changes": [
+    "Fight phase vs the AI: when the AI's unit fights yours, its attack dock now lets you reveal the wound rolls and saves, as in the desktop game. Before, it said \"Waiting for Player 2\" and the game stopped.",
+    "Tutorial: all seven lessons now teach the controls as they are: the camera, the hotkey card, staged moves with End This Unit's Move, turning vehicles, picking a placed model back up, disembarking one model a click, aiming each gun, Confirm Charge Moves, the fighter list and the fight dock.",
+    "Tutorial: the shooting lesson no longer aims every gun for you when you pick the squad."
+  ]
+}

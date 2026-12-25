@@ -1,0 +1,152 @@
+[0.8s] TEST SETUP ri-guard: Rapid Ingress use on U_CUSTODIAN_GUARD_A taken back (1 use(s); P2 CP 8)
+[0.8s] TEST SETUP ri-tankbustas: Rapid Ingress use on U_TANKBUSTAS_A taken back (1 use(s); P1 CP 6)
+[1.0s] app http://127.0.0.1:41647/game/
+[3.6s] == desktop ds-allarus: R2 phase 7 active P2; U_ALLARUS_CUSTODIANS_A status 7 reserve deep_strike; RI unit "" awaiting false; info {"phase":7,"active":2,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[4.0s]    clicked reserves tray: the unit (#board-host #reserves button[data-unit="U_ALLARUS_CUSTODIANS_A"]:not([disabled]))
+[4.3s]    no visible #board-host #reinforce #place-deep-strike:not([disabled]) (Deep Strike)
+[4.3s]    clicked Arrive from reserves (#board-host #reinforce #place-reserve:not([disabled]))
+[4.6s]    draft after start: {"present":true,"arrival":"true","valid":"","placed":0,"total":3,"placing":"U_ALLARUS_CUSTODIANS_A","selected":"U_ALLARUS_CUSTODIANS_A"}; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 0/3 · click to place the next model (Q / E rotate)⟲ ⟳ Cancel"]
+[4.6s] PASS desktop ds-allarus: the set-up of U_ALLARUS_CUSTODIANS_A starts (board draft 0/3)
+[5.8s]    after clicks: {"present":true,"arrival":"true","valid":"","placed":3,"total":3,"placing":"U_ALLARUS_CUSTODIANS_A","selected":"U_ALLARUS_CUSTODIANS_A"} (3 click(s)); the prompt card's board move legal: false
+[5.8s] PASS desktop ds-allarus: the unit set up by clicks (3/3 models in the draft, 3 click(s))
+[6.1s]    prompt now: {"phase":7,"active":2,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[6.1s]    Confirm buttons in the DOM: 1; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 3/3 · every model is down — Confirm Deploy; Shift+click (tap) a placed model to move itUndo Reset Confirm De"]
+[6.4s]    clicked Confirm Deploy (#board-host #deploy-confirm:not([disabled]))
+[7.2s] PASS desktop ds-allarus: Confirm sends PLACE_REINFORCEMENT and the unit is on the board (sent PLACE_REINFORCEMENT; status 2)
+[7.2s] PASS desktop ds-allarus: no page errors ()
+[9.3s] == desktop ri-guard: R2 phase 7 active P1; U_CUSTODIAN_GUARD_A status 7 reserve deep_strike; RI unit "" awaiting false; info {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[9.5s]    End Movement buttons: End Movement Phase
+[9.6s]    clicked End Movement
+[10.2s]    confirm: End Movement Phase
+[10.8s]    handoff: I'm Player 2
+[11.3s]    Rapid Ingress choice buttons: none; info {"phase":7,"active":1,"cp":[7,8],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Rapid Ingress Available - Player 2","text":" Rapid Ingress Available - Player 2Player 2RAPID INGRESS Core Stratagem (15.07) Cost: 1 CP (You have 8 CP) Your opponent's Movement phase is ending. Select one of your strategic reserves units (not AIRCRAFT) to make an ingress move: set it up wholly within 6\" of a battlefield edge and more than 8\" f","buttons":["Arrive (1 CP)","Arrive (1 CP)","Arrive (1 CP)","Decline"]},"decisions":["rapid_ingress:P2"],"log":["#1 P0 START_GAME","#2 P1 END_MOVEMENT"]}
+[11.3s]    the unit's board button: "Rapid Ingress: Custodian Guard Sodality + Blade Champion" (index -1; name Custodian Guard Sodality)
+[11.3s]    RapidIngressDialog rows: [DS] Allarus Custodians | [DS] Custodian Guard Sodality + Blade Champion | [DS] Custodian Guard Sodality (the unit's row: 1)
+[11.6s]    clicked "[DS] Custodian Guard Sodality + Blade Champion" → Arrive (1 CP)
+[12.2s]    after the pick: RI unit "U_CUSTODIAN_GUARD_A"; last START_GAME,END_MOVEMENT,USE_RAPID_INGRESS; info {"phase":7,"active":1,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Custodian Guard Sodality Alpha","text":" Place Custodian Guard Sodality AlphaPlayer 2Rapid Ingress: Custodian Guard Sodality AlphaRapid Ingress: placing Custodian Guard Sodality (Deep Strike) — >8\" from enemiesDrag the mo
+[12.4s]    the board panel's "Set up (Rapid Ingress)": reachable
+[12.5s]    clicked Set up (Rapid Ingress) (#board-host #place-rapid-ingress:not([disabled]))
+[12.8s]    draft after start: {"present":true,"arrival":"true","valid":"","placed":0,"total":-1,"placing":"U_CUSTODIAN_GUARD_A","selected":"U_CUSTODIAN_GUARD_A"}; panel: ["Rapid Ingress — Player 2: Custodian Guard Sodality Alpha arriving — more than 8\" from every enemy model (outside the red discs); click to set up. Cancel"]
+[12.8s] PASS desktop ri-guard: the set-up of U_CUSTODIAN_GUARD_A starts (board draft 0/-1; the prompt card's board move; board panel button reachable)
+[12.8s]    the panel shows no model counter (#deploy-models: -1); the unit has 3 model(s)
+[13.3s]    after clicks: {"present":true,"arrival":"true","valid":"","placed":0,"total":-1,"placing":"U_CUSTODIAN_GUARD_A","selected":"U_CUSTODIAN_GUARD_A"} (1 click(s)); the prompt card's board move legal: true
+[13.3s]    NOTE: the clicks went to the prompt card's whole-unit board move (a click sets the formation up), not to the per-model draft drawn on the board (data-arrival true, 0 placed)
+[13.3s] PASS desktop ri-guard: the unit set up by clicks (the whole formation by the prompt card's board move, 1 click(s))
+[13.7s]    prompt now: {"phase":7,"active":1,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Custodian Guard Sodality Alpha","text":" Place Custodian Guard Sodality AlphaPlayer 2Rapid Ingress: Custodian Guard Sodality AlphaRapid Ingress: placing Custodian Guard Sodality (Deep Strike) — >8\" from enemiesMove is legal.Confirm move","buttons":["Rapid Ingress: Custodian Guard Sodality Alpha","Confirm move"]},"decisions":["rapid_ingress:P2"],"log":["#1 P0 START_GAME","#2 P1 END_MOVEMENT","#3 P2 USE_RAPID_INGRESS"]}
+[13.7s]    Confirm buttons in the DOM: 0; panel: ["Rapid Ingress — Player 2: Custodian Guard Sodality Alpha arriving — more than 8\" from every enemy model (outside the red discs); click to set up. Cancel"]
+[13.7s]    no visible #board-host #deploy-confirm:not([disabled]) (Confirm Deploy)
+[14.2s]    clicked the prompt card's Confirm move
+[14.9s] PASS desktop ri-guard: Confirm sends PLACE_RAPID_INGRESS_REINFORCEMENT and the unit is on the board (sent PLACE_RAPID_INGRESS_REINFORCEMENT; status 2)
+[14.9s] PASS desktop ri-guard: no page errors ()
+[17.0s] == desktop ds-lootas: R2 phase 7 active P1; U_LOOTAS_C status 7 reserve strategic_reserves; RI unit "" awaiting false; info {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[17.3s]    clicked reserves tray: the unit (#board-host #reserves button[data-unit="U_LOOTAS_C"]:not([disabled]))
+[17.6s]    no visible #board-host #reinforce #place-deep-strike:not([disabled]) (Deep Strike)
+[17.7s]    clicked Arrive from reserves (#board-host #reinforce #place-reserve:not([disabled]))
+[17.9s]    draft after start: {"present":true,"arrival":"true","valid":"","placed":0,"total":10,"placing":"U_LOOTAS_C","selected":"U_LOOTAS_C"}; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 0/10 · click to place the next model (Q / E rotate)⟲ ⟳ Cancel"]
+[17.9s] PASS desktop ds-lootas: the set-up of U_LOOTAS_C starts (board draft 0/10)
+[23.5s]    after clicks: {"present":true,"arrival":"true","valid":"","placed":10,"total":10,"placing":"U_LOOTAS_C","selected":"U_LOOTAS_C"} (10 click(s)); the prompt card's board move legal: false
+[23.5s] PASS desktop ds-lootas: the unit set up by clicks (10/10 models in the draft, 10 click(s))
+[24.1s]    prompt now: {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[24.1s]    Confirm buttons in the DOM: 1; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 10/10 · every model is down — Confirm Deploy; Shift+click (tap) a placed model to move itUndo Reset Confirm "]
+[24.5s]    clicked Confirm Deploy (#board-host #deploy-confirm:not([disabled]))
+[25.4s] PASS desktop ds-lootas: Confirm sends PLACE_REINFORCEMENT and the unit is on the board (sent PLACE_REINFORCEMENT; status 2)
+[25.4s] PASS desktop ds-lootas: no page errors ()
+[27.6s] == desktop ri-tankbustas: R2 phase 7 active P2; U_TANKBUSTAS_A status 7 reserve strategic_reserves; RI unit "" awaiting false; info {"phase":7,"active":2,"cp":[6,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[27.8s]    End Movement buttons: End Movement Phase
+[27.8s]    clicked End Movement
+[28.5s]    confirm: End Movement Phase
+[29.1s]    handoff: I'm Player 1
+[29.5s]    Rapid Ingress choice buttons: none; info {"phase":7,"active":2,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Rapid Ingress Available - Player 1","text":" Rapid Ingress Available - Player 1Player 1RAPID INGRESS Core Stratagem (15.07) Cost: 1 CP (You have 6 CP) Your opponent's Movement phase is ending. Select one of your strategic reserves units (not AIRCRAFT) to make an ingress move: set it up wholly within 6\" of a battlefield edge and more than 8\" f","buttons":["Arrive (1 CP)","Arrive (1 CP)","Arrive (1 CP)","Arrive (1 CP)","Decline"]},"decisions":["rapid_ingress:P1"],"log":["#1 P0 START_GAME","#2 P2 END_MOVEMENT"]}
+[29.5s]    the unit's board button: "Rapid Ingress: Tankbustas + Big Mek" (index -1; name Tankbustas)
+[29.6s]    RapidIngressDialog rows: [DS] Deffkoptas | [SR] Lootas | [SR] Tankbustas + Big Mek (the unit's row: 2)
+[30.0s]    clicked "[SR] Tankbustas + Big Mek" → Arrive (1 CP)
+[30.6s]    after the pick: RI unit "U_TANKBUSTAS_A"; last START_GAME,END_MOVEMENT,USE_RAPID_INGRESS; info {"phase":7,"active":2,"cp":[5,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Tankbustas","text":" Place TankbustasPlayer 1Rapid Ingress: TankbustasRapid Ingress: placing Tankbustas (Strategic Reserves) — >8\" from enemies — within 6\" of board edge · Before the third battle round: not within your o
+[30.8s]    the board panel's "Set up (Rapid Ingress)": reachable
+[30.9s]    clicked Set up (Rapid Ingress) (#board-host #place-rapid-ingress:not([disabled]))
+[31.2s]    draft after start: {"present":true,"arrival":"true","valid":"","placed":0,"total":-1,"placing":"U_TANKBUSTAS_A","selected":"U_TANKBUSTAS_A"}; panel: ["Rapid Ingress — Player 1: Tankbustas arriving — more than 8\" from every enemy model (outside the red discs); click to set up. Cancel"]
+[31.2s] PASS desktop ri-tankbustas: the set-up of U_TANKBUSTAS_A starts (board draft 0/-1; the prompt card's board move; board panel button reachable)
+[31.2s]    the panel shows no model counter (#deploy-models: -1); the unit has 6 model(s)
+[33.6s]    after clicks: {"present":true,"arrival":"true","valid":"","placed":0,"total":-1,"placing":"U_TANKBUSTAS_A","selected":"U_TANKBUSTAS_A"} (4 click(s)); the prompt card's board move legal: true
+[33.6s]    NOTE: the clicks went to the prompt card's whole-unit board move (a click sets the formation up), not to the per-model draft drawn on the board (data-arrival true, 0 placed)
+[33.6s] PASS desktop ri-tankbustas: the unit set up by clicks (the whole formation by the prompt card's board move, 4 click(s))
+[34.1s]    prompt now: {"phase":7,"active":2,"cp":[5,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Tankbustas","text":" Place TankbustasPlayer 1Rapid Ingress: TankbustasRapid Ingress: placing Tankbustas (Strategic Reserves) — >8\" from enemies — within 6\" of board edge · Before the third battle round: not within your opponent's deployment zoneMove is legal.Confirm move","buttons":["Rapid Ingress: Tankbustas","Confirm move"]},"decisions":["rapid_ingress:P1"],"log":["#1 P0 START_GAME","#2 P2 END_MOVEMENT","#3 P1 USE_RAPID_INGRESS"]}
+[34.1s]    Confirm buttons in the DOM: 0; panel: ["Rapid Ingress — Player 1: Tankbustas arriving — more than 8\" from every enemy model (outside the red discs); click to set up. Cancel"]
+[34.1s]    no visible #board-host #deploy-confirm:not([disabled]) (Confirm Deploy)
+[34.5s]    clicked the prompt card's Confirm move
+[35.2s] PASS desktop ri-tankbustas: Confirm sends PLACE_RAPID_INGRESS_REINFORCEMENT and the unit is on the board (sent PLACE_RAPID_INGRESS_REINFORCEMENT; status 2)
+[35.2s] PASS desktop ri-tankbustas: no page errors ()
+[37.2s] == phone ds-allarus: R2 phase 7 active P2; U_ALLARUS_CUSTODIANS_A status 7 reserve deep_strike; RI unit "" awaiting false; info {"phase":7,"active":2,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[37.5s]    clicked reserves tray: the unit (#board-host #reserves button[data-unit="U_ALLARUS_CUSTODIANS_A"]:not([disabled]))
+[37.8s]    no visible #board-host #reinforce #place-deep-strike:not([disabled]) (Deep Strike)
+[37.9s]    clicked Arrive from reserves (#board-host #reinforce #place-reserve:not([disabled]))
+[38.2s]    draft after start: {"present":true,"arrival":"true","valid":"","placed":0,"total":3,"placing":"U_ALLARUS_CUSTODIANS_A","selected":"U_ALLARUS_CUSTODIANS_A"}; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 0/3 · click to place the next model (Q / E rotate)⟲ ⟳ Cancel"]
+[38.2s] PASS phone ds-allarus: the set-up of U_ALLARUS_CUSTODIANS_A starts (board draft 0/3)
+[39.0s]    after clicks: {"present":true,"arrival":"true","valid":"","placed":3,"total":3,"placing":"U_ALLARUS_CUSTODIANS_A","selected":"U_ALLARUS_CUSTODIANS_A"} (3 click(s)); the prompt card's board move legal: false
+[39.0s] PASS phone ds-allarus: the unit set up by clicks (3/3 models in the draft, 3 click(s))
+[39.4s]    prompt now: {"phase":7,"active":2,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[39.4s]    Confirm buttons in the DOM: 1; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 3/3 · every model is down — Confirm Deploy; Shift+click (tap) a placed model to move itUndo Reset Confirm De"]
+[39.7s]    clicked Confirm Deploy (#board-host #deploy-confirm:not([disabled]))
+[40.5s] PASS phone ds-allarus: Confirm sends PLACE_REINFORCEMENT and the unit is on the board (sent PLACE_REINFORCEMENT; status 2)
+[40.5s] PASS phone ds-allarus: no page errors ()
+[42.4s] == phone ri-guard: R2 phase 7 active P1; U_CUSTODIAN_GUARD_A status 7 reserve deep_strike; RI unit "" awaiting false; info {"phase":7,"active":1,"cp":[7,8],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[42.6s]    End Movement buttons: End Movement Phase
+[42.7s]    clicked End Movement
+[43.3s]    confirm: End Movement Phase
+[43.9s]    handoff: I'm Player 2
+[44.3s]    Rapid Ingress choice buttons: none; info {"phase":7,"active":1,"cp":[7,8],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Rapid Ingress Available - Player 2","text":" Rapid Ingress Available - Player 2Player 2RAPID INGRESS Core Stratagem (15.07) Cost: 1 CP (You have 8 CP) Your opponent's Movement phase is ending. Select one of your strategic reserves units (not AIRCRAFT) to make an ingress move: set it up wholly within 6\" of a battlefield edge and more than 8\" f","buttons":["Arrive (1 CP)","Arrive (1 CP)","Arrive (1 CP)","Decline"]},"decisions":["rapid_ingress:P2"],"log":["#1 P0 START_GAME","#2 P1 END_MOVEMENT"]}
+[44.3s]    the unit's board button: "Rapid Ingress: Custodian Guard Sodality + Blade Champion" (index -1; name Custodian Guard Sodality)
+[44.3s]    RapidIngressDialog rows: [DS] Allarus Custodians | [DS] Custodian Guard Sodality + Blade Champion | [DS] Custodian Guard Sodality (the unit's row: 1)
+[44.7s]    clicked "[DS] Custodian Guard Sodality + Blade Champion" → Arrive (1 CP)
+[45.3s]    after the pick: RI unit "U_CUSTODIAN_GUARD_A"; last START_GAME,END_MOVEMENT,USE_RAPID_INGRESS; info {"phase":7,"active":1,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Custodian Guard Sodality Alpha","text":" Place Custodian Guard Sodality AlphaPlayer 2Rapid Ingress: Custodian Guard Sodality AlphaRapid Ingress: placing Custodian Guard Sodality (Deep Strike) — >8\" from enemiesDrag the mo
+[45.6s]    the board panel's "Set up (Rapid Ingress)": covered by uk-board-notes uk-tiny uk-muted
+[45.7s]    clicked the prompt card's "Rapid Ingress: Custodian Guard Sodality Alpha"
+[46.1s]    draft after start: {"present":false,"arrival":null,"valid":null,"placed":-1,"total":-1,"placing":"","selected":"U_CUSTODIAN_GUARD_A"}; panel: ["Rapid Ingress — Player 2: Custodian Guard Sodality Alpha Set up (Rapid Ingress)"]
+[46.1s] PASS phone ri-guard: the set-up of U_CUSTODIAN_GUARD_A starts (no board draft; the prompt card's board move; board panel button covered by uk-board-notes uk-tiny uk-muted)
+[46.1s]    the panel shows no model counter (#deploy-models: -1); the unit has 3 model(s)
+[46.4s]    after clicks: {"present":false,"arrival":null,"valid":null,"placed":-1,"total":-1,"placing":"","selected":"U_CUSTODIAN_GUARD_A"} (1 click(s)); the prompt card's board move legal: true
+[46.4s]    NOTE: the clicks went to the prompt card's whole-unit board move (a click sets the formation up), not to the per-model draft drawn on the board (data-arrival null, -1 placed)
+[46.4s] PASS phone ri-guard: the unit set up by clicks (the whole formation by the prompt card's board move, 1 click(s))
+[46.7s]    prompt now: {"phase":7,"active":1,"cp":[7,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Custodian Guard Sodality Alpha","text":" Place Custodian Guard Sodality AlphaPlayer 2Rapid Ingress: Custodian Guard Sodality AlphaRapid Ingress: placing Custodian Guard Sodality (Deep Strike) — >8\" from enemiesMove is legal.Confirm move","buttons":["Rapid Ingress: Custodian Guard Sodality Alpha","Confirm move"]},"decisions":["rapid_ingress:P2"],"log":["#1 P0 START_GAME","#2 P1 END_MOVEMENT","#3 P2 USE_RAPID_INGRESS"]}
+[46.7s]    Confirm buttons in the DOM: 0; panel: ["Rapid Ingress — Player 2: Custodian Guard Sodality Alpha Set up (Rapid Ingress)"]
+[46.8s]    no visible #board-host #deploy-confirm:not([disabled]) (Confirm Deploy)
+[47.3s]    clicked the prompt card's Confirm move
+[47.9s] PASS phone ri-guard: Confirm sends PLACE_RAPID_INGRESS_REINFORCEMENT and the unit is on the board (sent PLACE_RAPID_INGRESS_REINFORCEMENT; status 2)
+[47.9s] PASS phone ri-guard: no page errors ()
+[49.8s] == phone ds-lootas: R2 phase 7 active P1; U_LOOTAS_C status 7 reserve strategic_reserves; RI unit "" awaiting false; info {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[50.1s]    clicked reserves tray: the unit (#board-host #reserves button[data-unit="U_LOOTAS_C"]:not([disabled]))
+[50.4s]    no visible #board-host #reinforce #place-deep-strike:not([disabled]) (Deep Strike)
+[50.5s]    clicked Arrive from reserves (#board-host #reinforce #place-reserve:not([disabled]))
+[50.8s]    draft after start: {"present":true,"arrival":"true","valid":"","placed":0,"total":10,"placing":"U_LOOTAS_C","selected":"U_LOOTAS_C"}; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 0/10 · click to place the next model (Q / E rotate)⟲ ⟳ Cancel"]
+[50.8s] PASS phone ds-lootas: the set-up of U_LOOTAS_C starts (board draft 0/10)
+[54.2s]    after clicks: {"present":true,"arrival":"true","valid":"","placed":10,"total":10,"placing":"U_LOOTAS_C","selected":"U_LOOTAS_C"} (10 click(s)); the prompt card's board move legal: false
+[54.2s] PASS phone ds-lootas: the unit set up by clicks (10/10 models in the draft, 10 click(s))
+[54.7s]    prompt now: {"phase":7,"active":1,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[54.7s]    Confirm buttons in the DOM: 1; panel: ["Arriving — more than 8\" from every enemy model (outside the red discs). Deploy Formation: Single Spread (2\") TightPlacing — Models: 10/10 · every model is down — Confirm Deploy; Shift+click (tap) a placed model to move itUndo Reset Confirm "]
+[54.9s]    clicked Confirm Deploy (#board-host #deploy-confirm:not([disabled]))
+[55.7s] PASS phone ds-lootas: Confirm sends PLACE_REINFORCEMENT and the unit is on the board (sent PLACE_REINFORCEMENT; status 2)
+[55.7s] PASS phone ds-lootas: no page errors ()
+[57.7s] == phone ri-tankbustas: R2 phase 7 active P2; U_TANKBUSTAS_A status 7 reserve strategic_reserves; RI unit "" awaiting false; info {"phase":7,"active":2,"cp":[6,7],"turn":"You: P2 · R2 · Movement · your move","handoff":false,"window":null,"prompt":null,"decisions":[],"log":["#1 P0 START_GAME"]}
+[57.9s]    End Movement buttons: End Movement Phase
+[57.9s]    clicked End Movement
+[58.5s]    confirm: End Movement Phase
+[59.1s]    handoff: I'm Player 1
+[59.5s]    Rapid Ingress choice buttons: none; info {"phase":7,"active":2,"cp":[6,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Rapid Ingress Available - Player 1","text":" Rapid Ingress Available - Player 1Player 1RAPID INGRESS Core Stratagem (15.07) Cost: 1 CP (You have 6 CP) Your opponent's Movement phase is ending. Select one of your strategic reserves units (not AIRCRAFT) to make an ingress move: set it up wholly within 6\" of a battlefield edge and more than 8\" f","buttons":["Arrive (1 CP)","Arrive (1 CP)","Arrive (1 CP)","Arrive (1 CP)","Decline"]},"decisions":["rapid_ingress:P1"],"log":["#1 P0 START_GAME","#2 P2 END_MOVEMENT"]}
+[59.5s]    the unit's board button: "Rapid Ingress: Tankbustas + Big Mek" (index -1; name Tankbustas)
+[59.5s]    RapidIngressDialog rows: [DS] Deffkoptas | [SR] Lootas | [SR] Tankbustas + Big Mek (the unit's row: 2)
+[59.7s]    clicked "[SR] Tankbustas + Big Mek" → Arrive (1 CP)
+[60.3s]    after the pick: RI unit "U_TANKBUSTAS_A"; last START_GAME,END_MOVEMENT,USE_RAPID_INGRESS; info {"phase":7,"active":2,"cp":[5,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Tankbustas","text":" Place TankbustasPlayer 1Rapid Ingress: TankbustasRapid Ingress: placing Tankbustas (Strategic Reserves) — >8\" from enemies — within 6\" of board edge · Before the third battle round: not within your o
+[60.6s]    the board panel's "Set up (Rapid Ingress)": covered by uk-board-status uk-tiny
+[60.8s]    clicked the prompt card's "Rapid Ingress: Tankbustas"
+[61.1s]    draft after start: {"present":false,"arrival":null,"valid":null,"placed":-1,"total":-1,"placing":"","selected":"U_TANKBUSTAS_A"}; panel: ["Rapid Ingress — Player 1: Tankbustas Set up (Rapid Ingress)"]
+[61.1s] PASS phone ri-tankbustas: the set-up of U_TANKBUSTAS_A starts (no board draft; the prompt card's board move; board panel button covered by uk-board-status uk-tiny)
+[61.1s]    the panel shows no model counter (#deploy-models: -1); the unit has 6 model(s)
+[61.6s]    after clicks: {"present":false,"arrival":null,"valid":null,"placed":-1,"total":-1,"placing":"","selected":"U_TANKBUSTAS_A"} (2 click(s)); the prompt card's board move legal: true
+[61.6s]    NOTE: the clicks went to the prompt card's whole-unit board move (a click sets the formation up), not to the per-model draft drawn on the board (data-arrival null, -1 placed)
+[61.6s] PASS phone ri-tankbustas: the unit set up by clicks (the whole formation by the prompt card's board move, 2 click(s))
+[62.0s]    prompt now: {"phase":7,"active":2,"cp":[5,7],"turn":"You: P1 · R2 · Movement · your move","handoff":false,"window":null,"prompt":{"dialog":"RapidIngressDialog","theirs":false,"title":"Place Tankbustas","text":" Place TankbustasPlayer 1Rapid Ingress: TankbustasRapid Ingress: placing Tankbustas (Strategic Reserves) — >8\" from enemies — within 6\" of board edge · Before the third battle round: not within your opponent's deployment zoneMove is legal.Confirm move","buttons":["Rapid Ingress: Tankbustas","Confirm move"]},"decisions":["rapid_ingress:P1"],"log":["#1 P0 START_GAME","#2 P2 END_MOVEMENT","#3 P1 USE_RAPID_INGRESS"]}
+[62.0s]    Confirm buttons in the DOM: 0; panel: ["Rapid Ingress — Player 1: Tankbustas Set up (Rapid Ingress)"]
+[62.0s]    no visible #board-host #deploy-confirm:not([disabled]) (Confirm Deploy)
+[62.5s]    clicked the prompt card's Confirm move
+[63.1s] PASS phone ri-tankbustas: Confirm sends PLACE_RAPID_INGRESS_REINFORCEMENT and the unit is on the board (sent PLACE_RAPID_INGRESS_REINFORCEMENT; status 2)
+[63.1s] PASS phone ri-tankbustas: no page errors ()
+[63.5s] 32/32 passed; screenshots in /tmp/claude-0/s/392914473133/scratchpad/wt-z2/web/test-results/game-z3-arrival-clicks

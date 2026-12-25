@@ -1,0 +1,69 @@
+{
+  "id": "card_armed_to_da_teef",
+  "flow": "fight",
+  "passes": 1,
+  "description": "Never-offered card e2e: ARMED TO DA TEEF (Orks, Bully Boyz) — the Nobz fight Custodian Guard B (99 wounds so they survive); P1 is offered the card and uses it. Godot set-up: 40k/tests/scenarios/sp/armed_to_da_teef set-up.",
+  "fixture": "ork11e_orks_active",
+  "rng_seed": 42,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "1": "Bully Boyz"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "writes": [
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.0.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.0.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.1.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.1.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.2.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.2.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.3.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.3.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.4.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.4.wounds",
+        "value": 99
+      }
+    ]
+  },
+  "shooters": [
+    "U_NOBZ_A"
+  ],
+  "expect_used": [
+    "faction_ork_bully_boyz_armed_to_da_teef"
+  ],
+  "steps": []
+}

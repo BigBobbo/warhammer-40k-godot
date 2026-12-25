@@ -1,0 +1,561 @@
+From 7732e107bebf3b54fd3b0a3c893a9c1aac1bd479 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 05:01:30 +0000
+Subject: [PATCH 5/6] scenario harness: GDScript `is <class>` + Vector2,
+ close-popups loop, SceneRefs.main, phase queries, AIPlayer seats (Z1)
+
+Slice 5 + the AIPlayer seats of the Y2 harness slice:
+- gdscript.ts: `x is <Node class>` (true only for a harness host of that class),
+  Vector2.ZERO and Vector2 arithmetic over {x, y} dicts.
+- helpers.ts / classify.ts: the "close the popup Windows" loop (hide + queue_free,
+  optionally filtered by name) and SceneRefs.main()._recreate_unit_visuals() are
+  redraw-only uses; tree.root.get_children() is empty (the harness opens no popup);
+  SceneRefs.main() is Main. `VAR = load(codex).m(..)` binds m's result, not the
+  helper (the OrkAbilities11e `m.get` false positive).
+- harness.ts phase host: get(name); CommandPhase._identify_units_needing_tests;
+  ChargePhase has_pending_charge / get_charge_distance; ShootingPhase _can_unit_shoot /
+  ork11e_reactive_move_info; MovementPhase get_unit_movement / _terrain_rule_keywords /
+  _position_intersects_terrain / _cus11e_lightning_descent_reserves /
+  is_ork11e_assault_disembark_pending; FightPhase _fights_first_units_11e /
+  _remaining_units_11e / _pile_in_eligible_units_11e; ScoringPhase members
+  (phase_state.scoring over SCORING_DEFAULT).
+- AIPlayer: configure(types) re-seats ctx.seats and starts the needs_ai driver for an
+  AI seat; enabled / is_ai_player / _request_evaluation; set_ai_speed_preset paces the
+  AI (AI_SPEED_DELAYS; STEP_BY_STEP stays unsupported). A kept configure with an AI
+  seat makes the conversion needs_ai, and a later UI-only wait_for_script is a cut
+  (it is the AI's time), not a dropped read.
+
+run-all vs claude/w40k-y2-command 4cd7bde2b (with the 4 earlier Z1 slice commits):
+complete 129 -> 160 (Orks 23 -> 28, Custodes 30 -> 32, SM 7 -> 24, SW 0 -> 4,
+core 69 -> 72); pass 680 -> 682, fail 7 -> 8 (charge_base_contact_enforced now
+reaches its Godot-parity failure, verified in Godot), unsupported 197 -> 194.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../test/scenario-harness-z1-bindings.test.ts |  89 ++++++++++++++
+ .../engine/test/support/scenarios/classify.ts |  19 ++-
+ .../engine/test/support/scenarios/gdscript.ts |  19 ++-
+ .../engine/test/support/scenarios/harness.ts  | 115 ++++++++++++++++--
+ .../engine/test/support/scenarios/helpers.ts  |  32 ++++-
+ 5 files changed, 251 insertions(+), 23 deletions(-)
+ create mode 100644 web/packages/engine/test/scenario-harness-z1-bindings.test.ts
+
+diff --git a/web/packages/engine/test/scenario-harness-z1-bindings.test.ts b/web/packages/engine/test/scenario-harness-z1-bindings.test.ts
+new file mode 100644
+index 000000000..06f7c4784
+--- /dev/null
++++ b/web/packages/engine/test/scenario-harness-z1-bindings.test.ts
+@@ -0,0 +1,89 @@
++// The scenario harness's Z1 bindings (slice 5 + the AIPlayer seats): GDScript `x is <Node class>` and Vector2
++// arithmetic, the "close the popup Windows" loop and SceneRefs.main() as Main, the phase queries the engine ports
++// (phase.get(name), CommandPhase._identify_units_needing_tests, ...), the classifier's `VAR = load(..).m(..)` result
++// binding, and AIPlayer.configure with an AI seat (a needs_ai run; a later UI-only wait_for_script is a cut).
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { readFileSync } from 'node:fs';
++import { fileURLToPath } from 'node:url';
++import { ScenarioRun } from './support/scenarios/harness.ts';
++import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
++import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
++import { Interpreter, parseScript } from './support/scenarios/gdscript.ts';
++import type { HostObject } from './support/scenarios/gdscript.ts';
++
++type Dict = { [k: string]: unknown };
++const SP = fileURLToPath(new URL('../../../../40k/tests/scenarios/sp/', import.meta.url));
++const scenario = (id: string): Scenario & { steps: ScenarioStep[] } => JSON.parse(readFileSync(SP + id + '.json', 'utf8'));
++const run = (src: string, globals: Record<string, unknown> = {}): unknown => new Interpreter(globals).run(parseScript(src, true));
++
++test('GDScript: `x is <class>` is a host class check, builtin types unchanged', () => {
++  const win: HostObject = { __host: 'Window', getMember: () => null };
++  assert.equal(run('return w is Window', { w: win }), true);
++  assert.equal(run('return w is Button', { w: win }), false);
++  assert.equal(run('return {"a": 1} is Window'), false);
++  assert.equal(run('return {"a": 1} is Dictionary'), true);
++  assert.equal(run('return 3 is int'), true);
++});
++
++test('GDScript: Vector2.ZERO and Vector2 arithmetic (+, -, * / scalar)', () => {
++  assert.deepEqual(run('var c = Vector2.ZERO\nc += Vector2(2, 4)\nc += Vector2(4, 2)\nc /= 2\nreturn c'), { x: 3, y: 3 });
++  assert.deepEqual(run('return Vector2(41, 35) * 40.0 - Vector2(40, 0)'), { x: 1600, y: 1400 });
++  assert.deepEqual(run('return 2 * Vector2(1, -1)'), { x: 2, y: -2 });
++  assert.equal(run('return 7 - 2'), 5);
++});
++
++test('the close-popups loop + SceneRefs.main()._recreate_unit_visuals() leave an engine script (ork11e_breakin_heads, ork11e_ab_mobbed)', () => {
++  const mobbed = scenario('ork11e_ab_mobbed');
++  const close = mobbed.steps.find((s) => /c is Window/.test(String(s.script ?? '')))!;
++  assert.equal(classifyStep(close).cls, 'engine');
++  const breakin = scenario('ork11e_breakin_heads');
++  const redraw = breakin.steps.find((s) => /SceneRefs\.main\(\)\._recreate_unit_visuals\(\)/.test(String(s.script ?? '')))!;
++  assert.equal(classifyStep(redraw).cls, 'engine');
++  // Any other tree use still reaches the UI.
++  assert.equal(classifyStep({ act: 'execute_script', multiline: true, script: 'for c in tree.root.get_children():\n\tif c is Window and c.visible:\n\t\treturn true\nreturn false', equals: false }).cls, 'ui_read');
++});
++
++test('tree.root.get_children() is empty, SceneRefs.main() is Main, phase.get(name) reads the member', () => {
++  const r = new ScenarioRun({ ...scenario('ork11e_ab_mobbed'), steps: [] }, null);
++  const o = r.step({ act: 'execute_script', multiline: true, script: 'var n = 0\nfor c in tree.root.get_children():\n\tn += 1\nreturn n', equals: 0 });
++  assert.equal(o.status, 'pass');
++  assert.equal(r.step({ act: 'execute_script', script: 'SceneRefs.main()._recreate_unit_visuals()' }).status, 'pass');
++  // ChargePhase.pending_charges through Object.get, and has_pending_charge / get_charge_distance over it.
++  assert.equal(r.step({ act: 'execute_script', script: 'PhaseManager.get_current_phase_instance().get("pending_charges") is Dictionary', equals: true }).status, 'pass');
++  assert.equal(r.step({ act: 'execute_script', script: 'PhaseManager.get_current_phase_instance().has_pending_charge("NO_SUCH_UNIT")', equals: false }).status, 'pass');
++  assert.equal(r.step({ act: 'execute_script', script: 'PhaseManager.get_current_phase_instance().get_charge_distance("NO_SUCH_UNIT")', equals: 0 }).status, 'pass');
++});
++
++test('CommandPhase._identify_units_needing_tests: ork11e_breakin_heads (Boyz B below half strength must test)', () => {
++  const sc = scenario('ork11e_breakin_heads');
++  const i = sc.steps.findIndex((s) => /_identify_units_needing_tests\(\)/.test(String(s.script ?? '')));
++  const r = new ScenarioRun({ ...sc, steps: [] }, null);
++  const o = r.step(sc.steps[i]) as Dict;
++  assert.equal(o.status, 'pass', JSON.stringify(o));
++});
++
++test('classifier: `var m = load(codex).attack_mods(..)` binds the result, so m.get is a Dictionary read (ork11e_enh_temperamental_shokka)', () => {
++  const sc = scenario('ork11e_enh_temperamental_shokka');
++  const s = sc.steps.find((x) => /attack_mods/.test(String(x.script ?? '')))!;
++  assert.equal(classifyStep(s).cls, 'engine');
++});
++
++test('AIPlayer.configure with an AI seat: a needs_ai conversion, cut at the UI-only wait for the AI', () => {
++  const sc = scenario('ork11e_ai_selected_to_shoot');
++  const c = convertScenario(sc, 'ork11e_ai_selected_to_shoot.json', { phase: 8, aiSeats: [] });
++  assert.equal(c.status, 'needs_ai');
++  assert.equal(c.cut?.act, 'wait_for_script');
++  assert.match(c.cut!.why, /the AI's time/);
++  // Without the AI driver the configure step is unsupported (not silently a human seat).
++  const r = new ScenarioRun({ ...sc, steps: [] }, null);
++  const conf = sc.steps.find((s) => /AIPlayer\.configure\(\{1: "AI"/.test(String(s.script ?? '')))!;
++  assert.equal(r.step(conf).status, 'unsupported');
++  // With a driver: is_ai_player / enabled follow the configured seats.
++  let made = 0;
++  const r2 = new ScenarioRun({ ...sc, steps: [] }, () => { made++; return { tick: () => undefined }; });
++  const before = made;
++  assert.equal(r2.step(conf).status, 'pass');
++  assert.equal(made, before, 'the factory\u2019s driver already plays (run-all passes it for a needs_ai run)');
++  assert.equal(r2.step({ act: 'execute_script', script: 'AIPlayer.is_ai_player(1) and AIPlayer.is_ai_player(2)', equals: true }).status, 'pass');
++});
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 839472c31..00d2d3f25 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -38,6 +38,8 @@ export const PARTLY_BOUND: { readonly [name: string]: ReadonlySet<string> } = {
+   // The debug-log reads (Z1): the run's own engine logger lines, written as DebugLogger writes them (harness.ts debugLog).
+   DebugLogger: new Set(['_flush_buffer', 'get_real_log_file_path']),
+   FileAccess: new Set(['open', 'READ']),
++  // AIPlayer seats (Z1): configure re-seats the game and starts the AI driver (a needs_ai run, see convertScenario).
++  AIPlayer: new Set(['configure', 'enabled', 'is_ai_player', '_request_evaluation']),
+ };
+ const partlyBoundOk = (name: string, src: string): boolean =>
+   Object.prototype.hasOwnProperty.call(PARTLY_BOUND, name) && [...src.matchAll(new RegExp(`\\b${name}\\b(\\.(\\w+))?`, 'g'))].every((m) => m[2] !== undefined && PARTLY_BOUND[name].has(m[2]));
+@@ -262,8 +264,9 @@ export function classifyStep(s: ScenarioStep): ClassifiedStep & { index: -1 } {
+     if (foreign.length === 0) return r('engine');
+     // A ported scenario helper (helpers.ts): load("res://tests/helpers/<x>_scen.gd") with only its game methods.
+     // A game-state script that redraws the board (tree.current_scene._recreate_unit_visuals()): only loadout stamping.
+-    if (foreign.every((n) => n === 'tree') && onlyRedrawTreeUses(String(s.script ?? ''))) return r('engine');
+-    if (foreign.every((n) => n === 'load' || n === 'tree')) {
++    // SceneRefs.main() is Main too (Z1).
++    if (foreign.every((n) => n === 'tree' || n === 'SceneRefs') && onlyRedrawTreeUses(String(s.script ?? ''))) return r('engine');
++    if (foreign.every((n) => n === 'load' || n === 'tree' || n === 'SceneRefs')) {
+       const h = portableHelperScript(String(s.script ?? ''));
+       if (h === 'engine') return r('engine');
+       if (h === 'ui_read' && hasExpectation(s)) return { index: -1, cls: 'ui_read', why: 'UI script (helper reads the Game Log / a dialog)' };
+@@ -326,8 +329,17 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
+   const dropped: ConvertedScenario['dropped'] = [];
+   let cut: ConvertedScenario['cut'];
+   let asserts = 0;
++  // Z1: after a kept AIPlayer.configure giving the AI a seat, a wait_for_script the harness cannot evaluate (a UI read)
++  // is the time the AI plays until its condition holds: dropping it would cut the AI's turn short, so it is a cut.
++  const AI_SEAT = /\bAIPlayer\.configure\(\s*\{[^}]*"AI"/;
++  let aiConfigured = false;
+   (sc.steps ?? []).some((s, index) => {
+     const c = classifyStep(s);
++    if (c.cls === 'ui_read' && s.act === 'wait_for_script' && aiConfigured) {
++      cut = { index, act: s.act, why: `${c.why ?? s.act}: the AI's time (an AIPlayer seat plays until it holds)` };
++      return true;
++    }
++    if (c.cls === 'engine' && (s.act === 'execute_script' || s.act === 'wait_for_script')) aiConfigured = AI_SEAT.test(String(s.script ?? '')) || aiConfigured;
+     switch (c.cls) {
+       case 'neutral':
+         // Waits are kept: they are the time AIPlayer seats act in (harness.ts); a no-op without them.
+@@ -355,7 +367,8 @@ export function convertScenario(sc: Scenario, file: string, fixture: FixtureInfo
+   // A live AI seat (the fixture's game_config, not disabled by the scenario): Godot's AIPlayer acts
+   // between the steps (scenarios wait for it to play). Run with the AI driver (ai.ts), not counted
+   // with the AI-free conversions.
+-  const live = !sc.disable_ai && fixture!.aiSeats.length > 0;
++  // So does a kept script giving AIPlayer an AI seat (AIPlayer.configure({.., N: "AI"}), Z1).
++  const live = (!sc.disable_ai && fixture!.aiSeats.length > 0) || aiConfigured;
+   if (live && status !== 'ui_only') status = 'needs_ai';
+   return out(status, { cut, keptSteps: steps.length, asserts, dropped, steps: status === 'ui_only' ? [] : steps, ...(live ? { reason: `AIPlayer plays seat(s) ${fixture!.aiSeats.join(', ')} during the steps` } : {}) });
+ }
+diff --git a/web/packages/engine/test/support/scenarios/gdscript.ts b/web/packages/engine/test/support/scenarios/gdscript.ts
+index 50028f9fc..c5e36b2ab 100644
+--- a/web/packages/engine/test/support/scenarios/gdscript.ts
++++ b/web/packages/engine/test/support/scenarios/gdscript.ts
+@@ -296,6 +296,9 @@ class Parser {
+       if (t.t === 'id' && t.v === 'is') {
+         const ty = this.peek(1);
+         if (ty.t === 'id' && Object.prototype.hasOwnProperty.call(IS_TYPES, ty.v)) { this.next(); this.next(); a = { k: 'bin', op: 'is', a, b: { k: 'lit', v: ty.v } }; continue; }
++        // `x is <Node class>` (Z1): a Godot class (Window, Button, ...): true only for a harness host of that class
++        // (HostObject.__host); a script reaching UI nodes still classifies by its free names (tree, main, ...).
++        if (ty.t === 'id' && /^[A-Z][A-Za-z0-9]*$/.test(ty.v)) { this.next(); this.next(); a = { k: 'bin', op: 'is', a, b: { k: 'lit', v: ty.v } }; continue; }
+         throw new UnsupportedScript("'is' is not supported");
+       }
+       return a;
+@@ -480,6 +483,8 @@ class Flow {
+ }
+ 
+ const isDict = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v) && !isHost(v) && !(v instanceof Callable);
++/** A Vector2 as the harness holds one: a {x, y} dictionary of numbers (Vector2(...), a model position). */
++const isVec = (v: unknown): v is { x: number; y: number } => isDict(v) && Object.keys(v).length === 2 && typeof v.x === 'number' && typeof v.y === 'number';
+ 
+ /** GDScript == (int/float widen; deep for arrays / dicts). */
+ export function gdEquals(a: unknown, b: unknown): boolean {
+@@ -696,22 +701,27 @@ export class Interpreter {
+       case '>': return (a as number) > (b as number);
+       case '<=': return (a as number) <= (b as number);
+       case '>=': return (a as number) >= (b as number);
+-      case 'is': return IS_TYPES[String(b)](a);
++      case 'is': return Object.prototype.hasOwnProperty.call(IS_TYPES, String(b)) ? IS_TYPES[String(b)](a) : isHost(a) && a.__host === String(b);
+       case 'in':
+         if (Array.isArray(b)) return b.some((x) => gdEquals(x, a));
+         if (isDict(b)) return Object.prototype.hasOwnProperty.call(b, this.key(a));
+         if (typeof b === 'string') return b.includes(String(a));
+         throw new ScriptRuntimeError(`'in' on ${gdStr(b)}`);
+       case '+':
++        if (isVec(a) && isVec(b)) return { x: a.x + b.x, y: a.y + b.y };
+         if (typeof a === 'string' && typeof b === 'string') return a + b;
+         if (Array.isArray(a) && Array.isArray(b)) return [...a, ...b];
+         if (typeof a === 'number' && typeof b === 'number') return a + b;
+         throw new ScriptRuntimeError(`invalid operands for +: ${gdStr(a)}, ${gdStr(b)}`);
+       case '&': return Math.trunc(Number(a)) & Math.trunc(Number(b));
+       case '|': return Math.trunc(Number(a)) | Math.trunc(Number(b));
+-      case '-': return (a as number) - (b as number);
+-      case '*': return (a as number) * (b as number);
+-      case '/': return (a as number) / (b as number);
++      // Vector2 ({x, y}) arithmetic (Z1): vector ± vector, vector * / scalar, scalar * vector.
++      case '-': return isVec(a) && isVec(b) ? { x: a.x - b.x, y: a.y - b.y } : (a as number) - (b as number);
++      case '*':
++        if (isVec(a) && typeof b === 'number') return { x: a.x * b, y: a.y * b };
++        if (typeof a === 'number' && isVec(b)) return { x: a * b.x, y: a * b.y };
++        return (a as number) * (b as number);
++      case '/': return isVec(a) && typeof b === 'number' ? { x: a.x / b, y: a.y / b } : (a as number) / (b as number);
+       case '%':
+         if (typeof a === 'string') return formatPercent(a, b);
+         return (a as number) % (b as number);
+@@ -721,6 +731,7 @@ export class Interpreter {
+ 
+   private member(o: unknown, n: string): unknown {
+     if (isHost(o)) return o.getMember(n);
++    if (o === BUILTINS.Vector2 && n === 'ZERO') return { x: 0, y: 0 };
+     if (isDict(o)) {
+       if (Object.prototype.hasOwnProperty.call(o, n)) return o[n];
+       throw new ScriptRuntimeError(`invalid access to property or key '${n}'`);
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 4262f5733..bdd0a27e9 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -12,15 +12,17 @@
+ // at its first state-changing UI step.
+ 
+ import { ork11eAbMods } from '../../../src/attack/faction.ts';
+-import { ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
++import { isAssaultDisembarkPending, ork11eGreedyDisembarkPayload } from '../../../src/phases/movement/assault-disembark.ts';
+ import { bumpStateEpoch, enterPipeline, exitPipeline } from '../../../src/core/epoch.ts';
+ import { deploymentUndeployedUnitNames } from '../../../src/phases/setup/deployment.ts';
+ import { declaredReservesCount, declaredReservesPoints, setupQueries } from '../../../src/phases/setup/index.ts';
+ import { attachedUnitComponentIds, attachedUnitTargetId, isAttachedCharacter } from '../../../src/rules/attached.ts';
+ import { FightRt, SPEC as FIGHT_SPEC } from '../../../src/phases/fight/index.ts';
+-import { beginConsolidationStep } from '../../../src/phases/fight/flow.ts';
++import { beginConsolidationStep, pileInEligibleUnits } from '../../../src/phases/fight/flow.ts';
++import { SCORING_DEFAULT } from '../../../src/phases/state.generated.ts';
+ import { incoherentHumanUnits } from '../../../src/phases/scoring/scoring.ts';
+ import { SAVE_LOCKED_ACTIONS, ShootingPhase } from '../../../src/phases/shooting/phase.ts';
++import { identifyUnitsNeedingTests } from '../../../src/phases/command/battle-shock.ts';
+ import { computeShootingEngagementFlags } from '../../../src/phases/shooting/index.ts';
+ import { unitHasDeepStrike } from '../../../src/phases/setup/queries.ts';
+ import { findFactionStratagemByName, getImplementedFactionStratagemsForPlayer } from '../../../src/stratagems/registry.ts';
+@@ -31,7 +33,7 @@ import { heroicInterventionEligibleUnits11e } from '../../../src/stratagems/core
+ import { getFireOverwatchEligibleUnits } from '../../../src/stratagems/core/overwatch.ts';
+ import { fireOverwatchShooterReason11e, previewCpCost } from '../../../src/stratagems/validate.ts';
+ import { getStratagemOwner, isFactionStratagem } from '../../../src/stratagems/registry.ts';
+-import { eligibleToFight, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
++import { eligibleToFight, eligibleUnits, groupIsFightsFirst, markFought, peekSelection } from '../../../src/rules/fight-sequencer.ts';
+ import type { FightSequencerState } from '../../../src/rules/fight-sequencer.ts';
+ import { fightMoveEnv, fightAvailableActionsFor, fightEndStatus, fightStep, fightUnfoughtEligibleUnits, currentFightState, fightEligibleMeleeTargets, fightActivationWillStage } from '../../../src/phases/fight/index.ts';
+ import { existsSync, readFileSync } from 'node:fs';
+@@ -68,7 +70,9 @@ import { baseExtentPx, baseRadiusPx, inchesToPx, pxToInches } from '../../../src
+ import { baseShape, modelDistance, modelDistancePx, modelsOverlap } from '../../../src/geometry/measure.ts';
+ import { geomModel } from '../../../src/rules/targeting-geometry.ts';
+ import { withCommandPhaseService } from '../../../src/phases/command/services.ts';
+-import { movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
++import { lightningDescentReserves, movementAvailableActions, reservesForPlayer } from '../../../src/phases/movement/index.ts';
++import { mctx } from '../../../src/phases/movement/context.ts';
++import { unitMovement } from '../../../src/phases/movement/moves.ts';
+ import { eligibleChargeUnits } from '../../../src/phases/charge/index.ts';
+ import { checkUnitsInEngagementRange, isUnitEngaged } from '../../../src/rules/engagement.ts';
+ import { checkTargetVisibility, explainTargetIneligibility, getEligibleShooterModels, getEligibleTargets } from '../../../src/rules/targeting.ts';
+@@ -82,7 +86,7 @@ import { getUnitWeapons } from '../../../src/data/loadout/stamping.ts';
+ import { loadoutOf } from '../../../src/phases/fight/runtime.ts';
+ import { countAliveModels } from '../../../src/rules/attack-keywords.ts';
+ import { surgeMoveInches } from '../../../src/phases/movement/transports.ts';
+-import { positionOverlapsOtherModels, toV } from '../../../src/phases/movement/geometry.ts';
++import { positionIntersectsTerrain, positionOverlapsOtherModels, terrainRuleKeywords, toV } from '../../../src/phases/movement/geometry.ts';
+ import { missionCoreHooks } from '../../../src/missions/index.ts';
+ import { base as windowBase, getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPendingStratagemWindow } from '../../../src/engine/windows/state.ts';
+ import { movementDefaults } from '../../../src/phases/movement/local.ts';
+@@ -90,7 +94,7 @@ import { isUnitEngagedMp } from '../../../src/phases/movement/geometry.ts';
+ import { Phase, PHASE_NAMES } from '../../../src/state/schema.ts';
+ import { gdEquals, gdStr, Interpreter, parseScript, ScriptRuntimeError, UnsupportedScript } from './gdscript.ts';
+ import type { HostObject } from './gdscript.ts';
+-import { helperLoader, treeHost } from './helpers.ts';
++import { helperLoader, sceneRefsHost, treeHost } from './helpers.ts';
+ import { detectPlayerDetachment, getPlayerDetachment, getPlayerDetachments } from '../../../src/abilities/faction.ts';
+ import { attachCharacter, attachmentRole, canAttach, detachCharacter } from '../../../src/rules/attachments.ts';
+ import { isBossWatchinWaaaghAvailable, isWaaaghActive, isWaaaghAvailable, waaaghMeleeBonusApplies } from '../../../src/codex/orks/army-rules.ts';
+@@ -138,7 +142,7 @@ export function readFixtureInfo(name: string): { phase: number; aiSeats: number[
+ }
+ 
+ /** Section of phase_state a phase keeps its Godot members in. */
+-const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight' };
++const PHASE_SECTION: { [p: number]: string } = { [Phase.FORMATIONS]: 'formations', [Phase.REDEPLOYMENT]: 'redeploy', [Phase.ROLL_OFF]: 'roll_off', [Phase.FIRST_TURN_ROLLOFF]: 'first_turn_roll_off', [Phase.SCOUT]: 'scout', [Phase.COMMAND]: 'command', [Phase.MOVEMENT]: 'movement', [Phase.SHOOTING]: 'shooting', [Phase.CHARGE]: 'charge', [Phase.FIGHT]: 'fight', [Phase.SCORING]: 'scoring' };
+ 
+ /** A deterministic fresh-seed source for scenarios without rng_seed (Godot randomize()s; any value is legal). */
+ function freshSeedSource(): () => number {
+@@ -160,8 +164,11 @@ export interface ScenarioAi {
+ export type ScenarioAiFactory = (ctx: EngineContext, state: State) => ScenarioAi;
+ 
+ /** AIPlayer.AI_SPEED_DELAYS[NORMAL] (0.2 s) / SPECTATOR_ACTION_DELAY at 1.0x (0.5 s) when both seats are AI. */
+-export function aiActionDelay(ctx: EngineContext): number {
+-  return ctx.seats.isAi(1) && ctx.seats.isAi(2) ? 0.5 : 0.2;
++export function aiActionDelay(ctx: EngineContext, speedPreset = 1): number {
++  // AIPlayer._get_effective_action_delay (AIPlayer.gd:3183): the speed preset's delay (AI_SPEED_DELAYS, FAST 0.05 /
++  // NORMAL 0.2 / SLOW 0.5; Z1), or SPECTATOR_ACTION_DELAY at 1.0x in AI-vs-AI; never under MIN_ACTION_DELAY 0.05.
++  if (ctx.seats.isAi(1) && ctx.seats.isAi(2)) return 0.5;
++  return Math.max([0.05, 0.2, 0.5][speedPreset] ?? 0.2, 0.05);
+ }
+ 
+ /** DebugLogger._get_timestamp: "YYYY-MM-DD HH:MM:SS" (system time when the line was logged). */
+@@ -174,6 +181,10 @@ function debugLogTimestamp(t: number): string {
+ export class ScenarioRun {
+   readonly ctx: EngineContext;
+   ai: ScenarioAi | null = null;
++  /** AIPlayer._ai_speed_preset (FAST 0, NORMAL 1, SLOW 2; configure keeps it). */
++  private aiSpeedPreset = 1;
++  /** The AI driver factory run-all passes for needs_ai scenarios: AIPlayer.configure with an AI seat starts it (Z1). */
++  private readonly aiFactory: ScenarioAiFactory | null;
+   readonly state: State;
+   lastResult: Dict | null = null;
+   startCp: Dict = {};
+@@ -192,6 +203,7 @@ export class ScenarioRun {
+ 
+   constructor(scenario: Scenario, aiFactory: ScenarioAiFactory | null = null) {
+     this.scenario = scenario;
++    this.aiFactory = aiFactory;
+     const fx = scenario.fixture ? fixturePath(scenario.fixture) : null;
+     if (scenario.fixture && fx === null) throw new Error(`fixture not found: ${scenario.fixture}`);
+     if (fx === null) throw new Error('scenario without a fixture (Main initialize_default_state) is not supported');
+@@ -1031,6 +1043,8 @@ export class ScenarioRun {
+     if (phase === Phase.FIGHT && name === 'sequencer_11e') return this.fightSequencer();
+     if (section && ps[section] && Object.prototype.hasOwnProperty.call(ps[section], name)) return ps[section][name];
+     if (phase === Phase.MOVEMENT && Object.prototype.hasOwnProperty.call(movementDefaults(), name)) return (movementDefaults() as Dict)[name];
++    // ScoringPhase members (Z1): phase_state.scoring over the generated ScoringLocal defaults (scoring.ts sl()).
++    if (phase === Phase.SCORING && Object.prototype.hasOwnProperty.call(SCORING_DEFAULT, name)) return structuredClone((SCORING_DEFAULT as unknown as Dict)[name]);
+     // FightPhase.PileInStep11e / ConsolidationStep11e (FightPhase.gd:137, :150): the same ints as phase_state.fight.
+     if (phase === Phase.FIGHT && (name === 'PileInStep11e' || name === 'ConsolidationStep11e')) return { NOT_STARTED: 0, ACTIVE: 1, DONE: 2 };
+     // ShootingPhase._SAVE_LOCKED_ACTIONS (ShootingPhase.gd:523): the engine's SAVE_LOCKED_ACTIONS.
+@@ -1089,6 +1103,8 @@ export class ScenarioRun {
+             return h.validate(run.ctx, run.state, a[0] as Action);
+           }
+           case 'get_current_player': return Number(run.state.meta.active_player);
++          // Object.get(property) (Z1): the member, as `phase.<name>` reads it (a member the engine has no equivalent of stays unsupported).
++          case 'get': return run.phaseProperty(String(a[0]));
+           case 'get_available_actions': {
+             const ph = Number(run.state.meta.phase);
+             if (ph === Phase.MOVEMENT) return movementAvailableActions(run.ctx, run.state);
+@@ -1119,6 +1135,44 @@ export class ScenarioRun {
+           computeShootingEngagementFlags(run.ctx, run.state);
+           return null;
+         }
++        // CommandPhase._identify_units_needing_tests() (Z1, src/phases/command/battle-shock.ts): a setup privilege; it
++        // rewrites _units_needing_test / _units_tested on the live state (as the Godot members).
++        if (Number(run.state.meta.phase) === Phase.COMMAND && n === '_identify_units_needing_tests') {
++          identifyUnitsNeedingTests(run.ctx, run.state, new Tx(run.state));
++          return null;
++        }
++        // Phase queries the engine ports (Z1): ChargePhase.has_pending_charge / get_charge_distance (ChargePhase.gd:3165, :3480),
++        // ShootingPhase._can_unit_shoot / ork11e_reactive_move_info, MovementPhase.get_unit_movement / _terrain_rule_keywords /
++        // _position_intersects_terrain / _cus11e_lightning_descent_reserves, FightPhase._fights_first_units_11e /
++        // _remaining_units_11e (FightPhase.gd:3429, :3436) / _pile_in_eligible_units_11e.
++        {
++          const ph = Number(run.state.meta.phase);
++          if (ph === Phase.CHARGE && (n === 'has_pending_charge' || n === 'get_charge_distance')) {
++            const pc = (run.phaseProperty('pending_charges') ?? {}) as Dict;
++            const has = Object.prototype.hasOwnProperty.call(pc, String(a[0]));
++            if (n === 'has_pending_charge') return has;
++            return has && Object.prototype.hasOwnProperty.call(pc[String(a[0])], 'distance') ? pc[String(a[0])].distance : 0;
++          }
++          if (ph === Phase.SHOOTING && n === '_can_unit_shoot') return new ShootingPhase(run.ctx, run.state, null).canUnitShoot(a[0] as Dict);
++          if (ph === Phase.SHOOTING && n === 'ork11e_reactive_move_info') return new ShootingPhase(run.ctx, run.state, null).ork11eReactiveMoveInfo((a[0] ?? null) as never);
++          if (ph === Phase.MOVEMENT && n === 'is_ork11e_assault_disembark_pending') return isAssaultDisembarkPending(run.state, String(a[0]));
++          if (ph === Phase.MOVEMENT && n === 'get_unit_movement') return unitMovement(mctx(run.ctx, run.state, new Tx(run.state)), a[0] as Dict);
++          if (ph === Phase.MOVEMENT && n === '_terrain_rule_keywords') return terrainRuleKeywords(run.state, String(a[0]), (a[1] ?? {}) as Dict);
++          if (ph === Phase.MOVEMENT && n === '_cus11e_lightning_descent_reserves') return lightningDescentReserves(mctx(run.ctx, run.state, new Tx(run.state)), Number(a[0]));
++          // max_passable_height (the third argument) is not in the port: only its default 0.0 binds.
++          if (ph === Phase.MOVEMENT && n === '_position_intersects_terrain' && Number(a[2] ?? 0) === 0) return positionIntersectsTerrain(run.state, toV((a[0] ?? {}) as Dict), (a[1] ?? {}) as Dict);
++          if (ph === Phase.FIGHT && (n === '_fights_first_units_11e' || n === '_remaining_units_11e')) {
++            const seq = ((run.state.phase_state ?? {}) as Dict).fight?.sequencer_11e as FightSequencerState | null | undefined;
++            const d: Dict = { '1': [], '2': [] };
++            if (seq == null) return d;
++            const env = fightMoveEnv(run.ctx, run.state);
++            for (const p of [1, 2]) {
++              d[String(p)] = n === '_fights_first_units_11e' ? eligibleUnits(env, seq, run.state, p, true) : eligibleUnits(env, seq, run.state, p, false).filter((u) => !groupIsFightsFirst(env, u, run.state));
++            }
++            return d;
++          }
++          if (ph === Phase.FIGHT && n === '_pile_in_eligible_units_11e') return pileInEligibleUnits(new FightRt(run.ctx, run.state, new Tx(run.state), FIGHT_SPEC), Number(a[0]));
++        }
+         // DeploymentPhase.get_undeployed_unit_names (Y2, src/phases/setup/deployment.ts)
+         if (n === 'get_undeployed_unit_names') return deploymentUndeployedUnitNames(run.state, a.length > 0 ? Number(a[0]) : 0);
+         // FormationsPhase._get_declared_reserves_points / _count (Y2, src/phases/setup/formations.ts)
+@@ -1505,8 +1559,39 @@ export class ScenarioRun {
+         throw new UnsupportedScript(`SecondaryMissionManager.${n}()`);
+       },
+     };
++    // AIPlayer (Z1): configure(player_types) (AIPlayer.gd:257: ai_players from the types, enabled = any AI seat) re-seats
++    // the game (ctx.seats, what is_ai_player answers) and starts the AI driver for an AI seat; the driver evaluates once
++    // per action delay of a wait step, which is what _request_evaluation schedules (AIPlayer.gd:212).
++    const aiPlayer: HostObject = {
++      __host: 'AIPlayer',
++      getMember: (n) => {
++        if (n === 'enabled') return [1, 2].some((p) => run.ctx.seats.isAi(p));
++        throw new UnsupportedScript(`AIPlayer.${n}`);
++      },
++      callMethod: (n, a) => {
++        switch (n) {
++          case 'configure': {
++            const types = (a[0] ?? {}) as Dict;
++            const ai = new Set([1, 2].filter((p) => String(types[p] ?? types[String(p)] ?? 'HUMAN') === 'AI'));
++            run.ctx.seats = { ...run.ctx.seats, isAi: (p: number) => ai.has(p) };
++            if (ai.size === 0) { run.ai = null; return null; }
++            if (run.ai === null) {
++              if (run.aiFactory === null) throw new UnsupportedScript('AIPlayer.configure with an AI seat needs the AI driver (a needs_ai run)');
++              run.ai = run.aiFactory(run.ctx, run.state);
++            }
++            return null;
++          }
++          case 'is_ai_player': return run.ctx.seats.isAi(Number(a[0]));
++          case '_request_evaluation':
++            if (run.ai === null) throw new UnsupportedScript('AIPlayer._request_evaluation without an AI seat');
++            return null;
++        }
++        throw new UnsupportedScript(`AIPlayer.${n}()`);
++      },
++    };
+     // load("res://tests/helpers/<x>_scen.gd"): the ported scenario helpers (helpers.ts); `tree` only for
+     // the `var main = tree.current_scene` header those scripts carry.
++    const tree = treeHost(run);
+     const load = helperLoader({ ctx: run.ctx, state: run.state, execute: (a) => run.execute(a), phaseProperty: (n) => run.phaseProperty(n), phaseObject: () => phaseObj });
+     // DebugLogger + FileAccess (Z1): the debug-log reads ("count the [ERROR lines"), over the run's engine logger lines.
+     const LOG_PATH = 'user://logs/debug_scenario_harness.log';
+@@ -1546,7 +1631,7 @@ export class ScenarioRun {
+         return file;
+       },
+     };
+-    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree: treeHost(run), FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess };
++    return { NetworkIntegration: network, GameState: gameState, PhaseManager: phaseManager, GameConstants: constants, RulesEngine: rules, SettingsService: settings, StratagemManager: strat, load, tree, SceneRefs: sceneRefsHost(tree), AIPlayer: aiPlayer, FactionAbilityManager: fam, CharacterAttachmentManager: cam, Measurement: measurement, MissionManager: missionManager, SecondaryMissionManager: secondaryMissionManager, DebugLogger: debugLogger, FileAccess: fileAccess };
+   }
+ 
+   /** Run one step. */
+@@ -1562,7 +1647,7 @@ export class ScenarioRun {
+           if (this.ai !== null) {
+             // wait_for_tweens ends as soon as the board's tweens clear (well under one action delay).
+             const seconds = s.act === 'wait_seconds' ? Number(s.seconds ?? 0) : s.act === 'wait_frames' ? Number(s.frames ?? 1) / 60 : 0;
+-            const n = Math.floor(seconds / aiActionDelay(this.ctx));
++            const n = Math.floor(seconds / aiActionDelay(this.ctx, this.aiSpeedPreset));
+             if (n > 0) {
+               this.ai.tick(n);
+               this.endOfFrame();
+@@ -1631,7 +1716,13 @@ export class ScenarioRun {
+           return this.mappedOutcome(s, { status: 'pass' }, s.returns ?? null);
+         case 'ai_speed_preset':
+           // Pacing of AIPlayer's actions: no effect while no seat is played by the AI here.
+-          if (this.ai !== null) throw new UnsupportedScript('AIPlayer.set_ai_speed_preset with a live AI seat (the harness paces the AI by aiActionDelay)');
++          // AIPlayer.set_ai_speed_preset (AIPlayer.gd:3128): an out-of-range preset is ignored; STEP_BY_STEP (3) pauses
++          // for a manual continue, which the harness does not model.
++          {
++            const preset = Number(s.preset);
++            if (preset === 3) throw new UnsupportedScript('AIPlayer.set_ai_speed_preset(STEP_BY_STEP) (a manual continue)');
++            if (preset >= 0 && preset <= 2) this.aiSpeedPreset = preset;
++          }
+           return { status: 'pass' };
+         case 'recreate_unit_visuals':
+           // Main._recreate_unit_visuals: TokenVisual stamps each unit's resolved loadout again.
+diff --git a/web/packages/engine/test/support/scenarios/helpers.ts b/web/packages/engine/test/support/scenarios/helpers.ts
+index 7c164e7cd..6c17e5ecb 100644
+--- a/web/packages/engine/test/support/scenarios/helpers.ts
++++ b/web/packages/engine/test/support/scenarios/helpers.ts
+@@ -629,6 +629,9 @@ export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
+     getMember: (n: string) => { throw new UnsupportedScript(`tree.root.${n} (UI)`); },
+     callMethod: (n: string, a: unknown[]) => {
+       if (n === 'get_node' && ['Main', '/root/Main'].includes(String(a[0]))) return main;
++      // The popup Windows under the root (Z1): the harness opens none (its prompts are the engine's pending
++      // decisions), so a "close every popup" loop has nothing to close.
++      if (n === 'get_children' && a.length === 0) return [];
+       throw new UnsupportedScript(`tree.root.${n}() (UI)`);
+     },
+   };
+@@ -642,8 +645,28 @@ export function treeHost(run: Pick<HelperRun, 'ctx' | 'state'>): HostObject {
+   };
+ }
+ 
+-/** The Main redraw calls a game-state script may carry (they only re-stamp loadouts). */
+-const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g];
++/**
++ * `SceneRefs` in a scenario script (Z1): SceneRefs.main() is Main (the tree host's current_scene), whose only
++ * engine-relevant call is _recreate_unit_visuals().
++ */
++export function sceneRefsHost(tree: HostObject): HostObject {
++  return {
++    __host: 'SceneRefs',
++    getMember: (n: string) => { throw new UnsupportedScript(`SceneRefs.${n}`); },
++    callMethod: (n: string) => {
++      if (n === 'main') return tree.getMember('current_scene');
++      throw new UnsupportedScript(`SceneRefs.${n}() (UI)`);
++    },
++  };
++}
++
++/**
++ * The Main redraw calls a game-state script may carry (they only re-stamp loadouts), and the "close the popup
++ * Windows" loop (Z1: Window.hide() / queue_free() emit no dialog signal, so no game effect; the harness opens no
++ * popup, treeHost's root.get_children() is empty).
++ */
++const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.root\.get_node\("(?:\/root\/)?Main"\)\._recreate_unit_visuals\(\)/g, /\bmain\._recreate_unit_visuals\(\)/g, /\bSceneRefs\.main\(\)\._recreate_unit_visuals\(\)/g,
++  /^([ \t]*)for (\w+) in tree\.root\.get_children\(\):\n\1\tif \2 is Window and \2 != tree\.root(?: and str\(\2\.name\)(?: (?:==|!=) "\w+"|\.contains\("\w+"\)))?:\n\1\t\t\2\.hide\(\)\n\1\t\t\2\.queue_free\(\)$/gm];
+ 
+ /**
+  * True when a script's only `tree` / `main` uses are the Main header (`var main = tree.current_scene`)
+@@ -652,7 +675,7 @@ const REDRAWS = [/\btree\.current_scene\._recreate_unit_visuals\(\)/g, /\btree\.
+ export function onlyRedrawTreeUses(src: string): boolean {
+   let rest = src.replace(MAIN_HEADER, '');
+   for (const r of REDRAWS) rest = rest.replace(r, '');
+-  return !/\btree\b/.test(rest) && !/\bmain\b/.test(rest);
++  return !/\btree\b/.test(rest) && !/\bmain\b/.test(rest) && !/\bSceneRefs\b/.test(rest);
+ }
+ 
+ const MAIN_HEADER = /^[ \t]*var[ \t]+main[ \t]*(?::=|=)[ \t]*tree\.current_scene[ \t]*$/m;
+@@ -681,7 +704,8 @@ export function portableHelperScript(src: string): 'engine' | 'ui_read' | null {
+     // load("…").m(…) and VAR = load("…") … VAR.m(…)
+     const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+     for (const d of rest.matchAll(new RegExp(`load\\(\\s*"${esc}"\\s*\\)\\.(\\w+)`, 'g'))) called.add(d[1]);
+-    for (const v of rest.matchAll(new RegExp(`\\b(\\w+)\\s*:?=\\s*load\\(\\s*"${esc}"\\s*\\)`, 'g'))) {
++    // (Z1) only `VAR = load("…")` itself: `VAR = load("…").m(…)` binds m's result (a Dictionary, ...), not the helper.
++    for (const v of rest.matchAll(new RegExp(`\\b(\\w+)\\s*:?=\\s*load\\(\\s*"${esc}"\\s*\\)(?!\\s*\\.)`, 'g'))) {
+       for (const c of rest.matchAll(new RegExp(`\\b${v[1]}\\.(\\w+)`, 'g'))) called.add(c[1]);
+       // the helper object itself passed around / returned: not followed
+       if (new RegExp(`\\b${v[1]}\\b(?!\\.)`, 'g').test(rest.replace(v[0], ''))) return null;
+-- 
+2.43.0
+

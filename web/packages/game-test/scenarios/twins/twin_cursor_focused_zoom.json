@@ -1,0 +1,11 @@
+{
+  "id": "twin_cursor_focused_zoom",
+  "twin_of": "40k/tests/scenarios/sp/cursor_focused_zoom.json",
+  "description": "Twin of cursor_focused_zoom in the web game app: the keyboard '+' (KEY_EQUAL -> zoom_in, pressed 15 times) zooms in anchored on the mouse cursor (the board point under it stays put, drift <= 1 board px).",
+  "fixture": "audit_baseline_postdeploy",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "no TEST SETUP: the fixture as is; the player path is twins/run.ts",
+  "steps": []
+}

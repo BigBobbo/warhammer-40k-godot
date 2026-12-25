@@ -1,0 +1,124 @@
+new game: hot-seat orks_taktikal vs adeptus_custodes
+formations: Player 1 — refused: "Ghazghkull Thraka has Supreme Commander and must be your Warlord"
+formations: picked Ghazghkull Thraka as Warlord, confirmed
+formations: Player 2 — confirmed
+  ROLL_OFF: clicked "ROLL_OFF_DEPLOYMENT: Roll off to determine who deploys first"
+  ROLL_OFF: clicked "ROLL_OFF_DEPLOYMENT: Roll off to determine who deploys first"
+  ROLL_OFF: clicked "Player 1 chooses to DEPLOY FIRST (Defender)"
+  P1 deployed Warboss 0.3" from obj_home_1
+  P2 deployed Shield-Captain 0.6" from obj_home_2
+  P1 deployed Warboss 2.3" from obj_home_1
+  P2 deployed Blade Champion 2.0" from obj_home_2
+  P1 deployed Warboss in Mega Armour 2.5" from obj_home_1
+  P2 deployed Custodian Guard Sodality 3.0" from obj_home_2
+  P1 deployed Boyz 5.4" from obj_home_1
+  P2 deployed Witchseeker Squad 3.6" from obj_home_2
+  P1 deployed Boyz 12.8" from obj_home_1
+  P2 deployed Witchseeker Squad 4.5" from obj_home_2
+  P1 deployed Battlewagon 2.5" from obj_home_1
+  P2 deployed Caladius Grav-Tank 5.6" from obj_home_2
+  Kommandos: split prompt -> "Deploy as 10"
+  P1 deployed Kommandos 6.9" from obj_home_1
+  P2 deployed Contemptor-Achillus Dreadnought 5.5" from obj_home_2
+  P1 deployed Painboss 3.4" from obj_home_1
+  P2 deployed Telemon Heavy Dreadnought 7.5" from obj_home_2
+  P1 deployed Weirdboy 4.9" from obj_home_1
+  P2 deployed Shield-Captain on Dawneagle Jetbike 5.9" from obj_home_2
+  P1 deployed Boyz 17.8" from obj_home_1
+  P1 Lootas: no placement found -> Strategic Reserves
+  P1 deployed Meganobz 7.3" from obj_home_1
+  P1 Wazbom Blastajet: no placement found -> Strategic Reserves
+  P1 deployed Ghazghkull Thraka 6.1" from obj_home_1
+  P1 deployed Bannernob 5.0" from obj_home_1
+  FIRST_TURN_ROLLOFF: clicked "Roll off to determine who takes the first turn"
+  FIRST_TURN_ROLLOFF: clicked "CONFIRM_FIRST_TURN: Begin the battle — Player 2 takes the first turn"
+after set-up: phase SCOUT, objective_control_state {"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+shot /tmp/claude-0/s/494198057284/scratchpad/play/y1rerun/01-after-setup.png
+PHASE R1 P2 SCOUT  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+PHASE R1 P2 COMMAND  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P2 COMMAND] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP10 VP2 CPP2·you0 VP2 CPEnd Command Phase P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Gua
+  [R1 P2 COMMAND] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP10 VP2 CPP2·you0 VP2 CPEnd Command Phase P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Gua
+  [R1 P2 COMMAND] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightPlayer 2's turnP1·you0 VP2 CPP20 VP2 CP P1 (you) OrksWarboss AlphaWarboss BetaWarboss in Mega ArmourBoyz AlphaBoyz Be
+PHASE R1 P2 MOVEMENT  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P2 MOVEMENT] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP10 VP2 CPP2·you0 VP2 CPEnd Movement Phase P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Gu
+PHASE R1 P2 SHOOTING  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P2 SHOOTING] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP10 VP2 CPP2·you0 VP2 CPEnd Shooting Phase P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Gu
+PHASE R1 P2 CHARGE  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P2 CHARGE] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP10 VP2 CPP2·you0 VP2 CPEnd Charge Phase P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guar
+PHASE R1 P2 FIGHT  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P2 FIGHT] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP10 VP2 CPP2·you0 VP2 CP P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard SodalityWitchs
+PHASE R1 P2 SCORING  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P2 SCORING] prompt "Skip (no action this turn)": Round 1/5ScoringYour turnP10 VP2 CPP2·you0 VP2 CP P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard SodalityWitchseeker Squad AlphaWitchseeke
+PHASE R1 P1 COMMAND  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P1 COMMAND] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightPlayer 1's turnP10 VP3 CPP2·you0 VP3 CP P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard Sodality
+PHASE R1 P1 MOVEMENT  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P1 MOVEMENT] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightPlayer 1's turnP10 VP3 CPP2·you0 VP3 CP P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard Sodality
+  [R1 P1 MOVEMENT] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP1·you0 VP3 CPP20 VP3 CPEnd Movement Phase P1 (you) OrksWarboss AlphaWarboss BetaWarboss in Mega ArmourBoyz 
+  [R1 P1 MOVEMENT] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightYour turnP1·you0 VP3 CPP20 VP3 CPEnd Movement Phase P1 (you) OrksWarboss AlphaWarboss BetaWarboss in Mega ArmourBoyz 
+PHASE R1 P1 SHOOTING  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P1 SHOOTING] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightPlayer 1's turnP10 VP3 CPP2·you0 VP3 CP P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard Sodality
+PHASE R1 P1 CHARGE  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P1 CHARGE] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightPlayer 1's turnP10 VP3 CPP2·you0 VP3 CP P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard Sodality
+PHASE R1 P1 FIGHT  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R1 P1 FIGHT] prompt "No stratagem": Round 1/5CommandMovementShootingChargeFightPlayer 1's turnP10 VP3 CPP2·you0 VP3 CP P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard Sodality
+PHASE R1 P1 SCORING  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+PHASE R2 P2 COMMAND  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+  [R2 P2 COMMAND] prompt "No stratagem": Round 2/5CommandMovementShootingChargeFightYour turnP10 VP5 CPP2·you0 VP5 CPEnd Command Phase P2 (you) Adeptus CustodesShield-CaptainBlade ChampionCustodian Gua
+  [R2 P2 COMMAND] prompt "No stratagem": Round 2/5CommandMovementShootingChargeFightPlayer 2's turnP1·you0 VP5 CPP20 VP5 CP P1 (you) OrksWarboss AlphaWarboss BetaWarboss in Mega ArmourBoyz AlphaBoyz Be
+PHASE R2 P2 MOVEMENT  oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0}
+STALL at R2 P2 MOVEMENT: avail END_MOVEMENT
+  page:  ☰ orks taktikal vs adeptus custodes · Sweeping Engagement You: P1 · R2 · Movement · your move hot-seat Surrender Round 2/5CommandMovementShootingChargeFightPlayer 2's turnP1·you0 VP5 CPP20 VP5 CP P1 (you) OrksWarboss AlphaWarboss BetaWarboss in Mega ArmourBoyz AlphaBoyz BetaBattlewagonKommandosPainbossWeirdboyBoyz GammaMeganobzGhazghkull ThrakaBannernobLootasWazbom BlastajetP2 Adeptus CustodesShield-CaptainBlade ChampionCustodian Guard SodalityWitchseeker Squad AlphaWitchseeker Squad BetaCaladius Grav-TankContemptor-Achillus DreadnoughtTelemon Heavy DreadnoughtShield-Captain on Dawneagle Jetbike Warboss Alpha Warboss Beta Warboss in Mega Armour Boyz Alpha Boyz Beta Battlewagon Kommandos Pai
+  DIAG {
+ "pendingWindow": null,
+ "waiting": 1,
+ "roomKeys": [
+  "id",
+  "ctx",
+  "state",
+  "seq",
+  "tokens",
+  "store",
+  "rngSeeds",
+  "sessionSeed",
+  "stampCounter",
+  "localEffect",
+  "snapshotEvery",
+  "keepResults",
+  "log",
+  "sinks",
+  "watchers",
+  "spectate",
+  "shareRng",
+  "observers",
+  "ended",
+  "decisions",
+  "untrackedLog",
+  "sinceSnapshot"
+ ],
+ "decisions": [
+  {
+   "kind": "rapid_ingress",
+   "player": 1,
+   "data": [
+    "eligible_units"
+   ]
+  }
+ ],
+ "rapidOnPage": [],
+ "prompts": [
+  ""
+ ],
+ "lines": [
+  "08:11:22 service worker registered (http://127.0.0.1:19482/game/)",
+  "08:11:22 LocalGame g-aGyAg8VXQDve: created (humans: 1, 2)"
+ ],
+ "seatShown": "1",
+ "movement": {
+  "_awaiting_rapid_ingress": true
+ }
+}
+shot /tmp/claude-0/s/494198057284/scratchpad/play/y1rerun/stall.png
+final {"phase":7,"name":"MOVEMENT","activePlayer":2,"battleRound":2,"turnNumber":1} oc={"obj_home_1":1,"obj_home_2":2,"obj_nml_1":0,"obj_nml_2":0,"obj_center":0} vp P1 0 P2 0
+shot /tmp/claude-0/s/494198057284/scratchpad/play/y1rerun/99-final.png
+page errors: 0
+exit 0

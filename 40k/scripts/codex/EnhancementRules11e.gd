@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 ## Data-driven 11e enhancement army-construction checks (WP-C46).
 ##
 ## Reads the vendored 40kdc dataset (res://data/40kdc/enhancements.json and
@@ -145,7 +146,7 @@ static func _unit_terms(unit: Dictionary) -> Array:
 		var n := str(meta.get(k, "")).replace("’", "'").strip_edges().to_upper()
 		if n != "" and not n in terms:
 			terms.append(n)
-	terms.sort_custom(func(a, b): return str(a).length() > str(b).length())
+	StableSort.sort(terms, func(a, b): return str(a).length() > str(b).length())
 	return terms
 
 

@@ -1,0 +1,42 @@
+{
+  "name": "@w40k/board",
+  "private": true,
+  "type": "module",
+  "description": "SVG board renderer (plan Phase 5.1, SVG per spike a): draws an engine State (px, Godot shapes) \u2014 deployment zones, terrain, objectives, model bases incl. ovals / rectangles in the engine's own orientation. Pure TS, framework-free; a Vite demo replays a recorded game action by action.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./view": "./src/view.ts",
+    "./svg": "./src/svg.ts",
+    "./svg-map": "./src/svg-map.ts",
+    "./rotate": "./src/rotate.ts",
+    "./bundle": "./src/bundle.ts",
+    "./actions": "./src/actions.ts",
+    "./move": "./src/move.ts",
+    "./session": "./src/session.ts",
+    "./interact": "./src/interact.ts",
+    "./flows": "./src/flows.ts",
+    "./setup": "./src/setup.ts",
+    "./storage": "./src/storage.ts",
+    "./scenario": "./src/scenario.ts",
+    "./net-session": "./src/net-session.ts",
+    "./move-preview": "./src/move-preview.ts",
+    "./calc": "./src/calc.ts",
+    "./layers": "./src/layers.ts",
+    "./attack-dialog": "./src/attack-dialog.ts",
+    "./suggest": "./src/suggest.ts",
+    "./hotkeys": "./src/hotkeys.ts",
+    "./planner-session": "./src/planner-session.ts",
+    "./ai-test-cases": "./src/ai-test-cases.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "dev": "vite demo",
+    "test:e2e": "node scripts/e2e.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*",
+    "@w40k/ui-kit": "*",
+    "@w40k/ai": "*"
+  }
+}

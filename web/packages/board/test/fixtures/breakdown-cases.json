@@ -1,0 +1,455 @@
+{
+ "cases": [
+  {
+   "name": "ledger_ties",
+   "meta": {
+    "player": 1,
+    "phase_name": "Movement",
+    "round": "2",
+    "available_count": 7,
+    "available_types": [
+     "BEGIN_NORMAL_MOVE",
+     "END_MOVEMENT"
+    ]
+   },
+   "decision": {
+    "type": "BEGIN_NORMAL_MOVE",
+    "actor_unit_id": "U_BOYZ_A",
+    "_ai_description": "Boyz move toward obj_nml_1",
+    "_ai_decision_records": [
+     {
+      "decision_type": "movement_objective",
+      "unit_id": "U_BOYZ_A",
+      "unit_name": "Boyz",
+      "chosen_index": 2,
+      "context": {
+       "reason": "closest_objective",
+       "source": "plan"
+      },
+      "candidates": [
+       {
+        "description": "obj_center",
+        "score": 4.5,
+        "score_breakdown": {
+         "objective_priority": 3.25,
+         "oc_efficiency": 1.25,
+         "distance_penalty": -0.5,
+         "reachability": 0.5,
+         "target_hp": 12.5
+        }
+       },
+       {
+        "description": "obj_home",
+        "score": 4.5,
+        "score_breakdown": {
+         "objective_priority": 3.25,
+         "oc_efficiency": 1.25,
+         "distance_penalty": -0.5,
+         "reachability": 0.5
+        }
+       },
+       {
+        "description": "obj_nml_1",
+        "score": 4.75,
+        "score_breakdown": {
+         "objective_priority": 2.5,
+         "oc_efficiency": 1.25,
+         "reachability": 1.25,
+         "distance_penalty": -0.25,
+         "threat_delta": -0.25,
+         "firing_position": 0.25,
+         "target_hp": 7.5
+        }
+       },
+       {
+        "description": "obj_nml_2",
+        "score": 4.5,
+        "score_breakdown": {
+         "objective_priority": 3.25,
+         "oc_efficiency": 1.25,
+         "distance_penalty": -0.5,
+         "reachability": 0.5
+        }
+       },
+       {
+        "description": "obj_far",
+        "score": 1.5,
+        "score_breakdown": {
+         "objective_priority": 1.25,
+         "distance_penalty": -0.75,
+         "reachability": 1.0
+        }
+       },
+       {
+        "description": "obj_center",
+        "score": 4.5,
+        "score_breakdown": {
+         "objective_priority": 3.25,
+         "oc_efficiency": 1.25,
+         "distance_penalty": -0.5,
+         "reachability": 0.5
+        },
+        "target_unit_id": "U_BOYZ_F"
+       }
+      ]
+     }
+    ],
+    "_ai_thinking_steps": [
+     "Boyz: considering 6 objectives",
+     "chose obj_nml_1"
+    ]
+   },
+   "expanded": [
+    "opt:0:0",
+    "opt:0:3"
+   ],
+   "everything": false
+  },
+  {
+   "name": "factors_close_call",
+   "meta": {
+    "player": 2,
+    "phase_name": "Shooting",
+    "round": "3"
+   },
+   "decision": {
+    "type": "SHOOT",
+    "actor_unit_id": "U_X",
+    "_ai_description": "X shoots at Y",
+    "_ai_decision_records": [
+     {
+      "decision_type": "shooting",
+      "unit_id": "U_X",
+      "unit_name": "Lootas",
+      "chosen_index": 1,
+      "context": {
+       "weapon_id": "deffgun_ranged",
+       "override_reason": "focus fire plan"
+      },
+      "candidates": [
+       {
+        "description": "Deffgun → Prosecutors",
+        "score": 2.0,
+        "score_breakdown": {
+         "expected_damage": 1.25,
+         "efficiency": 0.75,
+         "kill_threshold": 2.5,
+         "target_priority": 3.5
+        },
+        "target_unit_id": "U_PROSECUTORS_A"
+       },
+       {
+        "description": "Deffgun → Custodian Guard",
+        "score": 1.95,
+        "score_breakdown": {
+         "expected_damage": 1.25,
+         "efficiency": 1.25,
+         "kill_threshold": 7.5,
+         "target_priority": 3.5
+        },
+        "target_unit_id": "U_CUSTODIAN_GUARD_B"
+       },
+       {
+        "description": "Deffgun → Custodian Guard",
+        "score": 1.95,
+        "score_breakdown": {
+         "expected_damage": 0.75,
+         "efficiency": 1.25,
+         "kill_threshold": 7.5,
+         "target_priority": 2.5
+        },
+        "target_unit_id": "U_CUSTODIAN_GUARD_C",
+        "sub_breakdowns": {
+         "target_priority": {
+          "base": 1.25,
+          "points_cost": 0.75,
+          "melee_threat": 0.25,
+          "tiny": 0.01
+         }
+        }
+       },
+       {
+        "description": "Deffgun → Blade Champion",
+        "score": 0.5,
+        "score_breakdown": {
+         "expected_damage": 0.25,
+         "efficiency": 0.5
+        },
+        "eligible": false
+       }
+      ]
+     }
+    ]
+   },
+   "expanded": [
+    "opt:0:2"
+   ],
+   "everything": false
+  },
+  {
+   "name": "multi_dev",
+   "meta": {
+    "player": 1,
+    "phase_name": "Charge",
+    "round": "4",
+    "refreshed_after": "Boyz"
+   },
+   "decision": {
+    "type": "DECLARE_CHARGE",
+    "actor_unit_id": "U_NOBZ_A",
+    "_ai_description": "Nobz charge Prosecutors",
+    "_ai_move_adjustments": [
+     "kept 1\" off the wall",
+     "stayed in coherency"
+    ],
+    "_ai_unit_order": {
+     "order": [
+      {
+       "unit_id": "U_NOBZ_A",
+       "name": "Nobz",
+       "action": "charge",
+       "target": "Prosecutors",
+       "engaged": false,
+       "behind_front_in": 0.25
+      },
+      {
+       "unit_id": "U_BOYZ_A",
+       "name": "Boyz",
+       "action": "charge",
+       "tier": 2
+      },
+      {
+       "unit_id": "U_TRUKK_A",
+       "name": "Trukk",
+       "tag": "custom tag"
+      },
+      {
+       "unit_id": "U_GRETS",
+       "name": "Grots",
+       "behind_front_in": 2.5
+      }
+     ],
+     "acting_unit_id": "U_BOYZ_A",
+     "first_label": "Charging first",
+     "first_reason": "closest to its target",
+     "verb": "charge"
+    },
+    "_ai_decision_records": [
+     {
+      "decision_type": "rule_based",
+      "unit_id": "U_NOBZ_A",
+      "unit_name": "Nobz",
+      "chosen_index": 0,
+      "candidates": [
+       {
+        "description": "Declare charge",
+        "score": 1.5
+       },
+       {
+        "description": "Skip charge",
+        "score": 0.5
+       },
+       {
+        "description": "End charge phase",
+        "score": 0.25
+       }
+      ]
+     },
+     {
+      "decision_type": "window_rule",
+      "unit_id": "U_NOBZ_A",
+      "chosen_index": 0,
+      "candidates": [
+       {
+        "description": "Use Waaagh",
+        "score": 1.5,
+        "score_breakdown": {
+         "mystery_term": 0.75,
+         "rule_bonus": 0.75
+        }
+       },
+       {
+        "description": "Skip",
+        "score": 0.75,
+        "score_breakdown": {
+         "mystery_term": 0.25
+        }
+       }
+      ],
+      "parameters_used": {
+       "aggression": 0.75
+      }
+     },
+     {
+      "decision_type": "charge_target",
+      "unit_id": "U_NOBZ_A",
+      "unit_name": "Nobz",
+      "chosen_index": 0,
+      "context": {
+       "options_considered": 9,
+       "targets_considered": "3"
+      },
+      "candidates": [
+       {
+        "description": "Prosecutors",
+        "score": -0.5,
+        "score_breakdown": {
+         "charge_probability": 0.25
+        }
+       },
+       {
+        "description": "Custodian Guard",
+        "score": -1.25,
+        "score_breakdown": {
+         "charge_probability": 0.75
+        }
+       }
+      ]
+     },
+     {
+      "decision_type": "empty_one",
+      "unit_id": "U_Z",
+      "candidates": []
+     }
+    ],
+    "_ai_thinking_steps": [
+     "  step one  ",
+     "step two"
+    ]
+   },
+   "expanded": [
+    "notes_closed",
+    "dev"
+   ],
+   "everything": false
+  },
+  {
+   "name": "full_text",
+   "meta": {
+    "player": 2,
+    "phase_name": "Shooting",
+    "round": "3"
+   },
+   "decision": {
+    "type": "SHOOT",
+    "actor_unit_id": "U_X",
+    "_ai_description": "X shoots at Y",
+    "_ai_decision_records": [
+     {
+      "decision_type": "shooting",
+      "unit_id": "U_X",
+      "unit_name": "Lootas",
+      "chosen_index": 1,
+      "context": {
+       "weapon_id": "deffgun_ranged",
+       "override_reason": "focus fire plan"
+      },
+      "candidates": [
+       {
+        "description": "Deffgun → Prosecutors",
+        "score": 2.0,
+        "score_breakdown": {
+         "expected_damage": 1.25,
+         "efficiency": 0.75,
+         "kill_threshold": 2.5,
+         "target_priority": 3.5
+        },
+        "target_unit_id": "U_PROSECUTORS_A"
+       },
+       {
+        "description": "Deffgun → Custodian Guard",
+        "score": 1.95,
+        "score_breakdown": {
+         "expected_damage": 1.25,
+         "efficiency": 1.25,
+         "kill_threshold": 7.5,
+         "target_priority": 3.5
+        },
+        "target_unit_id": "U_CUSTODIAN_GUARD_B"
+       },
+       {
+        "description": "Deffgun → Custodian Guard",
+        "score": 1.95,
+        "score_breakdown": {
+         "expected_damage": 0.75,
+         "efficiency": 1.25,
+         "kill_threshold": 7.5,
+         "target_priority": 2.5
+        },
+        "target_unit_id": "U_CUSTODIAN_GUARD_C",
+        "sub_breakdowns": {
+         "target_priority": {
+          "base": 1.25,
+          "points_cost": 0.75,
+          "melee_threat": 0.25,
+          "tiny": 0.01
+         }
+        }
+       },
+       {
+        "description": "Deffgun → Blade Champion",
+        "score": 0.5,
+        "score_breakdown": {
+         "expected_damage": 0.25,
+         "efficiency": 0.5
+        },
+        "eligible": false
+       }
+      ]
+     }
+    ]
+   },
+   "expanded": [],
+   "everything": true
+  },
+  {
+   "name": "empty",
+   "meta": {
+    "player": 1,
+    "phase_name": "Fight",
+    "round": "1",
+    "empty_reason": "No actions available to suggest right now."
+   },
+   "decision": {},
+   "expanded": [],
+   "everything": false
+  },
+  {
+   "name": "no_records_one",
+   "meta": {
+    "player": 1,
+    "phase_name": "Command",
+    "round": "1",
+    "available_count": 1,
+    "available_types": [
+     "END_COMMAND"
+    ]
+   },
+   "decision": {
+    "type": "END_COMMAND"
+   },
+   "expanded": [],
+   "everything": false
+  },
+  {
+   "name": "no_records_many",
+   "meta": {
+    "player": 1,
+    "phase_name": "Command",
+    "round": "1",
+    "available_count": 3,
+    "available_types": [
+     "END_COMMAND",
+     "USE_STRATAGEM",
+     "DISCARD_SECONDARY"
+    ]
+   },
+   "decision": {
+    "type": "END_COMMAND",
+    "_ai_description": "Ends the command phase"
+   },
+   "expanded": [],
+   "everything": false
+  }
+ ]
+}

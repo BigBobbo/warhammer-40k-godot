@@ -1,0 +1,189 @@
+// The game app's Godot panels mounted from ui-kit, by real clicks on desktop and iPhone 13 (production build):
+//   1 Settings (main menu): Godot's SettingsMenu under the Online fields; a Visual change is saved at once and kept
+//     across a reload; the Controls tab rebinds keys
+//   2 New game > "Secondary Missions:" (MainMenu P2-85): P1 Fixed; Start is held and opens P1's
+//     FixedMissionSelectionDialog; two picks -> "A + B"; the game starts with P1's two fixed missions active, and its
+//     Battle Formations prompt fits the screen with Confirm in view
+//   3 (a scenario game in its Movement phase for the in-game checks)
+//   4 In the game: ⚙ opens the SettingsMenu over the board (Return to Main Menu, no Save / Load); Terrain Cover
+//     Labels is stored
+//   4b Hotkey help: Shift+/ or ? (the ? button on a phone) shows the shortcuts card, Esc closes it
+//   5 Phone: the board frame does not cover the sheet's tab bar or the board panel's first line (Z2's overlap)
+//   node apps/game/e2e/hud-extras.ts   (screenshots: web/test-results/game/hud-extras-*.png)
+import { existsSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Page } from 'playwright';
+
+type Dict = { [k: string]: unknown };
+const here = fileURLToPath(new URL('.', import.meta.url));
+const web = resolve(here, '../../..');
+const out = join(web, 'test-results', 'game');
+mkdirSync(out, { recursive: true });
+const t0 = Date.now();
+const say = (s: string): void => void process.stdout.write(`[${((Date.now() - t0) / 1000).toFixed(1)}s] ${s}\n`);
+const results: Array<{ ok: boolean; what: string }> = [];
+const check = (ok: boolean, what: string): void => {
+  results.push({ ok, what });
+  say(`${ok ? 'PASS' : 'FAIL'} ${what}`);
+};
+
+const hostServer = new URL('../../../packages/game-test/scripts/host-server.ts', import.meta.url).href;
+const { startAppServer } = (await import(hostServer)) as { startAppServer(): Promise<{ url: string; close(): Promise<void> }> };
+const srv = await startAppServer();
+const { chromium, devices } = await import('playwright');
+const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+
+const ready = (page: Page) => page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
+const stored = (page: Page): Promise<Dict> => page.evaluate(() => JSON.parse(localStorage.getItem('w40k-game:settings') ?? '{}'));
+const takeHandoff = async (page: Page): Promise<void> => {
+  if (await page.locator('#handoff button').count()) await page.click('#handoff button');
+};
+
+async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
+  const ctx = await browser.newContext(ctxOpts);
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource/.test(m.text())) errors.push(m.text());
+  });
+  await page.goto(srv.url);
+  await ready(page);
+
+  // ── 1 Settings screen ────────────────────────────────────────────────
+  await page.click('#btn-settings');
+  await page.waitForSelector('#settings-menu .uk-settings', { timeout: 10000 });
+  const online = await page.locator('#settings-form #set-name').count();
+  await page.click('[data-uk-set-tab="Visual"]');
+  const box = page.locator('[data-uk-set="terrain_debug_labels"]');
+  const before = await box.isChecked();
+  await box.setChecked(!before);
+  await page.screenshot({ path: join(out, `hud-extras-${name}-1-settings.png`), fullPage: true });
+  await page.reload();
+  await ready(page);
+  await page.click('#btn-settings');
+  await page.click('[data-uk-set-tab="Visual"]');
+  const kept = (await page.locator('[data-uk-set="terrain_debug_labels"]').isChecked()) === !before;
+  const st1 = await stored(page);
+  check(online === 1 && kept && (st1.godot as Dict | undefined)?.terrain_debug_labels === !before, `${name}: Settings shows Godot's SettingsMenu under the Online fields; a Visual change is saved at once and kept across a reload (godot ${JSON.stringify(st1.godot)})`);
+  // Settings > Controls: KeybindingManager's rebinding rows (Z5 twin: the old form had no Controls tab)
+  await page.click('[data-uk-set-tab="Controls"]');
+  const binds = await page.locator('[data-uk-bind-key]').count();
+  check(binds > 20, `${name}: Settings has the Controls tab with its key rebinding rows (${binds})`);
+  await page.click('#btn-back');
+
+  // ── 2 New game: secondaries ──────────────────────────────────────────
+  await page.click('#btn-new');
+  await page.waitForSelector('#btn-start', { timeout: 60000 });
+  await page.selectOption('#mode', 'hotseat');
+  const mode = page.locator('[data-uk-sm-mode="1"]');
+  check((await page.locator('#secondaries-host .uk-set-head').textContent()) === 'Secondary Missions:' && (await mode.inputValue()) === 'tactical', `${name}: the new-game form has "Secondary Missions:" (Player 1 / 2, Tactical)`);
+  await mode.selectOption('fixed');
+  await page.click('#btn-start');
+  const dlg = page.locator('#secondaries-host [data-uk-dialog="FixedMissionSelectionDialog"]');
+  await dlg.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  const held = (await dlg.count()) === 1 && (await page.locator('#game').count()) === 0;
+  check(held, `${name}: Start with P1 on Fixed and no missions opens P1's FixedMissionSelectionDialog instead of starting`);
+  await dlg.locator('input[value="assassination"]').check();
+  await dlg.locator('input[value="bring_it_down"]').check();
+  await page.screenshot({ path: join(out, `hud-extras-${name}-2-fixed-missions.png`), fullPage: true });
+  await dlg.locator('[data-uk-submit="pick"]').click();
+  const btnText = String(await page.locator('[data-uk-sm-select="1"]').textContent()).trim();
+  check(btnText === 'Assassination + Bring it Down', `${name}: the two picks show on the button ("${btnText}")`);
+  await page.click('#btn-start');
+  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await takeHandoff(page);
+  const sec = await page.evaluate(() => {
+    const st = (window as unknown as { __game: { getState(): Dict } }).__game.getState() as { secondary_missions?: { player_state?: { [p: string]: { mode?: string; active?: Array<{ id: string }> } } } };
+    const p1 = st.secondary_missions?.player_state?.['1'];
+    return { mode: p1?.mode, active: (p1?.active ?? []).map((m) => m.id).sort() };
+  });
+  check(sec.mode === 'fixed' && JSON.stringify(sec.active) === JSON.stringify(['assassination', 'bring_it_down']), `${name}: the game starts with P1's two fixed missions active (${JSON.stringify(sec)})`);
+  // The Battle Formations form (taller than the prompt box): the box stays on screen, the form scrolls in it and its
+  // Confirm stays in view (Z5 twin: the prompt ran 355-977px on a 900px viewport)
+  const submit = page.locator('.uk-hud-prompt [data-uk-submit="assign"]');
+  await submit.waitFor({ state: 'attached', timeout: 20000 });
+  const fit = await page.evaluate(() => {
+    const panel = document.querySelector('.uk-hud-prompt > .uk-panel') as HTMLElement;
+    const sub = document.querySelector('.uk-hud-prompt [data-uk-submit="assign"]') as HTMLElement;
+    const pb = panel.getBoundingClientRect();
+    const sb = sub.getBoundingClientRect();
+    const hit = document.elementFromPoint(sb.left + sb.width / 2, sb.top + sb.height / 2);
+    return { panelTop: Math.round(pb.top), panelBottom: Math.round(pb.bottom), subTop: Math.round(sb.top), subBottom: Math.round(sb.bottom), vh: innerHeight, scrolls: panel.scrollHeight > panel.clientHeight, hitIsSubmit: hit === sub || sub.contains(hit) };
+  });
+  check(fit.panelBottom <= fit.vh && fit.subBottom <= fit.panelBottom && fit.subTop >= fit.panelTop && fit.hitIsSubmit, `${name}: the Battle Formations prompt fits the screen (box ${fit.panelTop}-${fit.panelBottom} of ${fit.vh}px, scrolls ${fit.scrolls}) and its Confirm is in view and takes the click (${fit.subTop}-${fit.subBottom})`);
+  await page.screenshot({ path: join(out, `hud-extras-${name}-2b-formations-fit.png`) });
+
+  // ── 3 a game past its set-up dialogs (scenario movement_lock_mode, P1's Movement phase, no prompt over the HUD) ──
+  await page.goto(`${srv.url}?scenario=movement_lock_mode`);
+  await ready(page);
+  await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+  await takeHandoff(page);
+
+  // ── 4 ⚙ in the game ──────────────────────────────────────────────────
+  await page.click('#btn-game-settings');
+  const overlay = page.locator('#settings-screen.settings-overlay .uk-settings');
+  await overlay.waitFor({ state: 'visible', timeout: 5000 });
+  const menuBtn = await overlay.locator('[data-uk-set-menu]').count();
+  const saveLoad = await overlay.locator('[data-uk-set-saveload]').count();
+  await overlay.locator('[data-uk-set-tab="Visual"]').click();
+  await overlay.locator('[data-uk-set="show_terrain_cover_labels"]').setChecked(true);
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4-ingame-settings.png`) });
+  const st4 = await stored(page);
+  check(menuBtn === 1 && saveLoad === 0 && st4.coverLabels === true, `${name}: ⚙ opens the SettingsMenu over the game (Return to Main Menu, no Save / Load); Terrain Cover Labels is stored (coverLabels ${String(st4.coverLabels)})`);
+  await overlay.locator('[data-uk-set-close]').click();
+  check((await page.locator('#settings-screen').count()) === 0 && (await page.locator('#game #board-host svg').count()) === 1, `${name}: Close returns to the game`);
+
+  // ── 4b hotkey help (HotkeyHelpOverlay): Shift+/ on desktop, the ? button on a phone; Esc / again closes ──
+  const help = page.locator('.uk-hotkey-help');
+  if (phone) await page.click('#btn-hotkey-help');
+  else await page.keyboard.press('Shift+Slash');
+  await help.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  const rows = await help.locator('.uk-hk-row').count();
+  const shownHelp = await help.isVisible();
+  await page.screenshot({ path: join(out, `hud-extras-${name}-4b-hotkey-help.png`) });
+  if (phone) await page.click('#btn-hotkey-help');
+  else await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  check(shownHelp && rows > 10 && !(await help.isVisible()), `${name}: ${phone ? 'the ? button' : 'Shift+/'} shows the hotkey card (${rows} rows) and ${phone ? 'a second tap' : 'Esc'} closes it`);
+  if (!phone) {
+    await page.keyboard.press('?');
+    const q = await help.isVisible();
+    await page.keyboard.press('?');
+    check(q && !(await help.isVisible()), `${name}: "?" toggles the hotkey card too`);
+  }
+
+  // ── 5 phone layout ───────────────────────────────────────────────────
+  if (phone) {
+    await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => {
+      const box = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+      const board = box(document.querySelector('.uk-hud-board'));
+      const tabs = box(document.querySelector('.uk-hud-side .uk-tabs'));
+      const first = document.querySelector('.uk-hud-controls #where') ?? document.querySelector('.uk-hud-controls > *');
+      const fb = box(first);
+      const hit = fb ? document.elementFromPoint(fb.left + Math.min(20, fb.width / 2), fb.top + Math.min(6, fb.height / 2)) : null;
+      return { boardBottom: board?.bottom ?? 0, tabsTop: tabs?.top ?? 0, firstTop: fb?.top ?? 0, hitInPanel: !!hit && !!first && (first === hit || first.contains(hit)), text: (first?.textContent ?? '').trim().slice(0, 40) };
+    });
+    check(r.boardBottom <= r.tabsTop && r.boardBottom <= r.firstTop && r.hitInPanel, `${name}: the board frame (bottom ${r.boardBottom.toFixed(0)}) is above the tab bar (${r.tabsTop.toFixed(0)}) and the panel's first line (${r.firstTop.toFixed(0)}, "${r.text}"), which takes the touch`);
+    await page.screenshot({ path: join(out, `hud-extras-${name}-5-phone-layout.png`) });
+  }
+  check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+  await ctx.close();
+}
+
+try {
+  await run('desktop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }, false);
+  await run('phone', { ...devices['iPhone 13'] }, true);
+} catch (e) {
+  check(false, `crashed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
+} finally {
+  await browser.close();
+  await srv.close();
+}
+const failed = results.filter((r) => !r.ok).length;
+say(`${results.length - failed}/${results.length} passed; screenshots in ${out}`);
+process.exit(failed === 0 ? 0 : 1);

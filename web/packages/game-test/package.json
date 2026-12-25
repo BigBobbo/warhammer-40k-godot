@@ -1,0 +1,41 @@
+{
+  "name": "@w40k/game-test",
+  "private": true,
+  "type": "module",
+  "description": "Plan Phase 7 (the Godot MCP bridge, for the browser): the typed window.__game test API a browser game installs (installGameTestApi), a Playwright driver with verifyDelivery and a runner for the 40k/tests/scenarios JSON format, and an engine-only test host (host/) the ported scenarios run against.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./api": "./src/api.ts",
+    "./engine-host": "./src/engine-host.ts",
+    "./browser": "./src/browser.ts",
+    "./scenario": "./src/scenario.ts",
+    "./playwright": "./src/playwright.ts",
+    "./harness-host": "./src/harness-host.ts",
+    "./inprocess": "./src/inprocess.ts",
+    "./room-host": "./src/room-host.ts",
+    "./moves": "./src/moves.ts",
+    "./gaps": "./src/gaps.ts"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "test:e2e": "node scripts/e2e.ts",
+    "test:twins": "node twins/run.ts",
+    "twins:derive": "node twins/derive.ts",
+    "test:e2e:turn": "node scripts/app-turn.ts",
+    "test:e2e:s-panel": "node scripts/s-panel.ts",
+    "test:e2e:suggest": "node scripts/suggest.ts",
+    "test:e2e:watch": "node scripts/watch.ts",
+    "test:e2e:setup-order": "node scripts/setup-order.ts",
+    "test:e2e:suggest-scenarios": "node scripts/suggest-scenarios.ts"
+  },
+  "dependencies": {
+    "@w40k/engine": "*"
+  },
+  "devDependencies": {
+    "@w40k/ai": "*",
+    "@w40k/board": "*",
+    "@w40k/net": "*",
+    "@w40k/ui-kit": "*"
+  }
+}

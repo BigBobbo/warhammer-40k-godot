@@ -1,0 +1,14 @@
+{
+  "id": "shoot_ability_choice",
+  "flow": "shooting",
+  "passes": 1,
+  "ability_choice": { "shooter": "U_TELEMON_A", "weapon": "arachnus_storm_cannon_ranged", "target": "U_NOBZ_A" },
+  "description": "Player-side e2e (Z2 sweep row 25): ShootingController._prompt_ability_choices in the game app (hot-seat, Custodes): the Telemon's [DEVASTATING WOUNDS] arachnus storm cannon assigned to the Nobz asks the 11e Attacker Choices (24.10 mortal wounds on, by default); unticked and confirmed, the assignment carries devastating_wounds_choice 'normal'. TEST SETUP: the Telemon 8\" from the Nobz (the fixture leaves the cannon out of range).",
+  "fixture": "cus11e_c5_active",
+  "rng_seed": 1,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "test_setup": { "writes": [{ "path": "units.U_TELEMON_A.models.0.position", "value": { "x": 1399.2125984252, "y": 374.803149606299 } }] },
+  "expect_dialogs": ["ability:done"],
+  "steps": []
+}

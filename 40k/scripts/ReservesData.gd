@@ -1,5 +1,6 @@
 extends RefCounted
 class_name ReservesData
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 # ReservesData — the single source of truth for everything the three reserve
 # UI tiers display (badge, off-board tray, detail panel).
@@ -77,7 +78,7 @@ static func collect(player: int) -> Array:
 			continue
 		out.append(_build_entry(str(unit_id), unit))
 
-	out.sort_custom(func(a, b):
+	StableSort.sort(out, func(a, b):
 		if int(a["points"]) != int(b["points"]):
 			return int(a["points"]) > int(b["points"])
 		return str(a["name"]) < str(b["name"]))

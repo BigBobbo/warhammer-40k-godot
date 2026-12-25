@@ -121,6 +121,14 @@ var _obj_cache_mode: String = "on"
 # at the start and at the end, so the driver can take deltas.
 var _override_path: String = ""
 var _stop_round: int = 0
+# PARITY-MAP (40k/tools/parity/run_batch.sh): --bench-layout=<11e layout id>
+# replaces the PREDEPLOY fixture's board with that official 11e terrain layout,
+# its first recommended deployment (or --bench-deployment=<type>), the matching
+# deployment zones and the layout's own objectives — the same sources a menu
+# game uses. Default "" = the fixture's board, untouched (the default path is
+# byte-for-byte the old one). Refused on a fixture with deployed models.
+var _layout: String = ""
+var _deployment: String = ""
 var _vp_start: Dictionary = {}
 var _material_start: Dictionary = {}
 var _start_round: int = 0
@@ -162,6 +170,10 @@ func _ready() -> void:
 			_bench_11e = true
 		elif a.begins_with("--bench-dispositions="):
 			_dispositions = a.split("=", true, 1)[1]
+		elif a.begins_with("--bench-layout="):
+			_layout = a.split("=", true, 1)[1]
+		elif a.begins_with("--bench-deployment="):
+			_deployment = a.split("=", true, 1)[1]
 		elif a.begins_with("--bench-difficulty="):
 			# Legacy flag: the AI has a single strength now. Accepted and
 			# ignored so older lab scripts keep running.
@@ -333,6 +345,9 @@ func _kick_off() -> void:
 		return
 	GameState.state["meta"]["from_save"] = true
 	GameConstants.edition = 11
+	if _layout != "" or _deployment != "":
+		if not _apply_bench_layout():
+			return
 	var mm_cache = get_node_or_null("/root/MissionManager")
 	if mm_cache != null and "control_cache_enabled" in mm_cache:
 		mm_cache.control_cache_enabled = _obj_cache_mode != "off"
@@ -484,6 +499,48 @@ func _kick_off() -> void:
 	print("[AIBench] Game started (phase %d, round %d)" % [
 		start_phase, GameState.get_battle_round()])
 	_watch_loop()
+
+## PARITY-MAP: put the predeploy fixture on another official 11e map. Mirrors
+## the menu's new-game order (MainMenu._initialize_game_with_config): terrain
+## layout, deployment type + zones, then objectives (layout-sourced, D3-a).
+## The battle scene built afterwards reads meta.deployment_type into BoardState.
+func _apply_bench_layout() -> bool:
+	for uid in GameState.state.get("units", {}):
+		for m in GameState.state.units[uid].get("models", []):
+			if m.get("position") != null:
+				_finish_with_error("--bench-layout needs a predeploy fixture; %s has placed models" % uid)
+				return false
+	var tm = get_node_or_null("/root/TerrainManager")
+	var mm = get_node_or_null("/root/MissionManager")
+	if tm == null or mm == null:
+		_finish_with_error("--bench-layout: TerrainManager / MissionManager missing")
+		return false
+	var layout: String = _layout if _layout != "" else str(tm.current_layout)
+	var lmeta: Dictionary = tm.get_layout_metadata(layout)
+	if lmeta.is_empty():
+		_finish_with_error("--bench-layout: unknown 11e layout '%s'" % layout)
+		return false
+	var dep := _deployment
+	if dep == "":
+		var recs: Array = lmeta.get("recommended_deployments", [])
+		dep = str(recs[0]) if not recs.is_empty() else GameState.get_deployment_type()
+	if not dep in DeploymentZoneData.DEPLOYMENT_TYPES:
+		_finish_with_error("--bench-deployment: unknown deployment type '%s'" % dep)
+		return false
+	var zones = DeploymentZoneData.get_zones(dep)
+	tm.current_layout = layout
+	tm.load_terrain_layout(layout)
+	if str(tm.current_layout) != layout:
+		_finish_with_error("--bench-layout: '%s' did not load (TerrainManager fell back to '%s')" % [layout, tm.current_layout])
+		return false
+	GameState.state.meta["deployment_type"] = dep
+	GameState.state.board["deployment_zones"] = zones
+	GameState.state.board["terrain_layout"] = layout
+	BoardState.initialize_deployment_zones(dep)
+	mm._setup_objectives_for_deployment(dep)
+	print("[AIBench] PARITY-MAP layout=%s deployment=%s terrain=%d objectives=%d" % [
+		layout, dep, tm.terrain_features.size(), GameState.state.board.get("objectives", []).size()])
+	return true
 
 func _watch_loop() -> void:
 	var pm = get_node_or_null("/root/PhaseManager")

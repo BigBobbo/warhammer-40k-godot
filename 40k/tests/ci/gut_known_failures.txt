@@ -37,7 +37,6 @@ tests/unit/test_heroic_intervention.gd::test_no_eligible_units_when_all_excluded
 tests/unit/test_heroic_intervention.gd::test_walker_vehicle_is_eligible  # fails at 10e and 11e (pre-existing)
 tests/unit/test_indirect_fire_keyword.gd::test_indirect_fire_applies_minus_one_to_hit  # fails at 10e and 11e (pre-existing)
 tests/unit/test_indirect_fire_keyword.gd::test_indirect_fire_grants_cover_interactive  # fails at 10e and 11e (pre-existing)
-tests/unit/test_lance_keyword.gd::test_lance_shooting_auto_resolve_charged  # fails at 10e and 11e (pre-existing)
 tests/unit/test_mathhammer_blast_bonus.gd::test_blast_bonus_10_models  # fails at 10e and 11e (pre-existing)
 tests/unit/test_mathhammer_blast_bonus.gd::test_blast_no_bonus_small_unit  # fails at 10e and 11e (pre-existing)
 tests/unit/test_mathhammer_blast_bonus.gd::test_blast_plus_rapid_fire  # fails at 10e and 11e (pre-existing)

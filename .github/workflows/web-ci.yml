@@ -1,0 +1,587 @@
+# Web app CI: the unit and browser (Playwright) tests of the army builder (/), the Combat Calc
+# (/calc/) and Terrain Setup (/terrain/), plus a guard that no suite silently runs fewer tests.
+#
+# Phase 0 (.llm/phase0-workspace-design.md §5.6). S1 put CI around server/ as it was; each app move
+# moved its jobs' commands to web/. Since S8 every app lives in web/apps/<app> (Terrain Setup from S6,
+# the Combat Calc from S7, the Army Builder from S8): their unit tests and e2e run from web/, and the
+# relay serves them from the web/dist the build job makes (server/public is gone). server/tests keeps
+# the relay's own tests (static serving, calc-advise) and the 4 compatibility entry points the Godot
+# scenarios name.
+#
+# deploy-server.yml calls this workflow (workflow_call) and deploys only when it passes.
+#
+# Jobs:
+#   unit (1..4)  node --test shards of the builder, calc and terrain suites (web/apps/<app>/tests), the
+#                server and static suites (server/tests), the parser test, and the web/packages tests.
+#                Each suite writes its own TAP file for the guard.
+#   build        web/: lint (ESLint + import boundaries), typecheck, build-tool tests, npm run build
+#                (web/dist + check-dist) and the calc release fixture (web/dist-next); uploads both.
+#   smoke        server/tests/smoke.sh against a local relay serving the build job's web/dist: the
+#                same script the deploy runs against production after each deploy, so it cannot
+#                rot unnoticed.
+#   docker-smoke the production image (server/Dockerfile, built from the repo root as Fly builds it)
+#                run locally and checked with the same smoke.sh.
+#   e2e          the hand-written Playwright scripts, one matrix entry per runner (the calc
+#                timing checks need a runner to themselves).
+#   upgrade      (S6) a phone with the last unbundled release installed (web/tools/legacy-ref.txt)
+#                is taken over by this build; the PWA kill switch clears an installed app.
+#   parity       (S6) the moved apps' key screens, pixel-compared with the legacy release, and
+#                every URL they request (status, MIME) against the committed legacy inventory.
+#   guard        the one check to require: fails if any job above did not succeed, or if any
+#                suite reports fewer tests or passes than web/tools/test-baseline.json.
+name: Web CI
+
+on:
+  pull_request:
+    paths:
+      - 'web/**'
+      - 'server/**'
+      - 'scripts/40kdc/**'
+      - '40k/data/version_history.json'
+      - '40k/data/40kdc/**'
+      - '40k/armies/**'
+      - '40k/terrain_layouts/**'
+      - '40k/deployment_zones/**'
+      - '.dockerignore'
+      - '.github/workflows/web-ci.yml'
+  push:
+    paths:
+      - 'web/**'
+      - 'server/**'
+      - 'scripts/40kdc/**'
+      - '40k/data/version_history.json'
+      - '40k/data/40kdc/**'
+      - '40k/armies/**'
+      - '40k/terrain_layouts/**'
+      - '40k/deployment_zones/**'
+      - '.dockerignore'
+      - '.github/workflows/web-ci.yml'
+  workflow_call:
+  workflow_dispatch:
+
+# A12: github.workflow keeps the push run ("Web CI") and the run deploy-server.yml makes through
+# workflow_call (there github.* is the caller's context, so github.workflow is "Deploy Server") in
+# different groups. With the same group, one would cancel the other, and a cancelled `ci` job
+# skips the deploy without an error. Only pull requests cancel an older run of the same ref.
+concurrency:
+  group: web-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  unit:
+    name: unit (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+            scripts/40kdc/package-lock.json
+
+      - name: Install server deps
+        run: cd server && npm ci
+
+      # codex-builder-parity runs scripts/40kdc/generate-armies.mjs for 2 of its tests and skips
+      # them when this is missing; installing it runs them.
+      - name: Install 40kdc pipeline deps
+        run: cd scripts/40kdc && npm ci
+
+      # S6: the moved apps' tests (web/apps/*/tests) import @w40k/* through the workspace links.
+      - name: Install web deps
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: cd web && npm ci
+
+      # One node --test run per suite (same globs as the npm scripts), each sharded, each with its
+      # own TAP file, so the guard can check every suite against its own baseline.
+      - name: Unit tests (builder, server, static, calc, terrain), shard ${{ matrix.shard }}/4
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          out="$RUNNER_TEMP/guard"
+          mkdir -p "$out"
+          cd server
+          status=0
+          run_suite() {
+            local suite="$1"; shift
+            echo "::group::$suite (shard $SHARD/4)"
+            node --test --test-shard="$SHARD/4" \
+              --test-reporter=spec --test-reporter=tap \
+              --test-reporter-destination=stdout --test-reporter-destination="$out/tap-$suite-$SHARD.txt" \
+              "$@" || { echo "::error::unit $suite shard $SHARD/4 failed"; status=1; }
+            echo "::endgroup::"
+          }
+          # S7/S8: calc-advise*.test.mjs test server code (server/calc-advise.js) and stay here; since
+          # the builder's tests left server/tests (S8) they are the "server" suite of their own.
+          run_suite server "tests/!(static).test.mjs"
+          # S2: characterisation of the relay's static serving (one file: shard 1 runs it, the others
+          # report 0 tests, which the guard sums).
+          run_suite static tests/static.test.mjs
+          # S6: Terrain Setup moved to web/apps/terrain (terrain-version.test.mjs became its
+          # dist-contract.test.mjs; the calc suite no longer runs it).
+          # S7: the Combat Calc moved to web/apps/calc (calc-version.test.mjs became its
+          # dist-contract.test.mjs). calc-backup.test.mjs starts the relay (server deps above).
+          # S8: the Army Builder moved to web/apps/builder (its parser test, parser.test.mjs, is in the
+          # glob too: one test for node --test; its assertions are counted by the parser step below).
+          cd ../web
+          run_suite builder "apps/builder/tests/**/*.test.mjs"
+          run_suite calc "apps/calc/tests/**/*.test.mjs"
+          run_suite terrain "apps/terrain/tests/**/*.test.mjs"
+          exit $status
+
+      # A plain script that counts its assertions (the classic js/parser.js): run on its own so the guard
+      # can count them (the builder glob runs it as one test).
+      - name: Parser test
+        if: matrix.shard == 1 && !cancelled()
+        run: cd web && node apps/builder/tests/parser.test.mjs 2>&1 | tee "$RUNNER_TEMP/guard/parser.log"
+
+      # A10: the web/ workspace packages (@w40k/engine) have their own node --test suites.
+      - name: web/ package tests
+        if: matrix.shard == 1 && !cancelled()
+        run: cd web && npm test -w packages --if-present
+
+      - name: Upload TAP files
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guard-unit-${{ matrix.shard }}
+          path: ${{ runner.temp }}/guard
+          if-no-files-found: error
+          retention-days: 14
+
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # S5: lint (ESLint + the import-boundary check), typecheck, the build-tool tests, then the build:
+      # one Vite build per app into web/dist + check-dist (tools/build-all.mjs), and the calc release
+      # fixture into web/dist-next (9.9.9, plus the chunk-name stability check). Until the apps move
+      # (S6-S8) there is no app to build: dist is empty and check-dist passes vacuously.
+      - name: Install web deps
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: cd web && npm ci
+
+      - name: Lint (ESLint, import boundaries)
+        run: cd web && npm run lint
+
+      - name: Typecheck
+        run: cd web && npm run typecheck
+
+      - name: Build-tool tests
+        run: cd web && npm run test:tools
+
+      - name: Build web/dist
+        run: cd web && npm run build
+
+      - name: Build the release fixture (web/dist-next)
+        run: cd web && npm run build:release-fixture
+
+      # web/.build/stamp: the e2e jobs' ensure-built then sees this web/dist as current.
+      - name: Record the build stamp
+        run: cd web && node tools/e2e/ensure-built.mjs --record
+
+      # One tar keeps the layout exact (an empty dist/ or a missing dist-next/ would otherwise move the
+      # artifact root). Source maps stay in it (A5) and out of the Docker image.
+      - name: Pack web/dist, web/dist-next, web/.build
+        run: |
+          cd web
+          mkdir -p dist dist-next .build
+          tar -cf "$RUNNER_TEMP/web-dist.tar" dist dist-next .build
+          # No `tar -tf | head`: the step runs under bash -eo pipefail, and once the listing outgrows the pipe
+          # buffer head's early exit makes tar die of SIGPIPE (141) and fails the step.
+          tar -tf "$RUNNER_TEMP/web-dist.tar" > "$RUNNER_TEMP/web-dist.lst"
+          sed -n 1,50p "$RUNNER_TEMP/web-dist.lst"
+          echo "web-dist.tar: $(wc -l < "$RUNNER_TEMP/web-dist.lst") entries"
+
+      - name: Upload web/dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist.tar
+          if-no-files-found: error
+          retention-days: 7
+
+  smoke:
+    name: smoke (local relay)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server deps
+        run: cd server && npm ci
+
+      # The relay serves web/dist (every app lives only there since S8).
+      - name: Download web/dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist
+
+      - name: Unpack web/dist
+        run: tar -C web -xf "$RUNNER_TEMP/web-dist/web-dist.tar" && ls -la web/dist
+
+      - name: Smoke check a local relay
+        run: |
+          cd server
+          PORT=9080 DB_PATH="$RUNNER_TEMP/smoke.db" node relay-server.js > "$RUNNER_TEMP/relay.log" 2>&1 &
+          for _ in $(seq 1 60); do curl -fsS http://localhost:9080/api/health >/dev/null 2>&1 && break; sleep 0.5; done
+          EXPECT_VERSION="$(jq -r '.releases[0].version' ../40k/data/version_history.json)"
+          export EXPECT_VERSION
+          bash tests/smoke.sh http://localhost:9080 || { echo "--- relay log"; cat "$RUNNER_TEMP/relay.log"; exit 1; }
+
+  # The production image, built the way the deploy builds it: context = the repo root (Phase 0
+  # S4a, A21), trimmed by the allow-list in the root .dockerignore. Then smoke.sh against it.
+  docker-smoke:
+    name: docker-smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the image (context = repo root)
+        run: docker build --progress=plain -f server/Dockerfile -t w40k:ci .
+
+      - name: Smoke check the image
+        run: |
+          docker run -d --name w40k-ci -p 9080:9080 -e DB_PATH=/tmp/t.db w40k:ci
+          for _ in $(seq 1 60); do curl -fsS http://localhost:9080/api/health >/dev/null 2>&1 && break; sleep 0.5; done
+          EXPECT_VERSION="$(jq -r '.releases[0].version' 40k/data/version_history.json)"
+          export EXPECT_VERSION
+          bash server/tests/smoke.sh http://localhost:9080 || { echo "--- container log"; docker logs w40k-ci; exit 1; }
+
+  e2e:
+    name: e2e (${{ matrix.entry }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # builder: the 6 builder scripts (web/apps/builder/e2e since S8), serially (e2e-codex-datasheets is
+        # flaky in parallel).
+        # terrain: every section, arlive included (made load-robust in S0).
+        # calc-k: shard k of 6 of e2e-calc.mjs, one per runner (timing checks).
+        # calc-extras: every other e2e-calc-*.mjs, default-list included, serially.
+        entry: [builder, terrain, calc-1, calc-2, calc-3, calc-4, calc-5, calc-6, calc-extras]
+    env:
+      E2E_PORT: '19700'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+
+      # A11: server/ for the relay (ws, better-sqlite3); web/ for playwright (server/ dropped its own in
+      # S8) and the @w40k/* workspace links that Node-side imports use.
+      - name: Install server and web deps
+        run: |
+          (cd server && npm ci)
+          (cd web && npm ci)
+
+      # The build job's web/dist (and dist-next, .build/stamp): the e2e entry points (ensure-built) find
+      # it current and do not rebuild. The relay serves it once the apps move (S6 on).
+      - name: Download web/dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist
+
+      - name: Unpack web/dist
+        run: tar -C web -xf "$RUNNER_TEMP/web-dist/web-dist.tar" && ls -la web/dist web/.build
+
+      # The build stamp says whether this web/dist matches the checkout (it should: same commit); a
+      # stale one is rebuilt here rather than tested.
+      - name: Check web/dist is current
+        run: cd web && node tools/e2e/ensure-built.mjs
+
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
+      - name: Install Playwright Chromium
+        run: cd web && npx playwright install --with-deps chromium
+
+      - name: Run ${{ matrix.entry }}
+        env:
+          ENTRY: ${{ matrix.entry }}
+          E2E_SHOT_DIR: ${{ runner.temp }}/shots
+          CALC_SHOTS: ${{ runner.temp }}/shots
+          TERRAIN_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          logs="$RUNNER_TEMP/guard"
+          mkdir -p "$logs" "$RUNNER_TEMP/shots"
+          cd server
+          status=0
+          # run_one LOGNAME CMD...: run one e2e script, keep its output for the guard, and end the
+          # log with "e2e-exit: <code>" (the guard rejects a log without it).
+          run_one() {
+            local name="$1"; shift
+            echo "::group::$name"
+            set +e
+            "$@" 2>&1 | tee "$logs/$name.log"
+            local rc=${PIPESTATUS[0]}
+            set -e
+            echo "e2e-exit: $rc" >> "$logs/$name.log"
+            echo "::endgroup::"
+            if [ "$rc" -ne 0 ]; then echo "::error::$name exited $rc"; status=1; fi
+          }
+          case "$ENTRY" in
+            builder)
+              # S8: moved to web/apps/builder/e2e; served from web/dist.
+              for s in e2e-builder e2e-custodes-codex e2e-orks-codex e2e-codex-datasheets e2e-multi-detachment e2e-gw-import-space-wolves; do
+                run_one "$s" node "../web/apps/builder/e2e/$s.mjs"
+              done ;;
+            terrain)
+              # S6: moved to web/apps/terrain/e2e; served from web/dist/terrain.
+              run_one e2e-terrain node ../web/apps/terrain/e2e/e2e-terrain.mjs ;;
+            calc-[1-6])
+              k="${ENTRY#calc-}"
+              # S7: moved to web/apps/calc/e2e; served from web/dist/calc. The release check publishes
+              # web/dist-next/calc (the 9.9.9 fixture from the build job's artifact).
+              # e2e-calc.mjs numbers its shards from 0 (E2E_SHARD=k/n); the log names count from 1.
+              run_one "e2e-calc.shard-$k-of-6" env E2E_SHARD="$((k - 1))/6" node ../web/apps/calc/e2e/e2e-calc.mjs ;;
+            calc-extras)
+              for f in ../web/apps/calc/e2e/e2e-calc-*.mjs; do
+                s="$(basename "$f" .mjs)"
+                # e2e-calc-parallel.mjs only re-runs e2e-calc.mjs in shards (the calc-k entries do that).
+                [ "$s" = e2e-calc-parallel ] && continue
+                run_one "$s" node "$f"
+              done ;;
+            *) echo "::error::unknown entry $ENTRY"; exit 1 ;;
+          esac
+          exit $status
+
+      - name: Upload logs for the guard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guard-e2e-${{ matrix.entry }}
+          path: ${{ runner.temp }}/guard
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shots-${{ matrix.entry }}
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # S6 (§5.6 job "upgrade", §4.2): the main deploy risk is a phone that has the last unbundled
+  # release installed as a PWA. The legacy tree is that release's server/public (the commit in
+  # web/tools/legacy-ref.txt, on origin/main), served under the build's own relay; then this build's
+  # web/dist is published: the installed app must take it over (update check and plain reload),
+  # drop its old cache only, and work offline (AR included). killswitch.mjs proves the emergency
+  # service worker (PWA_KILLSWITCH=<app>) clears an installed app.
+  upgrade:
+    name: upgrade (installed legacy PWA)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+
+      - name: Install server and web deps
+        run: |
+          (cd server && npm ci)
+          (cd web && npm ci)
+
+      - name: Download web/dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist
+
+      - name: Unpack web/dist
+        run: tar -C web -xf "$RUNNER_TEMP/web-dist/web-dist.tar" && cd web && node tools/e2e/ensure-built.mjs
+
+      - name: The legacy release's server/public
+        run: |
+          ref="$(tr -d '[:space:]' < web/tools/legacy-ref.txt)"
+          git fetch --depth=1 origin "$ref"
+          mkdir -p "$RUNNER_TEMP/legacy"
+          git archive "$ref" server/public | tar -x -C "$RUNNER_TEMP/legacy"
+          ls "$RUNNER_TEMP/legacy/server/public"
+
+      - name: Install Playwright Chromium
+        run: cd web && npx playwright install --with-deps chromium
+
+      - name: Upgrade and kill-switch tests
+        env:
+          LEGACY: ${{ runner.temp }}/legacy/server/public
+        run: |
+          cd web
+          status=0
+          node tools/e2e/upgrade/terrain-upgrade.mjs --legacy "$LEGACY" || status=1
+          node tools/e2e/upgrade/calc-upgrade.mjs --legacy "$LEGACY" || status=1
+          node tools/e2e/killswitch.mjs || status=1
+          exit $status
+
+  # S6 (§5.6 job "parity"): the moved apps look and load as the legacy release did. Screenshots of
+  # the key screens of the legacy tree and of this build, compared pixel by pixel (0.1%); and every
+  # URL those screens request, judged (2xx, right MIME, no console error) and diffed against the
+  # committed legacy inventory (bundling renames URLs on purpose: the diff is reported, not failed).
+  parity:
+    name: parity (moved apps vs legacy)
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # S6: terrain; S7: calc; S8: the builder.
+      SCREENS: terrain,calc,builder
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+
+      - name: Install server and web deps
+        run: |
+          (cd server && npm ci)
+          (cd web && npm ci)
+
+      - name: Download web/dist
+        uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: ${{ runner.temp }}/web-dist
+
+      - name: Unpack web/dist
+        run: tar -C web -xf "$RUNNER_TEMP/web-dist/web-dist.tar" && cd web && node tools/e2e/ensure-built.mjs
+
+      - name: The legacy release's server/public
+        run: |
+          ref="$(tr -d '[:space:]' < web/tools/legacy-ref.txt)"
+          git fetch --depth=1 origin "$ref"
+          mkdir -p "$RUNNER_TEMP/legacy"
+          git archive "$ref" server/public | tar -x -C "$RUNNER_TEMP/legacy"
+
+      - name: Install Playwright Chromium
+        run: cd web && npx playwright install --with-deps chromium
+
+      - name: Parity screenshots and URL inventory
+        run: |
+          cd web
+          out="$RUNNER_TEMP/parity"
+          status=0
+          STATIC_DIRS="$RUNNER_TEMP/legacy/server/public" node tools/parity-shots.mjs capture --out "$out/legacy" --screens "$SCREENS" || status=1
+          node tools/parity-shots.mjs capture --out "$out/new" --screens "$SCREENS" || status=1
+          node tools/parity-shots.mjs compare "$out/legacy" "$out/new" --diff "$out/diff" || status=1
+          node tools/url-inventory.mjs --screens "$SCREENS" --compare tools/baselines/url-inventory.legacy.json --out "$out/url-inventory.json" || status=1
+          exit $status
+
+      - name: Upload parity output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: parity
+          path: ${{ runner.temp }}/parity
+          if-no-files-found: ignore
+          retention-days: 7
+
+  guard:
+    name: guard
+    needs: [unit, build, smoke, docker-smoke, e2e, upgrade, parity]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Download TAP files and e2e logs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: guard-*
+          path: ${{ runner.temp }}/guard
+
+      - name: Test counts against web/tools/test-baseline.json
+        run: node web/tools/test-count-guard.mjs "$RUNNER_TEMP/guard" --unit-shards 4
+
+      - name: Every test job succeeded
+        if: always()
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          bad="$(echo "$RESULTS" | jq -r '[to_entries[] | select(.value.result != "success") | .key] | join(", ")')"
+          if [ -n "$bad" ]; then echo "::error::not successful: $bad"; exit 1; fi

@@ -1,0 +1,45 @@
+// G5 (AI4's strict app gate, desktop t8, the first G5 run): Meganobz (U_MEGANOBZ_L) charge the Shield-Captain on
+// Dawneagle Jetbike, an oval base. Snap to Contact was refused: "Must end within engagement range of all targets".
+// Z2's root cause (6c5bdeeca): the true-shape distance passed px to engine geometry (inches), so oval targets ranked
+// wrongly. Fixture: __game.getState() at the gap (cp15 + wave-10 fixes, faithful, desktop), gzipped.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import * as F from '../src/flows.ts';
+import type { Dict } from '../src/flows.ts';
+import { liveSessionFromRecipe } from '../src/setup.ts';
+import { compactChargeMoveActions } from '../src/charge-fallback.ts';
+import { engineTables } from './support/cf-g01.ts';
+
+const U = 'U_MEGANOBZ_L';
+
+function session() {
+  const st = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/g5-oval-charge.json.gz', import.meta.url))).toString('utf8')) as Dict;
+  return liveSessionFromRecipe(engineTables() as never, { entry: st, testModeSeed: 1, rngCounter: 0, windowCursor: 0, seats: 'human' as const, prologue: 'none' as const });
+}
+
+test('G5 oval: the charge is pending for the Meganobz against the Jetbike', () => {
+  const s = session();
+  const ch = (s.state.phase_state?.charge ?? {}) as Dict;
+  console.log('charge state', JSON.stringify({ pending: ch.pending_charges?.[U] ?? ch.pending_charge ?? null, active: ch.active_charger ?? ch.charging_unit ?? null }).slice(0, 300));
+  assert.ok(s.state.units[U]);
+});
+
+test('G5 oval: Snap to Contact (per-model snap, else the compact block) lands a charge the phase accepts', () => {
+  const s = session();
+  const r = F.snapToContact(s.ctx, s.state, U);
+  const snap = (r.actions ?? []).filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE');
+  const perModel = s.trial(snap);
+  console.log(`per-model snap: ${perModel.valid ? 'valid' : perModel.reason}`);
+  const refusal = (apply: Dict): string | null => {
+    const t = s.trial([apply]);
+    return t.valid ? null : t.reason;
+  };
+  const actions = perModel.valid ? (r.actions ?? []) : (compactChargeMoveActions(s.ctx, s.state, U, refusal) ?? []);
+  assert.ok(actions.length > 0, 'a charge move');
+  const v = s.trial(actions.filter((a) => a.type !== 'COMPLETE_UNIT_CHARGE'));
+  assert.ok(v.valid, v.reason);
+  assert.ok(s.dispatchAll(actions).valid);
+  assert.ok(((s.state.phase_state?.charge?.units_that_charged ?? []) as string[]).includes(U) || !!s.state.units[U].flags?.charged_this_turn, 'charged');
+});

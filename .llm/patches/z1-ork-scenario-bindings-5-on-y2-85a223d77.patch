@@ -1,0 +1,421 @@
+From d590b1c8fcbd402fc1d42c8c9c8999959186e5fa Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 20:33:02 +0000
+Subject: [PATCH] scenario harness: TemptingTargetDialog pick,
+ CommandPhase.battle_shock_step_window_opened (Z1, batch 5)
+
+- TemptingTargetDialog .../Pick_<objective> -> RESOLVE_TEMPTING_TARGET {player: the drawer, objective_id}
+  (CommandController._show_tempting_target_dialog / _on_tempting_target_resolved): shown to the drawer's non-AI
+  opponent in the Command phase while A Tempting Target waits (pending_interaction), one row per No Man's Land
+  objective. tempting_target_pick added to UI_EMULATION_ACTS.
+- phase.battle_shock_step_window_opened() (Command phase): battleShockStepWindowOpened.
+- ork11e_mob_mentality plays 12 -> 48 (the MOB MENTALITY window, pick and CP), next cut BattleShockSequenceDialog Roll.
+  Test (the scenario's own steps to the pick); pins regenerated.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../test/fixtures/scenarios/REPORT-y6.md      |   2 +-
+ .../engine/test/fixtures/scenarios/REPORT.md  |   2 +-
+ .../test/fixtures/scenarios/converted.json    | 208 +++++++++++++++++-
+ .../scenario-harness-z1-ork-bindings.test.ts  |  26 +++
+ .../engine/test/support/scenarios/classify.ts |   2 +
+ .../engine/test/support/scenarios/harness.ts  |  21 ++
+ .../engine/test/support/scenarios/run.ts      |   2 +-
+ 7 files changed, 253 insertions(+), 10 deletions(-)
+
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+index c75f10338..2119db0e6 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT-y6.md
+@@ -22,7 +22,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 5 | 22 | 6 | 58 | 107 / 987 | yes |
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | yes |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | yes |
+-| 6 COMMAND | 60 | 71 | 24 | 741 | 2050 / 4313 | no |
++| 6 COMMAND | 60 | 71 | 24 | 753 | 2074 / 4313 | no |
+ | 7 MOVEMENT | 75 | 143 | 7 | 1233 | 3084 / 7839 | no |
+ | 8 SHOOTING | 62 | 61 | 6 | 1000 | 3455 / 5731 | yes |
+ | 9 CHARGE | 39 | 53 | 0 | 557 | 1792 / 3858 | no |
+diff --git a/web/packages/engine/test/fixtures/scenarios/REPORT.md b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+index 14dccfd46..ada25bec6 100644
+--- a/web/packages/engine/test/fixtures/scenarios/REPORT.md
++++ b/web/packages/engine/test/fixtures/scenarios/REPORT.md
+@@ -22,7 +22,7 @@ A scenario's phase is its `transition_to_phase` (else its fixture's saved phase)
+ | 1 DEPLOYMENT | 5 | 22 | 6 | 58 | 107 / 987 | no |
+ | 2 REDEPLOYMENT | 0 | 1 | 0 | 6 | 10 / 20 | no |
+ | 3 ROLL_OFF | 1 | 1 | 0 | 9 | 13 / 27 | no |
+-| 6 COMMAND | 60 | 71 | 24 | 741 | 2050 / 4313 | yes |
++| 6 COMMAND | 60 | 71 | 24 | 753 | 2074 / 4313 | yes |
+ | 7 MOVEMENT | 75 | 143 | 7 | 1233 | 3084 / 7839 | yes |
+ | 8 SHOOTING | 62 | 61 | 6 | 1000 | 3455 / 5731 | no |
+ | 9 CHARGE | 39 | 53 | 0 | 557 | 1792 / 3858 | yes |
+diff --git a/web/packages/engine/test/fixtures/scenarios/converted.json b/web/packages/engine/test/fixtures/scenarios/converted.json
+index acaba5863..c3bf1a3e7 100644
+--- a/web/packages/engine/test/fixtures/scenarios/converted.json
++++ b/web/packages/engine/test/fixtures/scenarios/converted.json
+@@ -18066,7 +18066,7 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 4,
++  "keptSteps": 6,
+   "asserts": 2,
+   "dropped": [
+    {
+@@ -18096,12 +18096,23 @@
+     "act": "wait_seconds",
+     "seconds": 0.6,
+     "_i": 4
++   },
++   {
++    "act": "tempting_target_pick",
++    "_i": 5,
++    "node": "/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center",
++    "optional": true
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.6,
++    "_i": 6
+    }
+   ],
+   "cut": {
+-   "index": 5,
+-   "act": "click_if_visible",
+-   "why": "click_if_visible /root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center"
++   "index": 7,
++   "act": "execute_script",
++   "why": "UI script (reaches load, tree), mutates"
+   }
+  },
+  {
+@@ -72973,8 +72984,8 @@
+   },
+   "phase": 6,
+   "status": "prefix",
+-  "keptSteps": 9,
+-  "asserts": 5,
++  "keptSteps": 31,
++  "asserts": 17,
+   "dropped": [
+    {
+     "index": 7,
+@@ -72990,6 +73001,61 @@
+     "index": 11,
+     "act": "expect_node_visible",
+     "why": "expect_node_visible"
++   },
++   {
++    "index": 18,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 22,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 26,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 27,
++    "act": "expect_node_property",
++    "why": "expect_node_property"
++   },
++   {
++    "index": 33,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 34,
++    "act": "expect_node_property",
++    "why": "expect_node_property"
++   },
++   {
++    "index": 35,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 36,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
++   },
++   {
++    "index": 45,
++    "act": "execute_script",
++    "why": "UI script (reaches ScenarioRunner)"
++   },
++   {
++    "index": 46,
++    "act": "expect_node_visible",
++    "why": "expect_node_visible"
++   },
++   {
++    "index": 47,
++    "act": "execute_script",
++    "why": "UI script (reaches tree)"
+    }
+   ],
+   "steps": [
+@@ -73045,10 +73111,138 @@
+     "act": "wait_seconds",
+     "seconds": 0.8,
+     "_i": 10
++   },
++   {
++    "act": "tempting_target_pick",
++    "_i": 12,
++    "node": "/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_obj_center"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 13
++   },
++   {
++    "act": "expect_phase",
++    "equals": 6,
++    "_i": 14
++   },
++   {
++    "act": "expect_cp",
++    "player": 1,
++    "equals": 5,
++    "_i": 15
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
++    "equals": false,
++    "comment": "Command step finished: still no window — the Battle-shock step has not started",
++    "_i": 16
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().battle_shock_step_window_opened()",
++    "equals": false,
++    "_i": 17
++   },
++   {
++    "act": "battle_shock_roll_call",
++    "_i": 20,
++    "node": "/root/Main/HUD_Right/VBoxContainer/CommandScrollContainer/CommandPanel/BattleShockSection/BattleShockRollCallButton"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 21
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window()[\"window_id\"]",
++    "equals": "battle_shock_step_start",
++    "_i": 23
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().get_pending_stratagem_window_decider()",
++    "equals": 1,
++    "_i": 24
++   },
++   {
++    "act": "window_header",
++    "_i": 25,
++    "lower": false,
++    "equals": "Your Battle-shock step is starting"
++   },
++   {
++    "act": "dispatch_action",
++    "action": {
++     "type": "BATTLE_SHOCK_TEST",
++     "unit_id": "U_BEAST_SNAGGA_BOYZ_A",
++     "player": 1
++    },
++    "_i": 28
++   },
++   {
++    "act": "expect_action_result",
++    "path": "success",
++    "equals": false,
++    "comment": "the battle-shock step waits for the decision",
++    "_i": 29
++   },
++   {
++    "act": "use_window_offer",
++    "_i": 31,
++    "node": "/root/StratagemDialog/Content/StratScroll/StratList/Card_faction_ork_green_tide_mob_mentality/Buttons/Use_faction_ork_green_tide_mob_mentality_U_BOYZ_B"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.6,
++    "_i": 32
++   },
++   {
++    "act": "pick_window_secondary",
++    "_i": 38,
++    "node": "/root/StratagemTargetDialog/Content/Pick_U_BEAST_SNAGGA_BOYZ_A"
++   },
++   {
++    "act": "wait_seconds",
++    "seconds": 0.8,
++    "_i": 39
++   },
++   {
++    "act": "expect_cp",
++    "player": 1,
++    "equals": 4,
++    "_i": 40
++   },
++   {
++    "act": "expect_cp",
++    "player": 2,
++    "equals": 5,
++    "_i": 41
++   },
++   {
++    "act": "expect_state",
++    "path": "units.U_BEAST_SNAGGA_BOYZ_A.flags.ork11e_mob_mentality",
++    "equals": true,
++    "_i": 42
++   },
++   {
++    "act": "expect_state",
++    "path": "units.U_BOYZ_B.flags.ork11e_mob_mentality_selected",
++    "equals": "U_BEAST_SNAGGA_BOYZ_A",
++    "_i": 43
++   },
++   {
++    "act": "execute_script",
++    "script": "PhaseManager.get_current_phase_instance().has_pending_stratagem_window()",
++    "equals": false,
++    "_i": 44
+    }
+   ],
+   "cut": {
+-   "index": 12,
++   "index": 48,
+    "act": "click_node",
+    "why": "click_node"
+   }
+diff --git a/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts b/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts
+index 80f8e0860..3e87470bd 100644
+--- a/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts
++++ b/web/packages/engine/test/scenario-harness-z1-ork-bindings.test.ts
+@@ -11,6 +11,7 @@ import type { Scenario, ScenarioStep } from './support/scenarios/harness.ts';
+ import { classifyStep, convertScenario } from './support/scenarios/classify.ts';
+ import { readFixtureInfo } from './support/scenarios/harness.ts';
+ import { runConverted } from './support/scenarios/run.ts';
++import { getActiveMissions } from '../src/missions/secondary/index.ts';
+ import { Interpreter, parseScript } from './support/scenarios/gdscript.ts';
+ 
+ type Dict = { [k: string]: any };
+@@ -178,3 +179,28 @@ test('Ork11eReactiveMovePanel: no move waiting -> not shown; a waiting move: Con
+   assert.deepEqual(((r.state.phase_state as Dict).shooting as Dict)._ork11e_followup, {}, "Don't move ends the move");
+   assert.equal(JSON.stringify(fg.map((m) => m.position)), before, 'the unit stays where it was');
+ });
++
++// ── patch 5: TemptingTargetDialog.
++
++test('TemptingTargetDialog Pick_<obj>: RESOLVE_TEMPTING_TARGET for the drawer while A Tempting Target waits (ork11e_mob_mentality)', () => {
++  const node = (id: string) => `/root/TemptingTargetDialog/MainContainer/ObjectiveScroll/ObjectiveListContainer/Pick_${id}`;
++  assert.equal(classifyStep({ act: 'click_node', node: node('obj_center') }).map, 'tempting_target_pick');
++  const fresh0 = fresh('ork11e_mob_mentality');
++  assert.equal(fresh0.step({ act: 'tempting_target_pick', node: node('obj_center') }).status, 'fail', 'nothing waits yet: no dialog');
++  // The scenario's own steps up to the pick (step 12): the Command phase draws A Tempting Target for P1.
++  const c = converted('ork11e_mob_mentality');
++  const r = new ScenarioRun({ id: c.id, ...c.options, steps: [] } as never, null);
++  let pick: ScenarioStep | undefined;
++  for (const st of c.steps) {
++    if (Number(st._i) >= 12) { pick = st; break; }
++    assert.equal(r.step(st).status, 'pass', `step ${String(st._i)} ${String(st.act)}`);
++  }
++  assert.equal(pick?.act, 'tempting_target_pick');
++  const tt = () => (getActiveMissions(r.state as Dict, 1) as Dict[]).find((m) => m.id === 'a_tempting_target');
++  assert.equal(tt()?.pending_interaction, true, 'A Tempting Target waits on the pick');
++  const home = ((r.state.board as Dict).objectives as Dict[]).find((o) => String(o.zone) !== 'no_mans_land');
++  if (home) assert.equal(r.step({ act: 'tempting_target_pick', node: node(String(home.id)) }).status, 'fail', 'no row for a home objective');
++  assert.equal(r.step(pick!).status, 'pass');
++  assert.equal(tt()?.mission_data?.tempting_target_id, 'obj_center');
++  assert.notEqual(tt()?.pending_interaction, true);
++});
+diff --git a/web/packages/engine/test/support/scenarios/classify.ts b/web/packages/engine/test/support/scenarios/classify.ts
+index 85106230d..58a4d6d22 100644
+--- a/web/packages/engine/test/support/scenarios/classify.ts
++++ b/web/packages/engine/test/support/scenarios/classify.ts
+@@ -113,6 +113,8 @@ export function windowDialogClick(node: string): string | null {
+   // Ork11eReactiveMovePanel (ShootingController / FightController reactive moves, Z1): its buttons send
+   // ORK11E_REACTIVE_MOVE_AUTO / _REROLL / _RESET / _SKIP / _CONFIRM for the move's player.
+   if (/^\/root\/Ork11eReactiveMovePanel\/Content\/Buttons\/(Auto|Reroll|Reset|Skip|Confirm)Button$/.test(node)) return 'reactive_move_panel';
++  // TemptingTargetDialog Pick_<objective> (CommandController._on_tempting_target_resolved, Z1): RESOLVE_TEMPTING_TARGET.
++  if (/^\/root\/TemptingTargetDialog\/MainContainer\/ObjectiveScroll\/ObjectiveListContainer\/Pick_[^/]+$/.test(node)) return 'tempting_target_pick';
+   // TankShockDialog Decline (ChargeController._on_tank_shock_declined, Z1): DECLINE_TANK_SHOCK while the decision waits.
+   if (node === '/root/TankShockDialog/Content/Buttons/DeclineButton') return 'decline_tank_shock';
+   // StratagemDialog "Decline — don't offer again this phase" (Z1): the Decline with dont_offer_again (window mode:
+diff --git a/web/packages/engine/test/support/scenarios/harness.ts b/web/packages/engine/test/support/scenarios/harness.ts
+index 33931ba09..7db4bf646 100644
+--- a/web/packages/engine/test/support/scenarios/harness.ts
++++ b/web/packages/engine/test/support/scenarios/harness.ts
+@@ -1033,6 +1033,23 @@ export class ScenarioRun {
+     return this.mappedOutcome(s, { status: 'pass' }, ok());
+   }
+ 
++  /**
++   * TemptingTargetDialog Pick_<objective> (Z1): CommandController._show_tempting_target_dialog shows the dialog to the
++   * drawing player's opponent (not an AI) while A Tempting Target waits on its pick (pending_interaction), with one
++   * Pick_ row per No Man's Land objective; a pick sends RESOLVE_TEMPTING_TARGET {player: the drawer, objective_id}
++   * (_on_tempting_target_resolved).
++   */
++  private temptingTargetPick(s: ScenarioStep): StepOutcome {
++    const missing = (): StepOutcome => (s.optional ? { status: 'pass' } : { status: 'fail', error: `no node at path ${String(s.node)}` });
++    if (Number(this.state.meta.phase) !== Phase.COMMAND) return missing();
++    const drawer = [1, 2].find((p) => getActiveMissions(this.state, p).some((m) => String((m as Dict).id) === 'a_tempting_target' && (m as Dict).pending_interaction === true));
++    if (drawer === undefined || this.ctx.seats.isAi(3 - drawer)) return missing();
++    const objId = String(s.node ?? '').split('/').pop()!.replace(/^Pick_/, '');
++    const nml = (((this.state.board as Dict)?.objectives ?? []) as Dict[]).filter((o) => String(o.zone ?? '') === 'no_mans_land').map((o) => String(o.id));
++    if (!nml.includes(objId)) return missing();
++    return this.windowDispatch({ type: 'RESOLVE_TEMPTING_TARGET', player: drawer, objective_id: objId }, `TemptingTargetDialog Pick_${objId}`);
++  }
++
+   /**
+    * Ork11eReactiveMovePanel (Ork11eReactiveMovePanel.gd, Z1): ShootingController / FightController open it for a HUMAN
+    * mover while the phase's reactive move waits (ork11e_reactive_move_info() not empty). A button sends its
+@@ -2519,6 +2536,8 @@ export class ScenarioRun {
+             }
+           }
+         }
++        // CommandPhase.battle_shock_step_window_opened() (Z1): the Battle-shock step's window has been offered this phase.
++        if (Number(run.state.meta.phase) === Phase.COMMAND && n === 'battle_shock_step_window_opened') return battleShockStepWindowOpened(run.state);
+         throw new UnsupportedScript(`phase.${n}() has no engine equivalent`);
+       },
+     };
+@@ -3123,6 +3142,8 @@ export class ScenarioRun {
+           return this.declineHeroicIntervention(!!s.optional);
+         case 'event_log_count':
+           return this.eventLogCount(s);
++        case 'tempting_target_pick':
++          return this.temptingTargetPick(s);
+         case 'reactive_move_panel':
+           return this.reactiveMovePanel(s);
+         case 'decline_tank_shock':
+diff --git a/web/packages/engine/test/support/scenarios/run.ts b/web/packages/engine/test/support/scenarios/run.ts
+index e9c2aba0a..f720fc8e2 100644
+--- a/web/packages/engine/test/support/scenarios/run.ts
++++ b/web/packages/engine/test/support/scenarios/run.ts
+@@ -28,7 +28,7 @@ export interface RunResult {
+ }
+ 
+ /** Mapped UI steps the harness emulates (Main's phase-end prompts): a branch it does not emulate ends the prefix the same way. */
+-export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal']);
++export const UI_EMULATION_ACTS: ReadonlySet<string> = new Set(['phase_action', 'phase_end_ok', 'confirm_end_fight', 'confirm_end_shooting', 'battle_shock_roll_call', 'click_unit_board', 'controller_read', 'phase_end_text', 'shooting_dock', 'move_panel', 'fight_dock', 'aad_all', 'aad_best', 'aad_back', 'aad_confirm', 'quick_assign', 'fight_dock_button', 'shooting_dock_button', 'key_suggest', 'key_escape', 'suggest_read', 'saves_done', 'select_all_models', 'drag_board_controller', 'fight_dock_fast', 'saves_confirm', 'saves_keep_rolls', 'saves_reroll_die', 'saves_auto_pick', 'decline_counter_offensive', 'pile_in_step_unit', 'consolidation_step_unit', 'pile_in_dialog_confirm', 'consolidate_dialog_confirm', 'press_step_end_text', 'decline_epic_challenge', 'call_waaagh', 'reactive_move_panel', 'tempting_target_pick', 'decline_tank_shock', 'decline_dont_offer_again', 'disembark_dialog_cancel', 'charge_panel', 'mission_discard_skip', 'dock_fast_text', 'dock_primary_text', 'confirm_targets_button', 'shooting_dock_fast', 'saves_confirm_removal']);
+ 
+ export function runConverted(c: ConvertedScenario, ai: ScenarioAiFactory | null = null): RunResult {
+   const base = { id: c.id, phase: c.phase, stepsRun: 0 };
+-- 
+2.43.0
+

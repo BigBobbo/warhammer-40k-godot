@@ -7,7 +7,17 @@ const zlib = require('zlib');
 const PORT = parseInt(process.env.PORT || '9080', 10);
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'persistence.db');
 const MAX_BODY_SIZE = 2 * 1024 * 1024; // 2MB
-const PUBLIC_DIR = path.join(__dirname, 'public');
+// Static roots (Phase 0 S3, .llm/phase0-workspace-design.md §3.1): an ordered list, the first root
+// holding the requested file wins. STATIC_DIRS is a path.delimiter-separated list (":" on Linux/macOS).
+// By default it is the Vite build output web/dist alone: since Phase 0 S8 every web app (the Army Builder
+// at /, the Combat Calc at /calc/, Terrain Setup at /terrain/) is built there (`cd web && npm run build`),
+// and the unbundled legacy tree (server/public) is gone.
+// Whether a root exists is checked on every request, not once at boot (A1): a web/dist built after
+// the relay started (run_scenarios.sh, `npm start` then `npm run build`) is served without a restart.
+const WEB_DIST_DIR = path.resolve(__dirname, '..', 'web', 'dist');
+const STATIC_DIRS = process.env.STATIC_DIRS
+  ? process.env.STATIC_DIRS.split(path.delimiter).filter(Boolean).map(d => path.resolve(d))
+  : [WEB_DIST_DIR];
 const STATIC_OVERRIDE_DIR = process.env.STATIC_OVERRIDE_DIR ? path.resolve(process.env.STATIC_OVERRIDE_DIR) : null;
 
 // ============================================================================
@@ -291,12 +301,18 @@ const MIME_TYPES = {
   '.js': 'application/javascript',
   '.mjs': 'application/javascript',
   '.json': 'application/json',
+  '.map': 'application/json',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain',
   '.webmanifest': 'application/manifest+json',
 };
 
@@ -307,9 +323,66 @@ const GZIP_TYPES = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg', '.w
 const GZIP_MIN_SIZE = 4096;
 const gzipCache = new Map(); // filePath -> { mtimeMs, buffer }
 
-function serveStaticFile(req, res) {
-  // Only serve GET requests
-  if (req.method !== 'GET') {
+// A content-hashed build asset: /assets/<name>-<hash>.<ext> or /<app>/assets/<name>-<hash>.<ext>, the hash
+// being at least 8 characters of Rolldown's base64url alphabet. Its URL changes whenever its bytes do,
+// so browsers may keep it for a year without revalidating.
+const HASHED_ASSET_RE = /^\/(?:[^?#]*\/)?assets\/[^/]+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$/;
+
+/** Cache-Control for a served file (urlPath is the request path after the index.html rewrite). */
+function cacheControlFor(urlPath, ext) {
+  const base = urlPath.slice(urlPath.lastIndexOf('/') + 1);
+  // The service worker, pages and manifests must be revalidated, or an installed app never sees an update.
+  if (base === 'sw.js' || ext === '.html' || ext === '.webmanifest') return 'no-cache';
+  if (HASHED_ASSET_RE.test(urlPath)) return 'public, max-age=31536000, immutable';
+  if (ext === '.js' || ext === '.mjs' || ext === '.css') return 'no-cache';
+  return 'public, max-age=86400';
+}
+
+/** Is p inside root (traversal guard, per root)? The root itself counts (a directory: never a file). */
+function isInside(root, p) {
+  return p === root || p.startsWith(root + path.sep);
+}
+
+/** fs.stat that resolves to null for anything that is not a regular file (missing root included). */
+function statFile(p) {
+  return new Promise((resolve) => {
+    fs.stat(p, (err, stats) => resolve(!err && stats.isFile() ? stats : null));
+  });
+}
+
+// Boot log: each root, whether it exists, and the mtime of its index.html, so a stale or missing build is
+// visible in the relay's output. Roots are checked again on every request; this is only the boot picture.
+function logStaticRoots() {
+  if (STATIC_OVERRIDE_DIR) console.log(`[static] override dir (first priority, tests only): ${STATIC_OVERRIDE_DIR}`);
+  console.log(`[static] roots (first match wins${process.env.STATIC_DIRS ? ', from STATIC_DIRS' : ', default'}):`);
+  STATIC_DIRS.forEach((root, i) => {
+    let note;
+    if (!fs.existsSync(root)) note = 'MISSING (checked again on every request)';
+    else {
+      const idx = path.join(root, 'index.html');
+      note = fs.existsSync(idx) ? `index.html mtime ${fs.statSync(idx).mtime.toISOString()}` : 'no index.html';
+    }
+    console.log(`[static]   ${i + 1}. ${root}  [${note}]`);
+  });
+  for (const root of STATIC_DIRS) {
+    if (fs.existsSync(root)) continue;
+    if (root === WEB_DIST_DIR) {
+      console.warn(`[static] WARNING: ${root} does not exist: the web apps built by Vite are not served. ` +
+        'Run `cd web && npm run build` (the relay picks the build up without a restart).');
+    } else {
+      console.warn(`[static] WARNING: static root ${root} does not exist (checked again on every request).`);
+    }
+  }
+}
+
+function sendNotFound(req, res) {
+  res.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-cache' });
+  res.end(req.method === 'HEAD' ? undefined : 'Not found');
+}
+
+async function serveStaticFile(req, res) {
+  // GET, and HEAD as GET without a body
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
     sendError(res, 405, 'Method not allowed');
     return;
   }
@@ -321,52 +394,59 @@ function serveStaticFile(req, res) {
   if (urlPath === '/calc') { res.writeHead(301, { Location: '/calc/' }); res.end(); return; }
   if (urlPath === '/terrain') { res.writeHead(301, { Location: '/terrain/' }); res.end(); return; }
 
-  // Prevent directory traversal
-  const filePath = path.normalize(path.join(PUBLIC_DIR, urlPath));
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  // Prevent directory traversal, per root: a path that normalizes outside any root is refused.
+  const candidates = STATIC_DIRS.map(root => [root, path.normalize(path.join(root, urlPath))]);
+  if (candidates.some(([root, p]) => !isInside(root, p))) {
     sendError(res, 403, 'Forbidden');
     return;
   }
 
-  // Tests only (STATIC_OVERRIDE_DIR): a file in that directory is served in place of the one in public/, so a
-  // test can publish "a new release" on its own server without touching the files other test runs are reading.
+  // Tests only (STATIC_OVERRIDE_DIR): a file in that directory is served in place of the one in the static
+  // roots, so a test can publish "a new release" on its own server without touching the files other test
+  // runs are reading.
   if (STATIC_OVERRIDE_DIR) {
     const over = path.normalize(path.join(STATIC_OVERRIDE_DIR, urlPath));
-    if (over.startsWith(STATIC_OVERRIDE_DIR) && fs.existsSync(over) && fs.statSync(over).isFile()) {
-      streamFile(req, res, over, path.extname(over).toLowerCase(), fs.statSync(over));
-      return;
+    if (isInside(STATIC_OVERRIDE_DIR, over)) {
+      const st = await statFile(over);
+      if (st) { streamFile(req, res, over, urlPath, st); return; }
     }
   }
 
-  // Check if file exists
-  fs.stat(filePath, (err, stats) => {
-    if (err || !stats.isFile()) {
-      // Fall back to index.html for SPA-style routing
-      const indexPath = path.join(PUBLIC_DIR, 'index.html');
-      fs.stat(indexPath, (err2, stats2) => {
-        if (err2 || !stats2.isFile()) {
-          sendJSON(res, 200, { service: 'w40k-relay-server', status: 'running' });
-          return;
-        }
-        streamFile(req, res, indexPath, '.html', stats2);
-      });
-      return;
-    }
+  // The first root holding the file wins.
+  for (const [, filePath] of candidates) {
+    const st = await statFile(filePath);
+    if (st) { streamFile(req, res, filePath, urlPath, st); return; }
+  }
 
-    const ext = path.extname(filePath).toLowerCase();
-    streamFile(req, res, filePath, ext, stats);
-  });
+  // A miss. An asset-like URL (the last segment has an extension other than .html) answers 404: the old
+  // SPA fallback turned a missing hashed chunk into a MIME error, and let a service worker cache HTML
+  // under a .js URL. Anything else (a route, a page) gets the builder's index.html as before.
+  const lastSeg = urlPath.slice(urlPath.lastIndexOf('/') + 1);
+  const missExt = path.extname(lastSeg).toLowerCase();
+  if (missExt && missExt !== '.html') {
+    sendNotFound(req, res);
+    return;
+  }
+  // Fall back to index.html for SPA-style routing: the builder index.html of the first root that has one.
+  for (const root of STATIC_DIRS) {
+    const indexPath = path.join(root, 'index.html');
+    const st = await statFile(indexPath);
+    if (st) { streamFile(req, res, indexPath, '/index.html', st); return; }
+  }
+  sendJSON(res, 200, { service: 'w40k-relay-server', status: 'running' });
 }
 
-function streamFile(req, res, filePath, ext, stats) {
+function streamFile(req, res, filePath, urlPath, stats) {
+  const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-  const cacheControl = (ext === '.html' || ext === '.js' || ext === '.mjs' || ext === '.css') ? 'no-cache' : 'public, max-age=86400';
+  const cacheControl = cacheControlFor(urlPath, ext);
   const acceptsGzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  const head = req.method === 'HEAD';
 
   if (acceptsGzip && GZIP_TYPES.has(ext) && stats && stats.size >= GZIP_MIN_SIZE) {
     const cached = gzipCache.get(filePath);
     if (cached && cached.mtimeMs === stats.mtimeMs) {
-      sendGzipped(res, contentType, cacheControl, cached.buffer);
+      sendGzipped(res, contentType, cacheControl, cached.buffer, head);
       return;
     }
     fs.readFile(filePath, (err, raw) => {
@@ -377,13 +457,19 @@ function streamFile(req, res, filePath, ext, stats) {
       zlib.gzip(raw, { level: 9 }, (gzErr, buffer) => {
         if (gzErr) {
           res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': cacheControl });
-          res.end(raw);
+          res.end(head ? undefined : raw);
           return;
         }
         gzipCache.set(filePath, { mtimeMs: stats.mtimeMs, buffer });
-        sendGzipped(res, contentType, cacheControl, buffer);
+        sendGzipped(res, contentType, cacheControl, buffer, head);
       });
     });
+    return;
+  }
+
+  if (head) {
+    res.writeHead(200, { 'Content-Type': contentType, 'Cache-Control': cacheControl });
+    res.end();
     return;
   }
 
@@ -400,7 +486,7 @@ function streamFile(req, res, filePath, ext, stats) {
   stream.pipe(res);
 }
 
-function sendGzipped(res, contentType, cacheControl, buffer) {
+function sendGzipped(res, contentType, cacheControl, buffer, head = false) {
   res.writeHead(200, {
     'Content-Type': contentType,
     'Content-Encoding': 'gzip',
@@ -408,7 +494,7 @@ function sendGzipped(res, contentType, cacheControl, buffer) {
     'Vary': 'Accept-Encoding',
     'Content-Length': buffer.length,
   });
-  res.end(buffer);
+  res.end(head ? undefined : buffer);
 }
 
 // ============================================================================
@@ -428,7 +514,11 @@ async function handleHTTPRequest(req, res) {
 
   // Non-API requests: serve static files
   if (parts[0] !== 'api') {
-    serveStaticFile(req, res);
+    serveStaticFile(req, res).catch((err) => {
+      console.error('[static] error serving', req.url, err);
+      if (!res.headersSent) sendError(res, 500, 'Internal server error');
+      else res.end();
+    });
     return;
   }
 
@@ -518,7 +608,7 @@ async function handleCalcAdvise(req, res) {
   return sendJSON(res, 200, { text: r.text, model: r.model, ms: r.ms, left: r.left, truncated: !!r.truncated });
 }
 
-// Combat Calc game records (public/calc/gamelog.mjs uploadBody): a finished game's positions, scores and the
+// Combat Calc game records (web/apps/calc/src/gamelog.mjs uploadBody): a finished game's positions, scores and the
 // app's predictions, sent only when the player has switched sending on. Stored as it comes, never logged.
 //   GET  /api/calc-log  -> { enabled, games }
 //   POST /api/calc-log  { format: 'combat-calc-gamelog', v: 1, turns: [...], final: { A, B }, ... } -> 201 { ok }
@@ -1029,6 +1119,7 @@ server.listen(PORT, () => {
   console.log(`Relay server started on port ${PORT}`);
   console.log(`HTTP API: http://localhost:${PORT}/api/health`);
   console.log(`WebSocket: ws://localhost:${PORT}`);
+  logStaticRoots();
 });
 
 // Stats logging

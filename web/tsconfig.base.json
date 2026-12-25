@@ -1,0 +1,18 @@
+{
+  "//": "Shared compiler options (Phase 0, .llm/phase0-workspace-design.md §2.4, D14). allowJs without checkJs: the legacy .js/.mjs apps are never type-checked, and each project includes only .ts files and configs, so tsc never parses the 11 MB 40kdc data module. strict applies to .ts only.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "WebWorker"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowJs": true,
+    "checkJs": false,
+    "strict": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["vite/client"]
+  }
+}

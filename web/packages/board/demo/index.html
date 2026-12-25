@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board (demo)</title>
+<link rel="icon" href="data:,">
+<style>
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #22252a; color: #eee; }
+  .wrap { display: flex; gap: 16px; padding: 12px; align-items: flex-start; }
+  #board { flex: 0 0 auto; width: 560px; }
+  #board svg { width: 100%; height: auto; display: block; border: 1px solid #555; }
+  .side { flex: 1 1 auto; min-width: 260px; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  #action { flex: 1 1 auto; }
+  #label { font-weight: 600; margin: 6px 0; }
+  ul { padding-left: 18px; margin: 4px 0; }
+  .p1 { color: #8db6ff; } .p2 { color: #ff9a92; }
+  .hint { color: #aaa; font-size: 12px; }
+  a { color: #9cf; }
+  [hidden] { display: none !important; }
+  #board svg { touch-action: none; }
+  body.live #board svg g.unit { cursor: pointer; }
+  .where { font-weight: 600; font-size: 16px; }
+  .hash code, #history code { color: #ffd98a; }
+  h3 { margin: 10px 0 4px; } h3 small { color: #aaa; font-weight: 400; }
+  .na { color: #f0b46a; }
+  #move-result { margin: 8px 0; padding: 6px 8px; border-radius: 4px; }
+  #move-result.ok { background: #1d4d2c; } #move-result.bad { background: #5c1d1d; }
+  #history { font-size: 12px; max-height: 260px; overflow: auto; }
+  button { cursor: pointer; margin: 2px 2px; }
+  #setup-form label { display: block; margin: 4px 0; } #setup-form select, #setup-form input { margin-left: 6px; max-width: 260px; }
+  #saves { margin: 6px 0; } #saves select { max-width: 240px; }
+  #offboard-units button.p1 { border-left: 4px solid #3d7bd9; } #offboard-units button.p2 { border-left: 4px solid #d9483d; }
+  /* a stratagem window waits: the units a tap answers it for (ka'tah stances, ability cards) */
+  .hud { margin: 6px 0; padding: 6px 8px; background: #2c3038; border-radius: 6px; font-size: 13px; }
+  .hud-player { margin: 2px 0; padding-left: 6px; border-left: 4px solid #555; } .hud-player.p1 { border-color: #3d7bd9; } .hud-player.p2 { border-color: #d9483d; }
+  #board-game-over { margin: 6px 0; padding: 10px; border: 2px solid #c9a227; border-radius: 6px; background: #2a2620; text-align: center; } #board-game-over .game-over-title { font-size: 26px; font-weight: 800; color: #e3c158; letter-spacing: 1px; } #board-game-over .game-over-title.p1 { color: #3d7bd9; } #board-game-over .game-over-title.p2 { color: #d9483d; } #board-game-over .game-over-title.defeat { color: #b3261e; } #board-game-over .game-over-title.draw { color: #e8dcb5; } #board-game-over .game-over-reason { color: #b3b3bf; margin-bottom: 6px; } #board-game-over .game-over-vp.p1 { color: #7fa9ec; } #board-game-over .game-over-vp.p2 { color: #ec8a82; } #board-game-over .game-over-rounds { margin-top: 6px; color: #ccc; }
+  .hud-player.active { background: #353a44; } .hud .vp { font-size: 16px; font-weight: 700; } .hud-missions { color: #bbb; font-size: 12px; }
+  .decision { margin: 8px 0; padding: 8px; border: 2px solid #8fd3ff; border-radius: 6px; background: #1f3340; }
+  #kit { height: 100vh; height: 100dvh; }
+  /* the board fits the ui-kit's board area (viewBox aspect kept) */
+  #kit .uk-board-slot svg { width: 100%; height: 100%; display: block; touch-action: none; }
+  /* phone: board on top, full width; panel below */
+  @media (max-width: 760px) {
+    body { font-size: 15px; }
+    .wrap { flex-direction: column; gap: 8px; padding: 6px; }
+    #board { width: 100%; }
+    .side { min-width: 0; width: 100%; }
+    button { min-height: 36px; padding: 4px 10px; }
+    #action { width: 100%; }
+  }
+  button.on { background: #ffd400; }
+  #error { margin: 6px 0; padding: 6px 8px; border-radius: 4px; background: #5c1d1d; }
+  .cp { color: #aaa; font-weight: 400; font-size: 13px; margin-left: 8px; }
+  #window { margin: 8px 0; padding: 8px; border: 2px solid #ffd400; border-radius: 6px; background: #3a3420; }
+  #window .offer { margin: 6px 0; }
+  #dice { margin-top: 8px; } #dice .roll { margin: 4px 0; padding: 4px 6px; background: #2c3038; border-radius: 4px; }
+  #dice .rt { font-size: 12px; color: #ddd; } #dice table { font-size: 12px; border-collapse: collapse; } #dice td { padding: 1px 6px; vertical-align: top; }
+  .die { display: inline-block; min-width: 16px; margin: 1px; padding: 0 3px; background: #eee; color: #111; border-radius: 3px; text-align: center; font-weight: 700; }
+  #shoot-stage { border: 2px solid #c9a227; border-radius: 6px; padding: 6px; margin: 6px 0; background: rgba(201, 162, 39, 0.14); }
+  #shoot-stage-status { margin: 4px 0; font-weight: 600; }
+  #shoot-stage button.die { min-width: 30px; min-height: 30px; font-size: 15px; }
+  #shoot-stage button.die.pass { background: #cdeccd; } #shoot-stage button.die.fail { background: #f6c9c4; }
+  #shoot-stage button.die.rerolled { outline: 2px solid #80d9ff; }
+  #shoot-stage-continue { font-weight: 700; }
+  #AttackAssignmentDialog { border: 2px solid #c9a227; border-radius: 6px; padding: 6px; margin: 6px 0; background: rgba(201, 162, 39, 0.10); }
+  #AttackAssignmentDialog .aad-title { font-size: 1.05em; margin-bottom: 4px; }
+  #AttackAssignmentDialog .aad-warn { color: #e8b26a; }
+  #AttackAssignmentDialog .aad-group { border: 1px solid rgba(255,255,255,0.18); border-radius: 4px; padding: 4px; margin: 4px 0; opacity: 0.8; }
+  #AttackAssignmentDialog .aad-group.focused { opacity: 1; border-color: #c9a227; }
+  #AttackAssignmentDialog .aad-list button { display: block; width: 100%; text-align: left; margin: 2px 0; }
+  #AttackAssignmentDialog .aad-count { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; }
+  #AttackAssignmentDialog .aad-buttons button { margin: 3px 2px; }
+  #AttackAssignmentDialog .aad-fight { font-weight: 700; }
+  #AttackAssignmentDialog .aad-order-row { margin: 2px 0; }
+  #AttackAssignmentDialog .aad-flat { background: none; border: none; color: inherit; text-decoration: underline; }
+  #AttackAssignmentDialog table.aad-bd { border-collapse: collapse; font-size: 0.9em; }
+  #AttackAssignmentDialog table.aad-bd td, #AttackAssignmentDialog table.aad-bd th { padding: 1px 5px; border-bottom: 1px solid rgba(255,255,255,0.12); text-align: left; }
+  .die.failed { background: #e05252; color: #fff; border: 0; cursor: pointer; font: inherit; font-weight: 700; } .die.passed { background: #5bbf6a; color: #fff; } .die.rerolled { outline: 2px solid #ffd400; }
+  #phase-actions, #actions, #shoot-targets, #charge-targets, #fight-targets { margin: 6px 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="board">loading…</div>
+  <div class="side">
+    <div class="hint">@w40k/board demo (plan Phase 5): cf_g01 drawn as SVG from the engine State. <code>?action=N</code> replays the recording; <code>?live=movement</code> plays on with the live engine (click a unit, drag to move, Undo); <a href="?setup">?setup</a> starts a new game.</div>
+    <div class="bar" id="replay-controls"><button id="prev">◀</button><input id="action" type="range" min="0" max="0" value="0"><button id="next">▶</button><span id="n"></span></div>
+    <div id="label"></div>
+    <div id="setup"></div>
+    <div id="saves"></div>
+    <div id="panel"></div>
+  </div>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

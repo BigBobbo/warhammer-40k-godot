@@ -1,0 +1,220 @@
+From 7204f1da757eae3513992d10daa8bab795f81621 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 01:15:21 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?defects:=20Z1-P1=20fixed=20mode=20=E2=80=94?=
+ =?UTF-8?q?=20Big=20Booms=20concussive=20wave=20reads=20meta.abilities?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+GODOT DEFECT Z1-P1 (OrkAbilities11e Big Booms): Godot looks for the Kannonwagon's
+"Big Booms" only in unit.abilities, where the army files never put it (they
+carry it in meta.abilities), so the concussive wave never happens. Faithful mode
+(GODOT_FAITHFUL) keeps that. With Z1-P1 fixed, rollBigBoomsConcussiveWave reads
+meta.abilities as well. "Just after selecting a target for this model's
+supa-kannon, roll one D6 for the target unit and every other unit within 3" of
+that unit: on a 5+, the unit is struck. After this model has finished making its
+attacks against that target unit, each struck unit suffers D3 mortal wounds."
+The D3 mortal wounds go through the normal mortal-wound path, so Feel No Pain
+applies.
+
+"Every other unit" is read literally, so the Kannonwagon itself is rolled for
+when it is within 3" of the target.
+
+FIXED_DEFECT_IDS gains Z1-P1. ork-phase-code.test.ts has a fixed: Z1-P1 block:
+- the direct wave: target and NEAR unit, two D6, 5+;
+- the hooks path: a seed with a struck unit takes D3 MW after the attacks, and
+  FAR (beyond 3") is untouched;
+- faithful: nothing.
+ork-shooting-goldens is unchanged (faithful).
+
+Gates:
+- bench --check ironhands-vs-wolves and orks-vs-custodes, normal and
+  W40K_OWNED_FREEZE=1: identical;
+- segment survey --check: ok;
+- engine suite: 0 failures; ai 552/0; sim 86/0;
+- tsc: clean; lint: ok.
+
+Changelog fragment: z1-defect-z1-p1-big-booms.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_012X5b5RRuLEpbnTJss9aYGB
+---
+ .../z1-defect-z1-p1-big-booms.json            |  6 ++
+ .../engine/src/codex/orks/phases/shooting.ts  | 24 +++++---
+ web/packages/engine/src/engine/defects.ts     |  2 +-
+ .../engine/test/ork-phase-code.test.ts        | 61 ++++++++++++++++++-
+ 4 files changed, 83 insertions(+), 10 deletions(-)
+ create mode 100644 .llm/changelog-fragments/z1-defect-z1-p1-big-booms.json
+
+diff --git a/.llm/changelog-fragments/z1-defect-z1-p1-big-booms.json b/.llm/changelog-fragments/z1-defect-z1-p1-big-booms.json
+new file mode 100644
+index 000000000..d972efb1e
+--- /dev/null
++++ b/.llm/changelog-fragments/z1-defect-z1-p1-big-booms.json
+@@ -0,0 +1,6 @@
++{
++  "summary": "Web game (new games): the Kannonwagon's Big Booms concussive wave now happens.",
++  "changes": [
++    "Big Booms: just after the Kannonwagon picks a target for its supa-kannon, a D6 is rolled for that unit and every other unit within 3\" of it; on a 5+ the unit is struck, and once the Kannonwagon has finished its attacks each struck unit suffers D3 mortal wounds (Feel No Pain applies). Before, the wave never rolled. The Godot game keeps its old behaviour; saved and recorded games replay as before."
++  ]
++}
+diff --git a/web/packages/engine/src/codex/orks/phases/shooting.ts b/web/packages/engine/src/codex/orks/phases/shooting.ts
+index f50faa29d..5f80ce4fe 100644
+--- a/web/packages/engine/src/codex/orks/phases/shooting.ts
++++ b/web/packages/engine/src/codex/orks/phases/shooting.ts
+@@ -37,6 +37,7 @@ import { applyMortalWounds } from '../../../damage/mortal-wounds.ts';
+ import { applyDamageToUnitPool } from '../../../damage/damage.ts';
+ import { distIn } from '../../../rules/movetypes/common.ts';
+ import type { Dict } from '../../common.ts';
++import { godotDefect } from '../../../engine/defects.ts';
+ 
+ /** ShootingPhase._ORK11E_NOT_SHOOTING_ACTIONS: actions that add the unit to units_that_shot without it having shot. */
+ export const NOT_SHOOTING_ACTIONS: readonly string[] = Object.freeze([
+@@ -404,16 +405,21 @@ export interface RangeRng {
+  * `abilities` (actor.get("abilities")), but abilities live in meta.abilities,
+  * so for every army file the check fails and no wave is ever rolled (no draw).
+  */
+-export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetId: string, rng: RangeRng): Dict[] {
++export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetId: string, rng: RangeRng, faithful = true): Dict[] {
+   const all = units(state);
+   const actor = dictOr(all[actorId]);
+   if (Object.keys(actor).length === 0) return [];
+   let hasAbility = false;
+-  for (const ab of (actor.abilities ?? []) as unknown[]) {
+-    const n = isDict(ab) ? gstr(ab.name ?? '') : typeof ab === 'string' ? ab : '';
+-    if (n === 'Big Booms') {
+-      hasAbility = true;
+-      break;
++  // Fixed (`faithful` false, GODOT DEFECT Z1-P1): the ability is read where army units keep it, meta.abilities
++  // (the top-level list too).
++  const abilityLists = faithful ? [actor.abilities] : [dictOr(actor.meta).abilities, actor.abilities];
++  for (const list of abilityLists) {
++    for (const ab of (list ?? []) as unknown[]) {
++      const n = isDict(ab) ? gstr(ab.name ?? '') : typeof ab === 'string' ? ab : '';
++      if (n === 'Big Booms') {
++        hasAbility = true;
++        break;
++      }
+     }
+   }
+   if (!hasAbility) return [];
+@@ -425,7 +431,8 @@ export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetI
+   if (Object.keys(target).length === 0) return [];
+   const candidates: string[] = [targetId];
+   for (const uid of Object.keys(all)) {
+-    if (uid === targetId || uid === actorId) continue;
++    // Godot leaves out the Kannonwagon itself; the rule rolls for "every other unit within 3\" of that unit" (fixed).
++    if (uid === targetId || (faithful && uid === actorId)) continue;
+     const u = dictOr(all[uid]);
+     if (!aliveCount(u)) continue;
+     if (unitDistanceInches(target, u) <= 3.0) candidates.push(uid);
+@@ -446,7 +453,8 @@ export function rollBigBoomsConcussiveWave(state: Dict, actorId: string, targetI
+ export function bigBoomsOnAssignment(env: HookEnv, action: Dict, activeShooterId: string, weaponId: string, targetId: string): { pending: Dict | null; log: string[] } {
+   if (!weaponId.toLowerCase().includes('supa-kannon') || activeShooterId === '') return { pending: null, log: [] };
+   const rng = env.ctx.seeds.forAction(action as never);
+-  const rolls = rollBigBoomsConcussiveWave(env.state, activeShooterId, targetId, rng);
++  // GODOT DEFECT Z1-P1: copied by default; godotDefect false = the wave the Big Booms rule describes
++  const rolls = rollBigBoomsConcussiveWave(env.state, activeShooterId, targetId, rng, godotDefect(env.ctx, 'Z1-P1'));
+   if (rolls.length === 0) return { pending: null, log: [] };
+   const struck = rolls.filter((r) => r.struck).map((r) => gstr(r.unit_id));
+   if (struck.length === 0) return { pending: null, log: [`Big Booms concussive wave: no units struck (rolls=${JSON.stringify(rolls)})`] };
+diff --git a/web/packages/engine/src/engine/defects.ts b/web/packages/engine/src/engine/defects.ts
+index f479d6035..9fb9a62f2 100644
+--- a/web/packages/engine/src/engine/defects.ts
++++ b/web/packages/engine/src/engine/defects.ts
+@@ -46,7 +46,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
+ export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
+ 
+ /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
+-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Z1-E1'];
++export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'X1', 'Z1-E1', 'Z1-P1'];
+ 
+ /** True = reproduce Godot's behaviour for `id` in this context. */
+ export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
+diff --git a/web/packages/engine/test/ork-phase-code.test.ts b/web/packages/engine/test/ork-phase-code.test.ts
+index 4502003ff..8f5fc7509 100644
+--- a/web/packages/engine/test/ork-phase-code.test.ts
++++ b/web/packages/engine/test/ork-phase-code.test.ts
+@@ -6,7 +6,7 @@
+ // Fight On Death sections, test_ork_army_rules_11e.gd A) and are ported with
+ // the phases.
+ 
+-import { test } from 'node:test';
++import { describe, test } from 'node:test';
+ import assert from 'node:assert/strict';
+ import { readFileSync } from 'node:fs';
+ import { createContext, PhaseRegistry } from '../src/core/index.ts';
+@@ -20,6 +20,7 @@ import { nodeGzipCodec } from '../src/state/node-codec.ts';
+ import { registerCodexModules } from '../src/codex/index.ts';
+ import { orkCommandPhase as CMD, orkFightPhase as FIGHT, orkMovementPhase as MOVE, orkShootingPhase as SHOOT } from '../src/codex/orks/index.ts';
+ import { vec } from '../src/compat/f32.ts';
++import { GODOT_FAITHFUL, godotDefectsWithout } from '../src/engine/defects.ts';
+ 
+ type Dict = { [k: string]: any };
+ const ctx = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules() });
+@@ -209,3 +210,61 @@ test('CALL_WAAAGH writes its Game Log line (FactionAbilityManager.gd:312-314 Gam
+   assert.ok(res.success);
+   assert.deepEqual(tx.events.filter((e) => e.type === 'game_log'), [{ type: 'game_log', player: 1, text: `WAAAGH! Called — ${waaaghEffectsSummary()}!` }]);
+ });
++
++// ---------------------------------------------------------------- fixed: Z1-P1
++// Kannonwagon, Big Booms (Warhammer Legends faction pack, 11e v1.2; checked by C1 on Wahapedia): "In your Shooting
++// phase, just after selecting a target for this model's supa-kannon, roll one D6 for the target unit and every other
++// unit within 3" of that unit: on a 5+, the unit being rolled for is struck by a concussive wave. After this model has
++// finished making its attacks against that target unit this phase, each unit struck by a concussive wave this phase
++// suffers D3 mortal wounds." Godot reads the ability from the top-level `abilities` (never set on army units: no wave,
++// GODOT DEFECT Z1-P1, copied by default: the test above). Fixed: meta.abilities.
++describe('fixed: Z1-P1', () => {
++  const m = (id: string, x: number) => ({ id, alive: true, base_mm: 32, wounds: 2, current_wounds: 2, position: { x: x * 40, y: 400 } });
++  const wagon = (): Dict => ({
++    meta: { active_player: 1 },
++    units: {
++      KW: { id: 'KW', owner: 1, meta: { name: 'Kannonwagon', abilities: [{ name: 'Big Booms' }], weapons: [{ name: 'Supa-kannon' }] }, models: [m('k1', 0)] },
++      T: { id: 'T', owner: 2, meta: { name: 'Target' }, models: [m('t1', 30), m('t2', 31)] },
++      NEAR: { id: 'NEAR', owner: 2, meta: { name: 'Near' }, models: [m('n1', 32), m('n2', 33)] },
++      FAR: { id: 'FAR', owner: 2, meta: { name: 'Far' }, models: [m('f1', 50)] },
++    },
++  });
++
++  test('the wave is rolled for the target and every other unit within 3" of it (meta.abilities)', async () => {
++    const { GodotRng } = await import('../src/rng/index.ts');
++    const s = wagon();
++    assert.deepEqual(SHOOT.rollBigBoomsConcussiveWave(s, 'KW', 'T', new GodotRng(7n)), [], 'Godot-faithful: no wave');
++    const r = SHOOT.rollBigBoomsConcussiveWave(s, 'KW', 'T', new GodotRng(7n), false);
++    assert.deepEqual(r.map((x) => x.unit_id), ['T', 'NEAR'], 'two D6: the target and the unit within 3"');
++    const ref = new GodotRng(7n);
++    assert.deepEqual(r.map((x) => x.roll), [ref.randiRange(1, 6), ref.randiRange(1, 6)]);
++    for (const x of r) assert.equal(x.struck, x.roll >= 5, '5+ struck');
++    // "every other unit within 3\"": the Kannonwagon itself too, when it is that close (Godot leaves it out)
++    s.units.KW.models[0].position = { x: 29 * 40, y: 400 };
++    assert.deepEqual(SHOOT.rollBigBoomsConcussiveWave(s, 'KW', 'T', new GodotRng(7n), false).map((x) => x.unit_id).sort(), ['KW', 'NEAR', 'T']);
++  });
++
++  test('through the hooks (ctx.settings.godotDefects without Z1-P1): struck units suffer D3 mortal wounds after the attacks', async () => {
++    const { SeedSource } = await import('../src/rng/seeds.ts');
++    const s = wagon();
++    const c = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), seeds: new SeedSource({ testModeSeed: 1001, counter: 0 }), settings: { godotDefects: godotDefectsWithout('Z1-P1') } } as never);
++    const faithful = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), seeds: new SeedSource({ testModeSeed: 1001, counter: 0 }), settings: { godotDefects: GODOT_FAITHFUL } } as never);
++    assert.equal(SHOOT.bigBoomsOnAssignment({ ctx: faithful, state: s }, { type: 'ASSIGN_TARGET' }, 'KW', 'kannonwagon_supa-kannon', 'T').pending, null, 'faithful: nothing pending');
++    // seeds whose first two D6 include a 5+, so a wave lands (the rolls are the action RNG's: rng_for_action)
++    let res: { pending: Dict | null; log: string[] } = { pending: null, log: [] };
++    let seed = 1001;
++    for (; seed < 1100 && res.pending === null; seed++) {
++      const cs = createContext({ registry: new PhaseRegistry([]), codex: registerCodexModules(), seeds: new SeedSource({ testModeSeed: seed, counter: 0 }), settings: { godotDefects: godotDefectsWithout('Z1-P1') } } as never);
++      res = SHOOT.bigBoomsOnAssignment({ ctx: cs, state: s }, { type: 'ASSIGN_TARGET' }, 'KW', 'kannonwagon_supa-kannon', 'T');
++    }
++    assert.ok(res.pending !== null, 'a seed with a struck unit');
++    const pending = res.pending as Dict;
++    assert.deepEqual((pending.rolls as Dict[]).map((x) => x.unit_id), ['T', 'NEAR'], 'two D6 rolled');
++    const struck = pending.struck_unit_ids as string[];
++    assert.ok(struck.length > 0 && struck.every((u) => (pending.rolls as Dict[]).find((x) => x.unit_id === u)!.roll >= 5));
++    const mw = SHOOT.bigBoomsMortalWounds({ ctx: c, state: s }, {}, [pending]);
++    for (const u of struck) assert.ok(mw.diffs.some((d) => String(d.path).startsWith(`units.${u}.`)), `${u} suffers mortal wounds`);
++    assert.ok(mw.log.every((l) => /^Big Booms: \w+ suffers [123] mortal wound\(s\)$/.test(l)) && mw.log.length === struck.length, 'D3 each');
++    assert.ok(!mw.diffs.some((d) => String(d.path).startsWith('units.FAR.')), 'the unit beyond 3" is untouched');
++  });
++});
+-- 
+2.43.0
+

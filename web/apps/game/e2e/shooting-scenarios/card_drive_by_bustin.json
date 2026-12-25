@@ -1,0 +1,141 @@
+{
+  "id": "card_drive_by_bustin",
+  "flow": "shooting",
+  "passes": 1,
+  "description": "Never-offered card e2e: DRIVE-BY BUSTIN' (Orks, Wreckas) — the Tankbustas embarked in the Trukk (Firing Deck 12), Custodian Guard C unengaged in front of the Ork rank (99 wounds); selecting the Trukk opens unit_selected_to_shoot, P1 uses the card, the Trukk shoots with the loaned guns. Godot set-up: 40k/tests/scenarios/sp/ork11e_drive_by_bustin set-up.",
+  "fixture": "ork11e_orks_active",
+  "rng_seed": 42,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "1": "Wreckas"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "writes": [
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.0.position",
+        "value": {
+          "x": 80,
+          "y": 840
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.1.position",
+        "value": {
+          "x": 160,
+          "y": 840
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.2.position",
+        "value": {
+          "x": 240,
+          "y": 840
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.3.position",
+        "value": {
+          "x": 320,
+          "y": 840
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.4.position",
+        "value": {
+          "x": 400,
+          "y": 840
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.0.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.0.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.1.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.1.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.2.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.2.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.3.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.3.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.4.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_C.models.4.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.embarked_in",
+        "value": "U_TRUKK_A"
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.0.position",
+        "value": null
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.1.position",
+        "value": null
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.2.position",
+        "value": null
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.3.position",
+        "value": null
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.4.position",
+        "value": null
+      },
+      {
+        "path": "units.U_TANKBUSTAS_A.models.5.position",
+        "value": null
+      },
+      {
+        "path": "units.U_TRUKK_A.transport_data.embarked_units",
+        "value": [
+          "U_TANKBUSTAS_A"
+        ]
+      }
+    ]
+  },
+  "shooters": [
+    "U_TRUKK_A"
+  ],
+  "targets": {
+    "U_TRUKK_A": "U_CUSTODIAN_GUARD_C"
+  },
+  "expect_used": [
+    "faction_ork_wreckas_drive_by_bustin"
+  ],
+  "steps": []
+}

@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## SWAbilities11e — Codex: Space Marines (11e), Space Wolves DATASHEET and
 ## WARGEAR abilities of the 21 SPACE WOLVES datasheets + the Librarius army
@@ -320,7 +321,7 @@ static func _alive_models(unit_id: String) -> int:
 
 static func _sorted_by_distance(from_id: String, ids: Array) -> Array:
 	var arr := ids.duplicate()
-	arr.sort_custom(func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
+	StableSort.sort(arr, func(a, b): return _dist(from_id, str(a)) < _dist(from_id, str(b)))
 	return arr
 
 static func _unit_options(ids: Array, prompt: String) -> Dictionary:
@@ -1406,7 +1407,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 						cands.append(str(eid))
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return _threat(str(a)) > _threat(str(b)))
+				StableSort.sort(cands, func(a, b): return _threat(str(a)) > _threat(str(b)))
 				out.append(_entry(hid, {"label": Common.group_label(hid),
 					"secondary": _unit_options(cands, "Slayer's Oath: select one enemy CHARACTER/MONSTER/VEHICLE unit to be %s's slayer's oath" % Common.group_label(hid))}))
 		"headhunters":
@@ -1418,7 +1419,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				var cands: Array = _all_enemy_heads(player)
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return _threat(str(a)) > _threat(str(b)))
+				StableSort.sort(cands, func(a, b): return _threat(str(a)) > _threat(str(b)))
 				out.append(_entry(hid, {"label": Common.group_label(hid),
 					"secondary": _unit_options(cands, "Headhunters: select one enemy unit to be %s's quarry" % Common.group_label(hid))}))
 		"healing_balms":
@@ -1497,7 +1498,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				var cands := _enemies_in_range_visible(hid, player, HAYWIRE_RANGE_IN)
 				if cands.is_empty():
 					continue
-				cands.sort_custom(func(a, b): return int(Common.group_has_keyword(str(a), "VEHICLE")) > int(Common.group_has_keyword(str(b), "VEHICLE")))
+				StableSort.sort(cands, func(a, b): return int(Common.group_has_keyword(str(a), "VEHICLE")) > int(Common.group_has_keyword(str(b), "VEHICLE")))
 				out.append(_entry(head_id(hid), {"holder": hid,
 					"secondary": _unit_options(cands, "Haywire Mine: select one visible enemy unit within 6\" (2D3 mortal wounds vs a VEHICLE)")}))
 		"gift_of_the_iron_wolf":
@@ -1560,7 +1561,7 @@ static func _targets(slug: String, player: int, window_id: String, ctx: Dictiona
 				cands.append(h)
 			if cands.is_empty():
 				return out
-			cands.sort_custom(func(a, b): return _threat(str(a)) > _threat(str(b)))
+			StableSort.sort(cands, func(a, b): return _threat(str(a)) > _threat(str(b)))
 			out.append(_entry(head_id(fighter), {"holder": hid,
 				"secondary": _unit_options(cands, "Hammer Blow: select one enemy MONSTER/VEHICLE unit hit by those attacks — it is suppressed")}))
 	return out

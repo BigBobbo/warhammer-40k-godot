@@ -27,6 +27,18 @@ func before_each():
 	assert_not_null(rules_engine, "RulesEngine autoload must be available")
 	assert_not_null(game_state, "GameState autoload must be available")
 
+	# Deterministic dice for every test in this file (same pattern as
+	# test_melee_weapon_abilities.gd): an unseeded roll can miss every attack,
+	# leaving no wound block (CI once failed
+	# test_lance_melee_charged_modifies_threshold with 0 hits), and the
+	# statistical comparisons are otherwise only probabilistic.
+	if rules_engine:
+		rules_engine.set_test_seed(42)
+
+func after_each():
+	if rules_engine:
+		rules_engine.set_test_seed(-1)
+
 # ==========================================
 # is_lance_weapon() Tests — Built-in Weapon Profiles
 # ==========================================
@@ -303,7 +315,7 @@ func _make_shoot_action(weapon_id: String, attacker_id: String = "attacker_unit"
 		"payload": {
 			"assignments": [{
 				"attacker": attacker_id,
-				"target": target_id,
+				"target_unit_id": target_id,
 				"weapon_id": weapon_id,
 				"model_ids": ["m1"]
 			}]
@@ -473,7 +485,7 @@ func test_lance_shooting_auto_resolve_charged():
 		var action = _make_shoot_action("lance_ranged")
 		var result = rules_engine.resolve_shoot(action, trial_board)
 		for dice in result.dice:
-			if dice.context == "wound_roll":
+			if dice.context == "to_wound":
 				wounds_charged += dice.get("successes", 0)
 
 	var wounds_uncharged = 0
@@ -482,7 +494,7 @@ func test_lance_shooting_auto_resolve_charged():
 		var action = _make_shoot_action("lance_ranged")
 		var result = rules_engine.resolve_shoot(action, trial_board)
 		for dice in result.dice:
-			if dice.context == "wound_roll":
+			if dice.context == "to_wound":
 				wounds_uncharged += dice.get("successes", 0)
 
 	# Lance ranged: S6 vs T5 = 3+ normally. With +1, wounds on 2+.
@@ -621,11 +633,9 @@ func test_lance_melee_profile_resolves_in_melee():
 	var board = _make_melee_board([], {"toughness": 4, "save": 4, "wounds": 1},
 		{"charged_this_turn": true})
 	var action = _make_melee_action("lance_melee")
-	# Seeded: an unseeded all-miss roll (3.7% for 3 attacks at 3+) produces no
-	# wound block and failed this test intermittently in CI.
-	rules_engine.set_test_seed(42)
+	# Seeded in before_each: an unseeded all-miss roll (3.7% for 3 attacks at
+	# 3+) produces no wound block and failed this test intermittently in CI.
 	var result = rules_engine.resolve_melee_attacks(action, board)
-	rules_engine.set_test_seed(-1)
 
 	assert_true(result.success, "Resolution with lance_melee should succeed")
 	assert_true(result.dice.size() >= 2, "Should have at least hit and wound dice blocks")

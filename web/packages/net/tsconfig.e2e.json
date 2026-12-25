@@ -1,0 +1,8 @@
+{
+  "//": "The browser e2e (e2e/**: board-net, ai-game, human-game and their page modules) checked as its own project, like packages/ai/tsconfig.e2e.json, so `tsc -b` covers it. Playwright's own types.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "../../.build/tsc/net-e2e.tsbuildinfo"
+  },
+  "include": ["types/*.d.ts", "src/**/*.ts", "test/support/**/*.ts", "e2e/**/*.ts"]
+}

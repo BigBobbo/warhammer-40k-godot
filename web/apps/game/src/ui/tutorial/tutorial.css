@@ -1,0 +1,45 @@
+/* The tutorial (Godot TutorialOverlay / TutorialPickerPanel): picker, instructor card, spotlight, toast, confirm. */
+.tut-picker { max-width: 680px; margin: 0 auto; }
+.tut-picker h2 { color: var(--gold); margin-bottom: 0.2em; }
+.tut-sub { color: var(--muted); margin-top: 0; }
+.tut-lessons { list-style: none; padding: 0; margin: 0.8em 0; }
+.tut-row { display: grid; grid-template-columns: 1.6em 1fr auto auto; gap: 0.7em; align-items: center; padding: 0.55em 0.4em; border-bottom: 1px solid #333; }
+.tut-tick { color: var(--muted); text-align: center; } .tut-tick.done { color: var(--gold); font-weight: 700; }
+.tut-text b { display: block; font-size: 1.05em; } .tut-text small { color: var(--muted); font-size: 0.9em; }
+.tut-min { color: var(--muted); font-variant-numeric: tabular-nums; }
+#tutorial-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+#tutorial-layer > * { pointer-events: auto; }
+.tut-card { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); width: min(588px, 94vw); background: #1f1a12f2; border: 1px solid var(--gold); border-radius: 10px; padding: 0.7em 0.9em; box-shadow: 0 6px 24px #000a; color: #efe3c2; }
+.tut-card.tut-bottom { top: auto; bottom: 132px; }
+.tut-card.tut-mid { top: 50%; transform: translate(-50%, -50%); }
+.tut-fold { display: none; margin-left: auto; min-width: 2.2em; }
+.tut-card.tut-collapsed { width: auto; max-width: 80vw; padding: 0.25em 0.5em; }
+.tut-card.tut-collapsed.tut-bottom { bottom: 8px; }
+.tut-card.tut-collapsed .tut-body, .tut-card.tut-collapsed .tut-checklist, .tut-card.tut-collapsed .tut-hint, .tut-card.tut-collapsed footer { display: none; }
+.tut-card.tut-collapsed .tut-bark { font-size: 0.95em; margin: 0; }
+.tut-card header { display: flex; align-items: center; gap: 0.6em; }
+.tut-chip { background: var(--gold); color: #1b1d22; font-weight: 700; font-size: 0.75em; padding: 0.1em 0.5em; border-radius: 4px; letter-spacing: 0.05em; }
+.tut-bark { color: var(--gold); font-size: 1.15em; margin: 0.2em 0; }
+.tut-body { font-size: 1.02em; line-height: 1.45; }
+.tut-body p { margin: 0.25em 0; }
+.tut-checklist { margin: 0.5em 0 0.2em; } .tut-item { opacity: 0.55; margin-right: 0.8em; white-space: nowrap; } .tut-item.done { opacity: 1; color: #7fd27f; }
+.tut-hint { color: #ffd166; font-size: 0.92em; margin: 0.4em 0 0; }
+.tut-card footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; margin-top: 0.6em; }
+.tut-progress { opacity: 0.6; font-size: 0.85em; margin-right: auto; }
+.tut-card footer button { min-height: 34px; }
+.tut-shake { animation: tut-shake 0.35s; }
+@keyframes tut-shake { 0%, 100% { transform: translateX(-50%); } 25% { transform: translateX(calc(-50% - 7px)); } 75% { transform: translateX(calc(-50% + 7px)); } }
+.tut-ring { position: fixed; border: 3px solid #ffd84a; border-radius: 8px; pointer-events: none !important; animation: tut-pulse 1.2s ease-in-out infinite; box-shadow: 0 0 12px #ffd84a88; }
+@keyframes tut-pulse { 50% { border-color: #ffd84a66; box-shadow: 0 0 4px #ffd84a44; } }
+.tut-dim { position: fixed; background: #000a; }
+.tut-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px; background: #6b4a10; color: #fff; padding: 0.5em 1em; border-radius: 6px; max-width: 90vw; pointer-events: none !important; }
+.tut-confirm { position: fixed; inset: 0; background: #000a; display: grid; place-items: center; }
+.tut-confirm[hidden], .tut-ring[hidden], .tut-dim[hidden], .tut-toast[hidden], .tut-card[hidden], .tut-hint[hidden] { display: none; }
+.tut-confirm-box { background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.1em; max-width: min(92vw, 440px); }
+.tut-confirm-box h3 { margin-top: 0; }
+@media (max-width: 760px) {
+  .tut-card { top: 56px; padding: 0.5em 0.6em; font-size: 0.95em; }
+  .tut-card.tut-bottom { bottom: 72px; }
+  .tut-row { grid-template-columns: 1.4em 1fr auto; } .tut-min { display: none; }
+  .tut-fold { display: inline-block; }
+}

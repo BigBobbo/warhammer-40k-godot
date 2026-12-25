@@ -1,4 +1,5 @@
 extends RefCounted
+const StableSort = preload("res://scripts/util/StableSort.gd")  # §10 decision 2d: deterministic tie order for sort_custom
 
 ## SMCodexAMovement — Codex: Space Marines (11e) generic detachment
 ## stratagems that MOVE units, embark / redeploy them or change the fight
@@ -468,7 +469,7 @@ static func duty_transports(player: int, unit_id: String) -> Array:
 				continue
 		if _group_farthest_inches(unit_id, tid) <= DUTY_RANGE_IN + 0.001:
 			found.append({"id": tid, "d": Common.group_distance_inches(unit_id, tid)})
-	found.sort_custom(func(a, b): return float(a.d) < float(b.d))
+	StableSort.sort(found, func(a, b): return float(a.d) < float(b.d))
 	return found.map(func(e): return e.id)
 
 

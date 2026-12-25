@@ -1,0 +1,377 @@
+{
+	"format": "w40k-save-dialog-goldens",
+	"phase_names": [
+		[
+			-1,
+			"Unknown"
+		],
+		[
+			0,
+			"Formations"
+		],
+		[
+			1,
+			"Deployment"
+		],
+		[
+			2,
+			"Redeployment"
+		],
+		[
+			3,
+			"Roll Off"
+		],
+		[
+			4,
+			"Scout"
+		],
+		[
+			5,
+			"Scout Moves"
+		],
+		[
+			6,
+			"Command"
+		],
+		[
+			7,
+			"Movement"
+		],
+		[
+			8,
+			"Shooting"
+		],
+		[
+			9,
+			"Charge"
+		],
+		[
+			10,
+			"Fight"
+		],
+		[
+			11,
+			"Scoring"
+		],
+		[
+			12,
+			"Morale"
+		],
+		[
+			13,
+			"First Turn Rolloff"
+		],
+		[
+			14,
+			"Unknown"
+		]
+	],
+	"sanitize": [
+		[
+			"  my game  ",
+			"my game"
+		],
+		[
+			"a<b>c:d\"e|f?g*h/i\\j",
+			"a_b_c_d_e_f_g_h_i_j"
+		],
+		[
+			"plain",
+			"plain"
+		],
+		[
+			"",
+			""
+		]
+	],
+	"saves": [
+		{
+			"custom": {
+				"description": "Oracle cus11e_c5_active"
+			},
+			"display_name": "Oracle cus11e_c5_active - 2026-12-23 04:26",
+			"display_name_plain": "cus11e_c5_active - 2026-12-23 04:26",
+			"faction_text": "Adeptus Custodes Guardians of the Throne Orks War Horde",
+			"game_type": "PvP",
+			"load_ok": true,
+			"metadata": {
+				"created_at": 1798000000.0,
+				"description": "Oracle cus11e_c5_active",
+				"game_state": {
+					"active_player": 1,
+					"battle_round": 2,
+					"game_id": "c02b1ee3-2b22-48a0-b65b-3033f9c810e94c65",
+					"is_multiplayer": false,
+					"phase": 6,
+					"player1_type": "HUMAN",
+					"player2_type": "HUMAN",
+					"turn": 2,
+					"turn_number": 1
+				},
+				"preview": {
+					"battle_round": 2,
+					"players": {
+						"1": {
+							"alive_models": 30,
+							"alive_units": 13,
+							"cp": 6.0,
+							"detachment": "Guardians of the Throne",
+							"faction": "Adeptus Custodes",
+							"points": 3000.0,
+							"primary_vp": 0.0,
+							"secondary_vp": 0.0,
+							"total_models": 30,
+							"total_units": 13,
+							"unit_names": [
+								"Allarus Custodians",
+								"Blade Champion",
+								"Caladius Grav-Tank",
+								"Contemptor-Achillus Dreadnought",
+								"Custodian Guard Sodality",
+								"Custodian Guard Sodality",
+								"Custodian Wardens",
+								"Prosecutor Squad",
+								"Shield-Captain",
+								"Telemon Heavy Dreadnought",
+								"Trajann Valoris",
+								"Vigilator Squad",
+								"Witchseeker Squad"
+							],
+							"vp": 0.0
+						},
+						"2": {
+							"alive_models": 30,
+							"alive_units": 6,
+							"cp": 6.0,
+							"detachment": "War Horde",
+							"faction": "Orks",
+							"points": 3000.0,
+							"primary_vp": 0.0,
+							"secondary_vp": 0.0,
+							"total_models": 30,
+							"total_units": 6,
+							"unit_names": [
+								"Boyz",
+								"Deff Dread",
+								"Gretchin",
+								"Meganobz",
+								"Nobz",
+								"Warboss"
+							],
+							"vp": 0.0
+						}
+					}
+				},
+				"save_info": {
+					"description": "Oracle cus11e_c5_active",
+					"save_type": "manual",
+					"tags": []
+				},
+				"version": "1.3.0"
+			},
+			"path": "res://tests/saves/cus11e_c5_active.w40ksave",
+			"round_text": "2",
+			"tooltip": "Name: Oracle cus11e_c5_active\nRound: 2\nPhase: Command\nActive Player: 1\nFile: cus11e_c5_active"
+		},
+		{
+			"custom": {
+				"description": "Oracle mirror_orks_2000_predeploy"
+			},
+			"display_name": "Oracle mirror_orks_2000_predeploy - 2026-12-23 04:26",
+			"display_name_plain": "mirror_orks_2000_predeploy - 2026-12-23 04:26",
+			"faction_text": "Orks Kult of Speed Orks Kult of Speed",
+			"game_type": "PvP",
+			"load_ok": true,
+			"metadata": {
+				"created_at": 1798000000.0,
+				"description": "Oracle mirror_orks_2000_predeploy",
+				"game_state": {
+					"active_player": 1,
+					"battle_round": 1,
+					"game_id": "c02b1ee3-2b22-48a0-b65b-3033f9c810e94c65",
+					"is_multiplayer": false,
+					"phase": 1,
+					"player1_type": "HUMAN",
+					"player2_type": "HUMAN",
+					"turn": 1,
+					"turn_number": 1
+				},
+				"preview": {
+					"battle_round": 1,
+					"players": {
+						"1": {
+							"alive_models": 77,
+							"alive_units": 17,
+							"cp": 4.0,
+							"detachment": "Kult of Speed",
+							"faction": "Orks",
+							"points": 2000.0,
+							"primary_vp": 0.0,
+							"secondary_vp": 0.0,
+							"total_models": 77,
+							"total_units": 17,
+							"unit_names": [
+								"Deffkilla Wartrike",
+								"Deffkilla Wartrike",
+								"Deffkoptas",
+								"Deffkoptas",
+								"Gretchin",
+								"Gretchin",
+								"Mek",
+								"Stompa",
+								"Stormboyz",
+								"Stormboyz",
+								"Stormboyz",
+								"Stormboyz",
+								"Warbikers",
+								"Warbikers",
+								"Warbikers",
+								"Warbikers",
+								"Wazdakka Gutsmek"
+							],
+							"vp": 0.0
+						},
+						"2": {
+							"alive_models": 77,
+							"alive_units": 17,
+							"cp": 4.0,
+							"detachment": "Kult of Speed",
+							"faction": "Orks",
+							"points": 2000.0,
+							"primary_vp": 0.0,
+							"secondary_vp": 0.0,
+							"total_models": 77,
+							"total_units": 17,
+							"unit_names": [
+								"Deffkilla Wartrike",
+								"Deffkilla Wartrike",
+								"Deffkoptas",
+								"Deffkoptas",
+								"Gretchin",
+								"Gretchin",
+								"Mek",
+								"Stompa",
+								"Stormboyz",
+								"Stormboyz",
+								"Stormboyz",
+								"Stormboyz",
+								"Warbikers",
+								"Warbikers",
+								"Warbikers",
+								"Warbikers",
+								"Wazdakka Gutsmek"
+							],
+							"vp": 0.0
+						}
+					}
+				},
+				"save_info": {
+					"description": "Oracle mirror_orks_2000_predeploy",
+					"save_type": "manual",
+					"tags": []
+				},
+				"version": "1.3.0"
+			},
+			"path": "res://tests/saves/mirror_orks_2000_predeploy.w40ksave",
+			"round_text": "1",
+			"tooltip": "Name: Oracle mirror_orks_2000_predeploy\nRound: 1\nPhase: Deployment\nActive Player: 1\nFile: mirror_orks_2000_predeploy"
+		},
+		{
+			"custom": {
+				"description": "Oracle asym_2000_predeploy"
+			},
+			"display_name": "Oracle asym_2000_predeploy - 2026-12-23 04:26",
+			"display_name_plain": "asym_2000_predeploy - 2026-12-23 04:26",
+			"faction_text": "Adeptus Custodes Lions of the Emperor Orks Kult of Speed",
+			"game_type": "PvP",
+			"load_ok": true,
+			"metadata": {
+				"created_at": 1798000000.0,
+				"description": "Oracle asym_2000_predeploy",
+				"game_state": {
+					"active_player": 1,
+					"battle_round": 1,
+					"game_id": "c02b1ee3-2b22-48a0-b65b-3033f9c810e94c65",
+					"is_multiplayer": false,
+					"phase": 1,
+					"player1_type": "HUMAN",
+					"player2_type": "HUMAN",
+					"turn": 1,
+					"turn_number": 1
+				},
+				"preview": {
+					"battle_round": 1,
+					"players": {
+						"1": {
+							"alive_models": 42,
+							"alive_units": 11,
+							"cp": 4.0,
+							"detachment": "Lions of the Emperor",
+							"faction": "Adeptus Custodes",
+							"points": 2000.0,
+							"primary_vp": 0.0,
+							"secondary_vp": 0.0,
+							"total_models": 42,
+							"total_units": 11,
+							"unit_names": [
+								"Allarus Custodians",
+								"Blade Champion",
+								"Blade Champion",
+								"Blade Champion",
+								"Custodian Guard",
+								"Custodian Guard",
+								"Custodian Guard",
+								"Custodian Guard",
+								"Custodian Guard",
+								"Custodian Guard",
+								"Prosecutors"
+							],
+							"vp": 0.0
+						},
+						"2": {
+							"alive_models": 77,
+							"alive_units": 17,
+							"cp": 4.0,
+							"detachment": "Kult of Speed",
+							"faction": "Orks",
+							"points": 2000.0,
+							"primary_vp": 0.0,
+							"secondary_vp": 0.0,
+							"total_models": 77,
+							"total_units": 17,
+							"unit_names": [
+								"Deffkilla Wartrike",
+								"Deffkilla Wartrike",
+								"Deffkoptas",
+								"Deffkoptas",
+								"Gretchin",
+								"Gretchin",
+								"Mek",
+								"Stompa",
+								"Stormboyz",
+								"Stormboyz",
+								"Stormboyz",
+								"Stormboyz",
+								"Warbikers",
+								"Warbikers",
+								"Warbikers",
+								"Warbikers",
+								"Wazdakka Gutsmek"
+							],
+							"vp": 0.0
+						}
+					}
+				},
+				"save_info": {
+					"description": "Oracle asym_2000_predeploy",
+					"save_type": "manual",
+					"tags": []
+				},
+				"version": "1.3.0"
+			},
+			"path": "res://tests/saves/asym_2000_predeploy.w40ksave",
+			"round_text": "1",
+			"tooltip": "Name: Oracle asym_2000_predeploy\nRound: 1\nPhase: Deployment\nActive Player: 1\nFile: asym_2000_predeploy"
+		}
+	]
+}

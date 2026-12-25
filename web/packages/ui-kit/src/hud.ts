@@ -1,0 +1,251 @@
+// The game HUD: every panel mounted in one responsive layout around a board
+// slot the host (@w40k/board) fills. Desktop: phase bar on top, army strip on
+// the left, board in the middle, a side column (unit card, stratagems,
+// secondaries, log / dice tabs) on the right, the prompt floating over the
+// board. Phone (container narrower than 760px): phase bar on top, board, then
+// a bottom sheet with tabs (Unit, Army, Stratagems, Missions, Log, Dice); the
+// prompt docks at the bottom over the sheet. One update(model) re-renders all.
+
+import { mountDiceLog, mountGameLog } from './log.ts';
+import type { Action } from '@w40k/engine/core';
+import { isGameOver } from './model.ts';
+import type { Panel, UiEvents, UiModel } from './model.ts';
+import { mountArmyStrip, mountPhaseBar } from './phase-bar.ts';
+import { mountPrompt, pendingRequests, shownTo } from './prompt.ts';
+import { endPhaseRequest } from './endphase.ts';
+import type { DecisionRequest } from './prompt.ts';
+import type { BoardDraft } from './forms.ts';
+import { mountSecondaries } from './secondaries.ts';
+import { PANEL_USE, mountStratagems } from './stratagems.ts';
+import { stratagemPanelNext, stratagemPanelRoute } from './stratagem-panel.ts';
+import type { StratagemPanelRoute } from './stratagem-panel.ts';
+import { mountUnitCard } from './unit-card.ts';
+import { mountMathhammerPanel } from './mathhammer.ts';
+import type { Simulate } from './mathhammer.ts';
+import { hotkeyActions } from './hotkeys.ts';
+
+export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
+export type HudTab = (typeof HUD_TABS)[number];
+
+export interface Hud {
+  readonly el: HTMLElement;
+  /** Where the host mounts the board canvas. */
+  readonly boardSlot: HTMLElement;
+  /** With opts.boardPanel: where the host mounts the board's own control panel (BoardUI opts.panel), the "Controls" tab. */
+  readonly boardPanelSlot: HTMLElement | null;
+  readonly panels: {
+    phaseBar: Panel;
+    army: Panel;
+    unit: Panel;
+    stratagems: Panel;
+    secondaries: Panel;
+    log: Panel;
+    dice: Panel;
+    /** With opts.simulate: the Mathhammer pane. */
+    calc?: ReturnType<typeof mountMathhammerPanel>;
+    prompt: ReturnType<typeof mountPrompt>;
+  };
+  update(model: UiModel): void;
+  /** A short notice over the board (Main._show_toast), gone after 3 s. */
+  notice(text: string): void;
+  /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
+  prompt(req: DecisionRequest | null | undefined): void;
+  tab(name: HudTab): void;
+  /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
+  setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
+  destroy(): void;
+}
+
+const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
+
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate } = {}): Hud {
+  const doc = host.ownerDocument;
+  const root = doc.createElement('div');
+  root.className = 'uk-hud';
+  root.setAttribute('data-uk-tab-active', opts.tab ?? 'unit');
+  root.innerHTML = `<div class="uk-hud-top"></div>
+<aside class="uk-hud-left" data-uk-tabpane="army"></aside>
+<main class="uk-hud-board"></main>
+<aside class="uk-hud-side">
+  <nav class="uk-tabs" role="tablist">${HUD_TABS.filter((t) => (t !== 'controls' || opts.boardPanel) && (t !== 'calc' || opts.simulate)).map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
+  ${opts.boardPanel ? '<div class="uk-hud-pane uk-hud-controls" data-uk-tabpane="controls"></div>' : ''}
+  <div class="uk-hud-pane" data-uk-tabpane="unit"></div>
+  <div class="uk-hud-pane uk-hud-army-sheet" data-uk-tabpane="army"></div>
+  <div class="uk-hud-pane" data-uk-tabpane="stratagems"></div>
+  <div class="uk-hud-pane" data-uk-tabpane="missions"></div>
+  <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="log"></div>
+  <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="dice"></div>
+  ${opts.simulate ? '<div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="calc"></div>' : ''}
+</aside>
+<div class="uk-hud-prompt"></div>
+<div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
+  host.appendChild(root);
+  const q = (sel: string): HTMLElement => root.querySelector(sel) as HTMLElement;
+  const boardMain = q('.uk-hud-board');
+  const boardSlot = opts.boardSlot ?? doc.createElement('div');
+  boardSlot.classList.add('uk-board-slot');
+  boardMain.appendChild(boardSlot);
+
+  let current = model;
+  // The phase bar's End button: Godot's End-Phase gate first (endphase.ts), then the END_* action.
+  const barEvents: UiEvents = {
+    ...events,
+    onAction(a) {
+      const ask = opts.confirmEndPhase !== false && /^END_/.test(String(a.type)) ? endPhaseRequest(current.ctx, current.state, a, { stagedChargeMove: opts.stagedChargeMove?.() ?? null }) : null;
+      if (ask !== null) hud.prompt(ask);
+      else events.onAction?.(a);
+    },
+  };
+  // Prompt answers: a host-side cancel (__UI_CANCEL__) closes the prompt; a prompt raised from the state (the
+  // drawn-missions review's Continue) stays dismissed until its key changes.
+  const dismissed = new Set<string>();
+  let remounting = false;
+  let toastTimer: ReturnType<typeof setTimeout> | null = null;
+  // Dialogs the host's board renders itself (e.g. the board's AttackAssignmentDialog port): not raised here too.
+  const skip = new Set<string>(opts.skipDialogs ?? []);
+  // A host-ended game (UiModel.gameOver: concede, timeout) asks nothing more, as meta.game_ended does in phaseRequests.
+  const pickPrompt = (m: UiModel): DecisionRequest | null => (isGameOver(m) ? null : pendingRequests(m.ctx, m.state, m.available).find((r) => !dismissed.has(r.key) && !skip.has(r.dialog) && shownTo(r, m.viewer)) ?? null);
+  // The Stratagem panel's Use (Main._on_stratagem_panel_use_requested): a prompt chain, the use, or a toast.
+  const runPanel = (route: StratagemPanelRoute): void => {
+    if (route.kind === 'prompt') hud.prompt(route.request);
+    else if (route.kind === 'use') {
+      hud.prompt(null);
+      events.onAction?.(route.action);
+    } else {
+      hud.prompt(null);
+      // Main: the pending-window refusal is a toast (_show_toast); "no eligible friendly unit / enemy target" is only
+      // a print() (Main.gd:16065-16273), so nothing shows on screen for it.
+      if (route.kind === 'refused') hud.notice(route.text);
+      else console.info(`[ui-kit] S panel: ${route.text}`);
+    }
+  };
+  const panelEvents: UiEvents = {
+    ...events,
+    onAction(a) {
+      if (a.type === PANEL_USE) runPanel(stratagemPanelRoute(current.ctx, current.state, Number(a.player ?? current.viewer), String(a.stratagem_id ?? '')));
+      else events.onAction?.(a);
+    },
+  };
+  const promptEvents: UiEvents = {
+    ...events,
+    onAction(a) {
+      const next = stratagemPanelNext(a);
+      if (next !== null) {
+        runPanel(next);
+        return;
+      }
+      if (a.type === '__UI_CANCEL__') {
+        const key = panels.prompt.request()?.key;
+        if (key !== undefined) dismissed.add(key);
+        hud.prompt(null);
+      } else events.onAction?.(a);
+    },
+    // Examine Board: the HUD root carries uk-examining while the player looks (the host's board can key off it).
+    // The prompt is re-mounted on every update: that is not the player leaving the look (hud.prompt carries it over).
+    onExamine(on, decision) {
+      if (remounting) return;
+      root.classList.toggle('uk-examining', on);
+      events.onExamine?.(on, decision);
+    },
+  };
+  // The army strip lives in the left column on desktop and in the sheet on
+  // phones: one panel, moved by CSS (the sheet copy shares its element).
+  const panels = {
+    phaseBar: mountPhaseBar(q('.uk-hud-top'), model, barEvents),
+    army: mountArmyStrip(q('.uk-hud-left'), model, events),
+    unit: mountUnitCard(q('[data-uk-tabpane="unit"].uk-hud-pane'), model, events),
+    stratagems: mountStratagems(q('[data-uk-tabpane="stratagems"]'), model, panelEvents),
+    secondaries: mountSecondaries(q('[data-uk-tabpane="missions"]'), model, events),
+    log: mountGameLog(q('[data-uk-tabpane="log"]'), model, events),
+    dice: mountDiceLog(q('[data-uk-tabpane="dice"]'), model, events),
+    ...(opts.simulate ? { calc: mountMathhammerPanel(q('[data-uk-tabpane="calc"]'), model, { simulate: opts.simulate }) } : {}),
+    prompt: mountPrompt(q('.uk-hud-prompt'), model, promptEvents, skip.size > 0 || isGameOver(model) ? pickPrompt(model) : undefined),
+  };
+  let promptReq: DecisionRequest | null | undefined;
+  const sheetArmy = q('.uk-hud-army-sheet');
+  const placeArmy = (): void => {
+    const phone = (root.getBoundingClientRect().width || doc.defaultView?.innerWidth || 1024) < 760;
+    root.classList.toggle('uk-phone', phone);
+    const want = phone ? sheetArmy : q('.uk-hud-left');
+    if (panels.army.el.parentElement !== want) want.appendChild(panels.army.el);
+  };
+  const onTab = (e: Event): void => {
+    const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-hud-tab]') as HTMLElement | null;
+    if (t !== null) hud.tab(t.getAttribute('data-uk-hud-tab') as HudTab);
+  };
+  root.addEventListener('click', onTab);
+  const win = doc.defaultView;
+  // Main._unhandled_input "toggle_mathhammer" (H): show / hide the Mathhammer pane (back to the tab before it).
+  let beforeCalc: HudTab = opts.tab ?? 'unit';
+  const onKey = (e: KeyboardEvent): void => {
+    if (!opts.simulate || e.defaultPrevented) return;
+    const t = e.target as HTMLElement | null;
+    if (t !== null && /^(INPUT|SELECT|TEXTAREA)$/.test(String(t.tagName))) return;
+    if (!hotkeyActions(e).includes('toggle_mathhammer')) return;
+    const now = root.getAttribute('data-uk-tab-active') as HudTab;
+    if (now === 'calc') hud.tab(beforeCalc);
+    else {
+      beforeCalc = now;
+      hud.tab('calc');
+    }
+  };
+  doc.addEventListener('keydown', onKey);
+  const onResize = (): void => placeArmy();
+  win?.addEventListener('resize', onResize);
+  placeArmy();
+
+  const hud: Hud = {
+    el: root,
+    boardSlot,
+    boardPanelSlot: opts.boardPanel ? q('.uk-hud-controls') : null,
+    panels,
+    update(m) {
+      current = m;
+      for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
+      hud.prompt(promptReq);
+    },
+    prompt(req) {
+      promptReq = req;
+      const was = panels.prompt.examineKey();
+      remounting = true;
+      panels.prompt.destroy();
+      const pick = req ?? pickPrompt(current);
+      panels.prompt = mountPrompt(q('.uk-hud-prompt'), current, promptEvents, pick, { examineKey: was });
+      remounting = false;
+      // A new request ends the look (Godot: stop_examining on every resolution path).
+      if (was !== null && !panels.prompt.examining()) {
+        root.classList.remove('uk-examining');
+        events.onExamine?.(false, null);
+      }
+      root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+    },
+    setDraft: (d) => panels.prompt.setDraft(d),
+    notice(text) {
+      // Main._show_toast: a short-lived line over the board (events.onNotice for a host that shows its own).
+      const t = q('.uk-hud-toast');
+      t.textContent = text;
+      t.hidden = false;
+      if (toastTimer !== null) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        t.hidden = true;
+        toastTimer = null;
+      }, 3000);
+      events.onNotice?.(text);
+    },
+    tab(name) {
+      root.setAttribute('data-uk-tab-active', name);
+      for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));
+    },
+    destroy() {
+      if (toastTimer !== null) clearTimeout(toastTimer);
+      win?.removeEventListener('resize', onResize);
+      doc.removeEventListener('keydown', onKey);
+      root.removeEventListener('click', onTab);
+      for (const p of Object.values(panels)) p.destroy();
+      root.remove();
+    },
+  };
+  hud.tab(opts.tab ?? 'unit');
+  root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+  return hud;
+}

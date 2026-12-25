@@ -1,0 +1,175 @@
+// Game app settings, persisted in localStorage (Godot: SettingsService user://settings.cfg
+// + MainMenu's remembered picks). One versioned JSON record; unknown / bad fields fall back
+// to the defaults field by field, so an old or hand-edited record never breaks the menu.
+// `godot` holds SettingsService's values (ui-kit's SettingsMenu: audio, visual, gameplay, ...) and `bindings` the
+// KeybindingManager table; hotseatHandoff / coverLabels stay the app's own fields and are mirrored into the menu as
+// hotseat_handoff_enabled / show_terrain_cover_labels (settingsMenuValues / fromSettingsMenu).
+
+import { HOTKEY_BINDINGS, SETTINGS_DEFAULTS } from '@w40k/ui-kit';
+import type { HotkeyBinding, SecondaryChoices, SettingsValues } from '@w40k/ui-kit';
+
+export const SETTINGS_KEY = 'w40k-game:settings';
+
+export interface Settings {
+  v: 1;
+  /** Shown to the opponent in the lobby. */
+  playerName: string;
+  /** The relay's WebSocket URL ('' = the page's own origin, which is where relay-server.js serves the app). */
+  relayUrl: string;
+  /** Online turn timer in seconds (0 = off; Godot's TURN_TIMEOUT 90 s). */
+  turnTimerS: number;
+  /** Hot-seat: cover the board between seats ("pass the device"). */
+  hotseatHandoff: boolean;
+  /** Show the sync hash / seq strip (debugging). */
+  showNetDebug: boolean;
+  /** Godot SettingsService.show_terrain_cover_labels (Settings > Visual > Terrain Cover Labels): the board's cover shields. */
+  coverLabels: boolean;
+  /** The last version whose What's New was shown. */
+  lastSeenVersion: string;
+  /** SettingsService's values (ui-kit SettingsMenu) other than the two mirrored above; missing keys = defaults. */
+  godot: Partial<SettingsValues>;
+  /** KeybindingManager's table as rebound in Settings > Controls (null = the defaults). */
+  bindings: HotkeyBinding[] | null;
+  /** The last new-game picks. */
+  newGame: {
+    armies: { 1: string; 2: string };
+    dispositions: { 1: string; 2: string };
+    deployment: string;
+    terrain: string;
+    seed: number;
+    mode: GameMode;
+    /** Secondary missions per player (MainMenu P2-85: Tactical / Fixed + the two Fixed picks). */
+    secondaries: SecondaryChoices;
+  };
+}
+
+export type GameMode = 'hotseat' | 'vs_ai' | 'watch' | 'host' | 'join';
+export const GAME_MODES: readonly GameMode[] = ['hotseat', 'vs_ai', 'watch', 'host', 'join'];
+
+export const DEFAULT_SETTINGS: Settings = {
+  v: 1,
+  playerName: 'Commander',
+  relayUrl: '',
+  turnTimerS: 90,
+  hotseatHandoff: true,
+  showNetDebug: false,
+  coverLabels: false,
+  lastSeenVersion: '',
+  godot: {},
+  bindings: null,
+  newGame: {
+    armies: { 1: 'adeptus_custodes', 2: 'orks' },
+    dispositions: { 1: 'take_and_hold', 2: 'disruption' },
+    deployment: 'hammer_anvil',
+    terrain: '',
+    seed: 4242,
+    mode: 'hotseat',
+    secondaries: { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } },
+  },
+};
+
+export interface KvRead {
+  getItem(key: string): string | null;
+}
+export interface KvWrite {
+  setItem(key: string, value: string): void;
+}
+
+const str = (v: unknown, d: string, max = 200): string => (typeof v === 'string' ? v.slice(0, max) : d);
+const int = (v: unknown, d: number, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.trunc(v))) : d);
+const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d);
+const obj = (v: unknown): { [k: string]: unknown } => (v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as { [k: string]: unknown }) : {});
+
+/** A settings record from anything (a stored JSON value, possibly old or damaged). */
+export function normalizeSettings(raw: unknown): Settings {
+  const r = obj(raw);
+  const d = DEFAULT_SETTINGS;
+  const ng = obj(r.newGame);
+  const ar = obj(ng.armies);
+  const di = obj(ng.dispositions);
+  const mode = GAME_MODES.includes(ng.mode as GameMode) ? (ng.mode as GameMode) : d.newGame.mode;
+  return {
+    v: 1,
+    playerName: str(r.playerName, d.playerName, 40).trim() || d.playerName,
+    relayUrl: /^(wss?:\/\/\S+)?$/.test(str(r.relayUrl, '')) ? str(r.relayUrl, '') : d.relayUrl,
+    turnTimerS: int(r.turnTimerS, d.turnTimerS, 0, 3600),
+    hotseatHandoff: bool(r.hotseatHandoff, d.hotseatHandoff),
+    showNetDebug: bool(r.showNetDebug, d.showNetDebug),
+    coverLabels: bool(r.coverLabels, d.coverLabels),
+    lastSeenVersion: str(r.lastSeenVersion, d.lastSeenVersion, 40),
+    godot: godotValues(r.godot),
+    bindings: bindingsOf(r.bindings),
+    newGame: {
+      armies: { 1: str(ar[1], d.newGame.armies[1]), 2: str(ar[2], d.newGame.armies[2]) },
+      dispositions: { 1: str(di[1], d.newGame.dispositions[1]), 2: str(di[2], d.newGame.dispositions[2]) },
+      deployment: str(ng.deployment, d.newGame.deployment),
+      terrain: str(ng.terrain, d.newGame.terrain),
+      seed: int(ng.seed, d.newGame.seed, 0, 2 ** 31 - 1),
+      mode,
+      secondaries: secondariesOf(ng.secondaries),
+    },
+  };
+}
+
+/** A stored Tactical / Fixed choice per player (anything else: Tactical; Fixed keeps at most two mission ids). */
+function secondariesOf(raw: unknown): SecondaryChoices {
+  const r = obj(raw);
+  const one = (v: unknown): SecondaryChoices[1] => {
+    const o = obj(v);
+    const fixed = o.mode === 'fixed';
+    return { mode: fixed ? 'fixed' : 'tactical', missions: fixed && Array.isArray(o.missions) ? o.missions.slice(0, 2).map((m) => str(m, '', 60)).filter((m) => m !== '') : [] };
+  };
+  return { 1: one(r[1]), 2: one(r[2]) };
+}
+
+export function loadSettings(kv: KvRead): Settings {
+  const raw = kv.getItem(SETTINGS_KEY);
+  if (raw === null) return structuredClone(DEFAULT_SETTINGS);
+  try {
+    return normalizeSettings(JSON.parse(raw));
+  } catch {
+    return structuredClone(DEFAULT_SETTINGS);
+  }
+}
+
+export function saveSettings(kv: KvWrite, s: Settings): void {
+  kv.setItem(SETTINGS_KEY, JSON.stringify(normalizeSettings(s)));
+}
+
+/** The relay URL to use: the setting, else the page's origin as ws(s) (relay-server.js serves both). */
+export function relayUrlFor(s: Settings, location: { protocol: string; host: string }): string {
+  if (s.relayUrl !== '') return s.relayUrl;
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
+}
+
+/** Only SettingsService keys, each of its default's type (a stored record from another version keeps what still fits). */
+function godotValues(raw: unknown): Partial<SettingsValues> {
+  const out: { [k: string]: unknown } = {};
+  for (const [k, v] of Object.entries(obj(raw))) {
+    if (!(k in SETTINGS_DEFAULTS)) continue;
+    const d = (SETTINGS_DEFAULTS as unknown as { [k: string]: unknown })[k];
+    if (typeof v === typeof d && (typeof v !== 'number' || Number.isFinite(v))) out[k] = v;
+  }
+  return out as Partial<SettingsValues>;
+}
+
+/** A stored binding table, kept only when it lists the same actions as KeybindingManager's (else the defaults). */
+function bindingsOf(raw: unknown): HotkeyBinding[] | null {
+  if (!Array.isArray(raw)) return null;
+  const ids = new Set(HOTKEY_BINDINGS.map((b) => b.id));
+  const rows = raw.filter((b): b is HotkeyBinding => obj(b).id !== undefined && ids.has(String(obj(b).id)) && typeof obj(b).key === 'string');
+  return rows.length === HOTKEY_BINDINGS.length ? rows.map((b) => ({ ...b })) : null;
+}
+
+/** The SettingsMenu's values for these settings (the two app fields mirrored in). */
+export function settingsMenuValues(s: Settings): SettingsValues {
+  return { ...SETTINGS_DEFAULTS, ...s.godot, hotseat_handoff_enabled: s.hotseatHandoff, show_terrain_cover_labels: s.coverLabels };
+}
+
+/** These settings after a SettingsMenu change (SettingsService saves on every change, as here). */
+export function fromSettingsMenu(s: Settings, v: SettingsValues): Settings {
+  const { hotseat_handoff_enabled, show_terrain_cover_labels, ...rest } = v;
+  const godot: { [k: string]: unknown } = {};
+  for (const [k, val] of Object.entries(rest)) if ((SETTINGS_DEFAULTS as unknown as { [k: string]: unknown })[k] !== val) godot[k] = val;
+  return { ...s, hotseatHandoff: hotseat_handoff_enabled, coverLabels: show_terrain_cover_labels, godot: godot as Partial<SettingsValues> };
+}

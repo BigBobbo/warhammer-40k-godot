@@ -2,14 +2,21 @@
 # AI Competitive Improvement Loop
 # Spawns a fresh Claude Code instance per iteration to avoid context exhaustion.
 # Tracks wins, VP, and kills across iterations. Exits when both armies meet all criteria.
-# Usage: caffeinate -dims ./ai_fix_loop.sh
+# Usage: ./ai_fix_loop.sh   (macOS: caffeinate -dims ./ai_fix_loop.sh; Linux: nohup ./ai_fix_loop.sh &)
+# Env: MAX_ITERATIONS (default 50), AI_LOOP_MODEL (default opus), AI_LOOP_RUNNER (node | godot).
 # Stop with Ctrl+C
 
 set -euo pipefail
 
-MAX_ITERATIONS=50
+MAX_ITERATIONS="${MAX_ITERATIONS:-50}"
+AI_LOOP_MODEL="${AI_LOOP_MODEL:-opus}"
 ITERATION=0
-PROJECT_DIR="/Users/robertocallaghan/Documents/claude/godotv2"
+# The repo root (this script's directory; was hard-coded to the macOS checkout).
+PROJECT_DIR="${PROJECT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+# Phase 7: AI_LOOP_RUNNER=node (default) plays the matches on the Node runner
+# (tools/ai_lab/loop_match.ts on web/tools/ai-lab): the prompt gets ai_loop_node_runner.md
+# in front. AI_LOOP_RUNNER=godot keeps the Godot launch (frozen until Phase 8).
+AI_LOOP_RUNNER="${AI_LOOP_RUNNER:-node}"
 PROMPT_FILE="$PROJECT_DIR/ai_fix_loop_prompt.md"
 LOOP_LOG="$PROJECT_DIR/ai_fix_loop_log.txt"
 STATUS_FILE="$PROJECT_DIR/ai_loop_status.txt"
@@ -59,6 +66,8 @@ print_error()   { echo -e "${RED}[$(date '+%H:%M:%S')] ✗ $1${NC}"; }
 print_metric()  { echo -e "${MAGENTA}[$(date '+%H:%M:%S')]   $1${NC}"; }
 
 cleanup_godot() {
+    # Node runner: no Godot process to clean up (matches are tools/ai_lab/loop_match.ts runs).
+    [ "$AI_LOOP_RUNNER" = "godot" ] || return 0
     pkill -f "godot.*--test-mode.*--ai-vs-ai" 2>/dev/null || true
     sleep 2
 }
@@ -179,6 +188,11 @@ if [ ! -f "$PROMPT_FILE" ]; then
     exit 1
 fi
 PROMPT=$(cat "$PROMPT_FILE")
+if [ "$AI_LOOP_RUNNER" = "node" ]; then
+    PROMPT="$(cat "$PROJECT_DIR/ai_loop_node_runner.md")
+
+$PROMPT"
+fi
 
 # ── Main Loop ─────────────────────────────────────────────────────────
 while [ $ITERATION -lt $MAX_ITERATIONS ]; do
@@ -196,7 +210,7 @@ while [ $ITERATION -lt $MAX_ITERATIONS ]; do
     log "──────────────────────────────────────────────"
 
     # Clean up before starting
-    print_status "Killing any leftover godot processes..."
+    [ "$AI_LOOP_RUNNER" = "godot" ] && print_status "Killing any leftover godot processes..."
     cleanup_godot
 
     # Clear status file
@@ -214,7 +228,7 @@ while [ $ITERATION -lt $MAX_ITERATIONS ]; do
     cd "$PROJECT_DIR"
     claude -p \
         --dangerously-skip-permissions \
-        --model opus \
+        --model "$AI_LOOP_MODEL" \
         --verbose \
         "$PROMPT" > "$ITER_LOGFILE" 2>&1 || {
         EXITCODE=$?

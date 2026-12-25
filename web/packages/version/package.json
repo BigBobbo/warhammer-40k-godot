@@ -1,0 +1,15 @@
+{
+  "name": "@w40k/version",
+  "private": true,
+  "type": "module",
+  "description": "The app version: the newest release in 40k/data/version_history.json (one source for the builder, Combat Calc, Terrain Setup and their service workers).",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.mjs"
+    }
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

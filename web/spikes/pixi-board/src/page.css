@@ -1,0 +1,6 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #1d2126; color: #ddd; font: 13px system-ui, sans-serif; overscroll-behavior: none; }
+#board { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+#board canvas { display: block; }
+#hud { position: fixed; left: 8px; top: 6px; padding: 3px 8px; background: #000a; border-radius: 4px; pointer-events: none; }
+#switch { position: fixed; right: 8px; top: 6px; padding: 3px 8px; background: #000a; border-radius: 4px; color: #9cf; }
+body.bench #hud, body.bench #switch { display: none; }

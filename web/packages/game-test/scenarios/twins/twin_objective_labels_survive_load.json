@@ -1,0 +1,58 @@
+{
+  "id": "twin_objective_labels_survive_load",
+  "twin_of": "40k/tests/scenarios/sp/objective_labels_survive_load.json",
+  "description": "Twin of objective_labels_survive_load in the web game app: with Player 1's models standing on obj_nml_1, obj_center and obj_home_1, the board shows those objectives as Player 1's (obj_home_2 uncontrolled) — and still does after the page is reloaded and the game resumed from the menu (Godot's bug: labels reset to 'Uncontrolled' after a load).",
+  "fixture": "audit_baseline_postdeploy",
+  "rng_seed": 42,
+  "disable_ai": true,
+  "edition": 11,
+  "port_note": "TEST SETUP = Godot step 4 re-done by twins/derive.ts (its own check reproduced: \"{\"obj_home_1\":1,\"obj_home_2\":0,\"obj_nml_1\":1,\"obj_nml_2\":0,\"obj_center\":1}\"); the player path is twins/run.ts",
+  "test_setup": {
+    "writes": [
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.0.position",
+        "value": {
+          "x": 200,
+          "y": 750
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.1.position",
+        "value": {
+          "x": 245,
+          "y": 750
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.2.position",
+        "value": {
+          "x": 290,
+          "y": 750
+        }
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.3.position",
+        "value": {
+          "x": 335,
+          "y": 750
+        }
+      },
+      {
+        "path": "units.U_TELEMON_HEAVY_DREADNOUGHT_I.models.0.position",
+        "value": {
+          "x": 880,
+          "y": 1330
+        }
+      },
+      {
+        "path": "mission_manager.objective_control_state.obj_center",
+        "value": 1
+      },
+      {
+        "path": "mission_manager.objective_control_state.obj_nml_1",
+        "value": 1
+      }
+    ]
+  },
+  "steps": []
+}

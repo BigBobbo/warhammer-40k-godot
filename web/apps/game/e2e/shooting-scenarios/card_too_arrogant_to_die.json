@@ -1,0 +1,80 @@
+{
+  "id": "card_too_arrogant_to_die",
+  "flow": "fight",
+  "passes": 1,
+  "description": "Never-offered card e2e: TOO ARROGANT TO DIE (Orks, Bully Boyz) — Custodian Guard B (charged, fights first, 99 wounds) fights the Nobz; P2 is offered the card in enemy_targets_unit_fight and uses it. Godot set-up: 40k/tests/scenarios/sp/ork11e_too_arrogant_to_die set-up (Custodes unreadied; Godot goes 9 -> END_CHARGE -> 10, here straight to 10 with the charge flags written).",
+  "fixture": "ork11e_orks_reactive",
+  "rng_seed": 42,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "custodes_abilities": true,
+  "test_setup": {
+    "detachment": {
+      "2": "Bully Boyz"
+    },
+    "cp": {
+      "1": 20,
+      "2": 20
+    },
+    "erase_flags": [
+      "cus11e_readied"
+    ],
+    "writes": [
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.flags.fights_first",
+        "value": true
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.flags.charged_this_turn",
+        "value": true
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.0.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.0.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.1.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.1.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.2.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.2.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.3.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.3.current_wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.4.wounds",
+        "value": 99
+      },
+      {
+        "path": "units.U_CUSTODIAN_GUARD_B.models.4.current_wounds",
+        "value": 99
+      }
+    ]
+  },
+  "shooters": [
+    "U_CUSTODIAN_GUARD_B"
+  ],
+  "expect_used": [
+    "faction_ork_bully_boyz_too_arrogant_to_die"
+  ],
+  "steps": []
+}

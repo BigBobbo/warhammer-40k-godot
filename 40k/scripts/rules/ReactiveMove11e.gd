@@ -354,8 +354,14 @@ static func _solve_normal_to_objective(unit_id: String, origin: Dictionary, max_
 				best_gap = gap
 				best_pos = origin[key]
 		if best_gap <= max_inches + 0.001:
-			cands.append({"gap": best_gap, "obj_pos": op, "from": best_pos})
-	cands.sort_custom(func(a, b): return a.gap < b.gap)
+			cands.append({"gap": best_gap, "obj_pos": op, "from": best_pos, "obj_id": str(obj.get("id", "")), "i": cands.size()})
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+	cands.sort_custom(func(a, b):
+		if a.gap != b.gap:
+			return a.gap < b.gap
+		if a.obj_id != b.obj_id:
+			return a.obj_id < b.obj_id
+		return int(a.i) < int(b.i))
 	for c in cands:
 		var base_dir: Vector2 = (c.obj_pos - c.from).normalized()
 		if base_dir == Vector2.ZERO:
@@ -400,7 +406,11 @@ static func _solve_surge(unit_id: String, origin: Dictionary, max_inches: float,
 				best_d = d
 				best_tm = tm
 		entries.append({"key": key, "model": m, "gap_px": best_d, "tm": best_tm})
-	entries.sort_custom(func(a, b): return a.gap_px < b.gap_px)
+	# §10 decision 2d: explicit tie-break (Godot sort_custom is unstable).
+	entries.sort_custom(func(a, b):
+		if a.gap_px != b.gap_px:
+			return a.gap_px < b.gap_px
+		return str(a.key) < str(b.key))
 	var proposed := origin.duplicate()
 	# Coherency is an AFTER-MOVING condition (03.01) and "as close as possible"
 	# never licenses breaking it (01.04.03): the closest model goes straight at

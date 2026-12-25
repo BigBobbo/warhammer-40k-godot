@@ -1,0 +1,6 @@
+{
+  "summary": "New game: the form keeps the Force Disposition you picked last time",
+  "changes": [
+    "New game: re-opening the form with the same army now keeps the Force Disposition you chose for it last game. Before, it went back to the army's own pick each time."
+  ]
+}

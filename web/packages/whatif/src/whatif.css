@@ -1,0 +1,93 @@
+/* What-if panel. Uses the calc's tokens and classes (calc.css: .card, .btn,
+   .chip, .sel, table.dist.tm-stats, .d.up/.d.down, .chart); only what is new
+   is defined here. The demo page includes demo/calc-tokens.css for the rest. */
+.wi-opts { list-style: none; margin: 0 0 8px; padding: 0; }
+.wi-opt { padding: 6px 0; border-top: 1px solid var(--line); }
+.wi-opt:first-child { border-top: 0; }
+.wi-opt .btn.small { min-height: 32px; padding: 0 10px; font-size: 13px; }
+.wi-opt .icon-btn { min-width: 32px; min-height: 32px; font-size: 14px; }
+.wi-acts { margin-top: 2px; }
+.wi-builder { margin-top: 8px; display: grid; gap: 8px; }
+.wi-legal { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; }
+.wi-step { display: inline-block; margin-right: 8px; }
+.wi-run { align-items: flex-end; }
+.wi-run label { display: grid; gap: 2px; }
+.wi-run input.sel { width: 110px; }
+.wi-prog { flex: 1; min-width: 160px; height: 10px; border-radius: 5px; background: var(--surface-3); overflow: hidden; }
+.wi-prog div { height: 100%; background: var(--accent); }
+#whatif-results { margin-top: 10px; }
+#whatif-stats tbody tr { cursor: pointer; }
+.wi-rcell { width: 22%; }
+.wi-range { display: block; width: 100%; height: 16px; }
+#whatif-stats th:last-child { white-space: normal; }
+.wi-range .bar { fill: var(--series-1); opacity: .55; }
+.wi-range .dot { fill: var(--text-primary); }
+.wi-range .axis { stroke: var(--text-muted); stroke-width: 1; }
+.wi-verdict { margin: 8px 0 4px; font-weight: 600; }
+#whatif-risk { margin-top: 4px; }
+#whatif-hist { margin-top: 8px; }
+.wi-key { display: inline-flex; align-items: center; gap: 4px; margin-right: 10px; }
+.wi-key i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+#whatif-trace ol { max-height: 240px; overflow: auto; }
+
+/* Option builder: @w40k/board (BoardUI) — the board next to its action panel — or, for a
+   state with no board (mini scenario), the grouped legal actions. */
+.wi-build-grid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+.wi-build-grid > .wi-legal:only-child { grid-column: 1 / -1; }
+.wi-legal { display: grid; gap: 8px; max-height: 420px; overflow: auto; align-content: start; }
+.wi-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.wi-group .title { font-weight: 600; margin-bottom: 4px; }
+.wi-group[data-group="unit"] { padding: 6px; border-radius: 8px; background: var(--surface-3); }
+.wi-board-wrap { display: grid; gap: 6px; }
+.wi-board svg { display: block; width: 100%; height: auto; max-height: 640px; border-radius: 8px; touch-action: none; }
+.wi-board svg g.unit { cursor: pointer; }
+.wi-board svg g.unit.can-act .model > :first-child { stroke: #fff; stroke-width: 4; }
+.wi-board svg g.unit.selected .model > :first-child { stroke: #ffcf33; stroke-width: 7; }
+.wi-board svg g.unit.target .model > :first-child { stroke: #d03b3b; stroke-width: 6; stroke-dasharray: 10 5; }
+.wi-board svg g.unit.chosen .model > :first-child { stroke: #d03b3b; stroke-width: 8; stroke-dasharray: none; }
+.wi-board svg g.unit.highlight .model > :first-child { stroke: #a35ee5; stroke-width: 6; }
+/* BoardUI's panel (its own markup: where / hash + Undo / actions / window / decisions / dice). */
+.wi-board-side { display: grid; gap: 6px; font-size: 13px; max-height: 640px; overflow: auto; align-content: start; }
+.wi-board-panel .where { font-weight: 600; }
+.wi-board-panel .hash code { font-size: 11px; color: var(--text-muted); }
+.wi-board-panel .cp { color: var(--text-muted); font-weight: 400; margin-left: 6px; }
+.wi-board-panel button { font: inherit; margin: 2px 2px; padding: 4px 9px; border-radius: 7px; border: 1px solid var(--border, #d6d3c9); background: var(--surface-2, #fff); cursor: pointer; }
+.wi-board-panel button:hover { background: var(--surface-3, #eeebe2); }
+.wi-board-panel button.on { background: #ffcf33; }
+.wi-board-panel button:disabled { opacity: .5; cursor: default; }
+.wi-board-panel .hint { color: var(--text-muted); font-size: 12px; }
+.wi-board-panel .na { color: #b5651d; }
+.wi-board-panel #error { padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, #d03b3b 14%, transparent); }
+.wi-board-panel #window { padding: 8px; border: 2px solid #ffcf33; border-radius: 8px; }
+.wi-board-panel .decision { padding: 8px; border: 2px solid var(--series-1, #3987e5); border-radius: 8px; }
+.wi-board-panel ul { padding-left: 18px; margin: 4px 0; }
+
+/* Phone: one column, the table scrolls sideways, touch-sized controls. */
+@media (max-width: 640px) {
+  .wi-build-grid { grid-template-columns: 1fr; }
+  .wi-board svg { max-height: 70vh; }
+  .wi-board-side { max-height: none; }
+  .wi-opt .row { flex-wrap: wrap; row-gap: 6px; }
+  .wi-opt .row > b { flex-basis: 100%; }
+  .wi-run { gap: 8px; }
+  .wi-run label { flex: 1 1 45%; }
+  .wi-run input.sel { width: 100%; }
+  .wi-run .btn.primary, .wi-run .btn { flex: 1 1 100%; min-height: 44px; }
+  #whatif-results { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  #whatif-stats { min-width: 560px; }
+  .wi-legal { max-height: none; }
+  .chip { min-height: 40px; }
+}
+.wi-src .wi-action { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.wi-src .wi-action input.sel { width: 96px; }
+/* Per-option paired verdict vs the baseline (same dice): the word as a chip, then the VP
+   difference and its 95% interval as small lines (like the other cells' .d figures). */
+.wi-pv { width: 15%; }
+.wi-pv .wi-pv-k { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 12px; line-height: 1.25; white-space: normal; }
+.wi-pv-better { background: color-mix(in srgb, var(--good, #2e9e5b) 16%, transparent); color: var(--good, #2e9e5b); }
+.wi-pv-worse { background: color-mix(in srgb, var(--critical, #d03b3b) 14%, transparent); color: var(--critical, #d03b3b); }
+.wi-pv-mixed { background: color-mix(in srgb, #e5873a 16%, transparent); color: #b5651d; }
+.wi-pv-close, .wi-pv-none { color: var(--text-muted); }
+.wi-pv-baseline { color: var(--text-muted); font-style: italic; }
+#whatif-rate { flex-basis: 100%; }
+@media (max-width: 640px) { #whatif-stats { min-width: 720px; } }

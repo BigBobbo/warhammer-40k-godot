@@ -1,0 +1,1022 @@
+[
+ {
+  "ok": true,
+  "what": "fight_declined_window: HIT 'EM HARDER (P1, unit_selected_to_fight) on Beast Snagga Boyz: CP 8 -> 7 (cost 1; HUD CP badge 7)",
+  "scenario": "fight_declined_window",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_declined_window",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: attacks confirmed, a window open: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_declined_window",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: attacks confirmed, resolving: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_declined_window",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_declined_window",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: the fight resolved through the dialog (2 unit(s) fought)",
+  "scenario": "fight_declined_window",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "fight_declined_window",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: HIT 'EM HARDER (P1, unit_selected_to_fight) on Beast Snagga Boyz: CP 8 -> 7 (cost 1; HUD CP badge 7)",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: attacks confirmed, a window open: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: VIGIL UNENDING (P2, enemy_targets_unit_fight) on Allarus Custodians: CP 7 -> 5 (cost 2; HUD CP badge 5)",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: attacks confirmed, resolving: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: ORKS IS NEVER BEATEN (P1, enemy_targets_unit_fight) on Meganobz: CP 7 -> 6 (cost 1; HUD CP badge 6)",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: the fight resolved through the dialog (2 unit(s) fought)",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "fight_dialog",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "overwatch_orks: FIRE OVERWATCH (P2, movement_phase_end) on Flash Gitz → Custodian Guard Gamma (21.5\"): CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "overwatch_orks",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "overwatch_orks",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: PRIME TARGET (P1, unit_selected_to_shoot) on Caladius Grav-Tank: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: split fire — U_CALADIUS_A's weapons at two targets (iliastus_accelerator_cannon_ranged->U_BOYZ_B, twin_lastrum_bolt_cannon_ranged->U_GRETCHIN_C)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: TIP OF THE TALON (P1, unit_selected_to_shoot) on Custodian Guard Sodality Alpha: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Fast roll (all at once) for U_CALADIUS_A: its 2 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: ADVANCED STABILISERS (P1, unit_selected_to_shoot) on Pallas Grav-Attack: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Purity of Execution · Ability (P1, unit_selected_to_shoot) on Prosecutor Squad → Nobz: CP 17 -> 17 (cost 0; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: INFESTED WAR ZONE (P2, enemy_unit_has_attacked) on Gretchin Alpha: CP 20 -> 18 (cost 2; HUD CP badge 18)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Mobile Hunter · Ability (P1, unit_has_shot) on Pallas Grav-Attack: CP 17 -> 17 (cost 0; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: a card's reactive move was auto-placed and confirmed from the board",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: HULKING BRUTES (P2, enemy_targets_unit_shooting (reactive)) on Meganobz (1 CP): CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: SUPERHUMAN FOCUS (P1, phase_end) on Prosecutor Squad: CP 17 -> 16 (cost 1; HUD CP badge 16)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: INEVITABLE ANNIHILATION (P1, unit_selected_to_shoot) on Caladius Grav-Tank: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Fast roll (all at once) for U_CALADIUS_A: its 2 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: PURGATION SWEEP (P1, unit_selected_to_shoot) on +1 A (1 CP): CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_custodes_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Shield-Captain Alpha: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: KUSTOM DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Coronus Grav-Carrier: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: GLOWIN' DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: NEVER ENOUGH DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: SUPERHUMAN FOCUS (P2, phase_end) on Coronus Grav-Carrier: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_custodes_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_firing_deck: FIRING DECK — U_BATTLEWAGON_A's embarked models lend 1 gun(s) (kombi_rokkit___shoota_ranged); its weapon list: big_shoota_ranged, kombi_rokkit___shoota_ranged",
+  "scenario": "shoot_firing_deck",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_firing_deck: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Battlewagon: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_firing_deck",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_firing_deck: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Custodian Guard Sodality: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_firing_deck",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_firing_deck",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Boyz Alpha: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: split fire — U_BOYZ_C's weapons at two targets (kombi_skorcha___skorcha_ranged->U_CUSTODIAN_GUARD_B, kombi_skorcha___shoota_ranged->U_WITCHSEEKERS_C, kombi_skorcha___skorcha_ranged->U_WITCHSEEKERS_C, shoota_ranged->U_WITCHSEEKERS_C, slugga_ranged->U_WITCHSEEKERS_C, kombi_rokkit___busta_rokkit_ranged->U_WITCHSEEKERS_C, kombi_rokkit___shoota_ranged->U_WITCHSEEKERS_C, kustom_shoota_ranged->U_WITCHSEEKERS_C)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Custodian Guard Sodality: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Witchseeker Squad Alpha: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: LONG, UNCONTROLLED BURSTS (P1, unit_selected_to_shoot) on Dakkajet: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Fast roll (all at once) for U_BOYZ_C: its 8 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: VINDICTIVE ARTILLERISTS (P1, unit_selected_to_shoot) on [LETHAL HITS] (1 CP): CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: DAKKASTORM (P1, unit_selected_to_shoot) on Rukkatrukk Squigbuggies: CP 17 -> 16 (cost 1; HUD CP badge 16)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: KUSTOM DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 16 -> 15 (cost 1; HUD CP badge 15)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: SUPERHUMAN FOCUS (P2, phase_end) on Contemptor-Achillus Dreadnought: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: GLOWIN' DAKKA (P1, unit_selected_to_shoot) on Boyz Alpha: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: NEVER ENOUGH DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Fast roll (all at once) for U_WARBIKERS_A: its 3 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Boss' Ammo Runt · Ability (P1, unit_selected_to_shoot) on Warboss: CP 20 -> 20 (cost 0; HUD CP badge 20)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Ammo Runts · Ability (P1, unit_selected_to_shoot) on Boyz Alpha: CP 20 -> 20 (cost 0; HUD CP badge 20)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Pulsa Rokkit · Ability (P1, unit_selected_to_shoot) on Tankbustas → Telemon Heavy Dreadnought: CP 20 -> 20 (cost 0; HUD CP badge 20)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: GRAB IT (P1, unit_has_shot) on Tankbustas: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: a card's reactive move was auto-placed and confirmed from the board",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Fast roll (all at once) for U_WARBIKERS_A: its 3 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_orks_abilities",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Battlewagon: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Blade Champion Beta: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: LONG, UNCONTROLLED BURSTS (P1, unit_selected_to_shoot) on Dakkajet: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: TRY DAT BUTTON! · FREE (P1, unit_selected_to_shoot) on Roll one D6: CP 18 -> 18 (cost 0; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: split fire — U_DEFF_DREAD_A's weapons at two targets (big_shoota_ranged->U_BLADE_CHAMPION_B, big_shoota_ranged->U_CUSTODIAN_GUARD_C)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Custodian Guard Gamma: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: KUSTOM DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: VINDICTIVE ARTILLERISTS (P1, unit_selected_to_shoot) on [LETHAL HITS] (1 CP): CP 17 -> 16 (cost 1; HUD CP badge 16)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: GLOWIN' DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 16 -> 15 (cost 1; HUD CP badge 15)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: DAKKASTORM (P1, unit_selected_to_shoot) on Trukk: CP 15 -> 14 (cost 1; HUD CP badge 14)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: SUPERHUMAN FOCUS (P2, phase_end) on Allarus Custodians: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: NEVER ENOUGH DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: GRAB IT (P1, unit_has_shot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: a card's reactive move was auto-placed and confirmed from the board",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_orks_attack",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: PRIME TARGET (P1, unit_selected_to_shoot) on Custodian Guard Gamma: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: GROT SHIELDS (P2, enemy_targets_unit_shooting (reactive)) on Gretchin Beta (shield Breaka Boyz): CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: TIP OF THE TALON (P1, unit_selected_to_shoot) on Custodian Guard Delta: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: SUPERHUMAN FOCUS (P1, phase_end) on Allarus Custodians: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_orks_defend",
+  "device": "desktop"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: HIT 'EM HARDER (P1, unit_selected_to_fight) on Beast Snagga Boyz: CP 8 -> 7 (cost 1; HUD CP badge 7)",
+  "scenario": "fight_declined_window",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_declined_window",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: attacks confirmed, a window open: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_declined_window",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: attacks confirmed, resolving: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_declined_window",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_declined_window",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_declined_window: the fight resolved through the dialog (2 unit(s) fought)",
+  "scenario": "fight_declined_window",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "fight_declined_window",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: HIT 'EM HARDER (P1, unit_selected_to_fight) on Beast Snagga Boyz: CP 8 -> 7 (cost 1; HUD CP badge 7)",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: attacks confirmed, a window open: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: VIGIL UNENDING (P2, enemy_targets_unit_fight) on Allarus Custodians: CP 7 -> 5 (cost 2; HUD CP badge 5)",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: attacks confirmed, resolving: no AttackAssignmentDialog (0) and no #fight-targets / #weapons (0) on the board (Z4-10)",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: AttackAssignmentDialog — All to Target, Fight! sent BATCH_FIGHT_ACTIONS ([\"ASSIGN_ATTACKS\",\"CONFIRM_AND_RESOLVE_ATTACKS\",\"ROLL_DICE\"])",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: ORKS IS NEVER BEATEN (P1, enemy_targets_unit_fight) on Meganobz: CP 7 -> 6 (cost 1; HUD CP badge 6)",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "fight_dialog: the fight resolved through the dialog (2 unit(s) fought)",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "fight_dialog",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "overwatch_orks: FIRE OVERWATCH (P2, movement_phase_end) on Flash Gitz → Custodian Guard Gamma (21.5\"): CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "overwatch_orks",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "overwatch_orks",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: PRIME TARGET (P1, unit_selected_to_shoot) on Caladius Grav-Tank: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: split fire — U_CALADIUS_A's weapons at two targets (iliastus_accelerator_cannon_ranged->U_BOYZ_B, twin_lastrum_bolt_cannon_ranged->U_GRETCHIN_C)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: TIP OF THE TALON (P1, unit_selected_to_shoot) on Custodian Guard Sodality Alpha: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Fast roll (all at once) for U_CALADIUS_A: its 2 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: ADVANCED STABILISERS (P1, unit_selected_to_shoot) on Pallas Grav-Attack: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Purity of Execution · Ability (P1, unit_selected_to_shoot) on Prosecutor Squad → Nobz: CP 17 -> 17 (cost 0; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: INFESTED WAR ZONE (P2, enemy_unit_has_attacked) on Gretchin Alpha: CP 20 -> 18 (cost 2; HUD CP badge 18)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Mobile Hunter · Ability (P1, unit_has_shot) on Pallas Grav-Attack: CP 17 -> 17 (cost 0; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: a card's reactive move was auto-placed and confirmed from the board",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: HULKING BRUTES (P2, enemy_targets_unit_shooting (reactive)) on Meganobz (1 CP): CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: SUPERHUMAN FOCUS (P1, phase_end) on Prosecutor Squad: CP 17 -> 16 (cost 1; HUD CP badge 16)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: INEVITABLE ANNIHILATION (P1, unit_selected_to_shoot) on Caladius Grav-Tank: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: Fast roll (all at once) for U_CALADIUS_A: its 2 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_attack: PURGATION SWEEP (P1, unit_selected_to_shoot) on +1 A (1 CP): CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_custodes_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Shield-Captain Alpha: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: KUSTOM DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Coronus Grav-Carrier: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: GLOWIN' DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: NEVER ENOUGH DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_custodes_defend: SUPERHUMAN FOCUS (P2, phase_end) on Coronus Grav-Carrier: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_custodes_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_firing_deck: FIRING DECK — U_BATTLEWAGON_A's embarked models lend 1 gun(s) (kombi_rokkit___shoota_ranged); its weapon list: big_shoota_ranged, kombi_rokkit___shoota_ranged",
+  "scenario": "shoot_firing_deck",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_firing_deck: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Battlewagon: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_firing_deck",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_firing_deck: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Custodian Guard Sodality: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_firing_deck",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_firing_deck",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Boyz Alpha: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: split fire — U_BOYZ_C's weapons at two targets (kombi_skorcha___skorcha_ranged->U_CUSTODIAN_GUARD_B, kombi_skorcha___shoota_ranged->U_WITCHSEEKERS_C, kombi_skorcha___skorcha_ranged->U_WITCHSEEKERS_C, shoota_ranged->U_WITCHSEEKERS_C, slugga_ranged->U_WITCHSEEKERS_C, kombi_rokkit___busta_rokkit_ranged->U_WITCHSEEKERS_C, kombi_rokkit___shoota_ranged->U_WITCHSEEKERS_C, kustom_shoota_ranged->U_WITCHSEEKERS_C)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Custodian Guard Sodality: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Witchseeker Squad Alpha: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: LONG, UNCONTROLLED BURSTS (P1, unit_selected_to_shoot) on Dakkajet: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Fast roll (all at once) for U_BOYZ_C: its 8 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: VINDICTIVE ARTILLERISTS (P1, unit_selected_to_shoot) on [LETHAL HITS] (1 CP): CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: DAKKASTORM (P1, unit_selected_to_shoot) on Rukkatrukk Squigbuggies: CP 17 -> 16 (cost 1; HUD CP badge 16)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: KUSTOM DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 16 -> 15 (cost 1; HUD CP badge 15)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: SUPERHUMAN FOCUS (P2, phase_end) on Contemptor-Achillus Dreadnought: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: GLOWIN' DAKKA (P1, unit_selected_to_shoot) on Boyz Alpha: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: NEVER ENOUGH DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Fast roll (all at once) for U_WARBIKERS_A: its 3 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Boss' Ammo Runt · Ability (P1, unit_selected_to_shoot) on Warboss: CP 20 -> 20 (cost 0; HUD CP badge 20)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Ammo Runts · Ability (P1, unit_selected_to_shoot) on Boyz Alpha: CP 20 -> 20 (cost 0; HUD CP badge 20)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Pulsa Rokkit · Ability (P1, unit_selected_to_shoot) on Tankbustas → Telemon Heavy Dreadnought: CP 20 -> 20 (cost 0; HUD CP badge 20)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: GRAB IT (P1, unit_has_shot) on Tankbustas: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: a card's reactive move was auto-placed and confirmed from the board",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_abilities: Fast roll (all at once) for U_WARBIKERS_A: its 3 assignment(s) resolved with no Next Weapon click (ShootingPhase._auto_continue_next_weapon)",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_orks_abilities",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: CLOSE-RANGE DAKKA (P1, unit_selected_to_shoot) on Battlewagon: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Blade Champion Beta: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: LONG, UNCONTROLLED BURSTS (P1, unit_selected_to_shoot) on Dakkajet: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: TRY DAT BUTTON! · FREE (P1, unit_selected_to_shoot) on Roll one D6: CP 18 -> 18 (cost 0; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: split fire — U_DEFF_DREAD_A's weapons at two targets (big_shoota_ranged->U_BLADE_CHAMPION_B, big_shoota_ranged->U_CUSTODIAN_GUARD_C)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: IN AURAMITE CLAD (P2, enemy_targets_unit_shooting (reactive)) on Custodian Guard Gamma: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: KUSTOM DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: VINDICTIVE ARTILLERISTS (P1, unit_selected_to_shoot) on [LETHAL HITS] (1 CP): CP 17 -> 16 (cost 1; HUD CP badge 16)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: GLOWIN' DAKKA (P1, unit_selected_to_shoot) on Tankbustas: CP 16 -> 15 (cost 1; HUD CP badge 15)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: DAKKASTORM (P1, unit_selected_to_shoot) on Trukk: CP 15 -> 14 (cost 1; HUD CP badge 14)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: SUPERHUMAN FOCUS (P2, phase_end) on Allarus Custodians: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: NEVER ENOUGH DAKKA (P1, unit_selected_to_shoot) on Flash Gitz: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: GRAB IT (P1, unit_has_shot) on Tankbustas: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_attack: a card's reactive move was auto-placed and confirmed from the board",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_orks_attack",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: PRIME TARGET (P1, unit_selected_to_shoot) on Custodian Guard Gamma: CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: GROT SHIELDS (P2, enemy_targets_unit_shooting (reactive)) on Gretchin Beta (shield Breaka Boyz): CP 20 -> 19 (cost 1; HUD CP badge 19)",
+  "scenario": "shoot_orks_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: TIP OF THE TALON (P1, unit_selected_to_shoot) on Custodian Guard Delta: CP 19 -> 18 (cost 1; HUD CP badge 18)",
+  "scenario": "shoot_orks_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "shoot_orks_defend: SUPERHUMAN FOCUS (P1, phase_end) on Allarus Custodians: CP 18 -> 17 (cost 1; HUD CP badge 17)",
+  "scenario": "shoot_orks_defend",
+  "device": "phone"
+ },
+ {
+  "ok": true,
+  "what": "no page errors",
+  "scenario": "shoot_orks_defend",
+  "device": "phone"
+ }
+]

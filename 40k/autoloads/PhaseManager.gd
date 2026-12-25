@@ -16,6 +16,9 @@ const OrkAbilities11eScript = preload("res://scripts/codex/orks/OrkAbilities11e.
 signal phase_changed(new_phase: GameStateData.Phase)
 signal phase_completed(phase: GameStateData.Phase)
 signal phase_action_taken(action: Dictionary)
+## Parity oracle (§10 decision 2c): a synchronous AI stratagem-window decision
+## (BasePhase._ai_decide_window) — {player, window_id, phase_type, offers, ctx, decision}.
+signal ai_window_decision(record: Dictionary)
 
 # ── ISS-038: 11e battle-round / turn step events (core rules 07) ────
 # Emitted at the structural seams so rules can hook the Start/End of Turn

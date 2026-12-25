@@ -41,6 +41,20 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", ".."))
 PROJECT = os.path.join(REPO, "40k")
+# Phase 7: every game is played by the Node runner (web/tools/ai-lab/bench-game.ts:
+# the TS port of AIBenchmarkRunner on @w40k/engine + @w40k/ai; same --bench-* flags,
+# same result / record files in the same user-data dir), ~30x faster than booting
+# Godot and the same game on the same seed. AI_LAB_RUNNER=godot (or --runner godot)
+# keeps the Godot launcher until Phase 8.
+AI_LAB_RUNNER = os.environ.get("AI_LAB_RUNNER", "node")
+NODE_BENCH = os.path.join(REPO, "web", "tools", "ai-lab", "bench-game.ts")
+
+
+def bench_prefix() -> list:
+    """The command that plays one benchmark game, up to (not including) --ai-benchmark."""
+    if AI_LAB_RUNNER == "node":
+        return ["node", NODE_BENCH]
+    return ["godot", "--headless", "--path", PROJECT, "--"]
 
 _print_lock = threading.Lock()
 
@@ -51,6 +65,8 @@ def say(msg: str) -> None:
 
 
 def userdata_dir() -> str:
+    if os.environ.get("AI_LAB_USERDATA"):  # Phase 7: the Node runner's override, honoured on both sides
+        return os.environ["AI_LAB_USERDATA"]
     if platform.system() == "Darwin":
         return os.path.expanduser("~/Library/Application Support/Godot/app_userdata/40k")
     return os.path.expanduser("~/.local/share/godot/app_userdata/40k")
@@ -123,7 +139,7 @@ def run_one(seed: int, args, stamp: str, ud: str, season: str, sha: str) -> dict
         except OSError:
             pass
 
-    cmd = ["godot", "--headless", "--path", PROJECT, "--", "--ai-benchmark",
+    cmd = bench_prefix() + ["--ai-benchmark",
            "--bench-fixture=%s" % args.fixture, "--bench-seed=%d" % seed,
            "--bench-out=%s" % out_rel, "--bench-difficulty=%d" % args.difficulty,
            "--bench-time-scale=%g" % args.time_scale,
@@ -142,6 +158,8 @@ def run_one(seed: int, args, stamp: str, ud: str, season: str, sha: str) -> dict
         cmd.append("--bench-11e")
     if getattr(args, "dispositions", ""):
         cmd.append("--bench-dispositions=%s" % args.dispositions)
+    if getattr(args, "layout", ""):
+        cmd.append("--bench-layout=%s" % args.layout)
     # PM-10: a wh40k_ai_plan per seat. The AIBenchmarkRunner flags already
     # exist (PM-2a); this just plumbs them through the lane driver so a paired
     # campaign can hold the plan constant and vary PLANS_ENABLED in the profile.
@@ -240,6 +258,7 @@ def summarise(results: list[dict], args, sha: str) -> dict:
 
 
 def main(argv=None) -> int:
+    global AI_LAB_RUNNER
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--fixture", default="mirror_custodes_2000_postdeploy")
     ap.add_argument("--seeds", default="7001-7010", help="e.g. 7001-7020 or 1,2,3")
@@ -253,9 +272,19 @@ def main(argv=None) -> int:
     ap.add_argument("--p1-profile", default="")
     ap.add_argument("--p2-profile", default="")
     ap.add_argument("--season", required=True, help="season directory for the records")
+    ap.add_argument("--runner", choices=("node", "godot"), default=AI_LAB_RUNNER,
+                    help="who plays the games: node (default; AI_LAB_RUNNER) or godot")
+    ap.add_argument("--bench-11e", dest="bench_11e", action="store_true",
+                    help="11e rules: the 11e secondary deck and primary dispositions "
+                         "(seed-derived unless --dispositions); needs a *_predeploy fixture with --layout")
+    ap.add_argument("--dispositions", default="", help="e.g. take_and_hold,disruption")
+    ap.add_argument("--layout", default="",
+                    help="an 11e terrain layout (e.g. take_and_hold_mirror_1): the deployment and "
+                         "objectives follow it (AIBenchmarkRunner._apply_bench_layout)")
     ap.add_argument("--skip-gate", action="store_true",
                     help="skip the M0 fixture check (do not use for a real campaign)")
     args = ap.parse_args(argv)
+    AI_LAB_RUNNER = args.runner
 
     seeds = parse_seeds(args.seeds)
     season = os.path.abspath(args.season)
@@ -270,8 +299,12 @@ def main(argv=None) -> int:
     say("=" * 68)
     say("arm=%s fixture=%s difficulty=%d seeds=%d lanes=%d"
         % (args.arm, args.fixture, args.difficulty, len(seeds), args.lanes))
-    say("git=%s  profiles: P1=%s P2=%s" % (sha, args.p1_profile or "default",
-                                           args.p2_profile or "default"))
+    say("git=%s  profiles: P1=%s P2=%s  runner=%s" % (sha, args.p1_profile or "default",
+                                                     args.p2_profile or "default", AI_LAB_RUNNER))
+    if AI_LAB_RUNNER == "node" and not args.bench_11e and not args.dispositions:
+        say("NOTE: legacy rules (no --bench-11e / --dispositions): the Node engine does not port")
+        say("      Godot's 10e 'hold_objectives' primary scoring, so primary VP stay 0 and margins")
+        say("      are not comparable with a Godot season. Use --bench-11e --layout ... for Node.")
     say("season -> %s" % season)
     say("=" * 68)
 
