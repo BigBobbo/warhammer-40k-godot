@@ -45,7 +45,7 @@ function c7Round1(fixed: boolean): { room: Room; p1: InProcessLink; p2: InProces
   assert.ok(r.ok, 'fixture loads');
   const st = r.state as State;
   if (fixed) st.meta.rules_profile = profileFor(true);
-  const ctx = createEngineContext(nodeEngineData(), { initialState: st, rng: { testModeSeed: 4242n, counter: 0 } }, { seats: seatsNet, settings: { godotDefects: godotDefectsFor(st.meta.rules_profile) } });
+  const ctx = createEngineContext(nodeEngineData(), { initialState: st, rng: { testModeSeed: 4242, counter: 0 } }, { seats: seatsNet, settings: { godotDefects: godotDefectsFor(st.meta.rules_profile) } });
   ctx.windowDecider = null;
   return online(ctx, st, `c7-${fixed ? 'fixed' : 'faithful'}`);
 }
