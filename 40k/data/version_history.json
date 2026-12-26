@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.234.1",
+      "date": "2026-12-26",
+      "summary": "Army Builder on a phone: an imported list is shown in full",
+      "changes": [
+        "On a phone, your whole list is shown and scrolls with the page instead of sitting in a small box.",
+        "On a phone, the validation panel starts as one line above the list; tap it to read the errors and notes.",
+        "The data credit and links at the bottom of the page no longer cover the middle of the list when you scroll.",
+        "On a phone, importing or loading a list takes you straight to it, and tapping a unit takes you to its options."
+      ]
+    },
+    {
       "version": "1.234.0",
       "date": "2026-12-26",
       "summary": "Orks and Custodes catch-up with the desktop game: Grot Tanks Scatter!, Waaagh! fixes, two Leaders on Bodyguard Boyz, Fight and charge fixes, the AI waits for your choices, working Settings, ruler and panels, VP Timeline, dice tray and safer online play",

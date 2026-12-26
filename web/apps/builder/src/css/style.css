@@ -435,8 +435,22 @@ hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
 
 /* ---------------------------------------------------------------- narrow */
 
+/* One column that scrolls as a normal page (ui.js isNarrow() uses the same width).
+   The page grows with its content, so the footer always comes after the panes. */
 @media (max-width: 900px) {
-  .columns { grid-template-columns: 1fr; grid-auto-rows: minmax(240px, auto); }
-  body { overflow-y: auto; }
-  .pane { max-height: 60vh; }
+  html, body { height: auto; }
+  body { min-height: 100vh; }
+  .app { flex: 1 0 auto; }
+  .columns { flex: none; grid-template-columns: minmax(0, 1fr); }
+  .pane, .roster-list { overflow: visible; }
+  /* Hundreds of datasheets: only this pane keeps its own scroll box. */
+  .browser-pane { overflow-y: auto; max-height: 60vh; }
+  /* One tappable line above the list; opens in full. */
+  .validation {
+    order: -1;
+    max-height: none;
+    overflow: visible;
+    border-top: none;
+    border-bottom: 1px solid var(--border);
+  }
 }
