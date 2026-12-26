@@ -1060,6 +1060,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: none. Faithful mode is unchanged and no recording loads mid-pick. Tests: `engine/test/movement-rapid-ingress-load.test.ts` (both modes); game app `apps/game/e2e/z3-arrival-clicks.ts RI_LOAD=z3-7`.
 - **Owner**: Z3 (save / load). **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
 
+#### Y3-STAGE-ROT: a staged model is checked at its stored rotation, not the rotation it ends the move with
+- **Rule**: 03.04 / 13.xx: a model ends its move with its base where it is placed; no model may end on another model, off the board, or in a wall. The check is about the base as it will stand, i.e. at its final rotation.
+- **Class**: rules (movement validation). Found by AI2 (wave 12): the TS AI's oval bases passed at rotation 0 where Godot refuses them (phone seq 564, Warbikers D m4/m5, refused at the stored 1.48 rad).
+- **Godot**: `_validate_stage_model_move` (MovementPhase.gd:797-955) and `_position_overlaps_other_models` (:7557-7630) use the GameState model (stored rotation); `payload.rotation` is written only by CONFIRM_UNIT_MOVE. The human controller writes the turn first (MovementController.gd:4144), the AI does not (AIPlayer.gd:2897-2915, rotation 0.0).
+- **Fix (web)**: `engine/src/phases/movement/moves.ts validateStageModelMove` checks the base at `payload.rotation` and `geometry.ts positionOverlapsOtherModels` reads staged models at their staged rotation, both with `!godotDefect(ctx,'Y3-STAGE-ROT')`. Faithful restores Godot (the TS port had checked payload.rotation since 287fa9a44).
+- **Re-baseline**: faithful: see the wave-12 note (segment survey --check, replay-with-ai). Tests: `engine/test/movement-stage-rotation-y3.test.ts` (faithful + fixed), `board/test/rotate-move.test.ts` (the board's turned-base preview in the fixed profile; faithful checks the stored base).
+- **Owner**: Y3. **Risk**: L. **Wave**: 12.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
