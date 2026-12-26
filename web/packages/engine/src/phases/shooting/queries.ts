@@ -17,7 +17,7 @@
 import { str as gdStr } from '../../compat/format.ts';
 import { burnObjectiveOptions, ritualActionOptions, secondaryActionOptions, terraformActionOptions } from './actions-11e.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
-import { atSequentialPause } from './phase.ts';
+import { atSequentialPause, sequenceUnderway } from './phase.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { godotDefect } from '../../engine/defects.ts';
 
@@ -74,7 +74,8 @@ export function availableActions(sp: ShootingPhase): Dict[] {
   if (arrOf(L.confirmed_assignments).length > 0) {
     // GODOT DEFECT Y4-13 (copied; fix plan .llm/defect-fix-plan.md): RESOLVE_SHOOTING offered and accepted at the sequential pause.
     // Fixed: not offered there (04.03: each weapon makes its attacks once; 15.02 is the only re-roll of a resolved attack).
-    if (godotDefect(sp.ctx, 'Y4-13') || !atSequentialPause(L)) actions.push({ type: 'RESOLVE_SHOOTING', actor_unit_id: L.active_shooter_id, description: 'Resolve shooting' });
+    // GODOT DEFECT Y4-16 (copied): offered mid-sequence too (the staged hit / wound pause). Fixed: not while a sequence is under way.
+    if ((godotDefect(sp.ctx, 'Y4-13') || !atSequentialPause(L)) && (godotDefect(sp.ctx, 'Y4-16') || !sequenceUnderway(L))) actions.push({ type: 'RESOLVE_SHOOTING', actor_unit_id: L.active_shooter_id, description: 'Resolve shooting' });
   }
 
   // SWIFT AS THE EAGLE pending — offer use/decline (defender's choice)

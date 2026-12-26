@@ -186,6 +186,17 @@ export function dropShooting(tx: Tx): void {
  * the single-weapon pause after a miss (phase awaiting_confirmation, Y4-14). Only CONTINUE_SEQUENCE /
  * COMPLETE_SHOOTING_FOR_UNIT move on from there.
  */
+/**
+ * A weapon sequence under way (Y4-16): resolution_state.mode sequential / sequential_staged with a weapon still to finish
+ * (current_index short of the weapon order) — at a staged hit / wound pause or between weapons.
+ */
+export function sequenceUnderway(L: Dict): boolean {
+  const rs = (L.resolution_state ?? {}) as Dict;
+  if (!['sequential', 'sequential_staged'].includes(gdStr(rs.mode ?? ''))) return false;
+  const order = Array.isArray(rs.weapon_order) ? (rs.weapon_order as unknown[]) : [];
+  return Number(rs.current_index ?? 0) < order.length;
+}
+
 export function atSequentialPause(L: Dict): boolean {
   const rs = (L.resolution_state ?? {}) as Dict;
   if (gdStr(rs.phase ?? '') === 'awaiting_confirmation') return true;
@@ -798,6 +809,10 @@ export class ShootingPhase {
         // GODOT DEFECT Y4-13 (copied; fix plan .llm/defect-fix-plan.md): _validate_resolve_shooting accepts it at the sequential pause (re-rolls the attack).
         // Fixed: refused there (04.03 each weapon attacks once; 15.02 is the only full re-roll).
         if (!godotDefect(this.ctx, 'Y4-13') && atSequentialPause(L)) return { valid: false, errors: ['The weapons are already resolving — continue to the next weapon or complete shooting'] };
+        // GODOT DEFECT Y4-16 (copied; fix plan .llm/defect-fix-plan.md): accepted mid-sequence (a staged hit / wound pause too):
+        // it re-resolves the attack, the unit is not marked shot and can SHOOT again. Fixed: refused while a weapon sequence
+        // is under way (10.02: a unit is selected to shoot once; 04.03 each weapon makes its attacks once).
+        if (!godotDefect(this.ctx, 'Y4-16') && sequenceUnderway(L)) return { valid: false, errors: ['The weapons are already resolving — continue the sequence or complete shooting'] };
         return { valid: true, errors: [] };
       case 'RESOLVE_WEAPON_SEQUENCE': return this.validateResolveWeaponSequence(action);
       case 'CANCEL_WEAPON_ORDER': return this.validateCancelWeaponOrder();
