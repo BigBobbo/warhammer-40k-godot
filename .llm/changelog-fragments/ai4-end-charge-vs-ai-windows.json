@@ -1,0 +1,6 @@
+{
+  "summary": "Game (vs AI): ending your phase no longer fails when the AI has a choice to make at the start of the next one",
+  "changes": [
+    "Fixed: against the Custodes AI, ending your Charge phase could do nothing (an error in the page) because the game's preview stopped at the AI's start-of-Fight choice (its Ka'tah). The AI still makes its own choice in the game"
+  ]
+}
