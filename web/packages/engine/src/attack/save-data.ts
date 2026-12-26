@@ -22,6 +22,8 @@ import { getUnitHalfDamage } from '../damage/fnp.ts';
 import type { AttackEnv } from './env.ts';
 import { improveAp, worsenAp, log } from './env.ts';
 import * as F from './faction.ts';
+import { terrainDeps } from './terrain-deps.ts';
+import { godotDefect } from '../engine/defects.ts';
 
 const isEmpty = (d: unknown): boolean => !isDict(d) || Object.keys(d).length === 0;
 const flagsOf = (u: Dict): Dict => (isDict(get(u, 'flags', {})) ? get(u, 'flags', {}) : {});
@@ -208,11 +210,21 @@ export function prepareSaveResolution(env: AttackEnv, woundsCaused: number, targ
     effectInvuln = cInv;
     effectInvulnSource = 'Codex: Adeptus Custodes';
   }
+  // GODOT DEFECT X5 (copied): has_cover is the 10e per-model check on board.terrain_features (absent in a game
+  // state, so false in a game). Fixed (switch off): the 11e verdict (13.08: the target unit has the benefit of
+  // cover against the shooter's first living model, TerrainManager.unit_has_cover_11e) or a cover effect.
+  const fixedX5 = !godotDefect(env.ctx, 'X5');
+  let unitCover11e = false;
+  if (fixedX5 && !ignoresCover) {
+    const firing = ((get(shooter, 'models', []) ?? []) as Dict[]).find((m) => truthy(get(m, 'alive', true))) ?? {};
+    unitCover11e = effectCover || terrainDeps(env, board).unitHasCover11e(target, firing);
+  }
   const profiles: Dict[] = [];
   for (const mi of alloc.models) {
     const model = mi.model as Dict;
     let hasCover = false;
-    if (!ignoresCover) hasCover = checkModelHasCover(model, shooterUnitId, board) || effectCover;
+    if (fixedX5) hasCover = unitCover11e;
+    else if (!ignoresCover) hasCover = checkModelHasCover(model, shooterUnitId, board) || effectCover;
     const mSave = getModelEffectiveSave(model, target, baseSave);
     let mInv = getModelEffectiveInvuln(model, target, get(model, 'invuln', 0));
     let invSrc = mInv > 0 ? 'Native' : '';

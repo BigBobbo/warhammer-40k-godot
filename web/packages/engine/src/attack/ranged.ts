@@ -23,8 +23,6 @@ import { rollVariableCharacteristic, rollSustainedHits } from '../rules/dice.ts'
 import { HitModifier, WoundModifier, nonCritHitRerollBits } from '../rules/modifiers.ts';
 import * as ML from '../rules/modifier-ledger.ts';
 import { collectHitContext11e, attackIgnoresCover } from '../rules/modifier-stack.ts';
-import type { TerrainDeps } from '../rules/modifier-stack.ts';
-import { plungingFireApplies } from '../rules/modifier-stack.ts';
 import {
   getAttachedUnitToughness, calculateWoundThreshold, getCriticalWoundThreshold, getCriticalHitThreshold,
   snapCriticalHitThreshold11e, indirectConsequencesApply, indirectHitFailBand11e, isDamagedProfileActive, stampShootingType,
@@ -33,10 +31,7 @@ import { getModelEffectiveBs, resolveBearerModel, resolveBearerUnit, getModelEff
 import { attachedUnitModels } from '../rules/attached.ts';
 import { filterEligibleModelIds, countModelsInHalfRange, hasIndirectFire } from '../rules/targeting.ts';
 import { modelDistancePxState } from '../rules/state-geometry.ts';
-import { geomModel } from '../rules/targeting-geometry.ts';
 import { pxToInches } from '../geometry/bases.ts';
-import { unitHasCover11e } from '../geometry/terrain.ts';
-import { terrainOf } from '../rules/visibility.ts';
 import { unitHas } from '../rules/unit-abilities.ts';
 import {
   calculateBlastBonus, calculateBlastMinimum, countAliveModels, getMeltaValue, getRapidFireValue, getSustainedHitsValue,
@@ -52,6 +47,7 @@ import { evaluateHitRoll, evaluateWoundRoll } from './sequence.ts';
 import type { AttackEnv } from './env.ts';
 import { applyDiffToBoard, improveAp, log, profileOf, worsenAp } from './env.ts';
 import * as F from './faction.ts';
+import { terrainDeps } from './terrain-deps.ts';
 import { applySavesViaAllocation11e, lethalHitsAutoWound11e, precisionGroup11e } from '../damage/allocation-11e.ts';
 import { getUnitFnpVs, getUnitHalfDamage } from '../damage/fnp.ts';
 import { engineAutoPreference } from '../damage/casualty-preference.ts';
@@ -72,18 +68,8 @@ function hasOverride(a: Dict): boolean {
   return Object.hasOwn(a, 'attacks_override') && a.attacks_override !== null && a.attacks_override !== undefined;
 }
 
-/** TerrainManager as the attack paths read it (always present in the live game). */
-export function terrainDeps(env: AttackEnv, board: Dict): TerrainDeps {
-  return {
-    unitHasCover11e: (unit: Dict, attackerModel: Dict) =>
-      unitHasCover11e({ ...unit, models: ((get(unit, 'models', []) ?? []) as Dict[]).map(geomModel) } as any, isEmpty(attackerModel) ? null : geomModel(attackerModel), terrainOf(board, env.targeting.memo), {
-        // TerrainManager.unit_has_cover_11e's ability short-circuits, on the state unit / model.
-        grantsCover: () =>
-          unitHas(unit, 'stealth') || env.ctx.codex.any('grants_stealth', env, unit) || env.ctx.codex.any('smoky_gubbinz_cover', env, unit, attackerModel),
-      }),
-    plungingFireApplies: (m: Dict, a: Dict, t: Dict) => plungingFireApplies(m, a, t),
-  };
-}
+// terrainDeps lives in ./terrain-deps.ts (save-data reads it too; ranged imports save-data): re-exported here.
+export { terrainDeps } from './terrain-deps.ts';
 
 /**
  * _hit_threshold_display (RulesEngine.gd:2134): the hit-roll target a player
@@ -134,8 +120,10 @@ export interface HitStageResult {
  * reads (both paths; Godot's auto body keeps the same values in locals).
  */
 // GODOT DEFECT Y4-17 (copied; fix plan .llm/defect-fix-plan.md): PRIME TARGET's free hit re-roll is never applied on the atomic SHOOT path.
+// Fixed: the callers that resolve without a player's pick (the AI's atomic SHOOT, the non-staged RESOLVE_SHOOTING)
+// pass `autoRerolls`, and the hit stage then applies the auto single re-roll as the auto path does.
 // GODOT DEFECT B-8 (copied; fix plan .llm/defect-fix-plan.md): the 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on (#8).
-function resolveAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath): HitStageResult {
+function resolveAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath, autoRerolls = false): HitStageResult {
   const staged = path === 'staged';
   const result: HitStageResult = { dice: [], log_text: '', diffs: [], no_hits: true, hit_context: {} };
   let modelIds = [...((get(assignment, 'model_ids', []) ?? []) as unknown[])].map((m) => m as string);
@@ -603,8 +591,8 @@ function resolveAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitI
       let mods = hitModifiers;
       if (fdMixed && i < fdAttack.length && fdAttack[i]) mods |= HitModifier.PLUS_ONE;
       let ev: Dict = evaluateHitRoll(roll, attackBs, mods, criticalHitThreshold, rng, hitFailBand) as unknown as Dict;
-      if (!staged) {
-        // auto: PRIME TARGET (CustodesCodex11e.auto_single_reroll_hit)
+      if (!staged || autoRerolls) {
+        // auto: PRIME TARGET (CustodesCodex11e.auto_single_reroll_hit); staged only with autoRerolls (Y4-17 fixed)
         ev = (env.ctx.codex.first('auto_single_reroll_hit', env, ev, roll, actor, attackBs, mods, criticalHitThreshold, rng, hitFailBand, indirectConsequences) as Dict | undefined) ?? ev;
       }
       modifiedRolls.push(ev.final_roll);
@@ -807,7 +795,7 @@ export interface WoundStageResult {
  * (staged). auto applies the Grot Shields diffs to the board and returns them;
  * staged returns them as grot_shields_diffs for ShootingPhase.
  */
-function resolveAssignmentWoundsOwned(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng, path: RangedPath): WoundStageResult {
+function resolveAssignmentWoundsOwned(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng, path: RangedPath, autoRerolls = false): WoundStageResult {
   const staged = path === 'staged';
   const tables = env.tables;
   const T = env.targeting;
@@ -1006,7 +994,8 @@ function resolveAssignmentWoundsOwned(env: AttackEnv, hc: Dict, board: Dict, rng
   const woundEvals: Dict[] = [];
   const evalOne = (roll: number): void => {
     let ev: Dict = evaluateWoundRoll(roll, wm, woundThreshold, critWoundThreshold, rng) as unknown as Dict;
-    if (!staged) ev = (env.ctx.codex.first('auto_single_reroll_wound', env, ev, roll, actor, wm, woundThreshold, critWoundThreshold, rng) as Dict | undefined) ?? ev;
+    // Y4-17 fixed: the auto single wound re-roll also applies on a staged call that no player picks for (autoRerolls).
+    if (!staged || autoRerolls) ev = (env.ctx.codex.first('auto_single_reroll_wound', env, ev, roll, actor, wm, woundThreshold, critWoundThreshold, rng) as Dict | undefined) ?? ev;
     woundEvals.push({ raw: roll, is_wound: ev.is_wound, is_crit: ev.is_crit, auto_fail: ev.auto_fail, rerolled: ev.rerolled, reroll_from: ev.reroll_from, reroll_to: ev.reroll_to });
     if (ev.rerolled) wrr.push({ original: ev.reroll_from, rerolled_to: ev.reroll_to });
     if (ev.auto_fail) return;
@@ -1211,7 +1200,9 @@ function resolveAssignmentOwned(env: AttackEnv, assignment: Dict, actorUnitId: s
   if (dev && w.critical_wound_count > 0) parts.push(gdFormat('%d DEVASTATING (unsaveable)', [w.critical_wound_count]));
   // GODOT DEFECT X7 (cosmetic, copied): ar_melta_wounds_remaining is never decremented at 11e
   // (the allocation path keeps its own budget), so this is "melta applies to some wounds".
-  if (meltaValue > 0 && meltaWounds < woundsCaused) parts.push(gdFormat('MELTA +%d damage', [meltaValue]));
+  // Fixed (switch off): from the 11e budget, i.e. whenever some wounds carry the melta bonus (models in half range).
+  const meltaShown = godotDefect(env.ctx, 'X7') ? meltaWounds < woundsCaused : meltaWounds > 0;
+  if (meltaValue > 0 && meltaShown) parts.push(gdFormat('MELTA +%d damage', [meltaValue]));
   if (fnpValue > 0) parts.push(gdFormat('FNP %d+', [fnpValue]));
   parts.push(casualties > 0 ? gdFormat('%d slain', [casualties]) : 'all saved');
   result.log_text = parts.join(' - ');
@@ -1358,10 +1349,10 @@ function stagedWoundTail(env: AttackEnv, hc: Dict, w: WoundStageResult, board: D
 }
 
 /** _resolve_assignment_until_wounds: hits then wounds (staged copy) in one call. */
-function resolveAssignmentUntilWoundsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): Dict {
-  const h = resolveAssignmentHits(env, assignment, actorUnitId, board, rng, 'staged');
+function resolveAssignmentUntilWoundsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, autoRerolls = false): Dict {
+  const h = resolveAssignmentHits(env, assignment, actorUnitId, board, rng, 'staged', autoRerolls);
   if (isEmpty(h.hit_context) || h.no_hits) return { dice: h.dice, log_text: h.log_text, hit_context: h.hit_context, no_hits: true };
-  const w = resolveAssignmentWounds(env, h.hit_context, board, rng, 'staged');
+  const w = resolveAssignmentWounds(env, h.hit_context, board, rng, 'staged', autoRerolls);
   const out: Dict = { dice: [...h.dice, ...w.dice], log_text: w.log_text };
   if (w.grot_shields_diffs.length > 0) out.grot_shields_diffs = w.grot_shields_diffs;
   if (w.no_wounds) {
@@ -1375,8 +1366,11 @@ function resolveAssignmentUntilWoundsOwned(env: AttackEnv, assignment: Dict, act
   return out;
 }
 
-/** RulesEngine.resolve_shoot_until_wounds (RulesEngine.gd:894): stops before saves (interactive / networked). */
-function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): UntilWoundsResult {
+/**
+ * RulesEngine.resolve_shoot_until_wounds (RulesEngine.gd:894): stops before saves (interactive / networked).
+ * `autoRerolls` (Y4-17 fixed): no player picks the single free re-rolls here, so the auto pick applies.
+ */
+function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng, autoRerolls = false): UntilWoundsResult {
   const result: UntilWoundsResult = { success: true, phase: 'SHOOTING', dice: [], log_text: '', save_data_list: [] };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   const assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
@@ -1393,7 +1387,7 @@ function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict,
   }
   const hazardous: Dict[] = [];
   for (const assignment of assignments) {
-    const ar = resolveAssignmentUntilWounds(env, assignment, actorUnitId, board, rng);
+    const ar = resolveAssignmentUntilWounds(env, assignment, actorUnitId, board, rng, autoRerolls);
     if (Object.hasOwn(ar, 'dice')) result.dice.push(...(ar.dice as Dict[]));
     if (ar.log_text) result.log_text += ar.log_text + '\n';
     if (isDict(ar.save_data) && truthy(get(ar.save_data, 'success', false))) result.save_data_list.push(ar.save_data);
