@@ -18,6 +18,7 @@ import { tAdd, tMul } from '../records.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { PIXELS_PER_INCH, dn, dnMeta, getEnemyUnits, getObjectives, unitHasRangedWeapons, statusOf } from '../util.ts';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefectOn } from '@w40k/engine/engine';
 import {
   applyWeaponKeywordModifiers,
   calculateEfficiencyMultiplier,
@@ -216,6 +217,18 @@ export function sanitizeShootAssignments(c: AiContext, unitId: string, assignmen
     if (bearers.length === 0) {
       c.log(`AIDecisionMaker: [AIR-2] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (no model carries it)`);
       continue;
+    }
+    // GODOT DEFECT Y4-19 (copied): weapons_in_range is the unit-level check (any model in range / LoS), so a weapon whose
+    // bearers are all out of reach is kept and its attacks are dropped at resolution. Fixed: only the bearers that can
+    // fire at the target (the engine's validate_shoot refuses an assignment with none), the assignment dropped if none.
+    if (!godotDefectOn(snapshot, 'Y4-19') && c.rules.eligibleShooterModels) {
+      const can = c.rules.eligibleShooterModels(unitId, wid, tid, snapshot);
+      const reach = bearers.filter((mid) => can.includes(mid));
+      if (reach.length === 0) {
+        c.log(`AIDecisionMaker: [Y4-19] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (no bearer in range / line of sight)`);
+        continue;
+      }
+      bearers.splice(0, bearers.length, ...reach);
     }
     const clean = structuredClone(a) as Dict;
     clean.model_ids = bearers;
