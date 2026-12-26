@@ -39,7 +39,7 @@ import { attachedUnitTargetId } from '../../rules/attached.ts';
 import { attachedUnitComponentIds, getUnitWeapons } from '../../data/loadout/stamping.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
-import { getEligibleTargets, hasEligibleTarget } from '../../rules/targeting.ts';
+import { codexAny, getEligibleTargets, hasEligibleTarget, isCloseQuartersWeapon } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
 import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
@@ -525,6 +525,10 @@ export class ShootingPhase {
     if (truthy(flags.in_engagement)) {
       if (this.unitHasPistolWeapons(unit)) return true;
       if (isMonsterOrVehicle(unit)) return true;
+      // GODOT DEFECT D-VS-1 (copied; fix plan .llm/defect-fix-plan.md): an engaged unit shoots only with a [PISTOL]; an
+      // 11e [CLOSE-QUARTERS] weapon (24.27: PISTOL is CLOSE-QUARTERS; e.g. the Orks' Slugga) does not count. Fixed (10.06
+      // close-quarters shooting): any [CLOSE-QUARTERS] weapon or a codex close-quarters grant.
+      if (!godotDefect(this.ctx, 'D-VS-1') && this.unitHasCloseQuartersWeapons(unit)) return true;
       return false;
     }
     for (const m of arrOf(unit.models)) if (truthy(m.alive ?? true)) return true;
@@ -542,6 +546,22 @@ export class ShootingPhase {
     if (id === '') return false;
     const uw = this.unitWeapons(id);
     for (const mid of Object.keys(uw)) for (const wid of uw[mid]) if (isPistolWeapon(wid, this.state, this.env.tables)) return true;
+    return false;
+  }
+
+  /** Fixed D-VS-1 (not in Godot): any [CLOSE-QUARTERS] / [PISTOL] weapon, a codex weapon grant, or a unit-wide grant (10.06). */
+  unitHasCloseQuartersWeapons(unit: Dict): boolean {
+    const id = this.unitIdOf(unit);
+    if (id === '') return false;
+    const t = this.targeting;
+    if (codexAny(t.env, 'grants_close_quarters', unit as never)) return true;
+    const uw = this.unitWeapons(id);
+    for (const mid of Object.keys(uw)) {
+      for (const wid of uw[mid]) {
+        if (isCloseQuartersWeapon(wid, this.state, t)) return true;
+        if (codexAny(t.env, 'weapon_gets_close_quarters', t.getWeaponProfile(wid, this.state) as never, unit as never)) return true;
+      }
+    }
     return false;
   }
 
