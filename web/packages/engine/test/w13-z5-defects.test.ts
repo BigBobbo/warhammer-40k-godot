@@ -9,6 +9,7 @@ import { createContext, PhaseRegistry } from '../src/core/index.ts';
 import { godotDefectsWithout, GODOT_FAITHFUL } from '../src/engine/defects.ts';
 import type { GodotDefectId } from '../src/engine/defects.ts';
 import { ChargeMove } from '../src/rules/movetypes/charge-move.ts';
+import { SeedSource } from '../src/rng/seeds.ts';
 
 type Dict = Record<string, any>;
 
@@ -100,6 +101,31 @@ test('Z5-A2 fixed: a power recorded by SWCommon.librarius_use_diffs (power key) 
       } else {
         assert.ok(!/already used/.test(String(r.reason ?? '')), `${c.name} faithful: the slug "${c.slug}" does not match the key (${r.reason})`);
       }
+    }
+  }
+});
+
+test('Z5-A1 fixed: mortal wounds spill bodyguard -> attached character with the character\'s own FNP (06.02 / 24.12)', async () => {
+  const A = await import('../src/codex/space_marines/abilities-a-cards.ts');
+  const B = await import('../src/codex/space_marines/codex-b-action.ts');
+  const mk = (): Dict => ({
+    units: {
+      U_BG: { id: 'U_BG', owner: 2, status: 2, flags: {}, attachment_data: { attached_characters: ['U_CH'] }, meta: { name: 'Bodyguard', keywords: ['INFANTRY'], stats: {} }, models: [{ id: 'b1', alive: true, wounds: 2, current_wounds: 2, position: { x: 400, y: 400 } }] },
+      U_CH: { id: 'U_CH', owner: 2, status: 2, flags: {}, attached_to: 'U_BG', meta: { name: 'Leader', keywords: ['INFANTRY', 'CHARACTER'], stats: { fnp: 2 } }, models: [{ id: 'c1', alive: true, wounds: 5, current_wounds: 5, position: { x: 420, y: 400 } }] },
+    },
+    meta: { battle_round: 2, active_player: 1 },
+  });
+  for (const [site, fn] of [['abilities-a-cards', A.mortalWounds], ['codex-b-action', B.mortalWounds]] as const) {
+    for (const fixed of [false, true]) {
+      const ctx = createContext({ registry: new PhaseRegistry([]), seeds: new SeedSource({ testModeSeed: 4242, counter: 0 }), settings: { godotDefects: fixed ? godotDefectsWithout('Z5-A1') : GODOT_FAITHFUL } as never });
+      const state = mk();
+      const r = fn({ ctx, state } as never, 'U_BG', 10);
+      const chDead = r.diffs.some((d: Dict) => String(d.path) === 'units.U_CH.models.0.alive' && d.value === false);
+      const bgDead = r.diffs.some((d: Dict) => String(d.path) === 'units.U_BG.models.0.alive' && d.value === false);
+      assert.ok(bgDead, `${site} ${fixed ? 'fixed' : 'faithful'}: bodyguard (2W, no FNP) is destroyed`);
+      // faithful: Godot rolls FNP at the first component only; the leader takes 8 unsaved wounds and dies.
+      // fixed: the leader's FNP 2+ is rolled on each of the 8 spilled wounds (seeded: it survives).
+      assert.equal(chDead, !fixed, `${site} ${fixed ? 'fixed' : 'faithful'}: leader destroyed = ${!fixed} (diffs ${JSON.stringify(r.diffs)})`);
     }
   }
 });

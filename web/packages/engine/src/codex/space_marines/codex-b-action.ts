@@ -24,7 +24,8 @@ import type { Change } from '../../core/diff.ts';
 import { toInt } from '../../compat/strings.ts';
 import { vec } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
-import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
+import { applyMortalWounds, applyMortalWoundsSpilling } from '../../damage/mortal-wounds.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { canMoveThrough11e } from '../../geometry/terrain.ts';
 import { engagementRangeInches } from '../../geometry/measure.ts';
 import { modelGapToObjectiveRangePx } from '../../missions/objectiveRange.ts';
@@ -231,9 +232,12 @@ function weaponsInRange(env: HookEnv, shooterId: string, targetId: string): stri
  * snapshot each; FNP only for the first component: Godot passes make_rng()
  * for the first and null after).
  */
-function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change[]; casualties: number } {
+export function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change[]; casualties: number } {
   const out = { diffs: [] as Change[], casualties: 0 };
   if (mw <= 0) return out;
+  // GODOT DEFECT Z5-A1 (copied: FNP for the first component only, post-FNP spill); fixed (!godotDefect): every component
+  // resolves the wounds it takes with its own FNP, the rest spill (damage/mortal-wounds.ts applyMortalWoundsSpilling).
+  if (!godotDefect(env.ctx, 'Z5-A1')) return applyMortalWoundsSpilling(env, attachedGroupIds(env.state, headId(env.state, unitId)), mw, snapshotSharingStatic(env.state));
   let remaining = mw;
   let first = true;
   for (const gid of attachedGroupIds(env.state, headId(env.state, unitId))) {
