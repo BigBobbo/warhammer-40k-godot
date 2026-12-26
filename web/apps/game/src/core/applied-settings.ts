@@ -10,6 +10,8 @@
 //     engineSettings); an online guest plays the host's rules (its own values do not reach the host's room).
 
 import { HOTKEY_BINDINGS } from '@w40k/ui-kit';
+import { UNIT_COLOR_MODES, UNIT_STYLES } from '@w40k/board/unit-styles';
+import type { UnitColorMode, UnitStyle } from '@w40k/board/unit-styles';
 import type { HotkeyBinding } from '@w40k/ui-kit';
 import { settingsMenuValues } from './settings.ts';
 import type { GameMode, Settings } from './settings.ts';
@@ -25,6 +27,10 @@ export interface AppliedBoardSettings {
   dragClamp: boolean;
   placementClamp: boolean;
   losCheckOutOfRange: boolean;
+  unitStyle: UnitStyle;
+  unitColorMode: UnitColorMode;
+  colorblind: boolean;
+  animationSpeed: number;
 }
 
 /** The board's values from these settings (an unknown board_style falls back to Godot's default, grass). */
@@ -38,7 +44,32 @@ export function boardSettingsOf(s: Settings): AppliedBoardSettings {
     dragClamp: v.drag_clamp_to_max_range,
     placementClamp: v.placement_clamp_to_exclusion,
     losCheckOutOfRange: v.los_debug_check_out_of_range,
+    // an unknown value falls back to SettingsService's default (letter / ring)
+    unitStyle: (UNIT_STYLES as readonly string[]).includes(v.unit_visual_style) ? (v.unit_visual_style as UnitStyle) : 'letter',
+    unitColorMode: (UNIT_COLOR_MODES as readonly string[]).includes(v.unit_color_display_mode) ? (v.unit_color_display_mode as UnitColorMode) : 'ring',
+    colorblind: v.colorblind_mode !== '' && v.colorblind_mode !== 'none',
+    animationSpeed: clamp(v.animation_speed, 0.25, 3, 1),
   };
+}
+
+const clamp = (v: number, lo: number, hi: number, d: number): number => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+
+/** SettingsService.set_ui_scale's value (clamped 0.5-2.0): the HUD's zoom (the board keeps its own zoom: web-deviations #12). */
+export function uiScaleOf(s: Settings): number {
+  return clamp(settingsMenuValues(s).ui_scale, 0.5, 2, 1);
+}
+
+/** SettingsService.autosave_on_phase_start (on by default). */
+export function autosaveOn(s: Settings): boolean {
+  return settingsMenuValues(s).autosave_on_phase_start;
+}
+
+/**
+ * SaveLoadManager._on_phase_changed_named_autosave's guard "by the controlling player": in an online game only the
+ * client whose turn it is saves; a local game (hot-seat, vs AI, watch) always does.
+ */
+export function autosaveHere(mode: GameMode, seat: number, activePlayer: number): boolean {
+  return mode === 'host' || mode === 'join' ? activePlayer === seat : true;
 }
 
 /** The key table the board plays with: the rebound one (Settings > Controls), else KeybindingManager's defaults. */

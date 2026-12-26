@@ -13,7 +13,8 @@
 //   3. loading the same save again gives the same game (hash after the phase entry identical: a load is deterministic);
 //   4. in the game "[" quick saves (Godot's "Game saved!"), a step is played, "]" quick loads: the state handed over
 //      is the quick save's;
-//   5. slots: Ctrl+1 (when the browser hands it to the page), the dialog's Slot 2 Save (Godot's slot label),
+//   5. slots: Alt+1 on the desktop (web-deviations #1: Godot's Ctrl+1 is the browser's tab switch; Ctrl+2 saves
+//      nothing), the dialog's Slot 2 Save (Godot's slot label; the phone's only path),
 //      Shift+2 loads slot 2: the state handed over is the slot's;
 //   6. Export (a real download) -> delete -> Import of that file (the file input) -> the saved state again; Import of
 //      a Godot desktop save (compressed) -> the engine's own load of that file.
@@ -210,18 +211,41 @@ async function run(dev: string, opts: object): Promise<void> {
   // 5. slots
   await cover(page);
   await page.locator('#turn-info').click();
-  await page.keyboard.press('Control+Digit1');
-  await page.waitForTimeout(400);
-  const slot1 = await page.evaluate(() => new Promise<boolean>((res) => {
-    const r = indexedDB.open('w40k-game-saves', 1);
-    r.onsuccess = () => {
-      const g = r.result.transaction('saves').objectStore('saves').get('slot_1');
-      g.onsuccess = () => res(!!g.result);
-      g.onerror = () => res(false);
-    };
-    r.onerror = () => res(false);
-  }));
-  say(`  ${dev}: Ctrl+1 -> slot_1 ${slot1 ? 'saved' : 'not delivered to the page (browser-reserved)'}`);
+  if (dev === 'desktop') {
+    // Alt+1 (web-deviations #1: Godot's Ctrl+1 is Chrome / Edge's tab switch, never handed to the page): slot 1 holds
+    // the game's state now. The phone has no keyboard: its slots are the dialog's (below).
+    const h5 = await snap(page);
+    await page.keyboard.press('Alt+Digit1');
+    const slot1 = await page.evaluate(() => new Promise<string>((res) => {
+      const t0 = Date.now();
+      const look = (): void => {
+        const r = indexedDB.open('w40k-game-saves', 1);
+        r.onsuccess = () => {
+          const g = r.result.transaction('saves').objectStore('saves').get('slot_1');
+          g.onsuccess = () => (g.result?.text ? res(String(g.result.text)) : Date.now() - t0 > 5000 ? res('') : setTimeout(look, 100));
+          g.onerror = () => res('');
+        };
+        r.onerror = () => res('');
+      };
+      look();
+    }));
+    const l1 = slot1 ? loadSave(slot1, { codec: nodeGzipCodec }) : null;
+    const note1 = ((await page.locator('#board-host .uk-hud-toast').textContent().catch(() => '')) ?? '').trim();
+    check(l1 !== null && l1.ok && computeStateHash(l1.state as never) === h5.hash, `${dev}: Alt+1 saves slot 1 (toast "${note1}"; its state hash ${l1?.ok ? computeStateHash(l1.state as never) : 'none'} == the game's ${h5.hash})`);
+    // Godot's Ctrl+1 is no longer the slot save: nothing new lands in slot 2
+    await page.keyboard.press('Control+Digit2');
+    await page.waitForTimeout(400);
+    const slot2 = await page.evaluate(() => new Promise<boolean>((res) => {
+      const r = indexedDB.open('w40k-game-saves', 1);
+      r.onsuccess = () => {
+        const g = r.result.transaction('saves').objectStore('saves').get('slot_2');
+        g.onsuccess = () => res(!!g.result);
+        g.onerror = () => res(false);
+      };
+      r.onerror = () => res(false);
+    }));
+    check(!slot2, `${dev}: Ctrl+2 (the browser's tab key) is not a slot save (slot 2 ${slot2 ? 'saved' : 'still empty'})`);
+  }
   await page.locator('#btn-save-load').click();
   await page.locator('[data-sl="slot-save"][data-slot="2"]').click();
   await page.waitForFunction(() => /Round \d+ - /.test(document.querySelector('.uk-sl-slot[data-slot="2"] .uk-sl-slot-info')?.textContent ?? ''));

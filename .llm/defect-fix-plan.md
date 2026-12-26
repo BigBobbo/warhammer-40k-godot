@@ -384,6 +384,7 @@ Y2 / Y5 and outside this defect.
 | 1 | Y5-UI-V | UI defect | Y5 | L | V is the VP Timeline only; rotate_board gets Shift+V (fixed) | §C |
 | 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield | §A |
 | 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits | §C |
+| 12 | Z1-BG1 | rules bug | Z1 | L | 11e Formations/deployment leader checks honour Bodyguard (two leaders on Boyz) | §C |
 | 2 | Y1-1 | rules bug | Y1 | M | apply reserve alive=false before SMM report in turn-end.ts | §C |
 | 2 | R1-5 | rules bug (= Y4-10) | Y1 (+Y4, AI1) | M | Port 5085ea6ed burn functions into missions/, wire actions-11e.ts behind !godotDefect('Y4-10') | §E |
 | 2 | C1-1 | rules bug | Y4 | L-M | sw11eAssault ORs all four ranged_attacks_have_assault modules | §D |
@@ -1709,6 +1710,13 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `src/codex/orks/enhancements.ts` `wimpKickazUnits` (:653): behind `!godotDefect(ctx,'Z1-E1')` run `unitsEngaged` on `board` when it has units.
 - **Re-baseline**: `test/ork-enhancement-goldens.test.ts`, `ork-enhancements-11e.test.ts` faithful unchanged; add fixed-mode test with a moved board. **Owner**: Z1. **Risk**: L. **Wave**: 1.
 - **Done (Z1, applied on C1 as 2d36f4bd3)**: behind the switch, with a fixed-mode test.
+
+#### Z1-BG1 — 11e Formations / deployment leader checks never read Bodyguard (Boyz cannot take their second leader)
+- **Rule**: Codex: Orks (11e) Boyz, Bodyguard / Extra Leader Attachment: "This unit can have two Leader units attached to it." Godot's own `CharacterAttachmentManager.can_attach` (:116) grants the cap of 2.
+- **Class**: `rules bug`. `FormationsPhase._validate_declare_leader_attachment` (FormationsPhase.gd:240-247) counts one unit per role at 11e; the deployment ATTACH_CHARACTER_DEPLOYMENT check does the same (max 2 attached); the Formations offers use the 10e dual-leader rule (20 models + WARBOSS). So Boyz never get their second leader in a game.
+- **Fix (web)**: behind `!godotDefect(ctx,'Z1-BG1')`: `src/phases/setup/formations.ts` validateLeader (leader slot 2 on a Bodyguard unit) and formationsAvailableActions (offer what that check accepts); `src/phases/setup/deployment.ts` validateAttach (leader slot 2, max 3 attached with the support).
+- **Re-baseline**: none (faithful messages unchanged; no golden has a second leader). Tests `engine/test/ork-bodyguard-z1-bg1.test.ts` (both profiles); formations-panel e2e `apps/game/e2e/z1-ork-reach.ts` `bodyguard_two_leaders` (desktop + phone). **Owner**: Z1. **Risk**: L. **Wave**: 12.
+- **Done (Z1, coordinator-approved 2026-12-25)**: behind the switch, listed in `FIXED_DEFECT_IDS`.
 
 #### Z1-E2 — enhancement `_apply_use` draws an RNG for every slug
 - **Rule**: n/a — RNG counter artifact, no dice outcome changes rules.

@@ -1,0 +1,8 @@
+{
+  "summary": "Orks: Boyz with Bodyguard can take two Leader units in Battle Formations and deployment",
+  "changes": [
+    "Battle Formations: a Boyz unit with Bodyguard now accepts a second Leader (e.g. two Warbosses), as its datasheet allows; a third is still refused",
+    "Deployment: attaching characters to such Boyz allows two Leaders plus a Support character",
+    "Games and replays recorded before this change keep the old rule"
+  ]
+}

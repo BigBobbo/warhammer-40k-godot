@@ -11,10 +11,11 @@ import { Window } from 'happy-dom';
 import { loadSave } from '@w40k/engine/state';
 import { nodeGzipCodec } from '@w40k/engine/state/node';
 import {
-  MAX_SAVE_SLOTS, QUICKSAVE_NAME, SaveLoadDialog, UI_MODAL_Z, createSaveMetadata, defaultSaveName, detachmentNames, loadText, memorySaveStore, saveDisplayName,
+  AUTOSAVE_PHASES, MAX_SAVE_SLOTS, QUICKSAVE_NAME, SaveLoadDialog, phaseStartAutosave, UI_MODAL_Z, createSaveMetadata, defaultSaveName, detachmentNames, loadText, memorySaveStore, saveDisplayName,
   saveFactionText, saveGameTo, saveGameType, saveLoadHotkey, savePhaseName, saveRoundText, saveText, saveTimestampText, saveTooltip, sanitizeSaveName, slotLabel, sortAndFilter, stateHash,
 } from '../src/save-load.ts';
 import type { SaveEntry, SaveLoadHooks, SaveMetadata } from '../src/save-load.ts';
+import { HOTKEY_BINDINGS } from '../src/hotkeys.ts';
 import type { State } from '../src/model.ts';
 
 const GOLDENS = JSON.parse(readFileSync(fileURLToPath(new URL('./fixtures/save-dialog-godot.json', import.meta.url)), 'utf8')) as {
@@ -116,15 +117,23 @@ test('saveText / loadText round-trip the state hash; slotLabel reads "<P1> vs <P
   assert.equal(slotLabel(null), '[Empty]');
 });
 
-test('saveLoadHotkey: "[" quick save, "]" quick load, Ctrl+1..5 save slot, Shift+1..5 load slot; nothing else', () => {
+test('saveLoadHotkey: "[" quick save, "]" quick load, Alt+1..5 save slot (web-deviations #1), Shift+1..5 load slot; nothing else', () => {
   const k = (code: string, key: string, m: { ctrl?: boolean; shift?: boolean; alt?: boolean } = {}) => saveLoadHotkey({ code, key, ctrlKey: !!m.ctrl, shiftKey: !!m.shift, altKey: !!m.alt, metaKey: false });
   assert.deepEqual(k('BracketLeft', '['), { kind: 'quick_save' });
   assert.deepEqual(k('BracketRight', ']'), { kind: 'quick_load' });
+  // Mac Option+1 types '¡': the key code decides
+  const macOption = ['¡', '™', '£', '¢', '∞'];
   for (let s = 1; s <= MAX_SAVE_SLOTS; s++) {
-    assert.deepEqual(k(`Digit${s}`, String(s), { ctrl: true }), { kind: 'save_slot', slot: s });
+    assert.deepEqual(k(`Digit${s}`, String(s), { alt: true }), { kind: 'save_slot', slot: s });
+    assert.deepEqual(k(`Digit${s}`, macOption[s - 1], { alt: true }), { kind: 'save_slot', slot: s });
+    assert.equal(k(`Digit${s}`, String(s), { ctrl: true }), null, "Godot's Ctrl+N is the browser's tab switch: not the default");
     assert.deepEqual(k(`Digit${s}`, '!', { shift: true }), { kind: 'load_slot', slot: s });
   }
-  assert.equal(k('Digit6', '6', { ctrl: true }), null);
+  // rebinding (Settings › Controls) is honoured: slot 3 back on Ctrl+3
+  const rebound = HOTKEY_BINDINGS.map((b) => (b.id === 'save_slot_3' ? { ...b, mods: { ctrl: true } } : b));
+  assert.deepEqual(saveLoadHotkey({ code: 'Digit3', key: '3', ctrlKey: true, shiftKey: false, altKey: false, metaKey: false }, rebound), { kind: 'save_slot', slot: 3 });
+  assert.equal(saveLoadHotkey({ code: 'Digit3', key: '3', ctrlKey: false, shiftKey: false, altKey: true, metaKey: false }, rebound), null);
+  assert.equal(k('Digit6', '6', { alt: true }), null);
   assert.equal(k('Digit1', '1'), null);
   assert.equal(k('BracketLeft', '[', { alt: true }), null);
 });
@@ -165,7 +174,7 @@ test('SaveLoadDialog: Godot layout (title, Create New Save, 5 slots, filter, sor
   assert.equal(dlg.el.style.zIndex, String(UI_MODAL_Z));
   assert.equal(UI_MODAL_Z, 2000);
   const text = dlg.el.textContent ?? '';
-  for (const s of ['SAVE & LOAD GAME', 'Create New Save', 'Save Slots (Ctrl+1..5 save, Shift+1..5 load)', 'Existing Saves', 'No saved games yet.', 'Select a save file', 'to see preview']) assert.ok(text.includes(s), s);
+  for (const s of ['SAVE & LOAD GAME', 'Create New Save', 'Save Slots (Alt+1..5 save, Shift+1..5 load)', 'Existing Saves', 'No saved games yet.', 'Select a save file', 'to see preview']) assert.ok(text.includes(s), s);
   assert.equal($('#sl-name').getAttribute('placeholder'), 'Enter save name (leave empty for timestamp)');
   assert.equal($('#sl-filter').getAttribute('placeholder'), 'Search by name...');
   assert.deepEqual([...dlg.el.querySelectorAll('#sl-sort option')].map((o) => o.textContent), ['Date (Newest)', 'Date (Oldest)', 'Name (A-Z)', 'Name (Z-A)', 'Game Type']);
@@ -314,4 +323,39 @@ test('SaveLoadDialog from the main menu (no game: current() null): Save off, Loa
   assert.equal(notes.at(-1), 'No game in progress to save');
   assert.equal(await menu.loadSlot(3), true);
   assert.equal(stateHash(loaded[0]), stateHash(st));
+});
+
+test('phaseStartAutosave == SaveLoadManager._on_phase_changed_named_autosave: "R<round> - <army 1> vs <army 2> - <Phase>" in the phase-bar phases only', () => {
+  const st = loadFixture('res://tests/saves/cus11e_c5_active.w40ksave') as unknown as { factions: { [p: string]: { name: string } }; meta: { [k: string]: unknown } };
+  assert.deepEqual([...AUTOSAVE_PHASES], ['DEPLOYMENT', 'COMMAND', 'MOVEMENT', 'SHOOTING', 'CHARGE', 'FIGHT', 'SCORING']);
+  const f1 = String(st.factions['1'].name);
+  const f2 = String(st.factions['2'].name);
+  const at = (phase: number) => phaseStartAutosave({ ...st, meta: { ...st.meta, phase, battle_round: 2, active_player: 2 } } as never);
+  // GameStateData.Phase: 1 DEPLOYMENT, 6 COMMAND .. 11 SCORING are saved; FORMATIONS, the roll-offs, SCOUT, MORALE are not
+  for (const [phase, name] of [[1, 'Deployment'], [6, 'Command'], [7, 'Movement'], [8, 'Shooting'], [9, 'Charge'], [10, 'Fight'], [11, 'Scoring']] as const) {
+    const a = at(phase)!;
+    assert.equal(a.name, `R2 - ${f1} vs ${f2} - ${name}`);
+    assert.deepEqual(a.custom, { type: 'autosave', auto_generated: true, trigger: 'phase_start', phase: name, active_player: 2, battle_round: 2 });
+  }
+  for (const phase of [0, 2, 3, 4, 5, 12, 13]) assert.equal(at(phase), null, `phase ${phase}`);
+  // GameState.get_faction_name: "Player N" without a faction
+  assert.equal(phaseStartAutosave({ meta: { phase: 6, battle_round: 1 } } as never)?.name, 'R1 - Player 1 vs Player 2 - Command');
+});
+
+test('SaveLoadDialog.phaseAutosave: an autosave record (metadata type autosave) and the "Game autosaved" toast, not "Game saved!"', async () => {
+  const st = loadFixture('res://tests/saves/cus11e_c5_active.w40ksave');
+  const { dlg, store, notes } = mountDialog(st);
+  const name = await dlg.phaseAutosave(st);
+  assert.ok(name !== null && name.startsWith('R'), String(name));
+  const rec = await store.get(name!);
+  assert.ok(rec);
+  assert.equal(rec!.metadata.save_info?.save_type, 'autosave');
+  assert.equal((rec!.metadata as { [k: string]: unknown }).trigger, 'phase_start');
+  const back = await loadText(rec!.text);
+  assert.ok(back.ok);
+  assert.equal(stateHash(back.state), stateHash(st));
+  assert.deepEqual(notes, ['Game autosaved']);
+  // outside the phase-bar phases: nothing
+  assert.equal(await dlg.phaseAutosave({ ...(st as object), meta: { ...((st as { meta: object }).meta), phase: 0 } } as never), null);
+  assert.equal(notes.length, 1);
 });
