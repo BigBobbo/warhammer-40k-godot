@@ -7,6 +7,8 @@ import { engineDataFromJson, stampTokenLoadouts } from '@w40k/engine/engine-cont
 import { computeStateHash } from '@w40k/engine/state';
 import { BoardUI } from '@w40k/board/interact';
 import { NetBoardSession } from '@w40k/board/net-session';
+import type { BoardMoveSpec } from '@w40k/board/interact';
+import { disembarkPlacementRequest } from '@w40k/ui-kit/forms';
 import { WsClientLink } from '../../src/ws-client.ts';
 
 const DATA = ['leaders-pairings', 'terrain-layouts', 'zones-deployment', 'stratagems-faction', 'stratagems-core', 'abilities-tables', 'missions-cards', 'loadout-index', 'loadout-legacy-weapons'];
@@ -69,6 +71,60 @@ await link.connect();
 // the other seat is the AI's (the room's humanSeats = [seat]): the session's context must know it, or the board misjudges
 // the AI's turns (cf_g01 seq 206: no "Show Wound Roll ▶" for the defender of an AI fighter, the room waited on it)
 session = new NetBoardSession(link.client as never, tables as never, seat, { isAi: (p) => p !== seat });
-ui = new BoardUI({ board: $('board'), panel: $('panel'), session, caption: () => `online · you are P${seat}`, onChange: () => { dirty = true; } });
+// The game app's disembark host, as its ui-kit prompt (prompt.ts disembarkPlacementRequest): DISEMBARK_UNIT (the board's
+// "Click to Disembark") is sent, then the board places the unit model by model (beginMove 'disembark', DisembarkController)
+// and this page's Confirm sends the spec's CONFIRM_DISEMBARK with the placed positions (Cancel ends the placement).
+// The bare BoardUI has no such host, so a human here could not disembark at all.
+let hostMove: { spec: BoardMoveSpec; draft: { [k: string]: { x: number; y: number } } } | null = null;
+function renderHostMove(): void {
+  const el = $('host-move');
+  if (hostMove === null) {
+    el.innerHTML = '';
+    return;
+  }
+  const v = hostMove.spec.validate(hostMove.draft);
+  el.innerHTML = `<div class="decision"><b>Disembark ${hostMove.spec.unitId}</b> — ${(hostMove.spec.notes ?? []).join(' · ')}<br><span id="host-move-verdict" data-valid="${v.valid}">${v.valid ? 'legal' : (v.errors[0] ?? 'not legal')}</span><br><button id="host-disembark-confirm"${v.valid ? '' : ' disabled'}>Confirm disembark</button> <button id="host-disembark-cancel">Cancel</button></div>`;
+}
+ui = new BoardUI({
+  board: $('board'),
+  panel: $('panel'),
+  session,
+  caption: () => `online · you are P${seat}`,
+  onChange: () => {
+    dirty = true;
+  },
+  beforeRun: (a) => {
+    if (String(a.type) !== 'DISEMBARK_UNIT' || session === null) return false;
+    const req = disembarkPlacementRequest(session.ctx as never, session.state as never, String(a.actor_unit_id ?? ''), { combat: (a.payload as { can_setup_tactical?: unknown } | undefined)?.can_setup_tactical === false });
+    const spec = req?.options[0]?.board as BoardMoveSpec | undefined;
+    if (spec === undefined) return false;
+    // the board sends DISEMBARK_UNIT itself (false: not handled here); the placement starts once it has
+    setTimeout(() => {
+      hostMove = { spec, draft: {} };
+      ui?.beginMove(spec);
+      renderHostMove();
+    }, 0);
+    return false;
+  },
+  onDraft: (d) => {
+    if (hostMove === null) return;
+    hostMove.draft = (d ?? {}) as { [k: string]: { x: number; y: number } };
+    renderHostMove();
+  },
+});
+$('host-move').addEventListener('click', (ev) => {
+  const t = ev.target as HTMLElement;
+  if (hostMove === null || ui === null) return;
+  if (t.id === 'host-disembark-confirm') {
+    const act = hostMove.spec.action(hostMove.draft);
+    hostMove = null;
+    ui.beginMove(null);
+    ui.run(act);
+  } else if (t.id === 'host-disembark-cancel') {
+    hostMove = null;
+    ui.beginMove(null);
+  }
+  renderHostMove();
+});
 (window as unknown as { __human: unknown }).__human = { link, session, ui, seat };
 document.body.dataset.ready = '1';

@@ -41,7 +41,7 @@ import { unitHasModelInControlRange, unitOnAnyObjective } from '../eval/objectiv
 import { getDefensiveMultiplier, getOffensiveMultiplierMelee } from '../eval/abilities.ts';
 import { applyArmyArchetypeToStrategy, getArmyStrategyModifiers, getRoundStrategyModifiers } from '../eval/strategy.ts';
 import { planHuntBonus } from '../plans/consume.ts';
-import { dn, getEnemyUnits, getObjectives, unitHasRangedWeapons } from '../util.ts';
+import { dn, getEnemyUnits, getObjectives, unitHasRangedWeapons, PIXELS_PER_INCH } from '../util.ts';
 import { computePileInAction } from '../move/pile-in.ts';
 import { computeConsolidateAction } from '../move/consolidate.ts';
 import { fightPorts, type FightAiContext } from './fight-ports.ts';
@@ -909,6 +909,15 @@ export function findNearestEnemyModelPos(pos: V, enemies: readonly Dict[]): V {
 }
 
 /** Fall Back: each alive model straight away from the nearest enemy model (none at (0, 0) = no move). */
+/**
+ * GODOT DEFECT AI2-F4: _compute_sweeping_advance_action / _compute_acrobatic_escape_action add `dir * move_distance` to a
+ * pixel position, with move_distance in inches (AIDecisionMaker.gd:29086, :29132, :29166): the AI's Sweeping Advance and
+ * Acrobatic Escape moves are 6 px (0.15"), not 6". Fixed: the distance in board px (x 40 px per inch), capped as before.
+ */
+function escapeMovePx(c: FightAiContext, moveDistance: number): number {
+  return godotDefect(c.engine, 'AI2-F4') ? moveDistance : moveDistance * PIXELS_PER_INCH; // GODOT DEFECT AI2-F4 fixed
+}
+
 function fallBackMovements(snapshot: Dict, models: readonly Dict[], player: number, moveDistance: number): Dict {
   const movements: Dict = {};
   const enemies = Object.values(getEnemyUnits(snapshot, player));
@@ -930,7 +939,6 @@ function fallBackMovements(snapshot: Dict, models: readonly Dict[], player: numb
  * nearest enemy, otherwise a Normal Move toward the nearest objective.
  */
 export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, unitId: string, player: number, inEngagement: boolean, moveDistance: number): Dict {
-  void c;
   const unit = get(get(snapshot, 'units', {}), unitId, {}) as Unit;
   if (isEmpty(unit)) return { type: 'DECLINE_SWEEPING_ADVANCE', unit_id: unitId, _ai_description: 'Decline Sweeping Advance (unit not found)' };
 
@@ -938,7 +946,8 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
   const models = get(unit, 'models', []) as Dict[];
 
   if (inEngagement) {
-    const movements = fallBackMovements(snapshot, models, player, moveDistance);
+    // GODOT DEFECT AI2-F4: the Fall Back distance (inches) used as px; fixed: escapeMovePx
+    const movements = fallBackMovements(snapshot, models, player, escapeMovePx(c, moveDistance));
     return {
       type: 'SWEEPING_ADVANCE',
       unit_id: unitId,
@@ -988,7 +997,8 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
     const pos = rawPos(model);
     const dirToObj = normalized(sub(nearestObjPos, pos));
     const distToObj = dist(pos, nearestObjPos);
-    const actualMove = gdMin(moveDistance, distToObj);
+    // GODOT DEFECT AI2-F4: the Normal Move distance (inches) used as px; fixed: escapeMovePx (capped at the objective)
+    const actualMove = gdMin(escapeMovePx(c, moveDistance), distToObj);
     movements[str(i)] = add(pos, mulS(dirToObj, actualMove));
   }
 
@@ -1003,11 +1013,11 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
 
 /** _compute_acrobatic_escape_action: Fall Back directly away from the nearest enemy. */
 export function computeAcrobaticEscapeAction(c: FightAiContext, snapshot: Dict, unitId: string, player: number, moveDistance: number): Dict {
-  void c;
   const unit = get(get(snapshot, 'units', {}), unitId, {}) as Unit;
   if (isEmpty(unit)) return { type: 'DECLINE_ACROBATIC_ESCAPE', unit_id: unitId, _ai_description: 'Decline Acrobatic Escape (unit not found)' };
   const unitName = dn(unit, unitId);
-  const movements = fallBackMovements(snapshot, get(unit, 'models', []) as Dict[], player, moveDistance);
+  // GODOT DEFECT AI2-F4: the D6" (inches) used as px; fixed: escapeMovePx
+  const movements = fallBackMovements(snapshot, get(unit, 'models', []) as Dict[], player, escapeMovePx(c, moveDistance));
   return {
     type: 'ACROBATIC_ESCAPE',
     unit_id: unitId,

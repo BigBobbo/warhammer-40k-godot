@@ -63,7 +63,7 @@ import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, s
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
-import { snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import { snapSpotOverlaps, snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
 import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts, splitFightDraft } from './fight-drag.ts';
@@ -685,7 +685,9 @@ export class BoardUI {
       const hw = row?.getAttribute('data-weapon') ?? '';
       if (hw !== this.#hoverWeapon && (row || (e.target as Element).closest?.('#weapon-tree') === null)) {
         this.#hoverWeapon = hw;
-        this.render();
+        // the ⚔ FORECAST follows the hovered row, else the picked weapon: swap that slot only (no panel redraw)
+        const fw = row ? hw : this.selectedWeapon;
+        if (fw !== this.#forecastWeapon) this.#swapForecast(fw);
       }
       const o = (e.target as Element).closest?.('[data-ai-opt]');
       const key = o?.getAttribute('data-ai-opt') ?? null;
@@ -2330,6 +2332,10 @@ export class BoardUI {
   #shooterMemo: { key: string; list: { rows: F.ShooterRow[]; hidden: number } } | null = null;
   /** the weapon row under the pointer ('' = none: the picked weapon's forecast shows) */
   #hoverWeapon = '';
+  /** the weapon the ⚔ FORECAST was last drawn for; null while the weapon tree is not on screen */
+  #forecastWeapon: string | null = null;
+  #forecastShooter = '';
+  #forecastPending = false;
   #forecastMemo: { key: string; card: F.ForecastCard | null; combined: ReturnType<typeof F.combinedForecast> } | null = null;
   /** the shooter whose sole-target auto-assign ran (once per selection) */
   #autoAssignFor = '';
@@ -6081,6 +6087,7 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    this.#forecastWeapon = null;
     this.#syncPlannerSelection();
     this.#endStalePlacement();
     this.#dropConfirmedGroup();
@@ -7493,11 +7500,11 @@ export class BoardUI {
     if (!(roll > 0)) return;
     const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
     const moving = this.#chargeRows(unitId).filter(({ src, m }) => (d.only ? d.only.has(`${src}/${String(m.id)}`) : src === unitId));
-    const legs = moving.map(({ key, m }) => {
+    const legs = moving.map(({ key, src, m }) => {
       const origin = { x: Number(m.position.x), y: Number(m.position.y) };
       const cur = staged?.ends[key] ?? origin;
       const spent = this.#chargeSpent(unitId, key, origin);
-      return { key, m, cur, budget: roll - spent };
+      return { key, src, m, cur, budget: roll - spent };
     });
     const fits = (dx: number, dy: number): boolean => legs.every((l) => chargeHopInches(st, unitId, l.cur, { x: l.cur.x + dx, y: l.cur.y + dy }) <= l.budget + 0.005);
     const clamp = (dx: number, dy: number): { dx: number; dy: number } => {
@@ -7521,20 +7528,29 @@ export class BoardUI {
       if (d.chargeSnap && Math.hypot(raw.dx - d.chargeSnap.dx, raw.dy - d.chargeSnap.dy) > 2 * 40) d.chargeSnap = null;
       if (!d.chargeSnap) {
         const p = { x: grab.cur.x + at.dx, y: grab.cur.y + at.dy };
-        let best: { tm: Dict; gap: number; tid: string } | null = null;
+        // ChargeController._calculate_snap_to_base_contact: every target model within the snap zone is a candidate; one
+        // whose contact spot is out of reach, or would overlap another model / a wall (_check_position_would_overlap:
+        // the charge group's staged models at their staged spots), is skipped; the closest spot to the cursor wins.
+        // (Before: only the nearest target model was tried, without the overlap check, so a snap could lock onto a spot
+        // the drop then refuses — cf_g01 seq 535, the Mek's Heroic Intervention next to Warbikers B.)
+        const stagedAt = new Map<string, { x: number; y: number }>();
+        for (const { key, src, m } of this.#chargeRows(unitId)) if (staged?.ends[key]) stagedAt.set(`${src}/${String(m.id)}`, staged.ends[key]);
+        let best: { want: { dx: number; dy: number }; dist: number; tid: string } | null = null;
         for (const tid of targets) for (const tm of ((st.units?.[tid]?.models ?? []) as Dict[])) {
           if (tm.alive === false || !tm.position) continue;
           const gap = modelDistance(inch(grab.m, p.x, p.y), inch(tm, Number(tm.position.x), Number(tm.position.y)));
-          if (!best || gap < best.gap) best = { tm, gap, tid };
-        }
-        if (best && best.gap <= 1.5 && best.gap > 0.01) {
+          if (!(gap <= 1.5 && gap > 0.01)) continue;
           // walk the grabbed base along the line to the target model's centre until the bases touch, then back it off to
           // where the validator's overlap test passes (charge-aids snapToBaseContact)
-          const q = snapToBaseContact(grab.m, p, best.tm);
+          const q = snapToBaseContact(grab.m, p, tm);
           const want = { dx: q.x - grab.cur.x, dy: q.y - grab.cur.y };
           const c = clamp(want.dx, want.dy);
-          if (Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01) d.chargeSnap = { ...want, target: best.tid };
+          if (Math.abs(c.dx - want.dx) >= 0.01 || Math.abs(c.dy - want.dy) >= 0.01) continue;
+          if (snapSpotOverlaps(this.session.ctx, st, grab.src, grab.m, q, stagedAt)) continue;
+          const dist = Math.hypot(q.x - p.x, q.y - p.y);
+          if (!best || dist < best.dist) best = { want, dist, tid };
         }
+        if (best) d.chargeSnap = { ...best.want, target: best.tid };
       }
       if (d.chargeSnap) at = { dx: d.chargeSnap.dx, dy: d.chargeSnap.dy };
     }
@@ -7919,26 +7935,12 @@ export class BoardUI {
     if (blocked.length) out.push(`<div id="BlockedBearersPanel" style="margin:4px 0;padding:4px 6px;border:1px solid #8a4b3a;border-radius:6px"><b style="color:#ff8866">⚠ NOT EVERY MODEL CAN SHOOT</b>${blocked.map((b) => `<div class="blocked-row" data-weapon="${esc(b.weaponId)}"><div style="color:#ffb347">${esc(b.line)}</div><div style="color:#cca090;padding-left:1em">${esc(b.detail)}</div></div>`).join('')}</div>`);
     // ⚔ FORECAST (the hovered / picked weapon) and ⚔ COMBINED FORECAST (every assignment), P3-114
     const fw = this.#hoverWeapon && rows.some((r) => r.weapon_id === this.#hoverWeapon) ? this.#hoverWeapon : this.selectedWeapon;
-    const fkey = `${shooter}:${this.session.history.length}:${fw}`;
-    if (this.#forecastMemo?.key !== fkey) {
-      let card: F.ForecastCard | null = null;
-      let combined: ReturnType<typeof F.combinedForecast> = null;
-      try {
-        card = fw ? F.weaponForecastCard(this.session.ctx, this.state, shooter, fw) : null;
-        combined = pend.length ? F.combinedForecast(this.session.ctx, this.state, shooter) : null;
-      } catch (err) {
-        console.warn('[board] forecast failed', err);
-      }
-      this.#forecastMemo = { key: fkey, card, combined };
-    }
-    const { card, combined } = this.#forecastMemo;
-    if (card) {
-      const bars = card.bars.map((b) => {
-        const bar = F.forecastBar(b.pct);
-        return `<div style="font-family:monospace;white-space:pre"><span style="color:${b.color}">${esc(b.label.padEnd(4))} ${b.value.toFixed(1).padStart(4)}</span>  <span style="color:${b.color}">${bar.filled}</span><span style="color:#333">${bar.empty}</span></div>`;
-      }).join('');
-      out.push(`<div id="DamagePreviewPanel" data-weapon="${esc(card.weaponId)}" data-target="${esc(card.targetId)}" style="margin:4px 0;padding:4px 6px;border:1px solid #6b5a2e;border-radius:6px"><b style="color:#d49761">⚔ FORECAST</b><div><b style="color:#ebe1c7">${esc(card.weapon)}</b> vs <b style="color:#cc8888">${esc(card.target)}</b></div><div><span style="color:#888">DEF:</span> <span style="color:#b0b0b0">${esc(card.def)}</span></div>${bars}<div><b style="color:#ff8866">${card.damage.toFixed(1)} avg damage</b>${card.kills !== null ? `  <span style="color:#d49761">≈${card.kills.toFixed(1)} kills</span>` : ''}</div>${card.tags.length ? `<div style="color:#8888cc">${esc(card.tags.join(', '))}</div>` : ''}</div>`);
-    }
+    this.#forecastWeapon = fw;
+    this.#forecastShooter = shooter;
+    this.#forecastPending = pend.length > 0;
+    const { card, combined } = this.#forecastFor(shooter, fw, pend.length > 0);
+    // the ⚔ FORECAST sits in its own slot: a weapon-row hover swaps only this slot (#swapForecast), never the panel
+    out.push(`<div id="forecast-slot" style="display:contents">${this.#damagePreviewHtml(card)}</div>`);
     if (combined) {
       out.push(`<div id="AggregatePreviewPanel" style="margin:4px 0;padding:4px 6px;border:1px solid #2e4a6b;border-radius:6px"><b style="color:#6699cc">⚔ COMBINED FORECAST</b>${combined.targets.map((t) => `<div class="agg-target" data-target="${esc(t.id)}"><b style="color:#cc8888">${esc(t.name)}</b>  <span style="color:#888">(${esc(t.def)})</span>${t.weapons.map((w) => `<div style="color:#b0b0b0;padding-left:0.5em">${esc(w)}</div>`).join('')}<div style="color:#ff8866;padding-left:0.5em"><b>${esc(t.total)}</b></div></div>`).join('')}${combined.grand ? `<div style="color:#ff8866;border-top:1px solid #666"><b>${esc(combined.grand)}</b></div>` : ''}</div>`);
     }
@@ -7952,6 +7954,50 @@ export class BoardUI {
     if (this.shootNote) out.push(`<div id="shoot-note" class="${this.shootNote.tone === 'warn' ? 'bad' : 'hint'}" data-tone="${esc(this.shootNote.tone)}">${esc(this.shootNote.text)}</div>`);
     out.push('</div>');
     return out.join('');
+  }
+
+  /** the ⚔ FORECAST / ⚔ COMBINED FORECAST of `shooter` with `fw` the previewed weapon (memoised per state and weapon) */
+  #forecastFor(shooter: string, fw: string, pending: boolean): { card: F.ForecastCard | null; combined: ReturnType<typeof F.combinedForecast> } {
+    const fkey = `${shooter}:${this.session.history.length}:${fw}:${pending}`;
+    if (this.#forecastMemo?.key !== fkey) {
+      let card: F.ForecastCard | null = null;
+      let combined: ReturnType<typeof F.combinedForecast> = null;
+      try {
+        card = fw ? F.weaponForecastCard(this.session.ctx, this.state, shooter, fw) : null;
+        combined = pending ? F.combinedForecast(this.session.ctx, this.state, shooter) : null;
+      } catch (err) {
+        console.warn('[board] forecast failed', err);
+      }
+      this.#forecastMemo = { key: fkey, card, combined };
+    }
+    return this.#forecastMemo;
+  }
+
+  /** DamagePreviewPanel: the hovered / picked weapon's forecast card ('' with none) */
+  #damagePreviewHtml(card: F.ForecastCard | null): string {
+    if (!card) return '';
+    const bars = card.bars.map((b) => {
+      const bar = F.forecastBar(b.pct);
+      return `<div style="font-family:monospace;white-space:pre"><span style="color:${b.color}">${esc(b.label.padEnd(4))} ${b.value.toFixed(1).padStart(4)}</span>  <span style="color:${b.color}">${bar.filled}</span><span style="color:#333">${bar.empty}</span></div>`;
+    }).join('');
+    return `<div id="DamagePreviewPanel" data-weapon="${esc(card.weaponId)}" data-target="${esc(card.targetId)}" style="margin:4px 0;padding:4px 6px;border:1px solid #6b5a2e;border-radius:6px"><b style="color:#d49761">⚔ FORECAST</b><div><b style="color:#ebe1c7">${esc(card.weapon)}</b> vs <b style="color:#cc8888">${esc(card.target)}</b></div><div><span style="color:#888">DEF:</span> <span style="color:#b0b0b0">${esc(card.def)}</span></div>${bars}<div><b style="color:#ff8866">${card.damage.toFixed(1)} avg damage</b>${card.kills !== null ? `  <span style="color:#d49761">≈${card.kills.toFixed(1)} kills</span>` : ''}</div>${card.tags.length ? `<div style="color:#8888cc">${esc(card.tags.join(', '))}</div>` : ''}</div>`;
+  }
+
+  /**
+   * A weapon-row hover changed the previewed weapon: swap only the ⚔ FORECAST slot. A whole-panel redraw here replaced
+   * the very button under the pointer (a charge target row, a shooter or target button) between the pointer reaching
+   * it and the press, so that press was lost (W13 GX-charge-u-no-declare-charge-button-after-a-target)
+   */
+  #swapForecast(fw: string): void {
+    const slot = this.opts.panel.querySelector('#forecast-slot');
+    if (!slot || this.#forecastWeapon === null) {
+      console.info(`[board] weapon hover '${fw}' kept without a redraw (no forecast on screen)`);
+      return;
+    }
+    const { card } = this.#forecastFor(this.#forecastShooter, fw, this.#forecastPending);
+    slot.innerHTML = this.#damagePreviewHtml(card);
+    this.#forecastWeapon = fw;
+    console.info(`[board] forecast slot swapped to '${fw}' (${card ? card.weapon : 'none'}) without a panel redraw`);
   }
 
   /**
