@@ -778,6 +778,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: none pinned beyond validate tests; add fixed-mode CQ+bolter rejection case.
 - **Owner**: Y4. **Risk**: L. **Wave**: 2
 - **Done (Y4 dea9bf467)**: behind the switch, with a fixed-mode test.
+- **Second site (C1, wave 13)**: the same PISTOL-only test at the shooter gate, `ShootingPhase.canUnitShoot` (`_can_unit_shoot`): an engaged non-MONSTER/VEHICLE unit with only [CLOSE-QUARTERS] weapons (the 11e Ork Slugga) was never offered SELECT_SHOOTER. Fixed under the same switch: any [CLOSE-QUARTERS] / [PISTOL] weapon or a codex close-quarters grant (10.06). Tests: `engine/test/shooting-fixed-w13-dvs1.test.ts`; game e2e `apps/game/e2e/w13-targeting.ts` (vs1 cases).
 
 #### NC-LOS — LoS memo key precision (not copied)
 - **Rule**: n/a — cache key.

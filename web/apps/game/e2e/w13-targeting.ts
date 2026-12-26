@@ -1,13 +1,15 @@
-// Wave 13 (C1), GODOT DEFECT D-TGT-3 in the game app: the 10e "a non-MONSTER/VEHICLE target engaged with a friendly
-// unit cannot be shot" gate, applied even to the enemy the shooter is itself engaged with. Godot-faithful, the engaged
-// Deff Dread's click on the Custodian Guard it fights (also engaged with the Tankbustas) is refused ("… is in
-// engagement range with a friendly unit"); with D-TGT-3 fixed (10.06: an engaged unit can target the enemy units it is
-// engaged with) the same click assigns the Dread's guns to it. Real clicks / taps, hot seat, desktop + iPhone 13.
-// (A VEHICLE: the engaged Boyz' Sluggas are [CLOSE-QUARTERS], not [PISTOL], at 11e, and the Godot shooter gate only
-// lets an engaged non-VEHICLE unit with a PISTOL shoot: plan item D-VS-1, not this wave's.)
+// Wave 13 (C1) in the game app, Godot-faithful vs fixed, real clicks / taps, hot seat, desktop + iPhone 13:
+//   * GODOT DEFECT D-TGT-3: the 10e "a non-MONSTER/VEHICLE target engaged with a friendly unit cannot be shot" gate,
+//     applied even to the enemy the shooter is itself engaged with. The engaged Deff Dread clicks the Custodian Guard
+//     Gamma it fights, which the Tankbustas also fight: faithful, refused ("… is in engagement range with a friendly
+//     unit"); fixed (10.06: an engaged unit can target the enemy units it is engaged with), its guns are assigned and
+//     shot (Confirm, the dice, the defender's saves, Complete shooting).
+//   * GODOT DEFECT D-VS-1 at the shooter gate (ShootingPhase._can_unit_shoot): an engaged non-VEHICLE unit may shoot
+//     only with a [PISTOL]; the 11e Slugga is [CLOSE-QUARTERS] (24.27). Faithful, the engaged Boyz are not offered in
+//     SELECT SHOOTER; fixed (10.06), they are selected and shoot their Sluggas at the Custodian Guard Gamma they fight.
 // TEST SETUP (labelled; not rules): ork11e_orks_active with the terrain cleared and every unit parked at the board
-// edges, then the Custodian Guard Gamma base to base with the Deff Dread (above) and the Tankbustas (below) (scenario
-// test_setup writes, the layout of packages/engine/test/targeting-fixed-w13.test.ts dreadTarget).
+// edges, then the case's units placed base to base (scenario test_setup writes, the layouts of
+// packages/engine/test/targeting-fixed-w13.test.ts dreadTarget and shooting-fixed-w13-dvs1.test.ts).
 //   node apps/game/e2e/w13-targeting.ts [--device desktop|phone|both]   (from web/; SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,7 +19,8 @@ import { PH, SCENARIOS, arg, check, info, launchBrowser, outDirFor, results, run
 import type { Dict, Page, Sc, Step } from './z3-cmc-lib.ts';
 
 const IN = 40;
-const SHOOTER = 'U_DEFF_DREAD_A';
+const DREAD = 'U_DEFF_DREAD_A';
+const BOYZ = 'U_BOYZ_B';
 const TARGET = 'U_CUSTODIAN_GUARD_C';
 const FRIEND = 'U_TANKBUSTAS_A';
 
@@ -28,43 +31,53 @@ function fixtureState(): Dict {
   return JSON.parse(gunzipSync(Buffer.from(readFileSync(f, 'utf8'), 'base64')).toString('utf8'));
 }
 
-/** TEST SETUP writes: no terrain, every unit parked on its own edge strip, then the three units of the case placed. */
-function layoutWrites(): Array<{ path: string; value: unknown }> {
+type Row = [uid: string, x0: number, y: number, gap: number];
+/** TEST SETUP writes: no terrain, every unit parked on its own edge strip, then the case's units placed (engaged). */
+function layoutWrites(rows: Row[]): Array<{ path: string; value: unknown }> {
   const s = fixtureState();
+  const placed = rows.map((r) => r[0]);
   const w: Array<{ path: string; value: unknown }> = [
     { path: 'board.terrain', value: [] },
     { path: 'board.terrain_features', value: [] },
   ];
   let n = 0;
-  const row = (uid: string, x0: number, y: number, gap: number): void => {
-    let i = 0;
-    (s.units[uid].models as Dict[]).forEach((m, k) => {
-      if (m.alive !== false && m.position) w.push({ path: `units.${uid}.models.${k}.position`, value: { x: (x0 + gap * i++) * IN, y: y * IN } });
-    });
-  };
   for (const [uid, u] of Object.entries<Dict>(s.units)) {
-    if ([SHOOTER, TARGET, FRIEND].includes(uid)) continue;
+    if (placed.includes(uid)) continue;
     const x0 = Number(u.owner) === 1 ? 1 : 43;
     (u.models as Dict[]).forEach((m, k) => {
       if (m.position) w.push({ path: `units.${uid}.models.${k}.position`, value: { x: x0 * IN, y: (2 + (n++ % 50)) * IN + 0.5 * IN } });
     });
     if (u.flags && typeof u.flags === 'object' && !Array.isArray(u.flags)) w.push({ path: `units.${uid}.flags.in_engagement`, value: false });
   }
-  row(TARGET, 18, 20, 2);
-  row(FRIEND, 18, 21.6, 1.5);
-  row(SHOOTER, 20, 17.9, 0);
-  for (const uid of [SHOOTER, TARGET, FRIEND]) w.push({ path: `units.${uid}.flags.in_engagement`, value: true });
+  for (const [uid, x0, y, gap] of rows) {
+    let i = 0;
+    (s.units[uid].models as Dict[]).forEach((m, k) => {
+      if (m.alive !== false && m.position) w.push({ path: `units.${uid}.models.${k}.position`, value: { x: (x0 + gap * i++) * IN, y: y * IN } });
+    });
+    w.push({ path: `units.${uid}.flags.in_engagement`, value: true });
+  }
   return w;
 }
 
-interface Case { id: string; sc: Sc; fixed: boolean }
+/**
+ * tgt3 (GODOT DEFECT D-TGT-3): the engaged Deff Dread's own target, which the Tankbustas also fight.
+ * vs1 (GODOT DEFECT D-VS-1): the Boyz engaged with the Custodian Guard Gamma, armed with [CLOSE-QUARTERS] Sluggas
+ * (no [PISTOL]): Godot does not offer them as a shooter; fixed (10.06) they are selected and shoot the Sluggas.
+ */
+interface Case { id: string; sc: Sc; kind: 'tgt3' | 'vs1'; defect: string; fixed: boolean; shooter: string }
 const CASES: Case[] = [];
-const WRITES = layoutWrites();
-for (const fixed of [false, true]) {
-  const id = `w13tgt_cq_friendly_engaged_${fixed ? 'fixed' : 'faithful'}`;
-  const sc: Sc = { id, fixture: 'ork11e_orks_active', transition_to_phase: PH.SHOOTING, rng_seed: 42, ...({ test_setup: { writes: WRITES }, test_setup_after_transition: true, ...(fixed ? { rules_profile: { fixed: ['D-TGT-3'] } } : {}) } as object) };
-  SCENARIOS[id] = sc;
-  CASES.push({ id, sc, fixed });
+const KINDS = [
+  { kind: 'tgt3', defect: 'D-TGT-3', shooter: DREAD, rows: [[TARGET, 18, 20, 2], [FRIEND, 18, 21.6, 1.5], [DREAD, 20, 17.9, 0]] as Row[] },
+  { kind: 'vs1', defect: 'D-VS-1', shooter: BOYZ, rows: [[TARGET, 18, 20, 2], [BOYZ, 17, 18.4, 1.5]] as Row[] },
+] as const;
+for (const k of KINDS) {
+  const writes = layoutWrites([...k.rows]);
+  for (const fixed of [false, true]) {
+    const id = `w13_${k.kind}_${fixed ? 'fixed' : 'faithful'}`;
+    const sc: Sc = { id, fixture: 'ork11e_orks_active', transition_to_phase: PH.SHOOTING, rng_seed: 42, ...({ test_setup: { writes }, test_setup_after_transition: true, ...(fixed ? { rules_profile: { fixed: [k.defect] } } : {}) } as object) };
+    SCENARIOS[id] = sc;
+    CASES.push({ id, sc, kind: k.kind, defect: k.defect, fixed, shooter: k.shooter });
+  }
 }
 
 const out = outDirFor('game-w13-targeting');
@@ -95,12 +108,14 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
     const st0 = await state(page);
     check(Number(st0.meta?.phase) === PH.SHOOTING && Number(st0.meta?.active_player) === 1, `${tag}: Orks (P1) in the Shooting phase (phase ${st0.meta?.phase}, P${st0.meta?.active_player})`);
     const fixedIds: string[] = st0.meta?.rules_profile?.fixed ?? [];
-    check(fixedIds.includes('D-TGT-3') === c.fixed, `${tag}: the game plays D-TGT-3 ${c.fixed ? 'fixed' : 'Godot-faithful'} (rules_profile ${JSON.stringify(st0.meta?.rules_profile ?? null)})`);
+    check(fixedIds.includes(c.defect) === c.fixed, `${tag}: the game plays ${c.defect} ${c.fixed ? 'fixed' : 'Godot-faithful'} (rules_profile ${JSON.stringify(st0.meta?.rules_profile ?? null)})`);
     check((st0.board?.terrain_features ?? []).length === 0, `${tag}: TEST SETUP: no terrain`);
+    check(st0.units[c.shooter]?.flags?.in_engagement === true, `${tag}: TEST SETUP: the shooter is engaged`);
     await snap('entry', true);
+    const name = c.shooter === DREAD ? 'the Deff Dread' : 'the Boyz';
     const steps: Step[] = [
       { click: 'Continue', in: 'prompt', optional: true, label: 'a start-of-phase card: Continue' },
-      { tap: SHOOTER, label: 'tap the Deff Dread (select the shooter)' },
+      { tap: c.shooter, label: `tap ${name} (select the shooter)` },
       { action: 'SELECT_SHOOTER', optional: true, label: 'Select (shooter)' },
       { click: 'No stratagem', in: 'prompt', optional: true, label: 'Unit Selected To Shoot window: No stratagem (not under test)' },
     ];
@@ -108,27 +123,82 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
       await runStep(page, s);
       await settle(page);
     }
-    const sel = await page.evaluate(() => String((window as any).__game.play.local.room.state.phase_state?.shooting?.active_shooter_id ?? (window as any).__game.play.mounted?.ui?.selected ?? ''));
-    check(sel === SHOOTER, `${tag}: the Deff Dread is the shooter (${sel})`);
-    await snap('shooter selected', sel === SHOOTER);
-    await runStep(page, { tap: TARGET, label: 'tap the Custodian Guard (engaged with the Tankbustas)' });
+    const sel = await page.evaluate(() => String((window as any).__game.play.local.room.state.phase_state?.shooting?.active_shooter_id ?? ''));
+    const offered = await page.evaluate(() => [...document.querySelectorAll('#board-host button')].some((b) => /^Boyz \(\d+\)/.test((b.textContent ?? '').trim())));
+    if (c.kind === 'vs1' && !c.fixed) {
+      check(sel !== BOYZ, `${tag}: the engaged Boyz are not selected as the shooter (active shooter ${JSON.stringify(sel)})`);
+      check(!offered, `${tag}: no "Boyz" button in SELECT SHOOTER`);
+      const can = await page.evaluate(() => ((window as any).__game.play.mounted?.ui?.available?.().actions ?? []).some((a: any) => a.type === 'SELECT_SHOOTER' && a.actor_unit_id === 'U_BOYZ_B'));
+      check(!can, `${tag}: the engine offers no SELECT_SHOOTER for the Boyz (Godot: an engaged unit needs a [PISTOL])`);
+      await snap('Boyz not offered (Godot-faithful D-VS-1)', sel !== BOYZ && !can);
+      return void (await finish(page, tag));
+    }
+    check(sel === c.shooter, `${tag}: ${name} ${c.shooter === BOYZ ? 'are' : 'is'} the shooter (${sel})`);
+    await snap('shooter selected', sel === c.shooter);
+    await runStep(page, { tap: TARGET, label: 'tap the Custodian Guard Gamma' });
     await settle(page);
     const assigned = await pendingTo(page, TARGET);
     const warn = await warning(page);
-    if (c.fixed) {
-      check(assigned > 0, `${tag}: the click assigns the Deff Dread's guns to the Custodian Guard (${assigned} staged assignment(s))`);
-      check(!/engagement range with a friendly unit/.test(warn), `${tag}: no friendly-engagement refusal (${JSON.stringify(warn)})`);
-      await snap('target assigned (fixed D-TGT-3)', assigned > 0);
-    } else {
+    if (c.kind === 'tgt3' && !c.fixed) {
       check(assigned === 0, `${tag}: nothing assigned to the Custodian Guard (${assigned})`);
       check(/is in engagement range with a friendly unit/.test(warn), `${tag}: the click is refused with Godot's reason (${JSON.stringify(warn)})`);
       await snap('target refused (Godot-faithful)', assigned === 0);
+      return void (await finish(page, tag));
+    }
+    check(assigned > 0, `${tag}: the click assigns ${name}' weapons to the Custodian Guard (${assigned} staged assignment(s))`);
+    check(!/engagement range with a friendly unit/.test(warn), `${tag}: no friendly-engagement refusal (${JSON.stringify(warn)})`);
+    if (c.kind === 'vs1') {
+      const pend: Dict[] = (await state(page)).phase_state?.shooting?.pending_assignments ?? [];
+      check(pend.every((p) => /slugga/.test(String(p.weapon_id))) && pend.length > 0, `${tag}: only the [CLOSE-QUARTERS] Sluggas are assigned (${pend.map((p) => p.weapon_id).join(', ')})`);
+    }
+    await snap(`target assigned (fixed ${c.defect})`, assigned > 0);
+    {
+      // shoot: Confirm, then whatever the resolution asks (dice, saves for the hot-seat defender) until the shooter has shot
+      const wounds0 = await page.evaluate(() => ((window as any).__game.play.local.room.state.units.U_CUSTODIAN_GUARD_C.models as any[]).reduce((t, m) => t + Number(m.alive === false ? 0 : m.current_wounds ?? 0), 0));
+      const RESOLVE = /^(Confirm|Roll|Resolve|Continue|Apply|Allocate|Auto|Fast|Done|Next|OK|Make Saves|No stratagem|Complete shooting)/;
+      let shot = false as boolean;
+      let done: Dict[] = [];
+      for (let k = 0; k < 25 && !shot; k++) {
+        shot = await page.evaluate((u: string) => {
+          const st = (window as any).__game.play.local.room.state;
+          return (st.phase_state?.shooting?.units_that_shot ?? []).includes(u) || st.units[u].flags?.has_shot === true;
+        }, c.shooter);
+        if (shot) break;
+        // the weapons resolved so far (Complete clears the resolution state)
+        const cw: Dict[] = await page.evaluate(() => (window as any).__game.play.local.room.state.phase_state?.shooting?.resolution_state?.completed_weapons ?? []);
+        if (cw.length >= done.length) done = cw;
+        if (await page.locator('#handoff button').count()) {
+          await page.click('#handoff button');
+          await settle(page);
+          continue;
+        }
+        const btns = page.locator('button:visible').filter({ hasText: RESOLVE });
+        const labels = (await btns.allTextContents()).map((t: string) => t.trim()).filter((t: string) => RESOLVE.test(t));
+        say(`     resolve ${k}: ${JSON.stringify(labels.slice(0, 6))}`);
+        if (labels.length === 0) break;
+        // the player's own step buttons before the engine-allocation fallback (APPLY_SAVES offered as ALLOCATE_SAVES)
+        const pick = labels.find((t: string) => !/engine allocation/.test(t)) ?? labels[0];
+        await page.locator('button:visible').filter({ hasText: new RegExp(`^${pick.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).first().click();
+        await settle(page);
+      }
+      const wounds1 = await page.evaluate(() => ((window as any).__game.play.local.room.state.units.U_CUSTODIAN_GUARD_C.models as any[]).reduce((t, m) => t + Number(m.alive === false ? 0 : m.current_wounds ?? 0), 0));
+      const log: string[] = await page.evaluate(() => ((window as any).__game.play.local.room.log ?? []).map((e: any) => String(e.action?.type ?? '')));
+      const fired = done.filter((d) => d.target_unit_id === 'U_CUSTODIAN_GUARD_C' && Number(d.total_attacks ?? 0) > 0);
+      const resolved = log.includes('CONFIRM_TARGETS') && !log.includes('SKIP_UNIT') && fired.length > 0 && (c.kind !== 'vs1' || fired.every((d) => /slugga/.test(String(d.weapon_id))));
+      check(resolved, `${tag}: ${name} fired at the Custodian Guard Gamma: ${fired.map((d) => `${d.weapon_id} ${d.total_attacks} att / ${d.hits} hit / ${d.wounds} wnd`).join('; ')} (wounds ${wounds0} -> ${wounds1}; log ${JSON.stringify(log.slice(-6))})`);
+      await snap(`${c.shooter === BOYZ ? 'Boyz shot their Sluggas' : 'Dread shot'} (fixed ${c.defect})`, resolved);
+      check(shot, `${tag}: Complete shooting ends ${name}' shooting (units_that_shot)`);
     }
   } catch (e) {
     check(false, `${tag}: ${String(e).split('\n')[0]}`);
     say(`     info: ${JSON.stringify(await info(page).catch(() => null))}`);
     await snap('FAILED', false);
   }
+  await finish(page, tag);
+}
+
+async function finish(page: Page, tag: string): Promise<void> {
+  if (page.isClosed()) return;
   const errs = await page.evaluate(() => (window as any).__game?.errors?.() ?? []).catch(() => []);
   check(errs.length === 0, `${tag}: no app errors${errs.length ? ` (${JSON.stringify(errs).slice(0, 300)})` : ''}`);
   await page.close();
