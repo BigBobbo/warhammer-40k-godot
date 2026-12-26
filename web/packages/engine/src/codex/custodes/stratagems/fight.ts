@@ -56,6 +56,7 @@ import type { Dict } from './common.ts';
 import { custodesStratagemDeps } from './deps.ts';
 import { unitDistanceInches } from '../../common.ts';
 import { dist as f32dist, vec as f32vec } from '../../../compat/f32.ts';
+import { godotDefect } from '../../../engine/defects.ts';
 
 export const IDS = [
   'anathema-blademastery-null-maiden-vigil',
@@ -323,7 +324,10 @@ export function aiScore(env: HookEnv, strat: Dict, player: number, targetUnitId:
       for (const fid of friendlyHeads(s, player)) {
         if (groupDistanceInches(s, uid, fid) <= HONOURED_INTERRED_AURA_IN && nearestEnemyInches(s, groupUnion(s, fid)) <= 12.0) near += 1;
       }
-      return near >= 2 ? 1.5 : 0.0;
+      // GODOT DEFECT AI1-8: Godot scores 1.5, under the proactive use threshold (2.0), so the AI never uses it.
+      // Fixed: 2.2 (over the threshold) for two Custodes units in the aura with an enemy within 12".
+      if (near < 2) return 0.0;
+      return godotDefect(env.ctx, 'AI1-8') ? 1.5 : 2.2;
     }
   }
   return 0.0;

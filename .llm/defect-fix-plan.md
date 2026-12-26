@@ -449,10 +449,10 @@ Y2 / Y5 and outside this defect.
 | 3 | SIM-1 | data defect | Z4 (+SIM) | M | unleashApply: split meta.points across the alive models (sum kept) when !godotDefect('SIM-1'); drop the forceCount workaround | §E |
 | 3 | D-STRAT-1 | Godot-intended (not a bug) | Y2 | M | rules call: restore the 11e-id exemption or delete it | §A |
 | 3 | Y6-1 | port note (no action) | Y6 | L / H hash | optional: skip the FEARSOME seed draw in fixed mode (with Y4-1) | §D |
-| 4 | AI1-1 | AI decision quality | AI1 | L | take grenade targets from the stratagem's own list (LoS, unengaged, 8") | §B |
-| 4 | AI1-2 | AI decision quality | AI1 | M | threat.ts estimateUnitRangedStrength reads `ballistic_skill` | §B |
-| 4 | AI1-3 | AI decision quality | AI1 | L | estimateUnitShootingValue: real BS, x model count, case-insensitive dice | §B |
-| 4 | AI1-4 | AI decision quality | AI1 | L | scoreGrenadeTarget sums `current_wounds` | §B |
+| 4 | AI1-1 | AI decision quality | AI1 | L | take grenade targets from the stratagem's own list (LoS, unengaged, 8") — FIXED (behind the switch, AI1 wave 13) | §B |
+| 4 | AI1-2 | AI decision quality | AI1 | M | threat.ts estimateUnitRangedStrength reads `ballistic_skill` — FIXED (behind the switch, AI1 wave 13; all three copies: threat.ts, eval/melee.ts, reactive/window.ts) | §B |
+| 4 | AI1-3 | AI decision quality | AI1 | L | estimateUnitShootingValue: real BS, x model count, case-insensitive dice — FIXED (behind the switch, AI1 wave 13) | §B |
+| 4 | AI1-4 | AI decision quality | AI1 | L | scoreGrenadeTarget sums `current_wounds` — FIXED (behind the switch, AI1 wave 13) | §B |
 | 4 | AI2-1 | AI decision quality | AI2 | L | evaluateEpicChallenge uses entry.enemy_id / enemy_unit — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-D1 | data defect | AI2 | H | real hull footprints for 7 vehicles in overrides / dataset, regenerate | §B |
 | 4 | AI2-D2 | data defect | AI2 | L | drop or price the cost-0 'Ardmob datasheets | §B |
@@ -485,8 +485,8 @@ Y2 / Y5 and outside this defect.
 | 4 | Y6-5 | UI-only | Y6 | L | gate END_FIGHT on !forcedFightsPending (ship with Y6-7) | §D |
 | 4 | U3 | data defect | Z1 | L | one shared ability-name fold | §A |
 | 4 | Z3-3 | data defect (latent) | Z3 | L | detKey: also map U+00A0 to space (no NBSP in data today) | §D |
-| 4 | AI1-7 | AI decision quality | Z4 (AI1) | L | custodes other.ts aiScore scores GILDED CHAMPION (2.4/2.0) | §B |
-| 4 | AI1-8 | AI decision quality | Z4 (AI1) | L | custodes fight.ts aiScore lifts HONOURED INTERRED over the 2.0 threshold | §B |
+| 4 | AI1-7 | AI decision quality | Z4 (AI1) | L | custodes other.ts aiScore scores GILDED CHAMPION (2.4/2.0) — FIXED (behind the switch, AI1 wave 13: the named heuristic scores it when the panel finds nothing) | §B |
+| 4 | AI1-8 | AI decision quality | Z4 (AI1) | L | custodes fight.ts aiScore lifts HONOURED INTERRED over the 2.0 threshold — FIXED (behind the switch, AI1 wave 13: 2.2) | §B |
 | 4 | AI1-5 | port note (no action) | AI1 | L | none (snapshot vs live CP agree) | §B |
 | 4 | AI1-6 | port note (no action) | AI1 | L | none (test harness grading point) | §B |
 | 4 | AI2-2 | already fixed / not copied | AI2 | L | none (TS memory per game) | §B |
@@ -1094,6 +1094,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: `engine/test/grenade-targets.test.ts` and `ai/test/shooting-oracle.test.ts` (grenade decisions in the traces) do not change. USE_GRENADE_STRATAGEM appears in 33 replay files, which stay faithful. Add a fixed-mode test `grenade-targets-los.test.ts` (an engaged target and an out-of-sight target are not picked).
 - **Owner**: AI1. **Risk**: L (AI only). **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `ai/src/ports/engine-ports.ts` getGrenadeEligibleTargets: with the switch off, the targets are `stratagemEnemyTargets(engine, board, 'explosives', thrower)` (same `{unit_id, unit_name, model_count}` rows, board order). Test: `ai/test/ai1-defects-fixed.test.ts` (an engaged target 6" away is dropped; a unit whose centres are 8.6" away but whose base edges are within 8" is kept; faithful pins Godot's list).
 #### AI1-2: `_estimate_unit_ranged_strength` reads `bs`, but weapons carry `ballistic_skill`
 - **Rule**: n/a (AI heuristic).
 - **Class**: AI decision quality. Every unit scores as BS 4+.
@@ -1101,6 +1102,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: ai/test oracles in faithful mode are unchanged (shooting-oracle, cf-decision-oracle, ai-replay). Add a fixed-mode unit test: a BS 2+ unit scores higher than a BS 5+ one.
 - **Owner**: AI1. **Risk**: M (reaches the turn plan and the stratagem choices). **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `eval/threat.ts rangedStrengthBs` (`ballistic_skill`, then `bs`, "+" optional; a non-number such as a Torrent "N/A" keeps Godot's 4) and `ai12Fixed(c)`, used by all three copies of `_estimate_unit_ranged_strength` (threat.ts; eval/melee.ts for fight / charge scoring; reactive/window.ts for the swing-back defensive bonus). Test: `ai1-defects-fixed.test.ts` (BS 2+ > BS 5+ in every copy; faithful equal).
 #### AI1-3: `_estimate_unit_shooting_value` uses BS 4 for everyone, ignores the model count and lower-case "d"
 - **Rule**: n/a (AI heuristic: secondary / burn / ritual / terraform trade-off).
 - **Class**: AI decision quality.
@@ -1108,6 +1110,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful oracles unchanged (shooting-oracle PERFORM_SECONDARY_ACTION decisions). Add a fixed-mode test in `shooting-driver.test.ts` or a new unit test.
 - **Owner**: AI1. **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `phases/shooting-actions.ts` `ai13Fixed(c)` + `estimateUnitShootingValue(snapshot, uid, fixed)`: the real BS, x the alive models, attacks via `parseAverageDamage` ("d6", "D3+1"). Test: `ai1-defects-fixed.test.ts`.
 #### AI1-4: `_score_grenade_target` sums the profile wounds, not `current_wounds`
 - **Rule**: n/a (AI heuristic).
 - **Class**: AI decision quality.
@@ -1115,6 +1118,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none in faithful mode. Add a fixed-mode test: a wounded target scores higher.
 - **Owner**: AI1. **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `eval/stratagems.ts scoreGrenadeTarget(target, fixed)`: `current_wounds ?? wounds`. Test: `ai1-defects-fixed.test.ts` (a wounded target scores higher).
 #### AI1-5: CP read from the snapshot vs read live
 - **Rule**: n/a.
 - **Class**: port note (no action). The two reads gave the same value in every traced call. Noted only because they could diverge.
@@ -1136,6 +1140,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: `engine/test/custodes-stratagem-goldens.test.ts` (pins `aiScore`) and `ai/test/shooting-window-goldens.test.ts` (2,080 proactive "hold" calls) are unchanged. Add a fixed-mode test where the AI uses it after a spent ability.
 - **Owner**: Z4 (codex aiScore; AI1 reviews). **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: the second option: `eval/stratagems.ts scoreFactionStratagemUse` falls through to the named GILDED CHAMPION heuristic when the codex panel finds nothing (the codex `aiScore` 0.0 stays, so the custodes stratagem goldens are unchanged). Test: `ai1-defects-fixed.test.ts` (Auric Champions, Trajann's Moment Shackle spent: the AI uses it on Trajann at 2.4 and the engine applies it: 1 CP, `cus11e_gilded_champion`).
 #### AI1-8: the proactive AI never uses HONOURED INTERRED (max score 1.5 < threshold 2.0)
 - **Rule**: codex Custodes HONOURED INTERRED (custodes/RULES.md:130, Might of the Moritoi).
 - **Class**: AI decision quality.
@@ -1143,6 +1148,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: the same as AI1-7 (custodes-stratagem-goldens, shooting-window-goldens) stay faithful. Add a fixed-mode test.
 - **Owner**: Z4 (AI1 reviews). **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `engine/src/codex/custodes/stratagems/fight.ts aiScore`: 2.2 (faithful 1.5) with two Custodes units in the 6" aura near an enemy. Test: `ai1-defects-fixed.test.ts` (Might of the Moritoi: the AI uses it and the engine accepts it; a lone unit still scores 0.0).
 #### AI2: AI charge / fight + army data
 
 #### AI2-1: EPIC CHALLENGE never finds an attached character (also listed as AI4-2)
