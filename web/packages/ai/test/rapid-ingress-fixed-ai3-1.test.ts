@@ -20,6 +20,7 @@ import { loadConfigOverrides } from '../src/params.ts';
 import { enginePorts } from '../src/ports/engine.ts';
 import { godotDefectsWithout } from '@w40k/engine/engine';
 import { evaluateRapidIngress } from '../src/phases/movement-reactive.ts';
+import { evaluateRapidIngress as evaluateRapidIngressDriver } from '../src/reactive/evaluators.ts';
 import { ABILITY_EFFECTS, loadAiData, readBundle } from './support/setup-oracle.ts';
 import { engineDataTables } from './support/engine-data.ts';
 
@@ -30,7 +31,7 @@ const BUNDLE = readBundle(FILE);
 const DATA = loadAiData();
 
 /** A strategic-reserves copy of P1's Custodian Guard Zeta with Deep Strike, over the bundle's final board (P2 active). */
-function decide(fixed: boolean): { eng: EngineContext; state: State; use: Obj } {
+function decide(fixed: boolean, impl: typeof evaluateRapidIngress = evaluateRapidIngress): { eng: EngineContext; state: State; use: Obj } {
   const state: State = cloneValue(BUNDLE.final_snapshot);
   const s = state as Obj;
   const u = cloneValue(s.units.U_CUSTODIAN_GUARD_F) as Obj;
@@ -49,7 +50,7 @@ function decide(fixed: boolean): { eng: EngineContext; state: State; use: Obj } 
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(DATA));
   const c = createAiContext({ mem, data: DATA, abilityEffects: ABILITY_EFFECTS, engine: eng, state, log: () => {}, ports: enginePorts(eng, state, nodeLoadoutContext()) });
-  const use = evaluateRapidIngress(c, 1, [{ unit_id: 'U_TEST_RESERVE', unit_name: 'Reserve' }], cloneValue(state) as Obj) as Obj;
+  const use = impl(c, 1, [{ unit_id: 'U_TEST_RESERVE', unit_name: 'Reserve' }], cloneValue(state) as Obj) as Obj;
   return { eng, state, use };
 }
 
@@ -87,5 +88,24 @@ describe('fixed: AI3-1 (24.09 DEEP STRIKE: anywhere more than 8" from enemy unit
     assert.deepEqual(p.model_positions[0], { x: 282.81573486328125, y: 1473.5999755859375 });
     const v = phaseAccepts(eng, state, p);
     assert.ok(v.valid, `the Movement phase accepts it as a Deep Strike set-up: ${v.errors.join('; ')}`);
+  });
+});
+
+// The driver's live copy (reactive/evaluators.ts evaluateRapidIngress, AIPlayer's reactive handler) had the same
+// Godot behaviour unmarked; it now follows the AI3-1 switch too (wave 13).
+describe('AI3-1 in the driver\'s evaluateRapidIngress (reactive/evaluators.ts)', () => {
+  test('faithful: the same Godot alternate as phases/movement-reactive.ts', () => {
+    const { use } = decide(false, evaluateRapidIngressDriver as typeof evaluateRapidIngress);
+    assert.deepEqual((use._placement_action as Obj).model_positions[0], (decide(false).use._placement_action as Obj).model_positions[0]);
+  });
+  test('fixed: the alternates are judged by the Deep Strike rules, and the Movement phase accepts the set-up', () => {
+    const faithful = decide(false, evaluateRapidIngressDriver as typeof evaluateRapidIngress).use._placement_action as Obj;
+    const { eng, state, use } = decide(true, evaluateRapidIngressDriver as typeof evaluateRapidIngress);
+    const p = use._placement_action as Obj;
+    assert.equal(use.type, 'USE_RAPID_INGRESS');
+    assert.equal(p.placement_type, 'deep_strike');
+    assert.notDeepEqual(p.model_positions, faithful.model_positions);
+    const v = phaseAccepts(eng, state, p);
+    assert.ok(v.valid, v.errors.join('; '));
   });
 });

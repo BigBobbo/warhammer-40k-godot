@@ -63,7 +63,8 @@ export function checkKillDiffs(rt: FightRt, changes: readonly unknown[]): KillSc
   const res = killScan(rt.flushedEnv, changes, {
     reported,
     // GODOT DEFECT D-DMG-4 (copied; fix plan .llm/defect-fix-plan.md): kill-scan once-per-phase guard differs between Shooting and Fight.
-    forgetRevived: false,
+    // Fixed: a revived unit killed again is reported again (24.08: each time a model is destroyed), as Shooting does.
+    forgetRevived: !godotDefect(rt.ctx, 'D-DMG-4'), // GODOT DEFECT D-DMG-4 fixed
     currentPlayer: rt.currentPlayer(),
     rngFor: () => rt.makeRng(),
     holdDeadlyDemise: (uid: string) => (rt.dead ? false : windowHoldDeadlyDemise(rt.w, uid)),

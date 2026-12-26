@@ -34,6 +34,7 @@ import { dn, getEnemyUnits, getObjectives, getUnitsForPlayer, isMeleeFocusedUnit
 import { getAliveModels, getClosestModelDistanceInches, getUnitCentroid } from './damage.ts';
 import { aiModelInObjectiveRange, estimateObjectiveVpValue, getOcAtPosition, unitHasModelInControlRange, unitOcAtPosition } from './objectives.ts';
 import { estimateUnitRangedStrength, getPlayerCpFromSnapshot as threatPlayerCp } from './threat.ts';
+import { godotDefect } from '@w40k/engine/engine';
 import { getMaxWeaponRange } from '../phases/formations.ts';
 import { getNearestEnemyForCharge } from '../decide.ts';
 import { estimateUnitRemainingWounds as engagedRemainingWounds, getEngagingEnemyUnits } from '../phases/engaged.ts';
@@ -211,7 +212,10 @@ export function scoreFactionStratagemUse(c: AiContext, stratName: string, strat:
         cbest = { unit_id: cuid, unit_name: dn(friendly[cuid], cuid), score: cscore, reason: gdFormat('codex heuristic (%.1f)', [cscore]) };
       }
     }
-    return cbest;
+    // GODOT DEFECT AI1-7 (copied; fix plan .llm/defect-fix-plan.md): the codex panel scores GILDED CHAMPION 0.0, so the
+    // named heuristic below (2.4 / 2.0 for a CHARACTER with a spent once-per-battle ability) is dead and the AI never
+    // uses it. Fixed: when the panel finds nothing for GILDED CHAMPION, the named heuristic scores it.
+    if (!(isEmpty(cbest) && stratName === 'GILDED CHAMPION' && !godotDefect(c.engine, 'AI1-7'))) return cbest;
   }
   const units = get(snapshot, 'units', {}) as Dict;
   switch (stratName) {
@@ -550,16 +554,19 @@ export function getStratagemCpCost(c: AiContext, stratId: string, dflt = 1): num
   return isEmpty(s) ? dflt : gdInt(get(s, 'cp_cost', dflt));
 }
 
-/** _score_grenade_target: mortal wounds (avg 3 from 6D6 at 4+) vs remaining wounds, 1W / elite / CHARACTER bonuses. */
+/**
+ * _score_grenade_target: mortal wounds (avg 3 from 6D6 at 4+) vs remaining wounds, 1W / elite / CHARACTER bonuses.
+ * `fixed` (AI1-4 fixed): the remaining wounds are each alive model's `current_wounds` (a wounded target scores higher).
+ */
 // GODOT DEFECT AI1-4 (copied; fix plan .llm/defect-fix-plan.md): sums the profile wounds, not current_wounds.
-export function scoreGrenadeTarget(target: Dict): number {
+export function scoreGrenadeTarget(target: Dict, fixed = false): number {
   const alive = getAliveModels(target);
   if (alive.length === 0) return 0.0;
   let wpm = getTargetWoundsPerModel(target);
   const avgMw = 3.0;
   if (wpm <= 0) wpm = 1;
   let remaining = 0.0;
-  for (const m of alive) remaining += gdFloat(get(m, 'wounds', wpm));
+  for (const m of alive) remaining += gdFloat(fixed ? get(m, 'current_wounds', get(m, 'wounds', wpm)) : get(m, 'wounds', wpm));
   let score = (avgMw / Math.max(remaining, 1.0)) * 5.0;
   if (wpm === 1) score += 1.0;
   if (alive.length <= 3 && wpm >= 3) score += 1.0;
@@ -590,7 +597,8 @@ export function evaluateGrenadeUsage(c: AiContext, snapshot: Dict, player: numbe
       const tid = str(ti.unit_id);
       const target = get(get(snapshot, 'units', {}), tid, {}) as Dict;
       if (isEmpty(target)) continue;
-      let score = scoreGrenadeTarget(target);
+      // GODOT DEFECT AI1-4: fixed, the target's remaining wounds are its models' current_wounds.
+      let score = scoreGrenadeTarget(target, !godotDefect(c.engine, 'AI1-4'));
       if (strength > 4.0) score *= 0.3;
       else if (strength > 2.0) score *= 0.7;
       if (score > best) {

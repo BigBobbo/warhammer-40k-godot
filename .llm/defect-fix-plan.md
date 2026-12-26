@@ -342,7 +342,7 @@ Y2 / Y5 and outside this defect.
 | wave | ID | class | owner | risk | fix in one line | detail |
 |---|---|---|---|---|---|---|
 | 3 | AI2-C1 | AI decision quality | AI2 | M | AI charge formations checked with the engine's 03.03 coherency over the attached group | §D |
-| 2 | Y6-13 | rules bug (dispatch-only) | Y6 | L | refuse ROLL_DICE while staged_fight_state is set | §D |
+| 2 | Y6-13 | rules bug (dispatch-only) | Y6 | L | refuse ROLL_DICE while staged_fight_state is set — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 2 | Z1-KR1 | rules bug (human UI path) | Y4 (+Y6, Z1) | L | accept an all-[EXTRA ATTACKS] weapon batch in the attack dialog (24.11 "if possible") | §D |
 | 4 | Z1-GEL-1 | UI-only | Z1 | L | one melee log line per weapon over its own dice | §D |
 | 4 | Z4-5 | UI-only | Z4 | L | colour the fight-move path against the unit's cap | §D |
@@ -352,7 +352,7 @@ Y2 / Y5 and outside this defect.
 | 4 | Z3-6 | rules-validation (copied) | Z3 | L | check unit coherency on an 11e reserves arrival | §D |
 | 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers | §D |
 | 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
-| 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
+| 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM — FIXED (behind the switch, Y6 wave 13); `engine/test/fight-use-stratagem-context.test.ts` case 4 | §D |
 | 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
 | 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
 | 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) | §D |
@@ -396,11 +396,11 @@ Y2 / Y5 and outside this defect.
 | 2 | Y4-3 | rules bug | Y4 | L | hazard rolls even with no wounds | §A |
 | 2 | Z3-2 | rules bug (diff-pipeline) | Y4 (+Z3) | M | Magna / Orb ledger diffs applied by the attack sites via tx, not ledgerWriteNow | §D |
 | 2 | Z5-B2 | rules bug | Y4 (+Z5) | M | merge SMAbilitiesB optics erase after the window diffs so it is not re-set | §D |
-| 2 | D-DMG-4 (#23) | rules bug | Y6 | L | forgetRevived in Fight too | §A |
-| 2 | R1 | rules bug | Y6 | L | no pivot cost on pile-in / consolidation (both copies) | §A |
-| 2 | X4 (#31) | rules bug | Y6 | L | below-half check on the resolving board | §A |
-| 2 | Y6-10 | rules bug | Y6 | L | filter 15.01 already-targeted units from the CO offer list | §D |
-| 2 | Y6-9 | rules bug | Y6 | L | refuse ASSIGN_ATTACKS after ROLL_DICE; clear pending_attacks at activation end | §D |
+| 2 | D-DMG-4 (#23) | rules bug | Y6 | L | forgetRevived in Fight too — FIXED (behind the switch, Y6 wave 13): Fight passes forgetRevived; `engine/test/w13-y6-fight-defects.test.ts` | §A |
+| 2 | R1 | rules bug | Y6 | L | no pivot cost on pile-in / consolidation (both copies) — FIXED (behind the switch, Y6 wave 13): no pivot cost in both copies; `engine/test/w13-y6-fight-defects.test.ts` | §A |
+| 2 | X4 (#31) | rules bug | Y6 | L | below-half check on the resolving board — FIXED (behind the switch, Y6 wave 13): the resolving board; `engine/test/w13-y6-fight-defects.test.ts` | §A |
+| 2 | Y6-10 | rules bug | Y6 | L | filter 15.01 already-targeted units from the CO offer list — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
+| 2 | Y6-9 | rules bug | Y6 | L | refuse ASSIGN_ATTACKS after ROLL_DICE; clear pending_attacks at activation end — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 2 | Z1-D3 | rules bug | Z1 | L | pass the FNP rng to every attached component | §C |
 | 2 | Z1-P1 | rules bug | Z1 | M | read meta.abilities for Big Booms, roll the wave | §C |
 | 2 | Z3-1 | rules bug (diff-pipeline) | Z3 (+Y2) | L | Creeping Dread flags returned into the battle-shock tx, not written to live state | §D |
@@ -443,22 +443,22 @@ Y2 / Y5 and outside this defect.
 | 3 | D-STRAT-2 | rules bug | Y5 | M | record CRUSHING IMPACT under crushing_impact with its cost | §A |
 | 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths | §A |
 | 3 | Y5-5 | rules bug | Y5 | M | apply the HI move before completing the Charge phase | §C |
-| 3 | X6 (#33) | rules bug | Y6 | M | swing-back writes as diffs | §A |
+| 3 | X6 (#33) | rules bug | Y6 | M | swing-back writes as diffs — FIXED (behind the switch, Y6 wave 13): the two writes also as diffs; `engine/test/w13-y6-fight-defects.test.ts` | §A |
 | 3 | Y6-7 | rules bug | Y6 (AI2) | H | forcedFightsPending true while active_fighter_id is set (engine flow.ts + AI gates.ts) — FIXED (behind the switch, AI2 wave 12); the 13 Godot-exact replays play faithful (unchanged); faithful board opens the attack dialog for the hidden forced fighter | §D |
-| 3 | Y6-6 | rules bug | Y6 (+AI4) | M | owner/order checks in fight validate + AI driver acts for the fighter's owner | §D |
+| 3 | Y6-6 | rules bug | Y6 (+AI4) | M | owner/order checks in fight validate + AI driver acts for the fighter's owner — FIXED (behind the switch, Y6 wave 13): fightSeatGate applied in validate (+ the human defender's staged reveal of an AI fighter); AI driver acts for the fighter's owner with both seats; `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 3 | SIM-1 | data defect | Z4 (+SIM) | M | unleashApply: split meta.points across the alive models (sum kept) when !godotDefect('SIM-1'); drop the forceCount workaround | §E |
 | 3 | D-STRAT-1 | Godot-intended (not a bug) | Y2 | M | rules call: restore the 11e-id exemption or delete it | §A |
 | 3 | Y6-1 | port note (no action) | Y6 | L / H hash | optional: skip the FEARSOME seed draw in fixed mode (with Y4-1) | §D |
-| 4 | AI1-1 | AI decision quality | AI1 | L | take grenade targets from the stratagem's own list (LoS, unengaged, 8") | §B |
-| 4 | AI1-2 | AI decision quality | AI1 | M | threat.ts estimateUnitRangedStrength reads `ballistic_skill` | §B |
-| 4 | AI1-3 | AI decision quality | AI1 | L | estimateUnitShootingValue: real BS, x model count, case-insensitive dice | §B |
-| 4 | AI1-4 | AI decision quality | AI1 | L | scoreGrenadeTarget sums `current_wounds` | §B |
-| 4 | AI2-1 | AI decision quality | AI2 | L | evaluateEpicChallenge uses entry.enemy_id / enemy_unit | §B |
+| 4 | AI1-1 | AI decision quality | AI1 | L | take grenade targets from the stratagem's own list (LoS, unengaged, 8") — FIXED (behind the switch, AI1 wave 13) | §B |
+| 4 | AI1-2 | AI decision quality | AI1 | M | threat.ts estimateUnitRangedStrength reads `ballistic_skill` — FIXED (behind the switch, AI1 wave 13; all three copies: threat.ts, eval/melee.ts, reactive/window.ts) | §B |
+| 4 | AI1-3 | AI decision quality | AI1 | L | estimateUnitShootingValue: real BS, x model count, case-insensitive dice — FIXED (behind the switch, AI1 wave 13) | §B |
+| 4 | AI1-4 | AI decision quality | AI1 | L | scoreGrenadeTarget sums `current_wounds` — FIXED (behind the switch, AI1 wave 13) | §B |
+| 4 | AI2-1 | AI decision quality | AI2 | L | evaluateEpicChallenge uses entry.enemy_id / enemy_unit — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-D1 | data defect | AI2 | H | real hull footprints for 7 vehicles in overrides / dataset, regenerate | §B |
 | 4 | AI2-D2 | data defect | AI2 | L | drop or price the cost-0 'Ardmob datasheets | §B |
-| 4 | AI2-F1 | AI decision quality | AI2 | L | Sweeping Advance reads `obj.position` | §B |
-| 4 | AI2-F2 | AI decision quality | AI2 | M | consolidate wrap angles start at the real far side | §B |
-| 4 | AI4-2 | AI decision quality | AI2 | L | alias of AI2-1 | §B |
+| 4 | AI2-F1 | AI decision quality | AI2 | L | Sweeping Advance reads `obj.position` — FIXED (behind the switch, wave 13) | §B |
+| 4 | AI2-F2 | AI decision quality | AI2 | M | consolidate wrap angles start at the real far side — FIXED (behind the switch, wave 13) | §B |
+| 4 | AI4-2 | AI decision quality | AI2 | L | alias of AI2-1 — FIXED with AI2-1 (wave 13; no own switch ID) | §B |
 | 4 | AI3-2 | UI-only | AI3 | L | record the centroid of the placement used | §B |
 | 4 | AI3-3 | AI decision quality | AI3 | L | test each opponent zone polygon separately | §B |
 | 4 | AI4-1 | AI decision quality | AI4 | L | count destroyed units by alive models, not status >= 3 | §B |
@@ -482,11 +482,11 @@ Y2 / Y5 and outside this defect.
 | 4 | Y4-6 | AI decision quality | Y4 | L | rank by dice string / let the AI pick | §A |
 | 4 | Y4-9 | UI-only | Y4 | L | dedupe COMPLETE_SHOOTING_FOR_UNIT | §A |
 | 4 | Y6-11 | UI-only | Y6 | L | display-only deadly_demise_roll event from kill.ts / destruction.ts | §D |
-| 4 | Y6-5 | UI-only | Y6 | L | gate END_FIGHT on !forcedFightsPending (ship with Y6-7) | §D |
+| 4 | Y6-5 | UI-only | Y6 | L | gate END_FIGHT on !forcedFightsPending (ship with Y6-7) — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 4 | U3 | data defect | Z1 | L | one shared ability-name fold | §A |
 | 4 | Z3-3 | data defect (latent) | Z3 | L | detKey: also map U+00A0 to space (no NBSP in data today) | §D |
-| 4 | AI1-7 | AI decision quality | Z4 (AI1) | L | custodes other.ts aiScore scores GILDED CHAMPION (2.4/2.0) | §B |
-| 4 | AI1-8 | AI decision quality | Z4 (AI1) | L | custodes fight.ts aiScore lifts HONOURED INTERRED over the 2.0 threshold | §B |
+| 4 | AI1-7 | AI decision quality | Z4 (AI1) | L | custodes other.ts aiScore scores GILDED CHAMPION (2.4/2.0) — FIXED (behind the switch, AI1 wave 13: the named heuristic scores it when the panel finds nothing) | §B |
+| 4 | AI1-8 | AI decision quality | Z4 (AI1) | L | custodes fight.ts aiScore lifts HONOURED INTERRED over the 2.0 threshold — FIXED (behind the switch, AI1 wave 13: 2.2) | §B |
 | 4 | AI1-5 | port note (no action) | AI1 | L | none (snapshot vs live CP agree) | §B |
 | 4 | AI1-6 | port note (no action) | AI1 | L | none (test harness grading point) | §B |
 | 4 | AI2-2 | already fixed / not copied | AI2 | L | none (TS memory per game) | §B |
@@ -719,6 +719,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/rules/charge.ts` `distancePolylineInches` (:79) and the 2.14 validator (:1013): accept [x, y] arrays as points when the switch is off; `src/preview/charge.ts:93` keeps its own measure.
 - **Re-baseline**: faithful `test/movement-fight-goldens.test.ts`, `test/movement-fight-gut-ports.test.ts`, charge goldens unchanged. Add fixed-mode `charge-distance-array-paths`. Every recorded AI / network charge payload starts being distance-checked: run the replay corpus in fixed mode; any over-long recorded charge needs re-record.
 - **Owner**: Y5. **Risk**: M — first real distance gate on AI / web charges. **Wave**: 3
+- **Done (wave 13, Y5):** `src/rules/charge.ts chargePathInches` behind `!godotDefect(ctx,'R2')` at validateChargePaths and validateChargeMovementConstraints; in FIXED_DEFECT_IDS. Test `engine/test/charge-distance-array-paths.test.ts` (both profiles). Re-baseline: see the wave-13 report.
 
 #### R3 — Godot test expects the 10e 1" band (test only)
 - **Rule**: 03.04 engagement range "within 2" horizontally" (txt:542-544).
@@ -801,6 +802,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/codex/common.ts:195` `isOnBattlefield` (ORK_COMMON): require a positioned model like `isOnBattlefieldPlaced` when the switch is off.
 - **Re-baseline**: none (`test/codex-framework.test.ts` pins the faithful shape).
 - **Owner**: Z1. **Risk**: L. **Wave**: 1
+- **Done (Z1, wave 13)**: behind the switch. `isOnBattlefield(u, board?)`: with `board` and U2 fixed there, an alive positioned model is also required; every Ork codex call site passes its state (65 sites). Test `engine/test/godot-defect-u2.test.ts` (Try Dat Button! eligibility of a deployed, unplaced Deff Dread).
 
 #### U3 — Ork vs Custodes ability-name folds differ (backticks / "…")
 - **Rule**: n/a — name normalisation.
@@ -808,6 +810,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/codex/orks/abilities.ts:71` `fold` / `src/codex/custodes/index.ts` `fold`: one shared fold when the switch is off.
 - **Re-baseline**: none.
 - **Owner**: Z1 (with Z3). **Risk**: L. **Wave**: 4
+- **Done (Z1, wave 13)**: behind the switch. One shared fold, `codex/common.ts foldAbilityName` (the Ork shape: backticks dropped like apostrophes — the reading chosen, since a backtick in a printed name stands for an apostrophe); Ork `fold` delegates to it (byte-identical); Custodes `has(u, slug, board?)` uses it when U3 is fixed in `board`. Test `engine/test/godot-defect-u3.test.ts` ("Seeker`s Instincts").
 
 #### REG-U — registry kinds for FNP (`min_positive`) and `allocated_damage` (`pipe`)
 - **Rule**: n/a — registry fix, not a Godot defect.
@@ -835,6 +838,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/stratagems/core/charge-fight.ts:271-279` `executeTankShock`: record the use under the resolved id `crushing_impact` with its 11e cost (as `executeGrenade` records `explosives`) when the switch is off.
 - **Re-baseline**: faithful `test/charge-phase.test.ts` ("GODOT DEFECT D-STRAT-2") unchanged. 15 replay fixtures use `tank_shock` (e.g. replay-coverage g103/g113/g125, replay-astartes g33/g39): usage-history state changes → fixed-mode re-record.
 - **Owner**: Y5. **Risk**: M. **Wave**: 3
+- **Done (wave 13, Y5):** behind `!godotDefect(ctx,'D-STRAT-2')` in `executeTankShock`; in FIXED_DEFECT_IDS. Test `engine/test/crushing-impact-usage.test.ts` (both profiles). Re-baseline: see the wave-13 report.
 
 #### D-STRAT-3 — 11e CRUSHING IMPACT with no MW falls through to the 10e Bully Boyz sweep and rolls again
 - **Rule**: 15.06: one roll of T dice (txt:2688-2697).
@@ -1037,6 +1041,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/phases/movement/moves.ts:703` `processUndoLastModelMove`: return the rotation-restore diff in both branches when the switch is off.
 - **Re-baseline**: none pinned (traced, not run); add fixed-mode undo-rotation test.
 - **Owner**: Y3. **Risk**: L. **Wave**: 4
+- **Done (wave 13, Y3)**: `moves.ts processUndoLastModelMove` returns the rotation-restore diff in both branches behind `!godotDefect(ctx,'Y3-2')`. Test `engine/test/movement-undo-rotation-y3-2.test.ts` (faithful: the written turn stays; fixed: the undo restores it; fails without the fix). No baseline moved: the web board writes no rotation into the state before CONFIRM, so nothing observable changes for players.
 
 #### Y3-3 — CONFIRM_UNIT_MOVE offered for moves that cannot validate
 - **Rule**: 03.01 ending a move: coherency + After Moving conditions, else "that unit cannot make that move" (txt:410-425); 09.07 fall-back "Your unit must be unengaged" (txt:1434-1435).
@@ -1089,6 +1094,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: `engine/test/grenade-targets.test.ts` and `ai/test/shooting-oracle.test.ts` (grenade decisions in the traces) do not change. USE_GRENADE_STRATAGEM appears in 33 replay files, which stay faithful. Add a fixed-mode test `grenade-targets-los.test.ts` (an engaged target and an out-of-sight target are not picked).
 - **Owner**: AI1. **Risk**: L (AI only). **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `ai/src/ports/engine-ports.ts` getGrenadeEligibleTargets: with the switch off, the targets are `stratagemEnemyTargets(engine, board, 'explosives', thrower)` (same `{unit_id, unit_name, model_count}` rows, board order). Test: `ai/test/ai1-defects-fixed.test.ts` (an engaged target 6" away is dropped; a unit whose centres are 8.6" away but whose base edges are within 8" is kept; faithful pins Godot's list).
 #### AI1-2: `_estimate_unit_ranged_strength` reads `bs`, but weapons carry `ballistic_skill`
 - **Rule**: n/a (AI heuristic).
 - **Class**: AI decision quality. Every unit scores as BS 4+.
@@ -1096,6 +1102,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: ai/test oracles in faithful mode are unchanged (shooting-oracle, cf-decision-oracle, ai-replay). Add a fixed-mode unit test: a BS 2+ unit scores higher than a BS 5+ one.
 - **Owner**: AI1. **Risk**: M (reaches the turn plan and the stratagem choices). **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `eval/threat.ts rangedStrengthBs` (`ballistic_skill`, then `bs`, "+" optional; a non-number such as a Torrent "N/A" keeps Godot's 4) and `ai12Fixed(c)`, used by all three copies of `_estimate_unit_ranged_strength` (threat.ts; eval/melee.ts for fight / charge scoring; reactive/window.ts for the swing-back defensive bonus). Test: `ai1-defects-fixed.test.ts` (BS 2+ > BS 5+ in every copy; faithful equal).
 #### AI1-3: `_estimate_unit_shooting_value` uses BS 4 for everyone, ignores the model count and lower-case "d"
 - **Rule**: n/a (AI heuristic: secondary / burn / ritual / terraform trade-off).
 - **Class**: AI decision quality.
@@ -1103,6 +1110,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful oracles unchanged (shooting-oracle PERFORM_SECONDARY_ACTION decisions). Add a fixed-mode test in `shooting-driver.test.ts` or a new unit test.
 - **Owner**: AI1. **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `phases/shooting-actions.ts` `ai13Fixed(c)` + `estimateUnitShootingValue(snapshot, uid, fixed)`: the real BS, x the alive models, attacks via `parseAverageDamage` ("d6", "D3+1"). Test: `ai1-defects-fixed.test.ts`.
 #### AI1-4: `_score_grenade_target` sums the profile wounds, not `current_wounds`
 - **Rule**: n/a (AI heuristic).
 - **Class**: AI decision quality.
@@ -1110,6 +1118,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none in faithful mode. Add a fixed-mode test: a wounded target scores higher.
 - **Owner**: AI1. **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `eval/stratagems.ts scoreGrenadeTarget(target, fixed)`: `current_wounds ?? wounds`. Test: `ai1-defects-fixed.test.ts` (a wounded target scores higher).
 #### AI1-5: CP read from the snapshot vs read live
 - **Rule**: n/a.
 - **Class**: port note (no action). The two reads gave the same value in every traced call. Noted only because they could diverge.
@@ -1131,6 +1140,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: `engine/test/custodes-stratagem-goldens.test.ts` (pins `aiScore`) and `ai/test/shooting-window-goldens.test.ts` (2,080 proactive "hold" calls) are unchanged. Add a fixed-mode test where the AI uses it after a spent ability.
 - **Owner**: Z4 (codex aiScore; AI1 reviews). **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: the second option: `eval/stratagems.ts scoreFactionStratagemUse` falls through to the named GILDED CHAMPION heuristic when the codex panel finds nothing (the codex `aiScore` 0.0 stays, so the custodes stratagem goldens are unchanged). Test: `ai1-defects-fixed.test.ts` (Auric Champions, Trajann's Moment Shackle spent: the AI uses it on Trajann at 2.4 and the engine applies it: 1 CP, `cus11e_gilded_champion`).
 #### AI1-8: the proactive AI never uses HONOURED INTERRED (max score 1.5 < threshold 2.0)
 - **Rule**: codex Custodes HONOURED INTERRED (custodes/RULES.md:130, Might of the Moritoi).
 - **Class**: AI decision quality.
@@ -1138,6 +1148,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: the same as AI1-7 (custodes-stratagem-goldens, shooting-window-goldens) stay faithful. Add a fixed-mode test.
 - **Owner**: Z4 (AI1 reviews). **Risk**: L. **Wave**: 4.
 
+- **Done (wave 13, AI1)**: `engine/src/codex/custodes/stratagems/fight.ts aiScore`: 2.2 (faithful 1.5) with two Custodes units in the 6" aura near an enemy. Test: `ai1-defects-fixed.test.ts` (Might of the Moritoi: the AI uses it and the engine accepts it; a lone unit still scores 0.0).
 #### AI2: AI charge / fight + army data
 
 #### AI2-1: EPIC CHALLENGE never finds an attached character (also listed as AI4-2)
@@ -1266,6 +1277,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: AI decision quality.
 - **Fix (web)**: `ai/src/eval/missions.ts evaluateMissionAchievability` (:169). With `!godotDefect(ctx,'AI4-1')`, count a unit as destroyed when no model is alive (or by the DESTROYED status value).
 - **Re-baseline**: `ai/test/missions-scoring.test.ts` (the range checks hold). Faithful oracles are unchanged. Add a fixed-mode test: moved units are not counted as kills, dead units are.
+- **Done (wave 13)**: `ai/src/eval/missions.ts` behind `!godotDefect(c.engine,'AI4-1')` (destroyed = has models, none alive); in FIXED_DEFECT_IDS. Test `ai/test/missions-achievability-ai4-1.test.ts` (fails before, passes after). Faithful oracles unchanged.
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
 
 #### AI4-2: alias of AI2-1
@@ -1329,6 +1341,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: UI-only.
 - **Fix (web)**: `ai/src/memory.ts snapshotPlanningState / restorePlanningState`. With the switch off, save and restore `persist.shootingAlternatives` (a deep copy of the Map). Referenced from `ai/src/suggest.ts suggestAction`.
 - **Re-baseline**: `ai/test/suggest.test.ts` compares records outside SHOOTING only. Add a fixed-mode check that records match in SHOOTING too. `suggestion-goldens.test.ts` stays faithful.
+- **Done (wave 13)**: in `ai/src/suggest.ts suggestAction` (the memory helpers have no ctx for the switch): with `!godotDefect(c.engine,'AI4-SUGGEST-ALTS')` the stash is deep-copied before the preview and restored after. Test `ai/test/suggest-fixed-ai4.test.ts` (fixed: second ask and the AI's next decision keep the records in SHOOTING; faithful shows the defect).
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
 
 #### AI4-SUGGEST-SEED: an unseeded preview seed differs from Godot's (float vs int printing)
@@ -1343,6 +1356,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: UI-only.
 - **Fix (web)**: `ai/src/suggest.ts suggestInProgressMove`. With the switch off, return `{}` when `phase_state.movement.active_moves[uid]` is missing, so `decide()` plans normally.
 - **Re-baseline**: faithful: golden case `disembark_then_move` in `ai/test/suggestion-goldens.test.ts` is unchanged. Add a fixed-mode case: an acceptable plan, no refusals.
+- **Done (wave 13), different site than planned**: in TS the disembark DOES open the unit's NORMAL move, by call_deferred (`_deferred_disembark_init`, flushed by the next action's process() or a harness end-of-frame); Accept's RESET_UNIT_MOVE is what removes it. Fix in `ai/src/suggest.ts runAcceptedSuggestion` behind `!godotDefect(drv.c.engine,'AI4-SUGGEST-DISEMBARK')`: no reset when nothing is staged (open move with no staged moves, or still queued); the plan is staged onto it and confirmed. 11e reading: a unit that disembarks can still make its Normal move (24.11 / 11.05), so the plan is kept rather than dropped. Tests `ai/test/suggest-fixed-ai4.test.ts` (harness + room paths; fail before, pass after), e2e twin `ai_suggestion_disembark_then_move_fixed` (game-test suggest-scenarios, fixed profile; screenshots).
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
 
 #### AI4-REROLL-DOUBLE: the movement retry's DECLINE answers before the queued deferred reroll answer, which is then refused
@@ -1361,12 +1375,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none. Traced, not run; no recorded game reaches the alternate path. Add a fixed-mode unit test.
 - **Owner**: AI3. **Risk**: L. **Wave**: 1.
 
+- **Wave 13**: the driver's live copy, `ai/src/reactive/evaluators.ts evaluateRapidIngress` (AIPlayer's reactive handler), had the same Godot behaviour unmarked ("(kept)"), so the AI3-1 fix never reached live Rapid Ingress decisions. It now follows the same switch; test added to `ai/test/rapid-ingress-fixed-ai3-1.test.ts`.
 #### AI3-2: the recorded `centroid` is candidate 0 even when an alternate was used
 - **Rule**: n/a (log line and decision record only).
 - **Class**: UI-only (log / decision record).
 - **Fix (web)**: `ai/src/phases/reserves.ts` (:205) and `ai/src/phases/movement-reactive.ts` (:163). With the switch off, record the centroid of the formation actually used.
 - **Re-baseline**: none found (no test pins the centroid of an alternate placement).
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
+- **Done (wave 13)**: fixed behind the switch in `phases/reserves.ts`, `phases/movement-reactive.ts` and the driver's live copy `reactive/evaluators.ts` (unmarked before): the centroid is `util.ts formationCentroid` of the placed formation. In FIXED_DEFECT_IDS. Test `ai/test/zones-reserves-fixed-ai3.test.ts` (cf_g08 Deffkoptas: candidate 0 at (1470, 2270) logged, unit placed round (235, 198)).
 
 #### AI3-3: strategic-reserve candidates merge every opponent zone into one polygon
 - **Rule**: 20.04 "Before the Third Battle Round: … no models can be set up within your opponent's deployment zone" (txt:3267-3269).
@@ -1374,6 +1390,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/phases/reserves.ts generateStrategicReservesCandidates` / `opponentZonePoly`. With the switch off, keep a list of polygons and test each one.
 - **Re-baseline**: none in faithful mode. Fixed mode matters only on maps where the opponent has more than one zone polygon. Add a unit test.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
+- **Done (wave 13)**: fixed behind the switch in `phases/reserves.ts generateStrategicReservesCandidates` and the driver's live copy `reactive/evaluators.ts` (unmarked before): each opponent zone polygon (`util.ts opponentZonePolys`) is tested on its own. In FIXED_DEFECT_IDS. Test `ai/test/zones-reserves-fixed-ai3.test.ts` (two corner zones: Godot's merged polygon keeps 4 candidates inside them and drops 2 free spots; fixed: none inside, none dropped). 11e reading kept: the zone ban applies in battle round 2 only, as the generator's round gate already does (reserves cannot arrive in round 1).
 
 #### AI3-4: the intent `dest` can be INF for a unit with no positioned model (latent)
 - **Rule**: n/a.
@@ -1713,6 +1730,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `src/phases/charge/phase.ts` `processApplyHeroicInterventionMove` (:1211, the `completeAfterHeroicInterventionIfPending` call ~:1241): behind `!godotDefect(ctx,'Y5-5')` apply the move changes (`tx.apply('mid_action')`) before completing the phase.
 - **Re-baseline**: faithful unchanged; fixed mode: `test/replay-charge-segments.test.ts`, `replay-unrecorded-completion.test.ts`, `replay-fight-segments.test.ts` (laterChanges / `deferred` paths in `src/replay/segments.ts:127`) and AI-vs-AI games with an HI re-record; add fixed-mode test that FIGHT entry sees the HI unit with Fights First.
 - **Owner**: Y5 (with Y6 for fight entry). **Risk**: M. **Wave**: 3.
+- **Done (wave 13, Y5):** behind `!godotDefect(ctx,'Y5-5')` the move is applied before the phase completes; in FIXED_DEFECT_IDS. Test `engine/test/heroic-intervention-before-fight.test.ts` (both profiles; the HI unit's priority stays NORMAL — `_get_fight_priority` gives heroic_intervention units no Fights First, a separate rule). Re-baseline: see the wave-13 report.
 
 #### D-STRAT-2 (charge-phase reach) — CRUSHING IMPACT executed via execute_tank_shock
 - **Rule**: 15.06 CRUSHING IMPACT 1CP (txt:2673-2690); 15.01 "Each player cannot use the same stratagem more than once in the same phase" (txt:2498).
@@ -1773,6 +1791,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug` (spilled-over CHARACTER's FNP never rolled; callers Try Dat Button `detachments.ts:781`, Hop Splat `:925`).
 - **Fix (web)**: `src/codex/orks/detachments.ts` `mortalWoundsToUnit` (:349): behind `!godotDefect(ctx,'Z1-D3')` pass the rng to every component.
 - **Re-baseline**: `test/ork-detachments-11e.test.ts`, `ork-shooting-goldens.test.ts` faithful unchanged; fixed-mode test (Hop Splat on a led unit with an FNP leader); AI-vs-AI games with Hop Splat into attached units shift RNG -> re-record if any. **Owner**: Z1. **Risk**: L. **Wave**: 2.
+- **Done (Z1, wave 13)**: behind the switch: every component of the Attached unit gets the rng (its FNP rolls). Test `engine/test/godot-defect-z1-d3.test.ts` (a spill-over onto a Warboss with FNP 2+).
 
 #### Z1-L1 (local ID) — on_phase_end applies `_finish_ug` diffs twice (latent)
 - **Rule**: n/a. **Class**: `already fixed / not copied` (idempotent; port returns them once).
@@ -1803,6 +1822,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI-only`.
 - **Fix (web)**: `src/phases/command/battle-shock.ts` `applyInsaneBravery` (:275): behind `!godotDefect(ctx,'Y2-2')` dedupe `_units_tested` / `_units_auto_passed` and report the effective Leadership.
 - **Re-baseline**: phase-log content in command goldens / replays (faithful unchanged); fixed-mode test. **Owner**: Y2. **Risk**: L. **Wave**: 4.
+- **Done (Y2 893c91750, wave 13)**: fixed mode lists the unit once in `_units_tested` / `_units_auto_passed` and reports `effectiveLeadership` in the phase-log entry and the result. Tests: `engine/test/command-phase.test.ts` "fixed: Y2-2" (red without the fix). No faithful baseline moved.
 
 #### Y2-3 — USE_NEW_ORDERS dispatched at 11e though NEW ORDERS is retired
 - **Rule**: 15.02-15.11 core stratagem list has no NEW ORDERS (txt:2651-2760).
@@ -1822,6 +1842,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI-only` (offers actions validation refuses).
 - **Fix (web)**: `src/phases/setup/formations.ts` `formationsAvailableActions` (:681): behind `!godotDefect(ctx,'Y2-5')` offer only the Supreme Commander when one exists.
 - **Re-baseline**: `test/setup-available-actions.test.ts:367` faithful unchanged; fixed-mode test. **Owner**: Y2. **Risk**: L. **Wave**: 4.
+- **Done (Y2 893c91750, wave 13)**: fixed mode offers DESIGNATE_WARLORD only to the Supreme Commander when the army has one (none once it is Warlord). Tests: `engine/test/setup-available-actions.test.ts` "fixed: Y2-5" (red without the fix). No faithful baseline moved. The web formations form builds its own Warlord list (ui-kit forms.ts), so no on-screen change.
 
 #### Branch-only entries
 
@@ -1844,6 +1865,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: origin/claude/w40k-z1-orks `src/phases/movement/end.ts` `completeMovementPhase` (~:200): behind `!godotDefect(ctx,'Z1-M1')` do not re-push `consumeWindowDiffs` already applied (or apply them before `completePhase` and leave them out of the result).
 - **Re-baseline**: `test/movement-end-sync-flag-z1m1.test.ts` faithful; replays g110 (action 173) and g118 (action 102) need fixed-mode re-record; fixed-mode test that the flag is gone after the transition.
 - **Owner**: Y3 (movement end; Z1/Z4 for the flags). **Risk**: L. **Wave**: 3.
+- **Done (wave 13, Y3)**: `end.ts completeMovementPhase` leaves the synchronous uses' window diffs (already applied through the tx) out of the END_MOVEMENT result behind `!godotDefect(ctx,'Z1-M1')`, so the phase exit's codex clear holds. Fixed-mode cases added to `test/movement-end-sync-flag-z1m1.test.ts` (g110 actions 173 and 394: flag gone after the transition, the same CP spent as faithful; fail without the fix). Faithful cases and every Godot recording unchanged. No fixed corpus exists yet (§2), so no fixed baseline moved; the flag has no reader, so AI-vs-AI play is unchanged.
 
 #### Summary
 
@@ -2127,6 +2149,7 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Rule**: n/a (log text).
 - **Class**: UI-only. `FightPhase.gd:1490-1498, 1565-1584`. The marker is in `phases/fight/flow.ts` and `staged.ts` on `claude/w40k-z1-orks`.
 - **Fix (web)**: with `!godotDefect(…,'Z1-GEL-1')`, write one log line per weapon over its own dice. **Re-baseline**: game-log tests stay faithful. **Owner**: Z1 (with Y6). **Risk**: L. **Wave**: 4
+- **Done (Z1, wave 13)**: behind the switch, `phases/fight/combat-log.ts emitMeleeCombatLogPerWeapon` from `flow.ts` (auto) and `staged.ts` (interactive monolith): one block per weapon over its own dice (the melee contexts hit_roll_melee / wound_roll_melee / auto_hit_melee / save_roll_melee read too; the weapon and target named on the save line), then one Result line (none before the interactive path's saves). Tests `engine/test/godot-defect-z1-gel-1.test.ts`; e2e `apps/game/e2e/z1-melee-log.ts` (AI-vs-AI game's Game Log, both profiles, desktop + phone).
 
 #### Z4-5 — the pile-in / consolidate path turns red past a hard-coded 3", not the unit's fight-move cap
 - **Rule**: 12.04 / 12.08: the unit's move distance. Custodes Unstoppable Destroyer / Dacatarai allow 6".
