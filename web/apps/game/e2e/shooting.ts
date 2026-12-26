@@ -225,7 +225,7 @@ interface ReadoutsSpec { kind: 'assign' | 'list'; shooter: string; weapon?: stri
 
 interface SplitPickerSpec { shooter: string; weapon: string; steps: { target?: string; expect: 'assign' | 'split' | 'move' | 'info' | 'undo'; max?: number; n?: number; cancel?: boolean; after: { [target: string]: number }; undo_disabled?: boolean }[] }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec; readouts?: ReadoutsSpec; keys?: { shooter: string; target: string } }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; grenadeThrow?: { unit: string; target: string }; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec; readouts?: ReadoutsSpec; keys?: { shooter: string; target: string } }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -608,17 +608,21 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       const picks = await dlg.locator('#grenade-list button[data-ui="grenade-unit"]').evaluateAll((bs: HTMLElement[]) => bs.map((b) => b.dataset.unit ?? ''));
       check(String(await dlg.locator('#grenade-step').textContent()) === 'Step 1: Select GRENADES unit' && picks.length > 0 && /CP Available: \d+/.test(String(await dlg.locator('#grenade-cp').textContent())), `${id}: GrenadeTargetDialog step 1 — ${picks.length} GRENADES unit(s): ${picks.join(', ')}`);
       await shot('grenade-step1');
-      // the first unit with an enemy within 8"
+      // the first unit with an enemy within 8" (or the scenario's own thrower and target: grenade_throw)
       let thrown = false;
-      for (const u of picks) {
+      if (opts.grenadeThrow) check(picks.includes(opts.grenadeThrow.unit), `${id}: ${opts.grenadeThrow.unit} is a Step 1 GRENADES unit`);
+      for (const u of opts.grenadeThrow ? [opts.grenadeThrow.unit] : picks) {
         await page.locator(`#Pick_${u}`).click();
         const step = String(await page.locator('#grenade-step').textContent());
         const targets = await page.locator('#grenade-list button[data-action-type="USE_GRENADE_STRATAGEM"]:not([disabled])').evaluateAll((bs: HTMLElement[]) => bs.map((b) => b.dataset.target ?? ''));
         if (targets.length === 0) { check(step === 'No enemy units within 8" of this unit!', `${id}: ${u} has no enemy within 8" ("${step}"): Back`); await page.locator('#grenade-back').click(); continue; }
         check(step === 'Step 2: Select enemy target (within 8")', `${id}: step 2 for ${u}: ${targets.join(', ')}`);
+        const tgt = opts.grenadeThrow ? opts.grenadeThrow.target : targets[0];
+        if (opts.grenadeThrow) check(targets.includes(tgt), `${id}: step 2 offers ${tgt} (${targets.join(', ')})`);
+        await page.locator(`#Target_${tgt}`).scrollIntoViewIfNeeded().catch(() => undefined);
         await shot('grenade-step2');
         const before = await page.evaluate(() => { const st = (window as any).__game.play.mounted.ui.session.state; return { cp: st.players[String(st.meta.active_player)].cp, h: (window as any).__game.play.mounted.ui.session.history.length }; });
-        await page.locator(`#Target_${targets[0]}`).click();
+        await page.locator(`#Target_${tgt}`).click();
         await page.waitForFunction((h: number) => (window as any).__game.play.mounted.ui.session.history.length > h, before.h, { timeout: 10000 }).catch(() => undefined);
         await page.waitForTimeout(400);
         const res = page.locator('#grenade-result');
@@ -1250,7 +1254,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker, readouts: sc.readouts, keys: sc.keys });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, grenadeThrow: sc.grenade_throw, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker, readouts: sc.readouts, keys: sc.keys });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);

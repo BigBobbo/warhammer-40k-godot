@@ -8040,7 +8040,7 @@ export class BoardUI {
     if (g.unit === '' || !offer.units.some((u) => u.id === g.unit)) {
       for (const u of offer.units) rows.push(`<button data-ui="grenade-unit" data-unit="${esc(u.id)}" id="Pick_${esc(u.id)}">${esc(u.name)}</button>`);
     } else {
-      const targets = F.grenadeTargets(st, g.unit);
+      const targets = F.grenadeTargets(s.ctx, st, g.unit);
       back = true;
       if (targets.length === 0) step = 'No enemy units within 8" of this unit!';
       else {
