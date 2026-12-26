@@ -52,6 +52,8 @@ interface StateView {
 export interface Decision {
   actions: Dict[];
   outcome: string;
+  /** Per action: the shadow engine refused it (a STAGE through terrain, a CONFIRM out of coherency: the AI retries after). */
+  refused?: boolean[];
 }
 
 export class ShadowPolicy {
@@ -109,6 +111,7 @@ export class ShadowPolicy {
     const ctx: EngineContext = lockstepContext(this.#o.tables, s, rng, this.#o.inAction, this.#o.humanSeats);
     const t = this.#o.tables as unknown as { abilityTables: { ABILITY_EFFECTS: ConstructorParameters<typeof AiDriver>[0]['abilityEffects'] }; loadout: ConstructorParameters<typeof AiDriver>[0]['loadout'] };
     const actions: Dict[] = [];
+    const refused: boolean[] = [];
     const drv = new AiDriver({
       engine: ctx,
       state: s,
@@ -120,7 +123,9 @@ export class ShadowPolicy {
       aiSeats: () => true,
       dispatch: (a) => {
         actions.push(structuredClone(a) as Dict);
-        return dispatch(ctx, s, a);
+        const r = dispatch(ctx, s, a);
+        refused.push(!r.success);
+        return r;
       },
       installDecider: false,
       snapshotMode: 'clone',
@@ -132,7 +137,7 @@ export class ShadowPolicy {
     } catch (e) {
       outcome = `threw: ${String((e as Error).message ?? e).slice(0, 200)}`;
     }
-    return { actions: actions.slice(0, max), outcome };
+    return { actions: actions.slice(0, max), outcome, refused: refused.slice(0, max) };
   }
 }
 
@@ -302,6 +307,136 @@ async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghos
   return used;
 }
 
+/**
+ * One model dragged along `pts` (board px) from `from`: the pointer goes down on it (`shift`: the board's Shift-drag of
+ * that model alone — a charge; a plain drag carries one model in the Movement phase, fb1e3813a), a SHIFT press at each
+ * corner on the way (MovementController drop_drag_waypoint: the AI's TWO-LEG waypoints, `corners` true), released at the
+ * last point. A refused last spot is pulled back along the last leg, as dragUnit does. Returns the fraction of the last
+ * leg used (0: no legal spot; taken back to where it started and released there).
+ */
+let lastModelDragWhy = '';
+
+/**
+ * The right button pressed while the left one carries a model (a chorded press: the board's #rrotStart) turns the
+ * carried model by the pointer's angle round its centre `c` (board px); released, the drag goes on from there. The
+ * pointer starts at c + off, so it ends at the angle off's + `turn`, at a 2" radius. The board logs the turn it took
+ * ("Ended rotation of …: X°"): one correction pass if that is off by over 1°. Returns the pointer's new offset from c.
+ */
+async function chordTurn(page: Page, c: { x: number; y: number }, off: { x: number; y: number }, turn: number, said: string[]): Promise<{ x: number; y: number }> {
+  let cur = off;
+  let want = turn;
+  for (let pass = 0; pass < 2; pass++) {
+    const n0 = said.length;
+    const a0 = Math.atan2(cur.y, cur.x);
+    await page.mouse.down({ button: 'right' });
+    const r = 80;
+    const steps = 8;
+    for (let i = 1; i <= steps; i++) {
+      const a = a0 + (want * i) / steps;
+      const rr = Math.hypot(cur.x, cur.y) + ((r - Math.hypot(cur.x, cur.y)) * i) / steps;
+      const q = await screenAt(page, c.x + rr * Math.cos(a), c.y + rr * Math.sin(a));
+      await page.mouse.move(q.x, q.y);
+    }
+    const end = { x: r * Math.cos(a0 + want), y: r * Math.sin(a0 + want) };
+    await page.mouse.up({ button: 'right' });
+    await page.waitForTimeout(60);
+    cur = end;
+    const m = said.slice(n0).join(' ').match(/Ended rotation of \S+: (-?[\d.]+)°/);
+    if (!m) break;
+    const got = (Number(m[1]) * Math.PI) / 180;
+    const miss = Math.atan2(Math.sin(turn - got), Math.cos(turn - got));
+    if (Math.abs(miss) < Math.PI / 180) break;
+    want = miss;
+  }
+  return cur;
+}
+async function dragModelPath(page: Page, from: { x: number; y: number }, pts: Array<{ x: number; y: number }>, opts: { shift?: boolean; corners?: boolean; ghostSel?: string; turn?: number } = {}): Promise<number> {
+  await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
+  // the board's own words during this drag (waypoint refusals, toasts): the gap's evidence when nothing is placed
+  const said: string[] = [];
+  const hear = (m: { text(): string }): void => {
+    const t = m.text();
+    if (/MovementController|toast/.test(t)) said.push(t.replace(/^\[board\]\s*/, ''));
+  };
+  page.on('console', hear);
+  // a turn (radians) to give the carried model on the way (Godot's right-drag rotation, MovementController
+  // rotating_model): the model is grabbed half an inch off its centre, so the chorded right press has a known angle
+  const turn = opts.turn !== undefined && Math.abs(opts.turn) > 0.01 ? opts.turn : 0;
+  let off = turn !== 0 ? { x: 20, y: 0 } : { x: 0, y: 0 };
+  const p0 = await screenAt(page, from.x + off.x, from.y + off.y);
+  await page.mouse.move(p0.x, p0.y);
+  if (opts.shift) await page.keyboard.down('Shift');
+  await page.mouse.down();
+  if (opts.shift) await page.keyboard.up('Shift');
+  let prev = from;
+  for (const c of pts.slice(0, -1)) {
+    const q = await screenAt(page, c.x + off.x, c.y + off.y);
+    await page.mouse.move(q.x, q.y, { steps: 6 });
+    if (opts.corners) {
+      await page.keyboard.press('Shift');
+      await page.waitForTimeout(120);
+    }
+    prev = c;
+  }
+  const last = pts[pts.length - 1];
+  let used = 0;
+  // fewer, quicker tries than dragUnit's: a unit of 6-11 models is dragged model by model inside perform's 30 s budget
+  for (const f of [1, 0.75, 0.5, 0.25]) {
+    const q = await screenAt(page, prev.x + (last.x - prev.x) * f + off.x, prev.y + (last.y - prev.y) * f + off.y);
+    await page.mouse.move(q.x, q.y, { steps: 4 });
+    if (f === 1 && turn !== 0) off = await chordTurn(page, { x: last.x, y: last.y }, off, turn, said);
+    if ((await ghostVerdict(page, opts.ghostSel ?? 'g.ghost', 500)) === 'true') {
+      used = f;
+      break;
+    }
+  }
+  // why the last try was refused (the ghost's red reason; '' when no ghost came up at all): the gap's evidence
+  lastModelDragWhy = used > 0 ? '' : await page.evaluate((s2: string) => { const g = document.querySelector(s2); return g ? `ghost ${g.getAttribute('data-valid') ?? '?'}${g.querySelector('.ghost-reason') ? `: ${g.querySelector('.ghost-reason')?.getAttribute('data-reason')}` : ''}` : 'no ghost'; }, opts.ghostSel ?? 'g.ghost').catch(() => 'unreadable');
+  // W40K_DRAG_SHOTS=<dir>: a refused drag's last try, held, on screen (debugging the per-model replay)
+  if (used === 0 && process.env.W40K_DRAG_SHOTS) {
+    const q = await screenAt(page, last.x + off.x, last.y + off.y);
+    await page.mouse.move(q.x, q.y, { steps: 4 });
+    await page.screenshot({ path: `${process.env.W40K_DRAG_SHOTS}/drag-${Date.now()}-${Math.round(from.x)}-${Math.round(from.y)}.png` }).catch(() => undefined);
+  }
+  if (used === 0) {
+    const q = await screenAt(page, from.x + off.x, from.y + off.y);
+    await page.mouse.move(q.x, q.y, { steps: 4 });
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  page.off('console', hear);
+  if (used === 0) lastModelDragWhy += ` [${pts.length} pt(s)${said.length ? `; board: ${said.slice(-3).join(' / ')}` : ''}]`;
+  return used;
+}
+
+/**
+ * A model's position on the human's board now (the page's session state; a model staged this move is at its staged
+ * spot, as modelAt reads it) by its id in `unitId`, else null. A retried step's models may already stand at the AI's
+ * spots (cf_g01 seq 564, phone: the first try staged 5 of 6, the retry grabbed the 6 empty start spots — "no ghost").
+ */
+async function liveModelPos(page: Page, unitId: string, mid: string): Promise<{ x: number; y: number; rot: number; round: boolean } | null> {
+  return page.evaluate((o: { u: string; mid: string }) => {
+    const st = (window as unknown as HumanWin).__human.session.state;
+    const m = (st.units?.[o.u]?.models ?? []).find((q) => String((q as { id?: unknown }).id) === o.mid && q.alive !== false && q.position);
+    if (!m?.position) return null;
+    const round = String((m as { base_type?: unknown }).base_type ?? 'circular') === 'circular';
+    const rot0 = Number((m as { rotation?: unknown }).rotation ?? 0) || 0;
+    const moves = ((st as { phase_state?: { movement?: { active_moves?: Record<string, { completed?: boolean; staged_moves?: Array<{ model_id?: unknown; model_source_unit_id?: unknown; dest?: { x?: unknown; y?: unknown }; rotation?: unknown }> }> } } }).phase_state?.movement?.active_moves ?? {});
+    for (const [actor, md] of Object.entries(moves)) {
+      if (md?.completed === true) continue;
+      const sm = (md?.staged_moves ?? []).filter((x) => String(x.model_id) === o.mid && String(x.model_source_unit_id ?? actor) === o.u).at(-1);
+      if (sm?.dest) return { x: Number(sm.dest.x), y: Number(sm.dest.y), rot: Number.isFinite(Number(sm.rotation)) ? Number(sm.rotation) : rot0, round };
+    }
+    return { x: Number(m.position.x), y: Number(m.position.y), rot: rot0, round };
+  }, { u: unitId, mid });
+}
+
+/** A model's position in `state` by its id ("m3") in `unitId` (the source unit of an attached character's model), else null. */
+function modelPosById(state: StateView, unitId: string, mid: string): { x: number; y: number } | null {
+  const m = (state.units?.[unitId]?.models ?? []).find((q) => String((q as { id?: unknown }).id) === mid && q.alive !== false);
+  return m?.position ? { x: Number(m.position.x), y: Number(m.position.y) } : null;
+}
+
 /** Board px centroid of positions [{x,y}] | [[x,y]]. */
 function centroid(ps: Array<unknown>): { x: number; y: number } | null {
   const pts = ps.map((p) => (Array.isArray(p) ? { x: Number(p[0]), y: Number(p[1]) } : { x: Number((p as Dict)?.x), y: Number((p as Dict)?.y) })).filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
@@ -381,7 +516,21 @@ async function placeAtNearestLegal(page: Page, c: { x: number; y: number }): Pro
   return { ok: false, why: at ? `placeAt refused: ${at.v.reason}` : 'no legal spot for the whole unit' };
 }
 
-async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean, state: StateView | null = null): Promise<{ ok: boolean; why: string } | null> {
+/** Turn the deploy / arrival draft's ghost to `target` radians, in the board's 15° steps (data-ghost-rotation). */
+async function turnDraftGhost(page: Page, target: number): Promise<void> {
+  const cur = await page.evaluate(() => Number(document.querySelector('g.deploy-draft')?.getAttribute('data-ghost-rotation') ?? NaN));
+  if (!Number.isFinite(cur)) return;
+  const step = Math.PI / 12;
+  const n = Math.round(Math.atan2(Math.sin(target - cur), Math.cos(target - cur)) / step);
+  const onTouch = await touch(page);
+  for (let i = 0; i < Math.abs(n); i++) {
+    if (onTouch) await clickInTab(page, n > 0 ? '#deploy-rotate-right' : '#deploy-rotate-left', 'controls');
+    else await page.keyboard.press(n > 0 ? 'e' : 'q');
+    await page.waitForTimeout(60);
+  }
+}
+
+async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number; y: number }>, rapid: boolean, state: StateView | null = null, aiRot: number | null = null): Promise<{ ok: boolean; why: string } | null> {
   const card = '.uk-prompt[data-uk-dialog="RapidIngressDialog"]';
   if (!(await enterArrival(page, unitId, rapid))) return null;
   // a budget for the per-model attempts (the perform step times out at 30 s; on a phone 110 clicks took longer, cf_g01
@@ -395,6 +544,11 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
       const dm = document.querySelector('#deploy-models');
       return { present: !!g, placed: Number(g?.getAttribute('data-placed') ?? 0), total: Number(dm?.getAttribute('data-total') ?? -1), legal: /Move is legal\./.test(document.querySelector(cs)?.textContent ?? '') };
     }, card);
+  // the AI's facing first (model_rotations: e.g. a row of 75x42 mm bike ovals turned 90°): turn the draft's ghost to the
+  // nearest 15° step of it — Q / E on a desktop, the panel's ⟲ / ⟳ on a phone — before the first click; the next ghosts
+  // keep the last placed model's facing (_initial_deploy_rotation_for). Else the AI's spots overlap neighbours at the
+  // draft's default facing (cf_g01 seq 239, Warbikers D next to Warbikers C)
+  if (aiRot !== null && Number.isFinite(aiRot)) await turnDraftGhost(page, aiRot);
   const d0 = await draft();
   const cardMove = rapid && (await page.locator(card).count()) > 0 && !d0.present;
   if (!d0.present && !cardMove) {
@@ -730,38 +884,127 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
   // a unit's move: one drag (the board begins a normal move itself and STAGES the models on the drop), then the
   // MovementController's "End This Unit's Move" (#end-unit-move: CONFIRM_UNIT_MOVE) when the AI's step ends the move
   if (type === 'BEGIN_NORMAL_MOVE' || type === 'STAGE_MODEL_MOVE' || type === 'CONFIRM_UNIT_MOVE') {
-    const dest = new Map<string, { x: number; y: number }>();
-    for (const b of d.actions) {
+    // each model's staged points in the AI's order ("<source unit>/<model id>": an attached character's model stages under
+    // its own unit): a model staged twice went via a waypoint (TWO-LEG); a RESET_UNIT_MOVE discards what came before it
+    // (Godot's retry after a refused straight line)
+    const legs = new Map<string, { src: string; mid: string; pts: Array<{ x: number; y: number }>; rot?: number }>();
+    for (const [bi, b] of d.actions.entries()) {
       if (!same(b)) break;
-      if (b.type === 'STAGE_MODEL_MOVE') {
+      // what the shadow engine refused never happened: a refused STAGE stages nothing, and after a refused CONFIRM (out of
+      // coherency) the AI resets and stages again — replay the attempt it confirmed
+      const no = d.refused?.[bi] === true;
+      if (b.type === 'RESET_UNIT_MOVE' && !no) legs.clear();
+      if (b.type === 'STAGE_MODEL_MOVE' && !no) {
         const p = b.payload ?? {};
         const dd = p.dest as unknown[] | Dict | undefined;
         const at = Array.isArray(dd) ? { x: Number(dd[0]), y: Number(dd[1]) } : { x: Number(dd?.x), y: Number(dd?.y) };
-        dest.set(String(p.model_id), at);
+        const src = String(p.model_source_unit_id ?? unit);
+        const mid = String(p.model_id);
+        const k = `${src}/${mid}`;
+        const leg = legs.get(k) ?? { src, mid, pts: [] };
+        leg.pts.push(at);
+        // the facing the AI stages it at (AIPlayer sends rotation 0.0; the engine checks the base at it, moves.ts)
+        if (Number.isFinite(Number(p.rotation))) leg.rot = Number(p.rotation);
+        legs.set(k, leg);
       }
-      if (b.type === 'CONFIRM_UNIT_MOVE') break;
+      if (b.type === 'CONFIRM_UNIT_MOVE' && !no) break;
     }
+    const dest = new Map<string, { x: number; y: number }>();
+    for (const l of legs.values()) if (l.src === unit) dest.set(l.mid, l.pts[l.pts.length - 1]);
     const sh = meanShift(state, unit, dest);
     if (!(await tapUnit(page, unit))) return { done: false, what: `move ${unit}`, gap: `select-unit: ${unit} could not be selected by tapping its token` };
     // a move of no distance, or one too short for a drag to express (under 0.25": the board starts a drag after 6 screen
     // px; Godot's faithful retry after a refused straight line can stage 0.06" — cf_g01 seq 88, the Stompa): the board's
     // confirm / remain-stationary button
-    if (!sh || Math.hypot(sh.dx, sh.dy) < 0.25 * 40) {
+    const far = [...legs.values()].some((l) => {
+      const o = modelPosById(state, l.src, l.mid);
+      return o !== null && l.pts.some((q) => Math.hypot(q.x - o.x, q.y - o.y) >= 0.25 * 40);
+    });
+    if (!sh || !far) {
       if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }
-    const f = await dragUnit(page, unit, sh.dx, sh.dy, 'g.ghost', null, null, true);
-    if (f > 0) {
-      const ends = d.actions.some((b) => same(b) && b.type === 'CONFIRM_UNIT_MOVE');
+    const ends = d.actions.some((b, bi) => same(b) && b.type === 'CONFIRM_UNIT_MOVE' && d.refused?.[bi] !== true);
+    const endMove = async (): Promise<string> => {
       if (ends) await page.waitForSelector('#unit-move #end-unit-move:not([disabled])', { timeout: 3000 }).catch(() => undefined);
       const ended = ends && (await clickSel(page, '#unit-move #end-unit-move:not([disabled])'));
-      return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}${ended ? ", End This Unit's Move" : ends ? ' (End This Unit\'s Move refused: left staged)' : ''}` };
+      return ended ? ", End This Unit's Move" : ends ? " (End This Unit's Move refused: left staged)" : '';
+    };
+    // every model moving by the same straight vector: the unit's one Shift-drag (the board stages them all on the drop)
+    const vecs = [...legs.values()].flatMap((l) => {
+      const o = modelPosById(state, l.src, l.mid);
+      return o ? [{ n: l.pts.length, dx: l.pts[l.pts.length - 1].x - o.x, dy: l.pts[l.pts.length - 1].y - o.y }] : [];
+    });
+    const alive = (state.units?.[unit]?.models ?? []).filter((m) => m.alive !== false && m.position).length;
+    const uniform = vecs.length >= alive && vecs.every((v) => v.n === 1 && Math.hypot(v.dx - vecs[0].dx, v.dy - vecs[0].dy) <= 2);
+    // W40K_PER_MODEL=1: every move model by model (exercises the per-model replay and its carried turns)
+    if (uniform && !process.env.W40K_PER_MODEL) {
+      const f = await dragUnit(page, unit, sh.dx, sh.dy, 'g.ghost', null, null, true);
+      if (f > 0) return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}${await endMove()}` };
     }
-    return { done: false, what: `drag ${unit}`, gap: `move-drag: no legal spot along the AI's ${(Math.hypot(sh.dx, sh.dy) / 40).toFixed(1)}" translation of ${unit} (per-model destinations are not a single drag)` };
+    const onTouch = await touch(page);
+    // a phone turns the unit's non-round bases in place, 15° a tap (#unit-move's ⟲ / ⟳: no right button to turn a
+    // carried model), toward the AI's facing before the drags: the nearest step to the facing most of them want
+    let turnNote = '';
+    if (onTouch) {
+      const deltas: number[] = [];
+      for (const l of legs.values()) {
+        const lv = l.rot !== undefined ? await liveModelPos(page, l.src, l.mid) : null;
+        if (lv && !lv.round) deltas.push(Math.atan2(Math.sin(l.rot! - lv.rot), Math.cos(l.rot! - lv.rot)));
+      }
+      const n = deltas.length ? Math.round(deltas.sort((x, y) => x - y)[Math.floor(deltas.length / 2)] / (Math.PI / 12)) : 0;
+      if (n !== 0) {
+        if (!(await page.locator('#unit-move').count())) await clickSel(page, `#actions button[data-action-type="BEGIN_NORMAL_MOVE"]`);
+        let taps = 0;
+        for (let i = 0; i < Math.abs(n); i++) if (await clickSel(page, n > 0 ? '#unit-move #rotate-right' : '#unit-move #rotate-left')) taps++;
+        turnNote = `, turned ${taps * 15 * Math.sign(n)}° in place`;
+      }
+    }
+    // per model: each model's own drag (a plain drag carries one model, fb1e3813a) to its own destination, via its
+    // waypoints (a SHIFT press at each corner), in the AI's order; a model blocked by one not moved yet gets a second try
+    let left = [...legs.values()];
+    let moved = 0;
+    let partial = 0;
+    const t0 = Date.now();
+    const whys = new Map<string, string>();
+    let turned = 0;
+    for (let pass = 0; pass < 2 && left.length > 0; pass++) {
+      const next: typeof left = [];
+      for (const l of left) {
+        // inside perform's 30 s: past 22 s the rest are left (reported as a gap), not timed out mid-drag
+        if (Date.now() - t0 > 22000) {
+          next.push(l);
+          continue;
+        }
+        const lv = await liveModelPos(page, l.src, l.mid);
+        const o = lv ?? modelPosById(state, l.src, l.mid);
+        if (!o) continue;
+        const last = l.pts[l.pts.length - 1];
+        // the AI's turn of a non-round base: a desktop player's right-drag while carrying it (a phone has only the
+        // 15° turn buttons, tapped before the drags: turnNote above)
+        const turn = lv && !lv.round && l.rot !== undefined && !onTouch ? Math.atan2(Math.sin(l.rot - lv.rot), Math.cos(l.rot - lv.rot)) : 0;
+        if (Math.hypot(last.x - o.x, last.y - o.y) < 2 && Math.abs(turn) < 0.02) continue;
+        const f = await dragModelPath(page, o, l.pts, { corners: l.pts.length > 1, turn });
+        if (f > 0) {
+          moved++;
+          if (turn !== 0) turned++;
+          if (f < 1) partial++;
+        } else {
+          next.push(l);
+          whys.set(l.mid, lastModelDragWhy);
+        }
+      }
+      left = next;
+    }
+    if (turned > 0) turnNote += `, ${turned} turned while carried (right button)`;
+    if (moved > 0 && left.length === 0) return { done: true, what: `drag ${unit} model by model (${moved}/${legs.size} model(s)${partial ? `, ${partial} short of the AI's spot` : ''}${turnNote})${await endMove()}` };
+    return { done: false, what: `drag ${unit}`, gap: `move-drag: ${left.length} of ${legs.size} model(s) of ${unit} found no legal spot on the way to the AI's destination (per-model drags${turnNote}${moved ? `; ${moved} placed` : ''}; ${left.map((l) => `${l.mid}: ${whys.get(l.mid) ?? 'not tried (time)'}`).join('; ')})` };
   }
   if (MOVE_BEGIN.has(type)) {
     if (!(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     if (await clickSel(page, `#actions button[data-action-type="${type}"], button[data-action-type="${type}"][data-unit="${unit}"]`)) return { done: true, what: `${type} ${unit}` };
+    const why = await aiRefusal(page, a);
+    if (why !== null) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${unit} is refused by the engine on this state (${why}); played passively` };
     return { done: false, what: type, gap: `button: no ${type} button for ${unit}` };
   }
 
@@ -775,7 +1018,9 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const c = c0 ?? { x: 880, y: 1200 };
     // an arrival on a board that sets arrivals up model by model: real clicks per model (Z3); else the one-click placement
     const aiPts = ((a.model_positions ?? p.model_positions ?? []) as unknown[]).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
-    let pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state) : null) ?? (await placeNear(page, unit, c));
+    // the AI's facing (its model_rotations: one per model; the draft turns the ghost, so the first one stands for the set-up)
+    const aiRots = ((a.model_rotations ?? p.model_rotations ?? []) as unknown[]).map(Number).filter(Number.isFinite);
+    let pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state, aiRots.length ? aiRots[0] : null) : null) ?? (await placeNear(page, unit, c));
     // the per-model arrival found no set-up the board confirms (cf_g01 seq 319 on 82d53a16e: the AI's Deffkoptas row is
     // out of coherency, and no compact block near it fit): the board's whole-unit placement at the nearest legal spot
     // anywhere on the board, as the deployment path does — else, in the faithful profile, a used Rapid Ingress has no
@@ -818,6 +1063,14 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     return { done: false, what: type, gap: `declare-charge: the button stayed disabled for ${unit}` };
   }
   if (type === 'APPLY_CHARGE_MOVE' || type === 'APPLY_HEROIC_INTERVENTION_MOVE') {
+    // the AI's own move first: one the engine refuses on this state (a charge out of coherency in a faithful game: AI2-C1 /
+    // AI2-CHARGE-VALIDATE) is the AI's gap, not the board's
+    const aiVerdict = await page.evaluate((act: unknown) => {
+      const sess = (window as unknown as { __human: { session: { validate(a: unknown): { valid: boolean; errors?: string[]; reason?: string } } } }).__human.session;
+      const v = sess.validate(act);
+      return { valid: v.valid, why: (v.errors ?? []).join('; ') || String(v.reason ?? '') };
+    }, a as unknown).catch(() => ({ valid: true, why: '' }));
+    if (!aiVerdict.valid) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${unit} is refused by the engine on this state (${aiVerdict.why}); played passively` };
     // the Heroic Intervention panel's own select button, else a tap on the unit
     if (!(type === 'APPLY_HEROIC_INTERVENTION_MOVE' && (await clickSel(page, `#hi-move button[data-ui="select"][data-unit="${unit}"]`))) && !(await tapUnit(page, unit))) return { done: false, what: type, gap: `select-unit: ${unit}${lastTapMiss ? ` (${lastTapMiss})` : ''}` };
     // the staged charge (Z2 79a0f60eb, ChargeController): Snap / a drop place the models, Confirm Charge Moves makes the move
@@ -831,10 +1084,23 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (c) dest.set(k, c);
     }
     const sh = meanShift(state, unit, dest);
+    const what = type === 'APPLY_CHARGE_MOVE' ? 'charge' : 'heroic-intervention';
     // the HI counter-charge is staged too (Z2 row 48): a drop places the models, Confirm Charge Moves sends the move
-    if (sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0 && (await clickSel(page, '#confirm-charge'))) return { done: true, what: `${type === 'APPLY_CHARGE_MOVE' ? 'charge' : 'heroic-intervention'}-drag (+ confirm) ${unit}` };
-    return { done: false, what: type, gap: `${type === 'APPLY_CHARGE_MOVE' ? 'charge-move: neither Snap to Contact nor a drag' : 'hi-move: no drag'} set ${unit}'s move` };
+    if (Object.keys(paths).length <= 1 && sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0 && (await clickSel(page, '#confirm-charge'))) return { done: true, what: `${what}-drag (+ confirm) ${unit}` };
+    // per model (ChargeController: Shift-drag one model; each hop of its path is a drag from where it was placed, row 47),
+    // then Confirm Charge Moves. The live drag ghost, not the staged placements' group (g.ghost.charge-stage: invalid
+    // until every model is down)
+    let placed = 0;
+    for (const [, raw] of Object.entries(paths)) {
+      const pts = (raw as unknown[]).map((q) => centroid([q])).filter((q): q is { x: number; y: number } => q !== null);
+      for (let i = 1; i < pts.length; i++) if ((await dragModelPath(page, pts[i - 1], [pts[i]], { shift: true, ghostSel: 'g.ghost:not(.charge-stage)' })) > 0 && i === pts.length - 1) placed++;
+    }
+    if (placed > 0 && (await page.waitForSelector('#confirm-charge:not([disabled])', { timeout: 3000 }).then(() => true, () => false)) && (await clickSel(page, '#confirm-charge'))) {
+      return { done: true, what: `${what} model by model (${placed}/${Object.keys(paths).length}) + confirm ${unit}` };
+    }
+    return { done: false, what: type, gap: `${type === 'APPLY_CHARGE_MOVE' ? 'charge-move: neither Snap to Contact nor a drag' : 'hi-move: no drag'} set ${unit}'s move (per-model drags: ${placed}/${Object.keys(paths).length} placed)` };
   }
+
   if (type === 'PILE_IN' || type === 'CONSOLIDATE') {
     // the AI's own move first: one the engine refuses on this state is the AI's gap, not the board's (Z2 on cf_g01 seq
     // 846: Deffkoptas' 42x75 mm ovals at the AI's points overlap each other and a wall; no player could draft it either)
@@ -1066,5 +1332,19 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     await page.locator(btn(unit)).filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
     if (await clickSel(page, btn(unit))) return { done: true, what: `decline window, then ${type}` };
   }
+  // no button for it: the board offers no action the engine refuses — when the engine refuses the AI's step on this
+  // state it is the AI's gap (cf_g01 desktop seq 665, faithful and fixed: USE_HEROIC_INTERVENTION with Wazdakka
+  // Gutsmek, a CHARACTER VEHICLE the stratagem's eligible list lets in and the phase refuses), not a missing button
+  const why = await aiRefusal(page, a);
+  if (why !== null) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type}${unit ? ` for ${unit}` : ''} is refused by the engine on this state (${why}); played passively` };
   return { done: false, what: type, gap: `button: no ${type} button${unit ? ` for ${unit}` : ''}` };
+}
+
+/** The engine's refusal of the AI's action on the human page's state now (null: it is accepted, or cannot be judged). */
+async function aiRefusal(page: Page, a: unknown): Promise<string | null> {
+  return page.evaluate((act: unknown) => {
+    const sess = (window as unknown as { __human: { session: { validate(x: unknown): { valid: boolean; errors?: string[]; reason?: string } } } }).__human.session;
+    const v = sess.validate(act);
+    return v.valid ? null : (v.errors ?? []).join('; ') || String(v.reason ?? 'refused');
+  }, a).catch(() => null);
 }
