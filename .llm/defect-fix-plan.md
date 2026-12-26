@@ -465,6 +465,7 @@ Y2 / Y5 and outside this defect.
 | 4 | AI4-REROLL-DOUBLE | AI decision quality | AI4 | L | one answer per reroll prompt in the movement retry | §B |
 | 4 | AI4-SUGGEST-ALTS | UI-only | AI4 | L | snapshot/restore `shootingAlternatives` in the preview | §B |
 | 4 | AI4-SUGGEST-DISEMBARK | UI-only | AI4 | L | suggestInProgressMove needs an active_moves entry | §B |
+| 4 | AI4-DISEMBARK-WHOLLY | AI decision quality | AI4 | L | check the disembark grids with the engine measure; fit wholly within 3" instead of the unchecked fallback — FIXED (behind the switch) | §B |
 | 4 | D-CAT-4 (#15) | AI decision quality | C1 | L | average variable stats with the fixed parser | §A |
 | 4 | D-CAT-5 (#16) | data defect | C1 | L | unsigned AP read as negative | §A |
 | 4 | PM3 | UI-only | Y1 | L | contested only on a non-zero tie in queries.ts | §C |
@@ -1358,6 +1359,17 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: faithful: golden case `disembark_then_move` in `ai/test/suggestion-goldens.test.ts` is unchanged. Add a fixed-mode case: an acceptable plan, no refusals.
 - **Done (wave 13), different site than planned**: in TS the disembark DOES open the unit's NORMAL move, by call_deferred (`_deferred_disembark_init`, flushed by the next action's process() or a harness end-of-frame); Accept's RESET_UNIT_MOVE is what removes it. Fix in `ai/src/suggest.ts runAcceptedSuggestion` behind `!godotDefect(drv.c.engine,'AI4-SUGGEST-DISEMBARK')`: no reset when nothing is staged (open move with no staged moves, or still queued); the plan is staged onto it and confirmed. 11e reading: a unit that disembarks can still make its Normal move (24.11 / 11.05), so the plan is kept rather than dropped. Tests `ai/test/suggest-fixed-ai4.test.ts` (harness + room paths; fail before, pass after), e2e twin `ai_suggestion_disembark_then_move_fixed` (game-test suggest-scenarios, fixed profile; screenshots).
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
+
+#### AI4-DISEMBARK-WHOLLY: the AI's disembark fallback grid is not wholly within 3"
+- **Rule**: 11e 18.04: a disembarking unit is set up wholly within 3" of the transport. The engine measures the base's farthest point from the hull.
+- **Class**: AI decision quality (the AI's CONFIRM_DISEMBARK is refused: a driver marks the unit failed, a human-game reports an illegal move).
+- **Fix (web)**: `ai/src/phases/disembark.ts computeDisembarkPositions`. With the switch off:
+  - each of Godot's four grids must pass `disembarkPlacementLegal` (the engine's measures);
+  - otherwise `fitDisembarkPositions` replaces the fallback;
+  - when nothing fits, `[]` (stay embarked).
+- **Re-baseline**: none in faithful (bench, survey and replay unchanged). Fixed-profile games that hit the fallback now disembark.
+- **Done**: test `ai/test/disembark-wholly-ai4.test.ts`. Human-game g70 desktop fixed: 0 refused disembarks.
+- **Owner**: AI4. **Risk**: L. **Wave**: 13+.
 
 #### AI4-REROLL-DOUBLE: the movement retry's DECLINE answers before the queued deferred reroll answer, which is then refused
 - **Rule**: 15.02 COMMAND RE-ROLL (txt:2651, 2670). Orks Waaagh! "Re-roll advance rolls" (orks/RULES.md:76). Only one answer may be given.

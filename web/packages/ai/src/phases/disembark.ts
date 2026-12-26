@@ -15,6 +15,9 @@ import { getModelPosition, getUnitCentroid } from '../eval/damage.ts';
 import { dn, getEnemyUnits, getObjectives, modelBoundingRadiusPx, unitHasMeleeWeapons, unitHasRangedWeapons } from '../util.ts';
 import { getMaxWeaponRange } from './formations.ts';
 import { engagementRangePx, rotatedF32 } from './engaged.ts';
+import { godotDefect } from '@w40k/engine/engine';
+import { modelDistance, modelsOverlap } from '@w40k/engine/geometry';
+import { isPositionWithinDisembarkRange } from '@w40k/engine/rules/transports';
 
 const PIXELS_PER_INCH = AI_CONSTS.PIXELS_PER_INCH.value as number;
 const BOARD_WIDTH_PX = AI_CONSTS.BOARD_WIDTH_PX.value as number;
@@ -323,9 +326,27 @@ export function computeDisembarkPositions(c: AiContext, unit: Dict, transport: D
       trialIdx += 1;
     }
     if (allOnBoard && trialPositions.length === aliveCount) {
+      // GODOT DEFECT AI4-DISEMBARK-WHOLLY (switch): fixed, the grid is checked with the engine's own measure first
+      if (!godotDefect(c.engine, 'AI4-DISEMBARK-WHOLLY') && !disembarkPlacementLegal(unit, transport, allUnits, snapshot, trialPositions)) {
+        c.log(gdFormat('AIDecisionMaker: [MOV-7] AI4-DISEMBARK-WHOLLY: grid towards (%.2f, %.2f) for %s fails the engine set-up check', [placementDir.x, placementDir.y, dn(unit, '')]));
+        continue;
+      }
       bestPlacement = trialPositions;
       break;
     }
+  }
+
+  // GODOT DEFECT AI4-DISEMBARK-WHOLLY (switch): Godot's fallback places the grid with no range check ("may still
+  // fail validation"): the engine refuses it (not wholly within 3"). Fixed: fit every model wholly within range.
+  if (bestPlacement.length === 0 && !godotDefect(c.engine, 'AI4-DISEMBARK-WHOLLY')) {
+    const anchor = add(transportPos, mulS(preferredDir, baseOffsetDist));
+    const fit = fitDisembarkPositions(unit, transport, allUnits, snapshot, anchor);
+    if (fit === null) {
+      c.log(`AIDecisionMaker: [MOV-7] AI4-DISEMBARK-WHOLLY: no legal set-up for ${dn(unit, '')} wholly within 3" — stays embarked`);
+      return [];
+    }
+    c.log(`AIDecisionMaker: [MOV-7] AI4-DISEMBARK-WHOLLY: fitted ${fit.length} models of ${dn(unit, '')} wholly within 3"`);
+    bestPlacement = fit;
   }
 
   if (bestPlacement.length === 0) {
@@ -360,6 +381,154 @@ export function computeDisembarkPositions(c: AiContext, unit: Dict, transport: D
   }
   c.log(gdFormat('AIDecisionMaker: [MOV-7] Computed %d disembark positions (%d alive) for %s', [positions.length, aliveCount, dn(unit, '')]));
   return positions;
+}
+
+// ---- AI4-DISEMBARK-WHOLLY (fixed only): set-up checked with the engine's own measures ----
+
+/** Set-up range of a normal disembark (11e 18.04: wholly within 3"). */
+const DISEMBARK_RANGE_IN = 3.0;
+/** Margin inside the engine's limits (positions travel as float32). */
+const FIT_MARGIN_IN = 0.02;
+/** Candidate grid step (px): 0.25". */
+const FIT_STEP_PX = 10.0;
+/** Unit coherency (11e 03.03): within 2" of a mate, within 9" of every model. */
+const COH_MATE_IN = 2.0;
+const COH_ALL_IN = 9.0;
+
+/** A state model at board px `p` as @w40k/engine/geometry measures it (positions in inches). */
+const inchModel = (m: Dict, p: V): never => ({ ...m, position: { x: p.x / PIXELS_PER_INCH, y: p.y / PIXELS_PER_INCH } }) as never;
+const atInches = (m: Dict): never => inchModel(m, { x: Number((get(m, 'position', {}) as Dict).x), y: Number((get(m, 'position', {}) as Dict).y) });
+
+/** A radius (px) the whole base lies within. */
+function baseBoundPx(m: Dict): number {
+  const d = get(m, 'base_dimensions', {}) as Dict;
+  const t = get(m, 'base_type', 'circular');
+  const mm = gdFloat(get(m, 'base_mm', 32));
+  if (t === 'rectangular') return (Math.hypot(gdFloat(get(d, 'length', mm)), gdFloat(get(d, 'width', mm))) / 2.0) * (PIXELS_PER_INCH / 25.4);
+  if (t === 'oval') return (Math.max(gdFloat(get(d, 'length', mm)), gdFloat(get(d, 'width', mm))) / 2.0) * (PIXELS_PER_INCH / 25.4);
+  return (mm / 2.0) * (PIXELS_PER_INCH / 25.4);
+}
+
+interface Fitter {
+  legal(m: Dict, p: V): boolean;
+  place(m: Dict, p: V): void;
+  placed: Dict[];
+}
+
+/** The set-up rules CONFIRM_DISEMBARK checks: wholly within range, on the board, clear of every model, out of Engagement Range. */
+function disembarkFitter(unit: Dict, transport: Dict, allUnits: Dict, snapshot: Dict): Fitter {
+  const owner = gdInt(get(unit, 'owner', 0));
+  const size = get(get(snapshot, 'board', {}), 'size', {}) as Dict;
+  const bw = gdFloat(get(size, 'width', 44.0)) * PIXELS_PER_INCH;
+  const bh = gdFloat(get(size, 'height', 60.0)) * PIXELS_PER_INCH;
+  const erIn = engagementRangePx() / PIXELS_PER_INCH;
+  const others: Array<{ g: never; pos: V; r: number; enemy: boolean }> = [];
+  for (const uid of Object.keys(allUnits)) {
+    const u = allUnits[uid] as Dict;
+    if (u === unit || get(u, 'embarked_in', null) !== null) continue;
+    const enemy = gdInt(get(u, 'owner', 0)) !== owner;
+    for (const om of get(u, 'models', []) as Dict[]) {
+      if (!truthy(get(om, 'alive', true))) continue;
+      const pos = getModelPosition(om);
+      if (pos === null) continue;
+      others.push({ g: atInches(om), pos, r: baseBoundPx(om), enemy });
+    }
+  }
+  const placed: Dict[] = [];
+  const placedAt: Array<{ g: never; pos: V; r: number }> = [];
+  return {
+    placed,
+    legal(m: Dict, p: V): boolean {
+      const r = baseBoundPx(m);
+      if (p.x - r < 0 || p.y - r < 0 || p.x + r > bw || p.y + r > bh) return false;
+      const rr = isPositionWithinDisembarkRange(p, m, transport, DISEMBARK_RANGE_IN);
+      if (!(rr.farthest_inches <= DISEMBARK_RANGE_IN - FIT_MARGIN_IN)) return false;
+      const g = inchModel(m, p);
+      for (const o of others) {
+        const cd = dist(p, o.pos);
+        if (cd > r + o.r + (o.enemy ? (erIn + FIT_MARGIN_IN) * PIXELS_PER_INCH : 0) + 2.0) continue;
+        if (modelsOverlap(g, o.g)) return false;
+        if (o.enemy && modelDistance(g, o.g) <= erIn + FIT_MARGIN_IN) return false;
+      }
+      for (const o of placedAt) {
+        if (dist(p, o.pos) > r + o.r + 2.0) continue;
+        if (modelsOverlap(g, o.g)) return false;
+      }
+      return true;
+    },
+    place(m: Dict, p: V): void {
+      placed.push({ ...m, position: { x: p.x, y: p.y } });
+      placedAt.push({ g: inchModel(m, p), pos: p, r: baseBoundPx(m) });
+    },
+  };
+}
+
+/** Every placed model within 2" of a mate and within 9" of every other (11e 03.03). */
+function placementCoherent(placed: readonly Dict[]): boolean {
+  if (placed.length <= 1) return true;
+  const gs = placed.map(atInches);
+  for (let i = 0; i < gs.length; i++) {
+    let mate = false;
+    for (let j = 0; j < gs.length; j++) {
+      if (i === j) continue;
+      const d = modelDistance(gs[i], gs[j]);
+      if (d > COH_ALL_IN) return false;
+      if (d <= COH_MATE_IN) mate = true;
+    }
+    if (!mate) return false;
+  }
+  return true;
+}
+
+/** Is this one-position-per-alive-model set-up legal by the engine's own measures? */
+export function disembarkPlacementLegal(unit: Dict, transport: Dict, allUnits: Dict, snapshot: Dict, alivePositions: readonly V[]): boolean {
+  const fit = disembarkFitter(unit, transport, allUnits, snapshot);
+  let k = 0;
+  for (const m of get(unit, 'models', []) as Dict[]) {
+    if (!truthy(get(m, 'alive', true))) continue;
+    const p = alivePositions[k++];
+    if (p === undefined || !fit.legal(m, p)) return false;
+    fit.place(m, p);
+  }
+  return placementCoherent(fit.placed);
+}
+
+/**
+ * One position per alive model, every one legal by the engine's measures: the first model on the legal spot nearest
+ * `anchor` (Godot's grid centre, toward the nearest objective), each next one on the legal spot nearest `anchor`
+ * within 2" of a model already placed. null when the unit does not fit.
+ */
+export function fitDisembarkPositions(unit: Dict, transport: Dict, allUnits: Dict, snapshot: Dict, anchor: V): V[] | null {
+  const tModels = get(transport, 'models', []) as Dict[];
+  const tc = tModels.length > 0 ? getModelPosition(tModels[0]) : null;
+  if (tc === null) return null;
+  const alive = (get(unit, 'models', []) as Dict[]).filter((m) => truthy(get(m, 'alive', true)));
+  if (alive.length === 0) return null;
+  const reach = baseBoundPx(tModels[0]) + DISEMBARK_RANGE_IN * PIXELS_PER_INCH;
+  const n = Math.ceil(reach / FIT_STEP_PX);
+  const grid: V[] = [];
+  for (let i = -n; i <= n; i++) {
+    for (let j = -n; j <= n; j++) {
+      const p = vec(tc.x + i * FIT_STEP_PX, tc.y + j * FIT_STEP_PX);
+      if (dist(p, tc) <= reach) grid.push(p);
+    }
+  }
+  grid.sort((a, b) => dist(a, anchor) - dist(b, anchor) || a.x - b.x || a.y - b.y);
+  const fit = disembarkFitter(unit, transport, allUnits, snapshot);
+  const out: V[] = [];
+  for (const m of alive) {
+    let pick: V | null = null;
+    for (const p of grid) {
+      if (!fit.legal(m, p)) continue;
+      if (fit.placed.length > 0 && !fit.placed.some((o) => modelDistance(inchModel(m, p), atInches(o)) <= COH_MATE_IN)) continue;
+      pick = p;
+      break;
+    }
+    if (pick === null) return null;
+    fit.place(m, pick);
+    out.push(pick);
+  }
+  return placementCoherent(fit.placed) ? out : null;
 }
 
 function clampD(x: number, lo: number, hi: number): number {
