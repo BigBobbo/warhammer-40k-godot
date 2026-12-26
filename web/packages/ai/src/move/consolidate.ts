@@ -433,14 +433,15 @@ export function computeConsolidateMovementsEngagement(c: FightAiContext, snapsho
       || (exact && exactFightMoveCollides(c, snapshot, unitId, model, p, ownPos));
 
     if (canReachB2b) {
-      // GODOT DEFECT (AI2-F2): "far side" is approach angle + PI measured from the
+      // GODOT DEFECT AI2-F2: "far side" is approach angle + PI measured from the
       // ENEMY, i.e. the side facing the consolidating model (the near side); the
       // direct approach angle tried last is the actual far side. Copied as-is.
+      // Fixed: the slots run from the real far side (baseAngle: beyond the enemy) round to the near side.
       const approachDir = normalized(sub(targetEnemyPos, startPos));
       const ekey = angleKey(targetEnemyPos);
       const claimedHere = claimed(ekey);
       const baseAngle = atan2f(approachDir.y, approachDir.x);
-      const wrapAngles = [
+      const nearFirst = [
         baseAngle + Math.PI,
         baseAngle + Math.PI * 0.75,
         baseAngle - Math.PI * 0.75,
@@ -449,6 +450,17 @@ export function computeConsolidateMovementsEngagement(c: FightAiContext, snapsho
         baseAngle + Math.PI * 0.25,
         baseAngle - Math.PI * 0.25,
         baseAngle,
+      ];
+      // GODOT DEFECT AI2-F2 fixed: far side first
+      const wrapAngles = godotDefect(c.engine, 'AI2-F2') ? nearFirst : [
+        baseAngle,
+        baseAngle + Math.PI * 0.25,
+        baseAngle - Math.PI * 0.25,
+        baseAngle + Math.PI * 0.5,
+        baseAngle - Math.PI * 0.5,
+        baseAngle + Math.PI * 0.75,
+        baseAngle - Math.PI * 0.75,
+        baseAngle + Math.PI,
       ];
       for (const tryAngle of wrapAngles) {
         let angleTaken = false;

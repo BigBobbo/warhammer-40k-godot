@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PhaseRegistry, createContext, type EngineContext, type State } from '@w40k/engine/core';
+import { withGodotDefectsFixed } from '@w40k/engine/engine';
 import { add, dist, mulS, normalized, sub, vec } from '@w40k/engine/compat';
 import { createAiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
@@ -34,11 +35,11 @@ const engine: EngineContext = createContext({ registry: new PhaseRegistry([]) })
 const PPI = 40.0;
 const R32 = (32 / 2.0) * (PPI / 25.4); // 32 mm round base radius in px
 
-function ctxFor(state: Obj, ports: Partial<FightPorts> = {}): FightAiContext & { logs: string[] } {
+function ctxFor(state: Obj, ports: Partial<FightPorts> = {}, eng: EngineContext = engine): FightAiContext & { logs: string[] } {
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(data));
   const logs: string[] = [];
-  const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine, state: state as State, log: (m) => logs.push(m) });
+  const c = createAiContext({ mem, data, abilityEffects: ABILITY_EFFECTS, engine: eng, state: state as State, log: (m) => logs.push(m) });
   return Object.assign(c, { fightPorts: ports, logs });
 }
 
@@ -399,4 +400,38 @@ test('Sweeping Advance: Fall Back away from the nearest enemy; Normal Move keeps
   const ae: Obj = decideFight(c, s, [{ type: 'ACROBATIC_ESCAPE', unit_id: 'U_A', move_distance: 4 }], 1);
   assert.equal(ae._ai_description, 'Assault Squad uses Acrobatic Escape — Fall Back (D6 = 4")');
   assert.equal(ae.type, 'ACROBATIC_ESCAPE');
+});
+
+test('AI2-F2 fixed: the consolidation wrap tries the real far side of the enemy first', () => {
+  // one model 1.5" from a lone enemy model straight below it: Godot's first slot (approach + PI, measured from the
+  // ENEMY) is the near side, the side facing the mover; fixed, the first slot is beyond the enemy
+  const a = unit('U_A', 1, 'Assault Squad', [model('m1', 400, 440)], { flags: { has_fought: true } });
+  const e = unit('U_E', 2, 'Boyz', [model('e1', 400, 500)]);
+  const s = board([a, e], [{ id: 'obj_center', position: { x: 880, y: 1200 } }]);
+  const fixedEngine = createContext({ registry: new PhaseRegistry([]) });
+  withGodotDefectsFixed(fixedEngine as never, 'AI2-F2');
+  const fixedAct: Obj = computeConsolidateAction(ctxFor(s, {}, fixedEngine), s, 'U_A', 1);
+  const faithfulAct: Obj = computeConsolidateAction(ctxFor(s), s, 'U_A', 1);
+  const fx = fixedAct.movements['0'];
+  const fy = faithfulAct.movements['0'];
+  assert.ok(fx && fy, JSON.stringify([fixedAct, faithfulAct]));
+  assert.ok(fx.y > 500, `fixed: the model ends beyond the enemy (y ${fx.y})`);
+  assert.ok(fy.y < 500, `faithful: the near side (y ${fy.y})`);
+});
+
+test('AI2-F1 fixed: the Sweeping Advance Normal Move heads for the nearest objective (its `position`), not (0, 0)', () => {
+  const a = unit('U_A', 1, 'Assault Squad', [model('m1', 400, 400), model('m2', 440, 400)]);
+  const e = unit('U_E', 2, 'Boyz', [model('e1', 400, 900)]);
+  const near = { x: 600, y: 300 };
+  const s = board([a, e], [{ id: 'obj_center', position: { x: 880, y: 1200 } }, { id: 'obj_nml_1', position: near }]);
+  const fixedEngine = createContext({ registry: new PhaseRegistry([]) });
+  withGodotDefectsFixed(fixedEngine as never, 'AI2-F1');
+  const nm: Obj = computeSweepingAdvanceAction(ctxFor(s, {}, fixedEngine), s, 'U_A', 1, false, 6.0);
+  for (const [k, from] of [['0', vec(400, 400)], ['1', vec(440, 400)]] as const) {
+    const dir = normalized(sub(vec(near.x, near.y), from));
+    assert.deepEqual(nm.movements[k], add(from, mulS(dir, 6.0)), `model ${k} moves toward the nearer objective`);
+  }
+  // faithful (Godot): both objectives read as (0, 0)
+  const faithful: Obj = computeSweepingAdvanceAction(ctxFor(s), s, 'U_A', 1, false, 6.0);
+  assert.deepEqual(faithful.movements['0'], add(vec(400, 400), mulS(normalized(sub(vec(0, 0), vec(400, 400))), 6.0)));
 });

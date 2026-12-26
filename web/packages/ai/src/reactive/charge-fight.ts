@@ -59,17 +59,22 @@ export function evaluateEpicChallenge(c: AiContext, player: number, unitId: stri
     // Godot iterates `for enemy in engaging` over {enemy_id, enemy_unit} dicts and
     // then searches `enemies[eid] == enemy`: a unit dict never equals the entry
     // dict, so enemy_id stays "" and every entry is skipped.
-    // GODOT DEFECT (AI2-1, .llm/godot-defects-copied.md): Epic Challenge never
-    // finds an attached character; copied as-is.
+    // GODOT DEFECT AI2-1 (.llm/godot-defects-copied.md): Epic Challenge never finds an attached character; copied.
+    // Fixed: the entry's own enemy_id / enemy_unit, and the attached CHARACTERs read off that unit.
+    const fixed = !godotDefect(c.engine, 'AI2-1');
     let enemyId = '';
-    for (const eid of Object.keys(enemies)) {
-      if (enemies[eid] === (entry as unknown)) {
-        enemyId = eid;
-        break;
+    if (fixed) enemyId = str(get(entry, 'enemy_id', ''));
+    else {
+      for (const eid of Object.keys(enemies)) {
+        if (enemies[eid] === (entry as unknown)) {
+          enemyId = eid;
+          break;
+        }
       }
     }
     if (enemyId === '') continue;
-    const attached = get(get(entry, 'attachment_data', {}), 'attached_characters', []) as unknown[];
+    const holder = fixed ? (get(entry, 'enemy_unit', {}) as Dict) : (entry as unknown as Dict);
+    const attached = get(get(holder, 'attachment_data', {}), 'attached_characters', []) as unknown[];
     for (const cid of attached) {
       const cu = get(unitsOf(snapshot), str(cid), {}) as Unit;
       if (isEmpty(cu) || getAliveModels(cu).length === 0) continue;

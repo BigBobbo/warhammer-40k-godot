@@ -960,12 +960,17 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
   }
   if (aliveCount > 0) unitCenter = divS(unitCenter, aliveCount);
 
-  // GODOT DEFECT (AI2-F1): objectives carry `position`, not top-level x / y, so
+  // GODOT DEFECT AI2-F1: objectives carry `position`, not top-level x / y, so
   // every objective reads as (0, 0) and the Normal Move heads for the board corner.
+  // Fixed: the objective's `position` (top-level x / y as the fallback).
+  const objPosFixed = !godotDefect(c.engine, 'AI2-F1');
   let nearestObjPos = vec(0, 0);
   let nearestDist = Infinity;
   for (const obj of objectives) {
-    const objPos = vec(gdFloat(get(obj, 'x', 0)), gdFloat(get(obj, 'y', 0)));
+    const op = objPosFixed ? (get(obj, 'position', null) as Dict | null) : null;
+    const objPos = op !== null && typeof op === 'object'
+      ? vec(gdFloat(get(op, 'x', 0)), gdFloat(get(op, 'y', 0)))
+      : vec(gdFloat(get(obj, 'x', 0)), gdFloat(get(obj, 'y', 0)));
     const d = dist(unitCenter, objPos);
     if (d < nearestDist) {
       nearestDist = d;
