@@ -1,0 +1,6 @@
+{
+  "summary": "Unleash the Lions no longer multiplies a unit's points",
+  "changes": [
+    "When Adeptus Custodes split a unit with UNLEASH THE LIONS, the new one-model units now share the unit's points instead of each keeping the whole unit's cost, so army points totals, points destroyed and the AI's target choices stay right (new games; replays of older games are unchanged)"
+  ]
+}

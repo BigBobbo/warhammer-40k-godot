@@ -31,6 +31,7 @@ import * as F from './faction.ts';
 import { isPsychicWeapon, terrainDeps } from './ranged.ts';
 import { weaponIsHazardousFor } from '../damage/hazardous.ts';
 import { getUnitFnp, getUnitHalfDamage } from '../damage/fnp.ts';
+import { withWeaponOwner } from '../weapons/catalog.ts';
 
 const isEmpty = (d: unknown): boolean => !isDict(d) || Object.keys(d).length === 0;
 
@@ -140,7 +141,7 @@ export interface PreviewOptions {
 }
 
 /** RulesEngine.preview_attack. Returns {} when the shooter, target or weapon is unknown. */
-export function previewAttack(env: AttackEnv, shooterUnitId: string, targetUnitId: string, weaponId: string, board: Dict, opts: PreviewOptions = {}): Dict {
+function previewAttackOwned(env: AttackEnv, shooterUnitId: string, targetUnitId: string, weaponId: string, board: Dict, opts: PreviewOptions = {}): Dict {
   const units = (get(board, 'units', {}) ?? {}) as Dict;
   const attacker = get(units, shooterUnitId, {}) as Dict;
   const target = get(units, targetUnitId, {}) as Dict;
@@ -521,4 +522,9 @@ export function previewAttack(env: AttackEnv, shooterUnitId: string, targetUnitI
     expected_models_killed: killed,
     active_tags: tags,
   };
+}
+
+// ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
+export function previewAttack(...a: Parameters<typeof previewAttackOwned>): ReturnType<typeof previewAttackOwned> {
+  return withWeaponOwner(a[1], () => previewAttackOwned(...a));
 }

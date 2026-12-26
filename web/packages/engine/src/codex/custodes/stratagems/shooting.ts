@@ -5,6 +5,8 @@
 
 import type { Change } from '../../../core/diff.ts';
 import { applyStateChanges } from '../../../core/diff.ts';
+import { godotDefect } from '../../../engine/defects.ts';
+import { queueAttackSpend } from '../../../attack/spend-queue.ts';
 import { inPlaceDiffs, inPlaceDiffsOn } from '../../common.ts';
 import type { CodexStratagemGroup, CodexValidation } from '../../dispatcher.ts';
 import type { HookEnv } from '../../hooks.ts';
@@ -508,6 +510,25 @@ export function singleRerollSpendDiffs(s: Dict, attackerId: string, stage: strin
   return diffs;
 }
 
+/** SMAbilitiesC F_AQUILON: the Aquilon Optics per-phase ledger the projection folds the grant's spends into. */
+const SM_AQUILON_LEDGER = 'sm11e_abc_aquilon';
+
+/**
+ * The Aquilon Optics spend of `stage` as key-level diffs on every component of the attacker's live Attached
+ * unit: the projected grant and the ledger (so undo restores both; two stages spent in one attack compose).
+ */
+export function aquilonSpendDiffs(s: Dict, attackerId: string, stage: string): Change[] {
+  const diffs: Change[] = [];
+  const ids = attachedGroupIds(s, attackerId);
+  if (!ids.includes(attackerId)) ids.push(attackerId);
+  for (const gid of ids) {
+    const f = flagsOf(unit(s, gid));
+    if (isDict(f[FLAG_PRIME_TARGET])) diffs.push({ op: 'set', path: `units.${gid}.flags.${FLAG_PRIME_TARGET}.${stage}`, value: false } as Change);
+    if (isDict(f[SM_AQUILON_LEDGER])) diffs.push({ op: 'set', path: `units.${gid}.flags.${SM_AQUILON_LEDGER}.${stage}`, value: false } as Change);
+  }
+  return diffs;
+}
+
 /**
  * PRIME TARGET automatic use: take the single re-roll of `stage` if unused.
  * GODOT DEFECT Z4-1 (copied): Godot marks it spent IN PLACE on the attacker
@@ -518,6 +539,16 @@ export function takeSingleReroll(env: HookEnv, attacker: Dict, stage: string): b
   if (!singleRerollAvailable(attacker, stage, false)) return false;
   const uid = gstr(attacker.id ?? '');
   const pt = { ...dictOr(primeTargetOf(attacker)), [stage]: false };
+  // GODOT DEFECT Z5-C1 fixed (!godotDefect): the Aquilon Optics grant (SMAbilitiesC._aquilon_project) is spent
+  // as diffs the attack pipeline applies (attack/spend-queue.ts), so the spend survives an attack on a board
+  // copy and undo / a net peer see it. The attacker dict this attack holds reads the spend at once.
+  if (gbool(pt.sm11e_aquilon ?? false) && !godotDefect(env.ctx, 'Z5-C1')) {
+    queueAttackSpend(env, aquilonSpendDiffs(env.state, uid, stage));
+    if (unit(env.state, uid) === attacker) SPENT_PRIME_TARGET.set(attacker, pt);
+    else attacker.flags = { ...flagsOf(attacker), [FLAG_PRIME_TARGET]: pt };
+    log(env, `PRIME TARGET: ${uid} uses its single ${stage} re-roll`);
+    return true;
+  }
   if (unit(env.state, uid) === attacker) {
     // The live unit: every component of the live Attached unit (the attacker is one), written through the
     // applier (C1's owned-values rule: copy on write, never into a stored value) and, as in Godot, as no diff.

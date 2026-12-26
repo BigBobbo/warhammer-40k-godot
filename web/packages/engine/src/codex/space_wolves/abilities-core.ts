@@ -15,6 +15,8 @@
 // engine, so the _edition_11() guards are gone. Godot's debug prints are
 // logger lines (Common.log_info -> ctx.logger.info; game_log -> core gameLog).
 
+import { librariusPowerKey } from '../astartes/common.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { WS, abilityName, foldSm } from '../../data/army/godot.ts';
@@ -334,7 +336,11 @@ export function canUsePsychic(state: Dict, unitId: string, slug: string): Dict {
   const level = psykerLevel(state, u);
   const used = psychicLevelsUsed(state, u);
   const flags = dictOr(u.flags);
-  if (gstr(flags[F_PSY_PHASE] ?? '') === phaseKey(state) && arrOr(flags[F_PSY_PHASE_NAMES]).includes(slug)) {
+  // GODOT DEFECT Z5-A2 (copied): the raw slug, so a SWCommon power key ("jaws of the world wolf") is not matched;
+  // fixed (!godotDefectOn): both folded to the Librarius power key, as SWCommon.librarius_can_use compares them.
+  const names = arrOr(flags[F_PSY_PHASE_NAMES]);
+  const usedThisPhase = godotDefectOn(state, 'Z5-A2') ? names.includes(slug) : names.some((n) => librariusPowerKey(gstr(n)) === librariusPowerKey(slug));
+  if (gstr(flags[F_PSY_PHASE] ?? '') === phaseKey(state) && usedThisPhase) {
     return { ok: false, level, used, cost, reason: `${unitName(state, unitId)} has already used ${display(slug)} this phase` };
   }
   if (used + cost > level) {
