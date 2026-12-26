@@ -211,7 +211,10 @@ export function completeMovementPhase(m: MCtx, changes: Change[]): ProcessResult
     // (StratagemManager.on_phase_end -> the codex clear) erases the effect flag before the result is applied again
     // after the transition; the flag a synchronous movement_phase_end use set (DUBIOUS RESTRAINT, IMPENETRABLE
     // BASTION) therefore stays. The pipeline re-applies the result the same way, so carrying the diffs is enough.
-    out.push(...consumeWindowDiffs(m.w));
+    // GODOT DEFECT Z1-M1 fixed: the uses' diffs are already applied (the tx); left out of the result, the phase exit's
+    // clear holds.
+    const syncDiffs = consumeWindowDiffs(m.w);
+    if (godotDefect(m.ctx, 'Z1-M1')) out.push(...syncDiffs);
     const extra = consumeWindowResultExtra(m.w);
     out.push(...snapEndOfPhaseCleanup(m));
     applyObjectiveCheck(m.ctx, m.state, m.tx, 'mid_action');
