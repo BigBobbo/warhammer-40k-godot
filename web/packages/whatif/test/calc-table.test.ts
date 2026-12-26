@@ -143,3 +143,18 @@ test('calc live table: rotation degrees -> radians; a clashing unit id gets the 
   assert.equal(state.units.U_BOYZ_A_P2.status, UnitStatus.IN_RESERVES, 'no token: in reserves');
   assert.ok(warnings.some((w) => w.includes('Mystery')));
 });
+
+test('a what-if root from a calc table is a new game: the fixed rules profile (rulesProfileChange); calcTableToState stays profile-free; a loaded calc file too', async () => {
+  const { calcTableSource } = await import('../src/calc-table.ts');
+  const { loadStartFile } = await import('../src/files.ts');
+  const { FIXED_DEFECT_IDS } = await import('@w40k/engine/engine');
+  const t = fixture('orks-vs-custodes');
+  assert.equal((calcTableToState(t, deps).state.meta as { rules_profile?: unknown }).rules_profile, undefined, 'calcTableToState: no profile (the exit harness / bench choose theirs)');
+  const { source } = calcTableSource('calc-live', 'Calc live table', t, deps);
+  const root = source.stateAt(source.timeline()[0]?.index ?? 0) as { meta: { rules_profile?: { fixed?: string[] } } };
+  assert.deepEqual(root.meta.rules_profile?.fixed, [...FIXED_DEFECT_IDS], 'the root plays the fixes a new game plays');
+  assert.ok(root.meta.rules_profile?.fixed?.includes('SIM-1'));
+  const file = await loadStartFile(new TextEncoder().encode(JSON.stringify(t)), 'table.json', { calcDeps: async () => deps });
+  assert.equal(file.ok && file.kind, 'calc');
+  if (file.ok && file.kind === 'calc') assert.deepEqual((file.state.meta as { rules_profile?: { fixed?: string[] } }).rules_profile?.fixed, [...FIXED_DEFECT_IDS], 'a calc table loaded as a file: the same');
+});

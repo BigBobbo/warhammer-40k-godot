@@ -172,6 +172,9 @@ try {
   game.on('console', m => { if (m.type() === 'error') gerrs.push(m.text()); });
   await game.waitForSelector('#whatif-where', { timeout: 60000 });
   const { computeStateHash } = await import('@w40k/engine/state');
+  // a root built from the calc table is a new game: it plays the rules fixes this build has (rulesProfileChange)
+  const profileFixed = handed.state?.meta?.rules_profile?.fixed ?? [];
+  check('the what-if root from the calc table carries the fixed rules profile (meta.rules_profile.fixed, SIM-1 among them)', Array.isArray(profileFixed) && profileFixed.length > 0 && profileFixed.includes('SIM-1'), JSON.stringify(handed.state?.meta?.rules_profile ?? null).slice(0, 160));
   check('the record the what-if handed over: v1, its stateHash is the state\'s hash', handed?.v === 1 && String(computeStateHash(handed.state)) === handed.stateHash, JSON.stringify({ v: handed?.v, hash: handed?.stateHash }));
   check('"Play this branch" opens the game app on the branch (the hash cleared, the record used up)', /\/game\/$/.test(new URL(game.url()).pathname) && !new URL(game.url()).hash && (await game.getAttribute('#whatif-where', 'data-hash')) === handed.stateHash && (await game.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('w40k_whatif_handoff_')).length)) === 0, `${game.url()} ${await game.textContent('#whatif-where')}`);
   console.log(`  game: ${(await game.textContent('#whatif-label')).trim()} | ${(await game.textContent('#whatif-where')).trim()}`);
@@ -186,6 +189,7 @@ try {
   const expected = structuredClone(handed.state);
   expected.meta.game_config = { ...(expected.meta.game_config ?? {}), player1_type: 'HUMAN', player2_type: 'HUMAN' };
   const gameHash = String(computeStateHash(room.state)), expHash = String(computeStateHash(expected));
+  check('"Play this branch" keeps the rules profile in the game (the room plays the branch\'s fixes)', JSON.stringify(room.state.meta.rules_profile ?? null) === JSON.stringify(handed.state.meta.rules_profile ?? null) && (room.state.meta.rules_profile?.fixed ?? []).includes('SIM-1'), JSON.stringify(room.state.meta.rules_profile ?? null).slice(0, 120));
   check(`the game starts at that exact state: Room hash ${gameHash} = the branch's (seats HUMAN) ${expHash}, no action taken (log ${room.log})`, gameHash === expHash && room.log === 0);
   const strip = { ...room.state.meta, game_config: undefined }, strip2 = { ...handed.state.meta, game_config: undefined };
   check('the same round, player and phase as the branch', JSON.stringify([strip.battle_round, strip.active_player, strip.phase]) === JSON.stringify([strip2.battle_round, strip2.active_player, strip2.phase]), JSON.stringify([strip.battle_round, strip.active_player, strip.phase]));
