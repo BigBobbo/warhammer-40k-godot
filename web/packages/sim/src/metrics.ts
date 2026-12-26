@@ -33,6 +33,7 @@ export function forceCount(state: State): ForceCount {
   // alive while any of them is. Without this a split adds (n - 1) x the unit's points to its side.
   // A game playing SIM-1 fixed (its rules profile) splits the points in the engine (unleashApply): there the
   // split units are separate units, as the rule says, and their own points are summed as they are.
+  // GODOT DEFECT SIM-1: the workaround only where the game plays Godot's split (its rules profile).
   const faithful = godotDefectOn(state, 'SIM-1');
   const group = new Map<string, string[]>();
   for (const id of faithful ? Object.keys(units) : []) {
