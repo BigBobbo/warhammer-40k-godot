@@ -10,6 +10,7 @@ import type { Page } from 'playwright';
 import type { DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import { dispatch } from '@w40k/engine/core';
 import type { AiData } from '@w40k/ai';
+import { decideSecondaryInteraction } from '@w40k/ai/reactive/secondaries';
 import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
 import type { AiMemory } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
@@ -106,7 +107,25 @@ export class ShadowPolicy {
     });
   }
 
-  #run(state: State, rng: RngShare | null, max: number, body: (drv: AiDriver) => string): Decision {
+  /**
+   * The AI's answer to a when-drawn card its seat must answer now (the room's secondary_interaction decision): Godot's
+   * AI answers it inside the draw (AIPlayer._on_secondary_requires_interaction), before any other step of its Command
+   * phase, so the policy answers it first (g70 #419: a BATTLE_SHOCK_TEST refused with "answer your secondary_interaction
+   * decision first (RESOLVE_BEACON_UNIT)"). Beacon -> RESOLVE_BEACON_UNIT; A Tempting Target -> RESOLVE_TEMPTING_TARGET.
+   * Marked for Death (a two-step pick) and a card the AI leaves to a human: no actions.
+   */
+  secondary(state: State, rng: RngShare | null, d: { kind: string; player: number; actingPlayer?: number; data: unknown }): Decision {
+    return this.#run(state, rng, 1, (drv, send) => {
+      const data = (d.data ?? {}) as Dict;
+      const drawer = Number(d.actingPlayer ?? d.player);
+      const ans = decideSecondaryInteraction(drv.c, () => true, drawer, String(data.mission_id ?? ''), String(data.interaction_type ?? ''), (data.details ?? {}) as Dict) as Dict;
+      if (ans.kind === 'beacon') send({ type: 'RESOLVE_BEACON_UNIT', player: drawer, unit_id: String(ans.unit_id ?? ''), _ai_description: 'AI designates its Beacon unit' });
+      else if (ans.kind === 'tempting_target') send({ type: 'RESOLVE_TEMPTING_TARGET', player: drawer, objective_id: String(ans.objective_id ?? ''), _ai_description: 'AI picks A Tempting Target' });
+      return `secondary ${String(ans.kind)}`;
+    });
+  }
+
+  #run(state: State, rng: RngShare | null, max: number, body: (drv: AiDriver, send: (a: Dict) => void) => string): Decision {
     const s = structuredClone(state);
     const ctx: EngineContext = lockstepContext(this.#o.tables, s, rng, this.#o.inAction, this.#o.humanSeats);
     const t = this.#o.tables as unknown as { abilityTables: { ABILITY_EFFECTS: ConstructorParameters<typeof AiDriver>[0]['abilityEffects'] }; loadout: ConstructorParameters<typeof AiDriver>[0]['loadout'] };
@@ -132,8 +151,12 @@ export class ShadowPolicy {
       log: (line: string) => this.#o.log?.(line),
     });
     let outcome = '';
+    const send = (a: Dict): void => {
+      actions.push(structuredClone(a) as Dict);
+      refused.push(!dispatch(ctx, s, a as never).success);
+    };
     try {
-      outcome = body(drv);
+      outcome = body(drv, send);
     } catch (e) {
       outcome = `threw: ${String((e as Error).message ?? e).slice(0, 200)}`;
     }
@@ -1420,6 +1443,13 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const why = await aiRefusal(page, a);
     if (why !== null) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${gu} -> ${gt} is refused by the engine on this state (${why}); played passively` };
     return { done: false, what: type, gap: `grenade: no GrenadeTargetDialog path ${gu} -> ${gt} (${JSON.stringify(seen)})` };
+  }
+
+  // A Tempting Target's objective (the decision's one button per No Man's Land objective, no unit): by its objective id
+  if (type === 'RESOLVE_TEMPTING_TARGET') {
+    const oid = String(a.objective_id ?? '');
+    const loc = page.locator('button[data-action-type="RESOLVE_TEMPTING_TARGET"]').filter({ hasText: oid, visible: true }).first();
+    if ((await loc.count()) && (await loc.click({ timeout: 2000 }).then(() => true, () => false))) return { done: true, what: `A Tempting Target ${oid}` };
   }
 
   // anything else: the button carrying the action's type (for its unit: tap the unit first)

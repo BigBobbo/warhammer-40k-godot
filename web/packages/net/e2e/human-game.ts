@@ -150,7 +150,7 @@ const attr = async (seat: number, n: string): Promise<string> => (await pages[se
 const shot = (name: string, seats = [1, 2]): Promise<unknown> => Promise.all(seats.map((s) => pages[s].screenshot({ path: join(out, `human-p${s}-${name}.png`), fullPage: true })));
 const stats = { clicks: 0, assisted: 0, refused: 0, clickFails: 0, byKind: {} as { [k: string]: number }, trace: [] as string[] };
 /** --active: decisions asked, performed through the board, and the board gaps (kind -> first repro) */
-const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', riPlace: null as ({ [k: string]: unknown; unit_id?: unknown } | null), repeat: 0, lastSig: '', lastFp: '', loops: new Map<string, string>() };
+const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', riPlace: null as ({ [k: string]: unknown; unit_id?: unknown } | null), repeat: 0, lastSig: '', lastFp: '', cardDumped: false, loops: new Map<string, string>() };
 /** Room decision kinds the AI driver answers with a reactive handler (driver/reactive.ts reactiveHandlerFor). */
 const REACTIVE_KINDS = new Set(['reactive_stratagem', 'fire_overwatch', 'rapid_ingress', 'counter_offensive', 'epic_challenge', 'ability_reroll', 'command_reroll']);
 /** The room's active (uncompleted) move of the unit (phase_state.movement.active_moves). */
@@ -478,7 +478,16 @@ try {
       const riUnit = String(((room.state.phase_state?.movement as Dict | undefined)?._rapid_ingress_unit_id as string | undefined) ?? '');
       const riPlace = act.riPlace !== null && riUnit !== '' && riUnit === String(act.riPlace.unit_id ?? '') ? act.riPlace : null;
       if (riUnit === '') act.riPlace = null;
-      let d = riPlace !== null ? { actions: [riPlace], outcome: 'rapid ingress set-up' } : begun !== null ? policy.continueMove(room.state, room.ctx.seeds.snapshot(), begun) : mine !== undefined ? policy.answer(room.state, room.ctx.seeds.snapshot(), mine) : null;
+      // a when-drawn card the human's seat must answer (Beacon, A Tempting Target): the AI answers it before any other
+      // step of its Command phase (AIPlayer._on_secondary_requires_interaction, inside the draw) — g70 #419
+      const card = room.openDecisions().find((x) => x.player === H && x.kind === 'secondary_interaction');
+      const cardAnswer = card !== undefined ? policy.secondary(room.state, room.ctx.seeds.snapshot(), card as never) : null;
+      if (cardAnswer !== null && cardAnswer.actions.length > 0 && !act.cardDumped) {
+        act.cardDumped = true;
+        say(`secondary card answered by the policy at seq ${room.currentSeq}: ${JSON.stringify(cardAnswer.actions[0]).slice(0, 200)}`);
+        dumpRoom(`card-${ROOT}-seq${room.currentSeq}`, 0, cardAnswer.actions[0] as Dict);
+      }
+      let d = riPlace !== null ? { actions: [riPlace], outcome: 'rapid ingress set-up' } : begun !== null ? policy.continueMove(room.state, room.ctx.seeds.snapshot(), begun) : mine !== undefined ? policy.answer(room.state, room.ctx.seeds.snapshot(), mine) : cardAnswer !== null && cardAnswer.actions.length > 0 ? cardAnswer : null;
       if (d === null || d.actions.length === 0) d = policy.decide(room.state, room.ctx.seeds.snapshot());
       act.asked += 1;
       const a0 = d.actions[0];
