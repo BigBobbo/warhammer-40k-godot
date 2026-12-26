@@ -307,13 +307,6 @@ async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghos
   return used;
 }
 
-/**
- * One model dragged along `pts` (board px) from `from`: the pointer goes down on it (`shift`: the board's Shift-drag of
- * that model alone — a charge; a plain drag carries one model in the Movement phase, fb1e3813a), a SHIFT press at each
- * corner on the way (MovementController drop_drag_waypoint: the AI's TWO-LEG waypoints, `corners` true), released at the
- * last point. A refused last spot is pulled back along the last leg, as dragUnit does. Returns the fraction of the last
- * leg used (0: no legal spot; taken back to where it started and released there).
- */
 let lastModelDragWhy = '';
 
 /**
@@ -350,6 +343,13 @@ async function chordTurn(page: Page, c: { x: number; y: number }, off: { x: numb
   }
   return cur;
 }
+/**
+ * One model dragged along `pts` (board px) from `from`: the pointer goes down on it (`shift`: the board's Shift-drag of
+ * that model alone — a charge; a plain drag carries one model in the Movement phase, fb1e3813a), a SHIFT press at each
+ * corner on the way (MovementController drop_drag_waypoint: the AI's TWO-LEG waypoints, `corners` true), released at the
+ * last point. A refused last spot is pulled back along the last leg, as dragUnit does. Returns the fraction of the last
+ * leg used (0: no legal spot; taken back to where it started and released there).
+ */
 async function dragModelPath(page: Page, from: { x: number; y: number }, pts: Array<{ x: number; y: number }>, opts: { shift?: boolean; corners?: boolean; ghostSel?: string; turn?: number; nudge?: boolean } = {}): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   // the board's own words during this drag (waypoint refusals, toasts): the gap's evidence when nothing is placed
@@ -933,7 +933,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       const o = modelPosById(state, l.src, l.mid);
       return o !== null && l.pts.some((q) => Math.hypot(q.x - o.x, q.y - o.y) >= 0.25 * 40);
     });
-    if (!sh || !far) {
+    // sh is null when only an attached character's models move (dest holds the bodyguard's only): not a zero move
+    if (!far) {
       if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }
@@ -951,7 +952,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const alive = (state.units?.[unit]?.models ?? []).filter((m) => m.alive !== false && m.position).length;
     const uniform = vecs.length >= alive && vecs.every((v) => v.n === 1 && Math.hypot(v.dx - vecs[0].dx, v.dy - vecs[0].dy) <= 2);
     // W40K_PER_MODEL=1: every move model by model (exercises the per-model replay and its carried turns)
-    if (uniform && !process.env.W40K_PER_MODEL) {
+    if (uniform && sh && !process.env.W40K_PER_MODEL) {
       const f = await dragUnit(page, unit, sh.dx, sh.dy, 'g.ghost', null, null, true);
       if (f > 0) return { done: true, what: `drag ${unit} (${(sh.dx / 40).toFixed(1)}", ${(sh.dy / 40).toFixed(1)}")${f < 1 ? ` ×${f}` : ''}${await endMove()}` };
     }
@@ -1106,7 +1107,14 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     let placed = 0;
     for (const [, raw] of Object.entries(paths)) {
       const pts = (raw as unknown[]).map((q) => centroid([q])).filter((q): q is { x: number; y: number } => q !== null);
-      for (let i = 1; i < pts.length; i++) if ((await dragModelPath(page, pts[i - 1], [pts[i]], { shift: true, ghostSel: 'g.ghost:not(.charge-stage)' })) > 0 && i === pts.length - 1) placed++;
+      // each hop starts where the last one left the model (a refused hop: the model stays, its later hops are not tried)
+      let at = pts[0];
+      for (let i = 1; i < pts.length; i++) {
+        const f = await dragModelPath(page, at, [pts[i]], { shift: true, ghostSel: 'g.ghost:not(.charge-stage)' });
+        if (f === 0) break;
+        at = { x: at.x + (pts[i].x - at.x) * f, y: at.y + (pts[i].y - at.y) * f };
+        if (i === pts.length - 1) placed++;
+      }
     }
     if (placed > 0 && (await page.waitForSelector('#confirm-charge:not([disabled])', { timeout: 3000 }).then(() => true, () => false)) && (await clickSel(page, '#confirm-charge'))) {
       return { done: true, what: `${what} model by model (${placed}/${Object.keys(paths).length}) + confirm ${unit}` };
