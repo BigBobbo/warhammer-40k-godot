@@ -11,7 +11,6 @@
 import { diceFixes, godotDefect } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
-import { godotDefect } from '../engine/defects.ts';
 import { str, gdFormat } from '../compat/format.ts';
 import type { DiceRng } from '../rules/dice.ts';
 import { rollVariableCharacteristic, rollSustainedHits } from '../rules/dice.ts';
