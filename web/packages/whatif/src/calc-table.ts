@@ -27,6 +27,8 @@
 // entered yet: play-outs from it run with startPhase (the engine enters it).
 
 import type { State } from '@w40k/engine/core';
+import { applyStateChanges } from '@w40k/engine/core';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import type { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { newGameState } from '@w40k/engine/phases/setup';
 import { PX_PER_INCH, Phase, UnitStatus } from '@w40k/engine/state';
@@ -246,8 +248,20 @@ export function calcTableToState(t: CalcLiveTable, deps: CalcTableDeps): CalcTab
   return { state, warnings, unitIds };
 }
 
-/** The live table as a what-if start (the state enters COMMAND when a run starts). */
+/**
+ * A what-if root built from a Combat Calc table is a NEW game: it plays the rules fixes this build has
+ * (meta.rules_profile = { fixed: FIXED_DEFECT_IDS }, rulesProfileChange), as the game app's New game does.
+ * A loaded Godot save, an engine state or a recording keeps the profile it carries (none = Godot-faithful).
+ * calcTableToState itself stays profile-free: the exit harness and the bench pick their profile explicitly.
+ */
+export function withNewGameProfile(state: State): State {
+  applyStateChanges(state as never, rulesProfileChange() as never);
+  return state;
+}
+
+/** The live table as a what-if start (the state enters COMMAND when a run starts); a new game's rules profile. */
 export function calcTableSource(id: string, label: string, table: CalcLiveTable, deps: CalcTableDeps): { source: RootSource; warnings: string[] } {
   const { state, warnings } = calcTableToState(table, deps);
+  withNewGameProfile(state);
   return { source: stateSource(id, label, state, true), warnings };
 }

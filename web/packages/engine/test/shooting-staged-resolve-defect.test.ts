@@ -126,3 +126,43 @@ test('Y4-18 fixed: the weapon with no eligible models makes no attacks and the s
   const done = dispatch(ctx, state as never, { type: 'COMPLETE_SHOOTING_FOR_UNIT', player: 1, actor_unit_id: 'U_CALADIUS_GRAV-TANK_E' } as never) as Obj;
   assert.ok(done.success, done.error);
 });
+
+// Y4-16 fixed: the same staged hit pause — RESOLVE_SHOOTING is neither offered nor accepted while the weapon sequence
+// is under way (10.02 a unit is selected to shoot once; 04.03 each weapon makes its attacks once). The player goes on
+// with the sequence (CONTINUE_TO_WOUNDS ...) as before.
+test('Y4-16 fixed: no RESOLVE_SHOOTING at the staged hit pause (not offered, refused); the sequence goes on', () => {
+  const files: Obj = {};
+  for (const f of ENGINE_DATA_FILES) files[f] = JSON.parse(readFileSync(GENERATED_DIR + f, 'utf8'));
+  const r = loadSave(readFileSync(join(REPO, '40k/tests/saves/cus11e_c7_shoot.w40ksave')), { codec: nodeGzipCodec }) as Obj;
+  assert.ok(r.ok, r.error);
+  const state: Obj = r.state;
+  state.meta.phase = 8;
+  const ctx = createEngineContext(engineDataFromJson(files as never), { initialState: state }, { seeds: new SeedSource({ testModeSeed: 7, counter: 0 }), seats: { isAi: () => false, networked: false } });
+  withGodotDefectsFixed(ctx, 'Y4-16');
+  assert.ok(startPhase(ctx, state as never).success);
+  const go = (a: Obj): Obj => dispatch(ctx, state as never, a as never) as Obj;
+  const L = (): Obj => state.phase_state.shooting;
+  const decline = (): void => {
+    for (let i = 0; i < 6; i++) if (!go({ type: 'DECLINE_WINDOW_STRATAGEM', player: 1 }).success && !go({ type: 'DECLINE_WINDOW_STRATAGEM', player: 2 }).success) return;
+  };
+  const U = 'U_GUARD_A';
+  const assign = { weapon_id: 'guardian_spear___ranged_ranged', target_unit_id: 'U_BOYZ_B', model_ids: ['m1', 'm2', 'm3'] };
+  assert.ok(go({ type: 'SELECT_SHOOTER', actor_unit_id: U, player: 1 }).success);
+  decline();
+  assert.ok(go({ type: 'ASSIGN_TARGET', actor_unit_id: U, player: 1, payload: assign }).success);
+  assert.ok(go({ type: 'CONFIRM_TARGETS', actor_unit_id: U, player: 1 }).success);
+  decline();
+  // before the sequence starts (the weapon order step) RESOLVE_SHOOTING is still offered: only a running sequence refuses it
+  assert.ok(availableActions(shootingFor(ctx, state as never, null)).some((a: Obj) => a.type === 'RESOLVE_SHOOTING'));
+  const seq = go({ type: 'RESOLVE_WEAPON_SEQUENCE', actor_unit_id: U, player: 1, payload: { weapon_order: structuredClone(L().confirmed_assignments), fast_roll: false } });
+  assert.ok(seq.success, seq.error);
+  assert.equal(L().resolution_state.stage, 'hits_pending');
+  const offered = availableActions(shootingFor(ctx, state as never, null)).map((a: Obj) => a.type);
+  assert.ok(!offered.includes('RESOLVE_SHOOTING'), JSON.stringify(offered));
+  assert.ok(offered.includes('CONTINUE_SEQUENCE'), JSON.stringify(offered));
+  const rs1 = go({ type: 'RESOLVE_SHOOTING', actor_unit_id: U, player: 1 });
+  assert.equal(rs1.success, false);
+  assert.match(String(rs1.error ?? (rs1.errors ?? []).join(' ')), /already resolving/);
+  assert.equal(L().resolution_state.stage, 'hits_pending', 'the pause is untouched');
+  assert.equal((L().pending_save_data ?? []).length, 0, 'nothing re-resolved');
+});

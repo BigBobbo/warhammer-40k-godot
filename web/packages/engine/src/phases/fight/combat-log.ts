@@ -123,3 +123,47 @@ export function meleeSaveBlocksDetail(ctx: Ctx, blocks: readonly Dict[]): void {
     else if (c === 'feel_no_pain') meleeFnpDetail(ctx, sb);
   }
 }
+
+const HIT_CONTEXTS = new Set(['to_hit', 'hit_roll', 'hit_roll_melee']);
+const AUTO_HIT_CONTEXTS = new Set(['auto_hit', 'auto_hit_melee']);
+const WOUND_CONTEXTS = new Set(['to_wound', 'wound_roll', 'wound_roll_melee']);
+const SAVE_CONTEXTS = new Set(['save_roll', 'save', 'save_roll_melee']);
+
+/**
+ * GODOT DEFECT Z1-GEL-1 fixed: the monolith melee paths' Game Log (FightPhase.gd:1490-1498, 1565-1584 write
+ * _emit_verbose_melee_combat_log once per assignment over ALL the dice, and never match the melee dice contexts).
+ * One block per weapon over its own dice — a weapon's dice run from its hit (or auto-hit) block to the next one —
+ * with the weapon (`weaponName(id)`) and its target (`targetName(id)`, on the save line) named, then ONE Result line (`casualties` null: no Result, the saves are still to
+ * come and their path writes it).
+ */
+export function emitMeleeCombatLogPerWeapon(ctx: Ctx, dice: readonly Dict[], casualties: number | null, weaponName: (weaponId: string) => string, targetName: (weaponId: string) => string = () => ''): void {
+  const segments: Dict[][] = [];
+  for (const db of dice) {
+    const c = gdStr(get(db, 'context', ''));
+    if (c === 'resolution_start') continue;
+    if (HIT_CONTEXTS.has(c) || AUTO_HIT_CONTEXTS.has(c) || segments.length === 0) segments.push([]);
+    segments[segments.length - 1].push(db);
+  }
+  for (const seg of segments) {
+    let cw = '';
+    for (const db of seg) {
+      const c = gdStr(get(db, 'context', ''));
+      const wid = gdStr(get(db, 'weapon', get(db, 'weapon_id', '')));
+      if (wid !== '') cw = wid;
+      if (HIT_CONTEXTS.has(c)) meleeHitDetail(ctx, wid !== '' && !has(db, 'weapon_name') ? { ...db, weapon_name: weaponName(wid) } : db);
+      else if (AUTO_HIT_CONTEXTS.has(c)) {
+        if (wid !== '') detail(ctx, `  Weapon: ${weaponName(wid)} — ${int(get(db, 'total_attacks', 0))} attacks`);
+        detail(ctx, `  To Hit: Auto-hit — ${int(get(db, 'successes', get(db, 'total_attacks', 0)))} hits`);
+      } else if (WOUND_CONTEXTS.has(c)) meleeWoundDetail(ctx, db);
+      else if (SAVE_CONTEXTS.has(c)) {
+        // the 11e allocation's save block names neither the weapon nor the target: this weapon's, as the staged path does
+        const named = { ...db };
+        if (!has(db, 'weapon_name') && cw !== '') named.weapon_name = weaponName(cw);
+        if (!has(db, 'target_unit_name') && cw !== '' && targetName(cw) !== '') named.target_unit_name = targetName(cw);
+        meleeSaveDetail(ctx, named);
+      }
+      else if (c === 'feel_no_pain') meleeFnpDetail(ctx, db);
+    }
+  }
+  if (casualties !== null) meleeCasualtiesResult(ctx, casualties);
+}

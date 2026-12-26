@@ -102,11 +102,24 @@ const vr = (value: number, rolled: boolean, notation: string, roll: number): Var
  * RulesEngine.roll_variable_characteristic(value_str, rng) (RulesEngine.gd:13001):
  * "D3", "D6", "2D6", "ND6", "D6+N", "D3+N" or a plain integer. Statement for
  * statement, including the to_int() fallbacks. Each die is one roll_d6 draw.
- * GODOT DEFECT (D-DICE-1, D-DICE-2; copied, fix after the Phase 4 freeze): an
+ * GODOT DEFECT D-DICE-1 / GODOT DEFECT D-DICE-2 (copied; fixed behind the switch, `fix` below): an
  * unknown notation is not rolled but falls back to String.to_int(), which joins
  * every digit: "2D6+2" -> 262, "3D6+3" -> 363, "2D3" -> 23, "XD6" -> 6, "D4" -> 4.
  */
-export function rollVariableCharacteristic(valueStr: string, rng: D6Roller): VariableRoll {
+/**
+ * The fixes of the copied dice defects (each on when its defect is fixed: defects.ts diceFixes(ctx)).
+ * - ndm (D-DICE-1): NdK(+M) is rolled (N dice of K sides, D3 = one d6 halved, others ceil(d6 * K / 6); "2D6+2",
+ *   "3D6+3", "2D3"); any other dice notation ("XD6") is refused (a warning, value 1) instead of to_int's digit join.
+ * - fraction (D-DICE-2): a fractional number ("1.5", "2.5") is refused (a warning, value 1); no 11e characteristic
+ *   is fractional (01.05).
+ * The notations Godot already rolls ("D3", "D6", "2D6", "ND6", "D6+N", "D3+N") draw exactly as before either way.
+ */
+export interface DiceFixes {
+  ndm?: boolean;
+  fraction?: boolean;
+}
+
+export function rollVariableCharacteristic(valueStr: string, rng: D6Roller, fix: DiceFixes = {}): VariableRoll {
   if (valueStr === null || valueStr === undefined || valueStr.length === 0) return vr(1, false, '', 0);
   if (isValidInt(valueStr)) return vr(toInt(valueStr), false, '', 0);
 
@@ -145,6 +158,28 @@ export function rollVariableCharacteristic(valueStr: string, rng: D6Roller): Var
       const roll = rng.rollD6(1)[0];
       return vr(d3FromD6(roll) + bonus, true, upper, roll);
     }
+  }
+  if (fix.ndm) {
+    const m = /^(\d*)D(\d+)(?:\+(\d+))?$/.exec(upper);
+    if (m && Number(m[2]) >= 2) {
+      const n = m[1] === '' ? 1 : Number(m[1]);
+      const sides = Number(m[2]);
+      const bonus = m[3] === undefined ? 0 : Number(m[3]);
+      let total = 0;
+      for (let i = 0; i < n; i++) {
+        const d6 = rng.rollD6(1)[0];
+        total += sides === 6 ? d6 : sides === 3 ? d3FromD6(d6) : Math.trunc(Math.ceil((d6 * sides) / 6.0));
+      }
+      return vr(total + bonus, true, upper, total);
+    }
+    if (upper.includes('D')) {
+      console.warn(`[rules] D-DICE-1: unknown dice notation "${valueStr}" counted as 1`);
+      return vr(1, false, valueStr, 0);
+    }
+  }
+  if (fix.fraction && /^-?\d+\.\d+$/.test(upper)) {
+    console.warn(`[rules] D-DICE-2: fractional characteristic "${valueStr}" counted as 1`);
+    return vr(1, false, valueStr, 0);
   }
   const fallback = toInt(valueStr);
   if (fallback > 0) return vr(fallback, false, '', 0);

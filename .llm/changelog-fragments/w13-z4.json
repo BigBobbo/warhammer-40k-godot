@@ -1,0 +1,8 @@
+{
+  "summary": "Custodes fixes: Unleash the Lions keeps the unit's name, Prime Target's one re-roll is spent for good, and fight effects that last until the unit has attacked end properly",
+  "changes": [
+    "Unleash the Lions (Lions of the Emperor): the one-model units keep the unit's own name (no more \"(Lion 1)\") and each counts as a one-model unit at full strength; the split now reaches the other player and replays exactly",
+    "Prime Target (Shield Host): spending the single hit or damage re-roll now marks it used for good, so undo and the other player's copy agree, and a re-roll taken on the unit's leader is not lost",
+    "Fight phase: effects that last \"until the unit has attacked\" (e.g. Vigil Unending, In Auramite Clad) are now cleared in the result the other player and the replay receive, not only on the local board"
+  ]
+}

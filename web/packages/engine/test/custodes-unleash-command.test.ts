@@ -21,6 +21,7 @@ import { DATA, makeCtx, readFixture } from './support/stratagem-goldens.ts';
 import type { Obj } from './support/stratagem-goldens.ts';
 import { bundleUrl } from './support/bundle-path.ts';
 import { loadoutCtx } from './support/targeting-deps.ts';
+import { withGodotDefectsFixed } from '../src/engine/defects.ts';
 
 const BUNDLES = ['g11_cvc_take_and_hold_mirror_2_4011', 'g13_cvc_take_and_hold_vs_priority_assets_2_4013', 'g03_cvo_disruption_vs_purge_the_foe_2_4003'];
 
@@ -84,6 +85,41 @@ for (const id of BUNDLES) {
       assert.equal(computeStateHash(s), computeStateHash(want), `#${u.index}: state hash`);
       assert.deepEqual(s.units, want.units, `#${u.index}: units`);
       assert.deepEqual(noStamp(s.stratagem_manager), noStamp(want.stratagem_manager), `#${u.index}: stratagem manager`);
+    }
+  });
+}
+
+// SIM-1 fixed (defect fix plan §E): the split units share the unit's meta.points (an integer share each, the
+// remainder on the source), so the side's points total is the unit's, not (n - 1) x more. The same recorded uses,
+// with the fix on: everything but the points is Godot's; the points sum to the source's.
+for (const id of BUNDLES) {
+  test(`USE_UNLEASH_THE_LIONS with SIM-1 fixed: the split units share the unit's points (${id})`, () => {
+    const b = readFixture(bundleUrl(id)!);
+    for (const u of uses(b)) {
+      const ctx = withGodotDefectsFixed(makeCtx({ codex: registerCodexModules(), data: { ...DATA, loadout: loadoutCtx() }, seeds: new SeedSource({ testModeSeed: Number(b.seed?.rules_engine_test_mode_seed ?? 0), counter: u.counter }) }), 'SIM-1');
+      const s: Obj = cloneValue(u.before);
+      const tx = new Tx(s);
+      tx.apply('phase_enter', [freshSection(ctx)]);
+      const action = { ...u.action };
+      delete action._replay_diffs;
+      const r = processCommand(ctx, s, action as never, tx);
+      assert.ok(r.success, `#${u.index}: ${JSON.stringify(r)}`);
+      applyStateChanges(s, (r.changes ?? []) as unknown[]);
+      const src = String(action.unit_id);
+      const total = Number(u.before.units[src].meta.points);
+      assert.ok(total > 0, `#${u.index}: the source has points`);
+      const parts = Object.keys(s.units).filter((k) => k === src || s.units[k].flags?.cus11e_unleashed_from === src);
+      const want: Obj = u.after.units;
+      assert.deepEqual(parts.sort(), Object.keys(want).filter((k) => k === src || want[k].flags?.cus11e_unleashed_from === src).sort(), `#${u.index}: the same split units as Godot`);
+      assert.ok(parts.length >= 2, `#${u.index}: split into ${parts.length}`);
+      const pts = parts.map((k) => Number(s.units[k].meta.points));
+      assert.equal(pts.reduce((a, x) => a + x, 0), total, `#${u.index}: the parts' points sum to the unit's ${total} (${pts.join(', ')})`);
+      const share = Math.floor(total / parts.length);
+      for (const k of parts) if (k !== src) assert.equal(Number(s.units[k].meta.points), share, `#${u.index}: ${k} gets the share ${share}`);
+      assert.equal(Number(s.units[src].meta.points), total - share * (parts.length - 1), `#${u.index}: the remainder stays on ${src}`);
+      // everything else is Godot's split, unchanged
+      const strip = (us: Obj): Obj => { const c = cloneValue(us); for (const k of parts) if (c[k]?.meta) delete c[k].meta.points; return c; };
+      assert.deepEqual(strip(s.units), strip(want), `#${u.index}: units other than meta.points as Godot's`);
     }
   });
 }

@@ -1,0 +1,9 @@
+{
+  "summary": "Fight log shows each weapon's dice; Ork Feel No Pain and ability checks fixed",
+  "changes": [
+    "Game Log: an AI (or online) fight now lists each weapon's hits, wounds and saves under its name, with one Result line, instead of repeating the Result once per weapon",
+    "Try Dat Button! / Hop Splat: a character in an attached unit now rolls its Feel No Pain against mortal wounds that spill over to it",
+    "Ork abilities only count units that actually have a model on the battlefield",
+    "Ability names written with a backtick for the apostrophe are recognised the same way for Orks and Custodes"
+  ]
+}

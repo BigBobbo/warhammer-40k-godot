@@ -20,6 +20,7 @@ import type { PageLike } from '../src/playwright.ts';
 import { declinePendingWindows } from '../src/moves.ts';
 import { createActiveMission, missionById } from '@w40k/engine/missions/secondary';
 import { nodeEngineData } from '@w40k/engine/replay/node-data';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import { startAppServer, WEB } from './host-server.ts';
 
 type Dict = { [key: string]: any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state dicts
@@ -658,6 +659,47 @@ const TWINS: Twin[] = [
       c.check(a.text.includes('Stay embarked'), '"Stay embarked"');
       c.check((await c.history()) === h0, 'nothing executed');
       await c.shot('01_disembark');
+    },
+  },
+  {
+    // AI4-SUGGEST-DISEMBARK (fixed profile, as a new game): the Godot golden disembark_then_move (ork11e_ab_move,
+    // Movement): K -> Accept disembarks the Nobz from the Morkanaut; K again plans the Nobz's move (in progress: the
+    // disembark opened it) and its Accept is carried out. Godot (faithful) reset that move first and every staged
+    // model was refused ("The AI's planned positions could not be placed").
+    id: 'ai_suggestion_disembark_then_move_fixed',
+    fixture: 'ork11e_ab_move',
+    phase: 7,
+    writes: () => rulesProfileChange().map((w) => ({ path: w.path, value: w.value })),
+    async run(c) {
+      await declineWindows(c);
+      const a = await c.ask();
+      c.check(a.type === 'CONFIRM_DISEMBARK', `the card disembarks first (${a.type} ${a.actor})`);
+      await c.accept();
+      const before = JSON.stringify(((await c.d.state()).units?.U_NOBZ_A?.models ?? []).map((m: Dict) => m.position));
+      await c.close();
+      const b = await c.ask();
+      c.log(`card: ${b.type} ${b.actor}; "${b.text.split('\n')[0].slice(0, 200)}"`);
+      c.check(b.type === 'BEGIN_NORMAL_MOVE' && b.actor === 'U_NOBZ_A', `the Nobz's move is planned (${b.type} ${b.actor})`);
+      c.check(b.accept?.disabled === false, 'Accept enabled');
+      await c.shot('01_nobz_plan');
+      const r = await c.accept();
+      c.check(!r.status.includes('could not be placed'), `Accept carried out ("${r.status.slice(0, 80)}")`);
+      let after = before;
+      let moved = false;
+      for (let i = 0; i < 50 && !moved; i++) {
+        const st = await c.d.state();
+        after = JSON.stringify(((st.units?.U_NOBZ_A?.models ?? []) as Dict[]).map((m) => m.position));
+        moved = after !== before && st.units?.U_NOBZ_A?.flags?.moved === true;
+        if (!moved) await c.page.waitForTimeout(200);
+      }
+      c.log(`Nobz before ${before.slice(0, 120)} / after ${after.slice(0, 120)}`);
+      if (!moved) {
+        const dbg = await c.page.evaluate(() => { const g = (window as unknown as { __game?: { lines?: string[]; state?: () => Dict } }).__game; return JSON.stringify({ lines: (g?.lines ?? []).filter((l) => /ACCEPT|stage|Stage|RESET|refus|No active|AI4-SUGGEST|could not/.test(l)).slice(-14) }); });
+        const st = await c.d.state();
+        c.log(`debug: ${dbg.slice(0, 2500)} | rules_profile has AI4-SUGGEST-DISEMBARK: ${JSON.stringify(st.meta?.rules_profile ?? null).includes('AI4-SUGGEST-DISEMBARK')} | active_moves: ${JSON.stringify(Object.keys(st.phase_state?.movement?.active_moves ?? {}))}`);
+      }
+      c.check(moved, 'the Nobz moved to the AI\'s planned positions (flagged moved)');
+      await c.shot('02_after_accept');
     },
   },
   {

@@ -25,6 +25,7 @@
 
 import { shootingFor } from '../phases/shooting/phase.ts';
 import type { EngineContext } from '../engine/context.ts';
+import { godotDefect } from '../engine/defects.ts';
 import type { LoadoutContext } from '../data/loadout/stamping.ts';
 import { getUnitWeapons } from '../data/loadout/stamping.ts';
 import { createAttackEnv } from '../attack/env.ts';
@@ -511,6 +512,9 @@ function modelPosition(model: Dict): { x: number; y: number } {
  * minimum over the models visited, not over the whole unit.
  */
 // GODOT DEFECT Y4-12 (copied; fix plan .llm/defect-fix-plan.md): range-indicator preview is range-only (no LoS, bonuses, Lone Operative).
+// Fixed (switch off): an enemy is "in range" when get_eligible_targets lists it (04.02 visible and in range, the
+// codex range bonuses, 24.24 Lone Operative; an attached character is judged with its bodyguard, 19.01), and its
+// distance is the minimum over every living shooter model.
 export function rangeBands(ctx: EngineContext, state: Dict, shooterId: string, opts: PreviewEnvOptions = {}): RangeBands {
   const empty: RangeBands = { reference: null, weapons: [], enemies: [] };
   if (shooterId === '') return empty;
@@ -561,6 +565,9 @@ export function rangeBands(ctx: EngineContext, state: Dict, shooterId: string, o
   const enemyPlayer = currentPlayer === 1 ? 2 : 1;
   const enemies: RangeBandEnemy[] = [];
   const units = dictOf(get(state, 'units', {}));
+  // GODOT DEFECT Y4-12 fixed (switch off): the verdict from get_eligible_targets (see the function's comment).
+  const fixedY412 = !godotDefect(ctx, 'Y4-12');
+  const eligible = fixedY412 ? getEligibleTargets(shooterId, state, env.targeting, false, null, { keysOnly: true }) : {};
   for (const enemyId of Object.keys(units)) {
     const enemy = dictOf(units[enemyId]);
     // BasePhase.get_units_for_player: owner == player, not destroyed (no living model / no models)
@@ -582,7 +589,11 @@ export function rangeBands(ctx: EngineContext, state: Dict, shooterId: string, o
           }
         }
       }
-      if (inRange) break;
+      if (inRange && !fixedY412) break;
+    }
+    if (fixedY412) {
+      const groupId = str(get(enemy, 'attached_to', null) ?? enemyId);
+      inRange = Object.hasOwn(eligible, groupId) || Object.hasOwn(eligible, enemyId);
     }
     enemies.push({
       unit_id: enemyId,
