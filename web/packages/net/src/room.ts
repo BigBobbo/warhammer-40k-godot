@@ -237,11 +237,17 @@ export class Room {
     // seats' answers ("Waiting for Player N to decide on a stratagem"), so it is the one that can move the game (Z4-13:
     // P2's Beacon pick opened first, P1's phase_start window after it; the room waited on P2, whose every pick the engine
     // refused). An open stratagem_window decision is always the pending window (its open predicate checks the decider).
-    const human = this.decisions.filter((d) => !this.ctx.seats.isAi(d.player));
-    const holding = human.find((d) => d.kind === 'stratagem_window') ?? human[0] ?? this.decisions.find((d) => (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
+    // A HUMAN seat's decision of a kind the room re-evaluates against the engine's offers (reevaluatedByOffers: pile_in,
+    // consolidate, ... — not a modal `open` kind, which Room.submit enforces) holds no turn when the engine offers that
+    // seat nothing and another seat something: cf_g01 / g68 R3 #239 with P2 human (coordinator wave 12, AI4): P1's (AI)
+    // Engaging Consolidation, P2 SELECT_FIGHTER of the forced fighter opened P2's pile_in, but FightPhase offers only
+    // P1's END_CONSOLIDATION (GODOT DEFECT Y6-7): the room named P2 and only the AI seat's 2 s fallback went on.
+    const stale = (d: Decision): boolean => reevaluatedByOffers(d.kind) && unoffered(d.player);
+    const human = this.decisions.filter((d) => !this.ctx.seats.isAi(d.player) && !stale(d));
+    const holding = human.find((d) => d.kind === 'stratagem_window') ?? human[0] ?? this.decisions.find((d) => this.ctx.seats.isAi(d.player) && (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
     if (holding !== undefined) return holding.player;
     // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
-    if (offered && offered.size === 1 && this.decisions.some((d) => this.ctx.seats.isAi(d.player) && !offered!.has(d.player))) return [...offered][0];
+    if (offered && offered.size === 1 && this.decisions.some((d) => (this.ctx.seats.isAi(d.player) || stale(d)) && !offered!.has(d.player))) return [...offered][0];
     const decider = windowDecider(this.ctx, this.state);
     if (decider > 0) return decider;
     // an AI seat's staged melee reveal waits on the HUMAN defender (AIPlayer._staged_melee_reveal_defender)

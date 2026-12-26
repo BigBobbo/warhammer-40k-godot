@@ -31,9 +31,17 @@ test('seq 604: the engine offers P2 SELECT_FIGHTER + END_FIGHT; the AI\'s open c
   assert.equal(room.waitingOn(), 2, 'the turn goes to the seat the engine offers actions to (END_FIGHT: the active player\'s)');
 });
 
-test('the same decision for a HUMAN seat still holds the turn (its dialog is modal)', () => {
+test('the same decision for a HUMAN seat: consolidate is not modal and the engine offers P1 nothing, so the turn is P2\'s; a modal one (a stratagem window) still holds', () => {
+  // (wave 12, coordinator / AI4: waitingOn names the seat the engine waits on. Before, this test held P1's
+  // non-modal consolidate as a human seat's turn: the room waited on P1, whom FightPhase offered nothing.)
   const room = roomAt(2);
-  assert.equal(room.waitingOn(), 1);
+  assert.equal(room.waitingOn(), 2, 'FightPhase offers only P2 (SELECT_FIGHTER + END_FIGHT)');
+  const modal = (() => {
+    const state = structuredClone(fx.state);
+    const ctx = createEngineContext(tables, { initialState: state }, { seats: { isAi: (p: number) => p === 2, networked: true } });
+    return Room.create({ room: 'seq604-modal', ctx, state, tokens: { '1': 'a', '2': 'b' }, rngSeeds: 'none', roomState: { decisions: [{ ...structuredClone(fx.decisions[0]), id: 'd604.9', kind: 'stratagem_window' }] } } as never);
+  })();
+  assert.equal(modal.waitingOn(), 1, 'a human seat\'s stratagem window is modal: it holds the turn');
 });
 
 test('an unseated phase end offered ALONE is no conclusion: the AI seat\'s Rapid Ingress decision keeps the turn (ai-game loop)', async () => {
