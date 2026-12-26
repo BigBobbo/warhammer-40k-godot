@@ -16,8 +16,7 @@
 // gives (null: none — the timer falls back to its phase rules).
 
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { getActiveMissions } from '@w40k/engine/missions/secondary';
-import { Phase } from '@w40k/engine/state';
+import { getActiveMissions, inDrawersCommand } from '@w40k/engine/missions/secondary';
 import type { Dict } from './protocol.ts';
 
 export interface Decision {
@@ -256,11 +255,8 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   },
 };
 
-/** The Command phase of `player` (the active player): where a when-drawn card is answered. */
-function inDrawersCommand(state: Dict, player: number): boolean {
-  const meta = (state.meta ?? {}) as Dict;
-  return Number(meta.phase) === Phase.COMMAND && Math.trunc(Number(meta.active_player ?? 0)) === player;
-}
+/** inDrawersCommand (the Command phase of the card's drawer: where a when-drawn card is answered) is the engine's
+ * (missions/secondary/interactions.ts), shared with the AI's gates and the HUD. */
 
 /**
  * The when-drawn cards still pending for the active player in their Command phase, as the `decision_required`

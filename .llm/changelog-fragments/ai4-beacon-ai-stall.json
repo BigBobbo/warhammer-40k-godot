@@ -1,0 +1,7 @@
+{
+  "summary": "Game (vs AI): the AI no longer freezes when you leave a Beacon card unanswered",
+  "changes": [
+    "Fixed: if you drew Beacon and ended your Command phase without choosing its unit, the AI then stood still in its own turn and the game could not go on",
+    "You now choose your Beacon unit at the start of your next Command phase; the game no longer shows you the Beacon choice during the AI's turn, where it could not be accepted"
+  ]
+}

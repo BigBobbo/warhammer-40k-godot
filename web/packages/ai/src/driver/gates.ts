@@ -12,7 +12,7 @@ import { hasEligible, peekSelection } from '@w40k/engine/rules/fight-sequencer';
 import { engagementDeps, createTargetingMemo } from '@w40k/engine/targeting';
 import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import { phaseSection } from '@w40k/engine/phases/state';
-import { pendingInteractions } from '@w40k/engine/missions/secondary';
+import { answerableInteractions } from '@w40k/engine/missions/secondary';
 import { godotDefect } from '@w40k/engine/engine';
 import type { Dict } from '../gd.ts';
 
@@ -217,9 +217,16 @@ export function humanFightTurnPending(engine: EngineContext, state: State, isAi:
   return 0;
 }
 
-/** AIPlayer._human_secondary_interaction_pending */
+/**
+ * AIPlayer._human_secondary_interaction_pending, over the cards a human can answer NOW: in the web a when-drawn card is
+ * answered only in its drawer's Command phase (the room's rule, inDrawersCommand). Godot's loop takes every pending
+ * card at any time, because its human can answer the dialog whenever; here a card left pending at the human's
+ * END_COMMAND (Beacon) held the AI idle through its own turn while the room refused the human's answer: a deadlock
+ * (calc e2e-calc-whatif, "the AI seat (Player 2) acts"). Not a GODOT DEFECT switch: the web room makes the rule, both
+ * profiles need it. AI-vs-AI never reaches it (no human seat).
+ */
 export function humanSecondaryInteractionPending(state: State, isAi: (p: number) => boolean): boolean {
-  for (const p of pendingInteractions(state as Dict)) {
+  for (const p of answerableInteractions(state as Dict)) {
     if (!isAi(p.responder)) return true;
     // Marked for Death: after an AI opponent picks alphas, a HUMAN drawer still owes the gamma pick
     if (p.interaction_type === 'opponent_selects_units' && !isAi(p.player)) return true;
@@ -239,7 +246,8 @@ export function humanSecondaryInteractionPending(state: State, isAi: (p: number)
 export function decisionOwner(engine: EngineContext, state: State, isAi: (p: number) => boolean): number {
   const window = pendingWindowDecider(state);
   if (window > 0) return window;
-  const interaction = pendingInteractions(state as Dict)[0];
+  // (a card is answered only in its drawer's Command phase: answerableInteractions, as humanSecondaryInteractionPending)
+  const interaction = answerableInteractions(state as Dict)[0];
   if (interaction !== undefined) return interaction.responder;
   const fight = humanFightTurnPending(engine, state, isAi);
   if (fight > 0) return fight;
