@@ -51,6 +51,7 @@ import { consumeWindowDiffs, openStratagemWindows } from '../../engine/windows/i
 import { applySetDiffsToBoard, createResult, unitsWorkBoard } from './phase.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
+import { godotDefect } from '../../engine/defects.ts';
 
 const isDict = (v: unknown): v is Dict => v !== null && typeof v === 'object' && !Array.isArray(v);
 const dictOf = (v: unknown): Dict => (isDict(v) ? v : {});
@@ -651,8 +652,9 @@ export function resolveNextWeapon(sp: ShootingPhase): ProcessResult {
   if (currentIndex >= weaponOrder.length) {
     sp.log('All weapons resolved sequentially');
     // GODOT DEFECT (copied, Y4-2): this "all remaining targets destroyed" branch sets has_shot but no 13.09 HIDDEN stamp.
+    // Fixed (switch off): stamp it like every other completion (13.09: the unit made ranged attacks this turn).
     const changes: Change[] = [];
-    finishShooter(sp, changes, false, false);
+    finishShooter(sp, changes, !godotDefect(sp.ctx, 'Y4-2'), false);
     return createResult(true, changes, 'Sequential weapon resolution complete (remaining targets destroyed)');
   }
   const current = weaponOrder[currentIndex] as Dict;
@@ -715,7 +717,24 @@ export function finishWeaponResolution(sp: ShootingPhase, current: Dict, weaponI
     rs.current_index = gdInt(rs.current_index ?? 0) + 1;
     // GODOT DEFECT (copied, Y4-3): a weapon that caused no wounds never runs its HAZARDOUS check on
     // this sequential path (hazardous_weapons is dropped; only the saves path resolves pending_hazardous_weapons).
-    void hazardousWeapons;
+    // Fixed (switch off): 24.15 makes the hazard rolls whatever the attacks did, so roll them now, as the
+    // saves path does after this weapon's saves.
+    const hazNoWounds: Change[] = [];
+    if (!godotDefect(sp.ctx, 'Y4-3') && hazardousWeapons.length > 0) {
+      const hazRng = sp.rngService(-1);
+      for (const hw of hazardousWeapons) {
+        const hr = resolveHazardousCheck({ ctx: sp.ctx, state: sp.state }, L.active_shooter_id, gdStr(hw.weapon_id ?? ''), gdInt(hw.models_that_fired ?? 0), sp.state, hazRng, sp.env.tables);
+        if (hr.hazardous_triggered) hazNoWounds.push(...hr.diffs);
+        for (const hd of hr.dice) {
+          L.dice_log.push(hd);
+          diceData.push(hd);
+          sp.emit('dice_rolled', hd);
+        }
+        if (hr.log_text) sp.log(hr.log_text);
+        logHazardToGameLog(sp, hr as unknown as Dict);
+      }
+      if (hazNoWounds.length > 0) sp.emit('shooting_damage_applied', { shooter_id: L.active_shooter_id, diffs: dup(hazNoWounds) });
+    }
     const remaining: Dict[] = [];
     for (let i = gdInt(rs.current_index); i < weaponOrder.length; i++) {
       const w = weaponOrder[i] as Dict;
@@ -732,18 +751,18 @@ export function finishWeaponResolution(sp: ShootingPhase, current: Dict, weaponI
       }
     }
     if (remaining.length === 0 && destroyedAhead) {
-      const auto: Change[] = [];
+      const auto: Change[] = [...hazNoWounds];
       if (L.pending_one_shot_diffs.length > 0) {
         auto.push(...(L.pending_one_shot_diffs as Change[]));
         L.pending_one_shot_diffs = [];
       }
       for (let i = gdInt(rs.current_index); i < weaponOrder.length; i++) arrOf(rs.completed_weapons).push(skippedEntry(sp, weaponOrder[i] as Dict));
-      // GODOT DEFECT (copied, Y4-2): no 13.09 HIDDEN stamp on this branch.
-      finishShooter(sp, auto, false, true);
+      // GODOT DEFECT (copied, Y4-2): no 13.09 HIDDEN stamp on this branch. Fixed (switch off): stamp it.
+      finishShooter(sp, auto, !godotDefect(sp.ctx, 'Y4-2'), true);
       return createResult(true, auto, 'Sequential weapon resolution complete (remaining targets destroyed)', { dice: diceData, log_text: logText });
     }
     if (truthy(rs.auto_continue ?? false) && remaining.length > 0) {
-      const fast: Change[] = [];
+      const fast: Change[] = [...hazNoWounds];
       if (L.pending_one_shot_diffs.length > 0) {
         fast.push(...(L.pending_one_shot_diffs as Change[]));
         L.pending_one_shot_diffs = [];
@@ -752,7 +771,7 @@ export function finishWeaponResolution(sp: ShootingPhase, current: Dict, weaponI
     }
     const last = lastWeaponResult(sp);
     sp.emit('next_weapon_confirmation_required', { remaining_weapons: dup(remaining), current_index: rs.current_index, last_weapon_result: last });
-    const missChanges: Change[] = [];
+    const missChanges: Change[] = [...hazNoWounds];
     if (L.pending_one_shot_diffs.length > 0) {
       missChanges.push(...(L.pending_one_shot_diffs as Change[]));
       L.pending_one_shot_diffs = [];
