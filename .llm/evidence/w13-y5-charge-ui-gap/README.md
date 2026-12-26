@@ -40,3 +40,23 @@ Presses app-turn still reports as "covered" are a separate matter: either an ele
 button, or a ui-kit hover-out highlight. No gap results from them.
 
 Screenshots: `player-features-{desktop,phone}-11-charge-target-picked.png` and `…-11-charge-declared.png`.
+
+## Follow-up (coordinator's flags 2 and 3)
+
+- **ui-kit highlight hover-out.** Before: `onOut` → `setHighlights(null)` → a full panel redraw, which replaced the
+  button under the pointer. Now an unchanged highlight set is a no-op, and a highlight redraw keeps the panel's nodes
+  when the markup is unchanged.
+  - player-features step 12 is red on the old board ("same node false") and green on desktop and phone.
+  - Screenshots: `player-features-{desktop,phone}-12-highlight-hover-out.png`.
+- **#fightDone.** The FightResolutionDock's complete summary is now cleared outside the Fight phase. In Godot the
+  dock lives in FightController's panel and is freed with it.
+  - Shooting scenario `fight_dock_phase_end` is red on the old board (#fight-stage 1, MELEE RESOLUTION on screen) and
+    green on desktop and phone.
+  - Screenshots: `fight-dock-after-phase-end-{desktop,phone}.png`.
+  - The Fight phase is moved on with the test hook's transitionToPhase, because the other side's fighters are still to fight.
+- **Gates at 74ae1d777:**
+  - lint and tsc clean; board 505/0, apps/game 90/0, ui-kit 247/0;
+  - board e2e 1819 PASS / 0 FAIL;
+  - player-features 83/83;
+  - shooting e2e: desktop 367/367; phone 329 PASS / 0 FAIL before a 2400 s cap, then its last two scenarios 38/38;
+  - app-turn --strict --rules-profile fixed: desktop PASS, phone PASS, 0 gaps.
