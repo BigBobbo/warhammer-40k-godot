@@ -6656,6 +6656,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(il.on && il.edges > 0 && il.label === '9" exclusion' && il.stroke === 'rgb(230,51,51)' && il.underUnits, `parity #11: placing Infiltrators draws the enemy-zone exclusion line (${il.edges} edges, "${il.label}")`);
     await page.screenshot({ path: join(out, `board-parity-11-infiltrator-line${SFX}.png`), fullPage: true });
     await page.locator('#deploy button[data-ui="cancel-place"]').click();
+    // GODOT DEFECT Z3-5 fixed (a game whose rules profile plays it fixed, as every new web game does): the same line,
+    // labelled with the distance it is drawn at, 8" at 11e
+    await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      st.meta.rules_profile = { fixed: [...new Set([...(st.meta.rules_profile?.fixed ?? []), 'Z3-5'])].sort() };
+    });
+    await page.locator('#place').click();
+    const il2 = await page.evaluate(() => { const g = document.querySelector('#board svg g.infiltrator-line'); return { on: !!g, edges: Number(g?.getAttribute('data-edges') ?? 0), label: g?.querySelector('g.infiltrator-label text')?.textContent }; });
+    check(il2.on && il2.edges === il.edges && il2.label === '8" exclusion', `Z3-5 fixed: the Infiltrators line is labelled with its 11e distance ("${il2.label}", ${il2.edges} edges)`);
+    await page.screenshot({ path: join(out, `w13-z3-5-infiltrator-label-8in${SFX}.png`), fullPage: true });
+    await page.locator('#deploy button[data-ui="cancel-place"]').click();
   }
 
   // parity #11 (MA-15): a unit with more than one model profile (Stormboyz: Boss Nob + Stormboy) opens the model-type

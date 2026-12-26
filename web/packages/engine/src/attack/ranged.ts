@@ -653,7 +653,9 @@ function resolveAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitI
     sustainedResult = rollSustainedHits(criticalHits, sustainedData as any, rng) as unknown as Dict;
     sustainedBonusHits = gdIntOf(sustainedResult.bonus_hits);
     totalHitsForWounds = hits + sustainedBonusHits;
-    env.ctx.codex.each('note_ranged_hits', env, actor, weaponId, targetUnitId, hits);
+    const orbHits = env.ctx.codex.each('note_ranged_hits', env, actor, weaponId, targetUnitId, hits);
+    // GODOT DEFECT Z3-2 (fixed): the Auriferous Orb ledger comes back as diffs; this site applies them (faithful: the hook wrote them)
+    if (!godotDefect(env.ctx, 'Z3-2')) F.applyLedgerDiffs(env, orbHits);
     hitThresholdDisplayText = hitThresholdDisplay(bs, bsPerAttack, coverWorsenedAttacks, hitFailBand, indirectConsequences ? 'indirect' : gdFormat('fails on 1-%d', [hitFailBand]));
     const block: Dict = { context: 'to_hit' };
     if (staged) {

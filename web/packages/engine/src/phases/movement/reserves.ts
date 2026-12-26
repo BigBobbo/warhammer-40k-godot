@@ -146,7 +146,9 @@ const PER_MODEL_CHECK_REFUSAL = 'A per-model set-up check (per_model_check) is n
  * MovementPhase._validate_place_reinforcement (11e branch: the 20.04 ingress template).
  * GODOT DEFECT Z3-6: the 11e branch checks no unit coherency (IngressMove.validate_setup has no coherency test; the
  * 10e branch's _check_models_coherency is never reached) — only Godot's UI Confirm stops an incoherent arrival.
- * Copied as-is.
+ * Fixed behind the switch: 03.03 UNIT COHERENCY over the arriving models — the unit and its attached characters, one
+ * unit on the battlefield (2" to a mate and 9" to every other model); a per-model check (one model placed so far) is
+ * not a set-up and is not checked.
  */
 export function validatePlaceReinforcement(m: MCtx, action: Action): Dict {
   const errors: string[] = [];
@@ -208,6 +210,23 @@ export function validatePlaceReinforcement(m: MCtx, action: Action): Dict {
     models: posModels,
   });
   if (!check.valid) return { valid: false, errors: check.errors };
+  // GODOT DEFECT Z3-6 (fixed): the arrival is set up in unit coherency (03.03), bodyguard and characters together
+  if (!godotDefect(m.ctx, 'Z3-6') && !isPerModelCheck(action)) {
+    const finals: Dict[] = [];
+    for (const g of groups) {
+      const gm = (g.unit.models ?? []) as Dict[];
+      for (let pi = 0; pi < g.positions.length && pi < gm.length; pi++) {
+        if ((gm[pi].alive ?? true) === false) continue;
+        const pv = posToVec(g.positions[pi]);
+        if (pv === null) continue;
+        const md: Dict = { ...gm[pi], position: posDict(pv) };
+        if (pi < g.rotations.length && g.rotations[pi] !== null && g.rotations[pi] !== undefined) md.rotation = Number(g.rotations[pi]);
+        finals.push(md);
+      }
+    }
+    const coh = checkModelsCoherency(m.ctx, finals);
+    if (!coh.valid) return { valid: false, errors: coh.errors };
+  }
   logPhase(m, () => `[11e] Ingress set-up validated for ${unitId} (${placementType}, round ${round})`);
   return { valid: true, errors: [] };
 }

@@ -158,7 +158,7 @@ export class FightRt {
 
   /** The attack pipeline's context (one per entry point, like Godot's per-call RulesEngine reads). */
   get attackEnv(): AttackEnv {
-    if (this.#attackEnv === null) this.#attackEnv = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx));
+    if (this.#attackEnv === null) this.#attackEnv = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { ledgerTx: this.tx as Tx | null });
     return this.#attackEnv;
   }
 

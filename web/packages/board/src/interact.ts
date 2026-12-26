@@ -7046,7 +7046,7 @@ export class BoardUI {
     // parity #11 (row 51): DeploymentController._show_infiltrator_exclusion while a unit with Infiltrators is deployed
     if (this.placing && !this.placingReinforcement() && this.#hasInfiltrators(this.placing)) {
       const il = document.createElementNS(SVGNS, 'g');
-      il.innerHTML = infiltratorLineSvg(infiltratorExclusion(this.state, Number(this.state.units?.[this.placing]?.owner ?? this.state.meta?.active_player ?? 1), Number(this.session.ctx?.edition ?? 11)));
+      il.innerHTML = infiltratorLineSvg(infiltratorExclusion(this.state, Number(this.state.units?.[this.placing]?.owner ?? this.state.meta?.active_player ?? 1), Number(this.session.ctx?.edition ?? 11)), { state: this.state, edition: Number(this.session.ctx?.edition ?? 11) });
       const units = svg.querySelector('g.units');
       if (il.firstElementChild && units?.parentNode) units.parentNode.insertBefore(il.firstElementChild, units);
     }

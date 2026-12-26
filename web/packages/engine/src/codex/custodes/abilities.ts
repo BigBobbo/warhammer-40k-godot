@@ -9,6 +9,7 @@
 // ledger write) straight to GameState; here they run on a scratch copy and
 // come back as one diff list.
 
+import { godotDefect } from '../../engine/defects.ts';
 import type { Change } from '../../core/diff.ts';
 import type { HookEnv } from '../hooks.ts';
 import { isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
@@ -721,9 +722,11 @@ const PHASE_NAMES: { readonly [p: number]: string } = { 6: 'command', 7: 'moveme
 export function phaseStartEntries(env: HookEnv, phase: number): Dict[] {
   const out: Dict[] = [];
   if (!([PH.COMMAND, PH.MOVEMENT, PH.SHOOTING, PH.CHARGE, PH.FIGHT] as number[]).includes(phase)) return out;
-  // GODOT DEFECT Z3-4 (copied): CustodesAbilities.phase_start_entries (:897-899) offers no
-  // "start of any phase" ability online (Sword of the Throne, …); hot seat / vs AI offer them.
-  if (env.ctx.seats.networked) return out;
+  // GODOT DEFECT Z3-4: CustodesAbilities.phase_start_entries (:897-899) offers no "start of any phase" ability online
+  // (Sword of the Throne, …) — "a window opened outside an action result cannot be mirrored"; hot seat / vs AI offer
+  // them. Fixed: the entries are opened by the phase's entry inside the dispatching action (its Tx), so the room's
+  // result carries the window to the other seat like any other write.
+  if (env.ctx.seats.networked && godotDefect(env.ctx, 'Z3-4')) return out;
   const active = activePlayer(env.state);
   const ctx: Dict = { phase: PHASE_NAMES[phase] };
   for (const p of [active, active === 1 ? 2 : 1]) {
