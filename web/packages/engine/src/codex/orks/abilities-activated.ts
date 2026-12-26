@@ -349,7 +349,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       let ghaz = '';
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) === player && has(state, u, 'makari') && isOnBattlefield(u)) {
+        if (gint(u.owner, 0) === player && has(state, u, 'makari') && isOnBattlefield(u, state)) {
           ghaz = uid;
           break;
         }
@@ -372,7 +372,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, 'da_jump') || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, 'da_jump') || !isOnBattlefield(u, state)) continue;
         if (isBattleShocked(u) || engaged(state, uid) || !psychicBudgetOk(env, uid, PSY_DA_JUMP)) continue;
         out.push(entry(state, uid));
       }
@@ -385,7 +385,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, 'supreme_kunnin') || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, 'supreme_kunnin') || !isOnBattlefield(u, state)) continue;
         const hid = groupHeadId(state, uid);
         if (engaged(state, hid) || !within(state, hid, enemy, 8.0)) continue;
         const vs: Dict[] = [{ id: 'd6', label: 'Normal move up to D6"', cp_cost: 0 }];
@@ -400,7 +400,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u, state)) continue;
         const hid = groupHeadId(state, uid);
         if (engaged(state, hid)) continue;
         if (slug === 'kunnin_infiltrator' && !unitIsHidden(env, hid)) continue;
@@ -415,7 +415,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const rngIn = slug === 'burna_bomb' ? 36.0 : 24.0;
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u, state)) continue;
         if (usedThisPhase(state, uid, slug)) continue;
         const bid = uid;
         const cands = enemyHeads(
@@ -445,7 +445,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, 'crude_surgery') || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, 'crude_surgery') || !isOnBattlefield(u, state)) continue;
         if (usedThisPhase(state, uid, 'crude_surgery') || unitWoundsLost(state, uid) <= 0) continue;
         const vs: Dict[] = [{ id: 'heal3', label: 'Heal 3 wounds', cp_cost: 0 }];
         if (has(state, u, 'catch_dat_red_bit') && usedInBattle(state, uid, 'catch_dat_red_bit') === 0) vs.push({ id: 'heal3_d3', label: 'Heal 3 + D3 wounds (Catch Dat Red Bit, once per battle)', cp_cost: 0 });
@@ -458,7 +458,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u, state)) continue;
         if (usedInBattle(state, uid, slug) >= 1 || unitWoundsLost(state, uid) <= 0) continue;
         out.push(entry(state, uid));
       }
@@ -469,7 +469,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u, state)) continue;
         if (usedInBattle(state, uid, slug) >= 1) continue;
         const pid = uid;
         const cands = friendlyHeads(
@@ -488,7 +488,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u)) continue;
+        if (gint(u.owner, 0) !== player || !has(state, u, slug) || !isOnBattlefield(u, state)) continue;
         if (usedThisPhase(state, uid, slug)) continue;
         const vs: Dict[] = [];
         const SL: Dict = { turbo: 'turbo_engine', shokk: 'shokk_attack_engine', pulse: 'pulse_jet' };
@@ -505,7 +505,7 @@ export function targets(env: HookEnv, slug: string, player: number, _windowId: s
       const out: Dict[] = [];
       for (const uid of allIds()) {
         const u = unit(state, uid);
-        if (gint(u.owner, 0) !== player || !isOnBattlefield(u) || engineOf(state, uid) !== 'shokk') continue;
+        if (gint(u.owner, 0) !== player || !isOnBattlefield(u, env.state) || engineOf(state, uid) !== 'shokk') continue;
         if (usedThisPhase(state, uid, slug) || engaged(state, uid)) continue;
         out.push(entry(state, uid));
       }
@@ -990,7 +990,7 @@ export function onMovementPhaseEnd(env: HookEnv, player: number): Change[] {
   let cur = withApplied(env, chk.changes as Change[]);
   for (const uid of Object.keys(units(cur.state))) {
     const u = unit(cur.state, uid);
-    if (gint(u.owner, 0) !== player || !has(cur.state, u, 'thievin_scavengers') || !isOnBattlefield(u)) continue;
+    if (gint(u.owner, 0) !== player || !has(cur.state, u, 'thievin_scavengers') || !isOnBattlefield(u, cur.state)) continue;
     if (isBattleShocked(u)) continue;
     for (const oid of controlledObjectivesInRange(cur.state, uid, player)) {
       const sd = secureObjective(cur.state, oid, player, '');

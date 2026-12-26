@@ -41,7 +41,7 @@ import { isZero } from '../compat/f32.ts';
 import { gdRound } from '../compat/math.ts';
 import { pxToInches } from '../geometry/bases.ts';
 import { fromWeapon, hasAbility } from '../weapons/ability-registry.ts';
-import { hunterProfileTargetKeywords, isBlastWeapon, isMonsterOrVehicle, isPistolWeapon, weaponCanTargetGiven } from '../weapons/keywords.ts';
+import { hunterProfileTargetKeywords, isBlastWeapon, isMonsterOrVehicle, isPistolWeapon, weaponCanTargetGiven, weaponProfileCanTarget } from '../weapons/keywords.ts';
 import type { WeaponTables } from '../weapons/catalog.ts';
 import { hasEffectGrantBlast } from '../effects/query.ts';
 import { FLAG_PSYCHIC_VEIL } from '../effects/vocabulary.ts';
@@ -51,7 +51,8 @@ import type { HookEnv, HookArgs, HooksOfKind } from '../codex/hooks.ts';
 import { attachedUnitModels } from './attached.ts';
 import type { EngagementDeps, UnitDeps, WeaponDeps } from './deps.ts';
 import { modelDistancePxState } from './state-geometry.ts';
-import { checkUnitsInEngagementRange, isTargetInFriendlyEngagement, isTargetWithinEngagementRange } from './engagement.ts';
+import { checkUnitsInEngagementRange, isAttachedUnitEngaged, isTargetInFriendlyEngagement, isTargetWithinEngagementRange } from './engagement.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 import { modelPosPx } from './targeting-geometry.ts';
 import {
   checkLineOfSight,
@@ -62,6 +63,7 @@ import {
   HIDDEN_DETECTION_RANGE_INCHES,
 } from './visibility.ts';
 import type { VisibilityDeps, VisibilityVerdict } from './visibility.ts';
+import { weaponOwnerKey, withWeaponOwner } from '../weapons/catalog.ts';
 
 /** Everything targeting reads besides the board. */
 export interface TargetingDeps extends WeaponDeps, UnitDeps, EngagementDeps, VisibilityDeps {
@@ -191,7 +193,7 @@ export function minDistanceToTargetRules(unitId: string, targetId: string, board
 // ── visibility of one weapon ─────────────────────────────────────────────
 
 /** RulesEngine._check_target_visibility(actor_unit_id, target_unit_id, weapon_id, board). */
-export function checkTargetVisibility(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps): VisibilityVerdict {
+function checkTargetVisibilityOwned(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps): VisibilityVerdict {
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
   const target = get(units, targetUnitId, {}) as Dict;
@@ -297,7 +299,7 @@ export interface EligibleTargetsOptions {
  * in_engagement_range, is_bgnt}, in board order. `opts`: EligibleTargetsOptions,
  * or a boolean keysOnly followed by the options (both call shapes are in use).
  */
-export function getEligibleTargets(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}, legacyOpts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
+function getEligibleTargetsOwned(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly = false, onlyTargetIds: readonly string[] | null = null, opts: EligibleTargetsOptions | boolean = {}, legacyOpts: EligibleTargetsOptions = {}): { [targetId: string]: EligibleTarget } {
   // The agreed shape is opts: EligibleTargetsOptions; a boolean there means keysOnly, and then the
   // older 7th-argument options object (keysOnly, opts) is still honoured.
   const o: EligibleTargetsOptions = typeof opts === 'boolean' ? { ...legacyOpts, keysOnly: opts } : opts;
@@ -344,12 +346,43 @@ function weaponFactsFor(board: Dict, tables: WeaponTables | undefined): Map<stri
 
 /** weapons' facts entry for weaponId, computed on first use. */
 function weaponFactsOf(weapons: Map<string, WeaponFacts>, weaponId: string, board: Dict, tables: WeaponTables | undefined): WeaponFacts {
-  let f = weapons.get(weaponId);
+  // (D-CAT-2 fixed: a weapon id's facts are its owner's: the key carries the unit whose weapons are looked up)
+  const owner = weaponOwnerKey(board);
+  const key = owner === '' ? weaponId : `${owner}\u0000${weaponId}`;
+  let f = weapons.get(key);
   if (f === undefined) {
     f = { hunter: hunterProfileTargetKeywords(weaponId, board, tables), pistol: isPistolWeapon(weaponId, board, tables) };
-    weapons.set(weaponId, f);
+    weapons.set(key, f);
   }
   return f;
+}
+
+/**
+ * Is the shooter engaged (the Pistol / [CLOSE-QUARTERS] / Big Guns Never Tire gates)?
+ * GODOT DEFECT D-TGT-2 (copied; fix plan .llm/defect-fix-plan.md): the phases' flag units.<id>.flags.in_engagement.
+ * Fixed (03.04 engaged = within engagement range, txt:542-552; 10.06, txt:1522-1524): the live geometry (an Attached
+ * unit: any of its units, 19.01); a 15.09 snap-shooting copy (attack/overwatch.ts snapBoardUnengaged) reads unengaged.
+ */
+export function actorEngaged(actorUnitId: string, actor: Dict, board: Dict): boolean {
+  const flags = get(actor, 'flags', {}) as Dict;
+  if (godotDefectOn(board, 'D-TGT-2')) return truthy(get(flags, 'in_engagement', false));
+  if (truthy(get(flags, 'snap_unengaged', false))) return false;
+  return isAttachedUnitEngaged(actorUnitId, board);
+}
+
+/**
+ * The 10e gate "a non-MONSTER / VEHICLE target engaged with one of your other units cannot be shot".
+ * GODOT DEFECT D-TGT-3 (copied; fix plan .llm/defect-fix-plan.md): applied even to the enemy the shooter is itself
+ * engaged with. Fixed (10.06 "Models in your unit can target enemy units your unit is engaged with", txt:1530-1531):
+ * an engaged shooter's close-quarters target is not refused because another friendly unit is engaged with it too.
+ * Otherwise the gate stays: for an unengaged shooter it is 04.02's "Unengaged" (txt:638-642; 17.03 M/V excepted,
+ * txt:2898-2906), which the list and the explanation would lose without it.
+ */
+export function friendlyEngagementBlocks(targetUnitId: string, target: Dict, actorUnitId: string, actorOwner: unknown, units: Dict, board: Dict): boolean {
+  if (isMonsterOrVehicle(target) || !isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) return false;
+  if (godotDefectOn(board, 'D-TGT-3')) return true;
+  const actor = get(units, actorUnitId, {}) as Dict;
+  return !(actorEngaged(actorUnitId, actor, board) && isTargetWithinEngagementRange(actorUnitId, targetUnitId, board));
 }
 
 function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly: boolean, onlyTargetIds: readonly string[] | null, keysOnly: boolean, visBoard: Dict): { [targetId: string]: EligibleTarget } {
@@ -358,8 +391,10 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
   const actor = get(units, actorUnitId, {}) as Dict;
   if (isEmptyDict(actor)) return eligible;
   const actorOwner = get(actor, 'owner', 0);
-  const actorInEngagement = get(get(actor, 'flags', {}), 'in_engagement', false);
-  const inEng = truthy(actorInEngagement);
+  const inEng = actorEngaged(actorUnitId, actor, board);
+  // (the entry's in_engagement_range: the flag as read, Godot-faithful; the verdict used when D-TGT-2 is fixed)
+  // GODOT DEFECT D-TGT-2 (copied; fix plan .llm/defect-fix-plan.md): Godot reports the stored in_engagement flag.
+  const actorInEngagement = godotDefectOn(board, 'D-TGT-2') ? get(get(actor, 'flags', {}), 'in_engagement', false) : inEng;
   const actorIsMV = isMonsterOrVehicle(actor);
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   const only = onlyTargetIds !== null && onlyTargetIds.length > 0 ? new Set(onlyTargetIds) : null;
@@ -377,7 +412,7 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
     if (!isNull(get(target, 'attached_to', null))) continue;
     if (!isNull(get(target, 'embarked_in', null))) continue;
     if (!hasAlive(target)) continue;
-    if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) continue;
+    if (friendlyEngagementBlocks(targetUnitId, target, actorUnitId, actorOwner, units, board)) continue;
     const lo = loneOperativeBlocks(actorUnitId, targetUnitId, target, board, deps);
     if (lo.blocked) {
       deps.log?.(gdFormat("RulesEngine: Lone Operative — target '%s' cannot be targeted (closest actor model is %.1f\" away, must be within %d\")", [get(get(target, 'meta', {}), 'name', targetUnitId), lo.minDist, Math.trunc(lo.range)]));
@@ -444,7 +479,7 @@ function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: Targetin
  *   [PISTOL] weapon needs it (both are pure reads; the answer is their conjunction);
  * - a target is not scanned when no weapon is left (nothing can see it, nothing logs).
  */
-export function hasEligibleTarget(actorUnitId: string, board: Dict, deps: TargetingDeps): boolean {
+function hasEligibleTargetOwned(actorUnitId: string, board: Dict, deps: TargetingDeps): boolean {
   if (ASSERT_HAS_ELIGIBLE_TARGET) return hasEligibleTargetAsserted(actorUnitId, board, deps);
   return withEpochCaches(board, () => hasEligibleTargetImpl(actorUnitId, board, deps));
 }
@@ -479,7 +514,7 @@ function hasEligibleTargetImpl(actorUnitId: string, board: Dict, deps: Targeting
   const actor = get(units, actorUnitId, {}) as Dict;
   if (isEmptyDict(actor)) return false;
   const actorOwner = get(actor, 'owner', 0);
-  const inEng = truthy(get(get(actor, 'flags', {}), 'in_engagement', false));
+  const inEng = actorEngaged(actorUnitId, actor, board);
   const actorIsMV = isMonsterOrVehicle(actor);
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
   // getEligibleTargetsImpl's per-target weapon order; a weapon its engagement test always skips
@@ -527,7 +562,7 @@ function hasEligibleTargetImpl(actorUnitId: string, board: Dict, deps: Targeting
     const veil = truthy(get(get(target, 'flags', {}), FLAG_PSYCHIC_VEIL, false));
     if (veil || hasLoneOperative(target, deps)) {
       // A target that may log: getEligibleTargetsImpl's order.
-      if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) continue;
+      if (friendlyEngagementBlocks(targetUnitId, target, actorUnitId, actorOwner, units, board)) continue;
       const lo = loneOperativeBlocks(actorUnitId, targetUnitId, target, board, deps);
       if (lo.blocked) {
         deps.log?.(gdFormat("RulesEngine: Lone Operative — target '%s' cannot be targeted (closest actor model is %.1f\" away, must be within %d\")", [get(get(target, 'meta', {}), 'name', targetUnitId), lo.minDist, Math.trunc(lo.range)]));
@@ -545,7 +580,7 @@ function hasEligibleTargetImpl(actorUnitId: string, board: Dict, deps: Targeting
     }
     if (ws.length === 0) continue;
     if (!sees(targetUnitId, target)) continue;
-    if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) continue;
+    if (friendlyEngagementBlocks(targetUnitId, target, actorUnitId, actorOwner, units, board)) continue;
     return true;
   }
   return false;
@@ -565,7 +600,7 @@ function ineligible(code: string, reason: string): Ineligibility {
 
 /** RulesEngine.explain_target_ineligibility (see D-TGT-1). */
 // GODOT DEFECT D-TGT-1 (copied; fix plan .llm/defect-fix-plan.md): explain does not mirror get_eligible_targets.
-export function explainTargetIneligibility(actorUnitId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): Ineligibility {
+function explainTargetIneligibilityOwned(actorUnitId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): Ineligibility {
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
   const target = get(units, targetUnitId, {}) as Dict;
@@ -580,7 +615,7 @@ export function explainTargetIneligibility(actorUnitId: string, targetUnitId: st
 
   const targetName = unitDisplayName(target, targetUnitId);
   const actorOwner = get(actor, 'owner', 0);
-  if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) {
+  if (friendlyEngagementBlocks(targetUnitId, target, actorUnitId, actorOwner, units, board)) {
     return ineligible('friendly_engagement', gdFormat('%s is in engagement range with a friendly unit', [targetName]));
   }
   const lo = loneOperativeBlocks(actorUnitId, targetUnitId, target, board, deps);
@@ -592,10 +627,16 @@ export function explainTargetIneligibility(actorUnitId: string, targetUnitId: st
     if (minDist > 18.0) return ineligible('psychic_veil', gdFormat('%s has Psychic Veil — must be within 18" (currently %.1f")', [targetName, minDist]));
   }
 
-  const inEng = truthy(get(get(actor, 'flags', {}), 'in_engagement', false));
+  const inEng = actorEngaged(actorUnitId, actor, board);
   const actorIsMV = isMonsterOrVehicle(actor);
   const targetInEr = inEng ? isTargetWithinEngagementRange(actorUnitId, targetUnitId, board) : false;
   const unitWeapons = deps.getUnitWeapons(actorUnitId, board);
+  // Fixed D-TGT-1: the list decides; a listed target is eligible, and an unlisted one's reason comes from the list's
+  // own weapon tests (the Hunter filter, the [CLOSE-QUARTERS] relaxation)
+  // GODOT DEFECT D-TGT-1 (copied; fix plan .llm/defect-fix-plan.md): Godot's explanation reruns its own tests, which can disagree with the list.
+  const mirror = !godotDefectOn(board, 'D-TGT-1');
+  if (mirror && targetUnitId in getEligibleTargets(actorUnitId, board, deps, true, [targetUnitId])) return { reason: '', code: '' };
+  let anyCanTarget = false;
   let hasAnyWeapon = false;
   let anyPassedEr = false;
   let anyInRange = false;
@@ -611,7 +652,10 @@ export function explainTargetIneligibility(actorUnitId: string, targetUnitId: st
     if (isEmptyDict(bearer) || !truthy(get(bearer, 'alive', true))) continue;
     for (const weaponId of unitWeapons[modelId]) {
       hasAnyWeapon = true;
-      const isPistol = isPistolWeapon(weaponId, board, deps.tables);
+      if (mirror && !weaponProfileCanTarget(weaponId, target, board, deps.tables)) continue;
+      anyCanTarget = true;
+      let isPistol = isPistolWeapon(weaponId, board, deps.tables);
+      if (mirror && !isPistol && inEng) isPistol = isCloseQuartersWeapon(weaponId, board, deps) || codexAny(deps.env, 'weapon_gets_close_quarters', deps.getWeaponProfile(weaponId, board), actor);
       if (inEng) {
         if (isPistol) {
           if (!targetInEr) continue;
@@ -648,6 +692,7 @@ export function explainTargetIneligibility(actorUnitId: string, targetUnitId: st
   }
 
   if (!hasAnyWeapon) return ineligible('no_weapons', gdFormat('%s has no usable weapons', [get(get(actor, 'meta', {}), 'display_name', actorUnitId)]));
+  if (mirror && !anyCanTarget) return ineligible('hunter', gdFormat('None of your weapons can target %s', [targetName]));
   if (inEng && !anyPassedEr) {
     if (actorIsMV) return ineligible('engagement_range', gdFormat('No weapons can reach %s while in engagement range', [targetName]));
     return ineligible('engagement_range', gdFormat('Your unit is in engagement range — only Pistols can shoot, and %s is not in your engagement range', [targetName]));
@@ -659,18 +704,20 @@ export function explainTargetIneligibility(actorUnitId: string, targetUnitId: st
     }
     return ineligible('no_los', gdFormat('No line of sight to %s — terrain blocks every sight line', [targetName]));
   }
+  // Fixed D-TGT-1: not listed (checked above), yet every test here passed: the list's sight test is the gate
+  if (mirror) return ineligible('no_los', gdFormat('No line of sight to %s from a model that can shoot it', [targetName]));
   return { reason: '', code: '' };
 }
 
 /** RulesEngine.get_target_ineligibility_reason: the prose of explain_target_ineligibility ("" = eligible). */
-export function getTargetIneligibilityReason(actorUnitId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): string {
+function getTargetIneligibilityReasonOwned(actorUnitId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): string {
   return explainTargetIneligibility(actorUnitId, targetUnitId, board, deps).reason;
 }
 
 // ── reach (LoS debug overlay pre-filter) ─────────────────────────────────
 
 /** RulesEngine.max_ranged_weapon_range_inches: longest ranged weapon (+ codex Range bonus) in the loadout; 0 if none. */
-export function maxRangedWeaponRangeInches(actorUnitId: string, board: Dict, deps: TargetingDeps): number {
+function maxRangedWeaponRangeInchesOwned(actorUnitId: string, board: Dict, deps: TargetingDeps): number {
   let longest = 0.0;
   const actor = get(unitsOf(board), actorUnitId, {}) as Dict;
   const uw = deps.getUnitWeapons(actorUnitId, board);
@@ -686,7 +733,7 @@ export function maxRangedWeaponRangeInches(actorUnitId: string, board: Dict, dep
 }
 
 /** RulesEngine.unit_within_weapon_reach: edge distance only, against the longest gun; true when there is no gun. */
-export function unitWithinWeaponReach(actorUnitId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): boolean {
+function unitWithinWeaponReachOwned(actorUnitId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): boolean {
   const rangeIn = maxRangedWeaponRangeInches(actorUnitId, board, deps);
   if (rangeIn <= 0.0) return true;
   const units = unitsOf(board);
@@ -717,7 +764,7 @@ export interface EligibleShooterModels {
  * the target in range and in sight (Indirect Fire: range only; an actor at
  * (0, 0) skips the LoS test). Reasons: "dead" | "out_of_range" | "no_los".
  */
-export function getEligibleShooterModels(actorUnitId: string, weaponId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): EligibleShooterModels {
+function getEligibleShooterModelsOwned(actorUnitId: string, weaponId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): EligibleShooterModels {
   const result: EligibleShooterModels = { eligible: [], reasons: {}, distances: {} };
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
@@ -780,7 +827,7 @@ export function getEligibleShooterModels(actorUnitId: string, weaponId: string, 
 }
 
 /** RulesEngine._filter_eligible_model_ids: keep the still-eligible model ids (no carrier data at all -> keep all). */
-export function filterEligibleModelIds(modelIds: readonly string[], actorUnitId: string, weaponId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): { kept: string[]; dropped: string[]; reasons: { [modelId: string]: string } } {
+function filterEligibleModelIdsOwned(modelIds: readonly string[], actorUnitId: string, weaponId: string, targetUnitId: string, board: Dict, deps: TargetingDeps): { kept: string[]; dropped: string[]; reasons: { [modelId: string]: string } } {
   const e = getEligibleShooterModels(actorUnitId, weaponId, targetUnitId, board, deps);
   if (e.eligible.length === 0 && Object.keys(e.reasons).length === 0) return { kept: [...modelIds], dropped: [], reasons: {} };
   const ok = new Set(e.eligible);
@@ -826,7 +873,7 @@ function isRangedProfile(p: Dict): boolean {
  * vs INFANTRY, or an effect grant) cannot target a unit within engagement range
  * of a friendly unit other than the shooter.
  */
-export function validateBlastTargeting(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps): { valid: boolean; errors: string[] } {
+function validateBlastTargetingOwned(actorUnitId: string, targetUnitId: string, weaponId: string, board: Dict, deps: TargetingDeps): { valid: boolean; errors: string[] } {
   const units = unitsOf(board);
   const actor = get(units, actorUnitId, {}) as Dict;
   const target = get(units, targetUnitId, {}) as Dict;
@@ -873,7 +920,9 @@ function idOfUnit(units: Dict, unit: Dict): string {
  */
 export function bigGunsNeverTirePenaltyApplies(actorUnit: Dict, targetUnit: Dict, board: Dict, log?: (line: string) => void): boolean {
   if (!isMonsterOrVehicle(actorUnit)) return false;
-  if (truthy(get(get(actorUnit, 'flags', {}), 'in_engagement', false))) {
+  // GODOT DEFECT D-TGT-2: the flag; fixed, the engagement geometry (actorEngaged)
+  const engaged = godotDefectOn(board, 'D-TGT-2') ? truthy(get(get(actorUnit, 'flags', {}), 'in_engagement', false)) : actorEngaged(idOfUnit(unitsOf(board), actorUnit) || str(get(actorUnit, 'id', '')), actorUnit, board);
+  if (engaged) {
     log?.('RulesEngine: BGNT penalty applies — shooter is in engagement (branch a)');
     return true;
   }
@@ -890,4 +939,36 @@ export function bigGunsNeverTirePenaltyApplies(actorUnit: Dict, targetUnit: Dict
     return true;
   }
   return false;
+}
+
+// ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
+export function checkTargetVisibility(...a: Parameters<typeof checkTargetVisibilityOwned>): ReturnType<typeof checkTargetVisibilityOwned> {
+  return withWeaponOwner(a[0], () => checkTargetVisibilityOwned(...a));
+}
+export function getEligibleTargets(...a: Parameters<typeof getEligibleTargetsOwned>): ReturnType<typeof getEligibleTargetsOwned> {
+  return withWeaponOwner(a[0], () => getEligibleTargetsOwned(...a));
+}
+export function hasEligibleTarget(...a: Parameters<typeof hasEligibleTargetOwned>): ReturnType<typeof hasEligibleTargetOwned> {
+  return withWeaponOwner(a[0], () => hasEligibleTargetOwned(...a));
+}
+export function explainTargetIneligibility(...a: Parameters<typeof explainTargetIneligibilityOwned>): ReturnType<typeof explainTargetIneligibilityOwned> {
+  return withWeaponOwner(a[0], () => explainTargetIneligibilityOwned(...a));
+}
+export function getTargetIneligibilityReason(...a: Parameters<typeof getTargetIneligibilityReasonOwned>): ReturnType<typeof getTargetIneligibilityReasonOwned> {
+  return withWeaponOwner(a[0], () => getTargetIneligibilityReasonOwned(...a));
+}
+export function maxRangedWeaponRangeInches(...a: Parameters<typeof maxRangedWeaponRangeInchesOwned>): ReturnType<typeof maxRangedWeaponRangeInchesOwned> {
+  return withWeaponOwner(a[0], () => maxRangedWeaponRangeInchesOwned(...a));
+}
+export function unitWithinWeaponReach(...a: Parameters<typeof unitWithinWeaponReachOwned>): ReturnType<typeof unitWithinWeaponReachOwned> {
+  return withWeaponOwner(a[0], () => unitWithinWeaponReachOwned(...a));
+}
+export function getEligibleShooterModels(...a: Parameters<typeof getEligibleShooterModelsOwned>): ReturnType<typeof getEligibleShooterModelsOwned> {
+  return withWeaponOwner(a[0], () => getEligibleShooterModelsOwned(...a));
+}
+export function filterEligibleModelIds(...a: Parameters<typeof filterEligibleModelIdsOwned>): ReturnType<typeof filterEligibleModelIdsOwned> {
+  return withWeaponOwner(a[1], () => filterEligibleModelIdsOwned(...a));
+}
+export function validateBlastTargeting(...a: Parameters<typeof validateBlastTargetingOwned>): ReturnType<typeof validateBlastTargetingOwned> {
+  return withWeaponOwner(a[0], () => validateBlastTargetingOwned(...a));
 }

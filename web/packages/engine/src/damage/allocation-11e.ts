@@ -36,6 +36,8 @@ import { checkLineOfSight, createTargetingMemo, hiddenModelVisibleTo } from '../
 import type { VisibilityDeps } from '../rules/visibility.ts';
 import { modelPosPx } from '../rules/targeting-geometry.ts';
 import { isZero } from '../compat/f32.ts';
+import { godotDefect } from '../engine/defects.ts';
+import { takeAttackSpends } from '../attack/spend-queue.ts';
 
 /** The dice-log source Godot writes for each allocated_damage implementation (RulesEngine.gd:3742, :3746). */
 const ALLOCATED_DAMAGE_LABEL: { readonly [script: string]: string } = { CustodesAbilities: 'Praesidium Shield', SMAbilitiesB: 'Refuse to Yield' };
@@ -420,19 +422,24 @@ export function resolveAllocationBatch11e(env: HookEnv, saveData: SaveData, orde
   const isPsychic = truthy(get(saveData, 'is_psychic', false));
   const fnpValue = getUnitFnpVs(liveUnit, isPsychic, false, env);
 
-  // GODOT DEFECT (D-DMG-2): the melta budget is proportional over wounds_to_save only;
+  // GODOT DEFECT D-DMG-2 (copied; fix plan .llm/defect-fix-plan.md): the melta budget is proportional over wounds_to_save only;
   // the auto-resolve path (RulesEngine.gd:5642) budgets over every wound incl. devastating crits.
+  // Fixed (24.25 MELTA adds to the D characteristic of every attack in half range; 24.10 DEVASTATING WOUNDS deal mortal
+  // wounds "equal to the D characteristic", so a devastating crit gets the melta bonus too): the budget covers the
+  // devastating crits as well, as on the auto path.
   const meltaValue = gdIntOf(get(saveData, 'melta_bonus', 0));
+  const meltaOver = godotDefect(env.ctx, 'D-DMG-2') ? woundsToSave : woundsToSave + devCrits;
   let meltaWounds = 0;
   if (meltaValue > 0) {
     const inHalf = gdIntOf(get(saveData, 'melta_models_in_half_range', 0));
     const totalModels = Math.max(1, gdIntOf(get(saveData, 'melta_total_models', 1)));
-    if (inHalf >= totalModels) meltaWounds = woundsToSave;
-    else if (inHalf > 0) meltaWounds = Math.ceil((woundsToSave * inHalf) / totalModels);
+    if (inHalf >= totalModels) meltaWounds = meltaOver;
+    else if (inHalf > 0) meltaWounds = Math.ceil((meltaOver * inHalf) / totalModels);
   }
 
   const shooter = dictOf(get(units, str(get(saveData, 'shooter_unit_id', '')), {}));
   const result: AttackResult = { diffs: [], dice: [] };
+  takeAttackSpends(env); // nothing left over from a query that ran with this env
   const applied = applySavesViaAllocation11e(env, result, scratch, targetUnitId, woundsToSave, devCrits, ap, damageRaw, rng, {
     order,
     precision_group: precisionGroup11e(env, truthy(get(saveData, 'has_precision', false)), scratch, shooter, board, str(get(saveData, 'precision_group_choice', '')), visible),
@@ -458,6 +465,8 @@ export function resolveAllocationBatch11e(env: HookEnv, saveData: SaveData, orde
     }
   }
   out.diffs = result.diffs;
+  // GODOT DEFECT Z5-C1 fixed: a damage re-roll spend queued by the batch (empty when faithful)
+  out.diffs.push(...takeAttackSpends(env));
   out.dice = result.dice;
   out.casualties = applied.casualties;
   out.damage_applied = applied.damage_applied;

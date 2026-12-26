@@ -16,6 +16,7 @@
 // guards are gone. Godot's prints / DebugLogger lines are logger calls;
 // Common.game_log (the player Game Log) is core gameLog (logger line + game_log event).
 
+import { psyPhaseNamesHave } from './abilities-a-core.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Tx } from '../../core/tx.ts';
 import { isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
@@ -457,7 +458,8 @@ export function librariusCanUse(env: HookEnv, unitId: string, slug: string): Lib
   const used = psychicLevelsUsed(env, u);
   const flags = dictOr(u.flags);
   const phaseNames = flags[F_PSY_PHASE_NAMES];
-  if (gstr(flags[F_PSY_PHASE] ?? '') === phaseKey(env) && Array.isArray(phaseNames) && phaseNames.includes(slug)) {
+  // GODOT DEFECT Z5-A2 (copied; fixed with !godotDefectOn in psyPhaseNamesHave): slug vs SWCommon power key
+  if (gstr(flags[F_PSY_PHASE] ?? '') === phaseKey(env) && Array.isArray(phaseNames) && psyPhaseNamesHave(env.state, phaseNames, slug)) {
     return { ok: false, level, used, cost, reason: `${unitName(env.state, unitId)} has already used ${display(slug)} this phase` };
   }
   if (used + cost > level) {

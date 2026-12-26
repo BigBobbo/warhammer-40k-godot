@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { createContext } from '../src/engine/index.ts';
 import type { EngineContext } from '../src/engine/index.ts';
 import { PhaseRegistry } from '../src/core/index.ts';
+import { withGodotDefectsFixed } from '../src/engine/defects.ts';
 import { nodeEngineData } from '../src/replay/node-data.ts';
 import { registerCodexModules } from '../src/codex/register.ts';
 import { previewAttack } from '../src/attack/preview.ts';
@@ -351,6 +352,23 @@ test('rangeBands: rings from the first living model, range-only enemy verdict', 
   const dead = squadBoard();
   dead.units.PV_FAR.models[0].alive = false;
   assert.deepEqual(rangeBands(ctx(), dead, 'PV_S').enemies.map((e) => e.unit_id), ['PV_T', 'PV_O']);
+});
+
+test('Y4-12 fixed: rangeBands judges an enemy by get_eligible_targets (LoS too) over every shooter model; an attached character with its bodyguard', () => {
+  // a fresh context: ctx() is shared by the faithful tests
+  const fixedCtx = (): EngineContext => withGodotDefectsFixed(createContext({ registry: new PhaseRegistry([]), data: nodeEngineData(), codex: registerCodexModules() }), 'Y4-12');
+  const rb = rangeBands(fixedCtx(), squadBoard(), 'PV_S');
+  assert.deepEqual(rb.enemies.map((e) => [e.unit_id, e.in_range]), [['PV_T', true], ['PV_O', true], ['PV_FAR', false]]);
+  // m4's view of PV_T is walled off: in range but not visible, so not "in range" any more (faithful: true)
+  const blind = squadBoard();
+  blind.units.PV_S.models = [blind.units.PV_S.models[3]];
+  assert.equal(rangeBands(ctx(), blind, 'PV_S').enemies[0].in_range, true, 'faithful: range-only');
+  assert.equal(rangeBands(fixedCtx(), blind, 'PV_S').enemies[0].in_range, false, 'fixed: no LoS, not targetable');
+  // an attached character: judged with its (eligible) bodyguard
+  const att = squadBoard();
+  att.units.PV_CHAR = enemy('Boss', [lm('c1', 2400, 220)], { attached_to: 'PV_T' });
+  const byId = (r: ReturnType<typeof rangeBands>): O => Object.fromEntries(r.enemies.map((e) => [e.unit_id, e.in_range]));
+  assert.equal(byId(rangeBands(fixedCtx(), att, 'PV_S')).PV_CHAR, true);
 });
 
 test('ineligibilityReasons: living, unattached enemies with a reason', () => {
