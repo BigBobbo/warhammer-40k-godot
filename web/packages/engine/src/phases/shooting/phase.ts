@@ -39,7 +39,7 @@ import { attachedUnitTargetId } from '../../rules/attached.ts';
 import { attachedUnitComponentIds, getUnitWeapons } from '../../data/loadout/stamping.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
-import { getEligibleTargets, hasEligibleTarget } from '../../rules/targeting.ts';
+import { codexAny, getEligibleTargets, hasEligibleTarget, isCloseQuartersWeapon } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
 import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
@@ -129,6 +129,7 @@ export const SAVE_LOCKED_ACTIONS: readonly string[] = [
   'CONFIRM_TARGETS', 'RESOLVE_SHOOTING', 'RESOLVE_WEAPON_SEQUENCE', 'SKIP_UNIT',
   'SHOOT', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'CANCEL_WEAPON_ORDER',
 ];
+
 const STS_DEFERRED_TRIGGERS = ['ASSIGN_TARGET', 'CONFIRM_TARGETS', 'RESOLVE_SHOOTING'];
 const ATTACHED_SHOOTER_ACTIONS = ['SELECT_SHOOTER', 'SHOOT', 'SKIP_UNIT'];
 /** Actions that add the unit to units_that_shot WITHOUT it having shot (ShootingPhase.gd:5318). */
@@ -143,6 +144,17 @@ export const SHOOTING_ACTIONS: readonly string[] = [
   'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE', 'PERFORM_RITUAL_ACTION', 'PERFORM_TERRAFORM_ACTION',
   'USE_SWIFT_AS_THE_EAGLE', 'DECLINE_SWIFT_AS_THE_EAGLE', 'END_MOVEMENT', 'FIRING_DECK_SELECT',
 ];
+
+/**
+ * GODOT DEFECT Y4-20 (copied): nothing gates the shooting actions while the defender's reactive stratagem window
+ * (awaiting_reactive_stratagem) is open, so the attacker can resolve the attack (RESOLVE_SHOOTING, a sequence, a
+ * grenade, the next shooter...) before the defender answers; the window's flag then stays set for the phase. Godot never
+ * reaches it (its AI answers inside the signal; a human defender's dialog is modal) — a networked game does. Fixed: while
+ * the window is open the phase takes only the defender's answer (the stratagem is used "when an enemy unit targets",
+ * before the attacks): every other shooting action waits.
+ */
+export const REACTIVE_RESPONSES: readonly string[] = ['USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'];
+export const REACTIVE_LOCKED_ACTIONS: readonly string[] = SHOOTING_ACTIONS.filter((t) => !REACTIVE_RESPONSES.includes(t));
 
 const instances = new WeakMap<Tx, ShootingPhase>();
 
@@ -515,6 +527,10 @@ export class ShootingPhase {
     if (truthy(flags.in_engagement)) {
       if (this.unitHasPistolWeapons(unit)) return true;
       if (isMonsterOrVehicle(unit)) return true;
+      // GODOT DEFECT D-VS-1 (copied; fix plan .llm/defect-fix-plan.md): an engaged unit shoots only with a [PISTOL]; an
+      // 11e [CLOSE-QUARTERS] weapon (24.27: PISTOL is CLOSE-QUARTERS; e.g. the Orks' Slugga) does not count. Fixed (10.06
+      // close-quarters shooting): any [CLOSE-QUARTERS] weapon or a codex close-quarters grant.
+      if (!godotDefect(this.ctx, 'D-VS-1') && this.unitHasCloseQuartersWeapons(unit)) return true;
       return false;
     }
     for (const m of arrOf(unit.models)) if (truthy(m.alive ?? true)) return true;
@@ -532,6 +548,22 @@ export class ShootingPhase {
     if (id === '') return false;
     const uw = this.unitWeapons(id);
     for (const mid of Object.keys(uw)) for (const wid of uw[mid]) if (isPistolWeapon(wid, this.state, this.env.tables)) return true;
+    return false;
+  }
+
+  /** Fixed D-VS-1 (not in Godot): any [CLOSE-QUARTERS] / [PISTOL] weapon, a codex weapon grant, or a unit-wide grant (10.06). */
+  unitHasCloseQuartersWeapons(unit: Dict): boolean {
+    const id = this.unitIdOf(unit);
+    if (id === '') return false;
+    const t = this.targeting;
+    if (codexAny(t.env, 'grants_close_quarters', unit as never)) return true;
+    const uw = this.unitWeapons(id);
+    for (const mid of Object.keys(uw)) {
+      for (const wid of uw[mid]) {
+        if (isCloseQuartersWeapon(wid, this.state, t)) return true;
+        if (codexAny(t.env, 'weapon_gets_close_quarters', t.getWeaponProfile(wid, this.state) as never, unit as never)) return true;
+      }
+    }
     return false;
   }
 
@@ -797,6 +829,10 @@ export class ShootingPhase {
       const lockedTarget = gdStr(first.target_unit_name ?? first.target_unit_id ?? 'the target');
       this.debug(`ShootingPhase: rejecting ${type} — ${L.pending_save_data.length} save batch(es) still pending for ${lockedTarget}`);
       return { valid: false, errors: [`Saves are still pending for ${lockedTarget} — resolve them before ${type}`] };
+    }
+    // GODOT DEFECT Y4-20 (copied; see REACTIVE_LOCKED_ACTIONS). Fixed (switch off): wait for the defender's answer.
+    if (!godotDefect(this.ctx, 'Y4-20') && L.awaiting_reactive_stratagem && REACTIVE_LOCKED_ACTIONS.includes(type)) {
+      return { valid: false, errors: [`Waiting for the defender's stratagem decision — ${type} after it`] };
     }
     switch (type) {
       case 'SELECT_SHOOTER': return this.validateSelectShooter(action);

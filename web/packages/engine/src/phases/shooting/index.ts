@@ -8,7 +8,6 @@ import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State } from '../../core/registry.ts';
 import { Tx } from '../../core/tx.ts';
 import { Phase } from '../../state/schema.ts';
-import { withSingleRerollSpendTx } from '../../codex/custodes/stratagems/shooting.ts';
 import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
 import { baseValidate } from '../base.ts';
 import { godotDefect } from '../../engine/defects.ts';
@@ -75,8 +74,7 @@ function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx)
   const sp0 = shootingFor(ctx, state, tx);
   const shotBefore = isWindowAction ? sp0.L.units_that_shot.length : 0;
   const mark = tx.batches.length;
-  // Z4-1 fixed: a PRIME TARGET spend during this action is recorded through the dispatch's tx (codex/custodes shooting.ts).
-  const result = withSingleRerollSpendTx(ctx, tx, () => windowed.process(ctx, state, action, tx));
+  const result = windowed.process(ctx, state, action, tx);
   if (!result.success) return result;
   // The result's changes as BasePhase applied them (the wrapper applies them itself and hands the pipeline []).
   const scan: Change[] = [];

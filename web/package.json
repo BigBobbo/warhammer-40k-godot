@@ -42,6 +42,7 @@
     "test:e2e:y4-shoot-fight": "node apps/game/e2e/shooting.ts",
     "test:e2e:w13-targeting": "node apps/game/e2e/w13-targeting.ts",
     "test:e2e:tutorial": "node apps/game/e2e/tutorial.ts",
+    "test:e2e:gap-repro": "node packages/net/e2e/gap-repro.ts",
     "test:e2e:terrain": "node tools/e2e/ensure-built.mjs && node apps/terrain/e2e/e2e-terrain.mjs",
     "test:e2e:calc": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc.mjs",
     "test:e2e:calc:fast": "node tools/e2e/ensure-built.mjs && node apps/calc/e2e/e2e-calc-parallel.mjs",

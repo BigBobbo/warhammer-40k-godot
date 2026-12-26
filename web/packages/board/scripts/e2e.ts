@@ -136,7 +136,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'unleash') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'unleash' && ONLY !== 'hisnap' && ONLY !== 'reactivewait') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -165,6 +165,11 @@ try {
     if (which !== 'phone') { process.stdout.write('--- cover pan desktop\n'); await coverPan(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- cover pan phone (390x844)\n'); await coverPan(phone, '-phone', true); }
   }
+  // --only=hisnap: the Heroic Intervention drag's magnetic snap next to another model (cf_g01 seq 535, the Mek) alone
+  if (!ONLY || ONLY === 'hisnap') {
+    if (which !== 'phone') { process.stdout.write('--- hi snap desktop\n'); await hiSnap(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- hi snap phone (390x844)\n'); await hiSnap(phone, '-phone', true); }
+  }
   // --only=planner: BoardUI over a PlannerSession (one-board S5) alone
   if (!ONLY || ONLY === 'planner') {
     if (which !== 'phone') { process.stdout.write('--- planner desktop\n'); await planner(desktop, '', false); }
@@ -184,6 +189,11 @@ try {
   if (!ONLY || ONLY === 'unleash') {
     if (which !== 'phone') { process.stdout.write('--- unleash the lions (kit) desktop\n'); await unleash(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- unleash the lions (kit) phone (390x844)\n'); await unleash(phone, '-phone', true); }
+  }
+  // --only=reactivewait: Y4-20 fixed, the attacker's board waits on the defender's reactive stratagem (faithful: no wait)
+  if (!ONLY || ONLY === 'reactivewait') {
+    if (which !== 'phone') { process.stdout.write('--- reactive wait desktop\n'); await reactiveWait(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- reactive wait phone (390x844)\n'); await reactiveWait(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -785,6 +795,79 @@ async function pilePivots(device: object, SFX: string, PHONE: boolean): Promise<
   await ctx.close();
 }
 
+/**
+ * ChargeController._calculate_snap_to_base_contact skips a contact spot that would overlap another model. Wave-13 human
+ * game (cf_g01 --human 2 --active --profile fixed, seq 535; Y2 5f8402b0c): the Mek's 5" Heroic Intervention into Blade
+ * Champion Beta, dragged toward the AI's engine-legal end, used to snap into contact at a spot overlapping Warbikers
+ * Beta m3 and keep it: every drop was refused. The state is that game's (test/fixtures/cf_g01_hi_mek_seq535.w40ksave).
+ */
+async function hiSnap(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  const cdp: any = PHONE ? await (ctx as any).newCDPSession(page) : null;
+  const touch = (type: string, pts: Array<{ x: number; y: number }>): Promise<unknown> => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : pts.map((q) => ({ x: q.x, y: q.y, id: 1, radiusX: 4, radiusY: 4, force: 1 })) });
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  await page.goto(`${url}?save=cf_g01_hi_mek_seq535&seed=1&auto=0&prologue=none`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const U = 'U_MEK_A';
+  if (process.env.HISNAP_DBG) console.log('[dbg]', JSON.stringify(await page.evaluate(() => { const st = (window as any).__board.session.state; return { phase: st.meta.phase, ap: st.meta.active_player, hi: st.phase_state?.charge?.heroic_intervention_pending_charge, hiu: st.phase_state?.charge?.heroic_intervention_unit_id, aw: st.phase_state?.charge?.awaiting_heroic_intervention, acts: (window as any).__board.ui.available().actions.map((x: any) => x.type).slice(0, 12), panel: (document.querySelector('#panel')?.textContent ?? '').slice(0, 400) }; })));
+  const hi = await page.locator('#hi-move').getAttribute('data-unit').catch(() => null);
+  check(hi === U, `hi snap: the Heroic Intervention panel offers the Mek's move (${hi})`);
+  await page.locator(`#hi-move button[data-ui="select"][data-unit="${U}"]`).click();
+  // the AI's move (engine-legal): 5" roll, ~3.7" up-left into Blade Champion Beta, past Warbikers Beta
+  const from = { x: 1305.76123046875, y: 1240.980224609375 };
+  const to = { x: 1197.3939208984375, y: 1140.96728515625 };
+  const screen = (x: number, y: number): Promise<{ x: number; y: number }> =>
+    page.evaluate((q: { x: number; y: number }) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, { x, y });
+  const a = await screen(from.x, from.y);
+  const b = await screen(to.x, to.y);
+  const ghost = (): Promise<{ valid: string; tr: string; why: string }> => page.evaluate(() => {
+    const g = document.querySelector('#board svg g.ghost:not(.charge-stage)');
+    return { valid: g?.getAttribute('data-valid') ?? '', tr: g?.getAttribute('transform') ?? '', why: document.querySelector('#board svg .ghost-reason')?.textContent ?? '' };
+  });
+  if (PHONE) await touch('touchStart', [a]);
+  else {
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+  }
+  for (let i = 1; i <= 12; i++) {
+    const q = { x: a.x + ((b.x - a.x) * i) / 12, y: a.y + ((b.y - a.y) * i) / 12 };
+    if (PHONE) await touch('touchMove', [q]);
+    else await page.mouse.move(q.x, q.y);
+    await sleep(30);
+  }
+  await sleep(150);
+  const g = await ghost();
+  check(g.valid === 'true', `hi snap: the Mek's ghost at the AI's end is legal (no snap onto a spot overlapping Warbikers Beta) (valid ${g.valid}, ${g.tr}${g.why ? `, "${g.why}"` : ''})`);
+  await page.screenshot({ path: join(out, `hi-snap-mek-drag${SFX}.png`), fullPage: !PHONE });
+  if (PHONE) await touch('touchEnd', []);
+  else await page.mouse.up();
+  await sleep(150);
+  const note = (await page.locator('#charge-note').textContent().catch(() => '')) ?? '';
+  const live = await page.locator('#confirm-charge:not([disabled])').count();
+  check(/1 model\(s\) placed/.test(note) && live === 1, `hi snap: the drop places the Mek and Confirm Charge Moves is live ("${note}")`);
+  const before = await page.evaluate(() => (window as any).__board.session.history.length);
+  await page.locator('#confirm-charge').click();
+  await sleep(300);
+  const r = await page.evaluate((u: string) => {
+    const { session } = (window as any).__board;
+    const m = session.state.units[u].models[0];
+    const last = session.history.at(-1)?.action ?? {};
+    return { n: session.history.length, type: last.type, x: m.position.x, y: m.position.y, pending: Object.keys(session.state.phase_state?.charge?.heroic_intervention_pending_charge ?? {}).length };
+  }, U);
+  const moved = Math.hypot(r.x - from.x, r.y - from.y) / 40;
+  check(r.n === before + 1 && r.type === 'APPLY_HEROIC_INTERVENTION_MOVE' && moved > 3 && moved <= 5.01 && r.pending === 0,
+    `hi snap: Confirm sends APPLY_HEROIC_INTERVENTION_MOVE; the Mek moved ${moved.toFixed(2)}" (roll 5") and the Heroic Intervention is done`);
+  await page.screenshot({ path: join(out, `hi-snap-mek-done${SFX}.png`), fullPage: !PHONE });
+  await ctx.close();
+}
+
 async function longPress(device: object, SFX: string): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
@@ -1258,6 +1341,63 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
  * pass (the unit card's line shows it). &fixed=Z4-2: the codex split is the action's result, the unit keeps its name,
  * and every one-model unit has starting strength 1.
  */
+/**
+ * GODOT DEFECT Y4-20. cus11e_c7_enemy_shoot, the board as seat P1 (Orks, shooting): P1's Flash Gitz fire on the
+ * Coronus and P2 is offered IN AURAMITE CLAD. Fixed: the engine accepts only P2's USE/DECLINE_REACTIVE_STRATAGEM
+ * while that window is open, so P1's panel says it waits (#reactive-wait) and has no shooting controls; P2's decline
+ * (through the in-page room) brings them back. Faithful (Godot): no notice, P1 keeps its controls.
+ */
+async function reactiveWait(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  const LOCKED = ['SELECT_SHOOTER', 'RESOLVE_SHOOTING', 'RESOLVE_WEAPON_SEQUENCE', 'SKIP_UNIT', 'END_SHOOTING', 'ASSIGN_TARGET', 'CONFIRM_TARGETS'];
+  const panel = (): Promise<{ wait: string; defender: string; types: string[]; awaiting: boolean }> => page.evaluate((locked: string[]) => {
+    const w = document.querySelector('#reactive-wait');
+    const types = [...document.querySelectorAll('#panel button[data-action-type]')].map((b) => b.getAttribute('data-action-type') ?? '').filter((t) => locked.includes(t));
+    // the panel's own shooting controls (not engine-action buttons): shooter list, firing order, Shoot All, GRENADE
+    for (const [sel, t] of [['#shooter-list button', 'shooter-list'], ['#weapon-order button', 'weapon-order'], ['#shoot-all button, button#shoot-all', 'shoot-all'], ['#grenade-button', 'grenade']] as const) if (document.querySelector(sel)) types.push(t);
+    return { wait: w?.textContent ?? '', defender: w?.getAttribute('data-defender') ?? '', types, awaiting: (window as any).__room.room.state.phase_state?.shooting?.awaiting_reactive_stratagem === true };
+  }, LOCKED);
+  for (const fixed of [true, false]) {
+    const tag = fixed ? 'fixed' : 'faithful';
+    await page.goto(`${url}?save=cus11e_c7_enemy_shoot&phase=8&seed=1&auto=0&seat=1${fixed ? '&fixed=Y4-20' : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const R = (window as any).__room;
+      const F = (window as any).__board.F;
+      const out: string[] = [];
+      // P1's own windows on the way (CLOSE-RANGE DAKKA after the selection): declined, as the AI tests do
+      const decl = (): void => { for (let i = 0; i < 4; i++) { const w = F.pendingWindow(R.room.state); if (!w) break; const a = F.declineWindowAction(w); R.submit(Number(a.player ?? 1), a); out.push(`decline:${String(a.type)}`); } };
+      decl();
+      for (const a of [
+        { type: 'SELECT_SHOOTER', actor_unit_id: 'U_FLASH_GITZ_A' },
+        { type: 'ASSIGN_TARGET', actor_unit_id: 'U_FLASH_GITZ_A', payload: { weapon_id: 'snazzgun___dakka_ranged', target_unit_id: 'U_CORONUS_A' } },
+        { type: 'CONFIRM_TARGETS', actor_unit_id: 'U_FLASH_GITZ_A' },
+      ]) { const r = R.submit(1, a); out.push(`${a.type}:${r?.success ?? r?.ok ?? JSON.stringify(r).slice(0, 80)}`); decl(); }
+      (window as any).__board.ui.render();
+      return out.join(' ');
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const before = await panel();
+    if (process.env.RW_DBG) console.log('[dbg]', tag, setup, JSON.stringify(before), (await page.locator('#panel').textContent())?.slice(0, 500));
+    check(before.awaiting, `reactive wait ${tag}: P1's shot opens P2's reactive window (${setup})`);
+    if (fixed) {
+      check(before.defender === '2' && /Waiting for Player 2's stratagem decision/.test(before.wait) && before.types.length === 0, `reactive wait fixed: P1's panel waits on P2, no shooting controls (${before.wait.trim()} | ${before.types.join(',')})`);
+    } else {
+      check(before.wait === '' && before.types.length > 0, `reactive wait faithful: no notice, P1 keeps its controls (${before.types.join(',')})`);
+    }
+    await page.evaluate(() => document.querySelector("#panel")?.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: join(out, `board-y4-20-reactive-wait-${tag}${SFX}.png`), fullPage: !PHONE });
+    const dec = await page.evaluate(() => { const r = (window as any).__room.submit(2, { type: 'DECLINE_REACTIVE_STRATAGEM' }); (window as any).__board.ui.render(); return r?.success ?? r?.ok ?? JSON.stringify(r).slice(0, 80); });
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await panel();
+    check(!after.awaiting && after.wait === '' && after.types.length > 0, `reactive wait ${tag}: P2 declines (${dec}) -> the notice goes, P1's controls are back (${after.types.join(',')})`);
+    if (fixed) await page.screenshot({ path: join(out, `board-y4-20-reactive-wait-answered${SFX}.png`), fullPage: !PHONE });
+  }
+  await ctx.close();
+}
+
 async function unleash(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const UID = 'U_ALLARUS_CUSTODIANS_A';
   for (const fixed of [false, true]) {
