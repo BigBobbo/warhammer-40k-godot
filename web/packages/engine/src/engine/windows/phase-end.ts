@@ -11,6 +11,7 @@
 import type { ProcessResult } from '../../core/registry.ts';
 import { completePhase } from '../../core/phase-machine.ts';
 import { Phase } from '../../state/schema.ts';
+import { godotDefect } from '../defects.ts';
 import { phaseToString } from '../../stratagems/registry.ts';
 import { consumeWindowDiffs, openStratagemWindowBothPlayers, windowError } from './queue.ts';
 import { base, getPendingStratagemWindowDecider, hasPendingStratagemWindow, setBase } from './state.ts';
@@ -29,9 +30,10 @@ export const PHASE_END_RESUME = '_cus11e_resume_after_phase_end';
 export function cus11eOpenPhaseEndWindow(w: WindowCtx): boolean {
   const { ctx, state } = w;
   const phase = Number(state.meta?.phase);
-  // GODOT DEFECT Z3-4 (copied): PhaseManager._on_phase_completed (:446-448) skips the window
-  // online, so SUPERHUMAN FOCUS / IMPENETRABLE BASTION are never offered in a networked game.
-  if (!PHASE_END_PHASES.includes(phase) || ctx.seats.networked) return false;
+  // GODOT DEFECT Z3-4: PhaseManager._on_phase_completed (:446-448) skips the window online, so SUPERHUMAN FOCUS /
+  // IMPENETRABLE BASTION are never offered in a networked game. Fixed: the window opens from the completing action's
+  // Tx (setBase / the window queue write through w.tx), so the room's result mirrors it to the other seat.
+  if (!PHASE_END_PHASES.includes(phase) || (ctx.seats.networked && godotDefect(ctx, 'Z3-4'))) return false;
   if (base(state)._cus11e_phase_end_done || ctx.edition < 11) return false;
   setBase(w, '_cus11e_phase_end_done', true);
   const env = { ctx, state };
