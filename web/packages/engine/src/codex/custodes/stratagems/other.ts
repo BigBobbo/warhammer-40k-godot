@@ -516,6 +516,7 @@ export function unleashApply(env: HookEnv, unitId: string, player: number): Chan
   const meta = dictOr(src.meta);
   const baseName = gstr(Object.hasOwn(meta, 'display_name') ? meta.display_name : Object.hasOwn(meta, 'name') ? meta.name : unitId);
   const newIds: string[] = [];
+  // GODOT DEFECT SIM-1: faithful = every split unit keeps the whole unit's points (Godot); fixed = they share them.
   const sharePoints = !godotDefect(env.ctx, 'SIM-1');
   const totalPts = gint(meta.points ?? 0, 0);
   const share = Math.floor(totalPts / aliveIdx.length);
