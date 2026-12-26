@@ -282,14 +282,52 @@ async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string>
  * spot is pulled back along the line (as a player watching the red ghost would), released where it turns legal.
  * Returns the fraction used (0: no legal spot; the drag is taken back to the start and released there).
  */
+/**
+ * The screen point of board (x, y), the mouse moved there, once no token is sliding and the press would land on
+ * `unitId` (g70 fixed #514, Y2): the AI's Heroic Intervention moved Custodian Guard B and its Blade Champion just
+ * before the Fight phase, the board slid their tokens (Main._tween_token_to, up to 0.6 s), and the runner's press on
+ * Battlewagon Alpha came mid-slide: Blade Champion C's token, passing over it, took the press, the release clicked it,
+ * the board selected Custodian Guard B and hid the pile-in panel, and the runner found no fight-draft button. A player
+ * waits for the tokens to stop: wait while a slide runs or another unit's token is under the point (3 s at most).
+ */
+async function settledPoint(page: Page, x: number, y: number, unitId: string): Promise<{ x: number; y: number }> {
+  let p = await screenAt(page, x, y);
+  for (let i = 0; i < 20; i++) {
+    await page.mouse.move(p.x, p.y);
+    const under = await page.evaluate(([sx, sy]: number[]) => {
+      const g = document.elementFromPoint(sx, sy)?.closest('g.unit');
+      // a token slide still running (its SMIL clock: begun, not past its duration)
+      const svg = document.querySelector('#board svg') as SVGSVGElement | null;
+      const now = svg?.getCurrentTime?.() ?? 0;
+      const sliding = [...document.querySelectorAll('#board g.token-slide > animateTransform')].some((el) => {
+        try {
+          const a = el as SVGAnimationElement;
+          return now < a.getStartTime() + a.getSimpleDuration();
+        } catch {
+          return false;
+        }
+      });
+      return { unit: g?.getAttribute('data-unit') ?? '', sliding };
+    }, [p.x, p.y]);
+    const st = await page.evaluate(() => (window as unknown as HumanWin).__human.session.state);
+    // (F.actingUnit: an attached character acts through its bodyguard)
+    const acting = (u: string): string => { const a = (st.units?.[u] as { attached_to?: unknown } | undefined)?.attached_to; return typeof a === 'string' && a !== '' ? a : u; };
+    const own = under.unit === '' || under.unit === unitId || acting(under.unit) === acting(unitId);
+    if (own && !under.sliding) return p;
+    if (i === 0) process.stdout.write(`[active-human] the press for ${unitId} waits: ${own ? 'tokens still sliding' : `it would land on ${under.unit}`}${under.sliding ? ' (a move animation running)' : ''}\n`);
+    await page.waitForTimeout(150);
+    p = await screenAt(page, x, y);
+  }
+  return p;
+}
+
 async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghostSel = 'g.ghost', one: { x: number; y: number } | null = null, grab: { x: number; y: number } | null = null, whole = false): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves); grab: that model, no Shift (picked models)
   // whole: a Movement-phase move, where a plain drag carries ONE model (Godot's MovementController) and Shift-drag the whole unit
   const at = one ?? grab ?? (await modelAt(page, unitId));
   if (!at) return 0;
-  const p0 = await screenAt(page, at.x, at.y);
-  await page.mouse.move(p0.x, p0.y);
+  const p0 = await settledPoint(page, at.x, at.y, unitId);
   if (one || whole) await page.keyboard.down('Shift');
   await page.mouse.down();
   if (one || whole) await page.keyboard.up('Shift');
@@ -1187,7 +1225,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     // a uniform move (also: the unit's one alive model) is a whole-unit drag; when the board refuses it (g70 R5 seq 642:
     // the drag's straight line meets no legal end) the per-model draft below gets the AI's own end points
     if (moving.length > 0 && uniform && sh && (await dragUnit(page, unit, sh.dx, sh.dy)) > 0) return { done: true, what: `${type} drag ${unit}` };
-    if (moving.length > 0 && (await page.locator('#fight-draft-start').count())) {
+    // (a short wait, not one read: the panel re-renders after the drag above was let go)
+    if (moving.length > 0 && (await page.waitForSelector('#fight-draft-start', { timeout: 1500 }).then(() => true, () => false))) {
       // the board's per-model fight draft (Z2 3022349c): each moving model to its own end point, then ONE PILE_IN / CONSOLIDATE
       await clickSel(page, '#fight-draft-start');
       let placed = 0;
