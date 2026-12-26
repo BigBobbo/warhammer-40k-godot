@@ -366,7 +366,7 @@ export const ORKS_CODEX_ENHANCEMENTS = [
     "id": "targetin-gizmos-upgrade-blitz-brigade",
     "name": "Targetin' Gizmos",
     "detachment_id": "blitz-brigade",
-    "cost": 25,
+    "cost": 35,
     "keyword_restrictions": [
       "Wagon"
     ],
@@ -1197,7 +1197,7 @@ export const ORKS_CODEX_ENHANCEMENTS = [
     "id": "kaptins-hat-wreckas",
     "name": "Kaptin's Hat",
     "detachment_id": "wreckas",
-    "cost": 25,
+    "cost": 35,
     "keyword_restrictions": null,
     "keyword_restriction_groups": [
       [
