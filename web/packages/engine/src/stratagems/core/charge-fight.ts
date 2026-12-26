@@ -7,6 +7,7 @@
 
 import type { Tx } from '../../core/tx.ts';
 import type { EngineContext } from '../../engine/context.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { addActionToPhaseLog } from '../../core/history.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { attachedUnitComponentIds, isAttachedCharacter } from '../../rules/attached.ts';
@@ -40,6 +41,10 @@ export interface Availability {
  */
 export function heroicInterventionEligibleUnits11e(ctx: EngineContext, state: State, player: number): Dict[] {
   const rules = stratagemRules(ctx);
+  // GODOT DEFECT AI2-HI-VEHICLE: the list lets a CHARACTER VEHICLE in (Wazdakka Gutsmek) that ChargePhase's
+  // _validate_use_heroic_intervention refuses ("VEHICLE units cannot use Heroic Intervention unless they have the WALKER
+  // keyword"), so the AI and the offer pick a unit the USE refuses (cf_g01 desktop seq 665). Fixed: the validator's rule.
+  const characterVehicle = godotDefect(ctx, 'AI2-HI-VEHICLE');
   const out: Dict[] = [];
   const units = state.units ?? {};
   const leap = 12.0 * 40.0;
@@ -56,7 +61,7 @@ export function heroicInterventionEligibleUnits11e(ctx: EngineContext, state: St
       else if (get<unknown>(m, 'embarked_in', null) !== null && get<unknown>(m, 'embarked_in', null) !== undefined) blocked = true;
       else {
         const kws = get<unknown[]>(get(m, 'meta', {}), 'keywords', []);
-        if (kws.includes('VEHICLE') && !(kws.includes('WALKER') || kws.includes('CHARACTER'))) blocked = true;
+        if (kws.includes('VEHICLE') && !(kws.includes('WALKER') || (characterVehicle && kws.includes('CHARACTER')))) blocked = true;
       }
       if (blocked) break;
     }

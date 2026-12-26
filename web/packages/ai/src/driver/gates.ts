@@ -13,6 +13,7 @@ import { engagementDeps, createTargetingMemo } from '@w40k/engine/targeting';
 import { getPendingStratagemWindowDecider } from '@w40k/engine/engine/windows';
 import { phaseSection } from '@w40k/engine/phases/state';
 import { pendingInteractions } from '@w40k/engine/missions/secondary';
+import { godotDefect } from '@w40k/engine/engine';
 import type { Dict } from '../gd.ts';
 
 /** FightPhase.ConsolidationStep11e / PileInStep11e: ACTIVE = 1. */
@@ -29,9 +30,14 @@ function moveEnv(engine: EngineContext, state: State) {
   return { ctx: engine, state, eng: engagementDeps({ memo: createTargetingMemo(), env: { ctx: engine, state } }) };
 }
 
-/** FightPhase._forced_fights_pending_11e */
+/**
+ * FightPhase._forced_fights_pending_11e. GODOT DEFECT Y6-7 fixed (as the engine's flow.ts): a running activation is a
+ * pending forced fight, so its owner acts (cf_g01 desktop fixed seq 581: P1's Custodian Guard D, engaged by P2's
+ * consolidation, selected and then idle — the gate named P2, the consolidating player).
+ */
 function forcedFightsPending(engine: EngineContext, state: State, fp: Dict): boolean {
   if (Number(fp.consolidation_step_11e ?? 0) !== STEP_ACTIVE) return false;
+  if (!godotDefect(engine, 'Y6-7') && String(fp.active_fighter_id ?? '') !== '') return true;
   return fp.sequencer_11e !== null && fp.sequencer_11e !== undefined && hasEligible(moveEnv(engine, state), fp.sequencer_11e as never, state);
 }
 

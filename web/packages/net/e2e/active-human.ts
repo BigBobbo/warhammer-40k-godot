@@ -350,7 +350,7 @@ async function chordTurn(page: Page, c: { x: number; y: number }, off: { x: numb
   }
   return cur;
 }
-async function dragModelPath(page: Page, from: { x: number; y: number }, pts: Array<{ x: number; y: number }>, opts: { shift?: boolean; corners?: boolean; ghostSel?: string; turn?: number } = {}): Promise<number> {
+async function dragModelPath(page: Page, from: { x: number; y: number }, pts: Array<{ x: number; y: number }>, opts: { shift?: boolean; corners?: boolean; ghostSel?: string; turn?: number; nudge?: boolean } = {}): Promise<number> {
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   // the board's own words during this drag (waypoint refusals, toasts): the gap's evidence when nothing is placed
   const said: string[] = [];
@@ -388,6 +388,19 @@ async function dragModelPath(page: Page, from: { x: number; y: number }, pts: Ar
     if ((await ghostVerdict(page, opts.ghostSel ?? 'g.ghost', 500)) === 'true') {
       used = f;
       break;
+    }
+    // the AI's own spot refused (a base another model now stands on, a phone's 15° turn short of the AI's facing:
+    // cf_g01 phone fixed seq 564): a player nudges it beside that spot before pulling it back along the leg
+    if (f === 1 && opts.nudge) {
+      for (const r of [10, 20, 30]) {
+        for (let k = 0; k < 8 && used === 0; k++) {
+          const q2 = await screenAt(page, last.x + r * Math.cos((k * Math.PI) / 4) + off.x, last.y + r * Math.sin((k * Math.PI) / 4) + off.y);
+          await page.mouse.move(q2.x, q2.y, { steps: 2 });
+          if ((await ghostVerdict(page, opts.ghostSel ?? 'g.ghost', 300)) === 'true') used = 0.99;
+        }
+        if (used > 0) break;
+      }
+      if (used > 0) break;
     }
   }
   // why the last try was refused (the ghost's red reason; '' when no ghost came up at all): the gap's evidence
@@ -984,7 +997,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
         // 15° turn buttons, tapped before the drags: turnNote above)
         const turn = lv && !lv.round && l.rot !== undefined && !onTouch ? Math.atan2(Math.sin(l.rot - lv.rot), Math.cos(l.rot - lv.rot)) : 0;
         if (Math.hypot(last.x - o.x, last.y - o.y) < 2 && Math.abs(turn) < 0.02) continue;
-        const f = await dragModelPath(page, o, l.pts, { corners: l.pts.length > 1, turn });
+        const f = await dragModelPath(page, o, l.pts, { corners: l.pts.length > 1, turn, nudge: true });
         if (f > 0) {
           moved++;
           if (turn !== 0) turned++;
