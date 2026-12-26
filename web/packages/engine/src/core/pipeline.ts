@@ -158,10 +158,13 @@ function dispatchRun(ctx: EngineContext, state: State, action: Action, opts: Dis
       tx.observer.unroutedActionTaken?.(state, recorded);
     }
 
+    // A handler may ask for its after-action work before the completion check (shooting's kill scan, Y4-4 fixed).
+    const afterFirst = handler.afterActionBeforeCompletion?.(ctx, state) === true;
+    if (afterFirst) handler.afterAction?.(ctx, state, action, tx);
     // Completion check, only if the action did not already move the game to another phase.
     if (Number(state.meta.phase) === phase && handler.shouldComplete?.(ctx, state)) completePhase(ctx, state, tx);
     // The phase's execute_action override, after BasePhase.execute_action returned (kill scan).
-    handler.afterAction?.(ctx, state, action, tx);
+    if (!afterFirst) handler.afterAction?.(ctx, state, action, tx);
     runDeferredCompletions(ctx, state, tx);
     recordLoadoutStamps(tx, state, unstamped);
 

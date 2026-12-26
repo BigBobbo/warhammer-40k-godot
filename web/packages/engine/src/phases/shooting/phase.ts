@@ -28,7 +28,7 @@
 import { emitVerboseCombatLog } from './combat-log.ts';
 import { gameLog, gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
-import { owned } from '../../core/diff.ts';
+import { applyChanges, owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { completePhase } from '../../core/phase-machine.ts';
@@ -1348,7 +1348,8 @@ export class ShootingPhase {
       payload: { assignments: L.confirmed_assignments, rng_seed: psSeed, shooting_type: L.active_shooting_type },
     };
     const rng = this.rngService(psSeed);
-    const result = resolveShootUntilWounds(this.env, shootAction, this.state, rng);
+    // GODOT DEFECT Y4-17: fixed, the AI's atomic SHOOT applies the auto single hit re-roll (PRIME TARGET).
+    const result = resolveShootUntilWounds(this.env, shootAction, this.state, rng, !godotDefect(this.ctx, 'Y4-17'));
     if (!result.success) {
       L.active_shooter_id = '';
       L.confirmed_assignments = [];
@@ -1561,10 +1562,14 @@ export class ShootingPhase {
       if (cas > 0 && targetUnitId !== '') {
         // CharacterAttachmentManager.check_bodyguard_destroyed reads the LIVE state (the batch is not applied yet).
         // GODOT DEFECT Y4-5 (copied; fix plan .llm/defect-fix-plan.md): AI auto-saves detach a wiped bodyguard on the LIVE state, not the working board.
-        const r = checkBodyguardDestroyed(hook, targetUnitId);
+        // Fixed (switch off): check the working board, where this batch's casualties are (19.01: the wiped
+        // bodyguard's characters fight on as their own unit), and keep the working board in step.
+        const fixedY45 = !godotDefect(this.ctx, 'Y4-5');
+        const r = checkBodyguardDestroyed(fixedY45 ? { ctx: this.ctx, state: work } : hook, targetUnitId);
         // The work board must keep reading the units as they were (a copy): copy the units it
         // still shares before the live state changes.
         if (r.diffs.length > 0) detachWorkBoard(work);
+        if (fixedY45 && r.diffs.length > 0) applyChanges(work, r.diffs);
         this.applyNow(r.diffs);
       }
       for (const blk of normalizeAllocation11eDice(batch as unknown as Dict, { target_unit_name: sd.target_unit_name ?? '', weapon_name: sd.weapon_name ?? '' })) {

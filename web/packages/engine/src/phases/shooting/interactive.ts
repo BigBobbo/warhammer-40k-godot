@@ -395,7 +395,8 @@ export function processResolveShooting(sp: ShootingPhase, action: Dict): Process
   const rsSeed = gdInt(payloadOf(action).rng_seed ?? -1);
   const shootAction = { type: 'SHOOT', actor_unit_id: L.active_shooter_id, payload: { assignments: L.confirmed_assignments, rng_seed: rsSeed, shooting_type: L.active_shooting_type } };
   const rng = sp.rngService(rsSeed);
-  const result = resolveShootUntilWounds(sp.env, shootAction, sp.state, rng);
+  // GODOT DEFECT Y4-17: fixed, the non-staged RESOLVE_SHOOTING (no player pick) applies the auto single hit re-roll.
+  const result = resolveShootUntilWounds(sp.env, shootAction, sp.state, rng, !godotDefect(sp.ctx, 'Y4-17'));
   if (!result.success) return createResult(false, [], result.log_text || 'Shooting failed');
   const oneShot = arrOf(result.one_shot_diffs) as Change[];
   const diceData: Dict[] = [resolutionStart, ...result.dice];

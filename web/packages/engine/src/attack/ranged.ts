@@ -133,8 +133,10 @@ export interface HitStageResult {
  * reads (both paths; Godot's auto body keeps the same values in locals).
  */
 // GODOT DEFECT Y4-17 (copied; fix plan .llm/defect-fix-plan.md): PRIME TARGET's free hit re-roll is never applied on the atomic SHOOT path.
+// Fixed: the callers that resolve without a player's pick (the AI's atomic SHOOT, the non-staged RESOLVE_SHOOTING)
+// pass `autoRerolls`, and the hit stage then applies the auto single re-roll as the auto path does.
 // GODOT DEFECT B-8 (copied; fix plan .llm/defect-fix-plan.md): the 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on (#8).
-export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath): HitStageResult {
+export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath, autoRerolls = false): HitStageResult {
   const staged = path === 'staged';
   const result: HitStageResult = { dice: [], log_text: '', diffs: [], no_hits: true, hit_context: {} };
   let modelIds = [...((get(assignment, 'model_ids', []) ?? []) as unknown[])].map((m) => m as string);
@@ -602,8 +604,8 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
       let mods = hitModifiers;
       if (fdMixed && i < fdAttack.length && fdAttack[i]) mods |= HitModifier.PLUS_ONE;
       let ev: Dict = evaluateHitRoll(roll, attackBs, mods, criticalHitThreshold, rng, hitFailBand) as unknown as Dict;
-      if (!staged) {
-        // auto: PRIME TARGET (CustodesCodex11e.auto_single_reroll_hit)
+      if (!staged || autoRerolls) {
+        // auto: PRIME TARGET (CustodesCodex11e.auto_single_reroll_hit); staged only with autoRerolls (Y4-17 fixed)
         ev = (env.ctx.codex.first('auto_single_reroll_hit', env, ev, roll, actor, attackBs, mods, criticalHitThreshold, rng, hitFailBand, indirectConsequences) as Dict | undefined) ?? ev;
       }
       modifiedRolls.push(ev.final_roll);
@@ -804,7 +806,7 @@ export interface WoundStageResult {
  * (staged). auto applies the Grot Shields diffs to the board and returns them;
  * staged returns them as grot_shields_diffs for ShootingPhase.
  */
-export function resolveAssignmentWounds(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng, path: RangedPath): WoundStageResult {
+export function resolveAssignmentWounds(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng, path: RangedPath, autoRerolls = false): WoundStageResult {
   const staged = path === 'staged';
   const tables = env.tables;
   const T = env.targeting;
@@ -1003,7 +1005,8 @@ export function resolveAssignmentWounds(env: AttackEnv, hc: Dict, board: Dict, r
   const woundEvals: Dict[] = [];
   const evalOne = (roll: number): void => {
     let ev: Dict = evaluateWoundRoll(roll, wm, woundThreshold, critWoundThreshold, rng) as unknown as Dict;
-    if (!staged) ev = (env.ctx.codex.first('auto_single_reroll_wound', env, ev, roll, actor, wm, woundThreshold, critWoundThreshold, rng) as Dict | undefined) ?? ev;
+    // Y4-17 fixed: the auto single wound re-roll also applies on a staged call that no player picks for (autoRerolls).
+    if (!staged || autoRerolls) ev = (env.ctx.codex.first('auto_single_reroll_wound', env, ev, roll, actor, wm, woundThreshold, critWoundThreshold, rng) as Dict | undefined) ?? ev;
     woundEvals.push({ raw: roll, is_wound: ev.is_wound, is_crit: ev.is_crit, auto_fail: ev.auto_fail, rerolled: ev.rerolled, reroll_from: ev.reroll_from, reroll_to: ev.reroll_to });
     if (ev.rerolled) wrr.push({ original: ev.reroll_from, rerolled_to: ev.reroll_to });
     if (ev.auto_fail) return;
@@ -1355,10 +1358,10 @@ function stagedWoundTail(env: AttackEnv, hc: Dict, w: WoundStageResult, board: D
 }
 
 /** _resolve_assignment_until_wounds: hits then wounds (staged copy) in one call. */
-export function resolveAssignmentUntilWounds(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): Dict {
-  const h = resolveAssignmentHits(env, assignment, actorUnitId, board, rng, 'staged');
+export function resolveAssignmentUntilWounds(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, autoRerolls = false): Dict {
+  const h = resolveAssignmentHits(env, assignment, actorUnitId, board, rng, 'staged', autoRerolls);
   if (isEmpty(h.hit_context) || h.no_hits) return { dice: h.dice, log_text: h.log_text, hit_context: h.hit_context, no_hits: true };
-  const w = resolveAssignmentWounds(env, h.hit_context, board, rng, 'staged');
+  const w = resolveAssignmentWounds(env, h.hit_context, board, rng, 'staged', autoRerolls);
   const out: Dict = { dice: [...h.dice, ...w.dice], log_text: w.log_text };
   if (w.grot_shields_diffs.length > 0) out.grot_shields_diffs = w.grot_shields_diffs;
   if (w.no_wounds) {
@@ -1372,8 +1375,11 @@ export function resolveAssignmentUntilWounds(env: AttackEnv, assignment: Dict, a
   return out;
 }
 
-/** RulesEngine.resolve_shoot_until_wounds (RulesEngine.gd:894): stops before saves (interactive / networked). */
-export function resolveShootUntilWounds(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): UntilWoundsResult {
+/**
+ * RulesEngine.resolve_shoot_until_wounds (RulesEngine.gd:894): stops before saves (interactive / networked).
+ * `autoRerolls` (Y4-17 fixed): no player picks the single free re-rolls here, so the auto pick applies.
+ */
+export function resolveShootUntilWounds(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng, autoRerolls = false): UntilWoundsResult {
   const result: UntilWoundsResult = { success: true, phase: 'SHOOTING', dice: [], log_text: '', save_data_list: [] };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   const assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
@@ -1390,7 +1396,7 @@ export function resolveShootUntilWounds(env: AttackEnv, action: Dict, board: Dic
   }
   const hazardous: Dict[] = [];
   for (const assignment of assignments) {
-    const ar = resolveAssignmentUntilWounds(env, assignment, actorUnitId, board, rng);
+    const ar = resolveAssignmentUntilWounds(env, assignment, actorUnitId, board, rng, autoRerolls);
     if (Object.hasOwn(ar, 'dice')) result.dice.push(...(ar.dice as Dict[]));
     if (ar.log_text) result.log_text += ar.log_text + '\n';
     if (isDict(ar.save_data) && truthy(get(ar.save_data, 'success', false))) result.save_data_list.push(ar.save_data);
