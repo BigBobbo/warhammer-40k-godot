@@ -15,6 +15,7 @@ import type { V } from '../../compat/f32.ts';
 import { vec, sub, add } from '../../compat/f32.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { unitMove, pivotValueForUnit } from '../../rules/movement.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import { takeToSkiesModifier } from '../../rules/movetypes/basic.ts';
@@ -261,10 +262,13 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   const destV = vec(Number(dest[0]), Number(dest[1]));
   const { model: stored, owner } = stageModelOwner(m.state, unitId, modelId, gdStr(payload.model_source_unit_id ?? ''));
   if (isEmpty(stored)) return invalid('Model not found in unit');
-  // The base is checked at the staged rotation: Godot's MovementController writes a Q/E / right-drag rotation into the
-  // GameState model (_apply_rotation_to_model) before it sends STAGE_MODEL_MOVE, so _validate_stage_model_move reads
-  // the turned base. Here the turn travels in payload.rotation (the state is written on CONFIRM_UNIT_MOVE).
-  const model = Object.prototype.hasOwnProperty.call(payload, 'rotation') && Number.isFinite(Number(payload.rotation)) ? { ...stored, rotation: Number(payload.rotation) } : stored;
+  // Godot's _validate_stage_model_move checks the base at its STORED rotation and ignores payload.rotation, which
+  // only CONFIRM_UNIT_MOVE writes. Its MovementController writes a Q/E / right-drag turn into the GameState model
+  // first (_apply_rotation_to_model), so a human's turned base is the stored one; the AI stages with rotation 0.0
+  // (AIPlayer.gd) and its oval is checked at the old angle, then ends at 0. The board's turn travels in the payload.
+  // GODOT DEFECT Y3-STAGE-ROT fixed: the base is checked at the rotation it ends the move with (payload.rotation).
+  const turned = Object.prototype.hasOwnProperty.call(payload, 'rotation') && Number.isFinite(Number(payload.rotation));
+  const model = turned && !godotDefect(m.ctx, 'Y3-STAGE-ROT') ? { ...stored, rotation: Number(payload.rotation) } : stored;
   const key = `${owner}:${modelId}`;
   let current = stagedPos(moveData, unitId, modelId, owner);
   if (current === null) current = modelPos(model);

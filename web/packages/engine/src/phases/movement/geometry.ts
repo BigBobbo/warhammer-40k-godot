@@ -12,7 +12,7 @@
 // bit-exact ports (inch wrappers round-trip px exactly, placement.ts).
 
 import type { EngineContext, State } from '../../core/registry.ts';
-import { godotDefectOn } from '../../engine/defects.ts';
+import { godotDefect, godotDefectOn } from '../../engine/defects.ts';
 import { dist, f, lerp, vec, ZERO, polyToPx } from '../../compat/f32.ts';
 import type { V } from '../../compat/f32.ts';
 import { baseRadiusPx, makeShape, shapeBoundRadiusPx, shapeBounds } from '../../geometry/bases.ts';
@@ -592,7 +592,9 @@ export function positionOverlapsOtherModels(ctx: EngineContext, state: State, un
       const byModel = staged.dest.get(cid);
       let other: unknown = byModel !== undefined && byModel.has(omId) ? byModel.get(omId) : null;
       if (other === null) other = posDict(modelPos(om));
-      const rot = staged.rotation.get(`${cid}:${omId}`);
+      // GODOT DEFECT Y3-STAGE-ROT: Godot's _position_overlaps_other_models reads a staged model at its stored rotation
+      // (other_model.duplicate() + the staged dest); fixed: at the rotation it was staged with
+      const rot = godotDefect(ctx, 'Y3-STAGE-ROT') ? undefined : staged.rotation.get(`${cid}:${omId}`);
       const otherCheck = rot === undefined ? { ...om, position: other } : { ...om, position: other, rotation: rot };
       if (modelsOverlapPx(check, otherCheck)) {
         if (isTouchingWithinTolerance(check, otherCheck)) continue;
