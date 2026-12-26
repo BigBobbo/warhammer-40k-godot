@@ -136,7 +136,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'unleash' && ONLY !== 'hisnap') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'unleash' && ONLY !== 'hisnap' && ONLY !== 'reactivewait') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -189,6 +189,11 @@ try {
   if (!ONLY || ONLY === 'unleash') {
     if (which !== 'phone') { process.stdout.write('--- unleash the lions (kit) desktop\n'); await unleash(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- unleash the lions (kit) phone (390x844)\n'); await unleash(phone, '-phone', true); }
+  }
+  // --only=reactivewait: Y4-20 fixed, the attacker's board waits on the defender's reactive stratagem (faithful: no wait)
+  if (!ONLY || ONLY === 'reactivewait') {
+    if (which !== 'phone') { process.stdout.write('--- reactive wait desktop\n'); await reactiveWait(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- reactive wait phone (390x844)\n'); await reactiveWait(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -1336,6 +1341,63 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
  * pass (the unit card's line shows it). &fixed=Z4-2: the codex split is the action's result, the unit keeps its name,
  * and every one-model unit has starting strength 1.
  */
+/**
+ * GODOT DEFECT Y4-20. cus11e_c7_enemy_shoot, the board as seat P1 (Orks, shooting): P1's Flash Gitz fire on the
+ * Coronus and P2 is offered IN AURAMITE CLAD. Fixed: the engine accepts only P2's USE/DECLINE_REACTIVE_STRATAGEM
+ * while that window is open, so P1's panel says it waits (#reactive-wait) and has no shooting controls; P2's decline
+ * (through the in-page room) brings them back. Faithful (Godot): no notice, P1 keeps its controls.
+ */
+async function reactiveWait(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  const LOCKED = ['SELECT_SHOOTER', 'RESOLVE_SHOOTING', 'RESOLVE_WEAPON_SEQUENCE', 'SKIP_UNIT', 'END_SHOOTING', 'ASSIGN_TARGET', 'CONFIRM_TARGETS'];
+  const panel = (): Promise<{ wait: string; defender: string; types: string[]; awaiting: boolean }> => page.evaluate((locked: string[]) => {
+    const w = document.querySelector('#reactive-wait');
+    const types = [...document.querySelectorAll('#panel button[data-action-type]')].map((b) => b.getAttribute('data-action-type') ?? '').filter((t) => locked.includes(t));
+    // the panel's own shooting controls (not engine-action buttons): shooter list, firing order, Shoot All, GRENADE
+    for (const [sel, t] of [['#shooter-list button', 'shooter-list'], ['#weapon-order button', 'weapon-order'], ['#shoot-all button, button#shoot-all', 'shoot-all'], ['#grenade-button', 'grenade']] as const) if (document.querySelector(sel)) types.push(t);
+    return { wait: w?.textContent ?? '', defender: w?.getAttribute('data-defender') ?? '', types, awaiting: (window as any).__room.room.state.phase_state?.shooting?.awaiting_reactive_stratagem === true };
+  }, LOCKED);
+  for (const fixed of [true, false]) {
+    const tag = fixed ? 'fixed' : 'faithful';
+    await page.goto(`${url}?save=cus11e_c7_enemy_shoot&phase=8&seed=1&auto=0&seat=1${fixed ? '&fixed=Y4-20' : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate(() => {
+      const R = (window as any).__room;
+      const F = (window as any).__board.F;
+      const out: string[] = [];
+      // P1's own windows on the way (CLOSE-RANGE DAKKA after the selection): declined, as the AI tests do
+      const decl = (): void => { for (let i = 0; i < 4; i++) { const w = F.pendingWindow(R.room.state); if (!w) break; const a = F.declineWindowAction(w); R.submit(Number(a.player ?? 1), a); out.push(`decline:${String(a.type)}`); } };
+      decl();
+      for (const a of [
+        { type: 'SELECT_SHOOTER', actor_unit_id: 'U_FLASH_GITZ_A' },
+        { type: 'ASSIGN_TARGET', actor_unit_id: 'U_FLASH_GITZ_A', payload: { weapon_id: 'snazzgun___dakka_ranged', target_unit_id: 'U_CORONUS_A' } },
+        { type: 'CONFIRM_TARGETS', actor_unit_id: 'U_FLASH_GITZ_A' },
+      ]) { const r = R.submit(1, a); out.push(`${a.type}:${r?.success ?? r?.ok ?? JSON.stringify(r).slice(0, 80)}`); decl(); }
+      (window as any).__board.ui.render();
+      return out.join(' ');
+    });
+    await new Promise((r) => setTimeout(r, 300));
+    const before = await panel();
+    if (process.env.RW_DBG) console.log('[dbg]', tag, setup, JSON.stringify(before), (await page.locator('#panel').textContent())?.slice(0, 500));
+    check(before.awaiting, `reactive wait ${tag}: P1's shot opens P2's reactive window (${setup})`);
+    if (fixed) {
+      check(before.defender === '2' && /Waiting for Player 2's stratagem decision/.test(before.wait) && before.types.length === 0, `reactive wait fixed: P1's panel waits on P2, no shooting controls (${before.wait.trim()} | ${before.types.join(',')})`);
+    } else {
+      check(before.wait === '' && before.types.length > 0, `reactive wait faithful: no notice, P1 keeps its controls (${before.types.join(',')})`);
+    }
+    await page.evaluate(() => document.querySelector("#panel")?.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: join(out, `board-y4-20-reactive-wait-${tag}${SFX}.png`), fullPage: !PHONE });
+    const dec = await page.evaluate(() => { const r = (window as any).__room.submit(2, { type: 'DECLINE_REACTIVE_STRATAGEM' }); (window as any).__board.ui.render(); return r?.success ?? r?.ok ?? JSON.stringify(r).slice(0, 80); });
+    await new Promise((r) => setTimeout(r, 300));
+    const after = await panel();
+    check(!after.awaiting && after.wait === '' && after.types.length > 0, `reactive wait ${tag}: P2 declines (${dec}) -> the notice goes, P1's controls are back (${after.types.join(',')})`);
+    if (fixed) await page.screenshot({ path: join(out, `board-y4-20-reactive-wait-answered${SFX}.png`), fullPage: !PHONE });
+  }
+  await ctx.close();
+}
+
 async function unleash(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const UID = 'U_ALLARUS_CUSTODIANS_A';
   for (const fixed of [false, true]) {

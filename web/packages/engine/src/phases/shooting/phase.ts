@@ -130,15 +130,6 @@ export const SAVE_LOCKED_ACTIONS: readonly string[] = [
   'SHOOT', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'CANCEL_WEAPON_ORDER',
 ];
 
-/**
- * GODOT DEFECT Y4-20 (copied): nothing gates the shooting actions while the defender's reactive stratagem window
- * (awaiting_reactive_stratagem) is open, so the attacker can resolve the attack (RESOLVE_SHOOTING, a sequence, a
- * grenade, the next shooter...) before the defender answers; the window's flag then stays set for the phase. Godot never
- * reaches it (its AI answers inside the signal; a human defender's dialog is modal) — a networked game does. Fixed: these
- * actions wait for USE / DECLINE_REACTIVE_STRATAGEM (the stratagem is used "when an enemy unit targets", before the
- * attacks).
- */
-export const REACTIVE_LOCKED_ACTIONS: readonly string[] = [...SAVE_LOCKED_ACTIONS, 'USE_GRENADE_STRATAGEM', 'END_SHOOTING'];
 const STS_DEFERRED_TRIGGERS = ['ASSIGN_TARGET', 'CONFIRM_TARGETS', 'RESOLVE_SHOOTING'];
 const ATTACHED_SHOOTER_ACTIONS = ['SELECT_SHOOTER', 'SHOOT', 'SKIP_UNIT'];
 /** Actions that add the unit to units_that_shot WITHOUT it having shot (ShootingPhase.gd:5318). */
@@ -153,6 +144,17 @@ export const SHOOTING_ACTIONS: readonly string[] = [
   'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE', 'PERFORM_RITUAL_ACTION', 'PERFORM_TERRAFORM_ACTION',
   'USE_SWIFT_AS_THE_EAGLE', 'DECLINE_SWIFT_AS_THE_EAGLE', 'END_MOVEMENT', 'FIRING_DECK_SELECT',
 ];
+
+/**
+ * GODOT DEFECT Y4-20 (copied): nothing gates the shooting actions while the defender's reactive stratagem window
+ * (awaiting_reactive_stratagem) is open, so the attacker can resolve the attack (RESOLVE_SHOOTING, a sequence, a
+ * grenade, the next shooter...) before the defender answers; the window's flag then stays set for the phase. Godot never
+ * reaches it (its AI answers inside the signal; a human defender's dialog is modal) — a networked game does. Fixed: while
+ * the window is open the phase takes only the defender's answer (the stratagem is used "when an enemy unit targets",
+ * before the attacks): every other shooting action waits.
+ */
+export const REACTIVE_RESPONSES: readonly string[] = ['USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'];
+export const REACTIVE_LOCKED_ACTIONS: readonly string[] = SHOOTING_ACTIONS.filter((t) => !REACTIVE_RESPONSES.includes(t));
 
 const instances = new WeakMap<Tx, ShootingPhase>();
 
