@@ -3,6 +3,7 @@
 // what-if root.
 
 import type { State } from '@w40k/engine/core';
+import { godotDefectOn } from '@w40k/engine/engine';
 
 /** Units / models alive per player (index 0 = player 1, 1 = player 2). */
 export interface ForceCount {
@@ -25,13 +26,16 @@ export function isUnitDestroyed(unit: { models?: Array<{ alive?: unknown }> } | 
 export function forceCount(state: State): ForceCount {
   const out: ForceCount = { units: [0, 0], models: [0, 0], points: [0, 0], alive: [] };
   const units = (state.units ?? {}) as Record<string, { owner?: unknown; models?: Array<{ alive?: unknown }>; meta?: { points?: unknown } }>;
-  // GODOT DEFECT SIM-1 (.llm/godot-defects-copied.md), worked around here, metrics only.
+  // GODOT DEFECT SIM-1 (.llm/godot-defects-copied.md), worked around here, metrics only, in a Godot-faithful game.
   // A unit split by UNLEASH THE LIONS (Custodes, as Godot: every one-model unit "<id>_L<n>" is a copy
   // of the source, meta.points included, flagged with the source's id) still is the one unit it was:
   // its points are shared equally by the source and its split units, and it counts as one unit,
   // alive while any of them is. Without this a split adds (n - 1) x the unit's points to its side.
+  // A game playing SIM-1 fixed (its rules profile) splits the points in the engine (unleashApply): there the
+  // split units are separate units, as the rule says, and their own points are summed as they are.
+  const faithful = godotDefectOn(state, 'SIM-1');
   const group = new Map<string, string[]>();
-  for (const id of Object.keys(units)) {
+  for (const id of faithful ? Object.keys(units) : []) {
     const from = (units[id] as { flags?: { [k: string]: unknown } }).flags?.[UNLEASHED_FROM];
     const src = typeof from === 'string' && from !== '' && from !== id && Object.hasOwn(units, from) ? from : id;
     const g = group.get(src);
