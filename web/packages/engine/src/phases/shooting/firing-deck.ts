@@ -147,7 +147,7 @@ export function pickFiringDeckWeapon(sp: ShootingPhase, weaponIds: readonly unkn
   let bestStr = 1 << 30;
   for (const wid of pool) {
     const prof = getWeaponProfile(wid, board, tables) as Dict;
-    // Fixed (switch off, Y4-6): rank the datasheet's Damage string (damage_raw), so a random Damage ("D3", "D6")
+    // GODOT DEFECT Y4-6 fixed (switch off): rank the datasheet's Damage string (damage_raw), so a random Damage ("D3", "D6")
     // ranks high, as the Godot comment intends (the auto pick is policy; 24.14 lets the player choose).
     const dmgKey = !godotDefect(sp.ctx, 'Y4-6') && hasKey(prof, 'damage_raw') ? 'damage_raw' : 'damage';
     const dmg = fdNumericRank(gdStr(hasKey(prof, dmgKey) ? prof[dmgKey] : '1'));

@@ -123,7 +123,7 @@ export function availableActions(sp: ShootingPhase): Dict[] {
   }
 
   // Single weapon completed but awaiting confirmation (safety net for AI)
-  // Fixed (switch off, Y4-9): not when the sequential branch above already listed it.
+  // GODOT DEFECT Y4-9 fixed (switch off): not when the sequential branch above already listed it.
   const listed = actions.some((x) => x.type === 'COMPLETE_SHOOTING_FOR_UNIT');
   if (gdStr(getOr(rs, 'phase', '')) === 'awaiting_confirmation' && L.active_shooter_id !== '' && (godotDefect(sp.ctx, 'Y4-9') || !listed)) {
     actions.push({ type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: L.active_shooter_id, description: 'Complete shooting for unit' });

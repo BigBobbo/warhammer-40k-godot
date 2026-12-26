@@ -1,0 +1,16 @@
+{
+  "summary": "Shooting rules fixes for new games: reactive stratagems for AI defenders, hazard rolls, PRIME TARGET, range labels and more",
+  "changes": [
+    "When you shoot an AI-controlled unit (including with Shoot All Remaining), the AI now gets its 'when an enemy unit targets your unit' stratagem window, as a human defender does.",
+    "A [HAZARDOUS] weapon now makes its hazard rolls even when it caused no wounds.",
+    "A unit that finished shooting because its remaining targets were destroyed now counts as having shot for the Hidden rule (13.09).",
+    "The AI's PRIME TARGET free hit and wound re-rolls are now used when it shoots.",
+    "A unit destroyed by the last shot of the Shooting phase is now reported in the Shooting phase, not in the Charge phase.",
+    "When an AI loses a bodyguard unit to saves, its attached leader now becomes its own unit straight away.",
+    "The shooting range labels now mark an enemy as in range only when your unit can actually target it (line of sight, range bonuses, Lone Operative; an attached leader goes with its bodyguard).",
+    "'Resolve shooting' is no longer offered or accepted while a unit's weapons are resolving one by one, and 'Complete shooting' is listed once.",
+    "Weapon names in the step-by-step shooting messages show the datasheet name instead of an internal id.",
+    "The Firing Deck auto pick now treats a random Damage (D3, D6) as higher than a flat one.",
+    "The shooting log shows 'MELTA +X damage' only when the attack is within half range."
+  ]
+}
