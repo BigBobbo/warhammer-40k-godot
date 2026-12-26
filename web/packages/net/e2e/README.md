@@ -147,5 +147,10 @@ session on each gap's room state (`fixtures/g27-gaps/`, the human-game dumps) an
   spots (Main._tween_token_to, 0.25-0.6 s): the token was drawn ~3" short of its state position. `active-human.ts`
   now waits for the running slides (`tokensSettled`) before a tap or a drag, as a player presses the token where it is.
 
+- **seq 718, Librarian's Smite – Focused Witchfire, "no CONFIRM_TARGETS button"** (harness only, found after the
+  epic-bell b8bfff999 merge): the weapon's [DEVASTATING WOUNDS] opens the board's Attacker Choices card on the target
+  click, which holds the ASSIGN_TARGET until answered. The active human now answers it with the card's defaults (the
+  AI's SHOOT carries no choices).
+
 Reruns after the fixes (g27, `--active --profile fixed`): desktop and phone, 0 board gaps, game end, equal hashes, 0
 desyncs.

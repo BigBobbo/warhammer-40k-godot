@@ -15,6 +15,9 @@
 //      spot). Fixed: the drag ghost shows the drop's own per-model verdict (coherency is the Confirm's), and the snap
 //      skips a contact point that overlaps a friendly model (ChargeController._calculate_snap_to_base_contact).
 //      Checked: green ghosts at the AI's spots, then Confirm Charge Moves makes APPLY_HEROIC_INTERVENTION_MOVE there.
+//   4. librarian-ability-choice-seq718 (found on epic-bell b8bfff999): R3 Shooting, the Librarian's Smite – Focused
+//      Witchfire [DEVASTATING WOUNDS]: the target click opens the Attacker Choices card. Not a board gap: the active
+//      human did not answer it (it now takes the card's defaults, as the AI's SHOOT does). Checked: ASSIGN + CONFIRM.
 //   node packages/net/e2e/gap-repro.ts [--out DIR] [--viewport desktop|phone|both]
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
@@ -188,6 +191,18 @@ for (const view of views) {
     const s = await page.evaluate((u: string) => { const b = (window as any).__board; return { last: b.session.history.slice(-1).map((h: any) => h.action?.type), models: b.session.state.units[u].models.map((m: any) => [m.id, m.position]) }; }, unit);
     const atAi = s.models.every(([mid, pos]: [string, any]) => near(pos, paths[mid][1], 0.5));
     check(r.done === true && !r.gap && s.last.includes('APPLY_HEROIC_INTERVENTION_MOVE') && atAi, `${view} seq 262: the AI's Heroic Intervention made through the board (${r.what}${r.gap ? `; gap ${r.gap}` : ''}; last ${s.last.join(',')}; at the AI's spots ${atAi})`);
+  }
+  // 4. the Librarian's Smite – Focused Witchfire ([DEVASTATING WOUNDS]): the target click opens the board's Attacker
+  // Choices card, which holds the ASSIGN_TARGET until answered (the active human now answers it with the defaults)
+  {
+    const d = dump('librarian-ability-choice-seq718');
+    const unit = String(d.aiAction.actor_unit_id);
+    await boardAt(page, d, false);
+    const r = await perform(page, { actions: [d.aiAction], outcome: 'ok' } as any, await stateOf(page));
+    await page.screenshot({ path: join(out, `librarian-smite-assigned${tag}.png`), fullPage: view === 'phone' });
+    const h = await page.evaluate(() => (window as any).__board.session.history.map((x: any) => [x.action?.type, x.action?.payload?.weapon_id ?? '', x.action?.payload?.target_unit_id ?? '']));
+    const assigned = h.some((x: string[]) => x[0] === 'ASSIGN_TARGET' && x[1] === 'smite___focused_witchfire_ranged' && x[2] === 'U_WARBIKERS_D');
+    check(r.done === true && !r.gap && assigned && h.some((x: string[]) => x[0] === 'CONFIRM_TARGETS'), `${view} seq 718: ${unit}'s Smite – Focused Witchfire at Warbikers Delta through the board, Attacker Choices answered (${r.what}${r.gap ? `; gap ${r.gap}` : ''}; ${h.map((x: string[]) => x[0]).join(',')})`);
   }
   await ctx.close();
 }

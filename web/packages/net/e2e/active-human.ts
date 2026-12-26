@@ -1297,7 +1297,13 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (seen.has(`${x.w}>${x.t}`)) continue;
       seen.add(`${x.w}>${x.t}`);
       await clickSel(page, `button[data-ui="weapon"][data-weapon="${x.w}"]:not(.on)`);
-      if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) n += 1;
+      if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) {
+        n += 1;
+        // a [DEVASTATING WOUNDS] / [LETHAL HITS] weapon: the board's AbilityChoiceDialog ("Attacker Choices") holds the
+        // ASSIGN_TARGET until answered (g27 seq 718, Smite – Focused Witchfire). The AI's SHOOT carries no choices (the
+        // engine's defaults): the card's Cancel assigns with the default choices
+        if (await page.locator('#AbilityChoiceDialog #ability-cancel').filter({ visible: true }).count()) await clickSel(page, '#AbilityChoiceDialog #ability-cancel');
+      }
     }
     if (n === 0) return { done: false, what: type, gap: `shooting: no weapon/target buttons for ${unit} (${JSON.stringify(as).slice(0, 160)})` };
     // each target click is an ASSIGN_TARGET the room answers before the panel shows "Confirm (N weapons)": wait for it
