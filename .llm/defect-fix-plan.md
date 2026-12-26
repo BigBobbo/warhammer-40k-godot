@@ -1803,6 +1803,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI-only`.
 - **Fix (web)**: `src/phases/command/battle-shock.ts` `applyInsaneBravery` (:275): behind `!godotDefect(ctx,'Y2-2')` dedupe `_units_tested` / `_units_auto_passed` and report the effective Leadership.
 - **Re-baseline**: phase-log content in command goldens / replays (faithful unchanged); fixed-mode test. **Owner**: Y2. **Risk**: L. **Wave**: 4.
+- **Done (Y2 893c91750, wave 13)**: fixed mode lists the unit once in `_units_tested` / `_units_auto_passed` and reports `effectiveLeadership` in the phase-log entry and the result. Tests: `engine/test/command-phase.test.ts` "fixed: Y2-2" (red without the fix). No faithful baseline moved.
 
 #### Y2-3 — USE_NEW_ORDERS dispatched at 11e though NEW ORDERS is retired
 - **Rule**: 15.02-15.11 core stratagem list has no NEW ORDERS (txt:2651-2760).
@@ -1822,6 +1823,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI-only` (offers actions validation refuses).
 - **Fix (web)**: `src/phases/setup/formations.ts` `formationsAvailableActions` (:681): behind `!godotDefect(ctx,'Y2-5')` offer only the Supreme Commander when one exists.
 - **Re-baseline**: `test/setup-available-actions.test.ts:367` faithful unchanged; fixed-mode test. **Owner**: Y2. **Risk**: L. **Wave**: 4.
+- **Done (Y2 893c91750, wave 13)**: fixed mode offers DESIGNATE_WARLORD only to the Supreme Commander when the army has one (none once it is Warlord). Tests: `engine/test/setup-available-actions.test.ts` "fixed: Y2-5" (red without the fix). No faithful baseline moved. The web formations form builds its own Warlord list (ui-kit forms.ts), so no on-screen change.
 
 #### Branch-only entries
 
