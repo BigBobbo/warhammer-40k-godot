@@ -3,6 +3,7 @@
 //
 //   node [--cpu-prof --cpu-prof-dir=DIR] scripts/root-cost.ts --root g20|orks-vs-custodes|ironhands-vs-wolves
 //        [--session <e2e-midgame session json, for g20>] [--n 24] [--options all|0|1|2] [--trace]
+//        [--profile faithful|fixed] [--horizon N]   (a calc root: its rules profile, as the exit harness; the round to stop after)
 //
 // Roots: g20 = the e2e-midgame session (bundle start point, its options, seeds and horizon); a calc
 // root = the exit harness's (exitRoot on the legal scenario, seeds base 1, the default horizon).
@@ -26,6 +27,7 @@ import { DEFAULT_HORIZON } from '../src/session.ts';
 import type { CalcLiveTable } from '../src/calc-table.ts';
 import { createScenario } from './exit/scenario.ts';
 import { EXIT_FIXTURES, exitRoot } from './exit/roots.ts';
+import type { RootProfile } from './exit/roots.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
@@ -60,12 +62,13 @@ if (rootId === 'g20') {
   const gen = (f: string) => JSON.parse(readFileSync(join(generated, f), 'utf8'));
   const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
   const table = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${rootId}.json.gz`))))) as CalcLiveTable;
-  const r = exitRoot(rootId, table, deps, await createScenario({ policy: 'legal' }));
+  const profile = arg('profile', 'faithful') as RootProfile;
+  const r = exitRoot(rootId, table, deps, await createScenario({ policy: 'legal' }), 1, profile);
   root = r.state;
   options = r.options;
   seeds = resolveSeeds({ base: 1 }, n);
-  untilRound = effectiveHorizon(DEFAULT_HORIZON, Number(root.meta.battle_round)) ?? undefined;
-  where = r.where;
+  untilRound = effectiveHorizon(process.argv.includes('--horizon') ? Number(arg('horizon', '1')) : DEFAULT_HORIZON, Number(root.meta.battle_round)) ?? undefined;
+  where = `${r.where}, profile ${profile}`;
 }
 const startPhase = rootId !== 'g20';
 const which = arg('options', 'all');
