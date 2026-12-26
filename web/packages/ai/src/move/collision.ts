@@ -122,6 +122,25 @@ export function checkFormationCoherency(_c: AiContext, positions: readonly V[], 
   return true;
 }
 
+/**
+ * GODOT DEFECT AI3-MOVE-OVAL-COHERENCY: every coherency test of the move planner (_check_formation_coherency :24892,
+ * the per-model coherencyMaxPx chain) treats a base as a circle of base_mm, so an oval / rectangular base counts as
+ * wide as its long axis. The phase's CONFIRM_UNIT_MOVE checks the real bases (MovementPhase._validate_unit_coherency_
+ * after_move: the unit's own models at their staged spots), so a formation the planner passes is refused
+ * (ironhands-vs-wolves fixed sweep: Outrider Squads on 52x90 mm ovals, 192 px apart under the planner's 221 px). Fixed:
+ * the planned unit must also pass the engine's exact test (the planner then retries shorter / another way).
+ */
+function exactFormationIncoherent(c: AiContext, unit: Dict, destinations: Destinations): boolean {
+  if (godotDefect(c.engine, 'AI3-MOVE-OVAL-COHERENCY')) return false; // GODOT DEFECT AI3-MOVE-OVAL-COHERENCY: faithful skips it
+  const finals: Dict[] = [];
+  for (const m of get(unit, 'models', []) as Dict[]) {
+    if (!get(m, 'alive', true) || getModelPosition(m) === null) continue;
+    const dp = destinations[str(get(m, 'id', ''))];
+    finals.push(dp === undefined ? m : { ...m, position: { x: dp[0], y: dp[1] } });
+  }
+  return finals.length > 1 && !c.measurement.checkUnitCoherency(finals).coherent;
+}
+
 function destinationPositions(destinations: Destinations): V[] {
   const out: V[] = [];
   for (const mid of Object.keys(destinations)) out.push(vec(destinations[mid][0], destinations[mid][1]));
@@ -349,6 +368,11 @@ export function tryMoveWithCollisionCheck(
   if (Object.keys(destinations).length >= 2) {
     if (!checkFormationCoherency(c, destinationPositions(destinations), coherencyBaseMm)) {
       c.debug(gdFormat('AI_MOVE_DEBUG %s: coherency gate rejected formation (%d models) — retrying shorter', [unitName, Object.keys(destinations).length]));
+      return {};
+    }
+    // GODOT DEFECT AI3-MOVE-OVAL-COHERENCY fixed: the real bases, as CONFIRM_UNIT_MOVE checks them
+    if (exactFormationIncoherent(c, unit, destinations)) {
+      c.debug(gdFormat('AI_MOVE_DEBUG %s: [AI3-MOVE-OVAL-COHERENCY] exact coherency gate rejected formation (%d models) — retrying shorter', [unitName, Object.keys(destinations).length]));
       return {};
     }
   }
@@ -585,6 +609,8 @@ export function tryFormationMove(
 
   if (Object.keys(destinations).length >= 2) {
     if (!checkFormationCoherency(c, destinationPositions(destinations), fmCoherencyBaseMm)) return {};
+    // GODOT DEFECT AI3-MOVE-OVAL-COHERENCY fixed: as tryMoveWithCollisionCheck
+    if (exactFormationIncoherent(c, unit, destinations)) return {};
   }
 
   if (moveCapPx > 0.0 && moveTerrainFixOn(c, unit)) {
