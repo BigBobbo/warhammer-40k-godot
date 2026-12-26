@@ -24,6 +24,7 @@
 //
 //   node packages/game-test/scripts/watch.ts [--viewport desktop|phone|both] [--out DIR]
 
+import { openTopbar, topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
@@ -119,7 +120,7 @@ try {
     const out = join(OUT, vp);
     mkdirSync(out, { recursive: true });
     const r: Dict = { viewport: vp, status: 'fail', steps: [], screenshots: [] };
-    const ctx = await browser.newContext(CONTEXTS[vp]);
+    const ctx = await pinned(browser.newContext(CONTEXTS[vp]));
     const bad: string[] = [];
     try {
       const page = await ctx.newPage();
@@ -162,6 +163,7 @@ try {
       const s0 = await status(page);
       step(`controls: speed "${s0.speedText}" (${s0.options.join(' | ')}), "${s0.pause}", "${s0.step}"`);
       if (s0.options.join('|') !== 'AI: Fast|AI: Normal|AI: Slow|AI: Step-by-step' || s0.speedText !== 'AI: Normal') bad.push(`watch: the speed dropdown ${JSON.stringify(s0.options)} / ${s0.speedText}`);
+      await openTopbar(page, '#ai-speed');
       await page.selectOption('#ai-speed', '0');
       await until('actions by both P1 and P2', async () => {
         const v = await room(page);
@@ -171,7 +173,7 @@ try {
       step(`both AIs play: seq ${v1.seq}, actions ${JSON.stringify(v1.by)}, phase ${v1.phase}, last ${v1.last}; status "${(await status(page)).text}"`);
       await shot('playing');
       // 2. Pause
-      await page.click('#btn-ai-pause');
+      await topbarClick(page, '#btn-ai-pause');
       await until('paused', async () => (await status(page)).status === 'paused', 30_000);
       await page.waitForTimeout(1500); // an action in flight lands
       const p0 = await room(page);
@@ -184,7 +186,7 @@ try {
       await shot('paused');
       // 3. Step: one action, then paused again
       const waited = p1.waitingOn;
-      await page.click('#btn-ai-step');
+      await topbarClick(page, '#btn-ai-step');
       await until('Step took an action', async () => (await room(page)).seq > p1.seq, 60_000);
       await page.waitForTimeout(3000);
       const s1 = await room(page);
@@ -203,8 +205,9 @@ try {
       step(`watcher dispatch: spectator ${refused.spectator}, ${JSON.stringify(refused.out)}; seq ${s1.seq} -> ${s2.seq}`);
       if (!refused.spectator || refused.out?.success !== false || s2.seq !== s1.seq) bad.push('the watcher\'s session is not a spectator');
       // 5. Slow + Resume
+      await openTopbar(page, '#ai-speed');
       await page.selectOption('#ai-speed', '2');
-      await page.click('#btn-ai-pause');
+      await topbarClick(page, '#btn-ai-pause');
       await until('resumed and playing', async () => (await room(page)).seq >= s2.seq + 2, 120_000);
       const s3 = await room(page);
       step(`resumed (${(await status(page)).speedText}): seq ${s2.seq} -> ${s3.seq}, last ${s3.last}; status "${(await status(page)).text}"`);
@@ -262,7 +265,7 @@ try {
         await shot('start_watch_plan');
       }
       // 7. vs AI: the same controls for the one AI seat
-      await page.click('#btn-menu');
+      await topbarClick(page, '#btn-menu');
       await page.click('#btn-new');
       await page.waitForSelector('#btn-start', { timeout: 60_000 });
       await page.selectOption('#mode', 'vs_ai');
@@ -298,6 +301,7 @@ try {
       await key(page, ' ');
       await until('vs AI: Space continued', async () => (await status(page)).status !== 'step_waiting' || (await room(page)).seq > ar.seq, 30_000);
       step(`vs AI Space: "${(await status(page)).text}", seq ${ar.seq} -> ${(await room(page)).seq}`);
+      await openTopbar(page, '#ai-speed');
       await page.selectOption('#ai-speed', '0');
       const af = await status(page);
       step(`vs AI dropdown: "${af.speedText}", "${af.text}"`);

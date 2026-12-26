@@ -85,20 +85,36 @@ function first(root: ParentNode, selector: string): Element | null {
   return null;
 }
 
+/**
+ * An anchor on screen; on a phone one in the closed panel is stood in for by what the player taps there: the action
+ * bar's copy of the button (action-bar.ts keys them by the panel button's id), else the tab its pane opens on.
+ */
+function pointAt(root: ParentNode, selector: string): Element | null {
+  const el = first(root, selector);
+  if (el !== null) return el;
+  for (const hid of root.querySelectorAll('.uk-hud.uk-phone ' + selector.split(',').join(', .uk-hud.uk-phone '))) {
+    const pane = hid.closest<HTMLElement>('.uk-hud-pane[data-uk-tabpane]');
+    if (pane === null) continue;
+    const twin = [...root.querySelectorAll('.uk-hud-acts .uk-act')].find((b) => hid.textContent !== '' && b.textContent === hid.textContent);
+    return twin ?? first(root, `.uk-tab[data-uk-hud-tab="${pane.dataset.ukTabpane}"]`);
+  }
+  return null;
+}
+
 /** The anchor's element on screen now (re-queried every time: the panels are re-rendered with innerHTML). */
 export function anchorElement(view: GameView, a: WebAnchor): Element | null {
   const root = view.root();
-  if (a.css) return first(root, a.css);
+  if (a.css) return pointAt(root, a.css);
   if (a.unit) return first(root, UNIT(a.unit));
   if (a.button_text) {
     const sel = BUTTON_SELECTORS[a.button_text];
-    if (sel) return first(root, sel);
+    if (sel) return pointAt(root, sel);
     for (const b of root.querySelectorAll('button')) if (b.textContent?.trim() === a.button_text && shown(b) && !(b as HTMLButtonElement).disabled) return b;
     return null;
   }
   if (a.node) {
     const sel = selectorForNode(a.node);
-    return sel ? first(root, sel) : null;
+    return sel ? pointAt(root, sel) : null;
   }
   return null;
 }

@@ -11,6 +11,7 @@
 //   npm run test:e2e:codex -w @w40k/ui-kit [-- --out DIR]
 // Output: web/test-results/ui-kit-codex/ (git-ignored) unless --out.
 
+import { pinned } from '../src/testing.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -78,7 +79,7 @@ const VIEWPORTS = [
 
 try {
   for (const vp of VIEWPORTS) {
-    const context = await browser.newContext(vp);
+    const context = await pinned(browser.newContext(vp));
     const page = await context.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e.message ?? e)));

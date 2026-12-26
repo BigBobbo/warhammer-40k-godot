@@ -12,6 +12,7 @@
 //     4b (desktop, scenario rotate_move_shoot_fixed): the fixed profile live, Shift+V turns + stores, plain V opens the timeline.
 // Screenshots: web/test-results/game-rotate/<device>-*.png.   Run (from web/): node apps/game/e2e/rotate.ts [--device desktop|phone]
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,7 +115,7 @@ async function handoff(page: Page): Promise<boolean> {
 }
 
 async function run(dev: string | null, tag: string): Promise<void> {
-  const ctx = await browser.newContext(dev ? { ...devices[dev] } : { viewport: { width: 1440, height: 1000 } });
+  const ctx = await pinned(browser.newContext(dev ? { ...devices[dev] } : { viewport: { width: 1440, height: 1000 } }));
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on('pageerror', (e: unknown) => errs.push(String(e)));
@@ -308,7 +309,7 @@ async function run(dev: string | null, tag: string): Promise<void> {
  */
 async function runFixedKeys(): Promise<void> {
   const tag = 'desktop-fixed';
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const ctx = await pinned(browser.newContext({ viewport: { width: 1440, height: 1000 } }));
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on('pageerror', (e: unknown) => errs.push(String(e)));

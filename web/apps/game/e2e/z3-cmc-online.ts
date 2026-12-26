@@ -18,6 +18,7 @@
 // Screenshots + steps.md: web/test-results/game-z3-cmc-online/. SKIP_BUILD=1 reuses the last build; RELAY_URL=ws://…
 // uses a real relay instead of the in-process legacy relay.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -50,7 +51,7 @@ function initialState(sc: Sc): Dict {
 }
 
 async function newPage(ctxOpts: Dict, name: string): Promise<{ ctx: any; page: Page }> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   page.on('pageerror', (e: unknown) => say(`pageerror (${name}): ${String(e)}`));
   page.on('console', (m: any) => {

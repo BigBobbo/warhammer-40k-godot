@@ -7,6 +7,7 @@
 //   node apps/game/e2e/tutorial.ts            (SKIP_BUILD=1 reuses .build/game-e2e; ONLY=t4_dakka; DEVICE=phone)
 // Needs the game's tutorial hooks (PlayDeps.hooks: the gate and the result feed, Y1); without them no action step
 // can finish, so the run stops with BLOCKED.
+import { topbarClick } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +72,22 @@ async function cont(c: Ctx): Promise<void> {
   await wait(c, 500);
 }
 const visible = (c: Ctx, sel: string): Promise<boolean> => c.page.locator(sel).first().isVisible().catch(() => false);
+/** A phone player's way to a control in the closed panel: its tab (the action bar's copies are pressed by `press`). */
+async function reveal(c: Ctx, sel: string): Promise<void> {
+  if (c.dev !== 'phone') return;
+  const tab = await c.page.evaluate((q) => {
+    const els = [...document.querySelectorAll<HTMLElement>(q)];
+    return els.length === 0 || els.some((e) => e.getClientRects().length > 0) ? '' : els[0].closest<HTMLElement>('[data-uk-tabpane]')?.dataset.ukTabpane ?? '';
+  }, sel);
+  if (tab === '') return;
+  await c.page.locator(`.uk-tab[data-uk-hud-tab="${tab}"]`).click();
+  await wait(c, 300);
+}
 async function click(c: Ctx, sel: string, ms = 800): Promise<void> {
+  // (a panel button the action bar repeats is pressed there: its key is the button's id)
+  const bar = c.dev === 'phone' && /^#[\w-]+$/.test(sel) && !(await visible(c, sel)) ? `.uk-act[data-uk-act="${sel.slice(1)}"]` : '';
+  if (bar !== '' && (await visible(c, bar))) sel = bar;
+  else await reveal(c, sel);
   await c.page.locator(sel).first().click();
   await wait(c, ms);
 }
@@ -105,6 +121,7 @@ async function dragBy(c: Ctx, from: { x: number; y: number }, dx: number, dy: nu
 /** Clicks the first visible button whose text matches, among `sel`, that a tap would reach (on top at its centre: a
  *  docked HUD prompt can cover the panel's copy); false when none. */
 async function press(c: Ctx, sel: string, text: RegExp): Promise<boolean> {
+  if (sel !== 'button') await reveal(c, sel);
   const loc = c.page.locator(sel);
   const labels = await loc.evaluateAll((bs) => bs.map((b) => ((b as HTMLElement).offsetParent !== null ? (b.textContent ?? '').trim() : '')));
   for (let i = 0; i < labels.length; i++) {
@@ -162,7 +179,10 @@ async function cameraGestures(c: Ctx): Promise<void> {
 }
 /** T1's controls reference: the hotkey card (Shift+/ on a desktop, the ? button on a phone). */
 async function toggleHelp(c: Ctx): Promise<void> {
-  if (c.dev === 'phone') await click(c, '#btn-hotkey-help', 600);
+  if (c.dev === 'phone') {
+    await topbarClick(c.page, '#btn-hotkey-help');
+    await c.page.waitForTimeout(600);
+  }
   else {
     await c.page.keyboard.press('Shift+Slash');
     await wait(c, 600);
@@ -255,7 +275,11 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await toggleHelp(c);
       await shot(c, 'hotkey-help');
     }
-    if (await on(c, 'controls_reference_close', 'open the controls reference')) await toggleHelp(c);
+    if (await on(c, 'controls_reference_close', 'open the controls reference')) {
+      // (on a phone the card lies over the top bar: its × closes it)
+      if (c.dev === 'phone') await click(c, '.uk-hotkey-help [data-uk-hk-close]', 600);
+      else await toggleHelp(c);
+    }
     if (await on(c, 'end_phase_intro', 'controls reference')) await cont(c);
     if (await on(c, 'move_grots', 'end phase intro')) {
       await click(c, model('U_GRETCHIN_T'), 600);
@@ -296,8 +320,10 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       const at = await centre(c, wagon);
       const to = await boardPt(c, 9, 7);
       if (c.dev === 'phone') {
+        if (process.env.E2E_DEBUG) { await shot(c, 'nudge-before'); say(`  lift at ${await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.tagName}.${e?.getAttribute('class')} in ${e?.closest('.tut-card, .uk-hud-pane, g.deploy-draft')?.getAttribute('class')}`; }, [at.x, at.y])}`); }
         await c.page.touchscreen.tap(at.x, at.y); // a touch tap lifts it (pointerType touch)
         await wait(c, 600);
+        if (process.env.E2E_DEBUG) say(`  nudge ${JSON.stringify({ at, to })}: ${await c.page.locator('#deploy-models').textContent()} | at the drop: ${await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.tagName}.${e?.getAttribute('class')} in ${e?.closest('section, .tut-card, .uk-hud-pane')?.className}`; }, [to.x, to.y])}`);
         await c.page.touchscreen.tap(to.x, to.y);
       } else {
         await c.page.keyboard.down('Shift');
@@ -334,9 +360,10 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
   async t3_get_movin(c) {
     if (await on(c, 'intro', 'start')) await cont(c);
     if (await on(c, 'disembark_start', 'intro')) {
+      if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="select"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
       await press(c, 'button[data-ui="select"]', /^Boyz/);
       await shot(c, 'disembark-select');
-      await press(c, 'button', /^Disembark Boyz/);
+      await press(c, 'button', /^Disembark( Boyz|$)/);
       await shot(c, 'disembark-start');
     }
     if (await on(c, 'disembark_place', 'disembark start')) {
@@ -461,7 +488,10 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       const front = Math.max(...boyz.map((b) => b.y));
       for (const b of boyz.filter((b) => b.y < front - 10 * K)) {
         for (const [dx, dy] of [[0, 19], [0, 16], [5, 15], [-5, 15], [0, 12], [6, 8]]) {
+          const under = process.env.E2E_DEBUG ? await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.closest('.tut-card, .uk-prompt, g.model')?.getAttribute('class') ?? e?.tagName}`; }, [b.x, b.y]) : '';
           await one(b, dx * K, dy * K);
+          if (process.env.E2E_DEBUG) say(JSON.stringify(await c.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; }), model('U_BOYZ_T'))));
+          if (process.env.E2E_DEBUG) say(`  boy ${b.x.toFixed(0)},${b.y.toFixed(0)} by ${(dx * K).toFixed(1)},${(dy * K).toFixed(1)} on ${under}: ${await c.page.locator('[data-uk-board-status]').innerText().catch(() => '')}`);
           if (/legal/.test(await c.page.locator('[data-uk-board-status]').innerText().catch(() => ''))) break;
           await one({ x: b.x + dx * K, y: b.y + dy * K }, -dx * K, -dy * K); // back where it was
         }

@@ -9,6 +9,7 @@
 //     saves, consolidate) until an attack has resolved
 // The scenario JSON naming the fixture is served by the test (page.route), the fixture by game-test's /fixtures.
 //   node apps/game/e2e/game-log.ts   (screenshots: web/test-results/game/game-log-*.png)
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -225,7 +226,7 @@ async function fight(name: string, page: Page, errors: string[]): Promise<void> 
 
 async function run(name: string, ctxOpts: Dict): Promise<void> {
   // service workers blocked: page.route must serve the scenario JSON (a worker's fetch bypasses it)
-  const ctx = await browser.newContext({ ...ctxOpts, serviceWorkers: 'block' });
+  const ctx = await pinned(browser.newContext({ ...ctxOpts, serviceWorkers: 'block' }));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => {

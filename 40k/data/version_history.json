@@ -2,6 +2,20 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.235.0",
+      "date": "2026-12-26",
+      "summary": "Web game on a phone: the board fills the screen, the next action is always at the bottom, and taps no longer have to be exact",
+      "changes": [
+        "Phone: the board now takes most of the screen. The Controls, Unit, Army and other tabs slide up over it when you tap them, and close on a second tap or with ▾.",
+        "Phone: a bar at the bottom always shows what you can do next, e.g. Move / Advance / Stay still, then End This Unit's Move / Undo / Reset, and the phase's End button. The roll-off and deployment buttons are there too.",
+        "Phone: a tap or a drag that starts next to a small model now counts as on it.",
+        "Phone: the top bar is one row. Save / Load, Settings, Surrender, AI speed and the rest are behind ☰.",
+        "Phone: pile in, consolidate and disembark keep the whole board in view while you move the models.",
+        "Phone: the tutorial's directions match the new layout.",
+        "Tablets and desktops keep their layout."
+      ]
+    },
+    {
       "version": "1.234.0",
       "date": "2026-12-26",
       "summary": "Orks and Custodes catch-up with the desktop game: Grot Tanks Scatter!, Waaagh! fixes, two Leaders on Bodyguard Boyz, Fight and charge fixes, the AI waits for your choices, working Settings, ruler and panels, VP Timeline, dice tray and safer online play",

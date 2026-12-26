@@ -21,6 +21,7 @@
 // Use sends at once and there is no target picker, so every case fails at the picker. Validated on a merge of
 // claude/w40k-ai4-driver 4c7235afb + ad1a92f0a (6/6, desktop + phone).
 
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
@@ -141,7 +142,7 @@ try {
       const out = join(OUT, vp, c.id);
       mkdirSync(out, { recursive: true });
       const r: Dict = { viewport: vp, case: c.id, status: 'fail', steps: [], screenshots: [] };
-      const ctx = await browser.newContext(CONTEXTS[vp]);
+      const ctx = await pinned(browser.newContext(CONTEXTS[vp]));
       try {
         const page = await ctx.newPage();
         const d = new GameDriver(page);

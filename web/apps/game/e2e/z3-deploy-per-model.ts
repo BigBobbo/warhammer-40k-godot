@@ -8,6 +8,7 @@
 //
 // Screenshots: web/test-results/game-z3-deploy-per-model/, copied to .llm/evidence/board-parity/.
 /* eslint-disable @typescript-eslint/no-explicit-any -- page-side reads of the app's untyped state */
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { SCENARIOS, arg, check, launchBrowser, results, say, startApp, web } from './z3-cmc-lib.ts';
@@ -29,7 +30,7 @@ SCENARIOS.z3_arrival_per_model = { id: 'z3_arrival_per_model', fixture: 'cus11e_
  * leader placed by hand, then the Lootas; Confirm Deploy -> ONE COMPOSITE_DEPLOY with combined_char_data.
  */
 async function combined(dev: string, opts: object): Promise<void> {
-  const page = await (await browser.newContext(opts)).newPage();
+  const page = await (await pinned(browser.newContext(opts))).newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: unknown) => errors.push(String(e)));
   await page.goto(`${srv.base}/?scenario=z3_deploy_combined`);
@@ -119,7 +120,7 @@ async function combined(dev: string, opts: object): Promise<void> {
  * PLACE_REINFORCEMENT with every model where it was clicked.
  */
 async function arrival(dev: string, opts: object): Promise<void> {
-  const page = await (await browser.newContext(opts)).newPage();
+  const page = await (await pinned(browser.newContext(opts))).newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: unknown) => errors.push(String(e)));
   await page.goto(`${srv.base}/?scenario=z3_arrival_per_model`);
@@ -182,7 +183,7 @@ try {
   if (which !== 'phone') runs.push(['desktop', { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }]);
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
-    const page = await (await browser.newContext(opts)).newPage();
+    const page = await (await pinned(browser.newContext(opts))).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e: unknown) => errors.push(String(e)));
     await page.goto(`${srv.base}/?scenario=z3_deploy_per_model`);

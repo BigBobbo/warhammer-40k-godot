@@ -432,9 +432,10 @@ export class PlayScreen {
     const root = this.d.root;
     root.innerHTML = `<div id="game" data-mode="${this.cfg.mode}">
       <header id="topbar">
-        <button id="btn-menu" title="Main menu">☰</button>
-        <button id="btn-game-settings" title="Settings">⚙</button>
-        <button id="btn-hotkey-help" title="Keyboard shortcuts (Shift+/ or ?)">?</button>
+        <button id="btn-topbar-more" title="Game menu" aria-label="Game menu" aria-expanded="false">☰</button>
+        <button id="btn-menu" title="Main menu">☰<span class="tb-label"> Main menu</span></button>
+        <button id="btn-game-settings" title="Settings">⚙<span class="tb-label"> Settings</span></button>
+        <button id="btn-hotkey-help" title="Keyboard shortcuts (Shift+/ or ?)">?<span class="tb-label"> Shortcuts</span></button>
         <span id="game-label">${esc(this.cfg.label)}</span>
         <span id="turn-info"></span>
         <span id="timer" hidden></span>
@@ -469,6 +470,17 @@ export class PlayScreen {
     // Main._run_pause_menu_cascade: Escape with nothing else open toggles the in-game Settings menu (see escSeen / escKey)
     window.addEventListener('keydown', this.escSeen, true);
     window.addEventListener('keydown', this.escKey);
+    // a phone's one-row top bar: ☰ opens the rest of it (style.css); any button in it, or a tap elsewhere, closes it
+    const topbar = root.querySelector('#topbar') as HTMLElement;
+    const openMenu = (open: boolean): void => {
+      topbar.classList.toggle('open', open);
+      topbar.querySelector('#btn-topbar-more')!.setAttribute('aria-expanded', String(open));
+    };
+    root.querySelector('#game')!.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('#topbar button, #topbar select');
+      if (b?.id === 'btn-topbar-more') openMenu(!topbar.classList.contains('open'));
+      else if (b?.id !== 'ai-speed') openMenu(false);
+    });
     root.querySelector('#btn-menu')!.addEventListener('click', () => this.leave());
     root.querySelector('#btn-game-settings')!.addEventListener('click', () => this.openSettings());
     // HotkeyHelpOverlay (ui-kit mountHotkeyHelp): Shift+/ (the hotkey_help binding, as rebound in Settings) or "?"

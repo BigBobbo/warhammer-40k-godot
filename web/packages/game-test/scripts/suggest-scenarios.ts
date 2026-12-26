@@ -13,6 +13,7 @@
 // Report + screenshots: web/test-results/game-test-suggest-scenarios/<id>/ (git-ignored). Desktop (the K hotkey);
 // a twin with `viewports` also runs on a phone (Pixel 7: the Suggest (K) button), output <id>/<viewport>/.
 
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
@@ -880,7 +881,7 @@ try {
       process.stdout.write(`  SKIP ${t.skip}\n`);
       continue;
     }
-    const ctx = await browser.newContext(vp === 'phone' ? { ...pw.devices['Pixel 7'] } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    const ctx = await pinned(browser.newContext(vp === 'phone' ? { ...pw.devices['Pixel 7'] } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }));
     const r: Dict = { id: multi ? `${t.id}:${vp}` : t.id, status: 'fail' };
     try {
       const page = await ctx.newPage();
@@ -893,7 +894,7 @@ try {
       if (t.writes) {
         // the fixture's own state first (a set-up that appends to it, e.g. an ability)
         // (in a context of its own: a second load in this page would be served by the app's service worker, past page.route)
-        const pctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+        const pctx = await pinned(browser.newContext({ viewport: { width: 1440, height: 900 } }));
         try {
           const pp = await pctx.newPage();
           const pd = new GameDriver(pp);

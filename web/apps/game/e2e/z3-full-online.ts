@@ -17,6 +17,7 @@
 //   NETWORKED=1 (hot seat: the room judges as networked — the baseline the online VP must equal: Godot skips the
 //   Custodes phase_start / phase_end windows in networked games, Z3-4, so a plain hot-seat game differs by design).
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -322,7 +323,7 @@ async function gameHalf(): Promise<void> {
   const DESKTOP = { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 };
   const PHONE = P2_PHONE ? { ...devices['iPhone 13'] } : DESKTOP;
   const openPage = async (opts: any, name: string): Promise<{ ctx: any; page: Page }> => {
-    const c = await browser.newContext(opts);
+    const c = await pinned(browser.newContext(opts));
     const pg = await c.newPage();
     pg.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
     pg.on('console', (m: any) => { if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource|ERR_CONNECTION|net::/.test(m.text())) errors.push(`${name} console: ${m.text()}`); });

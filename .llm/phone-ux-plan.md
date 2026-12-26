@@ -1,7 +1,8 @@
 # Phone UX: findings and plan (web game app, `/game/`)
 
 Measured 2026-12-26 on v1.234.0, production build, Playwright Chromium emulating iPhone 13 (390x664), iPhone SE
-(375x667), Pixel 7 (412x839) and landscape. Nothing here has shipped: the "prototype" is
+(375x667), Pixel 7 (412x839) and landscape. **Rows 1-4 of the plan shipped in v1.235.0** (what was built:
+`.llm/web-deviations.md` "Phone layout"); 5-9 are open. "Now" below is v1.234.0 and the "prototype" is
 `.llm/evidence/phone-ux/prototype.js`, a script injected into the page to test the ideas.
 
 **Limits of the evidence.** Emulated phones, not real ones: no real Safari toolbars, notch or thumbs. Tap tests assume a
@@ -46,7 +47,7 @@ unit); bigger board alone 69%; both 89% (2 of 96 wrong). The tolerance needs the
 
 Not a problem: speed. With 4x CPU slowdown, pinch and pan held about 60 fps (p95 17-33 ms); first load 2 MB to the menu.
 
-## Plan, in order
+## Plan, in order (1-4 done in v1.235.0)
 
 | # | Change | Where | Size |
 |---|---|---|---|

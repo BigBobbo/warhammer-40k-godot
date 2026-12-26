@@ -36,6 +36,7 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
 #topbar #ai-status { color: var(--muted); font-variant-numeric: tabular-nums; }
 #topbar #ai-status[data-status="thinking"] { color: #ffd166; }
 #topbar #ai-status[data-status="paused"] { color: #ff8080; }
+#topbar #btn-topbar-more, #topbar .tb-label { display: none; }
 .seat1 { color: var(--p1); } .seat2 { color: var(--p2); }
 .your-turn { color: var(--gold); }
 .timer { padding: 0.15em 0.5em; border-radius: 4px; background: #2b2e35; font-variant-numeric: tabular-nums; }
@@ -150,7 +151,28 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
   body { font-size: 14px; }
   .screen { padding: 0.7em; }
   .menu-buttons button { min-width: 0; flex: 1 1 45%; }
+  /* one row: ☰, whose move it is, the timer, the opponent / the AI when they matter; ☰ drops the rest down over the board */
+  #game { position: relative; }
+  #topbar { flex: none; flex-wrap: nowrap; height: 48px; gap: 8px; padding: 2px 4px; }
   #topbar #game-label { display: none; }
+  #topbar button, #topbar select { min-height: 44px; }
+  #topbar #btn-topbar-more { display: block; flex: none; width: 44px; padding: 0; font-size: 18px; }
+  #topbar #turn-info { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #topbar #timer, #topbar #presence, #topbar #ai-status { flex: none; font-size: 12px; }
+  #topbar #ai-controls { display: contents; }
+  #topbar:not(.open) > button:not(#btn-topbar-more), #topbar:not(.open) #ai-speed, #topbar:not(.open) #btn-ai-pause,
+  #topbar:not(.open) #btn-ai-step:not([data-mode="continue"]), #topbar #ai-status[data-status="waiting"], #topbar #ai-status[data-status="game_over"],
+  #game:is([data-mode="hotseat"], [data-mode="vs_ai"], [data-mode="watch"]) #presence { display: none; }
+  #game:has(> #topbar.open) { padding-top: 48px; }
+  #topbar.open { position: absolute; top: 0; left: 0; right: 0; z-index: 30; height: auto; flex-wrap: wrap; padding-bottom: 8px; border-bottom: 2px solid var(--gold); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6); }
+  #topbar.open > * { order: 2; }
+  #topbar.open #btn-topbar-more { order: 0; }
+  #topbar.open #turn-info { order: 1; flex-basis: calc(100% - 60px); }
+  #topbar.open #ai-controls > * { order: 2; }
+  #topbar.open > button:not(#btn-topbar-more), #topbar.open #ai-speed, #topbar.open #ai-controls button { flex: 1 1 calc(50% - 8px); margin: 0; text-align: left; }
+  #topbar.open .tb-label { display: inline; }
+  /* the top bar says the round, the phase and whose turn it is: the phase bar under it keeps the scores */
+  #game .uk-hud.uk-phone :is(.uk-bar-round, .uk-steps, .uk-step, .uk-bar-turn) { display: none; }
   #invite-link { width: 100%; }
   #overlay .panel { left: 0.5em; right: 0.5em; transform: none; }
   #plans .plan-actions label:first-child { flex: 1 1 100%; }

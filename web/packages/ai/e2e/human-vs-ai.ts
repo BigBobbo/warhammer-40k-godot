@@ -13,6 +13,7 @@
 // --full: then the page's helper plays the human's part to the END of the game (the
 // AI plays its own); asserts the game ends with a winner screen, lockstep, no errors.
 //   node packages/ai/e2e/human-vs-ai.ts [--out DIR] [--full]
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -63,7 +64,7 @@ const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') 
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 
 async function run(profile: string, ctxOpts: Any): Promise<void> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: Any) => errors.push(`pageerror: ${String(e)}`));

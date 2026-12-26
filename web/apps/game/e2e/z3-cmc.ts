@@ -14,6 +14,7 @@
 //   node apps/game/e2e/z3-cmc.ts [--only <case,...>] [--device desktop|phone|both]   (from web/; npm run test:e2e:z3-cmc -w apps/game)
 // Screenshots + steps.md (the step table): web/test-results/game-z3-cmc/. SKIP_BUILD=1 reuses the last build.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CASES, arg, check, diffState, info, launchBrowser, outDirFor, results, runStep, say, settle, buttons, startApp } from './z3-cmc-lib.ts';
@@ -95,7 +96,7 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
 
 const only = arg('only', '');
 async function runAll(dev: string, ctxOpts: Dict): Promise<void> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   for (const c of CASES) if (!c.onlineOnly && (!only || only.split(',').some((o) => c.id.startsWith(o)))) await runCase(ctx, dev, c);
   await ctx.close();
 }

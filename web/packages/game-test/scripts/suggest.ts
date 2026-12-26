@@ -14,6 +14,7 @@
 //
 //   node packages/game-test/scripts/suggest.ts [--viewport desktop|phone|both] [--out DIR]
 
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
@@ -88,7 +89,7 @@ try {
       const out = join(OUT, vp, c.id);
       mkdirSync(out, { recursive: true });
       const r: Dict = { viewport: vp, case: c.id, status: 'fail', steps: [], screenshots: [] };
-      const ctx = await browser.newContext(CONTEXTS[vp]);
+      const ctx = await pinned(browser.newContext(CONTEXTS[vp]));
       try {
         const page = await ctx.newPage();
         const d = new GameDriver(page);

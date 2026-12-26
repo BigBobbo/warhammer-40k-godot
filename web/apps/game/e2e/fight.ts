@@ -28,6 +28,7 @@
 //
 //   node apps/game/e2e/fight.ts [--device desktop|phone] [--only <id,id>] [--list]   (from web/; SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks, golden JSON and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { pressEndPhase } from './end-phase.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -1615,7 +1616,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
 async function device(name: 'desktop' | 'phone', only: Set<string> | null): Promise<void> {
   mkdirSync(join(OUT, name), { recursive: true });
   const opts = name === 'phone' ? { ...devices['iPhone 13'], deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
-  const ctx = await browser.newContext(opts);
+  const ctx = await pinned(browser.newContext(opts));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   const r = new Run(page, name);

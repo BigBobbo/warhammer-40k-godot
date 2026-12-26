@@ -27,6 +27,7 @@ import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
+import { touchPick } from './touch-target.ts';
 import { boardUnderOverlay, coverTop } from './cover.ts';
 import type { BoardRotation } from './rotate.ts';
 import { custodesStepRoute, keyDisplay, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
@@ -4600,11 +4601,38 @@ export class BoardUI {
     return { x: p.x, y: p.y };
   }
 
+  /**
+   * What a finger means (touch-target.ts): the nearest model within a fingertip of it, else the element pressed. Only
+   * for the first finger, and never while the tap is a place on the board: setting models down, a placed move, the box,
+   * the ruler / tape / probe. The planner's hosts have their own grab area (PlannerHooks.grabAt).
+   */
+  #touchTarget(e: PointerEvent, tgt: Element): Element {
+    if (e.pointerType !== 'touch' || !e.isPrimary || this.#planner()) return tgt;
+    if (this.placing || this.deployDraft || this.boxArmed || this.ruler.active || this.tape.measureModeActive || this.probeHeld || placedKind(this.#move?.spec.kind)) return tgt;
+    const useful = (m: Element): boolean => {
+      const u = m.closest('g.unit');
+      return ['can-act', 'selected', 'target', 'chosen', 'window-target', 'highlight'].some((c) => u?.classList.contains(c) === true);
+    };
+    // (a press squarely on a model that is of use now needs no guess)
+    const on = tgt.closest('g.unit g.model');
+    if (on !== null && useful(on)) return tgt;
+    const els = [...this.opts.board.querySelectorAll<SVGGElement>('svg g.unit g.model')];
+    const at = touchPick(els.map((m) => {
+      const r = m.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: Math.min(r.width, r.height) / 2, useful: useful(m) };
+    }), e.clientX, e.clientY);
+    const m = els[at];
+    if (!m || m.contains(tgt)) return tgt;
+    console.debug(`[board] touch near ${m.closest('g.unit')?.getAttribute('data-unit') ?? ''} counts as on it`);
+    return m;
+  }
+
   #pointerDown(e: PointerEvent): void {
     this.#resetTokenHover();
     if (this.#plannerPointer('down', e)) return;
     // (a planner host's grab area: the press is on the base PlannerHooks.grabAt names)
-    const tgt = this.#plannerTarget(e);
+    // (a finger near a model counts as on it: touch-target.ts)
+    const tgt = this.#touchTarget(e, this.#plannerTarget(e));
     const g = tgt.closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;

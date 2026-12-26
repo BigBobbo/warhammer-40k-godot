@@ -4,6 +4,7 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
+import { mountActionBar } from './action-bar.ts';
 import { loadAiData, RELEASES } from './data.ts';
 import { abilityLogEntries, formationsRequest, logEntryFromDispatch, mountHud, noteEntry, pendingRequests, requestFromEvent, requestFromResult, vpTimelineFromSteps } from '@w40k/ui-kit';
 import type { DecisionRequest, HotkeyBinding, Hud, LogEntry, UiModel, VpTimelineEntry } from '@w40k/ui-kit';
@@ -191,7 +192,11 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
       const ok = ui.run(a as Dict);
       if (!ok) console.info(`[game] prompt press P${seat}: ${String((a as Dict).type)} not sent (${String(ui.error ?? '')})`);
     },
-    onSelectUnit: (u) => ui.select(u ?? ''),
+    onSelectUnit: (u) => {
+      ui.select(u ?? '');
+      // (a phone: a unit picked in the army list is looked at on the board, not under the sheet)
+      if (hud.el.getAttribute('data-uk-tab-active') === 'army') hud.sheet(false);
+    },
     // ArmyPanel's row swatch / label field -> the board's UnitColorPickerPopup / Custom Label dialog (row 68)
     onUnitVisuals: (u, kind, at) => {
       console.info(`[game] army strip: ${kind} of ${u}`);
@@ -337,6 +342,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     gameVersion: RELEASES[0]?.version ?? '',
     ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}),
     ...(opts.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
+  if (!opts.readOnly) mountActionBar(hud);
   refresh();
   return {
     ui,

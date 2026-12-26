@@ -5,6 +5,21 @@ tested, so a reviewer can decide whether to keep it. Rules behaviour is not here
 their opt-in fixes are in `.llm/godot-defects-copied.md` and `.llm/defect-fix-plan.md`. Board visuals are covered
 by `.llm/board-visual-parity.md`. The touch rows below are Z4 additions on Z2's touch row (Z2 25b2fb64d; Z4 2e7994a99).
 
+## Phone layout: board first (under 760 px wide)
+
+Godot has one layout for every screen. The web's phone layout (measurements and reasons: `.llm/phone-ux-plan.md`):
+
+| What | Web behaviour on a phone | Where | Tested by |
+|---|---|---|---|
+| Panel | The tabs' panes are a sheet over the board, closed at first. A tab opens it; the same tab, ▾, a new question or a press whose next step is on the board closes it. localStorage `w40k-phone-sheet` = `pinned` (browser scripts only, `@w40k/ui-kit/testing` `pinned()`) keeps it open on a row of its own. | `ui-kit/src/hud.ts`, `sheet-pin.ts` | `apps/game/e2e/phone-layout.ts`, `ui-kit/test/ui-kit.test.ts` |
+| Action bar | The panel's next buttons are repeated in a bar that is always on screen; a press on the bar presses the panel's own button, so rules and checks are the same. Choices the bar has no room for (split fire, melee assignment, manual saves) open the sheet. | `board/src/primary-actions.ts`, `apps/game/src/ui/action-bar.ts` | `phone-layout.ts`, `board/test/primary-actions.test.ts` |
+| End button | The phase's End button sits in that bar (same button, same End-Phase question). | `ui-kit.css` | `phone-layout.ts` |
+| Forgiving taps | A touch goes to the nearest model whose edge is within 22 px; a unit that is no use now must be 6 px nearer to win. Not while placing, measuring or probing. Tablets too. A mouse is exact. | `board/src/touch-target.ts` | `phone-layout.ts`, `board/test/touch-target.test.ts` |
+| Top bar | One row; everything but the turn line and the AI's status is behind ☰. | `apps/game/src/ui/play.ts`, `style.css` | `phone-layout.ts` |
+| Pile in / consolidate / disembark question | Takes a fixed row under the board instead of floating over the models. | `ui-kit.css` | `apps/game/e2e/tutorial.ts` (phone, T3, T6) |
+| Reserves badge | "Res. R2+" without the counts; a tap opens the Reserves panel, which has them. | `ui-kit.css`, `hud.ts` | `apps/game/e2e/player-features.ts` |
+| Tutorial | Godot's directions ("on the right", "the big red button") are reworded; a spotlight on something in the closed panel points at its copy in the bar, or its tab. | `apps/game/src/ui/tutorial/phone-words.ts`, `probes.ts` | `apps/game/test/phone-words.test.ts`, `tutorial.ts` (phone) |
+
 ## Touch (phone / tablet): the board panel's touch row
 
 Godot's phone toolbar (`autoloads/TouchInputAdapter.gd` `_build_toolbar`) has buttons for only some of the hotkeys:

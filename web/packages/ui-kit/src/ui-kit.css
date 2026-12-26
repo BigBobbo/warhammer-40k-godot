@@ -217,18 +217,43 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud:not(.uk-phone):not([data-uk-tab-active='dice']):not([data-uk-tab-active='calc']) .uk-hud-logs[data-uk-tabpane='log'] { display: block; }
 .uk-hud:not(.uk-phone) .uk-hud-army-sheet { display: none; }
 
-/* Phone: board on top, a bottom sheet with one pane per tab. */
-/* The board's minimum height is its row's (a min-height on the board itself made it overflow a shorter 1fr track,
-   over the tab bar and the board panel's first line); on a very short screen the rows push the sheet down instead. */
-.uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(160px, 1fr) minmax(0, 46%); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'side'; }
+/* Phone: a full-width board; under it the action bar and the tabs. A tab's pane is a sheet over the board's lower part
+   (same grid cell), shown only while .uk-sheet-open. */
+.uk-hud-acts { display: none; }
+.uk-sheet-close { display: none; }
+.uk-hud.uk-phone { --uk-acts-h: 52px; --uk-tabs-h: 46px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr) var(--uk-acts-h) var(--uk-tabs-h); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'acts' 'tabs'; }
 .uk-hud.uk-phone .uk-hud-left { display: none; }
 .uk-hud.uk-phone .uk-hud-board { min-height: 0; }
-.uk-hud.uk-phone .uk-hud-pane { display: none; }
-.uk-hud.uk-phone .uk-hud-side { gap: 0; overflow: hidden; }
-.uk-hud.uk-phone .uk-hud-side .uk-tabs { flex-wrap: nowrap; overflow-x: auto; flex: none; scrollbar-width: none; }
-.uk-hud.uk-phone .uk-tab { flex: none; }
-.uk-hud.uk-phone .uk-hud-pane { overflow-y: auto; min-height: 0; flex: 1; }
+.uk-hud.uk-phone .uk-hud-side { display: contents; }
+.uk-hud.uk-phone .uk-tabs { grid-area: tabs; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.uk-hud.uk-phone .uk-tabs::-webkit-scrollbar { display: none; }
+.uk-hud.uk-phone .uk-tab { flex: 1 0 auto; min-width: 48px; min-height: 44px; border-radius: 6px; }
+/* (closed: no tab is "on") */
+.uk-hud.uk-phone:not(.uk-sheet-open) .uk-tab[aria-selected='true'] { color: var(--uk-muted); border-color: var(--uk-line); }
+.uk-hud.uk-phone.uk-sheet-open:not(.uk-sheet-pinned) .uk-sheet-close { display: block; position: sticky; left: 0; z-index: 1; flex: none; width: 44px; min-height: 44px; font: inherit; font-size: 18px; color: var(--uk-accent); background: var(--uk-panel-2); border: 1px solid var(--uk-accent); border-radius: 6px; cursor: pointer; }
+.uk-hud.uk-phone .uk-hud-pane { display: none; grid-area: board; align-self: end; position: relative; z-index: 4; min-height: 0; max-height: 62%; overflow-y: auto; overscroll-behavior: contain; background: var(--uk-bg); border-top: 2px solid var(--uk-accent); padding: 4px 6px; box-shadow: 0 -8px 20px rgba(0, 0, 0, .5); }
+.uk-hud.uk-phone:not(.uk-sheet-open) .uk-hud-pane { display: none !important; }
+/* opened over a question: on top of it until it is closed again */
+.uk-hud.uk-phone.uk-sheet-open:not(.uk-sheet-pinned) .uk-hud-pane { z-index: 7; }
 .uk-hud.uk-phone .uk-hud-pane > .uk-panel { border-top-left-radius: 0; }
+/* pinned (sheet-pin.ts, the browser scripts): the pane has its own row under the board instead of lying over it */
+.uk-hud.uk-phone.uk-sheet-pinned { grid-template-rows: auto minmax(120px, 1fr) minmax(0, 36%) var(--uk-acts-h) var(--uk-tabs-h); grid-template-areas: 'top' 'board' 'sheet' 'acts' 'tabs'; }
+.uk-hud.uk-phone.uk-sheet-pinned .uk-hud-pane { grid-area: sheet; align-self: stretch; max-height: none; box-shadow: none; }
+/* The action bar: the host's next actions, and the phase bar's own End button laid at its right (all of it with none). */
+.uk-hud.uk-phone .uk-hud-acts { grid-area: acts; display: block; position: relative; min-width: 0; }
+.uk-hud.uk-phone .uk-acts-row { display: flex; gap: 6px; height: 100%; padding: 2px 0; }
+.uk-hud.uk-phone.uk-has-end .uk-acts-row { margin-right: 27%; }
+.uk-act { flex: 1 1 0; min-width: 44px; min-height: 44px; font: inherit; font-size: 14px; line-height: 1.15; color: var(--uk-text); background: var(--uk-panel-2); border: 1px solid var(--uk-line); border-radius: 6px; padding: 2px 4px; cursor: pointer; touch-action: manipulation; }
+.uk-act > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.uk-act-primary { flex-grow: 1.6; background: var(--uk-accent); border-color: var(--uk-accent); color: #1b1606; font-weight: 700; }
+.uk-act-icon { flex: 0 0 44px; font-size: 20px; }
+.uk-act[disabled] { opacity: .5; cursor: not-allowed; }
+.uk-acts-note { position: absolute; left: 6px; right: 6px; bottom: calc(100% + 8px); z-index: 3; width: fit-content; max-width: calc(100% - 12px); margin: 0 auto; padding: 4px 10px; font-size: 13px; line-height: 1.25; text-align: center; color: var(--uk-text); background: rgba(20, 18, 15, .9); border: 1px solid var(--uk-line); border-radius: 6px; pointer-events: none; }
+.uk-acts-note.uk-bad { color: #ffb3a1; border-color: #b9553f; }
+.uk-acts-note[hidden], .uk-hud.uk-phone.uk-sheet-open .uk-acts-note { display: none; }
+.uk-hud.uk-phone .uk-phase-bar .uk-end { position: absolute; z-index: 1; left: 4px; right: 4px; bottom: calc(var(--uk-tabs-h) + 10px); height: 48px; padding: 2px 6px; font-size: 15px; font-weight: 700; line-height: 1.15; touch-action: manipulation; }
+.uk-hud.uk-phone:not(.uk-has-acts):not(.uk-has-prompt) .uk-phase-bar .uk-end:not([disabled]) { background: var(--uk-accent); color: #1b1606; }
+.uk-hud.uk-phone.uk-has-acts .uk-phase-bar .uk-end { left: auto; width: calc(27% - 8px); font-size: 12px; font-weight: 400; }
 .uk-hud.uk-phone[data-uk-tab-active='controls'] [data-uk-tabpane='controls'],
 .uk-hud.uk-phone[data-uk-tab-active='unit'] [data-uk-tabpane='unit'].uk-hud-pane,
 .uk-hud.uk-phone[data-uk-tab-active='army'] [data-uk-tabpane='army'].uk-hud-pane,
@@ -237,14 +262,47 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone[data-uk-tab-active='log'] [data-uk-tabpane='log'],
 .uk-hud.uk-phone[data-uk-tab-active='dice'] [data-uk-tabpane='dice'],
 .uk-hud.uk-phone[data-uk-tab-active='calc'] [data-uk-tabpane='calc'] { display: block; }
-.uk-hud.uk-phone .uk-phase-bar { gap: 6px; font-size: 12px; }
+.uk-hud.uk-phone .uk-hud-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.uk-hud.uk-phone .uk-scores { gap: 4px; }
+.uk-hud.uk-phone .uk-score { gap: 4px; padding: 2px 4px; font-size: 11.5px; }
+.uk-hud.uk-phone .uk-phase-bar { gap: 4px; font-size: 12px; flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 4px; }
+.uk-hud.uk-phone .uk-skip-overwatch { flex: none; min-height: 44px; padding: 0 2px; font-size: 11px; line-height: 1.15; max-width: 88px; }
+.uk-hud.uk-phone .uk-skip-overwatch input { width: 20px; height: 20px; flex: none; }
+/* the badge is a button here: a tap opens the Reserves panel with everything it leaves out */
+.uk-hud.uk-phone .uk-reserves-badge { min-height: 40px; gap: 4px; padding: 0 4px; font-size: 12px; cursor: pointer; }
+.uk-hud.uk-phone .uk-reserves-badge .uk-res-title { font-size: 0; letter-spacing: 0; margin: 0; }
+.uk-hud.uk-phone .uk-reserves-badge .uk-res-title::before { content: 'Res.'; font-size: 12px; }
+.uk-hud.uk-phone .uk-reserves-badge .uk-res-p { display: none; }
+/* the board panel's developer line (position, state hash): its Undo stays */
+.uk-hud.uk-phone .uk-hud-controls .hash { font-size: 0; }
+.uk-hud.uk-phone .uk-hud-controls .hash button { font-size: 14px; }
+/* on its side a phone has no height to spare: the actions and the tabs share the bottom row */
+@media (max-height: 480px) {
+  .uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr) var(--uk-acts-h); grid-template-areas: 'top top' 'board board' 'acts tabs'; }
+  .uk-hud.uk-phone .uk-phase-bar .uk-end { right: calc(50% + 2px); bottom: 6px; }
+  .uk-hud.uk-phone.uk-has-acts .uk-phase-bar .uk-end { width: calc(13.5% - 4px); }
+  .uk-hud.uk-phone .uk-hud-pane { max-height: 100%; }
+}
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
-.uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: 4px; }
-.uk-hud.uk-phone .uk-hud-prompt > .uk-panel { width: 100%; max-height: 55vh; }
-.uk-hud.uk-phone .uk-btn { min-height: 40px; }
+/* a question sits above the action bar: the phase's End (ending a pile-in, declining the rest) stays in reach */
+.uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: calc(var(--uk-tabs-h) + var(--uk-acts-h) + 12px); }
+.uk-hud.uk-phone .uk-hud-prompt > .uk-panel { width: 100%; max-height: 50vh; }
+/* a move made on the board (pile in, consolidate, disembark): the question takes a row of its own, never over the
+   models, of a fixed height, so the board does not change scale under a dragging finger when a line is added to it */
+@media (min-height: 481px) {
+  .uk-hud.uk-phone:has(.uk-hud-prompt .uk-board-move) { grid-template-rows: auto minmax(120px, 1fr) minmax(0, 36%) var(--uk-acts-h) var(--uk-tabs-h); grid-template-areas: 'top' 'board' 'sheet' 'acts' 'tabs'; }
+  .uk-hud.uk-phone:has(.uk-hud-prompt .uk-board-move) .uk-hud-prompt { grid-area: sheet; position: static; min-height: 0; }
+  .uk-hud.uk-phone:has(.uk-hud-prompt .uk-board-move) .uk-hud-prompt > .uk-panel { max-height: 100%; }
+}
+@media (max-height: 480px) { .uk-hud.uk-phone .uk-hud-prompt { bottom: calc(var(--uk-acts-h) + 8px); } .uk-hud.uk-phone .uk-hud-prompt > .uk-panel { max-height: calc(100vh - var(--uk-acts-h) - 56px); } }
+.uk-hud.uk-phone .uk-btn { min-height: 44px; }
 
 /* board moves (pile in / consolidate / disembark) */
 .uk-board-move { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.uk-phone .uk-board-move { flex-flow: row wrap; }
+.uk-phone .uk-board-move > div { flex: 1 1 100%; }
+.uk-phone .uk-board-move > .uk-btn { flex: 1 1 28%; min-width: 0; padding: 4px; }
+.uk-phone .uk-board-move > .uk-btn[data-uk-submit='board'] { flex-basis: 100%; }
 .uk-board-status[data-uk-valid='true'] { color: var(--uk-good); }
 .uk-board-status[data-uk-valid='false'] { color: var(--uk-bad); }
 .uk-btn.uk-active { outline: 2px solid var(--uk-accent); }

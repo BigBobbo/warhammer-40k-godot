@@ -31,6 +31,7 @@
 //     still open, and the board view does not pan
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,7 +98,7 @@ const playOn = (page: Page, until: string, max = 200): Promise<{ steps: number; 
   );
 
 async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -151,7 +152,9 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     const box = await badge.boundingBox();
     const vw = page.viewportSize()?.width ?? 0;
     const seg = (p: 1 | 2): RegExp => new RegExp(`${exp.active === p ? 'You' : `P${p}`} ${p === 1 ? exp.p1 : exp.p2}·\\d`);
-    const wantText = (exp.p1 === 0 || seg(1).test(text)) && (exp.p2 === 0 || seg(2).test(text)) && text.startsWith('RESERVES') && text.endsWith(exp.round < 2 ? 'R2+' : exp.round >= 3 ? '!! LAST ROUND' : 'by R3');
+    // (a phone's badge is short, "Res. R2+": the counts are in the panel a tap opens)
+    const short = await badge.locator('.uk-res-p').first().isHidden();
+    const wantText = (short || exp.p1 === 0 || seg(1).test(text)) && (short || exp.p2 === 0 || seg(2).test(text)) && text.startsWith('RESERVES') && text.endsWith(exp.round < 2 ? 'R2+' : exp.round >= 3 ? '!! LAST ROUND' : 'by R3');
     check(shown && exp.p1 + exp.p2 > 0 && wantText && box !== null && box.x >= 0 && box.x + box.width <= vw + 1, `${name} 2: the top bar shows the Reserves badge "${text}" (game: P1 ${exp.p1}, P2 ${exp.p2} in Reserves, round ${exp.round}) on screen (${box ? `${Math.round(box.x)}-${Math.round(box.x + box.width)} of ${vw}px` : 'no box'})`);
     const tip = String(await badge.getAttribute('title'));
     check(/^Units still in Reserves:/.test(tip) && /• \[(DS|SR)\] /.test(tip), `${name} 2: its tooltip lists the units ("${tip.split('\n').slice(0, 4).join(' / ')}…")`);
@@ -474,7 +477,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     const ringFill = await baseFill();
     const panOf = () => page.evaluate(() => (document.querySelector('#board-host [data-pan]') as HTMLElement | null)?.dataset.pan ?? (document.querySelector('[data-pan]') as HTMLElement | null)?.dataset.pan ?? '?');
     const pan0 = await panOf();
-    await page.locator('#btn-game-settings').click();
+    await topbarClick(page, '#btn-game-settings');
     const set = page.locator('#settings-screen .uk-settings');
     await set.waitFor({ state: 'visible', timeout: 5000 });
     await set.locator('[data-uk-set-tab="Visual"]').click();
@@ -505,7 +508,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
 // ── 8 Load a save into an online game (WebLobby SAVE-15 "Resume Saved Game": host only) ──────────────
 type Game = { getState(): { meta: { phase: number; battle_round: number } }; play: { roomId: string; hosted?: unknown; guest?: { link: { client: { state: { meta: { phase: number; battle_round: number } } } } } } };
 async function openOnline(ctxOpts: Dict, who: string, relayUrl: string, errors: string[]): Promise<Page> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const pg = await ctx.newPage();
   pg.on('pageerror', (e) => errors.push(`${who}: ${String(e)}`));
   pg.on('console', (m) => {
@@ -541,7 +544,7 @@ async function runOnline(name: string, hostOpts: Dict, guestOpts: Dict, relayUrl
   await host.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 20000 }).catch(() => undefined);
   const room0 = await host.evaluate(() => (window as unknown as { __game: Game }).__game.play.roomId);
   // the host saves (the Save & Load dialog), then the game goes on past the save
-  await host.locator('#btn-save-load').click();
+  await topbarClick(host, '#btn-save-load');
   await host.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
   await host.fill('#sl-name', 'W12 online');
   await host.locator('#sl-save').click();
@@ -557,14 +560,14 @@ async function runOnline(name: string, hostOpts: Dict, guestOpts: Dict, relayUrl
   for (let t = 0; t < 20 && (await guestMeta(guest))?.phase !== moved; t++) await guest.waitForTimeout(250);
   check(on.note === 'ok' && (await guestMeta(guest))?.phase === moved, `${name} 8: set-up — online game (host P1, guest P2), host saved "W12 online" in phase ${saved.phase}, the game went on to phase ${moved} on both pages (${on.note})`);
   // the guest cannot load (Godot's SaveLoadDialog hides Load when the peer is not the host)
-  await guest.locator('#btn-save-load').click();
+  await topbarClick(guest, '#btn-save-load');
   await guest.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
   const guestLoads = await guest.locator('#save-load-dialog [data-sl="load"], #save-load-dialog [data-sl="slot-load"]').count();
   await shot(guest, '8-guest-no-load');
   await guest.locator('#sl-close').click();
   check(guestLoads === 0, `${name} 8: the guest's Save & Load has no Load (${guestLoads} load buttons)`);
   // the host loads it: a new hosted room from the save, its invite in the lobby panel
-  await host.locator('#btn-save-load').click();
+  await topbarClick(host, '#btn-save-load');
   await host.locator('.uk-sl-row[data-name="W12 online"]').click();
   await host.locator('#sl-load').click();
   await host.locator('[data-sl="confirm-yes"]').click();

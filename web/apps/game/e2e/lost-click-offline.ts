@@ -7,6 +7,7 @@
 // tap brings it back (caught up, and End Charge Phase then reaches the host), and a second blip recovers by itself.
 // Screenshots: web/test-results/game-lost-click-offline/*.png.  Run (from web/): node apps/game/e2e/lost-click-offline.ts
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,7 +71,7 @@ const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') 
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
 const open = async (dev: object, name: string): Promise<Page> => {
-  const ctx = await browser.newContext(dev);
+  const ctx = await pinned(browser.newContext(dev));
   const pg = await ctx.newPage();
   pg.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
   pg.on('console', (m: any) => { if (m.type() === 'error' && !/WebSocket|favicon|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(m.text())) errors.push(`${name} console: ${m.text()}`); });

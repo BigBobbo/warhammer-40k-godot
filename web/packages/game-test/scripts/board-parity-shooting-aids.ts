@@ -9,6 +9,7 @@
 //
 //   node packages/game-test/scripts/board-parity-shooting-aids.ts [--device desktop|phone]   (both by default)
 // Screenshots: web/test-results/board/game-app-5-*.png, copied to .llm/evidence/board-parity/5-*-{desktop,phone}.png.
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -49,7 +50,7 @@ try {
   if (which !== 'phone') runs.push(['desktop', { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }]);
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
-    const page = await (await browser.newContext(opts)).newPage();
+    const page = await (await pinned(browser.newContext(opts))).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     await page.goto(`${server.url}?scenario=shooting_with_saves`);

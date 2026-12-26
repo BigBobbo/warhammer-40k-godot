@@ -9,6 +9,7 @@
 //   2 Open a recording file: R1's g207 parity bundle (.json.gz) plays from FORMATIONS; its last step's
 //     state hash is Godot's recorded state_hash_after of the last action
 //   node apps/game/e2e/replays.ts   (screenshots: web/test-results/game/replays-*.png; SKIP_BUILD=1 reuses .build/game-e2e)
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,7 +119,7 @@ async function openReplays(page: Page): Promise<void> {
 }
 
 async function desktop(): Promise<void> {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  const ctx = await pinned(browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`desktop: ${String(e)}`));
   await newGame(page);
@@ -131,7 +132,7 @@ async function desktop(): Promise<void> {
   say(`game: seq ${r?.seq}, phase ${r?.phase}; strip "${strip}"`);
   check((r?.seq ?? 0) >= 4 && Number.isFinite(roomHash), `a hot-seat game played through Battle Formations and the roll-off (seq ${r?.seq}, phase ${r?.phase}, room hash ${roomHash})`);
   // back to the menu (the game is saved: replay flushed on close)
-  await page.click('#btn-menu');
+  await topbarClick(page, '#btn-menu');
   await page.waitForSelector('#menu #btn-replays', { timeout: 30000 });
   await page.waitForTimeout(500);
   await openReplays(page);
@@ -243,12 +244,12 @@ async function desktop(): Promise<void> {
 }
 
 async function phone(): Promise<void> {
-  const ctx = await browser.newContext({ ...devices['iPhone 13'] });
+  const ctx = await pinned(browser.newContext({ ...devices['iPhone 13'] }));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`phone: ${String(e)}`));
   await newGame(page);
   await passFormations(page);
-  await page.click('#btn-menu');
+  await topbarClick(page, '#btn-menu');
   await page.waitForSelector('#menu #btn-replays', { timeout: 30000 });
   await page.waitForTimeout(500);
   await openReplays(page);
