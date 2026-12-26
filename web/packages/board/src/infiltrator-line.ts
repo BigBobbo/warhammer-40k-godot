@@ -8,6 +8,7 @@
 // GODOT DEFECT Z3-5 (copied): the label reads "9\" exclusion" in every edition (InfiltratorExclusionVisual.gd:214)
 // while the line is drawn at 8" in 11e.
 import { clipToRect } from './reserves-band.ts';
+import { godotDefectOn } from '@w40k/engine/engine';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state), as in view.ts
 type Dict = { [key: string]: any };
@@ -95,8 +96,12 @@ function onBoardEdge(a: P, b: P): boolean {
   return (Math.abs(a.x) < t && Math.abs(b.x) < t) || (Math.abs(a.x - W) < t && Math.abs(b.x - W) < t) || (Math.abs(a.y) < t && Math.abs(b.y) < t) || (Math.abs(a.y - H) < t && Math.abs(b.y - H) < t);
 }
 
-/** InfiltratorExclusionVisual._draw ('' with no polygon). */
-export function infiltratorLineSvg(poly: readonly P[]): string {
+/**
+ * InfiltratorExclusionVisual._draw ('' with no polygon). `label.state` / `label.edition`: the game (its rules profile) and
+ * edition the label is for — GODOT DEFECT Z3-5: Godot labels it "9\" exclusion" in every edition; fixed, the label gives
+ * the distance the line is drawn at (infiltratorsDistanceInches: 8" at 11e). Without a state: Godot-faithful.
+ */
+export function infiltratorLineSvg(poly: readonly P[], label: { state?: unknown; edition?: number } = {}): string {
   if (poly.length < 3) return '';
   const pulse = `<animate attributeName="opacity" values="${[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => n(0.7 + (0.3 * (1 + Math.sin((2 * Math.PI * i) / 8))) / 2)).join(';')}" dur="${n(Math.PI)}s" repeatCount="indefinite"/>`;
   const out = [`<g class="infiltrator-line" pointer-events="none">${pulse}`];
@@ -124,9 +129,11 @@ export function infiltratorLineSvg(poly: readonly P[]): string {
     const c = poly.reduce((s, q) => ({ x: s.x + q.x / poly.length, y: s.y + q.y / poly.length }), { x: 0, y: 0 });
     if (Math.hypot(mid.x - c.x, mid.y - c.y) > Math.hypot(mid.x + perp.x * 10 - c.x, mid.y + perp.y * 10 - c.y)) perp = { x: -perp.x, y: -perp.y };
     const at = { x: mid.x + perp.x * 14, y: mid.y + perp.y * 14 };
-    const text = '9" exclusion';
+    // GODOT DEFECT Z3-5: "9\" exclusion" in every edition (InfiltratorExclusionVisual.gd:214); fixed: the line's own distance
+    const inches = godotDefectOn(label.state, 'Z3-5') ? 9 : infiltratorsDistanceInches(label.edition ?? 11);
+    const text = `${inches}" exclusion`;
     const tw = text.length * 13 * 0.5;
-    out.push(`<g class="infiltrator-label"><rect x="${n(at.x - tw / 2 - 6)}" y="${n(at.y - 13 - 3)}" width="${n(tw + 12)}" height="${n(13 + 6)}" fill="${LABEL_BG}" fill-opacity="0.85"/><text x="${n(at.x)}" y="${n(at.y)}" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="13" fill="${RED}">9&quot; exclusion</text></g>`);
+    out.push(`<g class="infiltrator-label"><rect x="${n(at.x - tw / 2 - 6)}" y="${n(at.y - 13 - 3)}" width="${n(tw + 12)}" height="${n(13 + 6)}" fill="${LABEL_BG}" fill-opacity="0.85"/><text x="${n(at.x)}" y="${n(at.y)}" text-anchor="middle" font-family="sans-serif" font-weight="600" font-size="13" fill="${RED}">${inches}&quot; exclusion</text></g>`);
   }
   out.push('</g>');
   return edges > 0 ? out.join('').replace('<g class="infiltrator-line"', `<g class="infiltrator-line" data-edges="${edges}"`) : '';
