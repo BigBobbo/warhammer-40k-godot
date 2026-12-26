@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { cloneValue, dispatch, type Action, type State } from '@w40k/engine/core';
 import { engineContextFor, type ReplaySource } from '@w40k/engine/replay';
-import { GODOT_FAITHFUL, godotDefectsWithout } from '@w40k/engine/engine';
+import { GODOT_FAITHFUL, godotDefectsWithout, type GodotDefectId } from '@w40k/engine/engine';
 import { pathCrossesEnemyBases } from '@w40k/engine/phases/movement';
 import { createAiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
@@ -88,6 +88,64 @@ describe('AI3-PATH-ENEMY: Advance re-plan through enemy bases (Battlewagon, cap 
       const from = before.find((b) => b.id === m.id)!;
       assert.ok(Math.hypot(m.position.x - from.position.x, m.position.y - from.position.y) > 40, `${m.id} moved`);
       assert.equal(pathCrossesEnemyBases(engine, start as State, from.position, m.position, UID, from), false);
+    }
+  });
+});
+
+// The TWO-LEG dogleg's legs (Y3's review of AI3-PATH-ENEMY): the s27 dense-generator state (AI3-REPLAN-WAYPOINTS'
+// fixture: Battlewagon Advance re-rolled to 15", doglegging round generator-38 via a waypoint near (531, 1080)), with
+// one enemy model moved next to that waypoint (a constructed case: U_SHIELD_CAPTAIN_B m1 to (540, 1040)). The legs
+// were tested against terrain only, so the waypoint is staged beside the enemy and refused, then the straight line
+// through the generator, and the unit stays put. Fixed, a dogleg whose legs cross an enemy base does not clear the
+// terrain, and the planner finds another legal move.
+describe('AI3-PATH-ENEMY: the TWO-LEG dogleg legs (enemy beside the waypoint)', () => {
+  const S27 = join(DIR, 'ai3-stage-dense-generator-s27.json.gz');
+  const others: GodotDefectId[] = ['AI3-MOVE-TERRAIN', 'AI3-REPLAN-WAYPOINTS'];
+  function runS27(fixes: GodotDefectId[]) {
+    const d = JSON.parse(gunzipSync(readFileSync(S27)).toString('utf8')) as Obj;
+    const state = cloneValue(d.before.state) as Obj;
+    state.units.U_SHIELD_CAPTAIN_B.models[0].position = { x: 540, y: 1040 };
+    const start = cloneValue(state) as Obj;
+    const engine = engineContextFor({ initialState: state, rng: { testModeSeed: 1, counter: 0 } } as unknown as ReplaySource, {
+      settings: { godotDefects: godotDefectsWithout(...fixes) },
+    } as never);
+    const mem = createAiMemory();
+    loadConfigOverrides(mem, configLayers(DATA));
+    mem.caches.currentPlayer = 1;
+    const c = createAiContext({ mem, data: DATA, abilityEffects: ABILITY_EFFECTS, engine, state: state as State, log: () => {} });
+    const sent: Sent[] = [];
+    const io: MoveDriverIo = {
+      submit: (a) => {
+        const r = dispatch(engine, state as State, cloneValue(a) as Action);
+        sent.push({ action: a, ok: r.success, error: String(r.error ?? (r.errors ?? []).join(' | ')) });
+        return { success: r.success, error: r.error, errors: r.errors } as RouteResult;
+      },
+      snapshot: () => cloneValue(state) as Obj,
+    };
+    const decision = cloneValue([...(state.phase_log as Obj[])].reverse().find((a) => a.type === 'BEGIN_ADVANCE' && a.actor_unit_id === UID)) as Obj;
+    executePendingAdvanceMove(c, 1, decision, UID, io, cap(state));
+    return { sent, start, engine };
+  }
+
+  test('without the leg test: the waypoint is staged beside the enemy and refused, and the unit stays put', () => {
+    const { sent } = runS27(others);
+    assert.deepEqual(sent.slice(0, 2).map((s) => [s.action.type, s.ok]), [['STAGE_MODEL_MOVE', false], ['STAGE_MODEL_MOVE', false]]);
+    assert.match(sent[0].error, /engagement range/);
+    assert.match(sent[1].error, /Dense terrain blocks this model's path \(rule 13\.06\): generator-38/);
+    assert.ok(!sent.some((s) => s.action.type === 'CONFIRM_UNIT_MOVE' && s.ok));
+    assert.equal(sent.at(-1)?.action.type, 'REMAIN_STATIONARY');
+  });
+
+  test('fixed: no staged leg crosses an enemy base; the move is staged and confirmed', () => {
+    const { sent, start, engine } = runS27([...others, 'AI3-PATH-ENEMY']);
+    for (const s of sent) assert.ok(s.ok, JSON.stringify([s.action, s.error]));
+    assert.ok(sent.some((s) => s.action.type === 'CONFIRM_UNIT_MOVE'));
+    const model = (start.units[UID].models as Obj[])[0];
+    let from = model.position as { x: number; y: number };
+    for (const s of sent.filter((x) => x.action.type === 'STAGE_MODEL_MOVE')) {
+      const [x, y] = s.action.payload.dest as number[];
+      assert.equal(pathCrossesEnemyBases(engine, start as State, from, { x, y }, UID, model), false);
+      from = { x, y };
     }
   });
 });
