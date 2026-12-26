@@ -1,0 +1,9 @@
+{
+  "summary": "Custodes start / end of phase abilities in online games, coherent reserve arrivals and other fixes",
+  "changes": [
+    "Online games now offer the Custodes 'start of any phase' and 'end of any phase' abilities and stratagems (Sword of the Throne, Neutronium Cascade Mine, Superhuman Focus, Impenetrable Bastion, ...), as hot-seat and vs-AI games always did. The other player sees the window and waits for the decision.",
+    "A unit arriving from Reserves must now be set up in unit coherency (2\" to another model and 9\" to every model of the unit) whoever places it, including the AI.",
+    "When you place Infiltrators, the exclusion line is now labelled 8\" (the distance it is drawn at in 11th edition), not 9\".",
+    "Creeping Dread (Null Maiden Vigil) and the Magna Imperator / Auriferous Orb re-roll records are now part of the action that set them: undoing the action and online play both keep them in step."
+  ]
+}

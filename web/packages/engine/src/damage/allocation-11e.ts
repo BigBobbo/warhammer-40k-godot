@@ -15,6 +15,8 @@
 // codex damage re-rolls, FNP; then per devastating crit: damage, FNP).
 // Godot falls back to an unseeded make_rng() when rng is null; here it is required.
 
+import { diceFixes, godotDefect } from '../engine/defects.ts';
+import * as V from '../effects/vocabulary.ts';
 import { arrOf, dictOf, gdIntOf, get, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { cloneValue } from '../core/diff.ts';
@@ -36,7 +38,7 @@ import { checkLineOfSight, createTargetingMemo, hiddenModelVisibleTo } from '../
 import type { VisibilityDeps } from '../rules/visibility.ts';
 import { modelPosPx } from '../rules/targeting-geometry.ts';
 import { isZero } from '../compat/f32.ts';
-import { godotDefect } from '../engine/defects.ts';
+import { takeAttackSpends } from '../attack/spend-queue.ts';
 
 /** The dice-log source Godot writes for each allocated_damage implementation (RulesEngine.gd:3742, :3746). */
 const ALLOCATED_DAMAGE_LABEL: { readonly [script: string]: string } = { CustodesAbilities: 'Praesidium Shield', SMAbilitiesB: 'Refuse to Yield' };
@@ -141,7 +143,12 @@ export function applySavesViaAllocation11e(env: HookEnv, result: AttackResult, t
   const isMelee = truthy(opts.is_melee ?? false);
   const dwFnpValue = betterFnp(unitFnpValue, conditionalFnp(targetUnit, isPsychic, true, env));
   const actorUnit = opts.actor_unit ?? {};
-  const plusDamage = gdIntOf(opts.plus_damage ?? 0);
+  // GODOT DEFECT B-8 (fixed behind the switch): the 11e path reads the attacker's effect_plus_damage and the
+  // target's effect_reroll_saves (05.03 / 05.04: the stratagem effects that modify the save roll and the damage).
+  const b8Fixed = !godotDefect(env.ctx, 'B-8');
+  const plusDamage = gdIntOf(opts.plus_damage ?? 0) + (b8Fixed ? Math.max(0, gdIntOf(get(dictOf(get(actorUnit, 'flags', {})), V.FLAG_PLUS_DAMAGE, 0))) : 0);
+  const rerollSavesScope = b8Fixed ? get<unknown>(dictOf(get(targetUnit, 'flags', {})), V.FLAG_REROLL_SAVES, '') : '';
+  const rerollSaves = truthy(rerollSavesScope) ? { scope: str(rerollSavesScope), roll: (): number => rng.rollD6(1)[0] } : null;
   // Codex: Orks (11e) Unpredictable Genius — Dat's Weird (WP-O34); Custodes Flare Shields / Eagle's Eye (WP-C46).
   effectInvuln = gdIntOf(env.ctx.codex.fold('target_invuln', env, actorUnit, targetUnit, effectInvuln));
   effectInvuln = gdIntOf(env.ctx.codex.fold('better_invuln', env, effectInvuln, targetUnit, isMelee));
@@ -177,7 +184,7 @@ export function applySavesViaAllocation11e(env: HookEnv, result: AttackResult, t
       saveRolls = rng.rollD6(woundsToSave);
     }
     const damageProvider = (_roll: number, modelIndex: number): number => {
-      let dmgResult = rollVariableCharacteristic(damageRaw, rng);
+      let dmgResult = rollVariableCharacteristic(damageRaw, rng, diceFixes(env.ctx));
       dmgResult = codexDamageRerolls(env, dmgResult, damageRaw, actorUnit, rng, isMelee);
       if (dmgResult.rolled) damageRollLog.push(dmgResult);
       const m = modified(dmgResult.value);
@@ -201,7 +208,7 @@ export function applySavesViaAllocation11e(env: HookEnv, result: AttackResult, t
       }
       return dmg;
     };
-    const alloc = applySaveRolls(targetUnit, groups, order, saveRolls, ap, 1, { save_modifier: saveModifier, effect_invuln: effectInvuln, damage_provider: damageProvider, preferred_targets: preferred });
+    const alloc = applySaveRolls(targetUnit, groups, order, saveRolls, ap, 1, { save_modifier: saveModifier, effect_invuln: effectInvuln, damage_provider: damageProvider, preferred_targets: preferred, reroll_saves: rerollSaves });
     let fails = 0;
     for (const ev of alloc.events) if (get<unknown>(ev, 'result', '') !== 'saved') fails++;
     let neededDisplay = 0;
@@ -236,7 +243,7 @@ export function applySavesViaAllocation11e(env: HookEnv, result: AttackResult, t
   if (devWoundCrits > 0) {
     const dwEvents: Dict[] = [];
     for (let c = 0; c < devWoundCrits; c++) {
-      let dmgResult = rollVariableCharacteristic(damageRaw, rng);
+      let dmgResult = rollVariableCharacteristic(damageRaw, rng, diceFixes(env.ctx));
       dmgResult = codexDamageRerolls(env, dmgResult, damageRaw, actorUnit, rng, isMelee);
       if (dmgResult.rolled) damageRollLog.push(dmgResult);
       let dmg = modified(dmgResult.value).dmg;
@@ -438,6 +445,7 @@ export function resolveAllocationBatch11e(env: HookEnv, saveData: SaveData, orde
 
   const shooter = dictOf(get(units, str(get(saveData, 'shooter_unit_id', '')), {}));
   const result: AttackResult = { diffs: [], dice: [] };
+  takeAttackSpends(env); // nothing left over from a query that ran with this env
   const applied = applySavesViaAllocation11e(env, result, scratch, targetUnitId, woundsToSave, devCrits, ap, damageRaw, rng, {
     order,
     precision_group: precisionGroup11e(env, truthy(get(saveData, 'has_precision', false)), scratch, shooter, board, str(get(saveData, 'precision_group_choice', '')), visible),
@@ -463,6 +471,8 @@ export function resolveAllocationBatch11e(env: HookEnv, saveData: SaveData, orde
     }
   }
   out.diffs = result.diffs;
+  // GODOT DEFECT Z5-C1 fixed: a damage re-roll spend queued by the batch (empty when faithful)
+  out.diffs.push(...takeAttackSpends(env));
   out.dice = result.dice;
   out.casualties = applied.casualties;
   out.damage_applied = applied.damage_applied;

@@ -735,7 +735,8 @@ export function processUndoLastModelMove(m: MCtx, action: Action): ProcessResult
     // GODOT DEFECT Y3-2: when the model has an original position Godot returns NO
     // changes (`create_result(true, [])`), discarding the rotation-restore diff built
     // above; it is returned only when `if original_pos:` is false (none, or (0, 0)).
-    if (original !== undefined && original !== null && !(Number(original.x) === 0 && Number(original.y) === 0)) return result(true, []);
+    // Fixed: the rotation-restore diff is returned in both branches.
+    if (godotDefect(m.ctx, 'Y3-2') && original !== undefined && original !== null && !(Number(original.x) === 0 && Number(original.y) === 0)) return result(true, []);
     return result(true, changes);
   }
   if ((md.model_moves ?? []).length === 0) {

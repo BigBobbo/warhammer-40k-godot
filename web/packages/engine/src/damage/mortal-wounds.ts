@@ -78,6 +78,43 @@ export function applyMortalWounds(env: HookEnv, targetUnitId: string, mortalWoun
   return { diffs: dr.diffs, casualties: dr.casualties, wounds_applied: actual, fnp_rolls: fnpRolls };
 }
 
+/**
+ * Mortal wounds on an Attached unit, the bodyguard first then its characters (06.02: "resolve ... for each of those
+ * mortal wounds, until ... inflicted or that unit is destroyed"; 24.12 Feel No Pain: "Each time a model with this ability
+ * would lose a wound, roll one D6"): each mortal wound is resolved against the current component one at a time, with that
+ * component's own FNP (and its own RNG), until the component has no wounds left; the rest go to the next component.
+ * The fixed-mode path of GODOT DEFECT Z5-A1 (SMAbilitiesA._mortal_wounds / SMCodexBAction._mortal_wounds), whose
+ * Godot shape rolls FNP only for the first component, for every mortal wound at once, and spills post-FNP wounds.
+ */
+export function applyMortalWoundsSpilling(env: HookEnv, componentIds: readonly string[], mortalWounds: number, board: Dict): { diffs: Change[]; casualties: number } {
+  const out = { diffs: [] as Change[], casualties: 0 };
+  let remaining = mortalWounds;
+  for (const gid of componentIds) {
+    if (remaining <= 0) break;
+    const u = unitOf(board, gid);
+    if (isEmpty(u)) continue;
+    let pool = 0;
+    for (const m of arrOf(get(u, 'models', [])) as Dict[]) if (m.alive !== false) pool += gdIntOf(m.current_wounds ?? m.wounds ?? 1);
+    if (pool <= 0) continue;
+    const fnp = getUnitFnpVs(u, false, true, env);
+    const rng = env.ctx.seeds.make();
+    let lost = 0;
+    let consumed = 0;
+    while (consumed < remaining && lost < pool) {
+      consumed++;
+      if (fnp > 0 && rollFeelNoPain(1, fnp, rng, (l) => env.ctx.logger.debug(l)).wounds_prevented > 0) continue;
+      lost++;
+    }
+    if (lost > 0) {
+      const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, lost, board, null);
+      out.diffs.push(...res.diffs);
+      out.casualties += res.casualties;
+    }
+    remaining -= consumed;
+  }
+  return out;
+}
+
 export interface MortalUnitResult {
   diffs: Change[];
   mortal_wounds: number;

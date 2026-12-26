@@ -35,7 +35,7 @@ import { generateWeaponId } from '../../data/loadout/stamping.ts';
 import { averageDiceNotation } from '../../attack/preview.ts';
 import { eligibleMeleeModelIndices } from '../../rules/fight.ts';
 import type { FightRt, Dict } from './runtime.ts';
-import { FIGHT, STEP_ACTIVE, STEP_DONE, STEP_NOT_STARTED, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, other, truthy } from './runtime.ts';
+import { FIGHT, assignedTargetName, STEP_ACTIVE, STEP_DONE, STEP_NOT_STARTED, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, other, truthy } from './runtime.ts';
 import {
   attachedCharIds, attachedDisplayName, clearFightEligibilityStamps, eligibleMeleeTargets, eraseFlag, fightIsAttachedCharacter, foldedBoard, groupIds, hasKw,
   isUnitInCombat, moveChanges, moveGroupIds, movementsFromAction, payloadForModel, reachableMeleeTargetFor, rotationsFromAction, setEngagementFlags,
@@ -45,7 +45,8 @@ import { fodIntercept, fodRemove, fodRemoveAll, checkKillDiffs } from './kill.ts
 import { unported } from '../unported.ts';
 import { stagedFightBegin, processRollDiceInteractive } from './staged.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
-import { emitVerboseMeleeCombatLog, meleeHeader, meleeResultLine } from './combat-log.ts';
+import { emitMeleeCombatLogPerWeapon, emitVerboseMeleeCombatLog, meleeHeader, meleeResultLine } from './combat-log.ts';
+import { profileOf } from '../../attack/env.ts';
 
 export type Result = ProcessResult & Dict;
 
@@ -932,7 +933,9 @@ function processRollDiceAuto(rt: FightRt, meleeAction: Dict): Result {
     const isSave = (d: Dict): boolean => ['save_roll', 'save', 'feel_no_pain'].includes(String(get(d, 'context', '')));
     let cas = 0;
     for (const d of diffs) if (String(d.path).endsWith('.alive') && d.value === false) cas += 1;
-    for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, dice.filter((d) => !isSave(d)), dice.filter(isSave), cas);
+    // GODOT DEFECT Z1-GEL-1 godotDefect false = fixed: one block per weapon over its own dice, then one Result line.
+    if (!godotDefect(rt.ctx, 'Z1-GEL-1')) emitMeleeCombatLogPerWeapon(rt.ctx, dice, cas, (wid) => String(get(profileOf(rt.attackEnv, wid, rt.state), 'name', wid)), (wid) => assignedTargetName(rt, wid));
+    else for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, dice.filter((d) => !isSave(d)), dice.filter(isSave), cas);
   }
   // result.diffs: the resolution's diffs, as Godot's signal carries them (FightController's Phase Damage tally reads them)
   for (const a of rt.L.confirmed_attacks as Dict[]) rt.tx.emit({ type: 'attacks_resolved', unitId: rt.L.active_fighter_id, targetId: String(get(a, 'target', '')), melee: true, result: { success: true, diffs } });
@@ -984,13 +987,21 @@ export function finishFightActivation(rt: FightRt, final: Result): Result {
   final.changes = changes;
   rt.L.active_fighter_id = '';
   rt.L.confirmed_attacks = [];
+  // GODOT DEFECT Y6-9: pending_attacks outlives the activation (a late ASSIGN_ATTACKS); fixed: cleared with it
+  if (!godotDefect(rt.ctx, 'Y6-9')) rt.L.pending_attacks = []; // GODOT DEFECT Y6-9 fixed
   rt.L.overrun_pile_in_unit_11e = '';
   eraseFlag(rt, uid, 'selected_for_overrun_fight');
   stampFightEligibility(rt);
   // VIGIL UNENDING / IN AURAMITE CLAD (Custodes), HEROIC RESOLVE (SW), ARMOUR OF CONTEMPT (SM): "until that enemy unit has attacked".
   // GODOT DEFECT Y6-8: CustodesCodexShooting.on_unit_has_attacked erases VIGIL UNENDING / IN AURAMITE CLAD in place here, but the
   // window USE's diffs (BasePhase.gd:901-911, 938-940) are applied again after the resumed attack, so both outlive the attack.
-  if (rt.ctx.codex.has('on_unit_has_attacked')) rt.apply(rt.ctx.codex.each('on_unit_has_attacked', rt.env, uid));
+  // Fixed (11e: VIGIL UNENDING RULES.md:120 / IN AURAMITE CLAD :157 last "until that enemy unit has attacked"): the erase
+  // is also in the action's changes, after the window USE's, so the re-applied USE head cannot set the markers again.
+  if (rt.ctx.codex.has('on_unit_has_attacked')) {
+    const erase = rt.ctx.codex.each('on_unit_has_attacked', rt.env, uid) as Change[];
+    rt.apply(erase);
+    if (!godotDefect(rt.ctx, 'Y6-8')) changes.push(...erase); // GODOT DEFECT Y6-8 fixed
+  }
   const foughtOwner = gdInt(get(rt.unit(uid), 'owner', 0));
   let swUhf: WindowEntry[] = [];
   if (rt.ctx.codex.has('unit_has_fought_entries')) {
