@@ -327,6 +327,8 @@ interface Drag {
   /** PILE_IN / CONSOLIDATE drag (gap sweep rows 60 / 61): the models picked when the drag began, and the last adjustment. */
   only0?: ReadonlySet<string> | null;
   fightAdj?: FightDragAdjust | null;
+  /** The pointer's own displacement at the drop (board px), before any snap / clamp / lock adjusts the move. */
+  pointerLen?: number;
 }
 
 interface DiceEntry {
@@ -1400,16 +1402,23 @@ export class BoardUI {
 
   #draftWith(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
     const m = this.#move!;
-    const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
     if (m.spec.kind === 'pile_in' || m.spec.kind === 'consolidate') {
       // gap sweep rows 60 / 61 (FightController): locked models stay, the drag holds inside the cap, a single model snaps
       const pc = this.#fightMove() ? fightPivotCosts(this.session.ctx, this.state, m.spec.unitId, this.#fightRot) : null;
-      const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only, pc);
+      const legal = (ddx: number, ddy: number, o: ReadonlySet<string> | null): boolean => m.spec.validate(this.#out(m, this.#draftAt(ddx, ddy, o))).valid;
+      const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only, pc, legal);
       dx = adj.dx;
       dy = adj.dy;
       only = adj.only;
       this.fightDrag = adj;
     }
+    return this.#draftAt(dx, dy, only);
+  }
+
+  /** The fight draft with the models of `only` (null: the unit) moved by (dx, dy) from where they are drafted / stand. */
+  #draftAt(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
+    const m = this.#move!;
+    const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
     const moved = F.fightMoveAction(this.state, type, m.spec.unitId, dx, dy, only).movements as BoardDraft;
     const out: BoardDraft = { ...m.draft };
     for (const k of Object.keys(moved)) out[k] = m.draft[k] ? { x: m.draft[k].x + dx, y: m.draft[k].y + dy } : moved[k];
@@ -3191,6 +3200,16 @@ export class BoardUI {
   #dropDrag(d: Drag): void {
     const dx = Math.round(d.dx * 100) / 100;
     const dy = Math.round(d.dy * 100) / 100;
+    // Y1 cf_g01 #769: a pile-in / consolidate drag whose pointer is let go where it started (the red ghost pulled back) is
+    // no move — sent, it was a CONSOLIDATE with every model where it stood, and the unit's consolidation was gone (Godot's
+    // _end_model_drag_pile_in sends nothing: the move goes out on Confirm). The pointer's own path decides: a real drag the
+    // board shrinks to nothing (every model locked in base contact, 12.08) still goes out as the unit's move in place.
+    if ((d.kind === 'PILE_IN' || d.kind === 'CONSOLIDATE') && d.pointerLen !== undefined && d.pointerLen < 0.5 && Math.hypot(dx, dy) < 0.5) {
+      console.info(`[board] FightController: ${d.kind.toLowerCase()} drag of ${d.unitId} let go where it started: no move sent`);
+      this.fightDrag = null;
+      this.render();
+      return;
+    }
     if (!d.group) {
       this.dragUnit(d.unitId, dx, dy, d.only);
       return;
@@ -5718,6 +5737,7 @@ export class BoardUI {
       if (p && d.moved) {
         d.dx = p.x - d.x0;
         d.dy = p.y - d.y0;
+        d.pointerLen = Math.hypot(d.dx, d.dy);
         this.#snapDrag(d, e.ctrlKey);
         this.#measure(d);
       }
@@ -7552,7 +7572,9 @@ export class BoardUI {
     if (d.kind === 'PILE_IN' || d.kind === 'CONSOLIDATE') {
       // FightController._update_model_drag_pile_in: locked models stay, the drag holds inside the cap, a single model snaps
       if (d.only0 === undefined) d.only0 = d.only;
-      const adj = fightDragAdjust(this.session.ctx, this.state, d.unitId, d.kind === 'PILE_IN' ? 'pile_in' : 'consolidate', null, d.dx, d.dy, d.only0);
+      const fk = d.kind;
+      const legal = (ddx: number, ddy: number, o: ReadonlySet<string> | null): boolean => this.#trial(fk, d.unitId, ddx, ddy, o).valid;
+      const adj = fightDragAdjust(this.session.ctx, this.state, d.unitId, d.kind === 'PILE_IN' ? 'pile_in' : 'consolidate', null, d.dx, d.dy, d.only0, null, legal);
       d.dx = adj.dx;
       d.dy = adj.dy;
       d.only = adj.only;

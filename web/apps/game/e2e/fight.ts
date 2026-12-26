@@ -132,6 +132,9 @@ function prepRoom(spec: Spec): Prepped {
   st.players['2'].cp = 6;
   st.meta.phase = Phase.COMMAND;
   if (spec.fixed?.length) st.meta.rules_profile = { fixed: [...spec.fixed].sort() };
+  // keepProfile: the loaded state's own profile, on the room's context from the start (a room checks the two agree)
+  const kept = spec.stateFrom && spec.keepProfile ? (JSON.parse(gunzipSync(readFileSync(join(web, spec.stateFrom))).toString('utf8')).state as Obj).meta?.rules_profile : undefined;
+  if (kept) st.meta.rules_profile = kept;
   const mem = new Map<string, string>();
   const kv = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) };
   const roomId = `fe2e-${spec.id}-${Date.now().toString(36)}`;
@@ -148,7 +151,7 @@ function prepRoom(spec: Spec): Prepped {
     after = JSON.parse(gunzipSync(readFileSync(join(web, spec.stateFrom))).toString('utf8')).state as Obj;
     thenSubmit = spec.stateEdit?.(after) ?? null;
     if (spec.fixed?.length) after.meta.rules_profile = { fixed: [...spec.fixed].sort() };
-    else delete after.meta.rules_profile;
+    else if (!spec.keepProfile) delete after.meta.rules_profile;
   } else applyPrep(ctxFor(after, seed), after, prep, spec.fam);
   const before = room.state as Obj;
   const changes: Array<{ op: string; path: string; value: unknown }> = [];
@@ -196,6 +199,18 @@ function seq604BeforeStormboyz(st: Obj): { seat: number; action: Obj } {
   return { seat: 2, action: { type: 'CONSOLIDATE', unit_id: SB, player: 2, movements } };
 }
 
+/**
+ * Y1's net human-game cf_g01 (phone, rules profile fixed) at #770, one step back: P2 consolidating, Warbikers C (one
+ * Warbiker left, a 75 mm oval) not yet consolidated. The AI's consolidation moves it 2.9" to a spot 0.6" from a Custodian
+ * Guard behind a wall; the board's base-contact snap pulled the drop into the wall, the drag was let go where it started,
+ * and that no-move drop went out as the unit's CONSOLIDATE.
+ */
+function cf769BeforeWarbikersC(st: Obj): null {
+  delete st.phase_state.fight.units_that_consolidated_11e.U_WARBIKERS_C;
+  return null;
+}
+const CF769 = 'packages/engine/test/fixtures/y1-cf_g01-consolidate-seq769.json.gz';
+
 // ═══ the cases ═══
 /** What a case uses through the UI and how its effect is checked. */
 interface Use {
@@ -227,7 +242,9 @@ interface Spec {
   /** Keep playing after the use until the next attack / save dice are rolled (the effect screenshot). */
   dice?: 'attack' | 'save' | 'none';
   /** Flows: the core steps (pile-in / consolidation drags, selection, dialog, dice), Deadly Demise, the escape moves. */
-  flow?: 'core' | 'deadly_demise' | 'sweeping' | 'end_fight_check' | 'pivot_cap';
+  flow?: 'core' | 'deadly_demise' | 'sweeping' | 'end_fight_check' | 'pivot_cap' | 'one_model_consolidate';
+  /** stateFrom only: keep the loaded state's own rules profile (meta.rules_profile) instead of `fixed`. */
+  keepProfile?: boolean;
   /** Godot ran the use after a refused choice-less try: the choice (variant / secondary) is required. */
   needsChoice?: boolean;
   /** Any target of the offer will do (reactive cards: whichever unit the enemy attacks). */
@@ -282,6 +299,9 @@ function specs(): Spec[] {
     { id: 'end-fight-forced-y6-5-fixed', row: 'End Fight while a 12.08 forced fight is pending (fixed Y6-5: hidden)', fam: 'orks', golden: 'mow_em_down', stateFrom: 'packages/engine/test/fixtures/y1-consolidate-seq604.json.gz', stateEdit: seq604BeforeStormboyz, flow: 'end_fight_check', setupNote: "Y1's cf_g01 seq-604 state one step back, profile fixed Y6-5", fixed: ['Y6-5'] },
     { id: 'pivot-cap-faithful', row: 'Pile in: a turned rectangular base keeps 1" of its 3" (faithful: 2" pivot cost)', fam: 'orks', golden: 'mow_em_down', flow: 'pivot_cap', setupNote: "mow_em_down's prep: the charged Battlewagon (rectangular base) piles in" },
     { id: 'pivot-cap-r1-fixed', row: 'Pile in: a turned rectangular base keeps its 3" (fixed R1: turning is free, 03.01)', fam: 'orks', golden: 'mow_em_down', flow: 'pivot_cap', setupNote: "mow_em_down's prep, profile fixed R1", fixed: ['R1'] },
+    // Y1 cf_g01 phone fixed #769 (board): a one-model consolidation the board refused — the snap into a wall, then the
+    // drag let go where it started sent a no-move CONSOLIDATE and the unit's consolidation was used up
+    { id: 'consolidate-one-model-cf769', row: 'Consolidate: a drag let go where it started sends nothing; the one Warbiker reaches the AI\'s spot by the wall', fam: 'orks', golden: 'mow_em_down', stateFrom: CF769, stateEdit: cf769BeforeWarbikersC, keepProfile: true, flow: 'one_model_consolidate', setupNote: "Y1's net human-game cf_g01 (rules profile fixed) at #770, Warbikers C's consolidation reopened" },
     { id: 'core-w13-fixed', row: 'Core fight, rules profile fixed (wave 13 fight fixes)', fam: 'orks', golden: 'mow_em_down', flow: 'core', setupNote: "mow_em_down's prep, profile fixed: D-DMG-4 R1 X4 X6 Y6-5 Y6-6 Y6-9 Y6-10 Y6-12 Y6-13", fixed: ['D-DMG-4', 'R1', 'X4', 'X6', 'Y6-5', 'Y6-6', 'Y6-9', 'Y6-10', 'Y6-12', 'Y6-13'] },
     O('counter-offensive-w13-fixed', 'COUNTER-OFFENSIVE (Orks), rules profile fixed (wave 13 fight fixes)', 'counter_offensive', undefined, { dice: 'attack', fixed: ['D-DMG-4', 'R1', 'X4', 'X6', 'Y6-5', 'Y6-6', 'Y6-9', 'Y6-10', 'Y6-12', 'Y6-13'] }),
     O('counter-offensive', 'COUNTER-OFFENSIVE (Orks)', 'counter_offensive', undefined, { dice: 'attack' }),
@@ -951,6 +971,90 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
   await resumeGame(page, prepRoom(spec));
   p.woundsAtStart = {};
   for (const [uid, u] of Object.entries(((await roomState(page)).units ?? {}) as Obj)) ((u as Obj).models ?? []).forEach((m: Obj, i: number) => { p.woundsAtStart![`${uid}.${i}`] = Number(m.current_wounds ?? m.wounds ?? 1); });
+  if (spec.flow === 'one_model_consolidate') {
+    const shots: string[] = [];
+    const rowW = (step: string, result: Row['result'], detail: string, owner?: string): void => {
+      ROWS.push({ step, device: r.dev, result, detail, shots: [...shots], owner });
+      say(`${result} [${r.dev}] ${step}: ${detail}${shots.length ? ` (${shots.map((x) => x.split('/').slice(-1)[0]).join(', ')})` : ''}`);
+    };
+    await page.waitForTimeout(800);
+    for (let i = 0; i < 3 && (await snap(page)).handoff; i++) {
+      await page.locator('#handoff button').click();
+      await page.waitForTimeout(500);
+    }
+    const UID = 'U_WARBIKERS_C';
+    const ai = JSON.parse(gunzipSync(readFileSync(join(web, CF769))).toString('utf8')).aiAction as Obj;
+    const dest = (ai.movements as Obj)['5'] as { x: number; y: number };
+    const room = async (): Promise<Obj> => page.evaluate((u: string) => {
+      const rm = (window as any).__game.play.local.room;
+      const f = rm.state.phase_state.fight;
+      const m = rm.state.units[u].models[5];
+      const offered = (rm.ctx.registry.get(10).availableActions(rm.ctx, rm.state) as any[]).filter((a) => a.type === 'CONSOLIDATE' && (a.unit_id ?? a.actor_unit_id) === u).length > 0;
+      return { seq: rm.currentSeq, done: !!f.units_that_consolidated_11e?.[u], offered, x: m.position.x, y: m.position.y, last: (rm.log ?? []).slice(-1).map((e: any) => JSON.stringify(e.action).slice(0, 200))[0] ?? '' };
+    }, UID);
+    const r0 = await room();
+    if (!r0.offered) { rowW(spec.row, 'FAIL', `the room does not offer ${UID}'s CONSOLIDATE (seq ${r0.seq})`, 'Y6'); return; }
+    await centerBoardOn(page, UID);
+    // the board's camera zoomed 4x about the Warbiker (a pinch / the wheel: BoardUI.zoomAt), so the shots show the ghost
+    const a0 = await modelPoint(page, UID, 0);
+    if (a0) await page.evaluate(([x, y]: number[]) => (window as any).__game.play.mounted.ui.zoomAt(4, x, y), [a0.x, a0.y]);
+    await page.waitForTimeout(300);
+    await centerBoardOn(page, UID);
+    const a = await modelPoint(page, UID, 0);
+    const away = await modelPoint(page, UID, 0, -1, 0);
+    const z = await page.evaluate(([x, y]: number[]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; }, [dest.x, dest.y]);
+    if (!a || !away) { rowW(spec.row, 'FAIL', `${UID} not on the board`, 'Y6'); return; }
+    // 1) the model picked up, carried 1" and brought back, let go where it started: no move goes out
+    const steps = 6;
+    const path = async (pts: Array<{ x: number; y: number }>, before?: () => Promise<void>): Promise<void> => {
+      if (r.touch && r.cdp) {
+        await r.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [pts[0]] });
+        for (let j = 1; j < pts.length; j++) for (let i = 1; i <= steps; i++) await r.cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: pts[j - 1].x + ((pts[j].x - pts[j - 1].x) * i) / steps, y: pts[j - 1].y + ((pts[j].y - pts[j - 1].y) * i) / steps }] });
+        await page.waitForTimeout(250);
+        if (before) await before();
+        await r.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      } else {
+        await page.mouse.move(pts[0].x, pts[0].y);
+        await page.mouse.down();
+        for (let j = 1; j < pts.length; j++) await page.mouse.move(pts[j].x, pts[j].y, { steps });
+        await page.waitForTimeout(250);
+        if (before) await before();
+        await page.mouse.up();
+      }
+      await page.waitForTimeout(400);
+    };
+    const logs0 = r.console.length;
+    await path([a, away, a]);
+    const r1 = await room();
+    const said = r.console.slice(logs0).filter((l) => /let go where it started/.test(l)).length;
+    shots.push(await r.shot(`${spec.id}-let-go-at-start`));
+    const zeroOk = r1.seq === r0.seq && !r1.done && r1.offered;
+    rowW(`${spec.row} — (1) let go where it started`, zeroOk ? 'PASS' : 'FAIL', `room seq ${r0.seq} -> ${r1.seq}; ${UID} consolidated: ${r1.done}; its CONSOLIDATE still offered: ${r1.offered}; board log "no move sent": ${said}×${r1.seq !== r0.seq ? `; the room took ${r1.last}` : ''}`, zeroOk ? undefined : 'Y6 / Z2 (board)');
+    if (!zeroOk) return;
+    // 2) the model dragged to the AI's spot (0.6" from Custodian Guard D, the wall behind it): the drop stands there
+    let ghost = '';
+    await centerBoardOn(page, UID);
+    const a2 = await modelPoint(page, UID, 0);
+    const z2 = await page.evaluate(([x, y]: number[]) => { const svg = document.querySelector('#board-host svg') as SVGSVGElement; const q = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()!); return { x: q.x, y: q.y }; }, [dest.x, dest.y]);
+    await path([a2!, z2], async () => {
+      ghost = await page.evaluate(() => { const g = document.querySelector('#board-host svg g.ghost'); return `${g?.getAttribute('data-valid') ?? ''} ${g?.getAttribute('class') ?? ''}`.trim(); });
+      shots.push(await r.shot(`${spec.id}-dragged-to-ai-spot`));
+    });
+    void z;
+    // a drafted move (the PileIn / Consolidate prompt's board draft): Confirm it
+    let confirmed = '';
+    const r2a = await room();
+    if (r2a.seq === r1.seq) {
+      const c = prompt(page).locator('button', { hasText: /confirm/i }).first();
+      if (await c.count()) { confirmed = String(await c.textContent()).trim(); await c.click(); await page.waitForTimeout(500); }
+    }
+    const r2 = await room();
+    shots.push(await r.shot(`${spec.id}-consolidated`));
+    const off = Math.hypot(r2.x - dest.x, r2.y - dest.y) / 40;
+    const moveOk = r2.done && off < 0.15 && Math.hypot(r2.x - r0.x, r2.y - r0.y) / 40 > 2.5;
+    rowW(`${spec.row} — (2) dragged to the AI's spot`, moveOk ? 'PASS' : 'FAIL', `ghost at release: ${ghost || 'none'}; ${confirmed ? `confirmed "${confirmed}"; ` : ''}room seq ${r1.seq} -> ${r2.seq} (${r2.last}); the Warbiker moved ${(Math.hypot(r2.x - r0.x, r2.y - r0.y) / 40).toFixed(2)}", ${off.toFixed(2)}" from the AI's spot (${dest.x.toFixed(1)}, ${dest.y.toFixed(1)}); consolidated: ${r2.done}`, moveOk ? undefined : 'Y6 / Z2 (board)');
+    return;
+  }
   if (spec.flow === 'end_fight_check' || spec.flow === 'pivot_cap') {
     const shots: string[] = [];
     const rowW = (step: string, result: Row['result'], detail: string, owner?: string): void => {
@@ -1788,7 +1892,7 @@ async function device(name: 'desktop' | 'phone', only: Set<string> | null): Prom
   r.touch = name === 'phone';
   if (r.touch) r.cdp = await ctx.newCDPSession(page);
   page.on('pageerror', (e: Error) => r.errors.push(String(e)));
-  page.on('console', (m: any) => { if (/deadly demise|FightController: (Started pivoting|rotate|Pivot)/i.test(m.text())) r.console.push(m.text().slice(0, 200)); });
+  page.on('console', (m: any) => { if (/deadly demise|FightController: (Started pivoting|rotate|Pivot|.*let go where it started)/i.test(m.text())) r.console.push(m.text().slice(0, 200)); });
   page.on('console', (m: any) => { if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) r.errors.push(`console: ${m.text()}`); });
   const t1 = Date.now();
   for (const spec of specs()) {
