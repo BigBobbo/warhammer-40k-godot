@@ -161,3 +161,40 @@ test('Z5-B2 fixed: optics-flag-cleared-after-shot (the re-applied USE diffs cann
     assert.equal(Object.hasOwn(state.units.U_ELIM.flags, F_OPTICS_COVER), !fixed, `${fixed ? 'fixed' : 'faithful'}: cover flag after the re-apply`);
   }
 });
+
+test('Z5-C1 fixed: the Aquilon Optics once-only re-roll is spent across board copies, as diffs (undoable)', async () => {
+  const { takeSingleReroll, singleRerollAvailable } = await import('../src/codex/custodes/stratagems/shooting.ts');
+  const { takeAttackSpends } = await import('../src/attack/spend-queue.ts');
+  const { applyChanges, applyReverse, cloneValue } = await import('../src/core/diff.ts');
+  const { F_AQUILON, PT_FLAG } = await import('../src/codex/space_marines/abilities-c.ts');
+  const key = '2:1:3';
+  const mk = (): Dict => ({
+    units: {
+      U_LANCER: { id: 'U_LANCER', owner: 1, status: 2, meta: { name: 'Gladiator Lancer', keywords: ['VEHICLE'] }, models: [{ id: 'm1', alive: true }],
+        flags: { [F_AQUILON]: { hit: true, wound: true, damage: true, key }, [PT_FLAG]: { hit: true, wound: true, damage: true, sm11e_aquilon: true } } },
+    },
+    meta: { battle_round: 2, active_player: 1, phase: 3 },
+  });
+  for (const fixed of [false, true]) {
+    const label = fixed ? 'fixed' : 'faithful';
+    const ctx = ctxWith(fixed ? godotDefectsWithout('Z5-C1') : GODOT_FAITHFUL);
+    const live = mk();
+    const env = { ctx, state: live };
+    // the attack runs on a board copy of the live unit (unitsWorkBoard / create_snapshot)
+    const copy1 = cloneValue(live.units.U_LANCER) as Dict;
+    assert.equal(takeSingleReroll(env as never, copy1, 'hit'), true, `${label}: the hit re-roll is taken`);
+    assert.equal(singleRerollAvailable(copy1, 'hit', false), false, `${label}: the attack's own copy reads it spent`);
+    assert.equal(takeSingleReroll(env as never, copy1, 'wound'), true, `${label}: the wound re-roll is taken`);
+    const spends = takeAttackSpends(env);
+    assert.equal(live.units.U_LANCER.flags[PT_FLAG].hit, true, `${label}: no in-place write on the live unit from a board-copy attack`);
+    const applied = applyChanges(live, spends); // the phase applies the attack's result diffs
+    const copy2 = cloneValue(live.units.U_LANCER) as Dict; // the next attack's board copy
+    assert.equal(singleRerollAvailable(copy2, 'hit', false), !fixed, `${label}: hit re-roll available again on the next board copy`);
+    assert.equal(singleRerollAvailable(copy2, 'wound', false), !fixed, `${label}: wound re-roll available again on the next board copy`);
+    if (fixed) {
+      assert.deepEqual(live.units.U_LANCER.flags[F_AQUILON], { hit: false, wound: false, damage: true, key }, 'fixed: the ledger is spent too');
+      applyReverse(live, applied.reverse); // undo the action
+      assert.deepEqual(live.units.U_LANCER.flags, mk().units.U_LANCER.flags, 'fixed: undo restores the grant and the ledger');
+    } else assert.deepEqual(spends, [], 'faithful: nothing queued');
+  }
+});
