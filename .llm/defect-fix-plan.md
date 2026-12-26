@@ -1037,6 +1037,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/phases/movement/moves.ts:703` `processUndoLastModelMove`: return the rotation-restore diff in both branches when the switch is off.
 - **Re-baseline**: none pinned (traced, not run); add fixed-mode undo-rotation test.
 - **Owner**: Y3. **Risk**: L. **Wave**: 4
+- **Done (wave 13, Y3)**: `moves.ts processUndoLastModelMove` returns the rotation-restore diff in both branches behind `!godotDefect(ctx,'Y3-2')`. Test `engine/test/movement-undo-rotation-y3-2.test.ts` (faithful: the written turn stays; fixed: the undo restores it; fails without the fix). No baseline moved: the web board writes no rotation into the state before CONFIRM, so nothing observable changes for players.
 
 #### Y3-3 — CONFIRM_UNIT_MOVE offered for moves that cannot validate
 - **Rule**: 03.01 ending a move: coherency + After Moving conditions, else "that unit cannot make that move" (txt:410-425); 09.07 fall-back "Your unit must be unengaged" (txt:1434-1435).
@@ -1844,6 +1845,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: origin/claude/w40k-z1-orks `src/phases/movement/end.ts` `completeMovementPhase` (~:200): behind `!godotDefect(ctx,'Z1-M1')` do not re-push `consumeWindowDiffs` already applied (or apply them before `completePhase` and leave them out of the result).
 - **Re-baseline**: `test/movement-end-sync-flag-z1m1.test.ts` faithful; replays g110 (action 173) and g118 (action 102) need fixed-mode re-record; fixed-mode test that the flag is gone after the transition.
 - **Owner**: Y3 (movement end; Z1/Z4 for the flags). **Risk**: L. **Wave**: 3.
+- **Done (wave 13, Y3)**: `end.ts completeMovementPhase` leaves the synchronous uses' window diffs (already applied through the tx) out of the END_MOVEMENT result behind `!godotDefect(ctx,'Z1-M1')`, so the phase exit's codex clear holds. Fixed-mode cases added to `test/movement-end-sync-flag-z1m1.test.ts` (g110 actions 173 and 394: flag gone after the transition, the same CP spent as faithful; fail without the fix). Faithful cases and every Godot recording unchanged. No fixed corpus exists yet (§2), so no fixed baseline moved; the flag has no reader, so AI-vs-AI play is unchanged.
 
 #### Summary
 
