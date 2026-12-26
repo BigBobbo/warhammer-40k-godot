@@ -161,7 +161,7 @@ function friendlyUnitIds(state: Dict, player: number): string[] {
     const u = dictOr(all[uid]);
     if (owner(u) !== player) continue;
     if (isAttachedCharacter(u)) continue;
-    if (!isOnBattlefield(u)) continue;
+    if (!isOnBattlefield(u, state)) continue;
     out.push(uid);
   }
   return out;
@@ -173,7 +173,7 @@ function check(env: HookEnv, csv: string, player: number, id: string, windowId: 
   const u = unit(st, id);
   if (isEmpty(u)) return no(`${name} needs a target unit`);
   if (owner(u) !== player) return no(`${name} must target a unit from your army`);
-  if (!isOnBattlefield(u)) return no(`${name}: that unit is not on the battlefield`);
+  if (!isOnBattlefield(u, env.state)) return no(`${name}: that unit is not on the battlefield`);
   const selected = gs(ctx?.unit_id ?? '');
   switch (csv) {
     case 'fungus-fuel-injection-war-horde':
@@ -316,7 +316,7 @@ function chargeWorthyMelee(env: HookEnv, id: string): boolean {
 function chargeThreat(env: HookEnv, enemyId: string, id: string): boolean {
   if (enemyId === '') return true;
   const e = unit(env.state, enemyId);
-  if (isEmpty(e) || !isOnBattlefield(e)) return false;
+  if (isEmpty(e) || !isOnBattlefield(e, env.state)) return false;
   if (!canCharge(env, enemyId)) return false;
   return attachedWithin(env.state, enemyId, id, 12.0);
 }
@@ -325,7 +325,7 @@ function enemyWithin(state: Dict, id: string, player: number, inches: number): b
   const all = units(state);
   for (const eid of Object.keys(all)) {
     const e = dictOr(all[eid]);
-    if (owner(e) === player || !isOnBattlefield(e)) continue;
+    if (owner(e) === player || !isOnBattlefield(e, state)) continue;
     if (attachedWithin(state, id, eid, inches)) return true;
   }
   return false;
@@ -453,7 +453,7 @@ function reactiveMoveApply(env: HookEnv, source: string, id: string, player: num
 export function assaultDisembarkCandidates(state: Dict, transportId: string): string[] {
   const out: string[] = [];
   const t = unit(state, transportId);
-  if (isEmpty(t) || !isOnBattlefield(t)) return out;
+  if (isEmpty(t) || !isOnBattlefield(t, state)) return out;
   const tf = flagsOf(t);
   if (gbool(tf.advanced ?? false) || gbool(tf.fell_back ?? false)) return out;
   for (const uid of arrOr(dictOr(t.transport_data).embarked_units)) {
@@ -727,7 +727,7 @@ function revivePosition(env: HookEnv, group: readonly string[], uid: string, idx
   const anchors: Dict[] = [];
   for (const gid of group) {
     const gu = dictOr(all[gid]);
-    if (!isOnBattlefield(gu) || !startedPhaseOnBattlefield(env.state, gu)) continue;
+    if (!isOnBattlefield(gu, env.state) || !startedPhaseOnBattlefield(env.state, gu)) continue;
     for (const m of arrOr(gu.models).map(dictOr)) if (aliveM(m) && placed(m)) anchors.push(m);
   }
   if (anchors.length === 0) return null;
@@ -736,7 +736,7 @@ function revivePosition(env: HookEnv, group: readonly string[], uid: string, idx
   const myOwner = owner(dictOr(all[uid]));
   for (const ouid of Object.keys(all)) {
     const ou = dictOr(all[ouid]);
-    if (!isOnBattlefield(ou)) continue;
+    if (!isOnBattlefield(ou, env.state)) continue;
     const isEnemy = owner(ou) !== myOwner;
     let engagedAlready = false;
     if (isEnemy) {

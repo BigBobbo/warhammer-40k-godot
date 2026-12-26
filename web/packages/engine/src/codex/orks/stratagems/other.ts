@@ -212,7 +212,7 @@ function mobMentalitySelectionCheck(env: HookEnv, targetId: string, player: numb
   const s = unit(env.state, selectedId);
   if (isEmpty(s) || owner(s) !== player) return no('MOB MENTALITY must select a friendly unit');
   if (!groupHasKeywords(env.state, selectedId, ['ORKS'])) return no('MOB MENTALITY must select an ORKS unit');
-  if (!isOnBattlefield(s)) return no('MOB MENTALITY: the selected unit is not on the battlefield');
+  if (!isOnBattlefield(s, env.state)) return no('MOB MENTALITY: the selected unit is not on the battlefield');
   if (groupDistance(env.state, targetId, selectedId) > MOB_MENTALITY_RANGE + 0.001) return no(`MOB MENTALITY: the selected unit must be within 12" of ${unitName(env.state, targetId)}`);
   if (!groupVisible(env, targetId, selectedId)) return no(`MOB MENTALITY: the selected unit must be visible to ${unitName(env.state, targetId)}`);
   return ok();
@@ -223,7 +223,7 @@ function mobMentalityValidate(env: HookEnv, player: number, id: string, ctx: Dic
   if (isEmpty(u)) return no('MOB MENTALITY needs a target unit');
   if (owner(u) !== player) return no('MOB MENTALITY must target a unit from your army');
   if (!groupHasKeywords(env.state, id, ['ORKS', 'INFANTRY'])) return no('MOB MENTALITY can only target an ORKS INFANTRY unit');
-  if (!isOnBattlefield(u)) return no('MOB MENTALITY: that unit is not on the battlefield');
+  if (!isOnBattlefield(u, env.state)) return no('MOB MENTALITY: that unit is not on the battlefield');
   const models = groupModelCount(env.state, id);
   if (models < MOB_MENTALITY_MIN_MODELS) return no(`MOB MENTALITY needs a unit of 13+ models (${unitName(env.state, id)} has ${models})`);
   const selected = gs(ctx?.secondary_id ?? '');
@@ -277,7 +277,7 @@ function breakinHeadsValidate(env: HookEnv, player: number, id: string, ctx: Dic
   if (owner(u) !== player) return no("BREAKIN' HEADS must target a unit from your army");
   if (!isAttachedUnit(st, id)) return no("BREAKIN' HEADS can only target an attached unit");
   if (!groupHasKeywords(st, id, ['ORKS', 'INFANTRY'])) return no("BREAKIN' HEADS can only target an ORKS INFANTRY unit");
-  if (!isOnBattlefield(unit(st, headId(st, id)))) return no("BREAKIN' HEADS: that unit is not on the battlefield");
+  if (!isOnBattlefield(unit(st, headId(st, id)), env.state)) return no("BREAKIN' HEADS: that unit is not on the battlefield");
   let shocked = false;
   for (const gid of attachedGroupIds(st, id)) if (isBattleShocked(unit(st, gid))) shocked = true;
   if (!shocked) return no("BREAKIN' HEADS: that unit is not battle-shocked");
@@ -329,7 +329,7 @@ function engagedEnemyUnits(env: HookEnv, id: string): string[] {
   const all = units(env.state);
   for (const eid of Object.keys(all)) {
     const e = dictOr(all[eid]);
-    if (owner(e) === own || !isOnBattlefield(e)) continue;
+    if (owner(e) === own || !isOnBattlefield(e, env.state)) continue;
     if (unitsInEngagementRange(env, u, e)) {
       const head = headId(env.state, eid);
       if (!out.includes(head)) out.push(head);
@@ -352,7 +352,7 @@ function impendingKrunchValidate(env: HookEnv, player: number, id: string, ctx: 
   if (isEmpty(u)) return no('IMPENDING KRUNCH needs a target unit');
   if (owner(u) !== player) return no('IMPENDING KRUNCH must target a unit from your army');
   if (!hasKeyword(u, 'WAGON')) return no('IMPENDING KRUNCH can only target a WAGON unit');
-  if (!isOnBattlefield(u)) return no('IMPENDING KRUNCH: that unit is not on the battlefield');
+  if (!isOnBattlefield(u, env.state)) return no('IMPENDING KRUNCH: that unit is not on the battlefield');
   const moved = gs(ctx?.unit_id ?? '');
   if (moved !== '' && moved !== id) return no('IMPENDING KRUNCH must target the WAGON unit that just ended a charge move');
   return ok();
@@ -411,7 +411,7 @@ function flyinHeadbuttOptions(state: Dict, wreckId: string, player: number): Dic
   const all = units(state);
   for (const eid of Object.keys(all)) {
     const e = dictOr(all[eid]);
-    if (owner(e) === player || headId(state, eid) !== eid || !isOnBattlefield(e)) continue;
+    if (owner(e) === player || headId(state, eid) !== eid || !isOnBattlefield(e, state)) continue;
     const d = wreckDistance(state, wreckId, eid);
     if (d > FLYIN_HEADBUTT_RANGE + 0.001) continue;
     scored.push({ id: eid, value: flyinHeadbuttValue(state, eid), label: gdFormat('%s (%.1f")', [unitName(state, eid), d]) });
@@ -459,7 +459,7 @@ function flyinHeadbuttValidate(env: HookEnv, player: number, id: string, ctx: Di
   const enemy = gs(ctx?.secondary_id ?? '');
   if (enemy !== '') {
     const e = unit(st, enemy);
-    if (isEmpty(e) || owner(e) === player || !isOnBattlefield(e)) return no("FLYIN' HEADBUTT must select an enemy unit on the battlefield");
+    if (isEmpty(e) || owner(e) === player || !isOnBattlefield(e, env.state)) return no("FLYIN' HEADBUTT must select an enemy unit on the battlefield");
     if (wreckDistance(st, id, enemy) > FLYIN_HEADBUTT_RANGE + 0.001) return no(`FLYIN' HEADBUTT: ${unitName(st, enemy)} is not within 12" of your unit`);
   }
   return ok();
