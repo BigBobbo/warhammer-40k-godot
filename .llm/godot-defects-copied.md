@@ -517,3 +517,175 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   first, so no key turns the board view. ui-kit `hotkeys.ts gameBindings`: faithful profile = Godot's (V is the
   VP Timeline, `rotate_board` unbound; the Board / Rotate board button turns the view); fixed profile (new games) =
   `rotate_board` on Shift+V. Controls only. Test: ui-kit `test/game-bindings.test.ts` (both profiles).
+
+## Fix status at the wave-13 close
+
+The entries above describe the Godot behaviour as copied; this table says which are now fixed behind the switch (same table as `.llm/defect-fix-plan.md` §7). B-8, I-1, I-2, I-6 and AI2-F3 have no entry above (their notes live in the plan, §6).
+
+Generated from `web/packages/engine/src/engine/defects.ts` at the wave-13 close (train b0fab45b1): 162 switch ids, 161 fixed for new games (`FIXED_DEFECT_IDS`), 1 opt-in (`OPT_IN_DEFECT_IDS`), 0 still faithful only.
+Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several lines in one file). Tests: test files naming the id next to a profile / switch call (first two). A new game plays every `fixed` row; a saved game plays only the ids in its `meta.rules_profile.fixed`.
+
+| id | status | marker sites | tests |
+|---|---|---|---|
+| AI1-1 | fixed (FIXED_DEFECT_IDS) | `ai/eval/stratagems.ts`; `ai/ports/engine-ports.ts` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-2 | fixed (FIXED_DEFECT_IDS) | `ai/eval/melee.ts`; `ai/eval/threat.ts ×2`; `ai/phases/charge.ts` (+3) | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-3 | fixed (FIXED_DEFECT_IDS) | `ai/phases/shooting-actions.ts ×6` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-4 | fixed (FIXED_DEFECT_IDS) | `ai/eval/stratagems.ts ×2` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-7 | fixed (FIXED_DEFECT_IDS) | `ai/eval/stratagems.ts`; `engine/codex/custodes/stratagems/other.ts` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-8 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/fight.ts ×2` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI2-1 | fixed (FIXED_DEFECT_IDS) | `ai/reactive/charge-fight.ts` | `ai/test/epic-challenge-fixed-ai2-1.test.ts` |
+| AI2-C1 | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts ×5` | `ai/test/charge-move-fixed-ai2-c1.test.ts`; `ai/test/fight-move-fixed-ai2-coherency.test.ts` |
+| AI2-CHARGE-FAIL-LISTED | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts` | `ai/test/charge-fail-listed-ai2.test.ts` |
+| AI2-CHARGE-SOLID-TERRAIN | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts ×3` | `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts` |
+| AI2-CHARGE-VALIDATE | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts`; `ai/phases/charge.ts` | `ai/test/charge-fixed-ai2-validate.test.ts` |
+| AI2-F1 | fixed (FIXED_DEFECT_IDS) | `ai/phases/fight.ts` | `ai/test/fight-unit.test.ts` |
+| AI2-F2 | fixed (FIXED_DEFECT_IDS) | `ai/move/consolidate.ts ×2` | `ai/test/fight-unit.test.ts` |
+| AI2-F3 | fixed (FIXED_DEFECT_IDS) | `ai/driver/loop.ts`; `ai/phases/fight.ts` | `ai/test/fight-fixed-ai2-f3.test.ts`; `ai/test/fight-unit.test.ts` |
+| AI2-F4 | fixed (FIXED_DEFECT_IDS) | `ai/phases/fight.ts ×5` | `ai/test/fight-unit.test.ts` |
+| AI2-FIGHT-MOVE-COHERENCY | fixed (FIXED_DEFECT_IDS) | `ai/move/consolidate.ts`; `ai/move/pile-in.ts` | `ai/test/fight-move-fixed-ai2-coherency.test.ts`; `ai/test/human-game-w12-fixed.test.ts` |
+| AI2-HI-COHERENCY | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts`; `ai/phases/charge.ts` | `ai/test/fight-move-fixed-ai2-coherency.test.ts` |
+| AI2-HI-MODE | fixed (FIXED_DEFECT_IDS) | `ai/reactive/charge-fight.ts` | `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts` |
+| AI2-HI-VEHICLE | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/charge-fight.ts` | `ai/test/hi-vehicle-ai2.test.ts`; `engine/test/hi-vehicle-ai2.test.ts` |
+| AI2-OVAL-CONSOLIDATE | fixed (FIXED_DEFECT_IDS) | `ai/move/consolidate.ts ×2`; `ai/move/pile-in.ts` | `ai/test/fight-move-fixed-ai2-oval.test.ts`; `ai/test/human-game-w12-fixed.test.ts` |
+| AI2-PILEIN-TARGETS | fixed (FIXED_DEFECT_IDS) | `ai/move/pile-in.ts` | `ai/test/pile-in-fixed-ai2-targets.test.ts` |
+| AI3-1 | fixed (FIXED_DEFECT_IDS) | `ai/phases/movement-reactive.ts`; `ai/reactive/evaluators.ts` | `ai/test/rapid-ingress-fixed-ai3-1.test.ts` |
+| AI3-2 | fixed (FIXED_DEFECT_IDS) | `ai/phases/movement-reactive.ts`; `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/zones-reserves-fixed-ai3.test.ts` |
+| AI3-3 | fixed (FIXED_DEFECT_IDS) | `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/zones-reserves-fixed-ai3.test.ts` |
+| AI3-ADV-CAP | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts` | `ai/test/movement-refusals-fixed-ai3.test.ts` |
+| AI3-DOGLEG-WAYPOINT | fixed (FIXED_DEFECT_IDS) | `ai/move/compute.ts` | `ai/test/movement-planner-fixed-ai3.test.ts` |
+| AI3-EDGE-MARGIN | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts` | `ai/test/movement-planner-fixed-ai3.test.ts` |
+| AI3-FALLBACK-GATES | fixed (FIXED_DEFECT_IDS) | `ai/phases/engaged.ts` | `ai/test/movement-planner-fixed-ai3.test.ts` |
+| AI3-MOVE-CAP | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×2`; `ai/move/compute.ts` | `ai/test/move-cap-fixed-ai3.test.ts` |
+| AI3-MOVE-DEAD | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts` | `ai/test/movement-refusals-fixed-ai3.test.ts` |
+| AI3-MOVE-TERRAIN | fixed (FIXED_DEFECT_IDS) | `ai/move/compute.ts` | `ai/test/movement-planner-fixed-ai3.test.ts`; `ai/test/replan-waypoints-fixed-ai3.test.ts` |
+| AI3-REPLAN-WAYPOINTS | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts ×2` | `ai/test/replan-waypoints-fixed-ai3.test.ts` |
+| AI3-RI1 | fixed (FIXED_DEFECT_IDS) | `ai/driver/reactive.ts ×2` | `ai/test/rapid-ingress-no-stall.test.ts` |
+| AI3-SM-BOOT | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/boot.ts`; `whatif/load.ts` | `engine/test/boot-managers.test.ts`; `engine/test/support/scenarios/harness.ts` |
+| AI4-1 | fixed (FIXED_DEFECT_IDS) | `ai/eval/missions.ts` | `ai/test/missions-achievability-ai4-1.test.ts` |
+| AI4-AIRCRAFT-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/available.ts ×2` | `engine/test/movement-defects-fixed.test.ts` |
+| AI4-CO-ATTACHED | fixed (FIXED_DEFECT_IDS) | `ai/driver/reactive.ts ×2` | `ai/test/counter-offensive-attached.test.ts` |
+| AI4-REROLL-DOUBLE | fixed (FIXED_DEFECT_IDS) | `ai/driver/loop.ts`; `ai/driver/movement.ts` | `ai/test/reroll-double.test.ts` |
+| AI4-RI-NULLPOS | fixed (FIXED_DEFECT_IDS) | `ai/phases/movement-reactive.ts`; `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` (+3) | `ai/test/rapid-ingress-nullpos.test.ts`; `ai/test/reinforcement-nullpos.test.ts` (+2) |
+| AI4-RI-PLACE | fixed (FIXED_DEFECT_IDS) | `ai/driver/reactive.ts ×2` | `ai/test/rapid-ingress-no-legal-setup.test.ts`; `ai/test/rapid-ingress-no-stall.test.ts` |
+| AI4-SUGGEST-ALTS | fixed (FIXED_DEFECT_IDS) | `ai/suggest.ts ×2` | `ai/test/suggest-fixed-ai4.test.ts` |
+| AI4-SUGGEST-DISEMBARK | fixed (FIXED_DEFECT_IDS) | `ai/suggest.ts ×3` | `ai/test/suggest-fixed-ai4.test.ts` |
+| AI4-SUPREME | fixed (FIXED_DEFECT_IDS) | `ai/phases/formations.ts` | `ai/test/formations-supreme-commander.test.ts` |
+| AI5-CHARGE-REACH | fixed (FIXED_DEFECT_IDS) | `ai/phases/charge.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
+| AI5-ORK-AGGRESSION | opt-in (OPT_IN_DEFECT_IDS) | `ai/eval/threat.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
+| AI5-RESERVE-PLACE | fixed (FIXED_DEFECT_IDS) | `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts`; `ai/test/zones-reserves-fixed-ai3.test.ts` |
+| B-8 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×3`; `engine/damage/allocation-11e.ts` | `engine/test/effects-consumed-11e-fixed.test.ts` |
+| C1-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/rules/shootingtypes/assault.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/w13-z5-defects.test.ts` |
+| D-CAT-1 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×2` | `engine/test/catalog-fixed.test.ts` |
+| D-CAT-2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts`; `engine/attack/overwatch.ts`; `engine/attack/preview.ts` (+5) | `engine/test/catalog-fixed-w13.test.ts` |
+| D-CAT-3 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×2` | `engine/test/catalog-fixed.test.ts` |
+| D-CAT-4 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×4` | `engine/test/catalog-fixed-w13.test.ts` |
+| D-CAT-5 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×3` | `engine/test/catalog-fixed-w13.test.ts` |
+| D-DICE-1 | fixed (FIXED_DEFECT_IDS) | `engine/rules/dice.ts` | `engine/test/dice-fixed-mode.test.ts` |
+| D-DICE-2 | fixed (FIXED_DEFECT_IDS) | `engine/rules/dice.ts` | `engine/test/dice-fixed-mode.test.ts` |
+| D-DMG-1 | fixed (FIXED_DEFECT_IDS) | `engine/damage/mortal-wounds.ts ×3` | `engine/test/damage-fixed-w13.test.ts` |
+| D-DMG-2 | fixed (FIXED_DEFECT_IDS) | `engine/damage/allocation-11e.ts` | `engine/test/damage-fixed-w13.test.ts` |
+| D-DMG-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/kill.ts ×2` | `engine/test/w13-y6-fight-defects.test.ts` |
+| D-KW-1 | fixed (FIXED_DEFECT_IDS) | `engine/rules/attack-keywords.ts`; `engine/weapons/keywords.ts ×2` | `engine/test/keyword-token-fixed.test.ts` |
+| D-STRAT-2 | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/charge-fight.ts ×2` | `engine/test/charge-phase.test.ts`; `engine/test/crushing-impact-usage.test.ts` |
+| D-STRAT-3 | fixed (FIXED_DEFECT_IDS) | `engine/damage/mortal-wounds.ts`; `engine/stratagems/apply.ts ×4`; `engine/stratagems/deps.ts` | `engine/test/crushing-impact-goldens.test.ts` |
+| D-STRAT-4 | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/shooting-command.ts ×2` | `engine/test/explosives-cost-fixed.test.ts` |
+| D-TGT-1 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
+| D-TGT-2 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×3`; `engine/validate/shoot.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
+| D-TGT-3 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×2`; `engine/validate/shoot.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
+| D-VS-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts`; `engine/validate/shoot.ts` | `engine/test/shooting-defects-wave2.test.ts`; `engine/test/shooting-fixed-w13-dvs1.test.ts` |
+| I-1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts`; `engine/attack/preview.ts`; `engine/attack/ranged.ts` (+2) | `engine/test/wound-reroll-failed-fixed.test.ts` |
+| I-2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts` | `engine/test/blast-minimum-fixed.test.ts` |
+| I-6 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/rules/thresholds.ts` | `engine/test/conversion-per-attack-fixed.test.ts` |
+| PM1 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/actions.ts ×3` | `engine/test/actions-iss057-11e.test.ts` |
+| PM3 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/queries.ts ×3` | `engine/test/objective-summary-pm3-fixed.test.ts` |
+| R1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×3`; `engine/rules/movement.ts ×4` | `ai/test/ork-custodes-full-replay-coverage.test.ts`; `board/test/rotate-move.test.ts` (+6) |
+| R1-5 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/burn.ts`; `engine/phases/scoring/scoring.ts`; `engine/phases/shooting/actions-11e.ts ×3` | `board/test/burn-objective-r1-5-fixed.test.ts`; `engine/test/godot-defects-lint.test.ts` (+1) |
+| R1-6 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts` | `engine/test/shooting-reactive-ai-defender-r1-6.test.ts`; `net/test/room-waiting-on-ai-reactive.test.ts` |
+| R1-8 | fixed (FIXED_DEFECT_IDS) | `engine/state/serializer.ts` | `engine/test/save-dead-reserves-r1-8.test.ts` |
+| R1-9 | fixed (FIXED_DEFECT_IDS) | `engine/state/serializer.ts` | `engine/test/save-fod-pending-r1-9.test.ts` |
+| R2 | fixed (FIXED_DEFECT_IDS) | `engine/preview/charge.ts`; `engine/rules/charge.ts ×6` | `engine/test/charge-distance-array-paths.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
+| R5 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/codex/hooks.ts`; `engine/rules/movetypes/charge-move.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
+| SIM-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/other.ts ×2`; `sim/metrics.ts ×2` | `engine/test/custodes-unleash-command.test.ts`; `sim/test/metrics.test.ts` (+1) |
+| U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |
+| U3 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts`; `engine/codex/custodes/abilities.ts`; `engine/codex/orks/abilities.ts` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u3.test.ts` |
+| X1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×2` | `engine/test/xenos-hunter-auto-fixed.test.ts` |
+| X2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/overwatch.ts ×2` | `engine/test/overwatch-fallback-11e-fixed.test.ts` |
+| X3 | fixed (FIXED_DEFECT_IDS) | `engine/attack/overwatch.ts ×2` | `engine/test/overwatch-fallback-11e-fixed.test.ts` |
+| X4 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts ×2` | `engine/test/w13-y6-fight-defects.test.ts` |
+| X5 | fixed (FIXED_DEFECT_IDS) | `engine/attack/save-data.ts ×2` | `engine/test/save-data-cover-x5.test.ts` |
+| X6 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| X7 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts` | `engine/test/ranged-melta-log-x7.test.ts` |
+| Y1-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/scoring/turn-end.ts ×2` | `engine/test/scoring-reserves-y1-1-fixed.test.ts` |
+| Y1-2 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/godot-defects.test.ts`; `engine/test/secondary-owner-filter-fixed.test.ts` (+1) |
+| Y1-3 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/godot-defects.test.ts`; `engine/test/secondary-owner-filter-fixed.test.ts` |
+| Y1-4 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/godot-defects.test.ts`; `engine/test/secondary-owner-filter-fixed.test.ts` |
+| Y1-5 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/secondary-owner-filter-fixed.test.ts` |
+| Y1-6 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts ×3` | `engine/test/secondary-bases-y1-6-7-8-fixed.test.ts` |
+| Y1-7 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts ×2` | `engine/test/secondary-bases-y1-6-7-8-fixed.test.ts` |
+| Y1-8 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts ×2` | `engine/test/secondary-bases-y1-6-7-8-fixed.test.ts` |
+| Y2-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/phase.ts ×2` | `engine/test/command-phase.test.ts` |
+| Y2-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/battle-shock.ts` | `engine/test/command-phase.test.ts` |
+| Y2-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/setup-available-actions.test.ts` |
+| Y2-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/formations.ts` | `engine/test/setup-available-actions.test.ts` |
+| Y3-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts ×4` | `engine/test/movement-defects-fixed.test.ts` |
+| Y3-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/moves.ts` | `engine/test/movement-undo-rotation-y3-2.test.ts` |
+| Y3-3 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/available.ts` | `engine/test/movement-defects-fixed.test.ts` |
+| Y3-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/advance.ts`; `engine/phases/movement/available.ts`; `engine/phases/movement/index.ts` | `engine/test/movement-defects-fixed.test.ts` |
+| Y3-5 | fixed (FIXED_DEFECT_IDS) | `board/interact.ts`; `engine/phases/movement/end.ts ×3`; `ui-kit/forms.ts ×2` | `engine/test/movement-defects-fixed.test.ts`; `engine/test/movement-rapid-ingress-backout.test.ts` (+2) |
+| Y3-STAGE-ROT | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `board/test/rotate-move.test.ts`; `engine/test/movement-stage-rotation-y3.test.ts` |
+| Y4-10 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/burn.ts`; `engine/phases/shooting/actions-11e.ts ×2` | `engine/test/godot-defects-lint.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
+| Y4-12 | fixed (FIXED_DEFECT_IDS) | `engine/preview/shooting.ts ×2` | `engine/test/preview-shooting.test.ts` |
+| Y4-13 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts`; `engine/phases/shooting/queries.ts`; `whatif/w40k-scenario.ts ×2` | `engine/test/godot-defects.test.ts`; `engine/test/shooting-defects-wave1.test.ts` |
+| Y4-15 | fixed (FIXED_DEFECT_IDS) | `board/flows.ts`; `engine/phases/shooting/interactive.ts`; `ui-kit/shooting.ts` | `engine/test/shooting-offer-name-y4-9-15.test.ts` |
+| Y4-16 | fixed (FIXED_DEFECT_IDS) | `board/flows.ts`; `engine/phases/shooting/phase.ts`; `engine/phases/shooting/queries.ts` | `engine/test/shooting-staged-resolve-defect.test.ts` |
+| Y4-17 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/phases/shooting/interactive.ts`; `engine/phases/shooting/phase.ts` | `engine/test/shooting-prime-target-atomic-y4-17.test.ts` |
+| Y4-18 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts` | `engine/test/shooting-staged-resolve-defect.test.ts` |
+| Y4-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/interactive.ts ×2` | `engine/test/shooting-sequential-defects-y4-2-3.test.ts` |
+| Y4-3 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/interactive.ts` | `engine/test/shooting-sequential-defects-y4-2-3.test.ts` |
+| Y4-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/index.ts` | `engine/test/shooting-kill-scan-order-y4-4.test.ts` |
+| Y4-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts` | `engine/test/shooting-ai-saves-bodyguard-y4-5.test.ts` |
+| Y4-6 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/firing-deck.ts ×2` | `engine/test/shooting-firing-deck.test.ts` |
+| Y4-7 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/firing-deck.ts` | `engine/test/shooting-defects-wave2.test.ts` |
+| Y4-9 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/queries.ts ×2` | `engine/test/shooting-offer-name-y4-9-15.test.ts` |
+| Y5-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts` | `engine/test/charge-phase.test.ts` |
+| Y5-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts ×2` | `engine/test/heroic-intervention-before-fight.test.ts` |
+| Y5-REDEPLOY-ZONE | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts ×3` | `engine/test/redeploy-zone.test.ts`; `ui-kit/test/redeploy-placement.test.ts` |
+| Y5-UI-1 | fixed (FIXED_DEFECT_IDS) | `ui-kit/unit-card.ts ×2` | `ui-kit/test/unit-card-effects.test.ts` |
+| Y5-UI-V | fixed (FIXED_DEFECT_IDS) | `apps/game/src/core/applied-settings.ts`; `apps/game/src/ui/mount.ts ×2`; `board/interact.ts` (+1) | `ui-kit/test/game-bindings.test.ts`; `ui-kit/test/vp-timeline.test.ts` |
+| Y6-10 | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/charge-fight.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-12 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/index.ts ×3` | `engine/test/fight-use-stratagem-context.test.ts` |
+| Y6-13 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-16 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/helpers.ts ×2` | `engine/test/fight-dead-bodyguard-y6-16.test.ts` |
+| Y6-17 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/kill.ts ×4` | `engine/test/fight-deadly-demise-log-y6-17.test.ts` |
+| Y6-18 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×2` | `ai/test/counter-offensive-attached.test.ts`; `engine/test/fight-select-during-co-y6-18.test.ts` |
+| Y6-19 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2` | `engine/test/fight-consolidate-mover-y6-19.test.ts` |
+| Y6-20 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×4` | `engine/test/fight-consolidate-scan-y6-20.test.ts` |
+| Y6-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/actions.ts ×2` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-6 | fixed (FIXED_DEFECT_IDS) | `ai/driver/gates.ts`; `ai/driver/loop.ts ×3`; `engine/phases/fight/index.ts ×2` (+1) | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-7 | fixed (FIXED_DEFECT_IDS) | `ai/driver/gates.ts`; `board/flows.ts`; `engine/phases/fight/flow.ts ×2` (+2) | `ai/test/forced-fight-gate-y6-7.test.ts`; `board/test/fight-forced-dialog-y6-7.test.ts` (+3) |
+| Y6-8 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2` | `engine/test/custodes-until-attacked-fixed.test.ts` |
+| Y6-9 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Z1-BG1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/deployment.ts`; `engine/phases/setup/formations.ts ×2` | `engine/test/ork-bodyguard-z1-bg1.test.ts`; `engine/test/ork-row-bodyguard.test.ts` |
+| Z1-D3 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/detachments.ts ×2` | `engine/test/godot-defect-z1-d3.test.ts` |
+| Z1-E1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/enhancements.ts ×3` | `engine/test/ork-enhancements-11e.test.ts` |
+| Z1-GEL-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/combat-log.ts`; `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/staged.ts` | `engine/test/godot-defect-z1-gel-1.test.ts` |
+| Z1-KR1 | fixed (FIXED_DEFECT_IDS) | `board/attack-dialog.ts` | `board/test/attack-dialog-extra-attacks-only.test.ts`; `engine/test/fight-extra-attacks-only.test.ts` |
+| Z1-M1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/end.ts ×2` | `engine/test/movement-end-sync-flag-z1m1.test.ts` |
+| Z1-P1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/phases/shooting.ts ×3` | `engine/test/ork-phase-code.test.ts` |
+| Z3-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/index.ts ×2` | `engine/test/custodes-ledger-in-result.test.ts` |
+| Z3-2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/env.ts`; `engine/attack/faction.ts ×2`; `engine/attack/ranged.ts` (+1) | `engine/test/custodes-ledger-in-result.test.ts` |
+| Z3-4 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/abilities.ts`; `engine/engine/windows/phase-end.ts` | `net/test/room-cus11e-phase-windows-z3-4.test.ts` |
+| Z3-5 | fixed (FIXED_DEFECT_IDS) | `board/infiltrator-line.ts ×3` | `board/test/infiltrator-line.test.ts` |
+| Z3-6 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/reserves.ts ×2` | `engine/test/movement-reinforcement-coherency.test.ts` |
+| Z3-7 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/index.ts` | `engine/test/movement-rapid-ingress-load.test.ts` |
+| Z3-8 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/reserves.ts` | `engine/test/movement-reinforcement-offboard.test.ts` |
+| Z4-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/shooting.ts ×2`; `engine/phases/shooting/phase.ts` | `engine/test/custodes-prime-target-spend-fixed.test.ts` |
+| Z4-2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/phases/command.ts ×2` | `engine/test/custodes-unleash-split-in-result.test.ts` |
+| Z4-5 | fixed (FIXED_DEFECT_IDS) | `board/engagement.ts ×3` | `ai/test/rapid-ingress-no-stall.test.ts`; `board/test/engagement.test.ts` |
+| Z4-6 | fixed (FIXED_DEFECT_IDS) | `board/toggles.ts ×2` | `board/test/toggles.test.ts` |
+| Z4-7 | fixed (FIXED_DEFECT_IDS) | `board/toggles.ts ×3` | `board/test/toggles.test.ts` |
+| Z5-A1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-a-cards.ts ×2`; `engine/codex/space_marines/codex-b-action.ts`; `engine/damage/mortal-wounds.ts` | `engine/test/w13-z5-defects.test.ts` |
+| Z5-A2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-a-core.ts ×2`; `engine/codex/space_marines/abilities-b-core.ts`; `engine/codex/space_wolves/abilities-core.ts` | `engine/test/w13-z5-defects.test.ts` |
+| Z5-B2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/phases/shooting.ts`; `engine/phases/shooting/phase.ts ×2` | `engine/test/w13-z5-defects.test.ts` |
+| Z5-C1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/attack/spend-queue.ts`; `engine/codex/custodes/stratagems/shooting.ts` (+2) | `engine/test/sm11e-abilities-c.test.ts`; `engine/test/w13-z5-defects.test.ts` |
+| Z5-C2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-c.ts ×2` | `engine/test/w13-z5-defects.test.ts` |
