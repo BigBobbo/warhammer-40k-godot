@@ -25,6 +25,7 @@ import { unitHas } from '../rules/unit-abilities.ts';
 import * as EP from '../effects/query.ts';
 import * as V from '../effects/vocabulary.ts';
 import { evaluateHitRoll, evaluateWoundRoll } from './sequence.ts';
+import { godotDefect } from '../engine/defects.ts';
 import type { AttackEnv } from './env.ts';
 import { profileOf } from './env.ts';
 import * as F from './faction.ts';
@@ -108,8 +109,8 @@ export function previewHitProbs(bs: number, bits: number, critThreshold: number,
 }
 
 /** _preview_wound_probs: P(wound), P(crit wound) over the 36 face pairs. */
-export function previewWoundProbs(bits: number, woundThreshold: number, critThreshold: number): { wound: number; crit: number } {
-  const key = `w${bits}|${woundThreshold}|${critThreshold}`;
+export function previewWoundProbs(bits: number, woundThreshold: number, critThreshold: number, fixI1 = false): { wound: number; crit: number } {
+  const key = `w${bits}|${woundThreshold}|${critThreshold}${fixI1 ? '|I1' : ''}`;
   let m = probMemo.get(key);
   if (m === undefined) {
     const face = { v: 1 };
@@ -119,7 +120,7 @@ export function previewWoundProbs(bits: number, woundThreshold: number, critThre
     for (let first = 1; first <= 6; first++) {
       for (let re = 1; re <= 6; re++) {
         face.v = re;
-        const ev = evaluateWoundRoll(first, bits, woundThreshold, critThreshold, die);
+        const ev = evaluateWoundRoll(first, bits, woundThreshold, critThreshold, die, fixI1);
         if (ev.is_wound) {
           pW += 1.0 / 36.0;
           if (ev.is_crit) pC += 1.0 / 36.0;
@@ -398,7 +399,8 @@ export function previewAttack(env: AttackEnv, shooterUnitId: string, targetUnitI
   if (wPlus) wBits |= WoundModifier.PLUS_ONE;
   if (wMinus) wBits |= WoundModifier.MINUS_ONE;
   const wNet = (wPlus ? 1 : 0) - (wMinus ? 1 : 0);
-  const wp = previewWoundProbs(wBits, woundThreshold, critWound);
+  // GODOT DEFECT I-1 (fixed behind the switch): the preview's wound odds follow the fixed re-roll.
+  const wp = previewWoundProbs(wBits, woundThreshold, critWound, !godotDefect(env.ctx, 'I-1'));
   const hasDw = hasDevastatingWounds(weaponId, board, target, tables) || EP.hasEffectDevastatingWounds(attacker);
   let hitsNeedingRoll = expHits;
   let lethalAuto = 0.0;

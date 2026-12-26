@@ -13,7 +13,7 @@
 // Saves, allocation, FNP and damage are session Q's src/damage; eligibility,
 // LoS and half range are session O's src/rules/targeting.
 
-import { godotDefect, godotDefectOn } from '../engine/defects.ts';
+import { diceFixes, godotDefect, godotDefectOn } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { str, gdFormat } from '../compat/format.ts';
@@ -26,7 +26,7 @@ import { collectHitContext11e, attackIgnoresCover } from '../rules/modifier-stac
 import type { TerrainDeps } from '../rules/modifier-stack.ts';
 import { plungingFireApplies } from '../rules/modifier-stack.ts';
 import {
-  getAttachedUnitToughness, calculateWoundThreshold, getCriticalWoundThreshold, getCriticalHitThreshold,
+  getAttachedUnitToughness, calculateWoundThreshold, getCriticalWoundThreshold, getCriticalHitThreshold, getConversionThreshold,
   snapCriticalHitThreshold11e, indirectConsequencesApply, indirectHitFailBand11e, isDamagedProfileActive, stampShootingType,
 } from '../rules/thresholds.ts';
 import { getModelEffectiveBs, resolveBearerModel, resolveBearerUnit, getModelEffectiveSave, getModelEffectiveInvuln } from '../rules/model-stats.ts';
@@ -133,7 +133,7 @@ export interface HitStageResult {
  * reads (both paths; Godot's auto body keeps the same values in locals).
  */
 // GODOT DEFECT Y4-17 (copied; fix plan .llm/defect-fix-plan.md): PRIME TARGET's free hit re-roll is never applied on the atomic SHOOT path.
-// GODOT DEFECT B-8 (copied; fix plan .llm/defect-fix-plan.md): the 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on (#8).
+// GODOT DEFECT B-8 (copied; fixed behind the switch here and in damage/allocation-11e.ts): the 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on (#8).
 export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath): HitStageResult {
   const staged = path === 'staged';
   const result: HitStageResult = { dice: [], log_text: '', diffs: [], no_hits: true, hit_context: {} };
@@ -192,16 +192,19 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
   }
 
   const fdAttack: boolean[] = [];
+  /** The attacking model of each attack (null: not attributable), for the I-6 fix's per-model Conversion. */
+  const atkModel: (string | null)[] = [];
   const profileBs = get(profile, 'bs', 4);
   for (const modelId of modelIds) {
     const model = resolveBearerModel(actor, modelId, board);
     const modelBs = getModelEffectiveBs(model, resolveBearerUnit(actor, modelId, board), profile);
-    const attacksResult = rollVariableCharacteristic(attacksRaw, rng);
+    const attacksResult = rollVariableCharacteristic(attacksRaw, rng, diceFixes(env.ctx));
     let modelAttacks = attacksResult.value;
     // staged: `if int(ork6.attacks) > 0:` guard around the same add.
     modelAttacks += gdIntOf(get(ork6, 'attacks', 0));
-    // GODOT DEFECT I-2 (copied; fix plan .llm/defect-fix-plan.md): the 9e Blast minimum (3 attacks vs 6+ models) at 11e (#2).
-    let effective = calculateBlastMinimum(weaponId, modelAttacks, target, board, tables);
+    // GODOT DEFECT I-2 (copied; fixed behind the switch): the 9e Blast minimum (3 attacks vs 6+ models) at 11e (#2).
+    // 11e Blast is only +1 attack per 5 target models (calculateBlastBonus below), so the fix skips the minimum.
+    let effective = godotDefect(env.ctx, 'I-2') ? calculateBlastMinimum(weaponId, modelAttacks, target, board, tables) : modelAttacks;
     if (deckFraggersBlast) {
       if (countAliveModels(target) >= 6 && modelAttacks < 3) effective = Math.max(effective, 3);
     }
@@ -211,6 +214,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
       bsPerAttack.push(modelBs);
       coverModelPerAttack.push(model);
       fdAttack.push(F.ork11eIsFiringDeckBearer(modelId));
+      atkModel.push(modelId);
     }
     if (attacksResult.rolled) attacksRollLog.push(attacksResult as unknown as Dict);
   }
@@ -247,6 +251,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
         for (let j = 0; j < rapidFireValue; j++) {
           bsPerAttack.push(rfBs);
           fdAttack.push(F.ork11eIsFiringDeckBearer(modelId));
+          atkModel.push(modelId);
         }
       }
     }
@@ -264,6 +269,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
   for (let j = 0; j < blastBonusAttacks; j++) {
     bsPerAttack.push(defaultBs);
     fdAttack.push(j < fdBlast);
+    atkModel.push(blastBonusPerModel > 0 ? modelIds[Math.min(modelIds.length - 1, Math.floor(j / blastBonusPerModel))] : null);
   }
 
   let totalAttacks = baseAttacks + rapidFireAttacks + blastBonusAttacks;
@@ -273,10 +279,12 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
     blastBonusAttacks = 0;
     bsPerAttack.length = 0;
     fdAttack.length = 0;
+    atkModel.length = 0;
     const allFd = modelIds.length > 0 && modelIds.every((m) => F.ork11eIsFiringDeckBearer(m));
     for (let j = 0; j < totalAttacks; j++) {
       bsPerAttack.push(defaultBs);
       fdAttack.push(allFd);
+      atkModel.push(null);
     }
   }
 
@@ -292,6 +300,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
         for (let j = 0; j < bonus; j++) {
           bsPerAttack.push(bbs);
           fdAttack.push(F.ork11eIsFiringDeckBearer(mid));
+          atkModel.push(mid);
         }
       }
     }
@@ -305,6 +314,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
       for (let j = 0; j < tdbA; j++) {
         bsPerAttack.push(bbs);
         fdAttack.push(F.ork11eIsFiringDeckBearer(mid));
+        atkModel.push(mid);
       }
     }
     totalAttacks += tdbA * modelIds.length;
@@ -318,6 +328,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
       for (let j = 0; j < nswA; j++) {
         bsPerAttack.push(bbs);
         fdAttack.push(F.ork11eIsFiringDeckBearer(mid));
+        atkModel.push(mid);
       }
     }
     totalAttacks += nswA * modelIds.length;
@@ -326,16 +337,23 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
   const isTorrent = isTorrentWeapon(weaponId, board, tables) || truthy(get(assignment, 'torrent', false)) || truthy(get(ork6, 'torrent', false));
   // PURGATION SWEEP (codex)
   const purgation = gdIntOf(env.ctx.codex.sum('bonus_attacks_per_model', env, actor, target, profile, isTorrent, false)) * modelIds.length;
+  const perPurg = modelIds.length > 0 ? purgation / modelIds.length : 0;
   if (purgation > 0 && !hasOverride(assignment)) {
     totalAttacks += purgation;
     for (let j = 0; j < purgation; j++) {
       bsPerAttack.push(profileBs);
       fdAttack.push(false);
+      atkModel.push(perPurg > 0 ? modelIds[Math.min(modelIds.length - 1, Math.floor(j / perPurg))] : null);
     }
   }
 
   const isIndirectFire = hasIndirectFire(weaponId, board, T);
   let criticalHitThreshold = getCriticalHitThreshold(weaponId, actor, target, modelIds, board, T, (l) => log(env, l));
+  // GODOT DEFECT B-8 (fixed behind the switch): effect_crit_hit_on lowers the ranged critical hit threshold as melee does (melee.ts).
+  if (!godotDefect(env.ctx, 'B-8')) {
+    const effectCrit = EP.getEffectCritHitOn(actor);
+    if (effectCrit > 0 && effectCrit < criticalHitThreshold) criticalHitThreshold = effectCrit;
+  }
   let bs = profileBs;
   const isOverwatch = truthy(get(assignment, 'overwatch', false));
   if (isOverwatch) {
@@ -347,6 +365,25 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
       bs = sentinel;
       for (let i = 0; i < bsPerAttack.length; i++) bsPerAttack[i] = bs;
     }
+  }
+  // GODOT DEFECT I-6 (fixed behind the switch): Conversion is judged per attacking model (that model 12"+ away),
+  // not once from the closest model. Attacks without an attacking model (attacks_override) keep the batch threshold;
+  // snap shots crit on 6s only (15.09), so overwatch keeps it too.
+  let critPerAttack: number[] | null = null;
+  if (!isOverwatch && !godotDefect(env.ctx, 'I-6') && getConversionThreshold(weaponId, board, T) > 0) {
+    const byModel = new Map<string, number>();
+    const effectCrit = godotDefect(env.ctx, 'B-8') ? 0 : EP.getEffectCritHitOn(actor); // GODOT DEFECT B-8 (as above)
+    critPerAttack = atkModel.map((mid) => {
+      if (mid === null) return criticalHitThreshold;
+      let t = byModel.get(mid);
+      if (t === undefined) {
+        t = getCriticalHitThreshold(weaponId, actor, target, [mid], board, T);
+        if (effectCrit > 0 && effectCrit < t) t = effectCrit;
+        byModel.set(mid, t);
+      }
+      return t;
+    });
+    log(env, gdFormat('RulesEngine: CONVERSION per attacking model (I-6 fixed): thresholds %s', [str(critPerAttack)]));
   }
 
   let coverWorsenedAttacks = 0;
@@ -601,10 +638,11 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
       const attackBs = i < bsPerAttack.length ? bsPerAttack[i] : bs;
       let mods = hitModifiers;
       if (fdMixed && i < fdAttack.length && fdAttack[i]) mods |= HitModifier.PLUS_ONE;
-      let ev: Dict = evaluateHitRoll(roll, attackBs, mods, criticalHitThreshold, rng, hitFailBand) as unknown as Dict;
+      const attackCrit = critPerAttack !== null && i < critPerAttack.length ? critPerAttack[i] : criticalHitThreshold;
+      let ev: Dict = evaluateHitRoll(roll, attackBs, mods, attackCrit, rng, hitFailBand) as unknown as Dict;
       if (!staged) {
         // auto: PRIME TARGET (CustodesCodex11e.auto_single_reroll_hit)
-        ev = (env.ctx.codex.first('auto_single_reroll_hit', env, ev, roll, actor, attackBs, mods, criticalHitThreshold, rng, hitFailBand, indirectConsequences) as Dict | undefined) ?? ev;
+        ev = (env.ctx.codex.first('auto_single_reroll_hit', env, ev, roll, actor, attackBs, mods, attackCrit, rng, hitFailBand, indirectConsequences) as Dict | undefined) ?? ev;
       }
       modifiedRolls.push(ev.final_roll);
       hitEvals.push({ raw: roll, final: ev.final_roll, is_hit: ev.is_hit, is_crit: ev.is_crit, rerolled: ev.rerolled, reroll_from: ev.reroll_from, reroll_to: ev.reroll_to });
@@ -721,6 +759,7 @@ export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUni
     reroll_data: rerollData,
     bs,
     bs_per_attack: bsPerAttack,
+    ...(critPerAttack !== null ? { critical_hit_threshold_per_attack: critPerAttack } : {}),
     hit_threshold_display: hitThresholdDisplayText,
     total_attacks: totalAttacks,
     heavy_bonus_applied: heavyBonusApplied,
@@ -1002,7 +1041,8 @@ export function resolveAssignmentWounds(env: AttackEnv, hc: Dict, board: Dict, r
   const wrr: Dict[] = [];
   const woundEvals: Dict[] = [];
   const evalOne = (roll: number): void => {
-    let ev: Dict = evaluateWoundRoll(roll, wm, woundThreshold, critWoundThreshold, rng) as unknown as Dict;
+    // GODOT DEFECT I-1 (fixed behind the switch): REROLL_FAILED judged on the modified wound roll.
+    let ev: Dict = evaluateWoundRoll(roll, wm, woundThreshold, critWoundThreshold, rng, !godotDefect(env.ctx, 'I-1')) as unknown as Dict;
     if (!staged) ev = (env.ctx.codex.first('auto_single_reroll_wound', env, ev, roll, actor, wm, woundThreshold, critWoundThreshold, rng) as Dict | undefined) ?? ev;
     woundEvals.push({ raw: roll, is_wound: ev.is_wound, is_crit: ev.is_crit, auto_fail: ev.auto_fail, rerolled: ev.rerolled, reroll_from: ev.reroll_from, reroll_to: ev.reroll_to });
     if (ev.rerolled) wrr.push({ original: ev.reroll_from, rerolled_to: ev.reroll_to });

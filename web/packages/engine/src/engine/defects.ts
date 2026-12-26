@@ -51,7 +51,7 @@ export function isGodotDefectId(id: unknown): id is GodotDefectId {
 export const GODOT_FAITHFUL: ReadonlySet<GodotDefectId> = new Set<GodotDefectId>(GODOT_DEFECT_IDS);
 
 /** The defects whose fix this build implements (behind the switch). Wave 0: none. */
-export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI2-C1', 'AI2-CHARGE-FAIL-LISTED', 'AI2-CHARGE-SOLID-TERRAIN', 'AI2-CHARGE-VALIDATE', 'AI2-F3', 'AI2-FIGHT-MOVE-COHERENCY', 'AI2-HI-COHERENCY', 'AI2-HI-MODE', 'AI2-HI-VEHICLE', 'AI2-OVAL-CONSOLIDATE', 'AI2-PILEIN-TARGETS', 'AI3-1', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-REPLAN-WAYPOINTS', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-NULLPOS', 'AI4-RI-PLACE', 'AI4-SUPREME', 'AI5-CHARGE-REACH', 'AI5-RESERVE-PLACE', 'D-CAT-1', 'D-CAT-3', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'D-VS-1', 'PM1', 'R1-8', 'R1-9', 'X1', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y2-1', 'Y2-4', 'Y3-1', 'Y3-3', 'Y3-4', 'Y3-5', 'Y3-STAGE-ROT', 'Y4-10', 'Y4-13', 'Y4-18', 'Y4-7', 'Y5-2', 'Y5-REDEPLOY-ZONE', 'Y5-UI-1', 'Y5-UI-V', 'Y6-16', 'Y6-17', 'Y6-18', 'Y6-19', 'Y6-20', 'Y6-7', 'Z1-BG1', 'Z1-E1', 'Z1-KR1', 'Z1-P1', 'Z3-7', 'Z3-8', 'Z4-5', 'Z4-6', 'Z4-7'];
+export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI2-C1', 'AI2-CHARGE-FAIL-LISTED', 'AI2-CHARGE-SOLID-TERRAIN', 'AI2-CHARGE-VALIDATE', 'AI2-F3', 'AI2-FIGHT-MOVE-COHERENCY', 'AI2-HI-COHERENCY', 'AI2-HI-MODE', 'AI2-HI-VEHICLE', 'AI2-OVAL-CONSOLIDATE', 'AI2-PILEIN-TARGETS', 'AI3-1', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP', 'AI3-MOVE-DEAD', 'AI3-MOVE-TERRAIN', 'AI3-REPLAN-WAYPOINTS', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-AIRCRAFT-MOVE', 'AI4-CO-ATTACHED', 'AI4-REROLL-DOUBLE', 'AI4-RI-NULLPOS', 'AI4-RI-PLACE', 'AI4-SUPREME', 'AI5-CHARGE-REACH', 'AI5-RESERVE-PLACE', 'B-8', 'D-CAT-1', 'D-CAT-3', 'D-DICE-1', 'D-DICE-2', 'D-KW-1', 'D-STRAT-3', 'D-STRAT-4', 'D-VS-1', 'I-1', 'I-2', 'I-6', 'PM1', 'R1-8', 'R1-9', 'X1', 'X2', 'X3', 'Y1-2', 'Y1-3', 'Y1-4', 'Y1-5', 'Y2-1', 'Y2-4', 'Y3-1', 'Y3-3', 'Y3-4', 'Y3-5', 'Y3-STAGE-ROT', 'Y4-10', 'Y4-13', 'Y4-18', 'Y4-7', 'Y5-2', 'Y5-REDEPLOY-ZONE', 'Y5-UI-1', 'Y5-UI-V', 'Y6-16', 'Y6-17', 'Y6-18', 'Y6-19', 'Y6-20', 'Y6-7', 'Z1-BG1', 'Z1-E1', 'Z1-KR1', 'Z1-P1', 'Z3-7', 'Z3-8', 'Z4-5', 'Z4-6', 'Z4-7'];
 
 /**
  * Opt-in fixes: implemented behind the switch but NOT played by new games (FIXED_DEFECT_IDS). AI tuning rather than a
@@ -63,6 +63,11 @@ export const OPT_IN_DEFECT_IDS: readonly GodotDefectId[] = ['AI5-ORK-AGGRESSION'
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
   return (ctx.settings.godotDefects ?? GODOT_FAITHFUL).has(id);
+}
+
+/** rollVariableCharacteristic's fixes for this context (rules/dice.ts DiceFixes): D-DICE-1 (NdK+M rolled), D-DICE-2 (fractions refused). */
+export function diceFixes(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }): { ndm: boolean; fraction: boolean } {
+  return { ndm: !godotDefect(ctx, 'D-DICE-1'), fraction: !godotDefect(ctx, 'D-DICE-2') };
 }
 
 /**

@@ -25,6 +25,7 @@
 //         and NO host areas (open-ground distance even for a terrain-hosted
 //         objective), unlike every other objective-range test.
 
+import { diceFixes } from '../../engine/defects.ts';
 import { gameLog } from '../../core/game-log.ts';
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { selfApplied } from './group-api.ts';
@@ -931,7 +932,7 @@ export function rerollDamage(env: HookEnv, dmgResult: Dict, damageRaw: string, a
   const aid = uidOf(attacker);
   if (aid === '' || !(has(env, attacker, 'total_obliteration') || groupHas(env, aid, 'total_obliteration'))) return dmgResult;
   if (Number(dmgResult.value ?? 0) >= avgDice(damageRaw)) return dmgResult;
-  const again: Dict = { ...rollVariableCharacteristic(damageRaw, rng) };
+  const again: Dict = { ...rollVariableCharacteristic(damageRaw, rng, diceFixes(env.ctx)) };
   log(env, `Total Obliteration: damage roll ${damageRaw} re-rolled ${gint(dmgResult.value, 0)} -> ${gint(again.value, 0)}`);
   again.sm11e_reroll_from = gint(dmgResult.value, 0);
   return again;

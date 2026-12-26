@@ -57,8 +57,9 @@ export function evaluateHitRoll(rawRoll: number, threshold: number, modifiers: n
 }
 
 /** AttackSequence.evaluate_wound_roll: unmodified 1 always fails; crits on the unmodified roll. */
-export function evaluateWoundRoll(rawRoll: number, modifiers: number, woundThreshold: number, critThreshold: number, rng: D6Roller): WoundEval {
-  const mod = applyWoundModifiers(rawRoll, modifiers, woundThreshold, rng);
+export function evaluateWoundRoll(rawRoll: number, modifiers: number, woundThreshold: number, critThreshold: number, rng: D6Roller, fixI1 = false): WoundEval {
+  // GODOT DEFECT I-1: fixI1 (the caller's !godotDefect(ctx,'I-1')) judges REROLL_FAILED on the modified roll.
+  const mod = applyWoundModifiers(rawRoll, modifiers, woundThreshold, rng, fixI1 ? { critThreshold } : null);
   const unmodified = mod.rerolled ? mod.reroll_value : rawRoll;
   const out: WoundEval = {
     final_roll: mod.modified_roll,

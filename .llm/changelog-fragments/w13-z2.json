@@ -1,0 +1,11 @@
+{
+  "summary": "Rules fixes (new games): Blast, wound re-rolls, Conversion, overwatch and dice notation now follow the 11th-edition rules",
+  "changes": [
+    "[BLAST] no longer gives a minimum of 3 attacks against 6+ models: it adds one attack per five models in the target unit, as in 11th edition",
+    "\"Re-roll failed wound rolls\" now judges a failed wound after the +1/-1 to wound: a roll that wounds with the +1 is kept, and one that fails with the -1 is re-rolled",
+    "Stratagems that let a unit re-roll saving throws or add +1 Damage now work in the 11th-edition attack sequence, and \"critical hits on X+\" effects now apply to ranged attacks too",
+    "[CONVERSION X+] is judged per attacking model: only the models more than 12\" from the target score critical hits on X+",
+    "The older Fire Overwatch shot now applies its -1/+1 to wound and resolves saves the 11th-edition way (allocation groups, Feel No Pain, Devastating Wounds)",
+    "Dice values such as 2D6+2 or 3D3 roll the right number of dice; an unknown dice value or a fraction counts as 1 (with a warning) instead of a wrong number"
+  ]
+}

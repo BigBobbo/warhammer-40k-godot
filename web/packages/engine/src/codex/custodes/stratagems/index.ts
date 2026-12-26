@@ -11,6 +11,7 @@
 //   Z4-1 PRIME TARGET's automatic re-roll is spent in place (no diff) on the
 //        live unit (CustodesCodexShooting.take_single_reroll).
 
+import { diceFixes } from '../../../engine/defects.ts';
 import { evaluateHitRoll, evaluateWoundRoll } from '../../../attack/sequence.ts';
 import * as ML from '../../../rules/modifier-ledger.ts';
 import { rollVariableCharacteristic } from '../../../rules/dice.ts';
@@ -164,7 +165,7 @@ export function autoSingleRerollDamage(env: HookEnv, dmg: Dict, damageRaw: strin
   if (!dmg.rolled) return dmg;
   if (Number(dmg.value ?? 0) >= avgDice(damageRaw)) return dmg;
   if (!Shooting.takeSingleReroll(env, attacker, 'damage')) return dmg;
-  const again: Dict = { ...rollVariableCharacteristic(damageRaw, rng) };
+  const again: Dict = { ...rollVariableCharacteristic(damageRaw, rng, diceFixes(env.ctx)) };
   logInfo(env, `[CustodesCodex11e] PRIME TARGET: damage roll ${damageRaw} re-rolled ${gint(dmg.value ?? 0)} -> ${gint(again.value ?? 0)}`);
   again.prime_target_reroll_from = gint(dmg.value ?? 0);
   return again;
