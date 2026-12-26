@@ -20,6 +20,7 @@ import { add, clamp, dist, divS, dot, f, lerp, length, mulS, normalized, sub, ve
 import { gdFormat, str } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
 import { godotDefect } from '@w40k/engine/engine';
+import { activeMoves, o6MovesThroughModels, pathCrossesEnemyBases, unitHasFly } from '@w40k/engine/phases/movement';
 import type { AiContext } from '../context.ts';
 import { SILENT_AI_LOG } from '../memory.ts';
 import { atan2f } from '../f32math.ts';
@@ -177,6 +178,7 @@ export function tryMoveWithCollisionCheck(
   });
 
   const unitName = dn(unit, '');
+  const crossesEnemy = enemyPathTester(c, unit); // GODOT DEFECT AI3-PATH-ENEMY (null = Godot: not tested)
   c.debug(gdFormat('INTRA_OBSTACLE_DEBUG %s: built %d intra-unit obstacles, %d deployed, move_cap=%.0f', [
     unitName, intraUnitObstacles.length, deployedModels.length, moveCapPx]));
   let mtLogged = false;
@@ -236,6 +238,9 @@ export function tryMoveWithCollisionCheck(
 
     if (!needsResolve && pathBlockedBySolidTerrain(c, modelPos, dest, baseMm, baseType, baseDimensions, unitKw)) needsResolve = true;
 
+    // GODOT DEFECT AI3-PATH-ENEMY: (fixed) a straight path through enemy bases needs another spot (enemyPathTester).
+    if (!needsResolve && crossesEnemy !== null && crossesEnemy(modelPos, dest, model)) needsResolve = true;
+
     if (!needsResolve && mvModels.length > 0) {
       if (pathCrossesMonsterVehicle(c, modelPos, dest, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
     }
@@ -258,7 +263,8 @@ export function tryMoveWithCollisionCheck(
     if (needsResolve) {
       const origPos = origGet(originalPositions, modelId, modelPos);
       const resolvedDest = resolveMovementCollision(c, dest, moveVector, baseMm, baseType, baseDimensions,
-        allObstacles, enemies, unit, origPos, moveCapPx, mvModels, radiusFactor, placedModels, coherencyMaxPx);
+        allObstacles, enemies, unit, origPos, moveCapPx, mvModels, radiusFactor, placedModels, coherencyMaxPx,
+        crossesEnemy, model); // GODOT DEFECT AI3-PATH-ENEMY: the path tester (null in faithful)
       if (resolvedDest === null) {
         failedModels.push({ model, intended_dest: dest });
         c.debug(gdFormat('INTRA_OBSTACLE_DEBUG %s.%s FAILED to resolve collision', [unitName, modelId]));
@@ -305,6 +311,8 @@ export function tryMoveWithCollisionCheck(
           if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
           if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
           if (isPositionNearEnemy(c, candidate, enemies, unit)) continue;
+          // GODOT DEFECT AI3-PATH-ENEMY: (fixed) no ring spot whose path crosses an enemy base.
+          if (crossesEnemy !== null && origPos !== null && crossesEnemy(origPos, candidate, model)) continue;
           if (mvModels.length > 0 && origPos !== null) {
             if (pathCrossesMonsterVehicle(c, origPos, candidate, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) continue;
           }
@@ -403,6 +411,27 @@ function boardClampedPoint(x: number, y: number, m: number): V {
 }
 
 /**
+ * The Movement phase's Normal / Advance path test (MovementPhase._path_crosses_enemy_bases): would a model of `unit`
+ * (`model` gives its base) moving `from` -> `to` cross an enemy base? Null when the planner should not test it:
+ * GODOT DEFECT AI3-PATH-ENEMY (copied): Godot's planner checks the destination (engagement range, overlaps) and
+ * MONSTER / VEHICLE paths, never a path through ordinary enemy models, so the stage is refused ("Cannot move through
+ * enemy models during Normal Move or Advance"). Fixed: the same test as the phase (FLY and move-through-models
+ * units skip it there too). Returns a tester, or null (faithful, or a unit the phase does not test).
+ */
+export function enemyPathTester(c: AiContext, unit: Dict): ((from: V, to: V, model: Dict) => boolean) | null {
+  if (godotDefect(c.engine, 'AI3-PATH-ENEMY')) return null;
+  const unitId = str(get(unit, 'id', ''));
+  const st = c.gameState.state;
+  if (unitId === '' || get(get(st, 'units', {}) as Dict, unitId, null) === null) return null;
+  // The move being planned: the unit's active move once BEGIN_* is in (the Advance re-plan), else a Normal Move.
+  const am = get(activeMoves(st), unitId, null) as Dict | null;
+  const mode = am === null ? 'NORMAL' : str(get(am, 'mode', ''));
+  if (mode !== 'NORMAL' && mode !== 'ADVANCE') return null;
+  if (unitHasFly(st, unitId) || o6MovesThroughModels(c.engine, st, unitId, { mode })) return null;
+  return (from: V, to: V, model: Dict): boolean => pathCrossesEnemyBases(c.engine, st, from, to, unitId, model);
+}
+
+/**
  * The board-edge margin of a model's centre (px).
  * GODOT DEFECT AI3-EDGE-MARGIN (copied): AIDecisionMaker clamps every model centre to BASE_MARGIN_PX (30 px)
  * from the edge, less than a 40 mm base's radius (31.5 px), so the engine refuses the stage
@@ -457,6 +486,7 @@ export function tryFormationMove(
   const requiredConnections = EDITION < 11 && modelCount >= 7 ? 2 : 1;
   const step = modelRadius * 2.0 + 8.0;
   const fmUnitKw = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
+  const fmCrossesEnemy = enemyPathTester(c, unit); // GODOT DEFECT AI3-PATH-ENEMY (null = Godot: not tested)
 
   const moveDir = normalized(moveVector);
   const sortedModels = aliveModels.slice();
@@ -518,6 +548,8 @@ export function tryFormationMove(
         if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, fmUnitKw)) continue;
         if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, fmUnitKw)) continue;
         if (isPositionNearEnemy(c, candidate, enemies, unit)) continue;
+        // GODOT DEFECT AI3-PATH-ENEMY: (fixed) no formation spot whose path crosses an enemy base.
+        if (fmCrossesEnemy !== null && origPos !== null && fmCrossesEnemy(origPos, candidate, model)) continue;
         if (mvModels.length > 0 && origPos !== null) {
           if (pathCrossesMonsterVehicle(c, origPos, candidate, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) continue;
         }
@@ -860,6 +892,8 @@ export function resolveMovementCollision(
   radiusFactor = 1.0,
   unitPlaced: readonly unknown[] = [],
   coherencyMaxPx = 0.0,
+  crossesEnemy: ((from: V, to: V, model: Dict) => boolean) | null = null,
+  pathModel: Dict = {},
 ): V | null {
   baseMm = gdInt(baseMm);
   const perp = normalized(vec(-moveVector.y, moveVector.x));
@@ -910,6 +944,8 @@ export function resolveMovementCollision(
     if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, rcUnitKw)) return 'wall';
     if (pathBlockedBySolidTerrain(c, originalPos, candidate, baseMm, baseType, baseDimensions, rcUnitKw)) return 'terrain';
     if (isPositionNearEnemy(c, candidate, enemies, unit)) return 'enemy';
+    // GODOT DEFECT AI3-PATH-ENEMY: (fixed) a candidate whose path crosses an enemy base is refused (counted as 'enemy').
+    if (crossesEnemy !== null && originalPos !== null && crossesEnemy(originalPos, candidate, pathModel)) return 'enemy';
     if (mvModels.length > 0 && originalPos !== null) {
       if (pathCrossesMonsterVehicle(c, originalPos, candidate, baseMm, baseType, baseDimensions, mvModels)) return 'mv';
     }
