@@ -382,6 +382,7 @@ Y2 / Y5 and outside this defect.
 | 1 | Y5-2 | rules bug | Y5 | L | refuse APPLY_CHARGE_MOVE while a re-roll decision is pending | §C |
 | 1 | Y5-UI-1 | UI defect | Y5 | L | unit card effects chip shows +1 to Hit / Wound and every re-roll scope | §C |
 | 1 | Y5-UI-V | UI defect | Y5 | L | V is the VP Timeline only; rotate_board gets Shift+V (fixed) | §C |
+| 1 | Y5-REDEPLOY-ZONE | rules bug | Y5 | L | the redeploy own-deployment-zone check reads the zone's "poly" (refuses out of zone) | §C |
 | 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield | §A |
 | 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits | §C |
 | 12 | Z1-BG1 | rules bug | Z1 | L | 11e Formations/deployment leader checks honour Bodyguard (two leaders on Boyz) | §C |
@@ -1680,6 +1681,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `UI defect` (a documented key that does nothing).
 - **Fix (web)**: ui-kit `hotkeys.ts gameBindings` (used by `ui/mount.ts` for the board, the HUD and the hotkey card): faithful = `rotate_board` unbound, V is the HUD's VP Timeline; fixed = `rotate_board` on Shift+V (agreed with C1, 2026-12-24); a player's own rebinding is kept. The HUD's V handler ignores V with a modifier. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (controls only). Tests: ui-kit `test/game-bindings.test.ts` (both profiles), ui-kit `test/vp-timeline.test.ts` (Shift+V is not the timeline), `e2e/player-features.ts` step 1. **Owner**: Y5. **Risk**: L. **Wave**: 12.
+
+#### Y5-REDEPLOY-ZONE — a redeploy is never held to the player's deployment zone
+- **Rule**: 11e Redeploy abilities (e.g. Razgit's Magik Map): the unit is set up again "as described in the Deploy Armies step" — wholly within its own deployment zone (Infiltrators excepted).
+- **Class**: `rules bug`. Godot `RedeploymentPhase._is_in_deployment_zone` (:514) reads `zone["polygon"]`, but `board.deployment_zones` entries carry `poly`; the empty polygon makes it return true, so `_validate_set_redeploy_model_pos` (:203) never refuses a position outside the zone.
+- **Fix (web)**: `web/packages/engine/src/phases/setup/redeployment.ts`: behind `!godotDefect(ctx,'Y5-REDEPLOY-ZONE')` the check reads `zone.polygon ?? zone.poly` (the model's centre in the zone polygon, as Godot's check intends); faithful keeps `polygon` only. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (no recorded faithful game redeploys out of zone; faithful goldens unchanged). Tests: engine `test/redeploy-zone.test.ts` (both profiles), `apps/game/e2e/player-features.ts` step 7b (fixed profile: the refused out-of-zone redeploy, desktop + phone). **Owner**: Y5. **Risk**: L. **Wave**: 12.
 
 #### Y5-3 — deferred objective recompute lands in the next action
 - **Rule**: 14.02 "At the end of each phase and turn, to determine a player's level of control" (txt:2409) — mid-phase timing is not a rules requirement.

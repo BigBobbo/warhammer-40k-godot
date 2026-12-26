@@ -19,7 +19,7 @@ import { createAiContext } from '@w40k/ai/context';
 import { applyConfiguredPlans } from '@w40k/ai/plans/apply';
 import { getPlayerPlan } from '@w40k/ai/plans/consume';
 import type { NetClient, RngShare, ServerMessage } from '@w40k/net';
-import { Replica } from '@w40k/net';
+import { kindSpec, Replica } from '@w40k/net';
 import { setPlayerPlan } from '@w40k/ai/plans/consume';
 
 type Dict = { [key: string]: unknown };
@@ -153,7 +153,13 @@ export interface AiSeatStatus {
   stepWaiting?: boolean;
 }
 
-/** How long a seat waits on another seat before trying itself (deadlock guard; counted in `fallbacks`). */
+/**
+ * How long a seat waits on another seat before trying itself (deadlock guard; counted in `fallbacks`). Never while a
+ * HUMAN seat the room waits on has an open decision (the room's `waiting` notice: Rapid Ingress, a stratagem window,
+ * saves, ...): the human answers at their own pace (Godot: the dialog is modal on their screen and AIPlayer does not
+ * act meanwhile). Acting then sent e.g. END_MOVEMENT while the human's Rapid Ingress offer was open, which the room
+ * refused ("waiting for P2 (rapid_ingress)") and the replica resynced (wave 12, Y5's human-game).
+ */
 export const FALLBACK_MS = 2000;
 
 export class AiSeat {
@@ -382,7 +388,7 @@ export class AiSeat {
         this.#lastProgress = Date.now();
       }
       if (c.waitingOn !== 0 && c.waitingOn !== this.o.seat) {
-        if (Date.now() - this.#lastProgress < FALLBACK_MS) {
+        if (this.#humanDeciding(c.waitingOn) || Date.now() - this.#lastProgress < FALLBACK_MS) {
           await this.#next(250);
           continue;
         }
@@ -430,6 +436,15 @@ export class AiSeat {
       }
     }
     if (this.gameEnded()) this.#endThought('game_over');
+  }
+
+  /** A human seat the room waits on has an open modal decision (its `waiting` notice): the seat waits for the answer, no fallback. */
+  #humanDeciding(waitingOn: number): boolean {
+    if (!(this.o.humanSeats ?? []).includes(waitingOn)) return false;
+    // exactly the room's refusal rule (Room.submit: "waiting for P<n> (<kind>)"): an open decision of that seat whose kind
+    // has an `open` predicate holds every other seat; anything else the room would take (the old fallback stays for it)
+    for (const w of this.o.client.waiting.values()) if (w.player === waitingOn && kindSpec(w.kind).open !== undefined) return true;
+    return false;
   }
 
   stop(): void {

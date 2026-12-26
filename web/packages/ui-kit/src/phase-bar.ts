@@ -143,6 +143,10 @@ export interface StripUnit {
   flags: string[];
   selected: boolean;
   character: boolean;
+  /** ArmyPanel's swatch: the squad's colour (GameState.get_unit_color, rrggbb; '' = none stored yet) */
+  color: string;
+  /** ArmyPanel's label field: the custom label (GameState.get_unit_label; '' = the automatic letter, "auto") */
+  label: string;
 }
 
 export interface ArmyStripView {
@@ -168,6 +172,12 @@ function whereOf(u: Dict, alive: number): StripUnit['where'] {
   return 'board';
 }
 
+/** state.unit_visuals[unit].color / .label (GameState.unit_visuals, @w40k/board unit-visuals.ts), '' when unset */
+function visualOf(s: Dict, id: string, key: 'color' | 'label'): string {
+  const v = isDict(s.unit_visuals) && isDict(s.unit_visuals[id]) ? s.unit_visuals[id][key] : '';
+  return typeof v === 'string' ? v : '';
+}
+
 export function armyStripView(model: UiModel): ArmyStripView {
   const s = model.state;
   const units: Dict = isDict(s.units) ? s.units : {};
@@ -190,6 +200,8 @@ export function armyStripView(model: UiModel): ArmyStripView {
         flags: STRIP_FLAGS.filter(([f]) => flags[f] === true).map(([, l]) => l),
         selected: id === model.selectedUnitId,
         character: ((u.meta?.keywords ?? []) as unknown[]).some((k) => String(k).toUpperCase() === 'CHARACTER'),
+        color: visualOf(s, id, 'color').replace(/^#/, '').toLowerCase(),
+        label: visualOf(s, id, 'label'),
       });
     }
     const order = { board: 0, reserves: 1, embarked: 2, undeployed: 3, destroyed: 4 };
@@ -200,12 +212,21 @@ export function armyStripView(model: UiModel): ArmyStripView {
   return { players };
 }
 
+/**
+ * ArmyPanel._build_unit_row's swatch ("Click to change color": UnitColorPickerPopup) and label field (placeholder
+ * "auto", max 6): buttons the host opens its colour picker / Custom Label dialog from (UiEvents.onUnitVisuals).
+ */
+function stripVisualsHtml(u: StripUnit, kind: 'color' | 'label'): string {
+  if (kind === 'color') return `<button type="button" class="uk-strip-swatch${u.color ? '' : ' uk-none'}" data-uk-unit-visual="color" data-uk-unit-id="${esc(u.id)}"${u.color ? ` data-color="${esc(u.color)}" style="background:#${esc(u.color)}"` : ''} title="Click to change color" aria-label="Change ${esc(u.name)}'s colour"></button>`;
+  return `<button type="button" class="uk-strip-label${u.label ? '' : ' uk-auto'}" data-uk-unit-visual="label" data-uk-unit-id="${esc(u.id)}" title="Custom label (empty = automatic)" aria-label="Edit ${esc(u.name)}'s label">${esc(u.label || 'auto')}</button>`;
+}
+
 export function armyStripHtml(v: ArmyStripView): string {
   return v.players
     .map(
       (p) => `<div class="uk-army uk-p${p.player}${p.mine ? ' uk-mine' : ''}" data-uk-player="${p.player}"><div class="uk-army-head">P${p.player}${p.mine ? ' (you)' : ''} <span class="uk-muted uk-tiny">${esc(p.faction)}</span></div><ul class="uk-strip">${p.units
         .map(
-          (u) => `<li class="uk-strip-unit uk-${u.where}${u.selected ? ' uk-selected' : ''}${u.character ? ' uk-character' : ''}" data-uk-unit="${esc(u.id)}" title="${esc(u.name)}: ${u.alive}/${u.models} models, ${u.wounds}/${u.maxWounds} W${u.where !== 'board' ? ` (${u.where})` : ''}"><span class="uk-strip-name">${esc(u.name)}</span><span class="uk-strip-bar"><span style="width:${u.maxWounds > 0 ? Math.round((100 * u.wounds) / u.maxWounds) : 0}%"></span></span>${u.flags.length ? `<span class="uk-strip-flags">${u.flags.map(esc).join(' ')}</span>` : ''}</li>`,
+          (u) => `<li class="uk-strip-unit uk-${u.where}${u.selected ? ' uk-selected' : ''}${u.character ? ' uk-character' : ''}" data-uk-unit="${esc(u.id)}" title="${esc(u.name)}: ${u.alive}/${u.models} models, ${u.wounds}/${u.maxWounds} W${u.where !== 'board' ? ` (${u.where})` : ''}">${stripVisualsHtml(u, 'color')}<span class="uk-strip-name">${esc(u.name)}</span>${stripVisualsHtml(u, 'label')}<span class="uk-strip-bar"><span style="width:${u.maxWounds > 0 ? Math.round((100 * u.wounds) / u.maxWounds) : 0}%"></span></span>${u.flags.length ? `<span class="uk-strip-flags">${u.flags.map(esc).join(' ')}</span>` : ''}</li>`,
         )
         .join('')}</ul></div>`,
     )

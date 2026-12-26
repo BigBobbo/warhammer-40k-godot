@@ -10,6 +10,11 @@
     "Weapon ranges: a \"Weapon ranges\" button above the army list shows every ranged weapon on the table for both players, longest range first, with how many models carry it, as in the desktop game's comparison panel",
     "New game: a \"Sort By:\" choice orders the army lists Alphabetical or Newest First, and \"Primary Mission:\" shows the primary mission card each player will score for the chosen Force Dispositions, as in the desktop game's menu",
     "Redeployment: a unit you choose to redeploy (e.g. with Razgit's Magik Map) can now be placed — drag it on the board to its new position and Confirm, or keep it where it is",
-    "Board: the Rotate board button's tooltip shows its key with any modifier (e.g. Shift+V), and no key at all when it has none"
+    "Board: the Rotate board button's tooltip shows its key with any modifier (e.g. Shift+V), and no key at all when it has none",
+    "Online games: the host can now load a save (Save/Load › Load) — the loaded game is hosted with a new invite link to send your opponent, as the desktop game's \"Resume Saved Game\"; only the host can load",
+    "Save & Load: a save name typed while the list of saves is still loading is no longer wiped, and cancelling an overwrite keeps the name you typed, as in the desktop game",
+    "Army list: each unit row now has its colour swatch and its label — click the swatch to pick the squad's colour, click the label (\"auto\" until you set one) to give its models a custom letter, as in the desktop game's Army panel; on a phone this is the way in (no right-click)",
+    "Settings › Visual › Unit Color now works: \"Full Base\" fills each model's base with its squad colour, \"Ring Only\" (the default) keeps the colour as the ring",
+    "The colour picker and label box stay on screen when opened near the edge of a small screen"
   ]
 }

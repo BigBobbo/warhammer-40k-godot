@@ -487,15 +487,19 @@ export class PlayScreen {
     window.removeEventListener('keydown', this.onKey);
     window.addEventListener('keydown', this.onKey);
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
-    // Save & Load (Godot's SaveLoadDialog + Main's quick save / load hotkeys): a load is a new local game
-    const online = this.cfg.mode === 'host' || this.cfg.mode === 'join';
+    // Save & Load (Godot's SaveLoadDialog + Main's quick save / load hotkeys): a load is a new game. Online, only the
+    // host loads (WebLobby SAVE-15 "Resume Saved Game" is host-only; the guest gets the loaded state): the save starts a
+    // new hosted room with a fresh invite for the guest (web: the relay room of the old game cannot swap its state)
     this.saveLoad = mountSaveLoad({
       root: root.querySelector('#game') as HTMLElement,
       current: () => this.gameState(),
       config: this.cfg,
-      canLoad: () => !online && this.d.loadGame !== undefined,
-      loadRefusedText: this.cfg.mode === 'host' ? 'Loading a save into an online game is not supported yet' : undefined,
-      startLoaded: (st, cfg) => this.d.loadGame!(st, cfg),
+      canLoad: () => this.cfg.mode !== 'join' && this.d.loadGame !== undefined,
+      startLoaded: (st, cfg) => {
+        if (this.cfg.mode !== 'host') return this.d.loadGame!(st, cfg);
+        this.d.log(`save-load: the host loads a save into the online game (room ${this.roomId} is replaced by a new hosted room; the guest needs the new invite)`);
+        return this.d.loadGame!(st, { ...cfg, mode: 'host' });
+      },
       mainMenu: () => this.leave(),
       bindings: () => (this.mounted ? gameBindings(this.mounted.ui.session.ctx, this.d.settings.bindings) : (this.d.settings.bindings ?? HOTKEY_BINDINGS)),
       log: (l) => this.d.log(l),

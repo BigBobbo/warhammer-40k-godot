@@ -1,0 +1,6 @@
+{
+  "summary": "Online: the turn timer no longer stalls on an unfinished Scatter! move",
+  "changes": [
+    "If the player making a Grot Tanks Scatter! move runs out of time, the move ends where the models stand and the game goes on, instead of waiting on them."
+  ]
+}

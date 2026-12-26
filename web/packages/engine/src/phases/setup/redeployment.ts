@@ -6,9 +6,10 @@
 //   * auto-skip: with no redeploy unit the phase completes by call_deferred
 //     (after the current dispatch's cascade);
 //   * GameState.set_active_player is a direct write in Godot; here a diff;
-//   * DEFECT (copied): _is_in_deployment_zone reads zone["polygon"], but zones
-//     carry "poly", so the own-deployment-zone check of SET_REDEPLOY_MODEL_POS
-//     always passes (RedeploymentPhase.gd:537-560);
+//   * GODOT DEFECT Y5-REDEPLOY-ZONE (copied, switchable): _is_in_deployment_zone
+//     reads zone["polygon"], but zones carry "poly", so the own-deployment-zone
+//     check of SET_REDEPLOY_MODEL_POS always passes (RedeploymentPhase.gd:514-538);
+//     the fixed profile reads "poly";
 //   * staged positions keep the raw payload numbers (not float32), and
 //     CONFIRM_REDEPLOY writes them as is;
 //   * END_REDEPLOYMENT_PHASE emits phase_completed inside process_action.
@@ -115,7 +116,10 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
       const bh = Number(state.board.size.height) * PX_PER_INCH;
       if (dp.x < 0 || dp.x > bw || dp.y < 0 || dp.y > bh) return { valid: false, errors: ['Model must stay on the battlefield'] };
       const zone = deploymentZoneForPlayer(state, Number(u.owner ?? 0));
-      if (!isEmpty(zone) && !unitHasInfiltrators(ctx, state, unitId) && !isInDeploymentZone(dp, zone)) {
+      // GODOT DEFECT Y5-REDEPLOY-ZONE: Godot's zone check reads zone["polygon"], the zones carry "poly": it never refuses.
+      // Fixed: the zone's "poly" is read too, so a model set up outside its own deployment zone is refused.
+      const readPoly = !godotDefect(ctx, 'Y5-REDEPLOY-ZONE');
+      if (!isEmpty(zone) && !unitHasInfiltrators(ctx, state, unitId) && !isInDeploymentZone(dp, zone, readPoly)) {
         return { valid: false, errors: ['Model must be placed within own deployment zone'] };
       }
       if (positionOverlapsOtherModels(ctx, state, dp, Number(m.base_mm ?? 32), unitId)) return { valid: false, errors: ['Model cannot overlap with other models'] };
@@ -158,9 +162,12 @@ function validate(ctx: EngineContext, state: State, action: Action): Validation 
   }
 }
 
-/** RedeploymentPhase._is_in_deployment_zone. DEFECT (copied): reads zone["polygon"]; zones carry "poly", so this is always true. */
-function isInDeploymentZone(pos: V, zone: Dict): boolean {
-  const polygon = (zone.polygon ?? []) as unknown[];
+/**
+ * RedeploymentPhase._is_in_deployment_zone. GODOT DEFECT Y5-REDEPLOY-ZONE (copied): reads zone["polygon"]; zones carry
+ * "poly", so this is always true. `readPoly` (the fixed profile): "poly" when there is no "polygon".
+ */
+function isInDeploymentZone(pos: V, zone: Dict, readPoly = false): boolean {
+  const polygon = (zone.polygon ?? (readPoly ? zone.poly : undefined) ?? []) as unknown[];
   if (polygon.length === 0) return true;
   const pts: V[] = [];
   for (const pt of polygon) {

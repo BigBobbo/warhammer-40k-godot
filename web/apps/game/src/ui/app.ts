@@ -674,12 +674,17 @@ export class App {
     await sl.dialog.show();
   }
 
-  /** A loaded save replaces the running game (if any) with a new local game from its state. */
+  /**
+   * A loaded save replaces the running game (if any) with a new game from its state: local, or (the online host's
+   * load, cfg.mode 'host') a new hosted room with fresh seat tokens, whose invite the host's lobby panel shows.
+   */
   private async startLoaded(state: { [k: string]: unknown }, cfg: GameConfig): Promise<void> {
     await this.getTables();
     this.play?.close();
-    this.play = new PlayScreen(this.deps(), cfg, `g-${randomToken(9)}`);
-    await this.play.startNew(state);
+    const roomId = `g-${randomToken(9)}`;
+    this.play = new PlayScreen(this.deps(), cfg, roomId);
+    if (cfg.mode === 'host') this.log(`save-load: hosting the loaded save online as room ${roomId}`);
+    await this.play.startNew(state, cfg.mode === 'host' ? { tokens: { 1: randomToken(), 2: randomToken() } } : undefined);
   }
 
   // ── resume / join ────────────────────────────────────────────────────
