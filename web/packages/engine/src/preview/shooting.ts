@@ -565,6 +565,7 @@ export function rangeBands(ctx: EngineContext, state: Dict, shooterId: string, o
   const enemyPlayer = currentPlayer === 1 ? 2 : 1;
   const enemies: RangeBandEnemy[] = [];
   const units = dictOf(get(state, 'units', {}));
+  // GODOT DEFECT Y4-12 fixed (switch off): the verdict from get_eligible_targets (see the function's comment).
   const fixedY412 = !godotDefect(ctx, 'Y4-12');
   const eligible = fixedY412 ? getEligibleTargets(shooterId, state, env.targeting, false, null, { keysOnly: true }) : {};
   for (const enemyId of Object.keys(units)) {

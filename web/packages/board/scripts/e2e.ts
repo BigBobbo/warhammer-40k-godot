@@ -5484,6 +5484,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Y4-12: the shooting range labels' in/out-of-range colour (ShootingController._highlight_enemies_by_range). Godot's is
+  // range-only (no LoS, no range bonuses, Lone Operative, attached grouping); fixed, a label reads "in range" only for an
+  // enemy get_eligible_targets lists. ork11e_o34_active: the Boyz have every Custodes unit within some weapon's range but
+  // can see / target only Custodian Guard A. Faithful then fixed, a screenshot of each.
+  for (const fixed of [false, true]) {
+    await page.goto(`${url}?save=ork11e_o34_active&phase=8&seed=1&auto=0${fixed ? '&fixed=Y4-12' : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start windows
+    const shooter = 'U_BOYZ_B';
+    await page.evaluate((u: string) => { const { ui } = (window as any).__board; ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: u, player: ui.session.state.meta.active_player }); }, shooter);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // the unit_selected_to_shoot window
+    await page.waitForSelector('#board svg g.shooting-aids-under g.range-label', { timeout: 10000 });
+    const lab = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const rows = [...document.querySelectorAll('#board svg g.shooting-aids-under g.range-label')].map((g) => [g.getAttribute('data-unit') ?? '', g.getAttribute('data-in-range') === 'true'] as [string, boolean]);
+      return { rows, shooter: String(st.phase_state?.shooting?.active_shooter_id ?? ''), prof: JSON.stringify(st.meta.rules_profile ?? null) };
+    });
+    const inRange = lab.rows.filter((r) => r[1]).map((r) => r[0]);
+    check(lab.shooter === shooter && lab.rows.length === 9, `Y4-12 ${fixed ? 'fixed' : 'faithful'}: ${shooter} selected, a distance label over each of the 9 Custodes units (${lab.rows.length}; profile ${lab.prof})`);
+    check(fixed ? inRange.length === 1 && inRange[0] === 'U_CUSTODIAN_GUARD_A' : inRange.length === 9,
+      `Y4-12 ${fixed ? 'fixed: only the targetable unit (Custodian Guard A) reads in range' : 'faithful: every unit within some weapon range reads in range (range-only)'} (${inRange.join(', ')})`);
+    await page.screenshot({ path: join(out, `y4-fix-12-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+  }
+
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
   await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
