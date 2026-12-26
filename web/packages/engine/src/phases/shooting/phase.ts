@@ -1289,7 +1289,9 @@ export class ShootingPhase {
     const ug = this.ork11eUgOnTargetsConfirmed(unitId, psSeed, true);
     const reactive = this.checkReactiveStratagems();
     // GODOT DEFECT R1-6 (copied; fix plan .llm/defect-fix-plan.md): the shooting reactive window opens only for a human defender (AI defenders never get it).
-    if (truthy(reactive.has_opportunities) && this.isPlayerHuman(gdInt(reactive.defending_player))) {
+    // Fixed (switch off): any defender gets it (the codex WHEN "when an enemy unit targets a friendly unit" holds
+    // whoever plays the defender); an AI defender answers through its driver (awaiting_reactive_stratagem).
+    if (truthy(reactive.has_opportunities) && (!godotDefect(this.ctx, 'R1-6') || this.isPlayerHuman(gdInt(reactive.defending_player)))) {
       L.awaiting_reactive_stratagem = true;
       L.resolution_state = { phase: 'awaiting_reactive_stratagem', ai_atomic: true, ai_action: dup(action), assignments: dup(L.confirmed_assignments) };
       this.log('AI attack declared — opponent may use reactive stratagems...');
