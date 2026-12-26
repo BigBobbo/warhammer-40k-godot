@@ -63,7 +63,7 @@ import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, s
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
-import { snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import { snapSpotOverlaps, snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
 import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts, splitFightDraft } from './fight-drag.ts';
@@ -7473,11 +7473,11 @@ export class BoardUI {
     if (!(roll > 0)) return;
     const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
     const moving = this.#chargeRows(unitId).filter(({ src, m }) => (d.only ? d.only.has(`${src}/${String(m.id)}`) : src === unitId));
-    const legs = moving.map(({ key, m }) => {
+    const legs = moving.map(({ key, src, m }) => {
       const origin = { x: Number(m.position.x), y: Number(m.position.y) };
       const cur = staged?.ends[key] ?? origin;
       const spent = this.#chargeSpent(unitId, key, origin);
-      return { key, m, cur, budget: roll - spent };
+      return { key, src, m, cur, budget: roll - spent };
     });
     const fits = (dx: number, dy: number): boolean => legs.every((l) => chargeHopInches(st, unitId, l.cur, { x: l.cur.x + dx, y: l.cur.y + dy }) <= l.budget + 0.005);
     const clamp = (dx: number, dy: number): { dx: number; dy: number } => {
@@ -7501,20 +7501,29 @@ export class BoardUI {
       if (d.chargeSnap && Math.hypot(raw.dx - d.chargeSnap.dx, raw.dy - d.chargeSnap.dy) > 2 * 40) d.chargeSnap = null;
       if (!d.chargeSnap) {
         const p = { x: grab.cur.x + at.dx, y: grab.cur.y + at.dy };
-        let best: { tm: Dict; gap: number; tid: string } | null = null;
+        // ChargeController._calculate_snap_to_base_contact: every target model within the snap zone is a candidate; one
+        // whose contact spot is out of reach, or would overlap another model / a wall (_check_position_would_overlap:
+        // the charge group's staged models at their staged spots), is skipped; the closest spot to the cursor wins.
+        // (Before: only the nearest target model was tried, without the overlap check, so a snap could lock onto a spot
+        // the drop then refuses — cf_g01 seq 535, the Mek's Heroic Intervention next to Warbikers B.)
+        const stagedAt = new Map<string, { x: number; y: number }>();
+        for (const { key, src, m } of this.#chargeRows(unitId)) if (staged?.ends[key]) stagedAt.set(`${src}/${String(m.id)}`, staged.ends[key]);
+        let best: { want: { dx: number; dy: number }; dist: number; tid: string } | null = null;
         for (const tid of targets) for (const tm of ((st.units?.[tid]?.models ?? []) as Dict[])) {
           if (tm.alive === false || !tm.position) continue;
           const gap = modelDistance(inch(grab.m, p.x, p.y), inch(tm, Number(tm.position.x), Number(tm.position.y)));
-          if (!best || gap < best.gap) best = { tm, gap, tid };
-        }
-        if (best && best.gap <= 1.5 && best.gap > 0.01) {
+          if (!(gap <= 1.5 && gap > 0.01)) continue;
           // walk the grabbed base along the line to the target model's centre until the bases touch, then back it off to
           // where the validator's overlap test passes (charge-aids snapToBaseContact)
-          const q = snapToBaseContact(grab.m, p, best.tm);
+          const q = snapToBaseContact(grab.m, p, tm);
           const want = { dx: q.x - grab.cur.x, dy: q.y - grab.cur.y };
           const c = clamp(want.dx, want.dy);
-          if (Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01) d.chargeSnap = { ...want, target: best.tid };
+          if (Math.abs(c.dx - want.dx) >= 0.01 || Math.abs(c.dy - want.dy) >= 0.01) continue;
+          if (snapSpotOverlaps(this.session.ctx, st, grab.src, grab.m, q, stagedAt)) continue;
+          const dist = Math.hypot(q.x - p.x, q.y - p.y);
+          if (!best || dist < best.dist) best = { want, dist, tid };
         }
+        if (best) d.chargeSnap = { ...best.want, target: best.tid };
       }
       if (d.chargeSnap) at = { dx: d.chargeSnap.dx, dy: d.chargeSnap.dy };
     }
