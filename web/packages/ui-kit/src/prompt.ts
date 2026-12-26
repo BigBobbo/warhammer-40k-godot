@@ -17,7 +17,7 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { closestHiTarget11e } from '@w40k/engine/phases/charge';
 import { base } from '@w40k/engine/engine/windows';
-import { pendingInteractions } from '@w40k/engine/missions/secondary';
+import { answerableInteractions } from '@w40k/engine/missions/secondary';
 import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests, secondaryReviewAfterReplace, secondaryReviewRequest } from './missions.ts';
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
@@ -499,7 +499,7 @@ function pendingDice(_ctx: EngineContext, state: State): DiceBlockView[] | undef
   return [diceBlockView(state, { context: 'charge_roll', unit_id: uid, rolls: pc.dice_rolls, total: pc.distance })];
 }
 
-/** Pending secondary interactions (Marked for Death, A Tempting Target) for which the phase accepts an answer. */
+/** Pending secondary interactions (Marked for Death, A Tempting Target, Beacon) answerable now, for which the phase accepts an answer. */
 export function interactionRequests(ctx: EngineContext, state: State): DecisionRequest[] {
   const out: DecisionRequest[] = [];
   const h = ctx.registry?.get(Number(state.meta?.phase));
@@ -511,7 +511,8 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
       return false;
     }
   };
-  for (const p of pendingInteractions(state)) {
+  // only the cards answerable now: the drawer's Command phase (the room refuses an answer at any other time)
+  for (const p of answerableInteractions(state)) {
     if (p.mission_id === 'a_tempting_target') {
       const options: PromptOption[] = [];
       for (const o of (state.board?.objectives ?? []) as Dict[]) {
