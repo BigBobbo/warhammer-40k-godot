@@ -621,4 +621,3 @@ function recordedPlacement(state: State, unitId: string, recorded: readonly Chan
 
 export { computeEngagementSnapshot as _computeEngagementSnapshot };
 export { movementAvailableActions };
-export { normalMoveCrossesEnemyModels } from './geometry.ts';
