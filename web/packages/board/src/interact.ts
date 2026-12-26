@@ -3575,6 +3575,12 @@ export class BoardUI {
 
   /** The per-model check of a placement (staged models where they are placed), '' when every moved model passes. */
   #stageProblem(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): string {
+    const errs = this.#stageErrors(unitId, ends, moved);
+    return errs.map((x) => x.detail).join(', ');
+  }
+
+  /** The first moved model's refusals (chargeModelDrop) with the other placed models where they are placed. */
+  #stageErrors(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): Array<{ category: string; detail: string }> {
     const work = structuredClone(this.#chargeCheckState(unitId)) as Dict;
     const rows = this.#chargeRows(unitId);
     for (const { key, src, m } of rows) {
@@ -3588,9 +3594,17 @@ export class BoardUI {
       const e = ends[key];
       if (!row || !e) continue;
       const chk = chargeModelDrop(this.session.ctx, work as never, unitId, key, this.#chargePath(unitId, key, { x: Number(row.m.position.x), y: Number(row.m.position.y) }, e));
-      if (!chk.ok) return chk.errors.map((x) => x.detail).join(', ');
+      if (!chk.ok) return chk.errors.map((x) => ({ category: String(x.category), detail: String(x.detail) }));
     }
-    return '';
+    return [];
+  }
+
+  /** ChargeController._check_position_would_overlap for a snap: the drag's models at (dx, dy) overlap another model. */
+  #stageOverlaps(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): boolean {
+    const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
+    const ends = this.#stageEnds(unitId, dx, dy, only);
+    const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
+    return this.#stageErrors(unitId, ends, moved).some((x) => x.category === 'OVERLAP');
   }
 
   /** A drop of the charging unit (or the picked models): placed when each moved model passes, else refused. */
@@ -3613,6 +3627,21 @@ export class BoardUI {
     this.chargeNote = `${Object.keys(ends).length} model(s) placed — Confirm Charge Moves to make the charge`;
     this.render();
     return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /**
+   * The verdict a drop here would get (#stageChargeDrag): each moved model's own checks (distance, overlap, walls,
+   * terrain, direction, ending closer), not the whole formation's. The live charge / Heroic Intervention ghost shows it
+   * (ChargeController colours the dragged model by _validate_charge_position): a whole-move trial judged a model moved
+   * alone against its mates still at the start ("Unit coherency broken", g27 human-game seq 262: a 10" Heroic
+   * Intervention could not be placed model by model). Coherency is the formation's, on Confirm Charge Moves.
+   */
+  #stageDropVerdict(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): Verdict {
+    const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
+    const ends = this.#stageEnds(unitId, dx, dy, only);
+    const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
+    const why = this.#stageProblem(unitId, ends, moved);
+    return why === '' ? { valid: true, reason: '', failedAt: -1 } : { valid: false, reason: why, failedAt: 0 };
   }
 
   /** Stage a whole APPLY_CHARGE_MOVE (Snap to Contact, the fallbacks): its end points replace the staged ones. */
@@ -3702,7 +3731,7 @@ export class BoardUI {
   }
 
   /** The staged models as ghosts at their placements (green: the phase would take the formation; amber: not yet). */
-  #chargeStageGhost(ends?: { [k: string]: { x: number; y: number } }): void {
+  #chargeStageGhost(ends?: { [k: string]: { x: number; y: number } }, drop: Verdict | null = null): void {
     const svg = this.opts.board.querySelector('svg');
     const s = this.#chargeStage;
     svg?.querySelector('g.ghost.charge-stage')?.remove();
@@ -3711,20 +3740,28 @@ export class BoardUI {
     const rot = this.#chargeRots(s.unitId, ends !== undefined);
     const valid = this.session.trial([this.#chargeApply(s.unitId, at, rot)]).valid;
     const colour = valid ? '#1ea84a' : '#f0a020';
+    // the models this drag carries: red when the drop would be refused (#stageDropVerdict)
+    const carried = new Set(ends ? Object.keys(at).filter((k) => !s.ends[k] || s.ends[k].x !== at[k].x || s.ends[k].y !== at[k].y) : []);
     const parts: string[] = [];
     for (const { key, m } of this.#chargeRows(s.unitId)) {
       const e = at[key];
       if (!e) continue;
+      const c = drop && !drop.valid && carried.has(key) ? '#e03030' : colour;
       const path = this.#chargePath(s.unitId, key, { x: Number(m.position.x), y: Number(m.position.y) }, e);
-      parts.push(`<polyline class="charge-path" data-key="${esc(key)}" data-hops="${path.length - 1}" points="${path.map((q) => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="${colour}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
+      parts.push(`<polyline class="charge-path" data-key="${esc(key)}" data-hops="${path.length - 1}" points="${path.map((q) => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="${c}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
       const deg = ((rot[key] ?? Number(m.rotation ?? 0)) * 180) / Math.PI;
       const turned = key in rot ? ` data-rot="${deg.toFixed(0)}"` : '';
-      parts.push(`<g class="ghost-model" data-key="${esc(key)}"${turned} transform="translate(${e.x} ${e.y}) rotate(${deg.toFixed(2)})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.5" stroke="${colour}" stroke-width="3"`)}</g>`);
+      parts.push(`<g class="ghost-model" data-key="${esc(key)}"${turned}${carried.has(key) ? ' data-carried="true"' : ''} transform="translate(${e.x} ${e.y}) rotate(${deg.toFixed(2)})">${baseShape(baseView(m), `fill="${c}" fill-opacity="0.5" stroke="${c}" stroke-width="3"`)}</g>`);
     }
     const g = document.createElementNS(SVGNS, 'g');
     g.setAttribute('class', `ghost charge-stage ${valid ? 'legal' : 'pending'}`);
     g.setAttribute('data-unit', s.unitId);
     g.setAttribute('data-valid', String(valid));
+    // during a drag: whether the drop would place the carried model(s) (data-valid: the whole formation, for Confirm)
+    if (drop) {
+      g.setAttribute('data-drop-valid', String(drop.valid));
+      if (!drop.valid) g.setAttribute('data-drop-reason', drop.reason);
+    }
     g.setAttribute('data-placed', String(Object.keys(at).length));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
@@ -4397,8 +4434,8 @@ export class BoardUI {
       const key = `${row.src}/${String(row.m.id)}`;
       this.#dragTurn.set(key, (this.#dragTurn.get(key) ?? 0) + dir * F.ROTATE_STEP);
       console.info(`[board] ChargeController: rotate ${row.key} ${dir > 0 ? '+' : '-'}15° during the charge drag (turn ${(((this.#dragTurn.get(key) ?? 0) * 180) / Math.PI).toFixed(0)}°)`);
-      d.verdict = this.#trial(d.kind, d.unitId, d.dx, d.dy, d.only);
-      if (this.#chargeStage?.unitId === d.unitId) this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      d.verdict = this.#stageDropVerdict(d.unitId, d.dx, d.dy, d.only);
+      if (this.#chargeStage?.unitId === d.unitId) this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only), d.verdict);
       else this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
       return true;
     }
@@ -5606,7 +5643,17 @@ export class BoardUI {
     this.#measure(d);
     if (d.kind === 'charge' || d.kind === 'hi') this.#chargeReadout(d);
     if ((d.kind === 'charge' || d.kind === 'hi') && this.#chargeStage?.unitId === d.unitId) {
+      // the drop verdict is the next frame's (for these ends): until then the ghost carries none, not the last spot's
       this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const cur = this.#drag;
+          if (!cur || this.#chargeStage?.unitId !== cur.unitId) return;
+          cur.verdict = this.#stageDropVerdict(cur.unitId, cur.dx, cur.dy, cur.only);
+          this.#chargeStageGhost(this.#stageEnds(cur.unitId, cur.dx, cur.dy, cur.only), cur.verdict);
+        });
+      }
       return;
     }
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
@@ -5617,7 +5664,8 @@ export class BoardUI {
         this.#raf = 0;
         const cur = this.#drag;
         if (!cur) return;
-        cur.verdict = this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
+        // a charge / Heroic Intervention drop is judged model by model (#stageChargeDrag): the ghost says what the drop will do
+        cur.verdict = cur.kind === 'charge' || cur.kind === 'hi' ? this.#stageDropVerdict(cur.unitId, cur.dx, cur.dy, cur.only) : this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
         // group: per-model fate (MovementController._update_group_drag colours each ghost)
         cur.placeable = cur.group && !cur.verdict.valid && cur.only ? this.#placeable(cur.unitId, cur.dx, cur.dy, [...cur.only]) : null;
         this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only, cur.placeable);
@@ -6095,6 +6143,9 @@ export class BoardUI {
     ensureUnitColors(this.state);
     const plr = this.#planner();
     board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, unitStyle: this.opts.unitStyle, unitColorMode: this.opts.unitColorMode, colorblind: this.opts.colorblind, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
+    // the caption (<text class="hud">) is drawn over the battlefield's top-left corner: it must not take the press on a
+    // model under it (g27 human-game seq 76: an Inceptor 0.9" from the top edge could not be grabbed — "no ghost")
+    board.querySelector('svg text.hud')?.setAttribute('pointer-events', 'none');
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -7501,20 +7552,27 @@ export class BoardUI {
       if (d.chargeSnap && Math.hypot(raw.dx - d.chargeSnap.dx, raw.dy - d.chargeSnap.dy) > 2 * 40) d.chargeSnap = null;
       if (!d.chargeSnap) {
         const p = { x: grab.cur.x + at.dx, y: grab.cur.y + at.dy };
-        let best: { tm: Dict; gap: number; tid: string } | null = null;
+        // ChargeController._calculate_snap_to_base_contact: every target model in the snap zone is a candidate; one whose
+        // contact point is out of reach, or would overlap a friendly model (an already placed mate: g27 human-game seq 262,
+        // the third Eliminator snapped onto the two placed beside it — red ghost at the AI's own legal spot), is skipped;
+        // the nearest snap point to the cursor wins
+        let best: { want: { dx: number; dy: number }; dist: number; tid: string } | null = null;
         for (const tid of targets) for (const tm of ((st.units?.[tid]?.models ?? []) as Dict[])) {
           if (tm.alive === false || !tm.position) continue;
           const gap = modelDistance(inch(grab.m, p.x, p.y), inch(tm, Number(tm.position.x), Number(tm.position.y)));
-          if (!best || gap < best.gap) best = { tm, gap, tid };
-        }
-        if (best && best.gap <= 1.5 && best.gap > 0.01) {
+          if (!(gap <= 1.5 && gap > 0.01)) continue;
           // walk the grabbed base along the line to the target model's centre until the bases touch, then back it off to
           // where the validator's overlap test passes (charge-aids snapToBaseContact)
-          const q = snapToBaseContact(grab.m, p, best.tm);
+          const q = snapToBaseContact(grab.m, p, tm);
           const want = { dx: q.x - grab.cur.x, dy: q.y - grab.cur.y };
           const c = clamp(want.dx, want.dy);
-          if (Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01) d.chargeSnap = { ...want, target: best.tid };
+          if (!(Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01)) continue;
+          const dist = Math.hypot(q.x - p.x, q.y - p.y);
+          if (best && dist >= best.dist) continue;
+          if (this.#stageOverlaps(unitId, want.dx, want.dy, d.only)) continue;
+          best = { want, dist, tid };
         }
+        if (best) d.chargeSnap = { ...best.want, target: best.tid };
       }
       if (d.chargeSnap) at = { dx: d.chargeSnap.dx, dy: d.chargeSnap.dy };
     }
