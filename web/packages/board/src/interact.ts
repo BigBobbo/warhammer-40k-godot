@@ -1169,7 +1169,11 @@ export class BoardUI {
     };
     // the board under a full overlay (the game's in-game Settings menu): nothing to fit against, the camera stays
     const cols = [0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => r.left + r.width * fx);
-    if (boardUnderOverlay(probe, cols, Math.max(boardTop, r.top, 0))) return;
+    // (a page header over the board's top edge, e.g. the calc's sticky tabs on a phone, is not a full overlay: cover.ts)
+    if (boardUnderOverlay(probe, cols, Math.max(boardTop, r.top, 0), boardBottom)) {
+      console.debug('[board] fit skipped: the board is under a full overlay');
+      return;
+    }
     const tops = new Map<number, number>();
     const visibleAt = (x: number): number => {
       const key = Math.round(x / 16);

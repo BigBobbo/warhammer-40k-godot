@@ -28,11 +28,16 @@ test('coverTop: a small chip far above an uncovered bottom strip is not a cover 
 });
 
 test('boardUnderOverlay: a full-screen menu (the in-game Settings, Y5 wave 12) -> true', () => {
-  assert.equal(boardUnderOverlay(panel(-1000, 5000, -1000, 5000), COLS, TOP), true);
+  assert.equal(boardUnderOverlay(panel(-1000, 5000, -1000, 5000), COLS, TOP, BOTTOM), true);
 });
 
 test('boardUnderOverlay: a bottom prompt, a side panel or nothing -> false', () => {
-  assert.equal(boardUnderOverlay(panel(0, 600, 500, 893), COLS, TOP), false);
-  assert.equal(boardUnderOverlay(panel(0, 200, -1000, 5000), COLS, TOP), false);
-  assert.equal(boardUnderOverlay(() => true, COLS, TOP), false);
+  assert.equal(boardUnderOverlay(panel(0, 600, 500, 893), COLS, TOP, BOTTOM), false);
+  assert.equal(boardUnderOverlay(panel(0, 200, -1000, 5000), COLS, TOP, BOTTOM), false);
+  assert.equal(boardUnderOverlay(() => true, COLS, TOP, BOTTOM), false);
+});
+
+test('boardUnderOverlay: a page header over the board\'s top edge (the calc\'s sticky tabs, board scrolled under them) -> false', () => {
+  // the header covers every column from above the board down to TOP + 40: the top probe is covered, the middle is not
+  assert.equal(boardUnderOverlay(panel(-1000, 5000, -1000, TOP + 40), COLS, TOP, BOTTOM), false);
 });

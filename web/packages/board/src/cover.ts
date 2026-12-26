@@ -23,9 +23,12 @@ export function coverTop(probe: BoardProbe, x: number, top: number, bottom: numb
 
 /**
  * The board is under a full overlay (the game's in-game Settings menu, a modal): every probed column is covered right
- * at the board's top edge, which a panel over its lower part never reaches. The fit then leaves the camera as it is
- * (Y5 wave 12: a redraw under Settings measured the menu and panned the view 366 px).
+ * at the board's visible top edge AND at the middle of its visible height. A panel over its lower part never reaches
+ * the top; a page header over its top (the calc's sticky tab bar, once the board is scrolled under it) never reaches
+ * the middle. The fit then leaves the camera as it is (Y5 wave 12: a redraw under Settings measured the menu and panned
+ * the view 366 px). `top` / `bottom`: the board's visible screen rows.
  */
-export function boardUnderOverlay(probe: BoardProbe, xs: readonly number[], top: number, inset = 8): boolean {
-  return xs.length > 0 && xs.every((x) => !probe(x, top + inset));
+export function boardUnderOverlay(probe: BoardProbe, xs: readonly number[], top: number, bottom: number, inset = 8): boolean {
+  const middle = (top + bottom) / 2;
+  return xs.length > 0 && xs.every((x) => !probe(x, top + inset) && !probe(x, middle));
 }
