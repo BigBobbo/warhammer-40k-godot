@@ -18,6 +18,7 @@ import { getParam } from '../params.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
 import { PIXELS_PER_INCH } from '../util.ts';
 import { getAliveModels, getModelPosition, parseAverageDamage } from './damage.ts';
+import { rangedStrengthBs } from './threat.ts';
 
 type Unit = Dict;
 
@@ -138,8 +139,12 @@ export function getMaxWeaponRange(unit: Unit): number {
   return max;
 }
 
-/** _estimate_unit_ranged_strength */
-export function estimateUnitRangedStrength(unit: Unit): number {
+/**
+ * _estimate_unit_ranged_strength (eval/threat.ts has the other copy). `fixBs`: AI1-2 fixed (the caller's
+ * `ai12Fixed(c)`), the BS from `ballistic_skill` (threat.ts rangedStrengthBs); default Godot's.
+ */
+// GODOT DEFECT AI1-2 (copied; fix plan .llm/defect-fix-plan.md): reads `bs`, but weapons carry `ballistic_skill`.
+export function estimateUnitRangedStrength(unit: Unit, fixBs = false): number {
   let total = 0.0;
   const count = getAliveModels(unit).length;
   if (count === 0) return 0.0;
@@ -147,8 +152,12 @@ export function estimateUnitRangedStrength(unit: Unit): number {
     if (str(get(w, 'type', '')).toLowerCase() !== 'ranged') continue;
     const attacks = parseAverageDamage(str(get(w, 'attacks', '1')));
     const dmg = parseAverageDamage(get(w, 'damage', '1') as string);
-    const bsStr = get(w, 'bs', '4+') as string;
-    const bs = bsStr.includes('+') ? toInt(bsStr.replace('+', '')) : 4;
+    let bs: number;
+    if (fixBs) bs = rangedStrengthBs(w, true);
+    else {
+      const bsStr = get(w, 'bs', '4+') as string;
+      bs = bsStr.includes('+') ? toInt(bsStr.replace('+', '')) : 4;
+    }
     const hit = Math.max(0.0, (7.0 - bs) / 6.0);
     total += attacks * hit * 0.5 * 0.5 * dmg * count;
   }

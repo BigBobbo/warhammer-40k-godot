@@ -1212,7 +1212,8 @@ function processAbortHeroicInterventionMove(r: Run, action: Action): ProcessResu
   return cus11eHiResult(r, result(true, []));
 }
 
-// GODOT DEFECT Y5-5 (copied; fix plan .llm/defect-fix-plan.md): the end-of-phase Heroic Intervention move is applied after FIGHT entry.
+// GODOT DEFECT Y5-5 (copied, switchable; fix plan .llm/defect-fix-plan.md): the end-of-phase Heroic Intervention move is
+// applied after FIGHT entry; the fixed profile applies it before completing the phase.
 function processApplyHeroicInterventionMove(r: Run, action: Action): ProcessResult {
   const unitId = str(action.actor_unit_id ?? '');
   const payload = payloadOf(action);
@@ -1243,6 +1244,14 @@ function processApplyHeroicInterventionMove(r: Run, action: Action): ProcessResu
   else logPhase(r, `HEROIC INTERVENTION successful: ${name} counter-charged into engagement range`);
   r.tx.emit({ type: 'charge_resolved', unitId, success: true, result: { distance: charge.distance, heroic_intervention: true } });
   clearHi(r);
+  // GODOT DEFECT Y5-5: Godot completes the phase (FIGHT entry) before its result's move diffs are applied, so the
+  // Fight phase's entry never sees the counter-charged unit. Fixed: the move lands first (not for SELFLESS SERVICE:
+  // its window follow-up applies the changes itself), then the phase completes.
+  if (!godotDefect(r.ctx, 'Y5-5') && !r.l._cus11e_selfless_pending && r.l._hi_pending_phase_complete) {
+    r.tx.apply('mid_action', changes);
+    completeAfterHeroicInterventionIfPending(r);
+    return result(true, []);
+  }
   completeAfterHeroicInterventionIfPending(r);
   return cus11eHiResult(r, result(true, changes));
 }

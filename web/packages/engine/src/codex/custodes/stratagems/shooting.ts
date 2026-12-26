@@ -534,9 +534,11 @@ export function aquilonSpendDiffs(s: Dict, attackerId: string, stage: string): C
  * GODOT DEFECT Z4-1 (copied): Godot marks it spent IN PLACE on the attacker
  * dict and, when that dict is the live unit (is_same), on every component of
  * the live Attached unit, with no diff (CustodesCodexShooting.gd:520-536).
- * Fixed (RULES.md:158 "Re-roll one hit roll. Re-roll one wound roll. Re-roll one damage roll."): the spend is a change
- * of the dispatch (a recorded 'mid_action' batch, undone with the action), and it reaches the live unit when the attack
- * resolves on a board copy (the damage roll), so the once-only limit holds for the rest of the phase.
+ * Fixed (RULES.md:158 "Re-roll one hit roll. Re-roll one wound roll. Re-roll one damage roll."): the spend is queued
+ * on the attack env (attack/spend-queue.ts, as Z5-C1's Aquilon Optics) as key-level diffs that the attack entry point
+ * (resolveShoot / resolveAllocationBatch11e) puts in its result diffs, so it is a change of the action (undone with it,
+ * seen by a net peer) and reaches the live unit when the attack resolves on a board copy (the damage roll): the
+ * once-only limit holds for the rest of the phase.
  */
 export function takeSingleReroll(env: HookEnv, attacker: Dict, stage: string): boolean {
   if (!singleRerollAvailable(attacker, stage, false)) return false;

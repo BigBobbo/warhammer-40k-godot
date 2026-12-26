@@ -128,6 +128,11 @@ export interface RulesPort {
   getEligibleTargets(unitId: string, board: Dict): Dict;
   /** RulesEngine._check_target_visibility(shooter, target, weapon_id, board) -> {visible, reason}. */
   checkTargetVisibility(shooterId: string, targetId: string, weaponId: string, board: Dict): Dict;
+  /**
+   * RulesEngine.get_eligible_shooter_models(shooter, weapon_id, target, board): the model ids carrying the weapon that
+   * can fire it at the target (range / LoS per model). Used with GODOT DEFECT Y4-19 fixed; absent: not filtered.
+   */
+  eligibleShooterModels?(shooterId: string, weaponId: string, targetId: string, board: Dict): string[];
   /** RulesEngine.get_unit_weapons(unit_id, board): model id -> weapon ids. */
   getUnitWeapons(unitId: string, board: Dict): { [modelId: string]: string[] };
   /** RulesEngine.get_weapon_profile(weapon_id, board) ({} when unknown). */
@@ -450,10 +455,27 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
   const features = () => terrainOf(state, memo);
   // Per context: each piece's px polygon bbox, from the polygon the penalty converts (polyToPx).
   const chargeBoxes = new WeakMap<object, PxBox>();
+  // getTerrainAtPosition's px polygons (+ bounding boxes), per piece object (terrainOf keeps them stable).
+  const pxPolys = new WeakMap<object, PxPoly>();
   const chargeBoxOf = (piece: TerrainPiece): PxBox => {
     let box = chargeBoxes.get(piece);
     if (box === undefined) chargeBoxes.set(piece, (box = pxBoxOf(polyToPx(piece.polygon ?? []))));
     return box;
+  };
+  const pxPolyOf = (piece: TerrainPiece): PxPoly => {
+    let pp = pxPolys.get(piece);
+    if (pp === undefined) {
+      const poly = (piece.polygon ?? []).map((p) => ({ x: Math.fround(p.x * 40), y: Math.fround(p.y * 40) }));
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const v of poly) {
+        if (v.x < minX) minX = v.x;
+        if (v.x > maxX) maxX = v.x;
+        if (v.y < minY) minY = v.y;
+        if (v.y > maxY) maxY = v.y;
+      }
+      pxPolys.set(piece, (pp = { poly, minX, maxX, minY, maxY }));
+    }
+    return pp;
   };
   const r = 'R (movement / terrain movement / engagement)' as const;
   return {
@@ -467,9 +489,12 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
       return chargeTerrainPenalty(fromIn, toIn, hasFly, keywords.map(String), pieces);
     },
     getTerrainAtPosition: (pos) => {
+      // Perf (not in Godot): each piece's px polygon once (the same fround(x * 40) points), and a point
+      // outside its bounding box (inclusive) cannot be inside it; same pieces, same order, same answer.
       for (const piece of features()) {
-        const poly = (piece.polygon ?? []).map((p) => ({ x: Math.fround(p.x * 40), y: Math.fround(p.y * 40) }));
-        if (isPointInPolygonPx(pos, poly)) return piece;
+        const pp = pxPolyOf(piece);
+        if (pos.x < pp.minX || pos.x > pp.maxX || pos.y < pp.minY || pos.y > pp.maxY) continue;
+        if (isPointInPolygonPx(pos, pp.poly)) return piece;
       }
       return null;
     },
@@ -484,6 +509,8 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
     detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
   };
 }
+
+type PxPoly = { poly: Array<{ x: number; y: number }>; minX: number; maxX: number; minY: number; maxY: number };
 
 /** StratagemManager over the engine's stratagem registry / validation. */
 export function engineStratagems(engine: EngineContext, state: State): StratagemPort {

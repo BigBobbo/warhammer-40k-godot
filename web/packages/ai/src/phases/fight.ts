@@ -41,7 +41,7 @@ import { unitHasModelInControlRange, unitOnAnyObjective } from '../eval/objectiv
 import { getDefensiveMultiplier, getOffensiveMultiplierMelee } from '../eval/abilities.ts';
 import { applyArmyArchetypeToStrategy, getArmyStrategyModifiers, getRoundStrategyModifiers } from '../eval/strategy.ts';
 import { planHuntBonus } from '../plans/consume.ts';
-import { dn, getEnemyUnits, getObjectives, unitHasRangedWeapons } from '../util.ts';
+import { dn, getEnemyUnits, getObjectives, unitHasRangedWeapons, PIXELS_PER_INCH } from '../util.ts';
 import { computePileInAction } from '../move/pile-in.ts';
 import { computeConsolidateAction } from '../move/consolidate.ts';
 import { fightPorts, type FightAiContext } from './fight-ports.ts';
@@ -51,6 +51,7 @@ import type { State } from '@w40k/engine/core';
 import { godotDefect } from '@w40k/engine/engine';
 import { pendingSavesDefender } from '../driver/gates.ts';
 import { fightGodotAvailableActions } from '@w40k/engine/phases/fight';
+import { ai12Fixed } from '../eval/threat.ts';
 
 const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGTH_DANGEROUS.value as number;
 
@@ -631,7 +632,8 @@ export function scoreFightTarget(c: FightAiContext, attacker: Unit, target: Unit
   if (unitHasRangedWeapons(target)) {
     const maxRange = getMaxWeaponRange(target);
     if (maxRange >= 24.0) score += tAdd(terms, 'fight_lock_shooter', getParam(m, 'FIGHT_LOCK_LONG_RANGE'));
-    const rangedOutput = estimateUnitRangedStrength(target);
+    // GODOT DEFECT AI1-2: fixed, the ranged strength reads `ballistic_skill` (Godot rates every unit BS 4+).
+    const rangedOutput = estimateUnitRangedStrength(target, ai12Fixed(c));
     if (rangedOutput >= PHASE_PLAN_RANGED_STRENGTH_DANGEROUS) score += tAdd(terms, 'fight_lock_shooter', getParam(m, 'FIGHT_LOCK_DANGEROUS_SHOOTER'));
   }
 
@@ -822,7 +824,8 @@ export function scoreFighterPriority(c: FightAiContext, unit: Unit, unitId: stri
   if (targetKeywords.includes('CHARACTER')) score += tAdd(terms, 'order_character', getParam(m, 'FIGHT_ORDER_CHARACTER'));
 
   if (unitHasRangedWeapons(bestTarget)) {
-    const rangedOutput = estimateUnitRangedStrength(bestTarget);
+    // GODOT DEFECT AI1-2: fixed, the ranged strength reads `ballistic_skill` (Godot rates every unit BS 4+).
+    const rangedOutput = estimateUnitRangedStrength(bestTarget, ai12Fixed(c));
     if (rangedOutput >= PHASE_PLAN_RANGED_STRENGTH_DANGEROUS) score += tAdd(terms, 'order_dangerous_shooter', getParam(m, 'FIGHT_ORDER_DANGEROUS_SHOOTER'));
   }
 
@@ -906,6 +909,15 @@ export function findNearestEnemyModelPos(pos: V, enemies: readonly Dict[]): V {
 }
 
 /** Fall Back: each alive model straight away from the nearest enemy model (none at (0, 0) = no move). */
+/**
+ * GODOT DEFECT AI2-F4: _compute_sweeping_advance_action / _compute_acrobatic_escape_action add `dir * move_distance` to a
+ * pixel position, with move_distance in inches (AIDecisionMaker.gd:29086, :29132, :29166): the AI's Sweeping Advance and
+ * Acrobatic Escape moves are 6 px (0.15"), not 6". Fixed: the distance in board px (x 40 px per inch), capped as before.
+ */
+function escapeMovePx(c: FightAiContext, moveDistance: number): number {
+  return godotDefect(c.engine, 'AI2-F4') ? moveDistance : moveDistance * PIXELS_PER_INCH; // GODOT DEFECT AI2-F4 fixed
+}
+
 function fallBackMovements(snapshot: Dict, models: readonly Dict[], player: number, moveDistance: number): Dict {
   const movements: Dict = {};
   const enemies = Object.values(getEnemyUnits(snapshot, player));
@@ -927,7 +939,6 @@ function fallBackMovements(snapshot: Dict, models: readonly Dict[], player: numb
  * nearest enemy, otherwise a Normal Move toward the nearest objective.
  */
 export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, unitId: string, player: number, inEngagement: boolean, moveDistance: number): Dict {
-  void c;
   const unit = get(get(snapshot, 'units', {}), unitId, {}) as Unit;
   if (isEmpty(unit)) return { type: 'DECLINE_SWEEPING_ADVANCE', unit_id: unitId, _ai_description: 'Decline Sweeping Advance (unit not found)' };
 
@@ -935,7 +946,8 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
   const models = get(unit, 'models', []) as Dict[];
 
   if (inEngagement) {
-    const movements = fallBackMovements(snapshot, models, player, moveDistance);
+    // GODOT DEFECT AI2-F4: the Fall Back distance (inches) used as px; fixed: escapeMovePx
+    const movements = fallBackMovements(snapshot, models, player, escapeMovePx(c, moveDistance));
     return {
       type: 'SWEEPING_ADVANCE',
       unit_id: unitId,
@@ -960,12 +972,17 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
   }
   if (aliveCount > 0) unitCenter = divS(unitCenter, aliveCount);
 
-  // GODOT DEFECT (AI2-F1): objectives carry `position`, not top-level x / y, so
+  // GODOT DEFECT AI2-F1: objectives carry `position`, not top-level x / y, so
   // every objective reads as (0, 0) and the Normal Move heads for the board corner.
+  // Fixed: the objective's `position` (top-level x / y as the fallback).
+  const objPosFixed = !godotDefect(c.engine, 'AI2-F1');
   let nearestObjPos = vec(0, 0);
   let nearestDist = Infinity;
   for (const obj of objectives) {
-    const objPos = vec(gdFloat(get(obj, 'x', 0)), gdFloat(get(obj, 'y', 0)));
+    const op = objPosFixed ? (get(obj, 'position', null) as Dict | null) : null;
+    const objPos = op !== null && typeof op === 'object'
+      ? vec(gdFloat(get(op, 'x', 0)), gdFloat(get(op, 'y', 0)))
+      : vec(gdFloat(get(obj, 'x', 0)), gdFloat(get(obj, 'y', 0)));
     const d = dist(unitCenter, objPos);
     if (d < nearestDist) {
       nearestDist = d;
@@ -980,7 +997,8 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
     const pos = rawPos(model);
     const dirToObj = normalized(sub(nearestObjPos, pos));
     const distToObj = dist(pos, nearestObjPos);
-    const actualMove = gdMin(moveDistance, distToObj);
+    // GODOT DEFECT AI2-F4: the Normal Move distance (inches) used as px; fixed: escapeMovePx (capped at the objective)
+    const actualMove = gdMin(escapeMovePx(c, moveDistance), distToObj);
     movements[str(i)] = add(pos, mulS(dirToObj, actualMove));
   }
 
@@ -995,11 +1013,11 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
 
 /** _compute_acrobatic_escape_action: Fall Back directly away from the nearest enemy. */
 export function computeAcrobaticEscapeAction(c: FightAiContext, snapshot: Dict, unitId: string, player: number, moveDistance: number): Dict {
-  void c;
   const unit = get(get(snapshot, 'units', {}), unitId, {}) as Unit;
   if (isEmpty(unit)) return { type: 'DECLINE_ACROBATIC_ESCAPE', unit_id: unitId, _ai_description: 'Decline Acrobatic Escape (unit not found)' };
   const unitName = dn(unit, unitId);
-  const movements = fallBackMovements(snapshot, get(unit, 'models', []) as Dict[], player, moveDistance);
+  // GODOT DEFECT AI2-F4: the D6" (inches) used as px; fixed: escapeMovePx
+  const movements = fallBackMovements(snapshot, get(unit, 'models', []) as Dict[], player, escapeMovePx(c, moveDistance));
   return {
     type: 'ACROBATIC_ESCAPE',
     unit_id: unitId,

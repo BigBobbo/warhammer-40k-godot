@@ -621,3 +621,6 @@ function recordedPlacement(state: State, unitId: string, recorded: readonly Chan
 
 export { computeEngagementSnapshot as _computeEngagementSnapshot };
 export { movementAvailableActions };
+// AI3-PATH-ENEMY (AI planner): the phase's own Normal / Advance path test, so the AI plans paths the stage accepts.
+export { o6MovesThroughModels, pathCrossesEnemyBases, unitHasFly } from './geometry.ts';
+export { activeMoves } from './local.ts';

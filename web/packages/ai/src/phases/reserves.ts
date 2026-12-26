@@ -18,6 +18,7 @@
 import { add, dist, gdFormat, gdMin, minf, mulS, snapped, str, vec, type V } from '@w40k/engine/compat';
 import { isPointInPolygonPx } from '@w40k/engine/geometry';
 import { godotDefect } from '@w40k/engine/engine';
+import { formationCentroid, opponentZonePolys } from '../util.ts';
 import { UnitStatus } from '@w40k/engine/state';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
@@ -284,8 +285,10 @@ function decideReservesArrivalIn(c: AiContext, snapshot: Dict, reinforcementActi
         } else fullPositions.push(null);
       }
       const rotations: number[] = models.map(() => 0.0);
-      // GODOT DEFECT AI3-2 (kept): `centroid` is positions[0] even when an alternate candidate was used.
-      best = { full_positions: fullPositions, rotations, placement_type: tryType, centroid: positions[0] };
+      // GODOT DEFECT AI3-2: `centroid` (log line, decision record) is positions[0] even when an alternate candidate
+      // was used. Fixed: the centroid of the formation actually placed.
+      const centroidUsed = godotDefect(c.engine, 'AI3-2') ? positions[0] : formationCentroid(modelPositions, positions[0]);
+      best = { full_positions: fullPositions, rotations, placement_type: tryType, centroid: centroidUsed };
       break;
     }
 
@@ -453,9 +456,14 @@ export function generateStrategicReservesCandidates(c: AiContext, snapshot: Dict
   let candidates: V[] = [];
   const edgeMarginPx = 3.0 * PIXELS_PER_INCH;
   const stepPx = 4.0 * PIXELS_PER_INCH;
-  // GODOT DEFECT AI3-3 (kept): the opponent zone is collected across ALL zones of the opponent into one polygon.
-  const opponentZone: V[] = battleRound === 2 ? opponentZonePoly(snapshot, 3 - player) : [];
+  // GODOT DEFECT AI3-3: the opponent zone is collected across ALL zones of the opponent into one polygon (their
+  // vertices concatenated), so with two or more zones the test is against a polygon no zone has. Fixed (20.04: not
+  // within the opponent's deployment zone before the third battle round): each zone polygon is tested on its own.
+  const zonesSplit = !godotDefect(c.engine, 'AI3-3');
+  const opponentZone: V[] = battleRound === 2 && !zonesSplit ? opponentZonePoly(snapshot, 3 - player) : [];
+  const opponentZones: V[][] = battleRound === 2 && zonesSplit ? opponentZonePolys(snapshot, 3 - player) : [];
   const tryAdd = (pos: V) => {
+    if (opponentZones.some((poly) => isPointInPolygonPx(pos, poly))) return;
     if (isCandidatePositionValid(c, pos, enemyModelPositions, minEnemyDistPx, opponentZone, omniScramblerPositions)) candidates.push(pos);
   };
   let x = edgeMarginPx;
