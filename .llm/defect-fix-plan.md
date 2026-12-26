@@ -459,6 +459,7 @@ Y2 / Y5 and outside this defect.
 | 4 | AI2-F1 | AI decision quality | AI2 | L | Sweeping Advance reads `obj.position` — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-F2 | AI decision quality | AI2 | M | consolidate wrap angles start at the real far side — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-F4 | AI decision quality | AI2 | L | Sweeping Advance / Acrobatic Escape move distance in inches (x 40 px) — FIXED (behind the switch, wave 13) | §B |
+| 4 | AI2-FIGHT-ER | AI decision quality | AI2 | L | the AI's fight targets from the validator's own ER test (shape-aware, the fighter's own models vs the target's Attached unit) — FIXED (behind the switch) | §B |
 | 4 | AI4-2 | AI decision quality | AI2 | L | alias of AI2-1 — FIXED with AI2-1 (wave 13; no own switch ID) | §B |
 | 4 | AI3-2 | UI-only | AI3 | L | record the centroid of the placement used — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
 | 4 | AI3-3 | AI decision quality | AI3 | L | test each opponent zone polygon separately — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
@@ -1189,6 +1190,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Godot**: the same. `_compute_sweeping_advance_action` (AIDecisionMaker.gd:29086 Fall Back, :29132 Normal Move) and `_compute_acrobatic_escape_action` (:29166) add `dir * move_distance` to a pixel position with move_distance in inches.
 - **Fix (web)**: `ai/src/phases/fight.ts escapeMovePx`. With `!godotDefect(ctx,'AI2-F4')`, the distance is move_distance x 40 px per inch; the Normal Move stays capped at the objective. Found while fixing AI2-F1 (wave 13).
 - **Re-baseline**: faithful: none (`ai/test/fight-unit.test.ts`'s sweeping case keeps its 6 px pin). Fixed-mode test: `ai/test/fight-unit.test.ts` "AI2-F4 fixed".
+- **Owner**: AI2. **Risk**: L. **Wave**: 13.
+
+#### AI2-FIGHT-ER: the AI assigns fight attacks at units its models are not in Engagement Range of
+- **Rule**: 12.05 / 19.02: a model can only attack a unit it is in Engagement Range of; each part of an Attached unit attacks what its own models are engaged with.
+- **Class**: AI decision quality (an ASSIGN_ATTACKS the phase refuses: "'<unit>' is not within Engagement Range of '<target>'", with "another part of its Attached unit is" for a bodyguard whose leader alone is engaged).
+- **Godot**: the same. `AIDecisionMaker._assign_fight_attacks` takes its targets from `_get_engaging_enemy_units` (AIDecisionMaker.gd:12379): round bases of `base_mm` (an oval bike base is a circle of its length; the first model's base stands for every model), while `FightPhase._validate_assign_attacks` asks `RulesEngine`'s shape- and barricade-aware ER of the fighting unit's own models against the target's whole Attached unit.
+- **Fix (web)**: `ai/src/phases/fight.ts assignFightAttacks`. With `!godotDefect(ctx,'AI2-FIGHT-ER')`, a target is every enemy Attached unit (`attachedUnitTargetId`) for which `checkUnitsInEngagementRange(fighter, {models: attachedUnitModels(target)})` holds: the validator's test (new additive engine export `@w40k/engine/rules/engagement`).
+- **Re-baseline**: faithful: none (bench --check identical). Fixed: the whatif fixed sweep, root ironhands-vs-wolves seeds 1-20: the ER kind 1 -> 0 (no swap) and 4 -> 0 (swap). Fixed-mode test: `ai/test/fight-er-fixed-ai2.test.ts` (four sweep states).
 - **Owner**: AI2. **Risk**: L. **Wave**: 13.
 
 #### AI2-C1: the AI's charge formation coherency pre-check is weaker than the charge phase's
