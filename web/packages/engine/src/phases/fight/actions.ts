@@ -3,6 +3,7 @@
 
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
 import { peekSelection } from '../../rules/fight-sequencer.ts';
 import { FightRt, STEP_ACTIVE, get, gdInt, isEmpty } from './runtime.ts';
@@ -92,9 +93,10 @@ export function fightAvailableActions(ctx: EngineContext, state: State, spec: Co
   if (L.pending_attacks.length > 0) out.push({ type: 'CONFIRM_AND_RESOLVE_ATTACKS', description: 'Confirm attacks' });
   if (L.confirmed_attacks.length > 0 && L.pending_attacks.length === 0) out.push({ type: 'ROLL_DICE', description: 'Roll dice' });
   const st = endFightStatus(rt);
-  if (L.active_fighter_id === '' && !L.awaiting_sweeping_advance && !L.awaiting_acrobatic_escape) {
-    // GODOT DEFECT Y6-5: offered while an Engaging Consolidation's forced fights (12.08) are pending,
-    // which _validate_end_fight refuses (FightPhase.gd:4609 vs :5310). Copied.
+  // GODOT DEFECT Y6-5: offered while an Engaging Consolidation's forced fights (12.08) are pending,
+  // which _validate_end_fight refuses (FightPhase.gd:4609 vs :5310). Copied; fixed: not offered then.
+  const forcedOpen = !godotDefect(rt.ctx, 'Y6-5') && forcedFightsPending(rt); // GODOT DEFECT Y6-5 fixed
+  if (L.active_fighter_id === '' && !L.awaiting_sweeping_advance && !L.awaiting_acrobatic_escape && !forcedOpen) {
     if (st.step_over) out.push({ type: 'END_FIGHT', description: 'End Fight Phase' });
     else if (st.can_pass) out.push({ type: 'END_FIGHT', player: st.selecting_player, pass: true, description: 'Pass — every eligible unit is more than 5" from all enemy units' });
   }

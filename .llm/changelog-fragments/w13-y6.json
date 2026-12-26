@@ -1,0 +1,13 @@
+{
+  "summary": "Fight phase: ten more rules fixes for new games",
+  "changes": [
+    "Pile in and consolidate: turning a model no longer costs 2\" of its move (03.01)",
+    "End Fight is no longer offered while units forced to fight by an Engaging Consolidation still have to fight (12.08)",
+    "Counter-Offensive is no longer offered for a unit already targeted by a stratagem this phase (15.01)",
+    "A unit's attacks can no longer be re-rolled by rolling again, or re-assigned after the dice are rolled",
+    "Only the player who controls a unit can act for it in the Fight phase (select it, assign and roll its attacks); the defender can still reveal an AI's dice",
+    "A unit that comes back and is destroyed again is counted again (e.g. Deadly Demise)",
+    "\"+A while below half strength\" effects and swing-back attacks are applied to the right models",
+    "The AI's choices for fight-phase stratagems are kept"
+  ]
+}

@@ -26,6 +26,7 @@
 // ignores_move_penalties (SMCodex11e :260), fight_move_cap (CustodesDetachments).
 
 import { truthy } from '../core/queries.ts';
+import { godotDefect } from '../engine/defects.ts';
 import { str } from '../compat/format.ts';
 import type { HookEnv } from '../codex/hooks.ts';
 
@@ -124,7 +125,8 @@ export function fightEffectiveMoveCap(env: HookEnv, unit: Dict, model: Dict, rot
   const newRot = fightRotationForKey(rotations, key);
   if (newRot !== undefined && newRot !== null) {
     const oldRot = Number(get(model, 'rotation', 0.0));
-    if (Math.abs(Number(newRot) - oldRot) > 0.001) cap -= fightPivotCostForModel(unit, model);
+    // GODOT DEFECT R1 fixed: no pivot cost at 11e (03.01: rotating a model does not count towards its move)
+    if (godotDefect(env.ctx, 'R1') && Math.abs(Number(newRot) - oldRot) > 0.001) cap -= fightPivotCostForModel(unit, model); // GODOT DEFECT R1
   }
   return Math.max(0.0, cap);
 }

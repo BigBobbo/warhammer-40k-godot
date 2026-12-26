@@ -10,6 +10,7 @@
 
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
+import { godotDefect } from '../engine/defects.ts';
 import { str, gdFormat } from '../compat/format.ts';
 import type { DiceRng } from '../rules/dice.ts';
 import { rollVariableCharacteristic, rollSustainedHits } from '../rules/dice.ts';
@@ -42,9 +43,9 @@ const isEmpty = (d: unknown): boolean => !isDict(d) || Object.keys(d).length ===
 const flagsOf = (u: Dict): Dict => (isDict(get(u, 'flags', {})) ? get(u, 'flags', {}) : {});
 const joinRolls = (rolls: number[]): string => rolls.map((r) => str(r)).join(', ');
 
-/** GameState.is_below_half_strength_combined (reads the live GameState: env.state). */
-function isBelowHalfStrengthCombined(env: AttackEnv, unitId: string): boolean {
-  const units = get(env.state, 'units', {}) as Dict;
+/** GameState.is_below_half_strength_combined (reads the live GameState: env.state; X4 fixed: the board resolved on). */
+function isBelowHalfStrengthCombined(env: AttackEnv, unitId: string, state: Dict = env.state as Dict): boolean {
+  const units = get(state, 'units', {}) as Dict;
   const unit = get(units, unitId, {}) as Dict;
   if (isEmpty(unit)) return false;
   const chars = (get(get(unit, 'attachment_data', {}), 'attached_characters', []) ?? []) as unknown[];
@@ -188,7 +189,7 @@ export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, act
     if (belowHalf > 0) {
       // GODOT DEFECT X4 (copied): reads the LIVE GameState (env.state), not the board it resolves on.
       const uid = str(get(attacker, 'id', actorUnitId));
-      if (isBelowHalfStrengthCombined(env, uid)) bonus = belowHalf;
+      if (isBelowHalfStrengthCombined(env, uid, godotDefect(env.ctx, 'X4') ? (env.state as Dict) : board)) bonus = belowHalf; // GODOT DEFECT X4 fixed: the resolving board
     }
     if (EP.effectAppliesToWeapon(attacker, V.FLAG_PLUS_ATTACKS, str(weaponName))) {
       if (!isExtraAttacks) {
@@ -891,6 +892,13 @@ export function resolveSwingBackBeforeRemove(env: AttackEnv, targetUnitId: strin
     dms[idx].flags.fought_this_phase = true;
   }
   sb.diffs.push(...(r.diffs as Dict[]));
+  // GODOT DEFECT X6 fixed: the two in-place writes also travel as diffs, so the game state gets fought_this_phase (12.04)
+  if (!godotDefect(env.ctx, 'X6')) { // GODOT DEFECT X6 fixed
+    for (const idx of dying) {
+      sb.diffs.push({ op: 'set', path: `units.${targetUnitId}.models.${idx}.alive`, value: false });
+      sb.diffs.push({ op: 'set', path: `units.${targetUnitId}.models.${idx}.flags.fought_this_phase`, value: true });
+    }
+  }
   sb.dice.push(...(r.dice as Dict[]));
   if (r.log_text) sb.log_text = r.log_text;
   return sb;

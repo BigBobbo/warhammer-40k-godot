@@ -437,7 +437,9 @@ export class AiDriver implements ScoutDriver {
     // current_selecting_player (GODOT DEFECT Y6-6): unchanged when this driver plays both seats,
     // as in the recorded games.
     let fighterStep = false;
-    if (!(this.isAi(1) && this.isAi(2))) {
+    // GODOT DEFECT Y6-6 fixed: the rules refuse another seat's attack steps, so the driver acts for the fighter's owner
+    // when it plays both seats too
+    if (!(this.isAi(1) && this.isAi(2)) || !godotDefect(this.engine, 'Y6-6')) { // GODOT DEFECT Y6-6 fixed
       const fighter = activeFighterOwner(this.state);
       if (fighter > 0 && this.available().some((a) => ACTIVATION_STEPS.has(String(a.type ?? '')))) {
         if (!this.isAi(fighter)) return 'idle';

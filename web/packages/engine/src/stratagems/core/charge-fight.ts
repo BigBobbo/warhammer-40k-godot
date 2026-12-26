@@ -199,6 +199,8 @@ export function counterOffensiveEligibleUnits(ctx: EngineContext, state: State, 
     const group = attachedUnitComponentIds(uid, state).map(String);
     if (group.some((g) => unitsThatFought.includes(g))) continue;
     if (group.some((g) => get(get(get(units, g, {}), 'flags', {}), 'battle_shocked', false))) continue;
+    // GODOT DEFECT Y6-10 fixed: 15.01 — a unit already targeted by a stratagem this phase is not offered
+    if (!godotDefect(ctx, 'Y6-10') && !canUseStratagem(ctx, state, player, 'counter_offensive', uid).can_use) continue; // GODOT DEFECT Y6-10 fixed
     if (fightEligibleIds !== null) {
       if (!group.some((g) => fightEligibleIds.includes(g))) continue;
     } else {

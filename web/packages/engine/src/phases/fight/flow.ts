@@ -984,6 +984,8 @@ export function finishFightActivation(rt: FightRt, final: Result): Result {
   final.changes = changes;
   rt.L.active_fighter_id = '';
   rt.L.confirmed_attacks = [];
+  // GODOT DEFECT Y6-9: pending_attacks outlives the activation (a late ASSIGN_ATTACKS); fixed: cleared with it
+  if (!godotDefect(rt.ctx, 'Y6-9')) rt.L.pending_attacks = []; // GODOT DEFECT Y6-9 fixed
   rt.L.overrun_pile_in_unit_11e = '';
   eraseFlag(rt, uid, 'selected_for_overrun_fight');
   stampFightEligibility(rt);

@@ -110,6 +110,8 @@ export function validateAssignAttacks(rt: FightRt, action: Dict): Validation {
   const wid = String(get(action, 'weapon_id', ''));
   const errors: string[] = [];
   if (!inActiveFightGroup(rt, uid)) return bad('Not the active fighter');
+  // GODOT DEFECT Y6-9 fixed: attacks are assigned before they are rolled (04.01): refused once the activation rolled
+  if (!godotDefect(rt.ctx, 'Y6-9') && !isEmpty(rt.L.staged_fight_state)) return bad('The attacks have been rolled — assign attacks before rolling (04.01)'); // GODOT DEFECT Y6-9 fixed
   if (tid === '') errors.push('Missing target_id');
   if (wid === '') errors.push('Missing weapon_id');
   if (errors.length > 0) return { valid: false, errors };
@@ -164,6 +166,8 @@ export function validateConfirm(rt: FightRt): Validation {
 // GODOT DEFECT Y6-13: like FightPhase._validate_roll_dice (FightPhase.gd:1382), the activation's stage is not
 // checked, so a ROLL_DICE while a staged activation is paused restarts it with fresh hit dice.
 export function validateRollDice(rt: FightRt): Validation {
+  // GODOT DEFECT Y6-13 fixed: each attack is resolved once (04.03); a re-roll is only COMMAND RE-ROLL (15.02)
+  if (!godotDefect(rt.ctx, 'Y6-13') && !isEmpty(rt.L.staged_fight_state)) return bad('The attacks are already rolled — continue the resolution (04.03)'); // GODOT DEFECT Y6-13 fixed
   const errors: string[] = [];
   if (rt.L.confirmed_attacks.length === 0) errors.push('No confirmed attacks to resolve');
   if (rt.L.active_fighter_id === '') errors.push('No active fighter');
@@ -256,7 +260,8 @@ function simulateBoard(rt: FightRt, unitId: string, movements: Dict, rotations: 
   return { ...(rt.state as Dict), units };
 }
 
-/** _fight_pivot_cost_for_model */
+/** _fight_pivot_cost_for_model. GODOT DEFECT R1 (second copy of rules/movement.ts fightPivotCostForModel): the 10e 2"
+ * pivot cost on pile-in / consolidation at 11e (03.01: rotating a model does not count towards its move). */
 function pivotCost(unit: Dict, model: Dict): number {
   const kws = (get(get(unit, 'meta', {}), 'keywords', []) ?? []) as unknown[];
   if (kws.includes('AIRCRAFT')) return 0.0;
@@ -276,7 +281,8 @@ export function effectiveMoveCap(rt: FightRt, unit: Dict, model: Dict, rotations
   let cap = baseMoveCap(rt, String(get(unit, 'id', '')), baseCap);
   const nr = Object.prototype.hasOwnProperty.call(rotations, key) ? rotations[key] : null;
   if (nr !== null && nr !== undefined) {
-    if (Math.abs(Number(nr) - Number(get(model, 'rotation', 0.0))) > 0.001) cap -= pivotCost(unit, model);
+    // GODOT DEFECT R1 fixed: no pivot cost at 11e (03.01)
+    if (godotDefect(rt.ctx, 'R1') && Math.abs(Number(nr) - Number(get(model, 'rotation', 0.0))) > 0.001) cap -= pivotCost(unit, model); // GODOT DEFECT R1
   }
   return Math.max(0.0, cap);
 }

@@ -342,7 +342,7 @@ Y2 / Y5 and outside this defect.
 | wave | ID | class | owner | risk | fix in one line | detail |
 |---|---|---|---|---|---|---|
 | 3 | AI2-C1 | AI decision quality | AI2 | M | AI charge formations checked with the engine's 03.03 coherency over the attached group | §D |
-| 2 | Y6-13 | rules bug (dispatch-only) | Y6 | L | refuse ROLL_DICE while staged_fight_state is set | §D |
+| 2 | Y6-13 | rules bug (dispatch-only) | Y6 | L | refuse ROLL_DICE while staged_fight_state is set — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 2 | Z1-KR1 | rules bug (human UI path) | Y4 (+Y6, Z1) | L | accept an all-[EXTRA ATTACKS] weapon batch in the attack dialog (24.11 "if possible") | §D |
 | 4 | Z1-GEL-1 | UI-only | Z1 | L | one melee log line per weapon over its own dice | §D |
 | 4 | Z4-5 | UI-only | Z4 | L | colour the fight-move path against the unit's cap | §D |
@@ -352,7 +352,7 @@ Y2 / Y5 and outside this defect.
 | 4 | Z3-6 | rules-validation (copied) | Z3 | L | check unit coherency on an 11e reserves arrival | §D |
 | 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers | §D |
 | 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
-| 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM | §D |
+| 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM — FIXED (behind the switch, Y6 wave 13); `engine/test/fight-use-stratagem-context.test.ts` case 4 | §D |
 | 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
 | 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
 | 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) | §D |
@@ -396,11 +396,11 @@ Y2 / Y5 and outside this defect.
 | 2 | Y4-3 | rules bug | Y4 | L | hazard rolls even with no wounds | §A |
 | 2 | Z3-2 | rules bug (diff-pipeline) | Y4 (+Z3) | M | Magna / Orb ledger diffs applied by the attack sites via tx, not ledgerWriteNow | §D |
 | 2 | Z5-B2 | rules bug | Y4 (+Z5) | M | merge SMAbilitiesB optics erase after the window diffs so it is not re-set | §D |
-| 2 | D-DMG-4 (#23) | rules bug | Y6 | L | forgetRevived in Fight too | §A |
-| 2 | R1 | rules bug | Y6 | L | no pivot cost on pile-in / consolidation (both copies) | §A |
-| 2 | X4 (#31) | rules bug | Y6 | L | below-half check on the resolving board | §A |
-| 2 | Y6-10 | rules bug | Y6 | L | filter 15.01 already-targeted units from the CO offer list | §D |
-| 2 | Y6-9 | rules bug | Y6 | L | refuse ASSIGN_ATTACKS after ROLL_DICE; clear pending_attacks at activation end | §D |
+| 2 | D-DMG-4 (#23) | rules bug | Y6 | L | forgetRevived in Fight too — FIXED (behind the switch, Y6 wave 13): Fight passes forgetRevived; `engine/test/w13-y6-fight-defects.test.ts` | §A |
+| 2 | R1 | rules bug | Y6 | L | no pivot cost on pile-in / consolidation (both copies) — FIXED (behind the switch, Y6 wave 13): no pivot cost in both copies; `engine/test/w13-y6-fight-defects.test.ts` | §A |
+| 2 | X4 (#31) | rules bug | Y6 | L | below-half check on the resolving board — FIXED (behind the switch, Y6 wave 13): the resolving board; `engine/test/w13-y6-fight-defects.test.ts` | §A |
+| 2 | Y6-10 | rules bug | Y6 | L | filter 15.01 already-targeted units from the CO offer list — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
+| 2 | Y6-9 | rules bug | Y6 | L | refuse ASSIGN_ATTACKS after ROLL_DICE; clear pending_attacks at activation end — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 2 | Z1-D3 | rules bug | Z1 | L | pass the FNP rng to every attached component | §C |
 | 2 | Z1-P1 | rules bug | Z1 | M | read meta.abilities for Big Booms, roll the wave | §C |
 | 2 | Z3-1 | rules bug (diff-pipeline) | Z3 (+Y2) | L | Creeping Dread flags returned into the battle-shock tx, not written to live state | §D |
@@ -443,9 +443,9 @@ Y2 / Y5 and outside this defect.
 | 3 | D-STRAT-2 | rules bug | Y5 | M | record CRUSHING IMPACT under crushing_impact with its cost | §A |
 | 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths | §A |
 | 3 | Y5-5 | rules bug | Y5 | M | apply the HI move before completing the Charge phase | §C |
-| 3 | X6 (#33) | rules bug | Y6 | M | swing-back writes as diffs | §A |
+| 3 | X6 (#33) | rules bug | Y6 | M | swing-back writes as diffs — FIXED (behind the switch, Y6 wave 13): the two writes also as diffs; `engine/test/w13-y6-fight-defects.test.ts` | §A |
 | 3 | Y6-7 | rules bug | Y6 (AI2) | H | forcedFightsPending true while active_fighter_id is set (engine flow.ts + AI gates.ts) — FIXED (behind the switch, AI2 wave 12); the 13 Godot-exact replays play faithful (unchanged); faithful board opens the attack dialog for the hidden forced fighter | §D |
-| 3 | Y6-6 | rules bug | Y6 (+AI4) | M | owner/order checks in fight validate + AI driver acts for the fighter's owner | §D |
+| 3 | Y6-6 | rules bug | Y6 (+AI4) | M | owner/order checks in fight validate + AI driver acts for the fighter's owner — FIXED (behind the switch, Y6 wave 13): fightSeatGate applied in validate (+ the human defender's staged reveal of an AI fighter); AI driver acts for the fighter's owner with both seats; `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 3 | SIM-1 | data defect | Z4 (+SIM) | M | unleashApply: split meta.points across the alive models (sum kept) when !godotDefect('SIM-1'); drop the forceCount workaround | §E |
 | 3 | D-STRAT-1 | Godot-intended (not a bug) | Y2 | M | rules call: restore the 11e-id exemption or delete it | §A |
 | 3 | Y6-1 | port note (no action) | Y6 | L / H hash | optional: skip the FEARSOME seed draw in fixed mode (with Y4-1) | §D |
@@ -482,7 +482,7 @@ Y2 / Y5 and outside this defect.
 | 4 | Y4-6 | AI decision quality | Y4 | L | rank by dice string / let the AI pick | §A |
 | 4 | Y4-9 | UI-only | Y4 | L | dedupe COMPLETE_SHOOTING_FOR_UNIT | §A |
 | 4 | Y6-11 | UI-only | Y6 | L | display-only deadly_demise_roll event from kill.ts / destruction.ts | §D |
-| 4 | Y6-5 | UI-only | Y6 | L | gate END_FIGHT on !forcedFightsPending (ship with Y6-7) | §D |
+| 4 | Y6-5 | UI-only | Y6 | L | gate END_FIGHT on !forcedFightsPending (ship with Y6-7) — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 4 | U3 | data defect | Z1 | L | one shared ability-name fold | §A |
 | 4 | Z3-3 | data defect (latent) | Z3 | L | detKey: also map U+00A0 to space (no NBSP in data today) | §D |
 | 4 | AI1-7 | AI decision quality | Z4 (AI1) | L | custodes other.ts aiScore scores GILDED CHAMPION (2.4/2.0) | §B |

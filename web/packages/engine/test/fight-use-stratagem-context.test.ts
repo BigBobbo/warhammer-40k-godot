@@ -13,6 +13,7 @@ import { nodeGzipCodec } from '../src/state/node-codec.ts';
 import { applyStateChanges, dispatch, enterPipeline, exitPipeline, runDeferredCompletions, startPhase, trackState, transitionToPhase, Tx } from '../src/core/index.ts';
 import type { Action, State } from '../src/core/index.ts';
 import { engineContextFor } from '../src/replay/engine-context.ts';
+import { godotDefectsWithout } from '../src/engine/defects.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { Phase } from '../src/state/schema.ts';
 import { loadAllFactionStratagemsDiffs } from '../src/stratagems/index.ts';
@@ -22,7 +23,7 @@ import { getPendingStratagemWindow, hasPendingStratagemWindow } from '../src/eng
 type Obj = { [k: string]: any };
 const SAVE = new URL('../../../../40k/tests/saves/cus11e_c5_active.w40ksave', import.meta.url);
 
-function useHonouredInterred(aiSeat1: boolean, context?: Obj): { ok: boolean; error: unknown; contextSeen: boolean } {
+function useHonouredInterred(aiSeat1: boolean, context?: Obj, fixedY612 = false): { ok: boolean; error: unknown; contextSeen: boolean } {
   let aiNow = false; // the seat is AI for the USE only (the entry windows are declined first, as a human would)
   const r = loadSave(readFileSync(fileURLToPath(SAVE)), { codec: nodeGzipCodec });
   assert.ok(r.ok);
@@ -32,6 +33,7 @@ function useHonouredInterred(aiSeat1: boolean, context?: Obj): { ok: boolean; er
     seeds: new SeedSource({ testModeSeed: 4242, counter: 0 }),
     logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
   });
+  if (fixedY612) (ctx.settings as Obj).godotDefects = godotDefectsWithout('Y6-12');
   const s = state as Obj;
   s.players['1'].cp = 6;
   s.players['2'].cp = 6;
@@ -88,4 +90,10 @@ test('GODOT DEFECT Y6-12: an AI seat USE_STRATAGEM context is dropped (FightPhas
 test('no context: the use is unchanged', () => {
   const r = useHonouredInterred(false);
   assert.equal(r.ok, true, JSON.stringify(r.error));
+});
+
+test('Y6-12 fixed: an AI seat USE_STRATAGEM context reaches use_stratagem too', () => {
+  const r = useHonouredInterred(true, { y6_probe: 'ai-fixed' }, true);
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.equal(r.contextSeen, true);
 });
