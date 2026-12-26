@@ -13,7 +13,7 @@ import { gunzipSync } from 'node:zlib';
 import { cloneValue, dispatch, type Action, type State } from '@w40k/engine/core';
 import { engineContextFor, type ReplaySource } from '@w40k/engine/replay';
 import { GODOT_FAITHFUL, godotDefectsWithout, type GodotDefectId } from '@w40k/engine/engine';
-import { pathCrossesEnemyBases } from '@w40k/engine/phases/movement';
+import { enemyPathCrossTester, pathCrossesEnemyBases } from '@w40k/engine/phases/movement';
 import { createAiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
@@ -148,4 +148,25 @@ describe('AI3-PATH-ENEMY: the TWO-LEG dogleg legs (enemy beside the waypoint)', 
       from = { x, y };
     }
   });
+});
+
+// Perf (exact): enemyPathCrossTester (the AI planner's tester: enemy list gathered once, box pre-reject) answers
+// what pathCrossesEnemyBases answers, path for path, on the seed-4 state (deterministic random paths).
+test('enemyPathCrossTester = pathCrossesEnemyBases (seed-4 state, 3000 paths, three base shapes)', () => {
+  const { state, engine } = setup(true);
+  const tester = enemyPathCrossTester(engine, state as State, UID);
+  let seed = 12345;
+  const rnd = (): number => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const bw = (state.units[UID].models as Obj[])[0];
+  const models: Obj[] = [bw, { ...bw, base_mm: 32, base_type: 'circular', base_dimensions: {} }, { ...bw, base_mm: 0, base_type: 'oval', base_dimensions: { length: 90, width: 52 }, rotation: 0.7 }];
+  let hits = 0;
+  for (let i = 0; i < 3000; i++) {
+    const model = models[i % models.length];
+    const from = { x: rnd() * 1760, y: rnd() * 2400 };
+    const to = { x: from.x + (rnd() - 0.5) * 1200, y: from.y + (rnd() - 0.5) * 1200 };
+    const want = pathCrossesEnemyBases(engine, state as State, from, to, UID, model);
+    assert.equal(tester(from, to, model), want, JSON.stringify({ i, from, to }));
+    if (want) hits += 1;
+  }
+  assert.ok(hits > 100 && hits < 2900, `a mix of crossing and clear paths (${hits})`);
 });
