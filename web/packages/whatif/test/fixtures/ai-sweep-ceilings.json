@@ -18,7 +18,6 @@
   "seeds": "1-10",
   "stalls": 0,
   "refused": {
-   "MOVEMENT | CONFIRM_UNIT_MOVE | Unit coherency broken: # model(s) out of coherency — every model must be within #\" of a mate AND within #\" of every other model in the unit": 10,
    "FIGHT | ASSIGN_ATTACKS | 'Eliminator Squad' is not within Engagement Range of 'Wulfen with Storm Shields' — another part of its Attached unit is, but each model can ": 1
   },
   "offList": {}
@@ -28,8 +27,7 @@
   "seeds": "1-10",
   "stalls": 0,
   "refused": {
-   "FIGHT | ASSIGN_ATTACKS | 'Iron Father Feirros' is not within Engagement Range of 'Captain on Bike'": 1,
-   "MOVEMENT | CONFIRM_UNIT_MOVE | Unit coherency broken: # model(s) out of coherency — every model must be within #\" of a mate AND within #\" of every other model in the unit": 1
+   "FIGHT | ASSIGN_ATTACKS | 'Iron Father Feirros' is not within Engagement Range of 'Captain on Bike'": 1
   },
   "offList": {}
  }
