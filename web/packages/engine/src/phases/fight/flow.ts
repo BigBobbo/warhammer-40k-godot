@@ -995,7 +995,13 @@ export function finishFightActivation(rt: FightRt, final: Result): Result {
   // VIGIL UNENDING / IN AURAMITE CLAD (Custodes), HEROIC RESOLVE (SW), ARMOUR OF CONTEMPT (SM): "until that enemy unit has attacked".
   // GODOT DEFECT Y6-8: CustodesCodexShooting.on_unit_has_attacked erases VIGIL UNENDING / IN AURAMITE CLAD in place here, but the
   // window USE's diffs (BasePhase.gd:901-911, 938-940) are applied again after the resumed attack, so both outlive the attack.
-  if (rt.ctx.codex.has('on_unit_has_attacked')) rt.apply(rt.ctx.codex.each('on_unit_has_attacked', rt.env, uid));
+  // Fixed (11e: VIGIL UNENDING RULES.md:120 / IN AURAMITE CLAD :157 last "until that enemy unit has attacked"): the erase
+  // is also in the action's changes, after the window USE's, so the re-applied USE head cannot set the markers again.
+  if (rt.ctx.codex.has('on_unit_has_attacked')) {
+    const erase = rt.ctx.codex.each('on_unit_has_attacked', rt.env, uid) as Change[];
+    rt.apply(erase);
+    if (!godotDefect(rt.ctx, 'Y6-8')) changes.push(...erase); // GODOT DEFECT Y6-8 fixed
+  }
   const foughtOwner = gdInt(get(rt.unit(uid), 'owner', 0));
   let swUhf: WindowEntry[] = [];
   if (rt.ctx.codex.has('unit_has_fought_entries')) {
