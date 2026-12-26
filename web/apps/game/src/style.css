@@ -179,3 +179,25 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
 /* AI thinking cards linked to the board (ai-thoughts-view.ts, GameLogPanel: brighter accent, pointing hand) */
 .uk-log-entry.ai-linked { border-left: 3px solid #73a6e6; cursor: pointer; }
 .uk-log-entry.ai-linked[data-pinned] { background: rgba(115, 166, 230, 0.18); }
+/* TutorialNudgePanel (MainMenu TM4): centred card over a dim scrim on the menu */
+#tutorial-nudge { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid var(--gold); border-radius: 10px; padding: 1em 1.2em; z-index: 60; box-shadow: 0 0 0 100vmax rgba(10, 10, 12, 0.8); }
+#tutorial-nudge h2 { margin-top: 0; color: var(--gold); }
+#tutorial-nudge .buttons { display: flex; gap: 0.6em; justify-content: flex-end; }
+/* MainMenu._create_data_attribution_credit: the dataset's licence credit, small, at the foot of the menu */
+#data-attribution { display: block; margin: 1.2em auto 0.4em; text-align: center; font-size: 13px; color: rgba(232, 220, 196, 0.55); text-decoration: none; }
+#data-attribution:hover { color: var(--gold); text-decoration: underline; }
+
+/* New game: MainMenu's derived "Primary Mission:" read-out (one card, or "Player 1: … / Player 2: …") */
+.primary-mission-row { display: flex; gap: 0.5em; align-items: baseline; margin: 0.4em 0; }
+.primary-mission { white-space: pre-line; color: #e9dfc4; }
+
+/* W12-B: SettingsService.ui_scale (_apply_ui_scale: the canvas content scale). The HUD around the board zooms; the
+   board keeps its own zoom (wheel / pinch) — web-deviations #12. Only set when the scale is not 1 (#game[data-ui-scale]). */
+#game[data-ui-scale] #topbar,
+#game[data-ui-scale] .uk-hud-top,
+#game[data-ui-scale] .uk-hud-left,
+#game[data-ui-scale] .uk-hud-side,
+#game[data-ui-scale] .uk-hud-prompt,
+#game[data-ui-scale] .uk-hud-overlay,
+#game[data-ui-scale] #overlay { zoom: var(--w40k-ui-scale, 1); }
+#game[data-ui-scale] .uk-hud:not(.uk-phone) { grid-template-columns: calc(220px * var(--w40k-ui-scale, 1)) minmax(0, 1fr) calc(340px * var(--w40k-ui-scale, 1)); }

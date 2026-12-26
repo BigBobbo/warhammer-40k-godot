@@ -16,8 +16,7 @@
 // gives (null: none — the timer falls back to its phase rules).
 
 import { getPendingStratagemWindow, hasPendingStratagemWindow } from '@w40k/engine/engine/windows';
-import { getActiveMissions } from '@w40k/engine/missions/secondary';
-import { Phase } from '@w40k/engine/state';
+import { getActiveMissions, inDrawersCommand } from '@w40k/engine/missions/secondary';
 import type { Dict } from './protocol.ts';
 
 export interface Decision {
@@ -50,8 +49,8 @@ interface KindSpec {
   closesOnAnswer?: boolean;
   /** A key that identifies the same decision re-emitted (dedupe). */
   key?: (data: Dict) => string;
-  /** The timeout answer (null: none). */
-  timeout?: (d: Decision) => Dict | null;
+  /** The timeout answer (null: none); `state` is the room's (a decision past its offer answers differently). */
+  timeout?: (d: Decision, state?: Dict) => Dict | null;
   /**
    * An AI seat's open decision holds the turn (Room.waitingOn) only while this is true (undefined: always).
    * A HUMAN seat's always holds it (the dialog is modal on its screen).
@@ -119,6 +118,22 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
     open: flagged('_awaiting_fire_overwatch', '_awaiting_overwatch_decision'),
     timeout: decline('DECLINE_FIRE_OVERWATCH'),
   },
+  // MovementPhase.scatter_opportunity (Grot Tanks' Scatter!, OA-42): the DEFENDER picks a unit (USE_SCATTER) or declines;
+  // a picked unit's reactive 6" Normal move keeps the decision open (_scatter_unit_id) until its CONFIRM_UNIT_MOVE
+  // (or a RESET_UNIT_MOVE / STAGE_MODEL_MOVE on it — the defender's own moves of the unit)
+  scatter: {
+    responses: fixed('USE_SCATTER', 'DECLINE_SCATTER', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'RESET_UNIT_MOVE'),
+    open: (state) => flagged('_awaiting_scatter')(state) || anySection(state, (sec) => typeof sec._scatter_unit_id === 'string' && sec._scatter_unit_id !== ''),
+    // once a unit is picked (USE_SCATTER: _awaiting_scatter false, _scatter_unit_id set) the engine refuses DECLINE
+    // ("Not awaiting Scatter! decision"): a timeout mid-move confirms the unit's move as staged (none staged: it stays),
+    // the way out MovementPhase offers then — as the Heroic Intervention move's ABORT (Z1 / Y1 review of dd9f74dc5)
+    timeout: (d, state) => {
+      const mvs = (state?.phase_state?.movement ?? {}) as Dict;
+      const sid = typeof mvs._scatter_unit_id === 'string' ? mvs._scatter_unit_id : '';
+      return sid !== '' && mvs._awaiting_scatter !== true ? { type: 'CONFIRM_UNIT_MOVE', actor_unit_id: sid, player: d.actingPlayer, auto_timeout: true } : decline('DECLINE_SCATTER')(d);
+    },
+    aiHolds: flagged('_awaiting_scatter'),
+  },
   rapid_ingress: {
     // USE_RAPID_INGRESS picks the unit (_awaiting_rapid_ingress -> false, _rapid_ingress_unit_id set);
     // the decision stays open until PLACE_RAPID_INGRESS_REINFORCEMENT places it (or a decline)
@@ -139,7 +154,14 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   heroic_intervention: {
     responses: fixed('USE_HEROIC_INTERVENTION', 'DECLINE_HEROIC_INTERVENTION', 'APPLY_HEROIC_INTERVENTION_MOVE', 'ABORT_HEROIC_INTERVENTION_MOVE'),
     open: (state) => flagged('awaiting_heroic_intervention')(state) || anySection(state, (sec) => sec.heroic_intervention_pending_charge !== null && typeof sec.heroic_intervention_pending_charge === 'object' && Object.keys(sec.heroic_intervention_pending_charge as Dict).length > 0),
-    timeout: decline('DECLINE_HEROIC_INTERVENTION'),
+    // past the offer (USE_HEROIC_INTERVENTION rolled, the move pending: awaiting_heroic_intervention false) the engine
+    // refuses DECLINE ("Not awaiting Heroic Intervention decision"), so a timeout mid-move would leave the room waiting on
+    // the AFK defender: it gives the move up instead, the unit's "Heroic Intervention fails"
+    // (ABORT_HEROIC_INTERVENTION_MOVE, ChargePhase offers it while the move is pending)
+    timeout: (d, state) => {
+      const hi = pendingHeroicInterventionMove(state);
+      return hi !== null ? { type: 'ABORT_HEROIC_INTERVENTION_MOVE', actor_unit_id: hi.unitId, player: hi.player > 0 ? hi.player : d.actingPlayer, auto_timeout: true } : decline('DECLINE_HEROIC_INTERVENTION')(d);
+    },
   },
   tank_shock: { responses: fixed('USE_TANK_SHOCK', 'DECLINE_TANK_SHOCK'), open: flagged('awaiting_tank_shock'), timeout: decline('DECLINE_TANK_SHOCK') },
   epic_challenge: {
@@ -233,11 +255,8 @@ export const DECISION_KINDS: { readonly [kind: string]: KindSpec } = {
   },
 };
 
-/** The Command phase of `player` (the active player): where a when-drawn card is answered. */
-function inDrawersCommand(state: Dict, player: number): boolean {
-  const meta = (state.meta ?? {}) as Dict;
-  return Number(meta.phase) === Phase.COMMAND && Math.trunc(Number(meta.active_player ?? 0)) === player;
-}
+/** inDrawersCommand (the Command phase of the card's drawer: where a when-drawn card is answered) is the engine's
+ * (missions/secondary/interactions.ts), shared with the AI's gates and the HUD. */
 
 /**
  * The when-drawn cards still pending for the active player in their Command phase, as the `decision_required`
@@ -362,7 +381,17 @@ export function stillOpen(d: Decision, state: Dict, applied: { type: string; by:
 }
 
 /** The answer a timeout gives (null: none). */
-export function timeoutAnswer(d: Decision): Dict | null {
+export function timeoutAnswer(d: Decision, state?: Dict): Dict | null {
   const t = kindSpec(d.kind).timeout;
-  return t ? t(d) : null;
+  return t ? t(d, state) : null;
+}
+
+/** ChargePhase's Heroic Intervention move pending (the unit, its player), else null. */
+export function pendingHeroicInterventionMove(state: Dict | undefined): { unitId: string; player: number } | null {
+  const ch = (state?.phase_state?.charge ?? null) as Dict | null;
+  if (ch === null || typeof ch !== 'object' || ch.awaiting_heroic_intervention === true) return null;
+  const unitId = String(ch.heroic_intervention_unit_id ?? '');
+  const pc = ch.heroic_intervention_pending_charge;
+  if (unitId === '' || pc === null || typeof pc !== 'object' || Object.keys(pc as Dict).length === 0) return null;
+  return { unitId, player: Math.trunc(Number(ch.heroic_intervention_player ?? 0)) };
 }

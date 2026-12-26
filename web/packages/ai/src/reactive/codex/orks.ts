@@ -71,7 +71,12 @@ function visionsWorthIt(c: AiContext, uid: string): boolean {
   return false;
 }
 
-/** OrkDetachments11e.ai_decide */
+/**
+ * OrkDetachments11e.ai_decide — NOT the live path: nothing imports this file's orkRuleAiDecide (nor so roarPick /
+ * visionsWorthIt). The AI's window decisions go through reactive/codex-ai.ts orkRuleAiDecide, which calls the
+ * engine's codex aiDecide (engine codex/orks/detachments.ts, tested by test/ork-row-wurrband-psychic-ai.test.ts).
+ * Kept as-is (coordinator, wave 12): do not fix rules here without moving the caller.
+ */
 export function orkRuleAiDecide(c: AiContext, _player: number, _windowId: string, offers: readonly Dict[]): Dict {
   for (const offer of offers) {
     const sid = String(get(offer, 'stratagem_id', ''));

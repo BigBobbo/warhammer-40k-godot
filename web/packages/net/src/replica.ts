@@ -11,6 +11,11 @@
 //     in flight, or a hash mismatch -> resync: the replica takes the client's
 //     authoritative copy (NetClient.state) and the room's seed counter once
 //     nothing of ours is in flight.
+// A reconnect is one such case BY DESIGN: what we sent and the room never applied
+// (a drop or a host restart before it arrived) is dropped and the replica resyncs;
+// the AI driver evaluates the authoritative state and decides again (no resend:
+// its old choice may no longer be legal). A human client uses NetClient
+// `lostActions` instead (resend or report). .llm/net-design.md.
 // Needs a room with `shareRng` (the engine's phase-transition rolls come from
 // the room's shared test-mode counter; actions are seeded by it too unless
 // they carry payload.rng_seed). The NetClient keeps doing its own hash check

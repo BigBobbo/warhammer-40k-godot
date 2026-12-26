@@ -591,9 +591,10 @@ export function meleeChaseGate(c: AiContext, unit: Dict, unitId: string, assignm
     const ownerTag = gdFormat('P%d %s', [player, fac !== null && typeof fac === 'object' && !Array.isArray(fac) ? str(get(fac, 'name', '')) : str(fac)]);
     const rileSlug = engineAdvCharge ? '' : rilePendingOnSelection(c, unitId, player);
     if (rileSlug !== '') {
-      // Unreachable in this port: rilePendingOnSelection throws before naming a slug (codex U).
+      // A rile granted at selection (Keep Huntin'! / Intimidating Motivation / Get Back in da Race!):
+      // the Advance stays legal although no effect is set yet (test/ork-row-rile-pending.test.ts).
       if (inChargeRangeAfterNormal) {
-        c.log(gdFormat('AIDecisionMaker: [WAAAGH_ADVANCE_CHARGE] %s (%s) keeps the Advance - %s will rile it when it is selected to move', [unitName, ownerTag, rileSlug]));
+        c.log(gdFormat('AIDecisionMaker: [WAAAGH_ADVANCE_CHARGE] %s (%s) keeps the Advance - %s will rile it when it is selected to move', [unitName, ownerTag, orkAbilities.display(rileSlug)]));
       }
     } else if (!engineAdvCharge) {
       canAdvanceAndChargeFlag = false;

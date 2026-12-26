@@ -14,6 +14,8 @@
 //   help.toggle();                                // a host button (phones have no keyboard)
 //   hotkeyActions(event)                          // KeyboardEvent -> matching action ids (host dispatch)
 
+import { godotDefect } from '@w40k/engine/engine';
+import type { EngineContext } from '@w40k/engine/engine';
 import { esc } from './model.ts';
 
 export interface HotkeyBinding {
@@ -28,7 +30,17 @@ export interface HotkeyBinding {
   alt?: string;
 }
 
-/** KeybindingManager._register_defaults (KeybindingManager.gd:32-153), in registration order. */
+/**
+ * KeybindingManager._register_defaults (KeybindingManager.gd:32-153), in registration order. One web deviation
+ * (.llm/web-deviations.md #1): save_slot_1..5 default to Alt+1..5, not Godot's Ctrl+1..5 — Chrome / Edge keep
+ * Ctrl+1..8 for switching tabs and never hand them to the page. Matched on the key code (Digit1..5), so Option+1..5
+ * on a Mac works too; rebindable in Settings › Controls like every other binding.
+ */
+/** The web's departures from KeybindingManager's modifiers (.llm/web-deviations.md #1): id -> [Godot's, the web's]. */
+export const WEB_BINDING_DEVIATIONS: { readonly [id: string]: readonly [godot: HotkeyBinding['mods'], web: HotkeyBinding['mods']] } = Object.fromEntries(
+  [1, 2, 3, 4, 5].map((n) => [`save_slot_${n}`, [{ ctrl: true }, { alt: true }]] as const),
+);
+
 export const HOTKEY_BINDINGS: readonly HotkeyBinding[] = [
   { id: 'camera_pan_up', name: 'Pan Up', category: 'Camera', key: 'W', alt: 'Up' },
   { id: 'camera_pan_down', name: 'Pan Down', category: 'Camera', key: 'S', alt: 'Down' },
@@ -46,11 +58,11 @@ export const HOTKEY_BINDINGS: readonly HotkeyBinding[] = [
   { id: 'clear_measurements', name: 'Clear Measurements', category: 'Gameplay', key: 'Y' },
   { id: 'quick_save', name: 'Quick Save', category: 'Gameplay', key: '[' },
   { id: 'quick_load', name: 'Quick Load', category: 'Gameplay', key: ']' },
-  { id: 'save_slot_1', name: 'Save Slot 1', category: 'Gameplay', key: '1', mods: { ctrl: true } },
-  { id: 'save_slot_2', name: 'Save Slot 2', category: 'Gameplay', key: '2', mods: { ctrl: true } },
-  { id: 'save_slot_3', name: 'Save Slot 3', category: 'Gameplay', key: '3', mods: { ctrl: true } },
-  { id: 'save_slot_4', name: 'Save Slot 4', category: 'Gameplay', key: '4', mods: { ctrl: true } },
-  { id: 'save_slot_5', name: 'Save Slot 5', category: 'Gameplay', key: '5', mods: { ctrl: true } },
+  { id: 'save_slot_1', name: 'Save Slot 1', category: 'Gameplay', key: '1', mods: { alt: true } },
+  { id: 'save_slot_2', name: 'Save Slot 2', category: 'Gameplay', key: '2', mods: { alt: true } },
+  { id: 'save_slot_3', name: 'Save Slot 3', category: 'Gameplay', key: '3', mods: { alt: true } },
+  { id: 'save_slot_4', name: 'Save Slot 4', category: 'Gameplay', key: '4', mods: { alt: true } },
+  { id: 'save_slot_5', name: 'Save Slot 5', category: 'Gameplay', key: '5', mods: { alt: true } },
   { id: 'load_slot_1', name: 'Load Slot 1', category: 'Gameplay', key: '1', mods: { shift: true } },
   { id: 'load_slot_2', name: 'Load Slot 2', category: 'Gameplay', key: '2', mods: { shift: true } },
   { id: 'load_slot_3', name: 'Load Slot 3', category: 'Gameplay', key: '3', mods: { shift: true } },
@@ -401,3 +413,20 @@ export function mountHotkeyHelp(host: HTMLElement, bindings: readonly HotkeyBind
   win?.addEventListener('resize', onResize);
   return api;
 }
+
+/**
+ * The key bindings a game plays with: the player's (Settings › Controls; default Godot's), with the board's rotate_board
+ * per GODOT DEFECT Y5-UI-V. Godot binds V to both rotate_board and toggle_vp_timeline (KeybindingManager.gd:40 / :128)
+ * and Main._input takes the timeline first, so no key turns the board (its Board / Rotate board button does).
+ * - faithful: rotate_board unbound (V is the HUD's VP Timeline only);
+ * - fixed: rotate_board on Shift+V (agreed with C1, 2026-12-24).
+ * A player who rebound rotate_board away from V keeps their key.
+ */
+export function gameBindings(ctx: Pick<EngineContext, 'settings'>, player?: readonly HotkeyBinding[] | null): HotkeyBinding[] {
+  const faithful = godotDefect(ctx, 'Y5-UI-V'); // GODOT DEFECT Y5-UI-V
+  return (player ?? HOTKEY_BINDINGS).map((b) => {
+    if (b.id !== 'rotate_board' || b.key !== 'V' || Object.values(b.mods ?? {}).some(Boolean)) return b;
+    return faithful ? { ...b, key: '', alt: '' } : { ...b, key: 'V', mods: { shift: true } };
+  });
+}
+

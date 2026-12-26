@@ -1192,10 +1192,14 @@ export function consolidationEligibleUnits(rt: FightRt, player: number): string[
 
 /**
  * _forced_fights_pending_11e. GODOT DEFECT Y6-7: has_eligible turns false once the forced fighter is selected, so its
- * activation is not "pending" and the Consolidate-step list hides it (g68 R3 seq 239); see .llm/godot-defects-copied.md.
+ * activation is not "pending" and the Consolidate-step list hides it (g68 R3 seq 239; cf_g01 phone seq 505, Wazdakka
+ * Gutsmek engaged by Custodian Guard D's consolidation); see .llm/godot-defects-copied.md. Fixed: a running activation
+ * is a pending forced fight (Godot `or active_fighter_id != ""`) — its PILE_IN / ASSIGN_ATTACKS are offered, the
+ * consolidating player's CONSOLIDATE / END_CONSOLIDATION and END_FIGHT refused until it ends.
  */
 export function forcedFightsPending(rt: FightRt): boolean {
   if (rt.L.consolidation_step_11e !== STEP_ACTIVE) return false;
+  if (!godotDefect(rt.ctx, 'Y6-7') && rt.L.active_fighter_id !== '') return true; // GODOT DEFECT Y6-7 fixed
   const seq = seqOf(rt);
   return seq !== null && hasEligible(rt.moveEnv, seq, rt.state);
 }

@@ -1,0 +1,11 @@
+{
+  "id": "rotate_move_shoot_fixed",
+  "description": "rotate_move_shoot with GODOT DEFECT Y5-UI-V fixed (e2e/rotate.ts, the fixed-profile key pass): Shift+V is rotate_board, plain V the VP Timeline.",
+  "fixture": "ork11e_orks_active",
+  "rng_seed": 7,
+  "transition_to_phase": 7,
+  "disable_ai": true,
+  "rules_profile": { "fixed": ["Y5-UI-V"] },
+  "steps": [],
+  "passes": 1
+}

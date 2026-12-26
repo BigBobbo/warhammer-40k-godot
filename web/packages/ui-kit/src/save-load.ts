@@ -5,7 +5,7 @@
 //   * the saves live in the browser (IndexedDB; idbSaveStore), named; "quicksave" and "slot_1".."slot_5" as in Godot;
 //   * the dialog: "SAVE & LOAD GAME" — Create New Save (name, or a timestamp), Save Slots 1..5 (Save / Load / X),
 //     Existing Saves (filter, sort, list, preview), Load / Delete / Export / Import, Main Menu / Close, with Godot's
-//     confirmation texts; the hotkeys: quick save "[", quick load "]", Ctrl+1..5 save to a slot, Shift+1..5 load one
+//     confirmation texts; the hotkeys: quick save "[", quick load "]", Alt+1..5 save to a slot (Godot: Ctrl+1..5, web-deviations #1), Shift+1..5 load one
 //     (KeybindingManager defaults; Main._unhandled_input).
 // The host (the game app) supplies the current state and what "load" means (a new game from the loaded state).
 
@@ -370,11 +370,39 @@ export async function saveGameTo(store: SaveStore, name: string, state: State, n
   return rec;
 }
 
+// ------------------------------------------------------------------ the phase-start autosave (W12-B)
+
+/** SaveLoadManager._on_phase_changed_named_autosave's target phases: the ones a player sees on the phase bar. */
+export const AUTOSAVE_PHASES = ['DEPLOYMENT', 'COMMAND', 'MOVEMENT', 'SHOOTING', 'CHARGE', 'FIGHT', 'SCORING'] as const;
+
+/**
+ * SaveLoadManager._on_phase_changed_named_autosave (SaveLoadManager.gd:290-342), on entering `state`'s phase: the save
+ * name _phase_start_save_name ("R<round> - <army 1> vs <army 2> - <Phase>", GameState.get_faction_name: the faction's
+ * name, else "Player N") and its metadata; null outside the target phases. The host decides whether it applies
+ * (autosave_on_phase_start; an online game: only the client whose turn it is).
+ */
+export function phaseStartAutosave(state: State): { name: string; custom: Dict } | null {
+  const st = state as Dict;
+  const meta = (st.meta ?? {}) as Dict;
+  const phase = Math.trunc(Number(meta.phase));
+  if (!(AUTOSAVE_PHASES as readonly string[]).includes(PHASE_KEYS[phase] ?? '')) return null;
+  const army = (p: number): string => {
+    const f = (st.factions ?? {})[String(p)];
+    return f && typeof f === 'object' && 'name' in f ? String((f as Dict).name) : `Player ${p}`;
+  };
+  const round = n(meta.battle_round, 1);
+  const phaseName = savePhaseName(phase);
+  return {
+    name: `R${round} - ${army(1)} vs ${army(2)} - ${phaseName}`,
+    custom: { type: 'autosave', auto_generated: true, trigger: 'phase_start', phase: phaseName, active_player: n(meta.active_player, 1), battle_round: round },
+  };
+}
+
 // ------------------------------------------------------------------ hotkeys (KeybindingManager defaults)
 
 export type SaveLoadKey = { kind: 'quick_save' } | { kind: 'quick_load' } | { kind: 'save_slot'; slot: number } | { kind: 'load_slot'; slot: number };
 
-/** The save / load bindings (HOTKEY_BINDINGS: quick_save "[", quick_load "]", save_slot_N Ctrl+N, load_slot_N Shift+N). */
+/** The save / load bindings (HOTKEY_BINDINGS: quick_save "[", quick_load "]", save_slot_N Alt+N (Godot Ctrl+N: web-deviations #1), load_slot_N Shift+N). */
 export function saveLoadHotkey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, bindings: readonly HotkeyBinding[] = HOTKEY_BINDINGS): SaveLoadKey | null {
   for (const id of hotkeyActions(e, bindings)) {
     if (id === 'quick_save') return { kind: 'quick_save' };
@@ -507,7 +535,8 @@ export class SaveLoadDialog {
     }
     try {
       await saveGameTo(this.#h.store, name, state, this.#now(), { ...(this.#h.customMetadata?.() ?? {}), ...custom });
-      this.#notify(custom.type === 'slot' ? `Saved to slot ${custom.slot_number}!` : custom.type === 'quicksave' ? 'Game saved!' : `Saved: ${name}`, 'ok');
+      // Main._on_autosave_completed: the subtle "Game autosaved" toast, never the "Game saved!" banner
+      this.#notify(custom.type === 'slot' ? `Saved to slot ${custom.slot_number}!` : custom.type === 'quicksave' ? 'Game saved!' : custom.type === 'autosave' ? 'Game autosaved' : `Saved: ${name}`, 'ok');
     } catch (e) {
       this.#notify(custom.type === 'slot' ? `Save to slot ${custom.slot_number} failed!` : 'Save failed!', 'error');
       throw e;
@@ -539,6 +568,17 @@ export class SaveLoadDialog {
   /** Main._perform_quick_save */
   quickSave(): Promise<void> {
     return this.save(QUICKSAVE_NAME, { type: 'quicksave' });
+  }
+
+  /** SaveLoadManager._on_phase_changed_named_autosave: the phase-start autosave of `state` (nothing outside its phases). */
+  async phaseAutosave(state: State): Promise<string | null> {
+    const a = phaseStartAutosave(state);
+    if (a === null) return null;
+    const name = sanitizeSaveName(a.name);
+    await saveGameTo(this.#h.store, name, state, this.#now(), { ...(this.#h.customMetadata?.() ?? {}), ...a.custom });
+    this.#notify('Game autosaved', 'ok');
+    if (this.visible) await this.refresh();
+    return name;
   }
 
   /** Main._perform_quick_load */
@@ -579,7 +619,9 @@ export class SaveLoadDialog {
     const name = raw === '' ? defaultSaveName(new Date(this.#now())) : sanitizeSaveName(raw);
     const go = async (): Promise<void> => {
       await this.save(name);
-      input.value = '';
+      // the field as drawn now (a redraw keeps what was typed: clear the live one)
+      const live = this.el.querySelector('#sl-name') as HTMLInputElement | null;
+      if (live) live.value = '';
     };
     if (this.#all.some((e) => e.name === name)) this.#ask(`A save file named '${name}' already exists.\nDo you want to overwrite it?`, go);
     else await go();
@@ -684,11 +726,16 @@ export class SaveLoadDialog {
     const rows = this.#shown.length
       ? this.#shown.map((e, i) => `<button class="uk-sl-row${i === this.#selected ? ' on' : ''}" data-sl="select" data-index="${i}" data-name="${esc(e.name)}" aria-pressed="${i === this.#selected}" title="${esc(saveTooltip(e))}">${esc(saveDisplayName(e))}</button>`).join('')
       : `<div class="uk-sl-empty">${esc(this.#filter.trim() ? `No saves match "${this.#filter.trim()}".` : 'No saved games yet.')}</div>`;
+    // the save name typed so far survives a redraw (show() draws at once, then again when the store's list arrives:
+    // a name typed in between was lost; Godot's LineEdit is never rebuilt)
+    const nameEl = this.el.querySelector('#sl-name') as HTMLInputElement | null;
+    const typed = nameEl?.value ?? '';
+    const typing = !!nameEl && nameEl.ownerDocument.activeElement === nameEl;
     const confirm = this.#confirm ? `<div class="uk-sl-confirm" role="alertdialog"><p>${esc(this.#confirm.text).replace(/\n/g, '<br>')}</p><button data-sl="confirm-yes" class="uk-sl-primary">OK</button> <button data-sl="confirm-no">Cancel</button></div>` : '';
     this.#body.innerHTML = `<h3 class="uk-sl-title">SAVE &amp; LOAD GAME</h3>
 <div class="uk-h">Create New Save</div>
 <div class="uk-sl-new"><input id="sl-name" type="text" placeholder="Enter save name (leave empty for timestamp)" maxlength="200"${canSave ? '' : ' disabled'}> <button data-sl="save" id="sl-save" class="uk-sl-primary"${saveOff}>Save</button></div>
-<div class="uk-h">Save Slots (Ctrl+1..5 save, Shift+1..5 load)</div>
+<div class="uk-h">Save Slots (Alt+1..5 save, Shift+1..5 load)</div>
 <div class="uk-sl-slots">${slots}</div>
 <div class="uk-h">Existing Saves</div>
 <div class="uk-sl-tools"><label>Filter: <input id="sl-filter" type="text" placeholder="Search by name..." value="${esc(this.#filter)}"></label> <label>Sort: <select id="sl-sort">${SORT_MODES.map((m) => `<option value="${m.id}"${m.id === this.#sort ? ' selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label> <button data-sl="refresh" title="Reload the list of saved games">⟳ Refresh</button></div>
@@ -696,6 +743,8 @@ export class SaveLoadDialog {
 <div class="uk-sl-actions">${canLoad ? `<button data-sl="load" id="sl-load"${sel ? '' : ' disabled'}>Load</button> ` : ''}<button data-sl="delete" id="sl-delete"${sel ? '' : ' disabled'}>Delete</button> <button data-sl="export" id="sl-export"${sel ? '' : ' disabled'}>Export</button> <button data-sl="import" id="sl-import">Import</button></div>
 <div class="uk-sl-actions">${this.#h.mainMenu ? '<button data-sl="menu" id="sl-menu">Main Menu</button> ' : ''}<button data-sl="close" id="sl-close">Close</button></div>
 ${this.#message ? `<div class="uk-sl-msg" role="status">${esc(this.#message)}</div>` : ''}${confirm}`;
+    if (typed !== '') (this.el.querySelector('#sl-name') as HTMLInputElement).value = typed;
+    if (typing && !keepFilterFocus) (this.el.querySelector('#sl-name') as HTMLInputElement | null)?.focus();
     if (keepFilterFocus) {
       const f = this.el.querySelector('#sl-filter') as HTMLInputElement | null;
       f?.focus();

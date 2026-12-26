@@ -1,0 +1,25 @@
+{
+  "id": "redeploy_placement_fixed",
+  "covers": "list",
+  "fixture": "audit_baseline_postdeploy",
+  "transition_to_phase": 2,
+  "disable_ai": true,
+  "description": "GODOT DEFECT Y5-REDEPLOY-ZONE, fixed profile: redeploy_placement with meta.rules_profile fixing the redeploy zone check. A drag of Witchseekers C to mid-board is refused ('Model must be placed within own deployment zone'); Godot-faithful games accept it (RedeploymentPhase._is_in_deployment_zone reads zone.polygon, zones carry poly).",
+  "port_note": "Web-only scenario (Y5, wave 12). TEST SETUP: Witchseekers C's first ability is replaced by Phantasm, one of the redeploy abilities GameState.unit_has_redeploy reads (in an Ork game Razgit's Magik Map grants a redeploy); written before the phase is entered so its pending list holds the unit.",
+  "test_setup": {
+    "writes": [
+      {
+        "path": "units.U_WITCHSEEKERS_C.meta.abilities.0",
+        "value": {
+          "name": "Phantasm"
+        }
+      }
+    ]
+  },
+  "steps": [],
+  "rules_profile": {
+    "fixed": [
+      "Y5-REDEPLOY-ZONE"
+    ]
+  }
+}

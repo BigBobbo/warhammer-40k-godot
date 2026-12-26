@@ -120,25 +120,84 @@ export interface GuestOptions {
   WebSocket?: WebSocketCtor;
   onHostGone?: () => void;
   onMessage?: (msg: ServerMessage) => void;
+  /** This guest's own relay connection dropped (true) / came back (false). */
+  onConnection?: (offline: boolean) => void;
 }
 
-/** The guest: a NetClient over the relay. `join(code)` again after the host re-opened (catch-up). */
+/**
+ * The guest: a NetClient over the relay. `join(code)` again after the host re-opened (catch-up).
+ * Its OWN connection dropping (the socket closed while the host is still there: a network blip) makes it `offline`
+ * (Godot WebSocketRelay.disconnected -> "Disconnected from server") and it reconnects itself with the same client
+ * (catch-up from its seq), after `retryMs` waits; `reconnect()` tries at once. A host that left the relay is not
+ * this: that is hostGone (the host-gone panel), where the guest waits for the host's new code.
+ */
 export class GuestGame {
   readonly link: RelayClientLink;
+  /** The guest's own connection is down (not the host leaving: link.hostGone). */
+  offline = false;
+  /** The waits before each automatic reconnect attempt (the last repeats); [] turns them off (reconnect() only). */
+  retryMs: number[] = [1000, 2000, 4000, 8000];
+  private code = '';
+  private closing = false;
+  private attempt = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private readonly onConnection?: (offline: boolean) => void;
   constructor(o: GuestOptions) {
-    this.link = new RelayClientLink(o.relayUrl, { room: o.roomId, player: o.seat, token: o.token, localEffect: o.localEffect, WebSocket: o.WebSocket, onHostGone: o.onHostGone, onMessage: o.onMessage });
+    this.onConnection = o.onConnection;
+    // lostActions 'report' (net): a click while the relay or the host is away is refused at once, one the host had not
+    // confirmed when it left is reported — never dropped silently. Not 'resend': Join again builds a new PlayScreen /
+    // client, so this one's outbox would not survive the rejoin
+    this.link = new RelayClientLink(o.relayUrl, { room: o.roomId, player: o.seat, token: o.token, localEffect: o.localEffect, WebSocket: o.WebSocket, onHostGone: o.onHostGone, onMessage: o.onMessage, lostActions: 'report', onClose: () => this.dropped() });
   }
   get client(): NetClient {
     return this.link.client;
   }
-  join(code: string): Promise<void> {
-    return this.link.connect(code);
+  async join(code: string): Promise<void> {
+    this.code = code;
+    await this.link.connect(code);
+    this.attempt = 0;
+    this.setOffline(false);
+  }
+  /** Try the relay again now (the top bar's Reconnect, or the automatic retry): same client, catch-up from its seq. */
+  async reconnect(): Promise<boolean> {
+    if (this.closing || this.code === '' || this.link.hostGone) return false;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
+    try {
+      await this.link.connect(this.code);
+      this.attempt = 0;
+      this.setOffline(false);
+      return true;
+    } catch {
+      // still down (or the host left meanwhile: hostGone, the host-gone panel takes over); the close schedules the next try
+      return false;
+    }
   }
   concede(): void {
     this.link.client.concede();
   }
   close(): Promise<void> {
+    this.closing = true;
+    if (this.timer !== null) clearTimeout(this.timer);
+    this.timer = null;
     return this.link.close();
+  }
+  /** The link's socket closed: our own drop unless we close or the host left (hostGone). */
+  private dropped(): void {
+    if (this.closing || this.link.hostGone || this.code === '') return;
+    this.setOffline(true);
+    if (this.retryMs.length === 0 || this.timer !== null) return;
+    const wait = this.retryMs[Math.min(this.attempt, this.retryMs.length - 1)];
+    this.attempt += 1;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.reconnect();
+    }, wait);
+  }
+  private setOffline(v: boolean): void {
+    if (this.offline === v) return;
+    this.offline = v;
+    this.onConnection?.(v);
   }
 }
 

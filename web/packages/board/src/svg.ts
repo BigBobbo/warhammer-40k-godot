@@ -21,8 +21,11 @@ import { objectiveLabelsSvg } from './objective-markers.ts';
 import { modelTypeRingSvg, namePlateSvg, specialWeaponSvg } from './token-markers.ts';
 import { contrastTextColor, silhouetteCategoryForKeywords, silhouetteDefs, silhouetteUse } from './silhouettes.ts';
 import type { SilhouetteCategory } from './silhouettes.ts';
-import { boardFrameSvg, grassSurfaceSvg } from './board-surface.ts';
+import { boardFrameSvg, styledSurfaceSvg } from './board-surface.ts';
+import type { BoardStyle } from './board-surface.ts';
 import { terrainDecorationsSvg } from './terrain-scatter.ts';
+import { classicColors, colorblindBadgeSvg, enhancedBaseSvg, factionAccent, factionGlyphSvg, fullModeColors, leaderChevronSvg, modelNumberSvg, overlayColor } from './unit-styles.ts';
+import type { UnitColorMode, UnitStyle } from './unit-styles.ts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- untyped Godot-shaped JSON (state, bundles, actions), as in @w40k/ai
 type Dict = { [key: string]: any };
@@ -30,9 +33,10 @@ type Dict = { [key: string]: any };
 export interface SvgOptions extends ViewOptions {
   /**
    * The battlefield surface (parity #29): 'grass' = BoardVisual's default grass texture, its 6" grid colour and its
-   * wood / gold frame; 'flat' (default) = the plain sand colour and grid.
+   * wood / gold frame; 'flat' (default) = the plain sand colour and grid; another SettingsService.board_style
+   * (board-surface.ts styledSurfaceSvg) = that style's surface with the grass board's grid and frame.
    */
-  surface?: 'grass' | 'flat';
+  surface?: 'flat' | BoardStyle;
   /** TerrainVisual's scatter props on the terrain (parity #34; SettingsService.show_terrain_scatter). Default false here; BoardUI turns it on. */
   scatter?: boolean;
   /** TokenVisual's T15 unit-type silhouette in each token (parity #4, Godot's default letter style). Default true. */
@@ -54,6 +58,15 @@ export interface SvgOptions extends ViewOptions {
    * BoardUI turns it on.
    */
   unitVisuals?: boolean;
+  /**
+   * W12-B: SettingsService.unit_visual_style (unit-styles.ts): 'letter' (default, the output before it), 'classic',
+   * 'style_a', 'style_b', 'enhanced'.
+   */
+  unitStyle?: UnitStyle;
+  /** W12-B: SettingsService.unit_color_display_mode for the letter style: 'ring' (default) or 'full' (the base in the squad colour). */
+  unitColorMode?: UnitColorMode;
+  /** W12-B: SettingsService.colorblind_mode != "none": the per-player shape badge on every token. Default false. */
+  colorblind?: boolean;
   /** Raw attributes on a unit's g.unit (a host's own ids, e.g. the calc's data-tok). */
   unitAttrs?: (unitId: string) => string;
   /** Raw attributes on a model's g.model (its index in the unit's models). */
@@ -255,6 +268,13 @@ interface UnitMarks {
   glyph: SilhouetteCategory | '';
   /** row 68: the squad colour (rrggbb) of the T08 faction ring, '' = none */
   color: string;
+  /** W12-B: the token look (SvgOptions.unitStyle / unitColorMode / colorblind) */
+  style: UnitStyle;
+  colorMode: UnitColorMode;
+  colorblind: boolean;
+  owner: number;
+  /** the owner's faction name ('' = unknown) */
+  faction: string;
 }
 
 /**
@@ -283,32 +303,56 @@ function letterLabelSvg(m: ModelView, letter: string, unitId: string): string {
   return `<text class="letter-label" data-unit="${esc(unitId)}" data-model="${esc(m.modelId)}" x="${n(m.x)}" y="${n(m.y + top + 11)}" font-family="sans-serif" font-weight="700" font-size="13" fill="rgb(242,242,242)" stroke="rgba(0,0,0,0.9)" stroke-width="4" paint-order="stroke">${esc(letter)}</text>`;
 }
 
-function modelSvg(m: ModelView, col: { fill: string; stroke: string }, um: UnitMarks, extra = ''): string {
+function modelSvg(m: ModelView, slotCol: { fill: string; stroke: string }, um: UnitMarks, extra = '', index = 0): string {
   const { katahReadied, battleShocked, character } = um;
+  const letter = um.style === 'letter';
+  // W12-B: the base colours of the style (TokenVisual._draw): letter = the player colour, or the squad colour in "full"
+  // Unit Color mode; the other styles = Godot's player-slot fill and border (3.5 px)
+  const classic = letter ? null : classicColors(um.owner);
+  const col = classic ? { fill: classic.fill, stroke: classic.border } : um.colorMode === 'full' && um.color ? fullModeColors(um.color) : slotCol;
   // the token itself is not rotated in Godot (TokenVisual draws the base with the model's rotation and its markers
   // upright): the rotation goes on the base shape and its facing tick only
   const rot = m.rotationDeg !== 0 ? ` transform="rotate(${n(m.rotationDeg)})"` : '';
   const cls = `model${m.alive ? '' : ' dead'}${m.wounded ? ' wounded' : ''}`;
   const fill = m.alive ? col.fill : '#cccccc';
-  const shape = baseShape(m.base, `fill="${fill}" stroke="${col.stroke}" stroke-width="2"${m.alive ? '' : ' stroke-dasharray="4 3" fill-opacity="0.5"'}${rot}`);
+  const dead = m.alive ? '' : ' stroke-dasharray="4 3" fill-opacity="0.5"';
+  const r0 = tokenRadius(m.base);
+  // the base is the group's first child (the selection outline styles it); enhanced paints its gradient on top of a plain base
+  const shape = um.style === 'enhanced' && m.alive
+    ? baseShape(m.base, `fill="${fill}" stroke="none"${rot}`) + enhancedBaseSvg(m.base, r0, um.faction, um.owner, rot)
+    : baseShape(m.base, `fill="${fill}" stroke="${col.stroke}" stroke-width="${classic ? 3.5 : 2}"${dead}${rot}`);
   // A short facing tick along the base's local +x (the engine's long axis for ovals / rectangles).
   const reach = m.base.type === 'circular' ? m.base.r : m.base.type === 'oval' ? m.base.rx : m.base.length / 2;
   const tick = m.base.type === 'circular' ? '' : `<line x1="0" y1="0" x2="${n(reach)}" y2="0" stroke="${col.stroke}" stroke-width="2"${rot}/>`;
-  const r = tokenRadius(m.base);
-  // TokenVisual's layer order (TokenVisual.gd:1226-1229, 1433): pips, health bar, fought wash, engaged badge, status tick
-  const wound = m.alive ? woundPips(r, m.wounds, m.currentWounds) + healthBar(r, m.wounds, m.currentWounds, character) + (um.fought ? foughtOverlay(m.base, r, rot) : '') + (um.engagedPriority !== null ? engagedBadge(r, um.engagedPriority) : '') + statusTick(r, um.statusTick) : '';
+  const r = r0;
+  // TokenVisual's layer order (TokenVisual.gd:1226-1229, 1433): pips, health bar, fought wash, engaged badge, status tick;
+  // the classic styles (classic / style_a / style_b) draw only the health bar, fought and engaged overlays (gd:872-883)
+  const plain = um.style === 'classic' || um.style === 'style_a' || um.style === 'style_b';
+  const wound = m.alive ? (plain ? '' : woundPips(r, m.wounds, m.currentWounds)) + healthBar(r, m.wounds, m.currentWounds, character) + (um.fought ? foughtOverlay(m.base, r, rot) : '') + (um.engagedPriority !== null ? engagedBadge(r, um.engagedPriority) : '') + (plain ? '' : statusTick(r, um.statusTick)) : '';
   const shock = battleShocked && m.alive ? battleShockBadge(m.base) : '';
   const badge = katahReadied && m.alive ? katahReadiedBadge(m.base) : '';
   // parity #9: the letter style's Layer 3b model-type ring and the special-weapon dashes at screen N / E / S / W, both on
   // the base's inscribed circle; the token group is not rotated (only its base is), so the dashes stay upright
   const typeRing = m.typeRing && m.alive ? modelTypeRingSvg(r, m.typeRing) : '';
   const special = m.specialWeapon && m.alive ? specialWeaponSvg(r) : '';
-  // parity #4 (TokenVisual Layer 3, letter style): the unit-type silhouette, upright, in the base fill's contrast colour
-  const glyph = um.glyph && m.alive ? silhouetteUse(um.glyph, r, contrastTextColor(col.fill)) : '';
-  const ring = um.color && m.alive ? factionRingSvg(m.base, r, um.color, rot) : '';
+  // parity #4 (TokenVisual Layer 3, letter style): the unit-type silhouette, upright, in the base fill's contrast colour;
+  // style_a: a silhouette in the border colour at 60 %; style_b: the faction glyph; enhanced: the silhouette in the border
+  // colour and a chevron over CHARACTER models (unit-styles.ts)
+  let glyph = '';
+  if (m.alive) {
+    if (letter && um.glyph) glyph = silhouetteUse(um.glyph, r, contrastTextColor(col.fill));
+    else if ((um.style === 'style_a' || um.style === 'enhanced') && um.glyph) glyph = `<g opacity="${um.style === 'style_a' ? 0.6 : 1}">${silhouetteUse(um.glyph, r, classic!.border)}</g>`;
+    else if (um.style === 'style_b') glyph = factionGlyphSvg(um.faction, r, overlayColor(um.owner));
+    if (um.style === 'enhanced' && character) glyph += leaderChevronSvg(r, factionAccent(um.faction, um.owner));
+  }
+  // the T08 squad ring is the letter style's only
+  const ring = letter && um.color && m.alive ? factionRingSvg(m.base, r, um.color, rot) : '';
+  // the classic styles' model number (TokenVisual._draw_model_number: every style but letter)
+  const number = !letter && m.alive ? modelNumberSvg(String(index + 1), m.typeRing) : '';
+  const cb = um.colorblind && m.alive ? colorblindBadgeSvg(um.owner, r) : '';
   // the token's markers in one group (drag ghosts clone the model without it)
-  const marks = typeRing + wound + shock + badge + special;
-  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})"${extra ? ` ${extra}` : ''}>${shape}${ring}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
+  const marks = typeRing + number + wound + shock + badge + special + cb;
+  return `<g class="${cls}" data-unit="${esc(m.unitId)}" data-model="${esc(m.modelId)}"${badge ? ' data-katah-readied="true"' : ''}${shock ? ' data-battle-shocked="true"' : ''}${typeRing ? ` data-type-ring="${m.typeRing}"` : ''}${special ? ' data-special-weapon="true"' : ''}${cb ? ' data-colorblind="true"' : ''}${m.wounds > 1 && m.alive ? ` data-wounds="${m.currentWounds}/${m.wounds}"` : ''} transform="translate(${n(m.x)} ${n(m.y)})"${extra ? ` ${extra}` : ''}>${shape}${ring}${tick}${glyph}${marks ? `<g class="marks" pointer-events="none">${marks}</g>` : ''}</g>`;
 }
 
 /** TerrainVisual's wall Line2Ds (TerrainVisual.gd:247-268): colour, opacity, width per wall type. */
@@ -326,12 +370,13 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
   out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(v.widthPx)} ${n(v.heightPx)}"${size} class="w40k-board" data-round="${v.meta.round}" data-phase="${v.meta.phase}" data-active-player="${v.meta.activePlayer}">`);
   if (opts.stateStyles !== false) out.push(`<style>${BOARD_STATE_CSS}</style>`);
   // parity #4: the silhouette glyphs the tokens use (TokenVisual T15), once per board
-  const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false ? '' : silhouetteCategoryForKeywords(u.keywords));
+  const withGlyph = opts.unitStyle === undefined || opts.unitStyle === 'letter' || opts.unitStyle === 'style_a' || opts.unitStyle === 'enhanced';
+  const glyphOf = (u: BoardView['units'][number]): SilhouetteCategory | '' => (opts.silhouettes === false || !withGlyph ? '' : silhouetteCategoryForKeywords(u.keywords));
   out.push(silhouetteDefs(v.units.filter((u) => u.models.some((m) => m.alive)).map(glyphOf).filter((c): c is SilhouetteCategory => c !== '')));
-  const grass = opts.surface === 'grass';
+  const grass = opts.surface !== undefined && opts.surface !== 'flat';
   out.push(
     ...mapSvgParts(v, opts, slot, col, {
-      surface: grass ? grassSurfaceSvg : undefined,
+      surface: grass ? styledSurfaceSvg(opts.surface as BoardStyle) : undefined,
       gridStroke: grass ? 'stroke="rgb(51,115,51)" stroke-opacity="0.2"' : undefined,
       frame: grass ? boardFrameSvg : undefined,
       scatter: opts.scatter ? (t: BoardView['terrain'][number]) => terrainDecorationsSvg({ id: t.id, type: t.type, position: t.position, size: t.size, polygon: t.points }) : undefined,
@@ -339,12 +384,15 @@ export function renderBoardSvg(input: Dict | BoardView, opts: SvgOptions = {}): 
     }),
   );
   slot('under-units');
-  out.push('<g class="units">');
+  const style: UnitStyle = opts.unitStyle ?? 'letter';
+  const factionOf = (p: number): string => (isView(input) ? '' : String((input as Dict).factions?.[String(p)]?.name ?? ''));
+  // the defaults (letter, ring, no badge) keep the output byte-identical to before the settings
+  out.push(`<g class="units"${style !== 'letter' ? ` data-unit-style="${style}"` : ''}${opts.unitColorMode === 'full' ? ' data-unit-color="full"' : ''}${opts.colorblind ? ' data-colorblind="true"' : ''}>`);
   for (const u of v.units) {
     out.push(`<g class="unit${u.battleShocked ? ' battle-shocked' : ''}${u.exhausted ? ' exhausted' : ''}" data-unit="${esc(u.id)}" data-owner="${u.owner}"${u.statusTick ? ` data-status="${u.statusTick}"` : ''} style="--w40k-sel:${u.selectColor}"${opts.unitAttrs ? ` ${opts.unitAttrs(u.id)}` : ''}>`);
     const character = u.keywords.includes('CHARACTER');
-    const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority, glyph: glyphOf(u), color: opts.unitVisuals ? u.color : '' };
-    u.models.forEach((m, i) => out.push(modelSvg(m, col(u.owner), um, opts.modelAttrs?.(u.id, i) ?? '')));
+    const um: UnitMarks = { katahReadied: u.katahReadied, battleShocked: u.battleShocked, character, statusTick: u.statusTick, fought: u.fought, engagedPriority: u.engagedPriority, glyph: glyphOf(u), color: opts.unitVisuals ? u.color : '', style, colorMode: opts.unitColorMode ?? 'ring', colorblind: opts.colorblind === true, owner: u.owner, faction: factionOf(u.owner) };
+    u.models.forEach((m, i) => out.push(modelSvg(m, col(u.owner), um, opts.modelAttrs?.(u.id, i) ?? '', i)));
     out.push('</g>');
   }
   out.push('</g>');

@@ -9,7 +9,7 @@
 import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Action } from '@w40k/engine/core';
 import { isGameOver } from './model.ts';
-import type { Panel, UiEvents, UiModel } from './model.ts';
+import type { Dict, Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar, phaseActions } from './phase-bar.ts';
 import { BS_ROLL_NOW, BS_ROLL_REST, mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
 import { getUntestedBattleShockUnits } from '@w40k/engine/phases/command';
@@ -24,7 +24,13 @@ import type { StratagemPanelRoute } from './stratagem-panel.ts';
 import { mountUnitCard } from './unit-card.ts';
 import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
-import { hotkeyActions } from './hotkeys.ts';
+import { HOTKEY_BINDINGS, hotkeyActions, keyDisplay } from './hotkeys.ts';
+import { weaponRangePanelHtml, weaponRangeRows } from './weapon-ranges.ts';
+import type { HotkeyBinding } from './hotkeys.ts';
+import { PANEL_TOGGLE_KEYS, reservesPanelHtml, reservesPanelView } from './panel-toggles.ts';
+import { vpTimelinePanelHtml } from './vp-timeline.ts';
+import { DICE_DISPLAY_DURATION, DICE_FADE_DURATION, animateDice, diceRollHtml, diceRollView } from './dice-roll.ts';
+import { BANNER_HOLD, BANNER_SLIDE_IN, BANNER_SLIDE_OUT, phaseBannerHtml, phaseBannerView } from './phase-banner.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
@@ -54,6 +60,16 @@ export interface Hud {
   /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
   prompt(req: DecisionRequest | null | undefined): void;
   tab(name: HudTab): void;
+  /** The VP Timeline panel (Main._toggle_vp_timeline_panel, V): toggle, or set with `on`; returns whether it is open. */
+  vpTimeline(on?: boolean): boolean;
+  /** The key table the HUD's keys follow (Settings > Controls; default KeybindingManager's). */
+  setBindings(bindings: readonly HotkeyBinding[]): void;
+  /** S / M / U: hide or show a pane (desktop), or switch to its tab and back (phone). */
+  togglePane(name: HudTab): void;
+  /** P: the Reserves panel over the board (null closes). */
+  overlay(name: 'reserves' | null): void;
+  /** The Weapon Range Comparison panel (Main._toggle_weapon_range_comparison_panel, weapon_range_panel): toggle or set. */
+  weaponRanges(on?: boolean): boolean;
   /** The board's current draft for the active board move (null resets); returns the engine's verdict. */
   setDraft(draft: BoardDraft | null): { valid: boolean; errors: string[] } | null;
   destroy(): void;
@@ -61,7 +77,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the player's key bindings (Settings › Controls; default Godot's) for the HUD's own keys (V, H) */ bindings?: readonly HotkeyBinding[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -81,7 +97,11 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   ${opts.simulate ? '<div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="calc"></div>' : ''}
 </aside>
 <div class="uk-hud-prompt"></div>
-<div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>`;
+<section class="uk-panel uk-vp-timeline" role="dialog" aria-label="VP Timeline" hidden></section>
+<section class="uk-panel uk-weapon-ranges" role="dialog" aria-label="Weapon Range Comparison" hidden></section>
+<div class="uk-phase-banner" role="status" aria-live="polite" hidden></div>
+<div class="uk-hud-toast" role="status" aria-live="polite" hidden></div>
+<div class="uk-hud-overlay" hidden></div>`;
   host.appendChild(root);
   const q = (sel: string): HTMLElement => root.querySelector(sel) as HTMLElement;
   const boardMain = q('.uk-hud-board');
@@ -288,6 +308,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     root.classList.toggle('uk-phone', phone);
     const want = phone ? sheetArmy : q('.uk-hud-left');
     if (panels.army.el.parentElement !== want) want.appendChild(panels.army.el);
+    if (wrHost.nextElementSibling !== panels.army.el) want.insertBefore(wrHost, panels.army.el);
   };
   const onTab = (e: Event): void => {
     const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-hud-tab]') as HTMLElement | null;
@@ -295,20 +316,186 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   };
   root.addEventListener('click', onTab);
   const win = doc.defaultView;
-  // Main._unhandled_input "toggle_mathhammer" (H): show / hide the Mathhammer pane (back to the tab before it).
+  // Main._unhandled_input's panel keys (panel-toggles.ts): toggle_mathhammer (H) shows / hides the Mathhammer pane (back
+  // to the tab before it); V the VP Timeline (vp-timeline.ts); S / M / U the Stratagems / Missions / Army panes; C the
+  // log's note box; P the Reserves panel over the board. Keys typed into a field, and keys the board took first, are not ours.
+  let bindings: readonly HotkeyBinding[] = opts.bindings ?? HOTKEY_BINDINGS;
   let beforeCalc: HudTab = opts.tab ?? 'unit';
+  let beforeToggle: HudTab = opts.tab ?? 'unit';
+  const hiddenPanes = new Set<HudTab>();
+  let overlayName: 'reserves' | null = null;
+  const keyOf = (id: string): string => bindings.find((b) => b.id === id)?.key || '—';
+  const renderOverlay = (): void => {
+    const el = q('.uk-hud-overlay');
+    if (overlayName === null) {
+      el.hidden = true;
+      el.innerHTML = '';
+      return;
+    }
+    el.hidden = false;
+    el.innerHTML = reservesPanelHtml(reservesPanelView(current.ctx, current.state, current.viewer), keyOf('toggle_reserves_panel'));
+  };
+  // The VP Timeline panel (Main._toggle_vp_timeline_panel): an overlay on the right, V toggles it. Godot has no touch
+  // affordance for it (its "Board" toolbar key synthesizes V); the Missions tab carries a "VP Timeline" button here
+  // (WEB DEVIATION: phones have no V key), and the panel's "Press V to close" line closes it on a tap.
+  const vpPanel = q('.uk-vp-timeline');
+  const vpHost = doc.createElement('div');
+  vpHost.className = 'uk-vpt-open-host';
+  vpHost.innerHTML = '<button type="button" class="uk-btn uk-vpt-open" data-uk-vpt-open title="VP Timeline (V)">📈 VP Timeline</button>';
+  const missionsPane = q('[data-uk-tabpane="missions"]');
+  missionsPane.insertBefore(vpHost, missionsPane.firstChild);
+  const paintVp = (m: UiModel): void => {
+    if (vpPanel.hidden) return;
+    vpPanel.innerHTML = vpTimelinePanelHtml(m.vpTimeline ?? [], root.classList.contains('uk-phone') ? 'Tap to close' : 'Press V to close');
+  };
+  // The Weapon Range Comparison panel (T-103): its key (weapon_range_panel) is unbound by default, so a button above the
+  // army strip opens it too (WEB DEVIATION: Godot has no button).
+  const wrPanel = q('.uk-weapon-ranges');
+  const wrHost = doc.createElement('div');
+  wrHost.className = 'uk-wr-open-host';
+  wrHost.innerHTML = '<button type="button" class="uk-btn uk-wr-open" data-uk-wr-open title="Weapon Range Comparison">📏 Weapon ranges</button>';
+  const wrKey = (): string => {
+    const b = (opts.bindings ?? HOTKEY_BINDINGS).find((x) => x.id === 'weapon_range_panel');
+    return b === undefined || b.key === '' ? '' : keyDisplay(b);
+  };
+  const paintWr = (m: UiModel): void => {
+    if (wrPanel.hidden) return;
+    wrPanel.innerHTML = weaponRangePanelHtml(weaponRangeRows(m.state), wrKey(), root.classList.contains('uk-phone'));
+  };
+  root.addEventListener('click', (e) => {
+    const t = e.target as HTMLElement | null;
+    if (t?.closest?.('[data-uk-vpt-open]')) hud.vpTimeline(true);
+    else if (t?.closest?.('[data-uk-vpt-close]')) hud.vpTimeline(false);
+    else if (t?.closest?.('[data-uk-wr-open]')) hud.weaponRanges(true);
+    else if (t?.closest?.('[data-uk-wr-close]')) hud.weaponRanges(false);
+  });
+  // PhaseTransitionBanner (Main._on_phase_changed): on every phase change after the HUD is up, the banner slides in,
+  // holds and slides out (phase-banner.ts; CSS keyframes, none under prefers-reduced-motion), clicks pass through.
+  const banner = q('.uk-phase-banner');
+  let bannerPhase = Number(model.state?.meta?.phase ?? -1);
+  let bannerTimer: ReturnType<typeof setTimeout> | null = null;
+  const showBanner = (m: UiModel): void => {
+    const v = phaseBannerView(m.state);
+    if (bannerTimer !== null) clearTimeout(bannerTimer);
+    banner.innerHTML = phaseBannerHtml(v);
+    banner.hidden = false;
+    banner.classList.remove('uk-pb-show');
+    void banner.offsetWidth; // restart the animation (show_phase_banner kills a running tween)
+    banner.classList.add('uk-pb-show');
+    banner.setAttribute('data-uk-pb-phase', String(v.phase));
+    console.info(`[ui-kit hud] PhaseTransitionBanner: ${v.title} (${v.round}) — ${v.rules}`);
+    bannerTimer = setTimeout(() => {
+      banner.hidden = true;
+      banner.classList.remove('uk-pb-show');
+      bannerTimer = null;
+    }, (BANNER_SLIDE_IN + BANNER_HOLD + BANNER_SLIDE_OUT) * 1000);
+    (bannerTimer as unknown as { unref?(): void }).unref?.(); // (a Node test host: the banner never keeps it alive)
+  };
+  // DiceRollVisual (T5-V1): the newest step's dice, each die on its own, rolling then settling (dice-roll.ts), over the
+  // board's top-left corner; it fades out DICE_DISPLAY_DURATION after the last die settles. Only dice that arrive
+  // after the HUD is up roll (the history does not).
+  const tray = doc.createElement('div');
+  tray.className = 'uk-dice-tray';
+  tray.hidden = true;
+  tray.setAttribute('aria-live', 'polite');
+  boardMain.appendChild(tray);
+  const lastDiceSeq = (m: UiModel): number => (m.log ?? []).reduce((n, e) => (e.dice && e.dice.length > 0 && e.seq > n ? e.seq : n), 0);
+  let diceSeq = lastDiceSeq(model);
+  let trayStop: () => void = () => undefined;
+  let trayTimer: ReturnType<typeof setTimeout> | null = null;
+  const reducedMotion = (): boolean => win?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+  const showDice = (m: UiModel): void => {
+    const seq = lastDiceSeq(m);
+    if (seq < diceSeq) diceSeq = seq; // another game / a reload: start over from here
+    if (seq <= diceSeq) return;
+    diceSeq = seq;
+    const entry = [...(m.log ?? [])].reverse().find((e) => e.seq === seq);
+    const views = (entry?.dice ?? []).map((b) => diceRollView(b as Dict)).filter((v): v is NonNullable<typeof v> => v !== null).slice(-4);
+    if (views.length === 0) return;
+    trayStop();
+    if (trayTimer !== null) clearTimeout(trayTimer);
+    tray.classList.remove('uk-dice-fade');
+    tray.innerHTML = views.map((v) => diceRollHtml(v, false)).join('');
+    tray.hidden = false;
+    const reduced = reducedMotion();
+    console.info(`[ui-kit hud] DiceRollVisual: ${views.map((v) => `${v.label} [${v.dice.map((d) => d.value).join(',')}]`).join(' | ')}${reduced ? ' (reduced motion)' : ''}`);
+    trayStop = animateDice(tray, {
+      reduced,
+      done: () => {
+        trayTimer = setTimeout(() => {
+          if (reduced) {
+            tray.hidden = true;
+            return;
+          }
+          tray.classList.add('uk-dice-fade');
+          trayTimer = setTimeout(() => {
+            tray.hidden = true;
+            tray.classList.remove('uk-dice-fade');
+          }, DICE_FADE_DURATION * 1000);
+          (trayTimer as unknown as { unref?(): void }).unref?.();
+        }, DICE_DISPLAY_DURATION * 1000);
+        (trayTimer as unknown as { unref?(): void }).unref?.();
+      },
+    });
+  };
+  const checkBanner = (m: UiModel): void => {
+    const phase = Number(m.state?.meta?.phase ?? -1);
+    if (phase === bannerPhase) return;
+    bannerPhase = phase;
+    if (!isGameOver(m)) showBanner(m);
+  };
   const onKey = (e: KeyboardEvent): void => {
-    if (!opts.simulate || e.defaultPrevented) return;
+    if (e.defaultPrevented) return;
     const t = e.target as HTMLElement | null;
     if (t !== null && /^(INPUT|SELECT|TEXTAREA)$/.test(String(t.tagName))) return;
-    if (!hotkeyActions(e).includes('toggle_mathhammer')) return;
-    const now = root.getAttribute('data-uk-tab-active') as HudTab;
-    if (now === 'calc') hud.tab(beforeCalc);
-    else {
-      beforeCalc = now;
-      hud.tab('calc');
+    if (e.key === 'Escape' && overlayName !== null) {
+      hud.overlay(null);
+      e.preventDefault();
+      return;
     }
+    if (e.repeat) return;
+    const acts = hotkeyActions(e, bindings);
+    // Main._input "toggle_vp_timeline" (V; T-099). A binding without modifiers leaves them to the caller: Shift+V is
+    // the board's rotate_board when Y5-UI-V is fixed (the app's bindings), so V with a modifier is not the timeline.
+    if (acts.includes('toggle_vp_timeline') && !(e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) {
+      hud.vpTimeline();
+      return;
+    }
+    if (acts.includes('weapon_range_panel') && !e.repeat) {
+      hud.weaponRanges();
+      return;
+    }
+    if (opts.simulate && acts.includes('toggle_mathhammer')) {
+      const now = root.getAttribute('data-uk-tab-active') as HudTab;
+      if (now === 'calc') hud.tab(beforeCalc);
+      else {
+        beforeCalc = now;
+        hud.tab('calc');
+      }
+      return;
+    }
+    const pane = acts.map((a) => PANEL_TOGGLE_KEYS[a]).find((x) => x !== undefined);
+    if (pane !== undefined) {
+      hud.togglePane(pane);
+      return;
+    }
+    if (acts.includes('focus_log_note')) {
+      // GameLogPanel.focus_note_input (Main: falls through when the log is hidden or on the Dice tab)
+      if (root.classList.contains('uk-phone') || root.getAttribute('data-uk-tab-active') === 'dice') hud.tab('log');
+      const input = root.querySelector('.uk-log-note-input') as HTMLInputElement | null;
+      if (input !== null) {
+        input.focus();
+        e.preventDefault();
+        console.info('[ui-kit hud] focus_log_note: the caret is in the log note box');
+      }
+      return;
+    }
+    if (acts.includes('toggle_reserves_panel')) hud.overlay(overlayName === 'reserves' ? null : 'reserves');
   };
+  root.addEventListener('click', (e) => {
+    const c = (e.target as HTMLElement | null)?.closest?.('[data-uk-overlay-close]');
+    if (c) hud.overlay(null);
+  });
   doc.addEventListener('keydown', onKey);
   // The prompt's footprint over the board (Godot pins its step dialogs to the bottom: DialogUtils.popup_at_bottom; its
   // camera pans the board's edge clear of them). Published for the board's overlay-aware fit (Z2): --uk-prompt-h on the
@@ -358,9 +545,14 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     panels,
     update(m) {
       current = m;
+      if (overlayName !== null) renderOverlay();
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
       showOwToggle(m);
       paintCharge(m);
+      paintVp(m);
+      paintWr(m);
+      checkBanner(m);
+      showDice(m);
       autoBattleShock(m);
       hud.prompt(promptReq);
     },
@@ -395,9 +587,52 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       }, 3000);
       events.onNotice?.(text);
     },
+    vpTimeline(on) {
+      const open = on ?? vpPanel.hidden;
+      if (open === !vpPanel.hidden) return open;
+      vpPanel.hidden = !open;
+      root.classList.toggle('uk-vpt-shown', open);
+      if (open) paintVp(current);
+      console.info(`[ui-kit hud] VP timeline panel ${open ? `opened, ${(current.vpTimeline ?? []).length} entries` : 'closed'}`);
+      return open;
+    },
+    weaponRanges(on) {
+      const open = on ?? wrPanel.hidden;
+      if (open === !wrPanel.hidden) return open;
+      wrPanel.hidden = !open;
+      if (open) paintWr(current);
+      console.info(`[ui-kit hud] Weapon range comparison panel ${open ? `opened (${weaponRangeRows(current.state).length} weapons)` : 'closed'}`);
+      return open;
+    },
     tab(name) {
       root.setAttribute('data-uk-tab-active', name);
       for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));
+    },
+    setBindings(b) {
+      bindings = b;
+      if (overlayName !== null) renderOverlay();
+    },
+    togglePane(name) {
+      if (root.classList.contains('uk-phone')) {
+        // one pane at a time: the key switches to it, and again goes back
+        const now = root.getAttribute('data-uk-tab-active') as HudTab;
+        if (now === name) hud.tab(beforeToggle === name ? 'unit' : beforeToggle);
+        else {
+          beforeToggle = now;
+          hud.tab(name);
+        }
+      } else {
+        if (hiddenPanes.has(name)) hiddenPanes.delete(name);
+        else hiddenPanes.add(name);
+        if (hiddenPanes.size === 0) root.removeAttribute('data-uk-hidden');
+        else root.setAttribute('data-uk-hidden', [...hiddenPanes].join(' '));
+      }
+      console.info(`[ui-kit hud] panel ${name}: ${root.classList.contains('uk-phone') ? `tab ${root.getAttribute('data-uk-tab-active')}` : hiddenPanes.has(name) ? 'hidden' : 'shown'}`);
+    },
+    overlay(name) {
+      overlayName = name;
+      renderOverlay();
+      console.info(`[ui-kit hud] overlay: ${name ?? 'closed'}`);
     },
     destroy() {
       if (toastTimer !== null) clearTimeout(toastTimer);
@@ -407,6 +642,9 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       doc.removeEventListener('keydown', onKey);
       root.removeEventListener('click', onTab);
       if (pickState.picking !== null) events.endBoardPick?.();
+      if (bannerTimer !== null) clearTimeout(bannerTimer);
+      trayStop();
+      if (trayTimer !== null) clearTimeout(trayTimer);
       for (const p of Object.values(panels)) p.destroy();
       root.remove();
     },

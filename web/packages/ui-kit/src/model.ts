@@ -51,6 +51,8 @@ export interface UiModel {
    * NetworkManager.game_over -> Main._on_network_game_over). meta.game_ended covers the engine's own end.
    */
   gameOver?: { winner?: number; reason?: string } | null;
+  /** The game's VP timeline (vp-timeline.ts vpTimelineFromSteps: Main._vp_timeline_history), for the HUD's VP Timeline panel. */
+  vpTimeline?: readonly import('./vp-timeline.ts').VpTimelineEntry[];
 }
 
 /** The game is over: the engine ended it (meta.game_ended) or the host did (UiModel.gameOver). Nothing is asked or offered then. */
@@ -101,6 +103,11 @@ export interface UiEvents {
   boardPick?(pick: import('./prompt.ts').BoardPickRequest): void;
   /** Disarm a pick the prompt started (its request went away): BoardUI.endBoardPick(true). */
   endBoardPick?(): void;
+  /**
+   * ArmyPanel's row swatch / label field ([data-uk-unit-visual]): the host opens its colour picker
+   * (UnitColorPickerPopup) or Custom Label dialog for the unit, at `at` (client px, beside the button).
+   */
+  onUnitVisuals?(unitId: string, kind: 'color' | 'label', at: { x: number; y: number }): void;
 }
 
 export interface Panel {
@@ -174,6 +181,13 @@ export function mountPanel<V>(
       if (tab !== null) {
         el.setAttribute(`data-${name}`, tab);
       } else el.classList.toggle(name);
+      return;
+    }
+    const vis = target(e, 'data-uk-unit-visual');
+    if (vis !== null) {
+      const kind = vis.getAttribute('data-uk-unit-visual') === 'label' ? 'label' : 'color';
+      const r = vis.getBoundingClientRect();
+      events.onUnitVisuals?.(vis.getAttribute('data-uk-unit-id') ?? '', kind, { x: Math.round(r.right + 8), y: Math.round(r.top) });
       return;
     }
     const u = target(e, 'data-uk-unit');

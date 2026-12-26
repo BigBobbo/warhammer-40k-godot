@@ -55,7 +55,7 @@ interface StateView {
 /** The AI page's test handle (e2e/ai-game: window.__seat), as read inside page.evaluate. */
 interface SeatWindow {
   __seat: {
-    ai: { ring: string[]; lastOutcome: unknown; replica: { inFlight: unknown; mismatches: unknown[]; resyncs: number }; driver: { state: StateView; available(): Array<{ type: string }>; isAi(p: number): boolean; o: { aiSeats?(p: number): boolean }; evaluateAndAct(): unknown } };
+    ai: { ring: string[]; lastOutcome: unknown; replica: { inFlight: unknown; mismatches: unknown[]; resyncs: number }; driver: { state: StateView; available(): Array<{ type: string }>; isAi(p: number): boolean; o: { aiSeats?(p: number): boolean }; evaluateAndAct(): unknown; submit(a: unknown): unknown; deferred: unknown[]; submitted: number; accepted: number; engine: { seeds: { counter: number } } } };
     link: { client: { rejections: unknown[] } };
   };
 }
@@ -323,7 +323,37 @@ try {
     if (Date.now() - last.at > 45000) {
       const ring = await pages[A].evaluate(() => JSON.stringify({ ring: (window as unknown as SeatWindow).__seat.ai.ring.slice(-14), last: (window as unknown as SeatWindow).__seat.ai.lastOutcome, inflight: (window as unknown as SeatWindow).__seat.ai.replica.inFlight, mism: (window as unknown as SeatWindow).__seat.ai.replica.mismatches.slice(-3), rej: (window as unknown as SeatWindow).__seat.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
       say(`AI page at stall: ${ring}`);
-      const drv = await pages[A].evaluate(() => { const d = (window as unknown as SeatWindow).__seat.ai.driver; const st = d.state; return JSON.stringify({ avail: d.available().map((a) => a.type), isAi1: d.isAi(1), isAi2: d.isAi(2), aiSeats2: d.o.aiSeats?.(2), active: st.meta.active_player, fighter: st.phase_state?.fight?.active_fighter_id, owner: st.units?.[st.phase_state?.fight?.active_fighter_id ?? '']?.owner, sel: st.phase_state?.fight?.current_selecting_player, stage: st.phase_state?.fight?.staged_fight_state?.stage, outcome: d.evaluateAndAct() }); }).catch((e: unknown) => String(e));
+      // read-only: the AI's evaluation as a DRY RUN (coordinator wave 12: the old diagnostic's evaluateAndAct() really
+      // submitted, so a stall report could change the game). submit() is stubbed to record the action the AI would send;
+      // its memory, deferred queue, counters and the RNG counter are restored after, and the state must be unchanged.
+      const drv = await pages[A].evaluate(() => {
+        const d = (window as unknown as SeatWindow).__seat.ai.driver;
+        const st = d.state;
+        const before = JSON.stringify(st);
+        const mem = (d.o as unknown as { mem: Record<string, unknown> }).mem;
+        const saved = { mem: structuredClone(mem), deferred: d.deferred.length, submitted: d.submitted, accepted: d.accepted, counter: d.engine.seeds.counter };
+        const would: unknown[] = [];
+        let outcome: unknown = null;
+        const own = Object.prototype.hasOwnProperty.call(d, 'submit');
+        d.submit = (a: unknown) => {
+          would.push(a);
+          return { success: false, error: 'stall diagnostic dry run: not sent', errors: [], result: {}, dispatch: { success: false, failure: 'invalid' } };
+        };
+        try {
+          outcome = d.evaluateAndAct();
+        } catch (e) {
+          outcome = `threw: ${String(e)}`;
+        } finally {
+          if (!own) delete (d as unknown as { submit?: unknown }).submit;
+          for (const k of Object.keys(mem)) delete mem[k];
+          Object.assign(mem, saved.mem);
+          d.deferred.length = saved.deferred;
+          d.submitted = saved.submitted;
+          d.accepted = saved.accepted;
+          d.engine.seeds.counter = saved.counter;
+        }
+        return JSON.stringify({ avail: d.available().map((a) => a.type), isAi1: d.isAi(1), isAi2: d.isAi(2), aiSeats2: d.o.aiSeats?.(2), active: st.meta.active_player, fighter: st.phase_state?.fight?.active_fighter_id, owner: st.units?.[st.phase_state?.fight?.active_fighter_id ?? '']?.owner, sel: st.phase_state?.fight?.current_selecting_player, stage: st.phase_state?.fight?.staged_fight_state?.stage, dryRun: { outcome, wouldSubmit: would.map((a) => JSON.stringify(a).slice(0, 300)), stateUnchanged: JSON.stringify(st) === before } });
+      }).catch((e: unknown) => String(e));
       say(`AI driver at stall: ${drv}`);
       const hp = await pages[H].evaluate(() => JSON.stringify({ net: { ...document.getElementById('net')!.dataset }, buttons: [...document.querySelectorAll('button')].filter((b) => !(b as HTMLButtonElement).disabled && (b as HTMLElement).offsetParent !== null).map((b) => `${(b as HTMLElement).dataset.ui ?? ''}/${(b as HTMLElement).dataset.actionType ?? ''}: ${b.textContent?.trim().slice(0, 40)}`), rej: (window as unknown as HumanWindow).__human.link.client.rejections.slice(-3) })).catch((e: unknown) => String(e));
       say(`human page at stall: ${hp}`);

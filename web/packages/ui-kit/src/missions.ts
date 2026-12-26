@@ -10,7 +10,7 @@ import type { Action, EngineContext } from '@w40k/engine/core';
 import { cloneValue, Tx } from '@w40k/engine/core';
 import { initializeSecondariesForGame } from '@w40k/engine/missions';
 import { getPendingCondemnChoice11e, getPendingRelicSetup11e } from '@w40k/engine/missions/primary';
-import { beaconEligibleUnits, canVoluntarilyDiscard, getActiveMissions, getDeckSize, getPendingSecondaryScores, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
+import { beaconEligibleUnits, canVoluntarilyDiscard, getActiveMissions, getDeckSize, getPendingSecondaryScores, inDrawersCommand, pendingGuardChoice, secondaryCards } from '@w40k/engine/missions/secondary';
 import { getNewlyDrawnMissions } from '@w40k/engine/phases/command';
 import { factionName } from './game-over.ts';
 import { Phase } from '@w40k/engine/state';
@@ -94,6 +94,9 @@ export function relicSetupRequest(ctx: EngineContext, state: State, player: numb
  * RESOLVE_BEACON_UNIT {unit_id}. No decline (the card must be answered).
  */
 export function beaconRequest(ctx: EngineContext, state: State, player: number): DecisionRequest | null {
+  // asked in the drawer's own Command phase only (the room refuses RESOLVE_BEACON_UNIT at any other time; a Beacon left
+  // pending at END_COMMAND is re-raised at the next one: inDrawersCommand)
+  if (!inDrawersCommand(state as Dict, player)) return null;
   const options: PromptOption[] = [];
   for (const e of beaconEligibleUnits(state as Dict, player)) {
     const action = { type: 'RESOLVE_BEACON_UNIT', player, unit_id: e.unit_id } as unknown as Action;

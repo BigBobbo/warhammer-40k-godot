@@ -12,7 +12,7 @@ import type { V } from '../../compat/f32.ts';
 import type { EngineContext, State } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { baseRadiusPx } from '../../geometry/bases.ts';
-import { UnitStatus } from '../../state/schema.ts';
+import { Phase, UnitStatus } from '../../state/schema.ts';
 import { modelGapToObjectiveRangePx, modelInObjectiveRange } from '../objectiveRange.ts';
 import { stateObjectives } from '../objectives.ts';
 import { arrOf, dictOf, gdIntOf, get, hasAliveModel, isAlive, isDict, posPx, stateTerrainPieces } from '../util.ts';
@@ -313,6 +313,24 @@ export function pendingInteractions(state: Dict): Array<{ player: number; missio
     }
   }
   return out;
+}
+
+/**
+ * The Command phase of `drawer` (the active player): where a when-drawn card is answered in a web game. The room opens
+ * the card's decision only then (net decisions.ts secondary_interaction.open) and refuses an answer at any other time
+ * ("Not your turn"); a card left pending at an earlier END_COMMAND (Beacon) is asked again at the drawer's next Command
+ * phase (CommandController._check_pending_interactions). Godot lets a human answer the dialog at any time, so its
+ * AIPlayer idling on a pending card is harmless there; in the web it would wait on an answer nobody can give. One
+ * predicate for the room, the AI's gates and the HUD, so they cannot drift.
+ */
+export function inDrawersCommand(state: Dict, drawer: number): boolean {
+  const meta = dictOf(get(state, 'meta', {}));
+  return Number(get(meta, 'phase', -1)) === Phase.COMMAND && Math.trunc(Number(get(meta, 'active_player', 0))) === drawer;
+}
+
+/** pendingInteractions that can be answered now (inDrawersCommand of the card's drawer). */
+export function answerableInteractions(state: Dict): ReturnType<typeof pendingInteractions> {
+  return pendingInteractions(state).filter((p) => inDrawersCommand(state, p.player));
 }
 
 /** SMM.get_pending_guard_choice (SMM:2410-2452): the Command-phase revision prompt, {} when none. */

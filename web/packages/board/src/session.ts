@@ -114,8 +114,9 @@ export function stepLog(events: readonly unknown[] | undefined, result: unknown,
   }
   const dice = signalled.length > 0 ? signalled : result !== null && typeof result === 'object' && Array.isArray((result as Dict).dice) ? ((result as Dict).dice as Dict[]) : [];
   // only the events the logs read (Z2: a game's history is kept whole, so not every event payload): the Game Log lines
-  // (game_log / game_log_entry / the charge phase's game_event_log signal) and the stratagem uses
-  const kept = ((events ?? []) as Dict[]).filter((e) => e !== null && typeof e === 'object' && (e.type === 'game_log' || e.type === 'game_log_entry' || e.type === 'stratagem_used' || (e.type === 'phase_signal' && e.name === 'game_event_log')));
+  // (game_log / game_log_entry / the charge phase's game_event_log signal), the stratagem uses and the VP awards (the
+  // HUD's VP Timeline, Main._on_score_changed: ui-kit vpTimelineFromSteps)
+  const kept = ((events ?? []) as Dict[]).filter((e) => e !== null && typeof e === 'object' && (e.type === 'game_log' || e.type === 'game_log_entry' || e.type === 'stratagem_used' || e.type === 'victory_points_scored' || (e.type === 'phase_signal' && e.name === 'game_event_log')));
   return { events: kept, ...(dice.length > 0 ? { dice } : {}), round: Number(state.meta?.battle_round ?? 0), phase: Number(state.meta?.phase ?? 0) };
 }
 

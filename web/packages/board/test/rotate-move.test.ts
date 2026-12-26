@@ -1,10 +1,14 @@
 // MovementController Q/E rotation (Godot parity, AI2 tutorial gap 4): ±15° (ROTATE_STEP) on a pivotable base
 // (_model_can_pivot); the turn travels in STAGE_MODEL_MOVE.rotation (flows.ts unitMoveActions `turn` /
-// rotateInPlaceActions) and the engine validates the base AT that rotation (Godot writes the turn into the model
-// before staging) — so a turned base the engine refuses shows as invalid in the board's preview (the drag's trial).
+// rotateInPlaceActions). Godot's MovementController writes the turn into the model before it stages, and its
+// _validate_stage_model_move checks the STORED base (GODOT DEFECT Y3-STAGE-ROT: the AI's payload rotation is ignored).
+// The web board writes nothing before the STAGE, so the engine checks the turned base only in the FIXED profile (new
+// games): there a turned base the engine refuses shows as invalid in the board's preview (the drag's trial). In the
+// Godot-faithful profile (Godot recordings, goldens) the stored base is checked.
 // SETUP STUB: cf_g01's movers are on round bases; the test gives one Custodian Guard model an oval base.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { rulesProfileChange } from '@w40k/engine/engine';
 import { boardView, liveSessionFromBundle, resolveAnchor } from '../src/index.ts';
 import * as F from '../src/flows.ts';
 import { B, engineTables } from './support/cf-g01.ts';
@@ -17,8 +21,11 @@ const U = 'U_CUSTODIAN_GUARD_C';
  * 73px to its right (round 40mm base), both moved (setup) to the first clear spot of the board where the oval stages
  * in place — the engine's own trial picks it. Turned back to 0° the oval's 55px half-length reaches the team-mate.
  */
-function rig() {
-  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), { seats: 'human' });
+function rig(fixed = true) {
+  const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), {
+    seats: 'human',
+    editEntry: fixed ? (e: Dict) => { for (const c of rulesProfileChange()) (e.meta as Dict).rules_profile = c.value; } : undefined,
+  });
   const ms = (s.state.units[U].models as Dict[]).filter((m) => m.alive !== false);
   const [m1, m2] = ms;
   m1.base_type = 'oval';
@@ -59,6 +66,13 @@ test('the drag preview (trial of the drop) is the engine verdict AT the turned r
   assert.match(v.reason, /Cannot end move on top of another model/);
   // one Q/E step (15°) still fits
   assert.equal(s.trial(drop(-F.ROTATE_STEP)).valid, true, '15° turn: valid');
+});
+
+test('Godot-faithful profile (GODOT DEFECT Y3-STAGE-ROT): the STAGE is checked at the stored base, so the same turned drop passes', () => {
+  const { s, key, only } = rig(false);
+  assert.equal(((s.state.meta as Dict).rules_profile?.fixed ?? []).includes('Y3-STAGE-ROT'), false, 'faithful: no fixes');
+  const turned = F.unitMoveActions(s.state, U, 0, 0, 'BEGIN_NORMAL_MOVE', only, false, new Map([[key, Math.PI / 2]]));
+  assert.equal(s.trial(turned).valid, true, 'faithful: checked at the stored 90° base (clear of the team-mate)');
 });
 
 test('rotate in place (pad_rotate_model_in_place): STAGE_MODEL_MOVE at the same spot, rotation ± 15°; the staged turn is drawn and written by End This Unit\'s Move', () => {

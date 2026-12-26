@@ -40,6 +40,10 @@ export interface Settings {
     mode: GameMode;
     /** Secondary missions per player (MainMenu P2-85: Tactical / Fixed + the two Fixed picks). */
     secondaries: SecondaryChoices;
+    /** vs AI: the AI's seat (MainMenu playerN_type: Human / AI per seat; default P2 = AI, as Godot's form). */
+    aiSeat: 1 | 2;
+    /** MainMenu's play-and-pass seat names (game_config player<N>_name; '' = "Player N"). */
+    names: { 1: string; 2: string };
   };
 }
 
@@ -65,6 +69,8 @@ export const DEFAULT_SETTINGS: Settings = {
     seed: 4242,
     mode: 'hotseat',
     secondaries: { 1: { mode: 'tactical', missions: [] }, 2: { mode: 'tactical', missions: [] } },
+    aiSeat: 2,
+    names: { 1: '', 2: '' },
   },
 };
 
@@ -107,6 +113,9 @@ export function normalizeSettings(raw: unknown): Settings {
       seed: int(ng.seed, d.newGame.seed, 0, 2 ** 31 - 1),
       mode,
       secondaries: secondariesOf(ng.secondaries),
+      aiSeat: ng.aiSeat === 1 ? 1 : 2,
+      // _create_seat_name_edit: max_length 20
+      names: { 1: str(obj(ng.names)[1], '').trim().slice(0, 20), 2: str(obj(ng.names)[2], '').trim().slice(0, 20) },
     },
   };
 }
@@ -158,7 +167,19 @@ function bindingsOf(raw: unknown): HotkeyBinding[] | null {
   if (!Array.isArray(raw)) return null;
   const ids = new Set(HOTKEY_BINDINGS.map((b) => b.id));
   const rows = raw.filter((b): b is HotkeyBinding => obj(b).id !== undefined && ids.has(String(obj(b).id)) && typeof obj(b).key === 'string');
-  return rows.length === HOTKEY_BINDINGS.length ? rows.map((b) => ({ ...b })) : null;
+  return rows.length === HOTKEY_BINDINGS.length ? rows.map((b) => migrateSlotSave({ ...b })) : null;
+}
+
+/**
+ * A table saved before the web moved save_slot_1..5 from Godot's Ctrl+N to Alt+N (web-deviations #1): a slot save
+ * still on exactly the old default (Ctrl+N, nothing else) takes the new one; a key the player chose stays.
+ */
+function migrateSlotSave(b: HotkeyBinding): HotkeyBinding {
+  const m = /^save_slot_([1-5])$/.exec(b.id);
+  if (m === null || b.key !== m[1] || (b.alt ?? '') !== '') return b;
+  const mods = b.mods ?? {};
+  if (!mods.ctrl || mods.shift || mods.alt || mods.meta) return b;
+  return { ...b, mods: { alt: true } };
 }
 
 /** The SettingsMenu's values for these settings (the two app fields mirrored in). */

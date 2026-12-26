@@ -15,6 +15,7 @@ import type { V } from '../../compat/f32.ts';
 import { vec, sub, add } from '../../compat/f32.ts';
 import { str as gdStr } from '../../compat/format.ts';
 import { UnitStatus } from '../../state/schema.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { unitMove, pivotValueForUnit } from '../../rules/movement.ts';
 import { getMoveType } from '../../rules/movetypes/registry.ts';
 import { takeToSkiesModifier } from '../../rules/movetypes/basic.ts';
@@ -66,7 +67,7 @@ import {
 import { activeMoves, appendDiceLog, eraseMove, getMove, hasMove, ml, mlGet, putMove, setMl } from './local.ts';
 import { gameLog } from '../../core/game-log.ts';
 import type { Dict } from './local.ts';
-import { checkFireOverwatchOpportunity, checkKrumpAndRunOpportunity, checkScatterOpportunity } from './reactive.ts';
+import { checkFireOverwatchOpportunity, checkKrumpAndRunOpportunity, checkScatterOpportunity, confirmScatterMove } from './reactive.ts';
 import { effectiveLeadership } from './leadership.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { owned } from '../../core/diff.ts';
@@ -261,10 +262,13 @@ export function validateStageModelMove(m: MCtx, action: Action): Dict {
   const destV = vec(Number(dest[0]), Number(dest[1]));
   const { model: stored, owner } = stageModelOwner(m.state, unitId, modelId, gdStr(payload.model_source_unit_id ?? ''));
   if (isEmpty(stored)) return invalid('Model not found in unit');
-  // The base is checked at the staged rotation: Godot's MovementController writes a Q/E / right-drag rotation into the
-  // GameState model (_apply_rotation_to_model) before it sends STAGE_MODEL_MOVE, so _validate_stage_model_move reads
-  // the turned base. Here the turn travels in payload.rotation (the state is written on CONFIRM_UNIT_MOVE).
-  const model = Object.prototype.hasOwnProperty.call(payload, 'rotation') && Number.isFinite(Number(payload.rotation)) ? { ...stored, rotation: Number(payload.rotation) } : stored;
+  // Godot's _validate_stage_model_move checks the base at its STORED rotation and ignores payload.rotation, which
+  // only CONFIRM_UNIT_MOVE writes. Its MovementController writes a Q/E / right-drag turn into the GameState model
+  // first (_apply_rotation_to_model), so a human's turned base is the stored one; the AI stages with rotation 0.0
+  // (AIPlayer.gd) and its oval is checked at the old angle, then ends at 0. The board's turn travels in the payload.
+  // GODOT DEFECT Y3-STAGE-ROT fixed: the base is checked at the rotation it ends the move with (payload.rotation).
+  const turned = Object.prototype.hasOwnProperty.call(payload, 'rotation') && Number.isFinite(Number(payload.rotation));
+  const model = turned && !godotDefect(m.ctx, 'Y3-STAGE-ROT') ? { ...stored, rotation: Number(payload.rotation) } : stored;
   const key = `${owner}:${modelId}`;
   let current = stagedPos(moveData, unitId, modelId, owner);
   if (current === null) current = modelPos(model);
@@ -1063,7 +1067,9 @@ export function processConfirmUnitMove(m: MCtx, action: Action): ProcessResult {
 function confirmReactiveMove(m: MCtx, unitId: string, md: Dict, changes: Change[]): ProcessResult {
   // The shared reactive_normal_move follow-up (./reactive-normal.ts, Z4).
   if (gdStr(md.reactive_source ?? '') === 'ork11e') return confirmOrk11eReactiveMove(m, unitId, md, changes);
-  // OA-8 Krump and Run / OA-42 Scatter!: 10e flows (their USE_* actions are unported).
+  // OA-42 Scatter! (the Grot Tanks ability: Godot runs it at 11e)
+  if (gdStr(md.reactive_source ?? '') === 'scatter') return confirmScatterMove(m, unitId, md, changes);
+  // OA-8 Krump and Run: a 10e flow (its USE_* actions are unported).
   return unported(CODEX_ORKS, `MovementPhase._process_confirm_unit_move reactive tail (${gdStr(md.reactive_source ?? '')})`, `reactive move of ${unitId}`);
 }
 
@@ -1131,7 +1137,8 @@ export function postMovePrompts(m: MCtx, unitId: string, md: Dict, changes: Chan
   setMl(m.tx, '_ork11e_pending_move_changes', cloneStructured(changes) as unknown[]);
   checkFireOverwatchOpportunity(m, unitId, 'move end');
   if (md.mode === 'FALL_BACK' && checkKrumpAndRunOpportunity(m, unitId, changes)) return result(true, changes, '', { dice: additionalDice });
-  if (checkScatterOpportunity(m, unitId, changes)) return result(true, changes, '', { dice: additionalDice });
+  const scatter = checkScatterOpportunity(m, unitId, changes);
+  if (scatter) return result(true, changes, '', { dice: additionalDice, ...scatter });
   const eem = tryEnemyEndedMoveWindow(m, true);
   if (eem) return result(true, changes, '', { dice: additionalDice });
   return postMoveActiveAbilities(changes, additionalDice);

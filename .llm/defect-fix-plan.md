@@ -381,8 +381,11 @@ Y2 / Y5 and outside this defect.
 | 1 | D-STRAT-3 | rules bug | Y5 | L | no second roll / no unported throw on empty CRUSHING IMPACT | §A |
 | 1 | Y5-2 | rules bug | Y5 | L | refuse APPLY_CHARGE_MOVE while a re-roll decision is pending | §C |
 | 1 | Y5-UI-1 | UI defect | Y5 | L | unit card effects chip shows +1 to Hit / Wound and every re-roll scope | §C |
+| 1 | Y5-UI-V | UI defect | Y5 | L | V is the VP Timeline only; rotate_board gets Shift+V (fixed) | §C |
+| 1 | Y5-REDEPLOY-ZONE | rules bug | Y5 | L | the redeploy own-deployment-zone check reads the zone's "poly" (refuses out of zone) | §C |
 | 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield | §A |
 | 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits | §C |
+| 12 | Z1-BG1 | rules bug | Z1 | L | 11e Formations/deployment leader checks honour Bodyguard (two leaders on Boyz) | §C |
 | 2 | Y1-1 | rules bug | Y1 | M | apply reserve alive=false before SMM report in turn-end.ts | §C |
 | 2 | R1-5 | rules bug (= Y4-10) | Y1 (+Y4, AI1) | M | Port 5085ea6ed burn functions into missions/, wire actions-11e.ts behind !godotDefect('Y4-10') | §E |
 | 2 | C1-1 | rules bug | Y4 | L-M | sw11eAssault ORs all four ranged_attacks_have_assault modules | §D |
@@ -441,7 +444,7 @@ Y2 / Y5 and outside this defect.
 | 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths | §A |
 | 3 | Y5-5 | rules bug | Y5 | M | apply the HI move before completing the Charge phase | §C |
 | 3 | X6 (#33) | rules bug | Y6 | M | swing-back writes as diffs | §A |
-| 3 | Y6-7 | rules bug | Y6 | H | forcedFightsPending true while active_fighter_id is set; re-record 13 replays in fixed mode | §D |
+| 3 | Y6-7 | rules bug | Y6 (AI2) | H | forcedFightsPending true while active_fighter_id is set (engine flow.ts + AI gates.ts) — FIXED (behind the switch, AI2 wave 12); the 13 Godot-exact replays play faithful (unchanged); faithful board opens the attack dialog for the hidden forced fighter | §D |
 | 3 | Y6-6 | rules bug | Y6 (+AI4) | M | owner/order checks in fight validate + AI driver acts for the fighter's owner | §D |
 | 3 | SIM-1 | data defect | Z4 (+SIM) | M | unleashApply: split meta.points across the alive models (sum kept) when !godotDefect('SIM-1'); drop the forceCount workaround | §E |
 | 3 | D-STRAT-1 | Godot-intended (not a bug) | Y2 | M | rules call: restore the 11e-id exemption or delete it | §A |
@@ -1058,6 +1061,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: none. Faithful mode is unchanged and no recording loads mid-pick. Tests: `engine/test/movement-rapid-ingress-load.test.ts` (both modes); game app `apps/game/e2e/z3-arrival-clicks.ts RI_LOAD=z3-7`.
 - **Owner**: Z3 (save / load). **Risk**: L. **Wave**: 1. In FIXED_DEFECT_IDS.
 
+#### Y3-STAGE-ROT: a staged model is checked at its stored rotation, not the rotation it ends the move with
+- **Rule**: 03.04 / 13.xx: a model ends its move with its base where it is placed; no model may end on another model, off the board, or in a wall. The check is about the base as it will stand, i.e. at its final rotation.
+- **Class**: rules (movement validation). Found by AI2 (wave 12): the TS AI's oval bases passed at rotation 0 where Godot refuses them (phone seq 564, Warbikers D m4/m5, refused at the stored 1.48 rad).
+- **Godot**: `_validate_stage_model_move` (MovementPhase.gd:797-955) and `_position_overlaps_other_models` (:7557-7630) use the GameState model (stored rotation); `payload.rotation` is written only by CONFIRM_UNIT_MOVE. The human controller writes the turn first (MovementController.gd:4144), the AI does not (AIPlayer.gd:2897-2915, rotation 0.0).
+- **Fix (web)**: `engine/src/phases/movement/moves.ts validateStageModelMove` checks the base at `payload.rotation` and `geometry.ts positionOverlapsOtherModels` reads staged models at their staged rotation, both with `!godotDefect(ctx,'Y3-STAGE-ROT')`. Faithful restores Godot (the TS port had checked payload.rotation since 287fa9a44).
+- **Re-baseline**: faithful: see the wave-12 note (segment survey --check, replay-with-ai). Tests: `engine/test/movement-stage-rotation-y3.test.ts` (faithful + fixed), `board/test/rotate-move.test.ts` (the board's turned-base preview in the fixed profile; faithful checks the stored base).
+- **Owner**: Y3. **Risk**: L. **Wave**: 12.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
@@ -1206,6 +1217,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Godot**: the same (AIDecisionMaker.gd:28005-28016, `_get_closest_model_distance_inches(best_unit, e)`; no target falls back to leap_to_defend).
 - **Fix (web)**: `ai/src/reactive/charge-fight.ts evaluateHeroicIntervention`. With `!godotDefect(c.engine,'AI2-HI-MODE')`, keep the chosen mode if the engine's `closestHiTarget11e` finds a target for it, else the other mode if it does, else DECLINE_HEROIC_INTERVENTION.
 - **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-VEHICLE: Heroic Intervention lists a CHARACTER VEHICLE that the USE refuses
+- **Rule**: ChargePhase's own check (Godot `_validate_use_heroic_intervention`): a VEHICLE may use Heroic Intervention only if it is a WALKER.
+- **Class**: rules bug (list vs validator). StratagemManager's eligible list lets a VEHICLE in when it is a WALKER **or a CHARACTER**, so Wazdakka Gutsmek (CHARACTER, MOUNTED, VEHICLE) is listed: the AI picks it and its USE_HEROIC_INTERVENTION is refused; the board's HI offer lists it too. Seen in AI2's wave-12 human game (cf_g01 desktop, seq 665), in both profiles.
+- **Godot**: the same (StratagemManager.gd:4369 vs ChargePhase.gd:3789-3800).
+- **Fix (web)**: `engine/src/stratagems/core/charge-fight.ts heroicInterventionEligibleUnits11e`. With `!godotDefect(ctx,'AI2-HI-VEHICLE')`, a VEHICLE is listed only if it is a WALKER (the validator's rule). The AI and the board read the same list.
+- **Re-baseline**: faithful: none. Fixed-mode tests: `engine/test/hi-vehicle-ai2.test.ts`, `ai/test/hi-vehicle-ai2.test.ts`.
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
 #### AI2-CHARGE-SOLID-TERRAIN: the AI's charge planner sends paths through solid terrain
@@ -1665,6 +1684,18 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: ui-kit `unit-card.ts effectTags` / `unitCardView`: behind `!godotDefect(ctx,'Y5-UI-1')` the "▸" effects chip reads the engine vocabulary (+1 to Hit / Wound, Re-roll failed / non-critical); the faithful profile shows Godot's readout exactly. In `FIXED_DEFECT_IDS` (new games play it fixed).
 - **Re-baseline**: none (UI only). Tests: ui-kit `test/unit-card-effects.test.ts` (both profiles). **Owner**: Y5. **Risk**: L. **Wave**: 1.
 
+#### Y5-UI-V — V is bound twice: the board view never turns by key
+- **Rule**: n/a (controls). Godot `KeybindingManager._register_defaults` binds both `rotate_board` (:40) and `toggle_vp_timeline` (:128) to V; `Main._input` (:7115) handles the VP Timeline first, so `rotate_board` (`Main._unhandled_input` :7399) never fires — the view turns only by the touch toolbar's "Board" button.
+- **Class**: `UI defect` (a documented key that does nothing).
+- **Fix (web)**: ui-kit `hotkeys.ts gameBindings` (used by `ui/mount.ts` for the board, the HUD and the hotkey card): faithful = `rotate_board` unbound, V is the HUD's VP Timeline; fixed = `rotate_board` on Shift+V (agreed with C1, 2026-12-24); a player's own rebinding is kept. The HUD's V handler ignores V with a modifier. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (controls only). Tests: ui-kit `test/game-bindings.test.ts` (both profiles), ui-kit `test/vp-timeline.test.ts` (Shift+V is not the timeline), `e2e/player-features.ts` step 1. **Owner**: Y5. **Risk**: L. **Wave**: 12.
+
+#### Y5-REDEPLOY-ZONE — a redeploy is never held to the player's deployment zone
+- **Rule**: 11e Redeploy abilities (e.g. Razgit's Magik Map): the unit is set up again "as described in the Deploy Armies step" — wholly within its own deployment zone (Infiltrators excepted).
+- **Class**: `rules bug`. Godot `RedeploymentPhase._is_in_deployment_zone` (:514) reads `zone["polygon"]`, but `board.deployment_zones` entries carry `poly`; the empty polygon makes it return true, so `_validate_set_redeploy_model_pos` (:203) never refuses a position outside the zone.
+- **Fix (web)**: `web/packages/engine/src/phases/setup/redeployment.ts`: behind `!godotDefect(ctx,'Y5-REDEPLOY-ZONE')` the check reads `zone.polygon ?? zone.poly` (the model's centre in the zone polygon, as Godot's check intends); faithful keeps `polygon` only. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (no recorded faithful game redeploys out of zone; faithful goldens unchanged). Tests: engine `test/redeploy-zone.test.ts` (both profiles), `apps/game/e2e/player-features.ts` step 7b (fixed profile: the refused out-of-zone redeploy, desktop + phone). **Owner**: Y5. **Risk**: L. **Wave**: 12.
+
 #### Y5-3 — deferred objective recompute lands in the next action
 - **Rule**: 14.02 "At the end of each phase and turn, to determine a player's level of control" (txt:2409) — mid-phase timing is not a rules requirement.
 - **Class**: `port note (no action)` (timing artifact of `call_deferred`; copied as `_deferred_objective_check`, `phase.ts:17-20,204,961`).
@@ -1702,6 +1733,13 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `src/codex/orks/enhancements.ts` `wimpKickazUnits` (:653): behind `!godotDefect(ctx,'Z1-E1')` run `unitsEngaged` on `board` when it has units.
 - **Re-baseline**: `test/ork-enhancement-goldens.test.ts`, `ork-enhancements-11e.test.ts` faithful unchanged; add fixed-mode test with a moved board. **Owner**: Z1. **Risk**: L. **Wave**: 1.
 - **Done (Z1, applied on C1 as 2d36f4bd3)**: behind the switch, with a fixed-mode test.
+
+#### Z1-BG1 — 11e Formations / deployment leader checks never read Bodyguard (Boyz cannot take their second leader)
+- **Rule**: Codex: Orks (11e) Boyz, Bodyguard / Extra Leader Attachment: "This unit can have two Leader units attached to it." Godot's own `CharacterAttachmentManager.can_attach` (:116) grants the cap of 2.
+- **Class**: `rules bug`. `FormationsPhase._validate_declare_leader_attachment` (FormationsPhase.gd:240-247) counts one unit per role at 11e; the deployment ATTACH_CHARACTER_DEPLOYMENT check does the same (max 2 attached); the Formations offers use the 10e dual-leader rule (20 models + WARBOSS). So Boyz never get their second leader in a game.
+- **Fix (web)**: behind `!godotDefect(ctx,'Z1-BG1')`: `src/phases/setup/formations.ts` validateLeader (leader slot 2 on a Bodyguard unit) and formationsAvailableActions (offer what that check accepts); `src/phases/setup/deployment.ts` validateAttach (leader slot 2, max 3 attached with the support).
+- **Re-baseline**: none (faithful messages unchanged; no golden has a second leader). Tests `engine/test/ork-bodyguard-z1-bg1.test.ts` (both profiles); formations-panel e2e `apps/game/e2e/z1-ork-reach.ts` `bodyguard_two_leaders` (desktop + phone). **Owner**: Z1. **Risk**: L. **Wave**: 12.
+- **Done (Z1, coordinator-approved 2026-12-25)**: behind the switch, listed in `FIXED_DEFECT_IDS`.
 
 #### Z1-E2 — enhancement `_apply_use` draws an RNG for every slug
 - **Rule**: n/a — RNG counter artifact, no dice outcome changes rules.

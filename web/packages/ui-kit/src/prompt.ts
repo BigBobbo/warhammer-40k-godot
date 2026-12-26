@@ -17,14 +17,14 @@
 import type { Action, EngineContext } from '@w40k/engine/core';
 import { closestHiTarget11e } from '@w40k/engine/phases/charge';
 import { base } from '@w40k/engine/engine/windows';
-import { pendingInteractions } from '@w40k/engine/missions/secondary';
+import { answerableInteractions } from '@w40k/engine/missions/secondary';
 import { beaconRequest, cardActionRequest, missionDiscardRequest, missionRequests, secondaryReviewAfterReplace, secondaryReviewRequest } from './missions.ts';
 import { heroicInterventionEligibleUnits11e, previewCpCost } from '@w40k/engine/stratagems';
 import { phaseName } from '@w40k/engine/state';
 import { DIALOGS, dialogById, dialogForAction } from './dialogs.ts';
 import { shootingRequestFromResult, shootingRequests, meleeSavesRequest } from './shooting.ts';
 import { codexRequestFromResult, codexRequests } from './codex/index.ts';
-import { fightStepTags, assaultDisembarkRequest, rapidIngressPlacementRequest, rapidIngressRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
+import { fightStepTags, assaultDisembarkRequest, rapidIngressPlacementRequest, redeployPlacementRequest, rapidIngressRequest, scatterRequest, attackAssignmentRequest, consolidateRequest, disembarkPlacementRequest, engineAccepts, pileInRequest, weaponOrderRequest } from './forms.ts';
 import type { BoardDraft, BoardMove } from './forms.ts';
 import type { DialogSpec, PromptVariant } from './dialogs.ts';
 import { diceBlockView } from './log.ts';
@@ -499,7 +499,7 @@ function pendingDice(_ctx: EngineContext, state: State): DiceBlockView[] | undef
   return [diceBlockView(state, { context: 'charge_roll', unit_id: uid, rolls: pc.dice_rolls, total: pc.distance })];
 }
 
-/** Pending secondary interactions (Marked for Death, A Tempting Target) for which the phase accepts an answer. */
+/** Pending secondary interactions (Marked for Death, A Tempting Target, Beacon) answerable now, for which the phase accepts an answer. */
 export function interactionRequests(ctx: EngineContext, state: State): DecisionRequest[] {
   const out: DecisionRequest[] = [];
   const h = ctx.registry?.get(Number(state.meta?.phase));
@@ -511,7 +511,8 @@ export function interactionRequests(ctx: EngineContext, state: State): DecisionR
       return false;
     }
   };
-  for (const p of pendingInteractions(state)) {
+  // only the cards answerable now: the drawer's Command phase (the room refuses an answer at any other time)
+  for (const p of answerableInteractions(state)) {
     if (p.mission_id === 'a_tempting_target') {
       const options: PromptOption[] = [];
       for (const o of (state.board?.objectives ?? []) as Dict[]) {
@@ -636,10 +637,12 @@ export function pendingRequests(ctx: EngineContext, state: State, available?: Av
   // drawn-missions review is closed (CommandController._on_review_closed_recheck_condemn, :1814).
   const mr = movementRerollRequest(state);
   const ad = assaultDisembarkRequest(ctx, state);
-  const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state);
+  const ri = rapidIngressRequest(ctx, state) ?? rapidIngressPlacementRequest(ctx, state) ?? redeployPlacementRequest(ctx, state);
+  // ScatterDialog (Grot Tanks' Scatter!: the reacting player's pick after an enemy move)
+  const sc = scatterRequest(ctx, state);
   // The drawn-missions review first in the Command phase (CommandController opens it at set-up; Condemn / Beacon wait for it).
   const rv = secondaryReviewRequest(ctx, state);
-  const all = [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
+  const all = [...(w ? [w] : []), ...coherencyRemovalRequests(state, { networked: ctx.seats?.networked === true }), ...(rv ? [rv] : []), ...(mr ? [mr] : []), ...(ad ? [ad] : []), ...(ri ? [ri] : []), ...(sc ? [sc] : []), ...interactionRequests(ctx, state), ...codexRequests(ctx, state), ...shootingRequests(ctx, state), ...[meleeSavesRequest(ctx, state)].filter((r): r is DecisionRequest => r !== null), ...phaseRequests(ctx, state, available), ...missionRequests(ctx, state)];
   // Godot side-panel sections (DecisionRequest.panel) last: the modal dialogs open over them.
   return all.some((r) => r.panel === true) ? [...all.filter((r) => r.panel !== true), ...all.filter((r) => r.panel === true)] : all;
 }
@@ -1193,7 +1196,7 @@ export function mountPrompt(host: HTMLElement, model: UiModel, events: UiEvents 
       if (active === null) return;
       const d = draft ?? (still() ? {} : null);
       if (d === null || !active.validate(d).valid) return;
-      events.onAction?.(active.action(d));
+      for (const a of active.sequence?.(d) ?? [active.action(d)]) events.onAction?.(a);
       return;
     }
     if (t.getAttribute('data-uk-submit') === 'pick' && current.pick) {

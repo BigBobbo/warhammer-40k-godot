@@ -27,8 +27,9 @@ import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
 import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
+import { boardUnderOverlay, coverTop } from './cover.ts';
 import type { BoardRotation } from './rotate.ts';
-import { custodesStepRoute, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
+import { custodesStepRoute, keyDisplay, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
 import type { HotkeyBinding, PromptOption } from '@w40k/ui-kit';
 import type { PlannerHooks, PlannerPointerEvent } from './planner-session.ts';
 import { BoardKeys } from './key-bindings.ts';
@@ -62,7 +63,7 @@ import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, s
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
-import { CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import { snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
 import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts, splitFightDraft } from './fight-drag.ts';
@@ -89,6 +90,8 @@ import { aiCaseRead, aiCaseWrite, downloadText } from './storage.ts';
 import type { AiDriver } from '@w40k/ai/driver/loop';
 import type { AiData, Suggestion } from './suggest.ts';
 import { VisionMap, visionMapUnits } from './vision-map.ts';
+import type { BoardStyle } from './board-surface.ts';
+import type { UnitColorMode, UnitStyle } from './unit-styles.ts';
 
 /** CommandController._setup_waaagh_subsection: the description (GameConstants.edition >= 11, else the 10e one). */
 const WAAAGH_TEXT_11E = 'Once per battle. All Ork units with the Waaagh! ability are riled up until the end of the next turn: 5+ invulnerable save, ranged attacks have [ASSAULT], advancing does not prevent charging.';
@@ -126,10 +129,16 @@ export interface BoardUIOptions {
   session: BoardSession;
   /** Extra HUD caption. */
   caption?: () => string;
-  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style. */
-  surface?: 'grass' | 'flat';
+  /** The battlefield surface (renderBoardSvg's `surface`); default 'grass', Godot's default board style (setBoardSettings changes it). */
+  surface?: 'flat' | BoardStyle;
   /** TerrainVisual's scatter props (renderBoardSvg's `scatter`); default true, as SettingsService.show_terrain_scatter. */
   scatter?: boolean;
+  /** W12-B: SettingsService.unit_visual_style / unit_color_display_mode / colorblind_mode != "none" (renderBoardSvg's options). */
+  unitStyle?: UnitStyle;
+  unitColorMode?: UnitColorMode;
+  colorblind?: boolean;
+  /** W12-B: SettingsService.animation_speed (0.25-3): the Confirm Charge Moves pulse runs 1.1 s / speed (ChargeController 0.55 / speed a half). */
+  animationSpeed?: number;
   /** The map's look (renderBoardSvg's `theme`, BoardTheme): none = today's output (C1: the calc's boards draw with calcTheme). */
   theme?: BoardTheme;
   /** PlayerTurnBorder: the screen-edge frame in the active player's colour (default true; false for a host that draws its own). */
@@ -241,7 +250,7 @@ export type BoardDraft = { [modelKey: string]: { x: number; y: number; rotation?
  * dispatches on its Confirm.
  */
 export interface BoardMoveSpec {
-  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement' | 'sweeping_advance' | 'acrobatic_escape';
+  kind: 'pile_in' | 'consolidate' | 'disembark' | 'reinforcement' | 'sweeping_advance' | 'acrobatic_escape' | 'redeploy';
   unitId: string;
   player: number;
   maxInches?: number;
@@ -272,7 +281,9 @@ export interface BoardPickSpec {
 /** Offered actions the board does by other means (declare: target picking; charge move: drag; staging: drag). */
 /** MovementController's per-unit move buttons (#unitMoveHtml), not repeated among the unit's actions. */
 const UNIT_MOVE_BUTTONS = new Set(['UNDO_LAST_MODEL_MOVE', 'RESET_UNIT_MOVE']);
-const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE', 'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE']);
+// (CONFIRM_REDEPLOY: the host's redeploy prompt drafts the models on the board and sends each SET_REDEPLOY_MODEL_POS
+// then CONFIRM_REDEPLOY on its Confirm — ui-kit redeployPlacementRequest; a bare CONFIRM with nothing staged is refused)
+const DRAG_ONLY = new Set(['DECLARE_CHARGE', 'APPLY_CHARGE_MOVE', 'STAGE_MODEL_MOVE', 'CONFIRM_UNIT_MOVE', 'DEPLOY_UNIT', 'PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT', 'SWEEPING_ADVANCE', 'DECLINE_SWEEPING_ADVANCE', 'ACROBATIC_ESCAPE', 'DECLINE_ACROBATIC_ESCAPE', 'SET_REDEPLOY_MODEL_POS', 'CONFIRM_REDEPLOY']);
 /** The fight's escape moves (SweepingAdvanceDialog / Acrobatic Escape): drafted by a drag, sent on Confirm (#escapeHtml). */
 const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_advance' | 'acrobatic_escape'; title: string } } = {
   SWEEPING_ADVANCE: { decline: 'DECLINE_SWEEPING_ADVANCE', kind: 'sweeping_advance', title: 'SWEEPING ADVANCE' },
@@ -372,6 +383,13 @@ export class BoardUI {
    * stand-off bubble is held on its boundary (DeploymentController._clamped_placement_position).
    */
   placementClamp = true;
+  /**
+   * SettingsService.drag_clamp_to_max_range (default on): a model dragged further than it can move is held on its range
+   * circle (MovementController._clamp_move_to_budget, movePreview's `clamp`); off: the drag follows the cursor.
+   */
+  dragClamp = true;
+  /** SettingsService.los_debug_check_out_of_range (default on): the LoS overview (L) also checks enemies out of weapon reach. */
+  losCheckOutOfRange = true;
   /** beginMove: the requested move, its committed draft and the draft under the pointer. */
   #move: { spec: BoardMoveSpec; draft: BoardDraft; live: BoardDraft | null } | null = null;
   /**
@@ -503,6 +521,13 @@ export class BoardUI {
   #specialKey = '';
   #special: ReadonlySet<string> = new Set();
   #layers: readonly BoardLayer[] = [];
+  /**
+   * RulerTool (T31, RulerTool.gd): the ruler_tool key (R) arms it, Shift = private (Godot: not broadcast to peers; drawn
+   * thinner and fainter); a board drag draws a line with its live length in inches (distance / PX_PER_INCH, "%.1f\"");
+   * Esc exits. Armed, it owns board presses (Main checks it before the other board tools). Local only on the web.
+   */
+  ruler: { active: boolean; private: boolean; from: { x: number; y: number } | null; to: { x: number; y: number } | null; dragging: boolean } = { active: false, private: false, from: null, to: null, dragging: false };
+
   /** MeasuringTapeManager (T toggles the click-to-measure tool, Y clears, ESC cancels / exits). */
   readonly tape = new MeasuringTape();
   /** Held-L sight-line overview (LoSDebugVisual.debug_enabled + overview_lines). */
@@ -793,6 +818,12 @@ export class BoardUI {
     return this.#keys.binding(id)?.key ?? '';
   }
 
+  /** " (<key>)" for a tooltip, with its modifiers (Shift+V); '' when the action is unbound (GODOT DEFECT Y5-UI-V faithful: rotate_board). */
+  #keyHint(id: string): string {
+    const b = this.#keys.binding(id);
+    return b === undefined || b.key === '' ? '' : ` (${keyDisplay(b)})`;
+  }
+
   /** renderBoardSvg's markup with the host's svgAttrs on its root <svg>. */
   #withSvgAttrs(svg: string): string {
     const a = this.opts.svgAttrs;
@@ -1012,7 +1043,7 @@ export class BoardUI {
       ['zoom-out', '−', 'Zoom out', false, this.#zoom <= this.#minZoom],
       ['fit', 'Fit', 'Fit the whole board on screen', false, false],
       // TouchInputAdapter._build_toolbar: "Board" (rotate_board_view(PI / 2)), after Fit
-      ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90° (${this.#keyName('rotate_board')})`, false, false] as (typeof tools)[number]]),
+      ...(this.opts.rotateButton === false ? [] : [['board-rotate', 'Board', `Rotate the board view 90°${this.#keyHint('rotate_board')}`, false, false] as (typeof tools)[number]]),
       ['tape', 'Tape', 'Measuring tape (tap again to close)', this.tape.measureModeActive, false],
       ['los', 'LoS', 'Line-of-sight overview (tap again to close)', this.losHeld, false],
       ['info', 'Info', "Open the selected unit's datasheet", this.datasheetUnit !== '', false],
@@ -1131,21 +1162,24 @@ export class BoardUI {
     const boardTop = r.top + (r.height - H * scale) / 2;
     const boardBottom = Math.min(boardTop + H * scale, typeof window !== 'undefined' ? window.innerHeight : Infinity);
     // the lowest screen y that is still the board in the column at screen x (anything else above the SVG covers it)
+    // a screen point shows the board, or something the host put over it (cover.ts)
+    const probe = (x: number, y: number): boolean => {
+      const hit = document.elementFromPoint(x, y);
+      return !hit || svg.contains(hit) || hit === this.opts.board;
+    };
+    // the board under a full overlay (the game's in-game Settings menu): nothing to fit against, the camera stays
+    const cols = [0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => r.left + r.width * fx);
+    // (a page header over the board's top edge, e.g. the calc's sticky tabs on a phone, is not a full overlay: cover.ts)
+    if (boardUnderOverlay(probe, cols, Math.max(boardTop, r.top, 0), boardBottom)) {
+      console.debug('[board] fit skipped: the board is under a full overlay');
+      return;
+    }
     const tops = new Map<number, number>();
     const visibleAt = (x: number): number => {
       const key = Math.round(x / 16);
       const hit0 = tops.get(key);
       if (hit0 !== undefined) return hit0;
-      // walk up while something covers the board; a thin strip of board under a panel that stops a few px short of the
-      // edge (Y6: the desktop Pile In prompt) is not where the cover ends: only 32 px of board in a row is
-      let y = boardBottom - 1;
-      let cover = boardBottom;
-      while (y > boardTop) {
-        const hit = document.elementFromPoint(x, y);
-        if (hit && !svg.contains(hit) && hit !== this.opts.board) cover = y;
-        else if (cover - y > 32) break;
-        y -= 6;
-      }
+      const cover = coverTop(probe, x, boardTop, boardBottom);
       tops.set(key, cover);
       return cover;
     };
@@ -2733,6 +2767,22 @@ export class BoardUI {
     const m = e as MouseEvent & { pointerType?: string };
     // a touch tap, or any tap on a touch-first device (the touch toolbar's own test: pointer: coarse)
     return !!(m.ctrlKey || m.metaKey || m.shiftKey) || m.pointerType === 'touch' || this.#touchToolbarOn();
+  }
+
+  /**
+   * A row of the Charge targets list: its own target id (F.chargeRowPick, ChargeController's ItemList), not resolved to
+   * a bodyguard as a board tap is. Outside a charge declaration (no armed charger, not a listed target) it is a unit click.
+   */
+  clickChargeRow(target: string, additive = false): void {
+    if (this.session.phase !== F.Phase.CHARGE || !this.selected || !this.#canDeclare(this.selected) || !this.#targets().includes(target)) {
+      this.clickUnit(target, additive);
+      return;
+    }
+    const next = F.chargeRowPick([...this.chosen], target, additive);
+    this.chosen.clear();
+    for (const t of next) this.chosen.add(t);
+    console.info(`[board] ChargeController: target row ${target}${additive ? ' (toggle)' : ''} -> selected [${next.join(', ')}]`);
+    this.render();
   }
 
   /** A click on a unit (board token or panel row); `additive`: a charge-target pick adds instead of replacing (row 35). */
@@ -4558,6 +4608,19 @@ export class BoardUI {
     const g = tgt.closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
+    // RulerTool.begin_drag: the armed ruler owns the press (right-click exits it)
+    if (this.ruler.active) {
+      if (e.button === 2) this.setRuler(false);
+      else {
+        this.ruler.from = p;
+        this.ruler.to = p;
+        this.ruler.dragging = true;
+        this.#drawRuler();
+      }
+      this.#down = null;
+      e.preventDefault();
+      return;
+    }
     // the probe turned on from the touch row: a tap puts it there (LineOfSightManager follows the cursor; a phone has none)
     if (this.probeHeld && this.#probeByTap && e.isPrimary) {
       this.#probeAt(p);
@@ -4968,10 +5031,10 @@ export class BoardUI {
   }
 
   /**
-   * Main._show_unit_context_menu: a right-click on a token opens a menu at the cursor: "Unit Stats" (the datasheet card,
+   * Main._show_unit_context_menu: a right-click on a token opens a menu at the cursor: "Change Color" (the faction
+   * palette, UnitColorPickerPopup), "Change Label" (the Custom Label dialog), "Unit Stats" (the datasheet card,
    * UnitStatsCardPopup) and, on a transport, "Embarked Units" with a row per passenger ("  Name  (alive/total)") that
-   * opens its stats. Godot's "Change Color" / "Change Label" (letter-style token colour / letter, GameState.unit_visuals)
-   * are not offered: the web tokens draw neither a per-squad palette colour nor a letter (board-visual-parity rows).
+   * opens its stats (row 68). Touch screens reach the colour / label from the army strip's row swatch and label.
    * A right-click that the tape or a lifted deploy model takes (pointerdown button 2) opens no menu.
    */
   #contextMenu(e: MouseEvent): void {
@@ -5170,6 +5233,7 @@ export class BoardUI {
       console.info(`[board] Set unit ${unitId} color to ${b.dataset.color}`);
       this.closeUnitVisualsDialog();
       this.render();
+      this.opts.onChange?.(); // the host's panels (the army strip's swatch) follow
     });
     this.#mountUnitVisualsDialog(el, true);
   }
@@ -5194,6 +5258,7 @@ export class BoardUI {
       console.info(`[board] Set unit ${unitId} label to '${input.value.slice(0, 6)}'`);
       this.closeUnitVisualsDialog();
       this.render();
+      this.opts.onChange?.(); // the host's panels (the army strip's label) follow
     };
     el.addEventListener('click', (ev) => {
       const b = (ev.target as Element).closest('button[data-lbl]') as HTMLElement | null;
@@ -5220,6 +5285,18 @@ export class BoardUI {
     const doc = this.opts.board.ownerDocument;
     doc.body.appendChild(el);
     this.#visEl = el;
+    // kept on screen (web: opened from a phone's bottom sheet, the point can sit near the bottom / right edge)
+    const win = doc.defaultView;
+    const r = el.getBoundingClientRect();
+    if (win && r.width > 0) {
+      const left = Math.max(4, Math.min(r.left, win.innerWidth - r.width - 4));
+      const top = Math.max(4, Math.min(r.top, win.innerHeight - r.height - 4));
+      if (left !== r.left || top !== r.top) {
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(top)}px`;
+        console.info(`[board] unit visuals dialog kept on screen: (${Math.round(r.left)}, ${Math.round(r.top)}) -> (${Math.round(left)}, ${Math.round(top)})`);
+      }
+    }
     // UnitColorPickerPopup._input: Esc or a press outside closes it (the label dialog closes with its buttons / Esc)
     const off = (ev: Event): void => {
       if (this.#visEl !== el) {
@@ -5369,6 +5446,15 @@ export class BoardUI {
 
   #pointerMove(e: PointerEvent): void {
     if (this.#plannerPointer('move', e)) return;
+    // RulerTool.update_drag: the line follows the pointer, its length live
+    if (this.ruler.dragging) {
+      const p = this.#point(e);
+      if (p) {
+        this.ruler.to = p;
+        this.#drawRuler();
+      }
+      return;
+    }
     this.#tokenHoverMove(e);
     const hover = ((e.target as Element).closest?.('g.unit') as SVGGElement | null)?.getAttribute('data-unit') ?? '';
     const hoverChanged = hover !== this.#hoverUnit;
@@ -5544,6 +5630,12 @@ export class BoardUI {
 
   #pointerUp(e: PointerEvent): void {
     if (this.#plannerPointer('up', e)) return;
+    // RulerTool.end_drag: the line stays until the next drag or the ruler is put away
+    if (this.ruler.dragging) {
+      this.ruler.dragging = false;
+      console.info(`[board] RulerTool: ${this.rulerInches().toFixed(1)}" (${this.ruler.private ? 'private' : 'public'})`);
+      return;
+    }
     this.#endHold();
     delete this.opts.board.dataset.held;
     if (this.#rrot) {
@@ -5871,7 +5963,7 @@ export class BoardUI {
       if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(this.#withSkies(a), 'ADVANCE');
       else this.run(this.#withSkies(a));
     } else if (ui === 'shoot-target') this.clickUnit(String(t.dataset.target));
-    else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target), this.additivePick(e));
+    else if (ui === 'charge-target') this.clickChargeRow(String(t.dataset.target), this.additivePick(e));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'ability-confirm' || ui === 'ability-cancel') {
@@ -6002,7 +6094,7 @@ export class BoardUI {
     // row 68: every squad gets its token colour on first draw and keeps it in the state (Main.gd:9788, saved with it)
     ensureUnitColors(this.state);
     const plr = this.#planner();
-    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
+    board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, unitStyle: this.opts.unitStyle, unitColorMode: this.opts.unitColorMode, colorblind: this.opts.colorblind, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -6032,6 +6124,7 @@ export class BoardUI {
     this.#bannerRings();
     this.#savePickRings();
     this.#toolOverlays(true);
+    this.#drawRuler(); // RulerTool sits over the board (z 60): redrawn on top after a render
     if (this.deployDraft) this.#draftOverlay();
     else if (this.placing && this.#placeAt) this.#placementGhost();
     if (this.#move && !this.#hostArrival()) this.#draftGhost();
@@ -6059,6 +6152,17 @@ export class BoardUI {
       return true;
     }
     if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return false;
+    // Main T31: the ruler_tool key (Shift ignored: Shift = private) arms the ruler; the shared ESC dismisses it first
+    if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && this.#keys.is(e, 'ruler_tool')) {
+      this.setRuler(true, e.shiftKey);
+      e.preventDefault();
+      return true;
+    }
+    if (e.key === 'Escape' && this.ruler.active) {
+      this.setRuler(false);
+      e.preventDefault();
+      return true;
+    }
     const plain = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
     // KeybindingManager camera_pan_* (W/A/S/D + arrows, Main._process: held, 800 px/s / zoom). Not consumed: in Godot A also
     // toggles the aura rings and S / D keep their other uses, so the key goes on to them as there.
@@ -6601,6 +6705,68 @@ export class BoardUI {
     else this.#toolOverlays();
   }
 
+  /**
+   * The SettingsService values the board draws or measures with (the game app passes them at mount and on every
+   * Settings change; a field left out keeps its value): board_style -> BoardVisual.set_board_style,
+   * show_terrain_scatter -> TerrainVisual's scatter, drag_clamp_to_max_range, placement_clamp_to_exclusion,
+   * los_debug_check_out_of_range, show_terrain_cover_labels. Redraws when the surface or the scatter changes.
+   */
+  setBoardSettings(s: { boardStyle?: BoardStyle | 'flat'; scatter?: boolean; dragClamp?: boolean; placementClamp?: boolean; losCheckOutOfRange?: boolean; coverLabels?: boolean; unitStyle?: UnitStyle; unitColorMode?: UnitColorMode; colorblind?: boolean; animationSpeed?: number }): void {
+    // the token look repaints every idle token too (TokenVisual._on_unit_style_changed on unit_style_changed / unit_color_display_changed)
+    const look = (s.unitStyle !== undefined && s.unitStyle !== (this.opts.unitStyle ?? 'letter')) || (s.unitColorMode !== undefined && s.unitColorMode !== (this.opts.unitColorMode ?? 'ring')) || (s.colorblind !== undefined && s.colorblind !== (this.opts.colorblind ?? false));
+    const redraw = look || (s.boardStyle !== undefined && s.boardStyle !== (this.opts.surface ?? 'grass')) || (s.scatter !== undefined && s.scatter !== (this.opts.scatter ?? true)) || (s.animationSpeed !== undefined && s.animationSpeed !== (this.opts.animationSpeed ?? 1));
+    if (s.boardStyle !== undefined) this.opts.surface = s.boardStyle;
+    if (s.scatter !== undefined) this.opts.scatter = s.scatter;
+    if (s.unitStyle !== undefined) this.opts.unitStyle = s.unitStyle;
+    if (s.unitColorMode !== undefined) this.opts.unitColorMode = s.unitColorMode;
+    if (s.colorblind !== undefined) this.opts.colorblind = s.colorblind;
+    // SettingsService.set_animation_speed clamps to 0.25-3.0
+    if (s.animationSpeed !== undefined && Number.isFinite(s.animationSpeed)) this.opts.animationSpeed = Math.min(3, Math.max(0.25, s.animationSpeed));
+    if (s.dragClamp !== undefined) this.dragClamp = s.dragClamp;
+    if (s.placementClamp !== undefined) this.placementClamp = s.placementClamp;
+    if (s.losCheckOutOfRange !== undefined) this.losCheckOutOfRange = s.losCheckOutOfRange;
+    console.info(`[board] settings: style ${this.opts.surface ?? 'grass'} scatter ${this.opts.scatter ?? true} dragClamp ${this.dragClamp} placementClamp ${this.placementClamp} losOutOfRange ${this.losCheckOutOfRange} units ${this.opts.unitStyle ?? 'letter'}/${this.opts.unitColorMode ?? 'ring'} colorblind ${this.opts.colorblind ?? false} animSpeed ${this.opts.animationSpeed ?? 1}`);
+    if (s.coverLabels !== undefined) this.setCoverLabels(s.coverLabels);
+    if (redraw) this.render();
+  }
+
+  /** RulerTool.set_active (+ is_private): arming clears no line; putting it away clears the line. */
+  setRuler(on: boolean, isPrivate = false): void {
+    this.ruler = on ? { ...this.ruler, active: true, private: isPrivate } : { active: false, private: false, from: null, to: null, dragging: false };
+    this.opts.board.dataset.ruler = on ? (isPrivate ? 'private' : 'public') : '';
+    console.info(`[board] RulerTool: ${on ? `armed (${isPrivate ? 'private' : 'public'})` : 'off'}`);
+    this.#drawRuler();
+  }
+
+  /** RulerTool current_line.distance_inches (centre to centre, board px / PX_PER_INCH); 0 without a line. */
+  rulerInches(): number {
+    const r = this.ruler;
+    return r.from && r.to ? Math.hypot(r.to.x - r.from.x, r.to.y - r.from.y) / PX_PER_INCH : 0;
+  }
+
+  /** RulerTool._render: the line (public 3 px opaque, private 2 px at 0.6) and its "%.1f\"" label at the end + (8, -8). */
+  #drawRuler(): void {
+    const svg = this.opts.board.querySelector('svg');
+    if (!svg) return;
+    svg.querySelector('g.ruler-tool')?.remove();
+    const r = this.ruler;
+    if (!r.active || !r.from || !r.to) return;
+    const g = document.createElementNS(SVGNS, 'g');
+    g.setAttribute('class', 'ruler-tool');
+    g.setAttribute('pointer-events', 'none');
+    const inches = this.rulerInches();
+    g.setAttribute('data-private', String(r.private));
+    g.setAttribute('data-inches', inches.toFixed(1));
+    const col = 'rgb(242,242,242)';
+    // Godot draws the line in board space and the Label at 20 px on screen: sizes in screen px over the board's zoom
+    const k = 1 / Math.max(1e-6, Math.abs(svg.getScreenCTM?.()?.a ?? 1));
+    const w = (r.private ? 2 : 3) * k;
+    g.innerHTML = `<line x1="${r.from.x}" y1="${r.from.y}" x2="${r.to.x}" y2="${r.to.y}" stroke="rgb(20,20,20)" stroke-opacity="${r.private ? 0.4 : 0.7}" stroke-width="${w + 2 * k}"/>`
+      + `<line x1="${r.from.x}" y1="${r.from.y}" x2="${r.to.x}" y2="${r.to.y}" stroke="${col}" stroke-opacity="${r.private ? 0.6 : 1}" stroke-width="${w}"/>`
+      + `<text x="${r.to.x + 8 * k}" y="${r.to.y - 8 * k}" fill="${col}" font-size="${20 * k}" font-weight="600" paint-order="stroke" stroke="rgb(20,20,20)" stroke-width="${3 * k}">${inches.toFixed(1)}"</text>`;
+    svg.appendChild(g);
+  }
+
   /** SettingsService.show_terrain_cover_labels -> TerrainCoverOverlay.visible */
   setCoverLabels(on: boolean): void {
     this.coverLabels = on;
@@ -6621,7 +6787,7 @@ export class BoardUI {
   /** Main._toggle_los_debug -> LoSDebugVisual.show_overview (the selected unit, else every active-player unit) / hide_overview. */
   setLosOverview(on: boolean): void {
     this.losHeld = on;
-    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '') : [];
+    this.losLines = on ? losOverview(this.session.ctx, this.state, this.selected && this.state.units?.[this.selected] ? this.selected : '', this.losCheckOutOfRange) : [];
     this.#toolOverlays();
   }
 
@@ -7342,17 +7508,9 @@ export class BoardUI {
           if (!best || gap < best.gap) best = { tm, gap, tid };
         }
         if (best && best.gap <= 1.5 && best.gap > 0.01) {
-          // walk the grabbed base along the line to the target model's centre until the bases touch
-          let q = { ...p };
-          for (let i = 0; i < 6; i++) {
-            const g = modelDistance(inch(grab.m, q.x, q.y), inch(best.tm, Number(best.tm.position.x), Number(best.tm.position.y)));
-            if (g <= 0.01) break;
-            const vx = Number(best.tm.position.x) - q.x;
-            const vy = Number(best.tm.position.y) - q.y;
-            const len = Math.hypot(vx, vy) || 1;
-            const step = (g - 0.005) * 40;
-            q = { x: q.x + (vx / len) * step, y: q.y + (vy / len) * step };
-          }
+          // walk the grabbed base along the line to the target model's centre until the bases touch, then back it off to
+          // where the validator's overlap test passes (charge-aids snapToBaseContact)
+          const q = snapToBaseContact(grab.m, p, best.tm);
           const want = { dx: q.x - grab.cur.x, dy: q.y - grab.cur.y };
           const c = clamp(want.dx, want.dy);
           if (Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01) d.chargeSnap = { ...want, target: best.tid };
@@ -7408,7 +7566,7 @@ export class BoardUI {
     const leg = this.#dragLegs.at(-1);
     if (leg && this.#dragLegState && !d.group) {
       try {
-        d.preview = movePreview({ ctx: this.#dragLegState.ctx, state: this.#dragLegState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: { x: g.from.x + leg.dx, y: g.from.y + leg.dy }, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+        d.preview = movePreview({ clamp: this.dragClamp, ctx: this.#dragLegState.ctx, state: this.#dragLegState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: { x: g.from.x + leg.dx, y: g.from.y + leg.dy }, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
       } catch (err) {
         d.preview = null;
         console.warn('[board] move preview failed', err);
@@ -7425,7 +7583,7 @@ export class BoardUI {
       d.dy = d.groupPreview.dy;
     }
     try {
-      d.preview = movePreview({ ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
+      d.preview = movePreview({ clamp: this.dragClamp, ctx: d.moveState.ctx, state: d.moveState.state, unitId: d.unitId, sourceUnitId: g.src, modelId: g.modelId, from: g.from, cursor: { x: g.from.x + d.dx, y: g.from.y + d.dy }, single: d.only !== null && d.only.size === 1 });
     } catch (err) {
       d.preview = null;
       console.warn('[board] move preview failed', err);
@@ -8223,7 +8381,7 @@ export class BoardUI {
     const touchTools = this.#touchToolsHtml();
     if (touchTools) out.push(touchTools);
     // a desktop: the Board turn in the panel's view controls (on a touch screen the toolbar above has it)
-    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90° (${esc(this.#keyName('rotate_board'))})">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
+    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90°${esc(this.#keyHint('rotate_board'))}">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
     if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
     if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
@@ -8440,7 +8598,7 @@ export class BoardUI {
       // (ChargeController._mark_beyond_roll_targets, gap sweep row 38)
       if (av.phase === F.Phase.CHARGE && kind === 'charge') out.push(this.#chargeRolledTargetsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
-      if (kind === 'charge' || kind === 'hi' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' || kind === 'hi' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ' data-pulse="1" style="animation:w40k-confirm-pulse 1.1s ease-in-out infinite"' : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
+      if (kind === 'charge' || kind === 'hi' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' || kind === 'hi' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ` data-pulse="1" style="animation:w40k-confirm-pulse ${Math.round((1.1 / (this.opts.animationSpeed ?? 1)) * 1000) / 1000}s ease-in-out infinite"` : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
         out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${((): string => { const near = chargeTargetsWithin12(this.selected, st); return targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}${near[t] ? ` (${Number(near[t].distance).toFixed(1)}")` : ''}</button>`).join(' '); })() || '<span class="na">none in range</span>'}`);

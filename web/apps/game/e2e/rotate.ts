@@ -8,7 +8,8 @@
 //     engine records BEGIN_NORMAL_MOVE / CONFIRM_UNIT_MOVE and the models moved;
 //   3 End Movement, then a SHOT: the shooter tapped on the turned board, a target picked, the targets confirmed and the
 //     attack resolved (every prompt answered by its button), the engine records CONFIRM_TARGETS and dice;
-//   4 V turns it on (180°).
+//   4 the rotate_board key (GODOT DEFECT Y5-UI-V): fixed profile Shift+V turns it on; faithful V opens the VP Timeline.
+//     4b (desktop, scenario rotate_move_shoot_fixed): the fixed profile live, Shift+V turns + stores, plain V opens the timeline.
 // Screenshots: web/test-results/game-rotate/<device>-*.png.   Run (from web/): node apps/game/e2e/rotate.ts [--device desktop|phone]
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -281,15 +282,62 @@ async function run(dev: string | null, tag: string): Promise<void> {
   check(shotDone, `${tag}: a real shot was made on the turned board`);
   await shot('3-shot');
 
-  // 4 V turns on (desktop: the rebindable rotate_board key)
+  // 4 the rotate_board key (desktop) per GODOT DEFECT Y5-UI-V: Godot binds V to it and to the VP Timeline, and the
+  // timeline wins. Fixed profile: Shift+V turns the view; faithful: V opens the VP Timeline and the view stays.
   if (!touch) {
+    const fixed = await page.evaluate(() => {
+      const d = (window as any).__game.play.mounted.ui.session.ctx.settings.godotDefects as Set<string> | undefined;
+      return d !== undefined && !d.has('Y5-UI-V');
+    });
     await page.locator('#board-host svg').hover();
-    await page.keyboard.press('v');
+    const before = g.rot;
+    await page.keyboard.press(fixed ? 'Shift+V' : 'v');
     await page.waitForTimeout(300);
     g = await game(page);
-    check(g.rot === 180 && g.stored === '180', `${tag}: V (rotate_board) turns the view on (${g.rot}°, kept ${g.stored})`);
+    if (fixed) check(g.rot === (before + 90) % 360 && g.stored === String(g.rot), `${tag}: Shift+V (rotate_board, Y5-UI-V fixed) turns the view on (${g.rot}°, kept ${g.stored})`);
+    else check(g.rot === before && (await page.locator('.uk-vp-timeline').isVisible()), `${tag}: V opens the VP Timeline and the view stays at ${g.rot}° (Y5-UI-V faithful: Godot's V)`);
     await shot('4-v');
   }
+  check(errs.length === 0, `${tag}: no page errors${errs.length ? `: ${errs.slice(0, 3).join(' | ')}` : ''}`);
+  await ctx.close();
+}
+
+/**
+ * 4b the fixed profile's keys, live (C1's ask): scenario rotate_move_shoot_fixed (meta.rules_profile fixed Y5-UI-V),
+ * desktop: Shift+V (rotate_board) turns the view and stores it; plain V opens the VP Timeline and leaves the turn.
+ */
+async function runFixedKeys(): Promise<void> {
+  const tag = 'desktop-fixed';
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await ctx.newPage();
+  const errs: string[] = [];
+  page.on('pageerror', (e: unknown) => errs.push(String(e)));
+  page.on('console', (m: any) => { if (m.type() === 'error') errs.push(m.text()); });
+  await page.goto(`${base}?scenario=rotate_move_shoot_fixed`);
+  await page.waitForSelector('#app[data-ready="true"], #boot-error', { timeout: 90000 });
+  await page.waitForFunction(() => Number((window as any).__game?.play?.mounted?.ui?.session?.state?.meta?.phase) === 7, undefined, { timeout: 30000 });
+  for (let i = 0; i < 3; i++) if (!(await handoff(page))) break;
+  await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+  const fixed = await page.evaluate(() => {
+    const d = (window as any).__game.play.mounted.ui.session.ctx.settings.godotDefects as Set<string> | undefined;
+    return d !== undefined && !d.has('Y5-UI-V');
+  });
+  check(fixed, `${tag}: the game plays Y5-UI-V fixed (the scenario's rules_profile)`);
+  await page.locator('#board-host svg').hover();
+  let g = await game(page);
+  const before = g.rot;
+  await page.keyboard.press('Shift+V');
+  await page.waitForTimeout(300);
+  g = await game(page);
+  const tl1 = await page.locator('.uk-vp-timeline').isVisible();
+  check(g.rot === (before + 90) % 360 && g.stored === String(g.rot) && !tl1, `${tag}: Shift+V (rotate_board) turns the view (${before}° -> ${g.rot}°, kept ${g.stored}); no VP Timeline`);
+  await page.screenshot({ path: join(OUT, `${tag}-4-shift-v.png`) });
+  const turned = g.rot;
+  await page.keyboard.press('v');
+  await page.waitForTimeout(300);
+  g = await game(page);
+  check(g.rot === turned && g.stored === String(turned) && (await page.locator('.uk-vp-timeline').isVisible()), `${tag}: plain V opens the VP Timeline and leaves the turn at ${g.rot}° (kept ${g.stored})`);
+  await page.screenshot({ path: join(OUT, `${tag}-4-v.png`) });
   check(errs.length === 0, `${tag}: no page errors${errs.length ? `: ${errs.slice(0, 3).join(' | ')}` : ''}`);
   await ctx.close();
 }
@@ -297,6 +345,7 @@ async function run(dev: string | null, tag: string): Promise<void> {
 try {
   const which = arg('device', 'both');
   if (which !== 'phone') await run(null, 'desktop');
+  if (which !== 'phone') await runFixedKeys();
   if (which !== 'desktop') await run('Pixel 7', 'phone');
 } catch (e) {
   failures++;

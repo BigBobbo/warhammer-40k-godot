@@ -1,0 +1,62 @@
+
+== cf-desk-faith/gap-cf_g01-ai-illegal-move-seq340.json.gz
+   seq 340, the policy's PILE_IN U_GRETCHIN_A
+   its action, dispatched (faithful): refused: no pile-in targets within 5" (12.03)
+   its action, dispatched (all fixed): refused: no pile-in targets within 5" (12.03)
+   the policy again (faithful): REFUSED  PILE_IN:U_GRETCHIN_A(REFUSED) > PILE_IN:U_GRETCHIN_A
+   the policy again (all fixed): legal  PILE_IN:U_GRETCHIN_A
+     fixing AI2-FIGHT-MOVE-COHERENCY alone: legal  PILE_IN:U_GRETCHIN_A
+     fixing AI2-PILEIN-TARGETS alone: legal  PILE_IN:U_GRETCHIN_A
+   => GODOT DEFECT AI2-FIGHT-MOVE-COHERENCY / AI2-PILEIN-TARGETS (each fix alone makes the step legal)
+
+== cf-desk-faith/gap-cf_g01-placement-seq219.json.gz
+   seq 220, the policy's PLACE_REINFORCEMENT U_DEFFKOPTAS_B
+   its action, dispatched (faithful): ACCEPTED by the engine
+   its action, dispatched (all fixed): ACCEPTED by the engine
+   the policy again (faithful): legal  PLACE_REINFORCEMENT:U_DEFFKOPTAS_B
+   the policy again (all fixed): legal  PLACE_REINFORCEMENT:U_DEFFKOPTAS_B
+   => no defect switch changes the policy here (a fresh memory may not reproduce the run's own choice)
+
+== cf-phone-faith/gap-cf_g01-ai-illegal-move-seq329.json.gz
+   seq 329, the policy's PILE_IN U_STORMBOYZ_B
+   its action, dispatched (faithful): refused: Model 3 would overlap with U_STORMBOYZ_B/4
+   its action, dispatched (all fixed): refused: Model 3 would overlap with U_STORMBOYZ_B/4
+   the policy again (faithful): REFUSED  PILE_IN:U_STORMBOYZ_B(REFUSED) > PILE_IN:U_STORMBOYZ_B
+   the policy again (all fixed): legal  PILE_IN:U_STORMBOYZ_B
+     fixing AI2-FIGHT-MOVE-COHERENCY alone: legal  PILE_IN:U_STORMBOYZ_B
+     fixing AI2-OVAL-CONSOLIDATE alone: legal  PILE_IN:U_STORMBOYZ_B
+   => GODOT DEFECT AI2-FIGHT-MOVE-COHERENCY / AI2-OVAL-CONSOLIDATE (each fix alone makes the step legal)
+
+== cf-phone-faith/gap-cf_g01-placement-seq219.json.gz
+   seq 220, the policy's PLACE_REINFORCEMENT U_DEFFKOPTAS_B
+   its action, dispatched (faithful): ACCEPTED by the engine
+   its action, dispatched (all fixed): ACCEPTED by the engine
+   the policy again (faithful): legal  PLACE_REINFORCEMENT:U_DEFFKOPTAS_B
+   the policy again (all fixed): legal  PLACE_REINFORCEMENT:U_DEFFKOPTAS_B
+   => no defect switch changes the policy here (a fresh memory may not reproduce the run's own choice)
+
+== g70-desk-faith/gap-g70-declare-charge-seq355.json.gz
+   seq 355, the policy's DECLARE_CHARGE U_BATTLEWAGON_B
+   its action, dispatched (faithful): ACCEPTED by the engine
+   its action, dispatched (all fixed): ACCEPTED by the engine
+   the policy again (faithful): legal  DECLARE_CHARGE:U_BATTLEWAGON_B
+   the policy again (all fixed): legal  DECLARE_CHARGE:U_BATTLEWAGON_B
+   => no defect switch changes the policy here (a fresh memory may not reproduce the run's own choice)
+
+== g70-desk-faith/gap-g70-placement-seq84.json.gz
+   seq 85, the policy's PLACE_REINFORCEMENT U_DEFFKOPTAS_A
+   its action, dispatched (faithful): refused: Model m1 cannot be set up overlapping a wall
+   its action, dispatched (all fixed): refused: Model m1 cannot be set up overlapping a wall
+   the policy again (faithful): REFUSED  PLACE_REINFORCEMENT:U_DEFFKOPTAS_A(REFUSED)
+   the policy again (all fixed): legal  PLACE_REINFORCEMENT:U_LOOTAS_C
+     fixing AI5-RESERVE-PLACE alone: legal  PLACE_REINFORCEMENT:U_LOOTAS_C
+   => GODOT DEFECT AI5-RESERVE-PLACE (each fix alone makes the step legal)
+
+== g70-phone-faith/gap-g70-placement-seq84.json.gz
+   seq 85, the policy's PLACE_REINFORCEMENT U_DEFFKOPTAS_A
+   its action, dispatched (faithful): refused: Model m1 cannot be set up overlapping a wall
+   its action, dispatched (all fixed): refused: Model m1 cannot be set up overlapping a wall
+   the policy again (faithful): REFUSED  PLACE_REINFORCEMENT:U_DEFFKOPTAS_A(REFUSED)
+   the policy again (all fixed): legal  PLACE_REINFORCEMENT:U_LOOTAS_C
+     fixing AI5-RESERVE-PLACE alone: legal  PLACE_REINFORCEMENT:U_LOOTAS_C
+   => GODOT DEFECT AI5-RESERVE-PLACE (each fix alone makes the step legal)

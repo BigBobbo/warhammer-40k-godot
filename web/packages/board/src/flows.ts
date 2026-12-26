@@ -319,12 +319,19 @@ export function reactiveMove(state: Dict): ReactiveMove | null {
 }
 
 /**
- * MovementPhase._ork11e_reactive_move: a reactive normal move in the Movement phase (SWIFT AS THE EAGLE,
- * SCARPER!, WHILE THEIR BACKS ARE TURNED, ...): the other player's unit moves with the regular
+ * MovementPhase._ork11e_reactive_move (or Scatter!'s _scatter_unit_id): a reactive normal move in the Movement phase
+ * (SWIFT AS THE EAGLE, SCARPER!, WHILE THEIR BACKS ARE TURNED, Scatter!, ...): the other player's unit moves with the regular
  * STAGE_MODEL_MOVE / CONFIRM_UNIT_MOVE (its active move is set up), and nothing else is accepted meanwhile.
  */
 export function movementReactiveMove(state: Dict): { player: number; unitId: string; maxInches: number; source: string } | null {
   if (Number(state.meta?.phase ?? -1) !== Phase.MOVEMENT) return null;
+  // Scatter! (Grot Tanks, MovementPhase._process_use_scatter): _scatter_unit_id's reactive 6" Normal move, owned by
+  // _reactive_move_owner (no _ork11e_reactive_move record — Godot keeps its own phase locals)
+  const sid = String(state.phase_state?.movement?._scatter_unit_id ?? '');
+  if (sid !== '') {
+    const md = state.phase_state?.movement?.active_moves?.[sid];
+    return { player: Number(state.phase_state?.movement?._reactive_move_owner ?? 0), unitId: sid, maxInches: Number(md?.move_cap_inches ?? 6), source: 'SCATTER!' };
+  }
   const rm = state.phase_state?.movement?._ork11e_reactive_move;
   if (!rm || typeof rm !== 'object' || !rm.unit_id) return null;
   return { player: Number(rm.player ?? 0), unitId: String(rm.unit_id), maxInches: Number(rm.max_inches ?? 0), source: String(rm.source ?? '') };
@@ -1662,6 +1669,18 @@ export function rapidIngressPending(state: Dict): { unitId: string; player: numb
 
 // ------------------------------------------------------------------ CHARGE
 
+/**
+ * A click on a row of the Charge targets list (ChargeController._on_target_list_gui_input): the row's OWN target id
+ * (its item metadata) — Ctrl / Cmd / Shift toggles that row in or out of a multi-charge, a plain click picks it alone.
+ * Unlike a tap on the board (_resolve_click_target), a row is never resolved to a bodyguard: an attached CHARACTER
+ * listed in its own row (a Blade Champion leading Custodian Guard) is its own item, so picking the bodyguard and then
+ * Ctrl-picking the character's row keeps both (it used to toggle the bodyguard off again: Y1's human-game g70 gap).
+ */
+export function chargeRowPick(chosen: readonly string[], target: string, additive: boolean): string[] {
+  if (!additive) return [target];
+  return chosen.includes(target) ? chosen.filter((t) => t !== target) : [...chosen, target];
+}
+
 /** Enemy units the unit may declare a charge against (ChargePhase eligible targets). */
 export function chargeTargets(ctx: EngineContext, state: Dict, unitId: string): string[] {
   return Object.keys(eligibleTargetsForUnit(chargeEnv(ctx, state as never), unitId, Number(state.meta?.active_player ?? 0)));
@@ -2194,6 +2213,11 @@ export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, avail
 export function fightAttackTargets(ctx: EngineContext, state: Dict, available: readonly Dict[]): { fighter: string; targets: string[] } | null {
   const fid = String(state.phase_state?.fight?.active_fighter_id ?? '');
   if (fid === '' || Number(state.meta?.phase) !== Phase.FIGHT) return null;
-  if (!available.some((a) => a.type === 'ASSIGN_ATTACKS_UI' && String(a.unit_id ?? a.actor_unit_id ?? '') === fid)) return null;
+  // GODOT DEFECT Y6-7 (faithful): a fight forced by an Engaging Consolidation (12.08) is not in the offers while it runs
+  // (the Consolidate step's list hides it), but Godot's FightController opens the AttackAssignmentDialog on the phase's
+  // attack_assignment_required signal, not from the list, and its ASSIGN / CONFIRM / ROLL validate: the dialog opens for
+  // the running fighter (cf_g01 phone seq 505: else the human's attack_assignment decision has no UI and the game stalls)
+  const hiddenForced = Number(state.phase_state?.fight?.consolidation_step_11e ?? 0) === 1;
+  if (!hiddenForced && !available.some((a) => a.type === 'ASSIGN_ATTACKS_UI' && String(a.unit_id ?? a.actor_unit_id ?? '') === fid)) return null;
   return { fighter: fid, targets: Object.keys(fightEligibleMeleeTargets(ctx, state as never, fid)) };
 }
