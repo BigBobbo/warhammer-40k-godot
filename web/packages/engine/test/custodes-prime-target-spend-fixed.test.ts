@@ -3,11 +3,12 @@
 // with no diff (CustodesCodexShooting.gd:520-536): on the live unit the write is outside the dispatch (an undo of the
 // action leaves it spent; the action's batches do not carry it), and on the damage roll's board copy
 // (unitsWorkBoard, g54 SHOOTING#2) it is lost, so the live unit can re-roll a damage roll again later in the phase.
-// Fixed: the Shooting phase runs each action with withSingleRerollSpendTx (phases/shooting/index.ts executeAction) and
-// the spend is a 'mid_action' batch of the dispatch on the live unit (every component of its Attached unit holding the
-// grant), undone with the action; the board copy still reads it spent for the rest of that attack.
-// The production path: withSingleRerollSpendTx + takeSingleReroll (what the attack resolvers' codex hooks
-// auto_single_reroll_hit / _wound / _damage call).
+// Fixed: the spend is queued on the attack env (attack/spend-queue.ts, shared with Z5-C1's Aquilon Optics) as key-level
+// diffs on every component of the live Attached unit; the attack entry points (resolveShoot per assignment,
+// resolveAllocationBatch11e) take the queue into their result diffs, which the phase applies as the action's changes
+// (undone with it). The attack's attacker reference reads it spent at once.
+// The production path: takeSingleReroll (what the codex hooks auto_single_reroll_hit / _wound / _damage call), then
+// takeAttackSpends(env) into the result diffs, applied by the dispatch (here: tx.apply).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyChanges, cloneValue, owned } from '../src/core/diff.ts';
@@ -16,7 +17,8 @@ import { Tx } from '../src/core/tx.ts';
 import { undo } from '../src/core/pipeline.ts';
 import { godotDefectsWithout, GODOT_FAITHFUL } from '../src/engine/defects.ts';
 import type { GodotDefectId } from '../src/engine/defects.ts';
-import { FLAG_PRIME_TARGET, singleRerollAvailable, takeSingleReroll, withSingleRerollSpendTx } from '../src/codex/custodes/stratagems/shooting.ts';
+import { FLAG_PRIME_TARGET, singleRerollAvailable, takeSingleReroll } from '../src/codex/custodes/stratagems/shooting.ts';
+import { takeAttackSpends } from '../src/attack/spend-queue.ts';
 import { unitsWorkBoard } from '../src/phases/shooting/phase.ts';
 
 type Dict = { [k: string]: any };
@@ -37,8 +39,11 @@ function ctxOf(defects: ReadonlySet<GodotDefectId>): Dict {
   return { logger, settings: { godotDefects: defects } };
 }
 
-/** The Shooting phase's action: the spend inside withSingleRerollSpendTx (executeAction), on `board` (the live state or a copy). */
-function spend(defects: ReadonlySet<GodotDefectId>, onBoardCopy: boolean, stage: string): { state: Dict; tx: Tx; attacker: Dict; before: Dict } {
+/**
+ * One attack spending `stages` (in order) on `board` (the live state or the damage roll's work copy), then the attack
+ * entry point's result diffs (takeAttackSpends) applied by the dispatch as the action's changes.
+ */
+function spend(defects: ReadonlySet<GodotDefectId>, onBoardCopy: boolean, ...stages: string[]): { state: Dict; tx: Tx; attacker: Dict; before: Dict; resultDiffs: Change[] } {
   const state = live();
   const before = cloneValue(state.units);
   const tx = new Tx(state);
@@ -46,11 +51,14 @@ function spend(defects: ReadonlySet<GodotDefectId>, onBoardCopy: boolean, stage:
   const board = onBoardCopy ? unitsWorkBoard(state) : state;
   const attacker = board.units.U_A;
   const env = { ctx: ctx as never, state: board };
-  const took = withSingleRerollSpendTx(ctx, tx, () => takeSingleReroll(env, attacker, stage));
-  assert.equal(took, true, `the ${stage} re-roll is taken`);
-  assert.equal(singleRerollAvailable(attacker, stage, false), false, 'the attack reads it spent');
-  assert.equal(takeSingleReroll(env, attacker, stage), false, 'no second one in the same attack');
-  return { state, tx, attacker, before };
+  for (const stage of stages) {
+    assert.equal(takeSingleReroll(env, attacker, stage), true, `the ${stage} re-roll is taken`);
+    assert.equal(singleRerollAvailable(attacker, stage, false), false, 'the attack reads it spent');
+    assert.equal(takeSingleReroll(env, attacker, stage), false, 'no second one in the same attack');
+  }
+  const resultDiffs = takeAttackSpends(env);
+  if (resultDiffs.length > 0) tx.apply('action', resultDiffs);
+  return { state, tx, attacker, before, resultDiffs };
 }
 
 test('Z4-1 faithful: the live spend is outside the dispatch (no batch; an undo leaves it spent)', () => {
@@ -67,14 +75,20 @@ test('Z4-1 faithful: the damage re-roll spent on the board copy is lost (the liv
   assert.equal(state.units.U_A.flags[FLAG_PRIME_TARGET].damage, true);
 });
 
-test('Z4-1 fixed: the live spend is a batch of the dispatch, on every component of the Attached unit, undone with the action', () => {
-  const { state, tx, before } = spend(godotDefectsWithout('Z4-1'), false, 'hit');
+test('Z4-1 fixed: the live spend is in the result diffs, on every component of the Attached unit, undone with the action', () => {
+  const { state, tx, before, resultDiffs } = spend(godotDefectsWithout('Z4-1'), false, 'hit');
   assert.deepEqual(state.units.U_A.flags[FLAG_PRIME_TARGET], { hit: false, wound: true, damage: true });
   assert.deepEqual(state.units.U_SC.flags[FLAG_PRIME_TARGET], { hit: false, wound: true, damage: true });
-  assert.deepEqual(tx.batches.map((b) => b.source), ['mid_action']);
-  assert.deepEqual(tx.batches[0].changes.map((c) => c.path).sort(), [`units.U_A.flags.${FLAG_PRIME_TARGET}`, `units.U_SC.flags.${FLAG_PRIME_TARGET}`]);
+  assert.deepEqual(resultDiffs.map((c) => c.path).sort(), [`units.U_A.flags.${FLAG_PRIME_TARGET}.hit`, `units.U_SC.flags.${FLAG_PRIME_TARGET}.hit`]);
   undo(state, tx);
   assert.deepEqual(state.units, before, 'the undone action restores the grant');
+});
+
+test('Z4-1 fixed: a hit and a damage spend in one attack compose (key-level diffs)', () => {
+  const { state, tx, before } = spend(godotDefectsWithout('Z4-1'), false, 'hit', 'damage');
+  for (const id of ['U_A', 'U_SC']) assert.deepEqual(state.units[id].flags[FLAG_PRIME_TARGET], { hit: false, wound: true, damage: false }, id);
+  undo(state, tx);
+  assert.deepEqual(state.units, before);
 });
 
 test('Z4-1 fixed: the damage re-roll spent on the board copy survives on the live unit (once per phase), undone with the action', () => {
