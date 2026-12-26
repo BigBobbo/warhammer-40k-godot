@@ -2113,6 +2113,18 @@ function choiceAnswers(state: Dict | undefined, d: Decision): Dict[] | null {
       { type: 'DECLINE_COUNTER_OFFENSIVE', player: d.player, description: 'No Counter-Offensive' },
     ];
   }
+  if (d.kind === 'tank_shock') {
+    // ChargeController TankShockDialog (CRUSHING IMPACT, 15.06): "<unit_name> (<n> models)" with a "Tank Shock (1 CP)"
+    // button per eligible target, and Decline. The button's USE_TANK_SHOCK carries payload.target_unit_id (the engine's
+    // offer has no target: without it every Use was refused, "Missing target_unit_id for Tank Shock").
+    const rows = (d.data.eligible_targets ?? []) as Dict[];
+    const vehicle = String(d.data.vehicle_unit_id ?? '');
+    const models = (r: Dict): string => { const n = Number(r.model_count ?? 0); return `${n} model${n !== 1 ? 's' : ''}`; };
+    return [
+      ...rows.map((r) => ({ type: 'USE_TANK_SHOCK', actor_unit_id: vehicle, player: d.player, payload: { target_unit_id: String(r.unit_id) }, description: `Tank Shock (1 CP): ${nameOf(r)} (${models(r)})` })),
+      { type: 'DECLINE_TANK_SHOCK', actor_unit_id: vehicle, player: d.player, description: 'Decline' },
+    ];
+  }
   if (d.kind === 'reactive_stratagem') {
     // ShootingController reactive-stratagem prompt: one button per offered stratagem x eligible unit, and decline
     const player = Number(d.data.defending_player ?? d.player);

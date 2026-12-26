@@ -136,7 +136,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'unleash' && ONLY !== 'hisnap' && ONLY !== 'reactivewait') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'unleash' && ONLY !== 'hisnap' && ONLY !== 'reactivewait' && ONLY !== 'tankshock') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -194,6 +194,11 @@ try {
   if (!ONLY || ONLY === 'reactivewait') {
     if (which !== 'phone') { process.stdout.write('--- reactive wait desktop\n'); await reactiveWait(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- reactive wait phone (390x844)\n'); await reactiveWait(phone, '-phone', true); }
+  }
+  // --only=tankshock: the Tank Shock prompt's per-target buttons (TankShockDialog port), seat P1 of an in-page room
+  if (!ONLY || ONLY === 'tankshock') {
+    if (which !== 'phone') { process.stdout.write('--- tank shock desktop\n'); await tankShock(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- tank shock phone (390x844)\n'); await tankShock(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -1347,6 +1352,52 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
  * while that window is open, so P1's panel says it waits (#reactive-wait) and has no shooting controls; P2's decline
  * (through the in-page room) brings them back. Faithful (Godot): no notice, P1 keeps its controls.
  */
+/**
+ * The Tank Shock prompt (CRUSHING IMPACT, 15.06), Godot's TankShockDialog: one "Tank Shock (1 CP)" button per eligible
+ * target and Decline. g72 step 242 (test/fixtures/g72_tank_shock_seq242.*, the recorded seed and counter): the board is
+ * seat P1 of an in-page room; P1's recorded Battlewagon Gamma charge into the Allarus Custodians goes through the room,
+ * P1's IMPENDING KRUNCH window is declined, then P1's board asks Tank Shock. The Allarus button is clicked for real and the
+ * room accepts it (1 CP spent). Before the port the board offered a target-less "Yes" the room refused ("Missing
+ * target_unit_id for Tank Shock"). Godot-faithful and fixed profiles (a missing port, not a switch).
+ */
+async function tankShock(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  const rec = JSON.parse(readFileSync(new URL('../test/fixtures/g72_tank_shock_seq242.actions.json', import.meta.url), 'utf8')) as { testModeSeed: number; rngCounter: number; actions: object[] };
+  for (const fixed of [false, true]) {
+    const tag = fixed ? 'fixed' : 'faithful';
+    await page.goto(`${url}?save=g72_tank_shock_seq242&seed=${rec.testModeSeed}&rng=${rec.rngCounter}&auto=0&seat=1${fixed ? '&fixed=D-STRAT-2' : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    const setup = await page.evaluate((acts: any[]) => {
+      const R = (window as any).__room;
+      const F = (window as any).__board.F;
+      const out: string[] = [];
+      const decl = (): void => { for (let i = 0; i < 4; i++) { const w = F.pendingWindow(R.room.state); if (!w) break; const a = F.declineWindowAction(w); R.submit(Number(a.player ?? 1), a); out.push(`decline:${String(w.windowId)}`); } };
+      for (const a of acts) { decl(); const r = R.submit(1, a); out.push(`${a.type}:${r?.success ?? r?.ok ?? JSON.stringify(r).slice(0, 80)}`); }
+      decl();
+      (window as any).__board.ui.render();
+      return { log: out.join(' '), awaiting: R.room.state.phase_state?.charge?.awaiting_tank_shock === true, cp: Number(R.room.state.players['1'].cp) };
+    }, rec.actions);
+    await new Promise((r) => setTimeout(r, 300));
+    check(setup.awaiting, `tank shock ${tag}: P1's Battlewagon charge opens Tank Shock (${setup.log})`);
+    const sel = '.decision.room[data-kind="tank_shock"] button[data-ui="room-decide"]';
+    const labels = await page.locator(sel).allTextContents();
+    const ram = labels.find((t) => /^Tank Shock \(1 CP\): Allarus Custodians \(\d+ models?\)$/.test(t.trim()));
+    check(ram !== undefined && labels.some((t) => t.trim() === 'Decline'), `tank shock ${tag}: P1's prompt lists "Tank Shock (1 CP)" per target and Decline (${labels.join(' | ')})`);
+    await page.evaluate(() => document.querySelector('.decision.room[data-kind="tank_shock"]')?.scrollIntoView({ block: 'center' }));
+    await page.screenshot({ path: join(out, `board-tank-shock-prompt-${tag}${SFX}.png`), fullPage: !PHONE });
+    if (ram !== undefined) {
+      await page.locator(sel, { hasText: ram.trim() }).first().click();
+      await page.waitForFunction(() => (window as any).__room.room.state.phase_state?.charge?.awaiting_tank_shock !== true, null, { timeout: 10000 }).catch(() => {});
+      const after = await page.evaluate(() => { const R = (window as any).__room; return { awaiting: R.room.state.phase_state?.charge?.awaiting_tank_shock === true, cp: Number(R.room.state.players['1'].cp), last: JSON.stringify(R.room.lastResult?.() ?? null).slice(0, 160), prompt: document.querySelectorAll('.decision.room[data-kind="tank_shock"]').length }; });
+      check(!after.awaiting && after.cp === setup.cp - 1 && after.prompt === 0, `tank shock ${tag}: clicking it rams the Allarus Custodians — the room accepts, 1 CP spent (${setup.cp} -> ${after.cp}), the prompt closes (${after.last})`);
+      await page.screenshot({ path: join(out, `board-tank-shock-used-${tag}${SFX}.png`), fullPage: !PHONE });
+    }
+  }
+  await ctx.close();
+}
+
 async function reactiveWait(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
