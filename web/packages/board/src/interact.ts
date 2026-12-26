@@ -363,6 +363,10 @@ export class BoardUI {
   placementType = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
+  /** setHighlights' redraw: the panel is left as it is when its markup did not change */
+  #keepSamePanel = false;
+  /** the panel markup last written */
+  #panelHtml = '';
   /** A stratagem window answered on the board: the unit whose cards the panel is narrowed to ('' = all). */
   windowPick = '';
   #windowKey = '';
@@ -1222,8 +1226,18 @@ export class BoardUI {
 
   /** Host -> board: extra highlights (null / [] clears). */
   setHighlights(unitIds: readonly string[] | null): void {
-    this.highlights = [...(unitIds ?? [])];
-    this.render();
+    const next = [...(unitIds ?? [])];
+    if (next.join(',') === this.highlights.join(',')) return;
+    this.highlights = next;
+    // a highlight is a board-only change (ui-kit's hover over / out of a stratagem or a unit row): the panel keeps its
+    // nodes when its markup is unchanged, so the button under the pointer is never replaced between the pointer
+    // reaching it and the press (W13 follow-up to GX-charge-u-no-declare-charge-button-after-a-target)
+    this.#keepSamePanel = true;
+    try {
+      this.render();
+    } finally {
+      this.#keepSamePanel = false;
+    }
   }
 
   // ------------------------------------------------------------------ host-requested moves (ui-kit 'board' prompts)
@@ -2380,6 +2394,14 @@ export class BoardUI {
     if (p !== null) {
       this.#fightDone = null;
       this.#fightDock = { fighterId: p.fighterId, header: p.header, rows: p.rows, spectating: p.spectating, player: p.player };
+      return;
+    }
+    // FightResolutionDock lives in FightController's panel, freed with the controller when the Fight phase ends: the
+    // `complete` summary (MELEE RESOLUTION … Done ✔) does not follow the game into the next phase (W13 follow-up)
+    if (this.session.phase !== F.Phase.FIGHT) {
+      if (this.#fightDone !== null || this.#fightDock !== null) console.info(`[board] fight dock cleared: phase ${this.session.phase} is not the Fight phase`);
+      this.#fightDone = null;
+      this.#fightDock = null;
       return;
     }
     const d = this.#fightDock;
@@ -8910,7 +8932,13 @@ export class BoardUI {
     // the panel is redrawn as a whole: a player typing a note keeps the field's focus and caret
     const active = (this.opts.panel.ownerDocument?.activeElement ?? null) as HTMLInputElement | null;
     const keep = active?.id === 'ai-note' && this.opts.panel.contains(active) ? { start: active.selectionStart, end: active.selectionEnd } : null;
-    this.opts.panel.innerHTML = out.join('');
+    const html = out.join('');
+    if (this.#keepSamePanel && html === this.#panelHtml && this.opts.panel.childNodes.length > 0) {
+      console.info(`[board] highlight redraw kept the panel's nodes (markup unchanged)`);
+      return;
+    }
+    this.#panelHtml = html;
+    this.opts.panel.innerHTML = html;
     if (keep) {
       const n = this.opts.panel.querySelector('#ai-note') as HTMLInputElement | null;
       n?.focus();
