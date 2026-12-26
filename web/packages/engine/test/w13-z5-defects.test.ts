@@ -1,0 +1,105 @@
+// Wave 13 (Z5): fixed-mode tests for the Space Marines / Space Wolves copied Godot defects
+// R5, Z5-A1, Z5-A2, Z5-B2, Z5-C1, Z5-C2, C1-1 (.llm/defect-fix-plan.md §5 / §6). Each test runs the
+// site Godot-faithful (the defect reproduced) and fixed (godotDefectsWithout(id)), and asserts the
+// fixed behaviour; the faithful assertions are the ones the existing goldens already pin.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createContext, PhaseRegistry } from '../src/core/index.ts';
+import { godotDefectsWithout, GODOT_FAITHFUL } from '../src/engine/defects.ts';
+import type { GodotDefectId } from '../src/engine/defects.ts';
+import { ChargeMove } from '../src/rules/movetypes/charge-move.ts';
+
+type Dict = Record<string, any>;
+
+const ctxWith = (defects: ReadonlySet<GodotDefectId>) => createContext({ registry: new PhaseRegistry([]), settings: { godotDefects: defects } as never });
+
+test('R5 fixed: PURGATION RUN (SMAbilitiesC.blocks_charge) stops an 11e charge declaration', () => {
+  const unit: Dict = { id: 'U_LS', owner: 1, status: 2, flags: {}, meta: { keywords: [] }, models: [{ id: 'm1', alive: true, position: { x: 400, y: 400 } }] };
+  const board: Dict = { units: { U_LS: unit }, meta: { battle_round: 2, active_player: 1 } };
+  for (const fixed of [false, true]) {
+    const ctx = ctxWith(fixed ? godotDefectsWithout('R5') : GODOT_FAITHFUL);
+    ctx.codex.register('blocks_charge', () => false, 'CustodesAbilities.blocks_charge').register('blocks_charge', () => true, 'SMAbilitiesC.blocks_charge');
+    const env = { ctx, eng: { isUnitEngaged: () => false } } as never;
+    const e = new ChargeMove().eligible(env, 'U_LS', board);
+    if (fixed) {
+      assert.equal(e.eligible, false, 'fixed: SMAbilitiesC blocks the charge');
+      assert.match(String(e.reasons[0]), /PURGATION RUN/);
+    } else {
+      // Godot ChargeMove11e.gd:48 asks CustodesAbilities only (the copied defect)
+      assert.ok(!(e.reasons ?? []).some((r: string) => /PURGATION RUN|Mobile Hunter/.test(r)), 'faithful: not blocked by SMAbilitiesC');
+    }
+  }
+});
+
+test('C1-1 fixed: Assault Shooting (10.05) counts every module\'s ranged_attacks_have_assault grant', async () => {
+  const { sw11eAssault, AssaultShooting } = await import('../src/rules/shootingtypes/assault.ts');
+  for (const script of ['OrkDetachments11e', 'SWArmyRules11e', 'SWAbilities11e', 'SMAbilitiesC']) {
+    for (const fixed of [false, true]) {
+      const ctx = ctxWith(fixed ? godotDefectsWithout('C1-1') : GODOT_FAITHFUL);
+      ctx.codex.register('ranged_attacks_have_assault', () => true, `${script}.ranged_attacks_have_assault`);
+      const env = { ctx, state: { units: {} } } as never;
+      assert.equal(sw11eAssault({}, env), fixed || script === 'SWArmyRules11e', `${script} ${fixed ? 'fixed' : 'faithful'}`);
+      // a Wind Walker-style grant on a unit without [ASSAULT] weapons that advanced: eligible for 10.05 only when fixed
+      const unit: Dict = { id: 'U', owner: 1, status: 2, flags: { advanced: true }, meta: { keywords: ['INFANTRY'], weapons: [{ name: 'Bolt pistol', type: 'Ranged', special_rules: '' }] }, models: [{ id: 'm1', alive: true, position: { x: 400, y: 400 } }] };
+      const board: Dict = { units: { U: unit }, meta: { battle_round: 2, active_player: 1 } };
+      const deps = { env, checkUnitsInEngagementRange: () => false, isUnitEngaged: () => false, isUnitUnengaged: () => true } as never;
+      const e = AssaultShooting.eligible('U', board, deps);
+      assert.equal(e.eligible, fixed || script === 'SWArmyRules11e', `${script} ${fixed ? 'fixed' : 'faithful'}: 10.05 eligibility (${e.reasons.join('; ')})`);
+    }
+  }
+});
+
+test('Z5-C2 fixed: Seeker of the Unfound counts a terrain objective\'s host area (14.02)', async () => {
+  const C = await import('../src/codex/space_marines/abilities-c.ts');
+  // Vulkan 8.75" from the marker of an objective hosted by a 20" x 10" area piece, inside that area
+  const vulkan: Dict = {
+    id: 'U_VULKAN', owner: 1, status: 2, flags: { [C.F_SEEKER_OBJ]: 'obj_t' },
+    meta: { name: "Vulkan He'stan", keywords: ['ADEPTUS ASTARTES', 'INFANTRY', 'CHARACTER'], abilities: [{ name: 'Seeker of the Unfound' }] },
+    models: [{ id: 'm1', alive: true, base_mm: 40, position: { x: 1150, y: 800 } }],
+  };
+  const state: Dict = {
+    factions: { '1': { name: 'Space Marines' } },
+    units: { U_VULKAN: vulkan },
+    meta: { battle_round: 2, active_player: 1, phase: 6 },
+    board: {
+      objectives: [{ id: 'obj_t', position: { x: 800, y: 800 }, source_pieces: ['T1'] }],
+      terrain_features: [{ id: 'T1', piece_class: 'area', type: 'area', polygon: [{ x: 400, y: 600 }, { x: 1200, y: 600 }, { x: 1200, y: 1000 }, { x: 400, y: 1000 }] }],
+    },
+  };
+  for (const fixed of [false, true]) {
+    const ctx = ctxWith(fixed ? godotDefectsWithout('Z5-C2') : GODOT_FAITHFUL);
+    assert.equal(C.seekerActive({ ctx, state } as never, vulkan), fixed, fixed ? 'fixed: within the terrain area = within range' : 'faithful: open-ground 3.787" only');
+  }
+});
+
+test('Z5-A2 fixed: a power recorded by SWCommon.librarius_use_diffs (power key) blocks its SMAbilitiesA / SWAbilities11e re-use this phase', async () => {
+  const SMA = await import('../src/codex/space_marines/abilities-a-core.ts');
+  const SWA = await import('../src/codex/space_wolves/abilities-core.ts');
+  const { librariusUseDiffs } = await import('../src/codex/astartes/common.ts');
+  const { applyStateChanges } = await import('../src/core/diff.ts');
+  const cases = [
+    { name: 'SMAbilitiesA', faction: 'Space Marines', sheet: 'Librarian in Terminator Armour', kw: ['ADEPTUS ASTARTES', 'PSYKER', 'INFANTRY', 'CHARACTER'], slug: 'thunderous_force', power: 'Thunderous Force', check: (s: Dict) => SMA.psychicBudgetCheck(s, 'U_P', 'thunderous_force') },
+    { name: 'SWAbilities11e', faction: 'Space Wolves', sheet: 'Rune Priest', kw: ['ADEPTUS ASTARTES', 'SPACE WOLVES', 'PSYKER', 'INFANTRY', 'CHARACTER'], slug: 'storm_caller', power: 'Storm Caller', check: (s: Dict) => SWA.canUsePsychic(s, 'U_P', 'storm_caller') },
+  ];
+  for (const c of cases) {
+    for (const fixed of [false, true]) {
+      const s: Dict = {
+        factions: { '1': { name: c.faction } },
+        meta: { battle_round: 2, active_player: 1, phase: 8, ...(fixed ? { rules_profile: { fixed: ['Z5-A2'] } } : {}) },
+        units: { U_P: { id: 'U_P', owner: 1, status: 2, flags: {}, meta: { name: c.sheet, keywords: c.kw, abilities: [{ name: 'Psyker level 2' }] }, models: [{ id: 'm1', alive: true, position: { x: 400, y: 400 } }] } },
+      };
+      assert.equal(c.check(s).ok, true, `${c.name}: usable before any use`);
+      // the same power used through SWCommon's Librarius record (it stores the power KEY, "thunderous force")
+      applyStateChanges(s as never, librariusUseDiffs(null, s, 'U_P', c.power, 1) as never);
+      assert.deepEqual(s.units.U_P.flags.sw11e_psy_phase_names, [c.power.toLowerCase()], 'SWCommon records the power key');
+      const r = c.check(s);
+      if (fixed) {
+        assert.equal(r.ok, false, `${c.name} fixed: already used this phase`);
+        assert.match(String(r.reason), /already used/);
+      } else {
+        assert.ok(!/already used/.test(String(r.reason ?? '')), `${c.name} faithful: the slug "${c.slug}" does not match the key (${r.reason})`);
+      }
+    }
+  }
+});
