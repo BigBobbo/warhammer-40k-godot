@@ -68,7 +68,7 @@ export type ClientMessage =
 export type ServerMessage =
   /** Godot initial_state / loaded_state: the full state at `seq` (join, rejoin past the kept log, resync). */
   /** `player` 0 = a spectator; `gameOver` once the room ended the game outside the engine (timeouts). */
-  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver; rng?: RngShare; waitingOn?: number }
+  | { t: 'snapshot'; v: number; room: string; player: number; seq: number; state: Dict; hashes: StateHashes; reason: 'join' | 'rejoin' | 'resync' | 'restore'; gameOver?: GameOver; rng?: RngShare; waitingOn?: number; /** the refs of this seat's results in the room's kept log (NetClient lostActions: applied, not lost) */ applied?: string[] }
   /** Rejoin within the kept log: the results the client missed, in order. */
   | { t: 'catch_up'; fromSeq: number; results: ResultMessage[] }
   /** Godot action_result. */
@@ -117,6 +117,11 @@ export interface GameOver {
 
 export interface ResultMessage {
   t: 'result';
+  /**
+   * The submitter's `ref` (its action / decide message's), when it sent one: lets that client tell its action was applied
+   * (NetClient `lostActions`: an action sent around a reconnect that never reached the room is resent or reported).
+   */
+  ref?: string;
   /** 1-based result number in the room (the room's state after it = state at `seq`). */
   seq: number;
   /** The action as the room applied it (player filled in, rng_seed stamped when the room stamps). */

@@ -53,6 +53,7 @@ export class WsClientLink {
       send: (msg) => {
         if (this.ws !== null && this.ws.readyState === OPEN) this.ws.send(JSON.stringify(msg));
       },
+      connected: () => this.connected,
     });
   }
 
@@ -86,6 +87,7 @@ export class WsClientLink {
       ws.onclose = (ev) => {
         this.closes.push({ code: ev.code, reason: ev.reason });
         if (this.ws === ws) this.ws = null;
+        this.client.linkDown();
         this.onClose?.({ code: ev.code, reason: ev.reason });
         if (!settled) {
           settled = true;

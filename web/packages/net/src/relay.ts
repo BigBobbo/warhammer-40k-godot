@@ -319,6 +319,7 @@ export class RelayClientLink {
       send: (msg) => {
         if (this.ws !== null && this.ws.readyState === OPEN && this.joined) this.ws.send(JSON.stringify({ type: 'relay', data: wrapRelayData(msg) } satisfies RelayClientFrame));
       },
+      connected: () => this.connected,
     });
   }
 
@@ -361,6 +362,7 @@ export class RelayClientLink {
           fail(new Error(`relay: ${f.message}`));
         } else if (f.type === 'opponent_disconnected') {
           this.hostGone = true;
+          this.client.linkDown();
           this.o.onHostGone?.();
           fail(new Error('relay: host left'));
         } else if (f.type === 'relay') {
@@ -384,6 +386,7 @@ export class RelayClientLink {
         if (this.ws === ws) {
           this.ws = null;
           this.joined = false;
+          this.client.linkDown();
         }
         this.o.onClose?.({ code: ev.code, reason: ev.reason });
         fail(new Error(`relay: closed ${ev.code} ${ev.reason}`));

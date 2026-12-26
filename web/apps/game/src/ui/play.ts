@@ -7,7 +7,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { PHASE_NAMES, Phase, computeStateHash } from '@w40k/engine/state';
 import { NetBoardSession } from '@w40k/board/net-session';
 import type { SetupTables } from '@w40k/board/setup';
-import { KvRoomStore, wire } from '@w40k/net';
+import { KvRoomStore, LOST_ACTION_REASONS, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
@@ -42,7 +42,7 @@ import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 import { ReplayRecorder, saveCapped } from '../core/replay.ts';
 import type { ReplayStore } from '../core/replay.ts';
-import { mountSaveLoad } from './save-load.ts';
+import { mountSaveLoad, pageNotice } from './save-load.ts';
 import type { MountedSaveLoad } from './save-load.ts';
 
 type Dict = { [key: string]: unknown };
@@ -243,7 +243,7 @@ export class PlayScreen {
     this.record = rec;
     this.code = code;
     await this.startRecording(true);
-    this.guest = new GuestGame({ roomId: this.roomId, seat: rec.seat, token: rec.token, relayUrl: this.d.relayUrl, localEffect: localEffectFor(this.d.tables), onMessage: (m) => this.onMessage(rec.seat, m), onHostGone: () => this.render() });
+    this.guest = new GuestGame({ roomId: this.roomId, seat: rec.seat, token: rec.token, relayUrl: this.d.relayUrl, localEffect: localEffectFor(this.d.tables), onMessage: (m) => this.onMessage(rec.seat, m), onHostGone: () => this.render(), onConnection: (off) => { this.d.log(`guest connection ${off ? 'lost — reconnecting' : 'back'}`); this.render(); } });
     await this.guest.join(code);
     saveLobby(this.d.kv, { ...rec, code, updatedAt: Date.now() });
     this.mount();
@@ -404,6 +404,9 @@ export class PlayScreen {
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
     if (m.t === 'rejected') this.d.log(`P${seat}: ${m.actionType} rejected: ${m.reason}`);
+    // an action the host never got or never confirmed (NetClient lostActions 'report': the relay or the host was away):
+    // tell the player, who redoes it / checks the board after rejoining
+    if (m.t === 'rejected' && LOST_ACTION_REASONS.includes(m.reason) && seat === this.seat) pageNotice(m.reason, 'error');
     if (m.t === 'result' && this.local) this.d.hooks?.onResult?.(seat, m);
     // the hand-over runs once this delivery is over (a microtask): the room is still inside its step here, so a seat
     // shown now would dispatch its board's automatic actions into the room's inbox, and a refusal of one would come
@@ -487,6 +490,10 @@ export class PlayScreen {
     window.removeEventListener('keydown', this.onKey);
     window.addEventListener('keydown', this.onKey);
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
+    // the guest's own connection lost: the top bar's Reconnect tries the relay again at once (GuestGame.reconnect)
+    root.querySelector('#presence')!.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('#btn-guest-reconnect')) void this.guest?.reconnect();
+    });
     // Save & Load (Godot's SaveLoadDialog + Main's quick save / load hotkeys): a load is a new game. Online, only the
     // host loads (WebLobby SAVE-15 "Resume Saved Game" is host-only; the guest gets the loaded state): the save starts a
     // new hosted room with a fresh invite for the guest (web: the relay room of the old game cannot swap its state)
@@ -635,7 +642,13 @@ export class PlayScreen {
     if (ended !== null) this.confirmSurrender = false;
     const other = this.seat === 1 ? 2 : 1;
     const online = this.hosted !== null || this.guest !== null;
-    (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : this.cfg.mode === 'watch' ? 'AI vs AI' : 'hot-seat';
+    const pres = root.querySelector('#presence') as HTMLElement;
+    // the guest's own connection (Godot WebSocketRelay.disconnected -> "Disconnected from server"): it reconnects itself;
+    // the Reconnect button tries at once
+    const self = online && this.guest?.offline === true && this.guest.link.hostGone !== true;
+    pres.dataset.offline = self ? 'true' : 'false';
+    if (self) pres.innerHTML = 'Disconnected from server — reconnecting… <button data-act="guest-reconnect" id="btn-guest-reconnect">Reconnect</button>';
+    else pres.textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : this.cfg.mode === 'watch' ? 'AI vs AI' : 'hot-seat';
     this.renderTimer();
     const strip = root.querySelector('#net-strip') as HTMLElement;
     strip.dataset.mode = this.cfg.mode;

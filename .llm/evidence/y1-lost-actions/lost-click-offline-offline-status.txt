@@ -1,0 +1,12 @@
+lost-click-offline (desktop host + phone guest), offline status + recovery — 11/11
+PASS the phone (P2) has the Charge phase (phase 9, active P2)
+PASS the phone's relay socket is down (the host is still up)
+PASS the top bar says the phone is offline (Godot's "Disconnected from server"), with Reconnect: {"offline":"true","text":"Disconnected from server — reconnecting… Reconnect","btn":true}
+PASS phone (phase bar End + gate): END_CHARGE refused at once with the not-connected reason
+PASS the player sees it: "Not sent: you are not connected to the host. Please do it again once the game is back."
+PASS nothing kept or pending (outbox 0, seq 4 = 4, board pending false)
+PASS the host's room never got END_CHARGE (still the Charge phase: 9)
+PASS Reconnect: the top bar is back to "P1 online", caught up to the host's #4 ({"offline":"false","text":"P1 online","connected":true,"seq":4,"desyncs":0})
+PASS back online, End Charge Phase reaches the host: it waits on P1's Heroic Intervention ([["heroic_intervention",1]])
+PASS a second blip: offline, then back by itself (automatic reconnect: {"offline":"false","connected":true,"desyncs":0})
+PASS no page errors

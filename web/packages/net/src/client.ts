@@ -31,6 +31,40 @@ export interface ClientOptions {
    * and the client receives an ordinary `rejected` message with that reason (a tutorial's "not that one" gate).
    */
   gate?: (action: Dict) => string | null;
+  /**
+   * An action (submit / decide) this client sent that the room never applied nor refused — sent while the link was down,
+   * or just before the connection (or the host) dropped — is found after the reconnect's catch-up / snapshot (its `ref`
+   * is not among the room's results) and, instead of being lost silently:
+   *   'resend': sent again when nothing another seat did was applied since (the game is where the player left it),
+   *             else reported as below;
+   *   'report': a local `rejected` with LOST_ACTION_REASON (the board shows it as a refused action: the player redoes it).
+   *             For a link that reconnects THIS client (WsClientLink.reconnect, RelayClientLink.join again).
+   *   'report': nothing is resent. An action sent while the link is down is refused at once (NOT_CONNECTED_REASON);
+   *             one still unconfirmed when the link goes down is reported then (UNCONFIRMED_REASON: the host may or may
+   *             not have applied it); one found unapplied after a catch-up / snapshot is reported (LOST_ACTION_REASON).
+   *             For an app that rejoins with a NEW client (the game app's guest: Join again builds a new PlayScreen).
+   * Default (unset): untracked (an AI seat's Replica resyncs and decides again instead).
+   */
+  lostActions?: 'resend' | 'report';
+  /** The transport can deliver now (the links pass it): `lostActions` acts on an action sent while it cannot. */
+  connected?: () => boolean;
+}
+
+/** The reason of the local `rejected` for an action lost around a reconnect (NetClient `lostActions`). */
+export const LOST_ACTION_REASON = 'Not delivered: the connection dropped before the host received it, and the game has moved on since. Please do it again.';
+/** lostActions 'report': an action sent while the link was down (refused at once, never sent). */
+export const NOT_CONNECTED_REASON = 'Not sent: you are not connected to the host. Please do it again once the game is back.';
+/** lostActions 'report': the link went down before the host confirmed this action (it may or may not have been applied). */
+export const UNCONFIRMED_REASON = 'The connection dropped before the host confirmed your last action. Check the board once you are back in the game.';
+/** Every lostActions reason (an app shows these to the player). */
+export const LOST_ACTION_REASONS: readonly string[] = [LOST_ACTION_REASON, NOT_CONNECTED_REASON, UNCONFIRMED_REASON];
+
+interface Outgoing {
+  ref: string;
+  msg: ClientMessage;
+  actionType: string;
+  /** Another seat's (or the room's) result was applied after it was sent: resending it could act on a changed game. */
+  stale: boolean;
 }
 
 export interface DesyncRecord {
@@ -66,6 +100,11 @@ export class NetClient {
   /** Decisions another seat is making (by id). */
   readonly waiting = new Map<string, { kind: string; player: number }>();
   private awaitingSnapshot = false;
+  /** lostActions: what this client sent and the room has not answered yet (by ref, in send order). */
+  readonly outbox: Outgoing[] = [];
+  /** lostActions: what was resent after a reconnect / reported lost (diagnostics). */
+  readonly lost: Array<{ ref: string; actionType: string; outcome: 'resent' | 'reported' }> = [];
+  private refN = 0;
 
   constructor(o: ClientOptions) {
     this.o = o;
@@ -89,13 +128,71 @@ export class NetClient {
   /** Godot submit_action: send an action to the room (the result comes back as a broadcast). */
   submit(action: Dict, ref?: string): void {
     if (this.gated(action, ref)) return;
-    this.o.send(ref === undefined ? { t: 'action', action } : { t: 'action', action, ref });
+    if (this.refusedOffline(action, ref)) return;
+    const r = this.track(ref);
+    const msg: ClientMessage = r === undefined ? { t: 'action', action } : { t: 'action', action, ref: r };
+    if (r !== undefined) this.outbox.push({ ref: r, msg, actionType: String(action.type ?? ''), stale: false });
+    this.o.send(msg);
   }
 
   /** Answer an open decision (Room.decide): the room fills in action.player. */
   decide(id: string, action: Dict, ref?: string): void {
     if (this.gated(action, ref)) return;
-    this.o.send(ref === undefined ? { t: 'decide', id, action } : { t: 'decide', id, action, ref });
+    if (this.refusedOffline(action, ref)) return;
+    const r = this.track(ref);
+    const msg: ClientMessage = r === undefined ? { t: 'decide', id, action } : { t: 'decide', id, action, ref: r };
+    if (r !== undefined) this.outbox.push({ ref: r, msg, actionType: String(action.type ?? ''), stale: false });
+    this.o.send(msg);
+  }
+
+  /** lostActions 'report': an action while the link is down is refused here, at once (the player redoes it later). */
+  private refusedOffline(action: Dict, ref?: string): boolean {
+    if (this.o.lostActions !== 'report' || this.o.connected === undefined || this.o.connected()) return false;
+    const actionType = String(action.type ?? '');
+    this.lost.push({ ref: ref ?? '', actionType, outcome: 'reported' });
+    this.receive(ref === undefined ? { t: 'rejected', actionType, reason: NOT_CONNECTED_REASON } : { t: 'rejected', actionType, reason: NOT_CONNECTED_REASON, ref });
+    return true;
+  }
+
+  /**
+   * The link went down (socket closed, host gone). lostActions 'report': what the host has not confirmed yet is reported
+   * now — this client may never reconnect (an app rejoins with a new one). 'resend' keeps it for the reconnect.
+   */
+  linkDown(): void {
+    if (this.o.lostActions !== 'report' || this.outbox.length === 0) return;
+    for (const o of this.outbox.splice(0)) {
+      this.lost.push({ ref: o.ref, actionType: o.actionType, outcome: 'reported' });
+      this.receive({ t: 'rejected', actionType: o.actionType, reason: UNCONFIRMED_REASON, ref: o.ref });
+    }
+  }
+
+  /** lostActions: the ref an outgoing action travels with (the caller's, else a fresh one); undefined when off. */
+  private track(ref: string | undefined): string | undefined {
+    if (this.o.lostActions === undefined) return ref;
+    return ref ?? `${this.o.player}.${++this.refN}`;
+  }
+
+  /** lostActions: after a reconnect's catch-up / snapshot, what the room did not apply nor refuse is resent or reported. */
+  private settleLost(): void {
+    if (this.o.lostActions === undefined || this.outbox.length === 0) return;
+    const left = this.outbox.splice(0);
+    for (const o of left) {
+      if (this.o.lostActions === 'resend' && !o.stale) {
+        this.lost.push({ ref: o.ref, actionType: o.actionType, outcome: 'resent' });
+        this.outbox.push(o);
+        this.o.send(o.msg);
+      } else {
+        this.lost.push({ ref: o.ref, actionType: o.actionType, outcome: 'reported' });
+        this.receive({ t: 'rejected', actionType: o.actionType, reason: LOST_ACTION_REASON, ref: o.ref });
+      }
+    }
+  }
+
+  /** lostActions: the room answered `ref` (its result or its refusal): no longer outstanding. */
+  private answered(ref: string | undefined): void {
+    if (ref === undefined) return;
+    const i = this.outbox.findIndex((o) => o.ref === ref);
+    if (i >= 0) this.outbox.splice(i, 1);
   }
 
   /** ClientOptions.gate refused `action`: a local `rejected` (true), else false. */
@@ -157,16 +254,23 @@ export class NetClient {
         if (msg.rng !== undefined) this.rng = msg.rng;
         if (msg.waitingOn !== undefined) this.waitingOn = msg.waitingOn;
         if (!sameHashes(syncHashes(this.state), msg.hashes)) this.errors.push(`snapshot ${msg.seq} does not hash like the room's (transport corrupted the state?)`);
+        // the room lists this seat's applied refs (its kept log): those are answered; any other outstanding action was
+        // not applied, but the game may have moved meanwhile (a snapshot does not say who acted): reported, not resent
+        for (const r of msg.applied ?? []) this.answered(r);
+        for (const o of this.outbox) o.stale = true;
+        this.settleLost();
         break;
       case 'catch_up':
         this.decisions.clear();
         this.waiting.clear();
         for (const r of msg.results) this.applyResult(r);
+        this.settleLost();
         break;
       case 'result':
         this.applyResult(msg);
         break;
       case 'rejected':
+        this.answered(msg.ref);
         this.rejections.push(msg.ref === undefined ? { actionType: msg.actionType, reason: msg.reason } : { actionType: msg.actionType, reason: msg.reason, ref: msg.ref });
         break;
       case 'presence':
@@ -215,6 +319,9 @@ export class NetClient {
     this.o.localEffect?.(this.state);
     applyBatches(this.state, r.batches);
     this.seq = r.seq;
+    // lostActions: our own result answers its ref; anyone else's makes what we still have outstanding stale
+    if (r.by === this.o.player && r.ref !== undefined) this.answered(r.ref);
+    else for (const o of this.outbox) o.stale = true;
     if (r.rng !== undefined) this.rng = r.rng;
     if (r.waitingOn !== undefined) this.waitingOn = r.waitingOn;
     const local = syncHashes(this.state);
