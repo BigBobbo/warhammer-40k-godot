@@ -37,6 +37,7 @@ import { getDeployedModelsExcludingUnit } from './scout.ts';
 import { edgeMarginPx } from '../move/collision.ts';
 import { canMoveThrough11eAdapter, estimateMoveTerrainPenalty, isPositionNearEnemy, pathBlockedByTerrain } from '../move/compute.ts';
 import { godotDefect } from '@w40k/engine/engine';
+import { o6MovesThroughModels, pathCrossesMonsterVehicleBases, unitHasFly } from '@w40k/engine/phases/movement';
 
 const PIXELS_PER_INCH = AI_CONSTS.PIXELS_PER_INCH.value as number;
 const BOARD_WIDTH_PX = AI_CONSTS.BOARD_WIDTH_PX.value as number;
@@ -328,11 +329,14 @@ export function computeFallBackDestinations(c: AiContext, unit: Dict, unitId: st
 /**
  * AI3-FALLBACK-GATES (fixed profile): why the engine would refuse these fall-back destinations, "" when it
  * would accept them: the 13.06 dense-terrain gate on each model's own base, the per-model cap with the
- * engine's terrain cost (MovementPhase._get_movement_terrain_penalty), no model landing on a mate the
- * driver has not staged yet, and the unit's coherency at confirm.
+ * engine's terrain cost (MovementPhase._get_movement_terrain_penalty), no path across a MONSTER / VEHICLE base
+ * (MovementPhase._path_crosses_monster_vehicle_bases), no model landing on a mate the driver has not staged yet, and
+ * the unit's coherency at confirm.
  */
 export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: readonly Dict[], destinations: Dict, moveInches: number, unitKeywords: readonly unknown[]): string {
   const extra: string[] = truthy(get(get(unit, 'flags', {}), 'ork11e_mobile', false)) ? ['MOBILE'] : [];
+  const unitId = str(get(unit, 'id', ''));
+  const crossesMv = unitId !== '' && !unitHasFly(c.gameState.state, unitId) && !o6MovesThroughModels(c.engine, c.gameState.state, unitId, { mode: 'FALL_BACK' });
   const finalModels: Dict[] = [];
   for (const model of get(unit, 'models', []) as Dict[]) {
     if (!get(model, 'alive', true)) continue;
@@ -351,6 +355,10 @@ export function fallBackGateFailure(c: AiContext, unit: Dict, aliveModels: reado
     if (!trav.allowed) return `${mid} dense terrain ${trav.blockers.join(', ')}`;
     const total = dist(from, to) / PIXELS_PER_INCH + estimateMoveTerrainPenalty(c, from, to, unitKeywords, unit);
     if (total > moveInches + 0.02) return gdFormat('%s %.2f" > %.1f" with terrain', [mid, total, moveInches]);
+    // the 10e/11e errata the phase applies in every mode (validateStageModelMove): no path across a MONSTER / VEHICLE
+    // base, friendly or enemy, unless the unit can FLY or move through models (ironhands-vs-wolves fixed sweep:
+    // Wulfen with Storm Shields / Eradicators falling back across a Dreadnought or a Storm Speeder)
+    if (crossesMv && pathCrossesMonsterVehicleBases(c.engine, c.gameState.state, from, to, unitId, shape)) return `${mid} crosses a MONSTER / VEHICLE base`;
   }
   // The driver stages in destination order, and the engine checks each stage against the mates still at
   // their start (MovementPhase._position_overlaps_other_models): a model may not land on a mate not yet moved.
