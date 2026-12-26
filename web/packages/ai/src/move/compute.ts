@@ -61,6 +61,7 @@ import { geomModel } from '@w40k/engine/missions';
 import { NotPortedError, type AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stripEdges, truthy, type Dict } from '../gd.ts';
 import { getParam } from '../params.ts';
+import { SILENT_AI_LOG } from '../memory.ts';
 import { AI_CONSTS } from '../params.defaults.ts';
 import { atan2f } from '../f32math.ts';
 import { dn, PIXELS_PER_INCH, BOARD_WIDTH_PX, BOARD_HEIGHT_PX, positionCollidesWithDeployed, type Obstacle } from '../util.ts';
@@ -264,6 +265,9 @@ export function engineMoveCapFailure(c: AiContext, destinations: Dict, originalP
 
 /** _log_move_terrain_change: prints one [FIX_MOVE_TERRAIN_11E] line when the costs differ. */
 export function logMoveTerrainChange(c: AiContext, fromPos: V, toPos: V, hasFly: boolean, unitKeywords: readonly unknown[], unit: Dict, newPen: number, what: string): boolean {
+  // Perf (exact): the old cost is computed only to print it; with a silent log there is nothing to print (the
+  // return value only says whether a line was printed).
+  if (c.log === SILENT_AI_LOG) return false;
   const oldPen = estimateChargeTerrainPenalty(c, fromPos, toPos, hasFly, unitKeywords);
   if (Math.abs(oldPen - newPen) <= 0.001) return false;
   c.log(gdFormat('AIDecisionMaker: [FIX_MOVE_TERRAIN_11E] %s %s old=%.1f new=%.1f', [dn(unit, str(get(unit, 'id', '?'))), what, oldPen, newPen]));

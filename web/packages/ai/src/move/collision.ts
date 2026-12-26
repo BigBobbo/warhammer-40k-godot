@@ -21,6 +21,7 @@ import { gdFormat, str } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
 import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
+import { SILENT_AI_LOG } from '../memory.ts';
 import { atan2f } from '../f32math.ts';
 import { gdFloat, gdInt, get, has, stableSort, truthy, type Dict } from '../gd.ts';
 import { getModelPosition } from '../eval/damage.ts';
@@ -967,6 +968,8 @@ export function resolveMovementCollision(
     }
   }
 
+  // Perf (exact): the rest only builds a debug line (sorting every obstacle by distance for it).
+  if (c.debug === SILENT_AI_LOG) return null;
   const blockers: string[] = [];
   const obsSorted = obstacles.slice();
   stableSort(obsSorted, (a, b) => dist(a.position, dest) < dist(b.position, dest));
