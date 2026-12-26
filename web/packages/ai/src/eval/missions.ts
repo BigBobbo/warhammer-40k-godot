@@ -22,6 +22,7 @@
 export { buildPrimaryAwareness, buildSecondaryAwareness, eogTimingLogTerms } from './awareness.ts';
 import { dist, gdFormat, gdMax, gdMin, maxf, minf, str, vec, type V } from '@w40k/engine/compat';
 import { missionState } from '@w40k/engine/missions';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getAliveModels, getModelPosition, getUnitCentroid } from './damage.ts';
@@ -165,18 +166,21 @@ export function evaluateMissionAchievability(c: AiContext, snapshot: Dict, missi
       const owner = intIfFloat(get(u, 'owner', -1));
       if (owner === opponent) {
         const status = intIfFloat(get(u, 'status', 0)) as number;
+        let aliveM = 0;
+        let totalM = 0;
+        for (const m of modelsOf(u)) {
+          totalM += 1;
+          if (aliveModel(m)) aliveM += 1;
+        }
         // Godot's comment says "DESTROYED or later"; UnitStatus 3 is MOVED (kept as is).
-        // GODOT DEFECT AI4-1: status 3 is MOVED, not destroyed (.llm/godot-defects-copied.md).
-        if (status >= 3) {
+        // GODOT DEFECT AI4-1: status 3 is MOVED, not destroyed (.llm/godot-defects-copied.md): units that moved / shot
+        // count as kills and destroyed ones (they keep their last status) never do. Fixed behind the switch: a unit is
+        // destroyed when it has models and none is alive.
+        const destroyed = godotDefect(c.engine, 'AI4-1') ? status >= 3 : totalM > 0 && aliveM === 0;
+        if (destroyed) {
           enemyDestroyedCount += 1;
-        } else {
-          let aliveM = 0;
-          let totalM = 0;
-          for (const m of modelsOf(u)) {
-            totalM += 1;
-            if (aliveModel(m)) aliveM += 1;
-          }
-          if (totalM > 0 && aliveM > 0 && aliveM * 2 < totalM) enemyBelowHalf += 1;
+        } else if (totalM > 0 && aliveM > 0 && aliveM * 2 < totalM) {
+          enemyBelowHalf += 1;
         }
       }
     }

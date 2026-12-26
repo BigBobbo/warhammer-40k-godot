@@ -1266,6 +1266,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: AI decision quality.
 - **Fix (web)**: `ai/src/eval/missions.ts evaluateMissionAchievability` (:169). With `!godotDefect(ctx,'AI4-1')`, count a unit as destroyed when no model is alive (or by the DESTROYED status value).
 - **Re-baseline**: `ai/test/missions-scoring.test.ts` (the range checks hold). Faithful oracles are unchanged. Add a fixed-mode test: moved units are not counted as kills, dead units are.
+- **Done (wave 13)**: `ai/src/eval/missions.ts` behind `!godotDefect(c.engine,'AI4-1')` (destroyed = has models, none alive); in FIXED_DEFECT_IDS. Test `ai/test/missions-achievability-ai4-1.test.ts` (fails before, passes after). Faithful oracles unchanged.
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
 
 #### AI4-2: alias of AI2-1
@@ -1329,6 +1330,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: UI-only.
 - **Fix (web)**: `ai/src/memory.ts snapshotPlanningState / restorePlanningState`. With the switch off, save and restore `persist.shootingAlternatives` (a deep copy of the Map). Referenced from `ai/src/suggest.ts suggestAction`.
 - **Re-baseline**: `ai/test/suggest.test.ts` compares records outside SHOOTING only. Add a fixed-mode check that records match in SHOOTING too. `suggestion-goldens.test.ts` stays faithful.
+- **Done (wave 13)**: in `ai/src/suggest.ts suggestAction` (the memory helpers have no ctx for the switch): with `!godotDefect(c.engine,'AI4-SUGGEST-ALTS')` the stash is deep-copied before the preview and restored after. Test `ai/test/suggest-fixed-ai4.test.ts` (fixed: second ask and the AI's next decision keep the records in SHOOTING; faithful shows the defect).
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
 
 #### AI4-SUGGEST-SEED: an unseeded preview seed differs from Godot's (float vs int printing)
@@ -1343,6 +1345,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: UI-only.
 - **Fix (web)**: `ai/src/suggest.ts suggestInProgressMove`. With the switch off, return `{}` when `phase_state.movement.active_moves[uid]` is missing, so `decide()` plans normally.
 - **Re-baseline**: faithful: golden case `disembark_then_move` in `ai/test/suggestion-goldens.test.ts` is unchanged. Add a fixed-mode case: an acceptable plan, no refusals.
+- **Done (wave 13), different site than planned**: in TS the disembark DOES open the unit's NORMAL move, by call_deferred (`_deferred_disembark_init`, flushed by the next action's process() or a harness end-of-frame); Accept's RESET_UNIT_MOVE is what removes it. Fix in `ai/src/suggest.ts runAcceptedSuggestion` behind `!godotDefect(drv.c.engine,'AI4-SUGGEST-DISEMBARK')`: no reset when nothing is staged (open move with no staged moves, or still queued); the plan is staged onto it and confirmed. 11e reading: a unit that disembarks can still make its Normal move (24.11 / 11.05), so the plan is kept rather than dropped. Tests `ai/test/suggest-fixed-ai4.test.ts` (harness + room paths; fail before, pass after), e2e twin `ai_suggestion_disembark_then_move_fixed` (game-test suggest-scenarios, fixed profile; screenshots).
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
 
 #### AI4-REROLL-DOUBLE: the movement retry's DECLINE answers before the queued deferred reroll answer, which is then refused

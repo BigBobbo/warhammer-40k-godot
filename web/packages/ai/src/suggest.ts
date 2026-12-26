@@ -28,6 +28,7 @@ import { str } from '@w40k/engine/compat';
 import { cloneValue } from '@w40k/engine/core';
 import { AI_CONSTS } from './params.defaults.ts';
 import { restorePlanningState, snapshotPlanningState } from './memory.ts';
+import { godotDefect } from '@w40k/engine/engine';
 import { withSuggestRng } from './rng.ts';
 import type { BoardSeedFn } from './rng.ts';
 import { dn } from './util.ts';
@@ -66,6 +67,9 @@ const PHASE_DISPLAY_NAMES: Readonly<Record<number, string>> = {
 export function suggestAction(c: AiContext, phase: number, snapshot: Dict, available: readonly Dict[], player: number, focus = '', boardSeed?: BoardSeedFn): Dict {
   const m = c.mem;
   const saved = snapshotPlanningState(m);
+  // GODOT DEFECT AI4-SUGGEST-ALTS: fixed behind the switch, the preview also saves and restores the alternatives stash
+  // (a deep copy of the Map), so a SHOOTING preview leaves the live AI's next records (and the next preview's) intact.
+  const savedAlts = godotDefect(c.engine, 'AI4-SUGGEST-ALTS') ? null : structuredClone(m.persist.shootingAlternatives);
   let decision: Dict = {};
   withSuggestRng(m, phase, player, () => stringifyGodotJson(get(snapshot, 'units', {})), () => {
     const g = m.rng.gen!;
@@ -77,6 +81,7 @@ export function suggestAction(c: AiContext, phase: number, snapshot: Dict, avail
     m.persist.suggestFocusUnitId = '';
   }, undefined, boardSeed);
   restorePlanningState(m, saved);
+  if (savedAlts !== null) m.persist.shootingAlternatives = savedAlts;
   // UNIT-ORDER: say which unit acts and why it goes first (K card), only when the decision really
   // is about one of the ordered units.
   const actor = str(get(decision, 'actor_unit_id', get(decision, 'unit_id', '')));
@@ -103,7 +108,8 @@ export function suggestAction(c: AiContext, phase: number, snapshot: Dict, avail
  * GODOT DEFECT AI4-SUGGEST-DISEMBARK (copied): after a disembark the phase offers
  * CONFIRM_UNIT_MOVE for the disembarked unit with no active move behind it; this still answers
  * an "in-progress" plan, and Accept's RESET_UNIT_MOVE and every STAGE_MODEL_MOVE are refused
- * ("No active move for unit") — "The AI's planned positions could not be placed".
+ * ("No active move for unit") — "The AI's planned positions could not be placed". In the TS port the disembark opens a
+ * NORMAL active move (nothing staged): it is Accept's RESET_UNIT_MOVE that removes it; fixed there (runAcceptedSuggestion).
  */
 export function suggestInProgressMove(c: AiContext, snapshot: Dict, available: readonly Dict[], player: number): Dict {
   let uid = '';
@@ -402,7 +408,21 @@ function runAcceptedSuggestion(drv: AcceptDriver, player: number, action: Dict):
   const t = str(get(action, 'type', ''));
   const unitId = str(get(action, 'actor_unit_id', get(action, 'unit_id', '')));
   if (truthy(get(action, '_ai_in_progress_move', false)) && Object.hasOwn(action, '_ai_model_destinations')) {
-    drv.submit({ type: 'RESET_UNIT_MOVE', actor_unit_id: unitId, player });
+    // GODOT DEFECT AI4-SUGGEST-DISEMBARK: a disembarked unit's move (the NORMAL active move its disembark opened, nothing
+    // staged) is reset first, and RESET_UNIT_MOVE removes that move, so every STAGE_MODEL_MOVE after it is refused ("No
+    // active move for unit"): "The AI's planned positions could not be placed". Fixed behind the switch: with nothing
+    // staged there is nothing to undo; the plan is staged onto the open move (24.11 / 11.05: a unit that disembarks
+    // from a transport that has not moved can still make its Normal move).
+    // (the move is open in active_moves, or still queued in _deferred_disembark_init: the disembark's call_deferred
+    // set-up, which the next action's process() runs first, so a reset would create the move and remove it again)
+    const live = drv.c.gameState.state as Dict;
+    const movement = get(get(live, 'phase_state', {}), 'movement', {}) as Dict;
+    const open = get(get(movement, 'active_moves', {}), unitId, null) as Dict | null;
+    const queued = ((get(movement, '_deferred_disembark_init', []) ?? []) as unknown[]).map(String).includes(unitId);
+    const nothingStaged = (open !== null && ((get(open, 'staged_moves', []) ?? []) as unknown[]).length === 0) || (open === null && queued);
+    // GODOT DEFECT AI4-SUGGEST-DISEMBARK (switch): faithful resets first, as Godot
+    if (godotDefect(drv.c.engine, 'AI4-SUGGEST-DISEMBARK') || !nothingStaged) drv.submit({ type: 'RESET_UNIT_MOVE', actor_unit_id: unitId, player });
+    else drv.c.log(`AIPlayer: ACCEPT-SUGGESTION ${unitId}: nothing staged on its open move — no reset (AI4-SUGGEST-DISEMBARK fixed)`);
     const staged = drv.stageAndConfirm(player, unitId, get(action, '_ai_model_destinations', {}) as Dict, str(get(action, '_ai_description', '')), get(action, '_ai_model_waypoints', {}) as Dict);
     if (staged === 'success') return { success: true };
     return { success: false, error: `The AI's planned positions could not be placed — move ${drv.unitName(unitId)} by hand.` };
