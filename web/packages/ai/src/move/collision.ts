@@ -20,7 +20,7 @@ import { add, clamp, dist, divS, dot, f, lerp, length, mulS, normalized, sub, ve
 import { gdFormat, str } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
 import { godotDefect } from '@w40k/engine/engine';
-import { activeMoves, o6MovesThroughModels, pathCrossesEnemyBases, unitHasFly } from '@w40k/engine/phases/movement';
+import { activeMoves, enemyPathCrossTester, o6MovesThroughModels, unitHasFly } from '@w40k/engine/phases/movement';
 import type { AiContext } from '../context.ts';
 import { SILENT_AI_LOG } from '../memory.ts';
 import { atan2f } from '../f32math.ts';
@@ -428,7 +428,7 @@ export function enemyPathTester(c: AiContext, unit: Dict): ((from: V, to: V, mod
   const mode = am === null ? 'NORMAL' : str(get(am, 'mode', ''));
   if (mode !== 'NORMAL' && mode !== 'ADVANCE') return null;
   if (unitHasFly(st, unitId) || o6MovesThroughModels(c.engine, st, unitId, { mode })) return null;
-  return (from: V, to: V, model: Dict): boolean => pathCrossesEnemyBases(c.engine, st, from, to, unitId, model);
+  return enemyPathCrossTester(c.engine, st, unitId); // = pathCrossesEnemyBases, the enemy list gathered once
 }
 
 /**

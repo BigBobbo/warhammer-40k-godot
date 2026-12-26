@@ -732,12 +732,42 @@ function penalisingPieces(features: readonly TerrainPiece[], keywords: readonly 
   const px = prepPieces(features);
   const pick = (): PxPiece[] => px.filter((pc) => hasTrait(pc.src, 'difficult_ground') && !canUnitMoveThroughTerrain(keywords, pc.src));
   if (!stablePx.has(features)) return pick();
+  // Perf: the last keyword list asked for these features, compared by content (the AI asks for the same unit's
+  // keywords on every candidate move), before the joined-key lookup.
+  const last = lastPenalising.get(features);
+  if (last !== undefined && sameStrings(last.keywords, keywords)) return last.list;
   let byKw = penalising.get(features);
   if (byKw === undefined) penalising.set(features, (byKw = new Map()));
   const key = keywords.join('\u0001');
   let list = byKw.get(key);
   if (list === undefined) byKw.set(key, (list = pick()));
+  lastPenalising.set(features, { keywords: keywords.slice(), list });
   return list;
+}
+const lastPenalising = new WeakMap<readonly TerrainPiece[], { keywords: readonly string[]; list: PxPiece[] }>();
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** The slack of the bounding-box rejects below (px): far above the rounding of the exact tests at board scale. */
+const BOX_SLACK_PX = 0.01;
+/** A px piece's polygon bounding box, once per piece object (its poly does not change). */
+const pieceBoxes = new WeakMap<PxPiece, { minX: number; maxX: number; minY: number; maxY: number }>();
+function pieceBoxPx(pc: PxPiece): { minX: number; maxX: number; minY: number; maxY: number } {
+  let bx = pieceBoxes.get(pc);
+  if (bx === undefined) {
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const v of pc.poly) {
+      if (v.x < minX) minX = v.x;
+      if (v.x > maxX) maxX = v.x;
+      if (v.y < minY) minY = v.y;
+      if (v.y > maxY) maxY = v.y;
+    }
+    pieceBoxes.set(pc, (bx = { minX, maxX, minY, maxY }));
+  }
+  return bx;
 }
 
 /** TerrainManager.calculate_movement_terrain_penalty (inches). */
@@ -760,7 +790,13 @@ export function movementTerrainPenalty(
     // Without a log, only a piece that can add the penalty needs its geometry: difficult ground the unit
     // cannot move through. The others' inside / crossing tests only feed the log lines below. Same pieces,
     // same order, same sum (SIM perf, wave 13: the AI3-MOVE-TERRAIN fix prices every candidate move this way).
+    // Perf (not in Godot): a piece whose px bounding box is clear of the segment's (by > 0.01 px) can neither
+    // contain an end point nor have an edge the segment crosses; its tests are skipped, same sum.
+    const sx0 = Math.min(a.x, b.x) - BOX_SLACK_PX, sx1 = Math.max(a.x, b.x) + BOX_SLACK_PX;
+    const sy0 = Math.min(a.y, b.y) - BOX_SLACK_PX, sy1 = Math.max(a.y, b.y) + BOX_SLACK_PX;
     for (const pc of penalisingPieces(features, keywords)) {
+      const bx = pieceBoxPx(pc);
+      if (sx1 < bx.minX || sx0 > bx.maxX || sy1 < bx.minY || sy0 > bx.maxY) continue;
       if (pointInPiecePx(a, pc) || pointInPiecePx(b, pc) || lineCrossesPolygonEdgesPx(a, b, pc.poly)) total += DIFFICULT_GROUND_PENALTY_INCHES;
     }
     return total;
