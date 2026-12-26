@@ -129,3 +129,35 @@ test('Z5-A1 fixed: mortal wounds spill bodyguard -> attached character with the 
     }
   }
 });
+
+test('Z5-B2 fixed: optics-flag-cleared-after-shot (the re-applied USE diffs cannot set the cover flag again)', async () => {
+  const { ShootingPhase } = await import('../src/phases/shooting/phase.ts');
+  const { createResult } = await import('../src/phases/base.ts');
+  const { Tx } = await import('../src/core/tx.ts');
+  const { applyChanges } = await import('../src/core/diff.ts');
+  const { Phase } = await import('../src/state/schema.ts');
+  const { F_OPTICS_COVER } = await import('../src/codex/space_marines/abilities-b-core.ts');
+  const { onUnitHasShot } = await import('../src/codex/space_marines/abilities-b.ts');
+  for (const fixed of [false, true]) {
+    const { makeCtx } = await import('./support/stratagem-goldens.ts');
+    const ctx = makeCtx({ seeds: new SeedSource({ testModeSeed: 4242, counter: 0 }), settings: { godotDefects: fixed ? godotDefectsWithout('Z5-B2') : GODOT_FAITHFUL } as never });
+    ctx.codex.register('on_unit_has_shot', (env, uid) => onUnitHasShot(env, uid), 'SMAbilitiesB.on_unit_has_shot');
+    const state: Dict = {
+      units: {
+        U_ELIM: { id: 'U_ELIM', owner: 1, status: 2, flags: {}, meta: { name: 'Eliminator Squad', keywords: ['ADEPTUS ASTARTES', 'INFANTRY'] }, models: [{ id: 'm1', alive: true, wounds: 2, current_wounds: 2, position: { x: 400, y: 400 } }] },
+        U_BOYZ: { id: 'U_BOYZ', owner: 2, status: 2, flags: {}, meta: { name: 'Boyz', keywords: ['INFANTRY'] }, models: [{ id: 'b1', alive: true, wounds: 1, current_wounds: 1, position: { x: 900, y: 400 } }] },
+      },
+      meta: { phase: Phase.SHOOTING, battle_round: 2, active_player: 1 },
+    };
+    const tx = new Tx(state);
+    const sp = new ShootingPhase(ctx as never, state as never, tx);
+    sp.L._ork11e_post_shot_queue.push('U_ELIM');
+    // the action's own diffs: the Special-issue Optics USE (cover) made before the shot, in the same result
+    const use = { op: 'set', path: `units.U_ELIM.flags.${F_OPTICS_COVER}`, value: true };
+    const out = sp.ork11eRunPostShotWindows(createResult(true, [use as never]));
+    assert.equal(Object.hasOwn(state.units.U_ELIM.flags, F_OPTICS_COVER), false, 'the in-place end cleared the flag');
+    // BasePhase re-applies the result's changes after the action
+    applyChanges(state, out.changes ?? []);
+    assert.equal(Object.hasOwn(state.units.U_ELIM.flags, F_OPTICS_COVER), !fixed, `${fixed ? 'fixed' : 'faithful'}: cover flag after the re-apply`);
+  }
+});

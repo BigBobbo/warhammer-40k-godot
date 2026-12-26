@@ -1833,6 +1833,10 @@ export class ShootingPhase {
       const w = this.w;
       const paused = openStratagemWindows(w, step.entries as WindowEntry[], '_ork11e_resume_after_post_shot_windows', { unit_id: shooterId });
       merged.push(...consumeWindowDiffs(w));
+      // GODOT DEFECT Z5-B2 fixed (!godotDefect): the Optics ends go into the result after the window diffs too, so
+      // the re-applied result (a USE that set the cover flag included) cannot set the flag again, and undo / a
+      // net peer see the expiry ("until this unit has shot").
+      if (!godotDefect(this.ctx, 'Z5-B2')) merged.push(...step.smShotEnds);
       if (paused) break;
     }
     result.changes = merged;
