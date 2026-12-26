@@ -228,6 +228,22 @@ test('settings: SettingsMenu values (SettingsService) and key bindings persist; 
   assert.equal(normalizeSettings({ bindings: rebound.slice(1) }).bindings, null);
 });
 
+test('settings: a stored table still on Godot\'s Ctrl+1..5 slot saves takes the web\'s Alt+1..5 (web-deviations #1); a player\'s own key stays', async () => {
+  const { normalizeSettings } = await import('../src/core/settings.ts');
+  const { HOTKEY_BINDINGS } = await import('@w40k/ui-kit');
+  for (let n = 1; n <= 5; n++) assert.deepEqual(HOTKEY_BINDINGS.find((b) => b.id === `save_slot_${n}`)?.mods, { alt: true });
+  const old = HOTKEY_BINDINGS.map((b) => (/^save_slot_/.test(b.id) ? { ...b, mods: { ctrl: true } } : { ...b }));
+  // the player moved slot 2 to Ctrl+Shift+2 and slot 4 to F4: kept as chosen
+  const chosen = old.map((b) => (b.id === 'save_slot_2' ? { ...b, mods: { ctrl: true, shift: true } } : b.id === 'save_slot_4' ? { ...b, key: 'F4', mods: { ctrl: true } } : b));
+  const got = normalizeSettings({ bindings: chosen }).bindings!;
+  const slot = (n: number) => got.find((b) => b.id === `save_slot_${n}`)!;
+  assert.deepEqual([1, 3, 5].map((n) => slot(n).mods), [{ alt: true }, { alt: true }, { alt: true }]);
+  assert.deepEqual(slot(2).mods, { ctrl: true, shift: true });
+  assert.deepEqual([slot(4).key, slot(4).mods], ['F4', { ctrl: true }]);
+  // nothing else in the table moves
+  assert.deepEqual(got.filter((b) => !/^save_slot_/.test(b.id)), old.filter((b) => !/^save_slot_/.test(b.id)));
+});
+
 test('settings: the new-game secondaries choice (MainMenu P2-85) persists; a damaged record falls back to Tactical', () => {
   const s = normalizeSettings({ newGame: { secondaries: { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down', 'extra'] }, 2: { mode: 'bogus', missions: ['x'] } } } });
   assert.deepEqual(s.newGame.secondaries, { 1: { mode: 'fixed', missions: ['assassination', 'bring_it_down'] }, 2: { mode: 'tactical', missions: [] } });

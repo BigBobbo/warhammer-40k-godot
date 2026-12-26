@@ -465,7 +465,12 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
       check(c2 !== c1 && (await ringOf()) === c2 && (await swatchOf()) === c2, `${name} 9: the army strip's swatch opens the same picker: board ring #${await ringOf()} (was #${c1})`);
     }
     // Settings > Visual > Unit Color: Full Base -> every base in its squad colour
-    const baseFill = () => page.evaluate((u) => document.querySelector(`#board-host svg g.unit[data-unit="${u}"] g.model:not(.dead) > :first-child`)?.getAttribute('fill') ?? '', uid);
+    // the base's fill as rrggbb (the letter style writes '#rrggbb' or 'rgb(r,g,b)')
+    const baseFill = () => page.evaluate((u) => {
+      const f = document.querySelector(`#board-host svg g.unit[data-unit="${u}"] g.model:not(.dead) > :first-child`)?.getAttribute('fill') ?? '';
+      const m = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(f);
+      return m ? `#${[m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('')}` : f.toLowerCase();
+    }, uid);
     const ringFill = await baseFill();
     const panOf = () => page.evaluate(() => (document.querySelector('#board-host [data-pan]') as HTMLElement | null)?.dataset.pan ?? (document.querySelector('[data-pan]') as HTMLElement | null)?.dataset.pan ?? '?');
     const pan0 = await panOf();
@@ -477,7 +482,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     await page.waitForTimeout(300);
     // live, under the open Settings menu (SettingsService.unit_color_display_changed): the tokens repaint now and the
     // board's camera stays put (Z2 fb12e5086: the fit leaves it alone under a full-screen overlay)
-    const liveOn = (await page.locator('#board-host svg[data-unit-color="full"]').count()) === 1;
+    const liveOn = (await page.locator('#board-host svg g.units[data-unit-color="full"]').count()) === 1;
     const liveFill = await baseFill();
     const panLive = await panOf();
     const menuOpen = await set.isVisible();
@@ -485,7 +490,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     check(menuOpen && liveOn && liveFill === `#${c2}` && panLive === pan0, `${name} 9: with Settings still open, Unit Color "Full Base" repaints the tokens at once (fill ${liveFill}) and the view does not move (pan ${pan0} -> ${panLive})`);
     await set.locator('[data-uk-set-close]').click();
     await page.waitForTimeout(300);
-    const fullOn = (await page.locator('#board-host svg[data-unit-color="full"]').count()) === 1;
+    const fullOn = (await page.locator('#board-host svg g.units[data-unit-color="full"]').count()) === 1;
     const fullFill = await baseFill();
     const pan1 = await panOf();
     if (phone) await page.locator('.uk-tab[data-uk-hud-tab="army"]').click().catch(() => undefined);

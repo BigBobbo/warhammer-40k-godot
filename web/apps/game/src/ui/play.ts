@@ -20,10 +20,10 @@ import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
 import type { Settings } from '../core/settings.ts';
-import { applySettingsToBoard, engineSettingsOf } from '../core/applied-settings.ts';
+import { applySettingsToBoard, autosaveHere, autosaveOn, engineSettingsOf, uiScaleOf } from '../core/applied-settings.ts';
 import type { SettingsBoard } from '../core/applied-settings.ts';
 import { mountGameSettings } from './settings-screen.ts';
-import { gameBindings, hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
+import { HOTKEY_BINDINGS, gameBindings, hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
 import type { HotkeyHelp } from '@w40k/ui-kit';
 import type { GameSettings } from './settings-screen.ts';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
@@ -156,6 +156,8 @@ export class PlayScreen {
   private ticker = 0;
   /** Hot-seat: the active player when the handoff was last evaluated (a change of turn is a handoff seam). */
   private handoffActive = 0;
+  /** The phase the last render saw ("round:active player:phase"); null before the first (the game's starting phase: no autosave). */
+  private autosaveAt: string | null = null;
   private record: OnlineGame | null = null;
   private pendingMessages: Array<[number, ServerMessage]> = [];
   private recorder: ReplayRecorder | null = null;
@@ -451,9 +453,9 @@ export class PlayScreen {
     // the AI seats' actions (BoardUI.aiSeats; a structural write: a board without the field ignores it)
     this.mounted.ui.aiSeats = aiSeats(this.cfg); // board parity #10: the AI turn's highlight (Main T7-52); the what-if handoff's AI seat (cfg.aiSeat)
     // Settings (Godot SettingsService, read by each system): board texture, scatter, cover labels (Z4 parity #12), the
-    // drag / placement clamps, the LoS overview's out-of-range check, Unit Color (unit_color_display_mode) and
-    // Settings > Controls' key table (applied-settings.ts)
+    // drag / placement clamps, the LoS overview's out-of-range check and Settings > Controls' key table (applied-settings.ts)
     applySettingsToBoard(this.mounted.ui as unknown as SettingsBoard, this.d.settings, gameBindings(this.mounted.ui.session.ctx, this.d.settings.bindings));
+    this.applyUiScale();
     for (const [p, m] of this.pendingMessages.splice(0)) this.sessions[p]?.received(m as never);
     if ((this.cfg.mode === 'hotseat' || this.cfg.mode === 'watch') && this.local) this.rehandoff();
     // the hot-seat cover is up: the board's keys (I, Shift+L, K, J, the tool toggles, ...) must not act behind it — the
@@ -499,6 +501,7 @@ export class PlayScreen {
         return this.d.loadGame!(st, { ...cfg, mode: 'host' });
       },
       mainMenu: () => this.leave(),
+      bindings: () => (this.mounted ? gameBindings(this.mounted.ui.session.ctx, this.d.settings.bindings) : (this.d.settings.bindings ?? HOTKEY_BINDINGS)),
       log: (l) => this.d.log(l),
     });
     root.querySelector('#btn-save-load')!.addEventListener('click', () => void this.saveLoad?.dialog.show());
@@ -568,11 +571,55 @@ export class PlayScreen {
     el.dataset.seconds = String(v.secondsLeft);
   }
 
+  /**
+   * SettingsService._apply_ui_scale (content_scale_factor = ui_scale): the HUD around the board — the top bar, the
+   * panels, the prompt and the dialogs — zoomed by ui_scale; the board keeps its own zoom (web-deviations #12).
+   */
+  private applyUiScale(): void {
+    const game = this.d.root.querySelector('#game') as HTMLElement | null;
+    if (game === null) return;
+    const k = uiScaleOf(this.d.settings);
+    if (k === 1) {
+      delete game.dataset.uiScale;
+      game.style.removeProperty('--w40k-ui-scale');
+    } else {
+      game.dataset.uiScale = String(k);
+      game.style.setProperty('--w40k-ui-scale', String(k));
+    }
+    this.d.log(`SettingsService: UI scale ${k.toFixed(2)}`);
+  }
+
+  /**
+   * SaveLoadManager._on_phase_changed_named_autosave: on entering a phase-bar phase, the phase-start autosave
+   * ("R<round> - <army 1> vs <army 2> - <Phase>") when autosave_on_phase_start is on; online, only on the client whose
+   * turn it is. The phase the game starts or resumes in is not saved (Godot saves on phase_changed).
+   */
+  private maybeAutosave(st: Dict | null | undefined): void {
+    const meta = (st?.meta ?? null) as Dict | null;
+    if (st === null || st === undefined || meta === null) return;
+    const at = `${String(meta.battle_round)}:${String(meta.active_player)}:${String(meta.phase)}`;
+    if (this.autosaveAt === null || at === this.autosaveAt) {
+      this.autosaveAt = at;
+      return;
+    }
+    this.autosaveAt = at;
+    if (!autosaveOn(this.d.settings) || this.ended() !== null || this.saveLoad === null) return;
+    if (!autosaveHere(this.cfg.mode, this.seat, Math.trunc(Number(meta.active_player)))) {
+      this.d.log(`SaveLoadManager: phase-start autosave skipped — not the local player's turn`);
+      return;
+    }
+    void this.saveLoad.dialog.phaseAutosave(st as never).then(
+      (name) => (name !== null ? this.d.log(`SaveLoadManager: phase-start autosave → '${name}'`) : undefined),
+      (err) => this.d.log(`SaveLoadManager: phase-start autosave failed: ${String(err)}`),
+    );
+  }
+
   private render(): void {
     const root = this.d.root;
     const c = this.client();
     if (!c || !root.querySelector('#game')) return;
     const st = c.state;
+    this.maybeAutosave(this.gameState());
     const waiting = this.local ? this.local.waitingOn() : c.waitingOn;
     const ended = this.ended();
     // game over: no phase or seat to wait on any more (Godot stops at its game-over screen)
@@ -1006,6 +1053,7 @@ export class PlayScreen {
           // the HUD's keys: the rebound table through ui-kit gameBindings (the game's profile: Y5-UI-V's V / Shift+V)
           this.mounted.hud.setBindings(gameBindings(this.mounted.ui.session.ctx, s.bindings));
         }
+        this.applyUiScale();
         this.hotkeyHelp?.destroy();
         this.hotkeyHelp = mountHotkeyHelp(this.d.root.querySelector('#game') as HTMLElement, s.bindings ?? undefined);
       },

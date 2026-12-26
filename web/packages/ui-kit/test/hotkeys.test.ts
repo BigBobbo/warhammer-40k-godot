@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
-import { HOTKEY_BINDINGS, hotkeyActions, hotkeyColumns, hotkeyHelpView, hotkeySections, keyDisplay, mountHotkeyHelp } from '../src/hotkeys.ts';
+import { HOTKEY_BINDINGS, WEB_BINDING_DEVIATIONS, hotkeyActions, hotkeyColumns, hotkeyHelpView, hotkeySections, keyDisplay, mountHotkeyHelp } from '../src/hotkeys.ts';
 
 const GD = readFileSync(fileURLToPath(new URL('../../../../40k/autoloads/KeybindingManager.gd', import.meta.url)), 'utf8');
 
@@ -17,9 +17,15 @@ test("HOTKEY_BINDINGS is KeybindingManager._register_defaults: ids, names, categ
   const gd = [...body.matchAll(/_register\("([^"]+)", "([^"]+)", (CATEGORY_\w+), KEY_(\w+)(?:, \{([^}]*)\})?(?:, KEY_(\w+))?\)/g)].map((m) => ({ id: m[1], name: m[2], category: cats[m[3]], key: m[4], mods: (m[5] ?? '').match(/\w+(?=": true)/g) ?? [], alt: m[6] ?? '' }));
   assert.equal(gd.length, 74);
   const label: Record<string, string> = { NONE: '', SPACE: 'Space', SLASH: '/', COMMA: ',', PERIOD: '.', MINUS: '-', EQUAL: '=', BRACKETLEFT: '[', BRACKETRIGHT: ']', UP: 'Up', DOWN: 'Down', LEFT: 'Left', RIGHT: 'Right', ESCAPE: 'Esc', TAB: 'Tab', ENTER: 'Enter', HOME: 'Home', END: 'End' };
+  // the web's one departure (web-deviations #1): save_slot_1..5 on Alt instead of Godot's Ctrl, nothing else
+  assert.deepEqual(Object.keys(WEB_BINDING_DEVIATIONS), ['save_slot_1', 'save_slot_2', 'save_slot_3', 'save_slot_4', 'save_slot_5']);
+  for (const [id, [godot, web]] of Object.entries(WEB_BINDING_DEVIATIONS)) {
+    assert.deepEqual(gd.find((g) => g.id === id)?.mods, Object.keys(godot ?? {}), `${id}: Godot's modifiers are still ${JSON.stringify(godot)}`);
+    assert.deepEqual(web, { alt: true });
+  }
   assert.deepEqual(
     HOTKEY_BINDINGS.map((b) => ({ id: b.id, name: b.name, category: b.category, key: b.key, mods: Object.keys(b.mods ?? {}), alt: b.alt ?? '' })),
-    gd.map((g) => ({ ...g, key: label[g.key] ?? g.key, alt: g.alt === '' ? '' : (label[g.alt] ?? g.alt) })),
+    gd.map((g) => ({ ...g, key: label[g.key] ?? g.key, mods: WEB_BINDING_DEVIATIONS[g.id] ? Object.keys(WEB_BINDING_DEVIATIONS[g.id][1] ?? {}) : g.mods, alt: g.alt === '' ? '' : (label[g.alt] ?? g.alt) })),
   );
 });
 
