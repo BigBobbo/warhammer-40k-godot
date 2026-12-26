@@ -136,7 +136,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'hisnap') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -164,6 +164,11 @@ try {
   if (!ONLY || ONLY === 'cover') {
     if (which !== 'phone') { process.stdout.write('--- cover pan desktop\n'); await coverPan(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- cover pan phone (390x844)\n'); await coverPan(phone, '-phone', true); }
+  }
+  // --only=hisnap: the Heroic Intervention drag's magnetic snap next to another model (cf_g01 seq 535, the Mek) alone
+  if (!ONLY || ONLY === 'hisnap') {
+    if (which !== 'phone') { process.stdout.write('--- hi snap desktop\n'); await hiSnap(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- hi snap phone (390x844)\n'); await hiSnap(phone, '-phone', true); }
   }
   // --only=planner: BoardUI over a PlannerSession (one-board S5) alone
   if (!ONLY || ONLY === 'planner') {
@@ -777,6 +782,79 @@ async function pilePivots(device: object, SFX: string, PHONE: boolean): Promise<
     `Confirm move: PILE_IN {movements: {${Object.keys(r.last?.movements ?? {}).join()}}, rotations: {${K}: ${((r.rot * 180) / Math.PI).toFixed(1)}°}} (Godot's shape); the bike ends turned`);
   await page.screenshot({ path: join(out, `kit-pile-pivot-done${SFX}.png`), fullPage: true });
   void PHONE;
+  await ctx.close();
+}
+
+/**
+ * ChargeController._calculate_snap_to_base_contact skips a contact spot that would overlap another model. Wave-13 human
+ * game (cf_g01 --human 2 --active --profile fixed, seq 535; Y2 5f8402b0c): the Mek's 5" Heroic Intervention into Blade
+ * Champion Beta, dragged toward the AI's engine-legal end, used to snap into contact at a spot overlapping Warbikers
+ * Beta m3 and keep it: every drop was refused. The state is that game's (test/fixtures/cf_g01_hi_mek_seq535.w40ksave).
+ */
+async function hiSnap(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const ctx = await browser.newContext({ ...device });
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+  const cdp: any = PHONE ? await (ctx as any).newCDPSession(page) : null;
+  const touch = (type: string, pts: Array<{ x: number; y: number }>): Promise<unknown> => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : pts.map((q) => ({ x: q.x, y: q.y, id: 1, radiusX: 4, radiusY: 4, force: 1 })) });
+  const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+  await page.goto(`${url}?save=cf_g01_hi_mek_seq535&seed=1&auto=0&prologue=none`);
+  await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  const U = 'U_MEK_A';
+  if (process.env.HISNAP_DBG) console.log('[dbg]', JSON.stringify(await page.evaluate(() => { const st = (window as any).__board.session.state; return { phase: st.meta.phase, ap: st.meta.active_player, hi: st.phase_state?.charge?.heroic_intervention_pending_charge, hiu: st.phase_state?.charge?.heroic_intervention_unit_id, aw: st.phase_state?.charge?.awaiting_heroic_intervention, acts: (window as any).__board.ui.available().actions.map((x: any) => x.type).slice(0, 12), panel: (document.querySelector('#panel')?.textContent ?? '').slice(0, 400) }; })));
+  const hi = await page.locator('#hi-move').getAttribute('data-unit').catch(() => null);
+  check(hi === U, `hi snap: the Heroic Intervention panel offers the Mek's move (${hi})`);
+  await page.locator(`#hi-move button[data-ui="select"][data-unit="${U}"]`).click();
+  // the AI's move (engine-legal): 5" roll, ~3.7" up-left into Blade Champion Beta, past Warbikers Beta
+  const from = { x: 1305.76123046875, y: 1240.980224609375 };
+  const to = { x: 1197.3939208984375, y: 1140.96728515625 };
+  const screen = (x: number, y: number): Promise<{ x: number; y: number }> =>
+    page.evaluate((q: { x: number; y: number }) => {
+      document.querySelector('#board')!.scrollIntoView({ block: 'start' });
+      const svg = document.querySelector('#board svg') as SVGSVGElement;
+      const p = new DOMPoint(q.x, q.y).matrixTransform(((svg.querySelector('g.w40k-rot') as SVGGraphicsElement | null) ?? svg).getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    }, { x, y });
+  const a = await screen(from.x, from.y);
+  const b = await screen(to.x, to.y);
+  const ghost = (): Promise<{ valid: string; tr: string; why: string }> => page.evaluate(() => {
+    const g = document.querySelector('#board svg g.ghost:not(.charge-stage)');
+    return { valid: g?.getAttribute('data-valid') ?? '', tr: g?.getAttribute('transform') ?? '', why: document.querySelector('#board svg .ghost-reason')?.textContent ?? '' };
+  });
+  if (PHONE) await touch('touchStart', [a]);
+  else {
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+  }
+  for (let i = 1; i <= 12; i++) {
+    const q = { x: a.x + ((b.x - a.x) * i) / 12, y: a.y + ((b.y - a.y) * i) / 12 };
+    if (PHONE) await touch('touchMove', [q]);
+    else await page.mouse.move(q.x, q.y);
+    await sleep(30);
+  }
+  await sleep(150);
+  const g = await ghost();
+  check(g.valid === 'true', `hi snap: the Mek's ghost at the AI's end is legal (no snap onto a spot overlapping Warbikers Beta) (valid ${g.valid}, ${g.tr}${g.why ? `, "${g.why}"` : ''})`);
+  await page.screenshot({ path: join(out, `hi-snap-mek-drag${SFX}.png`), fullPage: !PHONE });
+  if (PHONE) await touch('touchEnd', []);
+  else await page.mouse.up();
+  await sleep(150);
+  const note = (await page.locator('#charge-note').textContent().catch(() => '')) ?? '';
+  const live = await page.locator('#confirm-charge:not([disabled])').count();
+  check(/1 model\(s\) placed/.test(note) && live === 1, `hi snap: the drop places the Mek and Confirm Charge Moves is live ("${note}")`);
+  const before = await page.evaluate(() => (window as any).__board.session.history.length);
+  await page.locator('#confirm-charge').click();
+  await sleep(300);
+  const r = await page.evaluate((u: string) => {
+    const { session } = (window as any).__board;
+    const m = session.state.units[u].models[0];
+    const last = session.history.at(-1)?.action ?? {};
+    return { n: session.history.length, type: last.type, x: m.position.x, y: m.position.y, pending: Object.keys(session.state.phase_state?.charge?.heroic_intervention_pending_charge ?? {}).length };
+  }, U);
+  const moved = Math.hypot(r.x - from.x, r.y - from.y) / 40;
+  check(r.n === before + 1 && r.type === 'APPLY_HEROIC_INTERVENTION_MOVE' && moved > 3 && moved <= 5.01 && r.pending === 0,
+    `hi snap: Confirm sends APPLY_HEROIC_INTERVENTION_MOVE; the Mek moved ${moved.toFixed(2)}" (roll 5") and the Heroic Intervention is done`);
+  await page.screenshot({ path: join(out, `hi-snap-mek-done${SFX}.png`), fullPage: !PHONE });
   await ctx.close();
 }
 

@@ -161,7 +161,9 @@ async function runSave(name: string): Promise<void> {
   const phase = params.has('phase') ? Number(params.get('phase')) : null;
   if (phase !== null) entry.meta.phase = phase;
   const tables = await loadTables();
-  const recipe = (e: typeof entry) => ({ entry: e, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human' as const, prologue: phase !== null ? ('start' as const) : ('reenter' as const) });
+  const recipe = (e: typeof entry) => ({ entry: e, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human' as const, prologue: params.get('prologue') === 'none' ? ('none' as const) : phase !== null ? ('start' as const) : ('reenter' as const) });
+  // &prologue=none — a save written mid-phase from a room's state (e.g. cf_g01_hi_mek_seq535: a pending Heroic
+  // Intervention move) keeps its phase locals: no phase enter / re-enter runs (a restored room does the same)
   // &detachments=P:Name|Name — TEST SETUP (an army-list edit): P's list gains these detachments and their stratagems
   // (flows.addDetachments), for a save whose recorded army lacks the card under test (e.g. 1:Dread Host)
   // &place=UNIT:dx,dy — TEST SETUP (a constructed position): UNIT's models translated by (dx, dy) px before the game
