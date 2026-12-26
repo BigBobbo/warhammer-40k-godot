@@ -236,7 +236,7 @@ export function tryMoveWithCollisionCheck(
 
     if (!needsResolve && destOverlapsWall(c, dest, baseMm, baseType, baseDimensions, unitKw)) needsResolve = true;
 
-    if (!needsResolve && pathBlockedBySolidTerrain(c, modelPos, dest, baseMm, baseType, baseDimensions, unitKw)) needsResolve = true;
+    if (!needsResolve && pathBlockedBySolidTerrain(c, modelPos, dest, baseMm, baseType, baseDimensions, unitKw, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
 
     // GODOT DEFECT AI3-PATH-ENEMY: (fixed) a straight path through enemy bases needs another spot (enemyPathTester).
     if (!needsResolve && crossesEnemy !== null && crossesEnemy(modelPos, dest, model)) needsResolve = true;
@@ -309,7 +309,7 @@ export function tryMoveWithCollisionCheck(
 
           if (positionCollidesPre(c, candidate, baseMm, deployedPre, [...placedModels, ...intraUnitObstacles], 1.0, baseType, baseDimensions, radiusFactor)) continue;
           if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
-          if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, unitKw)) continue;
+          if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, unitKw, gdFloat(get(model, 'rotation', 0.0)))) continue;
           if (isPositionNearEnemy(c, candidate, enemies, unit)) continue;
           // GODOT DEFECT AI3-PATH-ENEMY: (fixed) no ring spot whose path crosses an enemy base.
           if (crossesEnemy !== null && origPos !== null && crossesEnemy(origPos, candidate, model)) continue;
@@ -546,7 +546,7 @@ export function tryFormationMove(
         const allObstacles = [...deployedModels, ...placedObstacles, ...fmIntraObstacles];
         if (positionCollidesWithDeployedP(c, candidate, baseMm, allObstacles, 1.0, baseType, baseDimensions)) continue;
         if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, fmUnitKw)) continue;
-        if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, fmUnitKw)) continue;
+        if (pathBlockedBySolidTerrain(c, origPos, candidate, baseMm, baseType, baseDimensions, fmUnitKw, gdFloat(get(model, 'rotation', 0.0)))) continue;
         if (isPositionNearEnemy(c, candidate, enemies, unit)) continue;
         // GODOT DEFECT AI3-PATH-ENEMY: (fixed) no formation spot whose path crosses an enemy base.
         if (fmCrossesEnemy !== null && origPos !== null && fmCrossesEnemy(origPos, candidate, model)) continue;
@@ -942,7 +942,7 @@ export function resolveMovementCollision(
     }
     if (positionCollidesWithDeployedP(c, candidate, baseMm, near(candidate), 1.0, baseType, baseDimensions, radiusFactor)) return 'collide';
     if (destOverlapsWall(c, candidate, baseMm, baseType, baseDimensions, rcUnitKw)) return 'wall';
-    if (pathBlockedBySolidTerrain(c, originalPos, candidate, baseMm, baseType, baseDimensions, rcUnitKw)) return 'terrain';
+    if (pathBlockedBySolidTerrain(c, originalPos, candidate, baseMm, baseType, baseDimensions, rcUnitKw, gdFloat(get(pathModel, 'rotation', 0.0)))) return 'terrain';
     if (isPositionNearEnemy(c, candidate, enemies, unit)) return 'enemy';
     // GODOT DEFECT AI3-PATH-ENEMY: (fixed) a candidate whose path crosses an enemy base is refused (counted as 'enemy').
     if (crossesEnemy !== null && originalPos !== null && crossesEnemy(originalPos, candidate, pathModel)) return 'enemy';

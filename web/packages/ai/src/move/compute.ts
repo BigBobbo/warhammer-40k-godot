@@ -1020,7 +1020,8 @@ export function destOverlapsWall(c: AiContext, dest: V, baseMm: number, baseType
 }
 
 /** _path_blocked_by_solid_terrain: the direct rule, unless an armed TWO-LEG dogleg clears it. */
-export function pathBlockedBySolidTerrain(c: AiContext, fromPos: V | null, toPos: V, baseMm: number, baseType: string, baseDimensions: Dict, unitKeywords: readonly unknown[]): boolean {
+export function pathBlockedBySolidTerrain(c: AiContext, fromPos: V | null, toPos: V, baseMm: number, baseType: string, baseDimensions: Dict, unitKeywords: readonly unknown[],
+  rotation = 0.0): boolean {
   if (!pathBlockedBySolidTerrainDirect(c, fromPos, toPos, baseMm, baseType, baseDimensions, unitKeywords)) return false;
   const offset = c.mem.persist.moveWaypointOffset;
   if (offset === null || fromPos === null) return true;
@@ -1029,7 +1030,7 @@ export function pathBlockedBySolidTerrain(c: AiContext, fromPos: V | null, toPos
   const legEnemy = doglegEnemyTester.get(c.mem);
   if (legEnemy === undefined) return false;
   const wp = add(fromPos, offset);
-  const base = { base_mm: baseMm, base_type: baseType, base_dimensions: baseDimensions };
+  const base = { base_mm: baseMm, base_type: baseType, base_dimensions: baseDimensions, rotation }; // the model's facing (Y3)
   return legEnemy(fromPos, wp, base) || legEnemy(wp, toPos, base);
 }
 

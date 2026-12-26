@@ -2,8 +2,8 @@
 // 11e visibility lines, 13.06 movement, terrain penalties, barricades, cover.
 // Spec §4.7. Terrain is passed in as data (no TerrainManager global).
 
-import { isPointInPolygonPx, isPointInPreparedPolygonPx, preparePolygonPx, segmentIntersectsCirclePx, segmentIntersectsSegmentPx, segmentTruthyHitsPolygonEdgePx } from './godot2d.ts';
-import type { PreparedPolygon } from './godot2d.ts';
+import { isPointInPolygonPx, isPointInPreparedPolygonPx, polygonBoundsPx, preparePolygonPx, segmentIntersectsCirclePx, segmentIntersectsSegmentPx, segmentMissesPolygonPx, segmentTruthyHitsPolygonEdgePx } from './godot2d.ts';
+import type { PolygonBounds, PreparedPolygon } from './godot2d.ts';
 import { baseRadiusPx, prepModel, shapeBounds, shapeHitsSegmentPx } from './bases.ts';
 import type { GeomModel, PxModel } from './bases.ts';
 import { pmHitsPolygonEdgesPx, pmOverlapsPolygonPx } from './polygon.ts';
@@ -751,23 +751,12 @@ function sameStrings(a: readonly string[], b: readonly string[]): boolean {
   return true;
 }
 
-/** The slack of the bounding-box rejects below (px): far above the rounding of the exact tests at board scale. */
-const BOX_SLACK_PX = 0.01;
-/** A px piece's polygon bounding box, once per piece object (its poly does not change). */
-const pieceBoxes = new WeakMap<PxPiece, { minX: number; maxX: number; minY: number; maxY: number }>();
-function pieceBoxPx(pc: PxPiece): { minX: number; maxX: number; minY: number; maxY: number } {
-  let bx = pieceBoxes.get(pc);
-  if (bx === undefined) {
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const v of pc.poly) {
-      if (v.x < minX) minX = v.x;
-      if (v.x > maxX) maxX = v.x;
-      if (v.y < minY) minY = v.y;
-      if (v.y > maxY) maxY = v.y;
-    }
-    pieceBoxes.set(pc, (bx = { minX, maxX, minY, maxY }));
-  }
-  return bx;
+/** polygonBoundsPx(pc.poly) once per px piece object (its poly does not change); null = no reject claims. */
+const pieceBounds = new WeakMap<PxPiece, PolygonBounds | null>();
+function pieceBoundsPx(pc: PxPiece): PolygonBounds | null {
+  let b = pieceBounds.get(pc);
+  if (b === undefined) pieceBounds.set(pc, (b = polygonBoundsPx(pc.poly)));
+  return b;
 }
 
 /** TerrainManager.calculate_movement_terrain_penalty (inches). */
@@ -790,14 +779,12 @@ export function movementTerrainPenalty(
     // Without a log, only a piece that can add the penalty needs its geometry: difficult ground the unit
     // cannot move through. The others' inside / crossing tests only feed the log lines below. Same pieces,
     // same order, same sum (SIM perf, wave 13: the AI3-MOVE-TERRAIN fix prices every candidate move this way).
-    // Perf (not in Godot): a piece whose px bounding box is clear of the segment's (by > 0.01 px) can neither
-    // contain an end point nor have an edge the segment crosses; its tests are skipped, same sum.
-    const sx0 = Math.min(a.x, b.x) - BOX_SLACK_PX, sx1 = Math.max(a.x, b.x) + BOX_SLACK_PX;
-    const sy0 = Math.min(a.y, b.y) - BOX_SLACK_PX, sy1 = Math.max(a.y, b.y) + BOX_SLACK_PX;
+    // Perf (not in Godot): the crossing test is skipped when segmentMissesPolygonPx proves no edge can report a
+    // hit (its documented float32 bound, near-parallel edges included; the piece's bounds kept per piece).
+    // The inside tests always run (pointInPiecePx has its own proven reject). Same sum.
     for (const pc of penalisingPieces(features, keywords)) {
-      const bx = pieceBoxPx(pc);
-      if (sx1 < bx.minX || sx0 > bx.maxX || sy1 < bx.minY || sy0 > bx.maxY) continue;
-      if (pointInPiecePx(a, pc) || pointInPiecePx(b, pc) || lineCrossesPolygonEdgesPx(a, b, pc.poly)) total += DIFFICULT_GROUND_PENALTY_INCHES;
+      if (pointInPiecePx(a, pc) || pointInPiecePx(b, pc)) total += DIFFICULT_GROUND_PENALTY_INCHES;
+      else if (!segmentMissesPolygonPx(a, b, pc.poly, pieceBoundsPx(pc)) && lineCrossesPolygonEdgesPx(a, b, pc.poly)) total += DIFFICULT_GROUND_PENALTY_INCHES;
     }
     return total;
   }
