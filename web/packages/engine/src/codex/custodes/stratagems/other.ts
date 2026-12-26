@@ -257,7 +257,8 @@ export function aiScore(env: HookEnv, strat: Dict, player: number, targetUnitId:
       return nearestEnemyInches(s, groupUnion(s, uid)) <= 6.0 ? 2.1 : 0.0;
     case 'victory-before-death-grav-assault-force': return vbdObjectives(s, uid, player).length > 0 ? 2.5 : 0.0;
     case 'unleash-the-lions-lions-of-the-emperor':
-    // GODOT DEFECT AI1-7 (copied; fix plan .llm/defect-fix-plan.md): the AI never uses GILDED CHAMPION.
+    // GODOT DEFECT AI1-7 (copied; fix plan .llm/defect-fix-plan.md): the AI never uses GILDED CHAMPION. The 0.0 stays (the
+    // custodes stratagem goldens pin it); fixed, ai/src/eval/stratagems.ts scoreFactionStratagemUse falls through to the named heuristic.
     case 'gilded-champion-auric-champions':
       return 0.0;
   }

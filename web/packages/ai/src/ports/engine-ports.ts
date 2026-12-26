@@ -21,7 +21,9 @@ import {
   grenadeEligibleUnits,
   playerCp,
   registry,
+  stratagemEnemyTargets,
 } from '@w40k/engine/stratagems';
+import { godotDefect } from '@w40k/engine/engine';
 import type { RulesPort, StratagemPort, TerrainPort } from '../context.ts';
 import type { Dict } from '../gd.ts';
 
@@ -45,7 +47,12 @@ export function engineRules(engine: EngineContext, state: State, loadout: Loadou
     isTorrentWeapon: (weaponId, board) => W.isTorrentWeapon(weaponId, board, tables),
     isMonsterOrVehicle: (unit) => W.isMonsterOrVehicle(unit),
     weaponHasAbility: (weaponId, board, abilityId) => W.hasAbility(W.fromWeapon(W.getWeaponProfile(weaponId, board, tables) as Dict), abilityId),
-    getGrenadeEligibleTargets: (actorUnitId, board) => getGrenadeEligibleTargets(actorUnitId, board) as unknown as Dict[],
+    // GODOT DEFECT AI1-1 (copied; fix plan .llm/defect-fix-plan.md): Godot's list compares model centres only (no LoS, no
+    // bases, engaged targets kept). Fixed: the EXPLOSIVES stratagem's own target list (15.05: unengaged, within 8" of
+    // and visible to a model of the thrower; StratagemManager.get_stratagem_enemy_targets 'explosives').
+    getGrenadeEligibleTargets: (actorUnitId, board) => godotDefect(engine, 'AI1-1')
+      ? getGrenadeEligibleTargets(actorUnitId, board) as unknown as Dict[]
+      : explosivesTargets(engine, board as State, actorUnitId),
   };
 }
 
@@ -57,6 +64,21 @@ export function engineHiddenTerrain(base: TerrainPort, rules: { env: AttackEnv }
     isModelHidden: (model, unit) => isModelHidden(model, unit, state, vis),
     detectionRangeBaseInches: (unit) => detectionRangeBaseInches(unit),
   };
+}
+
+/**
+ * AI1-1 fixed: the grenade targets as RulesEngine.get_grenade_eligible_targets returns them ({unit_id, unit_name,
+ * model_count}, board order), but from the EXPLOSIVES stratagem's own target list on `board`.
+ */
+function explosivesTargets(engine: EngineContext, board: State, actorUnitId: string): Dict[] {
+  const units = (board.units ?? {}) as Dict;
+  return stratagemEnemyTargets(engine, board, 'explosives', actorUnitId).map((tid) => {
+    const t = (units[tid] ?? {}) as Dict;
+    const meta = (t.meta ?? {}) as Dict;
+    const name = Object.hasOwn(meta, 'display_name') ? meta.display_name : Object.hasOwn(meta, 'name') ? meta.name : tid;
+    const alive = ((t.models ?? []) as Dict[]).filter((m) => m.alive === undefined || m.alive === null || Boolean(m.alive)).length;
+    return { unit_id: tid, unit_name: name, model_count: alive };
+  });
 }
 
 /** StratagemPort over src/stratagems (the live state). */
