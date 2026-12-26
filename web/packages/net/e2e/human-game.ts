@@ -36,6 +36,8 @@ import { aiDataFrom } from '@w40k/ai';
 import { rulesProfileChange } from '@w40k/engine/engine';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
 import { nodeEngineData } from '@w40k/engine/replay/node-data';
+import { engineContextFor } from '@w40k/engine/replay';
+import { dispatch } from '@w40k/engine/core';
 import { Room, stateHashes, syncHashes } from '../src/index.ts';
 import { applyBatches } from '../src/apply.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
@@ -164,6 +166,32 @@ let finalCheck = false;
  * (seq-0 state + localEffect + each result's batches, checked against the room's own hashes), the RNG share at
  * that point, and those results (player, action, RNG after, message). Written to <out>/<name>.json.gz.
  */
+/**
+ * An arrival the AI planned for the bodyguard only: Godot's AI sends no character_model_positions for the unit's
+ * attached characters (MovementPhase auto-places them next to the bodyguard: reserves.ts autoPlaceAttachedCharacterModel),
+ * but the board's per-model arrival draft has the human place every model, the characters included. The AI's set-up
+ * is then the engine's: the action played on a copy of the room's state (a fresh context, the room untouched), its
+ * characters' resulting positions added as character_model_positions (g70 #131: Tankbustas + Big Mek).
+ */
+function withAutoPlacedCharacters<T extends { actions: Dict[] }>(d: T): T {
+  const a = d.actions[0];
+  if (!a || !['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT'].includes(String(a.type)) || a.character_model_positions !== undefined) return d;
+  const uid = String(a.unit_id ?? '');
+  const chars = (((room.state.units?.[uid] as Dict | undefined)?.attachment_data as Dict | undefined)?.attached_characters ?? []) as string[];
+  if (chars.length === 0) return d;
+  try {
+    const copy = structuredClone(room.state) as State;
+    const ctx = engineContextFor({ initialState: copy });
+    const r = dispatch(ctx, copy, { ...a, player: H } as never) as { success?: boolean };
+    if (r.success !== true) return d;
+    const cmp: Dict = {};
+    for (const cid of chars) cmp[cid] = (((copy.units?.[cid] as Dict | undefined)?.models ?? []) as Dict[]).map((m) => m.position ?? null);
+    return { ...d, actions: [{ ...a, character_model_positions: cmp }, ...d.actions.slice(1)] };
+  } catch {
+    return d;
+  }
+}
+
 function dumpRoom(name: string, back: number, aiAction: Dict | null = null): void {
   const log = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; batches: Parameters<typeof applyBatches>[1]; hashes: { state: number; extended: number }; rng?: unknown; result?: Dict }> }).log;
   const upto = room.currentSeq - back;
@@ -503,7 +531,7 @@ try {
         // a board step that hangs (a wait that never resolves) is reported with its action, not a silent stall
         const t0p = Date.now();
         const r = await Promise.race([
-          perform(pages[H], d, room.state as unknown as Dict, hint),
+          perform(pages[H], withAutoPlacedCharacters(d), room.state as unknown as Dict, hint),
           new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`perform timed out after 30 s (${String(a0.type)})`)), 30000)),
         ]).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
         // a board gap only when the engine offers the AI's action to the human now (else the policy's step is stale

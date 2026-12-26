@@ -701,7 +701,10 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     page.evaluate((cs: string) => {
       const t = (q: string): string => (document.querySelector(q)?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
       const cb = document.querySelector('#deploy-confirm') as HTMLButtonElement | null;
-      return `confirm ${cb ? `${cb.disabled ? 'disabled' : 'enabled'}${cb.offsetParent === null ? ', hidden' : ''}` : 'absent'}; models "${t('#deploy-models')}"; banner "${t('#coherency-banner')}"; error "${t('.error, #board-error, [data-ui="error"]')}"; card "${t(cs).slice(0, 120)}"`;
+      // the draft's own positions (model order as the board places them): what the coherency banner judged
+      const dd = (window as unknown as { __human: { ui: { deployDraft?: { positions?: Array<{ x: number; y: number } | null>; unitIds?: unknown } | null } } }).__human.ui.deployDraft;
+      const pos = (dd?.positions ?? []).map((p) => (p ? `${Math.round(p.x)},${Math.round(p.y)}` : '-')).join(' ');
+      return `draft [${pos}]; confirm ${cb ? `${cb.disabled ? 'disabled' : 'enabled'}${cb.offsetParent === null ? ', hidden' : ''}` : 'absent'}; models "${t('#deploy-models')}"; banner "${t('#coherency-banner')}"; error "${t('.error, #board-error, [data-ui="error"]')}"; card "${t(cs).slice(0, 120)}"`;
     }, card);
   // the AI's own spots first; when they do not finish the set-up (or Confirm stays off), Reset and set the unit up as one
   // block at the first spot the whole-unit verdict calls legal (a coherent formation — mixing the AI's spots with spots
@@ -1059,7 +1062,11 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     // set-up): a player sets the unit up wherever the board allows, from the board's centre
     const c = c0 ?? { x: 880, y: 1200 };
     // an arrival on a board that sets arrivals up model by model: real clicks per model (Z3); else the one-click placement
-    const aiPts = ((a.model_positions ?? p.model_positions ?? []) as unknown[]).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
+    const pts = (qs: unknown[]): Array<{ x: number; y: number }> => qs.flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
+    // ... then its attached characters' (the draft places them after the bodyguard): character_model_positions, which
+    // human-game fills with the engine's own auto-placement when the AI left them out (Godot's AI sends none; g70 #131)
+    const cmp = (a.character_model_positions ?? p.character_model_positions ?? {}) as { [cid: string]: unknown[] };
+    const aiPts = [...pts((a.model_positions ?? p.model_positions ?? []) as unknown[]), ...Object.values(cmp).flatMap((qs) => pts(qs ?? []))];
     // the AI's facing (its model_rotations: one per model; the draft turns the ghost, so the first one stands for the set-up)
     const aiRots = ((a.model_rotations ?? p.model_rotations ?? []) as unknown[]).map(Number).filter(Number.isFinite);
     let pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state, aiRots.length ? aiRots[0] : null) : null) ?? (await placeNear(page, unit, c));
