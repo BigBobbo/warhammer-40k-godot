@@ -66,8 +66,10 @@ const gdInt = (v: unknown): number => {
 const payloadOf = (a: Dict): Dict => dictOf(a.payload);
 
 /** RulesEngine.get_weapon_profile(weapon_id) (no board). */
+// GODOT DEFECT Y4-15 (copied): with no board the datasheet weapon is not found, so the staged pause / sequence names
+// show the weapon id. Fixed (switch off): read the profile off the live board (the datasheet name).
 function weaponProfile(sp: ShootingPhase, weaponId: string): Dict {
-  return dictOf(getWeaponProfile(weaponId, {}, sp.env.tables));
+  return dictOf(getWeaponProfile(weaponId, godotDefect(sp.ctx, 'Y4-15') ? {} : sp.state, sp.env.tables));
 }
 
 function weaponName(sp: ShootingPhase, weaponId: string): string {
