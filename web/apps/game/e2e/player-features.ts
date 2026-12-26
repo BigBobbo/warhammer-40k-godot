@@ -32,9 +32,13 @@
 //   10 Heroic Intervention before the Fight phase (GODOT DEFECT Y5-5; scenarios hi_fight_entry_{faithful,fixed}): after
 //     P2's Strike Force counter-charges at the end of P1's Charge phase, the fixed profile's Fight phase starts with it
 //     engaged and eligible; Godot's order (faithful) entered the Fight phase before the move landed
+//   11 Charge target pick after a Shooting weapon hover (W13 GX-charge-u-no-declare-charge-button-after-a-target, Y4's
+//     app-turn gap state): the target row takes the press (the panel is not redrawn under the pointer) and the charge
+//     is declared
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
@@ -447,6 +451,84 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
       if (prof === 'fixed') check(scEngaged && st.wb.is_engaged === true && st.wb.was_eligible_to_fight === true && st.engaged.U_STRIKE_FORCE_A === true, `${name} 10 fixed: the Fight phase starts with the Strike Force engaged and eligible (flags ${JSON.stringify(st.wb)}; sequencer ${JSON.stringify(st.engaged)}); prompt "${prompt.slice(0, 120)}"`);
       else check(!scEngaged && st.wb.is_engaged !== true && st.engaged.U_STRIKE_FORCE_A !== true, `${name} 10 faithful: Godot's order — the Fight phase was entered before the move landed (Strike Force not engaged at entry: ${JSON.stringify(st.engaged)}); prompt "${prompt.slice(0, 120)}"`);
     }
+  }
+
+  // ── 11 Charge target pick after a Shooting-phase weapon hover (W13 GX-charge-u-no-declare-charge-button-after-a-target) ──
+  if (want('11')) {
+    // Y4's app-turn gap state (fixed profile, R4 P1; apps/game/e2e/charge-ui-scenarios/gx_charge_t7_state.json.gz),
+    // re-entered at its Shooting phase (has_shot cleared) so the same turn reaches the Charge phase through the UI's own path
+    const gz = readFileSync(join(here, 'charge-ui-scenarios', 'gx_charge_t7_state.json.gz'));
+    const st = JSON.parse(gunzipSync(gz).toString('utf8')).state as { meta: Dict; units: { [id: string]: { owner: number; flags?: Dict } } };
+    st.meta.phase = 8;
+    for (const u of Object.values(st.units)) if (u.owner === 1 && u.flags) { delete u.flags.has_shot; delete u.flags.last_shot_idx; }
+    await page.goto(srv.url);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(async (s) => { await (window as unknown as { __game: { app: { startLoaded(s: Dict, c: Dict): Promise<void> } } }).__game.app.startLoaded(s, { mode: 'hotseat', label: 'gx charge t7', seed: 1, aiSeed: 2, inActionSeed: 3 }); }, st as Dict);
+    await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await takeHandoff(page);
+    await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+    // Shooting: a shooter's weapon tree, the pointer over a weapon row (its forecast), then the phase ends
+    await page.evaluate(() => (window as unknown as { __game: { selectUnit(id: string): boolean } }).__game.selectUnit('U_CUSTODIAN_GUARD_B'));
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click().catch(() => undefined);
+    const selShooter = page.locator('button[data-action-type="SELECT_SHOOTER"]').first();
+    if (await selShooter.count()) await selShooter.click();
+    // the "Unit Selected To Shoot" stratagem window opens over the board first: No stratagem
+    const noStrat = page.getByRole('button', { name: 'No stratagem' });
+    if (await noStrat.isVisible().catch(() => false)) await noStrat.click();
+    await page.waitForTimeout(300);
+    // the pointer on a weapon row (its ⚔ FORECAST follows the hovered weapon): a plain pointer move, as a player's
+    const wrow = page.locator('#weapon-tree .weapon-row[data-weapon]').first();
+    await wrow.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    if (await wrow.isVisible()) await wrow.scrollIntoViewIfNeeded().catch(() => undefined);
+    const wb = (await wrow.isVisible()) ? await wrow.boundingBox() : null;
+    if (wb) await page.mouse.move(wb.x + wb.width / 2, wb.y + wb.height / 2);
+    await page.waitForTimeout(300);
+    const hovered = wb !== null && (await page.evaluate((p) => !!document.elementFromPoint(p.x, p.y)?.closest('#weapon-tree .weapon-row'), { x: wb.x + wb.width / 2, y: wb.y + wb.height / 2 }));
+    // then the pointer goes to the board (as a player's next token tap does): no panel hover until the charge pick
+    const bb = await page.locator('#board-host svg').boundingBox();
+    if (bb) await page.mouse.move(bb.x + bb.width * 0.5, bb.y + bb.height * 0.15);
+    // set-up: the Shooting phase played on (skip / end) to the Charge phase, through the UI's own pipeline
+    const ended = await page.evaluate(() => {
+      const g = (window as unknown as { __game: { getState(): Dict; availableActions(): Dict[]; dispatch(a: Dict): { success: boolean } } }).__game;
+      for (let i = 0; i < 40; i++) {
+        const st = g.getState() as { meta: { phase: number; active_player: number }; phase_state?: { base?: { _window_pending?: { player?: number } } } };
+        if (Number(st.meta.phase) === 9) break;
+        const decider = Number(st.phase_state?.base?._window_pending?.player ?? 0);
+        if (decider > 0) {
+          if (!g.dispatch({ type: 'DECLINE_WINDOW_STRATAGEM', player: decider }).success) break;
+          continue;
+        }
+        const acts = g.availableActions();
+        const pick = acts.find((a) => String(a.type) === 'SKIP_UNIT') ?? acts.find((a) => /^END_/.test(String(a.type)));
+        if (!pick || !g.dispatch({ ...pick, player: pick.player ?? st.meta.active_player }).success) break;
+      }
+      return Number((g.getState() as { meta: { phase: number } }).meta.phase);
+    });
+    await takeHandoff(page);
+    await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+    // Charge: the Blade Champion, then its target row pressed through the element itself (as app-turn's press does):
+    // the hover must not redraw the panel under the pointer
+    await page.evaluate(() => (window as unknown as { __game: { selectUnit(id: string): boolean } }).__game.selectUnit('U_BLADE_CHAMPION_A'));
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click().catch(() => undefined);
+    const row = await page.$('#charge-targets [data-ui="charge-target"][data-target="U_GHAZGHKULL_THRAKA_A"]');
+    let clickErr = '';
+    // the pointer arrives on the row first (hover): the row must still be the node the press is bound to
+    if (row) await row.hover({ timeout: 3000 }).catch((e: unknown) => { clickErr = String(e).split('\n')[0]; });
+    const stillSame = row ? await row.evaluate((el) => el.isConnected) : false;
+    if (row && clickErr === '') await row.click({ timeout: 3000 }).catch((e: unknown) => { clickErr = String(e).split('\n')[0]; });
+    const declare = page.locator('#declare-charge');
+    const declareText = ((await declare.textContent().catch(() => '')) ?? '').trim();
+    const declareOn = await declare.isEnabled().catch(() => false);
+    await shot('11-charge-target-picked');
+    check(hovered && ended === 9 && row !== null && clickErr === '' && stillSame && declareText === 'Declare charge (1)' && declareOn, `${name} 11: after a weapon-row hover in Shooting (pointer on a weapon row ${hovered}; phase after END_SHOOTING ${ended}), the Charge phase's "Ghazghkull Thraka" row takes the press (the row not redrawn: ${stillSame}; ${clickErr || 'clicked'}) and "${declareText}" is on`);
+    if (declareOn) await declare.click();
+    await page.waitForTimeout(400);
+    const declared = await page.evaluate(() => {
+      const s = (window as unknown as { __game: { getState(): { phase_state?: { charge?: { pending_charges?: Dict } } } } }).__game.getState();
+      return Object.keys(s.phase_state?.charge?.pending_charges ?? {});
+    });
+    await shot('11-charge-declared');
+    check(declared.includes('U_BLADE_CHAMPION_A'), `${name} 11: Declare charge declares the Blade Champion's charge on Ghazghkull (pending ${JSON.stringify(declared)})`);
   }
 
   // ── 9 Unit colour / label (UnitColorPickerPopup, the Custom Label dialog, ArmyPanel row, unit_color_display_mode) ──

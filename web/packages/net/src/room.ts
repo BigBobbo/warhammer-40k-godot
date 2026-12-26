@@ -244,7 +244,11 @@ export class Room {
     // P1's END_CONSOLIDATION (GODOT DEFECT Y6-7): the room named P2 and only the AI seat's 2 s fallback went on.
     const stale = (d: Decision): boolean => reevaluatedByOffers(d.kind) && unoffered(d.player);
     const human = this.decisions.filter((d) => !this.ctx.seats.isAi(d.player) && !stale(d));
-    const holding = human.find((d) => d.kind === 'stratagem_window') ?? human[0] ?? this.decisions.find((d) => this.ctx.seats.isAi(d.player) && (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !unoffered(d.player));
+    // An AI seat's decision holds too, unless it is one the room re-evaluates against the offers and the engine offers that
+    // seat nothing: a modal kind (its `open` predicate reads a state flag, e.g. reactive_stratagem's
+    // awaiting_reactive_stratagem) holds while it is open, whatever the engine lists (g70 fixed #226 on train head 2: R1-6
+    // opened P2's (AI) reactive window while the engine still listed P1's shooting buttons; the room named P1).
+    const holding = human.find((d) => d.kind === 'stratagem_window') ?? human[0] ?? this.decisions.find((d) => this.ctx.seats.isAi(d.player) && (kindSpec(d.kind).aiHolds?.(this.state as Dict) ?? true) && !stale(d));
     if (holding !== undefined) return holding.player;
     // ... and the turn goes to the one seat the engine does offer actions to (it may not be the active player)
     if (offered && offered.size === 1 && this.decisions.some((d) => (this.ctx.seats.isAi(d.player) || stale(d)) && !offered!.has(d.player))) return [...offered][0];

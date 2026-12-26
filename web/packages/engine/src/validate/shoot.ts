@@ -21,7 +21,7 @@ import { hasFiredOneShot } from '../weapons/catalog.ts';
 import { godotDefectOn } from '../engine/defects.ts';
 import { hunterProfileTargetKeywords, isAssaultWeapon, isMonsterOrVehicle, isOneShotWeapon, isPistolWeapon, weaponProfileCanTarget } from '../weapons/keywords.ts';
 import { isTargetWithinEngagementRange } from '../rules/engagement.ts';
-import { actorEngaged, checkTargetVisibility, codexAny, friendlyEngagementBlocks, getLoneOperativeRange, hasLoneOperative, isCloseQuartersWeapon, minDistanceToTargetRules, validateBlastTargeting } from '../rules/targeting.ts';
+import { actorEngaged, checkTargetVisibility, codexAny, getEligibleShooterModels, friendlyEngagementBlocks, getLoneOperativeRange, hasLoneOperative, isCloseQuartersWeapon, minDistanceToTargetRules, validateBlastTargeting } from '../rules/targeting.ts';
 import type { TargetingDeps } from '../rules/targeting.ts';
 import { withWeaponOwner } from '../weapons/catalog.ts';
 
@@ -139,6 +139,18 @@ function validateShootOwned(action: Dict, board: Dict, deps: TargetingDeps): Val
       if (weaponId !== '' && !isEmptyDict(deps.getWeaponProfile(weaponId, board))) {
         const vis = checkTargetVisibility(actorUnitId, targetUnitId, weaponId, board, deps);
         if (!vis.visible) errors.push(vis.reason);
+        // GODOT DEFECT Y4-19 (copied): _check_target_visibility asks whether ANY model of the unit is in range / LoS of the
+        // target, not the models carrying the weapon, so an assignment none of whose models can fire is accepted (its
+        // attacks are then dropped by the resolution's per-model safety net: 0 attacks, the unit still marked shot).
+        // Fixed: 04.02 / 10.03 a model shoots a weapon only at a target within that weapon's range of it and visible to
+        // it, so the assignment needs at least one listed model (or, none listed, one bearer) that can (the board's check).
+        else if (!godotDefectOn(board, 'Y4-19')) {
+          const can = getEligibleShooterModels(actorUnitId, weaponId, targetUnitId, board, deps).eligible.map((m) => str(m));
+          const listed = (get(assignment, 'model_ids', []) as unknown[]).map((m) => str(m));
+          if (listed.length === 0 ? can.length === 0 : !listed.some((m) => can.includes(m))) {
+            errors.push(gdFormat("%s can't fire on '%s' — no model carrying it is in range / line of sight", [get(deps.getWeaponProfile(weaponId, board), 'name', weaponId), get(tmeta, 'name', targetUnitId)]));
+          }
+        }
       }
     }
 
