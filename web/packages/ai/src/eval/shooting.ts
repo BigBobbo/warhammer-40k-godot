@@ -18,7 +18,7 @@ import { tAdd, tMul } from '../records.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { PIXELS_PER_INCH, dn, dnMeta, getEnemyUnits, getObjectives, unitHasRangedWeapons, statusOf } from '../util.ts';
 import { UnitStatus } from '@w40k/engine/state';
-import { godotDefectOn } from '@w40k/engine/engine';
+import { godotDefect, godotDefectOn } from '@w40k/engine/engine';
 import {
   applyWeaponKeywordModifiers,
   calculateEfficiencyMultiplier,
@@ -197,6 +197,13 @@ export function sanitizeShootAssignments(c: AiContext, unitId: string, assignmen
     const wid = str(get(a, 'weapon_id', ''));
     const tid = str(get(a, 'target_unit_id', ''));
     const target = get(units, tid, {}) as Dict;
+    // GODOT DEFECT AI1-ADVANCED-ASSAULT (copied; fix plan .llm/defect-fix-plan.md): Godot's assignment never asks 10.05, so
+    // a unit that Advanced is given its non-Assault weapons and validate_shoot refuses the SHOOT. Fixed: those weapons
+    // are dropped (the engine's own rule); a unit left with none is skipped (SKIP_UNIT, as for no valid targets).
+    if (!godotDefect(c.engine, 'AI1-ADVANCED-ASSAULT') && c.rules.advanceForbidsWeapon?.(unitId, wid, snapshot) === true) {
+      c.log(`AIDecisionMaker: [AI1-ADVANCED-ASSAULT] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (not [ASSAULT]; the unit Advanced, 10.05)`);
+      continue;
+    }
     if (!aiWeaponCanTarget(c, wid, target, snapshot)) {
       c.log(`AIDecisionMaker: [AIR-2] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (Hunter profile cannot target it, 04.01.03)`);
       continue;

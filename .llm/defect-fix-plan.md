@@ -489,6 +489,7 @@ Y2 / Y5 and outside this defect.
 | 4 | Z3-3 | data defect (latent) | Z3 | L | detKey: also map U+00A0 to space (no NBSP in data today) | §D |
 | 4 | AI1-7 | AI decision quality | Z4 (AI1) | L | custodes other.ts aiScore scores GILDED CHAMPION (2.4/2.0) — FIXED (behind the switch, AI1 wave 13: the named heuristic scores it when the panel finds nothing) | §B |
 | 4 | AI1-8 | AI decision quality | Z4 (AI1) | L | custodes fight.ts aiScore lifts HONOURED INTERRED over the 2.0 threshold — FIXED (behind the switch, AI1 wave 13: 2.2) | §B |
+| 4 | AI1-ADVANCED-ASSAULT | AI decision quality | AI1 | L | sanitizeShootAssignments drops an Advanced unit's non-Assault weapons (10.05; the engine's own rule); none left: SKIP_UNIT — FIXED (behind the switch, AI1 wave 13) | §B |
 | 4 | AI1-5 | port note (no action) | AI1 | L | none (snapshot vs live CP agree) | §B |
 | 4 | AI1-6 | port note (no action) | AI1 | L | none (test harness grading point) | §B |
 | 4 | AI2-2 | already fixed / not copied | AI2 | L | none (TS memory per game) | §B |
@@ -1160,6 +1161,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Owner**: Z4 (AI1 reviews). **Risk**: L. **Wave**: 4.
 
 - **Done (wave 13, AI1)**: `engine/src/codex/custodes/stratagems/fight.ts aiScore`: 2.2 (faithful 1.5) with two Custodes units in the 6" aura near an enemy. Test: `ai1-defects-fixed.test.ts` (Might of the Moritoi: the AI uses it and the engine accepts it; a lone unit still scores 0.0).
+
+#### AI1-ADVANCED-ASSAULT: the AI assigns non-Assault weapons to a unit that Advanced
+- **Rule**: 10.05 "You can only select [ASSAULT] weapons" for a unit that Advanced this turn (validate_shoot refuses the others unless an effect lets the unit shoot after Advancing).
+- **Class**: AI decision quality (copied Godot gap): `_sanitize_shoot_assignments` (AIDecisionMaker.gd:231) checks targets, ranges, Blast and bearers but never Advanced / [ASSAULT], so the engine refuses the whole SHOOT. Found by Y3's fixed sweep on head 5 (ironhands-vs-wolves, seeds 1-20, both seat orders: ~120 SHOOT refusals, Scout Squads' Krak / Sniper / Frag, Bolt Pistols).
+- **Fix (web)**: `ai/src/eval/shooting.ts sanitizeShootAssignments`: with `!godotDefect(ctx,'AI1-ADVANCED-ASSAULT')` an assignment is dropped when the rules port's `advanceForbidsWeapon` (the engine's own check: `flags.advanced`, `isAssaultWeapon`, `hasEffectAdvanceAndShoot`; `ai/src/ports/engine-ports.ts`) says so; a unit left with no assignment is skipped (SKIP_UNIT, the existing "no valid targets" path).
+- **Re-baseline**: none (faithful unchanged: bench-game --check, segment survey). Test: `ai/test/ai1-advanced-assault-fixed.test.ts` (a sweep state).
+- **Owner**: AI1. **Risk**: L. **Wave**: 13.
 #### AI2: AI charge / fight + army data
 
 #### AI2-1: EPIC CHALLENGE never finds an attached character (also listed as AI4-2)
