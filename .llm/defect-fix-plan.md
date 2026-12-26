@@ -1476,6 +1476,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none. Test `ai/test/replan-waypoints-fixed-ai3.test.ts`.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
+#### AI3-PATH-ENEMY: the movement planner sends a Normal / Advance path through enemy bases
+- **Rule**: a model making a Normal move or an Advance cannot move through enemy models (FLY and move-through-models units excepted).
+- **Class**: AI quality (AI-only path). AIDecisionMaker's per-model placement (`_try_move_with_collision_check`, `_resolve_movement_collision`, the formation and ring fallbacks) checks the destination (engagement range, overlaps, walls), solid terrain and MONSTER / VEHICLE paths, never a path through ordinary enemy bases; the Movement phase refuses the stage ("Cannot move through enemy models during Normal Move or Advance", MovementPhase._path_crosses_enemy_bases). Reproduces in faithful with every AI3 switch off. Found by AI3's fixed-profile `--swap` sweep (seed 4): `ai/test/fixtures/refusal-sweep/ai3-stage-advance-through-enemies.json.gz` (Battlewagon Advance, re-roll declined, cap 15"; the re-plan sends m1 through enemy bases).
+- **Fix (web)**: `ai/src/move/collision.ts enemyPathTester` (the phase's own `pathCrossesEnemyBases`, with its FLY / move-through-models / mode gates; only for a NORMAL or ADVANCE move). With `!godotDefect(ctx,'AI3-PATH-ENEMY')` a straight path through enemy bases sends the model to collision resolution, and the resolver, the ring fallback and the formation fallback refuse such candidates. In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (faithful byte-exact). Test `ai/test/movement-path-enemy-fixed-ai3.test.ts`.
+- **Owner**: AI3. **Risk**: L. **Wave**: 13.
+
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
 - **Class**: already fixed / not copied. The engine's `engine/src/phases/movement/reserves.ts arrivalChanges` (:247) handles arrays (`Array.isArray(pos) ? pv.x : pos.x`). Only Godot crashes.

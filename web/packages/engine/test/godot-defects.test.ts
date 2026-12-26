@@ -60,9 +60,12 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
   assert.deepEqual(canPlayRulesProfile(undefined), { ok: true, missing: [] });
-  // a defect this build does not fix yet (the first one; Y1-2 was the example until its fix landed)
+  // a defect new games do not play (the first one; Y1-2 was the example until its fix landed). Every defect is now
+  // implemented (FIXED_DEFECT_IDS or the opt-in AI5-ORK-AGGRESSION), so this build plays it, and a build that
+  // implements only the FIXED set does not.
   const unfixed = GODOT_DEFECT_IDS.find((id) => !(FIXED_DEFECT_IDS as readonly string[]).includes(id))!;
-  assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
+  assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: true, missing: [] });
+  assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }, FIXED_DEFECT_IDS), { ok: false, missing: [unfixed] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }, ['Y1-2', 'Y1-3']), { ok: true, missing: [] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['FROM-A-NEWER-BUILD'] }, ['Y1-2']), { ok: false, missing: ['FROM-A-NEWER-BUILD'] });
 });
