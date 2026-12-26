@@ -1403,10 +1403,16 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       await clickSel(page, '#grenade-ok');
       return { done: true, what: `GRENADE ${gu} -> ${gt}` };
     }
+    // what the dialog shows (read before Cancel closes it): the step and the units / targets it offers
+    const seen = await page.evaluate(() => ({
+      step: document.querySelector('#grenade-step')?.textContent ?? '',
+      unit: (document.querySelector('#grenade-dialog') as HTMLElement | null)?.dataset.unit ?? '',
+      buttons: Array.from(document.querySelectorAll('#grenade-list button')).map((b) => (b as HTMLElement).dataset.target ?? (b as HTMLElement).dataset.unit ?? '').join(','),
+    }));
     await clickSel(page, '#grenade-cancel');
     const why = await aiRefusal(page, a);
     if (why !== null) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${gu} -> ${gt} is refused by the engine on this state (${why}); played passively` };
-    return { done: false, what: type, gap: `grenade: no GrenadeTargetDialog path ${gu} -> ${gt} (button ${await page.locator('#grenade-button').count()}, dialog ${await page.locator('#grenade-dialog').count()})` };
+    return { done: false, what: type, gap: `grenade: no GrenadeTargetDialog path ${gu} -> ${gt} (${JSON.stringify(seen)})` };
   }
 
   // anything else: the button carrying the action's type (for its unit: tap the unit first)

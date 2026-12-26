@@ -14,6 +14,7 @@
 //   results   dice rows from dispatch results; the follow-up a result asks for
 
 import type { EngineContext } from '@w40k/engine/engine';
+import { godotDefect } from '@w40k/engine/engine';
 import { gameLogLinesOf } from '@w40k/engine/core';
 import type { GameLogLine } from '@w40k/engine/core';
 export type { GameLogLine } from '@w40k/engine/core';
@@ -32,7 +33,7 @@ import { stagedPositions } from './view.ts';
 import { PX_PER_INCH } from './markup.ts';
 import { buildAttachedAllocationUnit11e, buildGroups, defaultOrder, failedRollIndices, rerollSave, startAllocation, validateOrder } from '@w40k/engine/damage';
 import type { AllocGroup } from '@w40k/engine/damage';
-import { grenadeEligibleUnits, heroicInterventionEligibleUnits11e, isCommandRerollAvailable, loadAllFactionStratagemsDiffs } from '@w40k/engine/stratagems';
+import { grenadeEligibleUnits, heroicInterventionEligibleUnits11e, isCommandRerollAvailable, loadAllFactionStratagemsDiffs, stratagemEnemyTargets } from '@w40k/engine/stratagems';
 import { getGrenadeEligibleTargets } from '@w40k/engine/rules/grenade-targets';
 import { applyChanges } from '@w40k/engine/core';
 import { beaconEligibleUnits } from '@w40k/engine/missions/secondary';
@@ -943,9 +944,24 @@ export function grenadeOffer(ctx: EngineContext, state: Dict): { player: number;
   return { player, cp, units, label: `Use GRENADE (1 CP) — ${units.length} unit${units.length !== 1 ? 's' : ''}` };
 }
 
-/** GrenadeTargetDialog step 2: RulesEngine.get_grenade_eligible_targets (enemies within 8"), each with its USE_GRENADE_STRATAGEM. */
-export function grenadeTargets(state: Dict, grenadeUnitId: string): Array<{ id: string; name: string; models: number; action: Dict }> {
-  return getGrenadeEligibleTargets(grenadeUnitId, state).map((t) => ({ id: t.unit_id, name: String(t.unit_name ?? t.unit_id), models: t.model_count, action: { type: 'USE_GRENADE_STRATAGEM', grenade_unit_id: grenadeUnitId, target_unit_id: t.unit_id } }));
+/**
+ * GrenadeTargetDialog step 2: RulesEngine.get_grenade_eligible_targets (enemies within 8"), each with its USE_GRENADE_STRATAGEM.
+ * GODOT DEFECT AI1-1 (copied): Godot's list compares model centres only (no line of sight, no bases, engaged targets
+ * kept). Fixed (the AI's own pick, ai/src/ports/engine-ports.ts): the EXPLOSIVES stratagem's target list (15.05:
+ * unengaged, within 8" of and visible to a model of the thrower; StratagemManager.get_stratagem_enemy_targets), so a
+ * human is offered the targets the rules (and the AI) allow.
+ */
+export function grenadeTargets(ctx: EngineContext, state: Dict, grenadeUnitId: string): Array<{ id: string; name: string; models: number; action: Dict }> {
+  const action = (tid: string): Dict => ({ type: 'USE_GRENADE_STRATAGEM', grenade_unit_id: grenadeUnitId, target_unit_id: tid });
+  if (godotDefect(ctx, 'AI1-1')) return getGrenadeEligibleTargets(grenadeUnitId, state).map((t) => ({ id: t.unit_id, name: String(t.unit_name ?? t.unit_id), models: t.model_count, action: action(t.unit_id) }));
+  const units = (state.units ?? {}) as Dict;
+  return stratagemEnemyTargets(ctx, state as never, 'explosives', grenadeUnitId).map((tid) => {
+    const t = (units[tid] ?? {}) as Dict;
+    const meta = (t.meta ?? {}) as Dict;
+    const name = String(meta.display_name ?? meta.name ?? tid);
+    const models = ((t.models ?? []) as Dict[]).filter((m) => m.alive === undefined || m.alive === null || Boolean(m.alive)).length;
+    return { id: tid, name, models, action: action(tid) };
+  });
 }
 
 /** While the fight dock is up it owns the staged steps (Godot: the dock's primary button and chips, no other control). */
