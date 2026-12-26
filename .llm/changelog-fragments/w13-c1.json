@@ -6,7 +6,7 @@
     "Melta's extra damage now also applies to Devastating Wounds when you roll saves yourself",
     "Weapons with dice attacks such as 2D6+2 are valued correctly when the game picks for you, and an AP written without a minus sign still worsens saves",
     "A unit only counts as engaged when an enemy really is within engagement range, so Pistols and Big Guns Never Tire follow the board",
-    "You can shoot an enemy that is fighting one of your other units, as in 11th edition",
+    "A unit in combat can now shoot the enemy it is fighting even when another of your units is fighting that enemy too",
     "The reason shown for a unit you cannot shoot now always matches the targets the game offers"
   ]
 }

@@ -5,8 +5,10 @@
 //            Fixed: the explanation mirrors get_eligible_targets ("" exactly when the target is listed).
 //   D-TGT-2: the Pistol / Big Guns Never Tire gates read flags.in_engagement. Fixed (03.04 engaged = within engagement
 //            range, docs/rules/40k_11th_edition_core_rules.txt:542-552; 10.06, txt:1522-1524): the live geometry.
-//   D-TGT-3: the 10e "non-MONSTER/VEHICLE target engaged with a friendly unit cannot be shot" gate. Fixed (04.02,
-//            txt:638-642; 10.06, txt:1530-1531; 17.03, txt:2898-2906 - the 11e shooting types' own gates): none.
+//   D-TGT-3: the 10e "non-MONSTER/VEHICLE target engaged with a friendly unit cannot be shot" gate, applied even to
+//            the enemy the shooter is itself engaged with. Fixed (10.06 "Models in your unit can target enemy units
+//            your unit is engaged with", txt:1530-1531): not for the shooter's own close-quarters target; for an
+//            unengaged shooter the gate stays (it is 04.02's "Unengaged", txt:638-642; 17.03 M/V excepted).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ScenarioRun } from './support/scenarios/harness.ts';
@@ -111,9 +113,16 @@ test('fixed: D-TGT-2 (the shooter\'s engagement is read from the board: the stal
 /** The target engaged with another Ork unit (the Tankbustas, base to base), the Boyz 8" off. */
 function engagedTarget(fixed: string[]): { st: Dict; T: Dict } {
   const s = setup(fixed);
-  place(s.st, TARGET, 18, 20);
-  place(s.st, 'U_TANKBUSTAS_A', 18, 21.3);
+  place(s.st, TARGET, 18, 20, 2);
+  place(s.st, 'U_TANKBUSTAS_A', 18, 21.6);
   place(s.st, 'U_BOYZ_B', 14, 29);
+  return s;
+}
+/** Close quarters: the Boyz base to base with the target too (above it), the Tankbustas below; all three engaged. */
+function cqTarget(fixed: string[]): { st: Dict; T: Dict } {
+  const s = engagedTarget(fixed);
+  place(s.st, 'U_BOYZ_B', 17, 18.4);
+  for (const u of ['U_BOYZ_B', 'U_TANKBUSTAS_A', TARGET]) s.st.units[u].flags.in_engagement = true;
   return s;
 }
 const slugga = generateWeaponId('Slugga', 'Ranged');
@@ -122,17 +131,54 @@ const shootSluggas = (st: Dict, T: Dict): string[] => {
   return validateShoot({ type: 'SHOOT', actor_unit_id: 'U_BOYZ_B', payload: { assignments: [{ weapon_id: slugga, target_unit_id: TARGET, model_ids: ids }] } }, st, T as never).errors;
 };
 
-test('faithful (Godot, D-TGT-3): a target engaged with another friendly unit is refused (list, explanation, validation)', () => {
-  const { st, T } = engagedTarget([]);
+test("faithful (Godot, D-TGT-3): the Boyz' own close-quarters target, also engaged with the Tankbustas, is refused (list, explanation, validation)", () => {
+  const { st, T } = cqTarget([]);
   assert.equal(TARGET in getEligibleTargets('U_BOYZ_B', st, T as never), false);
   assert.equal(explainTargetIneligibility('U_BOYZ_B', TARGET, st, T as never).code, 'friendly_engagement');
   assert.ok(shootSluggas(st, T).some((e) => /engagement range of a friendly unit/.test(e)));
 });
 
-// fixed: D-TGT-3. No 10e friendly-engagement gate at 11e (04.02 / 10.06 / 17.03 are the shooting types' own gates).
-test('fixed: D-TGT-3 (no 10e friendly-engagement gate: the target is listed and the shot is not refused for it)', () => {
-  const { st, T } = engagedTarget(['D-TGT-3']);
+// fixed: D-TGT-3. 10.06 (txt:1530-1531): an engaged unit can target the enemy units it is engaged with.
+test("fixed: D-TGT-3 (10.06: the Boyz' close-quarters target is listed and the Slugga shot is not refused for the Tankbustas' engagement)", () => {
+  const { st, T } = cqTarget(['D-TGT-3']);
   assert.equal(TARGET in getEligibleTargets('U_BOYZ_B', st, T as never), true);
   assert.notEqual(explainTargetIneligibility('U_BOYZ_B', TARGET, st, T as never).code, 'friendly_engagement');
   assert.deepEqual(shootSluggas(st, T).filter((e) => /engagement range of a friendly unit/.test(e)), []);
+  // with D-TGT-1 fixed too, the explanation mirrors the list: nothing to explain
+  const both = cqTarget(['D-TGT-1', 'D-TGT-3']);
+  assert.equal(explainTargetIneligibility('U_BOYZ_B', TARGET, both.st, both.T as never).code, '');
+});
+
+// fixed: D-TGT-3 keeps 04.02 (txt:638-642) for an unengaged shooter: a target engaged with a friendly unit is not Unengaged.
+test("fixed: D-TGT-3 leaves an unengaged shooter's gate (04.02 Unengaged): the target engaged with the Tankbustas stays refused", () => {
+  for (const fixed of [[], ['D-TGT-3']]) {
+    const { st, T } = engagedTarget(fixed);
+    assert.equal(TARGET in getEligibleTargets('U_BOYZ_B', st, T as never), false, `listed (${fixed.join() || 'faithful'})`);
+    assert.equal(explainTargetIneligibility('U_BOYZ_B', TARGET, st, T as never).code, 'friendly_engagement');
+    assert.ok(shootSluggas(st, T).some((e) => /engagement range of a friendly unit/.test(e)));
+  }
+});
+
+// D-TGT-3 with a VEHICLE shooter (the case the game app reaches: an engaged Deff Dread can always shoot, 10.06 / 17.03):
+// the Dread base to base with the target, which the Tankbustas also fight.
+function dreadTarget(fixed: string[]): { st: Dict; T: Dict } {
+  const s = engagedTarget(fixed);
+  place(s.st, 'U_DEFF_DREAD_A', 20, 17.9, 0);
+  for (const u of ['U_DEFF_DREAD_A', 'U_TANKBUSTAS_A', TARGET]) s.st.units[u].flags.in_engagement = true;
+  return s;
+}
+const shootDread = (st: Dict, T: Dict, weapon: string): string[] => {
+  const ids = st.units.U_DEFF_DREAD_A.models.filter((m: Dict) => (T.getUnitWeapons('U_DEFF_DREAD_A', st)[m.id] ?? []).includes(weapon)).map((m: Dict) => String(m.id));
+  return validateShoot({ type: 'SHOOT', actor_unit_id: 'U_DEFF_DREAD_A', payload: { assignments: [{ weapon_id: weapon, target_unit_id: TARGET, model_ids: ids }] } }, st, T as never).errors;
+};
+test('faithful (Godot, D-TGT-3) / fixed: the engaged Deff Dread\'s own target, also fought by the Tankbustas: refused / listed and shootable', () => {
+  const bigShoota = generateWeaponId('Big shoota', 'Ranged');
+  const f = dreadTarget([]);
+  assert.equal(TARGET in getEligibleTargets('U_DEFF_DREAD_A', f.st, f.T as never), false);
+  assert.equal(explainTargetIneligibility('U_DEFF_DREAD_A', TARGET, f.st, f.T as never).code, 'friendly_engagement');
+  assert.ok(shootDread(f.st, f.T, bigShoota).some((e) => /engagement range of a friendly unit/.test(e)));
+  const x = dreadTarget(['D-TGT-1', 'D-TGT-3']);
+  assert.equal(TARGET in getEligibleTargets('U_DEFF_DREAD_A', x.st, x.T as never), true);
+  assert.equal(explainTargetIneligibility('U_DEFF_DREAD_A', TARGET, x.st, x.T as never).code, '');
+  assert.deepEqual(shootDread(x.st, x.T, bigShoota), []);
 });

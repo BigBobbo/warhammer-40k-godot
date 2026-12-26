@@ -372,13 +372,17 @@ export function actorEngaged(actorUnitId: string, actor: Dict, board: Dict): boo
 
 /**
  * The 10e gate "a non-MONSTER / VEHICLE target engaged with one of your other units cannot be shot".
- * GODOT DEFECT D-TGT-3 (copied; fix plan .llm/defect-fix-plan.md): still applied at 11e. Fixed (04.02: the target must
- * be Unengaged unless stated, txt:638-642; 10.06 an engaged unit can target the enemies it is engaged with,
- * txt:1530-1531; 17.03, txt:2898-2906 - enforced by the 11e shooting types): no such gate.
+ * GODOT DEFECT D-TGT-3 (copied; fix plan .llm/defect-fix-plan.md): applied even to the enemy the shooter is itself
+ * engaged with. Fixed (10.06 "Models in your unit can target enemy units your unit is engaged with", txt:1530-1531):
+ * an engaged shooter's close-quarters target is not refused because another friendly unit is engaged with it too.
+ * Otherwise the gate stays: for an unengaged shooter it is 04.02's "Unengaged" (txt:638-642; 17.03 M/V excepted,
+ * txt:2898-2906), which the list and the explanation would lose without it.
  */
 export function friendlyEngagementBlocks(targetUnitId: string, target: Dict, actorUnitId: string, actorOwner: unknown, units: Dict, board: Dict): boolean {
-  if (!godotDefectOn(board, 'D-TGT-3')) return false;
-  return !isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board);
+  if (isMonsterOrVehicle(target) || !isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) return false;
+  if (godotDefectOn(board, 'D-TGT-3')) return true;
+  const actor = get(units, actorUnitId, {}) as Dict;
+  return !(actorEngaged(actorUnitId, actor, board) && isTargetWithinEngagementRange(actorUnitId, targetUnitId, board));
 }
 
 function getEligibleTargetsImpl(actorUnitId: string, board: Dict, deps: TargetingDeps, firstMatchOnly: boolean, onlyTargetIds: readonly string[] | null, keysOnly: boolean, visBoard: Dict): { [targetId: string]: EligibleTarget } {

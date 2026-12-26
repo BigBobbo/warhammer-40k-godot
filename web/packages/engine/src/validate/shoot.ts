@@ -115,7 +115,7 @@ function validateShootOwned(action: Dict, board: Dict, deps: TargetingDeps): Val
         const an = get(tmeta, 'display_name', get(tmeta, 'name', targetUnitId));
         errors.push(gdFormat("Cannot target '%s' — attached character; shoot the bodyguard unit instead", [an]));
       }
-      // GODOT DEFECT D-TGT-3: the 10e friendly-engagement gate (rules/targeting.ts friendlyEngagementBlocks; none when fixed)
+      // GODOT DEFECT D-TGT-3: the 10e friendly-engagement gate (rules/targeting.ts friendlyEngagementBlocks; fixed, not for the shooter's own close-quarters target)
       if (friendlyEngagementBlocks(targetUnitId, target, actorUnitId, get(actor, 'owner', 0), units, board)) {
         errors.push(gdFormat("Cannot target '%s' — it is within engagement range of a friendly unit", [get(tmeta, 'name', targetUnitId)]));
       }
