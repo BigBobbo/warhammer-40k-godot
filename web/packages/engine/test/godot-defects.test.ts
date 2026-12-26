@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createContext, DEFAULT_SETTINGS } from '../src/engine/context.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';
 import {
-  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId, withGodotDefectsFixed,
+  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, OPT_IN_DEFECT_IDS, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId, withGodotDefectsFixed,
   rulesProfileChange, rulesProfileFixed,
 } from '../src/engine/defects.ts';
 import { applyChanges, cloneValue } from '../src/core/diff.ts';
@@ -60,9 +60,16 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
   assert.deepEqual(canPlayRulesProfile(undefined), { ok: true, missing: [] });
-  // a defect this build does not fix yet (the first one; Y1-2 was the example until its fix landed)
-  const unfixed = GODOT_DEFECT_IDS.find((id) => !(FIXED_DEFECT_IDS as readonly string[]).includes(id))!;
-  assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
+  // a defect this build does not implement yet: neither fixed by default nor opt-in (the first one; Y1-2 was the
+  // example until its fix landed, then AI5-ORK-AGGRESSION until it became an opt-in fix)
+  const implemented = [...FIXED_DEFECT_IDS, ...OPT_IN_DEFECT_IDS] as readonly string[];
+  const unfixed = GODOT_DEFECT_IDS.find((id) => !implemented.includes(id));
+  if (unfixed !== undefined) assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
+  // every copied defect implemented (wave 13): this build plays a game that fixes all of them
+  else assert.deepEqual(canPlayRulesProfile({ fixed: [...GODOT_DEFECT_IDS] }), { ok: true, missing: [] });
+  // a build without one of the fixes refuses a game that plays it
+  const one = GODOT_DEFECT_IDS[0];
+  assert.deepEqual(canPlayRulesProfile({ fixed: [one] }, GODOT_DEFECT_IDS.filter((id) => id !== one)), { ok: false, missing: [one] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }, ['Y1-2', 'Y1-3']), { ok: true, missing: [] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['FROM-A-NEWER-BUILD'] }, ['Y1-2']), { ok: false, missing: ['FROM-A-NEWER-BUILD'] });
 });
