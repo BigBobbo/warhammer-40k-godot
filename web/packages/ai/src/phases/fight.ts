@@ -49,6 +49,8 @@ import type { PhasePlugin } from '../driver/interfaces.ts';
 import { Phase } from '@w40k/engine/state';
 import type { State } from '@w40k/engine/core';
 import { godotDefect } from '@w40k/engine/engine';
+import { checkUnitsInEngagementRange } from '@w40k/engine/rules/engagement';
+import { attachedUnitModels, attachedUnitTargetId as ruleAttachedTargetId } from '@w40k/engine/rules';
 import { pendingSavesDefender } from '../driver/gates.ts';
 import { fightGodotAvailableActions } from '@w40k/engine/phases/fight';
 import { ai12Fixed } from '../eval/threat.ts';
@@ -416,11 +418,24 @@ export function assignFightAttacks(c: FightAiContext, snapshot: Dict, unitId: st
   if (isEmpty(allEnemies)) return {};
 
   // T7-29: engaged enemies only; an engaged attached CHARACTER resolves to its BODYGUARD (19.02).
-  const engagedEntries = getEngagingEnemyUnits(unit, unitId, allEnemies);
+  // GODOT DEFECT AI2-FIGHT-ER: _get_engaging_enemy_units judges engagement with round bases of base_mm (an oval bike
+  // base is a circle of its length, the fighter's first model stands for every model), while FightPhase's
+  // _validate_assign_attacks asks RulesEngine's shape- and barricade-aware ER of THIS unit's models against the target's
+  // whole Attached unit: ASSIGN_ATTACKS refused "… is not within Engagement Range of …" (whatif fixed sweep,
+  // ironhands-vs-wolves). Fixed: the validator's own test picks the targets.
   const enemies: Dict = {};
-  for (const entry of engagedEntries) {
-    const engagedTargetId = attachedUnitTargetId(str(entry.enemy_id), snapshot);
-    enemies[engagedTargetId] = get(units, engagedTargetId, entry.enemy_unit);
+  if (!godotDefect(c.engine, 'AI2-FIGHT-ER')) { // GODOT DEFECT AI2-FIGHT-ER fixed
+    for (const eid of Object.keys(allEnemies)) {
+      const tid = ruleAttachedTargetId(eid, snapshot);
+      if (tid in enemies) continue;
+      if (checkUnitsInEngagementRange(unit, { models: attachedUnitModels(tid, snapshot) }, snapshot)) enemies[tid] = get(units, tid, allEnemies[eid]);
+    }
+  } else {
+    const engagedEntries = getEngagingEnemyUnits(unit, unitId, allEnemies);
+    for (const entry of engagedEntries) {
+      const engagedTargetId = attachedUnitTargetId(str(entry.enemy_id), snapshot);
+      enemies[engagedTargetId] = get(units, engagedTargetId, entry.enemy_unit);
+    }
   }
 
   if (isEmpty(enemies)) {
