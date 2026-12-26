@@ -53,7 +53,8 @@
         "If the connection drops before the host confirms your last action, you are told to check the board once you are back in the game.",
         "When your own connection to the host drops, the top bar now says \"Disconnected from server — reconnecting…\" with a Reconnect button, and goes back to normal by itself as soon as you are back in the game.",
         "If the player making a Heroic Intervention move runs out of time, the move is given up (Heroic Intervention fails) and the game goes on, instead of waiting on them forever.",
-        "If the player making a Grot Tanks Scatter! move runs out of time, the move ends where the models stand and the game goes on, instead of waiting on them."
+        "If the player making a Grot Tanks Scatter! move runs out of time, the move ends where the models stand and the game goes on, instead of waiting on them.",
+        "Charge phase: when a unit and the character leading it are listed as two charge targets, Ctrl+clicking (or tapping) the character's row after the unit's row now keeps both picked, so you can declare the charge on both, as in the Godot game. Before, it unpicked everything and left Declare charge disabled."
       ]
     },
     {
