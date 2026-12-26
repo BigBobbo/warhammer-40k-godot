@@ -99,7 +99,7 @@ function targetedValidate(env: HookEnv, sname: string, keywords: string[], kwTex
   if (isEmpty(u)) return no(`${sname} needs a target unit`);
   if (owner(u) !== player) return no(`${sname} must target a unit from your army`);
   if (!hasAnyKeyword(u, keywords)) return no(`${sname} can only target a ${kwText} unit`);
-  if (!isOnBattlefield(u)) return no(`${sname}: that unit is not on the battlefield`);
+  if (!isOnBattlefield(u, env.state)) return no(`${sname}: that unit is not on the battlefield`);
   if (has(dictOr(ctx), 'target_unit_ids') && !groupIn(env.state, id, ctx.target_unit_ids ?? [])) return no(`${sname} must target the unit the enemy unit targeted`);
   return ok();
 }
@@ -108,8 +108,8 @@ function targetedValidate(env: HookEnv, sname: string, keywords: string[], kwTex
 // GROT SHIELDS
 // ---------------------------------------------------------------------------
 
-function isShieldable(u: Dict, player: number): boolean {
-  return !isEmpty(u) && owner(u) === player && hasKeyword(u, 'ORKS') && hasKeyword(u, 'INFANTRY') && !hasKeyword(u, 'GRETCHIN') && isOnBattlefield(u);
+function isShieldable(state: Dict, u: Dict, player: number): boolean {
+  return !isEmpty(u) && owner(u) === player && hasKeyword(u, 'ORKS') && hasKeyword(u, 'INFANTRY') && !hasKeyword(u, 'GRETCHIN') && isOnBattlefield(u, state);
 }
 
 function grotShieldsCandidates(env: HookEnv, player: number, gretchinId: string, ctx: Dict): string[] {
@@ -117,7 +117,7 @@ function grotShieldsCandidates(env: HookEnv, player: number, gretchinId: string,
   for (const tid of arrOr(ctx?.target_unit_ids)) {
     const pid = gs(tid);
     if (pid === gretchinId || out.includes(pid)) continue;
-    if (!isShieldable(unit(env.state, pid), player)) continue;
+    if (!isShieldable(env.state, unit(env.state, pid), player)) continue;
     if (attachedWithin(env.state, gretchinId, pid, GROT_SHIELDS_RANGE_INCHES)) out.push(pid);
   }
   return out;
@@ -133,7 +133,7 @@ function grotShieldsTargets(env: HookEnv, player: number, ctx: Dict): Dict[] {
   const all = units(env.state);
   for (const gid of Object.keys(all)) {
     const g = dictOr(all[gid]);
-    if (owner(g) !== player || !hasKeyword(g, 'GRETCHIN') || !isOnBattlefield(g)) continue;
+    if (owner(g) !== player || !hasKeyword(g, 'GRETCHIN') || !isOnBattlefield(g, env.state)) continue;
     const options = grotShieldsCandidates(env, player, gid, ctx);
     if (options.length === 0) continue;
     const extra: Dict = {};
@@ -166,7 +166,7 @@ function grotShieldsValidate(env: HookEnv, player: number, id: string, ctx: Dict
   if (isEmpty(g)) return no('GROT SHIELDS needs a GRETCHIN unit');
   if (owner(g) !== player) return no('GROT SHIELDS must target a unit from your army');
   if (!hasKeyword(g, 'GRETCHIN')) return no('GROT SHIELDS must target a GRETCHIN unit');
-  if (!isOnBattlefield(g)) return no('GROT SHIELDS: that GRETCHIN unit is not on the battlefield');
+  if (!isOnBattlefield(g, env.state)) return no('GROT SHIELDS: that GRETCHIN unit is not on the battlefield');
   if (!has(dictOr(ctx), 'target_unit_ids')) return no('GROT SHIELDS is used when an enemy unit targets a friendly ORKS INFANTRY unit');
   const options = grotShieldsCandidates(env, player, id, ctx);
   if (options.length === 0) return no('GROT SHIELDS: no targeted ORKS INFANTRY unit (excluding GRETCHIN) within 3" of that GRETCHIN unit');
@@ -208,7 +208,7 @@ function grabItValidate(env: HookEnv, player: number, id: string, ctx: Dict): Co
   if (isEmpty(u)) return no('GRAB IT needs a target unit');
   if (owner(u) !== player) return no('GRAB IT must target a unit from your army');
   if (!hasAnyKeyword(u, GRAB_IT_KEYWORDS)) return no('GRAB IT can only target a BREAKA BOYZ/FLASH GITZ/TANKBUSTAS unit');
-  if (!isOnBattlefield(u)) return no('GRAB IT: that unit is not on the battlefield');
+  if (!isOnBattlefield(u, env.state)) return no('GRAB IT: that unit is not on the battlefield');
   const shooter = gs(ctx?.unit_id ?? '');
   if (shooter !== '' && headOf(env.state, shooter) !== headOf(env.state, id)) return no('GRAB IT must target the unit that has just shot');
   if (isEngaged(env, id)) return no('GRAB IT: the unit must be unengaged');
@@ -264,11 +264,11 @@ function gunCrazyValidate(env: HookEnv, player: number, id: string, ctx: Dict): 
   if (isEmpty(u)) return no('GUN-CRAZY SHOW-OFFS needs a target unit');
   if (owner(u) !== player) return no('GUN-CRAZY SHOW-OFFS must target a unit from your army');
   if (!hasAnyKeyword(u, GUN_CRAZY_KEYWORDS)) return no('GUN-CRAZY SHOW-OFFS can only target a FLASH GITZ/TANKBUSTAS unit');
-  if (!isOnBattlefield(u)) return no('GUN-CRAZY SHOW-OFFS: that unit is not on the battlefield');
+  if (!isOnBattlefield(u, env.state)) return no('GUN-CRAZY SHOW-OFFS: that unit is not on the battlefield');
   if (!groupIn(env.state, id, ctx?.hit_unit_ids ?? [])) return no("GUN-CRAZY SHOW-OFFS: that unit was not hit by the enemy unit's attacks");
   const attacker = headOf(env.state, gs(ctx?.attacker_unit_id ?? ''));
   const a = unit(env.state, attacker);
-  if (isEmpty(a) || !isOnBattlefield(a) || owner(a) === player) return no('GUN-CRAZY SHOW-OFFS: the enemy unit that shot is no longer on the battlefield');
+  if (isEmpty(a) || !isOnBattlefield(a, env.state) || owner(a) === player) return no('GUN-CRAZY SHOW-OFFS: the enemy unit that shot is no longer on the battlefield');
   if (isEngaged(env, id)) return no('GUN-CRAZY SHOW-OFFS: normal shooting needs an unengaged unit');
   if (gunCrazyWeaponsInRange(env, id, attacker).length === 0) return no(`GUN-CRAZY SHOW-OFFS: no ranged weapon of that unit can target ${unitName(env.state, attacker)}`);
   return ok();
@@ -284,7 +284,7 @@ function goadedValidate(env: HookEnv, player: number, id: string, ctx: Dict): Co
   if (isEmpty(u)) return no('GOADED INTO ACTION needs a target unit');
   if (owner(u) !== player) return no('GOADED INTO ACTION must target a unit from your army');
   if (!hasKeyword(u, 'BEAST SNAGGA')) return no('GOADED INTO ACTION can only target a BEAST SNAGGA unit');
-  if (!isOnBattlefield(u)) return no('GOADED INTO ACTION: that unit is not on the battlefield');
+  if (!isOnBattlefield(u, env.state)) return no('GOADED INTO ACTION: that unit is not on the battlefield');
   if (!groupIn(env.state, id, ctx?.wounded_unit_ids ?? [])) return no("GOADED INTO ACTION: that unit did not lose a wound to the enemy unit's attacks");
   if (isEngaged(env, id)) return no('GOADED INTO ACTION: the unit must be unengaged');
   return ok();
@@ -413,7 +413,7 @@ function grabItForfeitsCharge(env: HookEnv, id: string): boolean {
   let near = false;
   for (const eid of Object.keys(units(env.state))) {
     const e = unit(env.state, eid);
-    if (owner(e) === own || !isOnBattlefield(e)) continue;
+    if (owner(e) === own || !isOnBattlefield(e, env.state)) continue;
     if (unitDistanceInchesById(env.state, id, eid) <= GRAB_IT_CHARGE_THREAT_INCHES) {
       near = true;
       break;
@@ -458,7 +458,7 @@ function goadedScore(env: HookEnv, id: string): number {
   let best = Infinity;
   for (const eid of Object.keys(units(env.state))) {
     const e = unit(env.state, eid);
-    if (owner(e) === own || !isOnBattlefield(e)) continue;
+    if (owner(e) === own || !isOnBattlefield(e, env.state)) continue;
     best = Math.min(best, unitDistanceInchesById(env.state, id, eid));
   }
   return best <= 6.0 && hasMeleeWeapons(env, id) ? 2.5 : 0.0;

@@ -8,6 +8,7 @@
 // ported with its RNG draws and its in-place board writes.
 // Saves at 11e go through session Q's allocation path (_apply_saves_via_allocation_11e).
 
+import { diceFixes, godotDefect } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { str, gdFormat } from '../compat/format.ts';
@@ -37,14 +38,15 @@ import { applySavesViaAllocation11e, lethalHitsAutoWound11e, precisionGroup11e }
 import { getUnitFnpVs, getUnitHalfDamage } from '../damage/fnp.ts';
 import { engineAutoPreference } from '../damage/casualty-preference.ts';
 import { resolveHazardousCheck } from '../damage/hazardous.ts';
+import { withWeaponOwner } from '../weapons/catalog.ts';
 
 const isEmpty = (d: unknown): boolean => !isDict(d) || Object.keys(d).length === 0;
 const flagsOf = (u: Dict): Dict => (isDict(get(u, 'flags', {})) ? get(u, 'flags', {}) : {});
 const joinRolls = (rolls: number[]): string => rolls.map((r) => str(r)).join(', ');
 
-/** GameState.is_below_half_strength_combined (reads the live GameState: env.state). */
-function isBelowHalfStrengthCombined(env: AttackEnv, unitId: string): boolean {
-  const units = get(env.state, 'units', {}) as Dict;
+/** GameState.is_below_half_strength_combined (reads the live GameState: env.state; X4 fixed: the board resolved on). */
+function isBelowHalfStrengthCombined(env: AttackEnv, unitId: string, state: Dict = env.state as Dict): boolean {
+  const units = get(state, 'units', {}) as Dict;
   const unit = get(units, unitId, {}) as Dict;
   if (isEmpty(unit)) return false;
   const chars = (get(get(unit, 'attachment_data', {}), 'attached_characters', []) ?? []) as unknown[];
@@ -117,7 +119,7 @@ export interface MeleeHitsResult {
 }
 
 /** _resolve_melee_assignment_hits (PHASES 1-4: attacks, combat stats, abilities, hit rolls). */
-export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): MeleeHitsResult {
+function resolveMeleeAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): MeleeHitsResult {
   const result: MeleeHitsResult = { diffs: [], dice: [], log_text: '', early_exit: false, no_hits: false };
   const tables = env.tables;
   const attackerId = str(get(assignment, 'attacker', ''));
@@ -172,7 +174,7 @@ export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, act
     modelCount += 1;
     let modelWs = getModelEffectiveWs(model, attacker, profile);
     if (ork6Ws > 0) modelWs = Math.max(2, gdIntOf(modelWs) - ork6Ws);
-    const ar = rollVariableCharacteristic(attacksRaw, rng);
+    const ar = rollVariableCharacteristic(attacksRaw, rng, diceFixes(env.ctx));
     let modelAttacks = ar.value;
     if (waaaghMeleeBonus && !isExtraAttacks) modelAttacks += 1;
     if (ork6A > 0 && !isExtraAttacks) modelAttacks += ork6A;
@@ -188,7 +190,7 @@ export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, act
     if (belowHalf > 0) {
       // GODOT DEFECT X4 (copied): reads the LIVE GameState (env.state), not the board it resolves on.
       const uid = str(get(attacker, 'id', actorUnitId));
-      if (isBelowHalfStrengthCombined(env, uid)) bonus = belowHalf;
+      if (isBelowHalfStrengthCombined(env, uid, godotDefect(env.ctx, 'X4') ? (env.state as Dict) : board)) bonus = belowHalf; // GODOT DEFECT X4 fixed: the resolving board
     }
     if (EP.effectAppliesToWeapon(attacker, V.FLAG_PLUS_ATTACKS, str(weaponName))) {
       if (!isExtraAttacks) {
@@ -514,7 +516,7 @@ export function resolveMeleeAssignmentHits(env: AttackEnv, assignment: Dict, act
 }
 
 /** _resolve_melee_assignment_wounds (PHASE 5). */
-export function resolveMeleeAssignmentWounds(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveMeleeAssignmentWoundsOwned(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng): Dict {
   const tables = env.tables;
   const result: Dict = { dice: [], log_text: '', no_wounds: false };
   const assignment = hc.assignment as Dict;
@@ -639,7 +641,8 @@ export function resolveMeleeAssignmentWounds(env: AttackEnv, hc: Dict, board: Di
   const wrr: Dict[] = [];
   const evals: Dict[] = [];
   const one = (roll: number): void => {
-    const ev = evaluateWoundRoll(roll, wm, woundThreshold, critWound, rng);
+    // GODOT DEFECT I-1 (fixed behind the switch): REROLL_FAILED judged on the modified wound roll.
+    const ev = evaluateWoundRoll(roll, wm, woundThreshold, critWound, rng, !godotDefect(env.ctx, 'I-1'));
     evals.push({ raw: roll, is_wound: ev.is_wound, is_crit: ev.is_crit, auto_fail: ev.auto_fail, rerolled: ev.rerolled, reroll_from: ev.reroll_from, reroll_to: ev.reroll_to });
     if (ev.rerolled) wrr.push({ original: ev.reroll_from, rerolled_to: ev.reroll_to });
     if (ev.auto_fail) return;
@@ -730,7 +733,7 @@ export function resolveMeleeAssignmentWounds(env: AttackEnv, hc: Dict, board: Di
 }
 
 /** _resolve_melee_assignment_saves (11e: the allocation-group path). */
-export function resolveMeleeAssignmentSaves(env: AttackEnv, hc: Dict, w: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveMeleeAssignmentSavesOwned(env: AttackEnv, hc: Dict, w: Dict, board: Dict, rng: DiceRng): Dict {
   const result: Dict = { diffs: [], dice: [], log_text: '' };
   const assignment = hc.assignment as Dict;
   const actorUnitId = str(hc.actor_unit_id);
@@ -810,7 +813,7 @@ export function buildMeleeStopBeforeSaves(result: Dict, hc: Dict, w: Dict): void
 }
 
 /** _resolve_melee_assignment: hits -> wounds -> (stop before saves | saves). */
-export function resolveMeleeAssignment(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, stopBeforeSaves = false): Dict {
+function resolveMeleeAssignmentOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, stopBeforeSaves = false): Dict {
   const h = resolveMeleeAssignmentHits(env, assignment, actorUnitId, board, rng);
   const result: Dict = { diffs: [], dice: [...h.dice], log_text: h.log_text };
   if (h.early_exit || h.no_hits) return result;
@@ -839,7 +842,7 @@ export function resolveMeleeAssignment(env: AttackEnv, assignment: Dict, actorUn
  * place for the swing, then set dead again with flags.fought_this_phase = true
  * (Godot writes these in place, without diffs: H8). GODOT DEFECT X6 (copied).
  */
-export function resolveSwingBackBeforeRemove(env: AttackEnv, targetUnitId: string, originalAttackerId: string, preAlive: readonly boolean[], board: Dict, rng: DiceRng, mode: string | boolean = 'always'): Dict {
+function resolveSwingBackBeforeRemoveOwned(env: AttackEnv, targetUnitId: string, originalAttackerId: string, preAlive: readonly boolean[], board: Dict, rng: DiceRng, mode: string | boolean = 'always'): Dict {
   if (typeof mode === 'boolean') mode = mode ? 'defiant' : 'always';
   const isDefiant = mode === 'defiant';
   const sb: Dict = { diffs: [], dice: [], log_text: '' };
@@ -891,6 +894,13 @@ export function resolveSwingBackBeforeRemove(env: AttackEnv, targetUnitId: strin
     dms[idx].flags.fought_this_phase = true;
   }
   sb.diffs.push(...(r.diffs as Dict[]));
+  // GODOT DEFECT X6 fixed: the two in-place writes also travel as diffs, so the game state gets fought_this_phase (12.04)
+  if (!godotDefect(env.ctx, 'X6')) { // GODOT DEFECT X6 fixed
+    for (const idx of dying) {
+      sb.diffs.push({ op: 'set', path: `units.${targetUnitId}.models.${idx}.alive`, value: false });
+      sb.diffs.push({ op: 'set', path: `units.${targetUnitId}.models.${idx}.flags.fought_this_phase`, value: true });
+    }
+  }
   sb.dice.push(...(r.dice as Dict[]));
   if (r.log_text) sb.log_text = r.log_text;
   return sb;
@@ -908,7 +918,7 @@ function meleeHazardous(env: AttackEnv, actorUnitId: string, assignment: Dict, b
 }
 
 /** RulesEngine.resolve_melee_attacks (auto, RulesEngine.gd:13354), with swing-back. */
-export function resolveMeleeAttacks(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveMeleeAttacksOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
   const result: Dict = { success: true, phase: 'FIGHT', diffs: [], dice: [], log_text: '' };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   const assignments = (get(get(action, 'payload', {}), 'assignments', []) ?? []) as Dict[];
@@ -952,7 +962,7 @@ export function resolveMeleeAttacks(env: AttackEnv, action: Dict, board: Dict, r
 }
 
 /** RulesEngine.resolve_melee_attacks_interactive (P0-58): hits + wounds, save_data per assignment. */
-export function resolveMeleeAttacksInteractive(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveMeleeAttacksInteractiveOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
   const result: Dict = { success: true, phase: 'FIGHT', diffs: [], dice: [], log_text: '', save_data_list: [], has_wounds: false };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   const assignments = (get(get(action, 'payload', {}), 'assignments', []) ?? []) as Dict[];
@@ -986,7 +996,7 @@ export function resolveMeleeAttacksInteractive(env: AttackEnv, action: Dict, boa
 }
 
 /** RulesEngine.resolve_melee_hits (staged fight): the hit roll of ONE assignment; hit_context is the pause payload. */
-export function resolveMeleeHits(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveMeleeHitsOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
   const result: Dict = { success: true, phase: 'FIGHT', dice: [], log_text: '', no_hits: true, early_exit: false };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   const assignments = (get(get(action, 'payload', {}), 'assignments', []) ?? []) as Dict[];
@@ -1005,7 +1015,7 @@ export function resolveMeleeHits(env: AttackEnv, action: Dict, board: Dict, rng:
 }
 
 /** RulesEngine.resolve_melee_wounds (staged fight): wound roll + save_data (same packaging as the interactive path). */
-export function resolveMeleeWounds(env: AttackEnv, hitContext: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveMeleeWoundsOwned(env: AttackEnv, hitContext: Dict, board: Dict, rng: DiceRng): Dict {
   const w = resolveMeleeAssignmentWounds(env, hitContext, board, rng);
   const result: Dict = {
     success: true, phase: 'FIGHT', dice: get(w, 'dice', []), log_text: get(w, 'log_text', ''), no_wounds: get(w, 'no_wounds', false),
@@ -1025,7 +1035,40 @@ export function resolveMeleeWounds(env: AttackEnv, hitContext: Dict, board: Dict
 }
 
 /** RulesEngine.resolve_melee_saves_auto (staged fight, auto-allocate tail). */
-export function resolveMeleeSavesAuto(env: AttackEnv, hitContext: Dict, woundResult: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveMeleeSavesAutoOwned(env: AttackEnv, hitContext: Dict, woundResult: Dict, board: Dict, rng: DiceRng): Dict {
   const s = resolveMeleeAssignmentSaves(env, hitContext, woundResult, board, rng);
   return { success: true, phase: 'FIGHT', diffs: get(s, 'diffs', []), dice: get(s, 'dice', []), log_text: get(s, 'log_text', '') };
+}
+
+// ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
+const own = (d: unknown, key: string): string => (d !== null && typeof d === 'object' && typeof (d as Record<string, unknown>)[key] === 'string' ? ((d as Record<string, unknown>)[key] as string) : '');
+export function resolveMeleeAssignmentHits(...a: Parameters<typeof resolveMeleeAssignmentHitsOwned>): ReturnType<typeof resolveMeleeAssignmentHitsOwned> {
+  return withWeaponOwner(a[2], () => resolveMeleeAssignmentHitsOwned(...a));
+}
+export function resolveMeleeAssignmentWounds(...a: Parameters<typeof resolveMeleeAssignmentWoundsOwned>): ReturnType<typeof resolveMeleeAssignmentWoundsOwned> {
+  return withWeaponOwner(own(a[1], 'attacker_id'), () => resolveMeleeAssignmentWoundsOwned(...a));
+}
+export function resolveMeleeAssignmentSaves(...a: Parameters<typeof resolveMeleeAssignmentSavesOwned>): ReturnType<typeof resolveMeleeAssignmentSavesOwned> {
+  return withWeaponOwner(own(a[1], 'attacker_id'), () => resolveMeleeAssignmentSavesOwned(...a));
+}
+export function resolveMeleeAssignment(...a: Parameters<typeof resolveMeleeAssignmentOwned>): ReturnType<typeof resolveMeleeAssignmentOwned> {
+  return withWeaponOwner(a[2], () => resolveMeleeAssignmentOwned(...a));
+}
+export function resolveSwingBackBeforeRemove(...a: Parameters<typeof resolveSwingBackBeforeRemoveOwned>): ReturnType<typeof resolveSwingBackBeforeRemoveOwned> {
+  return withWeaponOwner(a[1], () => resolveSwingBackBeforeRemoveOwned(...a));
+}
+export function resolveMeleeAttacks(...a: Parameters<typeof resolveMeleeAttacksOwned>): ReturnType<typeof resolveMeleeAttacksOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveMeleeAttacksOwned(...a));
+}
+export function resolveMeleeAttacksInteractive(...a: Parameters<typeof resolveMeleeAttacksInteractiveOwned>): ReturnType<typeof resolveMeleeAttacksInteractiveOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveMeleeAttacksInteractiveOwned(...a));
+}
+export function resolveMeleeHits(...a: Parameters<typeof resolveMeleeHitsOwned>): ReturnType<typeof resolveMeleeHitsOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveMeleeHitsOwned(...a));
+}
+export function resolveMeleeWounds(...a: Parameters<typeof resolveMeleeWoundsOwned>): ReturnType<typeof resolveMeleeWoundsOwned> {
+  return withWeaponOwner(own(a[1], 'attacker_id'), () => resolveMeleeWoundsOwned(...a));
+}
+export function resolveMeleeSavesAuto(...a: Parameters<typeof resolveMeleeSavesAutoOwned>): ReturnType<typeof resolveMeleeSavesAutoOwned> {
+  return withWeaponOwner(own(a[1], 'attacker_id'), () => resolveMeleeSavesAutoOwned(...a));
 }

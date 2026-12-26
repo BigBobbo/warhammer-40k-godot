@@ -39,7 +39,7 @@ import {
   estimateChargeTerrainPenalty, estimateUnitRangedStrength, getMaxWeaponRange, getPointsPerWound,
   getTradeEfficiency, takeRolloutOverride,
 } from '../eval/melee.ts';
-import { getFactionAggression } from '../eval/threat.ts';
+import { ai12Fixed, getFactionAggression } from '../eval/threat.ts';
 import { chargeReachNeed, computeChargeMove, validateChargeMove } from '../move/charge-move.ts';
 import { evaluateFireOverwatch, evaluateHeroicIntervention, evaluateTankShock } from '../reactive/charge-fight.ts';
 
@@ -266,7 +266,8 @@ export function scoreChargeTarget(c: AiContext, charger: Unit, target: Unit, sna
   if (lockId !== '' && truthy(m.caches.phasePlanBuilt.get(player) ?? false)) {
     const lock = get(m.caches.phasePlan.get(player) ?? {}, 'lock_targets', []) as unknown[];
     if (lock.includes(lockId)) {
-      const rs = estimateUnitRangedStrength(target);
+      // GODOT DEFECT AI1-2: fixed, the ranged strength reads `ballistic_skill` (Godot rates every unit BS 4+).
+      const rs = estimateUnitRangedStrength(target, ai12Fixed(c));
       let lockBonus = getParam(m, 'PHASE_PLAN_LOCK_SHOOTER_BONUS');
       if (rs >= PHASE_PLAN_RANGED_STRENGTH_DANGEROUS * 2.0) lockBonus *= 1.5;
       score += tAdd(terms, 'ch_plan_lock_shooter', lockBonus);

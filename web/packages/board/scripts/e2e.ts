@@ -136,7 +136,7 @@ try {
   const desktop = { viewport: { width: 1000, height: 860 }, deviceScaleFactor: 2 };
   const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1' };
   const which = arg('device', 'both');
-  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover') {
+  if (ONLY !== 'custodes' && ONLY !== 'staged' && ONLY !== 'melee' && ONLY !== 'disembark' && ONLY !== 'planner' && ONLY !== 'longpress' && ONLY !== 'arrival' && ONLY !== 'pivot' && ONLY !== 'cover' && ONLY !== 'unleash') {
     if (which !== 'phone') { process.stdout.write('--- desktop\n'); await suite(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- phone (390x844)\n'); await suite(phone, '-phone', true); }
   }
@@ -179,6 +179,11 @@ try {
   if (!ONLY || ONLY === 'pivot') {
     if (which !== 'phone') { process.stdout.write('--- pile-in pivots (kit) desktop\n'); await pilePivots(desktop, '', false); }
     if (which !== 'desktop') { process.stdout.write('--- pile-in pivots (kit) phone (390x844)\n'); await pilePivots(phone, '-phone', true); }
+  }
+  // --only=unleash: UNLEASH THE LIONS in the ui-kit HUD, Godot-faithful vs Z4-2 fixed (the unit card's name)
+  if (!ONLY || ONLY === 'unleash') {
+    if (which !== 'phone') { process.stdout.write('--- unleash the lions (kit) desktop\n'); await unleash(desktop, '', false); }
+    if (which !== 'desktop') { process.stdout.write('--- unleash the lions (kit) phone (390x844)\n'); await unleash(phone, '-phone', true); }
   }
   // --only=custodes runs just this; otherwise after the main suites
   if (!ONLY || ONLY === 'custodes') {
@@ -1246,6 +1251,60 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
  * recorded on the unit (engine flag) and the window closes. Then the same window again, answered by
  * declining.
  */
+/**
+ * UNLEASH THE LIONS (Custodes RULES.md:119) by real clicks in the ui-kit HUD over the Custodes test save in its Command
+ * phase (P1 + Lions of the Emperor): the unit's "Unleash the Lions" button splits Allarus Custodians into one-model
+ * units. Godot-faithful (GODOT DEFECT Z4-2): the leftover is renamed "Allarus Custodians (Lion 1)" by the legacy 10e
+ * pass (the unit card's line shows it). &fixed=Z4-2: the codex split is the action's result, the unit keeps its name,
+ * and every one-model unit has starting strength 1.
+ */
+async function unleash(device: object, SFX: string, PHONE: boolean): Promise<void> {
+  const UID = 'U_ALLARUS_CUSTODIANS_A';
+  for (const fixed of [false, true]) {
+    const ctx = await browser.newContext({ ...device });
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => failures.push(`page error: ${String(e)}`));
+    const tag = `${fixed ? 'fixed' : 'faithful'}${SFX}`;
+    await page.goto(`${url}?save=cus11e_c5_active&phase=6&detachments=1:${encodeURIComponent('Lions of the Emperor')}&kit${fixed ? '&fixed=Z4-2' : ''}`);
+    await page.waitForFunction(() => (window as any).__board?.ui, null, { timeout: 60000 });
+    // the Command phase opens with the drawn-secondaries prompt (on the phone it covers the controls): keep both, no CP
+    const cont = page.locator('.uk-hud .uk-hud-prompt button', { hasText: 'Continue' }).first();
+    if ((await cont.count()) > 0) {
+      await cont.click();
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    // select the unit (the board's tap path), then click its "Unleash the Lions" unit action in the HUD
+    await page.evaluate((u) => (window as any).__board.ui.select(u), UID);
+    await new Promise((r) => setTimeout(r, 400));
+    // the HUD prompt offers it as its primary button when shown (phone); else the unit's action in the controls
+    const inPrompt = page.locator('.uk-hud .uk-hud-prompt button', { hasText: 'Unleash the Lions' }).first();
+    const use = (await inPrompt.count()) > 0 ? inPrompt : page.locator('#kit button', { hasText: 'Unleash the Lions' }).first();
+    check((await use.count()) === 1, `${tag}: the Allarus unit offers "Unleash the Lions" (${PHONE ? 'phone' : 'desktop'})`);
+    if ((await use.count()) === 0) {
+      await ctx.close();
+      continue;
+    }
+    await use.click();
+    await new Promise((r) => setTimeout(r, 800));
+    const st = await page.evaluate((u) => {
+      const units = (window as any).__board.session.state.units;
+      return Object.keys(units).filter((k) => k === u || units[k].flags?.cus11e_unleashed_from === u).map((k) => ({ id: k, alive: (units[k].models ?? []).filter((m: any) => m.alive !== false).length, ss: units[k].meta?.starting_strength ?? null, name: units[k].meta?.name }));
+    }, UID);
+    check(st.length === 3 && st.every((x: any) => x.alive === 1), `${tag}: split into 3 one-model units (${JSON.stringify(st.map((x: any) => x.id))})`);
+    await page.evaluate((u) => (window as any).__board.ui.select(u), UID);
+    await new Promise((r) => setTimeout(r, 400));
+    const card = await page.evaluate(() => [...document.querySelectorAll('.uk-sub')].map((e) => (e as HTMLElement).innerText).find((t) => /Player 1/.test(t)) ?? '');
+    if (fixed) {
+      check(/^Allarus Custodians · Player 1/.test(card), `fixed: the unit card keeps the unit's name ("${card}")`);
+      check(st.every((x: any) => x.ss === 1), `fixed: every one-model unit has starting strength 1 (${JSON.stringify(st.map((x: any) => x.ss))})`);
+    } else {
+      check(/^Allarus Custodians \(Lion 1\) · Player 1/.test(card), `faithful (Godot): the legacy pass renames it ("${card}")`);
+    }
+    await page.screenshot({ path: join(out, `board-unleash-${tag}.png`) });
+    await ctx.close();
+  }
+}
+
 async function custodes(device: object, SFX: string, PHONE: boolean): Promise<void> {
   const ctx = await browser.newContext({ ...device });
   const page = await ctx.newPage();
@@ -5484,6 +5543,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Y4-12: the shooting range labels' in/out-of-range colour (ShootingController._highlight_enemies_by_range). Godot's is
+  // range-only (no LoS, no range bonuses, Lone Operative, attached grouping); fixed, a label reads "in range" only for an
+  // enemy get_eligible_targets lists. ork11e_o34_active: the Boyz have every Custodes unit within some weapon's range but
+  // can see / target only Custodian Guard A. Faithful then fixed, a screenshot of each.
+  for (const fixed of [false, true]) {
+    await page.goto(`${url}?save=ork11e_o34_active&phase=8&seed=1&auto=0${fixed ? '&fixed=Y4-12' : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start windows
+    const shooter = 'U_BOYZ_B';
+    await page.evaluate((u: string) => { const { ui } = (window as any).__board; ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: u, player: ui.session.state.meta.active_player }); }, shooter);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // the unit_selected_to_shoot window
+    await page.waitForSelector('#board svg g.shooting-aids-under g.range-label', { timeout: 10000 });
+    const lab = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const rows = [...document.querySelectorAll('#board svg g.shooting-aids-under g.range-label')].map((g) => [g.getAttribute('data-unit') ?? '', g.getAttribute('data-in-range') === 'true'] as [string, boolean]);
+      return { rows, shooter: String(st.phase_state?.shooting?.active_shooter_id ?? ''), prof: JSON.stringify(st.meta.rules_profile ?? null) };
+    });
+    const inRange = lab.rows.filter((r) => r[1]).map((r) => r[0]);
+    check(lab.shooter === shooter && lab.rows.length === 9, `Y4-12 ${fixed ? 'fixed' : 'faithful'}: ${shooter} selected, a distance label over each of the 9 Custodes units (${lab.rows.length}; profile ${lab.prof})`);
+    check(fixed ? inRange.length === 1 && inRange[0] === 'U_CUSTODIAN_GUARD_A' : inRange.length === 9,
+      `Y4-12 ${fixed ? 'fixed: only the targetable unit (Custodian Guard A) reads in range' : 'faithful: every unit within some weapon range reads in range (range-only)'} (${inRange.join(', ')})`);
+    await page.screenshot({ path: join(out, `y4-fix-12-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+  }
+
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
   await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
@@ -6655,6 +6738,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const il = await page.evaluate(() => { const g = document.querySelector('#board svg g.infiltrator-line'); return { on: !!g, edges: Number(g?.getAttribute('data-edges') ?? 0), label: g?.querySelector('g.infiltrator-label text')?.textContent, stroke: g?.querySelector('line.dash')?.getAttribute('stroke'), underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 }; });
     check(il.on && il.edges > 0 && il.label === '9" exclusion' && il.stroke === 'rgb(230,51,51)' && il.underUnits, `parity #11: placing Infiltrators draws the enemy-zone exclusion line (${il.edges} edges, "${il.label}")`);
     await page.screenshot({ path: join(out, `board-parity-11-infiltrator-line${SFX}.png`), fullPage: true });
+    await page.locator('#deploy button[data-ui="cancel-place"]').click();
+    // GODOT DEFECT Z3-5 fixed (a game whose rules profile plays it fixed, as every new web game does): the same line,
+    // labelled with the distance it is drawn at, 8" at 11e
+    await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      st.meta.rules_profile = { fixed: [...new Set([...(st.meta.rules_profile?.fixed ?? []), 'Z3-5'])].sort() };
+    });
+    await page.locator('#place').click();
+    const il2 = await page.evaluate(() => { const g = document.querySelector('#board svg g.infiltrator-line'); return { on: !!g, edges: Number(g?.getAttribute('data-edges') ?? 0), label: g?.querySelector('g.infiltrator-label text')?.textContent }; });
+    check(il2.on && il2.edges === il.edges && il2.label === '8" exclusion', `Z3-5 fixed: the Infiltrators line is labelled with its 11e distance ("${il2.label}", ${il2.edges} edges)`);
+    await page.screenshot({ path: join(out, `w13-z3-5-infiltrator-label-8in${SFX}.png`), fullPage: true });
     await page.locator('#deploy button[data-ui="cancel-place"]').click();
   }
 

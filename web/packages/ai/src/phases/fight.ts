@@ -51,6 +51,7 @@ import type { State } from '@w40k/engine/core';
 import { godotDefect } from '@w40k/engine/engine';
 import { pendingSavesDefender } from '../driver/gates.ts';
 import { fightGodotAvailableActions } from '@w40k/engine/phases/fight';
+import { ai12Fixed } from '../eval/threat.ts';
 
 const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGTH_DANGEROUS.value as number;
 
@@ -631,7 +632,8 @@ export function scoreFightTarget(c: FightAiContext, attacker: Unit, target: Unit
   if (unitHasRangedWeapons(target)) {
     const maxRange = getMaxWeaponRange(target);
     if (maxRange >= 24.0) score += tAdd(terms, 'fight_lock_shooter', getParam(m, 'FIGHT_LOCK_LONG_RANGE'));
-    const rangedOutput = estimateUnitRangedStrength(target);
+    // GODOT DEFECT AI1-2: fixed, the ranged strength reads `ballistic_skill` (Godot rates every unit BS 4+).
+    const rangedOutput = estimateUnitRangedStrength(target, ai12Fixed(c));
     if (rangedOutput >= PHASE_PLAN_RANGED_STRENGTH_DANGEROUS) score += tAdd(terms, 'fight_lock_shooter', getParam(m, 'FIGHT_LOCK_DANGEROUS_SHOOTER'));
   }
 
@@ -822,7 +824,8 @@ export function scoreFighterPriority(c: FightAiContext, unit: Unit, unitId: stri
   if (targetKeywords.includes('CHARACTER')) score += tAdd(terms, 'order_character', getParam(m, 'FIGHT_ORDER_CHARACTER'));
 
   if (unitHasRangedWeapons(bestTarget)) {
-    const rangedOutput = estimateUnitRangedStrength(bestTarget);
+    // GODOT DEFECT AI1-2: fixed, the ranged strength reads `ballistic_skill` (Godot rates every unit BS 4+).
+    const rangedOutput = estimateUnitRangedStrength(bestTarget, ai12Fixed(c));
     if (rangedOutput >= PHASE_PLAN_RANGED_STRENGTH_DANGEROUS) score += tAdd(terms, 'order_dangerous_shooter', getParam(m, 'FIGHT_ORDER_DANGEROUS_SHOOTER'));
   }
 

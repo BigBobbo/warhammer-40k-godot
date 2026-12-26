@@ -29,6 +29,9 @@
 //     the strip row; the strip's swatch / label (the phone's way in) open the same picker / dialog; Settings › Visual ›
 //     Unit Color "Full Base" fills the bases with the squad colour (unit_color_display_mode) at once, while the menu is
 //     still open, and the board view does not pan
+//   10 Heroic Intervention before the Fight phase (GODOT DEFECT Y5-5; scenarios hi_fight_entry_{faithful,fixed}): after
+//     P2's Strike Force counter-charges at the end of P1's Charge phase, the fixed profile's Fight phase starts with it
+//     engaged and eligible; Godot's order (faithful) entered the Fight phase before the move landed
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -398,6 +401,52 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     check(fixedOn, `${name} 7b: the game plays Y5-REDEPLOY-ZONE fixed (scenario rules_profile)`);
     check(promptShown && /Model must be placed within own deployment zone/.test(status) && !confirmOn, `${name} 7b: a drag of the unit to mid-board is refused ("${status}"), Confirm off (drafted model at screen y ${drafted === null ? '?' : Math.round(drafted)})`);
     check(st.phase === 2 && st.y === 50, `${name} 7b: nothing redeployed (phase ${st.phase}, model 2 still at y ${st.y})`);
+  }
+
+  // ── 10 Heroic Intervention before the Fight phase (GODOT DEFECT Y5-5; scenarios hi_fight_entry_{faithful,fixed}) ──
+  if (want('10')) {
+    for (const prof of ['faithful', 'fixed'] as const) {
+      await scenario(page, `hi_fight_entry_${prof}`);
+      // set-up (not the feature under test): P1 ends the Charge phase; P2's Strike Force makes a Heroic Intervention
+      // (Into the Fray) on the Shield-Captain 2.5" away and its move, through the same pipeline the UI uses
+      const setup = await page.evaluate(() => {
+        const g = (window as unknown as { __game: { getState(): Dict; dispatch(a: Dict): { success: boolean; error?: string } } }).__game;
+        const out: string[] = [];
+        const end = g.dispatch({ type: 'END_CHARGE', player: 1 });
+        out.push(`END_CHARGE ${end.success}`);
+        let used = false;
+        for (let seed = 0; seed < 20 && !used; seed++) {
+          const r = g.dispatch({ type: 'USE_HEROIC_INTERVENTION', unit_id: 'U_STRIKE_FORCE_A', player: 2, mode: 'into_the_fray', payload: { rng_seed: seed } });
+          const st = g.getState() as { phase_state?: { charge?: { heroic_intervention_unit_id?: string } } };
+          used = r.success && st.phase_state?.charge?.heroic_intervention_unit_id === 'U_STRIKE_FORCE_A';
+          if (!r.success) out.push(`USE ${seed}: ${r.error}`);
+        }
+        out.push(`USE ${used}`);
+        const st = g.getState() as { units: { [id: string]: { models: Array<{ position: { x: number; y: number } }> } } };
+        const a = st.units.U_STRIKE_FORCE_A.models[0].position;
+        const c = st.units.U_SHIELD_CAPTAIN_A.models[0].position;
+        // 2" straight at the Shield-Captain: its base edge ends 0.5" away (engagement range)
+        const k = 80 / Math.hypot(c.x - a.x, c.y - a.y);
+        const to = { x: a.x + (c.x - a.x) * k, y: a.y + (c.y - a.y) * k };
+        const mv = g.dispatch({ type: 'APPLY_HEROIC_INTERVENTION_MOVE', actor_unit_id: 'U_STRIKE_FORCE_A', player: 2, payload: { per_model_paths: { m1: [[a.x, a.y], [to.x, to.y]] } } });
+        out.push(`APPLY ${mv.success}${mv.error ? ` ${mv.error}` : ''}`);
+        return { text: out.join('; '), end: to };
+      });
+      await takeHandoff(page);
+      await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+      await page.waitForTimeout(400);
+      const st = await page.evaluate(() => {
+        const s = (window as unknown as { __game: { getState(): Dict } }).__game.getState() as { meta: { phase: number }; units: { [id: string]: { flags: Dict; models: Array<{ position: { x: number; y: number } }> } }; phase_state: { fight?: { sequencer_11e?: { engaged_at_step_start?: Dict } } } };
+        return { phase: s.meta.phase, wb: s.units.U_STRIKE_FORCE_A.flags, pos: s.units.U_STRIKE_FORCE_A.models[0].position, engaged: s.phase_state.fight?.sequencer_11e?.engaged_at_step_start ?? {} };
+      });
+      const prompt = ((await page.locator('.uk-hud-prompt').textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim();
+      await shot(`10-hi-fight-entry-${prof}`);
+      check(/USE true/.test(setup.text) && /APPLY true/.test(setup.text) && st.phase === 10 && Math.hypot(st.pos.x - setup.end.x, st.pos.y - setup.end.y) < 0.5, `${name} 10 ${prof}: set-up — Heroic Intervention used and the Strike Force moved 2" into the Shield-Captain; the Fight phase began (${setup.text}; phase ${st.phase})`);
+      // on screen: the Pile In prompt tags the Shield-Captain "[Engaged]" only when the entry saw the Strike Force beside it
+      const scEngaged = /Pile in: Shield-Captain \[Engaged\]/.test(prompt);
+      if (prof === 'fixed') check(scEngaged && st.wb.is_engaged === true && st.wb.was_eligible_to_fight === true && st.engaged.U_STRIKE_FORCE_A === true, `${name} 10 fixed: the Fight phase starts with the Strike Force engaged and eligible (flags ${JSON.stringify(st.wb)}; sequencer ${JSON.stringify(st.engaged)}); prompt "${prompt.slice(0, 120)}"`);
+      else check(!scEngaged && st.wb.is_engaged !== true && st.engaged.U_STRIKE_FORCE_A !== true, `${name} 10 faithful: Godot's order — the Fight phase was entered before the move landed (Strike Force not engaged at entry: ${JSON.stringify(st.engaged)}); prompt "${prompt.slice(0, 120)}"`);
+    }
   }
 
   // ── 9 Unit colour / label (UnitColorPickerPopup, the Custom Label dialog, ArmyPanel row, unit_color_display_mode) ──

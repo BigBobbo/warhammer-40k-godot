@@ -99,9 +99,32 @@ export function getPlayerCpFromSnapshot(_c: AiContext, snapshot: Dict, player: n
 
 // ---------------------------------------------------------------- unit value / volume
 
-/** _estimate_unit_ranged_strength */
+/**
+ * The BS the AI's ranged-strength heuristic (_estimate_unit_ranged_strength) rates a weapon at.
+ * Godot reads `bs` ("4+" when absent) and takes 4 unless the text has a "+"; the army data carries
+ * `ballistic_skill` ("2", no "+"), so every unit rated as BS 4+.
+ * Fixed: `ballistic_skill`, then `bs`, with or without the "+"; a value that is not a number 1-6 (e.g. a
+ * Torrent weapon's "N/A") keeps Godot's 4.
+ */
 // GODOT DEFECT AI1-2 (copied; fix plan .llm/defect-fix-plan.md): reads `bs`, but weapons carry `ballistic_skill`.
-export function estimateUnitRangedStrength(_c: AiContext, unit: Dict): number {
+export function rangedStrengthBs(w: Dict, fixed: boolean): number {
+  if (!fixed) {
+    const bsStr = sField(w, 'bs', '4+');
+    return bsStr.includes('+') ? toInt(bsStr.replaceAll('+', '')) : 4;
+  }
+  const raw = get(w, 'ballistic_skill', null) ?? get(w, 'bs', null);
+  const n = Number.parseInt(String(raw ?? '').replaceAll('+', '').trim(), 10);
+  return Number.isInteger(n) && n >= 1 && n <= 6 ? n : 4;
+}
+
+/** Is AI1-2 fixed for this AI (its engine context's switch)? A ctx-less caller (`undefined`) plays Godot's. */
+export function ai12Fixed(c: AiContext | undefined): boolean {
+  // GODOT DEFECT AI1-2: the switch of every _estimate_unit_ranged_strength copy (threat.ts, eval/melee.ts, reactive/window.ts).
+  return c?.engine !== undefined && !godotDefect(c.engine, 'AI1-2');
+}
+
+/** _estimate_unit_ranged_strength (`fixBs`: AI1-2 fixed, the BS from `ballistic_skill`; default: this context's switch) */
+export function estimateUnitRangedStrength(c: AiContext | undefined, unit: Dict, fixBs = ai12Fixed(c)): number {
   let total = 0.0;
   const modelCount = getAliveModels(unit).length;
   if (modelCount === 0) return 0.0;
@@ -109,8 +132,7 @@ export function estimateUnitRangedStrength(_c: AiContext, unit: Dict): number {
     if (lower(get(w, 'type', '')) !== 'ranged') continue;
     const attacks = parseAverageDamage(String(get(w, 'attacks', '1')));
     const avgDamage = parseAverageDamage(sField(w, 'damage', '1'));
-    const bsStr = sField(w, 'bs', '4+');
-    const bs = bsStr.includes('+') ? toInt(bsStr.replaceAll('+', '')) : 4;
+    const bs = rangedStrengthBs(w, fixBs);
     const hitProb = gdMax(0.0, (7.0 - bs) / 6.0);
     const woundProb = 0.5;
     const saveProb = 0.5;
