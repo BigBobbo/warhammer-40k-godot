@@ -1,6 +1,0 @@
-{
-  "summary": "Combat Calc: the Mission forecast no longer briefly shows the previous result as finished after a quick tracker change",
-  "changes": [
-    "Combat Calc, Mission tab: when you change the tracker (mark a unit destroyed, draw or score a card, type a score) just as the previous forecast finishes, the forecast now stays marked as updating until the numbers for your latest change are ready. Before, the forecast for the previous state could show for up to a second as if it were up to date (for example, a player with every unit destroyed still scoring primary points)."
-  ]
-}
