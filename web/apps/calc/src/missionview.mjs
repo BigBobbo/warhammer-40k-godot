@@ -616,6 +616,9 @@ export function scheduleForecast(sig = null) {
   lastSig = sig;
   if (!liteRun()) lastFull = sig;
   ms().busy = true;
+  // the inputs changed: a run still going on is for the old ones, so its answer must not land as this one's (it
+  // would show the old forecast as finished, with busy cleared, until the debounced run below answers)
+  reqId++;
   timer = setTimeout(runForecast, 150);
 }
 
