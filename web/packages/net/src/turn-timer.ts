@@ -245,7 +245,7 @@ export class TurnTimer {
   /** The oldest open decision with a timeout answer gets it (Room.decideSystem). */
   private answerDecision(rec: TimeoutRecord): boolean {
     for (const d of this.room.openDecisions()) {
-      const a = timeoutAnswer(d);
+      const a = timeoutAnswer(d, this.room.state as Dict);
       if (a === null) continue;
       const out = this.room.decideSystem(d.id, a);
       rec.actions.push(`${String(a.type)}${out.ok ? '' : ` (refused: ${out.reason})`}`);
