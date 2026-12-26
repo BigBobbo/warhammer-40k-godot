@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke check of a running relay server: the API and the three web apps are served.
+# Smoke check of a running relay server: the API and the four web apps are served (/game/ since 2026-12-25).
 #
 #   bash server/tests/smoke.sh BASE                  e.g. https://warhammer-40k-godot.fly.dev
 #   EXPECT_VERSION=1.227.1 bash server/tests/smoke.sh BASE
@@ -65,7 +65,7 @@ else
 fi
 
 # 2. The three apps are HTML pages
-for p in / /calc/ /terrain/; do
+for p in / /calc/ /terrain/ /game/; do
   fetch "$p"
   if [ "$CODE" = 200 ] && [[ "$CTYPE" == text/html* ]]; then pass "$p 200 $CTYPE"
   else fail "$p: HTTP $CODE, content-type '$CTYPE'"; fi
@@ -77,17 +77,21 @@ for p in / /calc/ /terrain/; do
     if body_has 'src="/assets/'; then pass "/ is the built Army Builder (hashed /assets/ entry script): served from web/dist"
     else fail "/ loads no /assets/ script: not the built Army Builder (a stale image or static root?)"; fi
   fi
+  if [ "$p" = /game/ ]; then
+    if body_has '<title>Warhammer 40,000 — Game</title>' && body_has 'src="/game/assets/'; then pass "/game/ is the built game app (hashed /game/assets/ entry script)"
+    else fail "/game/ is not the built game app (the Army Builder fallback? the image left web/apps/game out)"; fi
+  fi
 done
 
 # 3. The bare app paths redirect to the trailing-slash URL (the SW scope)
-for app in calc terrain; do
+for app in calc terrain game; do
   fetch "/$app"
   if [ "$CODE" = 301 ] && [[ "$LOCATION" == */$app/ ]]; then pass "/$app 301 -> $LOCATION"
   else fail "/$app: HTTP $CODE, Location '$LOCATION' (want 301 -> /$app/)"; fi
 done
 
 # 4. Service workers: served as JavaScript, with this app's cache name (and the release, if given)
-for app in calc terrain; do
+for app in calc terrain game; do
   fetch "/$app/sw.js"
   if [ "$CODE" = 200 ] && [[ "$CTYPE" == *javascript* ]]; then pass "/$app/sw.js 200 $CTYPE"
   else fail "/$app/sw.js: HTTP $CODE, content-type '$CTYPE'"; fi
@@ -99,7 +103,7 @@ for app in calc terrain; do
   fi
 done
 # The moved apps (Phase 0: terrain from S6, calc from S7) serve the generated service worker.
-for app in terrain calc; do
+for app in terrain calc game; do
   fetch "/$app/sw.js"
   if body_has "'./assets/"; then pass "/$app/sw.js is the generated one (SHELL lists ./assets/ files): served from web/dist"
   else fail "/$app/sw.js lists no './assets/' file: not the generated service worker (a stale image or static root?)"; fi
