@@ -1,0 +1,8 @@
+{
+  "summary": "AI: uses Epic Challenge, aims Sweeping Advance moves at objectives, and consolidates round the far side of its target",
+  "changes": [
+    "The AI now considers the Epic Challenge stratagem when its CHARACTER fights a unit led by an enemy CHARACTER, and uses it when its melee attacks can do real damage to that leader. Before, it never found a target and never used it.",
+    "When the AI makes a Sweeping Advance Normal Move, it heads for the nearest objective. Before, it moved toward the board's top-left corner.",
+    "When the AI consolidates around an enemy model, it tries the space beyond that model first, leaving room for its other models. Before, it filled the near side first."
+  ]
+}

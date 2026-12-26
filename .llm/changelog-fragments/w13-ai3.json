@@ -1,0 +1,8 @@
+{
+  "summary": "Web game AI (new games): reserves arrive where the rules allow",
+  "changes": [
+    "When the AI brings in Strategic Reserves against an army with more than one deployment zone, it now keeps out of each of those zones in round 2 (before, it could pick a spot inside one and be refused, or skip legal spots between them).",
+    "When the AI's first choice of Rapid Ingress spot with a Deep Strike unit is blocked, its fallback spots now follow the Deep Strike rules in every game (this fix was not yet applied to the AI's reaction during your turn).",
+    "The AI's log now names where a reserve unit was actually set up, not the first spot it considered."
+  ]
+}

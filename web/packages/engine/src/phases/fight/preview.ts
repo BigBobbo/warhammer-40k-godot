@@ -273,13 +273,26 @@ export function fightSeatGate(ctx: EngineContext, state: State, action: Dict): s
   if (seat === null) return null;
   if (ACTIVATION_STEPS.has(type) && L.active_fighter_id !== '') {
     const owner = Number(get(rt.unit(L.active_fighter_id), 'owner', 0));
-    if (owner > 0 && seat !== owner) return `${type}: the active fighter ${L.active_fighter_id} is Player ${owner}'s`;
+    if (owner > 0 && seat !== owner && !revealByDefender(rt, type, owner, seat)) return `${type}: the active fighter ${L.active_fighter_id} is Player ${owner}'s`;
   }
   if (type === 'SELECT_FIGHTER') {
     const owner = Number(get(rt.unit(String(action.unit_id ?? '')), 'owner', 0));
     if (owner > 0 && seat !== owner) return `SELECT_FIGHTER: ${String(action.unit_id)} is Player ${owner}'s`;
   }
   return null;
+}
+
+/**
+ * AIPlayer._staged_melee_reveal_defender (the room's @w40k/net stagedRevealDefender): an AI fighter's staged hits /
+ * wounds pause is continued by its HUMAN defender (FightResolutionDock "Show Wound Roll ▶"), not by the AI.
+ */
+function revealByDefender(rt: FightRt, type: string, owner: number, seat: number): boolean {
+  if (type !== 'CONTINUE_TO_WOUNDS' && type !== 'CONTINUE_TO_SAVES') return false;
+  const staged = rt.L.staged_fight_state as Dict;
+  if (!['hits_pending', 'wounds_pending'].includes(String(get(staged, 'stage', '')))) return false;
+  const cur = ((get(staged, 'assignments', []) ?? []) as Dict[])[Number(get(staged, 'current_index', 0))];
+  const defender = Number(get(rt.unit(String(get(cur ?? {}, 'target', ''))), 'owner', 0));
+  return defender === seat && rt.ctx.seats.isAi(owner) && !rt.ctx.seats.isAi(seat);
 }
 
 /**

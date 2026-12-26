@@ -1281,8 +1281,20 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) n += 1;
     }
     if (n === 0) return { done: false, what: type, gap: `shooting: no weapon/target buttons for ${unit} (${JSON.stringify(as).slice(0, 160)})` };
+    // each target click is an ASSIGN_TARGET the room answers before the panel shows "Confirm (N weapons)": wait for it
+    // (a one-weapon shot clicks Confirm right after its only target, before the answer: cf_g01 seq 361 / 635 / 870)
+    await page.locator('button[data-action-type="CONFIRM_TARGETS"]').filter({ visible: true }).first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
     if (await clickSel(page, 'button[data-action-type="CONFIRM_TARGETS"]')) return { done: true, what: `shoot ${unit}: ${[...seen].join(' ')}` };
-    return { done: false, what: type, gap: `shooting: ${n} assignment(s) made for ${unit} but no CONFIRM_TARGETS button` };
+    // what the panel shows instead (a window waiting, the Confirm disabled, …): the gap's evidence
+    const seen2 = await page.evaluate(() => {
+      const t = (sel: string): string => Array.from(document.querySelectorAll(sel)).map((e) => (e as HTMLElement).innerText.replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 300);
+      const confirm = Array.from(document.querySelectorAll('button[data-action-type="CONFIRM_TARGETS"]')).map((b) => `${(b as HTMLButtonElement).innerText}${(b as HTMLButtonElement).disabled ? ' (disabled)' : ''}`).join(', ');
+      const weapons = Array.from(document.querySelectorAll('button[data-ui="weapon"]')).map((b) => `${(b as HTMLElement).dataset.weapon}${b.classList.contains('on') ? '*' : ''}${(b as HTMLButtonElement).disabled ? '(disabled)' : ''}`).join(',');
+      const tbtn = Array.from(document.querySelectorAll('#shoot-targets button[data-ui="shoot-target"]')).map((b) => `${(b as HTMLElement).dataset.target}${(b as HTMLButtonElement).disabled ? '(disabled)' : ''}`).join(',');
+      return { confirm, phase: t('#phase-actions'), decision: t('#decision, .decision.room'), window: t('#window, [data-ui="decline-window"]'), weapons, tbtn, note: t('#shoot-note'), rejected: JSON.stringify(((window as unknown as { __human?: { link?: { client?: { rejections?: unknown[] } } } }).__human?.link?.client?.rejections ?? []).slice(-2)).slice(0, 400) };
+    });
+    const why = await aiRefusal(page, a);
+    return { done: false, what: type, gap: `shooting: ${n} assignment(s) made for ${unit} but no CONFIRM_TARGETS button (AI ${JSON.stringify(as)}; engine on the AI's SHOOT: ${why ?? 'accepted'}; ${JSON.stringify(seen2)})` };
   }
   // shooting: weapon, then target
   if (type === 'ASSIGN_TARGET') {
@@ -1319,6 +1331,29 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     const sels = [`${base}[data-target="${tgt}"]${v ? `[data-variant="${v}"]` : ''}`, `${base}[data-target="${tgt}"]`, base];
     for (const sel of sels) if (await clickSel(page, sel)) return { done: true, what: `use ${sid}${tgt ? ` on ${tgt}` : ''}${v ? ` (${v})` : ''}` };
     return { done: false, what: type, gap: `window: no Use button for ${sid}${tgt ? ` on ${tgt}` : ''}` };
+  }
+
+  // the GRENADE stratagem: the board offers it as Godot's ShootingController does — the "Use GRENADE (1 CP)" button
+  // (#grenade-button), then GrenadeTargetDialog's Step 1 (the GRENADES unit, Pick_<uid>) and Step 2 (an enemy within
+  // 8", Target_<uid>, the button carrying USE_GRENADE_STRATAGEM); never one button straight away (cf_g01 seq 321 / 571)
+  if (type === 'USE_GRENADE_STRATAGEM') {
+    const gu = String(a.grenade_unit_id ?? a.payload?.grenade_unit_id ?? '');
+    const gt = String(a.target_unit_id ?? a.payload?.target_unit_id ?? '');
+    if (!(await page.locator('#grenade-dialog').count())) await clickSel(page, '#grenade-button');
+    if ((await page.locator('#grenade-dialog').getAttribute('data-unit').catch(() => '')) !== gu) {
+      if ((await page.locator('#grenade-back').count())) await clickSel(page, '#grenade-back');
+      await clickSel(page, `#grenade-list button[data-ui="grenade-unit"][data-unit="${gu}"]`);
+    }
+    if (await clickSel(page, `#grenade-list button[data-ui="grenade-throw"][data-target="${gt}"]`)) {
+      // GrenadeResultDialog: its OK closes the result
+      await page.locator('#grenade-ok').waitFor({ state: 'visible', timeout: 3000 }).catch(() => undefined);
+      await clickSel(page, '#grenade-ok');
+      return { done: true, what: `GRENADE ${gu} -> ${gt}` };
+    }
+    await clickSel(page, '#grenade-cancel');
+    const why = await aiRefusal(page, a);
+    if (why !== null) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${gu} -> ${gt} is refused by the engine on this state (${why}); played passively` };
+    return { done: false, what: type, gap: `grenade: no GrenadeTargetDialog path ${gu} -> ${gt} (button ${await page.locator('#grenade-button').count()}, dialog ${await page.locator('#grenade-dialog').count()})` };
   }
 
   // anything else: the button carrying the action's type (for its unit: tap the unit first)

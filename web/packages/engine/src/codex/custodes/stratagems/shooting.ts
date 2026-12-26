@@ -5,6 +5,7 @@
 
 import type { Change } from '../../../core/diff.ts';
 import { applyStateChanges } from '../../../core/diff.ts';
+import type { Tx } from '../../../core/tx.ts';
 import { godotDefect } from '../../../engine/defects.ts';
 import { queueAttackSpend } from '../../../attack/spend-queue.ts';
 import { inPlaceDiffs, inPlaceDiffsOn } from '../../common.ts';
@@ -530,10 +531,31 @@ export function aquilonSpendDiffs(s: Dict, attackerId: string, stage: string): C
 }
 
 /**
+ * The dispatch's transaction while the Shooting phase processes an action (phases/shooting/index.ts executeAction): the
+ * attack envs carry no tx, and the fixed PRIME TARGET spend (Z4-1) is recorded through it.
+ */
+const SPEND_TX = new WeakMap<object, Tx>();
+
+/** Run `fn` with `tx` as the dispatch transaction a PRIME TARGET spend is recorded through (fixed mode, Z4-1). */
+export function withSingleRerollSpendTx<T>(ctx: object, tx: Tx, fn: () => T): T {
+  const prev = SPEND_TX.get(ctx);
+  SPEND_TX.set(ctx, tx);
+  try {
+    return fn();
+  } finally {
+    if (prev !== undefined) SPEND_TX.set(ctx, prev);
+    else SPEND_TX.delete(ctx);
+  }
+}
+
+/**
  * PRIME TARGET automatic use: take the single re-roll of `stage` if unused.
  * GODOT DEFECT Z4-1 (copied): Godot marks it spent IN PLACE on the attacker
  * dict and, when that dict is the live unit (is_same), on every component of
  * the live Attached unit, with no diff (CustodesCodexShooting.gd:520-536).
+ * Fixed (RULES.md:158 "Re-roll one hit roll. Re-roll one wound roll. Re-roll one damage roll."): the spend is a change
+ * of the dispatch (a recorded 'mid_action' batch, undone with the action), and it reaches the live unit when the attack
+ * resolves on a board copy (the damage roll), so the once-only limit holds for the rest of the phase.
  */
 export function takeSingleReroll(env: HookEnv, attacker: Dict, stage: string): boolean {
   if (!singleRerollAvailable(attacker, stage, false)) return false;
@@ -546,6 +568,18 @@ export function takeSingleReroll(env: HookEnv, attacker: Dict, stage: string): b
     queueAttackSpend(env, aquilonSpendDiffs(env.state, uid, stage));
     if (unit(env.state, uid) === attacker) SPENT_PRIME_TARGET.set(attacker, pt);
     else attacker.flags = { ...flagsOf(attacker), [FLAG_PRIME_TARGET]: pt };
+    log(env, `PRIME TARGET: ${uid} uses its single ${stage} re-roll`);
+    return true;
+  }
+  const tx = SPEND_TX.get(env.ctx);
+  if (tx !== undefined && !godotDefect(env.ctx, 'Z4-1')) { // GODOT DEFECT Z4-1 fixed
+    // the live unit's spend, through the dispatch (every component of its Attached unit holding the grant)
+    const liveDiffs = singleRerollSpendDiffs(tx.state, uid, stage);
+    if (liveDiffs.length > 0) tx.apply('mid_action', liveDiffs);
+    // the attack's own board copy (the damage roll's work board) reads the spend too, as before
+    if (env.state !== tx.state && unit(env.state, uid) === attacker) applyStateChanges(env.state, singleRerollSpendDiffs(env.state, uid, stage));
+    // a reference that is no longer the stored unit (copied on write, or a detached dict) still reads it spent
+    if (unit(env.state, uid) !== attacker) SPENT_PRIME_TARGET.set(attacker, pt);
     log(env, `PRIME TARGET: ${uid} uses its single ${stage} re-roll`);
     return true;
   }

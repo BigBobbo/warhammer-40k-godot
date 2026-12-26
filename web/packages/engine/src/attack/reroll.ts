@@ -36,7 +36,10 @@ export function rerollHitDie(hitContext: Dict, dieIndex: number, rng: DiceRng): 
   const fd = (get(hitContext, 'ork11e_fd_plus_one', []) ?? []) as boolean[];
   if (dieIndex < fd.length && fd[dieIndex]) mods |= HitModifier.PLUS_ONE;
   const newRaw = rng.rollD6(1)[0];
-  const ev = evaluateHitRoll(newRaw, attackBs, mods, gdIntOf(get(hitContext, 'critical_hit_threshold', 6)), rng, gdIntOf(get(hitContext, 'hit_fail_band', 1)));
+  // I-6 fixed: the die's own Conversion threshold when the hit stage recorded one per attack.
+  const critPer = (get(hitContext, 'critical_hit_threshold_per_attack', []) ?? []) as number[];
+  const crit = dieIndex < critPer.length ? gdIntOf(critPer[dieIndex]) : gdIntOf(get(hitContext, 'critical_hit_threshold', 6));
+  const ev = evaluateHitRoll(newRaw, attackBs, mods, crit, rng, gdIntOf(get(hitContext, 'hit_fail_band', 1)));
   const old = evals[dieIndex];
   evals[dieIndex] = { raw: newRaw, final: ev.final_roll, is_hit: ev.is_hit, is_crit: ev.is_crit, rerolled: true, reroll_from: gdIntOf(get(old, 'raw', 0)), reroll_to: newRaw };
   hitContext.hit_rolls[dieIndex] = newRaw;
