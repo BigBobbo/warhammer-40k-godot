@@ -1669,6 +1669,18 @@ export function rapidIngressPending(state: Dict): { unitId: string; player: numb
 
 // ------------------------------------------------------------------ CHARGE
 
+/**
+ * A click on a row of the Charge targets list (ChargeController._on_target_list_gui_input): the row's OWN target id
+ * (its item metadata) — Ctrl / Cmd / Shift toggles that row in or out of a multi-charge, a plain click picks it alone.
+ * Unlike a tap on the board (_resolve_click_target), a row is never resolved to a bodyguard: an attached CHARACTER
+ * listed in its own row (a Blade Champion leading Custodian Guard) is its own item, so picking the bodyguard and then
+ * Ctrl-picking the character's row keeps both (it used to toggle the bodyguard off again: Y1's human-game g70 gap).
+ */
+export function chargeRowPick(chosen: readonly string[], target: string, additive: boolean): string[] {
+  if (!additive) return [target];
+  return chosen.includes(target) ? chosen.filter((t) => t !== target) : [...chosen, target];
+}
+
 /** Enemy units the unit may declare a charge against (ChargePhase eligible targets). */
 export function chargeTargets(ctx: EngineContext, state: Dict, unitId: string): string[] {
   return Object.keys(eligibleTargetsForUnit(chargeEnv(ctx, state as never), unitId, Number(state.meta?.active_player ?? 0)));

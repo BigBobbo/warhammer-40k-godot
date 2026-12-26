@@ -1,0 +1,6 @@
+{
+  "summary": "Charging a unit led by a character: picking both target rows no longer clears the selection",
+  "changes": [
+    "Charge phase: when a unit and the character leading it are listed as two charge targets, Ctrl+clicking (or tapping) the character's row after the unit's row now keeps both picked, so you can declare the charge on both, as in the Godot game. Before, it unpicked everything and left Declare charge disabled."
+  ]
+}

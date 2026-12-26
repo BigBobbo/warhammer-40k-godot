@@ -2765,6 +2765,22 @@ export class BoardUI {
     return !!(m.ctrlKey || m.metaKey || m.shiftKey) || m.pointerType === 'touch' || this.#touchToolbarOn();
   }
 
+  /**
+   * A row of the Charge targets list: its own target id (F.chargeRowPick, ChargeController's ItemList), not resolved to
+   * a bodyguard as a board tap is. Outside a charge declaration (no armed charger, not a listed target) it is a unit click.
+   */
+  clickChargeRow(target: string, additive = false): void {
+    if (this.session.phase !== F.Phase.CHARGE || !this.selected || !this.#canDeclare(this.selected) || !this.#targets().includes(target)) {
+      this.clickUnit(target, additive);
+      return;
+    }
+    const next = F.chargeRowPick([...this.chosen], target, additive);
+    this.chosen.clear();
+    for (const t of next) this.chosen.add(t);
+    console.info(`[board] ChargeController: target row ${target}${additive ? ' (toggle)' : ''} -> selected [${next.join(', ')}]`);
+    this.render();
+  }
+
   /** A click on a unit (board token or panel row); `additive`: a charge-target pick adds instead of replacing (row 35). */
   clickUnit(clicked: string, additive = false): void {
     const st = this.state;
@@ -5943,7 +5959,7 @@ export class BoardUI {
       if (a.type === 'BEGIN_ADVANCE') this.#beginLocked(this.#withSkies(a), 'ADVANCE');
       else this.run(this.#withSkies(a));
     } else if (ui === 'shoot-target') this.clickUnit(String(t.dataset.target));
-    else if (ui === 'charge-target') this.clickUnit(String(t.dataset.target), this.additivePick(e));
+    else if (ui === 'charge-target') this.clickChargeRow(String(t.dataset.target), this.additivePick(e));
     else if (ui === 'declare-charge') this.run({ type: 'DECLARE_CHARGE', actor_unit_id: this.selected, payload: { target_unit_ids: [...this.chosen] } });
     else if (ui === 'fight-target') this.clickUnit(String(t.dataset.target));
     else if (ui === 'ability-confirm' || ui === 'ability-cancel') {

@@ -1,0 +1,21 @@
+## cf-desk-faith | PASS game end reached: round 5, winner P1, 835 results | human clicks: 276 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 0 | FAIL lines 0 | 
+   board gap [placement]: placement: the AI's set-up of U_DEFFKOPTAS_B is not one the board offers (set up by clicks away from the AI's spots (24 click(s); the AI's spots: confirm enabled; models 
+   board gap [ai-illegal-move]: ai-illegal-move: the AI's PILE_IN for U_GRETCHIN_A is refused by the engine on this state (no pile-in targets within 5" (12.03)); played passively — repro: --bundle rep
+## cf-phone-faith | PASS game end reached: round 5, winner P1, 872 results | human clicks: 308 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 0 | FAIL lines 0 | 
+   board gap [placement]: placement: the AI's set-up of U_DEFFKOPTAS_B is not one the board offers (set up by clicks away from the AI's spots (24 click(s); the AI's spots: confirm enabled; models 
+   board gap [ai-illegal-move]: ai-illegal-move: the AI's PILE_IN for U_STORMBOYZ_B is refused by the engine on this state (Model 3 would overlap with U_STORMBOYZ_B/4); played passively — repro: --bun
+## cf-desk-fixed | PASS game end reached: round 5, winner P1, 929 results | human clicks: 272 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 0 | FAIL lines 0 | 
+## cf-phone-fixed | PASS game end reached: round 5, winner P1, 943 results | human clicks: 283 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 0 | FAIL lines 0 | 
+## g70-desk-faith | PASS game end reached: round 5, winner P2, 359 results | human clicks: 110 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 2 | FAIL lines 0 | 
+   board gap [placement]: placement: the AI's set-up of U_DEFFKOPTAS_A is not one the board offers (set up by clicks away from the AI's spots (27 click(s))) — repro: --bundle replay-extra/g70_ov
+   board gap [declare-charge]: declare-charge: the button stayed disabled for U_BATTLEWAGON_B — repro: --bundle replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz --root g70 --human 1
+## g70-phone-faith | PASS game end reached: round 5, winner P2, 398 results | human clicks: 141 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 1 | FAIL lines 0 | 
+   board gap [placement]: placement: the AI's set-up of U_DEFFKOPTAS_A is not one the board offers (set up by clicks away from the AI's spots (27 click(s))) — repro: --bundle replay-extra/g70_ov
+## g70-desk-fixed | PASS game end reached: round 5, winner P2, 491 results | human clicks: 185 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 1 | FAIL lines 0 | 
+## g70-phone-fixed | PASS game end reached: round 5, winner P2, 487 results | human clicks: 191 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 1 | FAIL lines 0 | 
+## cf-desk-faith-2 | PASS game end reached: round 5, winner P1, 836 results | human clicks: 272 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 0 | FAIL lines 0 | 
+   board gap [placement]: placement: the AI's set-up of U_DEFFKOPTAS_B is not one the board offers (set up by clicks away from the AI's spots (24 click(s); the AI's spots: confirm enabled; models 
+   board gap [ai-illegal-move]: ai-illegal-move: the AI's PILE_IN for U_GRETCHIN_A is refused by the engine on this state (no pile-in targets within 5" (12.03)); played passively — repro: --bundle rep
+## cf-desk-faith-3 | PASS game end reached: round 5, winner P1, 840 results | human clicks: 275 refused 0, assisted 0 | page 1: 0 desyncs page 2: 0 desyncs  | resyncs 0 | FAIL lines 0 | 
+   board gap [placement]: placement: the AI's set-up of U_DEFFKOPTAS_B is not one the board offers (set up by clicks away from the AI's spots (24 click(s); the AI's spots: confirm enabled; models 
+   board gap [ai-illegal-move]: ai-illegal-move: the AI's PILE_IN for U_GRETCHIN_A is refused by the engine on this state (no pile-in targets within 5" (12.03)); played passively — repro: --bundle rep
