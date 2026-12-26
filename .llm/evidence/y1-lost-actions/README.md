@@ -24,3 +24,9 @@
   - New code: 7/7 — refused at once, notice shown, host never got it (`lost-click-offline-NEW-code.txt`, `phone-click-while-disconnected.jpg`).
 
 **Not done (noted):** the game app shows no "you are offline" status for the guest's own socket drop. The top bar still says "P1 online"; GuestGame doesn't wire the link's onClose.
+
+## Guest offline status (on top of 0668dd25d)
+
+- `GuestGame` listens to the relay link's close: `offline` true, retries after 1/2/4/8 s with the same client (catch-up), and a Reconnect button in the top bar retries at once. Leaving the game, or the host gone, stops it.
+- The top bar (#presence, `data-offline`) reads "Disconnected from server — reconnecting…" (Godot WebSocketRelay.disconnected → "Disconnected from server") while offline; back to "P1 online" once joined again.
+- `lost-click-offline` now 11/11: offline status shown (`phone-0-offline-status.jpg`), click refused, Reconnect → caught up to the host's seq, 0 desyncs (`phone-2-reconnected.jpg`), End Charge Phase then reaches the host (Heroic Intervention offered to P1), and a second blip recovers with no tap.

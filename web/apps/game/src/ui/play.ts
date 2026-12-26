@@ -243,7 +243,7 @@ export class PlayScreen {
     this.record = rec;
     this.code = code;
     await this.startRecording(true);
-    this.guest = new GuestGame({ roomId: this.roomId, seat: rec.seat, token: rec.token, relayUrl: this.d.relayUrl, localEffect: localEffectFor(this.d.tables), onMessage: (m) => this.onMessage(rec.seat, m), onHostGone: () => this.render() });
+    this.guest = new GuestGame({ roomId: this.roomId, seat: rec.seat, token: rec.token, relayUrl: this.d.relayUrl, localEffect: localEffectFor(this.d.tables), onMessage: (m) => this.onMessage(rec.seat, m), onHostGone: () => this.render(), onConnection: (off) => { this.d.log(`guest connection ${off ? 'lost — reconnecting' : 'back'}`); this.render(); } });
     await this.guest.join(code);
     saveLobby(this.d.kv, { ...rec, code, updatedAt: Date.now() });
     this.mount();
@@ -490,6 +490,10 @@ export class PlayScreen {
     window.removeEventListener('keydown', this.onKey);
     window.addEventListener('keydown', this.onKey);
     root.querySelector('#overlay')!.addEventListener('click', (e) => this.onOverlayClick(e));
+    // the guest's own connection lost: the top bar's Reconnect tries the relay again at once (GuestGame.reconnect)
+    root.querySelector('#presence')!.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('#btn-guest-reconnect')) void this.guest?.reconnect();
+    });
     // Save & Load (Godot's SaveLoadDialog + Main's quick save / load hotkeys): a load is a new game. Online, only the
     // host loads (WebLobby SAVE-15 "Resume Saved Game" is host-only; the guest gets the loaded state): the save starts a
     // new hosted room with a fresh invite for the guest (web: the relay room of the old game cannot swap its state)
@@ -638,7 +642,13 @@ export class PlayScreen {
     if (ended !== null) this.confirmSurrender = false;
     const other = this.seat === 1 ? 2 : 1;
     const online = this.hosted !== null || this.guest !== null;
-    (root.querySelector('#presence') as HTMLElement).textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : this.cfg.mode === 'watch' ? 'AI vs AI' : 'hot-seat';
+    const pres = root.querySelector('#presence') as HTMLElement;
+    // the guest's own connection (Godot WebSocketRelay.disconnected -> "Disconnected from server"): it reconnects itself;
+    // the Reconnect button tries at once
+    const self = online && this.guest?.offline === true && this.guest.link.hostGone !== true;
+    pres.dataset.offline = self ? 'true' : 'false';
+    if (self) pres.innerHTML = 'Disconnected from server — reconnecting… <button data-act="guest-reconnect" id="btn-guest-reconnect">Reconnect</button>';
+    else pres.textContent = online ? (this.guest?.link.hostGone ? 'host left — waiting for a new code' : c.presence.get(other) === true ? `P${other} online` : `P${other} offline`) : this.cfg.mode === 'vs_ai' ? 'vs AI' : this.cfg.mode === 'watch' ? 'AI vs AI' : 'hot-seat';
     this.renderTimer();
     const strip = root.querySelector('#net-strip') as HTMLElement;
     strip.dataset.mode = this.cfg.mode;

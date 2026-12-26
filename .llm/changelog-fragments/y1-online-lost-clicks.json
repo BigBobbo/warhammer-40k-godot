@@ -2,6 +2,7 @@
   "summary": "Online: a move you make while disconnected is no longer lost without a word",
   "changes": [
     "Joining someone's game: an action you take while your connection to the host is down is refused at once with \"Not sent: you are not connected to the host\", instead of silently vanishing and leaving the board waiting.",
-    "If the connection drops before the host confirms your last action, you are told to check the board once you are back in the game."
+    "If the connection drops before the host confirms your last action, you are told to check the board once you are back in the game.",
+    "When your own connection to the host drops, the top bar now says \"Disconnected from server — reconnecting…\" with a Reconnect button, and goes back to normal by itself as soon as you are back in the game."
   ]
 }

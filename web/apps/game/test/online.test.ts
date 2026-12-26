@@ -89,6 +89,87 @@ test('host page + guest over the relay: play, host reload resumes from localStor
   }
 });
 
+/** Wait for `ok` (GuestGame's offline flag changes without a message: link.until would not re-check it). */
+async function poll(ok: () => boolean, what: string, ms = 5000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+test("the guest's own socket drops: offline (the top bar), automatic reconnect catches up; Reconnect; leaving stops retrying", async () => {
+  const relay = new LegacyRelay();
+  const url = `ws://127.0.0.1:${await relay.start()}`;
+  const opts: HostOptions = { roomId: 'g-off', tokens: { 1: 'host-tok', 2: 'guest-tok' }, relayUrl: url, kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, turnTimerS: 0 };
+  const host = HostedGame.create(opts, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
+  const seen: boolean[] = [];
+  const guest = new GuestGame({ roomId: 'g-off', seat: 2, token: 'guest-tok', relayUrl: url, localEffect, onConnection: (off) => seen.push(off) });
+  const drop = (): void => (guest.link as unknown as { ws: { close(c: number, r: string): void } }).ws.close(4000, 'network blip');
+  try {
+    await guest.join(await host.open());
+    assert.equal(guest.offline, false);
+    assert.deepEqual(seen, [], 'joining online is not a change');
+    // automatic: the host plays on while the guest is away; the retry rejoins and catches up
+    guest.retryMs = [50];
+    drop();
+    await poll(() => guest.offline, 'offline');
+    const s = opening.script;
+    let i = 0;
+    while (Math.trunc(Number(s[i].action.player ?? host.room.state.meta.active_player)) === 1 && i < 5) {
+      host.client.submit(s[i].action, `s${i}`);
+      i++;
+    }
+    assert.ok(i > 0, 'the host played while the guest was offline');
+    await poll(() => !guest.offline && guest.client.seq === host.room.currentSeq, 'back by itself, caught up');
+    assert.deepEqual(seen, [true, false]);
+    assert.deepEqual(guest.client.hashes(), stateHashes(host.room.state));
+    assert.equal(guest.link.received.findLast((m) => m.t === 'snapshot' || m.t === 'catch_up')!.t, 'catch_up', 'the same client: a catch-up, not a fresh snapshot');
+    // Reconnect (no automatic retry)
+    guest.retryMs = [];
+    drop();
+    await poll(() => guest.offline, 'offline again');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(guest.offline, true, 'no automatic retry with retryMs []');
+    assert.equal(await guest.reconnect(), true);
+    assert.equal(guest.offline, false);
+    assert.deepEqual(seen, [true, false, true, false]);
+    // leaving: a drop after close() is not "offline" and nothing retries
+    guest.retryMs = [20];
+    await guest.close();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(guest.offline, false);
+    assert.equal(await guest.reconnect(), false, 'closed: no reconnect');
+  } finally {
+    await guest.close();
+    await host.close();
+    await relay.close();
+  }
+});
+
+test("the host leaving is not the guest's own drop: no offline status, no retry (the host-gone panel's case)", async () => {
+  const relay = new LegacyRelay();
+  const url = `ws://127.0.0.1:${await relay.start()}`;
+  const opts: HostOptions = { roomId: 'g-gone', tokens: { 1: 'host-tok', 2: 'guest-tok' }, relayUrl: url, kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, turnTimerS: 0 };
+  const host = HostedGame.create(opts, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
+  const seen: boolean[] = [];
+  const guest = new GuestGame({ roomId: 'g-gone', seat: 2, token: 'guest-tok', relayUrl: url, localEffect, onConnection: (off) => seen.push(off) });
+  try {
+    guest.retryMs = [20];
+    await guest.join(await host.open());
+    await host.close();
+    await guest.link.until(() => guest.link.hostGone, 5000, 'host gone');
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(guest.offline, false);
+    assert.deepEqual(seen, []);
+    assert.equal(await guest.reconnect(), false, 'the host is gone: Join again (a new code), not Reconnect');
+  } finally {
+    await guest.close();
+    await host.close();
+    await relay.close();
+  }
+});
+
 test('hot-seat on one device (LocalGame): both seats play, the game waits on the right seat, a reload resumes it, surrender', () => {
   const kv = new MapKv();
   const seen: { [p: number]: number } = { 1: 0, 2: 0 };

@@ -2,7 +2,9 @@
 // game app's guest refuses it at once and tells the player ("Not sent: you are not connected to the host…"), where it
 // used to vanish (the relay link sends only while connected). Desktop host + iPhone 13 guest on hi_host_decides_online
 // (P2 active in the Charge phase): the phone's relay socket drops (a network blip; the host stays up), the phone taps
-// End Charge Phase; the notice shows, nothing is pending, and the host's room never got the action.
+// End Charge Phase; the notice shows, nothing is pending, and the host's room never got the action. The top bar says
+// the phone is offline ("Disconnected from server", Godot WebSocketRelay.disconnected) while it is, with Reconnect: a
+// tap brings it back (caught up, and End Charge Phase then reaches the host), and a second blip recovers by itself.
 // Screenshots: web/test-results/game-lost-click-offline/*.png.  Run (from web/): node apps/game/e2e/lost-click-offline.ts
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -103,9 +105,16 @@ try {
 
   // the phone's own relay socket drops (a network blip: the guest's RelayClientLink socket closes, the host stays up).
   // The game app shows no overlay for it, so the board stays clickable — where a click used to vanish
+  // (the automatic reconnect off for this part: the offline window is the test's; recovery is checked below, by the
+  // top bar's Reconnect and then by the automatic retry)
+  await phone.evaluate(() => { (window as any).__game.play.guest.retryMs = []; });
   await phone.evaluate(() => (window as any).__game.play.guest.link.ws.close(4000, 'network blip'));
   await phone.waitForFunction(() => (window as any).__game.play.guest.link.connected === false, null, { timeout: 10000 }).catch(() => undefined);
   check(await phone.evaluate(() => (window as any).__game.play.guest.link.connected === false), 'the phone\'s relay socket is down (the host is still up)');
+  await phone.waitForSelector('#presence[data-offline="true"]', { timeout: 10000 }).catch(() => undefined);
+  const off = await phone.evaluate(() => ({ offline: document.getElementById('presence')?.dataset.offline, text: document.getElementById('presence')?.textContent?.trim(), btn: !!document.getElementById('btn-guest-reconnect') }));
+  check(off.offline === 'true' && /Disconnected from server/.test(String(off.text)) && off.btn, `the top bar says the phone is offline (Godot's "Disconnected from server"), with Reconnect: ${JSON.stringify(off)}`);
+  await shot(phone, 'phone-0-offline-status');
   // the player taps End Charge Phase anyway (the phase bar's End, + its gate)
   let how = '';
   const end = phone.locator('.uk-phase-bar .uk-end:not([disabled])').first();
@@ -134,6 +143,31 @@ try {
   await shot(phone, 'phone-1-click-while-disconnected');
   const r1 = await room(host);
   check(r1.phase === 9, `the host's room never got END_CHARGE (still the Charge phase: ${r1.phase})`);
+
+  // recovery by the top bar's Reconnect: back online, the same client caught up, and the action goes through now
+  await phone.click('#btn-guest-reconnect');
+  await phone.waitForSelector('#presence[data-offline="false"]', { timeout: 15000 }).catch(() => undefined);
+  const back = await phone.evaluate(() => { const p = (window as any).__game.play; const c = p.client(); return { offline: document.getElementById('presence')?.dataset.offline, text: document.getElementById('presence')?.textContent?.trim(), connected: p.guest.link.connected, seq: c.seq, desyncs: c.desyncs.length }; });
+  const hostSeq = await host.evaluate(() => (window as any).__game.play.hosted.room.currentSeq);
+  check(back.offline === 'false' && back.connected === true && /P1 online/.test(String(back.text)) && back.seq === hostSeq && back.desyncs === 0, `Reconnect: the top bar is back to "${back.text}", caught up to the host's #${hostSeq} (${JSON.stringify(back)})`);
+  await shot(phone, 'phone-2-reconnected');
+  const end2 = phone.locator('.uk-phase-bar .uk-end:not([disabled])').first();
+  if (await end2.count()) {
+    await end2.click();
+    const gate = phone.locator('.uk-hud-prompt [data-uk-dialog] .uk-primary[data-uk-action]:not([disabled])').first();
+    if (await gate.waitFor({ state: 'visible', timeout: 2500 }).then(() => true, () => false)) await gate.click();
+  } else await phone.locator('button[data-action-type="END_CHARGE"]:not([disabled])').first().click({ timeout: 5000 });
+  await host.waitForFunction(() => (window as any).__game.play.hosted.room.openDecisions().some((d: any) => d.kind === 'heroic_intervention'), null, { timeout: 15000 }).catch(() => undefined);
+  const r2 = await room(host);
+  check(r2.decisions.some(([k, p]) => k === 'heroic_intervention' && p === 1), `back online, End Charge Phase reaches the host: it waits on P1's Heroic Intervention (${JSON.stringify(r2.decisions)})`);
+
+  // the automatic reconnect: another blip, no tap — the phone comes back by itself
+  await phone.evaluate(() => { (window as any).__game.play.guest.retryMs = [500]; (window as any).__game.play.guest.link.ws.close(4000, 'network blip'); });
+  await phone.waitForSelector('#presence[data-offline="true"]', { timeout: 10000 }).catch(() => undefined);
+  const wentOff = await phone.evaluate(() => document.getElementById('presence')?.dataset.offline === 'true');
+  await phone.waitForSelector('#presence[data-offline="false"]', { timeout: 15000 }).catch(() => undefined);
+  const auto = await phone.evaluate(() => { const p = (window as any).__game.play; return { offline: document.getElementById('presence')?.dataset.offline, connected: p.guest.link.connected, desyncs: p.client().desyncs.length }; });
+  check(wentOff && auto.offline === 'false' && auto.connected === true && auto.desyncs === 0, `a second blip: offline, then back by itself (automatic reconnect: ${JSON.stringify(auto)})`);
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
 } catch (e) {
   check(false, `threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
