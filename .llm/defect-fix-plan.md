@@ -444,7 +444,7 @@ Y2 / Y5 and outside this defect.
 | 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths | §A |
 | 3 | Y5-5 | rules bug | Y5 | M | apply the HI move before completing the Charge phase | §C |
 | 3 | X6 (#33) | rules bug | Y6 | M | swing-back writes as diffs | §A |
-| 3 | Y6-7 | rules bug | Y6 | H | forcedFightsPending true while active_fighter_id is set; re-record 13 replays in fixed mode | §D |
+| 3 | Y6-7 | rules bug | Y6 (AI2) | H | forcedFightsPending true while active_fighter_id is set (engine flow.ts + AI gates.ts) — FIXED (behind the switch, AI2 wave 12); the 13 Godot-exact replays play faithful (unchanged); faithful board opens the attack dialog for the hidden forced fighter | §D |
 | 3 | Y6-6 | rules bug | Y6 (+AI4) | M | owner/order checks in fight validate + AI driver acts for the fighter's owner | §D |
 | 3 | SIM-1 | data defect | Z4 (+SIM) | M | unleashApply: split meta.points across the alive models (sum kept) when !godotDefect('SIM-1'); drop the forceCount workaround | §E |
 | 3 | D-STRAT-1 | Godot-intended (not a bug) | Y2 | M | rules call: restore the 11e-id exemption or delete it | §A |
@@ -1209,6 +1209,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Godot**: the same (AIDecisionMaker.gd:28005-28016, `_get_closest_model_distance_inches(best_unit, e)`; no target falls back to leap_to_defend).
 - **Fix (web)**: `ai/src/reactive/charge-fight.ts evaluateHeroicIntervention`. With `!godotDefect(c.engine,'AI2-HI-MODE')`, keep the chosen mode if the engine's `closestHiTarget11e` finds a target for it, else the other mode if it does, else DECLINE_HEROIC_INTERVENTION.
 - **Re-baseline**: faithful: none. Fixed-mode test: `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts`.
+- **Owner**: AI2. **Risk**: L. **Wave**: 3.
+
+#### AI2-HI-VEHICLE: Heroic Intervention lists a CHARACTER VEHICLE that the USE refuses
+- **Rule**: ChargePhase's own check (Godot `_validate_use_heroic_intervention`): a VEHICLE may use Heroic Intervention only if it is a WALKER.
+- **Class**: rules bug (list vs validator). StratagemManager's eligible list lets a VEHICLE in when it is a WALKER **or a CHARACTER**, so Wazdakka Gutsmek (CHARACTER, MOUNTED, VEHICLE) is listed: the AI picks it and its USE_HEROIC_INTERVENTION is refused; the board's HI offer lists it too. Seen in AI2's wave-12 human game (cf_g01 desktop, seq 665), in both profiles.
+- **Godot**: the same (StratagemManager.gd:4369 vs ChargePhase.gd:3789-3800).
+- **Fix (web)**: `engine/src/stratagems/core/charge-fight.ts heroicInterventionEligibleUnits11e`. With `!godotDefect(ctx,'AI2-HI-VEHICLE')`, a VEHICLE is listed only if it is a WALKER (the validator's rule). The AI and the board read the same list.
+- **Re-baseline**: faithful: none. Fixed-mode tests: `engine/test/hi-vehicle-ai2.test.ts`, `ai/test/hi-vehicle-ai2.test.ts`.
 - **Owner**: AI2. **Risk**: L. **Wave**: 3.
 
 #### AI2-CHARGE-SOLID-TERRAIN: the AI's charge planner sends paths through solid terrain

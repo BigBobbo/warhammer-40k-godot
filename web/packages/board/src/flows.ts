@@ -2201,6 +2201,11 @@ export function decisionAnswers(validate: (a: Dict) => { valid: boolean }, avail
 export function fightAttackTargets(ctx: EngineContext, state: Dict, available: readonly Dict[]): { fighter: string; targets: string[] } | null {
   const fid = String(state.phase_state?.fight?.active_fighter_id ?? '');
   if (fid === '' || Number(state.meta?.phase) !== Phase.FIGHT) return null;
-  if (!available.some((a) => a.type === 'ASSIGN_ATTACKS_UI' && String(a.unit_id ?? a.actor_unit_id ?? '') === fid)) return null;
+  // GODOT DEFECT Y6-7 (faithful): a fight forced by an Engaging Consolidation (12.08) is not in the offers while it runs
+  // (the Consolidate step's list hides it), but Godot's FightController opens the AttackAssignmentDialog on the phase's
+  // attack_assignment_required signal, not from the list, and its ASSIGN / CONFIRM / ROLL validate: the dialog opens for
+  // the running fighter (cf_g01 phone seq 505: else the human's attack_assignment decision has no UI and the game stalls)
+  const hiddenForced = Number(state.phase_state?.fight?.consolidation_step_11e ?? 0) === 1;
+  if (!hiddenForced && !available.some((a) => a.type === 'ASSIGN_ATTACKS_UI' && String(a.unit_id ?? a.actor_unit_id ?? '') === fid)) return null;
   return { fighter: fid, targets: Object.keys(fightEligibleMeleeTargets(ctx, state as never, fid)) };
 }
