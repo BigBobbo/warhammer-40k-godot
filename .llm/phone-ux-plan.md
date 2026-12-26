@@ -9,7 +9,20 @@ Measured 2026-12-26 on v1.234.0, production build, Playwright Chromium emulating
 finger lands with a 4 px standard deviation per axis (an assumption, not a measurement); compare the columns, don't read
 them as real-world rates. Not tested: online play, deployment past the roll-off, resolving a charge or a fight, tablets.
 
-## Results
+## Step 1 as built (v1.235.0)
+
+| | v1.234.0 | v1.235.0 |
+|---|---|---|
+| Board, Movement: iPhone 13 / SE / Pixel 7 | 116x158 / 116x158 / 164x223 px | 331x452 / 318x433 / 402x548 px |
+| Board, iPhone 13 landscape | 116x158 px | 132x180 px (row 5 is still needed) |
+| Tap selects the right unit, Movement: iPhone 13 / SE / Pixel 7 | 28% / 34% / 48% | 95% / 95% / 100% |
+| Tap selects the right unit, Shooting: iPhone 13 | 53% | 88% (8 of 64 picked a neighbour) |
+
+64 taps a cell, 4 px deviation as below; questions answered and opened panels closed between taps. Still true: a tap that
+strays off the board's top edge can hit the score row and open the VP Timeline or Reserves panel.
+Pictures: `.llm/evidence/phone-ux/step1-*.png`.
+
+## Results of the research (v1.234.0 against the prototype)
 
 | | Now | Prototype |
 |---|---|---|
