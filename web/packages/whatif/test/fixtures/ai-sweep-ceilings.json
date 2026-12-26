@@ -19,17 +19,14 @@
   "stalls": 0,
   "refused": {
    "MOVEMENT | CONFIRM_UNIT_MOVE | Unit coherency broken: # model(s) out of coherency — every model must be within #\" of a mate AND within #\" of every other model in the unit": 11,
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 9,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing": 8,
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Bolt Pistol' after Advancing": 5,
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 4,
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Frag' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 3,
+   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 8,
+   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 5,
+   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Bolt Pistol' after Advancing": 4,
+   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Frag' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 4,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Bolt Pistol' after Advancing, Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing": 2,
    "FIGHT | ASSIGN_ATTACKS | 'Eliminator Squad' is not within Engagement Range of 'Wulfen with Storm Shields' — another part of its Attached unit is, but each model can ": 1,
-   "MOVEMENT | STAGE_MODEL_MOVE | Cannot move through Monster or Vehicle models": 1,
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Bolt Pistol' after Advancing, Cannot fire non#Assault weapon 'Missile Launcher – Frag' after Advancing, Cann": 1,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Bolt Pistol' after Advancing, Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing, Cann": 1,
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Bolt Pistol' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 1,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Frag' after Advancing": 1,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Plasma Pistol – Supercharge' after Advancing": 1
   },
@@ -40,14 +37,12 @@
   "seeds": "1-10",
   "stalls": 0,
   "refused": {
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 11,
+   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 10,
+   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing": 5,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Bolt Pistol' after Advancing": 4,
-   "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Krak' after Advancing": 4,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Missile Launcher – Frag' after Advancing, Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 2,
    "SHOOTING | SHOOT | Cannot fire non#Assault weapon 'Sniper Rifle' after Advancing": 2,
-   "FIGHT | ASSIGN_ATTACKS | 'Iron Father Feirros' is not within Engagement Range of 'Captain on Bike'": 1,
-   "MOVEMENT | CONFIRM_UNIT_MOVE | Unit coherency broken: # model(s) out of coherency — every model must be within #\" of a mate AND within #\" of every other model in the unit": 1,
-   "MOVEMENT | STAGE_MODEL_MOVE | Cannot move through Monster or Vehicle models": 1
+   "FIGHT | ASSIGN_ATTACKS | 'Iron Father Feirros' is not within Engagement Range of 'Captain on Bike'": 1
   },
   "offList": {}
  }
