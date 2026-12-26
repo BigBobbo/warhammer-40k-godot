@@ -1,0 +1,12 @@
+{
+  "summary": "Shooting and damage rules fixes: each unit's own weapons, mortal wounds hit the bodyguard first, melta on devastating wounds, and fairer targeting",
+  "changes": [
+    "A unit now always uses its own datasheet's weapon profile, even when another unit has a weapon with the same name",
+    "Mortal wounds from Deadly Demise, hazards and stratagems now hit a unit's other models before its Character, as the rules say",
+    "Melta's extra damage now also applies to Devastating Wounds when you roll saves yourself",
+    "Weapons with dice attacks such as 2D6+2 are valued correctly when the game picks for you, and an AP written without a minus sign still worsens saves",
+    "A unit only counts as engaged when an enemy really is within engagement range, so Pistols and Big Guns Never Tire follow the board",
+    "You can shoot an enemy that is fighting one of your other units, as in 11th edition",
+    "The reason shown for a unit you cannot shoot now always matches the targets the game offers"
+  ]
+}

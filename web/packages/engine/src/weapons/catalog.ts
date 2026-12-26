@@ -80,10 +80,32 @@ const intOr = (s: unknown, dflt: number): number => (typeof s === 'string' && is
 /** -0 -> 0 (GDScript ints have no negative zero). */
 const noNegZero = (n: number): number => (n === 0 ? 0 : n);
 
-function averageOf(s: unknown): number {
-  const parsed = parseDamage(s as string);
+function averageOf(s: unknown, fixed = false): number {
+  const parsed = (fixed ? diceRangeOf(s) : null) ?? parseDamage(s as string);
   return Math.trunc(Math.ceil((parsed.min + parsed.max) / 2.0));
 }
+
+/**
+ * Fixed D-CAT-4 (01.05: "2D6+2" is two D6 plus 2): the range of an "[N]D3/D6[+K]" stat (N 1 when left out), e.g.
+ * "2D6+2" -> 4..14, "2D3" -> 2..6, "3D6+3" -> 6..21; null for anything else (_parse_damage then reads it as before).
+ */
+function diceRangeOf(s: unknown): { min: number; max: number } | null {
+  if (typeof s !== 'string') return null;
+  const m = /^\s*(\d*)\s*D\s*(3|6)\s*(?:\+\s*(\d+))?\s*$/i.exec(s);
+  if (m === null) return null;
+  const n = m[1] === '' ? 1 : Number(m[1]);
+  const sides = Number(m[2]);
+  const bonus = m[3] === undefined ? 0 : Number(m[3]);
+  if (n <= 0) return null;
+  return { min: n + bonus, max: n * sides + bonus };
+}
+
+/**
+ * How a profile is built (the fixes this game plays; plan §5): D-CAT-3 a fresh keywords array, D-CAT-4 variable
+ * attacks / damage averaged from the real dice range, D-CAT-5 an unsigned AP read as a worsening (negative).
+ */
+interface ProfileBuild { freshKeywords: boolean; diceAverage: boolean; unsignedApNegative: boolean }
+const FAITHFUL_BUILD: ProfileBuild = { freshKeywords: false, diceAverage: false, unsignedApNegative: false };
 
 /**
  * Perf (not in Godot): profileFromWeapon's answer per weapon dict, kept with the exact values the
@@ -122,17 +144,17 @@ function copyAbilities(v: unknown): unknown {
   return v;
 }
 
-function profileFromWeapon(weapon: Dict, freshKeywords = false): WeaponProfile {
-  if (weapon === null || typeof weapon !== 'object') return profileFromWeaponUncached(weapon, freshKeywords);
+function profileFromWeapon(weapon: Dict, build: ProfileBuild = FAITHFUL_BUILD): WeaponProfile {
+  if (weapon === null || typeof weapon !== 'object') return profileFromWeaponUncached(weapon, build);
   const sig = profileSig(weapon);
-  sig.push(freshKeywords);
+  const kwBefore = sig[sig.length - 1];
+  sig.push(build.freshKeywords, build.diceAverage, build.unsignedApNegative);
   const hit = PROFILE_MEMO.get(weapon);
   if (hit !== undefined && sameSig(hit.sig, sig)) {
     const p = hit.profile;
     return { ...p, keywords: hit.ownKeywords ? (weapon.keywords as unknown[]) : [...p.keywords], abilities: copyAbilities(p.abilities) as AbilityEntry[] };
   }
-  const kwBefore = sig[sig.length - 2];
-  const profile = profileFromWeaponUncached(weapon, freshKeywords);
+  const profile = profileFromWeaponUncached(weapon, build);
   const ownKeywords = has(weapon, 'keywords') && profile.keywords === weapon.keywords;
   // The build appended to the weapon's own keywords: the next one reads them (no memo now).
   if (ownKeywords && JSON.stringify(weapon.keywords) !== kwBefore) {
@@ -143,7 +165,8 @@ function profileFromWeapon(weapon: Dict, freshKeywords = false): WeaponProfile {
   return profile;
 }
 
-function profileFromWeaponUncached(weapon: Dict, freshKeywords = false): WeaponProfile {
+function profileFromWeaponUncached(weapon: Dict, build: ProfileBuild = FAITHFUL_BUILD): WeaponProfile {
+  const freshKeywords = build.freshKeywords;
   const weaponName = get<unknown>(weapon, 'name', '');
   const weaponRange = get<unknown>(weapon, 'range', '0');
   const rangeValue = weaponRange === 'Melee' ? 0 : intOr(weaponRange, 0);
@@ -151,7 +174,8 @@ function profileFromWeaponUncached(weapon: Dict, freshKeywords = false): WeaponP
   const attacksStr = get<unknown>(weapon, 'attacks', '1');
   let attacksValue = 1;
   if (attacksStr !== null && typeof attacksStr === 'string' && isValidInt(attacksStr)) attacksValue = toInt(attacksStr);
-  else if (attacksStr !== null) attacksValue = averageOf(attacksStr);
+  // GODOT DEFECT D-CAT-4: _parse_damage reads "2D6+2" as 262; fixed, the average of the real range (9)
+  else if (attacksStr !== null) attacksValue = averageOf(attacksStr, build.diceAverage);
 
   const bsStr = get<unknown>(weapon, 'ballistic_skill', '4');
   const wsStr = get<unknown>(weapon, 'weapon_skill', '4');
@@ -162,14 +186,19 @@ function profileFromWeaponUncached(weapon: Dict, freshKeywords = false): WeaponP
   if (apStr.startsWith('-')) {
     const n = apStr.substring(1);
     apValue = isValidInt(n) ? noNegZero(-toInt(n)) : 0;
+  } else if (build.unsignedApNegative && isValidInt(apStr) && toInt(apStr) > 0) {
+    // Fixed D-CAT-5 (02.04 / 05.04: AP worsens the save): an unsigned "2" is -2, as _parse_ap_value reads it
+    apValue = -toInt(apStr);
   } else {
+    // GODOT DEFECT D-CAT-5: an unsigned AP is taken as written ("2" -> +2)
     apValue = intOr(apStr, 0);
   }
 
   const damageStr = get<unknown>(weapon, 'damage', '1');
   let damageValue = 1;
   if (damageStr !== null && typeof damageStr === 'string' && isValidInt(damageStr)) damageValue = toInt(damageStr);
-  else if (damageStr !== null) damageValue = averageOf(damageStr);
+  // GODOT DEFECT D-CAT-4: as attacks ("2D6" -> 26); fixed, the average of the real range
+  else if (damageStr !== null) damageValue = averageOf(damageStr, build.diceAverage);
 
   let specialRules = get<unknown>(weapon, 'special_rules', '');
   const abilities = fromWeapon(weapon);
@@ -218,9 +247,9 @@ function profileFromWeaponUncached(weapon: Dict, freshKeywords = false): WeaponP
  * then the first matching datasheet weapon on the board (D-CAT-2); else {}.
  */
 // GODOT DEFECT D-CAT-1 (copied; fix plan .llm/defect-fix-plan.md): legacy WEAPON_PROFILES ids shadow datasheet weapons of the same id.
-export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTables = {}): AnyWeaponProfile {
+export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTables = {}, unitId = ''): AnyWeaponProfile {
   const fd = weaponId.indexOf('__fd');
-  if (fd > 0) return getWeaponProfile(weaponId.substring(0, fd), board, tables);
+  if (fd > 0) return getWeaponProfile(weaponId.substring(0, fd), board, tables, unitId);
   const legacy = tables.legacy?.WEAPON_PROFILES;
   // Fixed D-CAT-1 (02.04: a unit's weapons are its datasheet's): the board's datasheet weapon first, the
   // legacy table only for an id no datasheet on the board has. GODOT DEFECT D-CAT-1 keeps the table first.
@@ -231,9 +260,15 @@ export function getWeaponProfile(weaponId: string, board: Dict, tables: WeaponTa
     if (!has(profile, 'abilities')) profile.abilities = fromWeapon(profile);
     return profile;
   }
-  const found = boardWeaponFor(weaponId, board);
+  // Fixed D-CAT-2 (02.04: each datasheet's weapons are its own): the attacking unit's own weapon (then its
+  // attached characters'), so same-named weapons on other datasheets do not lend it their profile.
+  // GODOT DEFECT D-CAT-2: the first matching weapon of the first unit on the board, whoever attacks.
+  const owner = unitId !== '' ? unitId : weaponOwner;
+  const own = owner !== '' && !godotDefectOn(board, 'D-CAT-2') ? unitWeaponFor(weaponId, board, owner) : null;
+  const found = own ?? boardWeaponFor(weaponId, board);
   // GODOT DEFECT D-CAT-3: Godot appends the derived keywords into the weapon's own empty array (a write by a query).
-  return found === null ? {} : profileFromWeapon(found, !godotDefectOn(board, 'D-CAT-3'));
+  // GODOT DEFECT D-CAT-4 / GODOT DEFECT D-CAT-5 (copied; fix plan .llm/defect-fix-plan.md): Godot averages 'D6+N' as N and reads an unsigned AP '2' as +2.
+  return found === null ? {} : profileFromWeapon(found, { freshKeywords: !godotDefectOn(board, 'D-CAT-3'), diceAverage: !godotDefectOn(board, 'D-CAT-4'), unsignedApNegative: !godotDefectOn(board, 'D-CAT-5') });
 }
 
 /**
@@ -275,6 +310,53 @@ function boardWeaponFor(weaponId: string, board: Dict): Dict | null {
   }
   if (byId !== null) byId.set(weaponId, found);
   return found;
+}
+
+/**
+ * The unit whose weapons are being used (D-CAT-2): set for the length of an attack / a targeting / a validation by
+ * withWeaponOwner, so every weapon lookup inside it (the keyword predicates included) reads that unit's own datasheet
+ * when the fix is played. '' outside any. Synchronous code only (restored in a finally).
+ */
+let weaponOwner = '';
+
+/** Run `fn` with `unitId`'s weapons the ones looked up (D-CAT-2 fixed; Godot-faithful games ignore it). */
+export function withWeaponOwner<T>(unitId: string, fn: () => T): T {
+  if (unitId === '' || unitId === weaponOwner) return fn();
+  const prev = weaponOwner;
+  weaponOwner = unitId;
+  try {
+    return fn();
+  } finally {
+    weaponOwner = prev;
+  }
+}
+
+/** The owner a lookup on `board` answers for now: '' when Godot-faithful (D-CAT-2) or outside withWeaponOwner (a cache key part). */
+export function weaponOwnerKey(board: Dict): string {
+  // GODOT DEFECT D-CAT-2 (copied; fix plan .llm/defect-fix-plan.md): faithful lookups ignore the owner, so the cache key drops it.
+  return weaponOwner !== '' && !godotDefectOn(board, 'D-CAT-2') ? weaponOwner : '';
+}
+
+/**
+ * Fixed D-CAT-2: the weapon of `unitId` (else of a CHARACTER attached to it: an attached unit attacks as one) whose
+ * id / name matches, or null.
+ */
+function unitWeaponFor(weaponId: string, board: Dict, unitId: string): Dict | null {
+  const units = unitsOf(board);
+  const unit = units[unitId];
+  if (unit === undefined || unit === null || typeof unit !== 'object') return null;
+  const order = [unitId];
+  const ad = dictOr(get(unit, 'attachment_data', {}));
+  for (const c of get<unknown[]>(ad, 'attached_characters', [])) if (typeof c === 'string' && !order.includes(c)) order.push(c);
+  for (const uid of order) {
+    for (const w of get<unknown[]>(dictOr(get(units[uid], 'meta', {})), 'weapons', [])) {
+      const weapon = w as Dict;
+      const weaponName = get<string>(weapon, 'name', '');
+      const ids = weaponIdsOf(weapon, weaponName, get<string>(weapon, 'type', ''));
+      if (ids.typed === weaponId || ids.bare === weaponId || weaponName === weaponId) return weapon;
+    }
+  }
+  return null;
 }
 
 /**

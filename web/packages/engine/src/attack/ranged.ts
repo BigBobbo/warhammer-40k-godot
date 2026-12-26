@@ -57,6 +57,7 @@ import { getUnitFnpVs, getUnitHalfDamage } from '../damage/fnp.ts';
 import { engineAutoPreference } from '../damage/casualty-preference.ts';
 import { resolveHazardousCheck } from '../damage/hazardous.ts';
 import { prepareSaveResolution } from './save-data.ts';
+import { withWeaponOwner } from '../weapons/catalog.ts';
 
 export type RangedPath = 'auto' | 'staged';
 
@@ -134,7 +135,7 @@ export interface HitStageResult {
  */
 // GODOT DEFECT Y4-17 (copied; fix plan .llm/defect-fix-plan.md): PRIME TARGET's free hit re-roll is never applied on the atomic SHOOT path.
 // GODOT DEFECT B-8 (copied; fix plan .llm/defect-fix-plan.md): the 11e attack path never reads effect_reroll_saves / effect_plus_damage; ranged never reads effect_crit_hit_on (#8).
-export function resolveAssignmentHits(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath): HitStageResult {
+function resolveAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng, path: RangedPath): HitStageResult {
   const staged = path === 'staged';
   const result: HitStageResult = { dice: [], log_text: '', diffs: [], no_hits: true, hit_context: {} };
   let modelIds = [...((get(assignment, 'model_ids', []) ?? []) as unknown[])].map((m) => m as string);
@@ -804,7 +805,7 @@ export interface WoundStageResult {
  * (staged). auto applies the Grot Shields diffs to the board and returns them;
  * staged returns them as grot_shields_diffs for ShootingPhase.
  */
-export function resolveAssignmentWounds(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng, path: RangedPath): WoundStageResult {
+function resolveAssignmentWoundsOwned(env: AttackEnv, hc: Dict, board: Dict, rng: DiceRng, path: RangedPath): WoundStageResult {
   const staged = path === 'staged';
   const tables = env.tables;
   const T = env.targeting;
@@ -1119,7 +1120,7 @@ export function rangedApAuto(env: AttackEnv, profile: Dict, actor: Dict, target:
 // ── the auto save / damage tail and log ──────────────────────────────────
 
 /** _resolve_assignment (auto): one weapon assignment, hit roll to damage. */
-export function resolveAssignment(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): { diffs: Dict[]; dice: Dict[]; log_text: string } {
+function resolveAssignmentOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): { diffs: Dict[]; dice: Dict[]; log_text: string } {
   const result = { diffs: [] as Dict[], dice: [] as Dict[], log_text: '' };
   const h = resolveAssignmentHits(env, assignment, actorUnitId, board, rng, 'auto');
   result.dice.push(...h.dice);
@@ -1256,7 +1257,7 @@ function gatherSameWeapon(env: AttackEnv, assignments: Dict[], board: Dict): Dic
 }
 
 /** RulesEngine.resolve_shoot (auto ranged, RulesEngine.gd:806). Mutates `board` like Godot (one-shot marks). */
-export function resolveShoot(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): ShootResult {
+function resolveShootOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): ShootResult {
   const result: ShootResult = { success: true, phase: 'SHOOTING', diffs: [], dice: [], log_text: '' };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   let assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
@@ -1355,7 +1356,7 @@ function stagedWoundTail(env: AttackEnv, hc: Dict, w: WoundStageResult, board: D
 }
 
 /** _resolve_assignment_until_wounds: hits then wounds (staged copy) in one call. */
-export function resolveAssignmentUntilWounds(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): Dict {
+function resolveAssignmentUntilWoundsOwned(env: AttackEnv, assignment: Dict, actorUnitId: string, board: Dict, rng: DiceRng): Dict {
   const h = resolveAssignmentHits(env, assignment, actorUnitId, board, rng, 'staged');
   if (isEmpty(h.hit_context) || h.no_hits) return { dice: h.dice, log_text: h.log_text, hit_context: h.hit_context, no_hits: true };
   const w = resolveAssignmentWounds(env, h.hit_context, board, rng, 'staged');
@@ -1373,7 +1374,7 @@ export function resolveAssignmentUntilWounds(env: AttackEnv, assignment: Dict, a
 }
 
 /** RulesEngine.resolve_shoot_until_wounds (RulesEngine.gd:894): stops before saves (interactive / networked). */
-export function resolveShootUntilWounds(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): UntilWoundsResult {
+function resolveShootUntilWoundsOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): UntilWoundsResult {
   const result: UntilWoundsResult = { success: true, phase: 'SHOOTING', dice: [], log_text: '', save_data_list: [] };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   const assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
@@ -1415,7 +1416,7 @@ export function resolveShootUntilWounds(env: AttackEnv, action: Dict, board: Dic
 }
 
 /** RulesEngine.resolve_shoot_hits (staged, RulesEngine.gd:989): the hit roll of ONE assignment; returns hit_context (the pause payload). */
-export function resolveShootHits(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveShootHitsOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceRng): Dict {
   const result: Dict = { success: true, phase: 'SHOOTING', dice: [], log_text: '', no_hits: true };
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   const assignments = stampShootingType((get(get(action, 'payload', {}), 'assignments', []) ?? []) as unknown[], action) as Dict[];
@@ -1449,7 +1450,7 @@ export function resolveShootHits(env: AttackEnv, action: Dict, board: Dict, rng:
 }
 
 /** RulesEngine.resolve_shoot_wounds (staged, RulesEngine.gd:1033): the wound roll of a paused hit_context; returns save_data_list + wound_context. */
-export function resolveShootWounds(env: AttackEnv, hitContext: Dict, board: Dict, rng: DiceRng): Dict {
+function resolveShootWoundsOwned(env: AttackEnv, hitContext: Dict, board: Dict, rng: DiceRng): Dict {
   // An empty hit_context: the staged hit roll of a weapon none of whose models can still shoot the target
   // (resolve_shoot_hits -> "No eligible models in range/LoS": the earlier weapons killed the models in range),
   // so resolve_shoot_hits passed on {}. Godot's _resolve_assignment_wounds reads hit_context["assignment"] and
@@ -1482,3 +1483,30 @@ export function resolveShootWounds(env: AttackEnv, hitContext: Dict, board: Dict
 
 // Re-exported for the save-data builders and the overwatch copy.
 export { improveAp, worsenAp, hasIgnoresCover, getModelEffectiveSave, getModelEffectiveInvuln };
+
+// ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
+const own = (d: unknown, key: string): string => (d !== null && typeof d === 'object' && typeof (d as Record<string, unknown>)[key] === 'string' ? ((d as Record<string, unknown>)[key] as string) : '');
+export function resolveAssignmentHits(...a: Parameters<typeof resolveAssignmentHitsOwned>): ReturnType<typeof resolveAssignmentHitsOwned> {
+  return withWeaponOwner(a[2], () => resolveAssignmentHitsOwned(...a));
+}
+export function resolveAssignmentWounds(...a: Parameters<typeof resolveAssignmentWoundsOwned>): ReturnType<typeof resolveAssignmentWoundsOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveAssignmentWoundsOwned(...a));
+}
+export function resolveAssignment(...a: Parameters<typeof resolveAssignmentOwned>): ReturnType<typeof resolveAssignmentOwned> {
+  return withWeaponOwner(a[2], () => resolveAssignmentOwned(...a));
+}
+export function resolveShoot(...a: Parameters<typeof resolveShootOwned>): ReturnType<typeof resolveShootOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveShootOwned(...a));
+}
+export function resolveAssignmentUntilWounds(...a: Parameters<typeof resolveAssignmentUntilWoundsOwned>): ReturnType<typeof resolveAssignmentUntilWoundsOwned> {
+  return withWeaponOwner(a[2], () => resolveAssignmentUntilWoundsOwned(...a));
+}
+export function resolveShootUntilWounds(...a: Parameters<typeof resolveShootUntilWoundsOwned>): ReturnType<typeof resolveShootUntilWoundsOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveShootUntilWoundsOwned(...a));
+}
+export function resolveShootHits(...a: Parameters<typeof resolveShootHitsOwned>): ReturnType<typeof resolveShootHitsOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveShootHitsOwned(...a));
+}
+export function resolveShootWounds(...a: Parameters<typeof resolveShootWoundsOwned>): ReturnType<typeof resolveShootWoundsOwned> {
+  return withWeaponOwner(own(a[1], 'actor_unit_id'), () => resolveShootWoundsOwned(...a));
+}

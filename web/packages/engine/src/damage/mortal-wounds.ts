@@ -27,6 +27,7 @@ import { modelPosPx } from '../rules/targeting-geometry.ts';
 import { pxModelFromState } from '../rules/state-geometry.ts';
 import { modelDistancePxPrepared, ENGAGEMENT_RANGE_VERTICAL_INCHES } from '../geometry/measure.ts';
 import { truthy } from '../effects/variant.ts';
+import { godotDefect } from '../engine/defects.ts';
 
 const isEmpty = (d: Dict): boolean => Object.keys(d).length === 0;
 const unitOf = (board: Dict, id: string): Dict => dictOf(get(dictOf(get(board, 'units', {})), id, {}));
@@ -63,6 +64,16 @@ export function applyMortalWounds(env: HookEnv, targetUnitId: string, mortalWoun
   }
   if (actual <= 0) return { diffs: [], casualties: 0, wounds_applied: 0, fnp_rolls: fnpRolls };
   const preferred = engineAutoPreference(target, { ctx: env.ctx, state: board });
+  // GODOT DEFECT D-DMG-1 (copied; fix plan .llm/defect-fix-plan.md): faithful keeps the pool order below; fixed uses the 11e order.
+  if (!godotDefect(env.ctx, 'D-DMG-1')) {
+    // Fixed D-DMG-1 (06.02 allocation: a wounded non-CHARACTER model first, else a non-CHARACTER model, a CHARACTER
+    // last): the order apply_mortal_wounds_to_unit uses, one mortal wound at a time (each spills to the next model).
+    const res = { diffs: [] as Change[] };
+    const out = applyMortalWounds11e(target, actual, preferred);
+    materializeAllocation11e(res, target, targetUnitId, out.remaining, out.models_destroyed, (l) => env.ctx.logger.debug(l));
+    return { diffs: res.diffs, casualties: out.models_destroyed.length, wounds_applied: actual, fnp_rolls: fnpRolls };
+  }
+  // GODOT DEFECT D-DMG-1 (copied; fix plan .llm/defect-fix-plan.md): the pool takes any wounded model, then the lowest index (a CHARACTER can be first).
   const dr = applyDamageToUnitPool(targetUnitId, actual, models, board, preferred, (l) => env.ctx.logger.debug(l));
   return { diffs: dr.diffs, casualties: dr.casualties, wounds_applied: actual, fnp_rolls: fnpRolls };
 }
