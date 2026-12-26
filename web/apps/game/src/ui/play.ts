@@ -7,7 +7,7 @@ import { SeedSource } from '@w40k/engine/rng';
 import { PHASE_NAMES, Phase, computeStateHash } from '@w40k/engine/state';
 import { NetBoardSession } from '@w40k/board/net-session';
 import type { SetupTables } from '@w40k/board/setup';
-import { KvRoomStore, wire } from '@w40k/net';
+import { KvRoomStore, LOST_ACTION_REASONS, wire } from '@w40k/net';
 import type { NetClient, ServerMessage } from '@w40k/net';
 import { GuestGame, HostedGame, LocalGame } from '../core/online.ts';
 import type { ContextFor, StartOptions } from '../core/online.ts';
@@ -42,7 +42,7 @@ import { mountBoard } from './mount.ts';
 import type { Mounted } from './mount.ts';
 import { ReplayRecorder, saveCapped } from '../core/replay.ts';
 import type { ReplayStore } from '../core/replay.ts';
-import { mountSaveLoad } from './save-load.ts';
+import { mountSaveLoad, pageNotice } from './save-load.ts';
 import type { MountedSaveLoad } from './save-load.ts';
 
 type Dict = { [key: string]: unknown };
@@ -404,6 +404,9 @@ export class PlayScreen {
     this.sessions[seat]?.received(m as never);
     if (m.t === 'presence') this.disc = onPresence(this.disc, this.seat, m.player, m.connected, Date.now());
     if (m.t === 'rejected') this.d.log(`P${seat}: ${m.actionType} rejected: ${m.reason}`);
+    // an action the host never got or never confirmed (NetClient lostActions 'report': the relay or the host was away):
+    // tell the player, who redoes it / checks the board after rejoining
+    if (m.t === 'rejected' && LOST_ACTION_REASONS.includes(m.reason) && seat === this.seat) pageNotice(m.reason, 'error');
     if (m.t === 'result' && this.local) this.d.hooks?.onResult?.(seat, m);
     // the hand-over runs once this delivery is over (a microtask): the room is still inside its step here, so a seat
     // shown now would dispatch its board's automatic actions into the room's inbox, and a refusal of one would come

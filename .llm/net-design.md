@@ -93,9 +93,24 @@ extended, the engine's TS-only keys excluded) instead of one.
   locally and sent; other results are replayed in seq order; each is hash-checked against the
   room's. A refusal, an interleaved foreign result, a dirty local failure (the engine keeps
   mid-action writes on failure, as Godot) or an action lost in a reconnect makes it resync to the
-  client's authoritative copy. Needs Room option `shareRng` (snapshots/results carry the seed
+  client's authoritative copy. **By design at a reconnect** (wave 12, AI4's g70 runs: "sent action(s)
+  lost in the reconnect", "result N arrived while 1 of ours in flight" at a host restart): the AI
+  seat's actions that never reached the room are dropped and the replica resyncs; the AI driver
+  then evaluates the authoritative state again and decides anew (its old choice may no longer be
+  legal). A `resyncs` count of 1–2 per host restart is expected; a resync without a reconnect, a
+  refusal or a dirty failure is not. Needs Room option `shareRng` (snapshots/results carry the seed
   source: the engine's phase-transition rolls use the shared test-mode counter; trusted/test rooms
   only — it lets clients predict dice).
+- Lost actions (NetClient `lostActions`, wave 12): the links send only while their socket is open,
+  and an action sent just before the connection or the host drops never reaches the room (neither
+  applied nor refused). A human client opts in (`'resend'`: the game app's guest, the net e2e human
+  page): it keeps every action until the room answers it (results echo the submitter's `ref`; a
+  rejoin snapshot lists the seat's applied refs in `applied`). After the reconnect's catch-up /
+  snapshot an unanswered one is resent when no result but ours was applied since it was sent,
+  else reported as a local `rejected` (LOST_ACTION_REASON) that the board shows as a refused action.
+  Resending cannot double-apply: on one socket (and through the relay's one host socket) the old
+  connection's frames reach the room before the new hello. AI seats keep it off (the replica resyncs
+  and re-decides, above). Tests: `test/lost-actions.test.ts`.
 - Out-of-turn answers: a seat may submit a response type of its OWN open decision out of turn
   (Godot's phase overrides of allows_cross_turn_action: Rapid Ingress, overwatch, heroic
   intervention ...), besides `decide`.

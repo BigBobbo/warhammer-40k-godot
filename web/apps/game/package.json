@@ -23,6 +23,7 @@
     "test:e2e:z3-cmc": "node e2e/z3-cmc.ts",
     "test:e2e:z3-cmc-online": "node e2e/z3-cmc-online.ts",
     "test:e2e:host-gone-host-deciding": "node e2e/host-gone-host-deciding.ts",
+    "test:e2e:lost-click-offline": "node e2e/lost-click-offline.ts",
     "test:e2e:z1-ork-reach": "node e2e/z1-ork-reach.ts",
     "test:e2e:z3-board-parity": "node e2e/z3-board-parity.ts",
     "test:e2e:z3-deploy-per-model": "node e2e/z3-deploy-per-model.ts",

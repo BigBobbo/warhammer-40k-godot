@@ -1,0 +1,8 @@
+[37.4s] PASS the phone (P2) has the Charge phase (phase 9, active P2)
+[37.4s] PASS the phone's relay socket is down (the host is still up)
+[37.6s] PASS phone (phase bar End + gate): END_CHARGE refused at once with the not-connected reason ({"actionType":"END_CHARGE","reason":"Not sent: you are not connected to the host. Please do it again once the game is back.","ref":"ui1"})
+[37.6s] PASS the player sees it: "Not sent: you are not connected to the host. Please do it again once the game is back."
+[37.6s] PASS nothing kept or pending (outbox 0, seq 4 = 4, board pending false)
+[37.8s] PASS the host's room never got END_CHARGE (still the Charge phase: 9)
+[37.8s] PASS no page errors
+[37.9s] 7/7 passed; screenshots in /home/user/warhammer-40k-godot/web/test-results/game-lost-click-offline

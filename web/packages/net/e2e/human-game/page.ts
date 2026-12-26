@@ -24,6 +24,8 @@ const link: WsClientLink = new WsClientLink(String(q.get('ws')), {
   player: seat,
   token: String(q.get('token')),
   localEffect: (s) => void stampTokenLoadouts(s as never, tables.loadout),
+  // as the game app's guest: an action lost around a reconnect is resent or reported, never silently dropped
+  lostActions: 'resend',
   onMessage: (m) => {
     session?.received(m as never);
     dirty = true;

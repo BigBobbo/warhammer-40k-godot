@@ -602,6 +602,7 @@ export class Room {
       events: wire(res.events ?? []),
     };
     if (res.result !== undefined) result.result = wire(res.result) as Dict;
+    if (ref !== undefined) result.ref = ref;
     if (this.shareRng) result.rng = this.ctx.seeds.snapshot();
     const changes = this.updateDecisions(result);
     result.waitingOn = this.waitingOn();
@@ -732,6 +733,8 @@ export class Room {
     if (this.ended !== null) m.gameOver = { ...this.ended };
     if (this.shareRng) m.rng = this.ctx.seeds.snapshot();
     m.waitingOn = this.waitingOn();
+    const applied = this.log.filter((r) => r.by === player && r.ref !== undefined).map((r) => r.ref as string);
+    if (applied.length > 0) m.applied = applied;
     return m;
   }
 

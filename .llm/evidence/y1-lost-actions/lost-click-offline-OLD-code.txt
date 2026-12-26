@@ -1,0 +1,8 @@
+[36.5s] PASS the phone (P2) has the Charge phase (phase 9, active P2)
+[36.5s] PASS the phone's relay socket is down (the host is still up)
+[46.6s] FAIL phone (phase bar End + gate): END_CHARGE refused at once with the not-connected reason (null)
+[46.6s] FAIL the player sees it: "null"
+[46.6s] FAIL nothing kept or pending (outbox 0, seq 4 = 4, board pending true)
+[46.8s] PASS the host's room never got END_CHARGE (still the Charge phase: 9)
+[46.8s] PASS no page errors
+[46.9s] 4/7 passed; screenshots in /home/user/warhammer-40k-godot/web/test-results/game-lost-click-host-gone

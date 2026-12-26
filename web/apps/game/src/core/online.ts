@@ -126,7 +126,10 @@ export interface GuestOptions {
 export class GuestGame {
   readonly link: RelayClientLink;
   constructor(o: GuestOptions) {
-    this.link = new RelayClientLink(o.relayUrl, { room: o.roomId, player: o.seat, token: o.token, localEffect: o.localEffect, WebSocket: o.WebSocket, onHostGone: o.onHostGone, onMessage: o.onMessage });
+    // lostActions 'report' (net): a click while the relay or the host is away is refused at once, one the host had not
+    // confirmed when it left is reported — never dropped silently. Not 'resend': Join again builds a new PlayScreen /
+    // client, so this one's outbox would not survive the rejoin
+    this.link = new RelayClientLink(o.relayUrl, { room: o.roomId, player: o.seat, token: o.token, localEffect: o.localEffect, WebSocket: o.WebSocket, onHostGone: o.onHostGone, onMessage: o.onMessage, lostActions: 'report' });
   }
   get client(): NetClient {
     return this.link.client;
