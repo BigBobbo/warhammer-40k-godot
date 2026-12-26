@@ -38,7 +38,6 @@ import { checkLineOfSight, createTargetingMemo, hiddenModelVisibleTo } from '../
 import type { VisibilityDeps } from '../rules/visibility.ts';
 import { modelPosPx } from '../rules/targeting-geometry.ts';
 import { isZero } from '../compat/f32.ts';
-import { godotDefect } from '../engine/defects.ts';
 import { takeAttackSpends } from '../attack/spend-queue.ts';
 
 /** The dice-log source Godot writes for each allocated_damage implementation (RulesEngine.gd:3742, :3746). */
