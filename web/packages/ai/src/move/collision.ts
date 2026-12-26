@@ -20,6 +20,7 @@ import { add, clamp, dist, divS, dot, f, lerp, length, mulS, normalized, sub, ve
 import { gdFormat, str } from '@w40k/engine/compat';
 import { UnitStatus } from '@w40k/engine/state';
 import { godotDefect } from '@w40k/engine/engine';
+import { normalMoveCrossesEnemyModels } from '@w40k/engine/phases/movement';
 import type { AiContext } from '../context.ts';
 import { atan2f } from '../f32math.ts';
 import { gdFloat, gdInt, get, has, stableSort, truthy, type Dict } from '../gd.ts';
@@ -127,6 +128,26 @@ function destinationPositions(destinations: Destinations): V[] {
 }
 
 // ---------------------------------------------------------------- collision move
+
+
+/**
+ * GODOT DEFECT AI3-MOVE-ENEMY-PATH: Godot's move planner (AIDecisionMaker._try_move_with_collision_check :15585-15610,
+ * its ring / formation / resolve fallbacks) tests a path against MONSTER / VEHICLE bases only (_path_crosses_monster_
+ * vehicle); MovementPhase refuses any Normal Move / Advance path through an ENEMY model's base ("Cannot move through
+ * enemy models during Normal Move or Advance", 11e: a model cannot be moved through enemy models), so the plan is
+ * refused (whatif ai-refusal-sweep, orks-vs-custodes fixed swap seed 4: a Battlewagon's Advance across the Shield-
+ * Captain). Faithful: no such test (Godot). Fixed: the phase's own test (engine normalMoveCrossesEnemyModels: not FLY,
+ * no move-through-models ability, the unit's Normal Move / Advance) rejects the candidate.
+ */
+function crossesEnemyModels(c: AiContext, unit: Dict, from: V | null, to: V, baseMm: number, baseType: string, baseDimensions: Dict, rotation = 0.0): boolean {
+  if (from === null || godotDefect(c.engine, 'AI3-MOVE-ENEMY-PATH')) return false; // GODOT DEFECT AI3-MOVE-ENEMY-PATH: faithful skips the test
+  const st = c.gameState.state as Dict;
+  if (Number(get(get(st, 'meta', {}), 'phase', 0)) !== 7) return false; // a Movement-phase move (Phase.MOVEMENT)
+  const unitId = str(get(unit, 'id', ''));
+  const mode = str(get(get(get(get(st, 'phase_state', {}), 'movement', {}), 'active_moves', {}), unitId, {}).mode ?? 'NORMAL');
+  const model = { base_mm: baseMm, base_type: baseType, base_dimensions: baseDimensions, rotation };
+  return normalMoveCrossesEnemyModels(c.engine, c.gameState.state, unitId, mode, from, to, model);
+}
 
 /** _try_move_with_collision_check (:15468): translate every model by move_vector, resolving collisions per model. {} on failure. */
 export function tryMoveWithCollisionCheck(
@@ -238,6 +259,8 @@ export function tryMoveWithCollisionCheck(
     if (!needsResolve && mvModels.length > 0) {
       if (pathCrossesMonsterVehicle(c, modelPos, dest, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
     }
+    // GODOT DEFECT AI3-MOVE-ENEMY-PATH fixed: a path through an enemy model's base is resolved like an MV crossing
+    if (!needsResolve && crossesEnemyModels(c, unit, modelPos, dest, baseMm, baseType, baseDimensions, gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
 
     if (!needsResolve && destReallyOverlapsPre(c, dest, baseMm, baseType, baseDimensions, deployedPre, [...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) needsResolve = true;
 
@@ -307,6 +330,8 @@ export function tryMoveWithCollisionCheck(
           if (mvModels.length > 0 && origPos !== null) {
             if (pathCrossesMonsterVehicle(c, origPos, candidate, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) continue;
           }
+          // GODOT DEFECT AI3-MOVE-ENEMY-PATH fixed: nor through an enemy model's base
+          if (crossesEnemyModels(c, unit, origPos, candidate, baseMm, baseType, baseDimensions, gdFloat(get(model, 'rotation', 0.0)))) continue;
           if (destReallyOverlapsPre(c, candidate, baseMm, baseType, baseDimensions, deployedPre, [...placedModels, ...intraUnitObstacles], gdFloat(get(model, 'rotation', 0.0)))) continue;
           if (origPos !== null && moveCapPx > 0.0 && moveTerrainFixOn(c, unit)) {
             if (dist(origPos, candidate) + estimateMoveTerrainPenalty(c, origPos, candidate, unitKw, unit) * PIXELS_PER_INCH > moveCapPx) continue;
@@ -520,6 +545,8 @@ export function tryFormationMove(
         if (mvModels.length > 0 && origPos !== null) {
           if (pathCrossesMonsterVehicle(c, origPos, candidate, baseMm, baseType, baseDimensions, mvModels, gdFloat(get(model, 'rotation', 0.0)))) continue;
         }
+        // GODOT DEFECT AI3-MOVE-ENEMY-PATH fixed: nor through an enemy model's base
+        if (crossesEnemyModels(c, unit, origPos, candidate, baseMm, baseType, baseDimensions, gdFloat(get(model, 'rotation', 0.0)))) continue;
         if (destReallyOverlaps(c, candidate, baseMm, baseType, baseDimensions, [...deployedModels, ...placedObstacles, ...fmIntraObstacles], gdFloat(get(model, 'rotation', 0.0)))) continue;
 
         if (placedPositions.length > 0) {
@@ -912,6 +939,8 @@ export function resolveMovementCollision(
     if (mvModels.length > 0 && originalPos !== null) {
       if (pathCrossesMonsterVehicle(c, originalPos, candidate, baseMm, baseType, baseDimensions, mvModels)) return 'mv';
     }
+    // GODOT DEFECT AI3-MOVE-ENEMY-PATH fixed: nor through an enemy model's base
+    if (crossesEnemyModels(c, unit, originalPos, candidate, baseMm, baseType, baseDimensions)) return 'enemy-path';
     if (rcMtOn && originalPos !== null && moveCapPx > 0.0) {
       if (dist(originalPos, candidate) + estimateMoveTerrainPenalty(c, originalPos, candidate, rcUnitKw, unit) * PIXELS_PER_INCH > moveCapPx) return 'cap';
     }

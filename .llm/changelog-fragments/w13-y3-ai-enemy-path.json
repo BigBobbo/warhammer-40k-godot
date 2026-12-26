@@ -1,0 +1,6 @@
+{
+  "summary": "The AI no longer tries to move its units straight through enemy models",
+  "changes": [
+    "When the AI plans a Normal Move or Advance, it now checks the path against every enemy model, not only monsters and vehicles, so its move is no longer refused for passing through an enemy (e.g. a Battlewagon across a Shield-Captain)"
+  ]
+}

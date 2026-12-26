@@ -445,6 +445,19 @@ function segmentPointDistance(p: V, a: V, b: V): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
+/**
+ * The STAGE_MODEL_MOVE "Cannot move through enemy models during Normal Move or Advance" test (validateStageModelMove)
+ * for a planner: a non-FLY unit whose Normal Move / Advance (`mode`) may not move through models, the path from `from`
+ * to `to` of `model`'s base crossing an enemy model's base. The AI's move planner asks it (GODOT DEFECT
+ * AI3-MOVE-ENEMY-PATH fixed, ai/src/move/collision.ts) so it stops planning moves the phase refuses.
+ */
+export function normalMoveCrossesEnemyModels(ctx: EngineContext, state: State, unitId: string, mode: string, from: V, to: V, model: Dict): boolean {
+  if (mode !== 'NORMAL' && mode !== 'ADVANCE') return false;
+  if (unitHasFly(state, unitId)) return false;
+  if (o6MovesThroughModels(ctx, state, unitId, { mode })) return false;
+  return pathCrossesEnemyBases(ctx, state, from, to, unitId, model);
+}
+
 /** MovementPhase._path_crosses_enemy_bases. */
 export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V, to: V, unitId: string, model: Dict): boolean {
   if (cus11eMovesThroughAllModels(ctx, state, unitId)) return false;

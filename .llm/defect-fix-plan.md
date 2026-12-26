@@ -1074,6 +1074,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: faithful: see the wave-12 note (segment survey --check, replay-with-ai). Tests: `engine/test/movement-stage-rotation-y3.test.ts` (faithful + fixed), `board/test/rotate-move.test.ts` (the board's turned-base preview in the fixed profile; faithful checks the stored base).
 - **Owner**: Y3. **Risk**: L. **Wave**: 12.
 
+#### AI3-MOVE-ENEMY-PATH: the AI's move planner does not test its path against enemy (non-MONSTER / VEHICLE) bases
+- **Rule**: 11e Normal Move / Advance: a model cannot be moved through enemy models (FLY and move-through abilities excepted). MovementPhase refuses such a STAGE_MODEL_MOVE: "Cannot move through enemy models during Normal Move or Advance" (MovementPhase.gd `_path_crosses_enemy_bases`).
+- **Class**: AI decision quality (the AI's move is refused). Found by whatif's ai-refusal-sweep on the wave-13 train head 2 (orks-vs-custodes, fixed, swap, seed 4: P2's Battlewagon Advance in R5 across the Custodes Shield-Captain, 40 mm base 19.5 px off the line). Exposed, not caused, by AI2's charge/fight merge (ebd5cbd3c): it changes the game's course, and the planner gap is older (bisect over the train's first-parent merges).
+- **Godot**: `AIDecisionMaker._try_move_with_collision_check` (:15585-15610) and its ring / formation / resolve fallbacks (:15710, :15901, :16287) test MONSTER / VEHICLE bases only (`_path_crosses_monster_vehicle`); the line-for-line TS port (`ai/src/move/collision.ts`) is the same.
+- **Fix (web)**: `ai/src/move/collision.ts crossesEnemyModels`, at the four MV-crossing sites: with `!godotDefect(c.engine,'AI3-MOVE-ENEMY-PATH')`, in the Movement phase a candidate whose path the engine's own test refuses (`engine/src/phases/movement/geometry.ts normalMoveCrossesEnemyModels`: Normal Move / Advance, not FLY, no move-through-models ability, `pathCrossesEnemyBases`) is resolved / skipped like an MV crossing.
+- **Re-baseline**: faithful none (the copied path is unchanged; segment survey, bench --check and replays identical). Fixed: AI-vs-AI fixed play changes where a plan crossed an enemy base. Tests: `ai/test/movement-refusals-fixed-ai3.test.ts` AI3-MOVE-ENEMY-PATH (fixture `refusal-sweep/y3-stage-through-enemy.json.gz`: copied = the refused stage; fixed = confirmed, no refusal).
+- **Owner**: Y3 (fixed for AI3, movement planner). **Risk**: L. **Wave**: 13.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE

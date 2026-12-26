@@ -7,7 +7,7 @@
 // with --save and compare later runs with --check (exit 1 on any difference).
 //
 //   node scripts/bench-game.ts [--root ironhands-vs-wolves] [--seeds 11,12,13] [--policy ai|legal]
-//                              [--warmup 1] [--save FILE] [--check FILE]
+//                              [--warmup 1] [--save FILE] [--check FILE] [--profile faithful|fixed]
 // Defaults: ironhands-vs-wolves (R2 P2 COMMAND root; with all battle phases and the AI4 driver
 // merged, the games run to R5 game end, ~650-720 actions), seeds 11,12,13, policy ai.
 // Profile one run with: node --cpu-prof --cpu-prof-dir=DIR scripts/bench-game.ts --seeds 11
@@ -21,7 +21,7 @@ import { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
 import { phaseName } from '@w40k/engine/state';
 import { runPlayout } from '@w40k/sim';
 import { engineGeneratedDir } from '@w40k/sim/game-node';
-import { calcTableToState } from '../src/calc-table.ts';
+import { calcTableToState, withNewGameProfile } from '../src/calc-table.ts';
 import { createScenario } from './exit/scenario.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -35,11 +35,15 @@ const policy = arg('policy', 'ai') as 'ai' | 'legal';
 const warmup = Number(arg('warmup', '1'));
 const save = arg('save', '');
 const check = arg('check', '');
+// --profile fixed: the root as a new game (meta.rules_profile = every fix this build has, withNewGameProfile); default
+// faithful (calcTableToState is profile-free)
+const profile = arg('profile', 'faithful');
 
 const gen = (f: string) => JSON.parse(readFileSync(engineGeneratedDir() + f, 'utf8'));
 const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
 const table = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${root}.json.gz`)))));
 const { state } = calcTableToState(table, deps);
+if (profile === 'fixed') withNewGameProfile(state);
 const scenario = await createScenario({ policy });
 
 for (let i = 0; i < warmup; i++) runPlayout(scenario, state, null, 1, 0, undefined, { startPhase: true, maxActions: 100 });

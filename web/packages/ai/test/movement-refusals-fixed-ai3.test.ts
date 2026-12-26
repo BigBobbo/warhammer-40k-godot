@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { cloneValue, dispatch, type Action, type State } from '@w40k/engine/core';
 import { engineContextFor, type ReplaySource } from '@w40k/engine/replay';
-import { GODOT_FAITHFUL, godotDefectsWithout, type GodotDefectId } from '@w40k/engine/engine';
+import { FIXED_DEFECT_IDS, GODOT_FAITHFUL, godotDefectsWithout, type GodotDefectId } from '@w40k/engine/engine';
 import { createAiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
@@ -29,11 +29,11 @@ const dump = (name: string): Obj => JSON.parse(gunzipSync(readFileSync(join(DIR,
 
 interface Sent { action: Obj; ok: boolean; error: string }
 
-function setup(name: string, fixedId: GodotDefectId | null) {
+function setup(name: string, fixedId: GodotDefectId | null, defects?: ReadonlySet<GodotDefectId>) {
   const d = dump(name);
   const state = cloneValue(d.before.state) as Obj;
   const engine = engineContextFor({ initialState: state, rng: { testModeSeed: d.seed, counter: 0 } } as unknown as ReplaySource, {
-    settings: { godotDefects: fixedId === null ? GODOT_FAITHFUL : godotDefectsWithout(fixedId) },
+    settings: { godotDefects: defects ?? (fixedId === null ? GODOT_FAITHFUL : godotDefectsWithout(fixedId)) },
   } as never);
   const mem = createAiMemory();
   loadConfigOverrides(mem, configLayers(DATA));
@@ -101,5 +101,37 @@ describe('AI3-MOVE-DEAD: the Fall Back destroyed the unit at BEGIN (battle-shock
     const { c, io, sent, decision } = setup('ai3-fall-back-not-on-board', 'AI3-MOVE-DEAD');
     assert.equal(executeAiMovement(c, 2, decision, io), false);
     assert.deepEqual(sent, []);
+  });
+});
+
+// GODOT DEFECT AI3-MOVE-ENEMY-PATH (wave 13, found on train head 2 by whatif's ai-refusal-sweep: orks-vs-custodes
+// fixed swap seed 4, y3-stage-through-enemy): Godot's planner tests a path against MONSTER / VEHICLE bases only, so
+// P2's Battlewagon Advance (R5) runs straight across the Custodes Shield-Captain (40 mm base, 19.5 px off the line)
+// and MovementPhase refuses it: "Cannot move through enemy models during Normal Move or Advance" (11e: a model cannot
+// be moved through enemy models; only FLY / move-through abilities may). Fixed: the planner asks the phase's own test.
+describe('AI3-MOVE-ENEMY-PATH: an Advance planned across an enemy model (Battlewagon over the Shield-Captain)', () => {
+  const UID = 'U_BATTLEWAGON_A';
+  // the sweep's profile (every fix this build has), with this id copied / fixed: the other fixes shape the plan
+  const ID: GodotDefectId = 'AI3-MOVE-ENEMY-PATH';
+  const withId = godotDefectsWithout(...FIXED_DEFECT_IDS.filter((x) => x !== ID));
+  const allFixed = godotDefectsWithout(...FIXED_DEFECT_IDS);
+  test('copied (every other fix on): the straight-line plan is staged and refused (through enemy models)', () => {
+    const { state, c, io, sent, decision } = setup('y3-stage-through-enemy', null, withId);
+    assert.equal(decision.type, 'BEGIN_ADVANCE');
+    assert.equal(state.phase_state.movement.active_moves[UID].mode, 'ADVANCE');
+    afterMovementBegin(c, 2, decision, { success: true }, io, capOf(state));
+    const refused = sent.filter((s) => s.action.type === 'STAGE_MODEL_MOVE' && !s.ok);
+    assert.ok(refused.some((s) => /Cannot move through enemy models during Normal Move or Advance/.test(s.error)), JSON.stringify(sent.map((s) => [s.action.type, s.ok, s.error])));
+  });
+
+  test('fixed (every fix on): no stage is refused for crossing an enemy model, and the move is confirmed', () => {
+    const { state, c, io, sent, decision } = setup('y3-stage-through-enemy', ID, allFixed);
+    const from = cloneValue(state.units[UID].models[0].position) as Obj;
+    afterMovementBegin(c, 2, decision, { success: true }, io, capOf(state));
+    assert.ok(sent.length > 0);
+    for (const s of sent) assert.ok(!/through enemy models/.test(s.error), JSON.stringify(s.action));
+    const confirm = sent.find((s) => s.action.type === 'CONFIRM_UNIT_MOVE');
+    assert.ok(confirm?.ok, `the move is confirmed (${JSON.stringify(sent.map((s) => [s.action.type, s.ok, s.error]))})`);
+    assert.ok(inches(from, state.units[UID].models[0].position) > 0.5, 'the Battlewagon still advances');
   });
 });
