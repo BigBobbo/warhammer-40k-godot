@@ -380,6 +380,7 @@ export function actorEngaged(actorUnitId: string, actor: Dict, board: Dict): boo
  */
 export function friendlyEngagementBlocks(targetUnitId: string, target: Dict, actorUnitId: string, actorOwner: unknown, units: Dict, board: Dict): boolean {
   if (isMonsterOrVehicle(target) || !isTargetInFriendlyEngagement(targetUnitId, actorUnitId, actorOwner, units, board)) return false;
+  // GODOT DEFECT D-TGT-3 (copied; fix plan .llm/defect-fix-plan.md): Godot refuses even the shooter's own close-quarters target.
   if (godotDefectOn(board, 'D-TGT-3')) return true;
   const actor = get(units, actorUnitId, {}) as Dict;
   return !(actorEngaged(actorUnitId, actor, board) && isTargetWithinEngagementRange(actorUnitId, targetUnitId, board));
