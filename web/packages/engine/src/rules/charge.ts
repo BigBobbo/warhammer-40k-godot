@@ -22,7 +22,8 @@
 // (.llm/godot-defects-copied.md): Measurement.distance_polyline_px sums only
 // Vector2 points, so validate_charge_paths' distance check measures 0" for a
 // path of arrays (every network / AI / replay payload). Here an {x, y} dict
-// stands for a Vector2 and an [x, y] array for an Array, copied as-is.
+// stands for a Vector2 and an [x, y] array for an Array, copied as-is in the
+// Godot-faithful profile; the fixed profile measures both (chargePathInches).
 // The live Charge phase validator (ChargePhase._validate_charge_movement_constraints,
 // item 2.14) lives here too, below validateChargePaths: it resolves composite
 // path keys ("<char_unit>:<model>" for attached characters), checks overlaps,
@@ -52,6 +53,7 @@ import type { PxModel, Shape } from '../geometry/bases.ts';
 import { UnitStatus } from '../state/schema.ts';
 import { alive, distIn, get, groupIds, inEngagementRange, isEmpty, keywordsOf, modelsOf, unitsOf, verticalIn, ENGAGEMENT_RANGE_INCHES, PX_PER_INCH } from './movetypes/common.ts';
 import type { Dict, MoveEnv } from './movetypes/common.ts';
+import { godotDefect } from '../engine/defects.ts';
 
 /** RulesEngine CHARGE_RANGE_INCHES */
 export const CHARGE_RANGE_INCHES = 12.0;
@@ -85,6 +87,19 @@ export function polylineInchesGodot(points: readonly PathPoint[]): number {
     const b = points[i];
     if (isVector2(a) && isVector2(b)) total += dist(vec(a.x, a.y), vec(b.x, b.y));
   }
+  return total / PX_PER_INCH;
+}
+
+/**
+ * The charge path's length for the distance gate. GODOT DEFECT R2: faithful = Measurement.distance_polyline_inches
+ * (only Vector2 / {x, y} points are summed: an [x, y] array path measures 0", so AI / network / replay moves are never
+ * held to the roll); fixed = every point, {x, y} or [x, y], is summed (11.02 / 11.04: the 2D6 roll is the maximum).
+ */
+export function chargePathInches(env: Pick<MoveEnv, 'ctx'>, path: readonly PathPoint[]): number {
+  if (godotDefect(env.ctx, 'R2')) return polylineInchesGodot(path);
+  if (path.length < 2) return 0.0;
+  let total = 0.0;
+  for (let i = 1; i < path.length; i++) total += dist(ptVec(path[i - 1]), ptVec(path[i]));
   return total / PX_PER_INCH;
 }
 
@@ -587,7 +602,8 @@ export function validateChargePaths(env: MoveEnv, unitId: string, targets: reado
   for (const modelId of Object.keys(paths)) {
     const path = paths[modelId];
     if (Array.isArray(path) && path.length >= 2) {
-      const pathDistance = polylineInchesGodot(path);
+      // GODOT DEFECT R2: faithful measures [x, y] array points as 0" (chargePathInches)
+      const pathDistance = chargePathInches(env, path);
       const penalty = chargePathTerrainPenalty(env, path, hasFly, kw);
       const effective = pathDistance + penalty;
       if (effective > roll) {
@@ -1010,8 +1026,8 @@ export function validateChargeMovementConstraints(env: MoveEnv, unitId: string, 
   for (const key of Object.keys(paths)) {
     const path = paths[key];
     if (!pathOk(path, 2)) continue;
-    // GODOT DEFECT R2: [x, y] array points are not summed (0").
-    const pathDistance = polylineInchesGodot(path);
+    // GODOT DEFECT R2: [x, y] array points are not summed (0") in the faithful profile; fixed sums them (chargePathInches)
+    const pathDistance = chargePathInches(env, path);
     const penalty = chargePathTerrainPenalty(env, path, hasFly, unitKeywords);
     const effective = pathDistance + penalty;
     if (penalty > 0.0) env.ctx.logger.info(() => gdFormat('ChargePhase: Model %s terrain penalty: %.1f" (FLY=%s), effective distance: %.1f"', [key, penalty, str(hasFly), effective]));

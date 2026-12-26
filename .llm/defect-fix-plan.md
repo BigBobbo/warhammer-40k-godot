@@ -719,6 +719,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/rules/charge.ts` `distancePolylineInches` (:79) and the 2.14 validator (:1013): accept [x, y] arrays as points when the switch is off; `src/preview/charge.ts:93` keeps its own measure.
 - **Re-baseline**: faithful `test/movement-fight-goldens.test.ts`, `test/movement-fight-gut-ports.test.ts`, charge goldens unchanged. Add fixed-mode `charge-distance-array-paths`. Every recorded AI / network charge payload starts being distance-checked: run the replay corpus in fixed mode; any over-long recorded charge needs re-record.
 - **Owner**: Y5. **Risk**: M — first real distance gate on AI / web charges. **Wave**: 3
+- **Done (wave 13, Y5):** `src/rules/charge.ts chargePathInches` behind `!godotDefect(ctx,'R2')` at validateChargePaths and validateChargeMovementConstraints; in FIXED_DEFECT_IDS. Test `engine/test/charge-distance-array-paths.test.ts` (both profiles). Re-baseline: see the wave-13 report.
 
 #### R3 — Godot test expects the 10e 1" band (test only)
 - **Rule**: 03.04 engagement range "within 2" horizontally" (txt:542-544).
@@ -835,6 +836,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/stratagems/core/charge-fight.ts:271-279` `executeTankShock`: record the use under the resolved id `crushing_impact` with its 11e cost (as `executeGrenade` records `explosives`) when the switch is off.
 - **Re-baseline**: faithful `test/charge-phase.test.ts` ("GODOT DEFECT D-STRAT-2") unchanged. 15 replay fixtures use `tank_shock` (e.g. replay-coverage g103/g113/g125, replay-astartes g33/g39): usage-history state changes → fixed-mode re-record.
 - **Owner**: Y5. **Risk**: M. **Wave**: 3
+- **Done (wave 13, Y5):** behind `!godotDefect(ctx,'D-STRAT-2')` in `executeTankShock`; in FIXED_DEFECT_IDS. Test `engine/test/crushing-impact-usage.test.ts` (both profiles). Re-baseline: see the wave-13 report.
 
 #### D-STRAT-3 — 11e CRUSHING IMPACT with no MW falls through to the 10e Bully Boyz sweep and rolls again
 - **Rule**: 15.06: one roll of T dice (txt:2688-2697).
@@ -1713,6 +1715,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: `src/phases/charge/phase.ts` `processApplyHeroicInterventionMove` (:1211, the `completeAfterHeroicInterventionIfPending` call ~:1241): behind `!godotDefect(ctx,'Y5-5')` apply the move changes (`tx.apply('mid_action')`) before completing the phase.
 - **Re-baseline**: faithful unchanged; fixed mode: `test/replay-charge-segments.test.ts`, `replay-unrecorded-completion.test.ts`, `replay-fight-segments.test.ts` (laterChanges / `deferred` paths in `src/replay/segments.ts:127`) and AI-vs-AI games with an HI re-record; add fixed-mode test that FIGHT entry sees the HI unit with Fights First.
 - **Owner**: Y5 (with Y6 for fight entry). **Risk**: M. **Wave**: 3.
+- **Done (wave 13, Y5):** behind `!godotDefect(ctx,'Y5-5')` the move is applied before the phase completes; in FIXED_DEFECT_IDS. Test `engine/test/heroic-intervention-before-fight.test.ts` (both profiles; the HI unit's priority stays NORMAL — `_get_fight_priority` gives heroic_intervention units no Fights First, a separate rule). Re-baseline: see the wave-13 report.
 
 #### D-STRAT-2 (charge-phase reach) — CRUSHING IMPACT executed via execute_tank_shock
 - **Rule**: 15.06 CRUSHING IMPACT 1CP (txt:2673-2690); 15.01 "Each player cannot use the same stratagem more than once in the same phase" (txt:2498).

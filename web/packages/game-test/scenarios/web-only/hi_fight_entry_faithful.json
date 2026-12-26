@@ -1,0 +1,21 @@
+{
+  "fixture": "audit_370_bgnt_shoot",
+  "edition": 11,
+  "transition_to_phase": 9,
+  "disable_ai": true,
+  "test_setup": {
+    "writes": [
+      {
+        "path": "units.U_STRIKE_FORCE_A.models.0.position",
+        "value": {
+          "x": 1068.94,
+          "y": 1258.98
+        }
+      }
+    ]
+  },
+  "steps": [],
+  "id": "hi_fight_entry_faithful",
+  "description": "GODOT DEFECT Y5-5 e2e (wave 13): P1 ends the Charge phase, P2's Strike Force (one model, set 2.5\" from the Shield-Captain) makes a Heroic Intervention (Into the Fray) and its move; Godot-faithful profile: the Fight phase is entered before the move lands, so it starts with no combat.",
+  "port_note": "Web-only scenario (Y5, wave 13). The fixture of apps/game/e2e/opponent-deciding-scenarios/hi_decline_online.json (Godot's iss15_heroic_intervention_decline_11e), hot-seat; TEST SETUP: the unattached Strike Force A moved 2.5\" from the Shield-Captain (an attached CHARACTER cannot counter-charge on its own)."
+}
