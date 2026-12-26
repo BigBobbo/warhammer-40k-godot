@@ -30,6 +30,7 @@
 // command_reroll_charge: one copy, AI2's src/reactive/charge-fight.ts (re-exported here).
 export { evaluateEpicChallenge, evaluateFireOverwatch, evaluateTankShock, evaluateCounterOffensive, evaluateHeroicIntervention, evaluateCommandRerollCharge, areUnitsClose, hiTargetForUnit11e, hiEnemyValueMult, hiModeOdds11e } from './charge-fight.ts';
 import { godotDefect } from '@w40k/engine/engine';
+import { formationCentroid, opponentZonePolys } from '../util.ts';
 import { add, clamp, dist, gdFormat, gdMax, gdRound, isValidFloat, isValidInt, maxf, minf, mulS, str, toFloat, vec, type V } from '@w40k/engine/compat';
 import type { HookEnv } from '@w40k/engine/codex';
 import { attachedGroupIds, smAbilityCardsA, swAbilityCards } from '@w40k/engine/codex';
@@ -52,6 +53,7 @@ import {
 import { findArrivalPlacement } from '../move/arrival-placement.ts';
 import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
 import { scoreDefensiveStratagemTarget } from './window.ts';
+import { ai12Fixed } from '../eval/threat.ts';
 
 const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
 /** CustodesEnhancements.ARAE_SHRIKE (CustodesEnhancements.gd:69) */
@@ -110,7 +112,8 @@ export function evaluateReactiveStratagem(c: AiContext, defendingPlayer: number,
         score = gdFloat(codexAi.codexForStrat(strat)!.aiScore(c, strat, defendingPlayer, str(unitId),
           str(get(stratEntry, 'window_id', '')), get(stratEntry, 'window_ctx', {}) as Dict));
       } else {
-        score = scoreDefensiveStratagemTarget(unit, strat);
+        // GODOT DEFECT AI1-2: fixed, the swing-back bonus rates the unit's ranged strength at its real BS.
+        score = scoreDefensiveStratagemTarget(unit, strat, ai12Fixed(c));
       }
       const uName = dn(unit, unitId);
       considered.push(gdFormat('%s on %s: %.1f', [get(strat, 'name', stratId), uName, score]));
@@ -520,9 +523,13 @@ function generateStrategicReservesCandidates(c: AiContext, snapshot: Dict, playe
   let candidates: V[] = [];
   const edgeMarginPx = 3.0 * PIXELS_PER_INCH;
   const stepPx = 4.0 * PIXELS_PER_INCH;
-  const opponentZonePoly = battleRound === 2 ? opponentZonePolyPx(snapshot, player) : [];
+  // GODOT DEFECT AI3-3: every opponent zone merged into one polygon; fixed (20.04): each zone tested on its own.
+  const zonesSplit = !godotDefect(c.engine, 'AI3-3');
+  const opponentZonePoly = battleRound === 2 && !zonesSplit ? opponentZonePolyPx(snapshot, player) : [];
+  const opponentZones: V[][] = battleRound === 2 && zonesSplit ? opponentZonePolys(snapshot, 3 - player) : [];
   const tryPos = (x: number, y: number): void => {
     const pos = vec(x, y);
+    if (opponentZones.some((poly) => isPointInPolygonPx(pos, poly))) return;
     if (isCandidatePositionValid(pos, enemyModelPositions, minEnemyDistPx, opponentZonePoly, omni)) candidates.push(pos);
   };
   for (let y = edgeMarginPx; y < BOARD_HEIGHT_PX - edgeMarginPx; y += stepPx) tryPos(edgeMarginPx, y);
@@ -807,9 +814,11 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
           modelPositions = generateFormationPositions(positions[pi], aliveCount, baseMm, placementBounds);
           modelPositions = resolveFormationCollisions(c, modelPositions, baseMm, deployedModels, placementBounds, baseType, baseDimensions);
           let valid = placesAll(modelPositions);
+          // GODOT DEFECT AI3-1: Godot checks the alternates against the unit's own reserve_type, not ri_try_type. Fixed
+          // (24.09 DEEP STRIKE vs 20.04 INGRESS MOVE), as in phases/movement-reactive.ts: by the type being tried.
+          const riAltType = godotDefect(c.engine, 'AI3-1') ? reserveType : riTryType;
           for (const pos of modelPositions) {
-            // Godot checks the alternates against the unit's own reserve_type, not ri_try_type (kept).
-            if (!isValidReinforcementPosition(c, pos, baseMm, enemyModelPositions, reserveType, placementBounds, snapshot, defendingPlayer, battleRound)) {
+            if (!isValidReinforcementPosition(c, pos, baseMm, enemyModelPositions, riAltType, placementBounds, snapshot, defendingPlayer, battleRound)) {
               valid = false;
               break;
             }
@@ -837,7 +846,9 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
         }
       }
       const riRotations = models.map(() => 0.0);
-      riBest = { full_positions: riFullPositions, rotations: riRotations, placement_type: riTryType, centroid: positions[0] };
+      // GODOT DEFECT AI3-2: the logged centroid is candidate 0 even when an alternate was used. Fixed: the formation's.
+      const riCentroid = godotDefect(c.engine, 'AI3-2') ? positions[0] : formationCentroid(modelPositions, positions[0]);
+      riBest = { full_positions: riFullPositions, rotations: riRotations, placement_type: riTryType, centroid: riCentroid };
       break;
     }
 

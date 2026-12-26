@@ -1,0 +1,8 @@
+{
+  "summary": "AI: smarter secondary-mission choices and two Suggest (K) fixes",
+  "changes": [
+    "Fixed: Suggest (K) after the AI disembarks a unit: accepting the suggested move for that unit now moves it, instead of saying the AI's planned positions could not be placed",
+    "Fixed: asking for a suggestion in the Shooting phase no longer changes the alternative targets the AI shows for its next shot",
+    "Fixed: the AI judged kill-based secondary missions (such as No Prisoners) by which enemy units had moved rather than which were destroyed"
+  ]
+}

@@ -513,7 +513,11 @@ try {
         const offered = (() => {
           const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => Array<{ type?: unknown }> } | undefined;
           try {
-            return (h?.availableActions?.(room.ctx, structuredClone(room.state)) ?? []).some((x) => x.type === a0.type);
+            if ((h?.availableActions?.(room.ctx, structuredClone(room.state)) ?? []).some((x) => x.type === a0.type)) return true;
+            // an action the phase does not list by type but accepts (the AI's atomic SHOOT, USE_GRENADE_STRATAGEM: the
+            // board reaches them through its own controls): offered when the engine validates it on this state
+            const v = (h as unknown as { validate?: (c: unknown, s: unknown, x: unknown) => { valid: boolean } } | undefined)?.validate?.(room.ctx, structuredClone(room.state), { ...a0, player: H });
+            return v?.valid === true;
           } catch {
             return true;
           }
