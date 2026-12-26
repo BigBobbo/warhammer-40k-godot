@@ -1,0 +1,12 @@
+{
+  "summary": "Space Marines / Space Wolves rules fixes (new games)",
+  "changes": [
+    "Purgation Run now stops the unit declaring a charge for the rest of the turn.",
+    "Wind Walker, For the Khan! and other Assault grants now let a unit shoot after Advancing.",
+    "Seeker of the Unfound now counts an objective inside a terrain area when Vulkan is in that area.",
+    "A Librarius power already used this phase can no longer be used again by a model with a different loadout.",
+    "Mortal wounds that spill from a bodyguard onto an attached Character now let the Character roll its own Feel No Pain.",
+    "Special-issue Optics' cover bonus now ends once the unit has shot, even when the Optics were used in the same action.",
+    "Aquilon Optics' single re-rolls are spent once per phase, survive across weapons, and are restored by undo."
+  ]
+}
