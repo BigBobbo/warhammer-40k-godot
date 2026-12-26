@@ -191,6 +191,25 @@ test('SaveLoadDialog: Godot layout (title, Create New Save, 5 slots, filter, sor
   assert.equal(dlg.el.querySelectorAll('#sl-import-file').length, 1);
 });
 
+test('SaveLoadDialog: a save name typed while the stored list is still arriving survives the redraw (and is the save\'s name)', async () => {
+  const st = loadFixture('res://tests/saves/cus11e_c5_active.w40ksave');
+  const mem = memorySaveStore();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((r) => (release = r));
+  const slow = { ...mem, list: async () => { await gate; return mem.list(); } };
+  const { dlg, $, click } = mountDialog(st, { store: slow });
+  const shown = dlg.show(); // drawn at once; the list redraws when the store answers
+  $('#sl-name').value = 'Typed early';
+  $('#sl-name').focus();
+  release();
+  await shown;
+  assert.equal($('#sl-name').value, 'Typed early');
+  assert.equal(dlg.el.ownerDocument.activeElement, $('#sl-name'));
+  await click('#sl-save');
+  assert.ok((await slow.list()).some((e) => e.name === 'Typed early'));
+  assert.equal($('#sl-name').value, '', 'a done save clears the field');
+});
+
 test('SaveLoadDialog: named save, overwrite confirmation, select -> preview, load confirmation -> host load with the same state hash; delete confirmation', async () => {
   const st = loadFixture('res://tests/saves/cus11e_c5_active.w40ksave');
   const { dlg, $, click, loaded, store } = mountDialog(st);
@@ -207,7 +226,10 @@ test('SaveLoadDialog: named save, overwrite confirmation, select -> preview, loa
   assert.ok($('.uk-sl-confirm').textContent!.includes("A save file named 'Before the charge' already exists."));
   await click('[data-sl="confirm-no"]');
   assert.equal($('.uk-sl-confirm'), null);
+  // a cancelled overwrite keeps the name typed (Godot clears save_name_input only after a save: _perform_save)
+  assert.equal($('#sl-name').value, 'Before the charge');
   // empty name -> timestamp name
+  $('#sl-name').value = '';
   await click('#sl-save');
   assert.equal((await store.list()).filter((e) => /^save_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$/.test(e.name)).length, 1);
   // select + preview

@@ -501,6 +501,12 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   The web unit card's "▸" effects chip (ui-kit `unit-card.ts effectTags`): Godot-faithful profile = Godot's readout; fixed
   profile (new games) reads the engine vocabulary, so it shows "+1 to Hit", "+1 to Wound", "Re-roll failed / non-critical
   hits" where Godot shows nothing. Display only. Test: ui-kit `test/unit-card-effects.test.ts` (both profiles).
+- **Y5-REDEPLOY-ZONE** (switch: `godotDefect(ctx,'Y5-REDEPLOY-ZONE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  RedeploymentPhase._is_in_deployment_zone (:514) reads `zone["polygon"]`; deployment zones carry `poly`, so the
+  own-zone check of SET_REDEPLOY_MODEL_POS always passes and a redeployed unit can be set up anywhere on the board.
+  TS: `web/packages/engine/src/phases/setup/redeployment.ts isInDeploymentZone`. Faithful profile = Godot's; fixed
+  profile (new games) reads `poly` too and refuses "Model must be placed within own deployment zone". Tests: engine
+  `test/redeploy-zone.test.ts`, `apps/game/e2e/player-features.ts` step 7b.
 - **Z3-UI-R** (not behind a switch: input order only) KeybindingManager registers `ruler_tool` (RulerTool, T31) and `toggle_replay_panel` (AITurnReplayPanel, T7-56) both on R (KeybindingManager.gd:71 and :110; the hotkey card lists both). `Main._unhandled_input` checks the ruler first (Main.gd:7153-7163: any R press without Ctrl / Meta arms `BoardRoot/RulerTool`, which `_ready` always installs at :17814, and marks the input handled), so the replay panel's R check (Main.gd:7381) is never reached by default: R arms the ruler, never the replay panel. Copied as-is (W12, Z3): the board's `ruler_tool` key runs first and marks the key handled; `ai-turns-view.ts` leaves a handled key alone, so R arms the ruler there too. The web's topbar "AI turns" button opens the replay panel; rebinding Toggle AI Replay Panel to a free key in Settings > Controls makes its key work again, as in Godot. E2E: `web/apps/game/e2e/ai-turns.ts` (R arms the ruler, the button opens the panel), `hud-extras.ts` 4d (the ruler on desktop and phone).
 - **Y5-UI-V** (switch: `godotDefect(ctx,'Y5-UI-V')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`) Godot binds
   V to both `rotate_board` and `toggle_vp_timeline` (KeybindingManager.gd:40 / :128); `Main._input` takes the VP Timeline

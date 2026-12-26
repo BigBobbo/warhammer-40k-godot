@@ -18,6 +18,17 @@
 //   7 Redeployment (web addition: Godot has no player UI for it): "Redeploy Witchseekers" opens the set-up prompt, a
 //     real drag (mouse; one finger on the phone) drafts the unit's new place ("Move is legal."), Confirm sends each
 //     SET_REDEPLOY_MODEL_POS and CONFIRM_REDEPLOY: the unit is moved, the phase moves on (scenario redeploy_placement)
+//   7b Redeployment, fixed profile (GODOT DEFECT Y5-REDEPLOY-ZONE; scenario redeploy_placement_fixed): a drag of the
+//     unit to mid-board is refused ("Model must be placed within own deployment zone"), Confirm off, nothing moves
+//   8 Load a save into an online game (WebLobby SAVE-15: host only): the host (desktop, then phone) saves, plays on,
+//     loads the save: a new hosted room from it with a fresh invite; the old room's guest gets Connection Lost; the
+//     guest's own Load is refused (Godot's "Only host can load games in multiplayer"); with the new invite the guest
+//     (the other device) gets the loaded state
+//   9 Unit colour / label: a right-click on a token (desktop) opens Change Color / Change Label / Unit Stats; a palette
+//     swatch recolours the squad's ring and the army strip's row swatch; Change Label puts "ZZ9" under its bases and in
+//     the strip row; the strip's swatch / label (the phone's way in) open the same picker / dialog; Settings › Visual ›
+//     Unit Color "Full Base" fills the bases with the squad colour (unit_color_display_mode) at once, while the menu is
+//     still open, and the board view does not pan
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -333,17 +344,273 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     await shot('7-redeploy-done');
   }
 
+  // ── 7b Redeployment out of the zone, fixed profile (GODOT DEFECT Y5-REDEPLOY-ZONE) ───────────────────────────
+  if (want('7b')) {
+    await scenario(page, 'redeploy_placement_fixed');
+    const fixedOn = await page.evaluate(() => {
+      const d = (window as unknown as { __game: { play: { mounted: { ui: { session: { ctx: { settings: { godotDefects?: Set<string> } } } } } } } }).__game.play.mounted.ui.session.ctx.settings.godotDefects;
+      return d !== undefined && !d.has('Y5-REDEPLOY-ZONE');
+    });
+    // phone: the view turned to exactly 90° (the turn is kept on the device: step 7 may have turned it already)
+    for (let i = 0; phone && i < 4; i++) {
+      const rot = await page.evaluate(() => Number(document.querySelector('#board-host svg')?.getAttribute('data-rot') ?? 0));
+      if (rot === 90) break;
+      await page.locator('#board-host button[data-touch="board-rotate"]').first().tap();
+      await page.waitForTimeout(150);
+    }
+    await page.evaluate(() => (window as unknown as { __game: { selectUnit(id: string): boolean } }).__game.selectUnit('U_WITCHSEEKERS_C'));
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click();
+    await page.locator('button', { hasText: 'Redeploy Witchseekers' }).first().click();
+    const prompt = page.locator('.uk-hud-prompt .uk-prompt[data-uk-dialog="RedeployPlacement"]');
+    await prompt.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const promptShown = await prompt.isVisible();
+    const m2 = page.locator('#board-host svg g.model[data-unit="U_WITCHSEEKERS_C"][data-model="m2"]');
+    const bb = await m2.boundingBox();
+    if (bb) {
+      const a = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+      // far out of P1's zone (to mid-board): down the board on the desktop; on the turned phone view the board's
+      // y runs right-to-left
+      if (phone) {
+        const cdp = await ctx.newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: a.x, y: a.y, id: 1 }] });
+        for (let i = 1; i <= 20; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: a.x - i * 9, y: a.y + i, id: 1 }] });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await cdp.detach();
+      } else {
+        await page.mouse.move(a.x, a.y);
+        await page.mouse.down();
+        for (let i = 1; i <= 20; i++) await page.mouse.move(a.x + i, a.y + i * 20);
+        await page.mouse.up();
+      }
+    }
+    await page.waitForTimeout(400);
+    const status = ((await prompt.locator('[data-uk-board-status]').textContent().catch(() => '')) ?? '').trim();
+    const confirmOn = await prompt.locator('[data-uk-submit="board"]').isEnabled().catch(() => true);
+    const drafted = await page.evaluate(() => {
+      const el = document.querySelector('#board-host svg g.model[data-unit="U_WITCHSEEKERS_C"][data-model="m2"]');
+      return el ? el.getBoundingClientRect().y : null;
+    });
+    await shot('7b-redeploy-out-of-zone');
+    const st = await page.evaluate(() => {
+      const s = (window as unknown as { __game: { getState(): { meta: { phase: number }; units: { [id: string]: { models: Array<{ position: { x: number; y: number } }> } } } } }).__game.getState();
+      return { phase: s.meta.phase, y: s.units.U_WITCHSEEKERS_C.models[1].position.y };
+    });
+    check(fixedOn, `${name} 7b: the game plays Y5-REDEPLOY-ZONE fixed (scenario rules_profile)`);
+    check(promptShown && /Model must be placed within own deployment zone/.test(status) && !confirmOn, `${name} 7b: a drag of the unit to mid-board is refused ("${status}"), Confirm off (drafted model at screen y ${drafted === null ? '?' : Math.round(drafted)})`);
+    check(st.phase === 2 && st.y === 50, `${name} 7b: nothing redeployed (phase ${st.phase}, model 2 still at y ${st.y})`);
+  }
+
+  // ── 9 Unit colour / label (UnitColorPickerPopup, the Custom Label dialog, ArmyPanel row, unit_color_display_mode) ──
+  if (want('9')) {
+    await scenario(page, 'movement_lock_mode');
+    // a P1 squad of 2+ models on the board (its letter shows under the bases without the name plate)
+    const uid = await page.evaluate(() => {
+      const st = (window as unknown as { __game: { getState(): { units: { [id: string]: { owner: number; status: number; models: Array<{ alive?: boolean; position?: unknown }> } } } } }).__game.getState();
+      const ids = [...document.querySelectorAll('#board-host svg g.unit[data-owner="1"]')].map((g) => g.getAttribute('data-unit') ?? '');
+      return ids.find((id) => (st.units[id]?.models ?? []).filter((m) => m.alive !== false && m.position).length >= 2) ?? '';
+    });
+    const ringOf = () => page.evaluate((u) => document.querySelector(`#board-host svg g.unit[data-unit="${u}"] .faction-ring`)?.getAttribute('data-color') ?? '', uid);
+    const swatchOf = () => page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-swatch`).getAttribute('data-color');
+    const lettersOf = () => page.evaluate((u) => [...document.querySelectorAll(`#board-host svg text.letter-label[data-unit="${u}"]`)].map((t) => t.textContent ?? ''), uid);
+    const stripLabel = () => page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-label`).innerText();
+    const pickOther = async (): Promise<string> => {
+      const picker = page.locator('#unit-color-picker');
+      await picker.waitFor({ state: 'visible', timeout: 5000 });
+      const b = picker.locator('button.swatch:not([data-current])').first();
+      const c = String(await b.getAttribute('data-color'));
+      await b.click();
+      return c;
+    };
+    const c0 = await ringOf();
+    check(uid !== '' && c0 !== '' && (await swatchOf()) === c0, `${name} 9: set-up — P1 squad ${uid}: board ring #${c0}, the army strip's swatch the same`);
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="army"]').click();
+    let c1 = '';
+    if (!phone) {
+      // the right-click menu on its token (Main._show_unit_context_menu)
+      const box = await page.locator(`#board-host svg g.unit[data-unit="${uid}"] g.model:not(.dead)`).last().boundingBox();
+      await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: 'right' });
+      const menu = page.locator('#unit-context-menu');
+      await menu.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+      const items = (await menu.locator('button').allInnerTexts()).map((t) => t.trim());
+      await shot('9a-context-menu');
+      check(items.slice(0, 3).join('|') === 'Change Color|Change Label|Unit Stats' && (await menu.getAttribute('data-unit')) === uid, `${name} 9: a right-click on the token opens its menu (${items.join(' | ')})`);
+      await menu.locator('button[data-ctx="color"]').click();
+      c1 = await pickOther();
+    } else {
+      // the phone has no right-click: the army strip row's swatch
+      await page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-swatch`).click();
+      c1 = await pickOther();
+    }
+    await page.waitForTimeout(200);
+    check(c1 !== c0 && (await ringOf()) === c1 && (await swatchOf()) === c1 && (await page.locator('#unit-color-picker').count()) === 0, `${name} 9: Change Color (${phone ? 'strip swatch' : 'menu'}) -> a palette swatch: board ring #${await ringOf()}, strip swatch #${await swatchOf()} (was #${c0})`);
+    // the label: the menu's Change Label (desktop) / the strip's label field (phone)
+    if (!phone) {
+      const box = await page.locator(`#board-host svg g.unit[data-unit="${uid}"] g.model:not(.dead)`).last().boundingBox();
+      await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: 'right' });
+      await page.locator('#unit-context-menu button[data-ctx="label"]').click();
+    } else await page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-label`).click();
+    await page.locator('#unit-label-input').waitFor({ state: 'visible', timeout: 5000 });
+    await page.locator('#unit-label-input').fill('ZZ9');
+    await shot('9b-label-dialog');
+    await page.locator('#unit-label-dialog button[data-lbl="ok"]').click();
+    await page.waitForTimeout(200);
+    const letters = await lettersOf();
+    check(letters.length > 0 && letters.every((l) => l === 'ZZ9') && (await stripLabel()).trim() === 'ZZ9', `${name} 9: Change Label "ZZ9": the squad's letters on the board ${JSON.stringify(letters)}, the strip's label "${(await stripLabel()).trim()}"`);
+    let c2 = c1;
+    if (!phone) {
+      // the desktop strip swatch too (ArmyPanel row)
+      await page.locator(`.uk-army-strip [data-uk-unit="${uid}"] .uk-strip-swatch`).click();
+      c2 = await pickOther();
+      await page.waitForTimeout(200);
+      check(c2 !== c1 && (await ringOf()) === c2 && (await swatchOf()) === c2, `${name} 9: the army strip's swatch opens the same picker: board ring #${await ringOf()} (was #${c1})`);
+    }
+    // Settings > Visual > Unit Color: Full Base -> every base in its squad colour
+    // the base's fill as rrggbb (the letter style writes '#rrggbb' or 'rgb(r,g,b)')
+    const baseFill = () => page.evaluate((u) => {
+      const f = document.querySelector(`#board-host svg g.unit[data-unit="${u}"] g.model:not(.dead) > :first-child`)?.getAttribute('fill') ?? '';
+      const m = /^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/.exec(f);
+      return m ? `#${[m[1], m[2], m[3]].map((x) => Number(x).toString(16).padStart(2, '0')).join('')}` : f.toLowerCase();
+    }, uid);
+    const ringFill = await baseFill();
+    const panOf = () => page.evaluate(() => (document.querySelector('#board-host [data-pan]') as HTMLElement | null)?.dataset.pan ?? (document.querySelector('[data-pan]') as HTMLElement | null)?.dataset.pan ?? '?');
+    const pan0 = await panOf();
+    await page.locator('#btn-game-settings').click();
+    const set = page.locator('#settings-screen .uk-settings');
+    await set.waitFor({ state: 'visible', timeout: 5000 });
+    await set.locator('[data-uk-set-tab="Visual"]').click();
+    await set.locator('select[data-uk-set="unit_color_display_mode"]').selectOption('full');
+    await page.waitForTimeout(300);
+    // live, under the open Settings menu (SettingsService.unit_color_display_changed): the tokens repaint now and the
+    // board's camera stays put (Z2 fb12e5086: the fit leaves it alone under a full-screen overlay)
+    const liveOn = (await page.locator('#board-host svg g.units[data-unit-color="full"]').count()) === 1;
+    const liveFill = await baseFill();
+    const panLive = await panOf();
+    const menuOpen = await set.isVisible();
+    await shot('9c-full-base-live-settings');
+    check(menuOpen && liveOn && liveFill === `#${c2}` && panLive === pan0, `${name} 9: with Settings still open, Unit Color "Full Base" repaints the tokens at once (fill ${liveFill}) and the view does not move (pan ${pan0} -> ${panLive})`);
+    await set.locator('[data-uk-set-close]').click();
+    await page.waitForTimeout(300);
+    const fullOn = (await page.locator('#board-host svg g.units[data-unit-color="full"]').count()) === 1;
+    const fullFill = await baseFill();
+    const pan1 = await panOf();
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="army"]').click().catch(() => undefined);
+    await shot('9c-full-base');
+    check(fullOn && fullFill === `#${c2}` && ringFill !== fullFill && pan0 === pan1, `${name} 9: Settings › Unit Color "Full Base": the squad's bases fill with #${c2} (fill ${fullFill}; Ring Only was ${ringFill}); the view did not move (pan ${pan0} -> ${pan1})`);
+  }
+
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
   await ctx.close();
 }
 
+// ── 8 Load a save into an online game (WebLobby SAVE-15 "Resume Saved Game": host only) ──────────────
+type Game = { getState(): { meta: { phase: number; battle_round: number } }; play: { roomId: string; hosted?: unknown; guest?: { link: { client: { state: { meta: { phase: number; battle_round: number } } } } } } };
+async function openOnline(ctxOpts: Dict, who: string, relayUrl: string, errors: string[]): Promise<Page> {
+  const ctx = await browser.newContext(ctxOpts);
+  const pg = await ctx.newPage();
+  pg.on('pageerror', (e) => errors.push(`${who}: ${String(e)}`));
+  pg.on('console', (m) => {
+    if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(`${who}: ${m.text()}`);
+  });
+  await pg.goto(srv.url);
+  await pg.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+  await pg.click('#btn-settings');
+  await pg.fill('#set-relay', relayUrl);
+  await pg.click('#btn-save-settings');
+  return pg;
+}
+const guestJoin = async (guest: Page, invite: string): Promise<void> => {
+  await guest.goto('about:blank'); // a hash-only navigation would not reload the page
+  await guest.goto(invite);
+  await guest.waitForSelector('#game #board-host svg', { timeout: 60000 });
+};
+const guestMeta = (guest: Page): Promise<{ phase: number; round: number; room: string } | null> =>
+  guest.evaluate(() => {
+    const p = (window as unknown as { __game: Game }).__game.play;
+    const st = p?.guest?.link.client.state;
+    return st ? { phase: Number(st.meta.phase), round: Number(st.meta.battle_round), room: String(p.roomId) } : null;
+  });
+async function runOnline(name: string, hostOpts: Dict, guestOpts: Dict, relayUrl: string): Promise<void> {
+  const errors: string[] = [];
+  const host = await openOnline(hostOpts, 'host', relayUrl, errors);
+  const guest = await openOnline(guestOpts, 'guest', relayUrl, errors);
+  const shot = (pg: Page, step: string) => pg.screenshot({ path: join(out, `player-features-${name}-${step}.png`) });
+  await host.goto(`${srv.url}?scenario=movement_lock_mode&mode=host`);
+  await host.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
+  await host.waitForSelector('#invite-link', { timeout: 30000 });
+  await guestJoin(guest, await host.inputValue('#invite-link'));
+  await host.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 20000 }).catch(() => undefined);
+  const room0 = await host.evaluate(() => (window as unknown as { __game: Game }).__game.play.roomId);
+  // the host saves (the Save & Load dialog), then the game goes on past the save
+  await host.locator('#btn-save-load').click();
+  await host.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
+  await host.fill('#sl-name', 'W12 online');
+  await host.locator('#sl-save').click();
+  if (!(await host.locator('.uk-sl-row[data-name="W12 online"]').waitFor({ timeout: 10000 }).then(() => true, () => false))) {
+    await shot(host, '8-debug-save');
+    const lines = await host.evaluate(() => ((window as unknown as { __game: { lines: string[] } }).__game.lines ?? []).filter((l) => /save-load/.test(l)).slice(-5));
+    throw new Error(`the host's save is not listed: ${JSON.stringify(lines)}`);
+  }
+  await host.locator('#sl-close').click();
+  const saved = await host.evaluate(() => { const m = (window as unknown as { __game: Game }).__game.getState().meta; return { phase: Number(m.phase), round: Number(m.battle_round) }; });
+  const on = await playOn(host, `Number(st.meta.phase) !== ${saved.phase}`);
+  const moved = await host.evaluate(() => Number((window as unknown as { __game: Game }).__game.getState().meta.phase));
+  for (let t = 0; t < 20 && (await guestMeta(guest))?.phase !== moved; t++) await guest.waitForTimeout(250);
+  check(on.note === 'ok' && (await guestMeta(guest))?.phase === moved, `${name} 8: set-up — online game (host P1, guest P2), host saved "W12 online" in phase ${saved.phase}, the game went on to phase ${moved} on both pages (${on.note})`);
+  // the guest cannot load (Godot's SaveLoadDialog hides Load when the peer is not the host)
+  await guest.locator('#btn-save-load').click();
+  await guest.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
+  const guestLoads = await guest.locator('#save-load-dialog [data-sl="load"], #save-load-dialog [data-sl="slot-load"]').count();
+  await shot(guest, '8-guest-no-load');
+  await guest.locator('#sl-close').click();
+  check(guestLoads === 0, `${name} 8: the guest's Save & Load has no Load (${guestLoads} load buttons)`);
+  // the host loads it: a new hosted room from the save, its invite in the lobby panel
+  await host.locator('#btn-save-load').click();
+  await host.locator('.uk-sl-row[data-name="W12 online"]').click();
+  await host.locator('#sl-load').click();
+  await host.locator('[data-sl="confirm-yes"]').click();
+  await host.waitForFunction((r) => { const p = (window as unknown as { __game: Game }).__game.play; return !!p?.hosted && p.roomId !== r; }, room0, { timeout: 30000 });
+  await host.waitForSelector('#invite-link', { timeout: 30000 });
+  const loaded = await host.evaluate(() => { const g = (window as unknown as { __game: Game }).__game; const m = g.getState().meta; return { phase: Number(m.phase), round: Number(m.battle_round), room: g.play.roomId, hosted: !!g.play.hosted }; });
+  check(loaded.hosted && loaded.phase === saved.phase && loaded.round === saved.round, `${name} 8: the host's Load starts a new hosted room ${loaded.room} from the save (R${loaded.round} phase ${loaded.phase} == saved R${saved.round} phase ${saved.phase}); the lobby panel shows its invite`);
+  await shot(host, '8-host-loaded-invite');
+  await guest.waitForSelector('#host-gone, #disconnect-dialog', { timeout: 20000 }).catch(() => undefined);
+  const gone = await guest.evaluate(() => ({ goneEl: !!document.getElementById('host-gone'), overlay: (document.querySelector('#overlay')?.firstElementChild as HTMLElement | null)?.id ?? '', hostGone: !!(window as unknown as { __game: { play: { guest?: { link: { hostGone: boolean } } } } }).__game.play?.guest?.link.hostGone }));
+  await shot(guest, '8-guest-old-room');
+  check(gone.hostGone && (gone.goneEl || gone.overlay === 'disconnect-dialog'), `${name} 8: the guest of the old room is told the host left (the Connection Lost dialog / host-gone panel: ${JSON.stringify(gone)})`);
+  // the guest joins the new invite and plays the loaded game
+  await guestJoin(guest, await host.inputValue('#invite-link'));
+  await host.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 20000 }).catch(() => undefined);
+  let gm = await guestMeta(guest);
+  for (let t = 0; t < 20 && gm?.room !== loaded.room; t++) {
+    await guest.waitForTimeout(250);
+    gm = await guestMeta(guest);
+  }
+  const lobbyGone = !(await host.locator('#lobby-panel').count());
+  check(gm !== null && gm.room === loaded.room && gm.phase === saved.phase && gm.round === saved.round && lobbyGone, `${name} 8: the guest joins with the new invite and gets the loaded state (${JSON.stringify(gm)}); the host's lobby panel closes`);
+  await guest.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+  await shot(guest, '8-guest-joined-loaded');
+  check(errors.length === 0, `${name} 8: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+  await host.context().close();
+  await guest.context().close();
+}
+
+const DESKTOP = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 };
+let relay: { start(): Promise<number>; close(): Promise<void> } | null = null;
 try {
-  await run('desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 }, false);
+  await run('desktop', DESKTOP, false);
   await run('phone', { ...devices['iPhone 13'] }, true);
+  if (want('8')) {
+    const { LegacyRelay } = (await import('@w40k/net/test-support/legacy-relay')) as unknown as { LegacyRelay: new () => { start(): Promise<number>; close(): Promise<void> } };
+    relay = new LegacyRelay();
+    const relayUrl = `ws://127.0.0.1:${await relay.start()}`;
+    await runOnline('desktop', DESKTOP, { ...devices['iPhone 13'] }, relayUrl);
+    await runOnline('phone', { ...devices['iPhone 13'] }, DESKTOP, relayUrl);
+  }
 } catch (e) {
   check(false, `crashed: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);
 } finally {
   await browser.close();
+  await relay?.close();
   await srv.close();
 }
 const failed = results.filter((r) => !r.ok).length;

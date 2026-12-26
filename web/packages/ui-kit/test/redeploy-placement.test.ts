@@ -43,8 +43,9 @@ test('no request before BEGIN_REDEPLOY; after it the owner\'s board move, judged
   assert.deepEqual(m.validate({}), { valid: true, errors: [] }, 'staying where they stand is legal');
   assert.deepEqual(m.validate({ '1': { x: 910, y: 400 } }), { valid: true, errors: [] }, 'inside the deployment zone');
   // the engine's refusals, each naming the model: off the battlefield, onto another unit's model (Custodian Guard B's
-  // first model stands at 200,100). (Its deployment-zone check never refuses: a copied Godot defect —
-  // RedeploymentPhase._is_in_deployment_zone reads zone["polygon"], zones carry "poly"; not this prompt's to change.)
+  // first model stands at 200,100). (Its deployment-zone check never refuses in this Godot-faithful context: GODOT
+  // DEFECT Y5-REDEPLOY-ZONE — RedeploymentPhase._is_in_deployment_zone reads zone["polygon"], zones carry "poly"; the
+  // fixed profile refuses: engine test/redeploy-zone.test.ts, e2e player-features step 7b.)
   assert.deepEqual(m.validate({ '1': { x: 910, y: -20 } }), { valid: false, errors: ['Model 2: Model must stay on the battlefield'] });
   assert.deepEqual(m.validate({ '2': { x: 200, y: 100 } }), { valid: false, errors: ['Model 3: Model cannot overlap with other models'] });
   const seq = m.sequence!({ '1': { x: 910, y: 400 } });

@@ -5011,10 +5011,10 @@ export class BoardUI {
   }
 
   /**
-   * Main._show_unit_context_menu: a right-click on a token opens a menu at the cursor: "Unit Stats" (the datasheet card,
+   * Main._show_unit_context_menu: a right-click on a token opens a menu at the cursor: "Change Color" (the faction
+   * palette, UnitColorPickerPopup), "Change Label" (the Custom Label dialog), "Unit Stats" (the datasheet card,
    * UnitStatsCardPopup) and, on a transport, "Embarked Units" with a row per passenger ("  Name  (alive/total)") that
-   * opens its stats. Godot's "Change Color" / "Change Label" (letter-style token colour / letter, GameState.unit_visuals)
-   * are not offered: the web tokens draw neither a per-squad palette colour nor a letter (board-visual-parity rows).
+   * opens its stats (row 68). Touch screens reach the colour / label from the army strip's row swatch and label.
    * A right-click that the tape or a lifted deploy model takes (pointerdown button 2) opens no menu.
    */
   #contextMenu(e: MouseEvent): void {
@@ -5213,6 +5213,7 @@ export class BoardUI {
       console.info(`[board] Set unit ${unitId} color to ${b.dataset.color}`);
       this.closeUnitVisualsDialog();
       this.render();
+      this.opts.onChange?.(); // the host's panels (the army strip's swatch) follow
     });
     this.#mountUnitVisualsDialog(el, true);
   }
@@ -5237,6 +5238,7 @@ export class BoardUI {
       console.info(`[board] Set unit ${unitId} label to '${input.value.slice(0, 6)}'`);
       this.closeUnitVisualsDialog();
       this.render();
+      this.opts.onChange?.(); // the host's panels (the army strip's label) follow
     };
     el.addEventListener('click', (ev) => {
       const b = (ev.target as Element).closest('button[data-lbl]') as HTMLElement | null;
@@ -5263,6 +5265,18 @@ export class BoardUI {
     const doc = this.opts.board.ownerDocument;
     doc.body.appendChild(el);
     this.#visEl = el;
+    // kept on screen (web: opened from a phone's bottom sheet, the point can sit near the bottom / right edge)
+    const win = doc.defaultView;
+    const r = el.getBoundingClientRect();
+    if (win && r.width > 0) {
+      const left = Math.max(4, Math.min(r.left, win.innerWidth - r.width - 4));
+      const top = Math.max(4, Math.min(r.top, win.innerHeight - r.height - 4));
+      if (left !== r.left || top !== r.top) {
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(top)}px`;
+        console.info(`[board] unit visuals dialog kept on screen: (${Math.round(r.left)}, ${Math.round(r.top)}) -> (${Math.round(left)}, ${Math.round(top)})`);
+      }
+    }
     // UnitColorPickerPopup._input: Esc or a press outside closes it (the label dialog closes with its buttons / Esc)
     const off = (ev: Event): void => {
       if (this.#visEl !== el) {
