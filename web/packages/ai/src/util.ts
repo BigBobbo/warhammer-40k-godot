@@ -491,3 +491,33 @@ export function isMeleeFocusedUnit(unit: unknown): boolean {
 }
 
 export { add, f };
+
+/** AI3-3 fixed: each of the opponent's zone polygons in px (zones with fewer than 3 points are skipped). */
+export function opponentZonePolys(snapshot: Dict, opponent: number): V[][] {
+  const out: V[][] = [];
+  for (const zone of get(get(snapshot, 'board', {}), 'deployment_zones', []) as Dict[]) {
+    if (get(zone, 'player', 0) !== opponent) continue;
+    const poly: V[] = [];
+    for (const v of get(zone, 'poly', get(zone, 'vertices', [])) as unknown[]) {
+      if (v !== null && typeof v === 'object' && !Array.isArray(v) && 'x' in v && 'y' in v) {
+        poly.push(vec(gdFloat(get(v, 'x', 0)) * PIXELS_PER_INCH, gdFloat(get(v, 'y', 0)) * PIXELS_PER_INCH));
+      }
+    }
+    if (poly.length >= 3) out.push(poly);
+  }
+  return out;
+}
+
+/** AI3-2 fixed: the centroid of the formation actually placed (alive models' positions), not candidate 0. */
+export function formationCentroid(placed: readonly (V | null)[], fallback: V): V {
+  let x = 0;
+  let y = 0;
+  let n = 0;
+  for (const p of placed) {
+    if (p === null || p === undefined) continue;
+    x += p.x;
+    y += p.y;
+    n += 1;
+  }
+  return n > 0 ? vec(x / n, y / n) : fallback;
+}

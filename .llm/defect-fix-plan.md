@@ -1361,12 +1361,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none. Traced, not run; no recorded game reaches the alternate path. Add a fixed-mode unit test.
 - **Owner**: AI3. **Risk**: L. **Wave**: 1.
 
+- **Wave 13**: the driver's live copy, `ai/src/reactive/evaluators.ts evaluateRapidIngress` (AIPlayer's reactive handler), had the same Godot behaviour unmarked ("(kept)"), so the AI3-1 fix never reached live Rapid Ingress decisions. It now follows the same switch; test added to `ai/test/rapid-ingress-fixed-ai3-1.test.ts`.
 #### AI3-2: the recorded `centroid` is candidate 0 even when an alternate was used
 - **Rule**: n/a (log line and decision record only).
 - **Class**: UI-only (log / decision record).
 - **Fix (web)**: `ai/src/phases/reserves.ts` (:205) and `ai/src/phases/movement-reactive.ts` (:163). With the switch off, record the centroid of the formation actually used.
 - **Re-baseline**: none found (no test pins the centroid of an alternate placement).
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
+- **Done (wave 13)**: fixed behind the switch in `phases/reserves.ts`, `phases/movement-reactive.ts` and the driver's live copy `reactive/evaluators.ts` (unmarked before): the centroid is `util.ts formationCentroid` of the placed formation. In FIXED_DEFECT_IDS. Test `ai/test/zones-reserves-fixed-ai3.test.ts` (cf_g08 Deffkoptas: candidate 0 at (1470, 2270) logged, unit placed round (235, 198)).
 
 #### AI3-3: strategic-reserve candidates merge every opponent zone into one polygon
 - **Rule**: 20.04 "Before the Third Battle Round: … no models can be set up within your opponent's deployment zone" (txt:3267-3269).
@@ -1374,6 +1376,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/phases/reserves.ts generateStrategicReservesCandidates` / `opponentZonePoly`. With the switch off, keep a list of polygons and test each one.
 - **Re-baseline**: none in faithful mode. Fixed mode matters only on maps where the opponent has more than one zone polygon. Add a unit test.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
+- **Done (wave 13)**: fixed behind the switch in `phases/reserves.ts generateStrategicReservesCandidates` and the driver's live copy `reactive/evaluators.ts` (unmarked before): each opponent zone polygon (`util.ts opponentZonePolys`) is tested on its own. In FIXED_DEFECT_IDS. Test `ai/test/zones-reserves-fixed-ai3.test.ts` (two corner zones: Godot's merged polygon keeps 4 candidates inside them and drops 2 free spots; fixed: none inside, none dropped). 11e reading kept: the zone ban applies in battle round 2 only, as the generator's round gate already does (reserves cannot arrive in round 1).
 
 #### AI3-4: the intent `dest` can be INF for a unit with no positioned model (latent)
 - **Rule**: n/a.

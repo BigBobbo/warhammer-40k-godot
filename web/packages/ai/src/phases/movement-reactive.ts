@@ -9,6 +9,7 @@
 
 import { gdFormat, str } from '@w40k/engine/compat';
 import { godotDefect } from '@w40k/engine/engine';
+import { formationCentroid } from '../util.ts';
 import type { AiContext } from '../context.ts';
 import { get, isEmpty, stableSort, type Dict } from '../gd.ts';
 import { addThinkingStep } from '../records.ts';
@@ -169,7 +170,9 @@ export function evaluateRapidIngress(c: AiContext, defendingPlayer: number, elig
       }
       const rotations = models.map(() => 0.0);
       // GODOT DEFECT AI3-2 (log only): "centroid" is candidate 0 even when an alternate placement was used.
-      best = { full_positions: full, rotations, placement_type: tryType, centroid: positions[0] };
+      // Fixed: the centroid of the formation actually placed.
+      const centroidUsed = godotDefect(c.engine, 'AI3-2') ? positions[0] : formationCentroid(mp as Parameters<typeof formationCentroid>[0], positions[0] as Parameters<typeof formationCentroid>[1]);
+      best = { full_positions: full, rotations, placement_type: tryType, centroid: centroidUsed };
       break;
     }
     if (isEmpty(best)) {
