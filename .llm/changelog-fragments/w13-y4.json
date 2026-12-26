@@ -11,6 +11,7 @@
     "'Resolve shooting' is no longer offered or accepted while a unit's weapons are resolving one by one, and 'Complete shooting' is listed once.",
     "Weapon names in the step-by-step shooting messages show the datasheet name instead of an internal id.",
     "The Firing Deck auto pick now treats a random Damage (D3, D6) as higher than a flat one.",
-    "The shooting log shows 'MELTA +X damage' only when the attack is within half range."
+    "The shooting log shows 'MELTA +X damage' only when the attack is within half range.",
+    "Dragging a unit into base contact during a charge or Heroic Intervention no longer snaps it onto a spot overlapping another model (which then refused every drop); the snap now skips such spots, as in the desktop game."
   ]
 }

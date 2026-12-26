@@ -15,6 +15,7 @@ import { generateWeaponId } from '../src/eval/melee.ts';
 import {
   assignFightAttacks,
   buildFightOrder,
+  computeAcrobaticEscapeAction,
   computeSweepingAdvanceAction,
   cus11eAiStepSelect,
   decideFight,
@@ -417,6 +418,30 @@ test('AI2-F2 fixed: the consolidation wrap tries the real far side of the enemy 
   assert.ok(fx && fy, JSON.stringify([fixedAct, faithfulAct]));
   assert.ok(fx.y > 500, `fixed: the model ends beyond the enemy (y ${fx.y})`);
   assert.ok(fy.y < 500, `faithful: the near side (y ${fy.y})`);
+});
+
+test('AI2-F4 fixed: Sweeping Advance and Acrobatic Escape move their distance in inches (x 40 px), not px', () => {
+  const a = unit('U_A', 1, 'Assault Squad', [model('m1', 400, 400)]);
+  const e = unit('U_E', 2, 'Boyz', [model('e1', 400, 500)]);
+  const s = board([a, e], [{ id: 'obj_center', position: { x: 880, y: 1200 } }]);
+  const fixedEngine = createContext({ registry: new PhaseRegistry([]) });
+  withGodotDefectsFixed(fixedEngine as never, 'AI2-F4');
+  const c = ctxFor(s, {}, fixedEngine);
+  const moved = (act: Obj): number => dist(vec(400, 400), act.movements['0'] as never);
+  // Fall Back 6" straight away from the enemy (up): 240 px; faithful (Godot) moves 6 px
+  const fb: Obj = computeSweepingAdvanceAction(c, s, 'U_A', 1, true, 6.0);
+  assert.deepEqual(fb.movements['0'], add(vec(400, 400), mulS(vec(0, -1), 240.0)));
+  assert.equal(Math.round(moved(computeSweepingAdvanceAction(ctxFor(s), s, 'U_A', 1, true, 6.0))), 6);
+  // Normal Move 6" toward obj_center's (0, 0) (AI2-F1 still faithful here), capped at the objective: 240 px
+  const nm: Obj = computeSweepingAdvanceAction(c, s, 'U_A', 1, false, 6.0);
+  assert.ok(Math.abs(moved(nm) - 240.0) < 1e-6, String(moved(nm)));
+  // the cap: an objective 2" away ends the move on it
+  const s2 = board([a, e], [{ id: 'obj_near', x: 400, y: 320 }]);
+  const near: Obj = computeSweepingAdvanceAction(ctxFor(s2, {}, fixedEngine), s2, 'U_A', 1, false, 6.0);
+  assert.ok(Math.abs(near.movements['0'].x - 400) < 1e-6 && Math.abs(near.movements['0'].y - 320) < 1e-6, JSON.stringify(near.movements));
+  // Acrobatic Escape D6 = 4": 160 px away from the enemy
+  const ae: Obj = computeAcrobaticEscapeAction(c, s, 'U_A', 1, 4);
+  assert.deepEqual(ae.movements['0'], add(vec(400, 400), mulS(vec(0, -1), 160.0)));
 });
 
 test('AI2-F1 fixed: the Sweeping Advance Normal Move heads for the nearest objective (its `position`), not (0, 0)', () => {

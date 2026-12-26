@@ -722,6 +722,24 @@ function canUnitMoveThroughTerrain(keywords: readonly string[], piece: TerrainPi
   return keywords.some((k) => Object.prototype.hasOwnProperty.call(cm, k) && !!cm[k]);
 }
 
+/**
+ * The pieces that can add the difficult-ground penalty for these keywords (difficult_ground, and the unit
+ * cannot move through them), in piece order. Kept per stable terrain array and keyword set (the AI asks for
+ * the same unit's keywords on every candidate move); another array is filtered per call.
+ */
+const penalising = new WeakMap<readonly TerrainPiece[], Map<string, PxPiece[]>>();
+function penalisingPieces(features: readonly TerrainPiece[], keywords: readonly string[]): PxPiece[] {
+  const px = prepPieces(features);
+  const pick = (): PxPiece[] => px.filter((pc) => hasTrait(pc.src, 'difficult_ground') && !canUnitMoveThroughTerrain(keywords, pc.src));
+  if (!stablePx.has(features)) return pick();
+  let byKw = penalising.get(features);
+  if (byKw === undefined) penalising.set(features, (byKw = new Map()));
+  const key = keywords.join('\u0001');
+  let list = byKw.get(key);
+  if (list === undefined) byKw.set(key, (list = pick()));
+  return list;
+}
+
 /** TerrainManager.calculate_movement_terrain_penalty (inches). */
 export function movementTerrainPenalty(
   from: Point,
@@ -738,6 +756,15 @@ export function movementTerrainPenalty(
   const a = toPx(from);
   const b = toPx(to);
   let total = 0.0;
+  if (!log) {
+    // Without a log, only a piece that can add the penalty needs its geometry: difficult ground the unit
+    // cannot move through. The others' inside / crossing tests only feed the log lines below. Same pieces,
+    // same order, same sum (SIM perf, wave 13: the AI3-MOVE-TERRAIN fix prices every candidate move this way).
+    for (const pc of penalisingPieces(features, keywords)) {
+      if (pointInPiecePx(a, pc) || pointInPiecePx(b, pc) || lineCrossesPolygonEdgesPx(a, b, pc.poly)) total += DIFFICULT_GROUND_PENALTY_INCHES;
+    }
+    return total;
+  }
   // prepPieces: the same polyToPx(piece.polygon ?? []) per piece, kept for stable terrain.
   for (const pc of prepPieces(features)) {
     const piece = pc.src;

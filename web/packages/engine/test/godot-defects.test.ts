@@ -60,16 +60,15 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
   assert.deepEqual(canPlayRulesProfile(undefined), { ok: true, missing: [] });
-  // a defect this build does not implement yet: neither fixed by default nor opt-in (the first one; Y1-2 was the
-  // example until its fix landed, then AI5-ORK-AGGRESSION until it became an opt-in fix)
+  // a defect this build does not fix yet (the first one, neither fixed nor opt-in; Y1-2 was the example until its fix
+  // landed). Wave 13 fixed every copied defect, so there may be none: the build-independent cases below pin "missing".
   const implemented = [...FIXED_DEFECT_IDS, ...OPT_IN_DEFECT_IDS] as readonly string[];
   const unfixed = GODOT_DEFECT_IDS.find((id) => !implemented.includes(id));
   if (unfixed !== undefined) assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
-  // every copied defect implemented (wave 13): this build plays a game that fixes all of them
-  else assert.deepEqual(canPlayRulesProfile({ fixed: [...GODOT_DEFECT_IDS] }), { ok: true, missing: [] });
-  // a build without one of the fixes refuses a game that plays it
-  const one = GODOT_DEFECT_IDS[0];
-  assert.deepEqual(canPlayRulesProfile({ fixed: [one] }, GODOT_DEFECT_IDS.filter((id) => id !== one)), { ok: false, missing: [one] });
+  // this build plays a game made with every fix it implements (a new game's profile)
+  assert.deepEqual(canPlayRulesProfile({ fixed: [...FIXED_DEFECT_IDS] }), { ok: true, missing: [] });
+  // a build that implements only Y1-2 cannot play a game that also fixes Y1-3
+  assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2', 'Y1-3'] }, ['Y1-2']), { ok: false, missing: ['Y1-3'] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }, ['Y1-2', 'Y1-3']), { ok: true, missing: [] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['FROM-A-NEWER-BUILD'] }, ['Y1-2']), { ok: false, missing: ['FROM-A-NEWER-BUILD'] });
 });
