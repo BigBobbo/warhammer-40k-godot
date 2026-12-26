@@ -124,7 +124,7 @@ export function madeIngressThisTurn(state: Dict, unitId: string): boolean {
 export function inProphetAura(state: Dict, actorId: string, owner: number): boolean {
   for (const uid of Object.keys(units(state))) {
     const u = unit(state, uid);
-    if (gint(u.owner, 0) !== owner || !has(state, u, 'prophet') || !isOnBattlefield(u)) continue;
+    if (gint(u.owner, 0) !== owner || !has(state, u, 'prophet') || !isOnBattlefield(u, state)) continue;
     if (groupHeadId(state, uid) === groupHeadId(state, actorId)) return true;
     if (within(state, uid, actorId, 6.0)) return true;
   }
@@ -405,7 +405,7 @@ export function chargeRollBonus(state: Dict, unitId: string): { bonus: number; s
     const owner = gint(unit(state, unitId).owner, 0);
     for (const uid of Object.keys(units(state))) {
       const u = unit(state, uid);
-      if (gint(u.owner, 0) !== owner || !has(state, u, 'thundering_stampede') || !isOnBattlefield(u)) continue;
+      if (gint(u.owner, 0) !== owner || !has(state, u, 'thundering_stampede') || !isOnBattlefield(u, state)) continue;
       if (groupHeadId(state, uid) === groupHeadId(state, unitId) || within(state, uid, unitId, 6.0)) {
         out.bonus += 1;
         out.sources.push('Thundering Stampede');
@@ -454,7 +454,7 @@ export function leadershipPenalty(env: HookEnv, unitId: string): number {
 export function conditionalLoneOperative(env: HookEnv, u: Dict): boolean {
   const state = env.state;
   const uid = uidOf(u ?? {});
-  if (uid === '' || !isOnBattlefield(unit(state, uid))) return false;
+  if (uid === '' || !isOnBattlefield(unit(state, uid), env.state)) return false;
   if (enhConditionalLoneOperative(env, u)) return true; // WP-O5 Dreadherder
   const owner = gint(u.owner, 0);
   if (has(state, u, 'grand_warlords_ladz') || has(state, u, 'support_shokka')) {

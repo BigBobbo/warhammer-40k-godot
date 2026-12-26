@@ -14,8 +14,9 @@ import type { HookEnv } from '../hooks.ts';
 import { isOncePerBattleUsed, markOncePerBattleUsed } from '../../abilities/unit.ts';
 import { hasLoneOperative } from '../../rules/targeting.ts';
 import { unitHas } from '../../rules/unit-abilities.ts';
-import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, headId, isAlive, isOnBattlefieldPlaced, setFlagDiffs, unit, unitDistanceInches, unitName, units } from '../common.ts';
+import { PH, activePlayer, attachedGroupIds, battleRound, currentPhase, gbool, gint, gstr, headId, foldAbilityName, isAlive, isOnBattlefieldPlaced, setFlagDiffs, unit, unitDistanceInches, unitName, units } from '../common.ts';
 import type { Dict } from '../common.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import {
   arrOr,
   dictOr,
@@ -116,18 +117,23 @@ export function fold(name: string): string {
   return v;
 }
 
-/** The unit's datasheet lists the ability of `slug`. */
-export function has(u: Dict, slug: string): boolean {
+/**
+ * The unit's datasheet lists the ability of `slug`. `board`: the game state (its meta.rules_profile).
+ * GODOT DEFECT U3: CustodesAbilities.fold turns a backtick into a space where OrkAbilities11e.fold drops it;
+ * godotDefectOn false = fixed: one shared fold (codex/common.ts foldAbilityName). No `board` = Godot's fold.
+ */
+export function has(u: Dict, slug: string, board?: unknown): boolean {
   const want = ABILITY_NAMES[slug] ?? '';
   if (want === '' || !isDict(u) || Object.keys(u).length === 0) return false;
+  const shared = board !== undefined && !godotDefectOn(board, 'U3');
   for (const ab of arrOr(dictOr(u.meta).abilities)) {
     const n = typeof ab === 'string' ? ab : isDict(ab) ? gstr(ab.name ?? '') : '';
-    if (fold(n) === want) return true;
+    if ((shared ? foldAbilityName(n) : fold(n)) === want) return true;
   }
   return false;
 }
 
-export const hasId = (state: Dict, unitId: string, slug: string): boolean => has(unit(state, unitId), slug);
+export const hasId = (state: Dict, unitId: string, slug: string): boolean => has(unit(state, unitId), slug, state);
 export const display = (slug: string): string => DISPLAY[slug] ?? slug;
 const group = (state: Dict, unitId: string): string[] => attachedGroupIds(state, unitId);
 
@@ -317,7 +323,7 @@ export function attackMods(state: Dict, actor: Dict, target: Dict, wp: Dict, isM
     m.attacks += 3;
     src(m, 'Moment Shackle', 'other', 'attacks', "Watcher's Axe +3 A");
   }
-  if (targetOk && has(actor, 'sword_of_the_throne')) {
+  if (targetOk && has(actor, 'sword_of_the_throne', state)) {
     const mark = gstr(dictOr(actor.flags)[F_MARK] ?? '');
     if (mark !== '' && headId(state, mark) === headId(state, targetId)) {
       m.wound_plus = true;
@@ -377,7 +383,7 @@ export function captainGeneralSource(state: Dict, actorId: string): string {
   const owner = gint(unit(state, actorId).owner, 0);
   for (const uid of Object.keys(units(state))) {
     const u = unit(state, uid);
-    if (gint(u.owner, 0) !== owner || !has(u, 'captain_general') || !isOnBattlefieldPlaced(u)) continue;
+    if (gint(u.owner, 0) !== owner || !has(u, 'captain_general', state) || !isOnBattlefieldPlaced(u)) continue;
     if (headId(state, uid) === headId(state, actorId)) return uid;
     if (unitDistanceInches(u, groupUnion(state, actorId)) <= CAPTAIN_GENERAL_RANGE_IN + 0.001) return uid;
   }
@@ -423,7 +429,7 @@ export function incomingWoundPenalty(state: Dict, target: Dict, strength: number
   if (groupHas(state, tid, 'unyielding_ancient')) return true;
   for (const gid of group(state, tid)) {
     const u = unit(state, gid);
-    if (has(u, 'praesidium_shield') && !shieldIsModelRule(u)) return true;
+    if (has(u, 'praesidium_shield', state) && !shieldIsModelRule(u)) return true;
   }
   return false;
 }
@@ -441,7 +447,7 @@ export function allocatedDamage(env: HookEnv, damage: number, target: Dict, mode
   const srcId = gstr(Object.prototype.hasOwnProperty.call(model, 'cus11e_src_unit_id') ? model.cus11e_src_unit_id : uidOf(target));
   let s = unit(state, srcId);
   if (Object.keys(s).length === 0) s = target;
-  if (!has(s, 'praesidium_shield') || !shieldIsModelRule(s)) return out;
+  if (!has(s, 'praesidium_shield', state) || !shieldIsModelRule(s)) return out;
   out.damage = Math.max(1, damage - 1);
   out.note = gdFormat('Praesidium Shield: -1 Damage (%d -> %d) — attack allocated to %s', [damage, gint(out.damage), unitName(state, srcId)]);
   env.ctx.logger.info(`CustodesAbilities: ${out.note}`);
@@ -492,7 +498,7 @@ export function cornerTheQuarrySource(state: Dict, unitId: string, board?: Dict)
   const owner = gint(u.owner, 0);
   for (const oid of Object.keys(all)) {
     const o = dictOr(all[oid]);
-    if (gint(o.owner, 0) === owner || !has(o, 'corner_the_quarry') || !isOnBattlefieldPlaced(o)) continue;
+    if (gint(o.owner, 0) === owner || !has(o, 'corner_the_quarry', state) || !isOnBattlefieldPlaced(o)) continue;
     if (groupEngagedWith(state, oid, unitId)) return oid;
   }
   return '';
@@ -535,7 +541,7 @@ export function sweepingAdvanceCandidates(state: Dict, unitsThatFought: unknown[
   const out: string[] = [];
   for (const uid of Object.keys(units(state))) {
     const u = unit(state, uid);
-    if (!has(u, 'sweeping_advance') || !isOnBattlefieldPlaced(u)) continue;
+    if (!has(u, 'sweeping_advance', state) || !isOnBattlefieldPlaced(u)) continue;
     const head = headId(state, uid);
     if (out.includes(head)) continue;
     let eligible = fought.includes(head) || fought.includes(uid) || engaged(state, head);
@@ -545,7 +551,7 @@ export function sweepingAdvanceCandidates(state: Dict, unitsThatFought: unknown[
   return out;
 }
 
-export const isSupremeCommander = (u: Dict): boolean => has(u, 'supreme_commander');
+export const isSupremeCommander = (u: Dict, board?: unknown): boolean => has(u, 'supreme_commander', board);
 
 // --- expiry (:758-808) ----------------------------------------------------------------------------------------
 
@@ -573,7 +579,7 @@ export function transitionTouchable(state: Dict): Set<string> {
         }
       }
     }
-    if (has(u, 'sweeping_advance')) {
+    if (has(u, 'sweeping_advance', state)) {
       out.add(uid);
       out.add(headId(state, uid));
       for (const gid of attachedGroupIds(state, uid)) out.add(gid);
@@ -605,7 +611,7 @@ export function transitionTouchSet(state: Dict, oldPhase: number, newPhase: numb
         }
       }
     }
-    if (newPhase === PH.FIGHT && has(u, 'sweeping_advance')) out.add(headId(state, uid));
+    if (newPhase === PH.FIGHT && has(u, 'sweeping_advance', state)) out.add(headId(state, uid));
   }
   return out;
 }
@@ -645,7 +651,7 @@ export function onPhaseTransitionInPlace(env: HookEnv | null, work: Dict, oldPha
   if (newPhase === PH.FIGHT) {
     for (const uid of Object.keys(all)) {
       const u = dictOr(all[uid]);
-      if (!has(u, 'sweeping_advance') || !isOnBattlefieldPlaced(u)) continue;
+      if (!has(u, 'sweeping_advance', work) || !isOnBattlefieldPlaced(u)) continue;
       const head = headId(work, uid);
       let eligible = engaged(work, head);
       for (const gid of group(work, head)) if (gbool(dictOr(unit(work, gid).flags).charged_this_turn ?? false)) eligible = true;
@@ -737,7 +743,7 @@ function holders(state: Dict, player: number, slug: string, onBoard = true): str
   const out: string[] = [];
   for (const uid of Object.keys(units(state))) {
     const u = unit(state, uid);
-    if (gint(u.owner, 0) !== player || !has(u, slug) || !isAlive(u)) continue;
+    if (gint(u.owner, 0) !== player || !has(u, slug, state) || !isAlive(u)) continue;
     if (onBoard && !isOnBattlefieldPlaced(u)) continue;
     out.push(uid);
   }

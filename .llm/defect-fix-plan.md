@@ -801,6 +801,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/codex/common.ts:195` `isOnBattlefield` (ORK_COMMON): require a positioned model like `isOnBattlefieldPlaced` when the switch is off.
 - **Re-baseline**: none (`test/codex-framework.test.ts` pins the faithful shape).
 - **Owner**: Z1. **Risk**: L. **Wave**: 1
+- **Done (Z1, wave 13)**: behind the switch. `isOnBattlefield(u, board?)`: with `board` and U2 fixed there, an alive positioned model is also required; every Ork codex call site passes its state (65 sites). Test `engine/test/godot-defect-u2.test.ts` (Try Dat Button! eligibility of a deployed, unplaced Deff Dread).
 
 #### U3 — Ork vs Custodes ability-name folds differ (backticks / "…")
 - **Rule**: n/a — name normalisation.
@@ -808,6 +809,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/codex/orks/abilities.ts:71` `fold` / `src/codex/custodes/index.ts` `fold`: one shared fold when the switch is off.
 - **Re-baseline**: none.
 - **Owner**: Z1 (with Z3). **Risk**: L. **Wave**: 4
+- **Done (Z1, wave 13)**: behind the switch. One shared fold, `codex/common.ts foldAbilityName` (the Ork shape: backticks dropped like apostrophes — the reading chosen, since a backtick in a printed name stands for an apostrophe); Ork `fold` delegates to it (byte-identical); Custodes `has(u, slug, board?)` uses it when U3 is fixed in `board`. Test `engine/test/godot-defect-u3.test.ts` ("Seeker`s Instincts").
 
 #### REG-U — registry kinds for FNP (`min_positive`) and `allocated_damage` (`pipe`)
 - **Rule**: n/a — registry fix, not a Godot defect.
@@ -1773,6 +1775,7 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Class**: `rules bug` (spilled-over CHARACTER's FNP never rolled; callers Try Dat Button `detachments.ts:781`, Hop Splat `:925`).
 - **Fix (web)**: `src/codex/orks/detachments.ts` `mortalWoundsToUnit` (:349): behind `!godotDefect(ctx,'Z1-D3')` pass the rng to every component.
 - **Re-baseline**: `test/ork-detachments-11e.test.ts`, `ork-shooting-goldens.test.ts` faithful unchanged; fixed-mode test (Hop Splat on a led unit with an FNP leader); AI-vs-AI games with Hop Splat into attached units shift RNG -> re-record if any. **Owner**: Z1. **Risk**: L. **Wave**: 2.
+- **Done (Z1, wave 13)**: behind the switch: every component of the Attached unit gets the rng (its FNP rolls). Test `engine/test/godot-defect-z1-d3.test.ts` (a spill-over onto a Warboss with FNP 2+).
 
 #### Z1-L1 (local ID) — on_phase_end applies `_finish_ug` diffs twice (latent)
 - **Rule**: n/a. **Class**: `already fixed / not copied` (idempotent; port returns them once).
@@ -2127,6 +2130,7 @@ Duplicates: the Z5 block (lines 267-273 and 368-374), the Z3b block (lines 276, 
 - **Rule**: n/a (log text).
 - **Class**: UI-only. `FightPhase.gd:1490-1498, 1565-1584`. The marker is in `phases/fight/flow.ts` and `staged.ts` on `claude/w40k-z1-orks`.
 - **Fix (web)**: with `!godotDefect(…,'Z1-GEL-1')`, write one log line per weapon over its own dice. **Re-baseline**: game-log tests stay faithful. **Owner**: Z1 (with Y6). **Risk**: L. **Wave**: 4
+- **Done (Z1, wave 13)**: behind the switch, `phases/fight/combat-log.ts emitMeleeCombatLogPerWeapon` from `flow.ts` (auto) and `staged.ts` (interactive monolith): one block per weapon over its own dice (the melee contexts hit_roll_melee / wound_roll_melee / auto_hit_melee / save_roll_melee read too; the weapon and target named on the save line), then one Result line (none before the interactive path's saves). Tests `engine/test/godot-defect-z1-gel-1.test.ts`; e2e `apps/game/e2e/z1-melee-log.ts` (AI-vs-AI game's Game Log, both profiles, desktop + phone).
 
 #### Z4-5 — the pile-in / consolidate path turns red past a hard-coded 3", not the unit's fight-move cap
 - **Rule**: 12.04 / 12.08: the unit's move distance. Custodes Unstoppable Destroyer / Dacatarai allow 6".

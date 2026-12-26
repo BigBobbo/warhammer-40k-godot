@@ -68,7 +68,7 @@ function validateSelectedUnit(env: HookEnv, strat: Dict, spec: Spec, player: num
   if (owner(u) !== player) return { ok: false, reason: `${sname} must target a unit from your army` };
   for (const kw of spec.all_of) if (!hasKeyword(u, kw)) return { ok: false, reason: `${sname} can only target ${spec.kw_text}` };
   if (spec.any_of.length > 0 && !hasAnyKeyword(u, spec.any_of)) return { ok: false, reason: `${sname} can only target ${spec.kw_text}` };
-  if (!isOnBattlefield(u)) return { ok: false, reason: `${sname}: that unit is not on the battlefield` };
+  if (!isOnBattlefield(u, env.state)) return { ok: false, reason: `${sname}: that unit is not on the battlefield` };
   const selected = gs(ctx?.unit_id ?? '');
   if (selected !== '' && selected !== id) return { ok: false, reason: `${sname} must target the unit that was selected to shoot` };
   return { ok: true, reason: '' };
@@ -190,7 +190,7 @@ function aiTargets(env: HookEnv, id: string, ctx: Dict): string[] {
   if (reach <= 0.0) return out;
   for (const tid of Object.keys(units(env.state))) {
     const t = unit(env.state, tid);
-    if (owner(t) === owner(u) || !isOnBattlefield(t)) continue;
+    if (owner(t) === owner(u) || !isOnBattlefield(t, env.state)) continue;
     if (unitDistanceInchesById(env.state, id, tid) <= reach) out.push(tid);
   }
   return out;

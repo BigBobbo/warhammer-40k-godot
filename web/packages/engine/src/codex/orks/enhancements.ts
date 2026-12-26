@@ -291,7 +291,7 @@ function heads(state: Dict, player: number, friendly: boolean): string[] {
   const out: string[] = [];
   for (const uid of Object.keys(units(state))) {
     const u = unit(state, uid);
-    if ((gint(u.owner, 0) === player) !== friendly || !isOnBattlefield(u)) continue;
+    if ((gint(u.owner, 0) === player) !== friendly || !isOnBattlefield(u, state)) continue;
     if (abHeadId(state, uid) !== uid) continue;
     out.push(uid);
   }
@@ -632,7 +632,7 @@ export function detectionRangeBonus(state: Dict, u: Dict): number {
 export function conditionalLoneOperative(state: Dict, u: Dict): boolean {
   const uid = uidOf(u);
   if (uid === '' || !has(state, u, 'dreadherder')) return false;
-  if (!isOnBattlefield(unit(state, uid))) return false;
+  if (!isOnBattlefield(unit(state, uid), state)) return false;
   return walkersNear(state, uid, gint(u.owner, 0)).length > 0;
 }
 
@@ -656,7 +656,7 @@ function wimpKickazUnits(state: Dict, unitId: string, board: Dict = {}, faithful
   for (const oid of Object.keys(all)) {
     const o = dictOr(all[oid]);
     if (gint(o.owner, 0) === owner || !has(state, o, 'wimp_kickaz')) continue;
-    if (!isOnBattlefield(o)) continue;
+    if (!isOnBattlefield(o, state)) continue;
     // GODOT DEFECT Z1-E1: the unit list comes from `board`, but Ab._units_engaged reads the live
     // GameState positions (OrkEnhancements11e.gd:947, OrkAbilities11e.gd:906), so a hypothetical
     // board (FallBackMove.select_mode / before_moving) is not what the engagement test sees. Copied;
@@ -841,11 +841,11 @@ export function enhTargets(state: Dict, slug: string, player: number, windowId: 
       const out: Dict[] = [];
       if (windowId === 'unit_selected_to_move') {
         const h = holder(state, gstr(ctx.unit_id ?? ''), slug);
-        if (h !== '' && gint(unit(state, h).owner, 0) === player && isOnBattlefield(unit(state, h))) out.push(targetEntry(state, abHeadId(state, h)));
+        if (h !== '' && gint(unit(state, h).owner, 0) === player && isOnBattlefield(unit(state, h), state)) out.push(targetEntry(state, abHeadId(state, h)));
         return out;
       }
       for (const b of bearers(state, slug, player)) {
-        if (isOnBattlefield(unit(state, b)) || isEmbarked(unit(state, b))) {
+        if (isOnBattlefield(unit(state, b), state) || isEmbarked(unit(state, b))) {
           const head = abHeadId(state, b);
           if (!out.map((e) => e.unit_id).includes(head)) out.push(targetEntry(state, head));
         }
@@ -859,7 +859,7 @@ export function enhTargets(state: Dict, slug: string, player: number, windowId: 
       const out: Dict[] = [];
       if (groupHasKeyword(state, sel, 'WALKER') && groupHasKeyword(state, sel, 'ORKS') && !groupHasKeyword(state, sel, 'BIG MEK') && groupFlag(state, sel, F_DREADHERDER) === null) {
         for (const b of bearers(state, slug, player)) {
-          if (usedThisPhase(state, b, useKey(slug)) || !isOnBattlefield(unit(state, b))) continue;
+          if (usedThisPhase(state, b, useKey(slug)) || !isOnBattlefield(unit(state, b), state)) continue;
           if (walkersNear(state, b, player).map((x) => abHeadId(state, x)).includes(abHeadId(state, sel))) {
             out.push(targetEntry(state, abHeadId(state, sel), { bearer_id: b }));
             break;
@@ -867,7 +867,7 @@ export function enhTargets(state: Dict, slug: string, player: number, windowId: 
         }
       }
       const hb = holder(state, sel, slug);
-      if (out.length === 0 && hb !== '' && !usedThisPhase(state, hb, useKey(slug)) && isOnBattlefield(unit(state, hb))) {
+      if (out.length === 0 && hb !== '' && !usedThisPhase(state, hb, useKey(slug)) && isOnBattlefield(unit(state, hb), state)) {
         const walkers: string[] = [];
         for (const w of walkersNear(state, hb, player)) if (groupFlag(state, w, F_DREADHERDER) === null) walkers.push(abHeadId(state, w));
         if (walkers.length > 0) out.push(targetEntry(state, hb, { bearer_id: hb, secondary: unitOptions(state, walkers, 'Select the ORKS WALKER unit') }));
@@ -908,7 +908,7 @@ export function enhTargets(state: Dict, slug: string, player: number, windowId: 
       if (armyUsedInBattle(state, player, useKey(slug)) >= 1) return [];
       const out: Dict[] = [];
       for (const b of bearers(state, slug, player)) {
-        if (!isOnBattlefield(unit(state, b))) continue;
+        if (!isOnBattlefield(unit(state, b), state)) continue;
         const head = abHeadId(state, b);
         if (isUnitEngaged(head, state)) continue;
         out.push(targetEntry(state, head, { bearer_id: b }));
@@ -1263,7 +1263,7 @@ function applyPermanentStates(work: Dict, env?: HookEnv): void {
   for (const uid of Object.keys(all)) {
     const u = dictOr(all[uid]);
     if (!has(work, u, 'mekwaaagh_mastermind')) continue;
-    if (!isOnBattlefield(u) && !isEmbarked(u)) continue;
+    if (!isOnBattlefield(u, work) && !isEmbarked(u)) continue;
     let need = false;
     for (const gid of group(work, uid)) {
       const g = unit(work, gid);
@@ -1350,7 +1350,7 @@ export function surlySpot(state: Dict, unitId: string, modelIndex: number, at: u
   const others: Array<{ m: Dict; enemy: boolean }> = [];
   for (const oid of Object.keys(units(state))) {
     const o = unit(state, oid);
-    if (!isOnBattlefield(o)) continue;
+    if (!isOnBattlefield(o, state)) continue;
     for (const om of o.models ?? []) if (gbool(om.alive ?? true) && om.position !== null && om.position !== undefined) others.push({ m: om, enemy: gint(o.owner, 0) !== owner });
   }
   let ring = 0.0;
@@ -1414,7 +1414,7 @@ export function smokyGubbinzCover(env: HookEnv | null, state: Dict, targetUnit: 
   const apos = attackerModel.position;
   if (apos === null || apos === undefined) return false;
   const smoky: string[] = [];
-  for (const b of bearers(state, 'smoky_gubbinz')) if (isOnBattlefield(unit(state, b))) smoky.push(b);
+  for (const b of bearers(state, 'smoky_gubbinz')) if (isOnBattlefield(unit(state, b), state)) smoky.push(b);
   if (smoky.length === 0) return false;
   const tid = uidOf(targetUnit);
   const a = vOf(apos);
