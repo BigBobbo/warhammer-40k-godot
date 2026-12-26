@@ -23,8 +23,6 @@ import { rollVariableCharacteristic, rollSustainedHits } from '../rules/dice.ts'
 import { HitModifier, WoundModifier, nonCritHitRerollBits } from '../rules/modifiers.ts';
 import * as ML from '../rules/modifier-ledger.ts';
 import { collectHitContext11e, attackIgnoresCover } from '../rules/modifier-stack.ts';
-import type { TerrainDeps } from '../rules/modifier-stack.ts';
-import { plungingFireApplies } from '../rules/modifier-stack.ts';
 import {
   getAttachedUnitToughness, calculateWoundThreshold, getCriticalWoundThreshold, getCriticalHitThreshold,
   snapCriticalHitThreshold11e, indirectConsequencesApply, indirectHitFailBand11e, isDamagedProfileActive, stampShootingType,
@@ -33,10 +31,7 @@ import { getModelEffectiveBs, resolveBearerModel, resolveBearerUnit, getModelEff
 import { attachedUnitModels } from '../rules/attached.ts';
 import { filterEligibleModelIds, countModelsInHalfRange, hasIndirectFire } from '../rules/targeting.ts';
 import { modelDistancePxState } from '../rules/state-geometry.ts';
-import { geomModel } from '../rules/targeting-geometry.ts';
 import { pxToInches } from '../geometry/bases.ts';
-import { unitHasCover11e } from '../geometry/terrain.ts';
-import { terrainOf } from '../rules/visibility.ts';
 import { unitHas } from '../rules/unit-abilities.ts';
 import {
   calculateBlastBonus, calculateBlastMinimum, countAliveModels, getMeltaValue, getRapidFireValue, getSustainedHitsValue,
@@ -52,6 +47,7 @@ import { evaluateHitRoll, evaluateWoundRoll } from './sequence.ts';
 import type { AttackEnv } from './env.ts';
 import { applyDiffToBoard, improveAp, log, profileOf, worsenAp } from './env.ts';
 import * as F from './faction.ts';
+import { terrainDeps } from './terrain-deps.ts';
 import { applySavesViaAllocation11e, lethalHitsAutoWound11e, precisionGroup11e } from '../damage/allocation-11e.ts';
 import { getUnitFnpVs, getUnitHalfDamage } from '../damage/fnp.ts';
 import { engineAutoPreference } from '../damage/casualty-preference.ts';
@@ -71,18 +67,8 @@ function hasOverride(a: Dict): boolean {
   return Object.hasOwn(a, 'attacks_override') && a.attacks_override !== null && a.attacks_override !== undefined;
 }
 
-/** TerrainManager as the attack paths read it (always present in the live game). */
-export function terrainDeps(env: AttackEnv, board: Dict): TerrainDeps {
-  return {
-    unitHasCover11e: (unit: Dict, attackerModel: Dict) =>
-      unitHasCover11e({ ...unit, models: ((get(unit, 'models', []) ?? []) as Dict[]).map(geomModel) } as any, isEmpty(attackerModel) ? null : geomModel(attackerModel), terrainOf(board, env.targeting.memo), {
-        // TerrainManager.unit_has_cover_11e's ability short-circuits, on the state unit / model.
-        grantsCover: () =>
-          unitHas(unit, 'stealth') || env.ctx.codex.any('grants_stealth', env, unit) || env.ctx.codex.any('smoky_gubbinz_cover', env, unit, attackerModel),
-      }),
-    plungingFireApplies: (m: Dict, a: Dict, t: Dict) => plungingFireApplies(m, a, t),
-  };
-}
+// terrainDeps lives in ./terrain-deps.ts (save-data reads it too; ranged imports save-data): re-exported here.
+export { terrainDeps } from './terrain-deps.ts';
 
 /**
  * _hit_threshold_display (RulesEngine.gd:2134): the hit-roll target a player
@@ -1211,7 +1197,9 @@ export function resolveAssignment(env: AttackEnv, assignment: Dict, actorUnitId:
   if (dev && w.critical_wound_count > 0) parts.push(gdFormat('%d DEVASTATING (unsaveable)', [w.critical_wound_count]));
   // GODOT DEFECT X7 (cosmetic, copied): ar_melta_wounds_remaining is never decremented at 11e
   // (the allocation path keeps its own budget), so this is "melta applies to some wounds".
-  if (meltaValue > 0 && meltaWounds < woundsCaused) parts.push(gdFormat('MELTA +%d damage', [meltaValue]));
+  // Fixed (switch off): from the 11e budget, i.e. whenever some wounds carry the melta bonus (models in half range).
+  const meltaShown = godotDefect(env.ctx, 'X7') ? meltaWounds < woundsCaused : meltaWounds > 0;
+  if (meltaValue > 0 && meltaShown) parts.push(gdFormat('MELTA +%d damage', [meltaValue]));
   if (fnpValue > 0) parts.push(gdFormat('FNP %d+', [fnpValue]));
   parts.push(casualties > 0 ? gdFormat('%d slain', [casualties]) : 'all saved');
   result.log_text = parts.join(' - ');
