@@ -25,7 +25,8 @@
 
 import { gdFormat } from '@w40k/engine/compat';
 import { chargeTerrainPenalty, makeShape, modelDistance } from '@w40k/engine/geometry';
-import { placement } from '@w40k/engine/phases/setup';
+import { placement, setupQueries } from '@w40k/engine/phases/setup';
+import type { EngineContext } from '@w40k/engine/engine';
 import { chargeTerrainKeywords, chargeUnitModels } from '@w40k/engine/rules/charge';
 import { modelDistancePxState } from '@w40k/engine/rules/state-geometry';
 import { terrainFeaturesMemo } from '@w40k/engine/rules/wall-overlap';
@@ -643,4 +644,30 @@ export function snapToBaseContact(grab: Dict, p: V, target: Dict): V {
     q = { x: q.x + (vx / len) * 0.005 * 40, y: q.y + (vy / len) * 0.005 * 40 };
   }
   return q;
+}
+
+/**
+ * ChargeController._check_position_would_overlap (ChargeController.gd), the base-to-base snap's candidate filter: the
+ * grabbed model of `srcUnitId` placed at `q` overlaps another alive model (the charge group's staged models at their
+ * staged spots: `staged`, keyed "<unit>/<model id>") or a wall (its own unit's keywords, + MOBILE under STOMPING
+ * JUGGERNAUT). The vehicle-collision setting skips units as SettingsService.unit_skips_collision does.
+ */
+export function snapSpotOverlaps(ctx: EngineContext, state: Dict, srcUnitId: string, grab: Dict, q: V, staged: ReadonlyMap<string, V>): boolean {
+  if (setupQueries.unitSkipsCollision(ctx, state as never, srcUnitId)) return false;
+  const test = { ...grab, position: { x: q.x, y: q.y } };
+  const units = (state.units ?? {}) as Dict;
+  for (const uid of Object.keys(units)) {
+    if (setupQueries.unitSkipsCollision(ctx, state as never, uid)) continue;
+    for (const m of (units[uid]?.models ?? []) as Dict[]) {
+      if (uid === srcUnitId && String(m.id) === String(grab.id)) continue;
+      if (m.alive === false) continue;
+      const at = staged.get(`${uid}/${String(m.id)}`) ?? m.position;
+      if (!at) continue;
+      if (placement.modelsOverlapPx(test as never, { ...m, position: { x: Number(at.x), y: Number(at.y) } } as never)) return true;
+    }
+  }
+  const u = (units[srcUnitId] ?? {}) as Dict;
+  const kws: unknown[] = [...((u.meta?.keywords ?? []) as unknown[])];
+  if (u.flags?.ork11e_mobile === true) kws.push('MOBILE');
+  return placement.modelOverlapsAnyWall(ctx, state as never, grab, q as never, Number(grab.rotation ?? 0), kws);
 }

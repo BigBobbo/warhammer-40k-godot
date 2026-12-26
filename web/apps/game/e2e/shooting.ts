@@ -498,6 +498,26 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       const fc = await txt(`${H} #DamagePreviewPanel`);
       check(/^⚔ FORECAST/.test(fc) && /DEF: T\d+/.test(fc) && /Atk/.test(fc) && /avg damage/.test(fc), `${id}: ⚔ FORECAST card for ${ro.weapon}: "${fc.slice(0, 120)}"`);
       await shot('readouts-forecast');
+      // the ⚔ FORECAST follows the weapon row under the pointer, and goes back to the picked weapon when the pointer leaves
+      // the tree — by swapping its own slot only: the rest of the panel (the button the pointer lands on) is not redrawn
+      // (W13 GX-charge-u-no-declare-charge-button-after-a-target: a whole-panel redraw there lost that button's press)
+      const other = page.locator(`${H} #weapon-tree .weapon-row[data-disabled="false"]:not([data-weapon="${ro.weapon}"])`).first();
+      if (await other.count()) {
+        const ow = String(await other.getAttribute('data-weapon'));
+        await other.scrollIntoViewIfNeeded().catch(() => undefined);
+        const ob = await other.boundingBox();
+        const qa0 = await page.$(`${H} #shoot-targets button[data-ui="shoot-target"]`);
+        if (ob) await page.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2);
+        await page.waitForTimeout(250);
+        const hoverW = await page.locator(`${H} #DamagePreviewPanel`).getAttribute('data-weapon').catch(() => null);
+        if (qa0) await qa0.scrollIntoViewIfNeeded().catch(() => undefined);
+        const qb = qa0 ? await qa0.boundingBox() : null;
+        if (qb) await page.mouse.move(qb.x + qb.width / 2, qb.y + qb.height / 2);
+        await page.waitForTimeout(250);
+        const backW = await page.locator(`${H} #DamagePreviewPanel`).getAttribute('data-weapon').catch(() => null);
+        const kept = qa0 ? await qa0.evaluate((el: Element) => el.isConnected) : false;
+        check(hoverW === ow && backW === ro.weapon && kept, `${id}: the ⚔ FORECAST follows the hovered row (${hoverW} for ${ow}), back to ${backW} off the tree, and the quick-assign button under the pointer is the same node (${kept})`);
+      }
       // aim it: rows 14 / 17-21
       await tapUnit(page, String(ro.target));
       await page.waitForTimeout(400);
