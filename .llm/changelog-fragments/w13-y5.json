@@ -1,0 +1,8 @@
+{
+  "summary": "Charge rules: charge moves are held to the charge roll, CRUSHING IMPACT once per phase, and a Heroic Intervention unit can fight that Fight phase",
+  "changes": [
+    "Charges: in new games a charge move longer than the 2D6 charge roll is refused for every player, the AI and online opponents included (before, moves sent by the AI or over the network were never measured)",
+    "CRUSHING IMPACT can now only be used once per phase, as the rules say (before, a second VEHICLE could use it again in the same phase)",
+    "Heroic Intervention: a unit that counter-charges at the end of your opponent's Charge phase is now in the fight when the Fight phase begins, and can be selected to fight (before, the Fight phase started without it)"
+  ]
+}

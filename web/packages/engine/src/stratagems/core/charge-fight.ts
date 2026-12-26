@@ -14,7 +14,7 @@ import { attachedUnitComponentIds, isAttachedCharacter } from '../../rules/attac
 import { modelDistancePxState } from '../../rules/state-geometry.ts';
 import { isAttachedUnitEngaged, stratagemRules, unitsInEngagementRange, unitWithinDistanceOfUnit } from '../deps.ts';
 import { addActiveEffect } from '../effects.ts';
-import { activePlayer, appendUsageDiffs, battleRound, currentPhase, get, getUnit, gdInt, playerCp, registry, unitDisplayName } from '../registry.ts';
+import { activePlayer, appendUsageDiffs, battleRound, currentPhase, get, getUnit, gdInt, playerCp, registry, resolveCoreId, unitDisplayName } from '../registry.ts';
 import type { Dict, State } from '../registry.ts';
 import { canUseStratagem } from '../validate.ts';
 import { attachedUnitDisplayName } from './overwatch.ts';
@@ -278,18 +278,27 @@ export function tankShockEligibleTargets(state: State, vehicleUnitId: string): D
  * GODOT DEFECT (copied, D-STRAT-2): validation is the 11e CRUSHING IMPACT but the use
  * is recorded under the retired id "tank_shock" with the 10e cost, so the
  * 15.01 once-per-phase check never sees it (see .llm/godot-defects-copied.md).
+ * Fixed profile: recorded under "crushing_impact", paid with that entry's cost.
  */
 export function executeTankShock(ctx: EngineContext, state: State, tx: Tx, player: number, vehicleUnitId: string, targetUnitId: string): Dict {
   const v = canUseStratagem(ctx, state, player, 'tank_shock', vehicleUnitId);
   if (!v.can_use) return { success: false, error: v.reason, diffs: [], dice_rolls: [], mortal_wounds: 0, casualties: 0, toughness: 0, dice_count: 0 };
-  const strat = registry(ctx, state).stratagems.tank_shock as Dict;
+  const reg = registry(ctx, state).stratagems;
+  const strat = reg.tank_shock as Dict;
+  // GODOT DEFECT D-STRAT-2: Godot validates CRUSHING IMPACT (15.06; "tank_shock" -> crushing_impact) but records the use
+  // under the retired 10e id "tank_shock" with that entry's cost, so the 15.01 once-per-phase check on crushing_impact
+  // never sees it. A game that plays it fixed records the use under the resolved id and pays the entry it validated
+  // (the "tank_shock" log / effect ids stay, as D-STRAT-4's grenade).
+  const fixed = !godotDefect(ctx, 'D-STRAT-2');
+  const resolved = fixed ? resolveCoreId(ctx, state, 'tank_shock') : 'tank_shock';
+  const paid = fixed ? ((reg[resolved] as Dict | undefined) ?? strat) : strat;
   const vehicle = getUnit(state, vehicleUnitId);
   const toughness = gdInt(get(get(get(vehicle, 'meta', {}), 'stats', {}), 'toughness', 4));
   const diceCount = Math.min(toughness, 6);
-  const diffs: Dict[] = [{ op: 'set', path: `players.${player}.cp`, value: playerCp(state, player) - gdInt(strat.cp_cost) }];
-  tx.apply('mid_action', appendUsageDiffs(state, player, { stratagem_id: 'tank_shock', player, target_unit_id: vehicleUnitId, turn: battleRound(state), phase: currentPhase(state), active_player: activePlayer(state) }));
+  const diffs: Dict[] = [{ op: 'set', path: `players.${player}.cp`, value: playerCp(state, player) - gdInt(paid.cp_cost) }];
+  tx.apply('mid_action', appendUsageDiffs(state, player, { stratagem_id: resolved, player, target_unit_id: vehicleUnitId, turn: battleRound(state), phase: currentPhase(state), active_player: activePlayer(state) }));
   tx.apply('mid_action', diffs as never);
-  addActionToPhaseLog(state, tx, { type: 'STRATAGEM_USED', stratagem_id: 'tank_shock', stratagem_name: strat.name, player, target_unit_id: vehicleUnitId, enemy_target_unit_id: targetUnitId, cp_cost: strat.cp_cost, turn: battleRound(state) });
+  addActionToPhaseLog(state, tx, { type: 'STRATAGEM_USED', stratagem_id: 'tank_shock', stratagem_name: strat.name, player, target_unit_id: vehicleUnitId, enemy_target_unit_id: targetUnitId, cp_cost: paid.cp_cost, turn: battleRound(state) });
   const rules = stratagemRules(ctx);
   const rng = rules.make_rng();
   const rolls = rng.roll_d6(diceCount);
