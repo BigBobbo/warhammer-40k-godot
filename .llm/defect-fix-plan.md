@@ -453,12 +453,12 @@ Y2 / Y5 and outside this defect.
 | 4 | AI1-2 | AI decision quality | AI1 | M | threat.ts estimateUnitRangedStrength reads `ballistic_skill` | §B |
 | 4 | AI1-3 | AI decision quality | AI1 | L | estimateUnitShootingValue: real BS, x model count, case-insensitive dice | §B |
 | 4 | AI1-4 | AI decision quality | AI1 | L | scoreGrenadeTarget sums `current_wounds` | §B |
-| 4 | AI2-1 | AI decision quality | AI2 | L | evaluateEpicChallenge uses entry.enemy_id / enemy_unit | §B |
+| 4 | AI2-1 | AI decision quality | AI2 | L | evaluateEpicChallenge uses entry.enemy_id / enemy_unit — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-D1 | data defect | AI2 | H | real hull footprints for 7 vehicles in overrides / dataset, regenerate | §B |
 | 4 | AI2-D2 | data defect | AI2 | L | drop or price the cost-0 'Ardmob datasheets | §B |
-| 4 | AI2-F1 | AI decision quality | AI2 | L | Sweeping Advance reads `obj.position` | §B |
-| 4 | AI2-F2 | AI decision quality | AI2 | M | consolidate wrap angles start at the real far side | §B |
-| 4 | AI4-2 | AI decision quality | AI2 | L | alias of AI2-1 | §B |
+| 4 | AI2-F1 | AI decision quality | AI2 | L | Sweeping Advance reads `obj.position` — FIXED (behind the switch, wave 13) | §B |
+| 4 | AI2-F2 | AI decision quality | AI2 | M | consolidate wrap angles start at the real far side — FIXED (behind the switch, wave 13) | §B |
+| 4 | AI4-2 | AI decision quality | AI2 | L | alias of AI2-1 — FIXED with AI2-1 (wave 13; no own switch ID) | §B |
 | 4 | AI3-2 | UI-only | AI3 | L | record the centroid of the placement used | §B |
 | 4 | AI3-3 | AI decision quality | AI3 | L | test each opponent zone polygon separately | §B |
 | 4 | AI4-1 | AI decision quality | AI4 | L | count destroyed units by alive models, not status >= 3 | §B |
