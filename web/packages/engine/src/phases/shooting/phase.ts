@@ -250,7 +250,7 @@ export class ShootingPhase {
 
   /** The attack pipeline's context (RulesEngine statics with their injected tables). */
   get env(): AttackEnv {
-    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { memo: boardTargetingMemo(this.state) });
+    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { memo: boardTargetingMemo(this.state), ledgerTx: this.txOrNull });
     return this._env;
   }
 
