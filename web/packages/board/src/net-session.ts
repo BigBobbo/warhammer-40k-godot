@@ -50,6 +50,15 @@ function previewSeeds(): SeedSource {
   return new SeedSource({ testModeSeed: 0n, counter: 0 });
 }
 
+/**
+ * The AI seats' stratagem windows in this page's own contexts (previews and trials). The client never decides them:
+ * the room's AI seat does, and the room's result carries its choice. A trial that crosses into a phase with an AI
+ * window (the human's END_CHARGE opening the Custodes AI's fight_phase_start Ka'tah window) asked ctx.windowDecider,
+ * which these contexts lacked: the engine threw UnportedRuleError and the human's action never reached the room
+ * (wave 12, g70 human-game, since the isAi option). A preview answers them with no use.
+ */
+const PREVIEW_WINDOW_DECIDER = { decide: (): { use: boolean } => ({ use: false }) };
+
 /** What a spectator session answers an action (watch mode). */
 export const SPECTATOR_REFUSAL = 'Watching: the AI plays both seats';
 
@@ -106,7 +115,7 @@ export class NetBoardSession implements BoardSession {
       // The client's context only validates and dry-runs (the room rolls the real dice): a fixed seed, as trialState's,
       // so a dry run that rolls (the HI dialog's USE_HEROIC_INTERVENTION probe, ui-kit prompt.ts) does not throw
       // "SeedSource: no seed available" (G7: a page error at every End Charge Phase with an intervention pending).
-      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: this.isAi, networked: true }, seeds: previewSeeds() });
+      this.#ctx = createEngineContext(this.tables, { initialState: st }, { seats: { isAi: this.isAi, networked: true }, seeds: previewSeeds(), windowDecider: PREVIEW_WINDOW_DECIDER });
       this.#ctxFor = st;
     }
     return this.#ctx;
@@ -157,7 +166,7 @@ export class NetBoardSession implements BoardSession {
 
   trialState(actions: Dict[]): TrialState {
     const state = structuredClone(this.state);
-    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: this.isAi, networked: true }, seeds: previewSeeds() });
+    const ctx = createEngineContext(this.tables, { initialState: state }, { seats: { isAi: this.isAi, networked: true }, seeds: previewSeeds(), windowDecider: PREVIEW_WINDOW_DECIDER });
     let result: Dict | undefined;
     for (let i = 0; i < actions.length; i++) {
       const v = engineVerdict(ctx, state, actions[i]);
