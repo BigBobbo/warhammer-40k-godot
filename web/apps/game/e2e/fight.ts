@@ -232,6 +232,10 @@ function specs(): Spec[] {
   return [
     // ── core flows ──
     { id: 'core', row: 'Core fight', fam: 'orks', golden: 'mow_em_down', flow: 'core', setupNote: "mow_em_down's prep: the Battlewagon charged (Fights First), Custodian Guard Gamma placed in engagement" },
+    // wave 13 (Y6): the same core fight and COUNTER-OFFENSIVE with the ten fight fixes on (Y6-6's seat rules: each step from
+    // the fighter's owner, the hot-seat board's clicks included; R1 / Y6-5 / Y6-9 / Y6-13 / Y6-10 / X4 / X6 / D-DMG-4 / Y6-12)
+    { id: 'core-w13-fixed', row: 'Core fight, rules profile fixed (wave 13 fight fixes)', fam: 'orks', golden: 'mow_em_down', flow: 'core', setupNote: "mow_em_down's prep, profile fixed: D-DMG-4 R1 X4 X6 Y6-5 Y6-6 Y6-9 Y6-10 Y6-12 Y6-13", fixed: ['D-DMG-4', 'R1', 'X4', 'X6', 'Y6-5', 'Y6-6', 'Y6-9', 'Y6-10', 'Y6-12', 'Y6-13'] },
+    O('counter-offensive-w13-fixed', 'COUNTER-OFFENSIVE (Orks), rules profile fixed (wave 13 fight fixes)', 'counter_offensive', undefined, { dice: 'attack', fixed: ['D-DMG-4', 'R1', 'X4', 'X6', 'Y6-5', 'Y6-6', 'Y6-9', 'Y6-10', 'Y6-12', 'Y6-13'] }),
     O('counter-offensive', 'COUNTER-OFFENSIVE (Orks)', 'counter_offensive', undefined, { dice: 'attack' }),
     O('epic-challenge', 'EPIC CHALLENGE (precision)', 'epic_challenge', either(effectActive(/precision/i), tFlag(/precision/))),
     // ── Orks stratagems ──
