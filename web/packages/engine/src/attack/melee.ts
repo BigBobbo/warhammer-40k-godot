@@ -8,6 +8,7 @@
 // ported with its RNG draws and its in-place board writes.
 // Saves at 11e go through session Q's allocation path (_apply_saves_via_allocation_11e).
 
+import { diceFixes, godotDefect } from '../engine/defects.ts';
 import { get, gdIntOf, isDict, truthy } from '../missions/util.ts';
 import type { Dict } from '../missions/util.ts';
 import { str, gdFormat } from '../compat/format.ts';
@@ -173,7 +174,7 @@ function resolveMeleeAssignmentHitsOwned(env: AttackEnv, assignment: Dict, actor
     modelCount += 1;
     let modelWs = getModelEffectiveWs(model, attacker, profile);
     if (ork6Ws > 0) modelWs = Math.max(2, gdIntOf(modelWs) - ork6Ws);
-    const ar = rollVariableCharacteristic(attacksRaw, rng);
+    const ar = rollVariableCharacteristic(attacksRaw, rng, diceFixes(env.ctx));
     let modelAttacks = ar.value;
     if (waaaghMeleeBonus && !isExtraAttacks) modelAttacks += 1;
     if (ork6A > 0 && !isExtraAttacks) modelAttacks += ork6A;
@@ -640,7 +641,8 @@ function resolveMeleeAssignmentWoundsOwned(env: AttackEnv, hc: Dict, board: Dict
   const wrr: Dict[] = [];
   const evals: Dict[] = [];
   const one = (roll: number): void => {
-    const ev = evaluateWoundRoll(roll, wm, woundThreshold, critWound, rng);
+    // GODOT DEFECT I-1 (fixed behind the switch): REROLL_FAILED judged on the modified wound roll.
+    const ev = evaluateWoundRoll(roll, wm, woundThreshold, critWound, rng, !godotDefect(env.ctx, 'I-1'));
     evals.push({ raw: roll, is_wound: ev.is_wound, is_crit: ev.is_crit, auto_fail: ev.auto_fail, rerolled: ev.rerolled, reroll_from: ev.reroll_from, reroll_to: ev.reroll_to });
     if (ev.rerolled) wrr.push({ original: ev.reroll_from, rerolled_to: ev.reroll_to });
     if (ev.auto_fail) return;
