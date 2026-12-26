@@ -1022,6 +1022,34 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     return { done: false, what: type, gap: `button: no ${type} button for ${unit}` };
   }
 
+  // a disembark (MovementController -> DisembarkController): the unit's "Click to Disembark" row (DISEMBARK_UNIT), then
+  // the board places it model by model (one click per model, at the AI's spots), then the host's Confirm sends
+  // CONFIRM_DISEMBARK with the placed positions (the AI sends CONFIRM_DISEMBARK straight away, as AIPlayer does)
+  if (type === 'CONFIRM_DISEMBARK' && unit) {
+    const pts = (((a.payload?.positions ?? a.positions ?? []) as unknown[]) ?? []).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
+    const placing = async (): Promise<boolean> => (await page.locator('#host-disembark-confirm').count()) > 0;
+    if (!(await placing())) await clickSel(page, `#move-units button[data-ui="select"][data-unit="${unit}"]`);
+    if (!(await placing())) await clickSel(page, `button[data-action-type="DISEMBARK_UNIT"][data-unit="${unit}"], button[data-action-type="DISEMBARK_UNIT"]`);
+    await page.locator('#host-disembark-confirm').waitFor({ state: 'attached', timeout: 3000 }).catch(() => undefined);
+    if (!(await placing())) return { done: false, what: type, gap: `disembark: no disembark placement for ${unit} (the Click to Disembark row / DISEMBARK_UNIT did not start it)` };
+    const placed = (): Promise<number> => page.evaluate(() => Number(document.querySelector('g.deploy-draft[data-disembark="true"]')?.getAttribute('data-placed') ?? 0));
+    for (const p of pts) {
+      const before = await placed();
+      await press(page, await screenAt(page, p.x, p.y));
+      await page.waitForTimeout(120);
+      if ((await placed()) === before) break; // a spot the board refuses: stop (the verdict below says why)
+    }
+    const v = await page.evaluate(() => ({ valid: document.getElementById('host-move-verdict')?.dataset.valid === 'true', text: (document.getElementById('host-move-verdict')?.textContent ?? '').trim() }));
+    if (v.valid && (await clickSel(page, '#host-disembark-confirm'))) {
+      await page.waitForFunction((u: string) => (window as unknown as HumanWin).__human.session.state.units?.[u] && !((window as unknown as { __human: { session: { state: { units: { [k: string]: { embarked_in?: unknown } } } } } }).__human.session.state.units[u].embarked_in), unit, { timeout: 5000 }).catch(() => undefined);
+      return { done: true, what: `disembark ${unit} (${pts.length} model(s) placed at the AI's spots)` };
+    }
+    await clickSel(page, '#host-disembark-cancel');
+    const why = await aiRefusal(page, a);
+    if (why !== null) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${unit} is refused by the engine on this state (${why}); played passively` };
+    return { done: false, what: type, gap: `disembark: the board's placement of ${unit} at the AI's spots is not legal (${await placed()}/${pts.length} placed; ${v.text})` };
+  }
+
   // set-up: deployment, reserves arrival, Rapid Ingress — the Place button, then a click on the board
   if (type === 'DEPLOY_UNIT' || type === 'PLACE_REINFORCEMENT' || type === 'PLACE_RAPID_INGRESS_REINFORCEMENT') {
     const p = a.payload ?? {};
