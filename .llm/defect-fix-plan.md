@@ -458,6 +458,7 @@ Y2 / Y5 and outside this defect.
 | 4 | AI2-D2 | data defect | AI2 | L | drop or price the cost-0 'Ardmob datasheets | §B |
 | 4 | AI2-F1 | AI decision quality | AI2 | L | Sweeping Advance reads `obj.position` — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-F2 | AI decision quality | AI2 | M | consolidate wrap angles start at the real far side — FIXED (behind the switch, wave 13) | §B |
+| 4 | AI2-F4 | AI decision quality | AI2 | L | Sweeping Advance / Acrobatic Escape move distance in inches (x 40 px) — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI4-2 | AI decision quality | AI2 | L | alias of AI2-1 — FIXED with AI2-1 (wave 13; no own switch ID) | §B |
 | 4 | AI3-2 | UI-only | AI3 | L | record the centroid of the placement used | §B |
 | 4 | AI3-3 | AI decision quality | AI3 | L | test each opponent zone polygon separately | §B |
@@ -1171,6 +1172,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/move/consolidate.ts` wrapAngles (~:423). With the switch off, start at `baseAngle` (the real far side) and end at `baseAngle + PI`.
 - **Re-baseline**: faithful: every AI consolidation in the replays and `ai/test/charge-move-oracle.test.ts` / cf-decision-oracle are unchanged. Add a fixed-mode test: the first wrap slot lies beyond the enemy.
 - **Owner**: AI2. **Risk**: M (every AI consolidation moves). **Wave**: 4.
+
+#### AI2-F4: the AI's Sweeping Advance and Acrobatic Escape move inches as pixels
+- **Rule**: codex Custodes Sweeping Advance ("this unit can make a Normal Move / Fall Back move" of the given distance) and Acrobatic Escape (a Fall Back of D6"); the Fight phase measures the move in inches (`validateEscapeMove`).
+- **Class**: AI decision quality. The moves are legal but 0.15" long: the escape never escapes and the Normal Move goes nowhere.
+- **Godot**: the same. `_compute_sweeping_advance_action` (AIDecisionMaker.gd:29086 Fall Back, :29132 Normal Move) and `_compute_acrobatic_escape_action` (:29166) add `dir * move_distance` to a pixel position with move_distance in inches.
+- **Fix (web)**: `ai/src/phases/fight.ts escapeMovePx`. With `!godotDefect(ctx,'AI2-F4')`, the distance is move_distance x 40 px per inch; the Normal Move stays capped at the objective. Found while fixing AI2-F1 (wave 13).
+- **Re-baseline**: faithful: none (`ai/test/fight-unit.test.ts`'s sweeping case keeps its 6 px pin). Fixed-mode test: `ai/test/fight-unit.test.ts` "AI2-F4 fixed".
+- **Owner**: AI2. **Risk**: L. **Wave**: 13.
 
 #### AI2-C1: the AI's charge formation coherency pre-check is weaker than the charge phase's
 - **Rule**: 03.03 UNIT COHERENCY (within 2" of a mate AND within 9" of every other model), over the attached unit (04.01: CHARACTERs included).
