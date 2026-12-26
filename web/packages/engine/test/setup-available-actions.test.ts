@@ -321,6 +321,47 @@ test('redeployment: a Razgit unit is skipped without slots and offers SEND_TO_ST
   assert.deepEqual(redeploymentPhase.availableActions(fam(1, false), s).map((a) => a.type), ['BEGIN_REDEPLOY', 'SKIP_REDEPLOY'], 'no Magik Map: no Strategic Reserves offer');
 });
 
+describe('fixed: Y2-5', () => {
+  // SUPREME COMMANDER: "If this model is in your army, it must be your WARLORD" (space-marines
+  // SPACE_MARINES_GENERIC.md:411). Godot offers DESIGNATE_WARLORD for every other CHARACTER and then refuses each
+  // (GODOT DEFECT Y2-5); fixed: with a Supreme Commander in the army only that unit is offered.
+  const smFormations = (fixed: boolean): { ctx: EngineContext; s: Obj; supreme: string } => {
+    const tables = JSON.parse(readFileSync(join(GENERATED_DIR, 'army-40kdc.json'), 'utf8')) as ArmyDataTables;
+    const army: Obj = loadArmyListDetailed(readFileSync(join(REPO_ROOT, '40k/armies', 'sm11e_codex_test.json'), 'utf8'), 1, { tables }, 'sm11e_codex_test').army;
+    const ctx = smCtx({ registry: new PhaseRegistry([formationsPhase]), seeds: new SeedSource({ testModeSeed: 7 }), ...(fixed ? { settings: { godotDefects: godotDefectsWithout('Y2-5') } as never } : {}) });
+    const s = baseState(Phase.FORMATIONS);
+    for (const k of Object.keys(army.units ?? {})) {
+      const u = structuredClone(army.units[k]);
+      Object.assign(u, { id: k, owner: 1, status: UnitStatus.UNDEPLOYED, flags: {} });
+      s.units[k] = u;
+    }
+    s.units.boyz_a = { id: 'boyz_a', owner: 2, status: UnitStatus.UNDEPLOYED, flags: {}, meta: { name: 'Boyz', keywords: ['INFANTRY', 'ORKS'], points: 90 }, models: [{ id: 'm1', alive: true, base_mm: 32, position: null }] };
+    s.factions = { '1': structuredClone(army.faction ?? {}), '2': { name: 'Orks' } };
+    startPhase(ctx, s);
+    const supreme = Object.keys(s.units).find((k) => s.units[k].meta?.name === 'Roboute Guilliman')!;
+    for (const k of Object.keys(s.units)) if (s.units[k].meta) s.units[k].meta.is_warlord = false;
+    return { ctx, s, supreme };
+  };
+  const warlordOffers = (ctx: EngineContext, s: Obj): Obj[] => formationsPhase.availableActions(ctx, s).filter((a) => a.type === 'DESIGNATE_WARLORD');
+  test('no Warlord yet: only the Supreme Commander is offered, and the offer validates', () => {
+    const { ctx, s, supreme } = smFormations(true);
+    const dw = warlordOffers(ctx, s);
+    assert.deepEqual(dw.map((a) => a.unit_id), [supreme]);
+    assert.equal(formationsPhase.validate(ctx, s, dw[0] as Action).valid, true);
+  });
+  test('the Supreme Commander already Warlord: no DESIGNATE_WARLORD offer at all', () => {
+    const { ctx, s, supreme } = smFormations(true);
+    s.units[supreme].meta.is_warlord = true;
+    assert.deepEqual(warlordOffers(ctx, s), []);
+    assertOffersValidate(ctx, formationsPhase, s, (o) => o.type === 'DESIGNATE_WARLORD');
+  });
+  test('faithful mode still offers the other CHARACTERs (Godot)', () => {
+    const { ctx, s, supreme } = smFormations(false);
+    s.units[supreme].meta.is_warlord = true;
+    assert.ok(warlordOffers(ctx, s).length > 0);
+  });
+});
+
 describe('fixed: Y2-4', () => {
   // Razgit's Magik Map is a 10th-edition Freebooter Krew enhancement, not 11e content (user decision, C1 source
   // check): its unit is not offered BEGIN_REDEPLOY (Godot offers one _validate_begin_redeploy always refuses).

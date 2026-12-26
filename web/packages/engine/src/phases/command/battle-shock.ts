@@ -19,6 +19,7 @@ import { getBattleShockBonus } from '../../abilities/unit.ts';
 import { groupBattleShocked } from '../../rules/coherency.ts';
 import { battleshockTestRequired } from '../../rules/battleshock.ts';
 import { canUseStratagem } from '../../stratagems/validate.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { executeCommandReroll, isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
 import { UnitStatus } from '../../state/schema.ts';
 import { arrOf, dictOf, gdIntOf, get, gdStr, isAlive } from '../../missions/util.ts';
@@ -275,11 +276,14 @@ function clearRerollPause(tx: Tx): void {
 export function applyInsaneBravery(ctx: EngineContext, state: State, tx: Tx, unitId: string, _stratResult: Dict): ProcessResult {
   const unit = unitOf(state, unitId);
   const name = unitName(unit, unitId);
-  // GODOT DEFECT Y2-2: no duplicate check; the raw (not effective) Leadership below.
-  setL(tx, '_units_tested', [...L(state)._units_tested, unitId]);
-  setL(tx, '_units_auto_passed', [...L(state)._units_auto_passed, unitId]);
+  // GODOT DEFECT Y2-2: no duplicate check; the raw (not effective) Leadership below. Fixed: each list holds the
+  // unit once, and the log / result report the effective Leadership the test was taken against (as every
+  // other battle-shock path does: resolveBattleShockTest, applyBattleShockAutoSuccess).
+  const faithful = godotDefect(ctx, 'Y2-2');
+  if (faithful || !L(state)._units_tested.includes(unitId)) setL(tx, '_units_tested', [...L(state)._units_tested, unitId]);
+  if (faithful || !L(state)._units_auto_passed.includes(unitId)) setL(tx, '_units_auto_passed', [...L(state)._units_auto_passed, unitId]);
   ctx.logger.info(`CommandPhase: ${name} AUTO-PASSED battle-shock test via INSANE BRAVERY!`);
-  const rawLd = get(dictOf(get(dictOf(get(unit, 'meta', {})), 'stats', {})), 'leadership', 7);
+  const rawLd = faithful ? get(dictOf(get(dictOf(get(unit, 'meta', {})), 'stats', {})), 'leadership', 7) : effectiveLeadership(ctx, state, unitId);
   addActionToPhaseLog(state, tx, { type: 'BATTLE_SHOCK_TEST', unit_id: unitId, die1: 0, die2: 0, roll_total: 0, leadership: rawLd, passed: true, auto_passed: true, stratagem: 'insane_bravery', turn: battleRoundOf(state) });
   const result: ProcessResult = {
     success: true,
