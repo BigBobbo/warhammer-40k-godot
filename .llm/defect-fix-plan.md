@@ -1086,6 +1086,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: faithful: see the wave-12 note (segment survey --check, replay-with-ai). Tests: `engine/test/movement-stage-rotation-y3.test.ts` (faithful + fixed), `board/test/rotate-move.test.ts` (the board's turned-base preview in the fixed profile; faithful checks the stored base).
 - **Owner**: Y3. **Risk**: L. **Wave**: 12.
 
+#### AI3-MOVE-OVAL-COHERENCY: the move planner's coherency tests treat every base as a circle of base_mm
+- **Rule**: 03.03 / 05.03 unit coherency at the end of a move (2" to a mate, 9" to every model), measured between the real bases.
+- **Class**: AI decision quality (the AI's CONFIRM_UNIT_MOVE is refused for coherency). Found by Y3 in the ironhands-vs-wolves fixed sweep (wave 13): Outrider Squads on 52x90 mm ovals planned 192 px apart, under the planner's 221 px limit for a 90 mm "circle"; the phase refuses the confirm (1 model out of coherency).
+- **Godot**: `AIDecisionMaker._check_formation_coherency` (:24892) and the per-model `coherency_max_px` chain checks use `base_mm / 2` as a radius; `MovementPhase._validate_unit_coherency_after_move` checks the real bases (the unit's own models at their staged spots; an attached character is not in it). The TS port (`ai/src/move/collision.ts`) is the same.
+- **Fix (web)**: `ai/src/move/collision.ts exactFormationIncoherent`, after the two `checkFormationCoherency` gates (tryMoveWithCollisionCheck, tryFormationMove): with `!godotDefect(c.engine,'AI3-MOVE-OVAL-COHERENCY')` the planned unit (destinations applied, unmoved models where they stand) must pass the engine's exact `checkUnitCoherency`, else the candidate is rejected and the planner retries shorter / another way.
+- **Re-baseline**: faithful none. Fixed: ironhands-vs-wolves sweep ceilings lowered (CONFIRM coherency). Test `ai/test/oval-coherency-fixed-y3.test.ts` (fixture refusal-sweep/y3-oval-coherency-advance: copied = refused confirm; fixed = confirmed).
+- **Owner**: Y3 (planner owner AI3). **Risk**: L. **Wave**: 13.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
