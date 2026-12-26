@@ -9,7 +9,9 @@
 // (today: unported rules / phases), the furthest point reached and the
 // throughput. Runs as far as the merged engine goes.
 //
-//   node scripts/exit-harness.ts [--n 200] [--policy legal|ai] [--workers 4] [--horizon default|full|N] [--node] [--browser] [--out DIR]
+//   node scripts/exit-harness.ts [--n 200] [--policy legal|ai] [--workers 4] [--horizon default|full|N] [--profile faithful|fixed] [--node] [--browser] [--out DIR]
+// --profile: the roots' rules profile (engine/defects.ts). faithful (default) = Godot's copied defects, as every
+// earlier run; fixed = the defects this build fixes (FIXED_DEFECT_IDS), what a new game plays.
 // Roots: the calc tables (the exit gate) and the tracked roots (g20-reserves: a recording mid-game with
 // reserves pending, reported, not gated; --no-tracked leaves them out).
 // Default: both runners, n 200, policy legal, horizon default (the end of the root's round, as the
@@ -29,7 +31,7 @@ import type { CalcLiveTable } from '../src/calc-table.ts';
 import { EXIT_FIXTURES, TRACKED_ROOTS, exitRoot, trackedRoot } from './exit/roots.ts';
 import type { TrackedRootId } from './exit/roots.ts';
 import { bundleStateAt, bundleTimeline } from '../src/bundle.ts';
-import type { ExitRoot } from './exit/roots.ts';
+import type { ExitRoot, RootProfile } from './exit/roots.ts';
 import { createScenario } from './exit/scenario.ts';
 import { effectiveHorizon } from '../src/render.ts';
 import { DEFAULT_HORIZON } from '../src/session.ts';
@@ -45,6 +47,8 @@ const arg = (name: string, def: string): string => {
 const has = (f: string): boolean => process.argv.includes(`--${f}`);
 const n = Number(arg('n', '200'));
 const policy = arg('policy', 'legal') as 'legal' | 'ai';
+const profile = arg('profile', 'faithful') as RootProfile;
+if (profile !== 'faithful' && profile !== 'fixed') throw new Error('--profile must be faithful or fixed');
 const workers = Number(arg('workers', String(Math.max(1, availableParallelism()))));
 const runNode = has('node') || !has('browser');
 const runBrowser = has('browser') || !has('node');
@@ -82,9 +86,9 @@ const tracked = (Object.keys(TRACKED_ROOTS) as TrackedRootId[]).filter((id) => (
   const b = JSON.parse(gunzipSync(readFileSync(join(engineRoot, t.bundle))).toString());
   const pt = bundleTimeline(b).find((p) => p.label.startsWith(t.point));
   if (!pt) throw new Error(`${id}: no timeline point "${t.point}" in ${t.bundle}`);
-  return trackedRoot(id, bundleStateAt(b, pt.index), pt.label, builder);
+  return trackedRoot(id, bundleStateAt(b, pt.index), pt.label, builder, 1, profile);
 });
-const roots: ExitRoot[] = [...EXIT_FIXTURES.filter((f) => only === '' || f === only).map((f) => exitRoot(f, fixture(f), deps, builder)), ...tracked];
+const roots: ExitRoot[] = [...EXIT_FIXTURES.filter((f) => only === '' || f === only).map((f) => exitRoot(f, fixture(f), deps, builder, 1, profile)), ...tracked];
 const startRound = (r: ExitRoot): number => Number((r.state as { meta?: { battle_round?: unknown } }).meta?.battle_round ?? 1) || 1;
 /** Per root: the round its play-outs stop after (undefined = the game end). */
 const untilOf = (r: ExitRoot): number | undefined => effectiveHorizon(horizonRound, startRound(r)) ?? undefined;
@@ -92,7 +96,7 @@ const untilByRoot = Object.fromEntries(roots.map((r) => [r.id, untilOf(r) ?? nul
 const scenarioRef = { module: new URL('./exit/scenario.ts', import.meta.url).href, options: { policy } };
 const sections: string[] = [];
 const horizonNote = horizonRound === null ? ', horizon: full game' : `, horizon: ${horizonArg === 'default' ? 'default, ' : ''}after round ${roots.map((r) => `${untilByRoot[r.id]} (${r.id})`).join(', ')}`;
-const summary: Record<string, unknown> = { n, policy, workers, cores: availableParallelism(), horizon: horizonArg, untilRound: untilByRoot };
+const summary: Record<string, unknown> = { n, policy, profile, workers, cores: availableParallelism(), horizon: horizonArg, untilRound: untilByRoot };
 
 interface Timing {
   root: string;

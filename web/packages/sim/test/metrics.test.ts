@@ -38,3 +38,26 @@ test('forceCount: a unit split by UNLEASH THE LIONS counts once, its points shar
   const none = forceCount(split([false, false, false, false, false]) as never);
   assert.deepEqual([none.units, none.points], [[1, 0], [90, 0]], 'all lions dead: the unit is destroyed');
 });
+
+test('forceCount, SIM-1 fixed (the game\'s rules profile): the engine shares the points, so the split units are separate units with their own points', () => {
+  // unleashApply with SIM-1 fixed: 275 over 5 alive models -> 55 each, remainder (0) on the source.
+  const fixed = { meta: { rules_profile: { fixed: ['SIM-1'] } } };
+  const split = (alive: boolean[]): Obj => ({
+    ...fixed,
+    units: {
+      U: unit(2, 55, [model(alive[0])]),
+      U_L2: unit(2, 55, [model(alive[1])], { cus11e_unleashed_from: 'U' }),
+      U_L3: unit(2, 55, [model(alive[2])], { cus11e_unleashed_from: 'U' }),
+      U_L4: unit(2, 55, [model(alive[3])], { cus11e_unleashed_from: 'U' }),
+      U_L5: unit(2, 55, [model(alive[4])], { cus11e_unleashed_from: 'U' }),
+      O: unit(1, 90, [model()]),
+    },
+  });
+  const all = forceCount(split([true, true, true, true, true]) as never);
+  assert.deepEqual([all.units, all.models, all.points], [[1, 5], [1, 5], [90, 275]], 'five one-model units, 275 pts in all (no averaging over the group)');
+  const two = forceCount(split([false, true, false, true, false]) as never);
+  assert.deepEqual([two.units, two.models, two.points], [[1, 2], [1, 2], [90, 110]], 'two lions left: two units, 2 x 55');
+  // the same state without the profile is Godot-faithful: the workaround groups them again
+  const faithful = forceCount({ units: (split([true, true, true, true, true]) as { units: Obj }).units } as never);
+  assert.deepEqual(faithful.units, [1, 1], 'faithful: the split still counts as one unit');
+});

@@ -54,6 +54,7 @@ import {
 } from './common.ts';
 import type { Dict } from './common.ts';
 import { custodesStratagemDeps } from './deps.ts';
+import { godotDefect } from '../../../engine/defects.ts';
 
 export const IDS = [
   'fury-of-the-emperor-lions-of-the-emperor',
@@ -499,7 +500,9 @@ function gildedApply(env: HookEnv, unitId: string, player: number): Change[] {
 // --- UNLEASH THE LIONS ------------------------------------------------------------------
 
 /** Split the unit into one-model units "<id>_L<n>" (n from 2, skipping taken ids), as Godot. */
-// GODOT DEFECT SIM-1 (copied; fix plan .llm/defect-fix-plan.md): each split unit keeps the whole unit's meta.points (src.duplicate(true)).
+// GODOT DEFECT SIM-1 (fix plan .llm/defect-fix-plan.md §E): Godot's split units each keep the whole unit's meta.points
+// (src.duplicate(true)). Fixed: the source's points are shared over the alive models (an integer share per split unit,
+// the remainder on the source, so the side's total stays the unit's points; as the Space Wolves split, abilities-core.ts).
 export function unleashApply(env: HookEnv, unitId: string, player: number): Change[] {
   const s = env.state;
   const all = units(s);
@@ -513,6 +516,9 @@ export function unleashApply(env: HookEnv, unitId: string, player: number): Chan
   const meta = dictOr(src.meta);
   const baseName = gstr(Object.hasOwn(meta, 'display_name') ? meta.display_name : Object.hasOwn(meta, 'name') ? meta.name : unitId);
   const newIds: string[] = [];
+  const sharePoints = !godotDefect(env.ctx, 'SIM-1');
+  const totalPts = gint(meta.points ?? 0, 0);
+  const share = Math.floor(totalPts / aliveIdx.length);
   let n = 2;
   for (let k = 1; k < aliveIdx.length; k++) {
     let newId = `${unitId}_L${n}`;
@@ -528,6 +534,7 @@ export function unleashApply(env: HookEnv, unitId: string, player: number): Chan
     nu.attached_to = null;
     const nmeta = dictOr(nu.meta);
     nmeta.display_name = `${baseName} #${n}`;
+    if (sharePoints && Object.hasOwn(nmeta, 'points')) nmeta.points = share;
     nu.meta = nmeta;
     const nflags: Dict = cloneValue(dictOr(nu.flags));
     nflags[FLAG_UNLEASHED] = unitId;
@@ -537,10 +544,12 @@ export function unleashApply(env: HookEnv, unitId: string, player: number): Chan
     n += 1;
   }
   diffs.push({ op: 'set', path: `units.${unitId}.models`, value: [cloneValue(models[aliveIdx[0]])] } as Change);
+  if (sharePoints && Object.hasOwn(meta, 'points')) diffs.push({ op: 'set', path: `units.${unitId}.meta.points`, value: totalPts - share * (aliveIdx.length - 1) } as Change);
   const chars = arrOr(dictOr(src.attachment_data).attached_characters);
   for (const cid of chars) diffs.push({ op: 'set', path: `units.${gstr(cid)}.attached_to`, value: null } as Change);
   if (chars.length > 0) diffs.push({ op: 'set', path: `units.${unitId}.attachment_data`, value: { attached_characters: [] } } as Change);
   logPlayer(env, player, `UNLEASH THE LIONS: ${baseName} splits into ${newIds.length + 1} one-model units (${[unitId, ...newIds].join(', ')})`);
+  if (sharePoints && Object.hasOwn(meta, 'points')) log(env, `UNLEASH THE LIONS: ${totalPts} pts shared — ${share} per split unit, ${totalPts - share * (aliveIdx.length - 1)} on ${unitId} (SIM-1 fixed)`);
   return diffs;
 }
 

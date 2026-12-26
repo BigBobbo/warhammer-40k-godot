@@ -3,6 +3,7 @@
 // turn, and three options per root.
 import type { Action, State } from '@w40k/engine/core';
 import type { DeploymentZones, TerrainLayouts } from '@w40k/engine/data';
+import { FIXED_DEFECT_IDS } from '@w40k/engine/engine';
 import { KeyedSeedSource } from '@w40k/sim';
 import type { Choice, Scenario } from '@w40k/sim';
 import { calcTableToState } from '../../src/calc-table.ts';
@@ -52,8 +53,17 @@ const isOption = (a: Action): boolean => !/^(END|BEGIN)_/.test(String(a.type));
  * the extra options are copies of the baseline (still three options x n
  * play-outs, as the exit asks).
  */
-export function exitRoot(id: string, table: CalcLiveTable, deps: { zones: DeploymentZones; layouts: TerrainLayouts }, scenario: Scenario, seed = 1): ExitRoot {
-  const { state } = calcTableToState(table, deps);
+/** The game's rules profile on a root (engine/defects.ts): faithful = none (Godot's copied defects), fixed = FIXED_DEFECT_IDS. */
+export type RootProfile = 'faithful' | 'fixed';
+export function stampProfile(state: State, profile: RootProfile): State {
+  const meta = (state.meta ?? {}) as { rules_profile?: unknown };
+  if (profile === 'fixed') meta.rules_profile = { fixed: [...FIXED_DEFECT_IDS] };
+  else delete meta.rules_profile;
+  return state;
+}
+
+export function exitRoot(id: string, table: CalcLiveTable, deps: { zones: DeploymentZones; layouts: TerrainLayouts }, scenario: Scenario, seed = 1, profile: RootProfile = 'faithful'): ExitRoot {
+  const state = stampProfile(calcTableToState(table, deps).state, profile);
   const options: Choice[] = [{ id: 'policy', label: 'Policy plays', actions: [] }];
   let where = '';
   let legal: Action[] = [];
@@ -98,7 +108,8 @@ export function exitRoot(id: string, table: CalcLiveTable, deps: { zones: Deploy
  * remaining stationary (else the first whole decision offered; the phase goes on with the AI). The state
  * is mid-phase: play-outs run without entering the phase (startPhase false).
  */
-export function trackedRoot(id: string, state: State, point: string, scenario: Scenario, seed = 1): ExitRoot {
+export function trackedRoot(id: string, rootState: State, point: string, scenario: Scenario, seed = 1, profile: RootProfile = 'faithful'): ExitRoot {
+  const state = stampProfile(rootState, profile);
   const legal = legalActions(scenario.createContext(new KeyedSeedSource(seed), state), state);
   const end = legal.find((a) => String(a.type).startsWith('END_'));
   // A whole decision that leaves the phase to the AI: a unit remains stationary (PLACE_* actions need
