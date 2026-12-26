@@ -7,7 +7,8 @@
 //                                    [--swap] [--out /tmp/ai-refusal-sweep] [--dumps-per-kind 3] [--ceilings-out <json>]
 //
 // --ceilings-out merges this run's per-kind counts into the regression net's ceilings file
-// (test/fixtures/ai-sweep-ceilings.json, key `<profile>[-swap]`; the test runs seeds 1-10).
+// (test/fixtures/ai-sweep-ceilings.json, key `<profile>[-swap]`, `<root>/<profile>[-swap]` for a root other than
+// orks-vs-custodes; the test runs every key, seeds 1-10).
 //
 // --swap flips the table's side → player mapping (the other seat order).
 // Output: one line per game, then the findings grouped by (phase, action type, first error), with dump paths.
@@ -45,7 +46,9 @@ writeFileSync(join(out, `${root}-${profile}${swap ? '-swap' : ''}-summary.json`)
 const ceilOut = arg('ceilings-out', '');
 if (ceilOut !== '') {
   const cur = existsSync(ceilOut) ? JSON.parse(readFileSync(ceilOut, 'utf8')) : {};
-  cur[`${profile}${swap ? '-swap' : ''}`] = { root, seeds: seedArg, stalls: stalls.length, refused: countKinds(res.refusals), offList: countKinds(res.offList) };
+  // key `<profile>[-swap]` for the default root (orks-vs-custodes), `<root>/<profile>[-swap]` for another root
+  const ckey = `${root === 'orks-vs-custodes' ? '' : `${root}/`}${profile}${swap ? '-swap' : ''}`;
+  cur[ckey] = { root, seeds: seedArg, stalls: stalls.length, refused: countKinds(res.refusals), offList: countKinds(res.offList) };
   writeFileSync(ceilOut, JSON.stringify(cur, null, 1) + '\n');
   process.stdout.write(`ceilings written: ${ceilOut}\n`);
 }
