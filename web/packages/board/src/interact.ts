@@ -8624,6 +8624,15 @@ export class BoardUI {
       }
     }
 
+    // GODOT DEFECT Y4-20 fixed: the attack waits for the defender's reactive stratagem answer. A board that does not show
+    // the defender's prompt (the attacker's seat, networked) says so instead of leaving the shooting controls gone.
+    const rw = w ? null : F.reactiveWindowWait(s.ctx, st);
+    // while it waits: no attacker controls (the shooter list, firing order, Shoot All, GRENADE), the engine refuses them
+    const rwOpen = rw !== null && !decided.has('DECLINE_REACTIVE_STRATAGEM');
+    if (rw && rwOpen) {
+      out.push(`<div id="reactive-wait" class="hint" data-defender="${rw.defender}" data-shooter="${esc(rw.shooterId)}">Waiting for Player ${rw.defender}'s stratagem decision — ${esc(this.#name(rw.shooterId))}'s attack resolves after it.</div>`);
+    }
+
     // the fight's Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog): drag, then Confirm / Reset / Decline
     const escape = w || !prompts ? '' : this.#escapeHtml(av);
     if (escape) out.push(escape);
@@ -8815,7 +8824,7 @@ export class BoardUI {
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !moveBtns.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
-    } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
+    } else if (!rwOpen) out.push('<div class="hint">Click a unit (marked units can act now).</div>');
 
     // MOVEMENT: the UNITS (MOVE / DISEMBARK) list — a pick there switches without asking (auto-confirm)
     const moveUnits = w ? '' : this.#moveUnitsHtml(av);
@@ -8881,21 +8890,21 @@ export class BoardUI {
     } else if (this.#abilityChoice) this.#abilityChoice = null;
     // WeaponOrderDialog (a board showing its own prompts; the kit host shows ui-kit's): CONFIRM_TARGETS asked for the
     // weapon order -> Start Sequence / Fast Roll All (RESOLVE_WEAPON_SEQUENCE), or back to the targets
-    if (prompts && av.phase === F.Phase.SHOOTING && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+    if (prompts && av.phase === F.Phase.SHOOTING && !w && !rwOpen && (!s.seat || s.seat === Number(st.meta?.active_player))) {
       const wo = F.weaponOrderDialog(st, (id) => this.#name(id), (wid) => weaponRows(s.ctx, st, F.activeShooter(st)).find((r) => r.weapon_id === wid)?.name ?? wid);
       if (wo) out.push(`<div id="weapon-order" data-shooter="${esc(wo.shooter)}"><b>FIRING ORDER</b> <span class="hint">${esc(wo.hint)}</span><ol>${wo.rows.map((r) => `<li data-weapon="${esc(r.weaponId)}">${esc(r.text)}</li>`).join('')}</ol>${wo.buttons.map((b, i) => `<button data-ui="weapon-order" data-i="${i}" id="${b.id}" title="${esc(b.tooltip)}">${esc(b.label)}</button>`).join(' ')}</div>`);
     }
     // SELECT SHOOTER (_refresh_unit_list): the acting player's shooters, tagged; the "Show all units" filter
-    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && !rwOpen && (!s.seat || s.seat === Number(st.meta?.active_player))) {
       const sl = this.#shooterListHtml();
       if (sl) out.push(sl);
     }
-    if (shootAll) out.push(shootAll);
+    if (shootAll && !rwOpen) out.push(shootAll);
     // With the host's HUD (opts.hud === false: @w40k/ui-kit's phase bar) the phase ends only from its End button
     // (Main's phase-action button, with its confirm), as in Godot: no END_* repeat here.
     const hostEnds = (this.opts.phaseEnds ?? (this.opts.hud === false ? 'host' : 'panel')) === 'host';
     // the GRENADE stratagem (ShootingController's declaration box button / dialogs); not while a shot is paused
-    if (av.phase === F.Phase.SHOOTING && !stagePause && !w) {
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && !rwOpen) {
       const gr = this.#grenadeHtml();
       if (gr) out.push(gr);
     }

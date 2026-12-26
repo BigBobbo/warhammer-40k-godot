@@ -17,7 +17,7 @@ import { dispatch } from '../src/core/pipeline.ts';
 import { SeedSource } from '../src/rng/seeds.ts';
 import { withGodotDefectsFixed } from '../src/engine/defects.ts';
 import { availableActions } from '../src/phases/shooting/queries.ts';
-import { shootingFor } from '../src/phases/shooting/phase.ts';
+import { REACTIVE_LOCKED_ACTIONS, SHOOTING_ACTIONS, shootingFor } from '../src/phases/shooting/phase.ts';
 import type { Action, EngineContext, State } from '../src/core/registry.ts';
 
 type Obj = { [key: string]: any };
@@ -60,7 +60,16 @@ test('Y4-20 fixed: the attacker\'s shooting actions wait for the defender (refus
     assert.equal(v.valid, false, a.type);
     assert.match(String((v.errors ?? []).join(' ')), /Waiting for the defender's stratagem decision/);
   }
+  // Allow-list (REACTIVE_RESPONSES): every other shooting-phase action waits, the attack's own resolution included.
+  for (const a of [{ type: 'RESOLVE_SHOOTING', player: 1 }, { type: 'USE_STRATAGEM', player: 1, payload: {} }, { type: 'CLEAR_ALL_ASSIGNMENTS', player: 1 }, { type: 'SKIP_UNIT', actor_unit_id: 'U_CUSTODIAN_GUARD_A', player: 1 }]) {
+    const v = h.validate(ctx, state, a as Action) as Obj;
+    assert.equal(v.valid, false, a.type);
+    assert.match(String((v.errors ?? []).join(' ')), /Waiting for the defender's stratagem decision/, a.type);
+  }
+  assert.deepEqual([...REACTIVE_LOCKED_ACTIONS].filter((t) => !SHOOTING_ACTIONS.includes(t)), []);
+  assert.deepEqual(SHOOTING_ACTIONS.filter((t) => !REACTIVE_LOCKED_ACTIONS.includes(t)).sort(), ['DECLINE_REACTIVE_STRATAGEM', 'USE_REACTIVE_STRATAGEM']);
   const offered = availableActions(shootingFor(ctx, state as never, null)).map((a: Obj) => String(a.type));
+  assert.ok(offered.every((t) => !REACTIVE_LOCKED_ACTIONS.includes(t)), JSON.stringify(offered));
   assert.ok(!offered.some((t) => ['SELECT_SHOOTER', 'RESOLVE_SHOOTING', 'END_SHOOTING', 'SHOOT', 'SKIP_UNIT'].includes(t)), JSON.stringify(offered));
   const d = dispatch(ctx, state, { type: 'DECLINE_REACTIVE_STRATAGEM', player: 2 } as Action);
   assert.equal(d.success, true, String(d.error ?? ''));

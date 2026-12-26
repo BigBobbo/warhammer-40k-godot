@@ -381,6 +381,19 @@ export function reactiveGroupUnits(rm: ReactiveMove): string[] {
 
 // ------------------------------------------------------------------ SHOOTING
 
+/**
+ * The defender's reactive stratagem window the attack waits on (ShootingPhase awaiting_reactive_stratagem), with the
+ * GODOT DEFECT Y4-20 fix played (the attacker's shooting actions wait for the answer): the defending player and the
+ * shooter, else null. Godot-faithful (the defect played): null — the attacker's controls are not held.
+ */
+export function reactiveWindowWait(ctx: EngineContext, state: Dict): { defender: number; shooterId: string } | null {
+  if (Number(state.meta?.phase) !== Phase.SHOOTING || godotDefect(ctx, 'Y4-20')) return null;
+  const sh = state.phase_state?.shooting;
+  if (!sh || sh.awaiting_reactive_stratagem !== true) return null;
+  const active = Number(state.meta?.active_player ?? 0);
+  return { defender: active === 1 ? 2 : 1, shooterId: String(sh.active_shooter_id ?? '') };
+}
+
 /** The active shooter (ShootingPhase.active_shooter_id), '' when none. */
 export function activeShooter(state: Dict): string {
   return String(state.phase_state?.shooting?.active_shooter_id ?? '');
