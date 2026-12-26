@@ -1,6 +1,0 @@
-{
-  "summary": "Charge: the magnetic snap no longer parks a model where it overlaps the target",
-  "changes": [
-    "Charge and Heroic Intervention drags: when a model snaps into base contact with an enemy, it now stops just clear of the enemy's base, where the move is legal. Before, a large oval base, such as a Deffkilla Wartrike's, could snap a hair too close and the move was refused as an overlap."
-  ]
-}

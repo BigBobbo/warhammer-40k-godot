@@ -1,7 +1,0 @@
-{
-  "summary": "Orks: Waaagh! effects (OC 5 from the banner, Feel No Pain, critical hits) no longer vanish after the Shooting phase.",
-  "changes": [
-    "Plant the Waaagh! Banner and Da Boss Iz Watchin' now keep their Objective Control 5 through the end of your Shooting phase, as in the desktop game.",
-    "Any Feel No Pain or improved critical-hit effect granted by a Waaagh! also lasts until your next Command phase instead of ending after shooting."
-  ]
-}

@@ -1,6 +1,0 @@
-{
-  "summary": "Changing a board setting in the in-game Settings no longer moves the board view",
-  "changes": [
-    "A board setting changed while the in-game Settings menu is open (board texture, scatter, unit colour) redraws the board without panning it"
-  ]
-}

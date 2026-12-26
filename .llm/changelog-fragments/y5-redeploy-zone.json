@@ -1,6 +1,0 @@
-{
-  "summary": "Web game: a redeployed unit must be set up in its own deployment zone",
-  "changes": [
-    "Redeployment (e.g. Razgit's Magik Map): in new games a unit you redeploy must be set up wholly in your own deployment zone, as the rules say; placing it elsewhere is refused (\"Model must be placed within own deployment zone\"). Games following the desktop game's rules exactly keep its behaviour, where the zone was never checked"
-  ]
-}

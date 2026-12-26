@@ -1,7 +1,0 @@
-{
-  "summary": "Fight: a unit forced to fight by an enemy's Consolidation now gets its attacks, and Heroic Intervention no longer offers vehicles that cannot use it",
-  "changes": [
-    "When an enemy unit consolidates into one of your units and you select that unit to fight, its Attack dialog now opens and the opponent's consolidation waits until the fight is over. Before, the dialog never appeared and the game could get stuck.",
-    "Heroic Intervention lists only units that can actually use it: a VEHICLE must be a WALKER. A mounted character such as Wazdakka Gutsmek was offered (and the AI picked it), and the stratagem was then refused."
-  ]
-}

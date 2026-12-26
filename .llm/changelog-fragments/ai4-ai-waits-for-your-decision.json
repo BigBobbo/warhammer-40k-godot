@@ -1,6 +1,0 @@
-{
-  "summary": "Game (vs AI): the AI waits for you while you decide",
-  "changes": [
-    "Fixed: if you took more than two seconds over a choice offered at the end of the AI's phase (for example Rapid Ingress), the AI tried to carry on without you. The game refused that move and the AI had to resynchronise. It now waits until you have answered"
-  ]
-}
