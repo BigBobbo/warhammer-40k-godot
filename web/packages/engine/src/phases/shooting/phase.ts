@@ -129,6 +129,16 @@ export const SAVE_LOCKED_ACTIONS: readonly string[] = [
   'CONFIRM_TARGETS', 'RESOLVE_SHOOTING', 'RESOLVE_WEAPON_SEQUENCE', 'SKIP_UNIT',
   'SHOOT', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'CANCEL_WEAPON_ORDER',
 ];
+
+/**
+ * GODOT DEFECT Y4-20 (copied): nothing gates the shooting actions while the defender's reactive stratagem window
+ * (awaiting_reactive_stratagem) is open, so the attacker can resolve the attack (RESOLVE_SHOOTING, a sequence, a
+ * grenade, the next shooter...) before the defender answers; the window's flag then stays set for the phase. Godot never
+ * reaches it (its AI answers inside the signal; a human defender's dialog is modal) — a networked game does. Fixed: these
+ * actions wait for USE / DECLINE_REACTIVE_STRATAGEM (the stratagem is used "when an enemy unit targets", before the
+ * attacks).
+ */
+export const REACTIVE_LOCKED_ACTIONS: readonly string[] = [...SAVE_LOCKED_ACTIONS, 'USE_GRENADE_STRATAGEM', 'END_SHOOTING'];
 const STS_DEFERRED_TRIGGERS = ['ASSIGN_TARGET', 'CONFIRM_TARGETS', 'RESOLVE_SHOOTING'];
 const ATTACHED_SHOOTER_ACTIONS = ['SELECT_SHOOTER', 'SHOOT', 'SKIP_UNIT'];
 /** Actions that add the unit to units_that_shot WITHOUT it having shot (ShootingPhase.gd:5318). */
@@ -797,6 +807,10 @@ export class ShootingPhase {
       const lockedTarget = gdStr(first.target_unit_name ?? first.target_unit_id ?? 'the target');
       this.debug(`ShootingPhase: rejecting ${type} — ${L.pending_save_data.length} save batch(es) still pending for ${lockedTarget}`);
       return { valid: false, errors: [`Saves are still pending for ${lockedTarget} — resolve them before ${type}`] };
+    }
+    // GODOT DEFECT Y4-20 (copied; see REACTIVE_LOCKED_ACTIONS). Fixed (switch off): wait for the defender's answer.
+    if (!godotDefect(this.ctx, 'Y4-20') && L.awaiting_reactive_stratagem && REACTIVE_LOCKED_ACTIONS.includes(type)) {
+      return { valid: false, errors: [`Waiting for the defender's stratagem decision — ${type} after it`] };
     }
     switch (type) {
       case 'SELECT_SHOOTER': return this.validateSelectShooter(action);

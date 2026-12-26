@@ -1536,6 +1536,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Re-baseline**: none faithful. Tests: `engine/test/shooting-bearer-reach-y4-19.test.ts`, `ai/test/shoot-bearer-reach-fixed-y4-19.test.ts` (fixture `engine/test/fixtures/g70-busta-out-of-reach-seq145.json.gz`).
 - **Owner**: Y4 (AI1 for the sanitizer). **Risk**: L. **Wave**: 13.
 
+#### Y4-20: the attacker's shooting actions are accepted while the defender's reactive stratagem window is open
+- **Rule**: codex WHEN "Your opponent's Shooting phase, when an enemy unit targets a friendly unit" (e.g. custodes VIGIL UNENDING): the stratagem is used after targets are selected and before the attacks are made.
+- **Class**: rules bug (ordering) reachable only in a networked / asynchronous game. ShootingPhase sets `awaiting_reactive_stratagem` (CONFIRM_TARGETS, the atomic SHOOT) but no validate checks it (Godot ShootingPhase.gd has no gate either: its AI answers inside the signal, a human defender's dialog is modal). Seen in human-game --active g70 --human 1 --profile fixed (Y4, seq 223-226): Battlewagon A's CONFIRM_TARGETS opened P2's window, the human's RESOLVE_SHOOTING / SELECT_SHOOTER / a GRENADE went through before the AI answered, the flag stayed set and the stale P2 prompt produced a refused click ("Player ID mismatch").
+- **Fix (web)**: `engine/src/phases/shooting/phase.ts` validate + `queries.ts availableActions`: with `!godotDefect(ctx, 'Y4-20')`, the actions in `REACTIVE_LOCKED_ACTIONS` (SAVE_LOCKED_ACTIONS + USE_GRENADE_STRATAGEM + END_SHOOTING) are refused and not offered until USE / DECLINE_REACTIVE_STRATAGEM.
+- **Re-baseline**: none faithful. Test: `engine/test/shooting-reactive-window-lock-y4-20.test.ts` (cf_g01 Smokescreen window).
+- **Owner**: Y4. **Risk**: L. **Wave**: 13.
+
 #### Summary
 
 ### §C: Z2, targeting findings, Y1 secondaries / primary missions, Y1b turn timer, Y5 charge, Z1 Orks, Y2 command, Y3-4/5, Z1-M1
