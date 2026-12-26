@@ -11,6 +11,7 @@ import { arrOf, dictOf, get } from '../util.ts';
 import type { Dict } from '../util.ts';
 import { missionState, objectiveControlKeysInGodotOrder } from '../state.ts';
 import { withMm } from './state.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 
 function playerData(state: State, pk: string): Dict {
   return dictOf(get(dictOf(get(state, 'players', {})), pk, {}));
@@ -59,12 +60,20 @@ export interface ObjectiveControlSummary {
   player1_controlled: number;
   player2_controlled: number;
   contested: number;
+  /** PM3 fixed only: objectives nobody controls that are not in a stand-off (no OC in range at all). */
+  uncontrolled?: number;
 }
 
-/** MissionManager.get_objective_control_summary (removed / burned objectives skipped; 0 counts as "contested"). */
+/**
+ * MissionManager.get_objective_control_summary (removed / burned objectives skipped; 0 counts as "contested").
+ * PM3 fixed: "contested" only for a stand-off (both players have OC in range and tie: the room's
+ * objective_contested_state flag, 14.02); any other objective nobody controls counts as "uncontrolled".
+ */
 export function getObjectiveControlSummary(state: State): ObjectiveControlSummary {
   const ms = missionState(state);
   const summary: ObjectiveControlSummary = { objectives: {}, player1_controlled: 0, player2_controlled: 0, contested: 0 };
+  const pm3Fixed = !godotDefectOn(state, 'PM3'); // GODOT DEFECT PM3 (below)
+  if (pm3Fixed) summary.uncontrolled = 0;
   const removed = arrOf(ms.removed_objectives);
   const burned = arrOf(ms.burned_objectives_arr);
   for (const objId of objectiveControlKeysInGodotOrder(state, ms.objective_control_state)) {
@@ -74,6 +83,7 @@ export function getObjectiveControlSummary(state: State): ObjectiveControlSummar
     // GODOT DEFECT PM3: every uncontrolled objective (0) counts as "contested", stand-off or empty
     if (controller === 1) summary.player1_controlled += 1;
     else if (controller === 2) summary.player2_controlled += 1;
+    else if (pm3Fixed && ms.objective_contested_state?.[objId] !== true) summary.uncontrolled! += 1; // GODOT DEFECT PM3 fixed
     else summary.contested += 1;
   }
   return summary;
