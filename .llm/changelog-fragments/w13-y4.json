@@ -12,6 +12,8 @@
     "Weapon names in the step-by-step shooting messages show the datasheet name instead of an internal id.",
     "The Firing Deck auto pick now treats a random Damage (D3, D6) as higher than a flat one.",
     "The shooting log shows 'MELTA +X damage' only when the attack is within half range.",
-    "Dragging a unit into base contact during a charge or Heroic Intervention no longer snaps it onto a spot overlapping another model (which then refused every drop); the snap now skips such spots, as in the desktop game."
+    "Dragging a unit into base contact during a charge or Heroic Intervention no longer snaps it onto a spot overlapping another model (which then refused every drop); the snap now skips such spots, as in the desktop game.",
+    "A weapon can now only be fired at a target that one of the models carrying it can reach (range and line of sight): the AI no longer wastes a unit's shooting on a weapon whose bearer is out of range, which the board already refused for you.",
+    "In an online game, after you pick targets the opponent's 'when targeted' stratagem prompt now comes first: you can no longer roll the attack (or move on to another unit) before they have answered it."
   ]
 }

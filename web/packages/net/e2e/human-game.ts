@@ -530,10 +530,17 @@ try {
         }
         // a board step that hangs (a wait that never resolves) is reported with its action, not a silent stall
         const t0p = Date.now();
+        const performing = perform(pages[H], withAutoPlacedCharacters(d), room.state as unknown as Dict, hint);
         const r = await Promise.race([
-          perform(pages[H], withAutoPlacedCharacters(d), room.state as unknown as Dict, hint),
+          performing,
           new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`perform timed out after 30 s (${String(a0.type)})`)), 30000)),
-        ]).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
+        ]).catch(async (e: unknown) => {
+          // a timed-out perform is not cancelled: it goes on pressing, dragging and releasing on the human's page. Let it
+          // finish (60 s more at most) before the next step, else two steps drive the page at once (g27 seq 76 -> 87: the
+          // Inceptors' late drags under the Repulsor's Shift-drag, reported as the Repulsor's move-drag gap)
+          await Promise.race([performing.catch(() => undefined), new Promise((res) => setTimeout(res, 60000))]);
+          return { done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` };
+        });
         // a board gap only when the engine offers the AI's action to the human now (else the policy's step is stale
         // for this state — e.g. END_FIGHT while the human's phase-end stratagem window is open — and is played passively)
         const offered = (() => {

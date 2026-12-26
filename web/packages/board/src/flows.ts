@@ -953,6 +953,7 @@ export function grenadeOffer(ctx: EngineContext, state: Dict): { player: number;
  */
 export function grenadeTargets(ctx: EngineContext, state: Dict, grenadeUnitId: string): Array<{ id: string; name: string; models: number; action: Dict }> {
   const action = (tid: string): Dict => ({ type: 'USE_GRENADE_STRATAGEM', grenade_unit_id: grenadeUnitId, target_unit_id: tid });
+  // GODOT DEFECT AI1-1: faithful keeps Godot's centre-to-centre list; fixed lists the EXPLOSIVES targets
   if (godotDefect(ctx, 'AI1-1')) return getGrenadeEligibleTargets(grenadeUnitId, state).map((t) => ({ id: t.unit_id, name: String(t.unit_name ?? t.unit_id), models: t.model_count, action: action(t.unit_id) }));
   const units = (state.units ?? {}) as Dict;
   return stratagemEnemyTargets(ctx, state as never, 'explosives', grenadeUnitId).map((tid) => {

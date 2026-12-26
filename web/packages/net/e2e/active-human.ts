@@ -225,6 +225,20 @@ async function declineSelectWindow(page: Page): Promise<void> {
   if (await clickSel(page, sel)) await page.waitForTimeout(300);
 }
 
+/**
+ * Wait for the board's token slides (Main._tween_token_to: 0.25-0.6 s after an action moved models) to end: a token is
+ * drawn on its way until then, and a press at its new spot lands on whatever is under it (g27 human-game seq 259: the
+ * Eliminators' Pile In tapped 0.6 s after their Heroic Intervention, mid-slide — "hit polygon.terrain-piece"). A player
+ * presses the token where it is drawn.
+ */
+async function tokensSettled(page: Page): Promise<void> {
+  await page.waitForFunction(() => [...document.querySelectorAll('#board svg g.token-slide animateTransform')].every((a) => {
+    const svg = (a as SVGElement).ownerSVGElement;
+    const end = parseFloat(a.getAttribute('begin') ?? '0') + parseFloat(a.getAttribute('dur') ?? '0');
+    return !svg || svg.getCurrentTime() >= end;
+  }), undefined, { timeout: 2000 }).catch(() => undefined);
+}
+
 /** Tap the unit's token (the board selects it); true when the board's selection is the unit. */
 /** Why the last tapUnit did not select its unit: the element at the tap point, the selection after it (Z2 asked). */
 let lastTapMiss = '';
@@ -232,6 +246,7 @@ let lastTapMiss = '';
 export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
   lastTapMiss = '';
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
+  await tokensSettled(page);
   const at = await modelAt(page, unitId);
   const pt = at ? await screenAt(page, at.x, at.y) : null;
   // what is under the tap point before the press (a token of another unit, a panel, an overlay ...)
@@ -273,8 +288,9 @@ async function clickSel(page: Page, sel: string, modifiers: Array<'Control' | 'S
 /** Wait for the board's drag/placement ghost to be judged (data-valid "true" / "false"). */
 async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string> {
   await page.waitForFunction((s: string) => { const v = document.querySelector(s)?.getAttribute('data-valid'); return v === 'true' || v === 'false'; }, sel, { timeout: ms }).catch(() => undefined);
-  // a direct read: a locator read waits Playwright's 30 s default when the ghost is gone
-  return page.evaluate((s2: string) => document.querySelector(s2)?.getAttribute('data-valid') ?? '', sel).catch(() => '');
+  // a direct read: a locator read waits Playwright's 30 s default when the ghost is gone. A charge stage ghost (models
+  // already placed) says whether THIS drop places the carried model in data-drop-valid; its data-valid is the formation's
+  return page.evaluate((s2: string) => { const g = document.querySelector(s2); return g?.getAttribute('data-drop-valid') ?? g?.getAttribute('data-valid') ?? ''; }, sel).catch(() => '');
 }
 
 /**
@@ -286,6 +302,7 @@ async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghos
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves); grab: that model, no Shift (picked models)
   // whole: a Movement-phase move, where a plain drag carries ONE model (Godot's MovementController) and Shift-drag the whole unit
+  await tokensSettled(page);
   const at = one ?? grab ?? (await modelAt(page, unitId));
   if (!at) return 0;
   const p0 = await screenAt(page, at.x, at.y);
@@ -359,6 +376,7 @@ async function dragModelPath(page: Page, from: { x: number; y: number }, pts: Ar
     if (/MovementController|toast/.test(t)) said.push(t.replace(/^\[board\]\s*/, ''));
   };
   page.on('console', hear);
+  await tokensSettled(page);
   // a turn (radians) to give the carried model on the way (Godot's right-drag rotation, MovementController
   // rotating_model): the model is grabbed half an inch off its centre, so the chorded right press has a known angle
   const turn = opts.turn !== undefined && Math.abs(opts.turn) > 0.01 ? opts.turn : 0;
@@ -1145,7 +1163,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       // each hop starts where the last one left the model (a refused hop: the model stays, its later hops are not tried)
       let at = pts[0];
       for (let i = 1; i < pts.length; i++) {
-        const f = await dragModelPath(page, at, [pts[i]], { shift: true, ghostSel: 'g.ghost:not(.charge-stage)' });
+        // the live drag ghost; once a model is placed, the stage ghost's verdict for this drop (data-drop-valid)
+        const f = await dragModelPath(page, at, [pts[i]], { shift: true, ghostSel: 'g.ghost:not(.charge-stage), g.ghost.charge-stage[data-drop-valid]' });
         if (f === 0) break;
         at = { x: at.x + (pts[i].x - at.x) * f, y: at.y + (pts[i].y - at.y) * f };
         if (i === pts.length - 1) placed++;
@@ -1313,7 +1332,13 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (seen.has(`${x.w}>${x.t}`)) continue;
       seen.add(`${x.w}>${x.t}`);
       await clickSel(page, `button[data-ui="weapon"][data-weapon="${x.w}"]:not(.on)`);
-      if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) n += 1;
+      if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) {
+        n += 1;
+        // a [DEVASTATING WOUNDS] / [LETHAL HITS] weapon: the board's AbilityChoiceDialog ("Attacker Choices") holds the
+        // ASSIGN_TARGET until answered (g27 seq 718, Smite – Focused Witchfire). The AI's SHOOT carries no choices (the
+        // engine's defaults): the card's Cancel assigns with the default choices
+        if (await page.locator('#AbilityChoiceDialog #ability-cancel').filter({ visible: true }).count()) await clickSel(page, '#AbilityChoiceDialog #ability-cancel');
+      }
     }
     if (n === 0) return { done: false, what: type, gap: `shooting: no weapon/target buttons for ${unit} (${JSON.stringify(as).slice(0, 160)})` };
     // each target click is an ASSIGN_TARGET the room answers before the panel shows "Confirm (N weapons)": wait for it
