@@ -35,6 +35,8 @@
 //   11 Charge target pick after a Shooting weapon hover (W13 GX-charge-u-no-declare-charge-button-after-a-target, Y4's
 //     app-turn gap state): the target row takes the press (the panel is not redrawn under the pointer) and the charge
 //     is declared
+//   12 A ui-kit highlight's hover-out (a window option -> a board panel button) clears the board highlight without
+//     replacing the button under the pointer (W13 follow-up)
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -529,6 +531,43 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     });
     await shot('11-charge-declared');
     check(declared.includes('U_BLADE_CHAMPION_A'), `${name} 11: Declare charge declares the Blade Champion's charge on Ghazghkull (pending ${JSON.stringify(declared)})`);
+  }
+
+  // ── 12 A ui-kit highlight's hover-out leaves the board panel's buttons in place (W13 follow-up) ──
+  if (want('12')) {
+    // the same gap state at its Shooting phase: SELECT_SHOOTER opens the "Unit Selected To Shoot" window, whose
+    // option highlights its unit on the board (data-uk-highlight -> BoardUI.setHighlights)
+    const gz = readFileSync(join(here, 'charge-ui-scenarios', 'gx_charge_t7_state.json.gz'));
+    const st = JSON.parse(gunzipSync(gz).toString('utf8')).state as { meta: Dict; units: { [id: string]: { owner: number; flags?: Dict } } };
+    st.meta.phase = 8;
+    for (const u of Object.values(st.units)) if (u.owner === 1 && u.flags) { delete u.flags.has_shot; delete u.flags.last_shot_idx; }
+    await page.goto(srv.url);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(async (s) => { await (window as unknown as { __game: { app: { startLoaded(s: Dict, c: Dict): Promise<void> } } }).__game.app.startLoaded(s, { mode: 'hotseat', label: 'gx highlight', seed: 1, aiSeed: 2, inActionSeed: 3 }); }, st as Dict);
+    await page.waitForSelector('#game #board-host svg', { timeout: 60000 });
+    await takeHandoff(page);
+    await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+    await page.evaluate(() => (window as unknown as { __game: { selectUnit(id: string): boolean } }).__game.selectUnit('U_CUSTODIAN_GUARD_B'));
+    if (phone) await page.locator('.uk-tab[data-uk-hud-tab="controls"]').click().catch(() => undefined);
+    const selShooter = page.locator('button[data-action-type="SELECT_SHOOTER"]').first();
+    if (await selShooter.count()) await selShooter.click();
+    // the pointer on the window's option: its unit is highlighted on the board
+    const opt = page.locator('[data-uk-highlight]').filter({ hasText: 'Custodian Guard' }).first();
+    await opt.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+    const ob = (await opt.isVisible()) ? await opt.boundingBox() : null;
+    if (ob) await page.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2);
+    await page.waitForTimeout(300);
+    const lit = await page.evaluate(() => (window as unknown as { __game: { play: { mounted: { ui: { highlights: string[] } } } } }).__game.play.mounted.ui.highlights.join(','));
+    // then onto a board panel button (a weapon row's button): the hover-out clears the highlight, the button stays put
+    const wbtn = await page.$('#weapon-tree .weapon-row[data-weapon] button[data-ui="weapon"]');
+    if (wbtn && phone) await wbtn.scrollIntoViewIfNeeded().catch(() => undefined);
+    const wb = wbtn ? await wbtn.boundingBox() : null;
+    if (wb) await page.mouse.move(wb.x + wb.width / 2, wb.y + wb.height / 2);
+    await page.waitForTimeout(300);
+    const cleared = await page.evaluate(() => (window as unknown as { __game: { play: { mounted: { ui: { highlights: string[] } } } } }).__game.play.mounted.ui.highlights.length === 0);
+    const same = wbtn ? await wbtn.evaluate((el) => el.isConnected) : false;
+    await shot('12-highlight-hover-out');
+    check(ob !== null && lit === 'U_CUSTODIAN_GUARD_B' && wb !== null && cleared && same, `${name} 12: the window option highlights ${lit || '(nothing)'}; the pointer moving on to a weapon button clears it (${cleared}) and that button is the same node (${same})`);
   }
 
   // ── 9 Unit colour / label (UnitColorPickerPopup, the Custom Label dialog, ArmyPanel row, unit_color_display_mode) ──
