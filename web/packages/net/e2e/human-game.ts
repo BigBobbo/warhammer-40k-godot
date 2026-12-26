@@ -148,7 +148,7 @@ const attr = async (seat: number, n: string): Promise<string> => (await pages[se
 const shot = (name: string, seats = [1, 2]): Promise<unknown> => Promise.all(seats.map((s) => pages[s].screenshot({ path: join(out, `human-p${s}-${name}.png`), fullPage: true })));
 const stats = { clicks: 0, assisted: 0, refused: 0, clickFails: 0, byKind: {} as { [k: string]: number }, trace: [] as string[] };
 /** --active: decisions asked, performed through the board, and the board gaps (kind -> first repro) */
-const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', riPlace: null as ({ [k: string]: unknown; unit_id?: unknown } | null), repeat: 0, lastSig: '', loops: new Map<string, string>() };
+const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', riPlace: null as ({ [k: string]: unknown; unit_id?: unknown } | null), repeat: 0, lastSig: '', lastFp: '', loops: new Map<string, string>() };
 /** Room decision kinds the AI driver answers with a reactive handler (driver/reactive.ts reactiveHandlerFor). */
 const REACTIVE_KINDS = new Set(['reactive_stratagem', 'fire_overwatch', 'rapid_ingress', 'counter_offensive', 'epic_challenge', 'ability_reroll', 'command_reroll']);
 /** The room's active (uncompleted) move of the unit (phase_state.movement.active_moves). */
@@ -459,8 +459,13 @@ try {
       // the same step accepted again and again without the game moving on (a no-op the engine accepts): played
       // passively for the rest of the phase, reported once with the engine's view
       const sig = a0 ? `${room.state.meta?.battle_round}:${room.state.meta?.phase}:${String(a0.type)}:${String(a0.actor_unit_id ?? a0.unit_id ?? '')}` : '';
-      act.repeat = sig !== '' && sig === act.lastSig ? act.repeat + 1 : 0;
+      // ... and the game did not move on since the last one: the same step type is legitimately asked again after
+      // real progress (g70 #187 / #189 / #191: one ALLOCATE_SAVES per Fire Overwatch save batch, each resolving its
+      // batch), so a repeat counts only when the game state (units, players, the phase's own state) is unchanged
+      const fp = sig === '' ? '' : JSON.stringify([room.state.units, room.state.players, room.state.phase_state]);
+      act.repeat = sig !== '' && sig === act.lastSig && fp === act.lastFp ? act.repeat + 1 : 0;
       act.lastSig = sig;
+      act.lastFp = fp;
       if (act.repeat === 3 && !act.loops.has(String(a0?.type))) {
         const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown } | undefined;
         let av: unknown = null;
