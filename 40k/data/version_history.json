@@ -54,7 +54,9 @@
         "When your own connection to the host drops, the top bar now says \"Disconnected from server — reconnecting…\" with a Reconnect button, and goes back to normal by itself as soon as you are back in the game.",
         "If the player making a Heroic Intervention move runs out of time, the move is given up (Heroic Intervention fails) and the game goes on, instead of waiting on them forever.",
         "If the player making a Grot Tanks Scatter! move runs out of time, the move ends where the models stand and the game goes on, instead of waiting on them.",
-        "Charge phase: when a unit and the character leading it are listed as two charge targets, Ctrl+clicking (or tapping) the character's row after the unit's row now keeps both picked, so you can declare the charge on both, as in the Godot game. Before, it unpicked everything and left Declare charge disabled."
+        "Charge phase: when a unit and the character leading it are listed as two charge targets, Ctrl+clicking (or tapping) the character's row after the unit's row now keeps both picked, so you can declare the charge on both, as in the Godot game. Before, it unpicked everything and left Declare charge disabled.",
+        "Fixed: if you drew Beacon and ended your Command phase without choosing its unit, the AI then stood still in its own turn and the game could not go on",
+        "You now choose your Beacon unit at the start of your next Command phase; the game no longer shows you the Beacon choice during the AI's turn, where it could not be accepted"
       ]
     },
     {
