@@ -21,12 +21,13 @@ import { FLAG_GRANT_HAZARDOUS } from '../effects/vocabulary.ts';
 import { gdFormat, str } from '../compat/format.ts';
 import { findAllocationTargetModel, modelCanBeAllocated } from './damage.ts';
 import { getModelFnpVs, rollFeelNoPain } from './fnp.ts';
+import { withWeaponOwner } from '../weapons/catalog.ts';
 
 /** 11e: rolls of 1-2 fail. */
 export const HAZARD_FAIL_THRESHOLD_11E = 2;
 
 /** RulesEngine._weapon_hazardous_by_grant: effect_grant_hazardous (ranged) / effect_grant_hazardous_melee (melee). */
-export function weaponHazardousByGrant(actorUnitId: string, weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
+function weaponHazardousByGrantOwned(actorUnitId: string, weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
   const flags = dictOf(get(dictOf(get(dictOf(get(board, 'units', {})), actorUnitId, {})), 'flags', {}));
   const isMelee = str(get(getWeaponProfile(weaponId, board, tables) as Dict, 'type', 'Ranged')).toLowerCase() === 'melee';
   if (isMelee) return truthy(get(flags, 'effect_grant_hazardous_melee', false));
@@ -34,7 +35,7 @@ export function weaponHazardousByGrant(actorUnitId: string, weaponId: string, bo
 }
 
 /** RulesEngine.weapon_is_hazardous_for. */
-export function weaponIsHazardousFor(actorUnitId: string, weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
+function weaponIsHazardousForOwned(actorUnitId: string, weaponId: string, board: Dict, tables: WeaponTables = {}): boolean {
   return isHazardousWeapon(weaponId, board, tables) || weaponHazardousByGrant(actorUnitId, weaponId, board, tables);
 }
 
@@ -84,7 +85,7 @@ export interface HazardResult {
 }
 
 /** RulesEngine.resolve_hazardous_check (11e). */
-export function resolveHazardousCheck(env: HookEnv, actorUnitId: string, weaponId: string, modelsThatFired: number, board: Dict, rng: DiceRng, tables: WeaponTables = {}): HazardResult {
+function resolveHazardousCheckOwned(env: HookEnv, actorUnitId: string, weaponId: string, modelsThatFired: number, board: Dict, rng: DiceRng, tables: WeaponTables = {}): HazardResult {
   const result: HazardResult = { hazardous_triggered: false, rolls: [], ones_rolled: 0, diffs: [], dice: [], log_text: '' };
   if (!isHazardousWeapon(weaponId, board, tables) && !weaponHazardousByGrant(actorUnitId, weaponId, board, tables)) return result;
   const rolls = rng.rollD6(modelsThatFired);
@@ -219,4 +220,15 @@ export function hazardRolls(unit: Dict, count: number, rng: DiceRng, rollModifie
   for (const r of out.rolls) if (r + rollModifier <= 2) out.failures++;
   out.mortal_wounds = out.failures * out.per_model_mw;
   return out;
+}
+
+// ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
+export function weaponHazardousByGrant(...a: Parameters<typeof weaponHazardousByGrantOwned>): ReturnType<typeof weaponHazardousByGrantOwned> {
+  return withWeaponOwner(a[0], () => weaponHazardousByGrantOwned(...a));
+}
+export function weaponIsHazardousFor(...a: Parameters<typeof weaponIsHazardousForOwned>): ReturnType<typeof weaponIsHazardousForOwned> {
+  return withWeaponOwner(a[0], () => weaponIsHazardousForOwned(...a));
+}
+export function resolveHazardousCheck(...a: Parameters<typeof resolveHazardousCheckOwned>): ReturnType<typeof resolveHazardousCheckOwned> {
+  return withWeaponOwner(a[1], () => resolveHazardousCheckOwned(...a));
 }

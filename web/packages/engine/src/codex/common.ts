@@ -38,6 +38,7 @@ import { pxModelFromState } from '../rules/state-geometry.ts';
 import { modelDistancePxPrepared } from '../geometry/measure.ts';
 import type { PxModel } from '../geometry/bases.ts';
 import { UnitStatus } from '../state/schema.ts';
+import { godotDefectOn } from '../engine/defects.ts';
 
 export type Dict = { [key: string]: any };
 
@@ -192,22 +193,57 @@ export function isEmbarked(u: Dict): boolean {
   return e !== null && e !== undefined && gstr(e) !== '';
 }
 
-/** OrkCodexCommon.is_on_battlefield: alive, deployed (not reserves/undeployed), not embarked. GODOT DEFECT U2 (latent): no placed model needed, unlike Custodes/SW. */
-export function isOnBattlefield(u: Dict): boolean {
+/**
+ * OrkCodexCommon.is_on_battlefield: alive, deployed (not reserves/undeployed), not embarked.
+ * GODOT DEFECT U2 (latent): Godot's Ork test needs no placed model, unlike Custodes/SW. `board` is the game
+ * state the caller reads (its meta.rules_profile): with U2 fixed there (godotDefectOn false) the unit also needs
+ * an alive model with a position, as isOnBattlefieldPlaced. No `board` = the Godot shape (the generic helper).
+ */
+export function isOnBattlefield(u: Dict, board?: unknown): boolean {
   if (!isDict(u) || Object.keys(u).length === 0 || !isAlive(u)) return false;
   const status = gint(has(u, 'status') ? u.status : UnitStatus.DEPLOYED);
   if (status === UnitStatus.IN_RESERVES || status === UnitStatus.UNDEPLOYED) return false;
-  return !isEmbarked(u);
+  if (isEmbarked(u)) return false;
+  // GODOT DEFECT U2: godotDefectOn false = fixed (a positioned model required).
+  if (board !== undefined && !godotDefectOn(board, 'U2')) return hasPlacedModel(u);
+  return true;
 }
 
-/** CustodesCommon / SWCommon.is_on_battlefield: the Ork test AND an alive model with a position. */
-export function isOnBattlefieldPlaced(u: Dict): boolean {
-  if (!isOnBattlefield(u)) return false;
+function hasPlacedModel(u: Dict): boolean {
   for (const m of u.models ?? []) {
     const md = dictOr(m);
     if (gbool(md.alive ?? true) && md.position !== null && md.position !== undefined) return true;
   }
   return false;
+}
+
+/** CustodesCommon / SWCommon.is_on_battlefield: the Ork test AND an alive model with a position. */
+export function isOnBattlefieldPlaced(u: Dict): boolean {
+  if (!isOnBattlefield(u)) return false;
+  return hasPlacedModel(u);
+}
+
+/**
+ * The ability-name fold shared by every codex once GODOT DEFECT U3 is fixed (OrkAbilities11e.fold's shape): lower
+ * case, apostrophes / backticks dropped, a trailing "(…)" dropped, every other non-alphanumeric run (`…` included)
+ * turned into one space, leading and trailing runs dropped.
+ */
+export function foldAbilityName(name: string): string {
+  let s = String(name).trim();
+  const p = s.indexOf('(');
+  if (p > 0) s = s.slice(0, p);
+  s = s.toLowerCase().replace(/\u2019/g, '').replace(/\u2018/g, '').replace(/'/g, '').replace(/`/g, '').replace(/\u2026/g, ' ');
+  let out = '';
+  let pendingSpace = false;
+  for (const c of s) {
+    const alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    if (alnum) {
+      if (pendingSpace && out !== '') out += ' ';
+      out += c;
+      pendingSpace = false;
+    } else pendingSpace = true;
+  }
+  return out;
 }
 
 /** The 11e Waaagh! state: army-wide `waaagh_active` OR a codex `ork11e_riled_up` flag. */

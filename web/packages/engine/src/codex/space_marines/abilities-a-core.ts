@@ -23,6 +23,8 @@
 //   - Godot prints / DebugLogger become ctx.logger calls; GameEventLog lines
 //     (player-facing) are core gameLog (logger line + game_log event).
 
+import { librariusPowerKey } from '../astartes/common.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 import { gameLog } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
 import { getUnitWeapons } from '../../data/loadout/stamping.ts';
@@ -491,6 +493,18 @@ export function psychicLevelsUsed(state: Dict, u: Dict): number {
   return gint(flags[F_PSY_USED], 0);
 }
 
+/**
+ * Is `slug` in the shared once-per-phase list? GODOT DEFECT Z5-A2 (copied): the raw slug only, so a power key
+ * ("thunderous force") recorded by SWCommon.librarius_use_diffs is not matched. Fixed (!godotDefectOn): both sides
+ * folded to the Librarius power key (SWCommon.librarius_power_key: lower case, underscores as spaces), as
+ * SWCommon.librarius_can_use compares them.
+ */
+export function psyPhaseNamesHave(state: Dict, names: readonly unknown[], slug: string): boolean {
+  if (godotDefectOn(state, 'Z5-A2')) return names.includes(slug);
+  const key = librariusPowerKey(slug);
+  return names.some((n) => librariusPowerKey(gstr(n)) === key);
+}
+
 /** SMAbilitiesA.psychic_budget_check (:487): {ok, reason, level, used, cost}. */
 // GODOT DEFECT Z5-A2 (copied): the once-per-phase list holds SMAbilitiesA SLUGS
 // ("thunderous_force") while SWCommon.librarius_use_diffs (shared budget flags) stores power
@@ -503,7 +517,7 @@ export function psychicBudgetCheck(state: Dict, unitId: string, slug: string): D
   const level = psykerLevel(state, u);
   const used = psychicLevelsUsed(state, u);
   const flags = dictOr(u.flags);
-  if (gstr(flags[F_PSY_PHASE] ?? '') === phaseKey(state) && arrOr(flags[F_PSY_PHASE_NAMES]).includes(slug)) {
+  if (gstr(flags[F_PSY_PHASE] ?? '') === phaseKey(state) && psyPhaseNamesHave(state, arrOr(flags[F_PSY_PHASE_NAMES]), slug)) {
     return { ok: false, level, used, cost, reason: `${unitName(state, unitId)} has already used ${display(slug)} this phase` };
   }
   if (used + cost > level) {

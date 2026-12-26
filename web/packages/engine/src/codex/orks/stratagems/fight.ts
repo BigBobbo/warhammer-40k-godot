@@ -133,7 +133,7 @@ function friendlyUnitCheck(env: HookEnv, name: string, player: number, id: strin
   const u = unit(env.state, id);
   if (isEmpty(u)) return no(`${name} needs a target unit`);
   if (owner(u) !== player) return no(`${name} must target a unit from your army`);
-  if (!isOnBattlefield(u)) return no(`${name}: that unit is not on the battlefield`);
+  if (!isOnBattlefield(u, env.state)) return no(`${name}: that unit is not on the battlefield`);
   return ok();
 }
 
@@ -154,7 +154,7 @@ function groupHasFlag(state: Dict, id: string, flag: string): boolean {
 }
 
 function groupIsEngaged(env: HookEnv, id: string): boolean {
-  for (const gid of attachedGroupIds(env.state, id)) if (isOnBattlefield(unit(env.state, gid)) && isEngaged(env, gid)) return true;
+  for (const gid of attachedGroupIds(env.state, id)) if (isOnBattlefield(unit(env.state, gid), env.state) && isEngaged(env, gid)) return true;
   return false;
 }
 
@@ -179,7 +179,7 @@ function hitEmHarderValidate(env: HookEnv, player: number, id: string, ctx: Dict
   if (isEmpty(u)) return no("HIT 'EM HARDER needs a target unit");
   if (owner(u) !== player) return no("HIT 'EM HARDER must target a unit from your army");
   if (!hasKeyword(u, 'ORKS')) return no("HIT 'EM HARDER can only target an ORKS unit");
-  if (!isOnBattlefield(u)) return no("HIT 'EM HARDER: that unit is not on the battlefield");
+  if (!isOnBattlefield(u, env.state)) return no("HIT 'EM HARDER: that unit is not on the battlefield");
   const selected = ctxStr(ctx, 'unit_id');
   if (selected !== '' && selected !== id) return no("HIT 'EM HARDER must target the unit that was selected to fight");
   return ok();
@@ -385,7 +385,7 @@ function keepItRunninTransports(env: HookEnv, player: number, id: string): strin
     if (tid === id) continue;
     const t = unit(env.state, tid);
     if (owner(t) !== player || !has(t, 'transport_data')) continue;
-    if (!isOnBattlefield(t)) continue;
+    if (!isOnBattlefield(t, env.state)) continue;
     if (!canEmbarkInto(env, id, tid)) continue;
     const far = groupFarthestInches(env.state, id, tid);
     if (far <= KIR_RANGE_INCHES + 0.001) found.push({ id: tid, d: unitDistanceInchesById(env.state, id, tid) });
@@ -520,7 +520,7 @@ function engagedWithUnitOfSize(env: HookEnv, id: string, minModels: number): boo
   const all = units(env.state);
   for (const oid of Object.keys(all)) {
     const o = dictOr(all[oid]);
-    if (owner(o) === own || !isOnBattlefield(o)) continue;
+    if (owner(o) === own || !isOnBattlefield(o, env.state)) continue;
     let alive = 0;
     for (const m of arrOr(o.models)) if (aliveM(m)) alive += 1;
     if (alive >= minModels && withinInches(env.state, id, oid, 2.0)) return true;
@@ -584,7 +584,7 @@ function repositionUtilityScore(env: HookEnv, id: string, player: number): numbe
   const all = units(env.state);
   for (const oid of Object.keys(all)) {
     const o = dictOr(all[oid]);
-    if (owner(o) === player || !isOnBattlefield(o)) continue;
+    if (owner(o) === player || !isOnBattlefield(o, env.state)) continue;
     if (withinInches(env.state, id, oid, 12.0)) return 2.5;
   }
   return 0.5;

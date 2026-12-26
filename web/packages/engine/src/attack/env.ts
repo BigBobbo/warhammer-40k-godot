@@ -9,6 +9,7 @@
 
 import type { HookEnv } from '../codex/hooks.ts';
 import type { EngineContext } from '../engine/context.ts';
+import type { Tx } from '../core/tx.ts';
 import type { LoadoutContext } from '../data/loadout/stamping.ts';
 import { getUnitWeapons } from '../data/loadout/stamping.ts';
 import * as W from '../weapons/index.ts';
@@ -30,10 +31,18 @@ export interface AttackEnv extends HookEnv {
   readonly loadout: LoadoutContext;
   /** Session O's targeting deps (eligibility filter, LoS, half range, terrain). */
   readonly targeting: TargetingDeps;
+  /**
+   * GODOT DEFECT Z3-2 (fixed): the action's Tx, where the attack sites write the Custodes Magna Imperator / Auriferous
+   * Orb ledgers (applied at once and kept in the action's result, so undo and the net peer see them). Absent for a
+   * read-only / scratch env (previews, the AI, a board copy): the ledger then goes straight into env.state.
+   */
+  readonly ledgerTx?: Tx;
 }
 
 export interface AttackEnvOptions {
   memo?: TargetingMemo;
+  /** The action's Tx for the attack sites' ledger writes (AttackEnv.ledgerTx). */
+  ledgerTx?: Tx | null;
 }
 
 /** The live-game AttackEnv: real weapon / unit / engagement / visibility deps, codex hooks from ctx. */
@@ -61,7 +70,7 @@ export function createAttackEnv(ctx: EngineContext, state: Dict, loadout: Loadou
     memo: opts.memo,
     log: (line: string) => ctx.logger.debug(line),
   });
-  return { ctx, state, tables, loadout, targeting };
+  return opts.ledgerTx ? { ctx, state, tables, loadout, targeting, ledgerTx: opts.ledgerTx } : { ctx, state, tables, loadout, targeting };
 }
 
 /** print(...) / DebugLogger: never required for correctness. */

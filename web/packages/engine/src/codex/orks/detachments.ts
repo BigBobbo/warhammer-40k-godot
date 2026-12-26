@@ -73,6 +73,7 @@ import { isUnitEngaged } from '../../rules/engagement.ts';
 import { forceBattleShockTest } from '../../abilities/faction.ts';
 import { Tx } from '../../core/tx.ts';
 import type { DiceRng } from '../../rules/dice.ts';
+import { godotDefect } from '../../engine/defects.ts';
 
 export { detKey };
 
@@ -359,7 +360,9 @@ export function mortalWoundsToUnit(env: HookEnv, unitId: string, mortalWounds: n
     let pool = 0;
     for (const m of u.models ?? []) if (gbool(m.alive ?? true)) pool += gint(m.current_wounds ?? m.wounds ?? 1);
     const board = cloneValue(env.state);
-    const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first ? rng : null);
+    // GODOT DEFECT Z1-D3: Godot hands the rng to the first component only (a spilled-over CHARACTER's FNP is
+    // never rolled); godotDefect false = fixed: every component rolls its FNP (24.12, 06.02 spill order).
+    const res = applyMortalWounds({ ctx: env.ctx, state: board }, gid, remaining, board, first || !godotDefect(env.ctx, 'Z1-D3') ? rng : null);
     first = false;
     out.diffs.push(...res.diffs);
     out.casualties += gint(res.casualties, 0);
@@ -672,7 +675,7 @@ function tdb(u: Dict): Dict {
 }
 
 export function tryDatEligible(env: HookEnv, u: Dict): boolean {
-  return unitHasDet(env, u, DREAD_MOB) && groupKw(env, u, 'ORKS') && groupKw(env, u, 'WALKER') && !groupKw(env, u, 'TITANIC') && isOnBattlefield(u);
+  return unitHasDet(env, u, DREAD_MOB) && groupKw(env, u, 'ORKS') && groupKw(env, u, 'WALKER') && !groupKw(env, u, 'TITANIC') && isOnBattlefield(u, env.state);
 }
 
 function tryDatOffers(env: HookEnv, player: number, windowId: string, ctx: Dict): Dict[] {
@@ -807,7 +810,7 @@ export function hopSplatOptions(env: HookEnv, shooter: Dict, targetId: string): 
   for (const uid of Object.keys(all)) {
     const u = dictOr(all[uid]);
     if (gint(u.owner, 0) === owner || targetGroup.includes(uid)) continue;
-    if (!isOnBattlefield(u) || gdStr(u.attached_to ?? '') !== '') continue;
+    if (!isOnBattlefield(u, env.state) || gdStr(u.attached_to ?? '') !== '') continue;
     if (withinInches(env.state, uid, targetId, 3.0)) out.push(uid);
   }
   const dist = new Map(out.map((id) => [id, unitDistanceInchesById(env.state, id, targetId)]));
@@ -1012,7 +1015,7 @@ function wurrbandPsykers(env: HookEnv, player: number): string[] {
     const u = dictOr(all[uid]);
     if (gint(u.owner, 0) !== player) continue;
     if (!(hasKeyword(u, 'ORKS') && hasKeyword(u, 'PSYKER'))) continue;
-    if (!isOnBattlefield(u)) continue;
+    if (!isOnBattlefield(u, env.state)) continue;
     out.push(uid);
   }
   return out;
@@ -1041,7 +1044,7 @@ export function roarOfMorkTargets(env: HookEnv, psykerId: string): string[] {
   const all = dictOr(env.state.units);
   for (const uid of Object.keys(all)) {
     const u = dictOr(all[uid]);
-    if (gint(u.owner, 0) === owner || !isOnBattlefield(u)) continue;
+    if (gint(u.owner, 0) === owner || !isOnBattlefield(u, env.state)) continue;
     if (gdStr(u.attached_to ?? '') !== '') continue;
     if (groupIsMv(env, u)) continue;
     let d = Infinity;

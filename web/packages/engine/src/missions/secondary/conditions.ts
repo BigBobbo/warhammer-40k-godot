@@ -10,11 +10,14 @@
 // one over the state.
 
 import { vec } from '../../compat/f32.ts';
+import type { V } from '../../compat/f32.ts';
 import { isPointInPolygonPx } from '../../geometry/godot2d.ts';
-import { GodotVector2 } from '../../state/schema.ts';
+import { GodotVector2, UnitStatus } from '../../state/schema.ts';
+import { baseOverlapsPolygonPx } from '../../geometry/polygon.ts';
+import type { GeomModel } from '../../geometry/bases.ts';
 import { objectiveIdsByDesignation, stateObjectives } from '../objectives.ts';
 import { missionState } from '../state.ts';
-import { arrOf, dictOf, gdIntOf, gdStr, get, isAlive, posPx, stateTerrainPieces, truthy } from '../util.ts';
+import { arrOf, dictOf, gdIntOf, gdStr, geomModel, get, isAlive, posPx, stateTerrainPieces, truthy } from '../util.ts';
 import type { Dict } from '../util.ts';
 import {
   checkTableQuarterPresence,
@@ -693,6 +696,41 @@ function rawXY(pos: unknown): { x: number; y: number } {
   return { x: Number(get(p, 'x', 0)), y: Number(get(p, 'y', 0)) };
 }
 
+/** "On the battlefield" (Beacon): not in reserves / undeployed, not embarked, an alive model set up (OrkCodexCommon.is_on_battlefield + a placed model). */
+function onBattlefieldPlaced(unit: Dict): boolean {
+  const status = gdIntOf(get(unit, 'status', UnitStatus.DEPLOYED));
+  if (status === UnitStatus.IN_RESERVES || status === UnitStatus.UNDEPLOYED) return false;
+  const e = get<unknown>(unit, 'embarked_in', null);
+  if (e !== null && e !== undefined && String(e) !== '') return false;
+  return arrOf(get(unit, 'models', [])).some((m) => isAlive(m) && get(m, 'position', null) !== null);
+}
+
+/** The px rect as a polygon (clockwise from min). */
+function rectPolyPx(r: { min: V; max: V }): V[] {
+  return [vec(r.min.x, r.min.y), vec(r.max.x, r.min.y), vec(r.max.x, r.max.y), vec(r.min.x, r.max.y)];
+}
+
+/** Y1-6 / Y1-8 fixed: any part of an alive model's base (its true shape and facing) in the px rect (01.04). */
+function isUnitBasePartlyInRect(unit: Dict, rect: { min: V; max: V } | null): boolean {
+  if (rect === null) return false;
+  const poly = rectPolyPx(rect);
+  for (const m of arrOf(get(unit, 'models', []))) {
+    if (!isAlive(m) || get(m, 'position', null) === null) continue;
+    if (baseOverlapsPolygonPx(geomModel(dictOf(m)), poly)) return true;
+  }
+  return false;
+}
+
+/** Y1-6 fixed: the battlefield edges this model's base is within edgePx of (its closest part, 01.04). */
+function baseEdgesWithinPx(g: GeomModel, boardW: number, boardH: number, edgePx: number): string[] {
+  const out: string[] = [];
+  if (baseOverlapsPolygonPx(g, rectPolyPx({ min: vec(-1e6, -1e6), max: vec(edgePx, 1e6) }))) out.push('left');
+  if (baseOverlapsPolygonPx(g, rectPolyPx({ min: vec(-1e6, -1e6), max: vec(1e6, edgePx) }))) out.push('top');
+  if (baseOverlapsPolygonPx(g, rectPolyPx({ min: vec(boardW - edgePx, -1e6), max: vec(1e6, 1e6) }))) out.push('right');
+  if (baseOverlapsPolygonPx(g, rectPolyPx({ min: vec(-1e6, boardH - edgePx), max: vec(1e6, 1e6) }))) out.push('bottom');
+  return out;
+}
+
 /**
  * SMM._check_units_near_board_edges (Outflank): units with every alive
  * positioned model within edge_inches of a battlefield edge (centre-point
@@ -717,6 +755,7 @@ export function checkUnitsNearBoardEdges(v: SmmView, player: number, params: Dic
   const boardHPx = Number(get(size, 'height', 60)) * 40.0;
   const edgePx = edgeIn * 40.0;
   const territory = requireOutside || oppositeEdges ? ownTerritoryRect(v.state, player) : null;
+  const y16Fixed = !godotDefectOn(v.state, 'Y1-6'); // GODOT DEFECT Y1-6 fixed: base-aware, any model (below)
   const qualifying: Array<{ edges: Set<string>; outside: boolean }> = [];
   const all = units(v.state);
   for (const unitId of Object.keys(all)) {
@@ -728,6 +767,17 @@ export function checkUnitsNearBoardEdges(v: SmmView, player: number, params: Dic
     let allNearEdge = true;
     // Godot dict: insertion order of first appearance
     const unitEdges = new Set<string>();
+    if (y16Fixed) {
+      // GODOT DEFECT Y1-6 fixed (01.04 "measure to or from the closest part of that model's base"; a unit is within when
+      // any part of one of its models' bases is): the edges any alive model's base is within edge_inches of
+      for (const m of arrOf(get(unit, 'models', []))) {
+        if (!isAlive(m) || get(m, 'position', null) === null) continue;
+        anyAlive = true;
+        for (const e of baseEdgesWithinPx(geomModel(dictOf(m)), boardWPx, boardHPx, edgePx)) unitEdges.add(e);
+      }
+      if (anyAlive && unitEdges.size > 0) qualifying.push({ edges: unitEdges, outside: territory === null || !isUnitBasePartlyInRect(unit, territory) });
+      continue;
+    }
     for (const m of arrOf(get(unit, 'models', []))) {
       if (!isAlive(m) || get(m, 'position', null) === null) continue;
       anyAlive = true;
@@ -788,12 +838,20 @@ export function checkUnitOutsideOwnDz(v: SmmView, player: number, params: Dict, 
   const zone = deploymentZonePolygonPx(v.state, player);
   if (zone.length === 0) return false;
   const beaconId = gdStr(get(dictOf(get(mission, 'mission_data', {})), 'beacon_unit_id', ''));
+  const y17Fixed = !godotDefectOn(v.state, 'Y1-7');
   const all = units(v.state);
   for (const unitId of Object.keys(all)) {
     if (beaconId !== '' && unitId !== beaconId) continue;
     const unit = dictOf(all[unitId]);
     if (gdIntOf(get(unit, 'owner', 0)) !== player) continue;
     if (skipBattleShocked(unit, exclude)) continue;
+    if (y17Fixed) {
+      // GODOT DEFECT Y1-7 fixed: "on the battlefield" (not in reserves, not embarked, a placed model) and "not within
+      // your deployment zone": no part of any alive model's base on the zone (01.04)
+      if (!onBattlefieldPlaced(unit)) continue;
+      if (!arrOf(get(unit, 'models', [])).some((m) => isAlive(m) && get(m, 'position', null) !== null && baseOverlapsPolygonPx(geomModel(dictOf(m)), zone))) return true;
+      continue;
+    }
     let anyAlive = false;
     let anyInside = false;
     for (const m of arrOf(get(unit, 'models', []))) {
@@ -827,6 +885,12 @@ export function checkUnitOutsideOwnTerritory(v: SmmView, player: number, params:
     const unit = dictOf(all[unitId]);
     if (gdIntOf(get(unit, 'owner', 0)) !== player) continue;
     if (isUnitExcluded(unit, exclude)) continue;
+    if (!godotDefectOn(v.state, 'Y1-8')) {
+      // GODOT DEFECT Y1-8 fixed: "on the battlefield and not within your territory": no part of any alive model's base
+      // in the territory (01.04)
+      if (onBattlefieldPlaced(unit) && !isUnitBasePartlyInRect(unit, rect)) return true;
+      continue;
+    }
     let anyAlivePositioned = false;
     for (const m of arrOf(get(unit, 'models', []))) {
       if (isAlive(m) && get(m, 'position', null) !== null) {

@@ -95,6 +95,11 @@ export interface PhaseHandler {
    */
   afterAction?(ctx: EngineContext, state: State, action: Action, tx: Tx): void;
   /**
+   * True: run afterAction BEFORE the completion check instead of after it (a phase whose
+   * after-action work belongs to the phase it happened in; shooting's kill scan, Y4-4 fixed).
+   */
+  afterActionBeforeCompletion?(ctx: EngineContext, state: State): boolean;
+  /**
    * Replay only (segment entry at a recorded action's hash point): the part of
    * that action's dispatch that ran AFTER its action_taken hash point
    * (afterAction), re-run from Godot's state there. `step` is the recorded

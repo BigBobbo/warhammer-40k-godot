@@ -46,6 +46,7 @@ import { applyHalfDamage, getUnitHalfDamage } from '../damage/fnp.ts';
 /** Godot's dice-log source per allocated_damage implementation (RulesEngine.gd:2047, :2051). */
 const OW_ALLOCATED_DAMAGE_LABEL: { readonly [script: string]: string } = { CustodesAbilities: 'Praesidium Shield', SMAbilitiesB: 'Refuse to Yield' };
 import { engineAutoPreference } from '../damage/casualty-preference.ts';
+import { withWeaponOwner } from '../weapons/catalog.ts';
 
 const isEmpty = (d: unknown): boolean => !isDict(d) || Object.keys(d).length === 0;
 const flagsOf = (u: Dict): Dict => (isDict(get(u, 'flags', {})) ? get(u, 'flags', {}) : {});
@@ -75,7 +76,7 @@ export function buildOverwatchWeaponAssignments(shooterUnit: Dict, _shooterUnitI
 }
 
 /** _resolve_overwatch_assignment */
-export function resolveOverwatchAssignment(env: AttackEnv, assignment: Dict, shooterUnitId: string, targetUnitId: string, board: Dict, rng: DiceRng, hitOnSix = true): Dict {
+function resolveOverwatchAssignmentOwned(env: AttackEnv, assignment: Dict, shooterUnitId: string, targetUnitId: string, board: Dict, rng: DiceRng, hitOnSix = true): Dict {
   const result: Dict = { diffs: [], dice: [], log_text: '', hits: 0, wounds: 0, damage: 0, casualties: 0 };
   const weaponId = str(get(assignment, 'weapon_id', ''));
   const modelIds = (get(assignment, 'model_ids', []) ?? []) as unknown[];
@@ -281,7 +282,7 @@ export function resolveOverwatchAssignment(env: AttackEnv, assignment: Dict, sho
 }
 
 /** RulesEngine.resolve_overwatch_shooting (RulesEngine.gd:1259). Mutates `board` like Godot. */
-export function resolveOverwatchShooting(env: AttackEnv, shooterUnitId: string, targetUnitId: string, board: Dict, rng: DiceRng, hitOnSix = true): Dict {
+function resolveOverwatchShootingOwned(env: AttackEnv, shooterUnitId: string, targetUnitId: string, board: Dict, rng: DiceRng, hitOnSix = true): Dict {
   const result: Dict = { success: true, diffs: [], dice: [], log_text: '', total_hits: 0, total_wounds: 0, total_damage: 0, total_casualties: 0, weapon_results: [] };
   const units = unitsOf(board);
   const shooter = get(units, shooterUnitId, {}) as Dict;
@@ -331,7 +332,8 @@ export function snapBoardUnengaged(board: Dict, componentIds: readonly string[])
   for (const cid of componentIds) {
     if (!Object.hasOwn(units, cid)) continue;
     const u: Dict = { ...units[cid] };
-    u.flags = { ...(get(u, 'flags', {}) as Dict), in_engagement: false };
+    // (snap_unengaged: the same for a game playing D-TGT-2 fixed, whose shooter reads the engagement geometry)
+    u.flags = { ...(get(u, 'flags', {}) as Dict), in_engagement: false, snap_unengaged: true };
     units[cid] = u;
   }
   return { ...board, units };
@@ -392,7 +394,7 @@ function hasSneakySurprise(env: AttackEnv, unitId: string): boolean {
 }
 
 /** RulesEngine.snap_shooting_targets_11e: [{unit_id, label, distance_inches}], nearest first (ties by id). */
-export function snapShootingTargets11e(env: AttackEnv, shooterUnitId: string, board: Dict, ptsCache: Map<string, SnapPt[]> = new Map()): Dict[] {
+function snapShootingTargets11eOwned(env: AttackEnv, shooterUnitId: string, board: Dict, ptsCache: Map<string, SnapPt[]> = new Map()): Dict[] {
   const out: Dict[] = [];
   const units = unitsOf(board);
   const shooter = get(units, shooterUnitId, {}) as Dict;
@@ -507,7 +509,7 @@ export function snapIsCloseQuartersWeapon(env: AttackEnv, weaponId: string, boar
 }
 
 /** RulesEngine.build_snap_assignments_11e: the assignments a snap shot makes (overwatch: true, shooting_type "snap"). */
-export function buildSnapAssignments11e(env: AttackEnv, shooterUnitId: string, targetUnitId: string, board: Dict): Dict[] {
+function buildSnapAssignments11eOwned(env: AttackEnv, shooterUnitId: string, targetUnitId: string, board: Dict): Dict[] {
   const head = attachedUnitTargetId(shooterUnitId, board);
   const components = attachedUnitComponentIds(head, board);
   const b = snapBoardUnengaged(board, components);
@@ -571,4 +573,18 @@ export function buildSnapAssignments11e(env: AttackEnv, shooterUnitId: string, t
     }
   }
   return [...modelsFor].map(([wid, mids]) => ({ weapon_id: wid, target_unit_id: targetUnitId, model_ids: mids, overwatch: true, shooting_type: 'snap' }));
+}
+
+// ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
+export function resolveOverwatchAssignment(...a: Parameters<typeof resolveOverwatchAssignmentOwned>): ReturnType<typeof resolveOverwatchAssignmentOwned> {
+  return withWeaponOwner(a[2], () => resolveOverwatchAssignmentOwned(...a));
+}
+export function resolveOverwatchShooting(...a: Parameters<typeof resolveOverwatchShootingOwned>): ReturnType<typeof resolveOverwatchShootingOwned> {
+  return withWeaponOwner(a[1], () => resolveOverwatchShootingOwned(...a));
+}
+export function snapShootingTargets11e(...a: Parameters<typeof snapShootingTargets11eOwned>): ReturnType<typeof snapShootingTargets11eOwned> {
+  return withWeaponOwner(a[1], () => snapShootingTargets11eOwned(...a));
+}
+export function buildSnapAssignments11e(...a: Parameters<typeof buildSnapAssignments11eOwned>): ReturnType<typeof buildSnapAssignments11eOwned> {
+  return withWeaponOwner(a[1], () => buildSnapAssignments11eOwned(...a));
 }

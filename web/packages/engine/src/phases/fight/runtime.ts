@@ -158,7 +158,7 @@ export class FightRt {
 
   /** The attack pipeline's context (one per entry point, like Godot's per-call RulesEngine reads). */
   get attackEnv(): AttackEnv {
-    if (this.#attackEnv === null) this.#attackEnv = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx));
+    if (this.#attackEnv === null) this.#attackEnv = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { ledgerTx: this.tx as Tx | null });
     return this.#attackEnv;
   }
 
@@ -234,3 +234,13 @@ export const flagsOf = (u: Dict): Dict => (get(u, 'flags', {}) ?? {}) as Dict;
 export const modelsOf = (u: Dict): Dict[] => (get(u, 'models', []) ?? []) as Dict[];
 export const aliveModel = (m: Dict): boolean => truthy(get(m, 'alive', true));
 export { hasOwn };
+
+/** The target's name of the confirmed assignment that swings `weaponId` ('' when none): the melee log's save line (Z1-GEL-1 fixed). */
+export function assignedTargetName(rt: FightRt, weaponId: string): string {
+  for (const a of (rt.L.confirmed_attacks ?? []) as Dict[]) {
+    if (String(get(a, 'weapon', '')) !== weaponId) continue;
+    const tid = String(get(a, 'target', ''));
+    return tid === '' ? '' : metaName(rt.unit(tid), tid);
+  }
+  return '';
+}

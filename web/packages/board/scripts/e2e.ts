@@ -5484,6 +5484,30 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }
   }
 
+  // Y4-12: the shooting range labels' in/out-of-range colour (ShootingController._highlight_enemies_by_range). Godot's is
+  // range-only (no LoS, no range bonuses, Lone Operative, attached grouping); fixed, a label reads "in range" only for an
+  // enemy get_eligible_targets lists. ork11e_o34_active: the Boyz have every Custodes unit within some weapon's range but
+  // can see / target only Custodian Guard A. Faithful then fixed, a screenshot of each.
+  for (const fixed of [false, true]) {
+    await page.goto(`${url}?save=ork11e_o34_active&phase=8&seed=1&auto=0${fixed ? '&fixed=Y4-12' : ''}`);
+    await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // setup: the phase_start windows
+    const shooter = 'U_BOYZ_B';
+    await page.evaluate((u: string) => { const { ui } = (window as any).__board; ui.run({ type: 'SELECT_SHOOTER', actor_unit_id: u, player: ui.session.state.meta.active_player }); }, shooter);
+    await page.evaluate(() => { const { ui, F } = (window as any).__board; for (let i = 0; i < 6; i++) { const w = F.pendingWindow(ui.session.state); if (!w) break; ui.run(F.declineWindowAction(w)); } }); // the unit_selected_to_shoot window
+    await page.waitForSelector('#board svg g.shooting-aids-under g.range-label', { timeout: 10000 });
+    const lab = await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      const rows = [...document.querySelectorAll('#board svg g.shooting-aids-under g.range-label')].map((g) => [g.getAttribute('data-unit') ?? '', g.getAttribute('data-in-range') === 'true'] as [string, boolean]);
+      return { rows, shooter: String(st.phase_state?.shooting?.active_shooter_id ?? ''), prof: JSON.stringify(st.meta.rules_profile ?? null) };
+    });
+    const inRange = lab.rows.filter((r) => r[1]).map((r) => r[0]);
+    check(lab.shooter === shooter && lab.rows.length === 9, `Y4-12 ${fixed ? 'fixed' : 'faithful'}: ${shooter} selected, a distance label over each of the 9 Custodes units (${lab.rows.length}; profile ${lab.prof})`);
+    check(fixed ? inRange.length === 1 && inRange[0] === 'U_CUSTODIAN_GUARD_A' : inRange.length === 9,
+      `Y4-12 ${fixed ? 'fixed: only the targetable unit (Custodian Guard A) reads in range' : 'faithful: every unit within some weapon range reads in range (range-only)'} (${inRange.join(', ')})`);
+    await page.screenshot({ path: join(out, `y4-fix-12-${fixed ? 'fixed' : 'faithful'}${SFX}.png`), fullPage: true });
+  }
+
   // ---- SHOOTING (cf_g01's first shooting with shots: #208): select -> targets -> assign -> resolve -> saves -> casualties
   await live('live=shooting');
   check(((await page.locator('#where').textContent()) ?? '').includes('SHOOTING'), 'live SHOOTING');
@@ -6655,6 +6679,17 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const il = await page.evaluate(() => { const g = document.querySelector('#board svg g.infiltrator-line'); return { on: !!g, edges: Number(g?.getAttribute('data-edges') ?? 0), label: g?.querySelector('g.infiltrator-label text')?.textContent, stroke: g?.querySelector('line.dash')?.getAttribute('stroke'), underUnits: !!g && (g.compareDocumentPosition(document.querySelector('#board svg g.units')!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 }; });
     check(il.on && il.edges > 0 && il.label === '9" exclusion' && il.stroke === 'rgb(230,51,51)' && il.underUnits, `parity #11: placing Infiltrators draws the enemy-zone exclusion line (${il.edges} edges, "${il.label}")`);
     await page.screenshot({ path: join(out, `board-parity-11-infiltrator-line${SFX}.png`), fullPage: true });
+    await page.locator('#deploy button[data-ui="cancel-place"]').click();
+    // GODOT DEFECT Z3-5 fixed (a game whose rules profile plays it fixed, as every new web game does): the same line,
+    // labelled with the distance it is drawn at, 8" at 11e
+    await page.evaluate(() => {
+      const st = (window as any).__board.session.state;
+      st.meta.rules_profile = { fixed: [...new Set([...(st.meta.rules_profile?.fixed ?? []), 'Z3-5'])].sort() };
+    });
+    await page.locator('#place').click();
+    const il2 = await page.evaluate(() => { const g = document.querySelector('#board svg g.infiltrator-line'); return { on: !!g, edges: Number(g?.getAttribute('data-edges') ?? 0), label: g?.querySelector('g.infiltrator-label text')?.textContent }; });
+    check(il2.on && il2.edges === il.edges && il2.label === '8" exclusion', `Z3-5 fixed: the Infiltrators line is labelled with its 11e distance ("${il2.label}", ${il2.edges} edges)`);
+    await page.screenshot({ path: join(out, `w13-z3-5-infiltrator-label-8in${SFX}.png`), fullPage: true });
     await page.locator('#deploy button[data-ui="cancel-place"]').click();
   }
 
