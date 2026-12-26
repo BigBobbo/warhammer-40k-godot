@@ -181,15 +181,18 @@ export function shootersToQueue(state: Dict, actionType: string, shotBefore: num
  * on_unit_has_shot's diffs were merged, not applied). The phase applies
  * `applyNow` at once, appends `merged` to the result, then opens `entries`.
  */
-export function postShotStep(env: HookEnv, shooterId: string, shot: Dict): { merged: Change[]; applyNow: Change[]; entries: Dict[] } {
+export function postShotStep(env: HookEnv, shooterId: string, shot: Dict): { merged: Change[]; applyNow: Change[]; entries: Dict[]; smShotEnds: Change[] } {
   const { ctx, state } = env;
   const merged: Change[] = [];
   const applyNow: Change[] = [];
   merged.push(...(ctx.codex.concatOf('on_unit_has_shot', ['OrkDetachments11e'], env, shooterId) as Change[]));
   applyNow.push(...ctx.codex.each('on_unit_has_attacked', env, shooterId));
-  applyNow.push(...(ctx.codex.concatOf('on_unit_has_shot', ['SMAbilitiesB'], env, shooterId) as Change[]));
+  // smShotEnds: SMAbilitiesB.on_unit_has_shot (the Special-issue Optics ends), also returned on its own so the
+  // fixed mode of GODOT DEFECT Z5-B2 can merge them after the window diffs (phases/shooting/phase.ts).
+  const smShotEnds = ctx.codex.concatOf('on_unit_has_shot', ['SMAbilitiesB'], env, shooterId) as Change[];
+  applyNow.push(...smShotEnds);
   merged.push(...(ctx.codex.concat('after_unit_shot', env, shooterId, shot.hit_unit_ids ?? []) as Change[]));
-  return { merged, applyNow, entries: postShotEntries(state, shooterId, shot) };
+  return { merged, applyNow, entries: postShotEntries(state, shooterId, shot), smShotEnds };
 }
 
 /** The unit_has_shot (active) / enemy_has_shot (opponent) window entries for one shooter. */

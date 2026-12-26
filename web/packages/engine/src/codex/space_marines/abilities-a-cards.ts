@@ -11,7 +11,8 @@
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { applyStateChanges } from '../../core/index.ts';
 import type { Change } from '../../core/diff.ts';
-import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
+import { applyMortalWounds, applyMortalWoundsSpilling } from '../../damage/mortal-wounds.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { unitHasDeepStrike } from '../../phases/setup/queries.ts';
 import { getAllWindowOffers, getWindowOffers } from '../../stratagems/offers.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -754,10 +755,12 @@ export function use(env: HookEnv, player: number, sid: string, targetUnitId: str
 // skipped for the attached characters: apply_mortal_wounds skips FNP with a null rng), and the
 // spill is `wounds_applied - pool` (post-FNP wounds minus the component's remaining wounds),
 // not the wounds actually left over by the allocation.
-function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change[]; casualties: number } {
+export function mortalWounds(env: HookEnv, unitId: string, mw: number): { diffs: Change[]; casualties: number } {
   const state = env.state;
   const out = { diffs: [] as Change[], casualties: 0 };
   if (mw <= 0) return out;
+  // GODOT DEFECT Z5-A1 fixed (!godotDefect): every component resolves the wounds it takes with its own FNP; the rest spill.
+  if (!godotDefect(env.ctx, 'Z5-A1')) return applyMortalWoundsSpilling(env, group(state, headId(state, unitId)), mw, snapshotSharingStatic(state));
   let remaining = mw;
   let first = true;
   for (const gid of group(state, headId(state, unitId))) {

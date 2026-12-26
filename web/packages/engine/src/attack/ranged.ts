@@ -54,6 +54,7 @@ import { engineAutoPreference } from '../damage/casualty-preference.ts';
 import { resolveHazardousCheck } from '../damage/hazardous.ts';
 import { prepareSaveResolution } from './save-data.ts';
 import { withWeaponOwner } from '../weapons/catalog.ts';
+import { takeAttackSpends } from './spend-queue.ts';
 
 export type RangedPath = 'auto' | 'staged';
 
@@ -1266,9 +1267,12 @@ function resolveShootOwned(env: AttackEnv, action: Dict, board: Dict, rng: DiceR
     return result;
   }
   assignments = gatherSameWeapon(env, assignments, board);
+  takeAttackSpends(env); // nothing left over from a query that ran with this env
   for (const assignment of assignments) {
     const ar = resolveAssignment(env, assignment, actorUnitId, board, rng);
     result.diffs.push(...ar.diffs);
+    // GODOT DEFECT Z5-C1 fixed: the once-only re-roll spends this assignment queued (empty when faithful)
+    result.diffs.push(...takeAttackSpends(env));
     result.dice.push(...ar.dice);
     if (ar.log_text) result.log_text += ar.log_text + '\n';
     const weaponId = str(get(assignment, 'weapon_id', ''));

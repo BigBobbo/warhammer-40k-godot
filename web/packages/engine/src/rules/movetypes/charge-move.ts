@@ -7,6 +7,7 @@
 
 import type { Change } from '../../core/diff.ts';
 import { truthy } from '../../core/queries.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { str } from '../../compat/format.ts';
 import { hasEffectAdvanceAndCharge, hasEffectFallBackAndCharge } from '../../effects/query.ts';
 import { BaseMoveType, baseAfterMovingConditions } from './basic.ts';
@@ -89,6 +90,9 @@ export class ChargeMove extends BaseMoveType {
     // carries SMAbilitiesC PURGATION RUN, so an SM implementation would block here too.
     // GODOT DEFECT R5 kept per site: ChargeMove11e.gd:48 consults CustodesAbilities only (not SMAbilitiesC).
     if (env.ctx.codex.anyOf('blocks_charge', ['CustodesAbilities'], env, unit)) return { eligible: false, reasons: ['Mobile Hunter: not eligible to declare a charge this turn'] };
+    // GODOT DEFECT R5 fixed (!godotDefect): every module's blocks_charge, as RulesEngine.eligible_to_charge / ChargePhase
+    // ask (SM PURGATION RUN: "not eligible to declare a charge until the end of the turn").
+    if (!godotDefect(env.ctx, 'R5') && env.ctx.codex.any('blocks_charge', env, unit)) return { eligible: false, reasons: ['PURGATION RUN: not eligible to declare a charge until the end of the turn'] };
     // Adrenaline Junkies: false at 11e (FactionAbilityManager.gd:965).
     const afterAdvance = hasEffectAdvanceAndCharge(unit, env);
     const afterFallBack = hasEffectFallBackAndCharge(unit, env);

@@ -37,6 +37,7 @@ import type { VisibilityDeps } from '../rules/visibility.ts';
 import { modelPosPx } from '../rules/targeting-geometry.ts';
 import { isZero } from '../compat/f32.ts';
 import { godotDefect } from '../engine/defects.ts';
+import { takeAttackSpends } from '../attack/spend-queue.ts';
 
 /** The dice-log source Godot writes for each allocated_damage implementation (RulesEngine.gd:3742, :3746). */
 const ALLOCATED_DAMAGE_LABEL: { readonly [script: string]: string } = { CustodesAbilities: 'Praesidium Shield', SMAbilitiesB: 'Refuse to Yield' };
@@ -438,6 +439,7 @@ export function resolveAllocationBatch11e(env: HookEnv, saveData: SaveData, orde
 
   const shooter = dictOf(get(units, str(get(saveData, 'shooter_unit_id', '')), {}));
   const result: AttackResult = { diffs: [], dice: [] };
+  takeAttackSpends(env); // nothing left over from a query that ran with this env
   const applied = applySavesViaAllocation11e(env, result, scratch, targetUnitId, woundsToSave, devCrits, ap, damageRaw, rng, {
     order,
     precision_group: precisionGroup11e(env, truthy(get(saveData, 'has_precision', false)), scratch, shooter, board, str(get(saveData, 'precision_group_choice', '')), visible),
@@ -463,6 +465,8 @@ export function resolveAllocationBatch11e(env: HookEnv, saveData: SaveData, orde
     }
   }
   out.diffs = result.diffs;
+  // GODOT DEFECT Z5-C1 fixed: a damage re-roll spend queued by the batch (empty when faithful)
+  out.diffs.push(...takeAttackSpends(env));
   out.dice = result.dice;
   out.casualties = applied.casualties;
   out.damage_applied = applied.damage_applied;
