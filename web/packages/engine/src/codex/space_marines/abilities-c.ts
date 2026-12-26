@@ -25,12 +25,15 @@
 //         and NO host areas (open-ground distance even for a terrain-hosted
 //         objective), unlike every other objective-range test.
 
+import { diceFixes } from '../../engine/defects.ts';
 import { gameLog } from '../../core/game-log.ts';
 import { snapshotSharingStatic } from '../../core/shared-snapshot.ts';
 import { selfApplied } from './group-api.ts';
 import type { Change } from '../../core/diff.ts';
 import { applyMortalWounds } from '../../damage/mortal-wounds.ts';
 import { modelInObjectiveRange } from '../../missions/objectiveRange.ts';
+import { stateTerrainPieces } from '../../missions/util.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { secureObjective } from '../../missions/secured.ts';
 import { unitHasDeepStrike, unitHasScout } from '../../phases/setup/queries.ts';
 import { rollVariableCharacteristic } from '../../rules/dice.ts';
@@ -847,8 +850,11 @@ export function seekerActive(env: HookEnv, u: Dict): boolean {
   if (oid === '') return false;
   const obj = C.objectiveById(env.state, oid);
   if (Object.keys(obj).length === 0) return false;
+  // GODOT DEFECT Z5-C2 fixed (!godotDefect): the board's terrain, so a terrain objective's host areas count, as the mission code passes them
+  // (14.02: "A model is within range of a terrain objective while it is within that terrain area").
+  const features = godotDefect(env.ctx, 'Z5-C2') ? [] : stateTerrainPieces(env.state);
   for (const m of u.models ?? []) {
-    if (truthy(m.alive ?? true) && m.position !== null && m.position !== undefined && modelInObjectiveRange(m, obj, [])) return true;
+    if (truthy(m.alive ?? true) && m.position !== null && m.position !== undefined && modelInObjectiveRange(m, obj, features)) return true;
   }
   return false;
 }
@@ -931,7 +937,7 @@ export function rerollDamage(env: HookEnv, dmgResult: Dict, damageRaw: string, a
   const aid = uidOf(attacker);
   if (aid === '' || !(has(env, attacker, 'total_obliteration') || groupHas(env, aid, 'total_obliteration'))) return dmgResult;
   if (Number(dmgResult.value ?? 0) >= avgDice(damageRaw)) return dmgResult;
-  const again: Dict = { ...rollVariableCharacteristic(damageRaw, rng) };
+  const again: Dict = { ...rollVariableCharacteristic(damageRaw, rng, diceFixes(env.ctx)) };
   log(env, `Total Obliteration: damage roll ${damageRaw} re-rolled ${gint(dmgResult.value, 0)} -> ${gint(again.value, 0)}`);
   again.sm11e_reroll_from = gint(dmgResult.value, 0);
   return again;

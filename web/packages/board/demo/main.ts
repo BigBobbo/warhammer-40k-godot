@@ -207,6 +207,16 @@ async function runSave(name: string): Promise<void> {
   const session = liveSessionFromRecipe(tables, recipe(entry));
   const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}${scouts ? ` · test setup: ${scouts.split(':')[0]} has Scouts ${scouts.split(':')[1]}"` : ''}${enh ? ` · test setup: ${enh.split(':')[0]} + ${enh.split(':')[1]}` : ''}${fixed ? ` · fixed: ${fixed}` : ''}`;
   $('label').textContent = label;
+  if (params.has('kit')) {
+    // &kit: the save inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems), as the replay path's &kit
+    const host = document.createElement('div');
+    host.id = 'kit';
+    document.body.appendChild(host);
+    (document.querySelector('.wrap') as HTMLElement).hidden = true;
+    const kit = mountKit(host, session, () => label);
+    (window as unknown as { __board: unknown }).__board = { ui: kit.ui, hud: kit.hud, session, unitMoveActions, F: flows };
+    return;
+  }
   if (params.has('seat')) {
     // &seat=N: seat N of a real @w40k/net Room over an InProcessLink (the game app's LocalGame wiring), so
     // the room's checks (validateSeatAction, decisions, waiting on a seat) apply to what the board sends

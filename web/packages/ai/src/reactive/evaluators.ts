@@ -53,6 +53,7 @@ import {
 import { findArrivalPlacement } from '../move/arrival-placement.ts';
 import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
 import { scoreDefensiveStratagemTarget } from './window.ts';
+import { ai12Fixed } from '../eval/threat.ts';
 
 const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
 /** CustodesEnhancements.ARAE_SHRIKE (CustodesEnhancements.gd:69) */
@@ -111,7 +112,8 @@ export function evaluateReactiveStratagem(c: AiContext, defendingPlayer: number,
         score = gdFloat(codexAi.codexForStrat(strat)!.aiScore(c, strat, defendingPlayer, str(unitId),
           str(get(stratEntry, 'window_id', '')), get(stratEntry, 'window_ctx', {}) as Dict));
       } else {
-        score = scoreDefensiveStratagemTarget(unit, strat);
+        // GODOT DEFECT AI1-2: fixed, the swing-back bonus rates the unit's ranged strength at its real BS.
+        score = scoreDefensiveStratagemTarget(unit, strat, ai12Fixed(c));
       }
       const uName = dn(unit, unitId);
       considered.push(gdFormat('%s on %s: %.1f', [get(strat, 'name', stratId), uName, score]));

@@ -44,6 +44,8 @@ import {
 } from './turn-end.ts';
 import { owned } from '../../core/diff.ts';
 import { cloneForState, cloneStructured } from '../../core/structured-clone.ts';
+import { godotDefect } from '../../engine/defects.ts';
+import { endOfGameBurnBonus } from '../../missions/primary/burn.ts';
 
 type Dict = { [key: string]: any };
 const SECTION = 'scoring';
@@ -369,7 +371,13 @@ export function handleEndTurn(ctx: EngineContext, state: State, tx: Tx): Process
 
 /** ScoringPhase._handle_game_end_turn. */
 function handleGameEndTurn(ctx: EngineContext, state: State, tx: Tx): ProcessResult {
-  // score_end_of_game_burn_bonus: 10e Scorched Earth only (not reachable at 11e).
+  // score_end_of_game_burn_bonus: 10e Scorched Earth only. GODOT DEFECT R1-5: Godot's MissionManager lost the burn
+  // functions, so nothing ever burns. Fixed: 5085ea6ed's end-of-battle burn bonus (missions/primary/burn.ts).
+  if (!godotDefect(ctx, 'R1-5')) {
+    const bonus = endOfGameBurnBonus(state);
+    tx.apply('mid_action', bonus.changes);
+    for (const e of bonus.events) tx.emit(e);
+  }
   pri.scorePrimaryEog11e(ctx, state, tx);
   const winner = determineVpWinner(state);
   ctx.logger.info(`ScoringPhase: Final battle round complete — game ended. Winner: ${winner === 0 ? 'Draw' : `Player ${winner}`}`);

@@ -20,17 +20,10 @@ import type { Dict } from '../effects/variant.ts';
 import { hasFiredOneShot } from '../weapons/catalog.ts';
 import { godotDefectOn } from '../engine/defects.ts';
 import { hunterProfileTargetKeywords, isAssaultWeapon, isMonsterOrVehicle, isOneShotWeapon, isPistolWeapon, weaponProfileCanTarget } from '../weapons/keywords.ts';
-import { isTargetInFriendlyEngagement, isTargetWithinEngagementRange } from '../rules/engagement.ts';
-import {
-  checkTargetVisibility,
-  codexAny,
-  getLoneOperativeRange,
-  hasLoneOperative,
-  isCloseQuartersWeapon,
-  minDistanceToTargetRules,
-  validateBlastTargeting,
-} from '../rules/targeting.ts';
+import { isTargetWithinEngagementRange } from '../rules/engagement.ts';
+import { actorEngaged, checkTargetVisibility, codexAny, friendlyEngagementBlocks, getLoneOperativeRange, hasLoneOperative, isCloseQuartersWeapon, minDistanceToTargetRules, validateBlastTargeting } from '../rules/targeting.ts';
 import type { TargetingDeps } from '../rules/targeting.ts';
+import { withWeaponOwner } from '../weapons/catalog.ts';
 
 export interface Validation {
   valid: boolean;
@@ -46,7 +39,7 @@ function isNull(v: unknown): boolean {
 }
 
 /** RulesEngine.validate_shoot(action, board). */
-export function validateShoot(action: Dict, board: Dict, deps: TargetingDeps): Validation {
+function validateShootOwned(action: Dict, board: Dict, deps: TargetingDeps): Validation {
   const errors: string[] = [];
   const actorUnitId = str(get(action, 'actor_unit_id', ''));
   if (actorUnitId === '') return { valid: false, errors: ['Missing actor_unit_id'] };
@@ -63,7 +56,8 @@ export function validateShoot(action: Dict, board: Dict, deps: TargetingDeps): V
   if (truthy(get(flags, 'cannot_shoot', false)) && !actorAdvanced) {
     if (!(fellBack && hasEffectFallBackAndShoot(actor, deps.env))) errors.push('Unit cannot shoot');
   }
-  const inEng = truthy(get(flags, 'in_engagement', false));
+  // GODOT DEFECT D-TGT-2: the flag; fixed, the engagement geometry (rules/targeting.ts actorEngaged)
+  const inEng = actorEngaged(actorUnitId, actor, board);
   const actorIsMV = isMonsterOrVehicle(actor);
 
   for (const assignment of assignments) {
@@ -121,7 +115,8 @@ export function validateShoot(action: Dict, board: Dict, deps: TargetingDeps): V
         const an = get(tmeta, 'display_name', get(tmeta, 'name', targetUnitId));
         errors.push(gdFormat("Cannot target '%s' — attached character; shoot the bodyguard unit instead", [an]));
       }
-      if (!isMonsterOrVehicle(target) && isTargetInFriendlyEngagement(targetUnitId, actorUnitId, get(actor, 'owner', 0), units, board)) {
+      // GODOT DEFECT D-TGT-3: the 10e friendly-engagement gate (rules/targeting.ts friendlyEngagementBlocks; fixed, not for the shooter's own close-quarters target)
+      if (friendlyEngagementBlocks(targetUnitId, target, actorUnitId, get(actor, 'owner', 0), units, board)) {
         errors.push(gdFormat("Cannot target '%s' — it is within engagement range of a friendly unit", [get(tmeta, 'name', targetUnitId)]));
       }
       if (hasLoneOperative(target, deps) && isNull(get(target, 'attached_to', null))) {
@@ -187,4 +182,10 @@ export function validateShoot(action: Dict, board: Dict, deps: TargetingDeps): V
     }
   }
   return { valid: errors.length === 0, errors };
+}
+
+// ---- GODOT DEFECT D-CAT-2 (fixed when played): the attacking unit's own weapons for every lookup inside (weapons/catalog.ts withWeaponOwner)
+const own = (d: unknown, key: string): string => (d !== null && typeof d === 'object' && typeof (d as Record<string, unknown>)[key] === 'string' ? ((d as Record<string, unknown>)[key] as string) : '');
+export function validateShoot(...a: Parameters<typeof validateShootOwned>): ReturnType<typeof validateShootOwned> {
+  return withWeaponOwner(own(a[0], 'actor_unit_id'), () => validateShootOwned(...a));
 }

@@ -51,6 +51,7 @@ import type { State } from '@w40k/engine/core';
 import { godotDefect } from '@w40k/engine/engine';
 import { pendingSavesDefender } from '../driver/gates.ts';
 import { fightGodotAvailableActions } from '@w40k/engine/phases/fight';
+import { ai12Fixed } from '../eval/threat.ts';
 
 const PHASE_PLAN_RANGED_STRENGTH_DANGEROUS = AI_CONSTS.PHASE_PLAN_RANGED_STRENGTH_DANGEROUS.value as number;
 
@@ -631,7 +632,8 @@ export function scoreFightTarget(c: FightAiContext, attacker: Unit, target: Unit
   if (unitHasRangedWeapons(target)) {
     const maxRange = getMaxWeaponRange(target);
     if (maxRange >= 24.0) score += tAdd(terms, 'fight_lock_shooter', getParam(m, 'FIGHT_LOCK_LONG_RANGE'));
-    const rangedOutput = estimateUnitRangedStrength(target);
+    // GODOT DEFECT AI1-2: fixed, the ranged strength reads `ballistic_skill` (Godot rates every unit BS 4+).
+    const rangedOutput = estimateUnitRangedStrength(target, ai12Fixed(c));
     if (rangedOutput >= PHASE_PLAN_RANGED_STRENGTH_DANGEROUS) score += tAdd(terms, 'fight_lock_shooter', getParam(m, 'FIGHT_LOCK_DANGEROUS_SHOOTER'));
   }
 
@@ -822,7 +824,8 @@ export function scoreFighterPriority(c: FightAiContext, unit: Unit, unitId: stri
   if (targetKeywords.includes('CHARACTER')) score += tAdd(terms, 'order_character', getParam(m, 'FIGHT_ORDER_CHARACTER'));
 
   if (unitHasRangedWeapons(bestTarget)) {
-    const rangedOutput = estimateUnitRangedStrength(bestTarget);
+    // GODOT DEFECT AI1-2: fixed, the ranged strength reads `ballistic_skill` (Godot rates every unit BS 4+).
+    const rangedOutput = estimateUnitRangedStrength(bestTarget, ai12Fixed(c));
     if (rangedOutput >= PHASE_PLAN_RANGED_STRENGTH_DANGEROUS) score += tAdd(terms, 'order_dangerous_shooter', getParam(m, 'FIGHT_ORDER_DANGEROUS_SHOOTER'));
   }
 
@@ -960,12 +963,17 @@ export function computeSweepingAdvanceAction(c: FightAiContext, snapshot: Dict, 
   }
   if (aliveCount > 0) unitCenter = divS(unitCenter, aliveCount);
 
-  // GODOT DEFECT (AI2-F1): objectives carry `position`, not top-level x / y, so
+  // GODOT DEFECT AI2-F1: objectives carry `position`, not top-level x / y, so
   // every objective reads as (0, 0) and the Normal Move heads for the board corner.
+  // Fixed: the objective's `position` (top-level x / y as the fallback).
+  const objPosFixed = !godotDefect(c.engine, 'AI2-F1');
   let nearestObjPos = vec(0, 0);
   let nearestDist = Infinity;
   for (const obj of objectives) {
-    const objPos = vec(gdFloat(get(obj, 'x', 0)), gdFloat(get(obj, 'y', 0)));
+    const op = objPosFixed ? (get(obj, 'position', null) as Dict | null) : null;
+    const objPos = op !== null && typeof op === 'object'
+      ? vec(gdFloat(get(op, 'x', 0)), gdFloat(get(op, 'y', 0)))
+      : vec(gdFloat(get(obj, 'x', 0)), gdFloat(get(obj, 'y', 0)));
     const d = dist(unitCenter, objPos);
     if (d < nearestDist) {
       nearestDist = d;

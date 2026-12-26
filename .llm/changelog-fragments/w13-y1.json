@@ -1,0 +1,10 @@
+{
+  "summary": "Secondary scoring measures from model bases; reserves destroyed at the end of round 3 count as kills",
+  "changes": [
+    "Outflank now counts a unit when any model's base is within 6\" of a battlefield edge, and 'not within your territory' checks the whole base, as the core rules measure distances (to the closest part of the base).",
+    "Beacon now checks the whole base against your deployment zone and territory, and only scores while the beacon unit is on the battlefield (not in reserves or embarked).",
+    "Strategic reserves destroyed at the end of the third battle round are now recorded as destroyed units for secondary missions.",
+    "The objective summary now only calls an objective 'contested' when both players have units on it with equal control; an empty objective counts as uncontrolled.",
+    "Scorched Earth (10th-edition mission pack): units can burn objectives again, with the end-of-battle burn bonus (+5 VP No Man's Land, +10 VP enemy zone)."
+  ]
+}

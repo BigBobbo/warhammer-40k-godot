@@ -35,6 +35,11 @@ export interface SaveRollsOpts {
   damage_provider?: ((roll: number, modelIndex: number) => number) | null;
   /** The defender's casualty order (model indices). */
   preferred_targets?: readonly unknown[];
+  /**
+   * B-8 fixed (effect_reroll_saves): re-roll a save that fails against the model it is allocated to
+   * ('ones': only an unmodified 1). The event keeps the re-rolled value as `roll` and the first as `reroll_from`.
+   */
+  reroll_saves?: { scope: string; roll: () => number } | null;
 }
 
 export interface SaveRollsResult {
@@ -190,7 +195,8 @@ export function applySaveRolls(unit: Dict, groups: readonly AllocGroup[], order:
   let groupCursor = 0;
   const rem = (i: number): number => remaining.get(i) ?? 0;
 
-  for (const roll of sortedRolls) {
+  const rerollSaves = opts.reroll_saves ?? null;
+  for (let roll of sortedRolls) {
     while (groupCursor < order.length) {
       const g = byId.get(order[groupCursor]) as AllocGroup;
       if (g.model_indices.some((i) => rem(i) > 0)) break;
@@ -238,21 +244,25 @@ export function applySaveRolls(unit: Dict, groups: readonly AllocGroup[], order:
         saveIsInvuln = true;
       }
     }
-    let inflicts: boolean;
-    if (roll === 1) {
-      inflicts = true;
-    } else {
-      const effRoll = roll + saveModifier;
-      let saved = false;
-      if (insv > 0 && effRoll >= insv) saved = true;
-      else if (effRoll + ap >= group.sv) saved = true;
-      inflicts = !saved;
+    const failsSave = (r: number): boolean => {
+      if (r === 1) return true;
+      const effRoll = r + saveModifier;
+      if (insv > 0 && effRoll >= insv) return false;
+      return !(effRoll + ap >= group.sv);
+    };
+    let inflicts = failsSave(roll);
+    let rerollFrom = 0;
+    if (inflicts && rerollSaves !== null && (rerollSaves.scope !== 'ones' || roll === 1)) {
+      rerollFrom = roll;
+      roll = rerollSaves.roll();
+      inflicts = failsSave(roll);
     }
+    const rr = rerollFrom > 0 ? { reroll_from: rerollFrom } : {};
     if (inflicts) {
       let attackDamage = damage;
       if (damageProvider !== null) attackDamage = gdIntOf(damageProvider(roll, targetI));
       if (attackDamage <= 0) {
-        events.push({ roll, result: 'prevented', model_index: targetI, group: group.id, needed: saveNeeded, using_invuln: saveIsInvuln });
+        events.push({ roll, result: 'prevented', model_index: targetI, group: group.id, needed: saveNeeded, using_invuln: saveIsInvuln, ...rr });
         continue;
       }
       const cur = remaining.get(targetI) as number;
@@ -263,9 +273,9 @@ export function applySaveRolls(unit: Dict, groups: readonly AllocGroup[], order:
         remaining.set(targetI, 0);
         destroyed.push(targetI);
       }
-      events.push({ roll, result: 'damage', model_index: targetI, damage: dealt, destroyed: remaining.get(targetI) === 0, needed: saveNeeded, using_invuln: saveIsInvuln });
+      events.push({ roll, result: 'damage', model_index: targetI, damage: dealt, destroyed: remaining.get(targetI) === 0, needed: saveNeeded, using_invuln: saveIsInvuln, ...rr });
     } else {
-      events.push({ roll, result: 'saved', model_index: targetI, group: group.id, needed: saveNeeded, using_invuln: saveIsInvuln });
+      events.push({ roll, result: 'saved', model_index: targetI, group: group.id, needed: saveNeeded, using_invuln: saveIsInvuln, ...rr });
     }
   }
   return { events, casualties: destroyed.length, models_destroyed: destroyed, damage_total: damageTotal, remaining };

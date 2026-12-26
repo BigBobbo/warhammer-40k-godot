@@ -17,6 +17,8 @@ import type { Change } from '../../../../core/diff.ts';
 import type { Tx } from '../../../../core/tx.ts';
 import type { EngineContext } from '../../../../engine/context.ts';
 import { canUseStratagem, findFactionStratagemByName, useStratagem } from '../../../../stratagems/index.ts';
+import { godotDefect } from '../../../../engine/defects.ts';
+import { FLAG_UNLEASHED } from '../other.ts';
 import { UnitStatus } from '../../../../state/schema.ts';
 import { cloneValue } from '../../../../core/diff.ts';
 import { gbool, gint, gstr } from '../../../common.ts';
@@ -75,6 +77,17 @@ export function handleUseUnleashTheLions(ctx: EngineContext, state: State, tx: T
   if (sid === '') return { success: false, error: 'Unleash the Lions stratagem not found' };
   const use = useStratagem(ctx, state, tx, player, sid, unitId);
   if (!use.success) return { success: false, error: gstr(use.error ?? 'Stratagem use failed') };
+  if (!godotDefect(ctx, 'Z4-2')) { // GODOT DEFECT Z4-2 fixed
+    // Fixed (RULES.md:119 "Your unit is split into separate units, each containing one model. These new units each have
+    // a starting strength of 1."): the codex split is the action's result (a peer / replay applying the result gets the
+    // split), no legacy 10e pass over the leftover; every one-model unit, the original included, has starting strength 1.
+    const diffs: Change[] = [...(use.diffs ?? [])];
+    const lions = [unitId, ...Object.keys(dictOr(state.units)).filter((id) => gstr(dictOr(dictOr(state.units[id]).flags)[FLAG_UNLEASHED] ?? '') === unitId)];
+    for (const id of lions) diffs.push({ op: 'set', path: `units.${id}.meta.starting_strength`, value: 1 } as Change);
+    ctx.logger.info(`[6][INFO] UNLEASH THE LIONS: ${unitName} split into ${lions.length} single-model units (1 CP)`);
+    ctx.logger.info(`[6][INFO] Unleash the Lions: ${unitId} -> ${lions.length} units (${JSON.stringify(lions.slice(1))})`);
+    return { success: true, changes: diffs };
+  }
   // The legacy split reads the unit as it is NOW (Godot's `unit` is the live dict the codex apply just rewrote).
   const unit = dictOr(dictOr(state.units)[unitId]);
   const models = arrOr(unit.models).map(dictOr);

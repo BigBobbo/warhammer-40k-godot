@@ -8,8 +8,10 @@ import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State } from '../../core/registry.ts';
 import { Tx } from '../../core/tx.ts';
 import { Phase } from '../../state/schema.ts';
+import { withSingleRerollSpendTx } from '../../codex/custodes/stratagems/shooting.ts';
 import { WINDOW_ACTION_TYPES, windowCtx, windowEventsFlush, withStratagemWindows } from '../../engine/windows/index.ts';
 import { baseValidate } from '../base.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { ORK11E_REACTIVE_MOVE_ACTIONS, SHOOTING_ACTIONS, SHOOTING_WINDOW_SPEC, shootingFor, shootingPendingDecider } from './phase.ts';
 import { availableActions as queryAvailableActions } from './queries.ts';
 type Dict = { [key: string]: any };
@@ -73,7 +75,8 @@ function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx)
   const sp0 = shootingFor(ctx, state, tx);
   const shotBefore = isWindowAction ? sp0.L.units_that_shot.length : 0;
   const mark = tx.batches.length;
-  const result = windowed.process(ctx, state, action, tx);
+  // Z4-1 fixed: a PRIME TARGET spend during this action is recorded through the dispatch's tx (codex/custodes shooting.ts).
+  const result = withSingleRerollSpendTx(ctx, tx, () => windowed.process(ctx, state, action, tx));
   if (!result.success) return result;
   // The result's changes as BasePhase applied them (the wrapper applies them itself and hands the pipeline []).
   const scan: Change[] = [];
@@ -102,6 +105,12 @@ function executeAction(ctx: EngineContext, state: State, action: Action, tx: Tx)
  * the result's changes, then the event windows it raised.
  */
 // GODOT DEFECT Y4-4 (copied; fix plan .llm/defect-fix-plan.md): the kill scan runs after the completion check (credits land in CHARGE).
+// Fixed (switch off): the pipeline runs it before the completion check (afterActionBeforeCompletion), so a kill made
+// by the phase's last shot is credited, and its windows open, in SHOOTING (24.08: at once, in the phase it happens).
+function afterActionBeforeCompletion(ctx: EngineContext): boolean {
+  return !godotDefect(ctx, 'Y4-4');
+}
+
 function afterAction(ctx: EngineContext, state: State, _action: Action, tx: Tx): void {
   const scan = resultChanges.get(tx) ?? [];
   resultChanges.delete(tx);
@@ -179,6 +188,7 @@ export const shootingPhase: PhaseHandler & {
   allowsCrossTurnAction: shootingAllowsCrossTurnAction,
   process: executeAction,
   afterAction,
+  afterActionBeforeCompletion,
   afterRecordedAction,
   unrecordedCompletion: shootingUnrecordedCompletion,
 };
