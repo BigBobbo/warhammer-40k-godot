@@ -1050,9 +1050,24 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       }
       const n = deltas.length ? Math.round(deltas.sort((x, y) => x - y)[Math.floor(deltas.length / 2)] / (Math.PI / 12)) : 0;
       if (n !== 0) {
-        if (!(await page.locator('#unit-move').count())) await clickSel(page, `#actions button[data-action-type="BEGIN_NORMAL_MOVE"]`);
+        // on a phone the board's panel (#actions, #unit-move and its ⟲ / ⟳) is the HUD's Controls pane: open it when
+        // another pane is showing (a plain click found no visible button: "turned 0° in place", cf_g01 #822 / #990)
+        // and wait for the move's panel: BEGIN goes through the room, so #unit-move (and its turn buttons) comes a round
+        // trip later (the taps fired at once found none: "turned 0° in place", cf_g01 #822 Warbikers D, Deffkoptas B)
+        if (!(await page.locator('#unit-move').count()) && await clickInTab(page, `#actions button[data-action-type="BEGIN_NORMAL_MOVE"]`, 'controls')) {
+          await page.waitForSelector('#unit-move #rotate-left', { timeout: 5000 }).catch(() => undefined);
+        }
         let taps = 0;
-        for (let i = 0; i < Math.abs(n); i++) if (await clickSel(page, n > 0 ? '#unit-move #rotate-right' : '#unit-move #rotate-left')) taps++;
+        for (let i = 0; i < Math.abs(n); i++) if (await clickInTab(page, n > 0 ? '#unit-move #rotate-right' : '#unit-move #rotate-left', 'controls')) taps++;
+        if (taps === 0) {
+          const why = await page.evaluate(() => {
+            const vis = (e: Element | null): string => (e === null ? 'none' : (e as HTMLElement).offsetParent === null ? 'hidden' : 'visible');
+            const um = document.querySelector('#unit-move');
+            const begin = document.querySelector('#actions button[data-action-type="BEGIN_NORMAL_MOVE"]');
+            return `#unit-move ${vis(um)} (pivot ${um?.getAttribute('data-pivot') ?? '-'}), #rotate-right ${vis(document.querySelector('#unit-move #rotate-right'))}, BEGIN ${vis(begin)}${begin?.hasAttribute('disabled') ? ' disabled' : ''}, tab ${document.querySelector('.uk-tab[aria-selected="true"]')?.getAttribute('data-uk-hud-tab') ?? '-'}, actions: ${[...document.querySelectorAll('#actions button[data-action-type]')].map((b) => b.getAttribute('data-action-type')).join(',')}`;
+          }).catch((e: unknown) => String(e));
+          process.stdout.write(`[active-human] ${unit}: no turn tap landed (${n} wanted): ${why}\n`);
+        }
         turnNote = `, turned ${taps * 15 * Math.sign(n)}° in place`;
       }
     }
