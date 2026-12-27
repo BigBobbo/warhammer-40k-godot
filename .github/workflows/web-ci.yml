@@ -447,7 +447,7 @@ jobs:
           case "$ENTRY" in
             builder)
               # S8: moved to web/apps/builder/e2e; served from web/dist.
-              for s in e2e-builder e2e-custodes-codex e2e-orks-codex e2e-codex-datasheets e2e-multi-detachment e2e-gw-import-space-wolves; do
+              for s in e2e-builder e2e-custodes-codex e2e-orks-codex e2e-codex-datasheets e2e-multi-detachment e2e-gw-import-space-wolves e2e-phone-import; do
                 run_one "$s" node "../web/apps/builder/e2e/$s.mjs"
               done ;;
             terrain)

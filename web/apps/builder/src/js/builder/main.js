@@ -241,7 +241,7 @@ function renderRoster() {
     const issues = (unitViolations.get(i)?.length ?? 0) + (armyUnitIssues.get(i)?.length ?? 0);
     const row = h('div.roster-unit', {
       class: 'roster-unit' + (i === S.state.selectedUnit ? ' selected' : '') + (ru.ref.resolved ? '' : ' unresolved'),
-      onclick: () => S.selectUnit(i),
+      onclick: () => { S.selectUnit(i); UI.scrollToPane('.editor-pane'); },
     },
       h('div.ru-line1', {},
         h('span.ru-name', {}, ru.ref.raw_name || ru.ref.id || '?'),
@@ -308,7 +308,7 @@ function renderValidation(legality) {
     box.append(h('div.validation-ok', {}, '✓ List is legal'));
     return box;
   }
-  const summary = h('details.validation-details', { open: items.some(i => i.sev === 'error') },
+  const summary = h('details.validation-details', { open: !UI.isNarrow() && items.some(i => i.sev === 'error') },
     h('summary', {},
       `${items.filter(i => i.sev === 'error').length} error(s), ` +
       `${items.filter(i => i.sev === 'warn').length} warning(s)`),

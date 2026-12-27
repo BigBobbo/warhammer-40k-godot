@@ -54,7 +54,8 @@
       "e2e-orks-codex.mjs": { "cmd": "cd web && npm run test:e2e:orks (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 28, "fail": 0 },
       "e2e-codex-datasheets.mjs": { "cmd": "cd web && npm run test:e2e:codex (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 33, "fail": 0, "note": "flaky when run in parallel with other builder e2e: run builder e2e serially" },
       "e2e-multi-detachment.mjs": { "cmd": "cd web && npm run test:e2e:multidet (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 27, "fail": 0 },
-      "e2e-gw-import-space-wolves.mjs": { "cmd": "cd web && npm run test:e2e:gw-import (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 22, "fail": 0 }
+      "e2e-gw-import-space-wolves.mjs": { "cmd": "cd web && npm run test:e2e:gw-import (since S8: web/apps/builder/e2e, served from web/dist)", "ok": 22, "fail": 0 },
+      "e2e-phone-import.mjs": { "cmd": "cd web && npm run test:e2e:builder-phone", "ok": 13, "fail": 0 }
     },
     "terrain": {
       "e2e-terrain.mjs": { "cmd": "cd web && npm run test:e2e:terrain (since S6: web/apps/terrain/e2e, served from web/dist)", "ok": 159, "fail": 0, "note": "all sections. arlive 'phone held still' made load-robust in S0 (>= 10 frames in >= 800 ms, <= 3 s); 3/3 passes with 4 busy loops on 4 cores" }
