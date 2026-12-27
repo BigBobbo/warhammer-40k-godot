@@ -26,7 +26,9 @@ import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
 import { baseShape, DEFAULT_COLORS, esc, renderBoardSvg } from './svg.ts';
+import { TouchLens } from './loupe.ts';
 import { boardToView, normRotation, rotateBoardMarkup } from './rotate.ts';
+import { touchPick } from './touch-target.ts';
 import { boardUnderOverlay, coverTop } from './cover.ts';
 import type { BoardRotation } from './rotate.ts';
 import { custodesStepRoute, keyDisplay, unitCardHtml, unitCardView, windowRequest } from '@w40k/ui-kit';
@@ -213,6 +215,8 @@ export interface BoardUIOptions {
    * state, actions, saves and sync never see it. Change it with setRotation().
    */
   rotation?: number;
+  /** A magnifier beside a dragging finger (loupe.ts). Default off. */
+  touchLens?: boolean;
   /**
    * Extra raw attributes on the board's root <svg> (e.g. a host's own id, as the Combat Calc's board: id="board-svg").
    * The board owns class / viewBox / data-*: don't repeat those (a duplicate attribute is dropped by the parser).
@@ -602,7 +606,10 @@ export class BoardUI {
     }
     opts.board.addEventListener('wheel', (e) => this.#wheel(e), { passive: false });
     opts.board.addEventListener('pointerdown', (e) => this.#pointerDown(e));
-    opts.board.addEventListener('pointermove', (e) => this.#pointerMove(e));
+    opts.board.addEventListener('pointermove', (e) => {
+      this.#pointerMove(e);
+      if (opts.touchLens === true && e.pointerType === 'touch' && e.isPrimary) this.#lensFollow(e);
+    });
     opts.board.addEventListener('pointerup', (e) => this.#pointerUp(e));
     // the right button is a board tool (rotation, tape cancel, lift cancel), as in Godot: no browser context menu over the board
     opts.board.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -795,6 +802,7 @@ export class BoardUI {
   setRotation(deg: number): void {
     const r = normRotation(deg);
     if (r === this.#rot) return;
+    this.cancelDrag();
     this.#rot = r;
     this.#zoom = 1;
     this.#pan = 0;
@@ -920,7 +928,7 @@ export class BoardUI {
 
   /**
    * The camera's input for a host (the tutorial's T1 checklist latches Godot's camera actions from real input):
-   * a `w40k-camera` CustomEvent on the board host, detail { gesture: zoom_in | zoom_out | pan_up | pan_down |
+   * a `w40k-camera` CustomEvent on the board host, detail { gesture: fit | fit_selection | zoom_in | zoom_out | pan_up | pan_down |
    * pan_left | pan_right, zoom }. pan_up = the view moves up the table (a finger dragged down).
    */
   #cameraEvent(gesture: string): void {
@@ -943,6 +951,40 @@ export class BoardUI {
     this.#userPan = this.#fitKey();
     this.#applyPan();
     if (Math.abs(dxClient) > 0.5 || Math.abs(dyClient) > 0.5) this.#cameraEvent(Math.abs(dyClient) >= Math.abs(dxClient) ? (dyClient > 0 ? 'pan_up' : 'pan_down') : dxClient > 0 ? 'pan_left' : 'pan_right');
+  }
+
+  // ------------------------------------------------------------------ the magnifier beside a dragging finger (loupe.ts)
+  #lens = new TouchLens();
+  /** From the finger to the centre of the model it picked up (CSS px): a forgiving tap starts beside it. */
+  #lensOffset = { x: 0, y: 0 };
+
+  /** A finger is moving a model or a measuring line now (not panning, not a tap yet). */
+  #lensWanted(): boolean {
+    if (this.#gesture || this.#panDrag || this.#box) return false;
+    if (this.#drag?.moved || this.#ghostGrab || this.ruler.dragging || this.tape.isMeasuring) return true;
+    if (this.#rdrag?.moved && this.#rdrag.onUnit) return true;
+    return this.placing !== '' || (this.#move !== null && placedKind(this.#move.spec.kind));
+  }
+
+  #lensFollow(e: PointerEvent): void {
+    const svg = this.opts.board.querySelector('svg') as SVGSVGElement | null;
+    const m = svg?.getScreenCTM();
+    if (!svg || !m || !this.#lensWanted()) return;
+    const off = this.#drag ? this.#lensOffset : { x: 0, y: 0 };
+    const v = new DOMPoint(e.clientX + off.x, e.clientY + off.y).matrixTransform(m.inverse());
+    this.opts.board.dataset.fingerDrag = 'on';
+    this.#lens.show(svg, this.#drawRoot(svg), { x: e.clientX, y: e.clientY, vx: v.x, vy: v.y, scale: Math.hypot(m.a, m.b) }, () => this.#dragReadout());
+  }
+
+  /** What the drag says beside its ghost: inches moved and left, a charge's roll, why it may not stop there. */
+  #dragReadout(): string {
+    const texts = this.opts.board.querySelectorAll('g.move-preview text, g.group-readout text, g.charge-readout text, g.ghost .ghost-reason');
+    return [...new Set([...texts].map((t) => (t.textContent ?? '').trim()).filter((t) => t !== ''))].sort((a, b) => Number(/^\d/.test(b)) - Number(/^\d/.test(a))).slice(0, 3).join(' · ');
+  }
+
+  #lensOff(): void {
+    delete this.opts.board.dataset.fingerDrag;
+    this.#lens.hide();
   }
 
   // TouchInputAdapter (two fingers) and the wheel
@@ -972,6 +1014,7 @@ export class BoardUI {
       this.#gesture.ids.add(e.pointerId);
       return;
     }
+    this.#lensOff();
     // TouchInputAdapter._begin_gesture: the second finger turns a pending one-finger action into a camera gesture
     if (this.#drag) this.cancelDrag();
     this.#panDrag = null;
@@ -1000,6 +1043,7 @@ export class BoardUI {
 
   #touchUp(e: PointerEvent): void {
     if (e.pointerType !== 'touch') return;
+    this.#lensOff();
     this.#touches.delete(e.pointerId);
     const g = this.#gesture;
     if (!g || !g.ids.has(e.pointerId)) return;
@@ -1114,6 +1158,7 @@ export class BoardUI {
     this.#applyPan();
     this.#queueFit();
     this.#toolOverlays();
+    this.#cameraEvent('fit');
   }
 
   #queueFit(): void {
@@ -1173,7 +1218,8 @@ export class BoardUI {
     // a screen point shows the board, or something the host put over it (cover.ts)
     const probe = (x: number, y: number): boolean => {
       const hit = document.elementFromPoint(x, y);
-      return !hit || svg.contains(hit) || hit === this.opts.board;
+      // (a host's small floating button is no cover: the view would pan away from it)
+      return !hit || svg.contains(hit) || hit === this.opts.board || hit.closest('[data-board-float]') !== null;
     };
     // the board under a full overlay (the game's in-game Settings menu): nothing to fit against, the camera stays
     const cols = [0.1, 0.3, 0.5, 0.7, 0.9].map((fx) => r.left + r.width * fx);
@@ -4684,14 +4730,43 @@ export class BoardUI {
     return { x: p.x, y: p.y };
   }
 
+  /**
+   * What a finger means (touch-target.ts): the nearest model within a fingertip of it, else the element pressed. Only
+   * for the first finger, and never while the tap is a place on the board: setting models down, a placed move, the box,
+   * the ruler / tape / probe. The planner's hosts have their own grab area (PlannerHooks.grabAt).
+   */
+  #touchTarget(e: PointerEvent, tgt: Element): Element {
+    if (e.pointerType !== 'touch' || !e.isPrimary || this.#planner()) return tgt;
+    if (this.placing || this.deployDraft || this.boxArmed || this.ruler.active || this.tape.measureModeActive || this.probeHeld || placedKind(this.#move?.spec.kind)) return tgt;
+    const useful = (m: Element): boolean => {
+      const u = m.closest('g.unit');
+      return ['can-act', 'selected', 'target', 'chosen', 'window-target', 'highlight'].some((c) => u?.classList.contains(c) === true);
+    };
+    // (a press squarely on a model that is of use now needs no guess)
+    const on = tgt.closest('g.unit g.model');
+    if (on !== null && useful(on)) return tgt;
+    const els = [...this.opts.board.querySelectorAll<SVGGElement>('svg g.unit g.model')];
+    const at = touchPick(els.map((m) => {
+      const r = m.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: Math.min(r.width, r.height) / 2, useful: useful(m) };
+    }), e.clientX, e.clientY);
+    const m = els[at];
+    if (!m || m.contains(tgt)) return tgt;
+    console.debug(`[board] touch near ${m.closest('g.unit')?.getAttribute('data-unit') ?? ''} counts as on it`);
+    return m;
+  }
+
   #pointerDown(e: PointerEvent): void {
     this.#resetTokenHover();
     if (this.#plannerPointer('down', e)) return;
     // (a planner host's grab area: the press is on the base PlannerHooks.grabAt names)
-    const tgt = this.#plannerTarget(e);
+    // (a finger near a model counts as on it: touch-target.ts)
+    const tgt = this.#touchTarget(e, this.#plannerTarget(e));
     const g = tgt.closest('g.unit') as SVGGElement | null;
     const p = this.#point(e);
     if (!p) return;
+    const held = e.pointerType === 'touch' ? tgt.closest('g.model')?.getBoundingClientRect() : undefined;
+    this.#lensOffset = held ? { x: held.x + held.width / 2 - e.clientX, y: held.y + held.height / 2 - e.clientY } : { x: 0, y: 0 };
     // RulerTool.begin_drag: the armed ruler owns the press (right-click exits it)
     if (this.ruler.active) {
       if (e.button === 2) this.setRuler(false);
@@ -7529,6 +7604,7 @@ export class BoardUI {
   /** Drop the drag in progress without dispatching (Escape). */
   cancelDrag(): void {
     if (!this.#drag) return;
+    this.#lensOff();
     this.#drag = null;
     this.#dragTurn.clear();
     this.#dragLegs = [];

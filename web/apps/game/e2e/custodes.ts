@@ -22,6 +22,7 @@
 // with session.decide (A Tempting Target), the trial's fixed seed (the last DEPLOY_UNIT preview).
 // SEED / P2_ARMY / STUCK (iterations without progress) / SKIP_BUILD=1 override.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -167,7 +168,7 @@ async function tapUnit(page: Page, unitId: string): Promise<void> {
 }
 
 async function play(device: object, SFX: string): Promise<void> {
-  const ctx = await browser.newContext(device);
+  const ctx = await pinned(browser.newContext(device));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: Error) => errors.push(String(e)));

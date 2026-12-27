@@ -10,6 +10,7 @@
 //
 //   node packages/game-test/scripts/threat-overlay-app.ts [--device desktop|phone]   (both by default)
 // Screenshots: web/test-results/board/game-app-threat-*.png, copied to .llm/evidence/board-parity/threat-*-{desktop,phone}.png.
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +62,7 @@ try {
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
     const phone = dev === 'phone';
-    const page = await (await browser.newContext(opts)).newPage();
+    const page = await (await pinned(browser.newContext(opts))).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     page.on('console', (m) => {

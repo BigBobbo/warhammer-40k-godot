@@ -27,3 +27,5 @@ export { movePreview, movePreviewSvg, RUN_COLOURS } from './move-preview.ts';
 export type { MovePreview, MovePreviewInput } from './move-preview.ts';
 export { UNIT_STYLES, UNIT_COLOR_MODES } from './unit-styles.ts';
 export type { UnitStyle, UnitColorMode } from './unit-styles.ts';
+export { primaryActions } from './primary-actions.ts';
+export type { PrimaryAction, PrimaryActions } from './primary-actions.ts';

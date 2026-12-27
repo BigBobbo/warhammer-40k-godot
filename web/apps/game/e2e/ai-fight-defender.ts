@@ -12,6 +12,7 @@
 // Desktop (1280x900) and iPhone 13. Screenshots: web/test-results/game-ai-fight-defender/<device>-*.png
 // Run (from web/): node apps/game/e2e/ai-fight-defender.ts
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -99,7 +100,7 @@ const roomLog = (page: Page): Promise<Array<{ seq: number; by: number; type: str
 
 async function runDevice(dev: 'desktop' | 'phone'): Promise<void> {
   const opts = dev === 'phone' ? { ...pw.devices['iPhone 13'] } : { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 };
-  const ctx = await browser.newContext(opts);
+  const ctx = await pinned(browser.newContext(opts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: unknown) => errors.push(String(e)));

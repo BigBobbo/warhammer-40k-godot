@@ -8,6 +8,7 @@
 // Evidence for .llm/ork-ui-reachability.md.
 //   node apps/game/e2e/z1-ork-reach.ts [--only <case,...>] [--device desktop|phone|both]   (from web/; SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PH, SCENARIOS, arg, buttons, check, info, launchBrowser, outDirFor, results, runStep, say, settle, startApp, tapAt, tapUnit } from './z3-cmc-lib.ts';
@@ -472,7 +473,7 @@ async function runAll(dev: string, ctxOpts: Dict): Promise<void> {
   for (const c of CASES) {
     if (only.length && !only.includes(c.id)) continue;
     say(`--- [${dev}] ${c.id}`);
-    const ctx = await browser.newContext(ctxOpts);
+    const ctx = await pinned(browser.newContext(ctxOpts));
     try {
       await runCase(ctx, dev, c);
     } finally {

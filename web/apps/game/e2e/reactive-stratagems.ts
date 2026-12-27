@@ -9,6 +9,7 @@
 //   Gretchin); after the handoff the defender's reactive prompt lists the stratagem; Use; the flag and the CP.
 // The edited fixture and the scenario naming it are served by the test (page.route).
 //   node apps/game/e2e/reactive-stratagems.ts   (screenshots: web/test-results/game/reactive-*.png)
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -213,7 +214,7 @@ try {
     if (process.env.ONLY_DESKTOP && name === 'phone') continue;
     for (const c of CASES) {
       if (process.env.CASE && process.env.CASE !== c.name) continue;
-      const ctx = await browser.newContext({ ...opts, serviceWorkers: 'block' });
+      const ctx = await pinned(browser.newContext({ ...opts, serviceWorkers: 'block' }));
       const page = await ctx.newPage();
       const errors: string[] = [];
       page.on('pageerror', (e) => {

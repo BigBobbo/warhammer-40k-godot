@@ -429,7 +429,7 @@ export interface SaveLoadHooks {
   loadRefusedText?: string;
   mainMenu?: () => void;
   /** Main._show_save_notification */
-  notify?: (text: string, tone: 'info' | 'ok' | 'error') => void;
+  notify?: (text: string, tone: 'info' | 'ok' | 'error', o?: { quiet?: boolean }) => void; // quiet: an autosave, news nobody acts on
   /** ms since the epoch (tests pass a clock) */
   now?: () => number;
   /** download a save (Export); default: a Blob link click */
@@ -516,9 +516,9 @@ export class SaveLoadDialog {
     return this.#h.now?.() ?? Date.now();
   }
 
-  #notify(text: string, tone: 'info' | 'ok' | 'error'): void {
+  #notify(text: string, tone: 'info' | 'ok' | 'error', quiet = false): void {
     this.#message = text;
-    this.#h.notify?.(text, tone);
+    this.#h.notify?.(text, tone, { quiet });
   }
 
   #canLoad(): boolean {
@@ -536,7 +536,7 @@ export class SaveLoadDialog {
     try {
       await saveGameTo(this.#h.store, name, state, this.#now(), { ...(this.#h.customMetadata?.() ?? {}), ...custom });
       // Main._on_autosave_completed: the subtle "Game autosaved" toast, never the "Game saved!" banner
-      this.#notify(custom.type === 'slot' ? `Saved to slot ${custom.slot_number}!` : custom.type === 'quicksave' ? 'Game saved!' : custom.type === 'autosave' ? 'Game autosaved' : `Saved: ${name}`, 'ok');
+      this.#notify(custom.type === 'slot' ? `Saved to slot ${custom.slot_number}!` : custom.type === 'quicksave' ? 'Game saved!' : custom.type === 'autosave' ? 'Game autosaved' : `Saved: ${name}`, 'ok', custom.type === 'autosave');
     } catch (e) {
       this.#notify(custom.type === 'slot' ? `Save to slot ${custom.slot_number} failed!` : 'Save failed!', 'error');
       throw e;
@@ -576,7 +576,7 @@ export class SaveLoadDialog {
     if (a === null) return null;
     const name = sanitizeSaveName(a.name);
     await saveGameTo(this.#h.store, name, state, this.#now(), { ...(this.#h.customMetadata?.() ?? {}), ...a.custom });
-    this.#notify('Game autosaved', 'ok');
+    this.#notify('Game autosaved', 'ok', true);
     if (this.visible) await this.refresh();
     return name;
   }

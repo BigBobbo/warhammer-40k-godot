@@ -1,6 +1,6 @@
 // The legacy relay's WebSocket protocol, transcribed from server/relay-server.js
 // (generateCode :946, handleCreate :1009, handleJoin :1030, handleRelay :1061,
-// handleDisconnect :1075, send :1107) — the same frames and rules, without
+// replaceDeadGuest, handleDisconnect :1075, send :1107) — the same frames and rules, without
 // SQLite (server/'s dependencies are not installed in web/). Of the HTTP API it
 // answers only what a page asks on its own (the game app's new-game screen lists
 // the cloud armies): GET /api/armies (none saved), GET /api/armies/<name> and
@@ -21,6 +21,10 @@ export class LegacyRelay {
   private readonly clientGames = new Map<WebSocket, string>();
   private wss: WebSocketServer | null = null;
   private http: Server | null = null;
+  /** Sockets that are dead without a close (a phone that slept): nothing goes in or out, a ping is not answered. */
+  readonly dead = new Set<WebSocket>();
+  /** relay-server.js RELAY_GUEST_PING_MS. */
+  guestPingMs = 3000;
   /** Every frame type received (diagnostics). */
   readonly seen: string[] = [];
 
@@ -33,6 +37,7 @@ export class LegacyRelay {
       http.listen(0, '127.0.0.1', () => resolve((http.address() as { port: number }).port));
       wss.on('connection', (ws) => {
         ws.on('message', (data) => {
+          if (this.dead.has(ws)) return;
           let msg: { type?: string; code?: string; data?: unknown };
           try {
             msg = JSON.parse(data.toString());
@@ -94,11 +99,30 @@ export class LegacyRelay {
     const code = raw.toUpperCase().trim();
     const game = this.games.get(code);
     if (!game) return send(ws, { type: 'error', message: 'Game not found' });
-    if (game.guest) return send(ws, { type: 'error', message: 'Game is full' });
+    if (game.guest) return this.replaceDeadGuest(ws, code, game.guest);
     game.guest = ws;
     this.clientGames.set(ws, code);
     send(ws, { type: 'joined', code });
     send(game.host, { type: 'guest_joined' });
+  }
+
+  private replaceDeadGuest(ws: WebSocket, code: string, old: WebSocket): void {
+    const alive = (): void => {
+      if (this.dead.has(old)) return;
+      clearTimeout(timer);
+      send(ws, { type: 'error', message: 'Game is full' });
+    };
+    const timer = setTimeout(() => {
+      old.off('pong', alive);
+      if (ws.readyState !== 1) return;
+      if (this.games.get(code)?.guest === old) {
+        this.handleDisconnect(old);
+        old.terminate();
+      }
+      this.handleJoin(ws, code);
+    }, this.guestPingMs);
+    old.on('pong', alive);
+    old.ping();
   }
 
   private handleRelay(ws: WebSocket, data: unknown): void {
@@ -107,7 +131,7 @@ export class LegacyRelay {
     const game = this.games.get(code);
     if (!game) return;
     const target = ws === game.host ? game.guest : game.host;
-    if (target && target.readyState === 1) send(target, { type: 'relay', data });
+    if (target && target.readyState === 1 && !this.dead.has(target)) send(target, { type: 'relay', data });
   }
 
   private handleDisconnect(ws: WebSocket): void {

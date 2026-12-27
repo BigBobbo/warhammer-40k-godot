@@ -4,6 +4,7 @@
 // lists both players' units ("<unit> (Player N)" rows, Godot ScoringController not networked); the active seat
 // removes the model of each unit (no hand-over to P2 for it), then the turn ends (P2's Command phase).
 //   node apps/game/e2e/coherency-hotseat.ts   (screenshots: web/test-results/game/coherency-hotseat-*.png)
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -75,7 +76,7 @@ async function removeFor(page: Page, who: string): Promise<boolean> {
 }
 
 async function run(name: string, ctxOpts: Dict): Promise<void> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: unknown) => errors.push(String(e)));

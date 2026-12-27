@@ -10,6 +10,7 @@
 // --app: web/apps/game built and previewed with the fixture / scenario mounts (startAppServer).
 // Output: web/test-results/game-test/<viewport>/<id>/ (git-ignored) + report.json.
 
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
@@ -50,7 +51,7 @@ const reports: ScenarioReport[] = [];
 try {
   for (const sc of scenarios) {
     for (const vp of sc.viewports ?? ['desktop', 'phone']) {
-      const ctx = await browser.newContext(VIEWPORTS[vp]);
+      const ctx = await pinned(browser.newContext(VIEWPORTS[vp]));
       const page = await ctx.newPage();
       const driver = new GameDriver(page);
       const dir = join(out, vp, sc.id);

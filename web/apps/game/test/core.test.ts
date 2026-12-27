@@ -164,6 +164,14 @@ test('rollOffStepForAi: the roll-off steps an AI seat owes become the human dial
   assert.equal(rollOffStepForAi(3, rollOffAvailableActions(st(3, 2, {}, 'roll_off') as never) as never, []), null);
 });
 
+test('rollOffNotice: both dice and who won, or that the tie must be rolled again', async () => {
+  const { rollOffNotice } = await import('../src/core/rolloff.ts');
+  assert.equal(rollOffNotice({ player1_roll: 1, player2_roll: 1, tied: true }), 'Player 1 rolled 1, Player 2 rolled 1: tied, roll again!');
+  assert.equal(rollOffNotice({ player1_roll: 6, player2_roll: 3, winner: 1, tied: false }), 'Player 1 rolled 6, Player 2 rolled 3: Player 1 wins');
+  assert.equal(rollOffNotice({ player1_roll: 2, player2_roll: 5, first_turn_player: 2 }), 'Player 1 rolled 2, Player 2 rolled 5: Player 2 wins');
+  assert.equal(rollOffNotice({}), '');
+});
+
 test('seats: vs AI is human P1 / AI P2 unless the game says aiSeat 1 (a what-if branch with the human on P2); other modes are all human', async () => {
   const { aiSeatsOf, humanSeatsOf } = await import('../src/core/seats.ts');
   assert.deepEqual([humanSeatsOf('vs_ai'), aiSeatsOf('vs_ai')], [[1], [2]], 'vs AI default (as New game)');

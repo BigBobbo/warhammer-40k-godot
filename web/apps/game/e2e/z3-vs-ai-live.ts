@@ -12,6 +12,7 @@
 //   node apps/game/e2e/z3-vs-ai-live.ts [--device desktop|phone] [--secs 240]   (SKIP_BUILD=1 reuses the build)
 //
 // Screenshots: web/test-results/game-z3-vs-ai/, copied to .llm/evidence/board-parity/10-app-*.
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -49,7 +50,7 @@ try {
   if (which !== 'phone') runs.push(['desktop', { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }]);
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
-    const ctx = await browser.newContext(opts);
+    const ctx = await pinned(browser.newContext(opts));
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e: any) => errors.push(String(e?.stack ?? e)));

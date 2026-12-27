@@ -7,6 +7,7 @@
 //   3 a click pins the drawing (it stays after the pointer leaves); a second click unpins it
 //   4 phone (iPhone 13): no hover; a tap on the card in the Log tab pins the drawing on the board, a second tap clears it
 // Screenshots: web/test-results/game-plans/ai-thought-links-*.png.
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +44,7 @@ const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
 const pages: Page[] = [];
 async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   pages.push(page);
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));

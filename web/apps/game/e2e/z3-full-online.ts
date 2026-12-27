@@ -17,6 +17,7 @@
 //   NETWORKED=1 (hot seat: the room judges as networked — the baseline the online VP must equal: Godot skips the
 //   Custodes phase_start / phase_end windows in networked games, Z3-4, so a plain hot-seat game differs by design).
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -322,7 +323,7 @@ async function gameHalf(): Promise<void> {
   const DESKTOP = { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 };
   const PHONE = P2_PHONE ? { ...devices['iPhone 13'] } : DESKTOP;
   const openPage = async (opts: any, name: string): Promise<{ ctx: any; page: Page }> => {
-    const c = await browser.newContext(opts);
+    const c = await pinned(browser.newContext(opts));
     const pg = await c.newPage();
     pg.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
     pg.on('console', (m: any) => { if (m.type() === 'error' && !/WebSocket|favicon|Failed to load resource|ERR_CONNECTION|net::/.test(m.text())) errors.push(`${name} console: ${m.text()}`); });
@@ -685,7 +686,9 @@ async function gameHalf(): Promise<void> {
           continue;
         }
         // AttackAssignmentDialog (Fight — <unit>): its Confirm submits ASSIGN_ATTACKS per weapon + CONFIRM_AND_RESOLVE_ATTACKS
-        const submit = page.locator('.uk-hud-prompt .uk-prompt button[data-uk-submit]:not([disabled])').first();
+        const submit = page.locator('.uk-hud-prompt .uk-prompt:not([data-uk-dialog="PileInDialog"]):not([data-uk-dialog="ConsolidateDialog"]) button[data-uk-submit]:not([disabled]):visible').first();
+        // (the board moves have their own step below: their first submit is a hidden "Reset Positions", and a click on it
+        // waited 30 s for nothing, each time, until the turn timer ended the phase)
         if (await submit.count()) {
           await submit.click().catch(() => undefined);
           await page.waitForTimeout(300);
@@ -749,8 +752,10 @@ async function gameHalf(): Promise<void> {
         if (/Discard (a )?Secondary|Discard secondaries/i.test(s.prompt.title)) {
           const endTurn = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /^\s*End Turn/i }).first();
           if (await endTurn.count()) {
-            const t = String(await endTurn.textContent()).trim();
-            await endTurn.click().catch(() => undefined);
+            // (the last turn: the game can end between the count and the read, and the prompt is gone)
+            const t = String((await endTurn.textContent({ timeout: 2000 }).catch(() => '')) ?? '').trim();
+            if (t === '') continue;
+            await endTurn.click({ timeout: 3000 }).catch(() => undefined);
             note(`R${s.round} P${s.active} "${s.prompt.title}": pressed "${t}" (END_SCORING)`);
             await page.waitForTimeout(150);
             continue;
@@ -759,7 +764,7 @@ async function gameHalf(): Promise<void> {
         const prefBtn = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /^\s*(Fast roll|Roll saves|Allocate)/i }).first();
         const dec = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
         if (await prefBtn.count()) await prefBtn.click().catch(() => undefined);
-        else if (await dec.count() && !/Change targets/i.test(String(await dec.textContent()))) await dec.click().catch(() => undefined);
+        else if (await dec.count() && !/Change targets/i.test(String(await dec.textContent({ timeout: 2000 }).catch(() => '')))) await dec.click().catch(() => undefined);
         else {
           // prefer a free choice (Keep / no CP cost) over a paid one (Replace … — 1 CP)
           const all = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])');
@@ -882,6 +887,16 @@ async function gameHalf(): Promise<void> {
         }
         const snap = page.locator('#board-host #snap-to-contact').first();
         if (await snap.count() && !snapped.has(`${s.round}:${s.history}`)) { snapped.add(`${s.round}:${s.history}`); await snap.click().catch(() => undefined); note(`R${s.round} P${s.active} Snap to Contact`); await page.waitForTimeout(400); continue; }
+        // the snap found no legal end for a rolled charge: a player drags, or gives the charge up; the driver gives it up
+        if (await snap.count()) {
+          const h0 = s.history;
+          const why = await page.evaluate(() => (document.querySelector('#board-host #charge-status, #board-host [data-ui="charge-status"]')?.textContent ?? document.querySelector('#board-host')?.textContent ?? '').replace(/\s+/g, ' ').slice(0, 300));
+          const skip = page.locator('#board-host button[data-action-type="SKIP_CHARGE"]:not([disabled])').first();
+          if (await skip.count()) await skip.click({ timeout: 3000 }).catch(() => undefined);
+          await page.waitForTimeout(300);
+          note(`R${s.round} P${s.active} no charge move to confirm after the snap (${why}): SKIP_CHARGE -> ${(await info(page)).history > h0 ? 'sent' : 'no action'}`);
+          if ((await info(page)).history > h0) continue;
+        }
         const cands: string[] = await page.evaluate(() => [...new Set((window as any).__game.play.mounted.ui.available().actions.filter((a: any) => a.type === 'DECLARE_CHARGE').map((a: any) => String(a.actor_unit_id ?? a.unit_id ?? '')))].filter(Boolean) as string[]);
         const cu = cands.find((u) => !chargeTried.has(`${s.round}:${u}`));
         if (cu) {
