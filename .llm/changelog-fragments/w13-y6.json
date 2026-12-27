@@ -8,7 +8,6 @@
     "Only the player who controls a unit can act for it in the Fight phase (select it, assign and roll its attacks); the defender can still reveal an AI's dice",
     "A unit that comes back and is destroyed again is counted again (e.g. Deadly Demise)",
     "\"+A while below half strength\" effects and swing-back attacks are applied to the right models",
-    "The AI's choices for fight-phase stratagems are kept",
-    "A token still sliding to its new place no longer catches your click: clicking where it passes picks what is underneath"
+    "The AI's choices for fight-phase stratagems are kept"
   ]
 }
