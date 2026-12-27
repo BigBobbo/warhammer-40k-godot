@@ -17,8 +17,8 @@
 //       step 26  the Shield-Captain's datasheet (I) shows the Sally Forth enhancement
 //   w3_builder_codex_datasheets (40k/tests/scenarios/sp/): e2e-codex-datasheets.mjs saves WPW3_E2E_Custodes.
 //       step 11  the cloud army's faction.data_source is the codex import ("40kdc-data 1.4.5 … Wahapedia 11e codex import")
-//       step 12  the in-game Shield-Captain: W8 (unit and model), T7, M8, 205 pts, Praesidium Shield, Warlord
-//       step 13  the Custodian Guard Sodality: 3 models, W [5,5,5], OC 3, 240 pts
+//       step 12  the in-game Shield-Captain: W8 (unit and model), T7, M8, 215 pts, Praesidium Shield, Warlord
+//       step 13  the Custodian Guard Sodality: 3 models, W [5,5,5], OC 3, 230 pts
 //       step 17  the Shield-Captain's datasheet (I) statline reads W 8, T 7, M 8
 //
 // Run: cd web && npm run test:e2e:builder-twins   (SKIP_BUILD=1 reuses .build/game-e2e-twins)
@@ -196,13 +196,13 @@ try {
     const u = state?.units?.[sc] ?? {};
     const st = u.meta?.stats ?? {};
     const abil = (u.meta?.abilities ?? []).map((a) => (a && typeof a === 'object' ? String(a.name ?? '') : String(a)));
-    check('w3 step 12: the Shield-Captain has the codex profile in game (W8 unit and model, T7, M8, 205 pts, Praesidium Shield, Warlord)',
-      sc !== '' && Number(st.wounds) === 8 && Number(u.models?.[0]?.wounds) === 8 && Number(st.toughness) === 7 && Number(st.move) === 8 && Number(u.meta?.points) === 205 && abil.includes('Praesidium Shield') && u.meta?.is_warlord === true,
+    check('w3 step 12: the Shield-Captain has the codex profile in game (W8 unit and model, T7, M8, 215 pts, Praesidium Shield, Warlord)',
+      sc !== '' && Number(st.wounds) === 8 && Number(u.models?.[0]?.wounds) === 8 && Number(st.toughness) === 7 && Number(st.move) === 8 && Number(u.meta?.points) === 215 && abil.includes('Praesidium Shield') && u.meta?.is_warlord === true,
       `${sc} W${st.wounds}/${u.models?.[0]?.wounds} T${st.toughness} M${st.move} ${u.meta?.points} pts warlord=${u.meta?.is_warlord} ${abil.join(', ')}`);
     const cg = unitNamed(state, 'Custodian Guard Sodality');
     const c = state?.units?.[cg] ?? {};
     const ws = (c.models ?? []).map((m) => Number(m.wounds));
-    check('w3 step 13: the Custodian Guard Sodality has 3 models, W [5,5,5], OC 3, 240 pts', cg !== '' && JSON.stringify(ws) === '[5,5,5]' && Number(c.meta?.stats?.objective_control) === 3 && Number(c.meta?.points) === 240,
+    check('w3 step 13: the Custodian Guard Sodality has 3 models, W [5,5,5], OC 3, 230 pts', cg !== '' && JSON.stringify(ws) === '[5,5,5]' && Number(c.meta?.stats?.objective_control) === 3 && Number(c.meta?.points) === 230,
       `${cg} W=${JSON.stringify(ws)} OC=${c.meta?.stats?.objective_control} ${c.meta?.points} pts`);
     const ds = sc ? await openDatasheet(page, sc) : { open: false, stats: {} };
     check('w3 step 17: the Shield-Captain\'s datasheet (I) statline reads W 8, T 7, M 8', ds.open && String(ds.stats.W) === '8' && String(ds.stats.T) === '7' && /^8/.test(String(ds.stats.M)), JSON.stringify(ds.stats));

@@ -337,7 +337,7 @@ func _section_data() -> void:
 			all_found = false
 			missing.append(slug)
 	_check("every module slug has its record in its detachment", all_found, str(missing))
-	var costs := {"Morgog's Finkin' Cap": [50, "brute bosses"], "Targetin' Gizmos": [25, "blitz brigade"], "Supa-snazz Dakka": [25, "wreckas"],
+	var costs := {"Morgog's Finkin' Cap": [50, "brute bosses"], "Targetin' Gizmos": [35, "blitz brigade"], "Supa-snazz Dakka": [25, "wreckas"],
 		"Dreadherder": [30, "dread mob"], "Kill Kommanda": [20, "taktikal brigade"], "Mekwaaagh! Mastermind": [30, "madcap meks"]}
 	for nm in costs:
 		var r: Dictionary = E.record(costs[nm][1], nm)

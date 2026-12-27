@@ -10,7 +10,8 @@
 //   - each detachment's Detachment Points and its enhancements' points
 // Output: web/apps/calc/src/data/mfm-points-data.mjs (before Phase 0 S7 server/public/calc/), applied by calc/adapter.mjs
 // applyMfmPoints() when the calculator loads (matched by name). The Army Builder
-// and the game never load it.
+// and the game never load it: their own data takes the same numbers from
+// apply-mfm-points.mjs (Orks and Adeptus Custodes).
 //
 // Usage:
 //   node scripts/40kdc/gen_calc_mfm_points.mjs                # fetch the live pages
