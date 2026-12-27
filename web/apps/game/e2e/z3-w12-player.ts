@@ -13,6 +13,7 @@
 //     Animation Speed (the board's Confirm-pulse speed), and the phase-start autosave ("R<n> - <army> vs <army> -
 //     <Phase>" in the browser's saves, "Game autosaved"); with Auto-save off, a phase change saves nothing.
 //   node apps/game/e2e/z3-w12-player.ts   (screenshots: web/test-results/game/w12-*.png)
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +43,7 @@ const ready = (page: Page) => page.waitForSelector('#app[data-ready="true"]', { 
 const progress = (page: Page): Promise<Dict> => page.evaluate(() => JSON.parse(localStorage.getItem('w40k.tutorial.progress') ?? '{}'));
 
 async function fresh(ctxOpts: Dict): Promise<{ page: Page; close(): Promise<void>; errors: string[] }> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -255,7 +256,7 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
     const overlay = page.locator('#settings-screen');
     const openTab = async (tab: string): Promise<void> => {
       if (!(await overlay.isVisible().catch(() => false))) {
-        await page.click('#btn-game-settings');
+        await topbarClick(page, '#btn-game-settings');
         await overlay.waitFor({ state: 'visible', timeout: 5000 });
       }
       await overlay.locator(`[data-uk-set-tab="${tab}"]`).click();

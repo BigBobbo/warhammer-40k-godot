@@ -1,5 +1,5 @@
 // Minimal ambient types for the `ws` package (no @types/ws in the workspace):
-// only what src/ws-host.ts uses.
+// only what src/ws-host.ts and the test relay use.
 declare module 'ws' {
   export interface RawData {
     toString(): string;
@@ -13,6 +13,9 @@ declare module 'ws' {
     on(event: 'message', listener: (data: RawData) => void): this;
     on(event: 'close', listener: (code: number, reason: RawData) => void): this;
     on(event: 'error', listener: (err: Error) => void): this;
+    on(event: 'pong', listener: () => void): this;
+    off(event: 'pong', listener: () => void): this;
+    ping(): void;
   }
   export interface IncomingMessageLike {
     url?: string;

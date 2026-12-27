@@ -13,6 +13,7 @@
 //     mirrored: [44 - x, 60 - y] inches)
 //   5 phone (iPhone 13): the AI Plans screen, a row's detail, the picker, and a vs-AI start that installs the plan
 // Screenshots: web/test-results/game-plans/*.png.
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +52,7 @@ const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
 const pages: Page[] = [];
 async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext({ acceptDownloads: true, ...ctxOpts });
+  const ctx = await pinned(browser.newContext({ acceptDownloads: true, ...ctxOpts }));
   const page = await ctx.newPage();
   pages.push(page);
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));

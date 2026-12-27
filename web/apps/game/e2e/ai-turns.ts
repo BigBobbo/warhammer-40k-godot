@@ -8,6 +8,7 @@
 //     "Round 1 - P… (1/N)" with every action of that sequence; < back to All Turns; X (and R, Esc) close it
 //   3 phone (iPhone 13): the topbar "AI turns" button opens the same panel
 // Screenshots: web/test-results/game-plans/ai-turns-*.png.
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -44,7 +45,7 @@ const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
 const pages: Page[] = [];
 async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   pages.push(page);
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
@@ -149,7 +150,7 @@ try {
   const rArms = await d.evaluate(() => { const r = (window as any).__game.play.mounted.ui.ruler; return r.active ? (r.private ? 'private' : 'public') : 'off'; });
   check(rArms === 'public' && (await d.locator('#ai-turn-replay').count()) === 0, `R arms the RulerTool (board ruler "${rArms}"), as Godot's input order does, and leaves the replay panel shut`);
   await d.keyboard.press('Escape');
-  await d.click('#btn-ai-turns');
+  await topbarClick(d, '#btn-ai-turns');
   await d.waitForSelector('#ai-turn-replay', { timeout: 5000 });
   const allLabel = String(await d.locator('#atr-label').textContent());
   const turns = Number(/^All Turns \((\d+)\)$/.exec(allLabel)?.[1] ?? 0);
@@ -166,7 +167,7 @@ try {
   check(/^All Turns/.test(String(await d.locator('#atr-label').textContent())), '< goes back to All Turns');
   await d.click('#ai-turn-replay button[data-act="close"]');
   check((await d.locator('#ai-turn-replay').count()) === 0, 'X closes it');
-  await d.click('#btn-ai-turns');
+  await topbarClick(d, '#btn-ai-turns');
   await d.waitForSelector('#ai-turn-replay', { timeout: 5000 });
   await d.keyboard.press('Escape');
   check((await d.locator('#ai-turn-replay').count()) === 0, 'the button opens and Esc closes it again');
@@ -179,7 +180,7 @@ try {
   await ready(p);
   await startVsAi(p);
   await playUntilCards(p, 1);
-  await p.click('#btn-ai-turns');
+  await topbarClick(p, '#btn-ai-turns');
   await p.waitForSelector('#ai-turn-replay', { timeout: 5000 });
   const pl = String(await p.locator('#atr-label').textContent());
   const box = await p.locator('#ai-turn-replay').boundingBox();

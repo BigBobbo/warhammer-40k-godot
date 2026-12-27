@@ -39,8 +39,10 @@ let noticeTimer = 0;
 /**
  * Main._show_save_notification: a short line on the page that is up when the save / load ends (after a load, the
  * NEW game's HUD toast; on the menu a fixed #save-load-toast), gone after 3 s.
+ * `quiet` ("Game autosaved", every phase): it never takes the place of a notice that is up (such as why a
+ * stratagem is refused), and a phone does not show it over its small board (Save/Load lists the autosaves).
  */
-export function pageNotice(text: string, tone: 'info' | 'ok' | 'error'): void {
+export function pageNotice(text: string, tone: 'info' | 'ok' | 'error', o: { quiet?: boolean } = {}): void {
   let t = document.querySelector('#board-host .uk-hud-toast') as HTMLElement | null;
   if (t === null) {
     t = document.getElementById('save-load-toast');
@@ -49,17 +51,19 @@ export function pageNotice(text: string, tone: 'info' | 'ok' | 'error'): void {
       t.id = 'save-load-toast';
       t.setAttribute('role', 'status');
       t.className = 'uk-hud-toast';
+      t.hidden = true;
       t.style.cssText = 'position:fixed;z-index:2100';
       document.body.appendChild(t);
     }
   }
+  if (o.quiet === true && (!t.hidden || document.querySelector('#board-host .uk-phone') !== null)) return;
   t.textContent = text;
   t.dataset.tone = tone;
   t.hidden = false;
   window.clearTimeout(noticeTimer);
   const el = t;
   noticeTimer = window.setTimeout(() => {
-    el.hidden = true;
+    if (el.textContent === text) el.hidden = true; // (else a newer notice is up: its own timer ends it)
   }, 3000);
 }
 
@@ -103,9 +107,9 @@ export function mountSaveLoad(h: SaveLoadHost, opts: { hotkeys: boolean } = { ho
       await h.startLoaded(state as Dict, cfg);
     },
     mainMenu: h.mainMenu,
-    notify: (text, tone) => {
+    notify: (text, tone, o) => {
       h.log(`save-load: ${text}`);
-      pageNotice(text, tone);
+      pageNotice(text, tone, o);
     },
   });
   const onKey = (e: KeyboardEvent): void => {

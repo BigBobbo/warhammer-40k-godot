@@ -23,6 +23,7 @@
 //   defaults: cf_g01 (codex-free), human P2, desktop, nothing used. Orks vs Custodes e.g.
 //     --bundle replay-extra/g70_ovc_take_and_hold_vs_purge_the_foe_1_4070.json.gz --root g70 --human 1 --use Waaagh
 //   (needs @w40k/ai's driver + @w40k/board)
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -325,7 +326,7 @@ async function selectOwnUnits(bad: string[] = []): Promise<boolean> {
 try {
   const tok = (p: number): string => TOKENS[String(p) as '1' | '2'];
   for (const [seat, url] of [[A, `${aiBase}?ws=${ws}&room=${ROOM_ID}&seat=${A}&token=${tok(A)}&aiSeed=${Number(bundle.seed?.ai_seed ?? 1) + 1}&inActionSeed=${IN_ACTION.seed}&human=${H}&started=1`], [H, `${humanBase}?ws=${ws}&room=${ROOM_ID}&seat=${H}&token=${tok(H)}`]] as Array<[number, string]>) {
-    const ctx = await browser.newContext(seat === H && VIEWPORT === 'phone' ? { ...devices['iPhone 13'] } : { viewport: { width: 1100, height: 860 }, deviceScaleFactor: 2 });
+    const ctx = await pinned(browser.newContext(seat === H && VIEWPORT === 'phone' ? { ...devices['iPhone 13'] } : { viewport: { width: 1100, height: 860 }, deviceScaleFactor: 2 }));
     const page = await ctx.newPage();
     page.on('pageerror', (e) => failures.push(`page ${seat} error: ${String(e)}`));
     page.on('console', (m) => {

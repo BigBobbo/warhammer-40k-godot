@@ -170,6 +170,51 @@ test("the host leaving is not the guest's own drop: no offline status, no retry 
   }
 });
 
+test('a phone comes back: a live link is only asked (no drop for the host), a dead one that still looks open is replaced, an expired code is "host gone"', async () => {
+  const relay = new LegacyRelay();
+  relay.guestPingMs = 80;
+  const url = `ws://127.0.0.1:${await relay.start()}`;
+  const presence: boolean[] = [];
+  const opts: HostOptions = { roomId: 'g-wake', tokens: { 1: 'host-tok', 2: 'guest-tok' }, relayUrl: url, kv: new MapKv(), ctxFor: () => freshContext(opening.source), localEffect, turnTimerS: 0, onMessage: (m) => void (m.t === 'presence' && m.player === 2 && presence.push(m.connected)) };
+  const host = HostedGame.create(opts, cloneValue(opening.source.initialState), { bundle: 'cf_g01' });
+  const seen: boolean[] = [];
+  const guest = new GuestGame({ roomId: 'g-wake', seat: 2, token: 'guest-tok', relayUrl: url, localEffect, onConnection: (off) => seen.push(off) });
+  try {
+    const code = await host.open();
+    await guest.join(code);
+    presence.length = 0;
+    assert.equal(await guest.wake(500), 'ok');
+    assert.deepEqual([seen, presence], [[], []], 'a live link: neither side saw a drop');
+    // the relay's socket for the guest dies without a close: the guest's link still reads as connected
+    const old = relay.games.get(code)!.guest!;
+    relay.dead.add(old);
+    const s = opening.script;
+    let i = 0;
+    while (Math.trunc(Number(s[i].action.player ?? host.room.state.meta.active_player)) === 1 && i < 5) host.client.submit(s[i].action, `s${i++}`);
+    assert.ok(i > 0 && guest.link.connected && !guest.offline && guest.client.seq < host.room.currentSeq, 'the guest missed the host\'s actions and does not know it');
+    assert.equal(await guest.wake(100), 'reconnected');
+    await poll(() => guest.client.seq === host.room.currentSeq, 'caught up');
+    assert.deepEqual(guest.client.hashes(), stateHashes(host.room.state));
+    assert.deepEqual(seen, [true, false]);
+    assert.notEqual(relay.games.get(code)!.guest, old);
+    // a live guest keeps its seat: a second one is told the game is full, and keeps trying without a close event
+    const other = new GuestGame({ roomId: 'g-wake', seat: 2, token: 'guest-tok', relayUrl: url, localEffect });
+    await assert.rejects(other.join(code), /Game is full/);
+    await other.close();
+    // the host left while the phone slept: its code is gone and no message said so
+    relay.dead.add(relay.games.get(code)!.guest!);
+    guest.retryMs = [];
+    await host.close();
+    await poll(() => !relay.games.has(code), 'the code is gone');
+    assert.equal(await guest.wake(100), 'offline');
+    assert.equal(guest.link.hostGone, true);
+  } finally {
+    await guest.close();
+    await host.close();
+    await relay.close();
+  }
+});
+
 test('hot-seat on one device (LocalGame): both seats play, the game waits on the right seat, a reload resumes it, surrender', () => {
   const kv = new MapKv();
   const seen: { [p: number]: number } = { 1: 0, 2: 0 };

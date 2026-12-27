@@ -1,10 +1,11 @@
 // The key screens of the three web apps, shared by url-inventory.mjs (which URLs each one requests)
 // and parity-shots.mjs (what each one looks like), Phase 0 S2.
 //
-// Each screen: { name, app, device, path, prepare(page, base) }. `device` is a Playwright context
+// Each screen: { name, app, device, path, prepare(page, base), shotOf? }. `device` is a Playwright context
 // option set with deviceScaleFactor 1, a fixed colour scheme and reduced motion, so two runs of the
 // same build draw the same pixels. `prepare` drives the page from `path` to the state to record and
-// resolves when it is settled. Inputs come from the committed test fixtures, never the network.
+// resolves when it is settled. `shotOf` (a selector) limits the parity screenshot to that element, for a
+// screen whose other parts differ from the legacy release on purpose. Inputs come from the committed test fixtures, never the network.
 //
 // S6/S7 (parity job) may add screens; a screen's name is its identity across runs, so rename only
 // with care.
@@ -41,7 +42,9 @@ async function calcTwoArmies(page) {
 export const SCREENS = [
   // ---- army builder (/)
   { name: 'builder-home-desktop', app: 'builder', device: DESKTOP, path: '/', prepare: builderReady },
-  { name: 'builder-home-phone', app: 'builder', device: PHONE, path: '/', prepare: builderReady },
+  // Top bar only: since 1.236.1 the one-column layout below it is intentionally not the legacy one (the page grows
+  // with its content, validation is one line above the list). apps/builder/e2e/e2e-phone-import.mjs covers that part.
+  { name: 'builder-home-phone', app: 'builder', device: PHONE, path: '/', prepare: builderReady, shotOf: '.topbar' },
   {
     name: 'builder-orks-desktop', app: 'builder', device: DESKTOP, path: '/',
     prepare: async (page) => {

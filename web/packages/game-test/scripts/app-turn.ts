@@ -32,6 +32,7 @@
 // --skip-flows: the earlier round check (End every phase but Movement; --turns 2 by default then).
 // Output: web/test-results/game-test-app-turn/<viewport>/ (git-ignored) with report.json.
 
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { rulesProfileChange } from '@w40k/engine/engine';
@@ -138,7 +139,7 @@ async function play(vp: string): Promise<Dict> {
   mkdirSync(out, { recursive: true });
   const report: Dict = { viewport: vp, scenario: SCENARIO, turns: [], moves: [], ui: [], gaps: [] as Gap[], stratagems: [], flows: { shots: 0, charges_declared: 0, charges_made: 0, fights: 0 }, verify: null, status: 'fail' };
   let failure = '';
-  const ctx = await browser.newContext(CONTEXTS[vp]);
+  const ctx = await pinned(browser.newContext(CONTEXTS[vp]));
   try {
     const page = await ctx.newPage();
     // Watchdog (G13): the page's main thread stuck in a loop never answers page.evaluate. No progress for HANG_MS:

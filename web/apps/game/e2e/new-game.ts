@@ -15,6 +15,7 @@
 //   missions picked in its FixedMissionSelectionDialog (hud-extras does P1), the phone keeps both on Tactical; the
 //   game's game_config and secondary_missions.player_state carry them and the form re-opens with them.
 //   node apps/game/e2e/new-game.ts   (screenshots: web/test-results/game/new-game-*.png; SKIP_BUILD=1 reuses .build/game-e2e)
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -175,7 +176,7 @@ async function startAndCheck(page: Page, tag: string, p: Picks): Promise<Dict> {
 }
 
 async function reopenShowsPicks(page: Page, tag: string, p: Picks): Promise<void> {
-  await page.click('#btn-menu');
+  await topbarClick(page, '#btn-menu');
   await page.click('#btn-new');
   await page.waitForSelector('#btn-start', { timeout: 60000 });
   const now = { mode: await value(page, 'mode'), p1: await value(page, 'p1-disp'), p2: await value(page, 'p2-disp'), terrain: await value(page, 'terrain'), deployment: await value(page, 'deployment'), seed: await value(page, 'seed'), sm2: await page.inputValue('[data-uk-sm-mode="2"]') };
@@ -185,7 +186,7 @@ async function reopenShowsPicks(page: Page, tag: string, p: Picks): Promise<void
 }
 
 async function open(name: string, ctxOpts: BrowserContextOptions): Promise<{ page: Page; close(): Promise<void> }> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
   await page.goto(`${base}/`);

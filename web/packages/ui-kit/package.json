@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Game UI panels (plan §4 Phase 5 item 3): unit card + datasheet, game log + dice log, stratagem list, secondaries, phase bar + army strip, and one reactive-decision prompt with variants for Godot's 33 dialogs. Framework-free TS rendering DOM from engine State through engine queries (no rules copied); consumed by @w40k/board's host.",
   "exports": {
+    "./testing": "./src/testing.ts",
     ".": "./src/index.ts",
     "./model": "./src/model.ts",
     "./unit-card": "./src/unit-card.ts",

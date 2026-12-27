@@ -6,6 +6,7 @@
 //
 //   node twins/run.ts [--only <twin id>] [--device desktop|phone] [--out DIR]     (SKIP_BUILD=1 reuses the app build)
 // Output: web/test-results/game-twins/<device>/<twin>/NN-*.png + report.json there.
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { startAppServer, WEB } from '../scripts/host-server.ts';
@@ -753,7 +754,7 @@ try {
       const dir = join(out, dev, t.id);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const bctx = await browser.newContext(VIEWPORTS[dev]);
+      const bctx = await pinned(browser.newContext(VIEWPORTS[dev]));
       const page = await bctx.newPage();
       const errors: string[] = [];
       page.on('pageerror', (e: Error) => errors.push(`pageerror: ${e.message}`));

@@ -9,6 +9,7 @@
 // (click + Ctrl+click) and phone (taps: every tap on a touch device adds): both rows stay picked, "Declare charge (2)"
 // is enabled, and its click declares the charge on both (the room's DECLARE_CHARGE).
 //   node apps/game/e2e/charge-attached-rows.ts [--device desktop|phone|both]   (SKIP_BUILD=1 reuses the build)
+import { pinned } from '@w40k/ui-kit/testing';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -33,7 +34,7 @@ try {
   if (which !== 'phone') runs.push(['desktop', { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }]);
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
-    const ctx = await browser.newContext(opts);
+    const ctx = await pinned(browser.newContext(opts));
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e: any) => errors.push(String(e?.stack ?? e)));

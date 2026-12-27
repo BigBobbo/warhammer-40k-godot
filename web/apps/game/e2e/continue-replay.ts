@@ -5,6 +5,7 @@
 //   confirms P2's formations; back at the menu, Replays lists ONE recording of that room, stored without a gap, and
 //   its last step's state hash is the continued room's (the recording went on, not restarted at seq 0)
 //   node apps/game/e2e/continue-replay.ts   (screenshots: web/test-results/game/continue-replay-*.png; SKIP_BUILD=1 reuses .build/game-e2e)
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,7 +54,7 @@ const ready = (page: Page): Promise<unknown> => page.waitForSelector('body[data-
 const strip = async (page: Page, k: string): Promise<string> => (await page.locator('#net-strip').getAttribute(`data-${k}`)) ?? '';
 
 async function open(name: string, ctxOpts: BrowserContextOptions): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
   await page.goto(`${base}/`);
@@ -125,7 +126,7 @@ try {
   const roomSeq = Number(await strip(d, 'seq'));
   await shot(d, 'continue-replay-1-continued');
   // the recording: one row for the room, no gap, it covers the online part and the continued part
-  await d.click('#btn-menu');
+  await topbarClick(d, '#btn-menu');
   await d.waitForSelector('#menu #btn-replays', { timeout: 30000 });
   await d.waitForTimeout(800);
   const stored = await d.evaluate(async (id: string) => {

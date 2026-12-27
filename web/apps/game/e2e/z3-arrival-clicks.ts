@@ -11,6 +11,7 @@
 //
 // The dumps are .llm/playtest/z1-ovc-scratch-y1y3y6z2/<run>/gap-g70-*.json.gz, flattened as <run>_<file>.
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -232,7 +233,7 @@ function copyEvidence(c: Case, dev: string, keys: string[]): void {
 
 async function runCase(c: Case, dev: string, opts: object, base: string): Promise<void> {
   const tag = `${dev} ${c.id}`;
-  const page = await (await browser.newContext(opts)).newPage();
+  const page = await (await pinned(browser.newContext(opts))).newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: unknown) => errors.push(String(e)));
   await page.goto(`${base}/?scenario=${c.id}`);

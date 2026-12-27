@@ -1,7 +1,7 @@
 // Modal dialogs: text/file import, cloud list management, export/save.
 
 import * as S from '@w40k/builder-core/store';
-import { h, select, showModal, closeModal, downloadFile } from './ui.js';
+import { h, select, showModal, closeModal, downloadFile, scrollToPane } from './ui.js';
 import { importText, importJsonText, importGameObject } from '@w40k/builder-core/importers';
 import * as API from '@w40k/builder-core/api';
 
@@ -78,6 +78,7 @@ export function openImportDialog() {
           S.loadRoster(pendingResult.roster, { report: pendingResult.report });
           closeModal();
           S.setStatus('ok', 'List imported — review the notes in the validation panel');
+          scrollToPane('.roster-pane');
         },
       }, 'Apply'),
     ]);
@@ -143,6 +144,7 @@ export async function openCloudArmy(name) {
     S.loadRoster(roster, { cloudName: name, report });
     closeModal();
     S.setStatus('ok', `Loaded "${name}" from the cloud`);
+    scrollToPane('.roster-pane');
   } catch (err) {
     S.setStatus('err', `Load failed: ${err.message}`);
   }

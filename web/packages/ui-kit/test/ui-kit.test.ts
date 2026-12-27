@@ -478,6 +478,49 @@ test('hud: desktop vs phone layout, tabs, update() and destroy()', () => {
   assert.equal(phone.win.document.querySelector('.uk-hud'), null);
 });
 
+test('phone: the panel is a sheet, closed until its tab is tapped; a second tap, ▾ or a new prompt closes it', () => {
+  const { hud } = mounted('fight', 390);
+  const open = (): boolean => hud.el.classList.contains('uk-sheet-open');
+  const tap = (tab: string): void => click(hud.el.querySelector(`[data-uk-hud-tab="${tab}"]`));
+  assert.equal(open(), false);
+  tap('log');
+  assert.deepEqual([open(), hud.sheet(), hud.el.getAttribute('data-uk-tab-active')], [true, true, 'log']);
+  tap('dice');
+  assert.equal(open(), true, 'another tab: the sheet stays');
+  tap('dice');
+  assert.equal(open(), false);
+  tap('dice');
+  click(hud.el.querySelector('[data-uk-sheet-close]'));
+  assert.equal(open(), false);
+  hud.sheet(true);
+  hud.update(modelFor(scenarios().scenarios.find((s) => s.id === 'charge_hi')!));
+  assert.equal(open(), false, 'a new question is not left behind the sheet');
+  const desk = mounted('fight', 1440).hud;
+  desk.tab('log');
+  assert.equal(desk.sheet(true), false, 'a desktop has no sheet');
+});
+
+test('phone: the action bar shows the host\'s actions, keeps its buttons across redraws and folds the rest behind More', () => {
+  const { hud } = mounted('fight', 390);
+  const pressed: string[] = [];
+  const list = (keys: string[]): Parameters<typeof hud.setActions>[0] => keys.map((key, i) => ({ key, label: key, tone: i === 0 ? 'primary' : 'plain', disabled: false, press: () => void pressed.push(key) }));
+  const btns = (): string[] => [...hud.el.querySelectorAll('.uk-act')].map((b) => (b as unknown as HTMLElement).textContent ?? '');
+  hud.setActions(list(['move', 'advance']), 'why', 'bad');
+  assert.deepEqual(btns(), ['move', 'advance']);
+  assert.equal(hud.el.querySelector('.uk-acts-note.uk-bad')?.textContent, 'why');
+  const first = hud.el.querySelector('.uk-act');
+  hud.setActions(list(['move', 'advance']));
+  assert.equal(hud.el.querySelector('.uk-act'), first, 'the same button: a finger on it is not lost');
+  click(first);
+  assert.deepEqual(pressed, ['move']);
+  hud.setActions(list(['a', 'b', 'c', 'd', 'e']));
+  assert.deepEqual(btns(), ['a', 'b', 'c', 'More…']);
+  click([...hud.el.querySelectorAll('.uk-act')][3]);
+  assert.equal(hud.sheet(), true);
+  hud.setActions([]);
+  assert.equal(hud.el.classList.contains('uk-has-acts'), false);
+});
+
 // ── End-Phase gate (Godot Main.gd _phase_action_needs_confirm) ──────────
 
 test('End Phase: the phase bar asks Godot\'s question first; Go Back / Back closes it, End sends the END action the engine accepts', () => {

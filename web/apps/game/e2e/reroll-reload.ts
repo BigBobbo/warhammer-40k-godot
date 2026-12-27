@@ -10,6 +10,7 @@
 //   4 Decline is clicked -> the decision closes; the advance goes on (the unit dragged 2", confirmed on
 //     the drop) and End Movement is accepted
 //   node apps/game/e2e/reroll-reload.ts   (screenshots: web/test-results/game/reroll-*.png)
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +63,7 @@ async function tapUnit(page: Page, unitId: string): Promise<void> {
 }
 
 async function run(name: string, ctxOpts: Dict): Promise<void> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));

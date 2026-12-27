@@ -7,6 +7,7 @@
 //   node apps/game/e2e/tutorial.ts            (SKIP_BUILD=1 reuses .build/game-e2e; ONLY=t4_dakka; DEVICE=phone)
 // Needs the game's tutorial hooks (PlayDeps.hooks: the gate and the result feed, Y1); without them no action step
 // can finish, so the run stops with BLOCKED.
+import { topbarClick } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -71,7 +72,27 @@ async function cont(c: Ctx): Promise<void> {
   await wait(c, 500);
 }
 const visible = (c: Ctx, sel: string): Promise<boolean> => c.page.locator(sel).first().isVisible().catch(() => false);
+/** A phone player's way to a control in the closed panel: its tab (the action bar's copies are pressed by `press`). */
+async function reveal(c: Ctx, sel: string): Promise<void> {
+  if (c.dev !== 'phone') return;
+  const tab = await c.page.evaluate((q) => {
+    const els = [...document.querySelectorAll<HTMLElement>(q)];
+    return els.length === 0 || els.some((e) => e.getClientRects().length > 0) ? '' : els[0].closest<HTMLElement>('[data-uk-tabpane]')?.dataset.ukTabpane ?? '';
+  }, sel);
+  if (tab === '') return;
+  await c.page.locator(`.uk-tab[data-uk-hud-tab="${tab}"]`).click();
+  await wait(c, 300);
+}
 async function click(c: Ctx, sel: string, ms = 800): Promise<void> {
+  // (a panel button the action bar repeats is pressed there: its key is the button's id)
+  const bar = c.dev === 'phone' && /^#[\w-]+$/.test(sel) && !(await visible(c, sel)) ? `.uk-act[data-uk-act="${sel.slice(1)}"]` : '';
+  if (bar !== '' && (await visible(c, bar))) sel = bar;
+  else await reveal(c, sel);
+  // (a phone on its side: the card may lie over the model it asks for; a player folds it)
+  if (c.dev === 'phone' && /g\.model$/.test(sel) && !(await visible(c, '.tut-card.tut-collapsed'))) {
+    const p = await centre(c, sel);
+    if (await c.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.tut-card') !== null && document.elementFromPoint(x, y) !== null, [p.x, p.y])) await c.page.click('[data-tut-action="fold"]', { timeout: 2000 });
+  }
   await c.page.locator(sel).first().click();
   await wait(c, ms);
 }
@@ -88,6 +109,12 @@ const boardPt = (c: Ctx, xIn: number, yIn: number): Promise<{ x: number; y: numb
   const px = x * 40, py = y * 40;
   return { x: m.a * px + m.c * py + m.e, y: m.b * px + m.d * py + m.f };
 }, [xIn, yIn]);
+/** An offset on the table (inches, x right, y down) as it lies on screen. */
+const turned = (c: Ctx, dx: number, dy: number): Promise<[number, number]> => c.page.evaluate(([x, y]) => {
+  const m = (document.querySelector('.uk-board-slot svg.w40k-board g.units') as SVGGraphicsElement).getScreenCTM()!;
+  const k = Math.hypot(m.a, m.b);
+  return [(m.a * x + m.c * y) / k, (m.b * x + m.d * y) / k] as [number, number];
+}, [dx, dy]);
 async function centre(c: Ctx, sel: string): Promise<{ x: number; y: number }> {
   const b = await c.page.locator(sel).first().boundingBox();
   if (!b) throw new Error(`no box for ${sel}`);
@@ -102,9 +129,16 @@ async function dragBy(c: Ctx, from: { x: number; y: number }, dx: number, dy: nu
   if (shift) await c.page.keyboard.up('Shift');
   await wait(c, 800);
 }
+/** Drag a model (dx, dy) inches across the table. */
+async function dragOnTable(c: Ctx, sel: string, dx: number, dy: number): Promise<void> {
+  const [x, y] = await turned(c, dx, dy);
+  const k = await ppi(c);
+  await dragBy(c, await centre(c, sel), Math.round(x * k), Math.round(y * k));
+}
 /** Clicks the first visible button whose text matches, among `sel`, that a tap would reach (on top at its centre: a
  *  docked HUD prompt can cover the panel's copy); false when none. */
 async function press(c: Ctx, sel: string, text: RegExp): Promise<boolean> {
+  if (sel !== 'button') await reveal(c, sel);
   const loc = c.page.locator(sel);
   const labels = await loc.evaluateAll((bs) => bs.map((b) => ((b as HTMLElement).offsetParent !== null ? (b.textContent ?? '').trim() : '')));
   for (let i = 0; i < labels.length; i++) {
@@ -162,7 +196,10 @@ async function cameraGestures(c: Ctx): Promise<void> {
 }
 /** T1's controls reference: the hotkey card (Shift+/ on a desktop, the ? button on a phone). */
 async function toggleHelp(c: Ctx): Promise<void> {
-  if (c.dev === 'phone') await click(c, '#btn-hotkey-help', 600);
+  if (c.dev === 'phone') {
+    await topbarClick(c.page, '#btn-hotkey-help');
+    await c.page.waitForTimeout(600);
+  }
   else {
     await c.page.keyboard.press('Shift+Slash');
     await wait(c, 600);
@@ -255,13 +292,17 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await toggleHelp(c);
       await shot(c, 'hotkey-help');
     }
-    if (await on(c, 'controls_reference_close', 'open the controls reference')) await toggleHelp(c);
+    if (await on(c, 'controls_reference_close', 'open the controls reference')) {
+      // (on a phone the card lies over the top bar: its × closes it)
+      if (c.dev === 'phone') await click(c, '.uk-hotkey-help [data-uk-hk-close]', 600);
+      else await toggleHelp(c);
+    }
     if (await on(c, 'end_phase_intro', 'controls reference')) await cont(c);
     if (await on(c, 'move_grots', 'end phase intro')) {
       await click(c, model('U_GRETCHIN_T'), 600);
       if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="group-all"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
       await click(c, 'button[data-ui="group-all"]', 400);
-      await dragBy(c, await centre(c, model('U_GRETCHIN_T')), 0, Math.round(2 * (await ppi(c))));
+      await dragOnTable(c, model('U_GRETCHIN_T'), 0, 2);
       await shot(c, 'grots-moved');
     }
     if (await on(c, 'confirm_grots', 'move the grots')) await click(c, '#end-unit-move', 1200);
@@ -296,8 +337,10 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       const at = await centre(c, wagon);
       const to = await boardPt(c, 9, 7);
       if (c.dev === 'phone') {
+        if (process.env.E2E_DEBUG) { await shot(c, 'nudge-before'); say(`  lift at ${await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.tagName}.${e?.getAttribute('class')} in ${e?.closest('.tut-card, .uk-hud-pane, g.deploy-draft')?.getAttribute('class')}`; }, [at.x, at.y])}`); }
         await c.page.touchscreen.tap(at.x, at.y); // a touch tap lifts it (pointerType touch)
         await wait(c, 600);
+        if (process.env.E2E_DEBUG) say(`  nudge ${JSON.stringify({ at, to })}: ${await c.page.locator('#deploy-models').textContent()} | at the drop: ${await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.tagName}.${e?.getAttribute('class')} in ${e?.closest('section, .tut-card, .uk-hud-pane')?.className}`; }, [to.x, to.y])}`);
         await c.page.touchscreen.tap(to.x, to.y);
       } else {
         await c.page.keyboard.down('Shift');
@@ -334,9 +377,10 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
   async t3_get_movin(c) {
     if (await on(c, 'intro', 'start')) await cont(c);
     if (await on(c, 'disembark_start', 'intro')) {
+      if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="select"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
       await press(c, 'button[data-ui="select"]', /^Boyz/);
       await shot(c, 'disembark-select');
-      await press(c, 'button', /^Disembark Boyz/);
+      await press(c, 'button', /^Disembark( Boyz|$)/);
       await shot(c, 'disembark-start');
     }
     if (await on(c, 'disembark_place', 'disembark start')) {
@@ -344,7 +388,8 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       const w = await centre(c, model('U_BATTLEWAGON_T'));
       const k = await ppi(c);
       const spots: Array<[number, number]> = [];
-      for (const dx of [2.9, 4.25]) for (const dy of [-2.6, -1.3, 0, 1.3, 2.6]) spots.push([dx, dy]);
+      // (inches of the table: a phone on its side shows it turned, and beside the hull is then above it)
+      for (const dx of [2.9, 4.25]) for (const dy of [-2.6, -1.3, 0, 1.3, 2.6]) spots.push(await turned(c, dx, dy));
       for (const [dx, dy] of spots) {
         if (!(await visible(c, 'svg.w40k-board g.deploy-draft[data-disembark="true"]'))) break;
         const placed = await c.page.getAttribute('svg.w40k-board g.deploy-draft', 'data-placed');
@@ -361,7 +406,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await click(c, model('U_BOYZ_T'), 600);
       if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="group-all"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
       await click(c, 'button[data-ui="group-all"]', 400);
-      await dragBy(c, await centre(c, model('U_BOYZ_T')), Math.round(1.5 * (await ppi(c))), 0);
+      await dragOnTable(c, model('U_BOYZ_T'), 1.5, 0);
       await shot(c, 'boyz-moved');
       await click(c, '#end-unit-move', 1200);
     }
@@ -374,7 +419,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await click(c, '.uk-prompt[data-uk-dialog="CommandRerollDialog"] .uk-prompt-foot button', 1000);
     }
     if (await on(c, 'wagon_move', 'keep the roll')) {
-      await dragBy(c, await centre(c, model('U_BATTLEWAGON_T')), 0, Math.round(3 * (await ppi(c))));
+      await dragOnTable(c, model('U_BATTLEWAGON_T'), 0, 3);
       await shot(c, 'wagon-moved');
     }
     if (await on(c, 'wagon_turn', 'move the wagon')) {
@@ -458,10 +503,16 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       const K = (await ppi(c)) / 14.65;
       const one = (b: { x: number; y: number }, dx: number, dy: number): Promise<void> => (c.dev === 'phone' ? touchDrag(c, b, dx, dy) : dragBy(c, b, dx, dy));
       const boyz = await c.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), model('U_BOYZ_T'));
-      const front = Math.max(...boyz.map((b) => b.y));
-      for (const b of boyz.filter((b) => b.y < front - 10 * K)) {
-        for (const [dx, dy] of [[0, 19], [0, 16], [5, 15], [-5, 15], [0, 12], [6, 8]]) {
+      const [ux, uy] = await turned(c, 0, 1); // "down" the table, as it lies on screen
+      const along = (b: { x: number; y: number }): number => b.x * ux + b.y * uy;
+      const front = Math.max(...boyz.map(along));
+      for (const b of boyz.filter((b) => along(b) < front - 10 * K)) {
+        for (const [tx, ty] of [[0, 19], [0, 16], [5, 15], [-5, 15], [0, 12], [6, 8]]) {
+          const [dx, dy] = await turned(c, tx, ty);
+          const under = process.env.E2E_DEBUG ? await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.closest('.tut-card, .uk-prompt, g.model')?.getAttribute('class') ?? e?.tagName}`; }, [b.x, b.y]) : '';
           await one(b, dx * K, dy * K);
+          if (process.env.E2E_DEBUG) say(JSON.stringify(await c.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)]; }), model('U_BOYZ_T'))));
+          if (process.env.E2E_DEBUG) say(`  boy ${b.x.toFixed(0)},${b.y.toFixed(0)} by ${(dx * K).toFixed(1)},${(dy * K).toFixed(1)} on ${under}: ${await c.page.locator('[data-uk-board-status]').innerText().catch(() => '')}`);
           if (/legal/.test(await c.page.locator('[data-uk-board-status]').innerText().catch(() => ''))) break;
           await one({ x: b.x + dx * K, y: b.y + dy * K }, -dx * K, -dy * K); // back where it was
         }
@@ -531,7 +582,7 @@ const only = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(LESSON
 const NOISE = [/PlanManager: No plan matches/]; // the AI has no deployment plan for the tutorial armies (logged by the AI, not an error of the lesson)
 for (const dev of devices) {
   for (const lesson of only) {
-    const ctx = await browser.newContext(dev === 'phone' ? { viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true } : { viewport: { width: 1600, height: 1000 } });
+    const ctx = await browser.newContext(dev === 'phone' ? { viewport: process.env.SIDE === '1' ? { width: 844, height: 390 } : { width: 412, height: 915 }, isMobile: true, hasTouch: true } : { viewport: { width: 1600, height: 1000 } });
     const page = await ctx.newPage();
     const c: Ctx = { page, dev, lesson, errors: [], blocked: [] };
     page.on('pageerror', (e) => c.errors.push(`pageerror: ${e.message}`));
