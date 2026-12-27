@@ -1,7 +1,0 @@
-{
-  "summary": "Fight phase: pile-in and consolidation drags no longer lose the move",
-  "changes": [
-    "Picking up a model to pile in or consolidate and putting it back where it was no longer uses up the unit's move",
-    "The snap to base contact no longer pulls a model into a wall or another base when the spot you dropped it on was legal"
-  ]
-}

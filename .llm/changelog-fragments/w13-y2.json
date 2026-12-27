@@ -1,7 +1,0 @@
-{
-  "summary": "Web game: the GRENADE dialog offers every target the EXPLOSIVES stratagem allows (new games)",
-  "changes": [
-    "When you use GRENADE, its target list now matches the stratagem's rules: enemy units that are not in combat and are visible and within 8\" of a model in the throwing unit, measured base to base. Before, some legal targets (and ones the AI was allowed to pick) were missing, because the list measured from the centre of each model.",
-    "Saved games and replays from earlier builds keep playing exactly as before."
-  ]
-}

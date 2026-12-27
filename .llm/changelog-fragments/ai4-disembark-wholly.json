@@ -1,6 +1,0 @@
-{
-  "summary": "AI: disembarking squads are set up wholly within 3\" of their transport",
-  "changes": [
-    "Fixed: with the fixed rules, the AI sometimes tried to disembark a large squad (such as 10 Lootas) with its end models more than 3\" from the transport. The move was refused and the squad stayed inside. Every model is now set up wholly within 3\""
-  ]
-}
