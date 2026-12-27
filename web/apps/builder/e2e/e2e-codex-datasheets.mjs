@@ -8,12 +8,12 @@
 //     - the unit picker offers Custodian Guard Sodality (240) and no longer the
 //       pre-codex "Custodian Guard" datasheet; Shield-Captain is listed at 180
 //     - add a Shield-Captain: statline M8" T7 Sv2+/4++ W8 Ld5+ OC2 (pre-codex:
-//       M6 T6 W6), 205 pts = 180 + 25 for the default Praesidium Shield; the
+//       M6 T6 W6), 215 pts = 180 + 35 for the default Praesidium Shield; the
 //       Castellan Axe swap gives the shield up (180), Reset brings it back
-//     - add a Custodian Guard Sodality: 3 models, M8" T7 W5 OC3, 240 pts
+//     - add a Custodian Guard Sodality: 3 models, M8" T7 W5 OC3, 230 pts
 //     - save to cloud: the exported army carries those numbers + data_source
 //   Orks / War Horde:
-//     - add a Battlewagon: T11 (pre-codex T10), 160 pts (pre-codex 150)
+//     - add a Battlewagon: T11 (pre-codex T10), 170 pts (pre-codex 150)
 //     - add Boyz: sold as 10 (85 pts) or 20 (170 pts) — not 11-20
 //     - save to cloud
 //
@@ -123,7 +123,7 @@ try {
   check('Shield-Captain M8" T7 Sv2+/4++ W8 Ld5+ OC2 (codex; pre-codex was M6 T6 W6)',
     sc.M === '8"' && sc.T === '7' && sc.Sv === '2+ / 4++' && sc.W === '8' && sc.Ld === '5+' && sc.OC === '2', JSON.stringify(sc));
   check('Shield-Captain carries its default Praesidium Shield', await loadoutCount(page, 'Praesidium Shield') === 1);
-  check('Shield-Captain 205 pts (180 + 25 per Praesidium Shield)', await editorPts(page) === '205 pts', await editorPts(page));
+  check('Shield-Captain 215 pts (180 + 35 per Praesidium Shield)', await editorPts(page) === '215 pts', await editorPts(page));
   await shot(page, 'w3_builder_01_shield_captain_codex.png');
 
   // Castellan Axe: "Pyrithite Spear and Praesidium Shield can be replaced"
@@ -134,17 +134,17 @@ try {
     await loadoutCount(page, 'Pyrithite Spear') === 0 && await loadoutCount(page, 'Praesidium Shield') === 0);
   check('without the shield the Shield-Captain is 180 pts', await editorPts(page) === '180 pts', await editorPts(page));
   await page.locator('.editor-pane button', { hasText: 'Reset to default' }).click();
-  check('Reset to default: shield back, 205 pts', await loadoutCount(page, 'Praesidium Shield') === 1 && await editorPts(page) === '205 pts');
+  check('Reset to default: shield back, 215 pts', await loadoutCount(page, 'Praesidium Shield') === 1 && await editorPts(page) === '215 pts');
 
   const cgsListPts = await addFromBrowser(page, 'Custodian Guard Sodality');
-  check('unit picker lists Custodian Guard Sodality at 240 pts', cgsListPts === '240', cgsListPts);
+  check('unit picker lists Custodian Guard Sodality at 230 pts', cgsListPts === '230', cgsListPts);
   await page.locator('.roster-unit', { hasText: 'Custodian Guard Sodality' }).first().click();
   const cg = await statline(page);
   console.log('  Custodian Guard Sodality statline:', JSON.stringify(cg));
   check('Custodian Guard Sodality M8" T7 W5 OC3', cg.M === '8"' && cg.T === '7' && cg.W === '5' && cg.OC === '3', JSON.stringify(cg));
   const cgModels = (await page.locator('.editor-pane .field-row', { hasText: 'Models' }).textContent()).trim();
   check('Custodian Guard Sodality is a 3-model unit (one codex size)', /Models\s*3$/.test(cgModels), cgModels);
-  check('Custodian Guard Sodality 240 pts', await editorPts(page) === '240 pts', await editorPts(page));
+  check('Custodian Guard Sodality 230 pts', await editorPts(page) === '230 pts', await editorPts(page));
   check('roster row says 3 models', (await page.locator('.roster-unit', { hasText: 'Custodian Guard Sodality' }).textContent()).includes('3 models'));
   check('the Vexilla is an option (0 taken)', await loadoutCount(page, 'Vexilla') === 0);
   const badge = await page.locator('.points-badge').textContent();
@@ -157,11 +157,11 @@ try {
   const cSc = Object.values(cus.units).find(u => u.meta.name === 'Shield-Captain');
   const cCg = Object.values(cus.units).find(u => u.meta.name === 'Custodian Guard Sodality');
   console.log('  cloud Custodes army:', JSON.stringify(Object.values(cus.units).map(u => [u.meta.name, u.meta.points, u.meta.stats, u.models.length, u.meta.wargear])));
-  check('cloud Shield-Captain: W8, 205 pts, warlord, "1x Praesidium Shield"',
-    cSc?.meta?.stats?.wounds === 8 && cSc?.meta?.points === 205 && cSc?.meta?.is_warlord === true &&
+  check('cloud Shield-Captain: W8, 215 pts, warlord, "1x Praesidium Shield"',
+    cSc?.meta?.stats?.wounds === 8 && cSc?.meta?.points === 215 && cSc?.meta?.is_warlord === true &&
     (cSc?.meta?.wargear ?? []).includes('1x Praesidium Shield'), JSON.stringify(cSc?.meta));
-  check('cloud Custodian Guard Sodality: 3 models, W5, 240 pts, no Vexilla ability',
-    cCg?.models?.length === 3 && cCg?.meta?.stats?.wounds === 5 && cCg?.meta?.points === 240 &&
+  check('cloud Custodian Guard Sodality: 3 models, W5, 230 pts, no Vexilla ability',
+    cCg?.models?.length === 3 && cCg?.meta?.stats?.wounds === 5 && cCg?.meta?.points === 230 &&
     !(cCg?.meta?.abilities ?? []).some(a => a.name === 'Vexilla'), JSON.stringify(cCg?.meta?.stats));
   check('cloud army data_source names the codex overlay', cus.faction?.data_source === DATA_SOURCE, cus.faction?.data_source);
 
@@ -172,13 +172,13 @@ try {
   await page.locator('.topbar-config select').nth(1).selectOption('war-horde');
 
   const bwListPts = await addFromBrowser(page, 'Battlewagon');
-  check('unit picker lists the Battlewagon at its codex 160 pts (pre-codex 150)', bwListPts === '160', bwListPts);
+  check('unit picker lists the Battlewagon at its codex 170 pts (pre-codex 150)', bwListPts === '170', bwListPts);
   await page.locator('.roster-unit', { hasText: 'Battlewagon' }).first().click();
   const bw = await statline(page);
   console.log('  Battlewagon statline:', JSON.stringify(bw));
   check('Battlewagon T11 (codex; pre-codex T10) W16 Sv3+/6++ OC5',
     bw.T === '11' && bw.W === '16' && bw.Sv === '3+ / 6++' && bw.OC === '5', JSON.stringify(bw));
-  check('Battlewagon 160 pts', await editorPts(page) === '160 pts', await editorPts(page));
+  check('Battlewagon 170 pts', await editorPts(page) === '170 pts', await editorPts(page));
 
   await addFromBrowser(page, 'Boyz');
   await page.locator('.roster-unit', { hasText: 'Boyz' }).first().click();
@@ -199,7 +199,7 @@ try {
   const ork = await saveToCloud(page, ORK_ARMY);
   const oBw = Object.values(ork.units).find(u => u.meta.name === 'Battlewagon');
   const oBz = Object.values(ork.units).find(u => u.meta.name === 'Boyz');
-  check('cloud Battlewagon: T11, 160 pts', oBw?.meta?.stats?.toughness === 11 && oBw?.meta?.points === 160, JSON.stringify(oBw?.meta?.stats));
+  check('cloud Battlewagon: T11, 170 pts', oBw?.meta?.stats?.toughness === 11 && oBw?.meta?.points === 170, JSON.stringify(oBw?.meta?.stats));
   check('cloud Boyz: 20 models, 170 pts', oBz?.models?.length === 20 && oBz?.meta?.points === 170);
 
   check('no uncaught page errors', pageErrors.length === 0, pageErrors.join(' | '));

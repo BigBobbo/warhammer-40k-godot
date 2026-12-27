@@ -34,7 +34,7 @@
      "objective_control": 2,
      "invuln": 4
     },
-    "points": 175,
+    "points": 165,
     "is_warlord": true,
     "enhancements": [],
     "wargear": [
@@ -180,7 +180,7 @@
      "objective_control": 3,
      "invuln": 4
     },
-    "points": 240,
+    "points": 230,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -300,7 +300,7 @@
      "objective_control": 2,
      "invuln": 4
     },
-    "points": 175,
+    "points": 165,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -446,7 +446,7 @@
      "objective_control": 3,
      "invuln": 4
     },
-    "points": 240,
+    "points": 230,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -566,7 +566,7 @@
      "objective_control": 2,
      "invuln": 4
     },
-    "points": 195,
+    "points": 185,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -712,7 +712,7 @@
      "objective_control": 3,
      "invuln": 4
     },
-    "points": 240,
+    "points": 230,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -833,7 +833,7 @@
      "objective_control": 3,
      "invuln": 4
     },
-    "points": 270,
+    "points": 260,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
