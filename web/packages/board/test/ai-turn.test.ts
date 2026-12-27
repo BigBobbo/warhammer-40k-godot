@@ -2,7 +2,7 @@
 // the engine's ai_shooting_visual signal (both payload shapes), T-049's token slide durations.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_COLOR_CHARGE, AI_COLOR_MOVE, AI_COLOR_SHOOT, AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightColor, aiHighlightSvg, aiShotsFrom, aiShotsSvg, closestModelPositions, modelPositions, slideAnimation, tokenSlides } from '../src/ai-turn.ts';
+import { AI_COLOR_CHARGE, AI_COLOR_MOVE, AI_COLOR_SHOOT, AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightColor, aiHighlightSvg, aiShotsFrom, aiShotsSvg, closestModelPositions, modelPositions, slideAnimation, slideRemainingMs, slideWrapperPointerEvents, tokenSlides } from '../src/ai-turn.ts';
 
 const unit = (owner: number, models: Array<[number, number, boolean?]>, base = 32) => ({ owner, models: models.map(([x, y, dead], i) => ({ id: `m${i + 1}`, base_mm: base, position: { x, y }, alive: dead ? false : true })) });
 const state = () => ({ units: { A: unit(2, [[100, 100], [140, 100]]), B: unit(1, [[400, 100], [300, 100], [200, 100, true]]) } });
@@ -74,4 +74,14 @@ test('token slide: models moved 1 px+ since the last render, not the local drag;
   assert.deepEqual(sl.map((x) => [x.unitId, x.modelId, x.dx, x.dy, x.durS]), [['A', 'm1', 0, -400, 0.45], ['B', 'm1', 0, -1900, 0.6]]);
   assert.deepEqual(tokenSlides(prev, modelPositions(s2), new Set(['A'])).map((x) => x.unitId), ['B'], "the local player's drop does not slide");
   assert.match(slideAnimation(sl[0]!, 1.25), /type="translate" from="0 -400" to="0 0" begin="1.25s" dur="0.45s" calcMode="spline"/);
+});
+
+test('a sliding token takes no presses until its slide ends (g70 fixed #514: Blade Champion C sliding over Battlewagon Alpha)', () => {
+  const sl = { unitId: 'U_BLADE_CHAMPION_C', modelId: 'm1', dx: -80, dy: 60, durS: 0.4 };
+  assert.equal(slideRemainingMs(sl, 1000, 1000), 400, 'just begun: its whole duration left');
+  assert.equal(slideWrapperPointerEvents(sl, 1000, 1000), 'none', 'begun: the wrapper takes no pointer events (a press reaches the token under it)');
+  assert.equal(slideWrapperPointerEvents(sl, 1000, 1399), 'none', 'still running 1 ms before the end');
+  assert.equal(slideRemainingMs(sl, 1000, 1400), 0, 'over at its duration');
+  assert.equal(slideWrapperPointerEvents(sl, 1000, 1400), null, 'over: the token takes presses again');
+  assert.equal(slideWrapperPointerEvents(sl, 1000, 5000), null, 'a re-render long after: no pointer-events set');
 });
