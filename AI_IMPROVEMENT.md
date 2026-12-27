@@ -1,5 +1,49 @@
 # AI Improvement Log
 
+## Session: 2026-12-27 — Ork primary scoring: five candidates, none accepted (Node runner)
+
+Protocol: `.llm/ork-primary-loop.md`. Baseline: `40k/tests/bench_baselines/2026-12-27_two_sided_w13.md`. New games are unchanged:
+everything below is opt-in (`OPT_IN_DEFECT_IDS`).
+
+### What the records showed (Orks vs Custodes, tuning seeds 30001-30030)
+- **Big bases get stuck behind ruins.** On turns with an objective move the Stompa covered about 3.6" of 10", Warbikers 4.8" of 12".
+- **4.5 of 17 Ork units start in reserves by accident.** The deployment retries space oval bases as round ones, every formation is
+  refused, and the unit falls back to Strategic Reserves (in the fixtures that start at deployment).
+- **Spare units trickle to the enemy home objective** (about 21 OC on it), because a capped OC need calls the centre "taken".
+- Orks hold the centre in about 40% of games in round 2 and under 10% by round 5; they have lost about 12 of 17 units by then.
+
+### Tuning results against the control (paired, 30 seeds, both seats, 60 games; +/- standard error)
+
+| | Candidate | VP margin | Ork primary |
+|---|---|---|---|
+| 1 | AI5-ROUTE (rigid): walk round terrain by route length | +1.1 +/- 2.8 | +2.7 +/- 1.6 |
+| 2 | AI5-DEPLOY-FIT: set up oval bases by their real shape (15 seeds only) | -5.3 +/- 5.1 | -1.2 +/- 2.2 |
+| 3 | 1 + AI5-MASS (no cap mid-board, no trickle to the enemy home) | +1.4 +/- 2.5 | +2.6 +/- 1.4 |
+| | 1 + 2 + 3 | +2.1 +/- 3.6 | +2.1 +/- 2.1 |
+| 4 | AI5-ROUTE with a spot per model (the version kept) | +0.2 +/- 2.5 | +2.2 +/- 1.6 |
+| | 4 + 2 + 3 | +2.0 +/- 3.6 | +3.0 +/- 2.2 |
+| 5 | 4 + 2 + 3 + AI5-ORK-AGGRESSION | **+5.8 +/- 4.0** | +4.1 +/- 2.1 |
+
+### Held-out seeds 40001-40100 (candidate 5, 200 games per arm, played once): rejected
+
+| | Control | Candidate 5 | Change |
+|---|---|---|---|
+| VP margin (Ork - Custodes) | -22.9 | -21.7 | **+1.1 +/- 2.0** |
+| Ork primary | 27.3 | 28.5 | +1.2 +/- 0.8 |
+| Ork secondary | 23.0 | 21.8 | -1.2 +/- 0.7 |
+| Ork wins | 33 | 23 | -10 |
+| Points lost, Orks / Custodes | 1194 / 792 | 1224 / 798 | |
+
+A game also takes about 70% longer to play (14.6 s against 8.6 s, both arms run together on a full machine).
+Marines and Wolves were not played: the candidate had already failed.
+
+### Lessons
+- 60 tuning games are too few: the standard error is 2.5-4 VP. 100 seeds in both seats give about 2, so look for effects of 5 VP or more.
+- Getting more Orks onto the table and to the middle does not help while they lose the fight there (1,194 points lost for 792).
+  The next loop should start from the trade, not from movement.
+- AI5-DEPLOY-FIT mends a real fault; whether to play it for its own sake is a product decision, not a strength gain.
+- `web/tools/ai-lab/ork-diag.ts` prints, turn by turn, where each unit is and the OC on every objective.
+
 ## Session: 2026-12-24 — Orks arrive from reserve, price charges properly, and charge more (Node runner)
 
 ### Starting point
