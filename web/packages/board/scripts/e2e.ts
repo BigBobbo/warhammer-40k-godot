@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pinned } from '@w40k/ui-kit/testing';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
@@ -96,7 +97,8 @@ const ONLY = arg('only', '');
 {
   const newContextTouch = browser.newContext.bind(browser);
   browser.newContext = async (o?: unknown) => {
-    const c = await newContextTouch(o) as Awaited<ReturnType<typeof newContextTouch>> & { newCDPSession?(p: unknown): Promise<{ send(m: string, a?: unknown): Promise<unknown> }> };
+    // (the kit mounts' Controls panel is a phone's sheet, closed until its tab is tapped: these suites press it all the time)
+    const c = await pinned(newContextTouch(o)) as Awaited<ReturnType<typeof newContextTouch>> & { newCDPSession?(p: unknown): Promise<{ send(m: string, a?: unknown): Promise<unknown> }> };
     if (!(o as { hasTouch?: boolean } | undefined)?.hasTouch) return c;
     const newPage = c.newPage.bind(c);
     c.newPage = async () => {
