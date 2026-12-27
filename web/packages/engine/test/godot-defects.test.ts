@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createContext, DEFAULT_SETTINGS } from '../src/engine/context.ts';
 import { PhaseRegistry } from '../src/core/registry.ts';
 import {
-  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId, withGodotDefectsFixed,
+  FIXED_DEFECT_IDS, GODOT_DEFECT_IDS, GODOT_FAITHFUL, OPT_IN_DEFECT_IDS, canPlayRulesProfile, godotDefect, godotDefectOn, godotDefectsFor, godotDefectsForState, godotDefectsWithout, isGodotDefectId, withGodotDefectsFixed,
   rulesProfileChange, rulesProfileFixed,
 } from '../src/engine/defects.ts';
 import { applyChanges, cloneValue } from '../src/core/diff.ts';
@@ -60,9 +60,15 @@ test('meta.rules_profile: the defects a game plays fixed; absent / malformed = G
 
 test('canPlayRulesProfile: a build plays a game only if it implements every fix the game plays', () => {
   assert.deepEqual(canPlayRulesProfile(undefined), { ok: true, missing: [] });
-  // a defect this build does not fix yet (the first one; Y1-2 was the example until its fix landed)
-  const unfixed = GODOT_DEFECT_IDS.find((id) => !(FIXED_DEFECT_IDS as readonly string[]).includes(id))!;
-  assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
+  // a defect this build does not fix yet (the first one, neither fixed nor opt-in; Y1-2 was the example until its fix
+  // landed). Wave 13 fixed every copied defect, so there may be none: the build-independent cases below pin "missing".
+  const implemented = [...FIXED_DEFECT_IDS, ...OPT_IN_DEFECT_IDS] as readonly string[];
+  const unfixed = GODOT_DEFECT_IDS.find((id) => !implemented.includes(id));
+  if (unfixed !== undefined) assert.deepEqual(canPlayRulesProfile({ fixed: [unfixed] }), { ok: false, missing: [unfixed] });
+  // this build plays a game made with every fix it implements (a new game's profile)
+  assert.deepEqual(canPlayRulesProfile({ fixed: [...FIXED_DEFECT_IDS] }), { ok: true, missing: [] });
+  // a build that implements only Y1-2 cannot play a game that also fixes Y1-3
+  assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2', 'Y1-3'] }, ['Y1-2']), { ok: false, missing: ['Y1-3'] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['Y1-2'] }, ['Y1-2', 'Y1-3']), { ok: true, missing: [] });
   assert.deepEqual(canPlayRulesProfile({ fixed: ['FROM-A-NEWER-BUILD'] }, ['Y1-2']), { ok: false, missing: ['FROM-A-NEWER-BUILD'] });
 });

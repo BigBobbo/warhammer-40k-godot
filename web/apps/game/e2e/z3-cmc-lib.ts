@@ -44,7 +44,7 @@ export interface Prep {
   players?: { [p: string]: Dict };
   unready?: boolean;
 }
-export interface Sc { id: string; fixture: string; prep?: Prep; turn_timer_s?: number; transition_to_phase?: number; custodes_abilities?: boolean; martial_katah?: boolean; rng_seed?: number }
+export interface Sc { id: string; fixture: string; prep?: Prep; turn_timer_s?: number; transition_to_phase?: number; custodes_abilities?: boolean; martial_katah?: boolean; rng_seed?: number; /** the game's rules profile (meta.rules_profile: the Godot defects it plays fixed) */ rules_profile?: { fixed: string[] } }
 export const SCENARIOS: { [id: string]: Sc } = {};
 const scenario = (sc: Sc): Sc => (SCENARIOS[sc.id] = sc);
 const PX = 40.0;
@@ -407,6 +407,21 @@ kase('cus_neutronium_cascade_mine', { fixture: 'cus11e_c7_fight', custodes_abili
   { click: 'Venatari with Kinetic Destroyers', group: 'Neutronium Cascade Mine', label: 'Neutronium Cascade Mine', mode: 'hotseat' },
   { expect: "st.units.U_GRETCHIN_C.models[0].alive === false && st.unit_ability_manager.once_per_battle_used['U_VENATARI_KD_A:Neutronium Cascade Mine'] === true", what: 'Neutronium: a Gretchin slain, once per battle spent', mode: 'hotseat' },
 ]);
+// GODOT DEFECT Z3-4 fixed (a game whose rules profile plays it fixed, as every new web game): online, the Custodes
+// "start of any phase" windows are offered like in hot seat, and the joiner's phone mirrors the pending window.
+kase('cus_sword_of_the_throne_z3_4_fixed', { fixture: 'cus11e_c7_round1', custodes_abilities: true, martial_katah: true, rng_seed: 4242, rules_profile: { fixed: ['Z3-4'] } }, [
+  { expect: "i.window.id === 'phase_start' && " + offered('cus11e_ab_sword_of_the_throne'), what: 'Z3-4 fixed: Sword of the Throne offered ONLINE (round 1 Command start)' },
+  { handoff: true, mode: 'online', label: "P2's phone" },
+  { expect: "!!i.window && i.window.id === 'phase_start' && i.window.player === 1 && i.prompt.theirs", what: "Z3-4 fixed: P2's phone mirrors P1's phase_start window (waiting for Player 1)" },
+  { handoff: true, mode: 'online', label: "back to P1's screen" },
+  { click: 'Blade Champion → Boyz', group: 'Sword of the Throne', label: 'Sword of the Throne' },
+  { expect: "st.units.U_BLADE_CHAMPION_A.flags.cus11e_ab_mark === 'U_BOYZ_B' && !i.window", what: 'Sword of the Throne: Blade Champion marks the Boyz (online)' },
+], { onlineOnly: true });
+kase('cus_neutronium_cascade_mine_z3_4_fixed', { fixture: 'cus11e_c7_fight', custodes_abilities: true, martial_katah: true, rng_seed: 4242, rules_profile: { fixed: ['Z3-4'] } }, [
+  { expect: "i.window.id === 'phase_start' && " + offered('cus11e_ab_neutronium_cascade_mine'), what: 'Z3-4 fixed: Neutronium Cascade Mine offered ONLINE' },
+  { click: 'Venatari with Kinetic Destroyers', group: 'Neutronium Cascade Mine', label: 'Neutronium Cascade Mine' },
+  { expect: "st.units.U_GRETCHIN_C.models[0].alive === false && st.unit_ability_manager.once_per_battle_used['U_VENATARI_KD_A:Neutronium Cascade Mine'] === true", what: 'Neutronium (online): a Gretchin slain, once per battle spent' },
+], { onlineOnly: true });
 kase('ork_war_cry_reactive', { fixture: 'cus11e_c5_active', prep: { detachments: { '1': 'Shield Host' }, kill: { U_CUSTODIAN_GUARD_A: 2, U_PROSECUTORS_A: 3, U_WITCHSEEKERS_A: 3 } }, martial_katah: true, rng_seed: 4242 }, [
   // (Y5 wave 9: the "Secondary Missions Drawn" dialog comes first, as Godot's SecondaryMissionReviewDialog: Continue)
   { click: 'Continue', in: 'prompt', optional: true, label: 'secondary missions drawn: Continue' },

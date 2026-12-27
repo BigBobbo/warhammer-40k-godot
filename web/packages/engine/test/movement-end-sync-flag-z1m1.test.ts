@@ -54,3 +54,33 @@ for (const d of uses) {
     assert.equal(we.state.units[uid].flags[FLAG], godot.value, 'the flag is still set after the transition (Godot defect Z1-M1)');
   });
 }
+
+// GODOT DEFECT Z1-M1 fixed (wave 13): the synchronous use's diffs are already applied inside END_MOVEMENT, so they are
+// left out of the result: the phase exit's codex clear holds and the flag is gone after the transition. The use itself
+// stays (its CP is spent; the same state otherwise as the faithful run).
+for (const d of uses) {
+  const idx = Number(d.next_action_index);
+  const uid = String(d.decision.target_unit_id);
+  test(`Z1-M1 fixed: the synchronous DUBIOUS RESTRAINT (${uid}, action ${idx}) flag is cleared by the phase exit and stays cleared`, async () => {
+    const { godotDefectsWithout } = await import('../src/engine/defects.ts');
+    const a = raw.actions[idx].action as Dict;
+    const action = Object.fromEntries(Object.entries(cloneValue(a) as Dict).filter(([k]) => !k.startsWith('_') && k !== 'timestamp'));
+    const run = (fixed: boolean) => {
+      const we = warmEntryBeforeAction(src, idx);
+      if (fixed) (we.ctx.settings as Dict).godotDefects = godotDefectsWithout('Z1-M1');
+      const r = dispatch(we.ctx, we.state, cloneValue(action) as never);
+      assert.equal(r.success, true, r.error);
+      assert.equal(we.state.meta.phase, Phase.SHOOTING, 'the phase exited');
+      return { r, st: we.state };
+    };
+    const faithful = run(false);
+    const fixed = run(true);
+    assert.equal(fixed.st.units[uid].flags?.[FLAG], undefined, 'fixed: the flag is gone after the transition');
+    const last = (r: Dict) => [...(r.changes as Dict[])].reverse().find((c) => c.path === `units.${uid}.flags.${FLAG}` || c.path === `units.${uid}.flags`);
+    assert.ok(last(faithful.r)?.op === 'set' && last(faithful.r)?.path === `units.${uid}.flags.${FLAG}`, 'faithful: the last change on the flag sets it again (the re-applied result)');
+    assert.ok(!(last(fixed.r)?.op === 'set' && last(fixed.r)?.path === `units.${uid}.flags.${FLAG}`), `fixed: the last change on the flag is not a set (${JSON.stringify(last(fixed.r))})`);
+    assert.ok(faithful.st.units[uid].flags[FLAG] !== undefined, 'faithful keeps it (Godot)');
+    const cp = (st: Dict) => [Number(st.players['1'].cp), Number(st.players['2'].cp)];
+    assert.deepEqual(cp(fixed.st), cp(faithful.st), 'the use is kept: the same CP spent');
+  });
+}

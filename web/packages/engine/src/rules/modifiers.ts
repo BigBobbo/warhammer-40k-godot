@@ -79,12 +79,19 @@ export function applyHitModifiers(roll: number, modifiers: number, rng: D6Roller
  * REROLL_FAILED below the threshold, else REROLL_ONES_TWOS on a failing 1-2),
  * then the net ±1.
  */
-// GODOT DEFECT I-1 (copied; fix plan .llm/defect-fix-plan.md): REROLL_FAILED judges "failed" on the raw wound roll, ignoring the +/-1 (#1).
-export function applyWoundModifiers(roll: number, modifiers: number, woundThreshold: number, rng: D6Roller): ModifiedRoll {
+// GODOT DEFECT I-1 (copied; fixed behind the switch, `fix` below): REROLL_FAILED judges "failed" on the raw wound roll, ignoring the +/-1 (#1).
+/** I-1 fixed: judge "failed" as the wound roll is judged (05.02): unmodified 1 fails, a critical wound succeeds, else roll + net vs threshold. */
+export interface WoundRerollFix {
+  critThreshold: number;
+}
+export function applyWoundModifiers(roll: number, modifiers: number, woundThreshold: number, rng: D6Roller, fix: WoundRerollFix | null = null): ModifiedRoll {
   const result: ModifiedRoll = { original_roll: roll, modified_roll: roll, rerolled: false, reroll_value: 0, modifier_applied: 0 };
+  const failed = fix === null
+    ? roll < woundThreshold
+    : roll === 1 || (roll < fix.critThreshold && roll + clampi(((modifiers & WoundModifier.PLUS_ONE) ? 1 : 0) - ((modifiers & WoundModifier.MINUS_ONE) ? 1 : 0), -1, 1) < woundThreshold);
   if (modifiers & WoundModifier.REROLL_ONES && roll === 1) {
     rerollInto(result, rng);
-  } else if (modifiers & WoundModifier.REROLL_FAILED && roll < woundThreshold) {
+  } else if (modifiers & WoundModifier.REROLL_FAILED && failed) {
     // GODOT DEFECT (copied for parity, fix after the Phase 4 freeze): "failed"
     // is judged on the RAW roll, ignoring the ±1 the hit side accounts for
     // (r5:F6/F9 in apply_hit_modifiers): with +1 to wound a raw 2 vs 3+ is

@@ -60,7 +60,7 @@ test('each codex detachment lists exactly its codex enhancements, at codex cost'
     assert.ok(!allNames().includes(old), `${old} no longer offered`);
   }
   freshRoster('blitz-brigade');
-  assert.equal(S.enhancementChoices().find(c => fold(c.name) === "Targetin' Gizmos").cost, 25, "Targetin' Gizmos 25 pts");
+  assert.equal(S.enhancementChoices().find(c => fold(c.name) === "Targetin' Gizmos").cost, 35, "Targetin' Gizmos 35 pts");
 });
 
 test('Taktikal Brigade: Kill Kommanda on a Warboss; Throat-slittas (Upgrade) on Kommandos', () => {

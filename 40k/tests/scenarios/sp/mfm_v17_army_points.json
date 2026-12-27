@@ -1,0 +1,171 @@
+{
+ "id": "mfm_v17_army_points",
+ "covers": [
+  "armies.adeptus_custodes.points",
+  "armies.orks.points",
+  "ui.datasheet_modal.points_badge"
+ ],
+ "edition": 11,
+ "rng_seed": 42,
+ "disable_ai": true,
+ "description": "The bundled Adeptus Custodes and Orks armies cost what Games Workshop's Munitorum Field Manual v1.7 (9 December 2026) says (scripts/40kdc/apply-mfm-points.mjs). Player path: main menu, pick both armies, real click on Start Game, then the datasheet card of units whose price changed shows the new points (Telemon 290, was 280; Shield-Captain 180 + 35 Praesidium Shield = 215, was 205; Battlewagon 170, was 160; Kommandos 115, was 125). Secondary: the army totals in GameState.",
+ "steps": [
+  {
+   "act": "wait_seconds",
+   "seconds": 1.5
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "Player 1 picks adeptus_custodes; both seats human",
+   "script": "var main = tree.current_scene\nvar i = main.available_armies_ids().find(\"adeptus_custodes\")\nmain.player1_dropdown.select(i)\nmain.player1_dropdown.item_selected.emit(i)\nmain.player1_type_dropdown.select(0)\nmain.player1_type_dropdown.item_selected.emit(0)\nreturn i >= 0",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "Player 2 picks orks; both seats human",
+   "script": "var main = tree.current_scene\nvar i = main.available_armies_ids().find(\"orks\")\nmain.player2_dropdown.select(i)\nmain.player2_dropdown.item_selected.emit(i)\nmain.player2_type_dropdown.select(0)\nmain.player2_type_dropdown.item_selected.emit(0)\nreturn i >= 0",
+   "equals": true
+  },
+  {
+   "act": "click_node",
+   "node": "/root/MainMenu/ScrollContainer/MenuContainer/ButtonSection/StartButton",
+   "emit_pressed": true
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 4.0
+  },
+  {
+   "act": "execute_script",
+   "script": "tree.current_scene.get_script().resource_path",
+   "equals": "res://scripts/Main.gd"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "framing only: the Battle Formations dialog covers the datasheet card",
+   "script": "var fd = tree.current_scene.formations_dialog\nif fd != null and is_instance_valid(fd) and fd.visible:\n\tfd.hide()\nreturn true",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "open P1's Telemon Heavy Dreadnought datasheet (the I-key card); its badge reads 290 PTS",
+   "script": "for uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 1 and str(u.meta.get(\"name\", \"\")) == \"Telemon Heavy Dreadnought\":\n\t\treturn tree.current_scene.get_node(\"DatasheetModal\").open_for(str(uid))\nreturn \"no Telemon Heavy Dreadnought\"",
+   "equals": true
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 0.6
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var out := []\nfor l in tree.current_scene.get_node(\"DatasheetModal\").find_children(\"*\", \"Label\", true, false):\n\tif l.is_visible_in_tree() and str(l.text).ends_with(\" PTS\"):\n\t\tout.append(str(l.text))\nreturn \", \".join(out)",
+   "equals": "290 PTS"
+  },
+  {
+   "act": "screenshot",
+   "label": "01_telemon_290"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "tree.current_scene.get_node(\"DatasheetModal\").close()\nreturn true",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "open P1's Shield-Captain datasheet (the I-key card); its badge reads 215 PTS",
+   "script": "for uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 1 and str(u.meta.get(\"name\", \"\")) == \"Shield-Captain\":\n\t\treturn tree.current_scene.get_node(\"DatasheetModal\").open_for(str(uid))\nreturn \"no Shield-Captain\"",
+   "equals": true
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 0.6
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var out := []\nfor l in tree.current_scene.get_node(\"DatasheetModal\").find_children(\"*\", \"Label\", true, false):\n\tif l.is_visible_in_tree() and str(l.text).ends_with(\" PTS\"):\n\t\tout.append(str(l.text))\nreturn \", \".join(out)",
+   "equals": "215 PTS"
+  },
+  {
+   "act": "screenshot",
+   "label": "02_shield_captain_215"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "tree.current_scene.get_node(\"DatasheetModal\").close()\nreturn true",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "open P2's Battlewagon datasheet (the I-key card); its badge reads 170 PTS",
+   "script": "for uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 2 and str(u.meta.get(\"name\", \"\")) == \"Battlewagon\":\n\t\treturn tree.current_scene.get_node(\"DatasheetModal\").open_for(str(uid))\nreturn \"no Battlewagon\"",
+   "equals": true
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 0.6
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var out := []\nfor l in tree.current_scene.get_node(\"DatasheetModal\").find_children(\"*\", \"Label\", true, false):\n\tif l.is_visible_in_tree() and str(l.text).ends_with(\" PTS\"):\n\t\tout.append(str(l.text))\nreturn \", \".join(out)",
+   "equals": "170 PTS"
+  },
+  {
+   "act": "screenshot",
+   "label": "03_battlewagon_170"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "tree.current_scene.get_node(\"DatasheetModal\").close()\nreturn true",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "open P2's Kommandos datasheet (the I-key card); its badge reads 115 PTS",
+   "script": "for uid in GameState.state.units:\n\tvar u = GameState.state.units[uid]\n\tif int(u.get(\"owner\", 0)) == 2 and str(u.meta.get(\"name\", \"\")) == \"Kommandos\":\n\t\treturn tree.current_scene.get_node(\"DatasheetModal\").open_for(str(uid))\nreturn \"no Kommandos\"",
+   "equals": true
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 0.6
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var out := []\nfor l in tree.current_scene.get_node(\"DatasheetModal\").find_children(\"*\", \"Label\", true, false):\n\tif l.is_visible_in_tree() and str(l.text).ends_with(\" PTS\"):\n\t\tout.append(str(l.text))\nreturn \", \".join(out)",
+   "equals": "115 PTS"
+  },
+  {
+   "act": "screenshot",
+   "label": "04_kommandos_115"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "tree.current_scene.get_node(\"DatasheetModal\").close()\nreturn true",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "script": "int(GameState.get_total_army_points(1))",
+   "equals": 1675
+  },
+  {
+   "act": "execute_script",
+   "script": "int(GameState.get_total_army_points(2))",
+   "equals": 1950
+  }
+ ]
+}

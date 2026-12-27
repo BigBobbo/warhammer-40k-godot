@@ -250,7 +250,7 @@
      "leadership": 7,
      "objective_control": 1
     },
-    "points": 55,
+    "points": 65,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -359,7 +359,7 @@
      "leadership": 7,
      "objective_control": 1
     },
-    "points": 55,
+    "points": 65,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -468,7 +468,7 @@
      "leadership": 7,
      "objective_control": 1
     },
-    "points": 55,
+    "points": 65,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -579,7 +579,7 @@
      "objective_control": 5,
      "invuln": 6
     },
-    "points": 185,
+    "points": 205,
     "is_warlord": false,
     "enhancements": [
      "Targetin' Gizmos"
@@ -739,7 +739,7 @@
      "objective_control": 5,
      "invuln": 6
     },
-    "points": 185,
+    "points": 205,
     "is_warlord": false,
     "enhancements": [
      "Targetin' Gizmos"
@@ -899,7 +899,7 @@
      "objective_control": 5,
      "invuln": 6
     },
-    "points": 180,
+    "points": 190,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -2739,7 +2739,7 @@
      "leadership": 7,
      "objective_control": 1
     },
-    "points": 70,
+    "points": 65,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [
@@ -2884,7 +2884,7 @@
      "leadership": 7,
      "objective_control": 1
     },
-    "points": 160,
+    "points": 170,
     "is_warlord": false,
     "enhancements": [],
     "wargear": [

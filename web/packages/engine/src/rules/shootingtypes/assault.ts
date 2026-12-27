@@ -9,6 +9,7 @@
 import type { Dict } from '../../effects/variant.ts';
 import type { HookEnv } from '../../codex/hooks.ts';
 import { codexAny } from '../targeting.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { ALLOWED, BASE_TYPE, advanced, cannotShoot, engaged, refuse, unitHasWeaponWith, unitOf, weaponHas } from './shooting-type.ts';
 import type { ShootingType } from './shooting-type.ts';
 
@@ -30,6 +31,10 @@ export function cus11eAllAssault(unit: Dict, selecting: boolean, env: HookEnv | 
  */
 export function sw11eAssault(unit: Dict, env: HookEnv | undefined): boolean {
   if (env === undefined) return false;
+  // GODOT DEFECT C1-1 fixed (!godotDefect): every [ASSAULT] grant, the same modules
+  // EffectPrimitives.has_effect_advance_and_shoot ORs (EffectPrimitives.gd:855-859): 10.05 "Has one or
+  // more [ASSAULT] weapons" counts Wind Walker / For the Khan! / Spear of Chogoris / the Ork detachment.
+  if (!godotDefect(env.ctx, 'C1-1')) return env.ctx.codex.anyOf('ranged_attacks_have_assault', ['OrkDetachments11e', 'SWArmyRules11e', 'SWAbilities11e', 'SMAbilitiesC'], env, unit);
   return env.ctx.codex.anyOf('ranged_attacks_have_assault', ['SWArmyRules11e'], env, unit);
 }
 

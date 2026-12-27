@@ -28,6 +28,7 @@ import { applyTokenLoadoutStamping } from '../src/replay/godot-ui-effects.ts';
 import { nodeEngineData } from '../src/replay/node-data.ts';
 import { commandAvailableActions, commandMissionsOf, commandPhase, commandQueries, getBattleShockQueue } from '../src/phases/command/index.ts';
 import { Tx } from '../src/core/tx.ts';
+import { applyInsaneBravery } from '../src/phases/command/battle-shock.ts';
 import type { CommandMissionsPort } from '../src/phases/command/index.ts';
 import { getActiveMissions, getDeckSize, secondaryStateDefaults } from '../src/missions/secondary/index.ts';
 import { missionStateDefaults } from '../src/missions/state.ts';
@@ -390,6 +391,49 @@ describe('fixed: Y2-1', () => {
     const d = act(ctx, s, { type: 'DECLINE_COMMAND_REROLL' });
     assert.equal(d.success, true, d.error);
     assert.equal(commandPhase.validate(ctx, s, { type: 'END_COMMAND' }).valid, true, 'once decided, the phase goes on');
+  });
+});
+
+describe('fixed: Y2-2', () => {
+  // 15.04 INSANE BRAVERY: "That battle-shock roll is automatically successful". Godot appends the unit to
+  // _units_tested / _units_auto_passed with no duplicate check and logs the RAW Leadership (GODOT DEFECT Y2-2);
+  // fixed: each list holds the unit once and the log / result carry the effective Leadership the test was against.
+  const braveUnit = (): Obj => {
+    const u = unit('U_T', 1, 10, 4);
+    u.flags.effect_improve_leadership = 1; // Ld 7+ -> 6+ (queries.ts effectiveLeadership)
+    return u;
+  };
+  test('the log and the result report the effective Leadership', () => {
+    const ctx = ctxWith({ settings: { godotDefects: godotDefectsWithout('Y2-2') } as never });
+    const s = commandState({ U_T: braveUnit() }, { cp: [3, 3] });
+    enter(ctx, s);
+    const r = act(ctx, s, { type: 'USE_STRATAGEM', stratagem_id: 'insane_bravery', target_unit_id: 'U_T' });
+    assert.equal(r.success, true, r.error);
+    const entry = (s.phase_log as Obj[]).find((e) => e.type === 'BATTLE_SHOCK_TEST' && e.unit_id === 'U_T')!;
+    assert.equal(entry.leadership, 6, 'effective Ld in the phase log');
+    assert.equal(entry.stratagem, 'insane_bravery');
+  });
+  test('faithful mode keeps Godot\'s raw Leadership', () => {
+    const ctx = ctxWith();
+    const s = commandState({ U_T: braveUnit() }, { cp: [3, 3] });
+    enter(ctx, s);
+    act(ctx, s, { type: 'USE_STRATAGEM', stratagem_id: 'insane_bravery', target_unit_id: 'U_T' });
+    const entry = (s.phase_log as Obj[]).find((e) => e.type === 'BATTLE_SHOCK_TEST' && e.unit_id === 'U_T')!;
+    assert.equal(entry.leadership, 7);
+  });
+  test('a second application does not list the unit twice', () => {
+    for (const [fixed, want] of [[true, ['U_T']], [false, ['U_T', 'U_T']]] as const) {
+      const ctx = ctxWith(fixed ? { settings: { godotDefects: godotDefectsWithout('Y2-2') } as never } : {});
+      const s = commandState({ U_T: braveUnit() }, { cp: [3, 3] });
+      enter(ctx, s);
+      const tx = new Tx(s);
+      const r1 = applyInsaneBravery(ctx, s as never, tx, 'U_T', {});
+      const r2 = applyInsaneBravery(ctx, s as never, tx, 'U_T', {});
+      assert.equal(r1.leadership, fixed ? 6 : 7);
+      assert.equal(r2.success, true);
+      assert.deepEqual(s.phase_state.command._units_tested, want, `${fixed ? 'fixed' : 'faithful'}: _units_tested`);
+      assert.deepEqual(s.phase_state.command._units_auto_passed, want, `${fixed ? 'fixed' : 'faithful'}: _units_auto_passed`);
+    }
   });
 });
 

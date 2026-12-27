@@ -13,6 +13,7 @@ import { Tx } from '../src/core/tx.ts';
 import { nodeEngineData } from '../src/replay/node-data.ts';
 import { Phase } from '../src/state/schema.ts';
 import { shootingFor } from '../src/phases/shooting/phase.ts';
+import { withGodotDefectsFixed } from '../src/engine/defects.ts';
 import {
   applyFiringDeckLoan,
   clearFiringDeckLoan,
@@ -169,6 +170,14 @@ test('pick: a random Damage is averaged to an int by get_weapon_profile (GODOT D
   const weapons = [w('Burna', '', { damage: 'D6', strength: '3' }), w('Shoota', '', { damage: '5', strength: '4' })];
   const { sp } = spFor(game({ U_EMB: embarked('U_EMB', weapons, 1) }));
   assert.equal(pickFiringDeckWeapon(sp, sp.unitWeapons('U_EMB').m0), 'burna_ranged');
+});
+
+test('Y4-6 fixed: the pick ranks the Damage string, so a random Damage (D6) sorts after a flat one', () => {
+  const weapons = [w('Burna', '', { damage: 'D6', strength: '3' }), w('Shoota', '', { damage: '5', strength: '4' })];
+  const state = game({ U_EMB: embarked('U_EMB', weapons, 1) });
+  const ctx = withGodotDefectsFixed(createContext({ registry: new PhaseRegistry([]), data: nodeEngineData() }), 'Y4-6');
+  const sp = shootingFor(ctx, state, new Tx(state));
+  assert.equal(pickFiringDeckWeapon(sp, sp.unitWeapons('U_EMB').m0), 'shoota_ranged');
 });
 
 test('_fd_numeric_rank: plain integers by value, anything else 1 << 20', () => {

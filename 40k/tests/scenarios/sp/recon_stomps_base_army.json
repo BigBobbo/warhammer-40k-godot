@@ -10,7 +10,7 @@
  "edition": 11,
  "rng_seed": 42,
  "disable_ai": true,
- "description": "Player path for the Recon Stomps base list: boots to the real MainMenu (no fixture), asserts the army scan offers 'recon_stomps' and that Player 1 defaults to it, explicitly switches Player 2 to Recon Stomps as well (OptionButton.select — the army dropdowns have no item_selected handler; Start Game reads .selected directly), real-clicks Start Game, and asserts the battle starts with both players fielding the full 17-unit list (1975 pts after the Codex: Orks migration, Orks / Kult of Speed) — player 2's copy re-keyed with the _P2 suffix so the shared unit ids from the same file do not collide.",
+ "description": "Player path for the Recon Stomps base list: boots to the real MainMenu (no fixture), asserts the army scan offers 'recon_stomps' and that Player 1 defaults to it, explicitly switches Player 2 to Recon Stomps as well (OptionButton.select — the army dropdowns have no item_selected handler; Start Game reads .selected directly), real-clicks Start Game, and asserts the battle starts with both players fielding the full 17-unit list (2270 pts at the Munitorum Field Manual v1.7 prices, Orks / Kult of Speed) — player 2's copy re-keyed with the _P2 suffix so the shared unit ids from the same file do not collide.",
  "steps": [
   { "act": "wait_seconds", "seconds": 1.5 },
   { "act": "execute_script", "script": "ArmyListManager.get_available_armies().has(\"recon_stomps\")", "equals": true },

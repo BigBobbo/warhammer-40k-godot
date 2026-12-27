@@ -201,7 +201,7 @@ function heads(state: Dict, player: number, enemy: boolean, pred?: (id: string) 
   const out: string[] = [];
   for (const uid of Object.keys(units(state))) {
     const u = unit(state, uid);
-    if ((gint(u.owner, 0) === player) === enemy || !isOnBattlefield(u)) continue;
+    if ((gint(u.owner, 0) === player) === enemy || !isOnBattlefield(u, state)) continue;
     if (groupHeadId(state, uid) !== uid) continue;
     if (pred !== undefined && !pred(uid)) continue;
     out.push(uid);
@@ -328,7 +328,7 @@ export function engagedEnemyIds(state: Dict, unitId: string): string[] {
   const owner = gint(unit(state, unitId).owner, 0);
   for (const uid of Object.keys(units(state))) {
     const u = unit(state, uid);
-    if (gint(u.owner, 0) === owner || !isOnBattlefield(u) || groupHeadId(state, uid) !== uid) continue;
+    if (gint(u.owner, 0) === owner || !isOnBattlefield(u, state) || groupHeadId(state, uid) !== uid) continue;
     if (unitsEngaged(state, me, uid)) out.push(uid);
   }
   return out;

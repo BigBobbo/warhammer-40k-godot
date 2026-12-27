@@ -194,8 +194,8 @@ func _check_spot_values() -> void:
 		int(s.get("move", 0)) == 8 and int(s.get("toughness", 0)) == 7 and int(s.get("save", 0)) == 2 and
 		int(s.get("invuln", 0)) == 4 and int(s.get("wounds", 0)) == 8 and int(s.get("leadership", 0)) == 5 and
 		int(s.get("objective_control", 0)) == 2, str(s))
-	# 180 pts + Praesidium Shield (25) carried by this roster
-	_check("Shield-Captain: 180 pts + 25 for the Praesidium Shield", int(sc.get("meta", {}).get("points", 0)) == 205,
+	# 180 pts + Praesidium Shield (35) carried by this roster
+	_check("Shield-Captain: 180 pts + 35 for the Praesidium Shield", int(sc.get("meta", {}).get("points", 0)) == 215,
 		str(sc.get("meta", {}).get("points")))
 	var abil_names: Array = []
 	for a in sc.get("meta", {}).get("abilities", []):
@@ -209,8 +209,8 @@ func _check_spot_values() -> void:
 			ka = str(a.get("description", ""))
 	_check("Martial Ka'tah text is the codex rule (readied units)", "readied" in ka, ka.substr(0, 120))
 	var cg := _unit_by_name("custodes_lions", "Custodian Guard Sodality")
-	_check("Custodian Guard Sodality: 3 models, first copy 240 pts",
-		cg.get("models", []).size() == 3 and int(cg.get("meta", {}).get("points", 0)) == 240,
+	_check("Custodian Guard Sodality: 3 models, first copy 230 pts",
+		cg.get("models", []).size() == 3 and int(cg.get("meta", {}).get("points", 0)) == 230,
 		"%d models / %s pts" % [cg.get("models", []).size(), cg.get("meta", {}).get("points")])
 	var spear := {}
 	for w in cg.get("meta", {}).get("weapons", []):
@@ -227,8 +227,8 @@ func _check_spot_values() -> void:
 		"%s / %s" % [str(bc.get("meta", {}).get("leader_data", {})), str(cgs.get("meta", {}).get("keywords", []))])
 	var bw := _unit_by_name("orks", "Battlewagon")
 	var bs: Dictionary = bw.get("meta", {}).get("stats", {})
-	_check("Battlewagon: T11 W16, 160 pts (first copy)",
-		int(bs.get("toughness", 0)) == 11 and int(bs.get("wounds", 0)) == 16 and int(bw.get("meta", {}).get("points", 0)) == 160,
+	_check("Battlewagon: T11 W16, 170 pts (first copy)",
+		int(bs.get("toughness", 0)) == 11 and int(bs.get("wounds", 0)) == 16 and int(bw.get("meta", {}).get("points", 0)) == 170,
 		"%s / %s pts" % [str(bs), bw.get("meta", {}).get("points")])
 	var dmg := false
 	for a in bw.get("meta", {}).get("abilities", []):
