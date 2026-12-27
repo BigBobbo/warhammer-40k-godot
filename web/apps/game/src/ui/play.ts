@@ -15,7 +15,8 @@ import { aiSeatsOf, humanSeatsOf, seatDisplayName } from '../core/seats.ts';
 import { NO_DISCONNECT, SURRENDER_CONFIRM, continueAloneNote, continueAloneSeat, disconnectView, opponentDeciding, gameOverText, graceExpired, handoffAfter, handoffTaken, onPresence, reactiveSeatChange, timerView } from '../core/hud.ts';
 import type { DisconnectState, HandoffState, OpponentDecidingView, TimerMsg } from '../core/hud.ts';
 import { formatCode, inviteToHash, saveGame as saveLobby } from '../core/lobby.ts';
-import { rollOffStepForAi } from '../core/rolloff.ts';
+import { rollOffNotice, rollOffStepForAi } from '../core/rolloff.ts';
+import { keepAwake, onReturn } from './phone-habits.ts';
 import type { RollOffStep } from '../core/rolloff.ts';
 import { availableActionsFor } from '@w40k/board/actions';
 import type { OnlineGame } from '../core/lobby.ts';
@@ -525,6 +526,19 @@ export class PlayScreen {
     });
     root.querySelector('#btn-save-load')!.addEventListener('click', () => void this.saveLoad?.dialog.show());
     this.ticker = window.setInterval(() => this.tick(), 500);
+    this.stopHabits?.();
+    const awake = keepAwake(() => this.ended() === null, (l) => this.d.log(l));
+    const stopReturn = onReturn((ms) => void this.backAgain(ms));
+    // (Safari zooms the page by a pinch whatever touch-action says; the board zooms by its own pointer events)
+    const noPinch = (e: Event): void => e.preventDefault();
+    document.addEventListener('gesturestart', noPinch);
+    this.awake = awake;
+    this.stopHabits = () => {
+      awake.stop();
+      stopReturn();
+      document.removeEventListener('gesturestart', noPinch);
+      this.stopHabits = null;
+    };
     this.mounted.refresh();
     this.render();
     document.body.dataset.screen = 'game';
@@ -546,6 +560,32 @@ export class PlayScreen {
       return null;
     }
     return rollOffStepForAi(phase, offered, aiSeats(this.cfg));
+  }
+
+  private awake: { sync(): Promise<void> } | null = null;
+  private stopHabits: (() => void) | null = null;
+  private returning = false;
+
+  /**
+   * The page is shown again (a phone unlocked, back from another app) or the network returned: an online game picks its
+   * connection up at once. The guest asks over its link and rejoins when that is dead. The host's relay code died with
+   * its socket: it opens a new one, and the invite panel shows it.
+   */
+  private async backAgain(awayMs: number): Promise<void> {
+    void this.awake?.sync();
+    if (this.returning || this.ended() !== null || (this.guest === null && this.hosted === null)) return;
+    const down = this.guest !== null ? !this.guest.link.connected : !this.hosted!.relay.connected;
+    // (a glance at another app: nothing to do while the link is up)
+    if (!down && awayMs > 0 && awayMs < 5000) return;
+    this.d.log(`back after ${Number.isFinite(awayMs) ? `${Math.round(awayMs / 1000)} s` : 'the page cache'}: the relay link is ${down ? 'down' : 'open, checking it'}`);
+    this.returning = true; // (shown again and the network back, at once: one check)
+    try {
+      if (this.guest !== null) this.d.log(`relay link: ${await this.guest.wake()}`);
+      else if (down) await this.openRelay();
+    } finally {
+      this.returning = false;
+    }
+    this.render();
   }
 
   private caption(): string {
@@ -651,7 +691,10 @@ export class PlayScreen {
     (root.querySelector('#turn-info') as HTMLElement).innerHTML = st ? `<b class="seat${this.seat}">${who}</b> · R${esc(st.meta?.battle_round ?? '?')} · ${status}` : 'connecting…';
     const surrender = root.querySelector('#btn-surrender') as HTMLButtonElement | null; // none in watch mode
     if (surrender !== null) surrender.hidden = ended !== null;
-    if (ended !== null) this.confirmSurrender = false;
+    if (ended !== null) {
+      this.confirmSurrender = false;
+      void this.awake?.sync(); // (the screen may go dark now)
+    }
     const other = this.seat === 1 ? 2 : 1;
     const online = this.hosted !== null || this.guest !== null;
     const pres = root.querySelector('#presence') as HTMLElement;
@@ -688,12 +731,16 @@ export class PlayScreen {
     } else if (disconnectView(this.disc, Date.now()).open) {
       const v = disconnectView(this.disc, Date.now());
       html = `<div class="dialog" id="disconnect-dialog"><h2 class="warn">${esc(v.header)}</h2><p>${esc(v.status)}</p><p class="countdown" data-seconds="${v.secondsLeft}">${esc(v.countdown)}</p>
+        ${this.hosted ? `<p id="disconnect-invite">If they cannot get back in, send them this invite:<br>${this.inviteLine()}</p>` : ''}
         <button data-act="dc-save">Save game state</button>
         <button data-act="dc-ai" title="The AI takes Player ${this.disc.player}'s side; the game goes on on this device">Continue in single-player</button>
         ${this.hosted ? '<button data-act="dc-claim" class="gold">Claim victory (opponent forfeit)</button>' : ''} <button data-act="dc-wait">Keep waiting</button></div>`;
     } else if (this.aiRollOff() !== null) {
       const r = this.aiRollOff() as RollOffStep;
-      html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2><p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
+      // (tied: the same question again, so say why)
+      const last = (this.mounted?.ui.session.lastResults?.[0]?.result ?? {}) as Dict;
+      const tied = last.tied === true ? `<p class="warn" id="rolloff-tied">${esc(rollOffNotice(last))}</p>` : '';
+      html = `<div class="dialog" id="rolloff-ai" data-seat="${r.seat}" data-type="${esc(r.action.type)}"><h2>${esc(r.title)}</h2>${tied}<p>${esc(r.text)}</p><button data-act="rolloff-ai" class="gold">${esc(r.button)}</button></div>`;
     } else if (this.handoff.pending !== 0) {
       // HandoffManager._show_screen: the seat line — "Player N — <faction>", or "<name> (Player N) — <faction>" with a
       // play-and-pass seat name (GameState.get_player_display_name: game_config player<N>_name)
@@ -708,13 +755,22 @@ export class PlayScreen {
       const w = this.opponentDeciding() as OpponentDecidingView;
       html = `<div class="blocker" id="opponent-deciding" data-kind="${esc(w.kind)}" data-player="${w.player}"><div class="banner"><b>${esc(w.title)}</b><br><span>${esc(w.detail)}</span></div></div>`;
     } else if (this.hosted && (c.presence.get(2) !== true)) {
-      const link = `${location.origin}${location.pathname}${this.inviteHash}`;
-      html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.code ? `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>` : '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>'}</div>`;
+      html = `<div class="panel" id="lobby-panel"><b>Waiting for your opponent</b><br>${this.inviteLine()}</div>`;
     } else if (this.guest?.link.hostGone) {
       html = '<div class="panel" id="host-gone">The host left the relay. Ask them for the new code, then <button data-act="menu">Join again</button>. Or <button data-act="dc-ai" title="The AI takes the host\'s side; the game goes on on this device">Continue in single-player</button></div>';
     }
     ov.innerHTML = html;
     ov.dataset.open = html ? '1' : '';
+  }
+
+  /**
+   * The host's code and invite link (or Retry). The "Connection lost" window shows it too: after the host's own link
+   * dropped the game has a new code, which the other player cannot know, and the window covers the lobby panel.
+   */
+  private inviteLine(): string {
+    if (this.code === '') return '<span class="warn">The relay could not be reached.</span> <button data-act="reopen">Retry</button>';
+    const link = `${location.origin}${location.pathname}${this.inviteHash}`;
+    return `Code <code id="lobby-code">${esc(formatCode(this.code))}</code> · invite link <input id="invite-link" readonly value="${esc(link)}"> <button data-act="copy-invite">Copy</button>`;
   }
 
   /** Online: the other seat's reactive decision this board waits on (core/hud.ts opponentDeciding), else null. */
@@ -1012,6 +1068,7 @@ export class PlayScreen {
 
   close(): void {
     window.clearInterval(this.ticker);
+    this.stopHabits?.();
     window.removeEventListener('keydown', this.onKey);
     this.aiThoughts?.dispose();
     void this.saveReplay();

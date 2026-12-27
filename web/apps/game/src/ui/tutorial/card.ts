@@ -10,7 +10,7 @@ import { HOTKEY_BINDINGS } from '@w40k/ui-kit';
 /** The game's open decisions: the ui-kit prompts and the app's roll-off dialog for the AI's step (play.ts #rolloff-ai). */
 const PROMPTS = '.uk-prompt[data-uk-dialog], #rolloff-ai';
 /** The phone layout (tutorial.css's breakpoint). */
-const isPhone = (): boolean => window.innerWidth <= 760;
+const isPhone = (): boolean => window.matchMedia('(max-width: 760px), (pointer: coarse) and (max-height: 500px)').matches;
 
 export interface CardHandlers {
   onContinue(): void;
@@ -250,10 +250,14 @@ export class TutorialCard {
     // (the transport a disembark rings while the placement prompt holds the bottom).
     // (phone: a question on a row of its own under the board, a disembark or pile-in: the middle dock ends above it)
     const promptTop = Math.min(vh, ...[...document.querySelectorAll(PROMPTS)].map((p) => p.getBoundingClientRect()).filter((t) => t.width > 0).map((t) => t.top));
-    const mid = Math.max(56, Math.min((vh - c.height) / 2, phone ? promptTop - c.height - 16 : vh));
-    const docks: [string, number][] = this.#collapsed
-      ? [['top', 56], ['bottom', vh - 8 - c.height], ['mid', mid]]
-      : [['top', phone ? 56 : 96], ['bottom', vh - (phone ? (vh <= 480 ? 64 : 116) : 132) - c.height], ['mid', mid]];
+    // (a phone on its side: the card has the board to itself, no bars above or below; tutorial.css)
+    const side = document.querySelector('.uk-hud.uk-land') !== null;
+    const mid = Math.max(side ? 6 : 56, Math.min((vh - c.height) / 2, phone ? promptTop - c.height - 16 : vh));
+    const docks: [string, number][] = side
+      ? [['top', 6], ['bottom', vh - 6 - c.height], ['mid', mid]]
+      : this.#collapsed
+        ? [['top', 56], ['bottom', vh - 8 - c.height], ['mid', mid]]
+        : [['top', phone ? 56 : 96], ['bottom', vh - (phone ? 116 : 132) - c.height], ['mid', mid]];
     const cur = this.#card.classList.contains('tut-bottom') ? 'bottom' : this.#card.classList.contains('tut-mid') ? 'mid' : 'top';
     const score = new Map(docks.map(([k, y]) => [k, at(y)]));
     let best = docks[0][0];

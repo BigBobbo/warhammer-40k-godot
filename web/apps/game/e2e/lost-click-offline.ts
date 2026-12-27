@@ -5,6 +5,8 @@
 // End Charge Phase; the notice shows, nothing is pending, and the host's room never got the action. The top bar says
 // the phone is offline ("Disconnected from server", Godot WebSocketRelay.disconnected) while it is, with Reconnect: a
 // tap brings it back (caught up, and End Charge Phase then reaches the host), and a second blip recovers by itself.
+// Last, the phone sleeps: its socket dies without a close (it still looks connected) while the host plays on; shown
+// again, it finds the link dead, takes its seat back from the dead socket and catches up, no tap.
 // Screenshots: web/test-results/game-lost-click-offline/*.png.  Run (from web/): node apps/game/e2e/lost-click-offline.ts
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
 import { pinned } from '@w40k/ui-kit/testing';
@@ -61,7 +63,7 @@ const plugin = { name: 'lost-click-offline-e2e-mounts', configurePreviewServer(s
 const srv = await preview({ configFile, logLevel: 'warn', plugins: [plugin], build: { outDir }, preview: { port: 0, host: '127.0.0.1', strictPort: false } });
 const u0 = srv.resolvedUrls.local[0];
 const base = u0.endsWith('/game/') ? u0 : `${u0.replace(/\/$/, '')}/game/`;
-const { LegacyRelay } = (await import('@w40k/net/test-support/legacy-relay')) as unknown as { LegacyRelay: new () => { start(): Promise<number>; close(): Promise<void> } };
+const { LegacyRelay } = (await import('@w40k/net/test-support/legacy-relay')) as unknown as { LegacyRelay: new () => { start(): Promise<number>; close(): Promise<void>; games: Map<string, { guest: unknown }>; dead: Set<unknown> } };
 const relay = process.env.RELAY_URL ? null : new LegacyRelay();
 const relayUrl = process.env.RELAY_URL ?? `ws://127.0.0.1:${await relay!.start()}`;
 say(`app ${base} · relay ${relayUrl}`);
@@ -169,6 +171,52 @@ try {
   await phone.waitForSelector('#presence[data-offline="false"]', { timeout: 15000 }).catch(() => undefined);
   const auto = await phone.evaluate(() => { const p = (window as any).__game.play; return { offline: document.getElementById('presence')?.dataset.offline, connected: p.guest.link.connected, desyncs: p.client().desyncs.length }; });
   check(wentOff && auto.offline === 'false' && auto.connected === true && auto.desyncs === 0, `a second blip: offline, then back by itself (automatic reconnect: ${JSON.stringify(auto)})`);
+
+  // the phone sleeps (page hidden, the socket dead at the relay without a close) and the host answers its decision
+  if (relay !== null) {
+    const show = (v: string): Promise<void> => phone.evaluate((to: string) => {
+      Object.defineProperty(document, 'visibilityState', { value: to, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, v);
+    await show('hidden');
+    relay.dead.add([...relay.games.values()].at(-1)!.guest);
+    await host.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /decline|skip|pass/i }).first().click({ timeout: 5000 });
+    await phone.waitForTimeout(5500);
+    const seqs = async (): Promise<{ phone: number; host: number; connected: boolean; offline: string }> => ({
+      ...(await phone.evaluate(() => { const p = (window as any).__game.play; return { phone: p.client().seq, connected: p.guest.link.connected, offline: document.getElementById('presence')?.dataset.offline ?? '' }; })),
+      host: await host.evaluate(() => (window as any).__game.play.hosted.room.currentSeq),
+    });
+    const asleep = await seqs();
+    check(asleep.phone < asleep.host && asleep.connected, `asleep: the phone missed the host's play and its link still looks open (${JSON.stringify(asleep)})`);
+    const t1 = Date.now();
+    await show('visible');
+    let up = await seqs();
+    while (Date.now() - t1 < 15000 && !(up.phone === up.host && up.connected && up.offline === 'false')) {
+      await phone.waitForTimeout(100);
+      up = await seqs();
+    }
+    check(up.phone === up.host && up.connected && up.offline === 'false', `shown again: back and caught up by itself in ${((Date.now() - t1) / 1000).toFixed(1)} s (${JSON.stringify(up)})`);
+    await shot(phone, 'phone-3-back-from-sleep');
+    // the host's turn to sleep: its code died with its socket; shown again, it has a new one and an invite to send
+    const code0: string = await host.evaluate(() => (window as any).__game.play.code);
+    await host.evaluate(() => {
+      const to = (v: string): void => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
+      to('hidden');
+      (window as any).__game.play.hosted.relay.ws.close(4000, 'asleep');
+      setTimeout(() => to('visible'), 1000);
+    });
+    await host.waitForFunction((c: string) => { const g = (window as any).__game.play; return g.code !== '' && g.code !== c && g.hosted.relay.connected; }, code0, { timeout: 10000 }).catch(() => undefined);
+    const h = await host.evaluate(() => ({ code: (window as any).__game.play.code, invite: (document.getElementById('invite-link') as HTMLInputElement | null)?.value ?? '', shown: document.getElementById('invite-link')?.checkVisibility() === true }));
+    check(h.code !== '' && h.code !== code0 && h.shown && h.invite.includes(h.code), `the host comes back with a new code and its invite on screen (${code0} -> ${JSON.stringify(h)})`);
+    await shot(host, 'host-4-back-from-sleep');
+    const vp = host.viewportSize()!;
+    await host.setViewportSize({ width: 375, height: 553 });
+    await host.waitForTimeout(400);
+    const fit = await host.evaluate(() => { const r = document.getElementById('disconnect-dialog')!.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), h: innerHeight, w: innerWidth }; });
+    check(fit.top >= 0 && fit.bottom <= fit.h && fit.left >= 0 && fit.right <= fit.w, `the window with the invite fits an iPhone SE (${JSON.stringify(fit)})`);
+    await shot(host, 'host-5-back-from-sleep-phone');
+    await host.setViewportSize(vp);
+  }
   check(errors.length === 0, `no page errors${errors.length ? `: ${errors.slice(0, 4).join(' | ')}` : ''}`);
 } catch (e) {
   check(false, `threw: ${e instanceof Error ? e.stack ?? e.message : String(e)}`);

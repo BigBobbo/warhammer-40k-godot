@@ -2,6 +2,24 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.236.0",
+      "date": "2026-12-27",
+      "summary": "Web game on a phone: turn it sideways for a full-height board, zoom to a unit with one tap, and a magnifier shows what is under your finger",
+      "changes": [
+        "Phone held sideways: the board lies down and fills the height of the screen, with the controls beside it. Large phones get this too, instead of the desktop layout.",
+        "Phone: a button on the board zooms to the selected unit; another shows the whole board again.",
+        "Phone: while you drag a model, a magnifier beside your finger shows it enlarged, with the inches moved and left, and why it may not stop there.",
+        "Phone: a tap just above the board picks the model at its edge instead of opening the VP Timeline or the Reserves panel.",
+        "Phone: the phase banner is a thin line, 'Game autosaved' no longer pops up over the board, and pinching never zooms the page itself.",
+        "Phone: the screen stays on during a game, and an online game reconnects by itself when you come back to it.",
+        "iPhone and Android: the menu suggests adding the game to the Home Screen, which gives the board more room.",
+        "All devices: a roll-off now says what both players rolled, and that a tie must be rolled again. A tie used to look as if the button had not worked.",
+        "All devices: 'Game autosaved' no longer replaces a message that is still showing.",
+        "Online: a player whose connection died can take their seat back at once instead of being told the game is full.",
+        "Online: the host's 'Connection lost' window shows the invite, in case the other player needs it to get back in."
+      ]
+    },
+    {
       "version": "1.235.0",
       "date": "2026-12-26",
       "summary": "Web game on a phone: the board fills the screen, the next action is always at the bottom, and taps no longer have to be exact",

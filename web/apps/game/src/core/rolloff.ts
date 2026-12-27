@@ -54,3 +54,17 @@ export function rollOffStepForAi(phase: number, offered: readonly Dict[], aiSeat
   }
   return null;
 }
+
+/**
+ * What a roll-off (either one: ROLL_OFF_DEPLOYMENT / ROLL_OFF_FIRST_TURN) just gave, for a short notice: both dice and
+ * the winner, or that it is tied and must be rolled again (Godot's RollOffDialog shows the dice and "TIED at N").
+ */
+export function rollOffNotice(result: Dict): string {
+  const p1 = Number(result.player1_roll);
+  const p2 = Number(result.player2_roll);
+  if (!Number.isInteger(p1) || !Number.isInteger(p2)) return '';
+  const dice = `Player 1 rolled ${p1}, Player 2 rolled ${p2}`;
+  if (result.tied === true) return `${dice}: tied, roll again!`;
+  const winner = Number(result.winner ?? result.first_turn_player ?? 0) || (p1 > p2 ? 1 : 2);
+  return `${dice}: Player ${winner} wins`;
+}

@@ -5,7 +5,7 @@ tested, so a reviewer can decide whether to keep it. Rules behaviour is not here
 their opt-in fixes are in `.llm/godot-defects-copied.md` and `.llm/defect-fix-plan.md`. Board visuals are covered
 by `.llm/board-visual-parity.md`. The touch rows below are Z4 additions on Z2's touch row (Z2 25b2fb64d; Z4 2e7994a99).
 
-## Phone layout: board first (under 760 px wide)
+## Phone layout: board first (under 760 px wide, or a touch screen under 500 px high)
 
 Godot has one layout for every screen. The web's phone layout (measurements and reasons: `.llm/phone-ux-plan.md`):
 
@@ -18,6 +18,15 @@ Godot has one layout for every screen. The web's phone layout (measurements and 
 | Top bar | One row; everything but the turn line and the AI's status is behind ☰. | `apps/game/src/ui/play.ts`, `style.css` | `phone-layout.ts` |
 | Pile in / consolidate / disembark question | Takes a fixed row under the board instead of floating over the models. | `ui-kit.css` | `apps/game/e2e/tutorial.ts` (phone, T3, T6) |
 | Reserves badge | "Res. R2+" without the counts; a tap opens the Reserves panel, which has them. | `ui-kit.css`, `hud.ts` | `apps/game/e2e/player-features.ts` |
+| On its side | A touch screen under 500 px high: the board on the left, turned 90° when it is taller than wide, and the controls in a column on the right, always open. The turn is added to the player's own rotation and is not saved. | `ui-kit/src/layout.ts`, `hud.ts`, `ui-kit.css` (`.uk-land`), `apps/game/src/ui/mount.ts` `sideTurn` | `phone-layout.ts` (landscape, pixel-side), `ui-kit/test/layout.test.ts`, `tutorial.ts` with `SIDE=1` |
+| Zoom buttons | "Unit" frames the selected unit (Shift+F), "Board" shows the whole board (F). Each is there only when it does something, in the board corner with the fewest models under it, and hidden during a drag. | `apps/game/src/ui/zoom-buttons.ts` | `phone-layout.ts` |
+| Magnifier | While a finger moves or sets down a model, a 132 px lens beside it shows the place about 4 times larger, with the drag's own readout (inches, coherency, why it is refused). Tablets too. | `board/src/loupe.ts`, `interact.ts` (`touchLens`) | `phone-layout.ts`, `board/test/loupe.test.ts` |
+| Taps above the board | The lowest 14 px of the score row belong to the board, so a finger aimed at its top edge finds the model there. | `ui-kit.css` | `phone-layout.ts` |
+| Phase banner, notices | The banner is a line at the board's top edge without the rules text. "Game autosaved" is not shown on a phone; on any device it never replaces a notice that is up. | `ui-kit.css`, `apps/game/src/ui/save-load.ts` | `phone-layout.ts` |
+| Page zoom | A pinch never zooms the page during a game (`touch-action`, and `gesturestart` for Safari). | `style.css`, `play.ts` | `tutorial.ts` with `SIDE=1` (T1: a pinch that starts on the card) |
+| Screen and connection | The screen stays on during a game (Wake Lock API). Back after 5 s or more, or when the network returns: a guest asks the room over its link and rejoins when that is dead; a host whose link died opens a new code, and the "Connection lost" window shows its invite (all devices). The relay pings a seated guest when someone else asks for the seat and frees it after 3 s of silence. | `apps/game/src/ui/phone-habits.ts`, `play.ts` `backAgain`, `core/online.ts` `wake`, `server/relay-server.js` `replaceDeadGuest` | `phone-habits.test.ts`, `online.test.ts`, `server/tests/guest-seat.test.mjs` |
+| Home Screen hint | On the menu, once: iPhone and iPad by Share, Chromium by its install prompt. | `phone-habits.ts`, `app.ts` | `phone-habits.test.ts`, `phone-layout.ts` |
+| Roll-off result (all devices) | Godot's dialog shows both dice; the web rolls from a button, so a notice says the dice and the winner, or "tied, roll again!". | `apps/game/src/core/rolloff.ts` `rollOffNotice`, `mount.ts`, `play.ts` | `phone-layout.ts`, `core.test.ts` |
 | Tutorial | Godot's directions ("on the right", "the big red button") are reworded; a spotlight on something in the closed panel points at its copy in the bar, or its tab. | `apps/game/src/ui/tutorial/phone-words.ts`, `probes.ts` | `apps/game/test/phone-words.test.ts`, `tutorial.ts` (phone) |
 
 ## Touch (phone / tablet): the board panel's touch row

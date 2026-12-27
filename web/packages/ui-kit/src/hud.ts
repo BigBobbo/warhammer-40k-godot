@@ -32,6 +32,8 @@ import type { HotkeyBinding } from './hotkeys.ts';
 import { PANEL_TOGGLE_KEYS, reservesPanelHtml, reservesPanelView } from './panel-toggles.ts';
 import { vpTimelinePanelHtml } from './vp-timeline.ts';
 import { DICE_DISPLAY_DURATION, DICE_FADE_DURATION, animateDice, diceRollHtml, diceRollView } from './dice-roll.ts';
+import { hudLayout } from './layout.ts';
+import type { HudLayout } from './layout.ts';
 import { BANNER_HOLD, BANNER_SLIDE_IN, BANNER_SLIDE_OUT, phaseBannerHtml, phaseBannerView } from './phase-banner.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
@@ -75,6 +77,8 @@ export interface Hud {
   prompt(req: DecisionRequest | null | undefined): void;
   /** Show a tab's pane (on a phone its sheet opens). */
   tab(name: HudTab): void;
+  /** The layout now (layout.ts); it follows the window (opts.onLayout says when it changes). */
+  layout(): HudLayout;
   /** Phone: open / close the sheet over the board (no argument: whether it is open). Always false on a desktop. */
   sheet(open?: boolean): boolean;
   /** Phone: the action bar's buttons and the line over it (why a move cannot end, what to tap next). */
@@ -96,7 +100,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the player's key bindings (Settings › Controls; default Godot's) for the HUD's own keys (V, H) */ bindings?: readonly HotkeyBinding[] } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { /** the HUD changed its layout (a phone turned on its side) */ onLayout?: (layout: HudLayout) => void; boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the player's key bindings (Settings › Controls; default Godot's) for the HUD's own keys (V, H) */ bindings?: readonly HotkeyBinding[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -323,9 +327,19 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     hud.prompt(promptReq);
   });
   const sheetArmy = q('.uk-hud-army-sheet');
+  let layout: HudLayout = 'desktop';
   const placeArmy = (): void => {
-    const phone = (root.getBoundingClientRect().width || doc.defaultView?.innerWidth || 1024) < 760;
+    const view = doc.defaultView;
+    const width = root.getBoundingClientRect().width || view?.innerWidth || 1024;
+    const next = hudLayout({ width, viewWidth: view?.innerWidth ?? width, viewHeight: view?.innerHeight ?? 900, coarse: view?.matchMedia?.('(pointer: coarse)').matches === true });
+    const phone = next !== 'desktop';
     root.classList.toggle('uk-phone', phone);
+    root.classList.toggle('uk-land', next === 'landscape');
+    if (next !== layout) {
+      layout = next;
+      console.info(`[ui-kit hud] layout: ${next}`);
+      opts.onLayout?.(next);
+    }
     const want = phone ? sheetArmy : q('.uk-hud-left');
     if (panels.army.el.parentElement !== want) want.appendChild(panels.army.el);
     if (wrHost.nextElementSibling !== panels.army.el) want.insertBefore(wrHost, panels.army.el);
@@ -691,6 +705,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       setTab(name);
       if (isPhone()) setSheet(true, `${name} tab`);
     },
+    layout: () => layout,
     sheet(open) {
       if (open !== undefined && isPhone()) setSheet(open, 'host');
       return isPhone() && sheetOpen;

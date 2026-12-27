@@ -1,4 +1,5 @@
-/* The game app shell. The board + HUD styles are @w40k/ui-kit's. Phone first breakpoints at 760px. */
+/* The game app shell. The board + HUD styles are @w40k/ui-kit's. Phone first breakpoints at 760px; a large phone on its
+   side is wider (ui-kit layout.ts), hence the second half of the media query. */
 :root { --bg: #1b1d22; --fg: #e8e4d8; --muted: #9a968c; --gold: #c9a227; --red: #b33a3a; --p1: #4f8fd6; --p2: #d6704f; --panel: #262930; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 15px/1.4 system-ui, sans-serif; }
@@ -21,6 +22,10 @@ input, select { font: inherit; padding: 0.35em; border-radius: 4px; border: 1px 
 #whats-new { background: var(--panel); border-radius: 8px; padding: 0.8em 1em; margin-top: 1em; }
 #whats-new.unseen { border: 1px solid var(--gold); }
 #whats-new ul { margin: 0.3em 0 0.6em 1.2em; padding: 0; }
+#home-screen-hint { background: var(--panel); border: 1px solid var(--gold); border-radius: 8px; padding: 0.6em 1em; margin: 0.8em 0; }
+#home-screen-hint[hidden] { display: none; }
+#home-screen-hint p { margin: 0; }
+#home-screen-hint .buttons { margin-top: 0.5em; }
 form label { display: block; margin: 0.5em 0; }
 fieldset { border: 1px solid #444; border-radius: 6px; margin: 0.6em 0; }
 /* New game: the P2 'AI Plan' picker's long plan names must not widen the fieldset past a phone screen (a fieldset's
@@ -41,7 +46,20 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
 .your-turn { color: var(--gold); }
 .timer { padding: 0.15em 0.5em; border-radius: 4px; background: #2b2e35; font-variant-numeric: tabular-nums; }
 .timer.warn { background: #6b4a10; } .timer.danger { background: #7a1d1d; }
+/* two fingers zoom the board (BoardUI), never the page: a pinch on a bar left the whole page zoomed in */
+body:has(#game) { touch-action: pan-x pan-y; } /* (the body: the tutorial's card and the dialogs lie outside #game) */
 #board-host { flex: 1; min-height: 0; overflow: hidden; }
+/* a phone's zoom buttons (zoom-buttons.ts), over the emptiest corner of the board */
+.zoom-buttons { position: absolute; z-index: 3; display: none; gap: 6px; }
+.uk-hud.uk-phone .zoom-buttons:not([hidden]) { display: flex; }
+.zoom-buttons[data-corner^="b"] { bottom: 6px; } .zoom-buttons[data-corner^="t"] { top: 6px; }
+.zoom-buttons[data-corner$="r"] { right: 6px; } .zoom-buttons[data-corner$="l"] { left: 6px; }
+.zoom-buttons button { width: 48px; height: 46px; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: center; background: rgba(27, 29, 34, 0.86); border-color: var(--gold); touch-action: manipulation; }
+.zoom-buttons button[hidden] { display: none; }
+.zoom-buttons i { width: 22px; height: 22px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9a227' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'/%3E%3Ccircle cx='12' cy='12' r='3.2'/%3E%3C/svg%3E"); }
+.zoom-buttons [data-zoom="board"] i { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c9a227' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'/%3E%3C/svg%3E"); }
+.zoom-buttons span { font-size: 11px; line-height: 1.1; }
+.uk-board-slot[data-finger-drag] ~ .zoom-buttons { visibility: hidden; }
 #net-strip { font: 12px monospace; color: var(--muted); padding: 0 0.6em; }
 #overlay[data-open="1"] .dialog { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: min(92vw, 460px); background: var(--panel); border: 1px solid #555; border-radius: 10px; padding: 1.2em; z-index: 50; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.55); }
 #overlay .dialog.cover { box-shadow: 0 0 0 100vmax rgba(10, 10, 12, 0.97); text-align: center; }
@@ -143,7 +161,7 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
 .pe-blurb { color: var(--muted); }
 .pe-ok { color: #7ccb6b; margin: 0.2em 0; }
 #plan-save-feedback .plan-error { color: #e06c6c; margin: 0.2em 0; } #plan-save-feedback .plan-note { color: #d9b44a; margin: 0.2em 0; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (pointer: coarse) and (max-height: 500px) {
   #replay-top #rp-title { display: none; }
   #replay-bar { flex-wrap: wrap; }
   #replay-bar #rp-timeline { order: 10; flex-basis: 100%; }
@@ -173,6 +191,11 @@ fieldset:has(#p2-plan-row) { min-width: 0; }
   #topbar.open .tb-label { display: inline; }
   /* the top bar says the round, the phase and whose turn it is: the phase bar under it keeps the scores */
   #game .uk-hud.uk-phone :is(.uk-bar-round, .uk-steps, .uk-step, .uk-bar-turn) { display: none; }
+  /* on its side: the bar heads the right-hand column (ui-kit .uk-land); its menu drops down over the board */
+  #game:has(.uk-hud.uk-land) { --uk-land-head: 46px; }
+  #game:has(.uk-hud.uk-land) #topbar { position: absolute; top: 2px; right: 4px; left: auto; width: var(--uk-land-side); z-index: 30; border-radius: 6px; }
+  #game:has(.uk-hud.uk-land) #topbar.open { top: 0; right: 0; width: min(440px, 100%); max-height: 100%; overflow-y: auto; }
+  #game:has(.uk-hud.uk-land):has(> #topbar.open) { padding-top: 0; }
   #invite-link { width: 100%; }
   #overlay .panel { left: 0.5em; right: 0.5em; transform: none; }
   #plans .plan-actions label:first-child { flex: 1 1 100%; }

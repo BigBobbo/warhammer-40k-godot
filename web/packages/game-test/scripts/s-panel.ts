@@ -6,8 +6,8 @@
 //   dread_power   Movement phase: DREAD POWER (1 CP) -> "Select your unit" lists the ORKS WALKERs only ->
 //                 Deff Dread: CP -1, riled up (ork11e_riled_up, waaagh_active, effect_invuln 5) — Godot
 //                 scenario 40k/tests/scenarios/sp/ork11e_dread_power.json's assertions;
-//   explosives_no_target  Shooting phase: EXPLOSIVES -> the Deff Dread: no enemy within 8" -> the panel's toast,
-//                 no CP (Main._show_toast);
+//   explosives_no_target  Shooting phase: EXPLOSIVES -> the Deff Dread: no enemy within 8" -> no second prompt and no
+//                 CP; Main.gd only print()s why (hud.ts runPanel 'none'), so the reason is read from the console;
 //   explosives    audit_383_battleshock_shoot (Custodes, Shooting): EXPLOSIVES (1 CP) -> your unit -> the enemy
 //                 target: CP -1, the use carries target_unit_id and context.enemy_unit_id (an enemy unit).
 // FIGHT PROPPA and the push-it stratagems need a Taktikal Brigade / 10e Dread Mob army: no save has one.
@@ -42,7 +42,7 @@ interface Case {
   /** The save (default ork11e_enh_dread_shoot). */
   fixture?: string;
   phase: number;
-  /** Expect the panel to refuse with a toast matching this (no CP spent). */
+  /** Expect the panel to refuse with a console line matching this (no CP spent). */
   refusal?: RegExp;
   /** Try every friendly unit in the picker until one leads to the second prompt. */
   anyUnit?: boolean;
@@ -74,7 +74,7 @@ const CASES: Case[] = [
     },
   },
   {
-    // the 'targets' route's refusal: no enemy within EXPLOSIVES' reach of the picked unit -> Main._show_toast, no CP
+    // the 'targets' route's refusal: no enemy within EXPLOSIVES' reach of the picked unit -> Main's print(), no CP
     id: 'explosives_no_target',
     phase: 8,
     stratagem: 'explosives',
@@ -94,7 +94,7 @@ const CASES: Case[] = [
     // (FIGHT PROPPA / the push-it stratagems are Taktikal Brigade / 10e Dread Mob: no save has those detachments.)
     id: 'explosives',
     // (a core stratagem: the Custodes' Shooting phase, a Shield-Captain 5.9" from the Kommandos; no Ork save has an
-    // unengaged enemy within EXPLOSIVES' 8" — every Ork unit gets the panel's toast there, as above)
+    // unengaged enemy within EXPLOSIVES' 8" — every Ork unit is refused there, as above)
     fixture: 'audit_383_battleshock_shoot',
     phase: 8,
     stratagem: 'explosives',
@@ -117,6 +117,7 @@ const CASES: Case[] = [
 ];
 
 type Page = PageLike & {
+  on(event: 'console', f: (m: { text(): string }) => void): void;
   goto(u: string): Promise<unknown>;
   route(url: string, h: (r: { fulfill(o: { status: number; contentType: string; body: string }): Promise<void> }) => unknown): Promise<void>;
   click(selector: string, o?: { timeout?: number }): Promise<void>;
@@ -145,6 +146,10 @@ try {
       const ctx = await pinned(browser.newContext(CONTEXTS[vp]));
       try {
         const page = await ctx.newPage();
+        const said: string[] = [];
+        page.on('console', (m) => {
+          if (/S panel:/.test(m.text())) said.push(m.text());
+        });
         const d = new GameDriver(page);
         const scenario = { id: `s_panel_${c.id}`, fixture: c.fixture ?? 'ork11e_enh_dread_shoot', transition_to_phase: c.phase, disable_ai: true, steps: [] };
         await page.route(`**/scenarios/s_panel_${c.id}.json`, (rt) => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(scenario) }));
@@ -209,17 +214,12 @@ try {
           await page.click('[data-s-panel-pick="1"]', { timeout: 5000 });
           await d.idle();
         };
-        const toastText = (): Promise<string> =>
-          page.evaluate(() => {
-            const t = document.querySelector('.uk-hud-toast') as HTMLElement | null;
-            return t && !t.hidden ? (t.textContent ?? '').trim() : '';
-          });
         const secondOptions = (): Promise<string[]> => page.evaluate((sel: string) => [...document.querySelectorAll(`${sel} [data-uk-action]`)].map((b) => (b.textContent ?? '').trim()), picker);
         const units = c.anyUnit ? pk.options.filter((o: string) => !/^Cancel/.test(o)) : [c.pick];
         let second: string[] = [];
         for (const [i, u] of units.entries()) {
           if (i > 0) {
-            // the previous unit was refused (a toast): Use again for the next one
+            // the previous unit was refused: Use again for the next one
             await page.click(`${row} [data-uk-action]`, { timeout: 5000 });
             await d.idle();
           }
@@ -228,17 +228,17 @@ try {
           c.pick = u;
           second = c.then !== undefined ? await secondOptions() : [];
           if (second.length > 0 || !c.anyUnit) break;
-          step(`  refused: "${await toastText()}"`);
+          step(`  refused: "${said.at(-1) ?? ''}"`);
         }
         if (c.then !== undefined) {
           step(`second prompt: ${second.join(' / ')}`);
           await shot('second_prompt');
           const choice = c.then === '' ? (second.find((o: string) => !/^Cancel/.test(o)) ?? '') : c.then;
           if (second.length === 0) {
-            const toast = await toastText();
-            step(`no second prompt${toast ? `; toast: "${toast}"` : ''}`);
-            r.toast = toast;
-            if (c.refusal && !c.refusal.test(toast)) throw new Error(`toast "${toast}" does not match ${c.refusal}`);
+            const why = said.at(-1) ?? '';
+            step(`no second prompt; the panel logged "${why}"`);
+            r.refusal = why;
+            if (c.refusal && !c.refusal.test(why)) throw new Error(`refusal "${why}" does not match ${c.refusal}`);
           } else {
             if (c.refusal) throw new Error(`expected a refusal, got a prompt: ${second.join(' / ')}`);
             await clickOption(choice);

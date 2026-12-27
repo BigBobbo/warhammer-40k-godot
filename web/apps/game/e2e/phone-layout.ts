@@ -1,4 +1,4 @@
-// The phone layout as a player meets it (.llm/phone-ux-plan.md step 1), by real taps on four phone sizes:
+// The phone layout as a player meets it (.llm/phone-ux-plan.md), by real taps on five phone screens (two on their side):
 //   1 the board takes at least half of a portrait screen, the top bar is one row, nothing scrolls sideways
 //   2 the current step's main action is on screen, uncovered and at least 44 px high in every phase tried (Movement,
 //     Shooting, Charge, Fight, and against the AI: the roll-off and the first deployment); so are the tabs and ☰
@@ -6,6 +6,11 @@
 //   4 a whole move from the action bar with the panel never opened: Move, a long-press drag, End This Unit's Move
 //   5 the sheet: closed at first, opens on its tab, closes on a second tap
 //   6 ☰ opens the game menu (Save/Load, Surrender, Settings, ...), a tap outside closes it
+//   7 on its side: the board lies down and fills the height, the controls stand beside it
+//   8 the zoom buttons: to the selected unit and back; a tap just above the board picks the model at its edge
+//   9 the magnifier while a finger drags a model; none after
+//  10 the roll-off says its result (the seeded first roll is a tie); the banner and toasts cover no button
+//  11 the screen stays awake in a game; an online link is checked on return (unit tests: phone-habits, online)
 //   node apps/game/e2e/phone-layout.ts   (SKIP_BUILD=1 reuses .build/game-test-app; screenshots: web/test-results/game/phone-layout-*.png)
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -32,7 +37,7 @@ const { chromium, devices } = await import('playwright');
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 
-const PHONES = [['se', 'iPhone SE (3rd gen)'], ['iphone', 'iPhone 13'], ['pixel', 'Pixel 7'], ['landscape', 'iPhone 13 landscape']] as const;
+const PHONES = [['se', 'iPhone SE (3rd gen)'], ['iphone', 'iPhone 13'], ['pixel', 'Pixel 7'], ['landscape', 'iPhone 13 landscape'], ['pixel-side', 'Pixel 7 landscape']] as const;
 const MIN = 44;
 
 interface Box { sel: string; text: string; x: number; y: number; w: number; h: number; hit: boolean; on: boolean }
@@ -76,6 +81,17 @@ async function open(device: string): Promise<{ page: Page; errors: string[]; clo
   const ctx = await browser.newContext({ ...devices[device] });
   const page = await ctx.newPage();
   const errors: string[] = [];
+  // (headless Chromium grants no wake lock: count what the page asks for and gives back)
+  await page.addInitScript(() => {
+    const w = window as unknown as { __awake: number };
+    w.__awake = 0;
+    Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => {
+      w.__awake++;
+      const l = new EventTarget() as EventTarget & { release(): Promise<void> };
+      l.release = async () => void (w.__awake--, l.dispatchEvent(new Event('release')));
+      return l;
+    } } });
+  });
   page.on('pageerror', (e) => errors.push(String(e)));
   return { page, errors, close: () => ctx.close() };
 }
@@ -102,7 +118,17 @@ async function movement(name: string, device: string): Promise<void> {
   const l = await layout(page);
   const portrait = l.vh > l.vw;
   if (portrait) check(l.board >= l.vh / 2, `${name}: the board takes ${Math.round((100 * l.board) / l.vh)}% of the screen's height`);
+  else {
+    const g = await page.evaluate(() => {
+      const m = (document.querySelector('#board-host svg g.units') as SVGGElement).getScreenCTM()!;
+      const side = document.querySelector('.uk-hud .uk-tabs')!.getBoundingClientRect();
+      const b = document.querySelector('.uk-hud-board')!.getBoundingClientRect();
+      return { k: Math.hypot(m.a, m.b), turned: Math.abs(m.b) > Math.abs(m.a), sideLeft: side.left, sideW: side.width, boardRight: b.right };
+    });
+    check(g.turned && g.k * 1760 >= l.vh * 0.9 && g.boardRight <= g.sideLeft + 1 && g.sideW >= 240, `${name}: the board lies down, ${Math.round(g.k * 2400)}x${Math.round(g.k * 1760)} px of ${l.vw}x${l.vh}, the ${Math.round(g.sideW)} px controls beside it`);
+  }
   check(l.topbar <= 50 && l.scrollW <= l.vw, `${name}: the top bar is one row (${l.topbar.toFixed(0)} px) and the page does not scroll sideways (${l.scrollW} of ${l.vw})`);
+  // (on its side there is room for both: the panel stands under the scores)
   check(!l.sheet, `${name}: the panel starts closed`);
   checkMain(name, 'Movement', l);
   checkControls(name, 'Movement', l);
@@ -119,6 +145,45 @@ async function movement(name: string, device: string): Promise<void> {
   checkControls(name, 'unit selected', l2);
   await shot('2-selected');
 
+  // 8 the zoom buttons
+  const zoomIn = page.locator('[data-zoom="unit"]');
+  const zoomOut = page.locator('[data-zoom="board"]');
+  const zb = (await zoomIn.boundingBox())!;
+  const covered = await page.evaluate((b) => [...document.querySelectorAll('#board-host g.unit g.model')].filter((e) => {
+    const q = e.getBoundingClientRect();
+    return q.right > b.x && q.left < b.x + b.width && q.bottom > b.y && q.top < b.y + b.height;
+  }).length, zb);
+  check(zb.width >= MIN && zb.height >= MIN && !(await zoomOut.isVisible()), `${name}: "Unit" is offered (${zb.width}x${zb.height} px, over ${covered} models), "Board" is not`);
+  await zoomIn.tap();
+  await settle(page);
+  const zoomed = await modelAt(page, unit);
+  await shot('2b-zoomed');
+  check(zoomed.r >= 2.5 * m.r && (await zoomOut.isVisible()) && !(await zoomIn.isVisible()), `${name}: one tap makes a ${(2 * m.r).toFixed(0)} px model ${(2 * zoomed.r).toFixed(0)} px`);
+  await zoomOut.tap();
+  await settle(page);
+  const back = await modelAt(page, unit);
+  check(Math.abs(back.r - m.r) < 0.5 && !(await zoomOut.isVisible()), `${name}: one tap shows the whole board again`);
+  if (portrait) {
+    // a model on the top edge: a finger that lands in the scores' row, just above the board
+    const edge = await page.evaluate(() => {
+      const top = document.querySelector('.uk-hud-board')!.getBoundingClientRect().top;
+      const vp = document.querySelector('.uk-vp')!.getBoundingClientRect();
+      const ms = [...document.querySelectorAll('#board-host g.unit')].map((g) => ({ id: (g as HTMLElement).dataset.unit, q: g.querySelector('g.model')?.getBoundingClientRect() })).filter((x) => x.q !== undefined && x.q.top - top < 14);
+      const near = ms.sort((a, b) => Math.abs(a.q!.x - vp.x) - Math.abs(b.q!.x - vp.x))[0];
+      return near === undefined ? null : { id: near.id, x: near.q!.x + near.q!.width / 2, y: top - 6 };
+    });
+    // (a Pixel 7's board has room to spare: no model on its slot's edge)
+    if (edge !== null) {
+      await page.touchscreen.tap(edge.x, edge.y);
+      await settle(page);
+      const open = await page.locator('.uk-vp-timeline:visible, .uk-vpt:visible, .uk-reserves:visible').count();
+      check((await selected(page)) !== '' && open === 0, `${name}: a tap 6 px above the board, over a model at its edge, selects "${await selected(page)}" and opens no panel`);
+    } else check(name === 'pixel', `${name}: no model at the slot's top edge`);
+    const again = await modelAt(page, unit);
+    await page.touchscreen.tap(again.x, again.y + again.r + 10);
+    await settle(page);
+  }
+
   // 4 a whole move, the panel closed throughout
   await act(page, 'Move').tap();
   await settle(page);
@@ -127,10 +192,29 @@ async function movement(name: string, device: string): Promise<void> {
   const touch = (type: string, pts: Array<{ x: number; y: number }>) => cdp.send('Input.dispatchTouchEvent', { type: type as 'touchStart', touchPoints: pts });
   await touch('touchStart', [a]);
   await page.waitForTimeout(600);
-  const dy = portrait ? 30 : 12;
-  for (let i = 1; i <= 10; i++) await touch('touchMove', [{ x: a.x, y: a.y + (dy * i) / 10 }]);
+  // (towards the enemy: down, or left with the board on its side)
+  const to = portrait ? { x: 0, y: 30 } : { x: -30, y: 0 };
+  for (let i = 1; i <= 10; i++) await touch('touchMove', [{ x: a.x + (to.x * i) / 10, y: a.y + (to.y * i) / 10 }]);
+  await page.waitForTimeout(150);
+  // 9 the magnifier: clear of the finger, on screen, the ghost in its middle and several times larger, its inches in words
+  const lens = await page.evaluate(([fx, fy]) => {
+    const l = document.querySelector('.w40k-lens');
+    if (l === null) return null;
+    const q = l.getBoundingClientRect();
+    const g = l.querySelector('g.ghost .ghost-model')!.getBoundingClientRect();
+    const o = document.querySelector('#board-host g.ghost .ghost-model')!.getBoundingClientRect();
+    return {
+      clear: Math.hypot(Math.max(q.left - fx, 0, fx - q.right), Math.max(q.top - fy, 0, fy - q.bottom)),
+      on: q.left >= 0 && q.top >= 0 && q.right <= innerWidth && q.bottom <= innerHeight,
+      off: Math.hypot(g.x + g.width / 2 - q.x - q.width / 2, g.y + g.height / 2 - q.y - q.height / 2),
+      times: g.width / o.width, text: document.querySelector('.w40k-lens-note')?.textContent ?? '',
+    };
+  }, [a.x + to.x, a.y + to.y] as const);
+  await shot('2c-magnifier');
+  check(lens !== null && lens.on && lens.clear >= 30 && lens.off < 10 && lens.times >= 3 && /\d"/.test(lens.text), `${name}: dragging shows the ghost ${lens?.times.toFixed(1)}x larger, ${lens?.clear.toFixed(0)} px from the finger: "${lens?.text}"`);
   await touch('touchEnd', []);
   await settle(page);
+  check((await page.locator('.w40k-lens').count()) === 0, `${name}: the magnifier is gone when the finger lifts`);
   const staged = await layout(page);
   check(staged.main?.text === "End This Unit's Move" && !staged.sheet, `${name}: after a long-press drag the main action is "${staged.main?.text}", the panel still closed`);
   checkMain(name, 'move staged', staged);
@@ -179,10 +263,30 @@ async function movement(name: string, device: string): Promise<void> {
   await settle(page);
   const during = await visible();
   await shot('5-menu');
-  await page.touchscreen.tap(empty.x, l.vh - 5 - 20);
+  await page.touchscreen.tap(portrait ? empty.x : l.vw - 30, l.vh - 5 - 20);
   await settle(page);
   check(before === 0 && during === inMenu.length && (await visible()) === 0, `${name}: ☰ shows ${during} of ${inMenu.length} menu buttons, a tap elsewhere puts them away`);
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);
+  await close();
+}
+
+/** The phone is turned in the hand mid-game: the board lies down and stands up again, the player's own turn of it kept. */
+async function turnPhone(): Promise<void> {
+  const { page, errors, close } = await open('iPhone 13');
+  await boot(page, 'audit_baseline_postdeploy', 7);
+  const at = (): Promise<{ rot: string; land: boolean; saved: number; w: number }> => page.evaluate(() => {
+    const m = (document.querySelector('#board-host svg g.units') as SVGGElement).getScreenCTM()!;
+    return { rot: document.querySelector('#board-host svg')!.getAttribute('data-rot') ?? '0', land: document.querySelector('.uk-hud')!.classList.contains('uk-land'), saved: Number(localStorage.getItem('w40k-board-rot') ?? 0), w: Math.round(Math.hypot(m.a, m.b) * 1760) };
+  });
+  const p0 = await at();
+  await page.setViewportSize({ width: 750, height: 342 });
+  await settle(page);
+  const side = await at();
+  await page.setViewportSize({ width: 390, height: 664 });
+  await settle(page);
+  const p1 = await at();
+  check(!p0.land && side.land && side.rot === '90' && side.w > 300 && !p1.land && p1.rot === p0.rot && p1.w === p0.w && p1.saved === p0.saved && side.saved === p0.saved, `iphone: turned in the hand, the board lies down and stands up again (${JSON.stringify([p0, side, p1])})`);
+  check(errors.length === 0, `iphone turned: no page errors${errors.length ? `: ${errors[0]}` : ''}`);
   await close();
 }
 
@@ -200,12 +304,50 @@ async function phases(name: string, device: string): Promise<void> {
 }
 
 /** Against the AI, from the menu to the first unit set down: the roll-off button used to be under the screen's edge. */
+/** A phase begins: its banner and a notice stay on the board, off every button. */
+async function banner(name: string, device: string): Promise<void> {
+  const { page, errors, close } = await open(device);
+  await boot(page, 'audit_baseline_postdeploy', 7);
+  await act(page, 'End Movement').or(page.locator('.uk-end')).first().tap();
+  // (measured by the page itself, once it has slid in; it is up for three seconds only)
+  const measured = page.evaluate(() => new Promise<{ h: number; on: boolean; board: number } | null>((done) => {
+    const t0 = performance.now();
+    let up = 0;
+    const look = (): void => {
+      const e = document.querySelector('.uk-phase-banner') as HTMLElement;
+      if (e.hidden) up = 0;
+      else if (up === 0) up = performance.now();
+      if (up > 0 && performance.now() - up > 900) {
+        const q = e.getBoundingClientRect();
+        const g = document.querySelector('.uk-hud-board')!.getBoundingClientRect();
+        done({ h: q.height, on: q.top >= g.top - 1 && q.bottom <= g.bottom + 1 && q.left >= g.left - 1 && q.right <= g.right + 1, board: g.height });
+      } else if (performance.now() - t0 > 15000) done(null);
+      else requestAnimationFrame(look);
+    };
+    look();
+  }));
+  await page.locator('.uk-hud-prompt button', { hasText: 'End Movement Phase' }).tap();
+  const b = await measured;
+  if (b === null) throw new Error('no banner');
+  await page.screenshot({ path: join(out, `phone-layout-${name}-banner.png`) });
+  check(b.on && b.h <= 48, `${name}: a new phase's banner is a ${b.h.toFixed(0)} px line on the ${b.board.toFixed(0)} px board`);
+  check(errors.length === 0, `${name} banner: no page errors${errors.length ? `: ${errors[0]}` : ''}`);
+  await close();
+}
+
 async function vsAi(name: string, device: string): Promise<void> {
   const { page, errors, close } = await open(device);
   await page.goto(srv.url);
   await page.waitForSelector('#app[data-ready="true"]', { timeout: 120000 });
   const nudge = page.locator('#tutorial-nudge button').last();
   if (await nudge.isVisible().catch(() => false)) await nudge.tap();
+  // 12 the Home Screen hint, put away for good
+  const hint = page.locator('#home-screen-hint');
+  await page.screenshot({ path: join(out, `phone-layout-${name}-menu.png`) });
+  const told = (await hint.isVisible()) ? ((await hint.locator('p').textContent()) ?? '') : 'nothing';
+  await hint.locator('[data-hint="no"]').tap();
+  const kept = await page.evaluate(() => localStorage.getItem('w40k-home-screen-hint'));
+  check(/Share.*Add to Home Screen/.test(told) && !(await hint.isVisible()) && kept === 'no', `${name}: the menu says how to add the game to the Home Screen ("${told}"); "Not now" is remembered`);
   await page.locator('#btn-new').tap();
   await page.locator('#mode').selectOption('vs_ai');
   await page.locator('#btn-start').tap();
@@ -214,12 +356,21 @@ async function vsAi(name: string, device: string): Promise<void> {
   checkMain(name, 'roll-off', await layout(page));
   await page.screenshot({ path: join(out, `phone-layout-${name}-rolloff.png`) });
   await act(page, 'Roll off').tap();
+  // (the seeded first roll is 1 against 1: it used to change nothing on screen)
+  const said = page.locator('.uk-hud-toast', { hasText: 'tied, roll again' });
+  await said.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
+  await page.screenshot({ path: join(out, `phone-layout-${name}-tied.png`) });
+  const tied = (await said.count()) > 0 ? await said.first().textContent() : 'nothing';
+  const t = await layout(page);
+  check(/Player 1 rolled 1, Player 2 rolled 1: tied, roll again!/.test(tied ?? ''), `${name}: a tied roll-off says so ("${tied}")`);
+  checkControls(name, 'roll-off notice', t);
+  check((await page.evaluate(() => (window as unknown as { __awake: number }).__awake)) === 1, `${name}: the screen is kept awake during the game`);
   // the winner's choice, the AI's own steps, then this seat's first deployment
   const choose = act(page, 'Choose a unit');
   for (let i = 0; i < 60 && !(await choose.isVisible()); i++) {
     const answer = page.locator('.uk-hud-prompt [data-uk-action]:not([disabled]):visible, #rolloff-ai button:visible').first();
     if (await answer.count()) await answer.tap({ timeout: 2000 }).catch(() => undefined);
-    // (the room drops a roll-off pressed while the AI still declares its formations: press again, as a player would)
+    // (tied: roll again)
     else if (await act(page, 'Roll off').isVisible()) await act(page, 'Roll off').tap({ timeout: 2000 }).catch(() => undefined);
     await page.waitForTimeout(500);
   }
@@ -242,6 +393,10 @@ async function vsAi(name: string, device: string): Promise<void> {
 try {
   await Promise.all([
     ...PHONES.map(([name, device]) => movement(name, device).catch((e) => check(false, `${name} movement run: ${String(e).slice(0, 300)}`))),
+    turnPhone().catch((e) => check(false, `iphone turned run: ${String(e).slice(0, 300)}`)),
+    banner('iphone', 'iPhone 13').catch((e) => check(false, `iphone banner run: ${String(e).slice(0, 300)}`)),
+    banner('landscape', 'iPhone 13 landscape').catch((e) => check(false, `landscape banner run: ${String(e).slice(0, 300)}`)),
+    phases('landscape', 'iPhone 13 landscape').catch((e) => check(false, `landscape phases run: ${String(e).slice(0, 300)}`)),
     phases('iphone', 'iPhone 13').catch((e) => check(false, `iphone phases run: ${String(e).slice(0, 300)}`)),
     vsAi('iphone', 'iPhone 13').catch((e) => check(false, `iphone vs AI run: ${String(e).slice(0, 300)}`)),
   ]);

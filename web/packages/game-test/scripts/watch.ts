@@ -7,7 +7,8 @@
 // on the local room. The player only watches: the board's session is a spectator (it sends nothing).
 //   1. both AIs play (AI: Fast): the room's log has actions by P1 and P2 (roll-offs, deployment, ...);
 //   2. Pause AI: no new action for 3 s, the status reads "AI paused", Step is enabled;
-//   3. Step: exactly one more action (by the seat the game waits on), then paused again;
+//   3. Step: exactly one more AI decision (by the seat the game waits on; a unit's move is one, sent as its many
+//      actions: begin, each model, confirm), then paused again;
 //   4. a board action from the watcher is refused (spectator), the room unchanged;
 //   5. AI: Slow + Resume AI: the AIs play on;
 //   5b. / (cycle) -> AI: Step-by-step: the AI waits ("AI paused — step-by-step", Continue ▶), nothing is sent;
@@ -95,6 +96,8 @@ const status = (page: Page): Promise<{ status: string; text: string; seats: stri
       options: [...(sel?.options ?? [])].map((o) => o.textContent ?? ''),
     };
   });
+/** The AI decisions taken so far, both seats (status().seats). */
+const stepsOf = (seats: string): number => [...seats.matchAll(/ steps (\d+)/g)].reduce((n, m) => n + Number(m[1]), 0);
 /** Godot's hotkeys go to the page, not a form field (the select keeps no focus after a pick). */
 const key = async (page: Page, k: string): Promise<void> => {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
@@ -191,7 +194,13 @@ try {
       await page.waitForTimeout(3000);
       const s1 = await room(page);
       step(`step (game waited on P${waited}): seq ${p1.seq} -> ${s1.seq}, last ${s1.last}; status "${(await status(page)).text}" (${(await status(page)).seats})`);
-      if (s1.seq !== p1.seq + 1) bad.push(`Step: seq ${p1.seq} -> ${s1.seq} (want +1)`);
+      const settled = await room(page);
+      await page.waitForTimeout(1500);
+      const still = await room(page);
+      const took = stepsOf((await status(page)).seats) - stepsOf(sp.seats);
+      const others = Object.keys(s1.by).filter((p) => p !== '0' && p !== String(waited) && (s1.by[p] ?? 0) !== (p1.by[p] ?? 0));
+      step(`Step: ${took} AI decision(s), ${s1.seq - p1.seq} action(s); the other seat ${others.length ? 'acted' : 'did nothing'}; then seq ${settled.seq} -> ${still.seq}`);
+      if (took !== 1 || others.length > 0 || still.seq !== s1.seq) bad.push(`Step: ${took} AI decisions (want 1), other seats that acted [${others.join(',')}], seq ${p1.seq} -> ${s1.seq} -> ${still.seq}`);
       await shot('stepped');
       // 4. the watcher cannot play (spectator session)
       const refused = await page.evaluate(() => {
@@ -303,6 +312,8 @@ try {
       step(`vs AI Space: "${(await status(page)).text}", seq ${ar.seq} -> ${(await room(page)).seq}`);
       await openTopbar(page, '#ai-speed');
       await page.selectOption('#ai-speed', '0');
+      // (the waiting seat hears of it, then the status line follows)
+      await until('AI: Fast ends the wait', async () => (await status(page)).status !== 'step_waiting', 10_000);
       const af = await status(page);
       step(`vs AI dropdown: "${af.speedText}", "${af.text}"`);
       if (af.speedText !== 'AI: Fast' || af.status === 'step_waiting') bad.push(`vs AI dropdown Fast: ${JSON.stringify(af)}`);

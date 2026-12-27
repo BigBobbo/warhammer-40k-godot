@@ -224,6 +224,12 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone { --uk-acts-h: 52px; --uk-tabs-h: 46px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr) var(--uk-acts-h) var(--uk-tabs-h); padding: 4px; gap: 4px; grid-template-areas: 'top' 'board' 'acts' 'tabs'; }
 .uk-hud.uk-phone .uk-hud-left { display: none; }
 .uk-hud.uk-phone .uk-hud-board { min-height: 0; }
+/* the board's own caption (round, player, phase) repeats the top bar, and zoomed in it fills the board */
+.uk-hud.uk-phone .uk-board-slot svg.w40k-board text.hud { display: none; }
+/* a finger aimed at a model on the board's top edge lands on the scores above it: the lowest 14 px of that row are the
+   board's (its forgiving tap finds the model), so they no longer open the VP timeline or the Reserves panel */
+.uk-hud.uk-phone:not(.uk-land) .uk-hud-board { overflow: visible; z-index: 1; }
+.uk-hud.uk-phone:not(.uk-land) .uk-board-slot::before { content: ''; position: absolute; left: 0; right: 0; top: -14px; height: 14px; }
 .uk-hud.uk-phone .uk-hud-side { display: contents; }
 .uk-hud.uk-phone .uk-tabs { grid-area: tabs; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .uk-hud.uk-phone .uk-tabs::-webkit-scrollbar { display: none; }
@@ -232,7 +238,7 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone:not(.uk-sheet-open) .uk-tab[aria-selected='true'] { color: var(--uk-muted); border-color: var(--uk-line); }
 .uk-hud.uk-phone.uk-sheet-open:not(.uk-sheet-pinned) .uk-sheet-close { display: block; position: sticky; left: 0; z-index: 1; flex: none; width: 44px; min-height: 44px; font: inherit; font-size: 18px; color: var(--uk-accent); background: var(--uk-panel-2); border: 1px solid var(--uk-accent); border-radius: 6px; cursor: pointer; }
 .uk-hud.uk-phone .uk-hud-pane { display: none; grid-area: board; align-self: end; position: relative; z-index: 4; min-height: 0; max-height: 62%; overflow-y: auto; overscroll-behavior: contain; background: var(--uk-bg); border-top: 2px solid var(--uk-accent); padding: 4px 6px; box-shadow: 0 -8px 20px rgba(0, 0, 0, .5); }
-.uk-hud.uk-phone:not(.uk-sheet-open) .uk-hud-pane { display: none !important; }
+.uk-hud.uk-phone:not(.uk-sheet-open):not(.uk-land) .uk-hud-pane { display: none !important; }
 /* opened over a question: on top of it until it is closed again */
 .uk-hud.uk-phone.uk-sheet-open:not(.uk-sheet-pinned) .uk-hud-pane { z-index: 7; }
 .uk-hud.uk-phone .uk-hud-pane > .uk-panel { border-top-left-radius: 0; }
@@ -276,25 +282,38 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 /* the board panel's developer line (position, state hash): its Undo stays */
 .uk-hud.uk-phone .uk-hud-controls .hash { font-size: 0; }
 .uk-hud.uk-phone .uk-hud-controls .hash button { font-size: 14px; }
-/* on its side a phone has no height to spare: the actions and the tabs share the bottom row */
-@media (max-height: 480px) {
-  .uk-hud.uk-phone { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(120px, 1fr) var(--uk-acts-h); grid-template-areas: 'top top' 'board board' 'acts tabs'; }
-  .uk-hud.uk-phone .uk-phase-bar .uk-end { right: calc(50% + 2px); bottom: 6px; }
-  .uk-hud.uk-phone.uk-has-acts .uk-phase-bar .uk-end { width: calc(13.5% - 4px); }
-  .uk-hud.uk-phone .uk-hud-pane { max-height: 100%; }
-}
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
 /* a question sits above the action bar: the phase's End (ending a pile-in, declining the rest) stays in reach */
 .uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: calc(var(--uk-tabs-h) + var(--uk-acts-h) + 12px); }
 .uk-hud.uk-phone .uk-hud-prompt > .uk-panel { width: 100%; max-height: 50vh; }
 /* a move made on the board (pile in, consolidate, disembark): the question takes a row of its own, never over the
    models, of a fixed height, so the board does not change scale under a dragging finger when a line is added to it */
-@media (min-height: 481px) {
-  .uk-hud.uk-phone:has(.uk-hud-prompt .uk-board-move) { grid-template-rows: auto minmax(120px, 1fr) minmax(0, 36%) var(--uk-acts-h) var(--uk-tabs-h); grid-template-areas: 'top' 'board' 'sheet' 'acts' 'tabs'; }
-  .uk-hud.uk-phone:has(.uk-hud-prompt .uk-board-move) .uk-hud-prompt { grid-area: sheet; position: static; min-height: 0; }
-  .uk-hud.uk-phone:has(.uk-hud-prompt .uk-board-move) .uk-hud-prompt > .uk-panel { max-height: 100%; }
-}
-@media (max-height: 480px) { .uk-hud.uk-phone .uk-hud-prompt { bottom: calc(var(--uk-acts-h) + 8px); } .uk-hud.uk-phone .uk-hud-prompt > .uk-panel { max-height: calc(100vh - var(--uk-acts-h) - 56px); } }
+.uk-hud.uk-phone:not(.uk-land):has(.uk-hud-prompt .uk-board-move) { grid-template-rows: auto minmax(120px, 1fr) minmax(0, 36%) var(--uk-acts-h) var(--uk-tabs-h); grid-template-areas: 'top' 'board' 'sheet' 'acts' 'tabs'; }
+.uk-hud.uk-phone:not(.uk-land):has(.uk-hud-prompt .uk-board-move) .uk-hud-prompt { grid-area: sheet; position: static; min-height: 0; }
+.uk-hud.uk-phone:not(.uk-land):has(.uk-hud-prompt .uk-board-move) .uk-hud-prompt > .uk-panel { max-height: 100%; }
+/* A phone on its side (layout.ts 'landscape'): the board on the left at full height, everything else in one column on
+   the right, which takes what the board leaves (the host turns a tall board on its side). Nothing lies over the board.
+   --uk-land-head: room the host keeps at the column's top for its own bar. */
+:root { --uk-land-side: clamp(250px, calc(100vw - (100vh - 8px) * 1.364 - 12px), 44vw); }
+@supports (height: 100dvh) { :root { --uk-land-side: clamp(250px, calc(100vw - (100dvh - 8px) * 1.364 - 12px), 44vw); } }
+.uk-hud.uk-phone.uk-land, .uk-hud.uk-phone.uk-land.uk-sheet-pinned { --uk-acts-h: 0px; --uk-end-h: 0px; --uk-tabs-h: 44px; column-gap: 6px; grid-template-columns: minmax(0, 1fr) var(--uk-land-side); grid-template-rows: var(--uk-land-head, 0px) auto minmax(0, 1fr) var(--uk-acts-h) var(--uk-end-h) var(--uk-tabs-h); grid-template-areas: 'board head' 'board top' 'board sheet' 'board acts' 'board end' 'board tabs'; }
+.uk-hud.uk-phone.uk-land.uk-has-acts { --uk-acts-h: 48px; }
+.uk-hud.uk-phone.uk-land.uk-has-end { --uk-end-h: 46px; }
+.uk-hud.uk-phone.uk-land:not(.uk-has-acts) .uk-hud-acts { visibility: hidden; }
+.uk-hud.uk-phone.uk-land.uk-has-end .uk-acts-row { margin-right: 0; }
+.uk-hud.uk-phone.uk-land .uk-phase-bar .uk-end, .uk-hud.uk-phone.uk-land.uk-has-acts .uk-phase-bar .uk-end { left: auto; right: 4px; bottom: calc(var(--uk-tabs-h) + 8px); width: var(--uk-land-side); height: 46px; font-size: 14px; }
+/* the active tab's pane is always there; opened (its tab tapped) it takes the scores' row too, over an open question */
+.uk-hud.uk-phone.uk-land .uk-hud-pane { grid-area: sheet; align-self: stretch; max-height: none; box-shadow: none; border-top-width: 1px; }
+.uk-hud.uk-phone.uk-land.uk-sheet-open:not(.uk-sheet-pinned) .uk-hud-pane { grid-row: 2 / 5; }
+.uk-hud.uk-phone.uk-land .uk-hud-prompt { grid-column: 2; grid-row: 2 / 5; position: static; min-height: 0; background: var(--uk-bg); }
+.uk-hud.uk-phone.uk-land:not(.uk-has-prompt) .uk-hud-prompt { display: none; }
+.uk-hud.uk-phone.uk-land .uk-hud-prompt > .uk-panel { max-height: 100%; }
+.uk-hud.uk-phone.uk-land .uk-hud-top { flex-direction: column; align-items: stretch; gap: 0; }
+.uk-hud.uk-phone.uk-land .uk-phase-bar { flex: none; min-height: 42px; flex-wrap: nowrap; }
+.uk-hud.uk-phone.uk-land :is(.uk-score, .uk-vp, .uk-cp, .uk-reserves-badge) { white-space: nowrap; }
+.uk-hud.uk-phone.uk-land .uk-skip-overwatch { min-height: 30px; max-width: none; padding: 0 8px; }
+.uk-hud.uk-phone.uk-land .uk-skip-overwatch[hidden] { display: none; }
+.uk-hud.uk-phone.uk-land .uk-acts-note { left: 0; right: 0; max-width: 100%; }
 .uk-hud.uk-phone .uk-btn { min-height: 44px; }
 
 /* board moves (pile in / consolidate / disembark) */
@@ -557,9 +576,13 @@ polyline.uk-vp-p2 { stroke: var(--uk-p2); stroke-width: 2; } circle.uk-vp-p2 { f
 .uk-pb-line { position: absolute; top: 35%; height: 2px; background: rgba(232, 196, 119, 0.5); }
 .uk-pb-l { left: 10%; right: 65%; }
 .uk-pb-r { left: 65%; right: 10%; }
-.uk-hud.uk-phone .uk-pb-title { font-size: 20px; }
-.uk-hud.uk-phone .uk-pb-rules { font-size: 13px; }
-.uk-hud.uk-phone .uk-pb-line { display: none; }
+/* a phone: one thin line at the board's top edge, not a bar across the middle of the screen (the rules line is left out),
+   and the notices under it, clear of every button */
+.uk-hud.uk-phone .uk-phase-banner { position: relative; grid-area: board; align-self: start; top: 0; left: 0; margin: 4px; height: auto; min-height: 30px; padding: 3px 8px; flex-flow: row wrap; justify-content: center; gap: 0 10px; border: 1px solid var(--uk-accent, #e8c477); border-radius: 6px; z-index: 6; }
+.uk-hud.uk-phone .uk-pb-title { font-size: 14px; }
+.uk-hud.uk-phone .uk-pb-round { font-size: 12px; }
+.uk-hud.uk-phone .uk-pb-line, .uk-hud.uk-phone .uk-pb-rules { display: none; }
+.uk-hud.uk-phone .uk-hud-toast { position: relative; grid-area: board; align-self: start; justify-self: center; top: 42px; left: 0; transform: none; max-width: calc(100% - 16px); padding: 4px 10px; font-size: 13px; text-align: center; }
 
 /* DiceRollVisual: the dice tray over the board's top-left corner (32px dice, 7 a row; gold 6, red 1, green success,
    grey failure, blue with no threshold; a re-rolled die outlined); it fades out over 1s. Clicks pass through. */

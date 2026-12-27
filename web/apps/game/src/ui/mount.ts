@@ -4,7 +4,11 @@
 // never dispatch: their actions come back through onAction and run on the board's
 // session. Over the net the session is a NetBoardSession (the seat this screen plays);
 // hot-seat swaps the session when the device changes hands.
+import { rollOffNotice } from '../core/rolloff.ts';
+import { normRotation } from '@w40k/board/rotate';
 import { mountActionBar } from './action-bar.ts';
+import { mountZoomButtons } from './zoom-buttons.ts';
+import type { ZoomButtons } from './zoom-buttons.ts';
 import { loadAiData, RELEASES } from './data.ts';
 import { abilityLogEntries, formationsRequest, logEntryFromDispatch, mountHud, noteEntry, pendingRequests, requestFromEvent, requestFromResult, vpTimelineFromSteps } from '@w40k/ui-kit';
 import type { DecisionRequest, HotkeyBinding, Hud, LogEntry, UiModel, VpTimelineEntry } from '@w40k/ui-kit';
@@ -179,6 +183,17 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
   // data is in, the solver's defaults.
   let aiData: AiData | undefined;
   loadAiData().then((d) => { aiData = d; }, (e) => console.warn('[game mount] AI data not loaded: Auto Pile In uses the solver defaults', e));
+  // A phone on its side (ui-kit layout 'landscape'): a board taller than wide is shown lying down, on top of the player's
+  // own turn of it, which is what is kept
+  let zoom: ZoomButtons | null = null;
+  const sideTurn = (): number => {
+    const size = ((s.state.board as Dict | undefined)?.size ?? {}) as Dict;
+    return hud.layout() === 'landscape' && Number(size.height ?? 60) > Number(size.width ?? 44) ? 90 : 0;
+  };
+  const turnBoard = (): void => {
+    ui?.setRotation(savedRotation() + sideTurn());
+    zoom?.sync();
+  };
   const hud = mountHud(host, model(), {
     onAction: (a) => {
       if (opts.readOnly) return;
@@ -230,7 +245,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     onMoveDraft: (d) => void ui?.loadMoveDraft(d),
     // Godot's "Skip Overwatch" HUD toggle starts ON (Main.tscn AutoDeclineOverwatch button_pressed = true; coordinator
     // 2026-12-24: match Godot). Y1: keep the player's choice in settings via onSkipOverwatch.
-  }, { boardPanel: true, tab: 'controls', skipDialogs: BOARD_DIALOGS, simulate: simulate as never, skipOverwatch: true, bindings });
+  }, { boardPanel: true, tab: 'controls', onLayout: () => turnBoard(), skipDialogs: BOARD_DIALOGS, simulate: simulate as never, skipOverwatch: true, bindings });
   // Godot's FormationsDeclarationDialog (Main.gd:10518-10805): the declaring seat's Battle Formations form, mounted
   // while the FORMATIONS phase waits on it. The HUD re-mounts its prompt on every update, so the form's picks are
   // kept in the request it is given (a change of a row's dropdown writes `assign.selected`).
@@ -288,9 +303,24 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (typeof rc.context_text === 'string' && rc.context_text !== '') req.body = `${rc.context_text}\n${req.body ?? ''}`;
     return req;
   };
+  // Roll-offs (Godot's RollOffDialog shows both dice and "TIED"): the web rolls from a button in the panel, and a tie
+  // left that button as it was, as if the press had been ignored
+  let rollsSeen = s.history.length;
+  const sayRollOff = (): void => {
+    const n = s.history.length;
+    const last = s.lastResults?.[0];
+    const type = String(last?.action?.type ?? '');
+    if (n > rollsSeen && /^ROLL_OFF_/.test(type)) {
+      const text = rollOffNotice((last?.result ?? {}) as Dict);
+      if (text !== '') hud.notice(text);
+    }
+    rollsSeen = n;
+  };
   const refresh = (): void => {
     nameStep();
     syncLog();
+    sayRollOff();
+    zoom?.sync();
     formations = formationsFor();
     if (formations !== null) {
       // hud.update re-mounts the prompt it holds: give it the form first
@@ -335,7 +365,10 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (answers.length === 0) return null;
     return { key: `room:${d.kind}`, dialog: 'RoomDecision', variant: 'choose', player: d.player, title: decisionLabel(d.kind), options: answers.map((a, i) => ({ id: String(i), label: String(a.description ?? a.type), action: a as never, tone: 'primary' })) };
   };
-  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => hud.update(model()), onDraft: (d) => void hud.setDraft(d), rotation: savedRotation(), onRotate: saveRotation, bindings,
+  ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => {
+      hud.update(model());
+      zoom?.sync();
+    }, onDraft: (d) => void hud.setDraft(d), rotation: savedRotation() + sideTurn(), onRotate: (deg) => saveRotation(normRotation(deg - sideTurn())), touchLens: true, bindings,
     // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
     aiData: loadAiData,
     // an AI test case's game_version (AISuggestionTestCases._game_version: version_history.json releases[0])
@@ -343,6 +376,7 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}),
     ...(opts.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
   if (!opts.readOnly) mountActionBar(hud);
+  zoom = mountZoomButtons(ui, hud.boardSlot);
   refresh();
   return {
     ui,

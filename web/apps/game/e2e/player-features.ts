@@ -184,7 +184,8 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
       return { name: cs.animationName, opacity: cs.opacity, pe: cs.pointerEvents };
     });
     await shot('3-phase-banner');
-    check(!atStart && title === '◎  SHOOTING PHASE  ◎' && /Round 1 • .+ Select units to shoot\./.test(body) && anim.pe === 'none', `${name} 3: End Movement Phase shows the banner "${title}" ("${body.slice(title.length, title.length + 70).trim()}…"), clicks pass through (pointer-events ${anim.pe}, at start ${atStart})`);
+    // (a phone's banner is a thin line: no rules text)
+    check(!atStart && title === '◎  SHOOTING PHASE  ◎' && (phone ? /Round 1 • [^.]+$/ : /Round 1 • .+ Select units to shoot\./).test(body) && anim.pe === 'none', `${name} 3: End Movement Phase shows the banner "${title}" ("${body.slice(title.length, title.length + 70).trim()}…"), clicks pass through (pointer-events ${anim.pe}, at start ${atStart})`);
     check(phone ? anim.name === 'none' && anim.opacity === '1' : anim.name === 'uk-pb-anim', `${name} 3: ${phone ? 'prefers-reduced-motion: no animation, shown at once' : 'animated (slide + fade keyframes)'} (animation ${anim.name}, opacity ${anim.opacity})`);
     await banner.waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
     check(!(await banner.isVisible()), `${name} 3: the banner goes after its 3.25s`);
