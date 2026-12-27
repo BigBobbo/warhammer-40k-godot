@@ -1,17 +1,17 @@
 # Phone UX: findings and plan (web game app, `/game/`)
 
 Measured 2026-12-26 on v1.234.0, production build, Playwright Chromium emulating iPhone 13 (390x664), iPhone SE
-(375x667), Pixel 7 (412x839) and landscape. **The whole plan is built: rows 1-4 in v1.235.0, 5-9 in
-v1.236.0** (what was built: `.llm/web-deviations.md` "Phone layout"). Still to do: one full turn on real phones. "Now" below is v1.234.0 and the "prototype" is
+(375x667), Pixel 7 (412x839) and landscape. **The whole plan is built: rows 1-4 in v1.237.0, 5-9 in
+v1.238.0** (what was built: `.llm/web-deviations.md` "Phone layout"). Still to do: one full turn on real phones. "Now" below is v1.234.0 and the "prototype" is
 `.llm/evidence/phone-ux/prototype.js`, a script injected into the page to test the ideas.
 
 **Limits of the evidence.** Emulated phones, not real ones: no real Safari toolbars, notch or thumbs. Tap tests assume a
 finger lands with a 4 px standard deviation per axis (an assumption, not a measurement); compare the columns, don't read
 them as real-world rates. Not tested: online play, deployment past the roll-off, resolving a charge or a fight, tablets.
 
-## Rows 5-9 as built (v1.236.0)
+## Rows 5-9 as built (v1.238.0)
 
-| | v1.235.0 | v1.236.0 |
+| | v1.237.0 | v1.238.0 |
 |---|---|---|
 | Board, iPhone 13 / Pixel 7 on their side | 180x132 / 205x150 px (upright, 132x180 / 150x205) | 452x331 / 476x349 px (lying down) |
 | Tap selects the right unit, Movement, on its side: iPhone 13 / Pixel 7 | not measured | 98% / 98% |
@@ -23,21 +23,21 @@ them as real-world rates. Not tested: online play, deployment past the roll-off,
 roll is a tie and nothing said so. And no Shooting tap picked a neighbour: the 8 of 64 were all taps on a Warboss leading
 Boyz, which rightly select the joined unit, so Shooting is 64 of 64, zoomed or not.
 
-Pictures: `.llm/evidence/phone-ux/steps5-9-*.jpg`. Not tested: a real phone (Safari's pinch, the wake lock being granted,
+Pictures: `.llm/evidence/phone-ux/steps5-9-*.jpg` ("before (v1.235.0)" in them is the build released as 1.237.0). Not tested: a real phone (Safari's pinch, the wake lock being granted,
 Home Screen install). A host whose link died has a new code, so the guest needs the new invite; the "Connection lost"
 window shows it.
 
-## Step 1 as built (v1.235.0)
+## Step 1 as built (v1.237.0)
 
-| | v1.234.0 | v1.235.0 |
+| | v1.234.0 | v1.237.0 |
 |---|---|---|
 | Board, Movement: iPhone 13 / SE / Pixel 7 | 116x158 / 116x158 / 164x223 px | 331x452 / 318x433 / 402x548 px |
-| Board, iPhone 13 landscape | 116x158 px | 132x180 px (fixed in v1.236.0) |
+| Board, iPhone 13 landscape | 116x158 px | 132x180 px (fixed in v1.238.0) |
 | Tap selects the right unit, Movement: iPhone 13 / SE / Pixel 7 | 28% / 34% / 48% | 95% / 95% / 100% |
 | Tap selects the right unit, Shooting: iPhone 13 | 53% | 88% (100% counted rightly, see above) |
 
 64 taps a cell, 4 px deviation as below; questions answered and opened panels closed between taps. (A tap that
-strayed off the board's top edge could open the VP Timeline or Reserves panel; fixed in v1.236.0.)
+strayed off the board's top edge could open the VP Timeline or Reserves panel; fixed in v1.238.0.)
 Pictures: `.llm/evidence/phone-ux/step1-*.png`.
 
 ## Results of the research (v1.234.0 against the prototype)
@@ -78,7 +78,7 @@ unit); bigger board alone 69%; both 89% (2 of 96 wrong). The tolerance needs the
 
 Not a problem: speed. With 4x CPU slowdown, pinch and pan held about 60 fps (p95 17-33 ms); first load 2 MB to the menu.
 
-## Plan, in order (all done: 1-4 in v1.235.0, 5-9 in v1.236.0)
+## Plan, in order (all done: 1-4 in v1.237.0, 5-9 in v1.238.0)
 
 | # | Change | Where | Size |
 |---|---|---|---|

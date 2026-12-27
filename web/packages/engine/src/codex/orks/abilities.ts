@@ -32,6 +32,7 @@ import {
   activePlayer,
   unit,
   units,
+  foldAbilityName,
 } from '../common.ts';
 import type { Dict } from '../common.ts';
 import type { HookEnv } from '../hooks.ts';
@@ -68,25 +69,11 @@ const dictOr = (v: unknown): Dict => (isDict(v) ? v : {});
 /**
  * OrkAbilities11e.fold: lower case, apostrophes and a trailing "(…)" dropped,
  * every other non-alphanumeric run turned into one space (leading runs dropped,
- * trailing runs dropped). GODOT DEFECT U3 (latent): differs from CustodesAbilities.fold
- * (backticks dropped, `…` -> space here only).
+ * trailing runs dropped) — codex/common.ts foldAbilityName. GODOT DEFECT U3 (latent): differs from
+ * CustodesAbilities.fold (backticks dropped here, a space there); U3 fixed, Custodes folds this way too.
  */
 function foldUncached(name: string): string {
-  let s = String(name).trim();
-  const p = s.indexOf('(');
-  if (p > 0) s = s.slice(0, p);
-  s = s.toLowerCase().replace(/\u2019/g, '').replace(/\u2018/g, '').replace(/'/g, '').replace(/`/g, '').replace(/\u2026/g, ' ');
-  let out = '';
-  let pendingSpace = false;
-  for (const c of s) {
-    const alnum = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
-    if (alnum) {
-      if (pendingSpace && out !== '') out += ' ';
-      out += c;
-      pendingSpace = false;
-    } else pendingSpace = true;
-  }
-  return out;
+  return foldAbilityName(name);
 }
 
 const FOLD_MEMO = new Map<string, string>();
@@ -369,7 +356,7 @@ const END_OF_TURN = [F_FOUND_EM, F_NO_OVERWATCH, F_BUSTED, F_BEASTSCENT];
 function onCommandPhaseExitInPlace(work: Dict, player: number, env?: HookEnv): void {
   for (const uid of Object.keys(units(work))) {
     const u = unit(work, uid);
-    if (gint(u.owner, 0) !== player || !has(work, u, 'crude_surgery') || !isOnBattlefield(u)) continue;
+    if (gint(u.owner, 0) !== player || !has(work, u, 'crude_surgery') || !isOnBattlefield(u, work)) continue;
     if (usedThisPhase(work, uid, 'crude_surgery') || unitWoundsLost(work, uid) <= 0) continue;
     const hd = healDiffs(work, uid, 3);
     if (hd.diffs.length > 0) {
@@ -519,7 +506,7 @@ export function applyPermanentStatesInPlace(work: Dict, newPhase: number): void 
   const all = units(work);
   for (const uid of Object.keys(all)) {
     const u = dictOr(all[uid]);
-    if (!isOnBattlefield(u) && !isEmbarked(u)) continue;
+    if (!isOnBattlefield(u, work) && !isEmbarked(u)) continue;
     if (has(work, u, 'waaagh_effigy') || has(work, u, 'super_runts')) {
       const src = has(work, u, 'waaagh_effigy') ? 'Waaagh! Effigy' : 'Super Runts';
       let need = false;

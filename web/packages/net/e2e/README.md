@@ -123,3 +123,34 @@ First runs, Orks vs Custodes (`--bundle replay-extra/g68_cvo_purge_the_foe_vs_pu
   - board gaps (Z2): Deep Strike set-up for a Strategic-Reserves unit with Deep Strike (the AI's P2-80);
     PERFORM_SECONDARY_ACTION for a unit that cannot shoot;
   - runner: one uniform one-model pile-in (g70 R5 seq 642) finds no legal spot along the AI's line.
+
+### g27 board gaps (Z5, wave 13): `gap-repro.ts`
+
+`human-game.ts --bundle replay-astartes/g27_mvo_reconnaissance_vs_reconnaissance_2_4027.json.gz --root g27 --human 1
+--active --profile fixed` (Space Marines human P1) reported three board gaps, on epic-bell e21a4c28a as well.
+`node packages/net/e2e/gap-repro.ts` (`npm run test:e2e:gap-repro`, desktop + phone) puts the board demo's live
+session on each gap's room state (`fixtures/g27-gaps/`, the human-game dumps) and plays the AI step with `perform`:
+
+- **seq 76, Inceptor Squad move, "perform timed out"** (board): m2 stood 0.9" from the top edge, under the board's
+  caption (`<text class="hud">`), which took the press — no grab, "no ghost". The caption now has `pointer-events="none"`.
+- **seq 87, Repulsor move-drag** (harness only): the timed-out Inceptor step was not cancelled by human-game's
+  `Promise.race` and went on dragging on the page while the Repulsor's step ran. From the state before the step the
+  Repulsor's move is one drag. human-game now lets a timed-out step finish (60 s at most) before the next one.
+- **seq 262, Eliminators' 12" Heroic Intervention, "hi-move: no drag"** (board): a charge / HI drop is judged model by
+  model (`#stageChargeDrag`), but the live ghost was a trial of the whole move with the other models still at the
+  start (red: "Unit coherency broken"); and the magnetic base-contact snap put the third model onto the two already
+  placed (red: overlap). The ghost now shows the drop's own verdict (a stage ghost carries it as `data-drop-valid`),
+  and the snap skips a contact point that overlaps a friendly model, as ChargeController._calculate_snap_to_base_contact
+  does.
+- **seq 259, Eliminators' Pile In, "select-unit … hit polygon.terrain-piece"** (harness only, found on the rerun after
+  the fixes above): the tap came 0.6 s after the Heroic Intervention, while the board still slid the tokens to their new
+  spots (Main._tween_token_to, 0.25-0.6 s): the token was drawn ~3" short of its state position. `active-human.ts`
+  now waits for the running slides (`tokensSettled`) before a tap or a drag, as a player presses the token where it is.
+
+- **seq 718, Librarian's Smite – Focused Witchfire, "no CONFIRM_TARGETS button"** (harness only, found after the
+  epic-bell b8bfff999 merge): the weapon's [DEVASTATING WOUNDS] opens the board's Attacker Choices card on the target
+  click, which holds the ASSIGN_TARGET until answered. The active human now answers it with the card's defaults (the
+  AI's SHOOT carries no choices).
+
+Reruns after the fixes (g27, `--active --profile fixed`): desktop and phone, 0 board gaps, game end, equal hashes, 0
+desyncs.

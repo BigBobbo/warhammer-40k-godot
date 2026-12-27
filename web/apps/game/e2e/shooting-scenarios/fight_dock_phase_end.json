@@ -1,0 +1,18 @@
+{
+  "id": "fight_dock_phase_end",
+  "flow": "fight",
+  "passes": 1,
+  "fight_panel": true,
+  "description": "Player-side e2e (W13 follow-up): the FightResolutionDock's complete summary (MELEE RESOLUTION … Done ✔) is left up and the Fight phase is ended from the phase bar: the summary goes with the phase (Godot's dock lives in FightController's panel, freed when the phase ends). Same fixture as fight_select_dock.",
+  "fixture": "ork11e_o34_hunt",
+  "rng_seed": 1,
+  "transition_to_phase": 10,
+  "disable_ai": true,
+  "expect_dialogs": [
+    "fight-select:picked",
+    "fight-dock:complete",
+    "fight-dock:left-with-phase"
+  ],
+  "steps": [],
+  "fight_leave": true
+}

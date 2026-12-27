@@ -51650,6 +51650,24 @@
   }
  },
  {
+  "id": "mfm_v17_army_points",
+  "file": "mfm_v17_army_points.json",
+  "fixture": null,
+  "totalSteps": 29,
+  "options": {
+   "rng_seed": 42,
+   "disable_ai": true,
+   "edition": 11
+  },
+  "phase": null,
+  "status": "out_of_scope",
+  "keptSteps": 0,
+  "asserts": 0,
+  "dropped": [],
+  "steps": [],
+  "reason": "no fixture (Main.initialize_default_state game set-up)"
+ },
+ {
   "id": "mission_discard_dialog_height",
   "file": "mission_discard_dialog_height.json",
   "fixture": "co_pretrigger",

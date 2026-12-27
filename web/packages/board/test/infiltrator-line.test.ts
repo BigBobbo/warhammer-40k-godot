@@ -35,3 +35,17 @@ test('the enemy zone grown, clipped to the board; table-edge sides not drawn; th
   assert.deepEqual(infiltratorExclusion({ board: {} }, 2), []);
   assert.equal(infiltratorLineSvg([]), '');
 });
+
+test('GODOT DEFECT Z3-5 fixed: the label gives the distance the line is drawn at (8" at 11e, 9" at 10e)', () => {
+  const zones = { deployment_zones: [{ player: 1, poly: [{ x: 0, y: 0 }, { x: 44, y: 0 }, { x: 44, y: 12 }, { x: 0, y: 12 }] }] };
+  const fixed = { meta: { rules_profile: { fixed: ['Z3-5'] } }, board: zones };
+  const faithful = { meta: {}, board: zones };
+  const poly = infiltratorExclusion(fixed, 2, 11);
+  assert.match(infiltratorLineSvg(poly, { state: fixed, edition: 11 }), />8&quot; exclusion</);
+  assert.match(infiltratorLineSvg(infiltratorExclusion(fixed, 2, 10), { state: fixed, edition: 10 }), />9&quot; exclusion</);
+  // faithful (no Z3-5 in the profile, or no state at all): Godot's literal 9" in every edition, the markup unchanged
+  assert.match(infiltratorLineSvg(poly, { state: faithful, edition: 11 }), />9&quot; exclusion</);
+  assert.equal(infiltratorLineSvg(poly, { state: faithful, edition: 11 }), infiltratorLineSvg(poly));
+  // the fix changes the label only
+  assert.equal(infiltratorLineSvg(poly, { state: fixed, edition: 11 }).replace('8&quot; exclusion', '9&quot; exclusion'), infiltratorLineSvg(poly));
+});

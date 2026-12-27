@@ -226,7 +226,7 @@ interface ReadoutsSpec { kind: 'assign' | 'list'; shooter: string; weapon?: stri
 
 interface SplitPickerSpec { shooter: string; weapon: string; steps: { target?: string; expect: 'assign' | 'split' | 'move' | 'info' | 'undo'; max?: number; n?: number; cancel?: boolean; after: { [target: string]: number }; undo_disabled?: boolean }[] }
 
-async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; grenade?: boolean; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec; readouts?: ReadoutsSpec; keys?: { shooter: string; target: string } }): Promise<Run> {
+async function playShooting(page0: Page, id: string, dir: string, opts: { split: boolean; exclude: Set<string>; pass: number; flow: string; phase: number; online?: Online; shooters?: string[]; targets?: { [shooter: string]: string }; stepOnly?: boolean; fightPanel?: boolean; fightLeave?: boolean; grenade?: boolean; grenadeThrow?: { unit: string; target: string }; abilityChoice?: { shooter: string; weapon: string; target: string }; splitPicker?: SplitPickerSpec; readouts?: ReadoutsSpec; keys?: { shooter: string; target: string } }): Promise<Run> {
   const run: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
   const on = opts.online;
   let page: Page = page0;
@@ -499,6 +499,26 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       const fc = await txt(`${H} #DamagePreviewPanel`);
       check(/^⚔ FORECAST/.test(fc) && /DEF: T\d+/.test(fc) && /Atk/.test(fc) && /avg damage/.test(fc), `${id}: ⚔ FORECAST card for ${ro.weapon}: "${fc.slice(0, 120)}"`);
       await shot('readouts-forecast');
+      // the ⚔ FORECAST follows the weapon row under the pointer, and goes back to the picked weapon when the pointer leaves
+      // the tree — by swapping its own slot only: the rest of the panel (the button the pointer lands on) is not redrawn
+      // (W13 GX-charge-u-no-declare-charge-button-after-a-target: a whole-panel redraw there lost that button's press)
+      const other = page.locator(`${H} #weapon-tree .weapon-row[data-disabled="false"]:not([data-weapon="${ro.weapon}"])`).first();
+      if (await other.count()) {
+        const ow = String(await other.getAttribute('data-weapon'));
+        await other.scrollIntoViewIfNeeded().catch(() => undefined);
+        const ob = await other.boundingBox();
+        const qa0 = await page.$(`${H} #shoot-targets button[data-ui="shoot-target"]`);
+        if (ob) await page.mouse.move(ob.x + ob.width / 2, ob.y + ob.height / 2);
+        await page.waitForTimeout(250);
+        const hoverW = await page.locator(`${H} #DamagePreviewPanel`).getAttribute('data-weapon').catch(() => null);
+        if (qa0) await qa0.scrollIntoViewIfNeeded().catch(() => undefined);
+        const qb = qa0 ? await qa0.boundingBox() : null;
+        if (qb) await page.mouse.move(qb.x + qb.width / 2, qb.y + qb.height / 2);
+        await page.waitForTimeout(250);
+        const backW = await page.locator(`${H} #DamagePreviewPanel`).getAttribute('data-weapon').catch(() => null);
+        const kept = qa0 ? await qa0.evaluate((el: Element) => el.isConnected) : false;
+        check(hoverW === ow && backW === ro.weapon && kept, `${id}: the ⚔ FORECAST follows the hovered row (${hoverW} for ${ow}), back to ${backW} off the tree, and the quick-assign button under the pointer is the same node (${kept})`);
+      }
       // aim it: rows 14 / 17-21
       await tapUnit(page, String(ro.target));
       await page.waitForTimeout(400);
@@ -609,17 +629,21 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
       const picks = await dlg.locator('#grenade-list button[data-ui="grenade-unit"]').evaluateAll((bs: HTMLElement[]) => bs.map((b) => b.dataset.unit ?? ''));
       check(String(await dlg.locator('#grenade-step').textContent()) === 'Step 1: Select GRENADES unit' && picks.length > 0 && /CP Available: \d+/.test(String(await dlg.locator('#grenade-cp').textContent())), `${id}: GrenadeTargetDialog step 1 — ${picks.length} GRENADES unit(s): ${picks.join(', ')}`);
       await shot('grenade-step1');
-      // the first unit with an enemy within 8"
+      // the first unit with an enemy within 8" (or the scenario's own thrower and target: grenade_throw)
       let thrown = false;
-      for (const u of picks) {
+      if (opts.grenadeThrow) check(picks.includes(opts.grenadeThrow.unit), `${id}: ${opts.grenadeThrow.unit} is a Step 1 GRENADES unit`);
+      for (const u of opts.grenadeThrow ? [opts.grenadeThrow.unit] : picks) {
         await page.locator(`#Pick_${u}`).click();
         const step = String(await page.locator('#grenade-step').textContent());
         const targets = await page.locator('#grenade-list button[data-action-type="USE_GRENADE_STRATAGEM"]:not([disabled])').evaluateAll((bs: HTMLElement[]) => bs.map((b) => b.dataset.target ?? ''));
         if (targets.length === 0) { check(step === 'No enemy units within 8" of this unit!', `${id}: ${u} has no enemy within 8" ("${step}"): Back`); await page.locator('#grenade-back').click(); continue; }
         check(step === 'Step 2: Select enemy target (within 8")', `${id}: step 2 for ${u}: ${targets.join(', ')}`);
+        const tgt = opts.grenadeThrow ? opts.grenadeThrow.target : targets[0];
+        if (opts.grenadeThrow) check(targets.includes(tgt), `${id}: step 2 offers ${tgt} (${targets.join(', ')})`);
+        await page.locator(`#Target_${tgt}`).scrollIntoViewIfNeeded().catch(() => undefined);
         await shot('grenade-step2');
         const before = await page.evaluate(() => { const st = (window as any).__game.play.mounted.ui.session.state; return { cp: st.players[String(st.meta.active_player)].cp, h: (window as any).__game.play.mounted.ui.session.history.length }; });
-        await page.locator(`#Target_${targets[0]}`).click();
+        await page.locator(`#Target_${tgt}`).click();
         await page.waitForFunction((h: number) => (window as any).__game.play.mounted.ui.session.history.length > h, before.h, { timeout: 10000 }).catch(() => undefined);
         await page.waitForTimeout(400);
         const res = page.locator('#grenade-result');
@@ -899,6 +923,39 @@ async function playShooting(page0: Page, id: string, dir: string, opts: { split:
         const txt = String(await done.locator('#fight-stage-status').textContent());
         check(/^Melee attacks resolved — \d+ enemy models? destroyed\.$/.test(txt) && (await done.locator('#fight-stage-queue li[data-glyph="✔"]').count()) > 0, `${id}: the dock's complete summary ("${txt}"), every weapon row ✔`);
         await shot('fight-dock-complete');
+        if (opts.fightLeave) {
+          // fight_leave: the summary is left up (no Done ✔) and the Fight phase ends — FightResolutionDock goes with
+          // FightController, so the summary must not follow the game into the next phase (W13 follow-up)
+          let label = '';
+          if ((await page.locator('.uk-phase-bar .uk-end:not([disabled])').count()) > 0) label = await pressEndPhase(page);
+          await page.waitForTimeout(400);
+          // set-up only: whatever the phase still asks (a window to decline, another END_) through the UI's pipeline
+          const after = await page.evaluate(() => {
+            const g = (window as any).__game;
+            for (let k = 0; k < 30 && Number(g.getState().meta.phase) === 10; k++) {
+              const st = g.getState();
+              const decider = Number(st.phase_state?.base?._window_pending?.player ?? 0);
+              if (decider > 0) { if (!g.dispatch({ type: 'DECLINE_WINDOW_STRATAGEM', player: decider }).success) break; continue; }
+              const pick = (g.availableActions() as any[]).find((a) => /^END_/.test(String(a.type)));
+              if (!pick || !g.dispatch({ ...pick, player: pick.player ?? st.meta.active_player }).success) break;
+            }
+            // the other side's fighters are still to fight (their activations are not this check's subject): the phase
+            // moves on through the test hook's PhaseManager.transition_to_phase, as a scenario's set-up does
+            if (Number(g.getState().meta.phase) === 10) g.transitionToPhase(11);
+            const st2 = g.getState();
+            console.log('[e2e] fight_leave stop', JSON.stringify({ phase: st2.meta.phase, acts: (g.availableActions() as any[]).map((a) => `${a.type}:${a.unit_id ?? a.actor_unit_id ?? ''}:${a.player ?? ''}`).slice(0, 12), win: st2.phase_state?.base?._window_pending ?? null }));
+            return Number(g.getState().meta.phase);
+          });
+          await page.locator('.uk-phase-banner').waitFor({ state: 'hidden', timeout: 6000 }).catch(() => undefined);
+          await page.waitForTimeout(300);
+          const left = await page.locator('#fight-stage').count();
+          const melee = /MELEE RESOLUTION/.test(String(await page.locator('#board-host').textContent()));
+          await shot('fight-dock-after-phase-end');
+          check(after === 11 && left === 0 && !melee, `${id}: after the Fight phase ends (End: "${label}"; phase now ${after}) the dock's summary is gone (#fight-stage ${left}, MELEE RESOLUTION on screen ${melee})`);
+          run.dialogs.set('fight-dock:complete', 1);
+          run.dialogs.set('fight-dock:left-with-phase', 1);
+          break;
+        }
         await page.locator('#fight-stage-done').click();
         await page.waitForTimeout(250);
         check((await page.locator('#fight-stage').count()) === 0, `${id}: Done ✔ dismisses the dock`);
@@ -1243,7 +1300,7 @@ try {
       const errors: string[] = [];
       page.on('pageerror', (e: Error) => errors.push(String(e)));
       const consoleLines: string[] = [];
-      page.on('console', (m: any) => { consoleLines.push(`[${m.type()}] ${m.text()}`); if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
+      page.on('console', (m: any) => { consoleLines.push(`[${m.type()}] ${m.text()}`); if (/fight_leave stop/.test(m.text())) console.log(m.text()); if (m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text())) errors.push(`console: ${m.text()}`); });
       try {
         const sc = JSON.parse(readFileSync(join(SCEN, `${id}.json`), 'utf8'));
         // passes: each replays the scenario skipping the cards earlier passes used, until a pass uses no new card
@@ -1251,7 +1308,7 @@ try {
         const exclude = new Set<string>(((sc.decline_cards ?? []) as string[]).map(String));
         const r: Run = { offered: new Map(), used: [], dialogs: new Map(), notes: [] };
         for (let pass = 1; pass <= Number(sc.passes ?? 3); pass++) {
-          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, grenade: sc.grenade === true, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker, readouts: sc.readouts, keys: sc.keys });
+          const one = await playShooting(page, id, dir, { split: pass === 1 && sc.split_fire !== false, exclude, pass, flow: String(sc.flow ?? 'shooting'), phase: Number(sc.transition_to_phase ?? 8), shooters: sc.shooters, targets: sc.targets, stepOnly: sc.step_only === true, fightPanel: sc.fight_panel === true, fightLeave: sc.fight_leave === true, grenade: sc.grenade === true, grenadeThrow: sc.grenade_throw, abilityChoice: sc.ability_choice, splitPicker: sc.split_picker, readouts: sc.readouts, keys: sc.keys });
           for (const [k, o] of one.offered) if (!r.offered.has(k)) r.offered.set(k, o);
           for (const [k, c] of one.dialogs) r.dialogs.set(k, (r.dialogs.get(k) ?? 0) + c);
           r.used.push(...one.used);

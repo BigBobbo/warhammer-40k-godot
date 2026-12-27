@@ -9,7 +9,7 @@
 //   a Custodes STRATAGEM        a Guardians of the Throne card from its window (e.g. PRIME TARGET at
 //                               unit_selected_to_shoot after a SELECT_SHOOTER click),
 //   every other window / decision declined or ended through its button,
-// until battle round 2 begins. Each of the three is screenshotted after its click and checked
+// until battle round 2 begins (or, if the AI has not shot at a Custodes unit yet, until it does, at most round 3). Each of the three is screenshotted after its click and checked
 // against the engine state (the action recorded, the flag / CP spent).
 // Screenshots: web/test-results/game-custodes/*.png.   Run (from web/): node apps/game/e2e/custodes.ts [--device desktop|phone]
 //
@@ -195,7 +195,10 @@ async function play(device: object, SFX: string): Promise<void> {
     for (let step = 0; step < 900; step++) {
       const s = await info(page);
       if (s.over) { check(false, `game over before round 2 (${s.turn})`); break; }
-      if (s.round >= 2 && s.phase === PH.COMMAND) break;
+      // Round 2 begun; when the AI has not yet shot at a Custodes unit (no reactive prompt), play on until it does
+      // (at most until round 3 begins). AI4-DISEMBARK-WHOLLY: with a legal Gretchin disembark in R1 the Battlewagon
+      // advances off its objective rather than shooting, so the first AI SHOOT comes in round 2.
+      if (s.round >= 2 && s.phase === PH.COMMAND && (done.reactive || s.round >= 3)) break;
       // Z3 parity #10: during the AI seat's turn the board rings the unit the AI acts with (AIUnitHighlight; the app sets
       // BoardUI.aiSeats) — the board element's data-ai-highlight is "<unit>:<colour>" while it shows
       if (!done.aiRing && s.active === 2 && s.phase >= PH.COMMAND) {

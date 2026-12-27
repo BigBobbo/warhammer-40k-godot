@@ -233,7 +233,7 @@ test('0. codex enhancement records (data/40kdc)', () => {
     if (Object.keys(rec).length === 0) allMissing.push(slug);
   }
   assert.deepEqual(allMissing, [], 'every module slug has its record in its detachment');
-  const costs: Dict = { "Morgog's Finkin' Cap": [50, 'brute bosses'], "Targetin' Gizmos": [25, 'blitz brigade'], 'Supa-snazz Dakka': [25, 'wreckas'], Dreadherder: [30, 'dread mob'], 'Kill Kommanda': [20, 'taktikal brigade'], 'Mekwaaagh! Mastermind': [30, 'madcap meks'] };
+  const costs: Dict = { "Morgog's Finkin' Cap": [50, 'brute bosses'], "Targetin' Gizmos": [35, 'blitz brigade'], 'Supa-snazz Dakka': [25, 'wreckas'], Dreadherder: [30, 'dread mob'], 'Kill Kommanda': [20, 'taktikal brigade'], 'Mekwaaagh! Mastermind': [30, 'madcap meks'] };
   for (const nm of Object.keys(costs)) assert.equal(Number(E.record(rawTables, costs[nm][1], nm).cost ?? -1), costs[nm][0], `${nm} costs ${costs[nm][0]} pts`);
   assert.ok(Boolean(E.record(rawTables, 'taktikal brigade', 'Throat-slittas').upgrade_tag ?? false) && !Boolean(E.record(rawTables, 'taktikal brigade', 'Kill Kommanda').upgrade_tag ?? true), 'Throat-slittas is an Upgrade, Kill Kommanda is not');
   assert.deepEqual(E.record(rawTables, 'taktikal brigade', 'Kill Kommanda').attachment_bodyguard_ids ?? [], ['kommandos'], 'Kill Kommanda carries the page-only LEADER: KOMMANDOS line');

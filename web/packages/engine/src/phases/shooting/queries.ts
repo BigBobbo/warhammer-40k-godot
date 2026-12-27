@@ -17,7 +17,7 @@
 import { str as gdStr } from '../../compat/format.ts';
 import { burnObjectiveOptions, ritualActionOptions, secondaryActionOptions, terraformActionOptions } from './actions-11e.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
-import { atSequentialPause } from './phase.ts';
+import { REACTIVE_LOCKED_ACTIONS, atSequentialPause, sequenceUnderway } from './phase.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { godotDefect } from '../../engine/defects.ts';
 
@@ -52,6 +52,13 @@ function metaName(unit: Dict, unitId: string): string {
 
 /** get_available_actions (ShootingPhase.gd:6201-6404). */
 export function availableActions(sp: ShootingPhase): Dict[] {
+  const all = availableActionsAll(sp);
+  // GODOT DEFECT Y4-20 (copied): offered while the defender's reactive window is open. Fixed: not offered until it closes.
+  if (godotDefect(sp.ctx, 'Y4-20') || !sp.L.awaiting_reactive_stratagem) return all;
+  return all.filter((a) => !REACTIVE_LOCKED_ACTIONS.includes(gdStr(a.type ?? '')));
+}
+
+function availableActionsAll(sp: ShootingPhase): Dict[] {
   const L = sp.L;
   const actions: Dict[] = [];
   const currentPlayer = sp.currentPlayer();
@@ -74,7 +81,8 @@ export function availableActions(sp: ShootingPhase): Dict[] {
   if (arrOf(L.confirmed_assignments).length > 0) {
     // GODOT DEFECT Y4-13 (copied; fix plan .llm/defect-fix-plan.md): RESOLVE_SHOOTING offered and accepted at the sequential pause.
     // Fixed: not offered there (04.03: each weapon makes its attacks once; 15.02 is the only re-roll of a resolved attack).
-    if (godotDefect(sp.ctx, 'Y4-13') || !atSequentialPause(L)) actions.push({ type: 'RESOLVE_SHOOTING', actor_unit_id: L.active_shooter_id, description: 'Resolve shooting' });
+    // GODOT DEFECT Y4-16 (copied): offered mid-sequence too (the staged hit / wound pause). Fixed: not while a sequence is under way.
+    if ((godotDefect(sp.ctx, 'Y4-13') || !atSequentialPause(L)) && (godotDefect(sp.ctx, 'Y4-16') || !sequenceUnderway(L))) actions.push({ type: 'RESOLVE_SHOOTING', actor_unit_id: L.active_shooter_id, description: 'Resolve shooting' });
   }
 
   // SWIFT AS THE EAGLE pending — offer use/decline (defender's choice)
@@ -122,7 +130,9 @@ export function availableActions(sp: ShootingPhase): Dict[] {
   }
 
   // Single weapon completed but awaiting confirmation (safety net for AI)
-  if (gdStr(getOr(rs, 'phase', '')) === 'awaiting_confirmation' && L.active_shooter_id !== '') {
+  // GODOT DEFECT Y4-9 fixed (switch off): not when the sequential branch above already listed it.
+  const listed = actions.some((x) => x.type === 'COMPLETE_SHOOTING_FOR_UNIT');
+  if (gdStr(getOr(rs, 'phase', '')) === 'awaiting_confirmation' && L.active_shooter_id !== '' && (godotDefect(sp.ctx, 'Y4-9') || !listed)) {
     actions.push({ type: 'COMPLETE_SHOOTING_FOR_UNIT', actor_unit_id: L.active_shooter_id, description: 'Complete shooting for unit' });
   }
 

@@ -16,7 +16,7 @@ import { gdFloat, gdInt, get, has, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getAliveModels, getTargetInvulnerableSave, parseAverageDamage } from '../eval/damage.ts';
 import { dn } from '../util.ts';
 import { defaultWindowCodexAi, type WindowCodexAi } from './codex-ai.ts';
-import { estimateUnitRangedStrength as threatRangedStrength } from '../eval/threat.ts';
+import { ai12Fixed, estimateUnitRangedStrength as threatRangedStrength } from '../eval/threat.ts';
 
 const kwUpper = (unit: Dict): string[] => (get(get(unit, 'meta', {}), 'keywords', []) as unknown[]).map((k) => String(k).toUpperCase());
 
@@ -33,13 +33,14 @@ export function estimateUnitValue(unit: Dict): number {
   return value;
 }
 
-/** _estimate_unit_ranged_strength — one copy, eval/threat.ts (its context argument is unused). */
-export function estimateUnitRangedStrength(unit: Dict): number {
-  return threatRangedStrength(undefined as unknown as AiContext, unit);
+/** _estimate_unit_ranged_strength — one copy, eval/threat.ts. `fixBs`: AI1-2 fixed (the caller's ai12Fixed(c)). */
+// GODOT DEFECT AI1-2 (copied; fix plan .llm/defect-fix-plan.md): Godot's BS read (`bs`); fixed, `ballistic_skill`.
+export function estimateUnitRangedStrength(unit: Dict, fixBs = false): number {
+  return threatRangedStrength(undefined, unit, fixBs);
 }
 
 /** _score_defensive_effects */
-export function scoreDefensiveEffects(effects: readonly unknown[], unit: Dict): number {
+export function scoreDefensiveEffects(effects: readonly unknown[], unit: Dict, fixBs = false): number {
   let score = 0.0;
   const inCover = truthy(get(get(unit, 'flags', {}), 'in_cover', false));
   for (const e of effects) {
@@ -59,7 +60,7 @@ export function scoreDefensiveEffects(effects: readonly unknown[], unit: Dict): 
       }
       case 'grant_fnp':
       case 'grant_fnp_psychic_mortal': score += 1.5; break;
-      case 'swing_back_before_remove': score += Math.min(Math.max(estimateUnitRangedStrength(unit) * 0.1 + 1.0, 1.0), 2.5); break;
+      case 'swing_back_before_remove': score += Math.min(Math.max(estimateUnitRangedStrength(unit, fixBs) * 0.1 + 1.0, 1.0), 2.5); break;
       case 'remove_battle_shock': if (truthy(get(get(unit, 'flags', {}), 'battle_shocked', false))) score += 2.0; break;
       default: score += 0.5;
     }
@@ -68,7 +69,7 @@ export function scoreDefensiveEffects(effects: readonly unknown[], unit: Dict): 
 }
 
 /** _score_defensive_stratagem_target(unit, stratagem: Dictionary | String) */
-export function scoreDefensiveStratagemTarget(unit: Dict, stratagem: Dict | string): number {
+export function scoreDefensiveStratagemTarget(unit: Dict, stratagem: Dict | string, fixBs = false): number {
   const alive = getAliveModels(unit);
   const n = alive.length;
   if (n === 0) return 0.0;
@@ -106,7 +107,7 @@ export function scoreDefensiveStratagemTarget(unit: Dict, stratagem: Dict | stri
       base += 2.5;
       break;
     default:
-      base += scoreDefensiveEffects(effects, unit);
+      base += scoreDefensiveEffects(effects, unit, fixBs);
   }
   base *= 1.0 + 0.1 * (wpm * n);
   for (const k of kwUpper(unit)) {
@@ -264,7 +265,8 @@ export function decideWindowStratagem(c: AiContext, player: number, windowId: st
       let score = 0.0;
       if (isAbility) score = codexAi.abilityScore(c, player, sid, tid, windowId, ctx);
       else if (codex !== null) score = codex.aiScore(c, strat, player, tid, windowId, ctx);
-      else if (has(units, tid)) score = scoreDefensiveStratagemTarget(units[tid] as Dict, strat);
+      // GODOT DEFECT AI1-2: fixed, the swing-back bonus rates the unit's ranged strength at its real BS.
+      else if (has(units, tid)) score = scoreDefensiveStratagemTarget(units[tid] as Dict, strat, ai12Fixed(c));
       let threshold = 2.0;
       if (kind === 'ability') threshold = 1.0;
       else if (kind === 'offensive') {

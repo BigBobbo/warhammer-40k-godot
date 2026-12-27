@@ -621,3 +621,8 @@ function recordedPlacement(state: State, unitId: string, recorded: readonly Chan
 
 export { computeEngagementSnapshot as _computeEngagementSnapshot };
 export { movementAvailableActions };
+// AI3-PATH-ENEMY (AI planner): the phase's own Normal / Advance path test, so the AI plans paths the stage accepts.
+export { enemyPathCrossTester, o6MovesThroughModels, pathCrossesEnemyBases, unitHasFly } from './geometry.ts';
+// AI3-FALLBACK-GATES (AI fall-back planner): the phase's MONSTER / VEHICLE path test, so a fall back the stage refuses is not planned.
+export { pathCrossesMonsterVehicleBases } from './geometry.ts';
+export { activeMoves } from './local.ts';
