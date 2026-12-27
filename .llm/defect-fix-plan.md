@@ -1095,6 +1095,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: faithful none. Fixed: ironhands-vs-wolves sweep ceilings lowered (CONFIRM coherency). Test `ai/test/oval-coherency-fixed-y3.test.ts` (fixture refusal-sweep/y3-oval-coherency-advance: copied = refused confirm; fixed = confirmed).
 - **Owner**: Y3 (planner owner AI3). **Risk**: L. **Wave**: 13.
 
+#### AI3-MOVE-STAGE-ROT: the planner tests a mover at its stored rotation, the AI stages it at rotation 0
+- **Rule**: 05.03 a model cannot end a move on top of another model, measured between the real (turned) bases.
+- **Class**: AI decision quality (the AI's STAGE_MODEL_MOVE refused, then its CONFIRM_UNIT_MOVE for coherency). Found by Y3 in the ironhands-vs-wolves fixed sweep, seeds 11-20 (seed 14, round 2): Outriders (52x90 mm ovals at rotation PI/2) re-planned for their Advance beside a friendly Scout Squad; the stage at rotation 0.0 turns m2's oval 90 degrees onto a Scout ("Cannot end move on top of another model") and the half-moved unit fails coherency (3 models).
+- **Godot**: `AIPlayer._try_stage_and_confirm` (:2897, :2908) sends `"rotation": 0.0` for every waypoint and destination; the planner (`_try_move_with_collision_check`, `_try_formation_move`, `_resolve_movement_collision`: `_dest_really_overlaps`, `_path_blocked_by_solid_terrain`, `_path_crosses_monster_vehicle`) tests the mover at its stored rotation, while its own placed / intra-unit models carry no rotation (0.0). Godot's phase validates the stored rotation (Y3-STAGE-ROT, copied), which hides it at the stage. The TS port is the same. Surfaced in fixed play by Y3-STAGE-ROT (the phase validates the staged 0.0).
+- **Fix (web)**: `ai/src/move/collision.ts moverRotation`: with `!godotDefect(c.engine,'AI3-MOVE-STAGE-ROT')` and Y3-STAGE-ROT fixed, the mover is tested at 0.0, the rotation it is staged and validated at (consistent with the planner's placed models); else the stored rotation, as the phase checks it. Keeping the stored rotation in the stage instead was tried and rejected: the planner's own placed models are at 0.0, so the seed 1-20 ironhands sweep went from 2 to 75 refusals.
+- **Re-baseline**: faithful none. Fixed: the seed 1-10 ceilings are unchanged (0); seeds 11-20, ironhands-vs-wolves fixed: 2 -> 0 (swap and orks stay 0). Test `ai/test/stage-rotation-fixed-y3.test.ts` (fixture refusal-sweep/y3-stage-rot-outriders: the re-planned Advance through the real driver `tryStageAndConfirm`; copied = stage refused, move not confirmed; fixed = staged and confirmed; fails without the fix).
+- **Owner**: Y3 (planner owner AI3). **Risk**: L. **Wave**: 13 follow-up.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
@@ -2397,7 +2405,7 @@ tree yet (grep: 0 hits), so every "Fix (web)" below assumes it.
 
 Every switch id with its status, marker sites and tests. §5 rows of the fixed ids say FIXED; ids that have no §5 row of their own (later switch ids: AI2 / AI3 refusal-sweep ids, the C1 wave-1 / wave-13 ids, the X / I items) are listed here only.
 
-Generated from `web/packages/engine/src/engine/defects.ts` at the wave-13 close (train 92a90383f): 169 switch ids, 168 fixed for new games (`FIXED_DEFECT_IDS`), 1 opt-in (`OPT_IN_DEFECT_IDS`), 0 still faithful only.
+Generated from `web/packages/engine/src/engine/defects.ts` at the wave-13 close (train 92a90383f): 169 switch ids, 168 fixed for new games (`FIXED_DEFECT_IDS`), 1 opt-in (`OPT_IN_DEFECT_IDS`), 0 still faithful only. Added after it: AI3-MOVE-STAGE-ROT (Y3, seed 11-20 sweep follow-up), now 170 switch ids, 169 fixed.
 Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several lines in one file). Tests: test files naming the id next to a profile / switch call (first two). A new game plays every `fixed` row; a saved game plays only the ids in its `meta.rules_profile.fixed`.
 
 | id | status | marker sites | tests |
@@ -2435,6 +2443,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | AI3-MOVE-CAP | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×2`; `ai/move/compute.ts` | `ai/test/move-cap-fixed-ai3.test.ts` |
 | AI3-MOVE-DEAD | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts` | `ai/test/movement-refusals-fixed-ai3.test.ts` |
 | AI3-MOVE-OVAL-COHERENCY | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×4` | `ai/test/oval-coherency-fixed-y3.test.ts` |
+| AI3-MOVE-STAGE-ROT | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×2` | `ai/test/stage-rotation-fixed-y3.test.ts` |
 | AI3-MOVE-TERRAIN | fixed (FIXED_DEFECT_IDS) | `ai/move/compute.ts` | `ai/test/movement-path-enemy-fixed-ai3.test.ts`; `ai/test/movement-planner-fixed-ai3.test.ts` (+1) |
 | AI3-PATH-ENEMY | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×8`; `ai/move/compute.ts ×4` | `ai/test/movement-path-enemy-fixed-ai3.test.ts` |
 | AI3-REPLAN-WAYPOINTS | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts ×2` | `ai/test/movement-path-enemy-fixed-ai3.test.ts`; `ai/test/replan-waypoints-fixed-ai3.test.ts` |

@@ -1,0 +1,6 @@
+{
+  "summary": "Web game AI (new games): bikes and other oval bases are not moved onto other models",
+  "changes": [
+    "The AI now plans each move of an oval or rectangular base (such as bikes) facing the way it will be set down. Before, a bike could end up on top of another model, so the move was refused and the unit broke coherency."
+  ]
+}
