@@ -33,12 +33,15 @@ export interface FightDragAdjust {
 
 type V = { x: number; y: number };
 
+/** Whether the drag by (dx, dy) over `only` is a legal move (the caller's engine check: the drop / the draft). */
+export type FightDragLegal = (dx: number, dy: number, only: ReadonlySet<string> | null) => boolean;
+
 /**
  * The pile-in / consolidate drag of `unitId` by (dx, dy) over `only` (flows group keys; null = the unit and its
  * attached characters), from `base` (the drafted positions; missing = where the model stands). `pivotCost` (draft key ->
  * inches): FightController._effective_pile_in_cap_inches — a pivoted model's cap is the unit's cap less its pivot cost.
  */
-export function fightDragAdjust(ctx: EngineContext, state: Dict, unitId: string, kind: 'pile_in' | 'consolidate', base: FightMoveDraft | null, dx: number, dy: number, only: ReadonlySet<string> | null, pivotCost: { readonly [key: string]: number } | null = null): FightDragAdjust {
+export function fightDragAdjust(ctx: EngineContext, state: Dict, unitId: string, kind: 'pile_in' | 'consolidate', base: FightMoveDraft | null, dx: number, dy: number, only: ReadonlySet<string> | null, pivotCost: { readonly [key: string]: number } | null = null, legal: FightDragLegal | null = null): FightDragAdjust {
   const aids = fightMoveAids(ctx, state, unitId, kind, null);
   if (!aids) return { dx, dy, only, locked: [], snapped: '', clamped: false };
   const picked = aids.models.filter((m) => !only || only.has(`${m.unitId}/${m.modelId}`));
@@ -107,8 +110,15 @@ export function fightDragAdjust(ctx: EngineContext, state: Dict, unitId: string,
         const off = Math.hypot(q.x - mv.original.x, q.y - mv.original.y);
         const cap = capOf(mv);
         if (off > cap) q = { x: mv.original.x + ((q.x - mv.original.x) / off) * cap, y: mv.original.y + ((q.y - mv.original.y) / off) * cap };
-        p = q;
-        snapped = enemy.uid;
+        // Y1 cf_g01 #769 (Warbikers C's 75 mm oval, 0.6" from a Custodian Guard behind a wall): the board measures the
+        // contact on the oval itself (Godot's snap takes the base as a circle of base_mm / 2, so its pull is shorter), and
+        // the full pull put the model into the wall and the enemy base, where the drop the player made was legal. The snap
+        // is an aid, not a rule: it is kept only when it does not turn a legal drop into an illegal one.
+        const r2 = (z: number): number => Math.round(z * 100) / 100;
+        if (!legal || legal(r2(q.x - s0.x), r2(q.y - s0.y), outOnly) || !legal(r2(p.x - s0.x), r2(p.y - s0.y), outOnly)) {
+          p = q;
+          snapped = enemy.uid;
+        }
       }
     }
     ex = p.x - s0.x;

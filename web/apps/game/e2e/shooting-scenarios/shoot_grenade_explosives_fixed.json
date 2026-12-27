@@ -1,0 +1,20 @@
+{
+  "id": "shoot_grenade_explosives_fixed",
+  "flow": "shooting",
+  "passes": 1,
+  "grenade": true,
+  "grenade_throw": { "unit": "U_FLASH_GITZ_A", "target": "U_BLADE_CHAMPION_A" },
+  "description": "Player-side e2e, fixed profile (GODOT DEFECT AI1-1, Y2 wave 13): GrenadeTargetDialog's Step 2 lists the EXPLOSIVES targets (15.05: within 8\" base to base, visible, unengaged), not Godot's model-centre list. Blade Champion Alpha is set 8.5\" centre to centre (6.9\" base to base) from the nearest Flash Gitz model: Godot's list leaves it out, the fixed one offers it, and the throw resolves. Y1's train-head-2 slice: the AI threw at such targets and the human had no button.",
+  "fixture": "ork11e_orks_active",
+  "rules_profile": { "fixed": ["AI1-1"] },
+  "rng_seed": 1,
+  "transition_to_phase": 8,
+  "disable_ai": true,
+  "test_setup": {
+    "writes": [
+      { "path": "units.U_BLADE_CHAMPION_A.models.0.position", "value": { "x": 123.5, "y": 215.5 } }
+    ]
+  },
+  "expect_dialogs": ["grenade:done"],
+  "steps": []
+}

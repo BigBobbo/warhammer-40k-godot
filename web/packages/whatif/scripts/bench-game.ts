@@ -22,6 +22,7 @@ import { phaseName } from '@w40k/engine/state';
 import { runPlayout } from '@w40k/sim';
 import { engineGeneratedDir } from '@w40k/sim/game-node';
 import { calcTableToState } from '../src/calc-table.ts';
+import { stampProfile } from './exit/roots.ts';
 import { createScenario } from './exit/scenario.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -40,6 +41,11 @@ const gen = (f: string) => JSON.parse(readFileSync(engineGeneratedDir() + f, 'ut
 const deps = { zones: new DeploymentZones(gen('zones-deployment.json')), layouts: new TerrainLayouts(gen('terrain-layouts.json')) };
 const table = JSON.parse(new TextDecoder().decode(gunzipSync(readFileSync(join(here, '..', 'test', 'fixtures', `calc-live-${root}.json.gz`)))));
 const { state } = calcTableToState(table, deps);
+// --profile fixed: the root plays the fixes a new game plays (meta.rules_profile, engine/defects.ts); default faithful
+// (no profile), as every earlier baseline. A baseline is only comparable with a run of the same profile.
+const profile = arg('profile', 'faithful');
+if (profile !== 'faithful' && profile !== 'fixed') throw new Error('--profile must be faithful or fixed');
+stampProfile(state, profile);
 const scenario = await createScenario({ policy });
 
 for (let i = 0; i < warmup; i++) runPlayout(scenario, state, null, 1, 0, undefined, { startPhase: true, maxActions: 100 });

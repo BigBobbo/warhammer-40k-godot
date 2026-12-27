@@ -19,6 +19,7 @@ import { getPendingStratagemWindow, getPendingStratagemWindowDecider, hasPending
 import { resolveMeleeAttacksInteractive, resolveMeleeHits, resolveMeleeSavesAuto, resolveMeleeWounds } from '../../attack/melee.ts';
 import { rerollHitDie, rerollWoundDie, stagedDieAlreadyRerolled } from '../../attack/reroll.ts';
 import { profileOf } from '../../attack/env.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import { resolveHazardousCheck } from '../../damage/hazardous.ts';
 import { resolveAllocateSaves } from '../../damage/allocate-saves.ts';
 import type { AllocateSavesPayload } from '../../damage/allocate-saves.ts';
@@ -28,9 +29,9 @@ import { checkBodyguardDestroyed } from '../../rules/attachments.ts';
 import { isHazardousWeapon } from '../../weapons/keywords.ts';
 import { executeCommandReroll, isCommandRerollAvailable } from '../../stratagems/core/shooting-command.ts';
 import { payloadRngSeed } from '../base.ts';
-import { emitVerboseMeleeCombatLog, meleeCasualtiesResult, meleeHeader, meleeHitDetail, meleeSaveBlocksDetail, meleeSaveDetail, meleeFnpDetail, meleeWoundDetail } from './combat-log.ts';
+import { emitMeleeCombatLogPerWeapon, emitVerboseMeleeCombatLog, meleeCasualtiesResult, meleeHeader, meleeHitDetail, meleeSaveBlocksDetail, meleeSaveDetail, meleeFnpDetail, meleeWoundDetail } from './combat-log.ts';
 import type { FightRt, Dict } from './runtime.ts';
-import { FIGHT, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, truthy } from './runtime.ts';
+import { FIGHT, assignedTargetName, flagsOf, get, gdInt, isEmpty, metaName, modelsOf, aliveModel, truthy } from './runtime.ts';
 import type { Result } from './flow.ts';
 import { createResult, fightAttackerIsAi, finishFightActivation } from './flow.ts';
 import { fodIntercept } from './kill.ts';
@@ -57,7 +58,9 @@ export function processRollDiceInteractive(rt: FightRt, meleeAction: Dict): Resu
   // per assignment, over all the dice)
   {
     const nonSave = ((result.dice ?? []) as Dict[]).filter((d) => !['save_roll', 'save', 'feel_no_pain'].includes(String(get(d, 'context', ''))));
-    for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, nonSave, [], 0);
+    // godotDefect false = fixed: one block per weapon over its own dice; no Result yet (the saves path writes it).
+    if (!godotDefect(rt.ctx, 'Z1-GEL-1')) emitMeleeCombatLogPerWeapon(rt.ctx, nonSave, null, (wid) => String(get(profileOf(rt.attackEnv, wid, rt.state), 'name', wid)), (wid) => assignedTargetName(rt, wid));
+    else for (const _a of rt.L.confirmed_attacks as Dict[]) emitVerboseMeleeCombatLog(rt.ctx, nonSave, [], 0);
   }
   const sdl = (result.save_data_list ?? []) as Dict[];
   if (sdl.length === 0) {

@@ -21,6 +21,7 @@
 // fight_move_* hooks with FightPhase as `phase` (codex-sites.ts) and stops with
 // UnportedRuleError while no module registers them.
 
+import { godotDefect } from '../../engine/defects.ts';
 import type { Change } from '../../core/diff.ts';
 import type { Action, EngineContext, PhaseHandler, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
@@ -46,7 +47,7 @@ import * as V from './validate.ts';
 import { clearEngagementFlags, clearFightEligibilityStamps } from './helpers.ts';
 import { checkKillDiffs, fodIntercept, fodRemoveAll, resolveDeadlyDemiseIfApplicable } from './kill.ts';
 import { fightAvailableActions } from './actions.ts';
-import { fightAfkPlayer, fightTimeoutAction } from './preview.ts';
+import { fightAfkPlayer, fightSeatGate, fightTimeoutAction } from './preview.ts';
 
 export const FIGHT_ACTIONS: readonly string[] = [
   'SELECT_FIGHTER', 'CANCEL_FIGHTER_SELECTION', 'SELECT_MELEE_WEAPON', 'PILE_IN', 'ASSIGN_ATTACKS', 'CONFIRM_AND_RESOLVE_ATTACKS', 'ROLL_DICE', 'CONSOLIDATE',
@@ -211,7 +212,9 @@ function processUseStratagem(rt: FightRt, action: Dict): F.Result {
   const sid = String(get(action, 'stratagem_id', ''));
   const player = Math.trunc(Number(get(action, 'player', rt.currentPlayer())));
   const raw = get(action, 'context', null);
-  const context = !rt.ctx.seats.isAi(player) && raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Dict) : {};
+  // GODOT DEFECT Y6-12 fixed: the context is forwarded for every seat, an AI's choice included
+  const seatKeeps = !rt.ctx.seats.isAi(player) || !godotDefect(rt.ctx, 'Y6-12'); // GODOT DEFECT Y6-12 fixed
+  const context = seatKeeps && raw !== null && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Dict) : {};
   const r = useStratagem(rt.ctx, rt.state, rt.tx, player, sid, String(get(action, 'target_unit_id', '')), context);
   if (!r.success) return F.createResult(false, [], String(get(r, 'error', 'Stratagem use failed')));
   rt.debug(() => `FightPhase: Stratagem ${String(get(r, 'stratagem_name', sid))} used (target=${String(get(action, 'target_unit_id', ''))})`);
@@ -360,6 +363,12 @@ const inner: PhaseHandler = {
     if (b !== null) return b;
     // Validation never writes: a throwaway working copy (Godot's _validate_select_fighter advances the
     // sequencer in place; processSelectFighter repeats that step).
+    // GODOT DEFECT Y6-6: FightPhase.validate_action accepts out-of-order and other-seat actions (only the client's
+    // modal dialogs / attack panel stop them; fightSeatGate). Fixed: the seat / order gate is a rule (12.04, 15.12).
+    if (!godotDefect(ctx, 'Y6-6')) { // GODOT DEFECT Y6-6 fixed
+      const why = fightSeatGate(ctx, state, action as Dict);
+      if (why !== null) return { valid: false, errors: [why] };
+    }
     const rt = new FightRt(ctx, state, null as unknown as Tx, SPEC);
     rt.dead = true;
     return validateFightAction(rt, action as Dict);

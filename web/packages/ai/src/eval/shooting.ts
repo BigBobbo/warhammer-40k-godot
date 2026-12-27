@@ -18,6 +18,7 @@ import { tAdd, tMul } from '../records.ts';
 import { gdFloat, gdInt, get, has, isEmpty, stableSort, truthy, type Dict } from '../gd.ts';
 import { PIXELS_PER_INCH, dn, dnMeta, getEnemyUnits, getObjectives, unitHasRangedWeapons, statusOf } from '../util.ts';
 import { UnitStatus } from '@w40k/engine/state';
+import { godotDefect, godotDefectOn } from '@w40k/engine/engine';
 import {
   applyWeaponKeywordModifiers,
   calculateEfficiencyMultiplier,
@@ -196,6 +197,13 @@ export function sanitizeShootAssignments(c: AiContext, unitId: string, assignmen
     const wid = str(get(a, 'weapon_id', ''));
     const tid = str(get(a, 'target_unit_id', ''));
     const target = get(units, tid, {}) as Dict;
+    // GODOT DEFECT AI1-ADVANCED-ASSAULT (copied; fix plan .llm/defect-fix-plan.md): Godot's assignment never asks 10.05, so
+    // a unit that Advanced is given its non-Assault weapons and validate_shoot refuses the SHOOT. Fixed: those weapons
+    // are dropped (the engine's own rule); a unit left with none is skipped (SKIP_UNIT, as for no valid targets).
+    if (!godotDefect(c.engine, 'AI1-ADVANCED-ASSAULT') && c.rules.advanceForbidsWeapon?.(unitId, wid, snapshot) === true) {
+      c.log(`AIDecisionMaker: [AI1-ADVANCED-ASSAULT] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (not [ASSAULT]; the unit Advanced, 10.05)`);
+      continue;
+    }
     if (!aiWeaponCanTarget(c, wid, target, snapshot)) {
       c.log(`AIDecisionMaker: [AIR-2] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (Hunter profile cannot target it, 04.01.03)`);
       continue;
@@ -216,6 +224,18 @@ export function sanitizeShootAssignments(c: AiContext, unitId: string, assignmen
     if (bearers.length === 0) {
       c.log(`AIDecisionMaker: [AIR-2] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (no model carries it)`);
       continue;
+    }
+    // GODOT DEFECT Y4-19 (copied): weapons_in_range is the unit-level check (any model in range / LoS), so a weapon whose
+    // bearers are all out of reach is kept and its attacks are dropped at resolution. Fixed: only the bearers that can
+    // fire at the target (the engine's validate_shoot refuses an assignment with none), the assignment dropped if none.
+    if (!godotDefectOn(snapshot, 'Y4-19') && c.rules.eligibleShooterModels) {
+      const can = c.rules.eligibleShooterModels(unitId, wid, tid, snapshot);
+      const reach = bearers.filter((mid) => can.includes(mid));
+      if (reach.length === 0) {
+        c.log(`AIDecisionMaker: [Y4-19] ${unitName}: dropping ${wid} -> ${dn(target, tid)} (no bearer in range / line of sight)`);
+        continue;
+      }
+      bearers.splice(0, bearers.length, ...reach);
     }
     const clean = structuredClone(a) as Dict;
     clean.model_ids = bearers;
