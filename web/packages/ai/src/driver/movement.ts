@@ -31,6 +31,7 @@ import { clearMovementIntent } from '../eval/turn-plan.ts';
 import type { DmCall } from './decision-maker.ts';
 import { nearestObjectivePos } from '../eval/shoot-range.ts';
 import { computeMovementTowardTarget } from '../move/compute.ts';
+import { routeTargetOf } from '../move/route.ts';
 import { attachMoveWaypoints } from '../decide.ts';
 
 /**
@@ -117,6 +118,7 @@ export function recomputeDestinationsForCap(c: AiContext, player: number, unitId
   const enemies = enemiesForRecompute(c, player, snapshot);
   const objectives = get(get(snapshot, 'board', {}), 'objectives', []) as unknown[];
   let target = advanceHeadingTarget(c, unit, get(decision, '_ai_model_destinations', {}) as Dict, moveCapInches);
+  target = routeTargetOf(c, unitId) ?? target; // GODOT DEFECT AI5-ROUTE: the way round a ruin is not a heading
   if (target === null) target = targetPosForUnit(c, unit, snapshot);
   // GODOT: `objectives` here is the raw board array (dicts), passed where the planner expects positions.
   return computeMovementTowardTarget(c, unit, unitId, target, moveCapInches, snapshot, enemies, 0.0, [], objectives as V[]);

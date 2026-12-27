@@ -198,6 +198,9 @@ Codes as in the TS source comments (`GODOT DEFECT AI3-<n>`), `web/packages/ai/sr
 - **AI5-RESERVE-PLACE (copied + fixed behind the switch; AI loop iteration 1)** AIDecisionMaker plans a reserve / Rapid Ingress set-up with model centres against the 6" edge band, no walls and one formation (a block spaced by the round base size), so the Movement phase refuses it, the five random retries fail the same way and the unit is destroyed at the end of round 3 without arriving. Fixed: `move/arrival-placement.ts findArrivalPlacement` (ranked spots x formations shaped by the true base, the first one the phase's own validate accepts), used by `phases/reserves.ts` and `reactive/evaluators.ts evaluateRapidIngress` ahead of AI4-RI-NULLPOS's guards (which stay for the AI5-faithful case); AI4-RI-PLACE stays as the commit-time guard (`driver/reactive.ts`, shared `rapidIngressSelected`).
 - **AI5-CHARGE-REACH (copied + fixed behind the switch; AI loop iteration 1)** The charge evaluator prices terrain on one line to the target model's centre, so a target reachable round a corner reads as unreachable (a 30" climb). Fixed: `move/charge-move.ts chargeReachNeed` (the cheapest legal end position with the charge move's own feasibility checks, AI2-CHARGE-SOLID-TERRAIN included), never dearer than Godot's price; `phases/charge.ts evaluateBestCharge`.
 - **AI5-ORK-AGGRESSION (opt-in only, NOT in FIXED_DEFECT_IDS)** Not a Godot defect: tuning (FACTION_AGGRESSION_ORKS 1.2 -> 2.2 unless a profile / config sets it), kept behind the switch and listed in `OPT_IN_DEFECT_IDS`; a game plays it only when its rules profile lists it.
+- **AI5-ROUTE (opt-in only, NOT in FIXED_DEFECT_IDS)** AI quality: walk round dense terrain by route length, not straight-line distance.
+- **AI5-DEPLOY-FIT (opt-in only, NOT in FIXED_DEFECT_IDS)** AI quality: set up oval-base squads by their real base shape before falling back to reserves.
+- **AI5-MASS (opt-in only, NOT in FIXED_DEFECT_IDS)** AI quality: no OC cap on mid-board needs; nobody is fed into an enemy home the army cannot flip.
 - Not a defect, a port note: `_score_disembark_benefit` calls `ability.get("name")` on abilities that can be Strings (a GDScript runtime error); the port reads them as `""` (`phases/disembark.ts`). No recorded game disembarks.
 
 
@@ -590,6 +593,9 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | AI4-SUPREME | fixed (FIXED_DEFECT_IDS) | `ai/phases/formations.ts` | `ai/test/formations-supreme-commander.test.ts` |
 | AI5-CHARGE-REACH | fixed (FIXED_DEFECT_IDS) | `ai/phases/charge.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
 | AI5-ORK-AGGRESSION | opt-in (OPT_IN_DEFECT_IDS) | `ai/eval/threat.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
+| AI5-ROUTE | opt-in (OPT_IN_DEFECT_IDS) | `ai/move/route.ts` | `ai/test/ork-primary-ai5.test.ts` |
+| AI5-DEPLOY-FIT | opt-in (OPT_IN_DEFECT_IDS) | `ai/driver/deploy-fallback.ts` | `ai/test/ork-primary-ai5.test.ts` |
+| AI5-MASS | opt-in (OPT_IN_DEFECT_IDS) | `ai/eval/assignment.ts` | `ai/test/ork-primary-ai5.test.ts` |
 | AI5-RESERVE-PLACE | fixed (FIXED_DEFECT_IDS) | `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts`; `ai/test/zones-reserves-fixed-ai3.test.ts` |
 | B-8 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×3`; `engine/damage/allocation-11e.ts` | `engine/test/effects-consumed-11e-fixed.test.ts` |
 | C1-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/rules/shootingtypes/assault.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/w13-z5-defects.test.ts` |

@@ -418,6 +418,9 @@ Y2 / Y5 and outside this defect.
 | 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
 | 4 | AI5-RESERVE-PLACE | AI quality (AI-only path) | AI loop | M | plan reserve set-ups the Movement phase accepts (walls, whole bases, several formations) — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
 | 4 | AI5-ORK-AGGRESSION | AI tuning (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | Orks' faction aggression 1.2 -> 2.2 (a profile value wins) — opt-in only (OPT_IN_DEFECT_IDS; status §7) | §B |
+| 4 | AI5-ROUTE | AI quality (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | walk round dense terrain by route length, not straight-line distance — opt-in only (status §7) | §B |
+| 4 | AI5-DEPLOY-FIT | AI quality (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | set up oval-base squads by their real base shape before falling back to reserves — opt-in only (status §7) | §B |
+| 4 | AI5-MASS | AI quality (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | no OC cap on mid-board needs; nobody is fed into an enemy home the army cannot flip — opt-in only (status §7) | §B |
 | 4 | AI5-CHARGE-REACH | AI quality (AI-only path) | AI loop | L | price a charge by its cheapest legal end position, not the line to the target's centre — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
@@ -1386,6 +1389,27 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Class**: AI quality. The user asked for Orks that take risks to destroy units. FACTION_AGGRESSION_ORKS is 1.2, under the 1.5 at which the charge scorer seeds a gang-up.
 - **Fix (web)**: `ai/src/eval/threat.ts getFactionAggression` (charge.ts reads it too). With `!godotDefect(ctx,'AI5-ORK-AGGRESSION')` Orks use 2.2 unless a profile / config sets another value. **Opt-in only: NOT in FIXED_DEFECT_IDS** (tuning, not a Godot defect; coordinator decision 2026-12-24, the first goal is a straight Godot transfer). A game opts in with a rules profile that lists it (`rulesProfileChange([...FIXED_DEFECT_IDS, 'AI5-ORK-AGGRESSION'])`; bench: `--bench-rules-profile=fixed,+AI5-ORK-AGGRESSION`, see web/tools/ai-lab/README.md; `OPT_IN_DEFECT_IDS` in engine/src/engine/defects.ts). Measured over 40 Search and Destroy games: +30% charges declared and made, kills and VP unchanged within noise.
 - **Re-baseline**: none. Test: `ai/test/reserve-charge-fixed-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
+
+#### AI5-ROUTE: a unit that cannot cross dense terrain parks behind it
+- **Rule**: n/a (AI playing quality).
+- **Class**: AI quality. The planner steers by straight-line distance with one turn or dogleg, so big bases stop in ruin corners (Stompa 3.5" of 10", Warbikers 4.8" of 12" on objective moves).
+- **Fix (web)**: `ai/src/move/route.ts planRoute`, called by `move/compute.ts computeMovementTowardTarget`: a distance field on a 1" grid where the base fits; the straight or one-dogleg end with the shortest route left, kept only when it beats Godot's plan. An Advance re-planned for its roll keeps the target (`driver/movement.ts`). **Opt-in only: NOT in FIXED_DEFECT_IDS**; measurements in `AI_IMPROVEMENT.md` (2026-12-27).
+- **Re-baseline**: none. Test: `ai/test/ork-primary-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
+
+#### AI5-DEPLOY-FIT: bikes and Deffkoptas end up in reserves because no formation fits
+- **Rule**: n/a (AI playing quality).
+- **Class**: AI quality. The deployment retries space models by a round `base_mm`, so oval bases overlap or break coherency; after 5 random tries the unit goes to Strategic Reserves (4.5 of 17 Ork units a game).
+- **Fix (web)**: `ai/src/driver/deploy-fallback.ts fittingBlocks`: before the random retries, the legal block nearest to the wanted spot, spaced by the real base shape. **Opt-in only: NOT in FIXED_DEFECT_IDS**; measurements in `AI_IMPROVEMENT.md` (2026-12-27).
+- **Re-baseline**: none. Test: `ai/test/ork-primary-ai5.test.ts`.
+- **Owner**: AI loop. **Risk**: L. **Wave**: 4.
+
+#### AI5-MASS: spare units are sent one by one at the enemy home objective
+- **Rule**: n/a (AI playing quality).
+- **Class**: AI quality. PROJECTED_NEED_CAP (4) calls the centre "taken" while the enemy can bring more OC, and the spare units go to the enemy home (21 OC).
+- **Fix (web)**: `ai/src/eval/assignment.ts initialObjectiveOcNeeds`: no cap between the home objectives; the enemy home asks for nobody when the OC within two moves cannot flip it. **Opt-in only: NOT in FIXED_DEFECT_IDS**; measurements in `AI_IMPROVEMENT.md` (2026-12-27).
+- **Re-baseline**: none. Test: `ai/test/ork-primary-ai5.test.ts`.
 - **Owner**: AI loop. **Risk**: L. **Wave**: 4.
 
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
@@ -2461,6 +2485,9 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | AI4-SUPREME | fixed (FIXED_DEFECT_IDS) | `ai/phases/formations.ts` | `ai/test/formations-supreme-commander.test.ts` |
 | AI5-CHARGE-REACH | fixed (FIXED_DEFECT_IDS) | `ai/phases/charge.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
 | AI5-ORK-AGGRESSION | opt-in (OPT_IN_DEFECT_IDS) | `ai/eval/threat.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
+| AI5-ROUTE | opt-in (OPT_IN_DEFECT_IDS) | `ai/move/route.ts` | `ai/test/ork-primary-ai5.test.ts` |
+| AI5-DEPLOY-FIT | opt-in (OPT_IN_DEFECT_IDS) | `ai/driver/deploy-fallback.ts` | `ai/test/ork-primary-ai5.test.ts` |
+| AI5-MASS | opt-in (OPT_IN_DEFECT_IDS) | `ai/eval/assignment.ts` | `ai/test/ork-primary-ai5.test.ts` |
 | AI5-RESERVE-PLACE | fixed (FIXED_DEFECT_IDS) | `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts`; `ai/test/zones-reserves-fixed-ai3.test.ts` |
 | B-8 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×3`; `engine/damage/allocation-11e.ts` | `engine/test/effects-consumed-11e-fixed.test.ts` |
 | C1-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/rules/shootingtypes/assault.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/w13-z5-defects.test.ts` |

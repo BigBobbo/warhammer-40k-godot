@@ -71,6 +71,7 @@ import { getDeployedModelsExcludingUnit } from '../phases/scout.ts';
 import { clampMoveForWeaponRange } from '../eval/shoot-range.ts';
 import { findSaferPosition } from '../eval/threat.ts';
 import { enemyPathTester, getMonsterVehicleModels, tryFormationMove, tryMoveWithCollisionCheck, type OriginalPositions } from './collision.ts';
+import { planRoute } from './route.ts';
 import { pipMayHit, piecesForMoveThrough } from './terrain-prefilter.ts';
 
 const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
@@ -338,6 +339,14 @@ export function computeMovementTowardTarget(c: AiContext, unit: Dict, unitId: st
   }
   const offset = p.moveWaypointOffset;
   p.moveWaypointOffset = null;
+  // GODOT DEFECT AI5-ROUTE (null = Godot, or no better route): dense terrain in the way is walked around.
+  const route = targetPos === null ? null : planRoute(c, unit, unitId, targetPos, moveInches, snapshot, enemies, dests,
+    p.moveShapeNotes.some((n) => str(n).includes('to stay out of enemy')));
+  if (route !== null) {
+    p.moveShapeNotes.push(gdFormat('The way is blocked — takes the shortest way round (about %.0f" of route left after this move)', [route.left]));
+    if (route.waypoints.length > 0) p.moveWaypointLog.set(unitId, [...(p.moveWaypointLog.get(unitId) ?? []), ...route.waypoints]);
+    return route.dests;
+  }
   if (offset === null || isEmpty(dests)) return dests;
   const kw = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
   const entries: Dict[] = p.moveWaypointLog.get(unitId) ?? [];

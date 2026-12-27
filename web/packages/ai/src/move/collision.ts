@@ -130,7 +130,7 @@ export function checkFormationCoherency(_c: AiContext, positions: readonly V[], 
  * (ironhands-vs-wolves fixed sweep: Outrider Squads on 52x90 mm ovals, 192 px apart under the planner's 221 px). Fixed:
  * the planned unit must also pass the engine's exact test (the planner then retries shorter / another way).
  */
-function exactFormationIncoherent(c: AiContext, unit: Dict, destinations: Destinations): boolean {
+export function exactFormationIncoherent(c: AiContext, unit: Dict, destinations: Destinations): boolean {
   if (godotDefect(c.engine, 'AI3-MOVE-OVAL-COHERENCY')) return false; // GODOT DEFECT AI3-MOVE-OVAL-COHERENCY: faithful skips it
   const finals: Dict[] = [];
   for (const m of get(unit, 'models', []) as Dict[]) {
@@ -152,7 +152,7 @@ function exactFormationIncoherent(c: AiContext, unit: Dict, destinations: Destin
  * Fixed: the planner tests the mover at the rotation it is staged and validated at (0.0) when the phase validates the
  * staged rotation (Y3-STAGE-ROT fixed); else the stored one, as the phase does.
  */
-function moverRotation(c: AiContext, model: Dict): number {
+export function moverRotation(c: AiContext, model: Dict): number {
   // GODOT DEFECT AI3-MOVE-STAGE-ROT: faithful tests the stored rotation; GODOT DEFECT Y3-STAGE-ROT: the phase validates the stored one
   if (!godotDefect(c.engine, 'AI3-MOVE-STAGE-ROT') && !godotDefect(c.engine, 'Y3-STAGE-ROT')) return 0.0;
   return gdFloat(get(model, 'rotation', 0.0));
