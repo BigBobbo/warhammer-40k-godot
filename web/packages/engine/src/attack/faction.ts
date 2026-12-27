@@ -34,7 +34,10 @@ import { unported } from '../phases/unported.ts';
 import { playerHasDetachment } from '../abilities/faction.ts';
 import { log, applyDiffToBoard } from './env.ts';
 import { cloneValue } from '../core/diff.ts';
-import { applyStateChanges } from '../core/index.ts';
+import { applyChanges, applyStateChanges } from '../core/index.ts';
+import type { Change } from '../core/index.ts';
+import { godotDefect } from '../engine/defects.ts';
+import type { AttackEnv } from './env.ts';
 
 
 const flagsOf = (u: Dict): Dict => (isDict(get(u, 'flags', {})) ? get(u, 'flags', {}) : {});
@@ -682,7 +685,22 @@ function magnaPickIndex(env: HookEnv, evals: DieEval[], key: string): number {
  * (they were dropped before; session Z5).
  */
 function consume(env: HookEnv, diffs: unknown[]): void {
-  if (diffs.length > 0) applyStateChanges(env.state, diffs);
+  if (diffs.length === 0) return;
+  // GODOT DEFECT Z3-2 (fixed): the hook returned the ledger diffs without writing them; the site applies them through
+  // the action's Tx (one batch of the result) when the env has it and works on that state, else straight to the board
+  if (!godotDefect(env.ctx, 'Z3-2')) {
+    applyLedgerDiffs(env as AttackEnv, diffs as Change[]);
+    return;
+  }
+  applyStateChanges(env.state, diffs);
+}
+
+/** GODOT DEFECT Z3-2 (fixed): a Custodes ledger write (phase_state.codex) by an attack site: through env.ledgerTx when it is the board's Tx. */
+export function applyLedgerDiffs(env: AttackEnv, diffs: Change[]): void {
+  if (diffs.length === 0) return;
+  const tx = env.ledgerTx;
+  if (tx !== undefined && tx.state === env.state) tx.apply('mid_action', diffs);
+  else applyChanges(env.state, diffs);
 }
 
 /** cus11e_magna_reroll_hit (MAGNA IMPERATOR / POWER OF THE MACHINE SPIRIT) */

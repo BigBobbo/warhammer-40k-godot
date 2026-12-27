@@ -9,7 +9,7 @@
 import type { State } from '@w40k/engine/core';
 import { bundleSource, isReplayBundle } from './bundle.ts';
 import type { BundleSource } from './bundle.ts';
-import { calcTableToState } from './calc-table.ts';
+import { calcTableToState, withNewGameProfile } from './calc-table.ts';
 import type { CalcLiveTable, CalcTableDeps } from './calc-table.ts';
 import { browserGunzip, loadRootFile } from './load.ts';
 import type { Gunzip } from './load.ts';
@@ -58,6 +58,7 @@ export async function loadStartFile(
     if (!o.calcDeps) return { ok: false, error: 'A Combat Calc live table needs the deployment / terrain data, which this page does not load.' };
     try {
       const { state, warnings } = calcTableToState(parsed, await o.calcDeps());
+      withNewGameProfile(state); // a calc table starts a new game: the fixed rules profile (a save keeps its own)
       return { ok: true, kind: 'calc', state, note: `Combat Calc live table${warnings.length ? `, ${warnings.length} warning(s)` : ''}`, startPhase: true, warnings };
     } catch (e) {
       return { ok: false, error: `Could not read the calc table: ${e instanceof Error ? e.message : String(e)}` };

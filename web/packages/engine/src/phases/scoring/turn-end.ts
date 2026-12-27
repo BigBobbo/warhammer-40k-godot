@@ -13,6 +13,7 @@ import { enforceCoherency11e } from '../../rules/coherency.ts';
 import { recordUnitDestroyed } from '../../missions/kills.ts';
 import { checkAndReportUnitDestroyedTx } from '../../missions/secondary/events.ts';
 import { completeActions11e } from '../../missions/primary/index.ts';
+import { godotDefect } from '../../engine/defects.ts';
 
 type Dict = { [key: string]: any };
 
@@ -154,14 +155,19 @@ export function destroyRemainingReserves(ctx: EngineContext, state: State, tx: T
     const unitName = String(unit.meta?.name ?? unitId);
     ctx.logger.info(`ScoringPhase: P1-37 — Destroying reserves unit '${unitName}' (player ${owner}) — not arrived by end of Round 3`);
     const models = (unit.models ?? []) as Dict[];
+    const dead: Change[] = [];
     for (let i = 0; i < models.length; i++) {
-      if (truthyGd(models[i].alive ?? true)) changes.push({ op: 'set', path: `units.${unitId}.models.${i}.alive`, value: false });
+      if (truthyGd(models[i].alive ?? true)) dead.push({ op: 'set', path: `units.${unitId}.models.${i}.alive`, value: false });
     }
     (names[owner] ??= []).push(unitName);
-    // GODOT DEFECT (Y1-1): the alive=false diffs are only returned (applied with
+    // GODOT DEFECT Y1-1: the alive=false diffs are only returned (applied with
     // the END_SCORING result), so SecondaryMissionManager.check_and_report_unit_destroyed
     // still sees every model alive here and records nothing: kill-based
     // secondaries never count reserves destroyed at the end of Round 3.
+    // Fixed (20.04: these units ARE destroyed): the diffs are applied now, before the report, so the
+    // SMM records the unit (units_destroyed_this_turn) as Godot records any other destroyed unit.
+    if (godotDefect(ctx, 'Y1-1')) changes.push(...dead);
+    else tx.apply('mid_action', dead); // GODOT DEFECT Y1-1 fixed
     checkAndReportUnitDestroyedTx(ctx, state, tx, unitId);
     const destroyedBy = owner === 1 ? 2 : 1;
     tx.apply('mid_action', recordUnitDestroyed(state, destroyedBy));

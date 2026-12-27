@@ -477,6 +477,63 @@ export function pathCrossesEnemyBases(ctx: EngineContext, state: State, from: V,
   return false;
 }
 
+/**
+ * Perf (not in Godot): pathCrossesEnemyBases for many paths of one unit over one unchanged state (the AI
+ * planner's candidates). The enemy models (owner, TITANIC, alive and placed filters, in Godot's unit / model
+ * order) and their bounding radii are gathered once and each one's prepped base is built on first use; per path
+ * only the cull (pathCull) and the overlap tests remain, so each call returns what pathCrossesEnemyBases would.
+ * The state must not change while the tester is used.
+ */
+export function enemyPathCrossTester(ctx: EngineContext, state: State, unitId: string): (from: V, to: V, model: Dict) => boolean {
+  const shwOnlyTitanic = shwMovesThroughModels(state, unitId);
+  const cp = checkPlayer(state);
+  const units = state.units ?? {};
+  const y31 = ifPosFaithful(state);
+  interface Enemy { em: Dict; pos: V; cullable: boolean; bound: number; px: PxModel | null }
+  const pool: Enemy[] = [];
+  for (const eid of Object.keys(units)) {
+    const eu = units[eid] as Dict;
+    if ((eu.owner ?? 0) == cp) continue;
+    if (shwOnlyTitanic && !unitIsTitanic(eu)) continue;
+    for (const em of (eu.models ?? []) as Dict[]) {
+      if (!alive(em)) continue;
+      const ep = modelPos(em);
+      if (unplaced(y31, em, ep)) continue;
+      // farFromPath's per-model half, once: only proper, board-sized enemies can be culled.
+      const sh = makeShape(em as GeomModel);
+      const cullable = boardSizedV(ep) && properShapeOf(sh);
+      pool.push({ em, pos: ep, cullable, bound: cullable ? shapeBoundRadiusPx(sh) : 0, px: null });
+    }
+  }
+  let maxBound = 0;
+  for (const e of pool) if (e.bound > maxBound) maxBound = e.bound;
+  return (from: V, to: V, model: Dict): boolean => {
+    if (cus11eMovesThroughAllModels(ctx, state, unitId)) return false;
+    if (shwOnlyTitanic) ctx.logger.info(`[7][INFO]   24.35 SUPER-HEAVY WALKER — ${unitId} may move through enemy models except TITANIC ones`);
+    const cull = pathCull(model, from, to);
+    const enemies: PxModel[] = [];
+    // The path's box grown by reach + the largest enemy bound: an enemy outside it is farther than its cull
+    // radius from the whole segment (every coordinate gap is a lower bound of the distance), so culled as well.
+    const g = cull.reach + maxBound + 0.01; // + 0.01 px: rounding slack, the exact test decides inside it
+    const x0 = Math.min(from.x, to.x) - g, x1 = Math.max(from.x, to.x) + g;
+    const y0 = Math.min(from.y, to.y) - g, y1 = Math.max(from.y, to.y) + g;
+    for (const e of pool) {
+      if (cull.ok && e.cullable) {
+        if (e.pos.x < x0 || e.pos.x > x1 || e.pos.y < y0 || e.pos.y > y1) continue;
+        if (segmentPointDistance(e.pos, cull.from, cull.to) > cull.reach + e.bound) continue;
+      }
+      e.px ??= prepStateModelPx(e.em);
+      enemies.push(e.px);
+    }
+    if (enemies.length === 0) return false;
+    for (const sample of pathSamples(from, to)) {
+      const atPos = prepStateModelPx(modelAt(model, sample));
+      for (const e of enemies) if (preppedModelsOverlapPx(atPos, e)) return true;
+    }
+    return false;
+  };
+}
+
 /** MovementPhase._path_crosses_monster_vehicle_bases. */
 export function pathCrossesMonsterVehicleBases(ctx: EngineContext, state: State, from: V, to: V, unitId: string, model: Dict): boolean {
   if (cus11eMovesThroughAllModels(ctx, state, unitId)) return false;

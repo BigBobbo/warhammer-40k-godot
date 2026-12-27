@@ -9,6 +9,7 @@
 // (window_offers is one hook name for three different Godot sites).
 
 import { applyChanges } from '../../core/diff.ts';
+import { godotDefect } from '../../engine/defects.ts';
 import type { Change } from '../../core/diff.ts';
 import { ledgerClearDiffs } from '../ledgers.ts';
 import type { CodexHooks, HookEnv } from '../hooks.ts';
@@ -85,9 +86,11 @@ export const custodesPlayerDetachments = K.custodesPlayerDetachments;
  * the result, so the ledger write is applied to the live state here as well
  * as returned (idempotent if a site also applies it).
  */
-// GODOT DEFECT Z3-2 (copied; fix plan .llm/defect-fix-plan.md): Magna Imperator / Auriferous Orb ledgers written mid-resolution, not returned as diffs.
+// GODOT DEFECT Z3-2 (fix plan .llm/defect-fix-plan.md): Magna Imperator / Auriferous Orb ledgers written mid-resolution,
+// not returned as diffs. Fixed: the diffs are only returned; the attack sites (attack/faction.ts consume, attack/ranged.ts
+// note_ranged_hits) apply them through the action's Tx (applyLedgerDiffs).
 function ledgerWriteNow(env: HookEnv, diffs: Change[]): Change[] {
-  if (diffs.length > 0) applyChanges(env.state, diffs);
+  if (diffs.length > 0 && godotDefect(env.ctx, 'Z3-2')) applyChanges(env.state, diffs);
   return diffs;
 }
 
@@ -99,7 +102,11 @@ function ledgerWriteNow(env: HookEnv, diffs: Change[]): Change[] {
  */
 function creepingDreadUnitsNow(env: HookEnv, active: number): string[] {
   const { ids, diffs } = D.creepingDread(env, active);
-  if (diffs.length > 0) applyChanges(env.state, diffs);
+  if (diffs.length === 0) return ids;
+  // GODOT DEFECT Z3-1 (fixed): the flags go through the battle-shock site's Tx (a batch of the Command action's result:
+  // undo and the net peer see them), applied at once so battle_shock_roll_modifier reads them as before
+  if (!godotDefect(env.ctx, 'Z3-1') && env.tx !== undefined && env.tx.state === env.state) env.tx.apply('mid_action', diffs);
+  else applyChanges(env.state, diffs);
   return ids;
 }
 

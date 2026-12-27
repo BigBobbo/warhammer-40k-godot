@@ -161,7 +161,10 @@ async function runSave(name: string): Promise<void> {
   const phase = params.has('phase') ? Number(params.get('phase')) : null;
   if (phase !== null) entry.meta.phase = phase;
   const tables = await loadTables();
-  const recipe = (e: typeof entry) => ({ entry: e, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: 0, windowCursor: 0, seats: 'human' as const, prologue: phase !== null ? ('start' as const) : ('reenter' as const) });
+  const recipe = (e: typeof entry) => ({ entry: e, testModeSeed: Number(params.get('seed') ?? 1), rngCounter: Number(params.get('rng') ?? 0), windowCursor: 0, seats: 'human' as const, prologue: params.get('prologue') === 'none' ? ('none' as const) : phase !== null ? ('start' as const) : ('reenter' as const) });
+  // &rng=N — the seed counter to start from (a save cut from a recorded game: its dice as recorded, e.g. g72_tank_shock_seq242 &seed=4072&rng=63)
+  // &prologue=none — a save written mid-phase from a room's state (e.g. cf_g01_hi_mek_seq535: a pending Heroic
+  // Intervention move) keeps its phase locals: no phase enter / re-enter runs (a restored room does the same)
   // &detachments=P:Name|Name — TEST SETUP (an army-list edit): P's list gains these detachments and their stratagems
   // (flows.addDetachments), for a save whose recorded army lacks the card under test (e.g. 1:Dread Host)
   // &place=UNIT:dx,dy — TEST SETUP (a constructed position): UNIT's models translated by (dx, dy) px before the game
@@ -207,6 +210,16 @@ async function runSave(name: string): Promise<void> {
   const session = liveSessionFromRecipe(tables, recipe(entry));
   const label = `Godot save ${name}${phase !== null ? ` at phase ${phase}` : ''}${det ? ` · test setup: P${det.split(':')[0]} + ${det.split(':')[1]}` : ''}${place ? ` · test setup: ${place.split(':')[0]} moved` : ''}${scouts ? ` · test setup: ${scouts.split(':')[0]} has Scouts ${scouts.split(':')[1]}"` : ''}${enh ? ` · test setup: ${enh.split(':')[0]} + ${enh.split(':')[1]}` : ''}${fixed ? ` · fixed: ${fixed}` : ''}`;
   $('label').textContent = label;
+  if (params.has('kit')) {
+    // &kit: the save inside @w40k/ui-kit's HUD (phase bar, army strip, unit card, stratagems), as the replay path's &kit
+    const host = document.createElement('div');
+    host.id = 'kit';
+    document.body.appendChild(host);
+    (document.querySelector('.wrap') as HTMLElement).hidden = true;
+    const kit = mountKit(host, session, () => label);
+    (window as unknown as { __board: unknown }).__board = { ui: kit.ui, hud: kit.hud, session, unitMoveActions, F: flows };
+    return;
+  }
   if (params.has('seat')) {
     // &seat=N: seat N of a real @w40k/net Room over an InProcessLink (the game app's LocalGame wiring), so
     // the room's checks (validateSeatAction, decisions, waiting on a seat) apply to what the board sends

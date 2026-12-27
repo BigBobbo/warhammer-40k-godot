@@ -36,6 +36,8 @@ import { aiDataFrom } from '@w40k/ai';
 import { rulesProfileChange } from '@w40k/engine/engine';
 import { firstActionInPhase, stateBeforeAction } from '@w40k/board/bundle';
 import { nodeEngineData } from '@w40k/engine/replay/node-data';
+import { engineContextFor } from '@w40k/engine/replay';
+import { dispatch } from '@w40k/engine/core';
 import { Room, stateHashes, syncHashes } from '../src/index.ts';
 import { applyBatches } from '../src/apply.ts';
 import { WsRoomHost } from '../src/ws-host.ts';
@@ -148,7 +150,7 @@ const attr = async (seat: number, n: string): Promise<string> => (await pages[se
 const shot = (name: string, seats = [1, 2]): Promise<unknown> => Promise.all(seats.map((s) => pages[s].screenshot({ path: join(out, `human-p${s}-${name}.png`), fullPage: true })));
 const stats = { clicks: 0, assisted: 0, refused: 0, clickFails: 0, byKind: {} as { [k: string]: number }, trace: [] as string[] };
 /** --active: decisions asked, performed through the board, and the board gaps (kind -> first repro) */
-const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', riPlace: null as ({ [k: string]: unknown; unit_id?: unknown } | null), repeat: 0, lastSig: '', loops: new Map<string, string>() };
+const act = { asked: 0, performed: 0, noEffect: 0, stale: 0, byType: {} as { [k: string]: number }, gaps: new Map<string, string>(), tries: new Map<string, number>(), begun: null as ({ [k: string]: unknown; actor_unit_id?: unknown } | null), begunPhase: '', riPlace: null as ({ [k: string]: unknown; unit_id?: unknown } | null), repeat: 0, lastSig: '', lastFp: '', cardDumped: false, loops: new Map<string, string>() };
 /** Room decision kinds the AI driver answers with a reactive handler (driver/reactive.ts reactiveHandlerFor). */
 const REACTIVE_KINDS = new Set(['reactive_stratagem', 'fire_overwatch', 'rapid_ingress', 'counter_offensive', 'epic_challenge', 'ability_reroll', 'command_reroll']);
 /** The room's active (uncompleted) move of the unit (phase_state.movement.active_moves). */
@@ -164,6 +166,32 @@ let finalCheck = false;
  * (seq-0 state + localEffect + each result's batches, checked against the room's own hashes), the RNG share at
  * that point, and those results (player, action, RNG after, message). Written to <out>/<name>.json.gz.
  */
+/**
+ * An arrival the AI planned for the bodyguard only: Godot's AI sends no character_model_positions for the unit's
+ * attached characters (MovementPhase auto-places them next to the bodyguard: reserves.ts autoPlaceAttachedCharacterModel),
+ * but the board's per-model arrival draft has the human place every model, the characters included. The AI's set-up
+ * is then the engine's: the action played on a copy of the room's state (a fresh context, the room untouched), its
+ * characters' resulting positions added as character_model_positions (g70 #131: Tankbustas + Big Mek).
+ */
+function withAutoPlacedCharacters<T extends { actions: Dict[] }>(d: T): T {
+  const a = d.actions[0];
+  if (!a || !['PLACE_REINFORCEMENT', 'PLACE_RAPID_INGRESS_REINFORCEMENT'].includes(String(a.type)) || a.character_model_positions !== undefined) return d;
+  const uid = String(a.unit_id ?? '');
+  const chars = (((room.state.units?.[uid] as Dict | undefined)?.attachment_data as Dict | undefined)?.attached_characters ?? []) as string[];
+  if (chars.length === 0) return d;
+  try {
+    const copy = structuredClone(room.state) as State;
+    const ctx = engineContextFor({ initialState: copy });
+    const r = dispatch(ctx, copy, { ...a, player: H } as never) as { success?: boolean };
+    if (r.success !== true) return d;
+    const cmp: Dict = {};
+    for (const cid of chars) cmp[cid] = (((copy.units?.[cid] as Dict | undefined)?.models ?? []) as Dict[]).map((m) => m.position ?? null);
+    return { ...d, actions: [{ ...a, character_model_positions: cmp }, ...d.actions.slice(1)] };
+  } catch {
+    return d;
+  }
+}
+
 function dumpRoom(name: string, back: number, aiAction: Dict | null = null): void {
   const log = (room as unknown as { log: Array<{ seq: number; by: number; action: Dict; batches: Parameters<typeof applyBatches>[1]; hashes: { state: number; extended: number }; rng?: unknown; result?: Dict }> }).log;
   const upto = room.currentSeq - back;
@@ -450,7 +478,16 @@ try {
       const riUnit = String(((room.state.phase_state?.movement as Dict | undefined)?._rapid_ingress_unit_id as string | undefined) ?? '');
       const riPlace = act.riPlace !== null && riUnit !== '' && riUnit === String(act.riPlace.unit_id ?? '') ? act.riPlace : null;
       if (riUnit === '') act.riPlace = null;
-      let d = riPlace !== null ? { actions: [riPlace], outcome: 'rapid ingress set-up' } : begun !== null ? policy.continueMove(room.state, room.ctx.seeds.snapshot(), begun) : mine !== undefined ? policy.answer(room.state, room.ctx.seeds.snapshot(), mine) : null;
+      // a when-drawn card the human's seat must answer (Beacon, A Tempting Target): the AI answers it before any other
+      // step of its Command phase (AIPlayer._on_secondary_requires_interaction, inside the draw) — g70 #419
+      const card = room.openDecisions().find((x) => x.player === H && x.kind === 'secondary_interaction');
+      const cardAnswer = card !== undefined ? policy.secondary(room.state, room.ctx.seeds.snapshot(), card as never) : null;
+      if (cardAnswer !== null && cardAnswer.actions.length > 0 && !act.cardDumped) {
+        act.cardDumped = true;
+        say(`secondary card answered by the policy at seq ${room.currentSeq}: ${JSON.stringify(cardAnswer.actions[0]).slice(0, 200)}`);
+        dumpRoom(`card-${ROOT}-seq${room.currentSeq}`, 0, cardAnswer.actions[0] as Dict);
+      }
+      let d = riPlace !== null ? { actions: [riPlace], outcome: 'rapid ingress set-up' } : begun !== null ? policy.continueMove(room.state, room.ctx.seeds.snapshot(), begun) : mine !== undefined ? policy.answer(room.state, room.ctx.seeds.snapshot(), mine) : cardAnswer !== null && cardAnswer.actions.length > 0 ? cardAnswer : null;
       if (d === null || d.actions.length === 0) d = policy.decide(room.state, room.ctx.seeds.snapshot());
       act.asked += 1;
       const a0 = d.actions[0];
@@ -459,8 +496,13 @@ try {
       // the same step accepted again and again without the game moving on (a no-op the engine accepts): played
       // passively for the rest of the phase, reported once with the engine's view
       const sig = a0 ? `${room.state.meta?.battle_round}:${room.state.meta?.phase}:${String(a0.type)}:${String(a0.actor_unit_id ?? a0.unit_id ?? '')}` : '';
-      act.repeat = sig !== '' && sig === act.lastSig ? act.repeat + 1 : 0;
+      // ... and the game did not move on since the last one: the same step type is legitimately asked again after
+      // real progress (g70 #187 / #189 / #191: one ALLOCATE_SAVES per Fire Overwatch save batch, each resolving its
+      // batch), so a repeat counts only when the game state (units, players, the phase's own state) is unchanged
+      const fp = sig === '' ? '' : JSON.stringify([room.state.units, room.state.players, room.state.phase_state]);
+      act.repeat = sig !== '' && sig === act.lastSig && fp === act.lastFp ? act.repeat + 1 : 0;
       act.lastSig = sig;
+      act.lastFp = fp;
       if (act.repeat === 3 && !act.loops.has(String(a0?.type))) {
         const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => unknown } | undefined;
         let av: unknown = null;
@@ -497,16 +539,27 @@ try {
         }
         // a board step that hangs (a wait that never resolves) is reported with its action, not a silent stall
         const t0p = Date.now();
+        const performing = perform(pages[H], withAutoPlacedCharacters(d), room.state as unknown as Dict, hint);
         const r = await Promise.race([
-          perform(pages[H], d, room.state as unknown as Dict, hint),
+          performing,
           new Promise<never>((_, rej) => setTimeout(() => rej(new Error(`perform timed out after 30 s (${String(a0.type)})`)), 30000)),
-        ]).catch((e: unknown) => ({ done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` }));
+        ]).catch(async (e: unknown) => {
+          // a timed-out perform is not cancelled: it goes on pressing, dragging and releasing on the human's page. Let it
+          // finish (60 s more at most) before the next step, else two steps drive the page at once (g27 seq 76 -> 87: the
+          // Inceptors' late drags under the Repulsor's Shift-drag, reported as the Repulsor's move-drag gap)
+          await Promise.race([performing.catch(() => undefined), new Promise((res) => setTimeout(res, 60000))]);
+          return { done: false, what: String(a0.type), gap: `threw: ${String(e).split('\n')[0].slice(0, 200)}` };
+        });
         // a board gap only when the engine offers the AI's action to the human now (else the policy's step is stale
         // for this state — e.g. END_FIGHT while the human's phase-end stratagem window is open — and is played passively)
         const offered = (() => {
           const h = room.ctx.registry.get(Number(room.state.meta.phase)) as unknown as { availableActions?: (c: unknown, s: unknown) => Array<{ type?: unknown }> } | undefined;
           try {
-            return (h?.availableActions?.(room.ctx, structuredClone(room.state)) ?? []).some((x) => x.type === a0.type);
+            if ((h?.availableActions?.(room.ctx, structuredClone(room.state)) ?? []).some((x) => x.type === a0.type)) return true;
+            // an action the phase does not list by type but accepts (the AI's atomic SHOOT, USE_GRENADE_STRATAGEM: the
+            // board reaches them through its own controls): offered when the engine validates it on this state
+            const v = (h as unknown as { validate?: (c: unknown, s: unknown, x: unknown) => { valid: boolean } } | undefined)?.validate?.(room.ctx, structuredClone(room.state), { ...a0, player: H });
+            return v?.valid === true;
           } catch {
             return true;
           }

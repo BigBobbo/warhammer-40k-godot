@@ -63,7 +63,7 @@ import { SHOT_EFFECT_MS, TargetChipLetters, shootingAids, shootingAidsOverSvg, s
 import type { ShotEffect } from './shooting-aids.ts';
 import { engagementUnderSvg, fightMoveAids, fightMoveSvg, fighterEngagementRings, persistentEngagementRings } from './engagement.ts';
 import type { FightMoveDraft } from './engagement.ts';
-import { snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
+import { snapSpotOverlaps, snapToBaseContact, CHARGE_ARROW_FADE_S, CHARGE_ARROW_HOLD_S, chargeArrows, chargeArrowsSvg, chargeDirection, chargeDirectionSvg, chargeEnvelope, chargeEnvelopeSvg, chargeHopInches, chargeMoveRingsSvg, chargeReadoutSvg, chargeTrajectories, chargeTrajectoriesSvg, lastChargeRoll } from './charge-aids.ts';
 import { modelDistance } from '@w40k/engine/geometry';
 import type { ChargeArrowEffect } from './charge-aids.ts';
 import { clampAfterPivot, fightDraftKeyOf, fightDraftModel, fightDragAdjust, fightPivotCosts, splitFightDraft } from './fight-drag.ts';
@@ -327,6 +327,8 @@ interface Drag {
   /** PILE_IN / CONSOLIDATE drag (gap sweep rows 60 / 61): the models picked when the drag began, and the last adjustment. */
   only0?: ReadonlySet<string> | null;
   fightAdj?: FightDragAdjust | null;
+  /** The pointer's own displacement at the drop (board px), before any snap / clamp / lock adjusts the move. */
+  pointerLen?: number;
 }
 
 interface DiceEntry {
@@ -363,6 +365,10 @@ export class BoardUI {
   placementType = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
+  /** setHighlights' redraw: the panel is left as it is when its markup did not change */
+  #keepSamePanel = false;
+  /** the panel markup last written */
+  #panelHtml = '';
   /** A stratagem window answered on the board: the unit whose cards the panel is narrowed to ('' = all). */
   windowPick = '';
   #windowKey = '';
@@ -683,7 +689,9 @@ export class BoardUI {
       const hw = row?.getAttribute('data-weapon') ?? '';
       if (hw !== this.#hoverWeapon && (row || (e.target as Element).closest?.('#weapon-tree') === null)) {
         this.#hoverWeapon = hw;
-        this.render();
+        // the ⚔ FORECAST follows the hovered row, else the picked weapon: swap that slot only (no panel redraw)
+        const fw = row ? hw : this.selectedWeapon;
+        if (fw !== this.#forecastWeapon) this.#swapForecast(fw);
       }
       const o = (e.target as Element).closest?.('[data-ai-opt]');
       const key = o?.getAttribute('data-ai-opt') ?? null;
@@ -1220,8 +1228,18 @@ export class BoardUI {
 
   /** Host -> board: extra highlights (null / [] clears). */
   setHighlights(unitIds: readonly string[] | null): void {
-    this.highlights = [...(unitIds ?? [])];
-    this.render();
+    const next = [...(unitIds ?? [])];
+    if (next.join(',') === this.highlights.join(',')) return;
+    this.highlights = next;
+    // a highlight is a board-only change (ui-kit's hover over / out of a stratagem or a unit row): the panel keeps its
+    // nodes when its markup is unchanged, so the button under the pointer is never replaced between the pointer
+    // reaching it and the press (W13 follow-up to GX-charge-u-no-declare-charge-button-after-a-target)
+    this.#keepSamePanel = true;
+    try {
+      this.render();
+    } finally {
+      this.#keepSamePanel = false;
+    }
   }
 
   // ------------------------------------------------------------------ host-requested moves (ui-kit 'board' prompts)
@@ -1400,16 +1418,23 @@ export class BoardUI {
 
   #draftWith(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
     const m = this.#move!;
-    const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
     if (m.spec.kind === 'pile_in' || m.spec.kind === 'consolidate') {
       // gap sweep rows 60 / 61 (FightController): locked models stay, the drag holds inside the cap, a single model snaps
       const pc = this.#fightMove() ? fightPivotCosts(this.session.ctx, this.state, m.spec.unitId, this.#fightRot) : null;
-      const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only, pc);
+      const legal = (ddx: number, ddy: number, o: ReadonlySet<string> | null): boolean => m.spec.validate(this.#out(m, this.#draftAt(ddx, ddy, o))).valid;
+      const adj = fightDragAdjust(this.session.ctx, this.state, m.spec.unitId, m.spec.kind, m.draft, dx, dy, only, pc, legal);
       dx = adj.dx;
       dy = adj.dy;
       only = adj.only;
       this.fightDrag = adj;
     }
+    return this.#draftAt(dx, dy, only);
+  }
+
+  /** The fight draft with the models of `only` (null: the unit) moved by (dx, dy) from where they are drafted / stand. */
+  #draftAt(dx: number, dy: number, only: ReadonlySet<string> | null): BoardDraft {
+    const m = this.#move!;
+    const type = m.spec.kind === 'consolidate' ? 'CONSOLIDATE' : 'PILE_IN';
     const moved = F.fightMoveAction(this.state, type, m.spec.unitId, dx, dy, only).movements as BoardDraft;
     const out: BoardDraft = { ...m.draft };
     for (const k of Object.keys(moved)) out[k] = m.draft[k] ? { x: m.draft[k].x + dx, y: m.draft[k].y + dy } : moved[k];
@@ -2321,6 +2346,10 @@ export class BoardUI {
   #shooterMemo: { key: string; list: { rows: F.ShooterRow[]; hidden: number } } | null = null;
   /** the weapon row under the pointer ('' = none: the picked weapon's forecast shows) */
   #hoverWeapon = '';
+  /** the weapon the ⚔ FORECAST was last drawn for; null while the weapon tree is not on screen */
+  #forecastWeapon: string | null = null;
+  #forecastShooter = '';
+  #forecastPending = false;
   #forecastMemo: { key: string; card: F.ForecastCard | null; combined: ReturnType<typeof F.combinedForecast> } | null = null;
   /** the shooter whose sole-target auto-assign ran (once per selection) */
   #autoAssignFor = '';
@@ -2374,6 +2403,14 @@ export class BoardUI {
     if (p !== null) {
       this.#fightDone = null;
       this.#fightDock = { fighterId: p.fighterId, header: p.header, rows: p.rows, spectating: p.spectating, player: p.player };
+      return;
+    }
+    // FightResolutionDock lives in FightController's panel, freed with the controller when the Fight phase ends: the
+    // `complete` summary (MELEE RESOLUTION … Done ✔) does not follow the game into the next phase (W13 follow-up)
+    if (this.session.phase !== F.Phase.FIGHT) {
+      if (this.#fightDone !== null || this.#fightDock !== null) console.info(`[board] fight dock cleared: phase ${this.session.phase} is not the Fight phase`);
+      this.#fightDone = null;
+      this.#fightDock = null;
       return;
     }
     const d = this.#fightDock;
@@ -3191,6 +3228,16 @@ export class BoardUI {
   #dropDrag(d: Drag): void {
     const dx = Math.round(d.dx * 100) / 100;
     const dy = Math.round(d.dy * 100) / 100;
+    // Y1 cf_g01 #769: a pile-in / consolidate drag whose pointer is let go where it started (the red ghost pulled back) is
+    // no move — sent, it was a CONSOLIDATE with every model where it stood, and the unit's consolidation was gone (Godot's
+    // _end_model_drag_pile_in sends nothing: the move goes out on Confirm). The pointer's own path decides: a real drag the
+    // board shrinks to nothing (every model locked in base contact, 12.08) still goes out as the unit's move in place.
+    if ((d.kind === 'PILE_IN' || d.kind === 'CONSOLIDATE') && d.pointerLen !== undefined && d.pointerLen < 0.5 && Math.hypot(dx, dy) < 0.5) {
+      console.info(`[board] FightController: ${d.kind.toLowerCase()} drag of ${d.unitId} let go where it started: no move sent`);
+      this.fightDrag = null;
+      this.render();
+      return;
+    }
     if (!d.group) {
       this.dragUnit(d.unitId, dx, dy, d.only);
       return;
@@ -3575,6 +3622,12 @@ export class BoardUI {
 
   /** The per-model check of a placement (staged models where they are placed), '' when every moved model passes. */
   #stageProblem(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): string {
+    const errs = this.#stageErrors(unitId, ends, moved);
+    return errs.map((x) => x.detail).join(', ');
+  }
+
+  /** The first moved model's refusals (chargeModelDrop) with the other placed models where they are placed. */
+  #stageErrors(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): Array<{ category: string; detail: string }> {
     const work = structuredClone(this.#chargeCheckState(unitId)) as Dict;
     const rows = this.#chargeRows(unitId);
     for (const { key, src, m } of rows) {
@@ -3588,9 +3641,17 @@ export class BoardUI {
       const e = ends[key];
       if (!row || !e) continue;
       const chk = chargeModelDrop(this.session.ctx, work as never, unitId, key, this.#chargePath(unitId, key, { x: Number(row.m.position.x), y: Number(row.m.position.y) }, e));
-      if (!chk.ok) return chk.errors.map((x) => x.detail).join(', ');
+      if (!chk.ok) return chk.errors.map((x) => ({ category: String(x.category), detail: String(x.detail) }));
     }
-    return '';
+    return [];
+  }
+
+  /** ChargeController._check_position_would_overlap for a snap: the drag's models at (dx, dy) overlap another model. */
+  #stageOverlaps(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): boolean {
+    const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
+    const ends = this.#stageEnds(unitId, dx, dy, only);
+    const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
+    return this.#stageErrors(unitId, ends, moved).some((x) => x.category === 'OVERLAP');
   }
 
   /** A drop of the charging unit (or the picked models): placed when each moved model passes, else refused. */
@@ -3613,6 +3674,21 @@ export class BoardUI {
     this.chargeNote = `${Object.keys(ends).length} model(s) placed — Confirm Charge Moves to make the charge`;
     this.render();
     return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /**
+   * The verdict a drop here would get (#stageChargeDrag): each moved model's own checks (distance, overlap, walls,
+   * terrain, direction, ending closer), not the whole formation's. The live charge / Heroic Intervention ghost shows it
+   * (ChargeController colours the dragged model by _validate_charge_position): a whole-move trial judged a model moved
+   * alone against its mates still at the start ("Unit coherency broken", g27 human-game seq 262: a 10" Heroic
+   * Intervention could not be placed model by model). Coherency is the formation's, on Confirm Charge Moves.
+   */
+  #stageDropVerdict(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): Verdict {
+    const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
+    const ends = this.#stageEnds(unitId, dx, dy, only);
+    const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
+    const why = this.#stageProblem(unitId, ends, moved);
+    return why === '' ? { valid: true, reason: '', failedAt: -1 } : { valid: false, reason: why, failedAt: 0 };
   }
 
   /** Stage a whole APPLY_CHARGE_MOVE (Snap to Contact, the fallbacks): its end points replace the staged ones. */
@@ -3702,7 +3778,7 @@ export class BoardUI {
   }
 
   /** The staged models as ghosts at their placements (green: the phase would take the formation; amber: not yet). */
-  #chargeStageGhost(ends?: { [k: string]: { x: number; y: number } }): void {
+  #chargeStageGhost(ends?: { [k: string]: { x: number; y: number } }, drop: Verdict | null = null): void {
     const svg = this.opts.board.querySelector('svg');
     const s = this.#chargeStage;
     svg?.querySelector('g.ghost.charge-stage')?.remove();
@@ -3711,20 +3787,28 @@ export class BoardUI {
     const rot = this.#chargeRots(s.unitId, ends !== undefined);
     const valid = this.session.trial([this.#chargeApply(s.unitId, at, rot)]).valid;
     const colour = valid ? '#1ea84a' : '#f0a020';
+    // the models this drag carries: red when the drop would be refused (#stageDropVerdict)
+    const carried = new Set(ends ? Object.keys(at).filter((k) => !s.ends[k] || s.ends[k].x !== at[k].x || s.ends[k].y !== at[k].y) : []);
     const parts: string[] = [];
     for (const { key, m } of this.#chargeRows(s.unitId)) {
       const e = at[key];
       if (!e) continue;
+      const c = drop && !drop.valid && carried.has(key) ? '#e03030' : colour;
       const path = this.#chargePath(s.unitId, key, { x: Number(m.position.x), y: Number(m.position.y) }, e);
-      parts.push(`<polyline class="charge-path" data-key="${esc(key)}" data-hops="${path.length - 1}" points="${path.map((q) => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="${colour}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
+      parts.push(`<polyline class="charge-path" data-key="${esc(key)}" data-hops="${path.length - 1}" points="${path.map((q) => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="${c}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
       const deg = ((rot[key] ?? Number(m.rotation ?? 0)) * 180) / Math.PI;
       const turned = key in rot ? ` data-rot="${deg.toFixed(0)}"` : '';
-      parts.push(`<g class="ghost-model" data-key="${esc(key)}"${turned} transform="translate(${e.x} ${e.y}) rotate(${deg.toFixed(2)})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.5" stroke="${colour}" stroke-width="3"`)}</g>`);
+      parts.push(`<g class="ghost-model" data-key="${esc(key)}"${turned}${carried.has(key) ? ' data-carried="true"' : ''} transform="translate(${e.x} ${e.y}) rotate(${deg.toFixed(2)})">${baseShape(baseView(m), `fill="${c}" fill-opacity="0.5" stroke="${c}" stroke-width="3"`)}</g>`);
     }
     const g = document.createElementNS(SVGNS, 'g');
     g.setAttribute('class', `ghost charge-stage ${valid ? 'legal' : 'pending'}`);
     g.setAttribute('data-unit', s.unitId);
     g.setAttribute('data-valid', String(valid));
+    // during a drag: whether the drop would place the carried model(s) (data-valid: the whole formation, for Confirm)
+    if (drop) {
+      g.setAttribute('data-drop-valid', String(drop.valid));
+      if (!drop.valid) g.setAttribute('data-drop-reason', drop.reason);
+    }
     g.setAttribute('data-placed', String(Object.keys(at).length));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
@@ -4397,8 +4481,8 @@ export class BoardUI {
       const key = `${row.src}/${String(row.m.id)}`;
       this.#dragTurn.set(key, (this.#dragTurn.get(key) ?? 0) + dir * F.ROTATE_STEP);
       console.info(`[board] ChargeController: rotate ${row.key} ${dir > 0 ? '+' : '-'}15° during the charge drag (turn ${(((this.#dragTurn.get(key) ?? 0) * 180) / Math.PI).toFixed(0)}°)`);
-      d.verdict = this.#trial(d.kind, d.unitId, d.dx, d.dy, d.only);
-      if (this.#chargeStage?.unitId === d.unitId) this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      d.verdict = this.#stageDropVerdict(d.unitId, d.dx, d.dy, d.only);
+      if (this.#chargeStage?.unitId === d.unitId) this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only), d.verdict);
       else this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
       return true;
     }
@@ -5606,7 +5690,17 @@ export class BoardUI {
     this.#measure(d);
     if (d.kind === 'charge' || d.kind === 'hi') this.#chargeReadout(d);
     if ((d.kind === 'charge' || d.kind === 'hi') && this.#chargeStage?.unitId === d.unitId) {
+      // the drop verdict is the next frame's (for these ends): until then the ghost carries none, not the last spot's
       this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const cur = this.#drag;
+          if (!cur || this.#chargeStage?.unitId !== cur.unitId) return;
+          cur.verdict = this.#stageDropVerdict(cur.unitId, cur.dx, cur.dy, cur.only);
+          this.#chargeStageGhost(this.#stageEnds(cur.unitId, cur.dx, cur.dy, cur.only), cur.verdict);
+        });
+      }
       return;
     }
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
@@ -5617,7 +5711,8 @@ export class BoardUI {
         this.#raf = 0;
         const cur = this.#drag;
         if (!cur) return;
-        cur.verdict = this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
+        // a charge / Heroic Intervention drop is judged model by model (#stageChargeDrag): the ghost says what the drop will do
+        cur.verdict = cur.kind === 'charge' || cur.kind === 'hi' ? this.#stageDropVerdict(cur.unitId, cur.dx, cur.dy, cur.only) : this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
         // group: per-model fate (MovementController._update_group_drag colours each ghost)
         cur.placeable = cur.group && !cur.verdict.valid && cur.only ? this.#placeable(cur.unitId, cur.dx, cur.dy, [...cur.only]) : null;
         this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only, cur.placeable);
@@ -5718,6 +5813,7 @@ export class BoardUI {
       if (p && d.moved) {
         d.dx = p.x - d.x0;
         d.dy = p.y - d.y0;
+        d.pointerLen = Math.hypot(d.dx, d.dy);
         this.#snapDrag(d, e.ctrlKey);
         this.#measure(d);
       }
@@ -6061,6 +6157,7 @@ export class BoardUI {
   /** Redraw board + panel from the session state. */
   render(): void {
     const { board } = this.opts;
+    this.#forecastWeapon = null;
     this.#syncPlannerSelection();
     this.#endStalePlacement();
     this.#dropConfirmedGroup();
@@ -6095,6 +6192,9 @@ export class BoardUI {
     ensureUnitColors(this.state);
     const plr = this.#planner();
     board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, unitStyle: this.opts.unitStyle, unitColorMode: this.opts.unitColorMode, colorblind: this.opts.colorblind, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
+    // the caption (<text class="hud">) is drawn over the battlefield's top-left corner: it must not take the press on a
+    // model under it (g27 human-game seq 76: an Inceptor 0.9" from the top edge could not be grabbed — "no ghost")
+    board.querySelector('svg text.hud')?.setAttribute('pointer-events', 'none');
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -7046,7 +7146,7 @@ export class BoardUI {
     // parity #11 (row 51): DeploymentController._show_infiltrator_exclusion while a unit with Infiltrators is deployed
     if (this.placing && !this.placingReinforcement() && this.#hasInfiltrators(this.placing)) {
       const il = document.createElementNS(SVGNS, 'g');
-      il.innerHTML = infiltratorLineSvg(infiltratorExclusion(this.state, Number(this.state.units?.[this.placing]?.owner ?? this.state.meta?.active_player ?? 1), Number(this.session.ctx?.edition ?? 11)));
+      il.innerHTML = infiltratorLineSvg(infiltratorExclusion(this.state, Number(this.state.units?.[this.placing]?.owner ?? this.state.meta?.active_player ?? 1), Number(this.session.ctx?.edition ?? 11)), { state: this.state, edition: Number(this.session.ctx?.edition ?? 11) });
       const units = svg.querySelector('g.units');
       if (il.firstElementChild && units?.parentNode) units.parentNode.insertBefore(il.firstElementChild, units);
     }
@@ -7473,11 +7573,11 @@ export class BoardUI {
     if (!(roll > 0)) return;
     const staged = this.#chargeStage?.unitId === unitId ? this.#chargeStage : null;
     const moving = this.#chargeRows(unitId).filter(({ src, m }) => (d.only ? d.only.has(`${src}/${String(m.id)}`) : src === unitId));
-    const legs = moving.map(({ key, m }) => {
+    const legs = moving.map(({ key, src, m }) => {
       const origin = { x: Number(m.position.x), y: Number(m.position.y) };
       const cur = staged?.ends[key] ?? origin;
       const spent = this.#chargeSpent(unitId, key, origin);
-      return { key, m, cur, budget: roll - spent };
+      return { key, src, m, cur, budget: roll - spent };
     });
     const fits = (dx: number, dy: number): boolean => legs.every((l) => chargeHopInches(st, unitId, l.cur, { x: l.cur.x + dx, y: l.cur.y + dy }) <= l.budget + 0.005);
     const clamp = (dx: number, dy: number): { dx: number; dy: number } => {
@@ -7501,20 +7601,29 @@ export class BoardUI {
       if (d.chargeSnap && Math.hypot(raw.dx - d.chargeSnap.dx, raw.dy - d.chargeSnap.dy) > 2 * 40) d.chargeSnap = null;
       if (!d.chargeSnap) {
         const p = { x: grab.cur.x + at.dx, y: grab.cur.y + at.dy };
-        let best: { tm: Dict; gap: number; tid: string } | null = null;
+        // ChargeController._calculate_snap_to_base_contact: every target model within the snap zone is a candidate; one
+        // whose contact spot is out of reach, or would overlap another model / a wall (_check_position_would_overlap:
+        // the charge group's staged models at their staged spots), is skipped; the closest spot to the cursor wins.
+        // (Before: only the nearest target model was tried, without the overlap check, so a snap could lock onto a spot
+        // the drop then refuses — cf_g01 seq 535, the Mek's Heroic Intervention next to Warbikers B.)
+        const stagedAt = new Map<string, { x: number; y: number }>();
+        for (const { key, src, m } of this.#chargeRows(unitId)) if (staged?.ends[key]) stagedAt.set(`${src}/${String(m.id)}`, staged.ends[key]);
+        let best: { want: { dx: number; dy: number }; dist: number; tid: string } | null = null;
         for (const tid of targets) for (const tm of ((st.units?.[tid]?.models ?? []) as Dict[])) {
           if (tm.alive === false || !tm.position) continue;
           const gap = modelDistance(inch(grab.m, p.x, p.y), inch(tm, Number(tm.position.x), Number(tm.position.y)));
-          if (!best || gap < best.gap) best = { tm, gap, tid };
-        }
-        if (best && best.gap <= 1.5 && best.gap > 0.01) {
+          if (!(gap <= 1.5 && gap > 0.01)) continue;
           // walk the grabbed base along the line to the target model's centre until the bases touch, then back it off to
           // where the validator's overlap test passes (charge-aids snapToBaseContact)
-          const q = snapToBaseContact(grab.m, p, best.tm);
+          const q = snapToBaseContact(grab.m, p, tm);
           const want = { dx: q.x - grab.cur.x, dy: q.y - grab.cur.y };
           const c = clamp(want.dx, want.dy);
-          if (Math.abs(c.dx - want.dx) < 0.01 && Math.abs(c.dy - want.dy) < 0.01) d.chargeSnap = { ...want, target: best.tid };
+          if (Math.abs(c.dx - want.dx) >= 0.01 || Math.abs(c.dy - want.dy) >= 0.01) continue;
+          if (snapSpotOverlaps(this.session.ctx, st, grab.src, grab.m, q, stagedAt)) continue;
+          const dist = Math.hypot(q.x - p.x, q.y - p.y);
+          if (!best || dist < best.dist) best = { want, dist, tid };
         }
+        if (best) d.chargeSnap = { ...best.want, target: best.tid };
       }
       if (d.chargeSnap) at = { dx: d.chargeSnap.dx, dy: d.chargeSnap.dy };
     }
@@ -7552,7 +7661,9 @@ export class BoardUI {
     if (d.kind === 'PILE_IN' || d.kind === 'CONSOLIDATE') {
       // FightController._update_model_drag_pile_in: locked models stay, the drag holds inside the cap, a single model snaps
       if (d.only0 === undefined) d.only0 = d.only;
-      const adj = fightDragAdjust(this.session.ctx, this.state, d.unitId, d.kind === 'PILE_IN' ? 'pile_in' : 'consolidate', null, d.dx, d.dy, d.only0);
+      const fk = d.kind;
+      const legal = (ddx: number, ddy: number, o: ReadonlySet<string> | null): boolean => this.#trial(fk, d.unitId, ddx, ddy, o).valid;
+      const adj = fightDragAdjust(this.session.ctx, this.state, d.unitId, d.kind === 'PILE_IN' ? 'pile_in' : 'consolidate', null, d.dx, d.dy, d.only0, null, legal);
       d.dx = adj.dx;
       d.dy = adj.dy;
       d.only = adj.only;
@@ -7897,26 +8008,12 @@ export class BoardUI {
     if (blocked.length) out.push(`<div id="BlockedBearersPanel" style="margin:4px 0;padding:4px 6px;border:1px solid #8a4b3a;border-radius:6px"><b style="color:#ff8866">⚠ NOT EVERY MODEL CAN SHOOT</b>${blocked.map((b) => `<div class="blocked-row" data-weapon="${esc(b.weaponId)}"><div style="color:#ffb347">${esc(b.line)}</div><div style="color:#cca090;padding-left:1em">${esc(b.detail)}</div></div>`).join('')}</div>`);
     // ⚔ FORECAST (the hovered / picked weapon) and ⚔ COMBINED FORECAST (every assignment), P3-114
     const fw = this.#hoverWeapon && rows.some((r) => r.weapon_id === this.#hoverWeapon) ? this.#hoverWeapon : this.selectedWeapon;
-    const fkey = `${shooter}:${this.session.history.length}:${fw}`;
-    if (this.#forecastMemo?.key !== fkey) {
-      let card: F.ForecastCard | null = null;
-      let combined: ReturnType<typeof F.combinedForecast> = null;
-      try {
-        card = fw ? F.weaponForecastCard(this.session.ctx, this.state, shooter, fw) : null;
-        combined = pend.length ? F.combinedForecast(this.session.ctx, this.state, shooter) : null;
-      } catch (err) {
-        console.warn('[board] forecast failed', err);
-      }
-      this.#forecastMemo = { key: fkey, card, combined };
-    }
-    const { card, combined } = this.#forecastMemo;
-    if (card) {
-      const bars = card.bars.map((b) => {
-        const bar = F.forecastBar(b.pct);
-        return `<div style="font-family:monospace;white-space:pre"><span style="color:${b.color}">${esc(b.label.padEnd(4))} ${b.value.toFixed(1).padStart(4)}</span>  <span style="color:${b.color}">${bar.filled}</span><span style="color:#333">${bar.empty}</span></div>`;
-      }).join('');
-      out.push(`<div id="DamagePreviewPanel" data-weapon="${esc(card.weaponId)}" data-target="${esc(card.targetId)}" style="margin:4px 0;padding:4px 6px;border:1px solid #6b5a2e;border-radius:6px"><b style="color:#d49761">⚔ FORECAST</b><div><b style="color:#ebe1c7">${esc(card.weapon)}</b> vs <b style="color:#cc8888">${esc(card.target)}</b></div><div><span style="color:#888">DEF:</span> <span style="color:#b0b0b0">${esc(card.def)}</span></div>${bars}<div><b style="color:#ff8866">${card.damage.toFixed(1)} avg damage</b>${card.kills !== null ? `  <span style="color:#d49761">≈${card.kills.toFixed(1)} kills</span>` : ''}</div>${card.tags.length ? `<div style="color:#8888cc">${esc(card.tags.join(', '))}</div>` : ''}</div>`);
-    }
+    this.#forecastWeapon = fw;
+    this.#forecastShooter = shooter;
+    this.#forecastPending = pend.length > 0;
+    const { card, combined } = this.#forecastFor(shooter, fw, pend.length > 0);
+    // the ⚔ FORECAST sits in its own slot: a weapon-row hover swaps only this slot (#swapForecast), never the panel
+    out.push(`<div id="forecast-slot" style="display:contents">${this.#damagePreviewHtml(card)}</div>`);
     if (combined) {
       out.push(`<div id="AggregatePreviewPanel" style="margin:4px 0;padding:4px 6px;border:1px solid #2e4a6b;border-radius:6px"><b style="color:#6699cc">⚔ COMBINED FORECAST</b>${combined.targets.map((t) => `<div class="agg-target" data-target="${esc(t.id)}"><b style="color:#cc8888">${esc(t.name)}</b>  <span style="color:#888">(${esc(t.def)})</span>${t.weapons.map((w) => `<div style="color:#b0b0b0;padding-left:0.5em">${esc(w)}</div>`).join('')}<div style="color:#ff8866;padding-left:0.5em"><b>${esc(t.total)}</b></div></div>`).join('')}${combined.grand ? `<div style="color:#ff8866;border-top:1px solid #666"><b>${esc(combined.grand)}</b></div>` : ''}</div>`);
     }
@@ -7930,6 +8027,50 @@ export class BoardUI {
     if (this.shootNote) out.push(`<div id="shoot-note" class="${this.shootNote.tone === 'warn' ? 'bad' : 'hint'}" data-tone="${esc(this.shootNote.tone)}">${esc(this.shootNote.text)}</div>`);
     out.push('</div>');
     return out.join('');
+  }
+
+  /** the ⚔ FORECAST / ⚔ COMBINED FORECAST of `shooter` with `fw` the previewed weapon (memoised per state and weapon) */
+  #forecastFor(shooter: string, fw: string, pending: boolean): { card: F.ForecastCard | null; combined: ReturnType<typeof F.combinedForecast> } {
+    const fkey = `${shooter}:${this.session.history.length}:${fw}:${pending}`;
+    if (this.#forecastMemo?.key !== fkey) {
+      let card: F.ForecastCard | null = null;
+      let combined: ReturnType<typeof F.combinedForecast> = null;
+      try {
+        card = fw ? F.weaponForecastCard(this.session.ctx, this.state, shooter, fw) : null;
+        combined = pending ? F.combinedForecast(this.session.ctx, this.state, shooter) : null;
+      } catch (err) {
+        console.warn('[board] forecast failed', err);
+      }
+      this.#forecastMemo = { key: fkey, card, combined };
+    }
+    return this.#forecastMemo;
+  }
+
+  /** DamagePreviewPanel: the hovered / picked weapon's forecast card ('' with none) */
+  #damagePreviewHtml(card: F.ForecastCard | null): string {
+    if (!card) return '';
+    const bars = card.bars.map((b) => {
+      const bar = F.forecastBar(b.pct);
+      return `<div style="font-family:monospace;white-space:pre"><span style="color:${b.color}">${esc(b.label.padEnd(4))} ${b.value.toFixed(1).padStart(4)}</span>  <span style="color:${b.color}">${bar.filled}</span><span style="color:#333">${bar.empty}</span></div>`;
+    }).join('');
+    return `<div id="DamagePreviewPanel" data-weapon="${esc(card.weaponId)}" data-target="${esc(card.targetId)}" style="margin:4px 0;padding:4px 6px;border:1px solid #6b5a2e;border-radius:6px"><b style="color:#d49761">⚔ FORECAST</b><div><b style="color:#ebe1c7">${esc(card.weapon)}</b> vs <b style="color:#cc8888">${esc(card.target)}</b></div><div><span style="color:#888">DEF:</span> <span style="color:#b0b0b0">${esc(card.def)}</span></div>${bars}<div><b style="color:#ff8866">${card.damage.toFixed(1)} avg damage</b>${card.kills !== null ? `  <span style="color:#d49761">≈${card.kills.toFixed(1)} kills</span>` : ''}</div>${card.tags.length ? `<div style="color:#8888cc">${esc(card.tags.join(', '))}</div>` : ''}</div>`;
+  }
+
+  /**
+   * A weapon-row hover changed the previewed weapon: swap only the ⚔ FORECAST slot. A whole-panel redraw here replaced
+   * the very button under the pointer (a charge target row, a shooter or target button) between the pointer reaching
+   * it and the press, so that press was lost (W13 GX-charge-u-no-declare-charge-button-after-a-target)
+   */
+  #swapForecast(fw: string): void {
+    const slot = this.opts.panel.querySelector('#forecast-slot');
+    if (!slot || this.#forecastWeapon === null) {
+      console.info(`[board] weapon hover '${fw}' kept without a redraw (no forecast on screen)`);
+      return;
+    }
+    const { card } = this.#forecastFor(this.#forecastShooter, fw, this.#forecastPending);
+    slot.innerHTML = this.#damagePreviewHtml(card);
+    this.#forecastWeapon = fw;
+    console.info(`[board] forecast slot swapped to '${fw}' (${card ? card.weapon : 'none'}) without a panel redraw`);
   }
 
   /**
@@ -8040,7 +8181,7 @@ export class BoardUI {
     if (g.unit === '' || !offer.units.some((u) => u.id === g.unit)) {
       for (const u of offer.units) rows.push(`<button data-ui="grenade-unit" data-unit="${esc(u.id)}" id="Pick_${esc(u.id)}">${esc(u.name)}</button>`);
     } else {
-      const targets = F.grenadeTargets(st, g.unit);
+      const targets = F.grenadeTargets(s.ctx, st, g.unit);
       back = true;
       if (targets.length === 0) step = 'No enemy units within 8" of this unit!';
       else {
@@ -8505,6 +8646,15 @@ export class BoardUI {
       }
     }
 
+    // GODOT DEFECT Y4-20 fixed: the attack waits for the defender's reactive stratagem answer. A board that does not show
+    // the defender's prompt (the attacker's seat, networked) says so instead of leaving the shooting controls gone.
+    const rw = w ? null : F.reactiveWindowWait(s.ctx, st);
+    // while it waits: no attacker controls (the shooter list, firing order, Shoot All, GRENADE), the engine refuses them
+    const rwOpen = rw !== null && !decided.has('DECLINE_REACTIVE_STRATAGEM');
+    if (rw && rwOpen) {
+      out.push(`<div id="reactive-wait" class="hint" data-defender="${rw.defender}" data-shooter="${esc(rw.shooterId)}">Waiting for Player ${rw.defender}'s stratagem decision — ${esc(this.#name(rw.shooterId))}'s attack resolves after it.</div>`);
+    }
+
     // the fight's Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog): drag, then Confirm / Reset / Decline
     const escape = w || !prompts ? '' : this.#escapeHtml(av);
     if (escape) out.push(escape);
@@ -8671,7 +8821,7 @@ export class BoardUI {
           const verb = fm.spec.kind === 'pile_in' ? 'Pile In' : 'Consolidate';
           const n = this.groupUnit === fu ? this.group.size : 0;
           out.push(`<div id="fight-draft" data-unit="${esc(fu)}" data-kind="${fm.spec.kind}" data-moved="${moved}" data-turned="${turnedN}" data-valid="${v.valid}" data-count="${n}" data-armed="${this.boxArmed}"><b>${verb}: ${esc(this.#name(fu))}</b> <span class="hint">${this.boxArmed ? 'tap models (or drag a box) to pick them, then press Pick models again' : 'drag models one by one (Shift-drag: the whole unit; or Pick models, then drag a picked one); each drag adds to the move'}</span>`
-            + `<div class="draft-status">${moved ? `${moved} model(s) placed` : 'no model moved yet'}${turnedN ? ` · ${turnedN} turned (Q / E or right-drag; pivot cost 2" off the cap)` : ''}${(moved || turnedN) && !v.valid ? ` — <span class="bad">${esc(v.errors.join('; '))}</span>` : ''}</div>`
+            + `<div class="draft-status">${moved ? `${moved} model(s) placed` : 'no model moved yet'}${turnedN ? ` · ${turnedN} turned (Q / E or right-drag; ${Object.keys(fightPivotCosts(this.session.ctx, this.state, fm.spec.unitId, this.#fightRot)).length ? 'pivot cost 2" off the cap' : 'turning is free (03.01)'})` : ''}${(moved || turnedN) && !v.valid ? ` — <span class="bad">${esc(v.errors.join('; '))}</span>` : ''}</div>`
             + `<button data-ui="fight-draft-confirm" id="fight-draft-confirm"${v.valid && (moved || turnedN) ? '' : ' disabled'}>Confirm ${verb}</button> <button data-ui="fight-draft-reset" id="fight-draft-reset"${moved || turnedN ? '' : ' disabled'}>Reset</button> <button data-ui="box-select" id="pick-models" class="${this.boxArmed ? 'on' : ''}">Pick models</button> <button data-ui="fight-draft-cancel" id="fight-draft-cancel">Cancel</button></div>`);
         } else if (fk === 'PILE_IN' || fk === 'CONSOLIDATE') {
           const n = this.groupUnit === fu ? this.group.size : 0;
@@ -8696,7 +8846,7 @@ export class BoardUI {
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !moveBtns.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
-    } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
+    } else if (!rwOpen) out.push('<div class="hint">Click a unit (marked units can act now).</div>');
 
     // MOVEMENT: the UNITS (MOVE / DISEMBARK) list — a pick there switches without asking (auto-confirm)
     const moveUnits = w ? '' : this.#moveUnitsHtml(av);
@@ -8762,21 +8912,21 @@ export class BoardUI {
     } else if (this.#abilityChoice) this.#abilityChoice = null;
     // WeaponOrderDialog (a board showing its own prompts; the kit host shows ui-kit's): CONFIRM_TARGETS asked for the
     // weapon order -> Start Sequence / Fast Roll All (RESOLVE_WEAPON_SEQUENCE), or back to the targets
-    if (prompts && av.phase === F.Phase.SHOOTING && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+    if (prompts && av.phase === F.Phase.SHOOTING && !w && !rwOpen && (!s.seat || s.seat === Number(st.meta?.active_player))) {
       const wo = F.weaponOrderDialog(st, (id) => this.#name(id), (wid) => weaponRows(s.ctx, st, F.activeShooter(st)).find((r) => r.weapon_id === wid)?.name ?? wid);
       if (wo) out.push(`<div id="weapon-order" data-shooter="${esc(wo.shooter)}"><b>FIRING ORDER</b> <span class="hint">${esc(wo.hint)}</span><ol>${wo.rows.map((r) => `<li data-weapon="${esc(r.weaponId)}">${esc(r.text)}</li>`).join('')}</ol>${wo.buttons.map((b, i) => `<button data-ui="weapon-order" data-i="${i}" id="${b.id}" title="${esc(b.tooltip)}">${esc(b.label)}</button>`).join(' ')}</div>`);
     }
     // SELECT SHOOTER (_refresh_unit_list): the acting player's shooters, tagged; the "Show all units" filter
-    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && !rwOpen && (!s.seat || s.seat === Number(st.meta?.active_player))) {
       const sl = this.#shooterListHtml();
       if (sl) out.push(sl);
     }
-    if (shootAll) out.push(shootAll);
+    if (shootAll && !rwOpen) out.push(shootAll);
     // With the host's HUD (opts.hud === false: @w40k/ui-kit's phase bar) the phase ends only from its End button
     // (Main's phase-action button, with its confirm), as in Godot: no END_* repeat here.
     const hostEnds = (this.opts.phaseEnds ?? (this.opts.hud === false ? 'host' : 'panel')) === 'host';
     // the GRENADE stratagem (ShootingController's declaration box button / dialogs); not while a shot is paused
-    if (av.phase === F.Phase.SHOOTING && !stagePause && !w) {
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && !rwOpen) {
       const gr = this.#grenadeHtml();
       if (gr) out.push(gr);
     }
@@ -8813,7 +8963,13 @@ export class BoardUI {
     // the panel is redrawn as a whole: a player typing a note keeps the field's focus and caret
     const active = (this.opts.panel.ownerDocument?.activeElement ?? null) as HTMLInputElement | null;
     const keep = active?.id === 'ai-note' && this.opts.panel.contains(active) ? { start: active.selectionStart, end: active.selectionEnd } : null;
-    this.opts.panel.innerHTML = out.join('');
+    const html = out.join('');
+    if (this.#keepSamePanel && html === this.#panelHtml && this.opts.panel.childNodes.length > 0) {
+      console.info(`[board] highlight redraw kept the panel's nodes (markup unchanged)`);
+      return;
+    }
+    this.#panelHtml = html;
+    this.opts.panel.innerHTML = html;
     if (keep) {
       const n = this.opts.panel.querySelector('#ai-note') as HTMLInputElement | null;
       n?.focus();

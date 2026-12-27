@@ -42,7 +42,7 @@ async function calcTwoArmies(page) {
 export const SCREENS = [
   // ---- army builder (/)
   { name: 'builder-home-desktop', app: 'builder', device: DESKTOP, path: '/', prepare: builderReady },
-  // Top bar only: since 1.235.1 the one-column layout below it is intentionally not the legacy one (the page grows
+  // Top bar only: since 1.236.1 the one-column layout below it is intentionally not the legacy one (the page grows
   // with its content, validation is one line above the list). apps/builder/e2e/e2e-phone-import.mjs covers that part.
   { name: 'builder-home-phone', app: 'builder', device: PHONE, path: '/', prepare: builderReady, shotOf: '.topbar' },
   {

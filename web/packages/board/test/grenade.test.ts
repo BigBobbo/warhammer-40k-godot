@@ -32,7 +32,7 @@ test('grenadeOffer / grenadeTargets: the button, its units and targets, and the 
     for (const u of offer.units) {
       assert.equal(s.state.units[u.id].owner, offer.player, 'the active player\'s units');
       assert.ok((s.state.units[u.id].meta.keywords as string[]).some((k) => k.toUpperCase() === 'GRENADES'), `${u.id} has GRENADES`);
-      const targets = F.grenadeTargets(s.state, u.id);
+      const targets = F.grenadeTargets(s.ctx, s.state, u.id);
       if (targets.length > 0 && found === null) found = { save, s, unit: u.id, targets };
     }
     if (found) break;

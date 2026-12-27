@@ -28,7 +28,7 @@
 import { emitVerboseCombatLog } from './combat-log.ts';
 import { gameLog, gameLogEntry } from '../../core/game-log.ts';
 import type { Change } from '../../core/diff.ts';
-import { owned } from '../../core/diff.ts';
+import { applyChanges, owned } from '../../core/diff.ts';
 import type { Action, EngineContext, ProcessResult, State, Validation } from '../../core/registry.ts';
 import type { Tx } from '../../core/tx.ts';
 import { completePhase } from '../../core/phase-machine.ts';
@@ -39,7 +39,7 @@ import { attachedUnitTargetId } from '../../rules/attached.ts';
 import { attachedUnitComponentIds, getUnitWeapons } from '../../data/loadout/stamping.ts';
 import { checkUnitsInEngagementRange } from '../../rules/engagement.ts';
 import { availableShootingTypes, getShootingType } from '../../rules/shootingtypes/index.ts';
-import { getEligibleTargets, hasEligibleTarget } from '../../rules/targeting.ts';
+import { codexAny, getEligibleTargets, hasEligibleTarget, isCloseQuartersWeapon } from '../../rules/targeting.ts';
 import type { TargetingDeps } from '../../rules/targeting.ts';
 import { boardTargetingMemo, resetBoardTargetingMemo } from '../../rules/targeting-memo-cache.ts';
 import { validateShoot } from '../../validate/shoot.ts';
@@ -129,6 +129,7 @@ export const SAVE_LOCKED_ACTIONS: readonly string[] = [
   'CONFIRM_TARGETS', 'RESOLVE_SHOOTING', 'RESOLVE_WEAPON_SEQUENCE', 'SKIP_UNIT',
   'SHOOT', 'CONTINUE_SEQUENCE', 'COMPLETE_SHOOTING_FOR_UNIT', 'CANCEL_WEAPON_ORDER',
 ];
+
 const STS_DEFERRED_TRIGGERS = ['ASSIGN_TARGET', 'CONFIRM_TARGETS', 'RESOLVE_SHOOTING'];
 const ATTACHED_SHOOTER_ACTIONS = ['SELECT_SHOOTER', 'SHOOT', 'SKIP_UNIT'];
 /** Actions that add the unit to units_that_shot WITHOUT it having shot (ShootingPhase.gd:5318). */
@@ -143,6 +144,17 @@ export const SHOOTING_ACTIONS: readonly string[] = [
   'PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE', 'PERFORM_RITUAL_ACTION', 'PERFORM_TERRAFORM_ACTION',
   'USE_SWIFT_AS_THE_EAGLE', 'DECLINE_SWIFT_AS_THE_EAGLE', 'END_MOVEMENT', 'FIRING_DECK_SELECT',
 ];
+
+/**
+ * GODOT DEFECT Y4-20 (copied): nothing gates the shooting actions while the defender's reactive stratagem window
+ * (awaiting_reactive_stratagem) is open, so the attacker can resolve the attack (RESOLVE_SHOOTING, a sequence, a
+ * grenade, the next shooter...) before the defender answers; the window's flag then stays set for the phase. Godot never
+ * reaches it (its AI answers inside the signal; a human defender's dialog is modal) — a networked game does. Fixed: while
+ * the window is open the phase takes only the defender's answer (the stratagem is used "when an enemy unit targets",
+ * before the attacks): every other shooting action waits.
+ */
+export const REACTIVE_RESPONSES: readonly string[] = ['USE_REACTIVE_STRATAGEM', 'DECLINE_REACTIVE_STRATAGEM'];
+export const REACTIVE_LOCKED_ACTIONS: readonly string[] = SHOOTING_ACTIONS.filter((t) => !REACTIVE_RESPONSES.includes(t));
 
 const instances = new WeakMap<Tx, ShootingPhase>();
 
@@ -186,6 +198,17 @@ export function dropShooting(tx: Tx): void {
  * the single-weapon pause after a miss (phase awaiting_confirmation, Y4-14). Only CONTINUE_SEQUENCE /
  * COMPLETE_SHOOTING_FOR_UNIT move on from there.
  */
+/**
+ * A weapon sequence under way (Y4-16): resolution_state.mode sequential / sequential_staged with a weapon still to finish
+ * (current_index short of the weapon order) — at a staged hit / wound pause or between weapons.
+ */
+export function sequenceUnderway(L: Dict): boolean {
+  const rs = (L.resolution_state ?? {}) as Dict;
+  if (!['sequential', 'sequential_staged'].includes(gdStr(rs.mode ?? ''))) return false;
+  const order = Array.isArray(rs.weapon_order) ? (rs.weapon_order as unknown[]) : [];
+  return Number(rs.current_index ?? 0) < order.length;
+}
+
 export function atSequentialPause(L: Dict): boolean {
   const rs = (L.resolution_state ?? {}) as Dict;
   if (gdStr(rs.phase ?? '') === 'awaiting_confirmation') return true;
@@ -250,7 +273,7 @@ export class ShootingPhase {
 
   /** The attack pipeline's context (RulesEngine statics with their injected tables). */
   get env(): AttackEnv {
-    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { memo: boardTargetingMemo(this.state) });
+    if (this._env === null) this._env = createAttackEnv(this.ctx, this.state, loadoutOf(this.ctx), { memo: boardTargetingMemo(this.state), ledgerTx: this.txOrNull });
     return this._env;
   }
 
@@ -504,6 +527,10 @@ export class ShootingPhase {
     if (truthy(flags.in_engagement)) {
       if (this.unitHasPistolWeapons(unit)) return true;
       if (isMonsterOrVehicle(unit)) return true;
+      // GODOT DEFECT D-VS-1 (copied; fix plan .llm/defect-fix-plan.md): an engaged unit shoots only with a [PISTOL]; an
+      // 11e [CLOSE-QUARTERS] weapon (24.27: PISTOL is CLOSE-QUARTERS; e.g. the Orks' Slugga) does not count. Fixed (10.06
+      // close-quarters shooting): any [CLOSE-QUARTERS] weapon or a codex close-quarters grant.
+      if (!godotDefect(this.ctx, 'D-VS-1') && this.unitHasCloseQuartersWeapons(unit)) return true;
       return false;
     }
     for (const m of arrOf(unit.models)) if (truthy(m.alive ?? true)) return true;
@@ -521,6 +548,22 @@ export class ShootingPhase {
     if (id === '') return false;
     const uw = this.unitWeapons(id);
     for (const mid of Object.keys(uw)) for (const wid of uw[mid]) if (isPistolWeapon(wid, this.state, this.env.tables)) return true;
+    return false;
+  }
+
+  /** Fixed D-VS-1 (not in Godot): any [CLOSE-QUARTERS] / [PISTOL] weapon, a codex weapon grant, or a unit-wide grant (10.06). */
+  unitHasCloseQuartersWeapons(unit: Dict): boolean {
+    const id = this.unitIdOf(unit);
+    if (id === '') return false;
+    const t = this.targeting;
+    if (codexAny(t.env, 'grants_close_quarters', unit as never)) return true;
+    const uw = this.unitWeapons(id);
+    for (const mid of Object.keys(uw)) {
+      for (const wid of uw[mid]) {
+        if (isCloseQuartersWeapon(wid, this.state, t)) return true;
+        if (codexAny(t.env, 'weapon_gets_close_quarters', t.getWeaponProfile(wid, this.state) as never, unit as never)) return true;
+      }
+    }
     return false;
   }
 
@@ -787,6 +830,10 @@ export class ShootingPhase {
       this.debug(`ShootingPhase: rejecting ${type} — ${L.pending_save_data.length} save batch(es) still pending for ${lockedTarget}`);
       return { valid: false, errors: [`Saves are still pending for ${lockedTarget} — resolve them before ${type}`] };
     }
+    // GODOT DEFECT Y4-20 (copied; see REACTIVE_LOCKED_ACTIONS). Fixed (switch off): wait for the defender's answer.
+    if (!godotDefect(this.ctx, 'Y4-20') && L.awaiting_reactive_stratagem && REACTIVE_LOCKED_ACTIONS.includes(type)) {
+      return { valid: false, errors: [`Waiting for the defender's stratagem decision — ${type} after it`] };
+    }
     switch (type) {
       case 'SELECT_SHOOTER': return this.validateSelectShooter(action);
       case 'ASSIGN_TARGET': return this.validateAssignTarget(action);
@@ -798,6 +845,10 @@ export class ShootingPhase {
         // GODOT DEFECT Y4-13 (copied; fix plan .llm/defect-fix-plan.md): _validate_resolve_shooting accepts it at the sequential pause (re-rolls the attack).
         // Fixed: refused there (04.03 each weapon attacks once; 15.02 is the only full re-roll).
         if (!godotDefect(this.ctx, 'Y4-13') && atSequentialPause(L)) return { valid: false, errors: ['The weapons are already resolving — continue to the next weapon or complete shooting'] };
+        // GODOT DEFECT Y4-16 (copied; fix plan .llm/defect-fix-plan.md): accepted mid-sequence (a staged hit / wound pause too):
+        // it re-resolves the attack, the unit is not marked shot and can SHOOT again. Fixed: refused while a weapon sequence
+        // is under way (10.02: a unit is selected to shoot once; 04.03 each weapon makes its attacks once).
+        if (!godotDefect(this.ctx, 'Y4-16') && sequenceUnderway(L)) return { valid: false, errors: ['The weapons are already resolving — continue the sequence or complete shooting'] };
         return { valid: true, errors: [] };
       case 'RESOLVE_WEAPON_SEQUENCE': return this.validateResolveWeaponSequence(action);
       case 'CANCEL_WEAPON_ORDER': return this.validateCancelWeaponOrder();
@@ -1274,7 +1325,9 @@ export class ShootingPhase {
     const ug = this.ork11eUgOnTargetsConfirmed(unitId, psSeed, true);
     const reactive = this.checkReactiveStratagems();
     // GODOT DEFECT R1-6 (copied; fix plan .llm/defect-fix-plan.md): the shooting reactive window opens only for a human defender (AI defenders never get it).
-    if (truthy(reactive.has_opportunities) && this.isPlayerHuman(gdInt(reactive.defending_player))) {
+    // Fixed (switch off): any defender gets it (the codex WHEN "when an enemy unit targets a friendly unit" holds
+    // whoever plays the defender); an AI defender answers through its driver (awaiting_reactive_stratagem).
+    if (truthy(reactive.has_opportunities) && (!godotDefect(this.ctx, 'R1-6') || this.isPlayerHuman(gdInt(reactive.defending_player)))) {
       L.awaiting_reactive_stratagem = true;
       L.resolution_state = { phase: 'awaiting_reactive_stratagem', ai_atomic: true, ai_action: dup(action), assignments: dup(L.confirmed_assignments) };
       this.log('AI attack declared — opponent may use reactive stratagems...');
@@ -1333,7 +1386,8 @@ export class ShootingPhase {
       payload: { assignments: L.confirmed_assignments, rng_seed: psSeed, shooting_type: L.active_shooting_type },
     };
     const rng = this.rngService(psSeed);
-    const result = resolveShootUntilWounds(this.env, shootAction, this.state, rng);
+    // GODOT DEFECT Y4-17: fixed, the AI's atomic SHOOT applies the auto single hit re-roll (PRIME TARGET).
+    const result = resolveShootUntilWounds(this.env, shootAction, this.state, rng, !godotDefect(this.ctx, 'Y4-17'));
     if (!result.success) {
       L.active_shooter_id = '';
       L.confirmed_assignments = [];
@@ -1546,10 +1600,14 @@ export class ShootingPhase {
       if (cas > 0 && targetUnitId !== '') {
         // CharacterAttachmentManager.check_bodyguard_destroyed reads the LIVE state (the batch is not applied yet).
         // GODOT DEFECT Y4-5 (copied; fix plan .llm/defect-fix-plan.md): AI auto-saves detach a wiped bodyguard on the LIVE state, not the working board.
-        const r = checkBodyguardDestroyed(hook, targetUnitId);
+        // Fixed (switch off): check the working board, where this batch's casualties are (19.01: the wiped
+        // bodyguard's characters fight on as their own unit), and keep the working board in step.
+        const fixedY45 = !godotDefect(this.ctx, 'Y4-5');
+        const r = checkBodyguardDestroyed(fixedY45 ? { ctx: this.ctx, state: work } : hook, targetUnitId);
         // The work board must keep reading the units as they were (a copy): copy the units it
         // still shares before the live state changes.
         if (r.diffs.length > 0) detachWorkBoard(work);
+        if (fixedY45 && r.diffs.length > 0) applyChanges(work, r.diffs);
         this.applyNow(r.diffs);
       }
       for (const blk of normalizeAllocation11eDice(batch as unknown as Dict, { target_unit_name: sd.target_unit_name ?? '', weapon_name: sd.weapon_name ?? '' })) {
@@ -1833,6 +1891,10 @@ export class ShootingPhase {
       const w = this.w;
       const paused = openStratagemWindows(w, step.entries as WindowEntry[], '_ork11e_resume_after_post_shot_windows', { unit_id: shooterId });
       merged.push(...consumeWindowDiffs(w));
+      // GODOT DEFECT Z5-B2 fixed (!godotDefect): the Optics ends go into the result after the window diffs too, so
+      // the re-applied result (a USE that set the cover flag included) cannot set the flag again, and undo / a
+      // net peer see the expiry ("until this unit has shot").
+      if (!godotDefect(this.ctx, 'Z5-B2')) merged.push(...step.smShotEnds);
       if (paused) break;
     }
     result.changes = merged;
