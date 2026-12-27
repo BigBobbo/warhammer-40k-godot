@@ -3028,6 +3028,23 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-row93-board-pick${SFX}.png`), fullPage: false });
     await page.locator('#board-pick-banner button[data-bp="done"]').click();
     check(JSON.stringify((await st()).ended) === '[false]', 'row 93: Done ends the multi pick');
+    if (PHONE) {
+      // a finger a little beside a marker still means the objective, also with a unit's models around it (the nearest
+      // model used to take the tap: "That isn't a valid target")
+      const near = await page.evaluate((id: string) => {
+        const m = document.querySelector(`#board svg circle.objective[data-objective="${id}"]`)!.getBoundingClientRect();
+        const c = { x: m.x + m.width / 2, y: m.y + m.height / 2 };
+        const d = [...document.querySelectorAll('#board svg g.unit g.model')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2 - c.x, y: r.y + r.height / 2 - c.y }; }).sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y))[0];
+        const l = Math.hypot(d.x, d.y) || 1;
+        const off = m.width / 2 + 6;
+        return { x: c.x + (d.x / l) * off, y: c.y + (d.y / l) * off, model: Math.round(l) };
+      }, obj);
+      await arm('objective', allObj, true);
+      await page.touchscreen.tap(near.x, near.y);
+      const s4 = await st();
+      check(JSON.stringify(s4.picked) === JSON.stringify([obj]), `row 93 (phone): a tap 6 px off the marker of ${obj}, towards the nearest model (${near.model} px away), picks the objective (${JSON.stringify(s4.picked)} "${s4.banner}")`);
+      await page.locator('#board-pick-banner button[data-bp="done"]').click();
+    }
     await arm('unit', []);
     await page.keyboard.press('Escape');
     check(JSON.stringify((await st()).ended) === '[true]' && (await page.locator('#board-pick-banner').count()) === 0, 'row 93: Esc cancels the pick');

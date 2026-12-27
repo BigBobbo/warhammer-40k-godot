@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.238.1",
+      "date": "2026-12-27",
+      "summary": "Web game on a phone: objectives can be picked when a model stands next to them",
+      "changes": [
+        "Phone: when a card asks you to pick an objective, a model beside it no longer takes the tap. A tap a little off the marker counts too.",
+        "Phone: when a card asks you to pick a unit, a tap between two units goes to the one you may pick."
+      ]
+    },
+    {
       "version": "1.238.0",
       "date": "2026-12-27",
       "summary": "Web game on a phone: turn it sideways for a full-height board, zoom to a unit with one tap, and a magnifier shows what is under your finger",
