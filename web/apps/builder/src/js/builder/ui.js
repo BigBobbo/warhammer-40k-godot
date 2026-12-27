@@ -99,3 +99,15 @@ export function showModal(title, body, footer = []) {
 export function closeModal() {
   document.querySelectorAll('.modal-backdrop').forEach(el => el.remove());
 }
+
+/** One-column layout (phones); keep the width in step with the @media rule in style.css. */
+export function isNarrow() {
+  return window.matchMedia('(max-width: 900px)').matches;
+}
+
+/** In the one-column layout, bring a pane to the top of the screen; no-op when the panes are side by side. */
+export function scrollToPane(selector) {
+  if (!isNarrow()) return;
+  // Next frame: the store re-renders in a microtask, so right now the old layout is still on the page.
+  requestAnimationFrame(() => document.querySelector(selector)?.scrollIntoView({ block: 'start' }));
+}

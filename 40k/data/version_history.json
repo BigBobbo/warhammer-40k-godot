@@ -2,6 +2,17 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.236.1",
+      "date": "2026-12-27",
+      "summary": "Army Builder on a phone: an imported list is shown in full",
+      "changes": [
+        "On a phone, your whole list is shown and scrolls with the page instead of sitting in a small box.",
+        "On a phone, the validation panel starts as one line above the list; tap it to read the errors and notes.",
+        "The data credit and links at the bottom of the page no longer cover the middle of the list when you scroll.",
+        "On a phone, importing or loading a list takes you straight to it, and tapping a unit takes you to its options."
+      ]
+    },
+    {
       "version": "1.236.0",
       "date": "2026-12-27",
       "summary": "New games now play without the rules bugs copied from the desktop game: smarter, legal AI moves, shooting, charges and fights, Tank Shock for human players, fight-move drag fixes, and Orks, Custodes and Space Marines rules fixes (games and replays recorded before keep the old behaviour)",
