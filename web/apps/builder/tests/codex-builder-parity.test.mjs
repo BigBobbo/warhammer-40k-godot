@@ -329,16 +329,16 @@ test('Custodes list: every exported unit carries the codex datasheet (game JSON 
   const sc = army.units.U_SHIELD_CAPTAIN_A.meta;
   assert.equal(sc.stats.wounds, 8, 'Shield-Captain W8 (codex), not the pre-codex W6');
   const eye = G.enhancements.find(e => e.id === 'eagles-eye-guardians-of-the-throne');
-  assert.equal(sc.points, 180 + 25 + eye.cost, `Shield-Captain 180 + Praesidium Shield 25 + Eagle's Eye ${eye.cost}`);
+  assert.equal(sc.points, 180 + 35 + eye.cost, `Shield-Captain 180 + Praesidium Shield 35 + Eagle's Eye ${eye.cost}`);
   assert.deepEqual(sc.enhancements, ["Eagle's Eye"]);
-  assert.equal(army.units.U_SHIELD_CAPTAIN_B.meta.points, 200 + 25, '2nd Shield-Captain: 200 tier');
+  assert.equal(army.units.U_SHIELD_CAPTAIN_B.meta.points, 200 + 35, '2nd Shield-Captain: 200 tier');
   const axe = army.units.U_SHIELD_CAPTAIN_C.meta;
   assert.equal(axe.points, 200, 'the Castellan Axe swap gives up the priced Praesidium Shield');
   assert.ok(!axe.abilities.some(a => a.name === 'Praesidium Shield'), 'no shield ability without the shield');
   assert.deepEqual(axe.wargear, ['1x Castellan Axe']);
   const cgs = army.units.U_CUSTODIAN_GUARD_SODALITY_A;
   assert.equal(cgs.models.length, 3, 'Custodian Guard Sodality: 3 models');
-  assert.equal(cgs.meta.points, 240);
+  assert.equal(cgs.meta.points, 230);
   assert.ok(cgs.meta.abilities.some(a => a.name === 'Vexilla') && cgs.meta.wargear.includes('1x Vexilla'), 'Vexilla taken');
   const cgsB = army.units.U_CUSTODIAN_GUARD_SODALITY_B.meta;
   assert.ok(!cgsB.abilities.some(a => a.name === 'Vexilla'), 'no Vexilla ability (+1 OC) without one');
@@ -353,7 +353,7 @@ test('Ork list: every exported unit carries the codex datasheet (game JSON oracl
   assert.equal(mega.points, tierCost(gameUnit('orks', 'Meganobz'), 3, 1) + 2 * 5 + 5,
     'per Killsaw 5 (x2) + per Twin Killsaws 5 — each priced once');
   assert.equal(army.units.U_GUNWAGON_A.meta.points, 150 + 10, 'Gunwagon + Zzap Gun');
-  assert.equal(army.units.U_NOBZ_A.meta.points, 115 + 5, 'Nobz + Paired Krumpas');
+  assert.equal(army.units.U_NOBZ_A.meta.points, 110 + 5, 'Nobz + Paired Krumpas');
   assert.ok(army.units.U_BIG_MEK_IN_MEGA_ARMOUR_A.meta.abilities.some(a => a.name === 'Kustom Force Field'));
   assert.equal(army.units.U_BOYZ_A.meta.points, 85);
   assert.equal(army.units.U_BOYZ_B.meta.points, 170);
@@ -460,7 +460,7 @@ test('a game army with a codex Upgrade and a Praesidium Shield line round-trips 
   const sc = r2.units.find(u => u.ref.id === 'shield-captain');
   assert.equal(S.countsOf(sc).get('praesidium-shield'), 1, '"Shield-Captain (Shield), Praesidium Shield" holds one');
   const osc = Object.values(S.conv.rosterToGame(r2, {}).army.units).find(u => u.meta.name === 'Shield-Captain');
-  assert.equal(osc.meta.points, 205, '180 + 25 for the Praesidium Shield, as stored');
+  assert.equal(osc.meta.points, 215, '180 + 35 for the Praesidium Shield, as stored');
 });
 
 test('a pasted pre-codex list moves a renamed datasheet onto the codex one', async () => {

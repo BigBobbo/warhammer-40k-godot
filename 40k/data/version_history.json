@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.235.0",
+      "version": "1.236.0",
       "date": "2026-12-27",
       "summary": "New games now play without the rules bugs copied from the desktop game: smarter, legal AI moves, shooting, charges and fights, Tank Shock for human players, fight-move drag fixes, and Orks, Custodes and Space Marines rules fixes (games and replays recorded before keep the old behaviour)",
       "changes": [
@@ -101,6 +101,20 @@
         "Fixed: Suggest (K) after the AI disembarks a unit: accepting the suggested move for that unit now moves it, instead of saying the AI's planned positions could not be placed",
         "Fixed: asking for a suggestion in the Shooting phase no longer changes the alternative targets the AI shows for its next shot",
         "Fixed: the AI judged kill-based secondary missions (such as No Prisoners) by which enemy units had moved rather than which were destroyed"
+      ]
+    },
+    {
+      "version": "1.235.0",
+      "date": "2026-12-26",
+      "summary": "New Orks and Adeptus Custodes points: Games Workshop's Munitorum Field Manual v1.7 (9 December 2026)",
+      "changes": [
+        "Orks and Adeptus Custodes units, enhancements and priced wargear now cost what Games Workshop's December 2026 points update says, in the desktop game, the web game and the Army Builder. The Combat Calc already used these prices.",
+        "Orks up: Battlewagon 170, Trukk 70, Tankbustas 170, Mek 65, Kill Rig 185, Nazdreg 175, Big Mek Dakkarig 165, 20 Gretchin 90, 6 Killa Kans 285, Targetin' Gizmos 35, Kaptin's Hat 35.",
+        "Orks down: Gorkanaut 305, Morkanaut 325, Kommandos 115, Nobz 110, Breaka Boyz 110, Squighog Boyz 120, Stormboyz 65, Bannernob 25.",
+        "Custodes up: Trajann Valoris 280, Telemon 290 (the second one no longer costs more), Contemptor-Galatus 230, Praesidium Shield 35, Augury Uplink 40, Superior Creation 35.",
+        "Custodes down: Custodian Guard and Sentinel Guard 230, Custodian Wardens 285, Blade Champion 165, Aquilon Terminators 270 / 260, Shield-Captain in Allarus armour 175, Coronus 210, Venatari with kinetic destroyers 230, Gyrfalcon Jetbikes 250, Pallas 125.",
+        "The ready-made Orks and Custodes armies carry the new prices. Their units are unchanged, so three Ork lists are over 2000 points: Orks 2000 (2005), Battlewagons (2070) and Recon Stomps (2270). They can still be played.",
+        "Lootas and Burna Boyz (Warhammer Legends) keep their old points: the update does not price them."
       ]
     },
     {
