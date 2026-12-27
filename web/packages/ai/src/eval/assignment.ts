@@ -31,6 +31,7 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- 1:1 port over untyped Godot dictionaries */
 
+import { godotDefect } from '@w40k/engine/engine';
 import { add, dist, dot, gdFormat, gdMax, gdMin, isEqualApprox, mulS, normalized, gdRound, str, sub, veq, vec, type V } from '@w40k/engine/compat';
 import { hasEffectAdvanceAndCharge } from '@w40k/engine/effects';
 import { UnitStatus } from '@w40k/engine/state';
@@ -122,9 +123,22 @@ const join = (a: readonly unknown[], sep = ', '): string => a.map((x) => str(x))
 
 // ---------------------------------------------------------------- OC needs
 
+/** AI5-MASS: the OC of our units whose nearest objective this is, within two moves (the others at half). */
+function massReachOc(ev: Dict): number {
+  let full = 0, half = 0;
+  for (const a of arr(get(ev, 'friendly_arrivals', []))) {
+    if (gdInt(a.moves) > 2) continue;
+    if (truthy(get(a, 'nearest', true))) full += gdInt(a.oc);
+    else half += gdInt(a.oc);
+  }
+  return full + Math.trunc(half / 2);
+}
+
 /** _initial_objective_oc_needs(obj_evaluations, friendly_units) -> objective_id -> OC still needed. */
 export function initialObjectiveOcNeeds(c: AiContext, objEvaluations: readonly Dict[], friendlyUnits: Dict): Map<string, number> {
   const objOcRemaining = new Map<string, number>();
+  // GODOT DEFECT AI5-MASS (switch; AI quality, not a rule): see the two uses below.
+  const massOn = !godotDefect(c.engine, 'AI5-MASS');
   const projectedNeedCap = gdInt(gdRound(getParamInt(c.mem, 'PROJECTED_NEED_CAP') * armyPerModelOcScale(c, friendlyUnits)));
   for (const ev of objEvaluations) {
     const objId = str(ev.id);
@@ -141,13 +155,23 @@ export function initialObjectiveOcNeeds(c: AiContext, objEvaluations: readonly D
     let projectedExtra = 0;
     if (gdInt(get(ev, 'projected_enemy_oc', 0)) > 0 && ev.state !== 'held_safe') {
       const projectedNeed = gdInt(ev.projected_enemy_oc) - gdInt(ev.friendly_oc) + 1;
-      projectedExtra = Math.min(Math.max(projectedNeed - baseNeed, 0), projectedNeedCap);
+      // GODOT DEFECT AI5-MASS (switch; AI quality, not a rule): the cap calls a mid-board objective "taken" while the
+      // enemy can still bring more OC to it than is sent. Fixed: no cap between the two home objectives.
+      const cap = massOn && !truthy(get(ev, 'is_home', false)) && !truthy(get(ev, 'is_enemy_home', false)) ? Infinity : projectedNeedCap;
+      projectedExtra = Math.min(Math.max(projectedNeed - baseNeed, 0), cap);
       if (projectedExtra > 0) {
         c.log(gdFormat('AIDecisionMaker: [COORD-5] %s: need %d -> %d (enemy can bring ~%d OC next move: %s)', [
           objId, baseNeed, baseNeed + projectedExtra, ev.projected_enemy_oc, join(arr(get(ev, 'projected_names', [])).slice(0, 3))]));
       }
     }
-    objOcRemaining.set(objId, baseNeed + projectedExtra);
+    let need = baseNeed + projectedExtra;
+    // GODOT DEFECT AI5-MASS: spare units are fed one by one into an enemy home the army cannot flip. Fixed: with less
+    // OC within two moves than it takes, it asks for nobody (the spare units reinforce the mid-board instead).
+    if (massOn && truthy(get(ev, 'is_enemy_home', false)) && need > massReachOc(ev)) {
+      c.log(gdFormat('AIDecisionMaker: [AI5-MASS] %s needs %d OC, we can bring %d within two moves — nobody is sent', [objId, need, massReachOc(ev)]));
+      need = 0;
+    }
+    objOcRemaining.set(objId, need);
   }
   return objOcRemaining;
 }

@@ -27,7 +27,7 @@ export const GODOT_DEFECT_IDS = [
   'AI3-3', 'AI3-ADV-CAP', 'AI3-DOGLEG-WAYPOINT', 'AI3-EDGE-MARGIN', 'AI3-FALLBACK-GATES', 'AI3-MOVE-CAP',
   'AI3-MOVE-DEAD', 'AI3-MOVE-OVAL-COHERENCY', 'AI3-MOVE-STAGE-ROT', 'AI3-MOVE-TERRAIN', 'AI3-PATH-ENEMY', 'AI3-REPLAN-WAYPOINTS', 'AI3-RI1', 'AI3-SM-BOOT', 'AI4-1', 'AI4-AIRCRAFT-MOVE',
   'AI4-CO-ATTACHED', 'AI4-DISEMBARK-WHOLLY', 'AI4-REROLL-DOUBLE', 'AI4-RI-NULLPOS', 'AI4-RI-PLACE', 'AI4-SUGGEST-ALTS',
-  'AI4-SUGGEST-DISEMBARK', 'AI4-SUPREME', 'AI5-CHARGE-REACH', 'AI5-ORK-AGGRESSION', 'AI5-RESERVE-PLACE', 'B-8',
+  'AI4-SUGGEST-DISEMBARK', 'AI4-SUPREME', 'AI5-CHARGE-REACH', 'AI5-DEPLOY-FIT', 'AI5-MASS', 'AI5-ORK-AGGRESSION', 'AI5-RESERVE-PLACE', 'AI5-ROUTE', 'B-8',
   'C1-1', 'D-CAT-1', 'D-CAT-2', 'D-CAT-3', 'D-CAT-4', 'D-CAT-5', 'D-DICE-1', 'D-DICE-2', 'D-DMG-1', 'D-DMG-2',
   'D-DMG-4', 'D-KW-1', 'D-STRAT-2', 'D-STRAT-3', 'D-STRAT-4', 'D-TGT-1', 'D-TGT-2', 'D-TGT-3', 'D-VS-1', 'I-1', 'I-2',
   'I-6', 'PM1', 'PM3', 'R1', 'R1-5', 'R1-6', 'R1-8', 'R1-9', 'R2', 'R5', 'SIM-1', 'U2', 'U3', 'X1', 'X2', 'X3', 'X4',
@@ -58,7 +58,7 @@ export const FIXED_DEFECT_IDS: readonly GodotDefectId[] = ['AI1-1', 'AI1-2', 'AI
  * Godot defect (coordinator decision 2026-12-24: the first goal is a straight Godot transfer). A game plays one only
  * when its rules profile lists it; this build can play such a profile (canPlayRulesProfile).
  */
-export const OPT_IN_DEFECT_IDS: readonly GodotDefectId[] = ['AI5-ORK-AGGRESSION'];
+export const OPT_IN_DEFECT_IDS: readonly GodotDefectId[] = ['AI5-DEPLOY-FIT', 'AI5-MASS', 'AI5-ORK-AGGRESSION', 'AI5-ROUTE'];
 
 /** True = reproduce Godot's behaviour for `id` in this context. */
 export function godotDefect(ctx: { readonly settings: { readonly godotDefects?: ReadonlySet<GodotDefectId> } }, id: GodotDefectId): boolean {
