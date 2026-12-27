@@ -752,8 +752,10 @@ async function gameHalf(): Promise<void> {
         if (/Discard (a )?Secondary|Discard secondaries/i.test(s.prompt.title)) {
           const endTurn = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /^\s*End Turn/i }).first();
           if (await endTurn.count()) {
-            const t = String(await endTurn.textContent()).trim();
-            await endTurn.click().catch(() => undefined);
+            // (the last turn: the game can end between the count and the read, and the prompt is gone)
+            const t = String((await endTurn.textContent({ timeout: 2000 }).catch(() => '')) ?? '').trim();
+            if (t === '') continue;
+            await endTurn.click({ timeout: 3000 }).catch(() => undefined);
             note(`R${s.round} P${s.active} "${s.prompt.title}": pressed "${t}" (END_SCORING)`);
             await page.waitForTimeout(150);
             continue;
@@ -762,7 +764,7 @@ async function gameHalf(): Promise<void> {
         const prefBtn = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])', { hasText: /^\s*(Fast roll|Roll saves|Allocate)/i }).first();
         const dec = page.locator('.uk-hud-prompt .uk-prompt .uk-prompt-foot button').first();
         if (await prefBtn.count()) await prefBtn.click().catch(() => undefined);
-        else if (await dec.count() && !/Change targets/i.test(String(await dec.textContent()))) await dec.click().catch(() => undefined);
+        else if (await dec.count() && !/Change targets/i.test(String(await dec.textContent({ timeout: 2000 }).catch(() => '')))) await dec.click().catch(() => undefined);
         else {
           // prefer a free choice (Keep / no CP cost) over a paid one (Replace … — 1 CP)
           const all = page.locator('.uk-hud-prompt .uk-prompt button:not([disabled])');
