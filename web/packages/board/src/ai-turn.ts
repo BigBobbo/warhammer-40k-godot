@@ -251,6 +251,22 @@ export function tokenSlides(prev: ReadonlyMap<string, { x: number; y: number }> 
  * The SMIL a wrapper round a moved model carries: from its old place back to (0, 0), quad ease-in-out, starting at
  * `beginS` on the SVG's timeline (a re-render mid-slide carries on where it was).
  */
+/**
+ * How long (ms) the slide begun at `startedAt` still runs at `now` (0: done). While it runs the token's wrapper takes no
+ * pointer events (slideWrapperPointerEvents): the token is drawn between its old and new places, so a press there is
+ * not on it (Godot's pile-in pick, FightController _model_id_at_pos, and the token clicks use the state positions; the
+ * tween is only drawn). g70 fixed #514: Blade Champion C's token, sliding after its Heroic Intervention, passed over
+ * Battlewagon Alpha and took the press meant for it (the enemy unit was selected).
+ */
+export function slideRemainingMs(s: TokenSlide, startedAt: number, now: number): number {
+  return Math.max(0, s.durS * 1000 - (now - startedAt));
+}
+
+/** The pointer-events of a token-slide wrapper: 'none' while its slide runs, null (inherited) once it is over. */
+export function slideWrapperPointerEvents(s: TokenSlide, startedAt: number, now: number): 'none' | null {
+  return slideRemainingMs(s, startedAt, now) > 0 ? 'none' : null;
+}
+
 export function slideAnimation(s: TokenSlide, beginS = 0): string {
   return `<animateTransform attributeName="transform" type="translate" from="${n(s.dx)} ${n(s.dy)}" to="0 0" begin="${n(beginS)}s" dur="${n(s.durS)}s" calcMode="spline" keyTimes="0;1" keySplines="0.45 0 0.55 1" fill="freeze"/>`;
 }

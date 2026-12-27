@@ -235,7 +235,9 @@ jobs:
   build:
     name: build
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25, not 15: on 2026-12-27 this job ran 8.5-15 min (the build-tool tests alone 6-11 min on a hosted
+    # runner), and PR #1054's run was cancelled at 15:02, after its last build step had already passed.
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
