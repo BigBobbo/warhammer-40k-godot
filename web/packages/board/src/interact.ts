@@ -77,7 +77,7 @@ import { isStrategicReservesPlacement, reservesBand, reservesBandSvg } from './r
 import { infiltratorExclusion, infiltratorLineSvg, infiltratorsDistanceInches } from './infiltrator-line.ts';
 import { disembarkRangePoints, disembarkRangeSvg } from './disembark-range.ts';
 import { disembarkFitPositions } from './disembark-fit.ts';
-import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, tokenSlides } from './ai-turn.ts';
+import { AI_SHOT_TOTAL_MS, aiHighlightAfter, aiHighlightSvg, aiShotsFrom, aiShotsSvg, modelPositions, slideAnimation, slideRemainingMs, slideWrapperPointerEvents, tokenSlides } from './ai-turn.ts';
 import type { AiHighlight, AiShot, TokenSlide } from './ai-turn.ts';
 import { FLASH_TOTAL_MS, objectiveControlOf, objectiveFlashes, objectiveFlashSvg } from './objective-markers.ts';
 import type { ObjectiveFlash } from './objective-markers.ts';
@@ -6960,6 +6960,18 @@ export class BoardUI {
       const wrap = document.createElementNS(SVGNS, 'g');
       wrap.setAttribute('class', 'token-slide');
       wrap.innerHTML = slideAnimation(sl, t0 - (now - sl.at) / 1000);
+      // the sliding token is only drawn there: a press passes through it to what is under it until the slide ends
+      // (Godot picks a token by the state positions; g70 fixed #514). Not on the calc's planner board (a free session):
+      // its slides are the player's own undo / redo, the host picks the bases (PlannerHooks.grabAt), and a double-tap
+      // on the base just put back must reach the host
+      if (!this.session.free && slideWrapperPointerEvents(sl, sl.at, now) === 'none') {
+        wrap.setAttribute('pointer-events', 'none');
+        wrap.dataset.sliding = '1';
+        setTimeout(() => {
+          wrap.removeAttribute('pointer-events');
+          delete wrap.dataset.sliding;
+        }, slideRemainingMs(sl, sl.at, now));
+      }
       g.parentNode.insertBefore(wrap, g);
       wrap.appendChild(g);
     }

@@ -1,0 +1,6 @@
+{
+  "summary": "Board: clicks no longer land on a token that is still sliding",
+  "changes": [
+    "A token still sliding to its new place no longer catches your click: clicking where it passes picks what is underneath"
+  ]
+}
