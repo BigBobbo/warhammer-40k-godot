@@ -10,9 +10,10 @@
 
 import type { EngineContext, State } from '@w40k/engine/core';
 import { createAttackEnv, buildSnapAssignments11e, type AttackEnv } from '@w40k/engine/attack';
-import { checkTargetVisibility, getEligibleTargets, validateBlastTargeting, isModelHidden, detectionRangeBaseInches } from '@w40k/engine/targeting';
+import { checkTargetVisibility, getEligibleShooterModels, getEligibleTargets, validateBlastTargeting, isModelHidden, detectionRangeBaseInches } from '@w40k/engine/targeting';
 import * as W from '@w40k/engine/weapons';
 import type { LoadoutContext } from '@w40k/engine/weapons';
+import { hasEffectAdvanceAndShoot } from '@w40k/engine/effects';
 import { getGrenadeEligibleTargets } from '@w40k/engine/rules/grenade-targets';
 import {
   canUseStratagem,
@@ -36,6 +37,13 @@ export function engineRules(engine: EngineContext, state: State, loadout: Loadou
     env,
     getEligibleTargets: (unitId, board) => getEligibleTargets(unitId, board, t) as unknown as Dict,
     checkTargetVisibility: (shooterId, targetId, weaponId, board) => checkTargetVisibility(shooterId, targetId, weaponId, board, t) as unknown as Dict,
+    eligibleShooterModels: (shooterId, weaponId, targetId, board) => getEligibleShooterModels(shooterId, weaponId, targetId, board, t).eligible.map(String),
+    // GODOT DEFECT AI1-ADVANCED-ASSAULT: the engine's own 10.05 rule (validate/shoot.ts validate_shoot), for the AI's fixed filter.
+    advanceForbidsWeapon: (unitId, weaponId, board) => {
+      const u = ((board.units ?? {}) as Dict)[unitId] as Dict | undefined;
+      if (u === undefined || !(u.flags as Dict | undefined)?.advanced) return false;
+      return !W.isAssaultWeapon(weaponId, board, tables) && !hasEffectAdvanceAndShoot(u as never, t.env);
+    },
     getUnitWeapons: (unitId, board) => W.getUnitWeapons(unitId, board, loadout),
     getWeaponProfile: (weaponId, board) => W.getWeaponProfile(weaponId, board, tables) as Dict,
     validateBlastTargeting: (unitId, targetId, weaponId, board) => validateBlastTargeting(unitId, targetId, weaponId, board, t) as unknown as Dict,

@@ -1,0 +1,56 @@
+{
+ "source": "g72_ovc_priority_assets_vs_priority_assets_1_4072.json.gz steps 242-246 (P1 Battlewagon Gamma charges Allarus Custodians; the AI then used Tank Shock, step 247)",
+ "testModeSeed": 4072,
+ "rngCounter": 63,
+ "actions": [
+  {
+   "actor_unit_id": "U_BATTLEWAGON_C",
+   "description": "Declare charge: Battlewagon -> Allarus Custodians",
+   "payload": {
+    "target_unit_ids": [
+     "U_ALLARUS_CUSTODIANS_A"
+    ]
+   },
+   "player": 1,
+   "type": "DECLARE_CHARGE"
+  },
+  {
+   "actor_unit_id": "U_BATTLEWAGON_C",
+   "player": 1,
+   "type": "CHARGE_ROLL"
+  },
+  {
+   "actor_unit_id": "U_BATTLEWAGON_C",
+   "player": 1,
+   "type": "DECLINE_ABILITY_REROLL"
+  },
+  {
+   "actor_unit_id": "U_BATTLEWAGON_C",
+   "player": 1,
+   "type": "DECLINE_COMMAND_REROLL"
+  },
+  {
+   "actor_unit_id": "U_BATTLEWAGON_C",
+   "payload": {
+    "per_model_paths": {
+     "m1": [
+      [
+       852.8153686523438,
+       2249.07421875
+      ],
+      [
+       825.8944702148438,
+       2125.78466796875
+      ]
+     ]
+    },
+    "per_model_rotations": {},
+    "target_unit_ids": [
+     "U_ALLARUS_CUSTODIANS_A"
+    ]
+   },
+   "player": 1,
+   "type": "APPLY_CHARGE_MOVE"
+  }
+ ]
+}

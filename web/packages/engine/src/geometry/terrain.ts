@@ -2,8 +2,8 @@
 // 11e visibility lines, 13.06 movement, terrain penalties, barricades, cover.
 // Spec §4.7. Terrain is passed in as data (no TerrainManager global).
 
-import { isPointInPolygonPx, isPointInPreparedPolygonPx, preparePolygonPx, segmentIntersectsCirclePx, segmentIntersectsSegmentPx, segmentTruthyHitsPolygonEdgePx } from './godot2d.ts';
-import type { PreparedPolygon } from './godot2d.ts';
+import { isPointInPolygonPx, isPointInPreparedPolygonPx, polygonBoundsPx, preparePolygonPx, segmentIntersectsCirclePx, segmentIntersectsSegmentPx, segmentMissesPolygonPx, segmentTruthyHitsPolygonEdgePx } from './godot2d.ts';
+import type { PolygonBounds, PreparedPolygon } from './godot2d.ts';
 import { baseRadiusPx, prepModel, shapeBounds, shapeHitsSegmentPx } from './bases.ts';
 import type { GeomModel, PxModel } from './bases.ts';
 import { pmHitsPolygonEdgesPx, pmOverlapsPolygonPx } from './polygon.ts';
@@ -732,12 +732,31 @@ function penalisingPieces(features: readonly TerrainPiece[], keywords: readonly 
   const px = prepPieces(features);
   const pick = (): PxPiece[] => px.filter((pc) => hasTrait(pc.src, 'difficult_ground') && !canUnitMoveThroughTerrain(keywords, pc.src));
   if (!stablePx.has(features)) return pick();
+  // Perf: the last keyword list asked for these features, compared by content (the AI asks for the same unit's
+  // keywords on every candidate move), before the joined-key lookup.
+  const last = lastPenalising.get(features);
+  if (last !== undefined && sameStrings(last.keywords, keywords)) return last.list;
   let byKw = penalising.get(features);
   if (byKw === undefined) penalising.set(features, (byKw = new Map()));
   const key = keywords.join('\u0001');
   let list = byKw.get(key);
   if (list === undefined) byKw.set(key, (list = pick()));
+  lastPenalising.set(features, { keywords: keywords.slice(), list });
   return list;
+}
+const lastPenalising = new WeakMap<readonly TerrainPiece[], { keywords: readonly string[]; list: PxPiece[] }>();
+function sameStrings(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
+/** polygonBoundsPx(pc.poly) once per px piece object (its poly does not change); null = no reject claims. */
+const pieceBounds = new WeakMap<PxPiece, PolygonBounds | null>();
+function pieceBoundsPx(pc: PxPiece): PolygonBounds | null {
+  let b = pieceBounds.get(pc);
+  if (b === undefined) pieceBounds.set(pc, (b = polygonBoundsPx(pc.poly)));
+  return b;
 }
 
 /** TerrainManager.calculate_movement_terrain_penalty (inches). */
@@ -760,8 +779,12 @@ export function movementTerrainPenalty(
     // Without a log, only a piece that can add the penalty needs its geometry: difficult ground the unit
     // cannot move through. The others' inside / crossing tests only feed the log lines below. Same pieces,
     // same order, same sum (SIM perf, wave 13: the AI3-MOVE-TERRAIN fix prices every candidate move this way).
+    // Perf (not in Godot): the crossing test is skipped when segmentMissesPolygonPx proves no edge can report a
+    // hit (its documented float32 bound, near-parallel edges included; the piece's bounds kept per piece).
+    // The inside tests always run (pointInPiecePx has its own proven reject). Same sum.
     for (const pc of penalisingPieces(features, keywords)) {
-      if (pointInPiecePx(a, pc) || pointInPiecePx(b, pc) || lineCrossesPolygonEdgesPx(a, b, pc.poly)) total += DIFFICULT_GROUND_PENALTY_INCHES;
+      if (pointInPiecePx(a, pc) || pointInPiecePx(b, pc)) total += DIFFICULT_GROUND_PENALTY_INCHES;
+      else if (!segmentMissesPolygonPx(a, b, pc.poly, pieceBoundsPx(pc)) && lineCrossesPolygonEdgesPx(a, b, pc.poly)) total += DIFFICULT_GROUND_PENALTY_INCHES;
     }
     return total;
   }

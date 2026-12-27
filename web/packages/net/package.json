@@ -24,7 +24,7 @@
     "./test-support/legacy-relay": "./test/support/legacy-relay.ts"
   },
   "scripts": {
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --test \"test/**/*.test.ts\" \"e2e/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.e2e.json"
   },
   "dependencies": {

@@ -365,6 +365,10 @@ export class BoardUI {
   placementType = '';
   /** Extra highlights from the host (e.g. a ui-kit stratagem's targets). */
   highlights: string[] = [];
+  /** setHighlights' redraw: the panel is left as it is when its markup did not change */
+  #keepSamePanel = false;
+  /** the panel markup last written */
+  #panelHtml = '';
   /** A stratagem window answered on the board: the unit whose cards the panel is narrowed to ('' = all). */
   windowPick = '';
   #windowKey = '';
@@ -1224,8 +1228,18 @@ export class BoardUI {
 
   /** Host -> board: extra highlights (null / [] clears). */
   setHighlights(unitIds: readonly string[] | null): void {
-    this.highlights = [...(unitIds ?? [])];
-    this.render();
+    const next = [...(unitIds ?? [])];
+    if (next.join(',') === this.highlights.join(',')) return;
+    this.highlights = next;
+    // a highlight is a board-only change (ui-kit's hover over / out of a stratagem or a unit row): the panel keeps its
+    // nodes when its markup is unchanged, so the button under the pointer is never replaced between the pointer
+    // reaching it and the press (W13 follow-up to GX-charge-u-no-declare-charge-button-after-a-target)
+    this.#keepSamePanel = true;
+    try {
+      this.render();
+    } finally {
+      this.#keepSamePanel = false;
+    }
   }
 
   // ------------------------------------------------------------------ host-requested moves (ui-kit 'board' prompts)
@@ -2389,6 +2403,14 @@ export class BoardUI {
     if (p !== null) {
       this.#fightDone = null;
       this.#fightDock = { fighterId: p.fighterId, header: p.header, rows: p.rows, spectating: p.spectating, player: p.player };
+      return;
+    }
+    // FightResolutionDock lives in FightController's panel, freed with the controller when the Fight phase ends: the
+    // `complete` summary (MELEE RESOLUTION … Done ✔) does not follow the game into the next phase (W13 follow-up)
+    if (this.session.phase !== F.Phase.FIGHT) {
+      if (this.#fightDone !== null || this.#fightDock !== null) console.info(`[board] fight dock cleared: phase ${this.session.phase} is not the Fight phase`);
+      this.#fightDone = null;
+      this.#fightDock = null;
       return;
     }
     const d = this.#fightDock;
@@ -3600,6 +3622,12 @@ export class BoardUI {
 
   /** The per-model check of a placement (staged models where they are placed), '' when every moved model passes. */
   #stageProblem(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): string {
+    const errs = this.#stageErrors(unitId, ends, moved);
+    return errs.map((x) => x.detail).join(', ');
+  }
+
+  /** The first moved model's refusals (chargeModelDrop) with the other placed models where they are placed. */
+  #stageErrors(unitId: string, ends: { [k: string]: { x: number; y: number } }, moved: readonly string[]): Array<{ category: string; detail: string }> {
     const work = structuredClone(this.#chargeCheckState(unitId)) as Dict;
     const rows = this.#chargeRows(unitId);
     for (const { key, src, m } of rows) {
@@ -3613,9 +3641,17 @@ export class BoardUI {
       const e = ends[key];
       if (!row || !e) continue;
       const chk = chargeModelDrop(this.session.ctx, work as never, unitId, key, this.#chargePath(unitId, key, { x: Number(row.m.position.x), y: Number(row.m.position.y) }, e));
-      if (!chk.ok) return chk.errors.map((x) => x.detail).join(', ');
+      if (!chk.ok) return chk.errors.map((x) => ({ category: String(x.category), detail: String(x.detail) }));
     }
-    return '';
+    return [];
+  }
+
+  /** ChargeController._check_position_would_overlap for a snap: the drag's models at (dx, dy) overlap another model. */
+  #stageOverlaps(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): boolean {
+    const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
+    const ends = this.#stageEnds(unitId, dx, dy, only);
+    const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
+    return this.#stageErrors(unitId, ends, moved).some((x) => x.category === 'OVERLAP');
   }
 
   /** A drop of the charging unit (or the picked models): placed when each moved model passes, else refused. */
@@ -3638,6 +3674,21 @@ export class BoardUI {
     this.chargeNote = `${Object.keys(ends).length} model(s) placed — Confirm Charge Moves to make the charge`;
     this.render();
     return { valid: true, reason: '', failedAt: -1 };
+  }
+
+  /**
+   * The verdict a drop here would get (#stageChargeDrag): each moved model's own checks (distance, overlap, walls,
+   * terrain, direction, ending closer), not the whole formation's. The live charge / Heroic Intervention ghost shows it
+   * (ChargeController colours the dragged model by _validate_charge_position): a whole-move trial judged a model moved
+   * alone against its mates still at the start ("Unit coherency broken", g27 human-game seq 262: a 10" Heroic
+   * Intervention could not be placed model by model). Coherency is the formation's, on Confirm Charge Moves.
+   */
+  #stageDropVerdict(unitId: string, dx: number, dy: number, only: ReadonlySet<string> | null): Verdict {
+    const before = this.#chargeStage?.unitId === unitId ? this.#chargeStage.ends : {};
+    const ends = this.#stageEnds(unitId, dx, dy, only);
+    const moved = Object.keys(ends).filter((k) => !before[k] || before[k].x !== ends[k].x || before[k].y !== ends[k].y);
+    const why = this.#stageProblem(unitId, ends, moved);
+    return why === '' ? { valid: true, reason: '', failedAt: -1 } : { valid: false, reason: why, failedAt: 0 };
   }
 
   /** Stage a whole APPLY_CHARGE_MOVE (Snap to Contact, the fallbacks): its end points replace the staged ones. */
@@ -3727,7 +3778,7 @@ export class BoardUI {
   }
 
   /** The staged models as ghosts at their placements (green: the phase would take the formation; amber: not yet). */
-  #chargeStageGhost(ends?: { [k: string]: { x: number; y: number } }): void {
+  #chargeStageGhost(ends?: { [k: string]: { x: number; y: number } }, drop: Verdict | null = null): void {
     const svg = this.opts.board.querySelector('svg');
     const s = this.#chargeStage;
     svg?.querySelector('g.ghost.charge-stage')?.remove();
@@ -3736,20 +3787,28 @@ export class BoardUI {
     const rot = this.#chargeRots(s.unitId, ends !== undefined);
     const valid = this.session.trial([this.#chargeApply(s.unitId, at, rot)]).valid;
     const colour = valid ? '#1ea84a' : '#f0a020';
+    // the models this drag carries: red when the drop would be refused (#stageDropVerdict)
+    const carried = new Set(ends ? Object.keys(at).filter((k) => !s.ends[k] || s.ends[k].x !== at[k].x || s.ends[k].y !== at[k].y) : []);
     const parts: string[] = [];
     for (const { key, m } of this.#chargeRows(s.unitId)) {
       const e = at[key];
       if (!e) continue;
+      const c = drop && !drop.valid && carried.has(key) ? '#e03030' : colour;
       const path = this.#chargePath(s.unitId, key, { x: Number(m.position.x), y: Number(m.position.y) }, e);
-      parts.push(`<polyline class="charge-path" data-key="${esc(key)}" data-hops="${path.length - 1}" points="${path.map((q) => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="${colour}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
+      parts.push(`<polyline class="charge-path" data-key="${esc(key)}" data-hops="${path.length - 1}" points="${path.map((q) => `${q.x},${q.y}`).join(' ')}" fill="none" stroke="${c}" stroke-width="3" stroke-dasharray="10 8" opacity="0.8"/>`);
       const deg = ((rot[key] ?? Number(m.rotation ?? 0)) * 180) / Math.PI;
       const turned = key in rot ? ` data-rot="${deg.toFixed(0)}"` : '';
-      parts.push(`<g class="ghost-model" data-key="${esc(key)}"${turned} transform="translate(${e.x} ${e.y}) rotate(${deg.toFixed(2)})">${baseShape(baseView(m), `fill="${colour}" fill-opacity="0.5" stroke="${colour}" stroke-width="3"`)}</g>`);
+      parts.push(`<g class="ghost-model" data-key="${esc(key)}"${turned}${carried.has(key) ? ' data-carried="true"' : ''} transform="translate(${e.x} ${e.y}) rotate(${deg.toFixed(2)})">${baseShape(baseView(m), `fill="${c}" fill-opacity="0.5" stroke="${c}" stroke-width="3"`)}</g>`);
     }
     const g = document.createElementNS(SVGNS, 'g');
     g.setAttribute('class', `ghost charge-stage ${valid ? 'legal' : 'pending'}`);
     g.setAttribute('data-unit', s.unitId);
     g.setAttribute('data-valid', String(valid));
+    // during a drag: whether the drop would place the carried model(s) (data-valid: the whole formation, for Confirm)
+    if (drop) {
+      g.setAttribute('data-drop-valid', String(drop.valid));
+      if (!drop.valid) g.setAttribute('data-drop-reason', drop.reason);
+    }
     g.setAttribute('data-placed', String(Object.keys(at).length));
     g.setAttribute('pointer-events', 'none');
     g.innerHTML = parts.join('');
@@ -4422,8 +4481,8 @@ export class BoardUI {
       const key = `${row.src}/${String(row.m.id)}`;
       this.#dragTurn.set(key, (this.#dragTurn.get(key) ?? 0) + dir * F.ROTATE_STEP);
       console.info(`[board] ChargeController: rotate ${row.key} ${dir > 0 ? '+' : '-'}15° during the charge drag (turn ${(((this.#dragTurn.get(key) ?? 0) * 180) / Math.PI).toFixed(0)}°)`);
-      d.verdict = this.#trial(d.kind, d.unitId, d.dx, d.dy, d.only);
-      if (this.#chargeStage?.unitId === d.unitId) this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      d.verdict = this.#stageDropVerdict(d.unitId, d.dx, d.dy, d.only);
+      if (this.#chargeStage?.unitId === d.unitId) this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only), d.verdict);
       else this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
       return true;
     }
@@ -5631,7 +5690,17 @@ export class BoardUI {
     this.#measure(d);
     if (d.kind === 'charge' || d.kind === 'hi') this.#chargeReadout(d);
     if ((d.kind === 'charge' || d.kind === 'hi') && this.#chargeStage?.unitId === d.unitId) {
+      // the drop verdict is the next frame's (for these ends): until then the ghost carries none, not the last spot's
       this.#chargeStageGhost(this.#stageEnds(d.unitId, d.dx, d.dy, d.only));
+      if (!this.#raf) {
+        this.#raf = requestAnimationFrame(() => {
+          this.#raf = 0;
+          const cur = this.#drag;
+          if (!cur || this.#chargeStage?.unitId !== cur.unitId) return;
+          cur.verdict = this.#stageDropVerdict(cur.unitId, cur.dx, cur.dy, cur.only);
+          this.#chargeStageGhost(this.#stageEnds(cur.unitId, cur.dx, cur.dy, cur.only), cur.verdict);
+        });
+      }
       return;
     }
     this.#ghost(d.unitId, d.dx, d.dy, d.verdict, d.only, d.placeable ?? null);
@@ -5642,7 +5711,8 @@ export class BoardUI {
         this.#raf = 0;
         const cur = this.#drag;
         if (!cur) return;
-        cur.verdict = this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
+        // a charge / Heroic Intervention drop is judged model by model (#stageChargeDrag): the ghost says what the drop will do
+        cur.verdict = cur.kind === 'charge' || cur.kind === 'hi' ? this.#stageDropVerdict(cur.unitId, cur.dx, cur.dy, cur.only) : this.#trial(cur.kind, cur.unitId, cur.dx, cur.dy, cur.only);
         // group: per-model fate (MovementController._update_group_drag colours each ghost)
         cur.placeable = cur.group && !cur.verdict.valid && cur.only ? this.#placeable(cur.unitId, cur.dx, cur.dy, [...cur.only]) : null;
         this.#ghost(cur.unitId, cur.dx, cur.dy, cur.verdict, cur.only, cur.placeable);
@@ -6122,6 +6192,9 @@ export class BoardUI {
     ensureUnitColors(this.state);
     const plr = this.#planner();
     board.innerHTML = rotateBoardMarkup(this.#withSvgAttrs(renderBoardSvg(this.state, { unitVisuals: true, unitAttrs: plr?.hooks.unitAttrs ? (id: string) => plr.hooks.unitAttrs!(plr.tokenOf(id)) : undefined, modelAttrs: plr?.hooks.modelAttrs ? (id: string, i: number) => plr.hooks.modelAttrs!(plr.tokenOf(id), i) : undefined, caption: this.opts.caption?.(), layers: this.#layers, specialWeaponModels: this.#special, surface: this.opts.surface ?? 'grass', scatter: this.opts.scatter ?? true, unitStyle: this.opts.unitStyle, unitColorMode: this.opts.unitColorMode, colorblind: this.opts.colorblind, theme: this.opts.theme, labels: this.unitLabelsOn, objectiveLabels: true, zoneLook: this.opts.zonesAlways ? undefined : this.zoneLook(), mapOpacity: this.opts.mapOpacity?.() })), this.#rot);
+    // the caption (<text class="hud">) is drawn over the battlefield's top-left corner: it must not take the press on a
+    // model under it (g27 human-game seq 76: an Inceptor 0.9" from the top edge could not be grabbed — "no ghost")
+    board.querySelector('svg text.hud')?.setAttribute('pointer-events', 'none');
     const vb0 = board.querySelector('svg')?.getAttribute('viewBox')?.split(/\s+/).map(Number);
     if (vb0 && vb0.length === 4) {
       this.#boardW = vb0[2];
@@ -8108,7 +8181,7 @@ export class BoardUI {
     if (g.unit === '' || !offer.units.some((u) => u.id === g.unit)) {
       for (const u of offer.units) rows.push(`<button data-ui="grenade-unit" data-unit="${esc(u.id)}" id="Pick_${esc(u.id)}">${esc(u.name)}</button>`);
     } else {
-      const targets = F.grenadeTargets(st, g.unit);
+      const targets = F.grenadeTargets(s.ctx, st, g.unit);
       back = true;
       if (targets.length === 0) step = 'No enemy units within 8" of this unit!';
       else {
@@ -8573,6 +8646,15 @@ export class BoardUI {
       }
     }
 
+    // GODOT DEFECT Y4-20 fixed: the attack waits for the defender's reactive stratagem answer. A board that does not show
+    // the defender's prompt (the attacker's seat, networked) says so instead of leaving the shooting controls gone.
+    const rw = w ? null : F.reactiveWindowWait(s.ctx, st);
+    // while it waits: no attacker controls (the shooter list, firing order, Shoot All, GRENADE), the engine refuses them
+    const rwOpen = rw !== null && !decided.has('DECLINE_REACTIVE_STRATAGEM');
+    if (rw && rwOpen) {
+      out.push(`<div id="reactive-wait" class="hint" data-defender="${rw.defender}" data-shooter="${esc(rw.shooterId)}">Waiting for Player ${rw.defender}'s stratagem decision — ${esc(this.#name(rw.shooterId))}'s attack resolves after it.</div>`);
+    }
+
     // the fight's Sweeping Advance / Acrobatic Escape (SweepingAdvanceDialog): drag, then Confirm / Reset / Decline
     const escape = w || !prompts ? '' : this.#escapeHtml(av);
     if (escape) out.push(escape);
@@ -8764,7 +8846,7 @@ export class BoardUI {
       const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !moveBtns.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
       else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
-    } else out.push('<div class="hint">Click a unit (marked units can act now).</div>');
+    } else if (!rwOpen) out.push('<div class="hint">Click a unit (marked units can act now).</div>');
 
     // MOVEMENT: the UNITS (MOVE / DISEMBARK) list — a pick there switches without asking (auto-confirm)
     const moveUnits = w ? '' : this.#moveUnitsHtml(av);
@@ -8830,21 +8912,21 @@ export class BoardUI {
     } else if (this.#abilityChoice) this.#abilityChoice = null;
     // WeaponOrderDialog (a board showing its own prompts; the kit host shows ui-kit's): CONFIRM_TARGETS asked for the
     // weapon order -> Start Sequence / Fast Roll All (RESOLVE_WEAPON_SEQUENCE), or back to the targets
-    if (prompts && av.phase === F.Phase.SHOOTING && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+    if (prompts && av.phase === F.Phase.SHOOTING && !w && !rwOpen && (!s.seat || s.seat === Number(st.meta?.active_player))) {
       const wo = F.weaponOrderDialog(st, (id) => this.#name(id), (wid) => weaponRows(s.ctx, st, F.activeShooter(st)).find((r) => r.weapon_id === wid)?.name ?? wid);
       if (wo) out.push(`<div id="weapon-order" data-shooter="${esc(wo.shooter)}"><b>FIRING ORDER</b> <span class="hint">${esc(wo.hint)}</span><ol>${wo.rows.map((r) => `<li data-weapon="${esc(r.weaponId)}">${esc(r.text)}</li>`).join('')}</ol>${wo.buttons.map((b, i) => `<button data-ui="weapon-order" data-i="${i}" id="${b.id}" title="${esc(b.tooltip)}">${esc(b.label)}</button>`).join(' ')}</div>`);
     }
     // SELECT SHOOTER (_refresh_unit_list): the acting player's shooters, tagged; the "Show all units" filter
-    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && (!s.seat || s.seat === Number(st.meta?.active_player))) {
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && !rwOpen && (!s.seat || s.seat === Number(st.meta?.active_player))) {
       const sl = this.#shooterListHtml();
       if (sl) out.push(sl);
     }
-    if (shootAll) out.push(shootAll);
+    if (shootAll && !rwOpen) out.push(shootAll);
     // With the host's HUD (opts.hud === false: @w40k/ui-kit's phase bar) the phase ends only from its End button
     // (Main's phase-action button, with its confirm), as in Godot: no END_* repeat here.
     const hostEnds = (this.opts.phaseEnds ?? (this.opts.hud === false ? 'host' : 'panel')) === 'host';
     // the GRENADE stratagem (ShootingController's declaration box button / dialogs); not while a shot is paused
-    if (av.phase === F.Phase.SHOOTING && !stagePause && !w) {
+    if (av.phase === F.Phase.SHOOTING && !stagePause && !w && !rwOpen) {
       const gr = this.#grenadeHtml();
       if (gr) out.push(gr);
     }
@@ -8881,7 +8963,13 @@ export class BoardUI {
     // the panel is redrawn as a whole: a player typing a note keeps the field's focus and caret
     const active = (this.opts.panel.ownerDocument?.activeElement ?? null) as HTMLInputElement | null;
     const keep = active?.id === 'ai-note' && this.opts.panel.contains(active) ? { start: active.selectionStart, end: active.selectionEnd } : null;
-    this.opts.panel.innerHTML = out.join('');
+    const html = out.join('');
+    if (this.#keepSamePanel && html === this.#panelHtml && this.opts.panel.childNodes.length > 0) {
+      console.info(`[board] highlight redraw kept the panel's nodes (markup unchanged)`);
+      return;
+    }
+    this.#panelHtml = html;
+    this.opts.panel.innerHTML = html;
     if (keep) {
       const n = this.opts.panel.querySelector('#ai-note') as HTMLInputElement | null;
       n?.focus();

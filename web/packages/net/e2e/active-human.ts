@@ -10,6 +10,7 @@ import type { Page } from 'playwright';
 import type { DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import { dispatch } from '@w40k/engine/core';
 import type { AiData } from '@w40k/ai';
+import { decideSecondaryInteraction } from '@w40k/ai/reactive/secondaries';
 import { createAiMemory, loadConfigOverrides, configLayers, setAiSeed } from '@w40k/ai';
 import type { AiMemory } from '@w40k/ai';
 import { AiDriver } from '@w40k/ai/driver/loop';
@@ -106,7 +107,25 @@ export class ShadowPolicy {
     });
   }
 
-  #run(state: State, rng: RngShare | null, max: number, body: (drv: AiDriver) => string): Decision {
+  /**
+   * The AI's answer to a when-drawn card its seat must answer now (the room's secondary_interaction decision): Godot's
+   * AI answers it inside the draw (AIPlayer._on_secondary_requires_interaction), before any other step of its Command
+   * phase, so the policy answers it first (g70 #419: a BATTLE_SHOCK_TEST refused with "answer your secondary_interaction
+   * decision first (RESOLVE_BEACON_UNIT)"). Beacon -> RESOLVE_BEACON_UNIT; A Tempting Target -> RESOLVE_TEMPTING_TARGET.
+   * Marked for Death (a two-step pick) and a card the AI leaves to a human: no actions.
+   */
+  secondary(state: State, rng: RngShare | null, d: { kind: string; player: number; actingPlayer?: number; data: unknown }): Decision {
+    return this.#run(state, rng, 1, (drv, send) => {
+      const data = (d.data ?? {}) as Dict;
+      const drawer = Number(d.actingPlayer ?? d.player);
+      const ans = decideSecondaryInteraction(drv.c, () => true, drawer, String(data.mission_id ?? ''), String(data.interaction_type ?? ''), (data.details ?? {}) as Dict) as Dict;
+      if (ans.kind === 'beacon') send({ type: 'RESOLVE_BEACON_UNIT', player: drawer, unit_id: String(ans.unit_id ?? ''), _ai_description: 'AI designates its Beacon unit' });
+      else if (ans.kind === 'tempting_target') send({ type: 'RESOLVE_TEMPTING_TARGET', player: drawer, objective_id: String(ans.objective_id ?? ''), _ai_description: 'AI picks A Tempting Target' });
+      return `secondary ${String(ans.kind)}`;
+    });
+  }
+
+  #run(state: State, rng: RngShare | null, max: number, body: (drv: AiDriver, send: (a: Dict) => void) => string): Decision {
     const s = structuredClone(state);
     const ctx: EngineContext = lockstepContext(this.#o.tables, s, rng, this.#o.inAction, this.#o.humanSeats);
     const t = this.#o.tables as unknown as { abilityTables: { ABILITY_EFFECTS: ConstructorParameters<typeof AiDriver>[0]['abilityEffects'] }; loadout: ConstructorParameters<typeof AiDriver>[0]['loadout'] };
@@ -132,8 +151,12 @@ export class ShadowPolicy {
       log: (line: string) => this.#o.log?.(line),
     });
     let outcome = '';
+    const send = (a: Dict): void => {
+      actions.push(structuredClone(a) as Dict);
+      refused.push(!dispatch(ctx, s, a as never).success);
+    };
     try {
-      outcome = body(drv);
+      outcome = body(drv, send);
     } catch (e) {
       outcome = `threw: ${String((e as Error).message ?? e).slice(0, 200)}`;
     }
@@ -225,6 +248,20 @@ async function declineSelectWindow(page: Page): Promise<void> {
   if (await clickSel(page, sel)) await page.waitForTimeout(300);
 }
 
+/**
+ * Wait for the board's token slides (Main._tween_token_to: 0.25-0.6 s after an action moved models) to end: a token is
+ * drawn on its way until then, and a press at its new spot lands on whatever is under it (g27 human-game seq 259: the
+ * Eliminators' Pile In tapped 0.6 s after their Heroic Intervention, mid-slide — "hit polygon.terrain-piece"). A player
+ * presses the token where it is drawn.
+ */
+async function tokensSettled(page: Page): Promise<void> {
+  await page.waitForFunction(() => [...document.querySelectorAll('#board svg g.token-slide animateTransform')].every((a) => {
+    const svg = (a as SVGElement).ownerSVGElement;
+    const end = parseFloat(a.getAttribute('begin') ?? '0') + parseFloat(a.getAttribute('dur') ?? '0');
+    return !svg || svg.getCurrentTime() >= end;
+  }), undefined, { timeout: 2000 }).catch(() => undefined);
+}
+
 /** Tap the unit's token (the board selects it); true when the board's selection is the unit. */
 /** Why the last tapUnit did not select its unit: the element at the tap point, the selection after it (Z2 asked). */
 let lastTapMiss = '';
@@ -232,6 +269,7 @@ let lastTapMiss = '';
 export async function tapUnit(page: Page, unitId: string): Promise<boolean> {
   lastTapMiss = '';
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
+  await tokensSettled(page);
   const at = await modelAt(page, unitId);
   const pt = at ? await screenAt(page, at.x, at.y) : null;
   // what is under the tap point before the press (a token of another unit, a panel, an overlay ...)
@@ -273,8 +311,9 @@ async function clickSel(page: Page, sel: string, modifiers: Array<'Control' | 'S
 /** Wait for the board's drag/placement ghost to be judged (data-valid "true" / "false"). */
 async function ghostVerdict(page: Page, sel: string, ms = 1500): Promise<string> {
   await page.waitForFunction((s: string) => { const v = document.querySelector(s)?.getAttribute('data-valid'); return v === 'true' || v === 'false'; }, sel, { timeout: ms }).catch(() => undefined);
-  // a direct read: a locator read waits Playwright's 30 s default when the ghost is gone
-  return page.evaluate((s2: string) => document.querySelector(s2)?.getAttribute('data-valid') ?? '', sel).catch(() => '');
+  // a direct read: a locator read waits Playwright's 30 s default when the ghost is gone. A charge stage ghost (models
+  // already placed) says whether THIS drop places the carried model in data-drop-valid; its data-valid is the formation's
+  return page.evaluate((s2: string) => { const g = document.querySelector(s2); return g?.getAttribute('data-drop-valid') ?? g?.getAttribute('data-valid') ?? ''; }, sel).catch(() => '');
 }
 
 /**
@@ -325,6 +364,7 @@ async function dragUnit(page: Page, unitId: string, dx: number, dy: number, ghos
   await page.evaluate(() => document.querySelector('#board svg')?.scrollIntoView({ block: 'center' }));
   // one: grab that model with Shift held (the board's Shift-drag: only the grabbed model moves); grab: that model, no Shift (picked models)
   // whole: a Movement-phase move, where a plain drag carries ONE model (Godot's MovementController) and Shift-drag the whole unit
+  await tokensSettled(page);
   const at = one ?? grab ?? (await modelAt(page, unitId));
   if (!at) return 0;
   const p0 = await settledPoint(page, at.x, at.y, unitId);
@@ -397,6 +437,7 @@ async function dragModelPath(page: Page, from: { x: number; y: number }, pts: Ar
     if (/MovementController|toast/.test(t)) said.push(t.replace(/^\[board\]\s*/, ''));
   };
   page.on('console', hear);
+  await tokensSettled(page);
   // a turn (radians) to give the carried model on the way (Godot's right-drag rotation, MovementController
   // rotating_model): the model is grabbed half an inch off its centre, so the chorded right press has a known angle
   const turn = opts.turn !== undefined && Math.abs(opts.turn) > 0.01 ? opts.turn : 0;
@@ -739,7 +780,10 @@ async function arriveByClicks(page: Page, unitId: string, ai: Array<{ x: number;
     page.evaluate((cs: string) => {
       const t = (q: string): string => (document.querySelector(q)?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 160);
       const cb = document.querySelector('#deploy-confirm') as HTMLButtonElement | null;
-      return `confirm ${cb ? `${cb.disabled ? 'disabled' : 'enabled'}${cb.offsetParent === null ? ', hidden' : ''}` : 'absent'}; models "${t('#deploy-models')}"; banner "${t('#coherency-banner')}"; error "${t('.error, #board-error, [data-ui="error"]')}"; card "${t(cs).slice(0, 120)}"`;
+      // the draft's own positions (model order as the board places them): what the coherency banner judged
+      const dd = (window as unknown as { __human: { ui: { deployDraft?: { positions?: Array<{ x: number; y: number } | null>; unitIds?: unknown } | null } } }).__human.ui.deployDraft;
+      const pos = (dd?.positions ?? []).map((p) => (p ? `${Math.round(p.x)},${Math.round(p.y)}` : '-')).join(' ');
+      return `draft [${pos}]; confirm ${cb ? `${cb.disabled ? 'disabled' : 'enabled'}${cb.offsetParent === null ? ', hidden' : ''}` : 'absent'}; models "${t('#deploy-models')}"; banner "${t('#coherency-banner')}"; error "${t('.error, #board-error, [data-ui="error"]')}"; card "${t(cs).slice(0, 120)}"`;
     }, card);
   // the AI's own spots first; when they do not finish the set-up (or Confirm stays off), Reset and set the unit up as one
   // block at the first spot the whole-unit verdict calls legal (a coherent formation — mixing the AI's spots with spots
@@ -1097,7 +1141,11 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     // set-up): a player sets the unit up wherever the board allows, from the board's centre
     const c = c0 ?? { x: 880, y: 1200 };
     // an arrival on a board that sets arrivals up model by model: real clicks per model (Z3); else the one-click placement
-    const aiPts = ((a.model_positions ?? p.model_positions ?? []) as unknown[]).flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
+    const pts = (qs: unknown[]): Array<{ x: number; y: number }> => qs.flatMap((q) => (q !== null && typeof q === 'object' && Number.isFinite(Number((q as Dict).x)) ? [{ x: Number((q as Dict).x), y: Number((q as Dict).y) }] : []));
+    // ... then its attached characters' (the draft places them after the bodyguard): character_model_positions, which
+    // human-game fills with the engine's own auto-placement when the AI left them out (Godot's AI sends none; g70 #131)
+    const cmp = (a.character_model_positions ?? p.character_model_positions ?? {}) as { [cid: string]: unknown[] };
+    const aiPts = [...pts((a.model_positions ?? p.model_positions ?? []) as unknown[]), ...Object.values(cmp).flatMap((qs) => pts(qs ?? []))];
     // the AI's facing (its model_rotations: one per model; the draft turns the ghost, so the first one stands for the set-up)
     const aiRots = ((a.model_rotations ?? p.model_rotations ?? []) as unknown[]).map(Number).filter(Number.isFinite);
     let pl = (type !== 'DEPLOY_UNIT' ? await arriveByClicks(page, unit, aiPts, type === 'PLACE_RAPID_INGRESS_REINFORCEMENT', state, aiRots.length ? aiRots[0] : null) : null) ?? (await placeNear(page, unit, c));
@@ -1176,7 +1224,8 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       // each hop starts where the last one left the model (a refused hop: the model stays, its later hops are not tried)
       let at = pts[0];
       for (let i = 1; i < pts.length; i++) {
-        const f = await dragModelPath(page, at, [pts[i]], { shift: true, ghostSel: 'g.ghost:not(.charge-stage)' });
+        // the live drag ghost; once a model is placed, the stage ghost's verdict for this drop (data-drop-valid)
+        const f = await dragModelPath(page, at, [pts[i]], { shift: true, ghostSel: 'g.ghost:not(.charge-stage), g.ghost.charge-stage[data-drop-valid]' });
         if (f === 0) break;
         at = { x: at.x + (pts[i].x - at.x) * f, y: at.y + (pts[i].y - at.y) * f };
         if (i === pts.length - 1) placed++;
@@ -1345,7 +1394,13 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       if (seen.has(`${x.w}>${x.t}`)) continue;
       seen.add(`${x.w}>${x.t}`);
       await clickSel(page, `button[data-ui="weapon"][data-weapon="${x.w}"]:not(.on)`);
-      if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) n += 1;
+      if (await clickSel(page, `#shoot-targets button[data-ui="shoot-target"][data-target="${x.t}"]`)) {
+        n += 1;
+        // a [DEVASTATING WOUNDS] / [LETHAL HITS] weapon: the board's AbilityChoiceDialog ("Attacker Choices") holds the
+        // ASSIGN_TARGET until answered (g27 seq 718, Smite – Focused Witchfire). The AI's SHOOT carries no choices (the
+        // engine's defaults): the card's Cancel assigns with the default choices
+        if (await page.locator('#AbilityChoiceDialog #ability-cancel').filter({ visible: true }).count()) await clickSel(page, '#AbilityChoiceDialog #ability-cancel');
+      }
     }
     if (n === 0) return { done: false, what: type, gap: `shooting: no weapon/target buttons for ${unit} (${JSON.stringify(as).slice(0, 160)})` };
     // each target click is an ASSIGN_TARGET the room answers before the panel shows "Confirm (N weapons)": wait for it
@@ -1417,10 +1472,23 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
       await clickSel(page, '#grenade-ok');
       return { done: true, what: `GRENADE ${gu} -> ${gt}` };
     }
+    // what the dialog shows (read before Cancel closes it): the step and the units / targets it offers
+    const seen = await page.evaluate(() => ({
+      step: document.querySelector('#grenade-step')?.textContent ?? '',
+      unit: (document.querySelector('#grenade-dialog') as HTMLElement | null)?.dataset.unit ?? '',
+      buttons: Array.from(document.querySelectorAll('#grenade-list button')).map((b) => (b as HTMLElement).dataset.target ?? (b as HTMLElement).dataset.unit ?? '').join(','),
+    }));
     await clickSel(page, '#grenade-cancel');
     const why = await aiRefusal(page, a);
     if (why !== null) return { done: false, what: type, gap: `ai-illegal-move: the AI's ${type} for ${gu} -> ${gt} is refused by the engine on this state (${why}); played passively` };
-    return { done: false, what: type, gap: `grenade: no GrenadeTargetDialog path ${gu} -> ${gt} (button ${await page.locator('#grenade-button').count()}, dialog ${await page.locator('#grenade-dialog').count()})` };
+    return { done: false, what: type, gap: `grenade: no GrenadeTargetDialog path ${gu} -> ${gt} (${JSON.stringify(seen)})` };
+  }
+
+  // A Tempting Target's objective (the decision's one button per No Man's Land objective, no unit): by its objective id
+  if (type === 'RESOLVE_TEMPTING_TARGET') {
+    const oid = String(a.objective_id ?? '');
+    const loc = page.locator('button[data-action-type="RESOLVE_TEMPTING_TARGET"]').filter({ hasText: oid, visible: true }).first();
+    if ((await loc.count()) && (await loc.click({ timeout: 2000 }).then(() => true, () => false))) return { done: true, what: `A Tempting Target ${oid}` };
   }
 
   // anything else: the button carrying the action's type (for its unit: tap the unit first)

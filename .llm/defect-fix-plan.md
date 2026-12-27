@@ -341,112 +341,112 @@ Y2 / Y5 and outside this defect.
 
 | wave | ID | class | owner | risk | fix in one line | detail |
 |---|---|---|---|---|---|---|
-| 3 | AI2-C1 | AI decision quality | AI2 | M | AI charge formations checked with the engine's 03.03 coherency over the attached group | §D |
+| 3 | AI2-C1 | AI decision quality | AI2 | M | AI charge formations checked with the engine's 03.03 coherency over the attached group — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
 | 2 | Y6-13 | rules bug (dispatch-only) | Y6 | L | refuse ROLL_DICE while staged_fight_state is set — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
-| 2 | Z1-KR1 | rules bug (human UI path) | Y4 (+Y6, Z1) | L | accept an all-[EXTRA ATTACKS] weapon batch in the attack dialog (24.11 "if possible") | §D |
-| 4 | Z1-GEL-1 | UI-only | Z1 | L | one melee log line per weapon over its own dice | §D |
-| 4 | Z4-5 | UI-only | Z4 | L | colour the fight-move path against the unit's cap | §D |
-| 4 | Z4-6 | UI-only | Z4 | L | draw the grid from state.board.size (44 × 60) | §D |
-| 4 | Z4-7 | UI-only | Z4 | L | the LoS probe skips dead models | §D |
-| 4 | Z3-5 | UI-only | Z3 | L | label the Infiltrators line with the edition's distance (8" at 11e) | §D |
-| 4 | Z3-6 | rules-validation (copied) | Z3 | L | check unit coherency on an 11e reserves arrival | §D |
-| 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers | §D |
-| 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them | §D |
+| 2 | Z1-KR1 | rules bug (human UI path) | Y4 (+Y6, Z1) | L | accept an all-[EXTRA ATTACKS] weapon batch in the attack dialog (24.11 "if possible") — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 4 | Z1-GEL-1 | UI-only | Z1 | L | one melee log line per weapon over its own dice — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 4 | Z4-5 | UI-only | Z4 | L | colour the fight-move path against the unit's cap — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 4 | Z4-6 | UI-only | Z4 | L | draw the grid from state.board.size (44 × 60) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 4 | Z4-7 | UI-only | Z4 | L | the LoS probe skips dead models — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 4 | Z3-5 | UI-only | Z3 | L | label the Infiltrators line with the edition's distance (8" at 11e) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 4 | Z3-6 | rules-validation (copied) | Z3 | L | check unit coherency on an 11e reserves arrival — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 1 | AI4-AIRCRAFT-MOVE | UI-only (legal actions) | Y3 | L | skip AIRCRAFT in the BEGIN_* movement offers — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Z3-4 | rules bug (online-only path) | Z3 (+C1) | M | open the phase start / end windows from an action result so the room mirrors them — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
 | 3 | Y6-12 | rules bug (AI-only path) | Y6 | M | forward the AI's stratagem context in fight USE_STRATAGEM — FIXED (behind the switch, Y6 wave 13); `engine/test/fight-use-stratagem-context.test.ts` case 4 | §D |
-| 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard | §D |
-| 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) | §D |
-| 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) | §D |
-| 2 | Y6-19 | rules | Y6 | L | the consolidating unit's own fight is not reopened by its consolidation (12.08 forces only enemy units) | §D |
-| 2 | Y6-20 | rules | Y6 | L | an Engaging Consolidation forces every engaged enemy unit not yet selected to fight, including ones eligible earlier (12.08) | §D |
-| 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} | §B |
-| 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` | §B |
-| 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) | §B |
-| 1 | D-CAT-1 (#12) | rules bug (latent) | C1 | L | board weapons before the legacy table | §A |
-| 1 | D-CAT-3 (#14) | data defect | C1 | L | no in-place keyword append | §A |
-| 1 | Y1-2 | rules bug | Y1 | L | owner filter in checkEnemyUnitDestroyedThisTurn | §C |
-| 1 | Y1-3 | rules bug | Y1 | L | owner filter in checkInfantryHordeDestroyed | §C |
-| 1 | Y1-4 | rules bug | Y1 | L | owner filter in checkMonsterVehicleDestroyed | §C |
-| 1 | Y1-5 | rules bug | Y1 | L | owner filter in checkOverwhelmingForce + events.ts | §C |
-| 1 | Y4-10 | crash / stall | Y1 | L | no options instead of UnportedRuleError on 10e missions (R1-5 is the burn-action port, wave 2) | §A |
-| 1 | Y2-1 | rules bug | Y2 | L | refuse all but re-roll answers while the battle-shock pause is pending | §C |
-| 1 | Y3-1 | rules bug (latent) | Y3 | L | presence test instead of `if pos:` | §A |
-| 1 | Y3-3 | crash / stall | Y3 | L | offer CONFIRM_UNIT_MOVE only when it validates | §A |
-| 1 | Y3-4 | rules bug | Y3 | L | refuse BEGIN_* / REMAIN_STATIONARY / END_MOVEMENT during the Advance re-roll pause | §C |
-| 1 | Y3-5 | crash / stall | Y3 | L | let DECLINE/cancel clear an unplaced Rapid Ingress unit and refund CP | §C |
+| 2 | Y6-16 | rules bug | Y6 | L | the fight's attached-character check gets RulesEngine's 19.05 dead-bodyguard guard — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Y6-17 | UI-only | Y6 | L | the fight's Deadly Demise roll also goes to the Game Log (one line, a player's wording) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Y6-18 | rules-validation | Y6 | L | SELECT_FIGHTER refused while a COUNTER-OFFENSIVE offer is open (no stale offer) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Y6-19 | rules | Y6 | L | the consolidating unit's own fight is not reopened by its consolidation (12.08 forces only enemy units) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Y6-20 | rules | Y6 | L | an Engaging Consolidation forces every engaged enemy unit not yet selected to fight, including ones eligible earlier (12.08) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 1 | AI2-F3 | rules bug (AI-only path) | AI2 | L | decideFight answers melee saves with ALLOCATE_SAVES {} — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 1 | AI3-1 | rules bug (AI-only path) | AI3 | L | validate alternates with `tryType` — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 1 | AI3-RI1 | crash / stall | AI3 | L | land the ai3 human-active RI guard (validateOnCopy, decline) — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 1 | D-CAT-1 (#12) | rules bug (latent) | C1 | L | board weapons before the legacy table — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | D-CAT-3 (#14) | data defect | C1 | L | no in-place keyword append — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | Y1-2 | rules bug | Y1 | L | owner filter in checkEnemyUnitDestroyedThisTurn — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y1-3 | rules bug | Y1 | L | owner filter in checkInfantryHordeDestroyed — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y1-4 | rules bug | Y1 | L | owner filter in checkMonsterVehicleDestroyed — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y1-5 | rules bug | Y1 | L | owner filter in checkOverwhelmingForce + events.ts — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y4-10 | crash / stall | Y1 | L | no options instead of UnportedRuleError on 10e missions (R1-5 is the burn-action port, wave 2) — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | Y2-1 | rules bug | Y2 | L | refuse all but re-roll answers while the battle-shock pause is pending — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y3-1 | rules bug (latent) | Y3 | L | presence test instead of `if pos:` — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | Y3-3 | crash / stall | Y3 | L | offer CONFIRM_UNIT_MOVE only when it validates — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | Y3-4 | rules bug | Y3 | L | refuse BEGIN_* / REMAIN_STATIONARY / END_MOVEMENT during the Advance re-roll pause — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y3-5 | crash / stall | Y3 | L | let DECLINE/cancel clear an unplaced Rapid Ingress unit and refund CP — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
 | 1 | #3 / D-KW-1 (#18) | rules bug (latent) | Y4 | L | whole-token keyword match on special_rules | §A |
-| 1 | I-6 (#6) | rules bug (latent) | Y4 | L | Conversion crit threshold per attacking model | §A |
-| 1 | D-STRAT-4 | rules bug (latent) | Y4 | L | EXPLOSIVES cost from its own entry | §A |
-| 1 | X1 (#28) | rules bug (latent) | Y4 | L | XENOS HUNTER in the auto ranged path | §A |
-| 1 | Y4-13 | rules bug | Y4 | L | refuse RESOLVE_SHOOTING at the sequential pause | §A |
-| 1 | D-STRAT-3 | rules bug | Y5 | L | no second roll / no unported throw on empty CRUSHING IMPACT | §A |
-| 1 | Y5-2 | rules bug | Y5 | L | refuse APPLY_CHARGE_MOVE while a re-roll decision is pending | §C |
-| 1 | Y5-UI-1 | UI defect | Y5 | L | unit card effects chip shows +1 to Hit / Wound and every re-roll scope | §C |
-| 1 | Y5-UI-V | UI defect | Y5 | L | V is the VP Timeline only; rotate_board gets Shift+V (fixed) | §C |
-| 1 | Y5-REDEPLOY-ZONE | rules bug | Y5 | L | the redeploy own-deployment-zone check reads the zone's "poly" (refuses out of zone) | §C |
-| 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield | §A |
-| 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits | §C |
-| 12 | Z1-BG1 | rules bug | Z1 | L | 11e Formations/deployment leader checks honour Bodyguard (two leaders on Boyz) | §C |
-| 2 | Y1-1 | rules bug | Y1 | M | apply reserve alive=false before SMM report in turn-end.ts | §C |
-| 2 | R1-5 | rules bug (= Y4-10) | Y1 (+Y4, AI1) | M | Port 5085ea6ed burn functions into missions/, wire actions-11e.ts behind !godotDefect('Y4-10') | §E |
-| 2 | C1-1 | rules bug | Y4 | L-M | sw11eAssault ORs all four ranged_attacks_have_assault modules | §D |
-| 2 | D-DMG-2 (#21) | rules bug | Y4 | L | melta budget over devastating crits in the batch path | §A |
-| 2 | D-TGT-2 (#25) | rules bug (suspected) | Y4 | M | engagement geometry instead of the flag | §A |
-| 2 | Y4-16 | rules bug | Y4 | L | refuse / do not offer RESOLVE_SHOOTING mid-sequence (with Y4-13) | §B |
-| 2 | Y4-2 | rules bug | Y4 | L | 13.09 last_shot stamp on the destroyed-targets branches | §A |
-| 2 | Y4-3 | rules bug | Y4 | L | hazard rolls even with no wounds | §A |
-| 2 | Z3-2 | rules bug (diff-pipeline) | Y4 (+Z3) | M | Magna / Orb ledger diffs applied by the attack sites via tx, not ledgerWriteNow | §D |
-| 2 | Z5-B2 | rules bug | Y4 (+Z5) | M | merge SMAbilitiesB optics erase after the window diffs so it is not re-set | §D |
+| 1 | I-6 (#6) | rules bug (latent) | Y4 | L | Conversion crit threshold per attacking model — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | D-STRAT-4 | rules bug (latent) | Y4 | L | EXPLOSIVES cost from its own entry — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | X1 (#28) | rules bug (latent) | Y4 | L | XENOS HUNTER in the auto ranged path — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | Y4-13 | rules bug | Y4 | L | refuse RESOLVE_SHOOTING at the sequential pause — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | D-STRAT-3 | rules bug | Y5 | L | no second roll / no unported throw on empty CRUSHING IMPACT — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | Y5-2 | rules bug | Y5 | L | refuse APPLY_CHARGE_MOVE while a re-roll decision is pending — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y5-UI-1 | UI defect | Y5 | L | unit card effects chip shows +1 to Hit / Wound and every re-roll scope — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y5-UI-V | UI defect | Y5 | L | V is the VP Timeline only; rotate_board gets Shift+V (fixed) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | Y5-REDEPLOY-ZONE | rules bug | Y5 | L | the redeploy own-deployment-zone check reads the zone's "poly" (refuses out of zone) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 12 | Z1-BG1 | rules bug | Z1 | L | 11e Formations/deployment leader checks honour Bodyguard (two leaders on Boyz) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 2 | Y1-1 | rules bug | Y1 | M | apply reserve alive=false before SMM report in turn-end.ts — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 2 | R1-5 | rules bug (= Y4-10) | Y1 (+Y4, AI1) | M | Port 5085ea6ed burn functions into missions/, wire actions-11e.ts behind !godotDefect('Y4-10') — FIXED (in FIXED_DEFECT_IDS; status §7) | §E |
+| 2 | C1-1 | rules bug | Y4 | L-M | sw11eAssault ORs all four ranged_attacks_have_assault modules — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | D-DMG-2 (#21) | rules bug | Y4 | L | melta budget over devastating crits in the batch path — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 2 | D-TGT-2 (#25) | rules bug (suspected) | Y4 | M | engagement geometry instead of the flag — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 2 | Y4-16 | rules bug | Y4 | L | refuse / do not offer RESOLVE_SHOOTING mid-sequence (with Y4-13) — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 2 | Y4-2 | rules bug | Y4 | L | 13.09 last_shot stamp on the destroyed-targets branches — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 2 | Y4-3 | rules bug | Y4 | L | hazard rolls even with no wounds — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 2 | Z3-2 | rules bug (diff-pipeline) | Y4 (+Z3) | M | Magna / Orb ledger diffs applied by the attack sites via tx, not ledgerWriteNow — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Z5-B2 | rules bug | Y4 (+Z5) | M | merge SMAbilitiesB optics erase after the window diffs so it is not re-set — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
 | 2 | D-DMG-4 (#23) | rules bug | Y6 | L | forgetRevived in Fight too — FIXED (behind the switch, Y6 wave 13): Fight passes forgetRevived; `engine/test/w13-y6-fight-defects.test.ts` | §A |
 | 2 | R1 | rules bug | Y6 | L | no pivot cost on pile-in / consolidation (both copies) — FIXED (behind the switch, Y6 wave 13): no pivot cost in both copies; `engine/test/w13-y6-fight-defects.test.ts` | §A |
 | 2 | X4 (#31) | rules bug | Y6 | L | below-half check on the resolving board — FIXED (behind the switch, Y6 wave 13): the resolving board; `engine/test/w13-y6-fight-defects.test.ts` | §A |
 | 2 | Y6-10 | rules bug | Y6 | L | filter 15.01 already-targeted units from the CO offer list — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
 | 2 | Y6-9 | rules bug | Y6 | L | refuse ASSIGN_ATTACKS after ROLL_DICE; clear pending_attacks at activation end — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
-| 2 | Z1-D3 | rules bug | Z1 | L | pass the FNP rng to every attached component | §C |
-| 2 | Z1-P1 | rules bug | Z1 | M | read meta.abilities for Big Booms, roll the wave | §C |
-| 2 | Z3-1 | rules bug (diff-pipeline) | Z3 (+Y2) | L | Creeping Dread flags returned into the battle-shock tx, not written to live state | §D |
-| 2 | Z4-2 | rules bug (diff-pipeline) | Z4 (+Y2) | M | return the codex split diffs as the action's changes; drop the legacy 10e pass | §D |
-| 2 | Z4-1 | rules bug (diff-pipeline) | Z4 (+Y4) | M | takeSingleReroll returns spend diffs for the pipeline instead of mutating | §D |
-| 2 | Y6-8 | rules bug | Z4 (+Y6) | M | push the on_unit_has_attacked erase into the fight result after the USE diffs | §D |
-| 2 | R5 | rules bug | Z5 | L | blocks_charge over all modules (PURGATION RUN) | §A |
-| 2 | Z5-A1 | rules bug | Z5 | M | RNG for every component (FNP for characters) + spill = wounds actually left | §D |
-| 2 | Z5-A2 | rules bug | Z5 | L | normalise slug vs power key in the once-per-phase check (SM and SW sides) | §D |
-| 2 | Z5-C2 | rules bug | Z5 | L | seekerActive passes terrain host areas (14.02 terrain objectives) | §D |
-| 2 | Z5-C1 | rules bug (diff-pipeline) | Z5 (+Y4) | M | Aquilon spend returned as diffs, applied by the attack pipeline | §D |
-| 2 | D-VS-1 (#27) | Godot-intended (not a bug) | Y4 | L | keep the gate; count [CLOSE-QUARTERS] as the pistol category | §A |
-| 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused | §B |
-| 3 | AI4-RI-NULLPOS | rules bug (engine + AI) | AI4 (Y3 engine, AI3 evaluator) | M | RI and PLACE_REINFORCEMENT offers skip units with no alive model; validator refuses a set-up with nothing / an alive model unplaced; AI skips such units | §B |
-| 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 | §B |
-| 4 | AI5-RESERVE-PLACE | AI quality (AI-only path) | AI loop | M | plan reserve set-ups the Movement phase accepts (walls, whole bases, several formations) | §B |
-| 4 | AI5-ORK-AGGRESSION | AI tuning (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | Orks' faction aggression 1.2 -> 2.2 (a profile value wins) | §B |
-| 4 | AI5-CHARGE-REACH | AI quality (AI-only path) | AI loop | L | price a charge by its cheapest legal end position, not the line to the target's centre | §B |
-| 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet | §A |
-| 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) | §C |
-| 3 | Y1-6 | rules bug | Y1 | M | base-aware edge/territory test in checkUnitsNearBoardEdges | §C |
-| 3 | Y1-7 | rules bug | Y1 | M | on-battlefield status + base-overlap DZ test (Beacon 3 VP) | §C |
-| 3 | Y1-8 | rules bug | Y1 | M | base-aware territory test (Beacon 5 VP) | §C |
-| 3 | Z1-M1 | rules bug | Y3 | L | do not re-apply sync window diffs after the movement phase exit | §C |
-| 3 | I-1 (#1) | rules bug | Y4 | M | judge "failed" on the modified wound roll in applyWoundModifiers | §A |
-| 3 | I-2 (#2) | rules bug | Y4 | M | drop the 9e Blast minimum (ranged.ts:200) | §A |
+| 2 | Z1-D3 | rules bug | Z1 | L | pass the FNP rng to every attached component — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 2 | Z1-P1 | rules bug | Z1 | M | read meta.abilities for Big Booms, roll the wave — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 2 | Z3-1 | rules bug (diff-pipeline) | Z3 (+Y2) | L | Creeping Dread flags returned into the battle-shock tx, not written to live state — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Z4-2 | rules bug (diff-pipeline) | Z4 (+Y2) | M | return the codex split diffs as the action's changes; drop the legacy 10e pass — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Z4-1 | rules bug (diff-pipeline) | Z4 (+Y4) | M | takeSingleReroll returns spend diffs for the pipeline instead of mutating — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Y6-8 | rules bug | Z4 (+Y6) | M | push the on_unit_has_attacked erase into the fight result after the USE diffs — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | R5 | rules bug | Z5 | L | blocks_charge over all modules (PURGATION RUN) — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 2 | Z5-A1 | rules bug | Z5 | M | RNG for every component (FNP for characters) + spill = wounds actually left — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Z5-A2 | rules bug | Z5 | L | normalise slug vs power key in the once-per-phase check (SM and SW sides) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Z5-C2 | rules bug | Z5 | L | seekerActive passes terrain host areas (14.02 terrain objectives) — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | Z5-C1 | rules bug (diff-pipeline) | Z5 (+Y4) | M | Aquilon spend returned as diffs, applied by the attack pipeline — FIXED (in FIXED_DEFECT_IDS; status §7) | §D |
+| 2 | D-VS-1 (#27) | Godot-intended (not a bug) | Y4 | L | keep the gate; count [CLOSE-QUARTERS] as the pistol category — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | AI4-RI-PLACE | rules bug (AI-only path) | AI4 (AI3) | M | validate RI placement on a copy before USE for every seat; decline if refused — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 3 | AI4-RI-NULLPOS | rules bug (engine + AI) | AI4 (Y3 engine, AI3 evaluator) | M | RI and PLACE_REINFORCEMENT offers skip units with no alive model; validator refuses a set-up with nothing / an alive model unplaced; AI skips such units — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 3 | AI4-CO-ATTACHED | rules bug (offer vs validation) | AI4 (engine: Y6-16) | M | AI weighs only the Counter-Offensive units the phase's validation accepts; the 19.05 engine side is Y6-16 — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI5-RESERVE-PLACE | AI quality (AI-only path) | AI loop | M | plan reserve set-ups the Movement phase accepts (walls, whole bases, several formations) — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI5-ORK-AGGRESSION | AI tuning (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | Orks' faction aggression 1.2 -> 2.2 (a profile value wins) — opt-in only (OPT_IN_DEFECT_IDS; status §7) | §B |
+| 4 | AI5-CHARGE-REACH | AI quality (AI-only path) | AI loop | L | price a charge by its cheapest legal end position, not the line to the target's centre — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 3 | Y1-6 | rules bug | Y1 | M | base-aware edge/territory test in checkUnitsNearBoardEdges — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 3 | Y1-7 | rules bug | Y1 | M | on-battlefield status + base-overlap DZ test (Beacon 3 VP) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 3 | Y1-8 | rules bug | Y1 | M | base-aware territory test (Beacon 5 VP) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 3 | Z1-M1 | rules bug | Y3 | L | do not re-apply sync window diffs after the movement phase exit — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 3 | I-1 (#1) | rules bug | Y4 | M | judge "failed" on the modified wound roll in applyWoundModifiers — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | I-2 (#2) | rules bug | Y4 | M | drop the 9e Blast minimum (ranged.ts:200) — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
 | 3 | #5 / D-DICE-1 (#9) | rules bug | Y4 | H | roll NdN+M / ND3 in rollVariableCharacteristic | §A |
-| 3 | B-8 (#8) | rules bug | Y4 | M | consume reroll_saves / plus_damage / ranged crit_hit_on effects | §A |
-| 3 | D-DMG-1 (#20) | rules bug | Y4 | M | 06.02 order for pool mortal wounds | §A |
-| 3 | D-TGT-3 (#26) | rules bug | Y4 | M | drop the 10e friendly-engagement gate | §A |
-| 3 | X2 (#29) | rules bug | Y4 | M | apply the overwatch wound modifier | §A |
-| 3 | X3 (#30) | rules bug | Y4 | M | route overwatch fallback through the 11e snap path | §A |
-| 3 | Y4-4 | rules bug | Y4 | M | kill scan before the completion check | §A |
-| 3 | Y4-5 | rules bug | Y4 | M | bodyguard check on the working board | §A |
-| 3 | Y4-7 | rules bug | Y4 | M | firing deck counts models, not slot cost (rules call) | §A |
-| R | R1-6 | rules bug | Y4 (+AI4, AI1, R1) | H | processShoot: open the reactive window for any defender when !godotDefect('R1-6'); re-record the corpus at the freeze | §E |
+| 3 | B-8 (#8) | rules bug | Y4 | M | consume reroll_saves / plus_damage / ranged crit_hit_on effects — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | D-DMG-1 (#20) | rules bug | Y4 | M | 06.02 order for pool mortal wounds — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | D-TGT-3 (#26) | rules bug | Y4 | M | drop the 10e friendly-engagement gate — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | X2 (#29) | rules bug | Y4 | M | apply the overwatch wound modifier — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | X3 (#30) | rules bug | Y4 | M | route overwatch fallback through the 11e snap path — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | Y4-4 | rules bug | Y4 | M | kill scan before the completion check — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | Y4-5 | rules bug | Y4 | M | bodyguard check on the working board — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | Y4-7 | rules bug | Y4 | M | firing deck counts models, not slot cost (rules call) — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| R | R1-6 | rules bug | Y4 (+AI4, AI1, R1) | H | processShoot: open the reactive window for any defender when !godotDefect('R1-6'); re-record the corpus at the freeze — FIXED (in FIXED_DEFECT_IDS; status §7) | §E |
 | 3 | R1-8 | rules bug (save/load) | R1 | L | validateUnitData: keep alive=false models with wounds left dead when !godotDefectOn(data, 'R1-8') — FIXED (behind the switch) | §E |
 | 3 | R1-9 | rules bug (save/load) | R1 | L | validateUnitData: keep a fight-on-death pending model (alive, 0 wounds) alive when !godotDefectOn(data, 'R1-9') — FIXED (behind the switch) | §E |
-| 3 | Y4-17 | rules bug | Y4 (Z4) | M | apply auto_single_reroll_hit on the atomic SHOOT path | §B |
-| 3 | D-STRAT-2 | rules bug | Y5 | M | record CRUSHING IMPACT under crushing_impact with its cost | §A |
-| 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths | §A |
-| 3 | Y5-5 | rules bug | Y5 | M | apply the HI move before completing the Charge phase | §C |
+| 3 | Y4-17 | rules bug | Y4 (Z4) | M | apply auto_single_reroll_hit on the atomic SHOOT path — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 3 | D-STRAT-2 | rules bug | Y5 | M | record CRUSHING IMPACT under crushing_impact with its cost — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | R2 | rules bug | Y5 | M-H | measure [x, y] charge paths — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 3 | Y5-5 | rules bug | Y5 | M | apply the HI move before completing the Charge phase — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
 | 3 | X6 (#33) | rules bug | Y6 | M | swing-back writes as diffs — FIXED (behind the switch, Y6 wave 13): the two writes also as diffs; `engine/test/w13-y6-fight-defects.test.ts` | §A |
 | 3 | Y6-7 | rules bug | Y6 (AI2) | H | forcedFightsPending true while active_fighter_id is set (engine flow.ts + AI gates.ts) — FIXED (behind the switch, AI2 wave 12); the 13 Godot-exact replays play faithful (unchanged); faithful board opens the attack dialog for the hidden forced fighter | §D |
 | 3 | Y6-6 | rules bug | Y6 (+AI4) | M | owner/order checks in fight validate + AI driver acts for the fighter's owner — FIXED (behind the switch, Y6 wave 13): fightSeatGate applied in validate (+ the human defender's staged reveal of an AI fighter); AI driver acts for the fighter's owner with both seats; `engine/test/w13-y6-fight-defects.test.ts` | §D |
-| 3 | SIM-1 | data defect | Z4 (+SIM) | M | unleashApply: split meta.points across the alive models (sum kept) when !godotDefect('SIM-1'); drop the forceCount workaround | §E |
+| 3 | SIM-1 | data defect | Z4 (+SIM) | M | unleashApply: split meta.points across the alive models (sum kept) when !godotDefect('SIM-1'); drop the forceCount workaround — FIXED (in FIXED_DEFECT_IDS; status §7) | §E |
 | 3 | D-STRAT-1 | Godot-intended (not a bug) | Y2 | M | rules call: restore the 11e-id exemption or delete it | §A |
 | 3 | Y6-1 | port note (no action) | Y6 | L / H hash | optional: skip the FEARSOME seed draw in fixed mode (with Y4-1) | §D |
 | 4 | AI1-1 | AI decision quality | AI1 | L | take grenade targets from the stratagem's own list (LoS, unengaged, 8") — FIXED (behind the switch, AI1 wave 13) | §B |
@@ -459,42 +459,45 @@ Y2 / Y5 and outside this defect.
 | 4 | AI2-F1 | AI decision quality | AI2 | L | Sweeping Advance reads `obj.position` — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-F2 | AI decision quality | AI2 | M | consolidate wrap angles start at the real far side — FIXED (behind the switch, wave 13) | §B |
 | 4 | AI2-F4 | AI decision quality | AI2 | L | Sweeping Advance / Acrobatic Escape move distance in inches (x 40 px) — FIXED (behind the switch, wave 13) | §B |
+| 4 | AI2-FIGHT-ER | AI decision quality | AI2 | L | the AI's fight targets from the validator's own ER test (shape-aware, the fighter's own models vs the target's Attached unit) — FIXED (behind the switch) | §B |
 | 4 | AI4-2 | AI decision quality | AI2 | L | alias of AI2-1 — FIXED with AI2-1 (wave 13; no own switch ID) | §B |
-| 4 | AI3-2 | UI-only | AI3 | L | record the centroid of the placement used | §B |
-| 4 | AI3-3 | AI decision quality | AI3 | L | test each opponent zone polygon separately | §B |
-| 4 | AI4-1 | AI decision quality | AI4 | L | count destroyed units by alive models, not status >= 3 | §B |
-| 4 | AI4-REROLL-DOUBLE | AI decision quality | AI4 | L | one answer per reroll prompt in the movement retry | §B |
-| 4 | AI4-SUGGEST-ALTS | UI-only | AI4 | L | snapshot/restore `shootingAlternatives` in the preview | §B |
-| 4 | AI4-SUGGEST-DISEMBARK | UI-only | AI4 | L | suggestInProgressMove needs an active_moves entry | §B |
-| 4 | D-CAT-4 (#15) | AI decision quality | C1 | L | average variable stats with the fixed parser | §A |
-| 4 | D-CAT-5 (#16) | data defect | C1 | L | unsigned AP read as negative | §A |
-| 4 | PM3 | UI-only | Y1 | L | contested only on a non-zero tie in queries.ts | §C |
+| 4 | AI3-2 | UI-only | AI3 | L | record the centroid of the placement used — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI3-3 | AI decision quality | AI3 | L | test each opponent zone polygon separately — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI4-1 | AI decision quality | AI4 | L | count destroyed units by alive models, not status >= 3 — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI4-REROLL-DOUBLE | AI decision quality | AI4 | L | one answer per reroll prompt in the movement retry — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI4-SUGGEST-ALTS | UI-only | AI4 | L | snapshot/restore `shootingAlternatives` in the preview — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI4-SUGGEST-DISEMBARK | UI-only | AI4 | L | suggestInProgressMove needs an active_moves entry — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | AI4-DISEMBARK-WHOLLY | AI decision quality | AI4 | L | check the disembark grids with the engine measure; fit wholly within 3" instead of the unchecked fallback — FIXED (behind the switch) | §B |
+| 4 | D-CAT-4 (#15) | AI decision quality | C1 | L | average variable stats with the fixed parser — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | D-CAT-5 (#16) | data defect | C1 | L | unsigned AP read as negative — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | PM3 | UI-only | Y1 | L | contested only on a non-zero tie in queries.ts — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
 | 4 | Y1b-T3 | UI-only | Y1 | L | count only the player's undeployed units in the deployment timeout | §C |
-| 4 | Y2-2 | UI-only | Y2 | L | dedupe tested lists, log effective Leadership | §C |
-| 4 | Y2-4 | UI-only | Y2 | L | stop offering BEGIN_REDEPLOY to Razgit units (or accept them) | §C |
-| 4 | Y2-5 | UI-only | Y2 | L | offer DESIGNATE_WARLORD only to the Supreme Commander | §C |
-| 4 | Y3-2 | UI-only | Y3 | L | return the rotation-restore diff on undo | §A |
-| 4 | D-DICE-2 (#10) | data defect | Y4 | L | reject fractional characteristic strings | §A |
-| 4 | D-TGT-1 (#24) | UI-only | Y4 | L | explain mirrors the eligible list | §A |
-| 4 | X5 (#32) | UI-only | Y4 | L | cover display flag from board.board terrain | §A |
-| 4 | X7 (#34) | UI-only | Y4 | L | MELTA log from the 11e budget | §A |
-| 4 | Y4-12 | UI-only | Y4 | L | range preview from eligible-target facts | §A |
-| 4 | Y4-15 | UI-only | Y4 | L | engine weaponName passes the board to getWeaponProfile | §B |
-| 4 | Y4-6 | AI decision quality | Y4 | L | rank by dice string / let the AI pick | §A |
-| 4 | Y4-9 | UI-only | Y4 | L | dedupe COMPLETE_SHOOTING_FOR_UNIT | §A |
+| 4 | Y2-2 | UI-only | Y2 | L | dedupe tested lists, log effective Leadership — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 4 | Y2-4 | UI-only | Y2 | L | stop offering BEGIN_REDEPLOY to Razgit units (or accept them) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 4 | Y2-5 | UI-only | Y2 | L | offer DESIGNATE_WARLORD only to the Supreme Commander — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 4 | Y3-2 | UI-only | Y3 | L | return the rotation-restore diff on undo — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | D-DICE-2 (#10) | data defect | Y4 | L | reject fractional characteristic strings — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | D-TGT-1 (#24) | UI-only | Y4 | L | explain mirrors the eligible list — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | X5 (#32) | UI-only | Y4 | L | cover display flag from board.board terrain — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | X7 (#34) | UI-only | Y4 | L | MELTA log from the 11e budget — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | Y4-12 | UI-only | Y4 | L | range preview from eligible-target facts — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | Y4-15 | UI-only | Y4 | L | engine weaponName passes the board to getWeaponProfile — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
+| 4 | Y4-6 | AI decision quality | Y4 | L | rank by dice string / let the AI pick — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
+| 4 | Y4-9 | UI-only | Y4 | L | dedupe COMPLETE_SHOOTING_FOR_UNIT — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
 | 4 | Y6-11 | UI-only | Y6 | L | display-only deadly_demise_roll event from kill.ts / destruction.ts | §D |
 | 4 | Y6-5 | UI-only | Y6 | L | gate END_FIGHT on !forcedFightsPending (ship with Y6-7) — FIXED (behind the switch, Y6 wave 13); `engine/test/w13-y6-fight-defects.test.ts` | §D |
-| 4 | U3 | data defect | Z1 | L | one shared ability-name fold | §A |
+| 4 | U3 | data defect | Z1 | L | one shared ability-name fold — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
 | 4 | Z3-3 | data defect (latent) | Z3 | L | detKey: also map U+00A0 to space (no NBSP in data today) | §D |
 | 4 | AI1-7 | AI decision quality | Z4 (AI1) | L | custodes other.ts aiScore scores GILDED CHAMPION (2.4/2.0) — FIXED (behind the switch, AI1 wave 13: the named heuristic scores it when the panel finds nothing) | §B |
 | 4 | AI1-8 | AI decision quality | Z4 (AI1) | L | custodes fight.ts aiScore lifts HONOURED INTERRED over the 2.0 threshold — FIXED (behind the switch, AI1 wave 13: 2.2) | §B |
+| 4 | AI1-ADVANCED-ASSAULT | AI decision quality | AI1 | L | sanitizeShootAssignments drops an Advanced unit's non-Assault weapons (10.05; the engine's own rule); none left: SKIP_UNIT — FIXED (behind the switch, AI1 wave 13) | §B |
 | 4 | AI1-5 | port note (no action) | AI1 | L | none (snapshot vs live CP agree) | §B |
 | 4 | AI1-6 | port note (no action) | AI1 | L | none (test harness grading point) | §B |
 | 4 | AI2-2 | already fixed / not copied | AI2 | L | none (TS memory per game) | §B |
 | 4 | AI3 note (disembark) | port note (no action) | AI3 | L | none (String abilities read as "") | §B |
 | 4 | AI3-4 | port note (no action) | AI3 | L | none (unreachable) | §B |
 | 4 | AI4-SUGGEST-SEED | port note (no action) | AI4 | L | none (seed injectable) | §B |
-| 10 | AI4-SUPREME | AI decision (blocks the game) | AI4 (AI3) | L | chooseWarlord designates the Supreme Commander, behind the switch (**done**: AI3 4bdb7b5bf) | §B |
+| 10 | AI4-SUPREME | AI decision (blocks the game) | AI4 (AI3) | L | chooseWarlord designates the Supreme Commander, behind the switch (**done**: AI3 4bdb7b5bf) — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
 | 4 | D-CAT-6 (#17) | port note (no action) | C1 | L | none (index keys used consistently) | §A |
 | 4 | HS-O | port note (no action) | C1 | L | tracked as C1-1 | §A |
 | 4 | PN-2.1 | port note (no action) | C1 | L | none | §A |
@@ -650,6 +653,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/weapons/catalog.ts` `boardWeaponFor` (:236-261) — prefer the attacking unit's own `meta.weapons` (needs a unit id parameter threaded through `getWeaponProfile` callers); cross-cutting.
 - **Re-baseline**: faithful `test/rules-kernels.test.ts:399` ("mega board … D-CAT-2") unchanged; add fixed-mode per-unit lookup test. If any recorded matchup has a colliding id with different stats, replays / attack goldens need fixed-mode re-record.
 - **Owner**: C1. **Risk**: H — signature change across every profile caller. **Wave**: 3
+- **Done (C1, wave 13, b06d37524)**: behind the switch. The lookup resolves from the attacking unit's own `meta.weapons`, then its attached characters', then the board scan; the owner is a dynamic scope (`withWeaponOwner`) around the attack / preview / validate / hazardous / targeting entry points. Test `engine/test/catalog-fixed-w13.test.ts`.
 
 #### D-CAT-3 (#14) — a query appends keywords into a weapon's empty `keywords` array
 - **Rule**: n/a — data mutation by a read.
@@ -664,6 +668,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/weapons/catalog.ts` (note :22) — average with the fixed parser of #5 when the switch is off.
 - **Re-baseline**: faithful `test/weapons-gut-ports.test.ts` / `test/rules-kernels.test.ts` unchanged; picks that read the int may change in recordings (not traced).
 - **Owner**: C1. **Risk**: L. **Wave**: 4
+- **Done (C1, wave 13, b06d37524)**: behind the switch. A variable stat is valued at ceil((min+max)/2) of its dice range ("2D6+2" → 9). Test `engine/test/catalog-fixed-w13.test.ts`.
 
 #### D-CAT-5 (#16) — AP "2" (no sign) is +2 in profiles, −2 in `_parse_ap_value`
 - **Rule**: 02.04 AP is a worsening of the save (05.04 "modifying the result by the attacking weapon's AP", txt:836-841).
@@ -671,6 +676,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/weapons/catalog.ts` (note :24): treat an unsigned AP as negative, like `parseApValue`.
 - **Re-baseline**: none (add a fixed-mode unit case).
 - **Owner**: C1. **Risk**: L. **Wave**: 4
+- **Done (C1, wave 13, b06d37524)**: behind the switch. An unsigned AP "2" is read as -2. Test `engine/test/catalog-fixed-w13.test.ts`.
 
 #### D-CAT-6 (#17) — `get_unit_melee_weapons` keys models "m<index>"
 - **Rule**: n/a — internal key.
@@ -685,6 +691,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/damage/mortal-wounds.ts` (:35, pool allocation): use the 06.02 order (`apply_mortal_wounds_to_unit`'s) when the switch is off; reached by Deadly Demise (`src/damage/deadly-demise.ts:9`), emergency disembark hazards, stratagem MW.
 - **Re-baseline**: faithful: `test/damage-allocation*.test.ts`, `test/phase-deadly-demise.test.ts` (godot-phase-deadly-demise.json.gz) unchanged. Add fixed-mode `mortal-wounds-0602-order`. Replays with Deadly Demise / Explosives / Crushing Impact into attached units: fixed-mode re-record.
 - **Owner**: Y4. **Risk**: M. **Wave**: 3
+- **Done (C1, wave 13, b06d37524)**: behind the switch. Mortal wounds use the 06.02 order (`applyMortalWounds11e`: a wounded non-CHARACTER model first, a CHARACTER last). Test `engine/test/damage-fixed-w13.test.ts`.
 
 #### D-DMG-2 (#21) — melta budget differs between the batch and the auto path
 - **Rule**: 24.25 "add X to that weapon's D characteristic" for every attack while within half range (txt:3833-3847); 24.10 DW mortal wounds "equal to the D characteristic" (txt:3664-3676) — so devastating crits also get melta.
@@ -692,6 +699,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/damage/allocation-11e.ts:423`: spread the budget over every wound incl. devastating crits (auto-path behaviour) when the switch is off.
 - **Re-baseline**: faithful: `test/damage-allocation-goldens.test.ts` (godot-allocation-damage-goldens.json.gz), `test/snap-human-saves.test.ts` unchanged. Add fixed-mode `melta-budget-devastating`. Batch path is the human / interactive one: AI recordings (auto path) unaffected.
 - **Owner**: Y4. **Risk**: L. **Wave**: 2
+- **Done (C1, wave 13, b06d37524)**: behind the switch. The melta budget counts devastating-wound crits too. Test `engine/test/damage-fixed-w13.test.ts`.
 
 #### D-DMG-3 (#22) — CAREEN! moves models / erases flags without diffs
 - **Rule**: n/a — diff / undo / network integrity (the CAREEN! rule itself is codex).
@@ -756,6 +764,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/rules/targeting.ts:566` `explainTargetIneligibility`: apply the Hunter filter, the [CLOSE-QUARTERS] relaxation and weapon-bearer measurement as the list does, behind the switch.
 - **Re-baseline**: faithful `test/targeting-goldens.test.ts` (godot-targeting-goldens.json.gz), `test/targeting-gut-ports.test.ts` unchanged; add fixed-mode invariant test (explain == "" iff listed).
 - **Owner**: Y4. **Risk**: L. **Wave**: 4
+- **Done (C1, wave 13, b06d37524)**: behind the switch. The explanation mirrors `getEligibleTargets` ("" for a listed target; for an unlisted one the list's own Hunter filter and [CLOSE-QUARTERS] relaxation). Test `engine/test/targeting-fixed-w13.test.ts`.
 
 #### D-TGT-2 (#25) — Pistol / Big Guns Never Tire gates read `flags.in_engagement`, not geometry
 - **Rule**: 03.04 engaged = within engagement range (txt:542-552); 10.06 eligibility "Engaged" (txt:1522-1524).
@@ -763,6 +772,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/rules/targeting.ts:29` / `src/validate/shoot.ts:8`: use `isUnitEngaged` (`src/rules/engagement.ts:267`) when the switch is off.
 - **Re-baseline**: faithful targeting goldens unchanged; add fixed-mode stale-flag case. Recordings move only if flag != geometry ever occurred (unknown).
 - **Owner**: Y4. **Risk**: M — suspected only. **Wave**: 2
+- **Done (C1, wave 13, b06d37524)**: behind the switch. Engagement is read from the board (`isAttachedUnitEngaged`); snap-shooting copies carry `snap_unengaged`. Test `engine/test/targeting-fixed-w13.test.ts`.
 
 #### D-TGT-3 (#26) — 10e "target engaged with friendly units" gate still applied at 11e
 - **Rule**: 04.02 target must be "Unengaged" unless otherwise stated (txt:638-642); 10.06 "Models in your unit can target enemy units your unit is engaged with" (txt:1530-1531); 17.03 engaged M/V targetable (txt:2898-2906).
@@ -770,6 +780,7 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Fix (web)**: `src/rules/targeting.ts` / `src/validate/shoot.ts`: drop the gate (the 11e shooting types' `target_allowed` already enforce 04.02 / 17.03) when the switch is off.
 - **Re-baseline**: faithful targeting goldens unchanged; add fixed-mode CQ multi-engagement case. Replays: AI target lists may grow in multi-unit melees — fixed-mode re-record if any differ.
 - **Owner**: Y4. **Risk**: M. **Wave**: 3
+- **Done (C1, wave 13, 49158a4cf)**: behind the switch, narrowed to 10.06. The gate is waived only when the shooter is engaged and the target is within its engagement range; for an unengaged shooter it stays (04.02 Unengaged). Tests `engine/test/targeting-fixed-w13.test.ts`; game e2e `apps/game/e2e/w13-targeting.ts`.
 
 #### D-VS-1 (#27) — per-model Pistol exclusivity still enforced at 11e
 - **Rule**: 24.07 "When using another shooting type, for each model (excluding MONSTER/VEHICLE models), you can only select one of …" CQ weapons or other ranged weapons (txt:3659-3665); 24.27 [PISTOL] = [CLOSE-QUARTERS] (txt:3834-3840).
@@ -1076,6 +1087,14 @@ into their coded alias where the list says "=" / "extends" / "same family".
 - **Re-baseline**: faithful: see the wave-12 note (segment survey --check, replay-with-ai). Tests: `engine/test/movement-stage-rotation-y3.test.ts` (faithful + fixed), `board/test/rotate-move.test.ts` (the board's turned-base preview in the fixed profile; faithful checks the stored base).
 - **Owner**: Y3. **Risk**: L. **Wave**: 12.
 
+#### AI3-MOVE-OVAL-COHERENCY: the move planner's coherency tests treat every base as a circle of base_mm
+- **Rule**: 03.03 / 05.03 unit coherency at the end of a move (2" to a mate, 9" to every model), measured between the real bases.
+- **Class**: AI decision quality (the AI's CONFIRM_UNIT_MOVE is refused for coherency). Found by Y3 in the ironhands-vs-wolves fixed sweep (wave 13): Outrider Squads on 52x90 mm ovals planned 192 px apart, under the planner's 221 px limit for a 90 mm "circle"; the phase refuses the confirm (1 model out of coherency).
+- **Godot**: `AIDecisionMaker._check_formation_coherency` (:24892) and the per-model `coherency_max_px` chain checks use `base_mm / 2` as a radius; `MovementPhase._validate_unit_coherency_after_move` checks the real bases (the unit's own models at their staged spots; an attached character is not in it). The TS port (`ai/src/move/collision.ts`) is the same.
+- **Fix (web)**: `ai/src/move/collision.ts exactFormationIncoherent`, after the two `checkFormationCoherency` gates (tryMoveWithCollisionCheck, tryFormationMove): with `!godotDefect(c.engine,'AI3-MOVE-OVAL-COHERENCY')` the planned unit (destinations applied, unmoved models where they stand) must pass the engine's exact `checkUnitCoherency`, else the candidate is rejected and the planner retries shorter / another way.
+- **Re-baseline**: faithful none. Fixed: ironhands-vs-wolves sweep ceilings lowered (CONFIRM coherency). Test `ai/test/oval-coherency-fixed-y3.test.ts` (fixture refusal-sweep/y3-oval-coherency-advance: copied = refused confirm; fixed = confirmed).
+- **Owner**: Y3 (planner owner AI3). **Risk**: L. **Wave**: 13.
+
 #### Summary
 
 ### §B: AI1, AI2, AI4, AI3, Y4-15/16/17, AI3-RI1/PR1, AI2-D1/D2, AI4-REROLL-DOUBLE
@@ -1151,6 +1170,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Owner**: Z4 (AI1 reviews). **Risk**: L. **Wave**: 4.
 
 - **Done (wave 13, AI1)**: `engine/src/codex/custodes/stratagems/fight.ts aiScore`: 2.2 (faithful 1.5) with two Custodes units in the 6" aura near an enemy. Test: `ai1-defects-fixed.test.ts` (Might of the Moritoi: the AI uses it and the engine accepts it; a lone unit still scores 0.0).
+
+#### AI1-ADVANCED-ASSAULT: the AI assigns non-Assault weapons to a unit that Advanced
+- **Rule**: 10.05 "You can only select [ASSAULT] weapons" for a unit that Advanced this turn (validate_shoot refuses the others unless an effect lets the unit shoot after Advancing).
+- **Class**: AI decision quality (copied Godot gap): `_sanitize_shoot_assignments` (AIDecisionMaker.gd:231) checks targets, ranges, Blast and bearers but never Advanced / [ASSAULT], so the engine refuses the whole SHOOT. Found by Y3's fixed sweep on head 5 (ironhands-vs-wolves, seeds 1-20, both seat orders: ~120 SHOOT refusals, Scout Squads' Krak / Sniper / Frag, Bolt Pistols).
+- **Fix (web)**: `ai/src/eval/shooting.ts sanitizeShootAssignments`: with `!godotDefect(ctx,'AI1-ADVANCED-ASSAULT')` an assignment is dropped when the rules port's `advanceForbidsWeapon` (the engine's own check: `flags.advanced`, `isAssaultWeapon`, `hasEffectAdvanceAndShoot`; `ai/src/ports/engine-ports.ts`) says so; a unit left with no assignment is skipped (SKIP_UNIT, the existing "no valid targets" path).
+- **Re-baseline**: none (faithful unchanged: bench-game --check, segment survey). Test: `ai/test/ai1-advanced-assault-fixed.test.ts` (a sweep state).
+- **Owner**: AI1. **Risk**: L. **Wave**: 13.
 #### AI2: AI charge / fight + army data
 
 #### AI2-1: EPIC CHALLENGE never finds an attached character (also listed as AI4-2)
@@ -1180,6 +1206,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Godot**: the same. `_compute_sweeping_advance_action` (AIDecisionMaker.gd:29086 Fall Back, :29132 Normal Move) and `_compute_acrobatic_escape_action` (:29166) add `dir * move_distance` to a pixel position with move_distance in inches.
 - **Fix (web)**: `ai/src/phases/fight.ts escapeMovePx`. With `!godotDefect(ctx,'AI2-F4')`, the distance is move_distance x 40 px per inch; the Normal Move stays capped at the objective. Found while fixing AI2-F1 (wave 13).
 - **Re-baseline**: faithful: none (`ai/test/fight-unit.test.ts`'s sweeping case keeps its 6 px pin). Fixed-mode test: `ai/test/fight-unit.test.ts` "AI2-F4 fixed".
+- **Owner**: AI2. **Risk**: L. **Wave**: 13.
+
+#### AI2-FIGHT-ER: the AI assigns fight attacks at units its models are not in Engagement Range of
+- **Rule**: 12.05 / 19.02: a model can only attack a unit it is in Engagement Range of; each part of an Attached unit attacks what its own models are engaged with.
+- **Class**: AI decision quality (an ASSIGN_ATTACKS the phase refuses: "'<unit>' is not within Engagement Range of '<target>'", with "another part of its Attached unit is" for a bodyguard whose leader alone is engaged).
+- **Godot**: the same. `AIDecisionMaker._assign_fight_attacks` takes its targets from `_get_engaging_enemy_units` (AIDecisionMaker.gd:12379): round bases of `base_mm` (an oval bike base is a circle of its length; the first model's base stands for every model), while `FightPhase._validate_assign_attacks` asks `RulesEngine`'s shape- and barricade-aware ER of the fighting unit's own models against the target's whole Attached unit.
+- **Fix (web)**: `ai/src/phases/fight.ts assignFightAttacks`. With `!godotDefect(ctx,'AI2-FIGHT-ER')`, a target is every enemy Attached unit (`attachedUnitTargetId`) for which `checkUnitsInEngagementRange(fighter, {models: attachedUnitModels(target)})` holds: the validator's test (new additive engine export `@w40k/engine/rules/engagement`).
+- **Re-baseline**: faithful: none (bench --check identical). Fixed: the whatif fixed sweep, root ironhands-vs-wolves seeds 1-20: the ER kind 1 -> 0 (no swap) and 4 -> 0 (swap). Fixed-mode test: `ai/test/fight-er-fixed-ai2.test.ts` (four sweep states).
 - **Owner**: AI2. **Risk**: L. **Wave**: 13.
 
 #### AI2-C1: the AI's charge formation coherency pre-check is weaker than the charge phase's
@@ -1369,6 +1403,17 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Done (wave 13), different site than planned**: in TS the disembark DOES open the unit's NORMAL move, by call_deferred (`_deferred_disembark_init`, flushed by the next action's process() or a harness end-of-frame); Accept's RESET_UNIT_MOVE is what removes it. Fix in `ai/src/suggest.ts runAcceptedSuggestion` behind `!godotDefect(drv.c.engine,'AI4-SUGGEST-DISEMBARK')`: no reset when nothing is staged (open move with no staged moves, or still queued); the plan is staged onto it and confirmed. 11e reading: a unit that disembarks can still make its Normal move (24.11 / 11.05), so the plan is kept rather than dropped. Tests `ai/test/suggest-fixed-ai4.test.ts` (harness + room paths; fail before, pass after), e2e twin `ai_suggestion_disembark_then_move_fixed` (game-test suggest-scenarios, fixed profile; screenshots).
 - **Owner**: AI4. **Risk**: L. **Wave**: 4.
 
+#### AI4-DISEMBARK-WHOLLY: the AI's disembark fallback grid is not wholly within 3"
+- **Rule**: 11e 18.04: a disembarking unit is set up wholly within 3" of the transport. The engine measures the base's farthest point from the hull.
+- **Class**: AI decision quality (the AI's CONFIRM_DISEMBARK is refused: a driver marks the unit failed, a human-game reports an illegal move).
+- **Fix (web)**: `ai/src/phases/disembark.ts computeDisembarkPositions`. With the switch off:
+  - each of Godot's four grids must pass `disembarkPlacementLegal` (the engine's measures);
+  - otherwise `fitDisembarkPositions` replaces the fallback;
+  - when nothing fits, `[]` (stay embarked).
+- **Re-baseline**: none in faithful (bench, survey and replay unchanged). Fixed-profile games that hit the fallback now disembark.
+- **Done**: test `ai/test/disembark-wholly-ai4.test.ts`. Human-game g70 desktop fixed: 0 refused disembarks.
+- **Owner**: AI4. **Risk**: L. **Wave**: 13+.
+
 #### AI4-REROLL-DOUBLE: the movement retry's DECLINE answers before the queued deferred reroll answer, which is then refused
 - **Rule**: 15.02 COMMAND RE-ROLL (txt:2651, 2670). Orks Waaagh! "Re-roll advance rolls" (orks/RULES.md:76). Only one answer may be given.
 - **Class**: AI decision quality (driver). The refused action changes no state, but the AI drops its reroll handler's choice, and that choice could have been USE.
@@ -1461,7 +1506,7 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 #### AI3-FALLBACK-GATES: the fall-back planner checks neither 13.06 dense terrain, the terrain cost nor coherency
 - **Rule**: 13.06 (dense terrain, climb cost); 05.03 unit coherency at the end of a move.
 - **Class**: AI quality. AIDecisionMaker._compute_fall_back_destinations / _try_fall_back_positions check the path with the legacy polygon rule and the cap with the straight-line distance, and never check coherency after the perpendicular collision offsets: the engine refuses the stage ("Dense terrain blocks this model's path (rule 13.06)") or the confirm ("Unit coherency broken"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-dense-terrain.json.gz`, `ai3-confirm-coherency.json.gz`; AI3's re-run `ai/test/fixtures/refusal-sweep/ai3-stage-fallback-order.json.gz` (Meganobz m1 staged onto m3).
-- **Fix (web)**: `ai/src/phases/engaged.ts computeFallBackDestinations` + `fallBackGateFailure`. With `!godotDefect(ctx,'AI3-FALLBACK-GATES')` a candidate is skipped (next fraction / direction) when a model's path fails can_move_through_11e on its own base, its distance plus the engine terrain cost exceeds M, a model would land on a mate the driver has not staged yet (the engine checks each stage against the mates at their start), or the unit would be out of coherency. In FIXED_DEFECT_IDS.
+- **Fix (web)**: `ai/src/phases/engaged.ts computeFallBackDestinations` + `fallBackGateFailure`. With `!godotDefect(ctx,'AI3-FALLBACK-GATES')` a candidate is skipped (next fraction / direction) when a model's path fails can_move_through_11e on its own base, its distance plus the engine terrain cost exceeds M, a model would land on a mate the driver has not staged yet (the engine checks each stage against the mates at their start), or the unit would be out of coherency. In FIXED_DEFECT_IDS. Wave 13 (Y3, same switch): a model's path crosses a MONSTER / VEHICLE base, friendly or enemy (MovementPhase._path_crosses_monster_vehicle_bases, applied by the phase in every mode; the unit can FLY or move through models: not checked); found by the ironhands-vs-wolves fixed sweep (Wulfen with Storm Shields / Eradicators falling back across a vehicle, refused 'Cannot move through Monster or Vehicle models'). Test `ai/test/fallback-mv-path-fixed-y3.test.ts` (fixture refusal-sweep/y3-fallback-through-vehicle).
 - **Re-baseline**: none.
 - **Owner**: AI3. **Risk**: M. **Wave**: 4.
 
@@ -1485,6 +1530,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/driver/movement.ts executePendingAdvanceMove` and the retries in `executeAiMovement`. With `!godotDefect(ctx,'AI3-REPLAN-WAYPOINTS')` the re-plan's own waypoints (attachMoveWaypoints over the new destinations) are staged with it. In FIXED_DEFECT_IDS.
 - **Re-baseline**: none. Test `ai/test/replan-waypoints-fixed-ai3.test.ts`.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
+
+#### AI3-PATH-ENEMY: the movement planner sends a Normal / Advance path through enemy bases
+- **Rule**: a model making a Normal move or an Advance cannot move through enemy models (FLY and move-through-models units excepted).
+- **Class**: AI quality (AI-only path). AIDecisionMaker's per-model placement (`_try_move_with_collision_check`, `_resolve_movement_collision`, the formation and ring fallbacks) checks the destination (engagement range, overlaps, walls), solid terrain and MONSTER / VEHICLE paths, never a path through ordinary enemy bases; the Movement phase refuses the stage ("Cannot move through enemy models during Normal Move or Advance", MovementPhase._path_crosses_enemy_bases). Reproduces in faithful with every AI3 switch off. Found by AI3's fixed-profile `--swap` sweep (seed 4): `ai/test/fixtures/refusal-sweep/ai3-stage-advance-through-enemies.json.gz` (Battlewagon Advance, re-roll declined, cap 15"; the re-plan sends m1 through enemy bases).
+- **Fix (web)**: `ai/src/move/collision.ts enemyPathTester` (the phase's own `pathCrossesEnemyBases`, with its FLY / move-through-models / mode gates; only for a NORMAL or ADVANCE move). With `!godotDefect(ctx,'AI3-PATH-ENEMY')` a straight path through enemy bases sends the model to collision resolution, and the resolver, the ring fallback and the formation fallback refuse such candidates; a TWO-LEG dogleg clears solid terrain only if neither leg crosses an enemy base (`move/compute.ts pathBlockedBySolidTerrain`, and the per-model waypoint in `computeMovementTowardTarget`; from Y3's review). In FIXED_DEFECT_IDS.
+- **Re-baseline**: none (faithful byte-exact). Test `ai/test/movement-path-enemy-fixed-ai3.test.ts` (the seed-4 dump, and the s27 dogleg state with an enemy beside the waypoint).
+- **Owner**: AI3. **Risk**: L. **Wave**: 13.
 
 #### AI3-PR1: Godot `_process_place_reinforcement` SCRIPT ERRORs on `[x, y]` array positions
 - **Rule**: n/a (wire format; Godot's own UI sends Vector2).
@@ -1538,6 +1590,20 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `engine/src/attack/ranged.ts resolveShootWounds`. With `!godotDefect(ctx,'Y4-18')` (env.ctx), an empty hit context resolves as no wounds (`save_data_list: []`), so the shared no-wounds tail goes on to the next weapon. In FIXED_DEFECT_IDS (new games).
 - **Re-baseline**: none faithful. (Merge of claude/w40k-y4-shooting 56ad41904: Y4's 4b9e8f86b verified the faithful outcome headless on Godot 4.4.1: after the SCRIPT ERROR at RulesEngine.gd:3096 the typed `resolve_shoot_wounds` returns `{ dice [], no_wounds false, save_data_list [] }` and ShootingPhase finishes the weapon as one that caused no wounds; the faithful path now answers exactly that instead of throwing. Fixed mode answers `no_wounds: true`.) Godot's recorded games never reach it (their AI uses the atomic SHOOT, whose `resolveShootUntilWounds` returns on an empty context). Repro: `.llm/repro/g12-g13-continue-sequence-cp15.json.gz`; the AI4 strict app gate (`game-test/scripts/app-turn.ts --strict --rules-profile fixed`) on desktop T1 P1 (the Caladius's third weapon). Pinned by `engine/test/shooting-staged-resolve-defect.test.ts` (Y4-18 tests).
 - **Owner**: Y4 (fixed at checkpoint 21). **Risk**: L. **Wave**: 2.
+
+#### Y4-19: validate_shoot accepts a weapon none of whose bearers can reach the target (the board refuses it)
+- **Rule**: 04.02 / 10.03: a model makes ranged attacks with a weapon only at a target within that weapon's range of it and visible to it (docs/rules/40k_11th_edition_core_rules.txt, SELECT TARGETS).
+- **Class**: rules bug (board-vs-engine mismatch). `RulesEngine._check_target_visibility` (RulesEngine.gd:6750) passes when ANY model of the shooting unit is in range / LoS, so `validate_shoot` (SHOOT, and ASSIGN_TARGET through `_validate_assign_target`) accepts an assignment whose bearers are all out of reach; the resolution's per-model safety net (`_resolve_assignment_hits` SPLIT-FIRE filter) then drops every bearer: 0 attacks, the unit marked shot. The AI's AIR-2 sanitizer uses the same unit-level `weapons_in_range`, so it fires such weapons. The board checks per bearer (`splitFireOptions` / `getEligibleShooterModels`) and says "can't fire on … (range / line of sight)". Found by Y1's head-2 human-game --active (g70, Orks human: faithful #145, fixed #266): Warbikers Beta's only Busta Rokkit bearer 24.42" from Allarus Custodians (range 24").
+- **Fix (web)**: `engine/src/validate/shoot.ts`: with `!godotDefectOn(board, 'Y4-19')`, refuse an assignment with no listed model (none listed: no bearer) in `getEligibleShooterModels`. `ai/src/eval/shooting.ts sanitizeShootAssignments`: keep only the bearers that can fire (new optional `RulesPort.eligibleShooterModels`), drop the assignment if none, so the fixed engine never refuses the AI's SHOOT (a refused SHOOT makes the driver skip the whole unit).
+- **Re-baseline**: none faithful. Tests: `engine/test/shooting-bearer-reach-y4-19.test.ts`, `ai/test/shoot-bearer-reach-fixed-y4-19.test.ts` (fixture `engine/test/fixtures/g70-busta-out-of-reach-seq145.json.gz`).
+- **Owner**: Y4 (AI1 for the sanitizer). **Risk**: L. **Wave**: 13.
+
+#### Y4-20: the attacker's shooting actions are accepted while the defender's reactive stratagem window is open
+- **Rule**: codex WHEN "Your opponent's Shooting phase, when an enemy unit targets a friendly unit" (e.g. custodes VIGIL UNENDING): the stratagem is used after targets are selected and before the attacks are made.
+- **Class**: rules bug (ordering) reachable only in a networked / asynchronous game. ShootingPhase sets `awaiting_reactive_stratagem` (CONFIRM_TARGETS, the atomic SHOOT) but no validate checks it (Godot ShootingPhase.gd has no gate either: its AI answers inside the signal, a human defender's dialog is modal). Seen in human-game --active g70 --human 1 --profile fixed (Y4, seq 223-226): Battlewagon A's CONFIRM_TARGETS opened P2's window, the human's RESOLVE_SHOOTING / SELECT_SHOOTER / a GRENADE went through before the AI answered, the flag stayed set and the stale P2 prompt produced a refused click ("Player ID mismatch").
+- **Fix (web)**: `engine/src/phases/shooting/phase.ts` validate + `queries.ts availableActions`: with `!godotDefect(ctx, 'Y4-20')`, an allow-list: while the window is open only `REACTIVE_RESPONSES` (USE / DECLINE_REACTIVE_STRATAGEM) is accepted; every other shooting-phase action (`REACTIVE_LOCKED_ACTIONS` = SHOOTING_ACTIONS minus those two) is refused and not offered. The board waits on it: `board/src/flows.ts reactiveWindowWait` -> interact's `#reactive-wait` notice ("Waiting for Player N's stratagem decision"), no shooter list / firing order / Shoot All / GRENADE.
+- **Re-baseline**: none faithful (bench-game --check identical). Tests: `engine/test/shooting-reactive-window-lock-y4-20.test.ts` (cf_g01 Smokescreen window), `board/test/reactive-window-wait-y4-20.test.ts`, board e2e `--only reactivewait` (cus11e_c7_enemy_shoot, seat P1, desktop + phone, fixed and faithful).
+- **Owner**: Y4. **Risk**: L. **Wave**: 13.
 
 #### Summary
 
@@ -2325,3 +2391,183 @@ tree yet (grep: 0 hits), so every "Fix (web)" below assumes it.
 - **Owner**: Z4 (Custodes stratagems), with SIM to remove the workaround. **Risk**: M (hash and AI-pick flip, but a local change). **Wave**: 3.
 
 #### Summary
+
+
+## 7. Fix status at the wave-13 close
+
+Every switch id with its status, marker sites and tests. §5 rows of the fixed ids say FIXED; ids that have no §5 row of their own (later switch ids: AI2 / AI3 refusal-sweep ids, the C1 wave-1 / wave-13 ids, the X / I items) are listed here only.
+
+Generated from `web/packages/engine/src/engine/defects.ts` at the wave-13 close (train 92a90383f): 169 switch ids, 168 fixed for new games (`FIXED_DEFECT_IDS`), 1 opt-in (`OPT_IN_DEFECT_IDS`), 0 still faithful only.
+Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several lines in one file). Tests: test files naming the id next to a profile / switch call (first two). A new game plays every `fixed` row; a saved game plays only the ids in its `meta.rules_profile.fixed`.
+
+| id | status | marker sites | tests |
+|---|---|---|---|
+| AI1-1 | fixed (FIXED_DEFECT_IDS) | `ai/eval/stratagems.ts`; `ai/ports/engine-ports.ts`; `board/flows.ts ×2` | `ai/test/ai1-defects-fixed.test.ts`; `board/test/grenade-targets-fixed.test.ts` |
+| AI1-2 | fixed (FIXED_DEFECT_IDS) | `ai/eval/melee.ts`; `ai/eval/threat.ts ×2`; `ai/phases/charge.ts` (+3) | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-3 | fixed (FIXED_DEFECT_IDS) | `ai/phases/shooting-actions.ts ×6` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-4 | fixed (FIXED_DEFECT_IDS) | `ai/eval/stratagems.ts ×2` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-7 | fixed (FIXED_DEFECT_IDS) | `ai/eval/stratagems.ts`; `engine/codex/custodes/stratagems/other.ts` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-8 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/fight.ts ×2` | `ai/test/ai1-defects-fixed.test.ts` |
+| AI1-ADVANCED-ASSAULT | fixed (FIXED_DEFECT_IDS) | `ai/context.ts`; `ai/eval/shooting.ts`; `ai/ports/engine-ports.ts` | `ai/test/ai1-advanced-assault-fixed.test.ts` |
+| AI2-1 | fixed (FIXED_DEFECT_IDS) | `ai/reactive/charge-fight.ts` | `ai/test/epic-challenge-fixed-ai2-1.test.ts` |
+| AI2-C1 | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts ×5` | `ai/test/charge-move-fixed-ai2-c1.test.ts`; `ai/test/fight-move-fixed-ai2-coherency.test.ts` |
+| AI2-CHARGE-FAIL-LISTED | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts` | `ai/test/charge-fail-listed-ai2.test.ts` |
+| AI2-CHARGE-SOLID-TERRAIN | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts ×3` | `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts` |
+| AI2-CHARGE-VALIDATE | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts`; `ai/phases/charge.ts` | `ai/test/charge-fixed-ai2-validate.test.ts` |
+| AI2-F1 | fixed (FIXED_DEFECT_IDS) | `ai/phases/fight.ts` | `ai/test/fight-unit.test.ts` |
+| AI2-F2 | fixed (FIXED_DEFECT_IDS) | `ai/move/consolidate.ts ×2` | `ai/test/fight-unit.test.ts` |
+| AI2-F3 | fixed (FIXED_DEFECT_IDS) | `ai/driver/loop.ts`; `ai/phases/fight.ts` | `ai/test/fight-fixed-ai2-f3.test.ts`; `ai/test/fight-unit.test.ts` |
+| AI2-F4 | fixed (FIXED_DEFECT_IDS) | `ai/phases/fight.ts ×5` | `ai/test/fight-unit.test.ts` |
+| AI2-FIGHT-ER | fixed (FIXED_DEFECT_IDS) | `ai/phases/fight.ts ×2` | `ai/test/fight-er-fixed-ai2.test.ts` |
+| AI2-FIGHT-MOVE-COHERENCY | fixed (FIXED_DEFECT_IDS) | `ai/move/consolidate.ts`; `ai/move/pile-in.ts` | `ai/test/fight-move-fixed-ai2-coherency.test.ts`; `ai/test/human-game-w12-fixed.test.ts` |
+| AI2-HI-COHERENCY | fixed (FIXED_DEFECT_IDS) | `ai/move/charge-move.ts`; `ai/phases/charge.ts` | `ai/test/fight-move-fixed-ai2-coherency.test.ts` |
+| AI2-HI-MODE | fixed (FIXED_DEFECT_IDS) | `ai/reactive/charge-fight.ts` | `ai/test/charge-fixed-ai2-hi-mode-solid-terrain.test.ts` |
+| AI2-HI-VEHICLE | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/charge-fight.ts` | `ai/test/hi-vehicle-ai2.test.ts`; `engine/test/hi-vehicle-ai2.test.ts` |
+| AI2-OVAL-CONSOLIDATE | fixed (FIXED_DEFECT_IDS) | `ai/move/consolidate.ts ×2`; `ai/move/pile-in.ts` | `ai/test/fight-move-fixed-ai2-oval.test.ts`; `ai/test/human-game-w12-fixed.test.ts` |
+| AI2-PILEIN-TARGETS | fixed (FIXED_DEFECT_IDS) | `ai/move/pile-in.ts` | `ai/test/pile-in-fixed-ai2-targets.test.ts` |
+| AI3-1 | fixed (FIXED_DEFECT_IDS) | `ai/phases/movement-reactive.ts`; `ai/reactive/evaluators.ts` | `ai/test/rapid-ingress-fixed-ai3-1.test.ts` |
+| AI3-2 | fixed (FIXED_DEFECT_IDS) | `ai/phases/movement-reactive.ts`; `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/zones-reserves-fixed-ai3.test.ts` |
+| AI3-3 | fixed (FIXED_DEFECT_IDS) | `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/zones-reserves-fixed-ai3.test.ts` |
+| AI3-ADV-CAP | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts` | `ai/test/movement-refusals-fixed-ai3.test.ts` |
+| AI3-DOGLEG-WAYPOINT | fixed (FIXED_DEFECT_IDS) | `ai/move/compute.ts` | `ai/test/movement-planner-fixed-ai3.test.ts` |
+| AI3-EDGE-MARGIN | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts` | `ai/test/movement-planner-fixed-ai3.test.ts` |
+| AI3-FALLBACK-GATES | fixed (FIXED_DEFECT_IDS) | `ai/phases/engaged.ts` | `ai/test/fallback-mv-path-fixed-y3.test.ts`; `ai/test/movement-planner-fixed-ai3.test.ts` |
+| AI3-MOVE-CAP | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×2`; `ai/move/compute.ts` | `ai/test/move-cap-fixed-ai3.test.ts` |
+| AI3-MOVE-DEAD | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts` | `ai/test/movement-refusals-fixed-ai3.test.ts` |
+| AI3-MOVE-OVAL-COHERENCY | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×4` | `ai/test/oval-coherency-fixed-y3.test.ts` |
+| AI3-MOVE-TERRAIN | fixed (FIXED_DEFECT_IDS) | `ai/move/compute.ts` | `ai/test/movement-path-enemy-fixed-ai3.test.ts`; `ai/test/movement-planner-fixed-ai3.test.ts` (+1) |
+| AI3-PATH-ENEMY | fixed (FIXED_DEFECT_IDS) | `ai/move/collision.ts ×8`; `ai/move/compute.ts ×4` | `ai/test/movement-path-enemy-fixed-ai3.test.ts` |
+| AI3-REPLAN-WAYPOINTS | fixed (FIXED_DEFECT_IDS) | `ai/driver/movement.ts ×2` | `ai/test/movement-path-enemy-fixed-ai3.test.ts`; `ai/test/replan-waypoints-fixed-ai3.test.ts` |
+| AI3-RI1 | fixed (FIXED_DEFECT_IDS) | `ai/driver/reactive.ts ×2` | `ai/test/rapid-ingress-no-stall.test.ts` |
+| AI3-SM-BOOT | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/boot.ts`; `whatif/load.ts` | `engine/test/boot-managers.test.ts`; `engine/test/support/scenarios/harness.ts` |
+| AI4-1 | fixed (FIXED_DEFECT_IDS) | `ai/eval/missions.ts` | `ai/test/missions-achievability-ai4-1.test.ts` |
+| AI4-AIRCRAFT-MOVE | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/available.ts ×2` | `engine/test/movement-defects-fixed.test.ts` |
+| AI4-CO-ATTACHED | fixed (FIXED_DEFECT_IDS) | `ai/driver/reactive.ts ×2` | `ai/test/counter-offensive-attached.test.ts` |
+| AI4-DISEMBARK-WHOLLY | fixed (FIXED_DEFECT_IDS) | `ai/phases/disembark.ts ×2` | `ai/test/disembark-wholly-ai4.test.ts` |
+| AI4-REROLL-DOUBLE | fixed (FIXED_DEFECT_IDS) | `ai/driver/loop.ts`; `ai/driver/movement.ts` | `ai/test/reroll-double.test.ts` |
+| AI4-RI-NULLPOS | fixed (FIXED_DEFECT_IDS) | `ai/phases/movement-reactive.ts`; `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` (+3) | `ai/test/rapid-ingress-nullpos.test.ts`; `ai/test/reinforcement-nullpos.test.ts` (+2) |
+| AI4-RI-PLACE | fixed (FIXED_DEFECT_IDS) | `ai/driver/reactive.ts ×2` | `ai/test/rapid-ingress-no-legal-setup.test.ts`; `ai/test/rapid-ingress-no-stall.test.ts` |
+| AI4-SUGGEST-ALTS | fixed (FIXED_DEFECT_IDS) | `ai/suggest.ts ×2` | `ai/test/suggest-fixed-ai4.test.ts` |
+| AI4-SUGGEST-DISEMBARK | fixed (FIXED_DEFECT_IDS) | `ai/suggest.ts ×3` | `ai/test/suggest-fixed-ai4.test.ts` |
+| AI4-SUPREME | fixed (FIXED_DEFECT_IDS) | `ai/phases/formations.ts` | `ai/test/formations-supreme-commander.test.ts` |
+| AI5-CHARGE-REACH | fixed (FIXED_DEFECT_IDS) | `ai/phases/charge.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
+| AI5-ORK-AGGRESSION | opt-in (OPT_IN_DEFECT_IDS) | `ai/eval/threat.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts` |
+| AI5-RESERVE-PLACE | fixed (FIXED_DEFECT_IDS) | `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts`; `ai/test/zones-reserves-fixed-ai3.test.ts` |
+| B-8 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×3`; `engine/damage/allocation-11e.ts` | `engine/test/effects-consumed-11e-fixed.test.ts` |
+| C1-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/rules/shootingtypes/assault.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/w13-z5-defects.test.ts` |
+| D-CAT-1 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×2` | `engine/test/catalog-fixed.test.ts` |
+| D-CAT-2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts`; `engine/attack/overwatch.ts`; `engine/attack/preview.ts` (+5) | `engine/test/catalog-fixed-w13.test.ts` |
+| D-CAT-3 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×2` | `engine/test/catalog-fixed.test.ts` |
+| D-CAT-4 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×4` | `engine/test/catalog-fixed-w13.test.ts` |
+| D-CAT-5 | fixed (FIXED_DEFECT_IDS) | `engine/weapons/catalog.ts ×3` | `engine/test/catalog-fixed-w13.test.ts` |
+| D-DICE-1 | fixed (FIXED_DEFECT_IDS) | `engine/rules/dice.ts` | `engine/test/dice-fixed-mode.test.ts` |
+| D-DICE-2 | fixed (FIXED_DEFECT_IDS) | `engine/rules/dice.ts` | `engine/test/dice-fixed-mode.test.ts` |
+| D-DMG-1 | fixed (FIXED_DEFECT_IDS) | `engine/damage/mortal-wounds.ts ×3` | `engine/test/damage-fixed-w13.test.ts` |
+| D-DMG-2 | fixed (FIXED_DEFECT_IDS) | `engine/damage/allocation-11e.ts` | `engine/test/damage-fixed-w13.test.ts` |
+| D-DMG-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/kill.ts ×2` | `engine/test/w13-y6-fight-defects.test.ts` |
+| D-KW-1 | fixed (FIXED_DEFECT_IDS) | `engine/rules/attack-keywords.ts`; `engine/weapons/keywords.ts ×2` | `engine/test/keyword-token-fixed.test.ts` |
+| D-STRAT-2 | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/charge-fight.ts ×2` | `board/test/tank-shock-targets.test.ts`; `engine/test/charge-phase.test.ts` (+1) |
+| D-STRAT-3 | fixed (FIXED_DEFECT_IDS) | `engine/damage/mortal-wounds.ts`; `engine/stratagems/apply.ts ×4`; `engine/stratagems/deps.ts` | `engine/test/crushing-impact-goldens.test.ts` |
+| D-STRAT-4 | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/shooting-command.ts ×2` | `engine/test/explosives-cost-fixed.test.ts` |
+| D-TGT-1 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
+| D-TGT-2 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×3`; `engine/validate/shoot.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
+| D-TGT-3 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×2`; `engine/validate/shoot.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
+| D-VS-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts`; `engine/validate/shoot.ts` | `engine/test/shooting-defects-wave2.test.ts`; `engine/test/shooting-fixed-w13-dvs1.test.ts` |
+| I-1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts`; `engine/attack/preview.ts`; `engine/attack/ranged.ts` (+2) | `engine/test/wound-reroll-failed-fixed.test.ts` |
+| I-2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts` | `engine/test/blast-minimum-fixed.test.ts` |
+| I-6 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/rules/thresholds.ts` | `engine/test/conversion-per-attack-fixed.test.ts` |
+| PM1 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/actions.ts ×3` | `engine/test/actions-iss057-11e.test.ts` |
+| PM3 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/queries.ts ×3` | `engine/test/objective-summary-pm3-fixed.test.ts` |
+| R1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×3`; `engine/rules/movement.ts ×4` | `ai/test/ork-custodes-full-replay-coverage.test.ts`; `board/test/rotate-move.test.ts` (+6) |
+| R1-5 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/burn.ts`; `engine/phases/scoring/scoring.ts`; `engine/phases/shooting/actions-11e.ts ×3` | `board/test/burn-objective-r1-5-fixed.test.ts`; `engine/test/godot-defects-lint.test.ts` (+1) |
+| R1-6 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts` | `engine/test/shooting-reactive-ai-defender-r1-6.test.ts`; `net/test/room-waiting-on-ai-reactive.test.ts` |
+| R1-8 | fixed (FIXED_DEFECT_IDS) | `engine/state/serializer.ts` | `engine/test/save-dead-reserves-r1-8.test.ts` |
+| R1-9 | fixed (FIXED_DEFECT_IDS) | `engine/state/serializer.ts` | `engine/test/save-fod-pending-r1-9.test.ts` |
+| R2 | fixed (FIXED_DEFECT_IDS) | `engine/preview/charge.ts`; `engine/rules/charge.ts ×6` | `engine/test/charge-distance-array-paths.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
+| R5 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/codex/hooks.ts`; `engine/rules/movetypes/charge-move.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
+| SIM-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/other.ts ×2`; `sim/metrics.ts ×2` | `engine/test/custodes-unleash-command.test.ts`; `sim/test/metrics.test.ts` (+1) |
+| U2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts ×2` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u2.test.ts` (+1) |
+| U3 | fixed (FIXED_DEFECT_IDS) | `engine/codex/common.ts`; `engine/codex/custodes/abilities.ts`; `engine/codex/orks/abilities.ts` | `engine/test/catalog-fixed-w13.test.ts`; `engine/test/godot-defect-u3.test.ts` |
+| X1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×2` | `engine/test/xenos-hunter-auto-fixed.test.ts` |
+| X2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/overwatch.ts ×2` | `engine/test/overwatch-fallback-11e-fixed.test.ts` |
+| X3 | fixed (FIXED_DEFECT_IDS) | `engine/attack/overwatch.ts ×2` | `engine/test/overwatch-fallback-11e-fixed.test.ts` |
+| X4 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts ×2` | `engine/test/w13-y6-fight-defects.test.ts` |
+| X5 | fixed (FIXED_DEFECT_IDS) | `engine/attack/save-data.ts ×2` | `engine/test/save-data-cover-x5.test.ts` |
+| X6 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| X7 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts` | `engine/test/ranged-melta-log-x7.test.ts` |
+| Y1-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/scoring/turn-end.ts ×2` | `engine/test/scoring-reserves-y1-1-fixed.test.ts` |
+| Y1-2 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/godot-defects.test.ts`; `engine/test/secondary-owner-filter-fixed.test.ts` (+1) |
+| Y1-3 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/godot-defects.test.ts`; `engine/test/secondary-owner-filter-fixed.test.ts` |
+| Y1-4 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/godot-defects.test.ts`; `engine/test/secondary-owner-filter-fixed.test.ts` |
+| Y1-5 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts` | `engine/test/secondary-owner-filter-fixed.test.ts` |
+| Y1-6 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts ×3` | `engine/test/secondary-bases-y1-6-7-8-fixed.test.ts` |
+| Y1-7 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts ×2` | `engine/test/secondary-bases-y1-6-7-8-fixed.test.ts` |
+| Y1-8 | fixed (FIXED_DEFECT_IDS) | `engine/missions/secondary/conditions.ts ×2` | `engine/test/secondary-bases-y1-6-7-8-fixed.test.ts` |
+| Y2-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/phase.ts ×2` | `engine/test/command-phase.test.ts` |
+| Y2-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/command/battle-shock.ts` | `engine/test/command-phase.test.ts` |
+| Y2-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts` | `engine/test/setup-available-actions.test.ts` |
+| Y2-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/formations.ts` | `engine/test/setup-available-actions.test.ts` |
+| Y3-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts ×4` | `engine/test/movement-defects-fixed.test.ts` |
+| Y3-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/moves.ts` | `engine/test/movement-undo-rotation-y3-2.test.ts` |
+| Y3-3 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/available.ts` | `engine/test/movement-defects-fixed.test.ts` |
+| Y3-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/advance.ts`; `engine/phases/movement/available.ts`; `engine/phases/movement/index.ts` | `engine/test/movement-defects-fixed.test.ts` |
+| Y3-5 | fixed (FIXED_DEFECT_IDS) | `board/interact.ts`; `engine/phases/movement/end.ts ×3`; `ui-kit/forms.ts ×2` | `engine/test/movement-defects-fixed.test.ts`; `engine/test/movement-rapid-ingress-backout.test.ts` (+2) |
+| Y3-STAGE-ROT | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/geometry.ts`; `engine/phases/movement/moves.ts` | `board/test/rotate-move.test.ts`; `engine/test/movement-stage-rotation-y3.test.ts` |
+| Y4-10 | fixed (FIXED_DEFECT_IDS) | `engine/missions/primary/burn.ts`; `engine/phases/shooting/actions-11e.ts ×2` | `engine/test/godot-defects-lint.test.ts`; `engine/test/godot-defects.test.ts` (+2) |
+| Y4-12 | fixed (FIXED_DEFECT_IDS) | `engine/preview/shooting.ts ×2` | `engine/test/preview-shooting.test.ts` |
+| Y4-13 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts`; `engine/phases/shooting/queries.ts`; `whatif/w40k-scenario.ts ×2` | `engine/test/godot-defects.test.ts`; `engine/test/shooting-defects-wave1.test.ts` |
+| Y4-15 | fixed (FIXED_DEFECT_IDS) | `board/flows.ts`; `engine/phases/shooting/interactive.ts`; `ui-kit/shooting.ts` | `engine/test/shooting-offer-name-y4-9-15.test.ts` |
+| Y4-16 | fixed (FIXED_DEFECT_IDS) | `board/flows.ts`; `engine/phases/shooting/phase.ts`; `engine/phases/shooting/queries.ts` | `engine/test/shooting-staged-resolve-defect.test.ts` |
+| Y4-17 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/phases/shooting/interactive.ts`; `engine/phases/shooting/phase.ts` | `engine/test/shooting-prime-target-atomic-y4-17.test.ts` |
+| Y4-18 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts` | `engine/test/shooting-staged-resolve-defect.test.ts` |
+| Y4-19 | fixed (FIXED_DEFECT_IDS) | `ai/context.ts`; `ai/eval/shooting.ts`; `engine/validate/shoot.ts` | `ai/test/shoot-bearer-reach-fixed-y4-19.test.ts`; `engine/test/shooting-bearer-reach-y4-19.test.ts` |
+| Y4-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/interactive.ts ×2` | `engine/test/shooting-sequential-defects-y4-2-3.test.ts` |
+| Y4-20 | fixed (FIXED_DEFECT_IDS) | `board/attack-dialog.ts`; `board/flows.ts`; `board/interact.ts` (+2) | `board/test/attack-dialog-extra-attacks-only.test.ts`; `board/test/grenade-targets-fixed.test.ts` (+3) |
+| Y4-3 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/interactive.ts` | `engine/test/shooting-sequential-defects-y4-2-3.test.ts` |
+| Y4-4 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/index.ts` | `engine/test/shooting-kill-scan-order-y4-4.test.ts` |
+| Y4-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts` | `engine/test/shooting-ai-saves-bodyguard-y4-5.test.ts` |
+| Y4-6 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/firing-deck.ts ×2` | `engine/test/shooting-firing-deck.test.ts` |
+| Y4-7 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/firing-deck.ts` | `engine/test/shooting-defects-wave2.test.ts` |
+| Y4-9 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/queries.ts ×2` | `engine/test/shooting-offer-name-y4-9-15.test.ts` |
+| Y5-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts` | `engine/test/charge-phase.test.ts` |
+| Y5-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts ×2` | `engine/test/heroic-intervention-before-fight.test.ts` |
+| Y5-REDEPLOY-ZONE | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts ×3` | `engine/test/redeploy-zone.test.ts`; `ui-kit/test/redeploy-placement.test.ts` |
+| Y5-UI-1 | fixed (FIXED_DEFECT_IDS) | `ui-kit/unit-card.ts ×2` | `ui-kit/test/unit-card-effects.test.ts` |
+| Y5-UI-V | fixed (FIXED_DEFECT_IDS) | `apps/game/src/core/applied-settings.ts`; `apps/game/src/ui/mount.ts ×2`; `board/interact.ts` (+1) | `ui-kit/test/game-bindings.test.ts`; `ui-kit/test/vp-timeline.test.ts` |
+| Y6-10 | fixed (FIXED_DEFECT_IDS) | `engine/stratagems/core/charge-fight.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-12 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/index.ts ×3` | `engine/test/fight-use-stratagem-context.test.ts` |
+| Y6-13 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-16 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/helpers.ts ×2` | `engine/test/fight-dead-bodyguard-y6-16.test.ts` |
+| Y6-17 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/kill.ts ×4` | `engine/test/fight-deadly-demise-log-y6-17.test.ts` |
+| Y6-18 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/validate.ts ×2` | `ai/test/counter-offensive-attached.test.ts`; `engine/test/fight-select-during-co-y6-18.test.ts` |
+| Y6-19 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2` | `engine/test/fight-consolidate-mover-y6-19.test.ts` |
+| Y6-20 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×4` | `engine/test/fight-consolidate-scan-y6-20.test.ts` |
+| Y6-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/actions.ts ×2` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-6 | fixed (FIXED_DEFECT_IDS) | `ai/driver/gates.ts`; `ai/driver/loop.ts ×3`; `engine/phases/fight/index.ts ×2` (+1) | `engine/test/w13-y6-fight-defects.test.ts` |
+| Y6-7 | fixed (FIXED_DEFECT_IDS) | `ai/driver/gates.ts`; `board/flows.ts`; `engine/phases/fight/flow.ts ×2` (+2) | `ai/test/forced-fight-gate-y6-7.test.ts`; `board/test/fight-forced-dialog-y6-7.test.ts` (+3) |
+| Y6-8 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2` | `engine/test/custodes-until-attacked-fixed.test.ts` |
+| Y6-9 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/validate.ts ×3` | `engine/test/w13-y6-fight-defects.test.ts` |
+| Z1-BG1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/deployment.ts`; `engine/phases/setup/formations.ts ×2` | `engine/test/ork-bodyguard-z1-bg1.test.ts`; `engine/test/ork-row-bodyguard.test.ts` |
+| Z1-D3 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/detachments.ts ×2` | `engine/test/godot-defect-z1-d3.test.ts` |
+| Z1-E1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/enhancements.ts ×3` | `engine/test/ork-enhancements-11e.test.ts` |
+| Z1-GEL-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/fight/combat-log.ts`; `engine/phases/fight/flow.ts ×2`; `engine/phases/fight/staged.ts` | `engine/test/godot-defect-z1-gel-1.test.ts` |
+| Z1-KR1 | fixed (FIXED_DEFECT_IDS) | `board/attack-dialog.ts` | `board/test/attack-dialog-extra-attacks-only.test.ts`; `engine/test/fight-extra-attacks-only.test.ts` |
+| Z1-M1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/end.ts ×2` | `engine/test/movement-end-sync-flag-z1m1.test.ts` |
+| Z1-P1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/phases/shooting.ts ×3` | `engine/test/ork-phase-code.test.ts` |
+| Z3-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/index.ts ×2` | `engine/test/custodes-ledger-in-result.test.ts` |
+| Z3-2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/env.ts`; `engine/attack/faction.ts ×2`; `engine/attack/ranged.ts` (+1) | `engine/test/custodes-ledger-in-result.test.ts` |
+| Z3-4 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/abilities.ts`; `engine/engine/windows/phase-end.ts` | `net/test/room-cus11e-phase-windows-z3-4.test.ts` |
+| Z3-5 | fixed (FIXED_DEFECT_IDS) | `board/infiltrator-line.ts ×3` | `board/test/infiltrator-line.test.ts` |
+| Z3-6 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/reserves.ts ×2` | `engine/test/movement-reinforcement-coherency.test.ts` |
+| Z3-7 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/index.ts` | `engine/test/movement-rapid-ingress-load.test.ts` |
+| Z3-8 | fixed (FIXED_DEFECT_IDS) | `engine/phases/movement/reserves.ts` | `engine/test/movement-reinforcement-offboard.test.ts` |
+| Z4-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/shooting.ts ×3`; `engine/phases/shooting/phase.ts` | `engine/test/custodes-prime-target-spend-fixed.test.ts` |
+| Z4-2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/custodes/stratagems/phases/command.ts ×2` | `engine/test/custodes-unleash-split-in-result.test.ts` |
+| Z4-5 | fixed (FIXED_DEFECT_IDS) | `board/engagement.ts ×3` | `ai/test/rapid-ingress-no-stall.test.ts`; `board/test/engagement.test.ts` |
+| Z4-6 | fixed (FIXED_DEFECT_IDS) | `board/toggles.ts ×2` | `board/test/toggles.test.ts` |
+| Z4-7 | fixed (FIXED_DEFECT_IDS) | `board/toggles.ts ×3` | `board/test/toggles.test.ts` |
+| Z5-A1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-a-cards.ts ×2`; `engine/codex/space_marines/codex-b-action.ts`; `engine/damage/mortal-wounds.ts` | `engine/test/w13-z5-defects.test.ts` |
+| Z5-A2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-a-core.ts ×2`; `engine/codex/space_marines/abilities-b-core.ts`; `engine/codex/space_wolves/abilities-core.ts` | `engine/test/w13-z5-defects.test.ts` |
+| Z5-B2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/orks/phases/shooting.ts`; `engine/phases/shooting/phase.ts ×2` | `engine/test/w13-z5-defects.test.ts` |
+| Z5-C1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts`; `engine/attack/spend-queue.ts`; `engine/codex/custodes/stratagems/shooting.ts ×2` (+2) | `engine/test/custodes-prime-target-spend-fixed.test.ts`; `engine/test/sm11e-abilities-c.test.ts` (+1) |
+| Z5-C2 | fixed (FIXED_DEFECT_IDS) | `engine/codex/space_marines/abilities-c.ts ×2` | `engine/test/w13-z5-defects.test.ts` |

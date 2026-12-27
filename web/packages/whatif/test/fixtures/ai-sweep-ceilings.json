@@ -12,5 +12,19 @@
   "stalls": 0,
   "refused": {},
   "offList": {}
+ },
+ "ironhands-vs-wolves/fixed": {
+  "root": "ironhands-vs-wolves",
+  "seeds": "1-10",
+  "stalls": 0,
+  "refused": {},
+  "offList": {}
+ },
+ "ironhands-vs-wolves/fixed-swap": {
+  "root": "ironhands-vs-wolves",
+  "seeds": "1-10",
+  "stalls": 0,
+  "refused": {},
+  "offList": {}
  }
 }

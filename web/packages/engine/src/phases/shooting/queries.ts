@@ -17,7 +17,7 @@
 import { str as gdStr } from '../../compat/format.ts';
 import { burnObjectiveOptions, ritualActionOptions, secondaryActionOptions, terraformActionOptions } from './actions-11e.ts';
 import type { Dict, ShootingPhase } from './phase.ts';
-import { atSequentialPause, sequenceUnderway } from './phase.ts';
+import { REACTIVE_LOCKED_ACTIONS, atSequentialPause, sequenceUnderway } from './phase.ts';
 import { cloneStructured } from '../../core/structured-clone.ts';
 import { godotDefect } from '../../engine/defects.ts';
 
@@ -52,6 +52,13 @@ function metaName(unit: Dict, unitId: string): string {
 
 /** get_available_actions (ShootingPhase.gd:6201-6404). */
 export function availableActions(sp: ShootingPhase): Dict[] {
+  const all = availableActionsAll(sp);
+  // GODOT DEFECT Y4-20 (copied): offered while the defender's reactive window is open. Fixed: not offered until it closes.
+  if (godotDefect(sp.ctx, 'Y4-20') || !sp.L.awaiting_reactive_stratagem) return all;
+  return all.filter((a) => !REACTIVE_LOCKED_ACTIONS.includes(gdStr(a.type ?? '')));
+}
+
+function availableActionsAll(sp: ShootingPhase): Dict[] {
   const L = sp.L;
   const actions: Dict[] = [];
   const currentPlayer = sp.currentPlayer();

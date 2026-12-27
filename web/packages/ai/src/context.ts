@@ -128,6 +128,17 @@ export interface RulesPort {
   getEligibleTargets(unitId: string, board: Dict): Dict;
   /** RulesEngine._check_target_visibility(shooter, target, weapon_id, board) -> {visible, reason}. */
   checkTargetVisibility(shooterId: string, targetId: string, weaponId: string, board: Dict): Dict;
+  /**
+   * RulesEngine.get_eligible_shooter_models(shooter, weapon_id, target, board): the model ids carrying the weapon that
+   * can fire it at the target (range / LoS per model). Used with GODOT DEFECT Y4-19 fixed; absent: not filtered.
+   */
+  eligibleShooterModels?(shooterId: string, weaponId: string, targetId: string, board: Dict): string[];
+  /**
+   * validate_shoot's 10.05 check for one weapon: the unit Advanced this turn, the weapon is not [ASSAULT] and no effect
+   * lets it shoot after Advancing, so the engine refuses the weapon. Used with GODOT DEFECT AI1-ADVANCED-ASSAULT fixed;
+   * absent: not filtered.
+   */
+  advanceForbidsWeapon?(unitId: string, weaponId: string, board: Dict): boolean;
   /** RulesEngine.get_unit_weapons(unit_id, board): model id -> weapon ids. */
   getUnitWeapons(unitId: string, board: Dict): { [modelId: string]: string[] };
   /** RulesEngine.get_weapon_profile(weapon_id, board) ({} when unknown). */

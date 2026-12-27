@@ -4,6 +4,8 @@
     "Charges: in new games a charge move longer than the 2D6 charge roll is refused for every player, the AI and online opponents included (before, moves sent by the AI or over the network were never measured)",
     "CRUSHING IMPACT can now only be used once per phase, as the rules say (before, a second VEHICLE could use it again in the same phase)",
     "Heroic Intervention: a unit that counter-charges at the end of your opponent's Charge phase is now in the fight when the Fight phase begins, and can be selected to fight (before, the Fight phase started without it)",
-    "Charge targets: picking a charge target right after hovering a weapon in the Shooting phase now always registers, so Declare Charge is offered (before, moving the pointer could redraw the panel and lose that pick); hovering a weapon still updates its forecast"
+    "Charge targets: picking a charge target right after hovering a weapon in the Shooting phase now always registers, so Declare Charge is offered (before, moving the pointer could redraw the panel and lose that pick); hovering a weapon still updates its forecast",
+    "Board panel: moving the pointer off a highlighted unit option (a stratagem window choice, Roll saves) no longer redraws the panel under the pointer, so the button you then press always registers",
+    "Fight phase: the MELEE RESOLUTION summary now closes when the Fight phase ends, instead of staying on screen into the next phase"
   ]
 }
