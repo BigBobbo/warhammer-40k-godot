@@ -1,6 +1,0 @@
-{
-  "summary": "Web game AI (new games): moves keep units in coherency",
-  "changes": [
-    "The AI no longer plans a Normal move or Advance that leaves a unit on oval bases (such as bikes) out of coherency (before, the move could be refused and the unit stayed put)."
-  ]
-}
