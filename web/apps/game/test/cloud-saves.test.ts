@@ -114,7 +114,7 @@ test('retries: a network failure / 502 / 503 / 504 is retried 3 times after 1.5,
   await assert.rejects(gw.cs.list(), /^Error: Server returned 502$/);
   assert.equal(gw.calls.length, 4);
   const notFound = fake(() => ({ status: 404, body: '' }));
-  await assert.rejects(notFound.cs.remove('x'), /^Error: Server returned 404$/);
+  await assert.rejects(notFound.cs.remove('x'), (e: Error & { status?: number }) => e.message === 'Server returned 404' && e.status === 404);
   assert.equal(notFound.calls.length, 1, 'a 4xx is not retried');
   assert.deepEqual(notFound.sleeps, []);
 });

@@ -162,7 +162,7 @@ export class CloudSaves implements CloudSaveStore {
       if (status < 200 || status >= 300) {
         const err = parsed && data !== null && typeof data === 'object' && typeof (data as Dict).error === 'string' ? String((data as Dict).error) : `Server returned ${status}`;
         this.logFn(`CloudStorage: ${op} - ${err}`);
-        throw new Error(err);
+        throw Object.assign(new Error(err), { status }); // the status rides along (a delete's 404: no copy to remove)
       }
       // a 2xx that is not the relay's JSON (e.g. a static host's index.html where no relay runs): not a save server
       if (!parsed || data === null || typeof data !== 'object') {

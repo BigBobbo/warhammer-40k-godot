@@ -370,7 +370,7 @@ export interface CloudSaveStore {
   get(name: string, ownerId: string): Promise<{ metadata: Partial<SaveMetadata>; text: string }>;
   /** PUT /api/saves/<name> {metadata, game_data}: this player's copy */
   put(name: string, metadata: Partial<SaveMetadata>, text: string): Promise<void>;
-  /** DELETE /api/saves/<name>: this player's copy */
+  /** DELETE /api/saves/<name>: this player's copy (rejects with an Error whose `status` is 404 when there is none) */
   remove(name: string): Promise<void>;
   /** CloudStorage.player_id (the X-Player-ID every request carries) */
   playerId(): Promise<string>;
@@ -557,8 +557,14 @@ export class SaveLoadDialog {
   #selected = -1;
   /** the selected row (rowKey), kept across redraws */
   #selKey: string | null = null;
-  /** SaveLoadManager._cloud_save_index: name -> the ownership / owner of the last cloud list's row */
-  #cloudIndex = new Map<string, { ownership: 'own' | 'shared'; owner_id: string }>();
+  /**
+   * SaveLoadManager._cloud_save_index, my rows only: the names this player has a cloud copy of (the last cloud list's
+   * own rows, plus each upload that landed since). Godot keys every row by name, so another player's older save of the
+   * same name ("quicksave", the phase autosave names) overwrote mine and Delete skipped my cloud copy (web-deviations #2).
+   */
+  #cloudOwn = new Set<string>();
+  /** SaveLoadManager._desktop_cloud_uploads_pending: name -> the uploads of it queued and not yet finished */
+  #uploadsPending = new Map<string, number>();
   /** the cloud list is being fetched (Refresh is off: SaveLoadDialog.refresh_saves_list) */
   #cloudBusy = false;
   /** the newest refresh (an older one's answer is dropped) */
@@ -638,7 +644,7 @@ export class SaveLoadDialog {
     try {
       const rows = await cloud.list();
       if (seq !== this.#listSeq) return;
-      this.#cloudIndex = new Map(rows.map((r) => [r.name, { ownership: r.ownership ?? 'own', owner_id: r.owner_id ?? '' }]));
+      this.#cloudOwn = new Set(rows.filter((r) => (r.ownership ?? 'own') === 'own').map((r) => r.name));
       this.#all = mergeSaveLists(local, rows);
       this.#log(`SaveLoadManager: [CLOUD] Received ${rows.length} saves from cloud; merged save list: ${local.length} local + ${this.#all.length - local.length} cloud-only`);
     } catch (e) {
@@ -678,14 +684,20 @@ export class SaveLoadDialog {
       this.#log(`SaveLoadManager: [CLOUD] Mirroring '${rec.name}' to cloud (${rec.text.length} chars)`);
       try {
         await cloud.put(rec.name, rec.metadata, rec.text);
-        this.#cloudIndex.set(rec.name, { ownership: 'own', owner_id: await cloud.playerId() });
+        this.#cloudOwn.add(rec.name);
         this.#log(`SaveLoadManager: [CLOUD] Desktop save mirrored to cloud: ${rec.name}`);
       } catch (e) {
         this.#log(`SaveLoadManager: [CLOUD] Request failed - put_save: ${errText(e)}`);
         this.#notify(cloudUploadFailedText(savedText, errText(e)), 'error', quiet);
         if (this.visible) this.#render();
+      } finally {
+        const left = (this.#uploadsPending.get(rec.name) ?? 1) - 1;
+        if (left > 0) this.#uploadsPending.set(rec.name, left);
+        else this.#uploadsPending.delete(rec.name);
       }
     };
+    // pending from the moment it is queued (a delete before the PUT lands still removes the copy it leaves)
+    this.#uploadsPending.set(rec.name, (this.#uploadsPending.get(rec.name) ?? 0) + 1);
     this.#uploads = this.#uploads.then(run);
   }
   #now(): number {
@@ -735,9 +747,10 @@ export class SaveLoadDialog {
 
   /**
    * SaveLoadManager.load_game(name, owner_id): a local save loads from the store; a cloud row (`from`: source 'cloud', or
-   * another player's) downloads; a name with no local copy (the quick load) downloads this player's cloud copy.
+   * another player's) downloads; a name with no local copy downloads this player's cloud copy (`localOnly`: never, as
+   * SaveLoadManager.quick_load).
    */
-  async load(name: string, okText = 'Game loaded!', from?: SaveEntry): Promise<boolean> {
+  async load(name: string, okText = 'Game loaded!', from?: SaveEntry, localOnly = false): Promise<boolean> {
     if (!this.#canLoad()) {
       this.#notify(this.#h.loadRefusedText ?? 'Only host can load games in multiplayer', 'error');
       return false;
@@ -745,7 +758,7 @@ export class SaveLoadDialog {
     const cloudRow = from !== undefined && (from.source === 'cloud' || from.ownership === 'shared');
     let rec: SaveRecord | null = cloudRow ? null : await this.#h.store.get(name);
     const cloud = this.#h.cloud?.() ?? null;
-    if (!rec && cloud !== null && (cloudRow || from === undefined)) {
+    if (!rec && cloud !== null && !localOnly && (cloudRow || from === undefined)) {
       const got = await this.#download(cloud, name, from);
       if (got === null) return false;
       rec = got;
@@ -792,20 +805,32 @@ export class SaveLoadDialog {
     return { name, metadata: got.metadata, text: got.text, source: 'cloud', ownership: from?.ownership ?? 'own', owner_id: ownerId };
   }
 
-  /** SaveLoadManager.delete_save_file (desktop): the local copy, and the cloud copy when the last cloud list showed it as ours. */
+  /**
+   * SaveLoadManager.delete_save_file (desktop): the local copy, and my cloud copy: a cloud row by its own ownership; a
+   * local row when I have a cloud copy of that name (#cloudOwn) or its upload is still queued (the DELETE runs after the
+   * PUT in CloudSaves' queue; if that upload failed, the 404 means nothing to remove and is not shown). A failed delete
+   * says "Cloud delete failed: <err>" (Godot: "Save failed: Cloud delete failed: <err>" in game, nothing on the main
+   * menu; web-deviations #2).
+   */
   async #deleteSave(e: SaveEntry): Promise<void> {
     if (e.source !== 'cloud') await this.#h.store.remove(e.name);
     const cloud = this.#h.cloud?.() ?? null;
-    if (cloud !== null && this.#cloudIndex.get(e.name)?.ownership === 'own') {
-      this.#log(`SaveLoadManager: [CLOUD] Also deleting '${e.name}' from cloud store`);
-      try {
-        await cloud.remove(e.name);
-        this.#cloudIndex.delete(e.name);
-        this.#log(`SaveLoadManager: [CLOUD] Save deleted: ${e.name}`);
-      } catch (err) {
-        this.#log(`SaveLoadManager: [CLOUD] Request failed - delete_save: ${errText(err)}`);
-        this.#notify(`Cloud delete failed: ${errText(err)}`, 'error');
+    if (cloud === null) return;
+    const known = e.source === 'cloud' ? (e.ownership ?? 'own') === 'own' : this.#cloudOwn.has(e.name);
+    const pending = e.source !== 'cloud' && this.#uploadsPending.has(e.name);
+    if (!known && !pending) return;
+    this.#log(`SaveLoadManager: [CLOUD] Also deleting '${e.name}' from cloud store${known ? '' : ' (its upload is still in flight)'}`);
+    try {
+      await cloud.remove(e.name);
+      this.#cloudOwn.delete(e.name);
+      this.#log(`SaveLoadManager: [CLOUD] Save deleted: ${e.name}`);
+    } catch (err) {
+      if (!known && (err as { status?: number } | null)?.status === 404) {
+        this.#log(`SaveLoadManager: [CLOUD] '${e.name}' never reached the cloud (its upload failed): nothing to delete`);
+        return;
       }
+      this.#log(`SaveLoadManager: [CLOUD] Request failed - delete_save: ${errText(err)}`);
+      this.#notify(`Cloud delete failed: ${errText(err)}`, 'error');
     }
   }
 
@@ -826,9 +851,9 @@ export class SaveLoadDialog {
     return name;
   }
 
-  /** Main._perform_quick_load */
+  /** Main._perform_quick_load: SaveLoadManager.quick_load (desktop) reads the local quick save only, never the cloud. */
   quickLoad(): Promise<boolean> {
-    return this.load(QUICKSAVE_NAME);
+    return this.load(QUICKSAVE_NAME, undefined, undefined, true);
   }
 
   /** Main._perform_slot_save */
@@ -869,7 +894,8 @@ export class SaveLoadDialog {
       const live = this.el.querySelector('#sl-name') as HTMLInputElement | null;
       if (live) live.value = '';
     };
-    if (this.#all.some((e) => e.name === name)) this.#ask(`A save file named '${name}' already exists.\nDo you want to overwrite it?`, go);
+    // a name only another player has is not overwritten (the PUT goes under my id): no prompt (web-deviations #2)
+    if (this.#all.some((e) => e.name === name && (e.ownership ?? 'own') === 'own')) this.#ask(`A save file named '${name}' already exists.\nDo you want to overwrite it?`, go);
     else await go();
   }
 

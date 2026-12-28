@@ -11,9 +11,11 @@
 //   4. device A: its IndexedDB copy is gone (site data cleared, the player id kept): Refresh lists "[Cloud] ..." (its
 //      own: Delete on); Load downloads it (same hash); Delete removes it from the relay; device B's Refresh no longer
 //      lists it;
+//   4b. a name the third player also saved (relay order: A's newer copy, then theirs): device A's save asks no
+//      overwrite question; Delete of the local row removes A's cloud copy too, theirs stays ("[Shared] Same name");
 //   5. the relay goes down: a save on device A still lands in IndexedDB, the notice says "on this device only (cloud
 //      save failed: ...)", and the list keeps the local saves with Godot's "Couldn't reach the save server" toast.
-// Real clicks and keys only, except two setup steps named as such (the Godot client's upload from Node; clearing
+// Real clicks and keys only, except the setup steps named as such (the Godot client's uploads from Node; clearing
 // device A's IndexedDB copy).
 //
 //   node apps/game/e2e/cloud-saves.ts          (SKIP_BUILD=1 reuses the build)
@@ -225,6 +227,33 @@ try {
   await B.page.locator('#sl-refresh').click();
   await B.page.waitForFunction(() => !(document.getElementById('sl-refresh') as HTMLButtonElement | null)?.disabled, undefined, { timeout: 30000 });
   check((await row(B.page, SAVE).count()) === 0 && (await row(B.page, GODOT_NAME).count()) === 1, 'B: Refresh no longer lists it (the Godot save is still there)');
+
+  // 4b. a name another player also uses (the relay lists every player's saves, newest first): saving it asks nothing
+  // (nothing of theirs is overwritten), and Delete removes my cloud copy even with their older one listed after it
+  const SAME = 'Same name';
+  const sput = await api('PUT', `/api/saves/${encodeURIComponent(SAME)}`, GODOT_PLAYER, { metadata: { ...godotMeta, save_info: { ...godotMeta.save_info, description: SAME } }, game_data: godotText });
+  await new Promise((r) => setTimeout(r, 50)); // A's copy is the newer one (updated_at ms)
+  await topbarClick(A.page, '#btn-save-load');
+  await A.page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
+  await A.page.waitForFunction((n: string) => document.querySelector(`.uk-sl-row[data-name="${n}"]`)?.getAttribute('data-ownership') === 'shared' && !(document.getElementById('sl-refresh') as HTMLButtonElement | null)?.disabled, SAME, { timeout: 30000 });
+  await A.page.locator('#sl-name').fill(SAME);
+  await A.page.locator('#sl-save').click();
+  await A.page.waitForTimeout(150);
+  const samePrompt = await A.page.locator('.uk-sl-confirm').count();
+  const sameUp = await until('the same-name upload', async () => (await listed()).some((s) => s.save_name === SAME && s.owner_id === idA));
+  const sameOrder = (await listed()).filter((s) => s.save_name === SAME).map((s) => (s.owner_id === idA ? 'A' : 'other'));
+  check(sput.status === 200 && samePrompt === 0 && sameUp && sameOrder.join(',') === 'A,other', `A: saving "${SAME}", a name only another player had, asks no overwrite question and uploads under A's id (relay order: ${sameOrder.join(', ')})`);
+  await A.page.locator('#sl-refresh').click();
+  await A.page.waitForFunction(() => !(document.getElementById('sl-refresh') as HTMLButtonElement | null)?.disabled, undefined, { timeout: 30000 });
+  await A.page.locator(`.uk-sl-row[data-name="${SAME}"][data-source="local"]`).click();
+  await A.page.locator('#sl-delete').click();
+  await A.page.locator('[data-sl="confirm-yes"]').click();
+  const sameGone = await until('the same-name cloud delete', async () => !(await listed()).some((s) => s.save_name === SAME && s.owner_id === idA));
+  await A.page.waitForFunction((n: string) => document.querySelector(`.uk-sl-row[data-name="${n}"]`)?.getAttribute('data-ownership') === 'shared' && !(document.getElementById('sl-refresh') as HTMLButtonElement | null)?.disabled, SAME, { timeout: 30000 }).catch(() => undefined);
+  const sameRows = await A.page.locator(`.uk-sl-row[data-name="${SAME}"]`).evaluateAll((els: Element[]) => els.map((e: Element) => `${(e.textContent ?? '').replace(/ - .*$/, '')}|${e.getAttribute('data-ownership') ?? e.getAttribute('data-source')}`));
+  await A.page.screenshot({ path: join(OUT, 'cloud-saves-same-name-deleted.png') });
+  check(sameGone && (await listed()).some((s) => s.save_name === SAME && s.owner_id === GODOT_PLAYER) && sameRows.join(',') === `[Shared] ${SAME}|shared`, `A: Delete removes A's local and cloud copy of "${SAME}" though another player's older save of that name is listed; the list now shows only theirs (${sameRows.join(', ')})`);
+  await A.page.locator('#sl-close').click();
 
   // 5. the relay goes down: the local save stands, the notice says the cloud copy failed; the list keeps the local rows
   relay.kill();

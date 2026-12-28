@@ -37,11 +37,12 @@ before(async () => {
 
 interface CloudRow { name: string; owner: string; metadata: Partial<SaveMetadata>; text: string }
 
-/** A memory save server: rows per (owner, name); `fail` makes the named operation throw that text. */
+/** A memory save server: rows per (owner, name), one request at a time; `fail` makes the named operation throw that text. */
 function memoryCloud(rows: CloudRow[] = []) {
   const calls: string[] = [];
   const fail: { [op: string]: string } = {};
   let gate: Promise<void> | null = null;
+  let putGate: Promise<void> | null = null;
   const store: CloudSaveStore = {
     list: async () => {
       calls.push('list');
@@ -58,6 +59,7 @@ function memoryCloud(rows: CloudRow[] = []) {
     },
     put: async (name, metadata, text) => {
       calls.push(`put ${name}`);
+      if (putGate) await putGate;
       if (fail.put) throw new Error(fail.put);
       const i = rows.findIndex((x) => x.name === name && x.owner === ME);
       const row = { name, owner: ME, metadata, text: await cloudGameData(text) };
@@ -68,12 +70,24 @@ function memoryCloud(rows: CloudRow[] = []) {
       calls.push(`remove ${name}`);
       if (fail.remove) throw new Error(fail.remove);
       const i = rows.findIndex((x) => x.name === name && x.owner === ME);
-      if (i < 0) throw new Error('Save not found');
+      if (i < 0) throw Object.assign(new Error('Save not found'), { status: 404 });
       rows.splice(i, 1);
     },
     playerId: async () => ME,
   };
-  return { store, rows, calls, fail, hold: () => { let open: () => void = () => undefined; gate = new Promise<void>((r) => (open = r)); return () => { gate = null; open(); }; } };
+  // one request at a time, in order, as CloudSaves' queue (CloudStorage._enqueue_request)
+  let queue: Promise<unknown> = Promise.resolve();
+  const serial = <A extends unknown[], R>(f: (...a: A) => Promise<R>) => (...a: A): Promise<R> => {
+    const p = queue.then(() => f(...a));
+    queue = p.catch(() => undefined);
+    return p;
+  };
+  for (const k of ['list', 'get', 'put', 'remove'] as const) (store as unknown as Record<string, unknown>)[k] = serial(store[k] as (...a: unknown[]) => Promise<unknown>);
+  return {
+    store, rows, calls, fail,
+    hold: () => { let open: () => void = () => undefined; gate = new Promise<void>((r) => (open = r)); return () => { gate = null; open(); }; },
+    holdPut: () => { let open: () => void = () => undefined; putGate = new Promise<void>((r) => (open = r)); return () => { putGate = null; open(); }; },
+  };
 }
 
 function mount(cloud: CloudSaveStore | null, extra: Partial<SaveLoadHooks> = {}) {
@@ -196,10 +210,16 @@ test('merged list: local rows at once, then the cloud\'s; Refresh off while it l
   // the selection survives a refresh that reorders the list
   await dlg.refresh();
   assert.equal(dlg.el.querySelector('.uk-sl-row.on')?.getAttribute('data-name'), 'Both');
-  // the overwrite check sees the cloud names too (SaveLoadDialog._save_exists_in_cache)
+  // the overwrite check sees my cloud names too (SaveLoadDialog._save_exists_in_cache) ...
+  $('#sl-name').value = 'Mine in cloud';
+  await click('#sl-save');
+  assert.ok($('.uk-sl-confirm').textContent!.includes("A save file named 'Mine in cloud' already exists."));
+  await click('[data-sl="confirm-no"]');
+  // ... but not another player's: the save goes under my id, nothing of theirs is overwritten (web-deviations #2)
   $('#sl-name').value = 'Theirs';
   await click('#sl-save');
-  assert.ok($('.uk-sl-confirm').textContent!.includes("A save file named 'Theirs' already exists."));
+  assert.ok(!$('.uk-sl-confirm'), 'no overwrite prompt for a name only another player has');
+  assert.ok(await store.get('Theirs'), 'saved at once');
 });
 
 test('load: a shared row downloads by its owner_id (Godot\'s notices), a Godot-written compressed save loads to its state; own cloud rows by my id', async () => {
@@ -222,11 +242,14 @@ test('load: a shared row downloads by its owner_id (Godot\'s notices), a Godot-w
   await click('[data-sl="confirm-yes"]');
   assert.equal(c.calls.filter((x) => x.startsWith('get')).at(-1), `get Mine ${ME}`, 'always by owner_id (web-deviations #2)');
   assert.equal(loaded.length, 2);
-  // the quick load with no local quick save: this player's cloud copy
+  // the quick load reads the local quick save only (Godot desktop's quick_load never asks the cloud)
   c.rows.push({ name: 'quicksave', owner: ME, metadata: createSaveMetadata(ST, PINNED, { type: 'quicksave' }), text: saveText(ST, PINNED) });
   dlg.hide();
-  assert.equal(await dlg.quickLoad(), true);
-  assert.equal(c.calls.at(-1), `get quicksave ${ME}`);
+  const gets = c.calls.filter((x) => x.startsWith('get')).length;
+  assert.equal(await dlg.quickLoad(), false);
+  assert.equal(c.calls.filter((x) => x.startsWith('get')).length, gets, 'no download for the quick load');
+  assert.equal(notes.at(-1), 'No save named quicksave');
+  assert.equal(loaded.length, 2);
 });
 
 test('load errors: "Cloud load failed: <err>", "Downloaded save data is empty", "Failed to deserialize cloud save data"', async () => {
@@ -270,6 +293,68 @@ test('delete: the local copy and my cloud copy; a cloud-only own row from the cl
   c.fail.remove = 'Save not found';
   await del('Stuck');
   assert.equal(notes.at(-1), 'Cloud delete failed: Save not found');
+});
+
+test('delete: another player\'s older save of the same name never hides my own cloud copy (cloud-only row and local quicksave)', async () => {
+  // the relay lists every player's saves newest first: my copy, then theirs of the same name
+  const c = memoryCloud([
+    { name: 'quicksave', owner: ME, metadata: createSaveMetadata(ST, PINNED + 20, { type: 'quicksave' }), text: GODOT_TEXT },
+    { name: 'quicksave', owner: THEM, metadata: createSaveMetadata(ST, PINNED + 10, { type: 'quicksave' }), text: GODOT_TEXT },
+    { name: 'Shared name', owner: ME, metadata: mdOf('Shared name', PINNED + 40), text: GODOT_TEXT },
+    { name: 'Shared name', owner: THEM, metadata: mdOf('Shared name', PINNED + 30), text: GODOT_TEXT },
+  ]);
+  const { dlg, store, notes, $, click } = mount(c.store);
+  await store.put({ name: 'quicksave', metadata: createSaveMetadata(ST, PINNED + 20, { type: 'quicksave' }), text: saveText(ST, PINNED) });
+  await dlg.show();
+  // my cloud-only row (the shared row of the same name comes after it)
+  await click('.uk-sl-row[data-name="Shared name"][data-ownership="own"]');
+  assert.ok(!$('#sl-delete').hasAttribute('disabled'));
+  await click('#sl-delete');
+  await click('[data-sl="confirm-yes"]');
+  assert.ok(c.calls.includes('remove Shared name'), 'my cloud copy is removed');
+  assert.deepEqual(c.rows.filter((r) => r.name === 'Shared name').map((r) => r.owner), [THEM], 'theirs stays');
+  // my local quick save: its cloud copy goes too (no "[Cloud] quicksave" left behind)
+  await click('.uk-sl-row[data-name="quicksave"][data-source="local"]');
+  await click('#sl-delete');
+  await click('[data-sl="confirm-yes"]');
+  assert.ok(c.calls.includes('remove quicksave'));
+  assert.deepEqual(c.rows.map((r) => `${r.owner}:${r.name}`), [`${THEM}:quicksave`, `${THEM}:Shared name`]);
+  assert.equal(dlg.el.querySelectorAll('.uk-sl-row[data-ownership="own"]').length, 0, 'none of mine left');
+  assert.ok(!notes.some((n) => /delete failed/.test(n)));
+});
+
+test('delete while the upload is still in flight: the cloud copy is removed after it lands (no "[Cloud]" comeback); a failed upload\'s 404 is silent', async () => {
+  const c = memoryCloud();
+  const { dlg, store, notes, $, click, rows } = mount(c.store);
+  await dlg.show();
+  const release = c.holdPut();
+  $('#sl-name').value = 'Racey';
+  await click('#sl-save');
+  assert.ok(await store.get('Racey'));
+  await click('.uk-sl-row[data-name="Racey"]');
+  await click('#sl-delete');
+  await click('[data-sl="confirm-yes"]');
+  release();
+  await dlg.cloudIdle();
+  await flush();
+  await dlg.refresh();
+  assert.deepEqual(c.calls.filter((x) => x.startsWith('put') || x.startsWith('remove')), ['put Racey', 'remove Racey'], 'the DELETE follows the PUT');
+  assert.deepEqual(c.rows, []);
+  assert.deepEqual(rows(), []);
+  assert.ok(!notes.some((n) => /delete failed/.test(n)));
+  // the upload fails: the DELETE answers 404 (nothing to remove), which is not an error to show
+  const release2 = c.holdPut();
+  c.fail.put = 'HTTP request failed (Failed to fetch)';
+  $('#sl-name').value = 'Racey 2';
+  await click('#sl-save');
+  await click('.uk-sl-row[data-name="Racey 2"]');
+  await click('#sl-delete');
+  await click('[data-sl="confirm-yes"]');
+  release2();
+  await dlg.cloudIdle();
+  await flush();
+  assert.ok(c.calls.includes('remove Racey 2'));
+  assert.ok(!notes.some((n) => /delete failed/.test(n)), 'the 404 of a copy that never landed is not reported');
 });
 
 test('the cloud list fails: the local saves stay usable, Godot\'s toast, Refresh back on', async () => {
