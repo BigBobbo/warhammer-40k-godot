@@ -632,6 +632,13 @@ export class SaveLoadDialog {
    */
   async refresh(afterLocal?: () => void): Promise<void> {
     const seq = ++this.#listSeq;
+    // Refresh goes off the moment a cloud refresh starts, not after the local list is read: in that gap the button looked
+    // ready over the last list, so a second press (or a test waiting for "Refresh back on") read the stale rows
+    // (cloud-saves e2e "B: Refresh no longer lists it", PR #1058). A newer refresh takes over; the finally of the newest clears it.
+    if (this.#h.cloud?.()) {
+      this.#cloudBusy = true;
+      this.el.querySelector('#sl-refresh')?.setAttribute('disabled', '');
+    }
     const local = (await this.#h.store.list()).map((e): SaveEntry => ({ name: e.name, metadata: e.metadata, source: 'local' }));
     if (seq !== this.#listSeq) return;
     this.#all = local;

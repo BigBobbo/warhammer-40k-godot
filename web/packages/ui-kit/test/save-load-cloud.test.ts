@@ -357,6 +357,23 @@ test('delete while the upload is still in flight: the cloud copy is removed afte
   assert.ok(!notes.some((n) => /delete failed/.test(n)), 'the 404 of a copy that never landed is not reported');
 });
 
+test('Refresh goes off at once when pressed (before the local list is read), back on when the cloud list is in', async () => {
+  const c = memoryCloud([{ name: 'Theirs', owner: THEM, metadata: mdOf('Theirs', PINNED + 30), text: GODOT_TEXT }]);
+  const { dlg, $, click, rows } = mount(c.store);
+  await dlg.show();
+  assert.ok(!$('#sl-refresh').hasAttribute('disabled'));
+  const release = c.hold();
+  click('#sl-refresh');
+  assert.ok($('#sl-refresh').hasAttribute('disabled'), 'off in the same tick as the press: no window where it looks ready over the old list');
+  await flush();
+  assert.ok($('#sl-refresh').hasAttribute('disabled'), 'still off while the cloud list loads');
+  release();
+  await dlg.cloudIdle();
+  for (let i = 0; i < 20 && $('#sl-refresh').hasAttribute('disabled'); i++) await flush();
+  assert.ok(!$('#sl-refresh').hasAttribute('disabled'));
+  assert.deepEqual(rows(), ['[Shared] Theirs - <ts>']);
+});
+
 test('the cloud list fails: the local saves stay usable, Godot\'s toast, Refresh back on', async () => {
   const c = memoryCloud();
   c.fail.list = 'HTTP request failed (Failed to fetch)';
