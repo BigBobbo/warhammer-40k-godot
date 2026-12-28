@@ -19,6 +19,9 @@ did not change the 6 games replayed to check):
 
 Likely reason for the secondaries (not proven): units arriving from reserve were well placed to score them.
 
+Known limit, seen in the web game (`recon_stomps`, seed 2): the search tries only rotation 0, so in a crowded zone the Stompa
+still went to reserves. Next step: try other facings, and place the biggest bases first.
+
 ### Where the points go (Orks vs Custodes, 30 games, deployment fixed)
 - Custodian Guard kill about 660 points of Orks a game in melee; Custodes charge 8.8 times a game (75 points dealt, 9 lost each),
   Orks 3.4 times (29 dealt, 37 lost each).
