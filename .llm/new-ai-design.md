@@ -173,7 +173,7 @@ The tool starts from sensible layouts for the goals, then nudges models and keep
 
 | Step | Done when |
 |---|---|
-| 1. Check the rules and the three boards | The open rules questions in section 10 are settled |
+| 1. Check the rules and the three boards | The boards question in section 10 is settled (the reserves limit was fixed in 1.239.1) |
 | 2. Simple experts for every phase, basic placement tool, no learning | It plays complete, legal games with both armies |
 | 3. Measure the new AI's speed | We have a figure we trust |
 | 4. Train the first judge | **It passes the checkpoint below** |
@@ -207,15 +207,14 @@ The tool starts from sensible layouts for the goals, then nudges models and keep
 ## 10. Open questions
 
 **Needs your decision**
-1. **Reserves limit.** The game limits reserves to 50% of points *and* 50% of units. The published rules contain only the points limit (20.01). Is the unit limit a bug to fix before training? It is in `formations.ts`, `deployment.ts` and `FormationsPhase.gd`.
-2. **Training budget.** How much are you willing to spend on rented computers?
-3. **Strong human players.** Who can test it? Beating our own AI does not prove it beats the best.
+1. **Training budget.** How much are you willing to spend on rented computers?
+2. **Strong human players.** Who can test it? Beating our own AI does not prove it beats the best.
 
 **Needs work to answer**
-4. **Boards.** Do our three match the official layouts A, B and C for this mission pairing? Not checked.
-5. **Speed.** How long does one imagined turn take? Unknown until build step 3.
-6. **What the judge sees.** How should a position be described to it, and what kind of model should it be? Not discussed yet.
-7. **How much better is "better"?** The number of games and win rate needed to replace a version.
+3. **Boards.** Do our three match the official layouts A, B and C for this mission pairing? Not checked.
+4. **Speed.** How long does one imagined turn take? Unknown until build step 3.
+5. **What the judge sees.** How should a position be described to it, and what kind of model should it be? Not discussed yet.
+6. **How much better is "better"?** The number of games and win rate needed to replace a version.
 
 **Biggest risks**
 - The judge fails its checkpoint.

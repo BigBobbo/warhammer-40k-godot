@@ -292,6 +292,8 @@ function validatePlaceInReserves(ctx: EngineContext, state: State, action: Actio
   if (currentPoints + unitPoints > maxPoints) {
     return { valid: false, errors: [`Exceeds 50% reserves points limit: ${d(currentPoints)} + ${d(unitPoints)} > ${d(maxPoints)} (of ${d(totalPoints)} total)`] };
   }
+  // GODOT DEFECT RES-UNIT-CAP (switch): Godot also caps reserves at 50% of UNITS, last edition's rule; 11e 20.01 caps points only.
+  if (!godotDefect(ctx, 'RES-UNIT-CAP')) return { valid: true, errors: [] };
   const totalUnits = totalUnitCount(state, active);
   const currentUnits = reservesUnitCount(state, active);
   const maxUnits = Math.trunc(totalUnits * 0.5);

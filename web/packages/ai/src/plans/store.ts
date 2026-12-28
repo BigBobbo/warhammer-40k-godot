@@ -173,7 +173,7 @@ export function listPlanEntries(data: AiData, files: PlanFiles): PlanListEntry[]
       if (Object.keys(plan).length === 0) continue; // unreadable: skipped
       const keys = isDict(plan.keys) ? plan.keys : {};
       // PM-F4: the army named in the plan's own keys, so the coherency check has base sizes.
-      const result = validatePlan(data.planEnv, plan, { units: armyUnitsForFile(data, str(get(keys, 'army_file', ''))) });
+      const result = validatePlan(data.planEnv, plan, { units: armyUnitsForFile(data, str(get(keys, 'army_file', ''))) }, false); // new games' reserves rule (RES-UNIT-CAP fixed)
       entries.push({
         name: str(get(plan, 'name', file.replace(/\.json$/, ''))),
         path: source.dir + file,
@@ -199,7 +199,7 @@ export interface SaveResult { success: boolean; path: string; errors: string[]; 
 
 /** save_plan: validate, then write user://ai_plans/<slug>.json; an invalid plan is refused. */
 export function savePlan(data: AiData, files: PlanFiles, plan: Dict, army: Dict = {}): SaveResult {
-  const result = validatePlan(data.planEnv, plan, army);
+  const result = validatePlan(data.planEnv, plan, army, false); // new games' reserves rule (RES-UNIT-CAP fixed)
   if (!result.valid) return { success: false, path: '', errors: result.errors, warnings: result.warnings };
   const file = `${slugify(str(get(plan, 'name', '')))}.json`;
   files.write(file, planFileText(plan));

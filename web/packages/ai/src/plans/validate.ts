@@ -77,8 +77,8 @@ export function pointInZone(p: V, poly: readonly V[]): boolean {
   return isPointInPolygonPx(p, poly);
 }
 
-/** validate_plan(data, army = {}) */
-export function validatePlan(env: PlanEnvData | undefined, data: unknown, army: Dict = {}): ValidationResult {
+/** validate_plan(data, army = {}); unitCap: also Godot's 50%-of-units reserves cap (GODOT DEFECT RES-UNIT-CAP). */
+export function validatePlan(env: PlanEnvData | undefined, data: unknown, army: Dict = {}, unitCap = true): ValidationResult {
   const errors: string[] = [];
   const warnings: string[] = [];
   if (!isDict(data)) {
@@ -322,7 +322,7 @@ export function validatePlan(env: PlanEnvData | undefined, data: unknown, army: 
   if (!isEmpty(army)) {
     cover = coverage(plan, army);
     for (const w of get(cover, 'warnings', []) as string[]) warnings.push(w);
-    for (const e of validateReservesCaps(reserveRounds, attachedChars, army, cover)) errors.push(e);
+    for (const e of validateReservesCaps(reserveRounds, attachedChars, army, cover, unitCap)) errors.push(e);
     for (const w of attachmentLegalityNotes(attachedChars, army)) warnings.push(w);
   }
   return { valid: errors.length === 0, errors, warnings, coverage: cover };
@@ -365,7 +365,7 @@ export function attachmentLegalityNotes(attachedChars: Map<string, string>, army
 }
 
 /** _validate_reserves_caps: the 50% points / unit caps, attached characters counted with their bodyguard. */
-export function validateReservesCaps(reserveRounds: Map<string, number>, attachedChars: Map<string, string>, army: Dict, cover: Dict): string[] {
+export function validateReservesCaps(reserveRounds: Map<string, number>, attachedChars: Map<string, string>, army: Dict, cover: Dict, unitCap = true): string[] {
   const errors: string[] = [];
   const units = armyUnits(army);
   const ids = Object.keys(units);
@@ -392,7 +392,8 @@ export function validateReservesCaps(reserveRounds: Map<string, number>, attache
     }
   }
   if (reservePoints > maxPoints) errors.push(`deployment.reserves exceeds the 50% points cap: ${reservePoints} > ${maxPoints} (of ${totalPoints} total)`);
-  if (reserveUnits > maxUnits) errors.push(`deployment.reserves exceeds the 50% unit cap: ${reserveUnits} > ${maxUnits} (of ${totalUnits} total units)`);
+  // GODOT DEFECT RES-UNIT-CAP (switch): 11e 20.01 caps points only; Godot also caps the unit count.
+  if (unitCap && reserveUnits > maxUnits) errors.push(`deployment.reserves exceeds the 50% unit cap: ${reserveUnits} > ${maxUnits} (of ${totalUnits} total units)`);
   return errors;
 }
 

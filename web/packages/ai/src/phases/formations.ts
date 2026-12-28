@@ -343,7 +343,7 @@ export function evaluateReservesDeclarations(c: AiContext, snapshot: Dict, actio
     }
   }
   const maxPoints = gdInt(totalPoints * 0.5);
-  const maxUnits = Math.trunc(totalUnits / 2);
+  const maxUnits = Math.trunc(totalUnits / 2); // the AI's own caution here, not a rule (11e 20.01 caps points only)
   let curPoints = 0, curCount = 0;
   for (const a of undeclare) {
     const u = get(all, str(get(a, 'unit_id', '')), {}) as Dict;

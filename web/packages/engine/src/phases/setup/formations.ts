@@ -252,7 +252,8 @@ function validateLeader(ctx: EngineContext, state: State, action: Action): Valid
     const totalUnits = totalUnitCount(state, player);
     const maxUnits = Math.trunc(totalUnits * 0.5);
     const reservedUnits = declaredReservesCount(state, player);
-    if (reservedUnits + 1 > maxUnits) errors.push(`Exceeds 50% reserves unit limit: attaching to a reserved unit would put ${reservedUnits} + 1 > ${maxUnits} (of ${totalUnits} total units) in reserves`);
+    // GODOT DEFECT RES-UNIT-CAP (switch): 11e 20.01 caps points only; Godot also caps the unit count.
+    if (godotDefect(ctx, 'RES-UNIT-CAP') && reservedUnits + 1 > maxUnits) errors.push(`Exceeds 50% reserves unit limit: attaching to a reserved unit would put ${reservedUnits} + 1 > ${maxUnits} (of ${totalUnits} total units) in reserves`);
   }
   return { valid: errors.length === 0, errors };
 }
@@ -328,7 +329,8 @@ function validateReserves(ctx: EngineContext, state: State, action: Action): Val
   const maxUnits = Math.trunc(totalUnits * 0.5);
   const count = declaredReservesCount(state, player);
   const incoming = 1 + riders.length;
-  if (count + incoming > maxUnits) errors.push(`Exceeds 50% reserves unit limit: ${count} + ${incoming} > ${maxUnits} (of ${totalUnits} total units)`);
+  // GODOT DEFECT RES-UNIT-CAP (switch): Godot also caps reserves at 50% of UNITS, last edition's rule; 11e 20.01 caps points only.
+  if (godotDefect(ctx, 'RES-UNIT-CAP') && count + incoming > maxUnits) errors.push(`Exceeds 50% reserves unit limit: ${count} + ${incoming} > ${maxUnits} (of ${totalUnits} total units)`);
   return { valid: errors.length === 0, errors };
 }
 
