@@ -485,16 +485,16 @@ export function engineTerrain(engine: EngineContext, state: State): TerrainPort 
     return pp;
   };
   const r = 'R (movement / terrain movement / engagement)' as const;
-  const groundFree = !godotDefect(engine, 'R13-GROUND'); // GODOT DEFECT R13-GROUND: priced as the engine does
+  const groundFree = (): boolean => !godotDefect(engine, 'R13-GROUND'); // GODOT DEFECT R13-GROUND: priced as the engine does
   return {
-    calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => groundFree ? 0.0 : movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
+    calculateMovementTerrainPenalty: (from, to, hasFly, keywords) => groundFree() ? 0.0 : movementTerrainPenalty(pxToIn(from), pxToIn(to), hasFly, keywords.map(String), features()),
     calculateChargeTerrainPenalty: (from, to, hasFly, keywords) => {
       // Perf (not in Godot): drop the pieces the path provably does not touch (eval/terrain-reject.ts),
       // tested on the same px points / polygons the penalty uses; result and logs unchanged.
       const fromIn = pxToIn(from);
       const toIn = pxToIn(to);
       const pieces = chargePenaltyCandidates(toPx(fromIn), toPx(toIn), features(), chargeBoxOf);
-      return chargeTerrainPenalty(fromIn, toIn, hasFly, keywords.map(String), pieces, 11, undefined, groundFree);
+      return chargeTerrainPenalty(fromIn, toIn, hasFly, keywords.map(String), pieces, 11, undefined, groundFree());
     },
     getTerrainAtPosition: (pos) => {
       // Perf (not in Godot): each piece's px polygon once (the same fround(x * 40) points), and a point
