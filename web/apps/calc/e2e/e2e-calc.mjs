@@ -4217,8 +4217,20 @@ Aggressor Squad (95 points)
     await v.tap('#shared-keep');
     await v.waitForFunction(() => !document.getElementById('shared-banner'));
     await v.goto(`${BASE}/calc/`);
-    await v.tap('button[data-action="view"][data-value="board"]').catch(() => {});
-    await v.waitForSelector('#board-svg');
+    // (once in CI, 2026-12-27, the tap went through and the board was not there 30 s later; cause not found, not reproduced
+    // in 24 runs: tap once more, and if that does not help either, say what the page was showing)
+    const openKept = async () => {
+      await v.tap('button[data-action="view"][data-value="board"]').catch(() => {});
+      return v.waitForSelector('#board-svg', { timeout: 10000 }).then(() => true, () => false);
+    };
+    const keptState = () => v.evaluate(() => JSON.stringify({ view: window.__calc?.state?.view, A: window.__calc?.state?.armies?.A?.faction ?? null, B: window.__calc?.state?.armies?.B?.faction ?? null, viewing: !!window.__calc?.state?.viewing, hash: location.hash.slice(0, 12) })).catch(e => String(e));
+    if (!(await openKept())) {
+      console.error(`[forensics] kept copy: no board after the first tap: ${await keptState()}`);
+      if (!(await openKept())) {
+        await v.screenshot({ path: join(SHOTS, 'calc_116_kept_copy_NO_BOARD.png') }).catch(() => {});
+        throw new Error(`kept copy: the Board did not open after two taps: ${await keptState()}`);
+      }
+    }
     const kept = await v.evaluate(() => window.__calc.board().units.map(u => `${u.tk}@${u.x},${u.y}`).sort());
     check('Keep a copy: the lists and the plan are saved on this device', JSON.stringify(kept) === JSON.stringify(mine), JSON.stringify(kept));
     // a cut-short link says so

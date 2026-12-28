@@ -8,6 +8,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { pinned } from '@w40k/ui-kit/testing';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const web = resolve(here, '../../..');
@@ -96,7 +97,8 @@ const ONLY = arg('only', '');
 {
   const newContextTouch = browser.newContext.bind(browser);
   browser.newContext = async (o?: unknown) => {
-    const c = await newContextTouch(o) as Awaited<ReturnType<typeof newContextTouch>> & { newCDPSession?(p: unknown): Promise<{ send(m: string, a?: unknown): Promise<unknown> }> };
+    // (the kit mounts' Controls panel is a phone's sheet, closed until its tab is tapped: these suites press it all the time)
+    const c = await pinned(newContextTouch(o)) as Awaited<ReturnType<typeof newContextTouch>> & { newCDPSession?(p: unknown): Promise<{ send(m: string, a?: unknown): Promise<unknown> }> };
     if (!(o as { hasTouch?: boolean } | undefined)?.hasTouch) return c;
     const newPage = c.newPage.bind(c);
     c.newPage = async () => {
@@ -3049,6 +3051,46 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.screenshot({ path: join(out, `board-row93-board-pick${SFX}.png`), fullPage: false });
     await page.locator('#board-pick-banner button[data-bp="done"]').click();
     check(JSON.stringify((await st()).ended) === '[false]', 'row 93: Done ends the multi pick');
+    if (PHONE) {
+      // a finger a little beside a marker still means the objective, also with a unit's models around it (the nearest
+      // model used to take the tap: "That isn't a valid target")
+      const near = await page.evaluate((id: string) => {
+        const m = document.querySelector(`#board svg circle.objective[data-objective="${id}"]`)!.getBoundingClientRect();
+        const c = { x: m.x + m.width / 2, y: m.y + m.height / 2 };
+        const d = [...document.querySelectorAll('#board svg g.unit g.model')].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2 - c.x, y: r.y + r.height / 2 - c.y }; }).sort((p, q) => Math.hypot(p.x, p.y) - Math.hypot(q.x, q.y))[0];
+        const l = Math.hypot(d.x, d.y) || 1;
+        const off = m.width / 2 + 6;
+        return { x: c.x + (d.x / l) * off, y: c.y + (d.y / l) * off, model: Math.round(l) };
+      }, obj);
+      await arm('objective', allObj, true);
+      await page.touchscreen.tap(near.x, near.y);
+      const s4 = await st();
+      check(JSON.stringify(s4.picked) === JSON.stringify([obj]), `row 93 (phone): a tap 6 px off the marker of ${obj}, towards the nearest model (${near.model} px away), picks the objective (${JSON.stringify(s4.picked)} "${s4.banner}")`);
+      await page.locator('#board-pick-banner button[data-bp="done"]').click();
+      // a token still sliding (g70 #514: no presses) is not picked by a near tap either; once it stands, it is
+      const slid = await page.evaluate(() => {
+        const all = [...document.querySelectorAll('#board svg g.unit g.model')].map((e) => { const r = e.getBoundingClientRect(); return { e, u: e.closest('g.unit')!.getAttribute('data-unit') ?? '', x: r.x + r.width / 2, y: r.y + r.height / 2, r: Math.max(r.width, r.height) / 2 }; });
+        const lone = all.find((m) => all.every((o) => o === m || Math.hypot(o.x - m.x, o.y - m.y) - o.r > 40) && m.y > 150 && m.y < innerHeight - 150 && (document.elementFromPoint(m.x, m.y)?.closest('g.model') === m.e));
+        if (!lone) return null;
+        const w = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        w.setAttribute('class', 'token-slide');
+        w.setAttribute('pointer-events', 'none');
+        w.dataset.sliding = '1';
+        lone.e.replaceWith(w);
+        w.appendChild(lone.e);
+        return { u: lone.u, x: lone.x, y: lone.y };
+      });
+      if (slid) {
+        await arm('unit', [], true);
+        await page.touchscreen.tap(slid.x, slid.y);
+        const during = (await st()).picked;
+        await page.evaluate(() => { const w = document.querySelector<SVGElement>('#board svg g.token-slide[data-sliding]'); w?.removeAttribute('pointer-events'); if (w) delete w.dataset.sliding; });
+        await page.touchscreen.tap(slid.x, slid.y);
+        const then = (await st()).picked;
+        check(during.length === 0 && JSON.stringify(then) === JSON.stringify([slid.u]), `row 93 (phone): a tap on a token still sliding does not pick ${slid.u}, and does once it stands (${JSON.stringify(during)} then ${JSON.stringify(then)})`);
+        await page.locator('#board-pick-banner button[data-bp="done"]').click();
+      } else check(false, 'row 93 (phone): a lone model to tap while it slides');
+    }
     await arm('unit', []);
     await page.keyboard.press('Escape');
     check(JSON.stringify((await st()).ended) === '[true]' && (await page.locator('#board-pick-banner').count()) === 0, 'row 93: Esc cancels the pick');

@@ -34,3 +34,10 @@ test('every override for a missing feature names a row of the parity-gap list', 
   assert.deepEqual(bad, []);
   for (const [k, o] of Object.entries(OVERRIDES)) assert.ok(o.why.length > 10, `${k}: says why`);
 });
+
+test('T1 camera: zoom in comes first (the web board does not pan at the whole-table view), every item kept', () => {
+  const t1 = LESSONS.find((l) => l.id === 't1_basics')!;
+  const items = (l: Lesson): string[] => l.steps.find((s) => s.id === 'camera')!.checklist!.items.map((i) => i.id);
+  assert.deepEqual(items(applyOverrides(t1)), ['zoom_in', 'pan_up', 'pan_down', 'pan_left', 'pan_right', 'zoom_out']);
+  assert.deepEqual([...items(applyOverrides(t1))].sort(), [...items(t1)].sort());
+});

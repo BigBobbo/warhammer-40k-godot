@@ -3,7 +3,7 @@
 // the hint after N seconds and the buttons; the summary card; a pulsing ring around the step's anchor (strict:
 // the rest of the screen is dimmed and swallows clicks); the "Not that one" toast with a shake; and the exit
 // confirm ("Leave the tutorial?").
-import { phoneWords, webWords } from './phone-words.ts';
+import { screenNow, webWords } from './web-text.ts';
 import { bbcodeToHtml, renderTokens, type CardView, type Device, type Voice } from '@w40k/tutorial';
 import { HOTKEY_BINDINGS } from '@w40k/ui-kit';
 
@@ -23,9 +23,8 @@ export interface CardHandlers {
 /** Where an anchor is on screen now (null: not on screen). */
 export type AnchorRect = () => DOMRect | null;
 
-/** On a phone (the HUD's phone layout), the words for where its controls are (phone-words.ts). */
-const onPhone = (s: string): string => (document.querySelector('.uk-hud.uk-phone') !== null ? phoneWords(webWords(s)) : webWords(s));
-const html = (s: string, device: Device): string => bbcodeToHtml(renderTokens(onPhone(s), { device, keyName, touchLabel: (k) => TOUCH_LABELS[k] ?? '' }));
+/** A card text as this screen says it (web-text.ts: the layout and the pointer), tokens and BBCode rendered. */
+const html = (s: string, device: Device): string => bbcodeToHtml(renderTokens(webWords(s, screenNow(device)), { device, keyName, touchLabel: (k) => TOUCH_LABELS[k] ?? '' }));
 
 /** KeybindingManager.get_key_display_name over the web game's bindings (ui-kit HOTKEY_BINDINGS, Godot's ids). */
 export function keyName(id: string): string {
@@ -34,6 +33,9 @@ export function keyName(id: string): string {
   const mods = [b.mods?.ctrl ? 'Ctrl' : '', b.mods?.shift ? 'Shift' : '', b.mods?.alt ? 'Alt' : '', b.mods?.meta ? 'Meta' : ''].filter(Boolean);
   return [...mods, b.key].join('+');
 }
+
+/** A text for the blocked toast and the board's refusal line, which are plain: as this screen says it, no BBCode. */
+export const plainWords = (s: string, device: Device): string => webWords(s, screenNow(device)).replace(/\[\/?[biu]\]/g, '');
 
 /** TouchInputAdapter.touch_label_for: on touch, the toolbar button that does the binding's job ('' = none). */
 const TOUCH_LABELS: { [id: string]: string } = { hotkey_help: '?', datasheet_modal: 'Datasheet' };
@@ -235,6 +237,8 @@ export class TutorialCard {
     if (r !== null && r.width > 0) targets.push(r, r); // the spotlight counts double
     // while a unit is being set up (Place on the board), the player's deployment zone is where they click
     if (document.querySelector('[data-ui="cancel-place"]')) for (const z of document.querySelectorAll('.uk-board-slot svg.w40k-board polygon.zone[data-player="1"]')) { const zr = z.getBoundingClientRect(); targets.push(zr, zr); }
+    // the 3" round a transport a disembark sets the models up in: where every tap goes (it outweighs units elsewhere)
+    for (const d of document.querySelectorAll('.uk-board-slot svg.w40k-board g.disembark-range')) { const dr = d.getBoundingClientRect(); targets.push(dr, dr, dr, dr); }
     // and the models already set down (picked up again to nudge them)
     for (const m of document.querySelectorAll('.uk-board-slot svg.w40k-board g.deploy-draft g.draft-model')) targets.push(m.getBoundingClientRect());
     // folded (phone): a one-line pill, kept off every control as well

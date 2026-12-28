@@ -329,9 +329,10 @@ async function run(name: string, ctxOpts: Dict): Promise<void> {
     const ph1 = await phaseOf();
     const fresh1 = a1.filter((x) => !a0.includes(x));
     await page.screenshot({ path: join(out, `w12b-${name}-5-autosave.png`) });
+    // (a phone does not show "Game autosaved": it would lie over the board, .llm/web-deviations.md "Phone layout")
     // the scenario loads a Command-phase save and plays into Movement: that phase change saved Movement (Godot too), the
     // loaded phase itself was not saved
-    check(!a0.some((x) => / - Command$/.test(x)) && ph1 !== ph0 && fresh1.length === 1 && /^R\d+ - .+ vs .+ - Shooting$/.test(fresh1[0]) && /Game autosaved/.test(toast), `${name}: entering Shooting autosaves "${String(fresh1[0])}" (toast "${toast}"); before it: ${JSON.stringify(a0)}, no save of the loaded Command phase`);
+    check(!a0.some((x) => / - Command$/.test(x)) && ph1 !== ph0 && fresh1.length === 1 && /^R\d+ - .+ vs .+ - Shooting$/.test(fresh1[0]) && /Game autosaved/.test(toast) === (name !== 'phone'), `${name}: entering Shooting autosaves "${String(fresh1[0])}" (toast "${toast}"); before it: ${JSON.stringify(a0)}, no save of the loaded Command phase`);
     // Auto-save off: the next phase change saves nothing
     await openTab('Gameplay');
     await overlay.locator('[data-uk-set="autosave_on_phase_start"]').setChecked(false);

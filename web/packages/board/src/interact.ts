@@ -4793,28 +4793,39 @@ export class BoardUI {
   }
 
   /**
-   * What a finger means (touch-target.ts): the nearest model within a fingertip of it, else the element pressed. Only
+   * What a finger means (touch-target.ts): the nearest model (or objective, when that is asked for) within a fingertip of it, else the element pressed. Only
    * for the first finger, and never while the tap is a place on the board: setting models down, a placed move, the box,
    * the ruler / tape / probe. The planner's hosts have their own grab area (PlannerHooks.grabAt).
    */
   #touchTarget(e: PointerEvent, tgt: Element): Element {
     if (e.pointerType !== 'touch' || !e.isPrimary || this.#planner()) return tgt;
     if (this.placing || this.deployDraft || this.boxArmed || this.ruler.active || this.tape.measureModeActive || this.probeHeld || placedKind(this.#move?.spec.kind)) return tgt;
+    // an armed board pick (a mission's units or objectives) takes only what it asks for; otherwise a model, or an
+    // objective a stratagem window offers. A model beside the marker must not take an objective's tap, nor the reverse.
+    const pick = this.boardPick;
+    const objectives = pick?.kind === 'objective';
+    const eligible = (id: string): boolean => !pick?.eligible || pick.eligible.length === 0 || pick.eligible.includes(id);
     const useful = (m: Element): boolean => {
       const u = m.closest('g.unit');
-      return ['can-act', 'selected', 'target', 'chosen', 'window-target', 'highlight'].some((c) => u?.classList.contains(c) === true);
+      if (objectives) return eligible(m.getAttribute('data-objective') ?? '');
+      if (pick) return eligible(u?.getAttribute('data-unit') ?? '');
+      if (u === null) return true;
+      return ['can-act', 'selected', 'target', 'chosen', 'window-target', 'highlight'].some((c) => u.classList.contains(c));
     };
-    // (a press squarely on a model that is of use now needs no guess)
-    const on = tgt.closest('g.unit g.model');
+    const MARKERS = 'circle.objective[data-objective]';
+    const what = objectives ? MARKERS : pick ? 'g.unit g.model' : `g.unit g.model, ${MARKERS}.window-target`;
+    // (a press squarely on something that is of use now needs no guess)
+    const on = tgt.closest(what);
     if (on !== null && useful(on)) return tgt;
-    const els = [...this.opts.board.querySelectorAll<SVGGElement>('svg g.unit g.model')];
+    // (a token still sliding to its place takes no presses, so no near ones either)
+    const els = [...this.opts.board.querySelectorAll<SVGGraphicsElement>(what)].filter((m) => m.closest('g.token-slide[data-sliding]') === null);
     const at = touchPick(els.map((m) => {
       const r = m.getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2, r: Math.min(r.width, r.height) / 2, useful: useful(m) };
     }), e.clientX, e.clientY);
     const m = els[at];
     if (!m || m.contains(tgt)) return tgt;
-    console.debug(`[board] touch near ${m.closest('g.unit')?.getAttribute('data-unit') ?? ''} counts as on it`);
+    console.debug(`[board] touch near ${m.closest('g.unit')?.getAttribute('data-unit') ?? m.getAttribute('data-objective') ?? ''} counts as on it`);
     return m;
   }
 
