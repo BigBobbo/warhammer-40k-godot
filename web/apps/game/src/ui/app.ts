@@ -12,6 +12,7 @@ import { rulesProfileChange } from '@w40k/engine/engine';
 import type { SetupTables } from '@w40k/board/setup';
 import { loadSettings, relayUrlFor, saveSettings } from '../core/settings.ts';
 import { CloudArmies, addCloudArmies, cloudBaseUrl, sortArmyOptions } from '../core/cloud-armies.ts';
+import { CloudSaves } from '../core/cloud-saves.ts';
 import type { ArmyOption, ArmySortMode } from '../core/cloud-armies.ts';
 import { mountGameSettings } from './settings-screen.ts';
 import { dispositionChoice } from '../core/dispositions.ts';
@@ -56,6 +57,7 @@ export class App {
   private tables: SetupTables | null = null;
   private play: PlayScreen | null = null;
   private cloud: CloudArmies | null = null;
+  private saves: CloudSaves | null = null;
   readonly lines: string[] = [];
   private installPrompt: { prompt(): Promise<void> } | null = null;
   /** The Battle Simulator while it is open (tests read it). */
@@ -211,6 +213,16 @@ export class App {
   private screen(name: string, html: string): void {
     this.root.innerHTML = `<section id="${name}" class="screen">${html}</section>`;
     document.body.dataset.screen = name;
+  }
+
+  /** The relay's save store (cloud saves; the cloud armies' player id; a new one when the relay URL changes). */
+  private cloudSaves(): CloudSaves {
+    const base = cloudBaseUrl(relayUrlFor(this.settings, location));
+    if (this.saves === null || this.saves.base !== base) {
+      this.saves = new CloudSaves(base, () => this.cloudArmies().playerId(), (url, init) => fetch(url, init), { log: (l) => this.log(l) });
+      this.log(`cloud saves: ${base}/api/saves`);
+    }
+    return this.saves;
   }
 
   /** The relay's army store (Settings → relay URL; a new one when the URL changes). */
@@ -672,7 +684,7 @@ export class App {
     return { root: this.root, tables: this.tables!, settings: this.settings, relayUrl: relayUrlFor(this.settings, location), kv: localStorage, log: (l: string) => this.log(l), exit: () => this.menu(), replays: this.replays, saveSettings: (st: Settings) => {
       this.settings = st;
       this.save();
-    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: ContinueFrom) => this.continueVsAi(state, cfg, from), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg) };
+    }, continueVsAi: (state: Dict, cfg: GameConfig, from?: ContinueFrom) => this.continueVsAi(state, cfg, from), loadGame: (state: { [k: string]: unknown }, cfg: GameConfig) => this.startLoaded(state, cfg), cloudSaves: () => this.cloudSaves() };
   }
 
   /**
@@ -695,7 +707,7 @@ export class App {
 
   /** MainMenu._on_load_button_pressed: the Save & Load dialog over the menu (no game: load only). */
   private async loadMenu(): Promise<void> {
-    const sl = mountSaveLoad({ root: this.root, current: () => null, canLoad: () => true, startLoaded: (st, cfg) => this.startLoaded(st, cfg), log: (l) => this.log(l) }, { hotkeys: false });
+    const sl = mountSaveLoad({ root: this.root, current: () => null, canLoad: () => true, startLoaded: (st, cfg) => this.startLoaded(st, cfg), cloud: () => this.cloudSaves(), log: (l) => this.log(l) }, { hotkeys: false });
     await sl.dialog.show();
   }
 

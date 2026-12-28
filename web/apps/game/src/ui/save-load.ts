@@ -1,5 +1,6 @@
 // Save & Load in the game app (session Z3): @w40k/ui-kit's SaveLoadDialog (Godot's SaveLoadDialog) over the
-// browser's IndexedDB, opened from the game's topbar (Main's Save/Load menu entry) and from the main menu's
+// browser's IndexedDB plus the relay's cloud saves (core/cloud-saves.ts; Godot's desktop dual-write: a save is written
+// here, then a copy uploaded; the list merges the cloud's), opened from the game's topbar (Main's Save/Load menu entry) and from the main menu's
 // "Load game" (MainMenu._on_load_button_pressed), with Main._unhandled_input's hotkeys while a game runs:
 // "[" quick save, "]" quick load, Alt+1..5 save to a slot (Godot: Ctrl+1..5, which Chrome / Edge keep for their tabs:
 // web-deviations #1), Shift+1..5 load one — all as rebound in Settings › Controls (`bindings`).
@@ -10,7 +11,7 @@
 
 import { computeExtendedStateHash, computeStateHash } from '@w40k/engine/state';
 import { SaveLoadDialog, idbSaveStore, saveLoadHotkey } from '@w40k/ui-kit/save-load';
-import type { SaveRecord } from '@w40k/ui-kit/save-load';
+import type { CloudSaveStore, SaveRecord } from '@w40k/ui-kit/save-load';
 import type { HotkeyBinding } from '@w40k/ui-kit';
 import type { GameConfig } from './play.ts';
 
@@ -31,6 +32,8 @@ export interface SaveLoadHost {
   mainMenu?: () => void;
   /** the key table in force (Settings › Controls; default HOTKEY_BINDINGS) */
   bindings?: () => readonly HotkeyBinding[];
+  /** the relay's cloud saves (Settings › relay URL; absent: this browser's saves only) */
+  cloud?: () => CloudSaveStore | null;
   log(line: string): void;
 }
 
@@ -107,6 +110,8 @@ export function mountSaveLoad(h: SaveLoadHost, opts: { hotkeys: boolean } = { ho
       await h.startLoaded(state as Dict, cfg);
     },
     mainMenu: h.mainMenu,
+    cloud: h.cloud,
+    log: (line) => h.log(line),
     notify: (text, tone, o) => {
       h.log(`save-load: ${text}`);
       pageNotice(text, tone, o);

@@ -905,10 +905,13 @@ function handleGamePlayerId(req, res) {
     if (playerId && playerId.length > 8) {
       sendJSON(res, 200, { player_id: playerId });
     } else {
-      sendError(res, 404, 'No game player ID found');
+      // No desktop id is the normal case (every browser away from a dev machine): answer 200 with player_id null, not a
+      // 404 the browser reports as a console error on every page that asks (the web game asks on its first cloud save).
+      // Clients treat a missing / non-string player_id as "none" and make their own id; an old relay's 404 still works.
+      sendJSON(res, 200, { player_id: null, reason: 'No game player ID found' });
     }
   } catch (err) {
-    sendError(res, 404, 'Game player ID file not found. Launch the game at least once first.');
+    sendJSON(res, 200, { player_id: null, reason: 'Game player ID file not found. Launch the game at least once first.' });
   }
 }
 

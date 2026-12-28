@@ -27,6 +27,7 @@ import { mountGameSettings } from './settings-screen.ts';
 import { HOTKEY_BINDINGS, gameBindings, hotkeyActions, mountHotkeyHelp } from '@w40k/ui-kit';
 import type { HotkeyHelp } from '@w40k/ui-kit';
 import type { GameSettings } from './settings-screen.ts';
+import type { CloudSaveStore } from '@w40k/ui-kit/save-load';
 import { WorkerAiSeat, lockstepContext } from './ai-seat.ts';
 import type { AiSeatStatus } from './ai-seat.ts';
 import { loadAiData, localEffectFor } from './data.ts';
@@ -94,6 +95,8 @@ export interface PlayDeps {
   replays?: ReplayStore;
   /** Store settings changed in the game's ⚙ Settings (the menu's record). */
   saveSettings?: (s: Settings) => void;
+  /** The relay's cloud saves (Save & Load uploads a copy and lists them; absent: this browser's saves only). */
+  cloudSaves?: () => CloudSaveStore;
   /** P2-41 "Continue in single-player": a new vs-AI game on this device from `state` (a mid-game start). */
   continueVsAi: (state: Dict, cfg: GameConfig, from?: ContinueFrom) => Promise<void>;
   /** Hooks for a mode that steers the human's play (the tutorial, AI2): games on this device only. */
@@ -522,6 +525,7 @@ export class PlayScreen {
       },
       mainMenu: () => this.leave(),
       bindings: () => (this.mounted ? gameBindings(this.mounted.ui.session.ctx, this.d.settings.bindings) : (this.d.settings.bindings ?? HOTKEY_BINDINGS)),
+      cloud: this.d.cloudSaves,
       log: (l) => this.d.log(l),
     });
     root.querySelector('#btn-save-load')!.addEventListener('click', () => void this.saveLoad?.dialog.show());
