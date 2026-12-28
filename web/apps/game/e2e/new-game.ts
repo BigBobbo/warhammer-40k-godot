@@ -231,6 +231,15 @@ async function tapTargets(page: Page): Promise<Array<{ at: string; cover: boolea
 
 async function desktop(): Promise<void> {
   const { page, close } = await open('desktop', { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+  // a first visit: the form opens on the default lists, each on its own disposition, and the other lists are there to pick
+  await page.click('#btn-new');
+  await page.waitForSelector('#btn-start', { timeout: 60000 });
+  const first = { p1: await value(page, 'p1-army'), p2: await value(page, 'p2-army'), d1: await value(page, 'p1-disp'), d2: await value(page, 'p2-disp') };
+  const lists = (await options(page, 'p1-army')).map((o) => o.value);
+  check(first.p1 === 'custodes_moritoi' && first.p2 === 'multiple_orkasms' && first.d1 === 'take_and_hold' && first.d2 === 'purge_the_foe' && ['adeptus_custodes', 'orks', 'recon_stomps'].every((a) => lists.includes(a)),
+    `desktop: a first visit opens on the default lists (${JSON.stringify(first)}), ${lists.length} lists to pick from`);
+  await shot(page, 'new-game-desktop-defaults');
+  await page.click('#btn-back');
   const p = await fillForm(page, 'desktop', 'vs_ai', 7, (n) => n - 1, true, true);
   await startAndCheck(page, 'desktop', p);
   await shot(page, 'new-game-desktop-started');

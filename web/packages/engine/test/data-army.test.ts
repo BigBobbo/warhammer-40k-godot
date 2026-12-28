@@ -33,7 +33,7 @@ const names = plain(GOLD.army_names) as string[];
 const armies = GOLD.armies as { [k: string]: G };
 
 test('golden covers every army file', () => {
-  assert.equal(names.length, 17);
+  assert.equal(names.length, 19);
   assert.deepEqual(Object.keys(armies), names);
 });
 

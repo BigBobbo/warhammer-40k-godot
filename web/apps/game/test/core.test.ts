@@ -47,6 +47,18 @@ test('settings: defaults on first run, round trip, field-by-field repair of a da
   assert.equal(relayUrlFor({ ...fixed, relayUrl: 'ws://127.0.0.1:9080' }, { protocol: 'https:', host: 'x' }), 'ws://127.0.0.1:9080');
 });
 
+test('settings: a version 1 record still on the old default armies takes the new ones; picked armies stay', () => {
+  const old = { armies: { 1: 'adeptus_custodes', 2: 'orks' }, dispositions: { 1: 'take_and_hold', 2: 'disruption' } };
+  const moved = normalizeSettings({ v: 1, playerName: 'Ana', newGame: { ...old, seed: 7 } });
+  assert.deepEqual(moved.newGame.armies, DEFAULT_SETTINGS.newGame.armies);
+  assert.deepEqual(moved.newGame.dispositions, DEFAULT_SETTINGS.newGame.dispositions);
+  assert.equal(moved.newGame.seed, 7, 'the rest of the record stays');
+  assert.equal(moved.playerName, 'Ana');
+  const picked = { armies: { 1: 'adeptus_custodes', 2: 'recon_stomps' }, dispositions: { 1: 'take_and_hold', 2: 'disruption' } };
+  assert.deepEqual(normalizeSettings({ v: 1, newGame: picked }).newGame.armies, picked.armies, 'one army picked: kept');
+  assert.deepEqual(normalizeSettings({ v: 2, newGame: old }).newGame.armies, old.armies, 'picked again since: kept');
+});
+
 test("version + What's New from 40k/data/version_history.json", () => {
   const h = JSON.parse(readFileSync(fileURLToPath(new URL('../../../../40k/data/version_history.json', import.meta.url)), 'utf8')) as VersionHistory;
   const rel = latestReleases(h, 8);

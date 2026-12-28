@@ -10,8 +10,14 @@ import type { HotkeyBinding, SecondaryChoices, SettingsValues } from '@w40k/ui-k
 
 export const SETTINGS_KEY = 'w40k-game:settings';
 
+/**
+ * The record's version. 2: the default armies became custodes_moritoi / multiple_orkasms. The whole record is saved on any
+ * change (What's New's "Got it" too), so a version 1 record still on exactly the old defaults was never a choice: it takes the new ones.
+ */
+export const SETTINGS_VERSION = 2;
+
 export interface Settings {
-  v: 1;
+  v: typeof SETTINGS_VERSION;
   /** Shown to the opponent in the lobby. */
   playerName: string;
   /** The relay's WebSocket URL ('' = the page's own origin, which is where relay-server.js serves the app). */
@@ -51,7 +57,7 @@ export type GameMode = 'hotseat' | 'vs_ai' | 'watch' | 'host' | 'join';
 export const GAME_MODES: readonly GameMode[] = ['hotseat', 'vs_ai', 'watch', 'host', 'join'];
 
 export const DEFAULT_SETTINGS: Settings = {
-  v: 1,
+  v: SETTINGS_VERSION,
   playerName: 'Commander',
   relayUrl: '',
   turnTimerS: 90,
@@ -62,8 +68,9 @@ export const DEFAULT_SETTINGS: Settings = {
   godot: {},
   bindings: null,
   newGame: {
-    armies: { 1: 'adeptus_custodes', 2: 'orks' },
-    dispositions: { 1: 'take_and_hold', 2: 'disruption' },
+    // each with its list's own Force Disposition: the form keeps the remembered one when it opens
+    armies: { 1: 'custodes_moritoi', 2: 'multiple_orkasms' },
+    dispositions: { 1: 'take_and_hold', 2: 'purge_the_foe' },
     deployment: 'hammer_anvil',
     terrain: '',
     seed: 4242,
@@ -91,11 +98,12 @@ export function normalizeSettings(raw: unknown): Settings {
   const r = obj(raw);
   const d = DEFAULT_SETTINGS;
   const ng = obj(r.newGame);
-  const ar = obj(ng.armies);
-  const di = obj(ng.dispositions);
+  const untouched = isV1DefaultArmies(r, ng);
+  const ar = untouched ? {} : obj(ng.armies);
+  const di = untouched ? {} : obj(ng.dispositions);
   const mode = GAME_MODES.includes(ng.mode as GameMode) ? (ng.mode as GameMode) : d.newGame.mode;
   return {
-    v: 1,
+    v: SETTINGS_VERSION,
     playerName: str(r.playerName, d.playerName, 40).trim() || d.playerName,
     relayUrl: /^(wss?:\/\/\S+)?$/.test(str(r.relayUrl, '')) ? str(r.relayUrl, '') : d.relayUrl,
     turnTimerS: int(r.turnTimerS, d.turnTimerS, 0, 3600),
@@ -118,6 +126,12 @@ export function normalizeSettings(raw: unknown): Settings {
       names: { 1: str(obj(ng.names)[1], '').trim().slice(0, 20), 2: str(obj(ng.names)[2], '').trim().slice(0, 20) },
     },
   };
+}
+
+/** A version 1 record whose armies are still that version's defaults (see SETTINGS_VERSION). */
+function isV1DefaultArmies(r: { [k: string]: unknown }, ng: { [k: string]: unknown }): boolean {
+  const ar = obj(ng.armies);
+  return r.v === 1 && ar[1] === 'adeptus_custodes' && ar[2] === 'orks';
 }
 
 /** A stored Tactical / Fixed choice per player (anything else: Tactical; Fixed keeps at most two mission ids). */

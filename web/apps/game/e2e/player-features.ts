@@ -39,7 +39,7 @@
 //     replacing the button under the pointer (W13 follow-up)
 //   node apps/game/e2e/player-features.ts   (screenshots: web/test-results/game/player-features-*.png;
 //   BASE_URL=<a running game-test app server> skips the build; ONLY=<step ids, comma-separated> runs those steps)
-import { topbarClick, pinned } from '@w40k/ui-kit/testing';
+import { topbarClick, oldArmies, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { join, resolve } from 'node:path';
@@ -107,7 +107,7 @@ const playOn = (page: Page, until: string, max = 200): Promise<{ steps: number; 
   );
 
 async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
-  const ctx = await pinned(browser.newContext(ctxOpts));
+  const ctx = await oldArmies(pinned(browser.newContext(ctxOpts)));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -679,7 +679,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
 // ── 8 Load a save into an online game (WebLobby SAVE-15 "Resume Saved Game": host only) ──────────────
 type Game = { getState(): { meta: { phase: number; battle_round: number } }; play: { roomId: string; hosted?: unknown; guest?: { link: { client: { state: { meta: { phase: number; battle_round: number } } } } } } };
 async function openOnline(ctxOpts: Dict, who: string, relayUrl: string, errors: string[]): Promise<Page> {
-  const ctx = await pinned(browser.newContext(ctxOpts));
+  const ctx = await oldArmies(pinned(browser.newContext(ctxOpts)));
   const pg = await ctx.newPage();
   pg.on('pageerror', (e) => errors.push(`${who}: ${String(e)}`));
   pg.on('console', (m) => {

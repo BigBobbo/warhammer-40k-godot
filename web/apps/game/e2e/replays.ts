@@ -9,7 +9,7 @@
 //   2 Open a recording file: R1's g207 parity bundle (.json.gz) plays from FORMATIONS; its last step's
 //     state hash is Godot's recorded state_hash_after of the last action
 //   node apps/game/e2e/replays.ts   (screenshots: web/test-results/game/replays-*.png; SKIP_BUILD=1 reuses .build/game-e2e)
-import { topbarClick, pinned } from '@w40k/ui-kit/testing';
+import { topbarClick, oldArmies, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +62,7 @@ async function newGame(page: Page): Promise<void> {
   await page.goto(`${base}/`);
   await ready(page);
   // the sync strip's state hash (Settings: Show sync details) is the room's: the replay's last step must equal it
-  await page.evaluate(() => localStorage.setItem('w40k-game:settings', JSON.stringify({ showNetDebug: true, hotseatHandoff: false })));
+  await page.evaluate(() => localStorage.setItem('w40k-game:settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('w40k-game:settings') ?? '{}'), showNetDebug: true, hotseatHandoff: false })));
   await page.goto(`${base}/`);
   await ready(page);
   if (await page.locator('#btn-seen').count()) await page.click('#btn-seen');
@@ -119,7 +119,7 @@ async function openReplays(page: Page): Promise<void> {
 }
 
 async function desktop(): Promise<void> {
-  const ctx = await pinned(browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }));
+  const ctx = await oldArmies(pinned(browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`desktop: ${String(e)}`));
   await newGame(page);
@@ -244,7 +244,7 @@ async function desktop(): Promise<void> {
 }
 
 async function phone(): Promise<void> {
-  const ctx = await pinned(browser.newContext({ ...devices['iPhone 13'] }));
+  const ctx = await oldArmies(pinned(browser.newContext({ ...devices['iPhone 13'] })));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`phone: ${String(e)}`));
   await newGame(page);

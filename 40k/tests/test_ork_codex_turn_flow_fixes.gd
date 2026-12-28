@@ -861,7 +861,9 @@ func _section_deadly_demise_other_phases() -> void:
 	var w: Dictionary = phase.get_pending_stratagem_window() if phase.has_pending_stratagem_window() else {}
 	_check("Dakkajet destroyed in the Movement phase: unit_destroyed window for P2", str(w.get("window_id", "")) == "unit_destroyed" and int(w.get("player", 0)) == 2, str(w.get("window_id", "")))
 	_check("…and its Deadly Demise is held until the window closes", phase._ev_dd_held.has("U_DAKKAJET_A"))
+	RE.set_test_seed(4242)  # its 8D6: unseeded, 1 run in 256 has no 4+ and deals no mortal wounds
 	var use = phase.execute_action({"type": "USE_WINDOW_STRATAGEM", "player": 2, "window_id": "unit_destroyed", "stratagem_id": fh, "target_unit_id": "U_DAKKAJET_A", "context": {"secondary_id": "U_CUSTODIAN_GUARD_F"}})
+	RE.set_test_seed(-1)
 	_check("FLYIN' HEADBUTT used", use.get("success", false), str(use.get("error", "")))
 	var mw := int(_flags("U_DAKKAJET_A").get("ork11e_flyin_headbutt", {}).get("mortal_wounds", 0))
 	if mw > 0:
