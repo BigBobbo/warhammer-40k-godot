@@ -1,5 +1,51 @@
 # AI Improvement Log
 
+## Session: 2026-12-28 — Ork fighting loop: deployment fixed, five candidates, none accepted (Node runner)
+
+Protocol: `.llm/ork-fight-loop.md`. Tool: `web/tools/ai-lab/fight-diag.ts` (points lost by phase, dealer and victim; what each
+charge dealt and cost).
+
+### AI5-DEPLOY-FIT is now on for new games
+A big base that could not be placed went to reserves, could not be placed there either, and was destroyed at the end of round 3.
+That happened to the 600-point Stompa in 3 of 30 games against Custodes, and in 0 of 30 with the fix.
+It is a bug fix, not a strength gain (100 seeds, both seats, against the 2026-12-27 baseline; the update of `main` in between
+did not change the 6 games replayed to check):
+
+| Orks vs | VP margin | Change | Ork secondary |
+|---|---|---|---|
+| Custodes | -20.2 -> -23.4 | -3.3 +/- 1.8 | -2.7 +/- 0.7 |
+| Marines | -1.1 -> -4.7 | -3.7 +/- 2.1 | -2.9 +/- 0.7 |
+| Wolves | 2.2 -> 5.0 | +2.8 +/- 2.2 | -0.7 +/- 0.6 |
+
+Likely reason for the secondaries (not proven): units arriving from reserve were well placed to score them.
+
+### Where the points go (Orks vs Custodes, 30 games, deployment fixed)
+- Custodian Guard kill about 660 points of Orks a game in melee; Custodes charge 8.8 times a game (75 points dealt, 9 lost each),
+  Orks 3.4 times (29 dealt, 37 lost each).
+- The Stompa deals about 230 points and loses about 75 of its 600: it ends up behind walls and charges 0.2 times a game.
+
+### Candidates (seeds 31001-31100, both seats, 200 games per arm; +/- standard error)
+
+| | Candidate | Compared with | VP margin |
+|---|---|---|---|
+| 1 | R13-GROUND: open ground and light terrain cost vehicles and bikes nothing (a rules fix) | control | **+4.9 +/- 1.3** |
+| 2 | 1 + AI5-ROUTE: walk round walls | 1 | +1.1 +/- 1.1 |
+| 3 | 1 + stand off (`THREAT_CHARGE_PENALTY`, `THREAT_CLOSE_MELEE_PENALTY` 2 -> 6) | 1 | -1.5 +/- 1.1 |
+| 4 | 1 + AI5-CHARGE-TRADE: no losing charges off an objective | 1 | -1.2 +/- 0.8 |
+| 5 | 1 + bolder (the same two parameters 2 -> 0.5) | 1 | -1.2 +/- 1.2 |
+
+**Held-out (seeds 50001-50100, candidate 1, played once): rejected.** Margin -20.9 -> -20.0, +0.9 +/- 1.5; Ork wins 45 -> 31 of 200.
+Marines and Wolves were not played.
+
+### R13-GROUND is still a rules question
+11e 13.06 has no cost for crossing ground-level terrain areas or light terrain, and 11.04 makes a charge move like any other.
+The engine charges vehicles, monsters and bikes +2" per piece (and the piece's height for stopping on it), and 12" or more on a
+charge. It stays opt-in until the user decides, because it changes the game for human players too.
+
+### Lessons
+- 100 seeds are not enough either: the same change read +4.9 and +0.9. Effects under about 5 VP need several hundred seeds.
+- The caution parameters are near a flat optimum: both directions lost a little.
+
 ## Session: 2026-12-27 — Ork primary scoring: five candidates, none accepted (Node runner)
 
 Protocol: `.llm/ork-primary-loop.md`. Baseline: `40k/tests/bench_baselines/2026-12-27_two_sided_w13.md`. New games are unchanged:

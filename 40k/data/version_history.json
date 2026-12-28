@@ -2,6 +2,14 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.238.2",
+      "date": "2026-12-28",
+      "summary": "AI: big models and bikes are set up on the board instead of being lost in reserves",
+      "changes": [
+        "AI (new games): units with large or oval bases, such as the Stompa, Warbikers and Deffkoptas, are now deployed when there is room. Before, the AI often failed to place them and put them in reserves, where a Stompa could be destroyed without ever arriving."
+      ]
+    },
+    {
       "version": "1.238.1",
       "date": "2026-12-27",
       "summary": "Board: clicks no longer land on a token that is still sliding; the AI checks its paths at the facing it places models",
