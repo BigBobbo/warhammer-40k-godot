@@ -10,7 +10,7 @@
 //   4b Hotkey help: Shift+/ or ? (the ? button on a phone) shows the shortcuts card, Esc closes it
 //   5 Phone: the board frame does not cover the sheet's tab bar or the board panel's first line (Z2's overlap)
 //   node apps/game/e2e/hud-extras.ts   (screenshots: web/test-results/game/hud-extras-*.png)
-import { topbarClick, pinned } from '@w40k/ui-kit/testing';
+import { topbarClick, oldArmies, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,7 @@ const takeHandoff = async (page: Page): Promise<void> => {
 };
 
 async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
-  const ctx = await pinned(browser.newContext(ctxOpts));
+  const ctx = await oldArmies(pinned(browser.newContext(ctxOpts)));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));

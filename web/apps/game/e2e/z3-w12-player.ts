@@ -13,7 +13,7 @@
 //     Animation Speed (the board's Confirm-pulse speed), and the phase-start autosave ("R<n> - <army> vs <army> -
 //     <Phase>" in the browser's saves, "Game autosaved"); with Auto-save off, a phase change saves nothing.
 //   node apps/game/e2e/z3-w12-player.ts   (screenshots: web/test-results/game/w12-*.png)
-import { topbarClick, pinned } from '@w40k/ui-kit/testing';
+import { topbarClick, oldArmies, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,7 @@ const ready = (page: Page) => page.waitForSelector('#app[data-ready="true"]', { 
 const progress = (page: Page): Promise<Dict> => page.evaluate(() => JSON.parse(localStorage.getItem('w40k.tutorial.progress') ?? '{}'));
 
 async function fresh(ctxOpts: Dict): Promise<{ page: Page; close(): Promise<void>; errors: string[] }> {
-  const ctx = await pinned(browser.newContext(ctxOpts));
+  const ctx = await oldArmies(pinned(browser.newContext(ctxOpts)));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));

@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.239.0",
+      "date": "2026-12-28",
+      "summary": "Web game: New game opens with two new 2,000-point armies ready to play",
+      "changes": [
+        "New game starts on Adeptus Custodes (Trajann, two Telemons, two Galatus Dreadnoughts) against Orks (Ghazghkull, 18 Meganobz, two Gunwagons, two Wazbom Blastajets), each with its own Force Disposition. Press Start to play.",
+        "Every other list, and your own from the Army Builder, can still be picked. If you had chosen other armies, your choice is kept."
+      ]
+    },
+    {
       "version": "1.238.2",
       "date": "2026-12-28",
       "summary": "Web game on a phone: objectives can be picked when a model stands next to them",

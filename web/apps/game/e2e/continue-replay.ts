@@ -5,7 +5,7 @@
 //   confirms P2's formations; back at the menu, Replays lists ONE recording of that room, stored without a gap, and
 //   its last step's state hash is the continued room's (the recording went on, not restarted at seq 0)
 //   node apps/game/e2e/continue-replay.ts   (screenshots: web/test-results/game/continue-replay-*.png; SKIP_BUILD=1 reuses .build/game-e2e)
-import { topbarClick, pinned } from '@w40k/ui-kit/testing';
+import { topbarClick, oldArmies, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,13 +54,13 @@ const ready = (page: Page): Promise<unknown> => page.waitForSelector('body[data-
 const strip = async (page: Page, k: string): Promise<string> => (await page.locator('#net-strip').getAttribute(`data-${k}`)) ?? '';
 
 async function open(name: string, ctxOpts: BrowserContextOptions): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await pinned(browser.newContext(ctxOpts));
+  const ctx = await oldArmies(pinned(browser.newContext(ctxOpts)));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
   await page.goto(`${base}/`);
   await ready(page);
   // the relay, and the sync strip's state hash (Show sync details)
-  await page.evaluate((url: string) => localStorage.setItem('w40k-game:settings', JSON.stringify({ relayUrl: url, showNetDebug: true, lastSeenVersion: '999' })), relayUrl);
+  await page.evaluate((url: string) => localStorage.setItem('w40k-game:settings', JSON.stringify({ ...JSON.parse(localStorage.getItem('w40k-game:settings') ?? '{}'), relayUrl: url, showNetDebug: true, lastSeenVersion: '999' })), relayUrl);
   await page.goto(`${base}/`);
   await ready(page);
   if (await page.locator('#btn-seen').count()) await page.click('#btn-seen');

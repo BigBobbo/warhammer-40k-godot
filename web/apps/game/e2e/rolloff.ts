@@ -11,6 +11,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
+import { oldArmies } from '@w40k/ui-kit/testing';
 import { Phase } from '@w40k/engine/state';
 
 interface RoomView { log: Array<{ seq: number; by: number; action: { type?: string; choice?: string; player?: number } }>; openDecisions(): Array<{ kind: string; player: number }>; currentSeq: number; waitingOn(): number; state: { meta?: { phase?: number; active_player?: number; roll_off_winner?: number } } }
@@ -93,7 +94,7 @@ async function passFormations(page: Page): Promise<void> {
 try {
   // ── 1 hot-seat: the roll-off winner's choice is on the winner's screen ───────────────────────────
   {
-    const { page } = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }).then(async (c) => ({ page: await c.newPage() }));
+    const { page } = await oldArmies(browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })).then(async (c) => ({ page: await c.newPage() }));
     page.on('pageerror', (e: Error) => errors.push(`hot-seat: ${String(e)}`));
     await newGame(page, 'hotseat', SEED_HOT);
     await passFormations(page);
@@ -145,7 +146,7 @@ try {
 
   // ── 2 vs AI: the AI seat's roll-off dialog shows promptly ─────────────────────────────────────────
   {
-    const { page } = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 }).then(async (c) => ({ page: await c.newPage() }));
+    const { page } = await oldArmies(browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 })).then(async (c) => ({ page: await c.newPage() }));
     page.on('pageerror', (e: Error) => errors.push(`vs AI: ${String(e)}`));
     await newGame(page, 'vs_ai', SEED_AI, process.env.AI_ARMY ?? '');
     const tNew = Date.now();

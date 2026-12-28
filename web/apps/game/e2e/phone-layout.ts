@@ -16,6 +16,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Page } from 'playwright';
+import { oldArmies } from '@w40k/ui-kit/testing';
 
 const web = fileURLToPath(new URL('../../../', import.meta.url));
 const out = join(web, 'test-results', 'game');
@@ -78,7 +79,7 @@ function checkControls(name: string, step: string, l: Layout): void {
 }
 
 async function open(device: string): Promise<{ page: Page; errors: string[]; close(): Promise<void> }> {
-  const ctx = await browser.newContext({ ...devices[device] });
+  const ctx = await oldArmies(browser.newContext({ ...devices[device] }));
   const page = await ctx.newPage();
   const errors: string[] = [];
   // (headless Chromium grants no wake lock: count what the page asks for and gives back)
