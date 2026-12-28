@@ -2,12 +2,21 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.238.2",
+      "version": "1.238.3",
       "date": "2026-12-28",
       "summary": "Web tutorial: the camera step now tells you to zoom in before you move around",
       "changes": [
         "Web tutorial, \"Eyes on the field\": the board starts showing the whole table, where there is nowhere to pan to. The step now says to zoom in first, and Zoom in is the first box on its list.",
         "If you get stuck there, the hint explains why the arrow keys and WASD are not moving the board."
+      ]
+    },
+    {
+      "version": "1.238.2",
+      "date": "2026-12-28",
+      "summary": "Web game on a phone: objectives can be picked when a model stands next to them",
+      "changes": [
+        "Phone: when a card asks you to pick an objective, a model beside it no longer takes the tap. A tap a little off the marker counts too.",
+        "Phone: when a card asks you to pick a unit, a tap between two units goes to the one you may pick."
       ]
     },
     {
