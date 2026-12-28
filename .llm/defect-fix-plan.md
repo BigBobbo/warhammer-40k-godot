@@ -421,6 +421,7 @@ Y2 / Y5 and outside this defect.
 | 4 | AI5-ROUTE | AI quality (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | walk round dense terrain by route length, not straight-line distance — opt-in only (status §7) | §B |
 | 4 | AI5-DEPLOY-FIT | AI quality (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | set up oval-base squads by their real base shape before falling back to reserves — opt-in only (status §7) | §B |
 | 4 | AI5-MASS | AI quality (opt-in, not in FIXED_DEFECT_IDS) | AI loop | L | no OC cap on mid-board needs; nobody is fed into an enemy home the army cannot flip — opt-in only (status §7) | §B |
+| 4 | R13-GROUND | rules (opt-in, not in FIXED_DEFECT_IDS) | AI loop | M | ground-level terrain costs vehicles and bikes movement — opt-in only (status §7) | §B |
 | 4 | AI5-CHARGE-REACH | AI quality (AI-only path) | AI loop | L | price a charge by its cheapest legal end position, not the line to the target's centre — FIXED (in FIXED_DEFECT_IDS; status §7) | §B |
 | 3 | D-CAT-2 (#13) | rules bug | C1 | H | resolve profiles from the attacking unit's own datasheet — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
 | 3 | PM1 | rules bug | Y1 | M | always register hold_position in definitionsFor (confirm the action exists in 11e) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
@@ -1411,6 +1412,13 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 - **Fix (web)**: `ai/src/eval/assignment.ts initialObjectiveOcNeeds`: no cap between the home objectives; the enemy home asks for nobody when the OC within two moves cannot flip it. **Opt-in only: NOT in FIXED_DEFECT_IDS**; measurements in `AI_IMPROVEMENT.md` (2026-12-27).
 - **Re-baseline**: none. Test: `ai/test/ork-primary-ai5.test.ts`.
 - **Owner**: AI loop. **Risk**: L. **Wave**: 4.
+
+#### R13-GROUND: ground-level terrain costs vehicles, monsters and bikes movement
+- **Rule**: 13.06 (exposed and light terrain: every model moves through; dense: sections 2" or less in height are free, higher ones block unless climbed; the only added distance is vertical, "Moving Vertically"), 11.04 (a charge moves as described in Moving (03), so the same terrain rules). 11e has no difficult ground.
+- **Class**: rules. Godot charges +2" per `difficult_ground` piece and the piece's height for ending on its ground floor; a charge pays 2 x the category height for every piece the line touches, terrain AREAS and light terrain included. Units with INFANTRY pay nothing. On the Take and Hold mirror board half of all wall-free 6" moves pay: Stompa +2.6" (charge +7.5"), Warbikers +2.5" (+6.8").
+- **Fix (web)**: `phases/movement/geometry.ts movementTerrainPenaltyMp` is 0 (solid walls stay blocked by `checkDenseTerrainGate`); `geometry/terrain.ts chargeTerrainPenalty(groundFree)` counts solid walls only (`phaseNoSolidTerrainOnPaths` still refuses the path). The AI's prices (`ai/src/context.ts`, `eval/cf-geometry.ts`, `move/compute.ts`) and the board's charge aids follow the switch. FLY keeps its diagonal price over solid walls on a charge.
+- **Re-baseline**: none while opt-in. Test: `engine/test/ground-free-r13.test.ts`.
+- **Owner**: AI loop. **Risk**: M (every vehicle and bike, human players too). **Wave**: 4.
 
 #### AI4-SUGGEST-ALTS: a K-key preview in SHOOTING eats `_shooting_alternatives`
 - **Rule**: n/a (suggestion preview; decision records only, no state or RNG effect).
@@ -2488,6 +2496,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | AI5-ROUTE | opt-in (OPT_IN_DEFECT_IDS) | `ai/move/route.ts` | `ai/test/ork-primary-ai5.test.ts` |
 | AI5-DEPLOY-FIT | opt-in (OPT_IN_DEFECT_IDS) | `ai/driver/deploy-fallback.ts` | `ai/test/ork-primary-ai5.test.ts` |
 | AI5-MASS | opt-in (OPT_IN_DEFECT_IDS) | `ai/eval/assignment.ts` | `ai/test/ork-primary-ai5.test.ts` |
+| R13-GROUND | opt-in (OPT_IN_DEFECT_IDS) | `engine/geometry/terrain.ts`, `phases/movement/geometry.ts`, `rules/charge.ts` | `engine/test/ground-free-r13.test.ts` |
 | AI5-RESERVE-PLACE | fixed (FIXED_DEFECT_IDS) | `ai/phases/reserves.ts`; `ai/reactive/evaluators.ts` | `ai/test/reserve-charge-fixed-ai5.test.ts`; `ai/test/zones-reserves-fixed-ai3.test.ts` |
 | B-8 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts ×3`; `engine/damage/allocation-11e.ts` | `engine/test/effects-consumed-11e-fixed.test.ts` |
 | C1-1 | fixed (FIXED_DEFECT_IDS) | `engine/codex/hook-sites.generated.ts`; `engine/rules/shootingtypes/assault.ts ×3` | `engine/test/codex-framework.test.ts`; `engine/test/w13-z5-defects.test.ts` |

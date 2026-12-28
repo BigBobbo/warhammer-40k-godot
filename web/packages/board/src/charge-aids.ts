@@ -325,6 +325,7 @@ export function chargeTrajectories(state: Dict, unitId: string, targets: readonl
       }
     }
     if (!to || best === Infinity) continue;
+    // GODOT DEFECT R13-GROUND: priced as the engine's chargePathTerrainPenalty.
     let eff = Math.max(best - ER_INCHES, 0) + chargeTerrainPenalty({ x: from.x / PX_PER_INCH, y: from.y / PX_PER_INCH }, { x: to.x / PX_PER_INCH, y: to.y / PX_PER_INCH }, hasFly, tkws, features, 11, undefined, !godotDefectOn(state, 'R13-GROUND'));
     eff = Math.max(best, eff); // 11e 11.04: the target must be within the roll itself
     lines.push({ modelId: String(m.id ?? ''), from, to, inches: eff });
@@ -567,6 +568,7 @@ export function chargeHopInches(state: Dict, unitId: string, from: V, to: V): nu
   const tkws = (chargeTerrainKeywords(state, unitId) as unknown[]).map(String);
   const raw = Math.hypot(to.x - from.x, to.y - from.y) / PX_PER_INCH;
   if (raw <= 0) return 0;
+  // GODOT DEFECT R13-GROUND: priced as the engine's chargePathTerrainPenalty.
   return raw + chargeTerrainPenalty({ x: from.x / PX_PER_INCH, y: from.y / PX_PER_INCH }, { x: to.x / PX_PER_INCH, y: to.y / PX_PER_INCH }, kws.includes('FLY'), tkws, terrainFeaturesMemo(state as never), 11, undefined, !godotDefectOn(state, 'R13-GROUND'));
 }
 
