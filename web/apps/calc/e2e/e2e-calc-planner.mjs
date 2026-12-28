@@ -65,6 +65,7 @@ async function run(browser, dev, tag) {
   const now = await P('return h.selected()');
   check(`${tag}: tapUnit(): selects it, or lets it go when it was selected (as a tap on the map)`, was === tk ? now === null : now === tk, JSON.stringify({ was, now }));
   if (now !== tk) await P('h.tapUnit(a)', tk);
+  const tappedAt = await page.evaluate(() => performance.now());
   check(`${tag}: tapUnit() again: selected`, (await P('return h.selected()')) === tk);
 
   // a unit moved past its Move: live position, then endMove -> Advanced (auto), saved, redrawn there
@@ -104,7 +105,11 @@ async function run(browser, dev, tag) {
   }
 
   // the board's own drag (the same operations) still moves the unit
+  // (two taps on a unit within 400 ms are a double-tap, which moves its models one by one: a fast CI runner got here in
+  // 310 ms and dragged one base instead of the unit)
+  await page.waitForFunction(t => performance.now() - t > 450, tappedAt);
   await P('h.tapUnit(a)', tk); // let it go (selected above)
+  check(`${tag}: tapUnit() later: let go, not a double-tap`, (await P('return h.selected()')) === null && !(await page.evaluate(() => window.__calc.board().modelsOf)));
   const t2 = (await P('return h.units()')).find(u => u.tk === tk);
   const toScreen = (x, y) => page.evaluate(([bx, by]) => { const svg = document.getElementById('board-svg'); const g = document.getElementById('board-rot') ?? svg; const pt = svg.createSVGPoint(); pt.x = bx; pt.y = by; const q = pt.matrixTransform(g.getScreenCTM()); return { x: q.x, y: q.y }; }, [x, y]);
   await page.locator('#board-host').scrollIntoViewIfNeeded();
