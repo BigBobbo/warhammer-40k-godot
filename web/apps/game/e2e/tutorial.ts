@@ -144,7 +144,9 @@ async function press(c: Ctx, sel: string, text: RegExp): Promise<boolean> {
   for (let i = 0; i < labels.length; i++) {
     if (!text.test(labels[i])) continue;
     const reachable = await loc.nth(i).evaluate((el) => {
-      (el as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // (the panel's sticky footer is in view already; scrolling to it would run the column to its end)
+      const foot = el.closest('.bp-foot');
+      if (foot === null || getComputedStyle(foot).position !== 'sticky') (el as HTMLElement).scrollIntoView({ block: 'nearest', inline: 'nearest' });
       const r = el.getBoundingClientRect();
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return hit !== null && (hit === el || el.contains(hit));
@@ -447,7 +449,8 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     if (await on(c, 'intro', 'start')) await cont(c);
     if (await on(c, 'pick_da_boyz', 'intro')) {
       await click(c, model('U_BOYZ_T'));
-      await click(c, 'button[data-action-type="SELECT_SHOOTER"]');
+      // (a click on the unit makes it the shooter when another one is up: then there is no second button to press)
+      if (await visible(c, 'button[data-action-type="SELECT_SHOOTER"]')) await click(c, 'button[data-action-type="SELECT_SHOOTER"]');
       await shot(c, 'picked');
     }
     if (await on(c, 'aim_first_gun', 'pick the Boyz')) {

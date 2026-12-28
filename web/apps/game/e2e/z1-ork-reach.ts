@@ -24,7 +24,7 @@ const kase = (id: string, sc: Omit<Sc, 'id'>, steps: Step[]): void => {
 const placeTry = (pts: Array<[number, number]>, label: string, gap = '', perModel: Array<[number, number]> = []): Step => ({ placeTry: pts, label, gap, perModel }) as unknown as Step;
 const PLACE_PROBLEM = /Model must|overlaps|[Cc]annot|beyond the board|base reaches/;
 const offered = (sid: string): string => `!!i.window && i.window.offers.includes('${sid}')`;
-const END_MOVE: Step = { click: "End This Unit's Move", optional: true, label: "End This Unit's Move" };
+const END_MOVE: Step = { click: 'Finish move', optional: true, label: "End This Unit's Move" };
 const OVERWATCH_SKIP: Step = { click: 'Skip Overwatch', optional: true, label: 'Overwatch: skip' };
 
 // ── SCARPER! (Runt Swarm): enemy_ended_move window, then the Gretchin's reactive normal move (ork11e_scarper) ──
@@ -276,7 +276,7 @@ kase('keep_huntin', { fixture: 'ork11e_ab_move', transition_to_phase: PH.MOVEMEN
 kase('da_boss_is_watchin', { fixture: 'ork11e_enh_war_horde_move', transition_to_phase: PH.MOVEMENT, rng_seed: 42 }, [CONT, ...card('ork11e_ab_enh_da_boss_is_watchin', "Da Boss is Watchin'", 'Boyz')]);
 kase('fungus_fuel_injection', { fixture: 'ork11e_orks_active', prep: { move_to: { U_ALLARUS_CUSTODIANS_A: [5.6, 46.0] } }, transition_to_phase: PH.MOVEMENT, rng_seed: 42 }, [CONT, { tap: 'U_WARBIKERS_A', label: 'select the Warbikers' }, ...card('faction_ork_war_horde_fungus_fuel_injection', 'FUNGUS-FUEL INJECTION', 'Warbikers')]);
 
-kase('dreadherder', { fixture: 'ork11e_enh_dread_shoot', transition_to_phase: PH.SHOOTING, rng_seed: 42 }, [CONT, NO_STRAT, { tap: 'U_DEFF_DREAD_A', label: 'select the Deff Dread to shoot' }, { action: 'SELECT_SHOOTER', optional: true, label: 'Select (shooter)' }, ...card('ork11e_ab_enh_dreadherder', 'Dreadherder', 'Deff Dread')]);
+kase('dreadherder', { fixture: 'ork11e_enh_dread_shoot', transition_to_phase: PH.SHOOTING, rng_seed: 42 }, [CONT, NO_STRAT, { tap: 'U_DEFF_DREAD_A', label: 'select the Deff Dread to shoot' }, { click: 'Switch to Deff Dread', in: 'board', optional: true, label: "the Big Mek had targets staged: switch" }, { action: 'SELECT_SHOOTER', optional: true, label: 'Select (shooter)' }, ...card('ork11e_ab_enh_dreadherder', 'Dreadherder', 'Deff Dread')]);
 // (DRIVE-BY BUSTIN' needs a Firing Deck: the Tankbustas embarked in the Trukk, as Godot's set-up)
 kase('drive_by_bustin', {
   fixture: 'ork11e_orks_active',

@@ -66,6 +66,22 @@ The Fight panel's sections are Godot's right-panel sections (FightController), w
 | Consolidation mode switch (row 58) | `set_consolidate_mode_11e` re-derives the context and reverts only the preview moves illegal under the new mode. | Picking another mode's option starts a new draft (every model back). | The prompt's options are separate board moves. | ui-kit `consolidate-mode.test.ts` |
 | Fight Sequence row click (row 54) | Every row is clickable and sends SELECT_FIGHTER (the phase refuses a unit it cannot select). | Only the rows this seat can pick now are buttons. | No refused clicks. | `fight.ts` "FIGHT SEQUENCE list" |
 
+## Unit panel: one structure for every phase (UX step 1, user request 2026-12-28)
+
+Code: `packages/board/src/panel-layout.ts` (parts, main button, move-type switch), `BoardUI.#panel` (what goes where),
+`packages/ui-kit/src/ui-kit.css` (`.bp-*`: the look; the host's, since the board demo has its own).
+
+| | Godot | Web |
+|---|---|---|
+| Where the step's buttons are | Each controller builds its own rows in HUD_Right, at the end of its own block | A footer (`.bp-foot`) that sticks to the bottom of the side column on a desktop: one full-width main button (`markMainButton`), the others under it in two columns. An option that spends CP, skips or undoes is never the main one. A main button that is off keeps its place, with the reason above it |
+| Move type | Buttons Move / Advance / Fall Back / Remain Stationary, offered all through the move | One switch with each type's distance (`#move-type`). With models placed it is off ("Reset the unit first…"): the engine takes a second `BEGIN_NORMAL_MOVE` mid-move and starts over (`putMove`), which sent every placed model back on one click. The engine is unchanged (parity) |
+| Names | End This Unit's Move / Undo Model / Reset Unit; UNITS (MOVE / DISEMBARK) with `[YET TO MOVE]` tags; `=== FIGHTS_FIRST ===` | Finish move / Undo / Reset unit; Units, "2 of 5 moved", To move / Moving / Moved; Fights first. The tutorial says the web's names (`webWords`) |
+| After a unit is done | The player picks the next one | "Next: <unit>" is the footer's main button |
+| Units that have moved | Leave the list | Stay in it as "Moved" / "Stayed still" |
+| Distance left after a turn that costs more than is left | "-2.0\"" | 0.0\" |
+| Developer lines (phase line, state hash, history, unit ids) | - (web only) | In the page but hidden (`.bp-dev`); `?debug` in the address shows them |
+| Game log: a step the engine has no text for | - (Godot logs such steps in its own words or not at all) | In words, and one line per drag ("Gretchin: 11 models placed") instead of `STAGE_MODEL_MOVE` for each model |
+
 ## HUD / unit card
 
 Row recorded for Y5 (y5e c16f731f7):

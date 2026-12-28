@@ -1017,7 +1017,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
     });
     // sh is null when only an attached character's models move (dest holds the bodyguard's only): not a zero move
     if (!far) {
-      if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"], #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
+      if (await clickSel(page, '#actions button[data-action-type="REMAIN_STATIONARY"]:not([disabled]), #unit-move #end-unit-move:not([disabled]), #actions button[data-action-type="CONFIRM_UNIT_MOVE"], #phase-actions button[data-action-type="CONFIRM_UNIT_MOVE"]')) return { done: true, what: `stationary ${unit}` };
       return { done: false, what: `move ${unit}`, gap: `zero-move: no button to confirm ${unit}'s move without moving` };
     }
     const ends = d.actions.some((b, bi) => same(b) && b.type === 'CONFIRM_UNIT_MOVE' && d.refused?.[bi] !== true);
@@ -1054,7 +1054,7 @@ export async function perform(page: Page, d: Decision, state: StateView, hint = 
         // another pane is showing (a plain click found no visible button: "turned 0° in place", cf_g01 #822 / #990)
         // and wait for the move's panel: BEGIN goes through the room, so #unit-move (and its turn buttons) comes a round
         // trip later (the taps fired at once found none: "turned 0° in place", cf_g01 #822 Warbikers D, Deffkoptas B)
-        if (!(await page.locator('#unit-move').count()) && await clickInTab(page, `#actions button[data-action-type="BEGIN_NORMAL_MOVE"]`, 'controls')) {
+        if (!(await page.locator('#unit-move').count()) && await clickInTab(page, `#actions button[data-action-type="BEGIN_NORMAL_MOVE"]:not([disabled])`, 'controls')) {
           await page.waitForSelector('#unit-move #rotate-left', { timeout: 5000 }).catch(() => undefined);
         }
         let taps = 0;

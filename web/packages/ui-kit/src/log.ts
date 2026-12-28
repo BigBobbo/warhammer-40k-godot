@@ -182,7 +182,7 @@ export function noteEntry(seq: number, state: State, player: number, text: strin
 }
 
 export interface GameLogView {
-  groups: Array<{ key: string; label: string; entries: Array<LogEntry & { cat: string }> }>;
+  groups: Array<{ key: string; label: string; entries: Array<LogEntry & { cat: string; plain?: boolean }> }>;
   count: number;
   /** Entries the filters hide. */
   hiddenCount: number;
@@ -191,13 +191,53 @@ export interface GameLogView {
   filtersOpen: boolean;
 }
 
+/** What a step without a line of its own did, in words (the engine writes none for these). */
+const STEP_WORDS: { readonly [type: string]: (who: string, n: number) => string } = {
+  START_GAME: () => 'The game starts',
+  BEGIN_NORMAL_MOVE: (who) => `${who}: normal move`,
+  BEGIN_ADVANCE: (who) => `${who}: advance`,
+  BEGIN_FALL_BACK: (who) => `${who}: fall back`,
+  STAGE_MODEL_MOVE: (who, n) => `${who}: ${n} model${n === 1 ? '' : 's'} placed`,
+  UNDO_LAST_MODEL_MOVE: (who) => `${who}: last model put back`,
+  RESET_UNIT_MOVE: (who) => `${who}: move reset`,
+  CONFIRM_UNIT_MOVE: (who) => `${who}: move finished`,
+  REMAIN_STATIONARY: (who) => `${who}: stays still`,
+};
+
+/**
+ * WEB DEVIATION (.llm/web-deviations.md "Unit panel"): no engine codes in the log. A step the engine has no text for
+ * reaches the list as its action type ("STAGE_MODEL_MOVE"); it is said in words, and the models of one drag, a step
+ * each, are one line. `plain`: the line says it all, the type tag before it would repeat it.
+ */
+function plainEntries(list: readonly LogEntry[], state: State): Array<LogEntry & { plain?: boolean }> {
+  const out: Array<LogEntry & { plain?: boolean }> = [];
+  let run = 0;
+  for (const e of list) {
+    if (e.text !== e.type || !/^[A-Z][A-Z0-9_]+$/.test(e.type)) {
+      out.push(e);
+      run = 0;
+      continue;
+    }
+    const last = out[out.length - 1];
+    const same = e.type === 'STAGE_MODEL_MOVE' && run > 0 && last?.type === e.type && last.actorUnitId === e.actorUnitId && last.round === e.round && last.phase === e.phase;
+    run = same ? run + 1 : 1;
+    const who = e.actorUnitId ? unitLabel(state, e.actorUnitId) : '';
+    const said = STEP_WORDS[e.type];
+    const text = said !== undefined && (who !== '' || e.type === 'START_GAME') ? said(who, run) : `${who === '' ? '' : `${who}: `}${e.type.charAt(0)}${e.type.slice(1).toLowerCase().replace(/_/g, ' ')}`;
+    const row = { ...e, text, plain: true };
+    if (same) out[out.length - 1] = row;
+    else out.push(row);
+  }
+  return out;
+}
+
 export function gameLogView(model: UiModel, opts: { limit?: number; hidden?: ReadonlySet<string>; filtersOpen?: boolean } = {}): GameLogView {
   const hidden = opts.hidden ?? new Set(LOG_DEFAULT_HIDDEN);
   const all = [...(model.log ?? [])];
   const list = opts.limit ? all.slice(-opts.limit) : all;
   const groups: GameLogView['groups'] = [];
   let hiddenCount = 0;
-  for (const e of list) {
+  for (const e of plainEntries(list, model.state)) {
     const cat = logCategory(e);
     if (hidden.has(cat)) {
       hiddenCount++;
@@ -238,7 +278,7 @@ export function gameLogHtml(v: GameLogView): string {
           (e) =>
             e.details !== undefined && e.details.length > 0
               ? logCardHtml(e, v.viewer)
-              : `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}><span class="uk-log-type">${esc(e.type === 'NOTE' ? 'Note' : titleCase(e.type))}</span> <span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <details class="uk-log-dice"><summary class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</summary>${diceRowsHtml(diceRows(e.dice))}</details>` : ''}</li>`,
+              : `<li class="uk-log-entry uk-p${e.player}${e.player === v.viewer ? ' uk-mine' : ''} uk-log-${esc(e.cat)}" data-uk-seq="${e.seq}" data-uk-cat="${esc(e.cat)}"${e.actorUnitId ? ` data-uk-unit="${esc(e.actorUnitId)}"` : ''}>${e.plain ? '' : `<span class="uk-log-type">${esc(e.type === 'NOTE' ? 'Note' : titleCase(e.type))}</span> `}<span class="uk-log-text">${esc(e.text)}</span>${e.dice ? ` <details class="uk-log-dice"><summary class="uk-chip uk-info" title="dice">🎲 ${e.dice.length}</summary>${diceRowsHtml(diceRows(e.dice))}</details>` : ''}</li>`,
         )
         .join('')}</ol></li>`,
     )

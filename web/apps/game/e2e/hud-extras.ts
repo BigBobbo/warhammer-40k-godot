@@ -291,7 +291,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
       const board = box(document.querySelector('.uk-hud-board'));
       const pane = box(document.querySelector('.uk-hud-controls'));
       const tabs = box(document.querySelector('.uk-hud-side .uk-tabs'));
-      const first = document.querySelector('.uk-hud-controls #where') ?? document.querySelector('.uk-hud-controls > *');
+      const first = document.querySelector('.uk-hud-controls .bp-tools') ?? document.querySelector('.uk-hud-controls > *');
       const fb = box(first);
       const hit = fb ? document.elementFromPoint(fb.left + Math.min(20, fb.width / 2), fb.top + Math.min(6, fb.height / 2)) : null;
       return { boardBottom: board?.bottom ?? 0, paneTop: pane?.top ?? 0, paneBottom: pane?.bottom ?? 0, tabsTop: tabs?.top ?? 0, firstTop: fb?.top ?? 0, hitInPanel: !!hit && !!first && (first === hit || first.contains(hit)), text: (first?.textContent ?? '').trim().slice(0, 40) };

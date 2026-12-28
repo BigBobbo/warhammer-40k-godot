@@ -28,6 +28,14 @@ const WORDS: ReadonlyArray<[RegExp, string]> = [
   [new RegExp(` on ${the} right(?! of|-hand)`, 'gi'), ''],
 ];
 
+/** The web panel's own names for the move buttons (Godot: End This Unit's Move / Undo Model / Reset Unit), every device. */
+const WEB: ReadonlyArray<[RegExp, string]> = [
+  [/End This Unit's Move/g, 'Finish move'],
+  [/Undo Model/g, 'Undo'],
+  [/Reset Unit/g, 'Reset unit'],
+];
+export const webWords = (text: string): string => WEB.reduce((t, [re, to]) => t.replace(re, to), text);
+
 export function phoneWords(text: string): string {
   const orky = /\bda\b/i.test(text);
   const say = (s: string): string => (orky ? s.replace(/\bthe\b/g, 'da').replace(/\bThe\b/g, 'Da') : s);

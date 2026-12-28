@@ -759,12 +759,15 @@ export interface FightSelectionUnit {
   current: boolean;
 }
 
+/** A fight subphase in words, not the engine's name ("REMAINING_COMBATS"). */
+export const subphaseName = (key: string): string => ({ FIGHTS_FIRST: 'Fights first', REMAINING_COMBATS: 'Remaining combats', FIGHTS_LAST: 'Fights last' })[key] ?? (key === '' ? '?' : key.replace(/_/g, ' ').toLowerCase());
+
 /** Godot's FightSelectionPanel (FightController._build_fight_selection_panel / _populate_fight_selection_panel). */
 export interface FightSelectionView {
   selectingPlayer: number;
   /** "PLAYER 1'S TURN TO SELECT" */
   turnText: string;
-  /** "Current: REMAINING_COMBATS Subphase" */
+  /** "Now: Remaining combats" (Godot: "Current: REMAINING_COMBATS Subphase") */
   subphaseText: string;
   sections: Array<{ name: string; current: boolean; players: Array<{ player: string; units: FightSelectionUnit[] }> }>;
   /** _selection_instructions_text */
@@ -821,7 +824,7 @@ export function fightSelectionView(state: Dict, offered: readonly Dict[]): Fight
       ? `Player ${other} has no Fights First units. Select your Fights First units in turn — Player ${other} will then select in Remaining Combats.`
       : `Player ${other} has no eligible units. Select all remaining units in turn.`;
   const pass = data.can_pass === true ? offered.find((a) => a.type === 'END_FIGHT' && Number(a.player ?? selecting) === selecting) ?? { type: 'END_FIGHT', player: selecting, pass: true } : null;
-  return { selectingPlayer: selecting, turnText: `PLAYER ${selecting}'S TURN TO SELECT`, subphaseText: `Current: ${current || '?'} Subphase`, sections, instructions, pass: pass ? { ...pass, player: selecting, pass: true } : null };
+  return { selectingPlayer: selecting, turnText: `PLAYER ${selecting}'S TURN TO SELECT`, subphaseText: `Now: ${subphaseName(current)}`, sections, instructions, pass: pass ? { ...pass, player: selecting, pass: true } : null };
 }
 
 /** A FightResolutionDock queue row (ResolutionDockBase._rebuild_queue: ✔ done, ▶ current, • pending). */
@@ -1937,7 +1940,7 @@ export function asDispatchable(a: Dict): Dict | null {
   // ChargePhase's template "Apply Heroic Intervention movement" (no per_model_paths: refused "Missing per_model_paths"):
   // the move is dragged (or Snap to Contact) and sent by Confirm Charge Moves, with its paths
   if (a.type === 'APPLY_HEROIC_INTERVENTION_MOVE' && !(a.payload as Dict | undefined)?.per_model_paths) return null;
-  if (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES') return { type: 'ALLOCATE_SAVES', payload: {}, description: 'Roll saves (engine allocation)' };
+  if (a.type === 'APPLY_SAVES' || a.type === 'APPLY_MELEE_SAVES') return { type: 'ALLOCATE_SAVES', payload: {}, description: 'Roll saves' };
   return a;
 }
 

@@ -1319,6 +1319,8 @@ async function staged(device: object, SFX: string, PHONE: boolean): Promise<void
         waited = true;
         const b2 = page.locator('button[data-action-type="ALLOCATE_SAVES"], button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]').first();
         if ((await b2.count()) === 0) break;
+        // (a phone's Controls sheet is closed until its tab is tapped)
+        if (await page.evaluate(() => (document.querySelector('.uk-hud .uk-hud-controls') as HTMLElement | null)?.offsetParent === null && document.querySelector('.uk-hud.uk-phone') !== null)) await page.locator('[data-uk-hud-tab="controls"]').first().click();
         await b2.click();
       } else if (await has('button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]')) await page.locator('button[data-action-type="COMPLETE_SHOOTING_FOR_UNIT"]').first().click();
       else break;
@@ -1714,7 +1716,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const um = page.locator(`#unit-move[data-unit="${LEGAL}"]`);
     check((await um.count()) === 1 && Number(await um.getAttribute('data-staged')) > 0, `staged move: the unit's move panel lists the staged models (${await um.getAttribute('data-staged')})`);
     check((await page.locator('#undo-model').count()) === 1 && (await page.locator('#reset-unit').count()) === 1, 'Undo Model / Reset Unit shown');
-    check(!(await page.locator('#end-unit-move').isDisabled()) && /End This Unit's Move/.test(String(await page.locator('#end-unit-move').textContent())), "End This Unit's Move enabled");
+    check(!(await page.locator('#end-unit-move').isDisabled()) && /^Finish move$/.test(String(await page.locator('#end-unit-move').textContent())), 'Finish move enabled');
     check((await page.locator(`#board svg g.move-trails[data-unit="${LEGAL}"]`).count()) === 0, 'no trails yet: nothing is confirmed');
     await page.screenshot({ path: join(out, `board-live-staged-move${SFX}.png`), fullPage: true });
     await page.locator('#end-unit-move').click();
@@ -3779,7 +3781,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     const info = page.locator('#move-info');
     check(adv?.payload?.turbo_boost === true && (await info.getAttribute('data-turbo')) === 'true' && Number(await info.getAttribute('data-cap')) === 24,
       `BEGIN_ADVANCE carries turbo_boost: no roll, cap ${await info.getAttribute('data-cap')}" (flat 24")`);
-    check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('(locked)') && (await page.locator('#turbo-boost').count()) === 0, 'the Advance is locked: the turbo toggle is gone, the readout says turbo');
+    check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('turbo') && (await page.locator('#move-type').getAttribute('data-locked')) === 'true' && (await page.locator('#turbo-boost').count()) === 0, 'the Advance is locked: the turbo toggle is gone, the readout says turbo');
     await page.screenshot({ path: join(out, `board-p5-turbo${SFX}.png`), fullPage: true });
   }
 
@@ -3789,9 +3791,9 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
   {
     await live('live=movement');
     const listRow = (u: string) => page.locator(`#move-units button[data-unit="${u}"]`);
-    check((await page.locator('#move-units').count()) === 1 && /UNITS \(MOVE \/ DISEMBARK\)/.test(String(await page.locator('#move-units').textContent())), 'the UNITS (MOVE / DISEMBARK) list is shown');
+    check((await page.locator('#move-units').count()) === 1 && /^Units \d+ of \d+ moved/.test(String(await page.locator('#move-units').textContent())), 'the units list is shown, with how many have moved');
     const A = 'U_PROSECUTORS_A', Bu = 'U_CUSTODIAN_GUARD_C';
-    check(/\[YET TO MOVE\]/.test(String(await listRow(A).textContent())) && /\[YET TO MOVE\]/.test(String(await listRow(Bu).textContent())), 'both units listed [YET TO MOVE]');
+    check(/To move$/.test(String(await listRow(A).textContent())) && /To move$/.test(String(await listRow(Bu).textContent())), 'both units listed "To move"');
     await listRow(A).click();
     const dA = await page.evaluate((u: string) => {
       const { session, F } = (window as any).__board;
@@ -3800,7 +3802,10 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     }, A);
     if (dA) {
       await drag(A, dA[0], dA[1]);
-      check(/\[CURRENTLY MOVING\]/.test(String(await listRow(A).textContent())), `the staged unit is listed [CURRENTLY MOVING] ("${String(await listRow(A).textContent()).trim()}")`);
+      check(/Moving$/.test(String(await listRow(A).textContent())), `the staged unit is listed "Moving" ("${String(await listRow(A).textContent()).trim()}")`);
+      // a new BEGIN_NORMAL_MOVE mid-move starts over in the engine: with models placed no move type can be pressed
+      const lockedTypes = await page.locator('#move-type button').evaluateAll((bs) => bs.map((b: any) => b.disabled));
+      check((await page.locator('#move-type').getAttribute('data-locked')) === 'true' && lockedTypes.length > 1 && lockedTypes.every(Boolean), `models placed: the move types are switched off (${lockedTypes.length}), so none can send the models back`);
       await page.screenshot({ path: join(out, `board-p5-move-units${SFX}.png`), fullPage: true });
       await clickUnit(Bu);
       const sw = page.locator('#unit-switch');
@@ -5463,8 +5468,8 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     await page.locator('#decision button[data-action-type="DECLINE_COMMAND_REROLL"]').click();
     check(!(await has('#decision[data-kind="command_reroll"]')), 'decision answered: prompt gone');
   } else check(false, 'advance: no decision_required prompt for the Command Re-roll');
-  const hint = ((await page.locator('#drag-hint').textContent()) ?? '').toLowerCase();
-  check(hint.includes('advance') || hint.includes('in progress'), `advance in progress: drag hint ("${hint.slice(0, 60)}")`);
+  const hint = await page.locator('#drag-hint').getAttribute('data-mode');
+  check(hint === 'ADVANCE' && (await has('#move-type[data-mode="ADVANCE"] button.on[data-action-type="BEGIN_ADVANCE"]')), `advance in progress: the drag hint and the move-type switch say so (${hint})`);
   const ad = await legal(ADV, 'move', '', [240, 200, 160, 120]);
   check(ad !== null, `advance: a legal drag (${JSON.stringify(ad)})`);
   if (ad) {
@@ -5489,7 +5494,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     check(JSON.stringify(lk.tail) === '["BEGIN_ADVANCE","LOCK_MOVEMENT_MODE"]' && lk.mv?.mode_locked === true && lk.mv?.mode === 'ADVANCE', `lock: BEGIN_ADVANCE then LOCK_MOVEMENT_MODE accepted, mode locked (${JSON.stringify(lk.tail)})`);
     check(!(await has('#decision[data-kind="command_reroll"]')), 'lock: no re-roll prompt (Command Re-roll already used this phase)');
     const info = page.locator('#move-info');
-    check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('ADVANCE (locked)'), `move readout: "${((await info.textContent()) ?? '').slice(0, 60)}"`);
+    check((await info.getAttribute('data-mode')) === 'ADVANCE' && ((await info.textContent()) ?? '').includes('advance roll') && (await page.locator('#move-type').getAttribute('data-locked')) === 'true', `move readout: "${((await info.textContent()) ?? '').slice(0, 60)}"`);
     await page.screenshot({ path: join(out, `board-p5-mode-locked${SFX}.png`), fullPage: true });
     // one user step: Undo takes back both the lock and the begin
     await page.locator('#undo').click();
@@ -7265,7 +7270,7 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
         // the on-screen ⟳ / ⟲ do the same (a phone has no Q / E)
         await page.locator('#deploy-rotate-right').click();
         d = await hover(spots[0].x + 2, spots[0].y, (x) => Math.abs(deg(x.ghost) - r0 - 15) < 0.01);
-        check(Math.abs(deg(d.ghost) - r0 - 15) < 0.01 && (await page.locator('#deploy-rotate-left').textContent()) === '⟲', `the ⟳ button turns the ghost 15° too (${r0} -> ${deg(d.ghost)})`);
+        check(Math.abs(deg(d.ghost) - r0 - 15) < 0.01 && (await page.locator('#deploy-rotate-left').textContent()) === '⟲ 15°', `the ⟳ button turns the ghost 15° too (${r0} -> ${deg(d.ghost)})`);
         await page.locator('#deploy-rotate-left').click();
         await click(spots[0].x, spots[0].y);
         d = await draft();

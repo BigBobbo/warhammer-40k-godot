@@ -114,7 +114,7 @@ test('fightBannerView: FightPhaseStateBanner.update_state over the selection dat
   assert.equal(one.unitsText, '1 unit remaining');
   const h = fightBannerHtml(v, { text: subphaseTransitionText('PILE_IN', 'FIGHT'), to: 'FIGHT', elapsedMs: 300 });
   assert.match(h, /id="fight-banner" data-subphase="REMAINING_COMBATS" data-player="2" data-remaining="2"/);
-  assert.match(h, /PILE_IN COMPLETE → FIGHT/);
+  assert.match(h, /PILE IN COMPLETE → FIGHT/);
   assert.match(h, /animation:fb-fade 1800ms linear -300ms/);
   assert.doesNotMatch(fightBannerHtml(v, { text: 'x', to: 'FIGHT', elapsedMs: 1900 }), /fight-banner-transition/, 'the overlay is gone after 1.8 s');
   assert.equal(subphaseTransitionText('FIGHTS_FIRST', 'CONSOLIDATE'), 'FIGHTS FIRST COMPLETE → CONSOLIDATE');

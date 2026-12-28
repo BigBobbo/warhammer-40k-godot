@@ -3,7 +3,7 @@
 //   2 the current step's main action is on screen, uncovered and at least 44 px high in every phase tried (Movement,
 //     Shooting, Charge, Fight, and against the AI: the roll-off and the first deployment); so are the tabs and ☰
 //   3 a tap 12 px beside a small model selects it; one on empty board far from every model selects nothing
-//   4 a whole move from the action bar with the panel never opened: Move, a long-press drag, End This Unit's Move
+//   4 a whole move from the action bar with the panel never opened: Move, a long-press drag, Finish move
 //   5 the sheet: closed at first, opens on its tab, closes on a second tap
 //   6 ☰ opens the game menu (Save/Load, Surrender, Settings, ...), a tap outside closes it
 //   7 on its side: the board lies down and fills the height, the controls stand beside it
@@ -216,10 +216,10 @@ async function movement(name: string, device: string): Promise<void> {
   await settle(page);
   check((await page.locator('.w40k-lens').count()) === 0, `${name}: the magnifier is gone when the finger lifts`);
   const staged = await layout(page);
-  check(staged.main?.text === "End This Unit's Move" && !staged.sheet, `${name}: after a long-press drag the main action is "${staged.main?.text}", the panel still closed`);
+  check(staged.main?.text === 'Finish move' && !staged.sheet, `${name}: after a long-press drag the main action is "${staged.main?.text}", the panel still closed`);
   checkMain(name, 'move staged', staged);
   await shot('3-staged');
-  await act(page, "End This Unit's Move").tap();
+  await act(page, 'Finish move').tap();
   await settle(page);
   const moved = await page.evaluate((u) => {
     const st = (window as unknown as { __game: { getState(): { units: Record<string, { flags?: { moved?: boolean } }> } } }).__game.getState();
@@ -246,9 +246,9 @@ async function movement(name: string, device: string): Promise<void> {
   const tab = page.locator('[data-uk-hud-tab="controls"]');
   await tab.tap();
   await settle(page);
-  const hash = await page.evaluate(() => getComputedStyle(document.querySelector('#state-hash')!).fontSize);
+  const hash = await page.locator('#state-hash').isVisible();
   const opened = await layout(page);
-  check(opened.sheet && hash === '0px' && (await page.locator('#touch-tools').isVisible()), `${name}: the Controls tab opens the panel, without the debug line's state hash`);
+  check(opened.sheet && !hash && (await page.locator('#touch-tools').isVisible()), `${name}: the Controls tab opens the panel, without the debug line's state hash`);
   checkMain(name, 'panel open', opened);
   await shot('4-panel');
   await tab.tap();

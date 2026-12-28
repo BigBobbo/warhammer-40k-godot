@@ -19,11 +19,17 @@ test('a selected unit: its actions without its name, the first one the main one'
 
 test('a move under way: End / Undo / Reset stay in place when off, and the reason it cannot end is shown', () => {
   const v = primaryActions(panel(`<div id="unit-move"><span class="hint">2 staged</span>
-    <button id="undo-model">Undo Model</button><button id="reset-unit">Reset Unit</button><button id="end-unit-move" disabled>End This Unit's Move</button>
+    <button id="undo-model">Undo</button><button id="reset-unit">Reset unit</button><button id="end-unit-move" disabled>Finish move</button>
     <div id="end-unit-move-why">out of coherency</div></div><div id="actions">${act('REMAIN_STATIONARY', 'x')}</div>`));
   assert.deepEqual(v.actions.map((a) => a.key), ['end-unit-move', 'undo-model', 'reset-unit']);
   assert.equal(v.actions[0].disabled, true);
   assert.deepEqual([v.note, v.noteTone], ['out of coherency', 'bad']);
+});
+
+test('a unit that is done: on to the next one; while it still has something to do, that comes first', () => {
+  const next = '<div id="next-unit"><button data-ui="next-unit" id="next-unit-go" data-unit="U_B">Next: Battlewagon</button></div>';
+  assert.deepEqual(show(next), ['primary:Next unit']);
+  assert.deepEqual(show(`<div id="actions">${act('BEGIN_NORMAL_MOVE', 'Move')}</div>${next}`), ['primary:Move', 'plain:Next unit']);
 });
 
 test('the bar presses the panel\'s own button', () => {

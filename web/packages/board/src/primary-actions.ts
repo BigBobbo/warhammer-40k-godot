@@ -47,6 +47,7 @@ const SHORT: Readonly<Record<string, string>> = {
   'rotate-right': '⟳',
   'undo-charge-model': 'Undo',
   'skip-charge': 'Skip',
+  'next-unit-go': 'Next unit',
 };
 const ICONS = new Set(['deploy-rotate-left', 'deploy-rotate-right', 'rotate-left', 'rotate-right']);
 
@@ -62,7 +63,7 @@ const STEPS: ReadonlyArray<{ on: string; buttons: string[]; note?: string }> = [
   { on: '#unit-move', buttons: ['#end-unit-move', '#undo-model', '#reset-unit', '#rotate-left', '#rotate-right'], note: '#end-unit-move-why, #unit-move .hint' },
 ];
 /** Otherwise: what the selected unit, then the phase, offers next. */
-const OFFERS = ['#declare-charge', '#phase-actions button', '#split-yes', '#split-no', '#place', '#reinforce [data-ui="place"]', '#rapid-ingress [data-ui="place"]', '#fight-draft-start', '#shoot-all-confirm button', '#actions button', '#fight-step > button', '#fight-step-end', '#fight-select-pass'];
+const OFFERS = ['#declare-charge', '#phase-actions button', '#split-yes', '#split-no', '#place', '#reinforce [data-ui="place"]', '#rapid-ingress [data-ui="place"]', '#fight-draft-start', '#shoot-all-confirm button', '#actions button', '#fight-step > button', '#fight-step-end', '#fight-select-pass', '#next-unit button'];
 /** With none of those: whom to pick (the units that may fight now). */
 const PICKS = '#fight-select button:not(#fight-select-pass)';
 /** Panel sections with choices the bar has no room for. */

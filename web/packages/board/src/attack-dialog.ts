@@ -1377,9 +1377,7 @@ export function attackDialogHtml(m: AttackAssignmentModel, opts: { mine: boolean
   out.push(`<button data-ui="aad-best" id="BestKrumpButton" title="Auto-pick the best melee weapon for each section and spread the sections across the engaged units, so no target is given more damage than it has wounds left"${nd}>Best Weapons ✨</button>`);
   out.push(`<button data-ui="aad-assign" id="AssignButton" title="Point the highlighted section's selected weapon at the selected target"${nd}>Add Assignment</button>`);
   out.push(`<button data-ui="aad-all" id="AllToTargetButton" title="Send every section at the selected target (each keeps its own weapon)"${nd}>All to Target</button>`);
-  out.push(`<button data-ui="aad-confirm" id="ConfirmButton" class="aad-fight"${nd}>Fight!</button>`);
-  if (none) out.push(`<button data-ui="aad-skip" id="SkipFightButton" title="End this unit's activation — it has no one to attack"${dis}>End Fight (No Targets)</button>`);
-  out.push(`<button data-ui="aad-back" id="BackToSelectionButton" title="Un-pick this unit and choose a different one to fight (nothing is assigned yet)"${dis}>◀ Back — Pick Another Unit</button></div>`);
+  out.push('</div>');
   if (none) out.push('<div id="NoTargetsLabel">No enemy units within Engagement Range — this unit cannot make melee attacks.</div>');
   if (m.warning) out.push(`<div id="aad-warning" class="bad">${escHtml(m.warning)}</div>`);
   if (m.toast) out.push(`<div id="aad-toast" class="hint">${escHtml(m.toast)}</div>`);
@@ -1405,7 +1403,13 @@ export function attackDialogHtml(m: AttackAssignmentModel, opts: { mine: boolean
     }
     out.push('</div>');
   }
-  out.push('</div></div>');
+  out.push('</div>');
+  // the way on (or back) closes the dialog, one row for every host to keep in sight (@w40k/ui-kit: sticky)
+  out.push('<div class="aad-buttons aad-end">');
+  out.push(`<button data-ui="aad-confirm" id="ConfirmButton" class="aad-fight"${nd}>Fight!</button>`);
+  if (none) out.push(`<button data-ui="aad-skip" id="SkipFightButton" title="End this unit's activation — it has no one to attack"${dis}>End Fight (No Targets)</button>`);
+  out.push(`<button data-ui="aad-back" id="BackToSelectionButton" title="Un-pick this unit and choose a different one to fight (nothing is assigned yet)"${dis}>◀ Back — Pick Another Unit</button></div>`);
+  out.push('</div>');
   return out.join('');
 }
 

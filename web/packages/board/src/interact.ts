@@ -22,6 +22,7 @@
 // Every outcome is mirrored in data-* attributes for tests.
 
 import { actionUnit, availableActionsFor, describeAction } from './actions.ts';
+import { distanceHtml, inches, isMoveType, markMainButton, moveSwitchHtml, panelHtml } from './panel-layout.ts';
 import type { AvailableActions } from './actions.ts';
 import * as F from './flows.ts';
 import type { BoardSession, Verdict } from './session.ts';
@@ -293,6 +294,15 @@ const ESCAPES: { readonly [type: string]: { decline: string; kind: 'sweeping_adv
   SWEEPING_ADVANCE: { decline: 'DECLINE_SWEEPING_ADVANCE', kind: 'sweeping_advance', title: 'SWEEPING ADVANCE' },
   ACROBATIC_ESCAPE: { decline: 'DECLINE_ACROBATIC_ESCAPE', kind: 'acrobatic_escape', title: 'ACROBATIC ESCAPE' },
 };
+/** The footer's words for a unit's own action; undefined keeps the engine's description. */
+function unitActionLabel(a: Dict, name: (unitId: string) => string): string | undefined {
+  const who = name(actionUnit(a));
+  if (a.type === 'SELECT_SHOOTER') return `Shoot with ${who}`;
+  if (a.type === 'SKIP_UNIT' && /^Skip shooting/.test(String(a.description ?? ''))) return 'Skip shooting';
+  if (a.type === 'SELECT_FIGHTER') return `Fight with ${who}`;
+  if (a.type === 'SKIP_CHARGE') return 'Skip charge';
+  return undefined;
+}
 /** ShootingController's "instead of shooting" buttons (Perform Action, Start Action, Burn Objective). */
 const INSTEAD_OF_SHOOTING = new Set(['PERFORM_SECONDARY_ACTION', 'START_ACTION', 'BURN_OBJECTIVE']);
 /** Reserves arrival (MovementPhase, Rapid Ingress): set up by pointer placement like a deployment. */
@@ -1696,16 +1706,16 @@ export class BoardUI {
    */
   #deployingHtml(): string {
     const mode = this.deployMode;
-    const modes = DD.DEPLOY_MODES.map((m) => `<button data-ui="deploy-mode" data-mode="${m.mode}" aria-pressed="${m.mode === mode}"${m.mode === mode ? ' class="on" style="background:#ffd400;color:#000"' : ''}>${esc(m.label)}</button>`).join(' ');
+    const modes = DD.DEPLOY_MODES.map((m) => `<button data-ui="deploy-mode" data-mode="${m.mode}" aria-pressed="${m.mode === mode}"${m.mode === mode ? ' class="on"' : ''}>${esc(m.label)}</button>`).join(' ');
     // a disembark places one model per click (DisembarkController has no formations)
-    const head = this.#hostDisembark() ? '' : `<div id="deploy-formation">Deploy Formation: ${modes}</div>`;
+    const head = this.#hostDisembark() ? '' : `<div id="deploy-formation" class="bp-btns"><b>Deploy Formation</b> ${modes}</div>`;
     const d = this.deployDraft;
     if (!d) return `${head}<b>Placing</b> — move over your deployment zone, click to deploy. <button data-ui="cancel-place">Cancel</button>`;
     const placed = DD.placedCount(d);
     const total = d.positions.length;
     const warn = DD.coherencyWarning(DD.coherencyStatus(this.state, d));
     // rotate_left / rotate_right on screen (Godot: Q / E, the wheel, the pad's R3+LB/RB): a phone has no keys
-    const turn = placed < total || this.#lift ? '<button data-ui="deploy-rotate" data-dir="-1" id="deploy-rotate-left" title="Rotate 15° left (Q)">⟲</button> <button data-ui="deploy-rotate" data-dir="1" id="deploy-rotate-right" title="Rotate 15° right (E)">⟳</button>' : '';
+    const turn = placed < total || this.#lift ? '<button data-ui="deploy-rotate" data-dir="-1" id="deploy-rotate-left" title="Rotate 15° left (Q)">⟲ 15°</button> <button data-ui="deploy-rotate" data-dir="1" id="deploy-rotate-right" title="Rotate 15° right (E)">⟳ 15°</button>' : '';
     const btns = [
       turn,
       placed > 0 ? '<button data-ui="deploy-undo" id="deploy-undo" title="Undo the last model (Ctrl+Z)">Undo</button>' : '',
@@ -1715,12 +1725,12 @@ export class BoardUI {
     ].filter(Boolean).join(' ');
     // ModelTypePickerPanel: one button per model type with its placed / total count, the picked one highlighted
     const types = d.picker ? DD.draftTypes(this.state, d) : [];
-    const picker = types.length ? `<div id="deploy-types">Place: ${types.map((t) => `<button data-ui="deploy-type" data-type="${esc(t.type)}" aria-pressed="${t.type === d.pickedType}"${t.type === d.pickedType ? ' class="on" style="background:#ffd400;color:#000"' : ''}${t.placed === t.total ? ' disabled' : ''}>${esc(t.label)} ${t.placed}/${t.total}</button>`).join(' ')}</div>` : '';
+    const picker = types.length ? `<div id="deploy-types" class="bp-btns"><b>Place</b> ${types.map((t) => `<button data-ui="deploy-type" data-type="${esc(t.type)}" aria-pressed="${t.type === d.pickedType}"${t.type === d.pickedType ? ' class="on"' : ''}${t.placed === t.total ? ' disabled' : ''}>${esc(t.label)} ${t.placed}/${t.total}</button>`).join(' ')}</div>` : '';
     const waiting = d.picker && d.mode === 'SINGLE' && d.pickedType === '' && placed < total;
     const hint = waiting ? 'pick which models to place next' : this.#lift
       ? `moving model ${this.#lift.index + 1} — click to put it down (Q / E rotate; Esc / right-click: leave it where it was)`
       : `${placed < total ? (d.mode === 'SINGLE' ? 'click to place the next model (Q / E rotate)' : `click to place ${Math.min(DD.FORMATION_SIZE, total - placed)} models (Q / E rotate)`) : 'every model is down — Confirm Deploy'}${placed > 0 ? '; Shift+click (tap) a placed model to move it' : ''}`;
-    return `${head}${picker}<div id="deploy-models" data-placed="${placed}" data-total="${total}"><b>Placing</b> — Models: ${placed}/${total} · ${esc(hint)}</div>${warn ? `<div id="coherency-banner" class="warn">WARNING ${esc(warn)}</div>` : ''}<div>${btns}</div>`;
+    return `${head}${picker}<div id="deploy-models" data-placed="${placed}" data-total="${total}"><b>Placing</b> — Models: ${placed}/${total} · ${esc(hint)}</div>${warn ? `<div id="coherency-banner" class="warn">WARNING ${esc(warn)}</div>` : ''}<div class="bp-btns">${btns}</div>`;
   }
 
   /** DeploymentController._unhandled_input: rotate_left / rotate_right (Q / E, 15°), undo_deployment (Ctrl+Z) while placing per model. */
@@ -2169,15 +2179,17 @@ export class BoardUI {
     const rows: string[] = [];
     const added = new Set<string>();
     const name = (id: string): string => this.#name(id);
+    let moved = 0;
+    let total = 0;
     const reinf = av.actions.filter((a) => a.type === 'PLACE_REINFORCEMENT' && String(a.unit_id ?? '') !== '');
     for (const a of reinf) {
       const id = String(a.unit_id);
       if (added.has(id)) continue;
-      if (added.size === 0) rows.push('<li class="hdr">--- REINFORCEMENTS (Click to Deploy) ---</li>');
+      if (added.size === 0) rows.push('<li class="hdr">Reinforcements</li>');
       added.add(id);
       rows.push(`<li><button data-ui="select" data-unit="${esc(id)}" data-status="reinforcement" class="${id === this.selected ? 'on' : ''}">${esc(String(a.description ?? name(id)))}</button></li>`);
     }
-    if (added.size > 0) rows.push('<li class="hdr">--- DEPLOYED UNITS ---</li>');
+    if (added.size > 0) rows.push('<li class="hdr">On the board</li>');
     const moving = this.selected ? F.actingUnit(st, this.selected) : '';
     for (const a of av.actions) {
       const id = String(a.actor_unit_id ?? '');
@@ -2186,18 +2198,68 @@ export class BoardUI {
       const u = st.units?.[id] ?? {};
       const md = F.activeMove(st, id);
       let status = !md ? 'not_moved' : md.completed === true ? 'completed' : id === moving ? 'moving' : 'not_moved';
-      let tag = status === 'moving' ? ' [CURRENTLY MOVING]' : status === 'completed' ? ' [COMPLETED MOVING]' : ' [YET TO MOVE]';
+      let tag = status === 'moving' ? 'Moving' : status === 'completed' ? 'Moved' : 'To move';
+      let inside = '';
       if (u.embarked_in != null && String(u.embarked_in) !== '') {
-        const t = String(st.units?.[String(u.embarked_in)]?.meta?.name ?? u.embarked_in);
-        tag = a.type === 'DISEMBARK_UNIT' ? ` [Embarked in ${t} — Click to Disembark]` : a.type === 'DISEMBARK_BLOCKED' ? ` [Embarked in ${t} — Cannot Disembark]` : ` [Embarked in ${t}]`;
+        inside = `Inside ${String(st.units?.[String(u.embarked_in)]?.meta?.name ?? u.embarked_in)}`;
+        tag = a.type === 'DISEMBARK_UNIT' ? 'Disembark' : a.type === 'DISEMBARK_BLOCKED' ? 'Cannot disembark' : 'Inside';
         status = a.type === 'DISEMBARK_BLOCKED' ? 'blocked' : 'embarked';
       }
       const leaders = ((u.attachment_data?.attached_characters ?? []) as string[]).map((c) => String(st.units?.[c]?.meta?.name ?? c));
-      const label = `${name(id)}${leaders.length ? ` + ${leaders.join(', ')}` : ''}${tag}`;
-      rows.push(`<li><button data-ui="select" data-unit="${esc(id)}" data-status="${status}" class="${id === moving ? 'on' : ''}"${status === 'blocked' ? ' disabled' : ''}>${esc(label)}</button></li>`);
+      const label = `${name(id)}${leaders.length ? ` + ${leaders.join(', ')}` : ''}`;
+      if (inside === '') {
+        total += 1;
+        if (status === 'completed') moved += 1;
+      }
+      rows.push(`<li><button data-ui="select" data-unit="${esc(id)}" data-status="${status}" class="${id === moving ? 'on' : ''}"${status === 'blocked' ? ' disabled' : ''}><span>${esc(label)}${inside ? `<small>${esc(inside)}</small>` : ''}</span> <em>${tag}</em></button></li>`);
+    }
+    // the units done this turn stay in the list (the engine offers them nothing more), so it reads as the turn's checklist
+    const ap = Number(st.meta?.active_player ?? 0);
+    if (rows.length > 0) {
+      for (const [id, u] of Object.entries((st.units ?? {}) as Dict)) {
+        if (added.has(id) || Number(u?.owner ?? 0) !== ap || u?.flags?.moved !== true || F.actingUnit(st, id) !== id) continue;
+        if ((u.embarked_in != null && String(u.embarked_in) !== '') || !((u.models ?? []) as Dict[]).some((m) => m.alive !== false && m.position != null)) continue;
+        moved += 1;
+        total += 1;
+        rows.push(`<li><button data-ui="select" data-unit="${esc(id)}" data-status="completed" class="${id === moving ? 'on' : ''}"><span>${esc(name(id))}</span> <em>${u.flags?.remained_stationary === true ? 'Stayed still' : 'Moved'}</em></button></li>`);
+      }
     }
     if (rows.length === 0) return '';
-    return `<div id="move-units"><b>UNITS (MOVE / DISEMBARK)</b><ul class="move-units">${rows.join('')}</ul></div>`;
+    return `<div id="move-units"><div class="bp-row"><b>Units</b> <span>${moved} of ${total} moved</span></div><ul class="move-units">${rows.join('')}</ul></div>`;
+  }
+
+  /** MOVEMENT, the picked unit is done (or none is picked): the footer's main button goes to the next unit that can move. */
+  #nextUnitHtml(av: AvailableActions): string {
+    if (av.phase !== F.Phase.MOVEMENT || this.session.free || this.placing || this.deployDraft) return '';
+    const st = this.state;
+    const seatP = this.session.seat || Number(st.meta?.active_player ?? 0);
+    if (seatP !== Number(st.meta?.active_player ?? 0) || (this.session.ctx.seats?.isAi?.(seatP) ?? false)) return '';
+    const cur = this.selected && st.units?.[this.selected] ? F.actingUnit(st, this.selected) : '';
+    if (cur !== '' && F.activeMove(st, cur)?.completed !== true) return '';
+    const next = av.actions.find((a) => isMoveType(a.type) && String(a.actor_unit_id ?? '') !== cur && !F.activeMove(st, String(a.actor_unit_id ?? '')) && !st.units?.[String(a.actor_unit_id ?? '')]?.embarked_in);
+    if (!next) return '';
+    const id = String(next.actor_unit_id);
+    return `<div id="next-unit" class="bp-btns"><button data-ui="next-unit" data-unit="${esc(id)}" id="next-unit-go">Next: ${esc(this.#name(id))}</button></div>`;
+  }
+
+  /** The staged models that are out of unit coherency (03.03), as group keys: what "Select those models" picks. */
+  #offenders(unitId: string): string[] {
+    const st = this.state;
+    const at = stagedPositions(st);
+    const keys = F.allGroupKeys(st, unitId);
+    const models = keys.map((k) => {
+      const i = k.indexOf(':');
+      const src = k.slice(0, i);
+      const m = ((st.units?.[src]?.models ?? []) as Dict[]).find((x) => String(x.id) === k.slice(i + 1)) ?? {};
+      const p = at.get(k);
+      return { ...m, id: k, position: p ? { x: p.x, y: p.y } : m.position, ...(p && p.rotation !== null ? { rotation: p.rotation } : {}) };
+    });
+    try {
+      return placement.checkUnitCoherency(models).offenders;
+    } catch (err) {
+      console.warn('[board] coherency query failed', err);
+      return [];
+    }
   }
 
   /** Dispatch a sequence as one user step (all or nothing). */
@@ -6096,7 +6158,8 @@ export class BoardUI {
       this.render();
     }
     else if (ui === 'group-clear') this.clearGroup();
-    else if (ui === 'select') this.select(String(t.dataset.unit));
+    else if (ui === 'select' || ui === 'next-unit') this.select(String(t.dataset.unit));
+    else if (ui === 'pick-offenders') this.setGroup(String(t.dataset.unit), this.#offenders(String(t.dataset.unit)));
     else if (ui === 'room-decide') {
       const a = this.#buttons[Number(t.dataset.idx)];
       if (a && this.session.decide) {
@@ -8297,7 +8360,7 @@ export class BoardUI {
     const banner = v.selectingPlayer === 1 ? '#2f5fb3' : '#b33a3a';
     const out: string[] = [`<div id="fight-select" data-player="${v.selectingPlayer}" data-mine="${mine}" style="margin:4px 0;padding:4px 0;border-bottom:1px solid #6b5a2e"><div id="fight-select-turn" class="turn p${v.selectingPlayer}" style="background:${banner};color:#fff;text-align:center;padding:4px 6px;border-radius:4px"><b>${esc(v.turnText)}</b></div><div id="fight-select-subphase">${esc(v.subphaseText)}</div><div id="fight-select-units">`];
     for (const sec of v.sections) {
-      out.push(`<div class="fight-sub${sec.current ? ' current' : ''}" data-subphase="${esc(sec.name)}"><div class="fight-sub-head" style="color:${sec.current ? '#5fd35f' : '#8a8a8a'}">=== ${esc(sec.name)} ===</div>`);
+      out.push(`<div class="fight-sub${sec.current ? ' current' : ''}" data-subphase="${esc(sec.name)}"><div class="fight-sub-head" style="color:${sec.current ? '#5fd35f' : '#8a8a8a'}">${esc(F.subphaseName(sec.name))}</div>`);
       for (const g of sec.players) {
         out.push(`<div class="fight-sub-player" data-player="${esc(g.player)}">Player ${esc(g.player)}:`);
         for (const u of g.units) {
@@ -8483,7 +8546,14 @@ export class BoardUI {
     this.#unitMoveShown = true;
     const pivot = F.pivotableKeys(this.state, unitId).length > 0;
     const turnBtns = pivot ? ` <button data-ui="rotate" data-dir="-1" id="rotate-left" title="Rotate 15° left (Q)">⟲ 15°</button> <button data-ui="rotate" data-dir="1" id="rotate-right" title="Rotate 15° right (E)">⟳ 15°</button>` : '';
-    return `<div id="unit-move" data-unit="${esc(unitId)}" data-staged="${staged}" data-mode="${esc(String(mv.mode ?? ''))}" data-pivot="${pivot}"><b>${esc(this.#name(unitId))}</b> <span class="hint">${staged ? `${staged} model${staged === 1 ? '' : 's'} staged — drag again to adjust, then End This Unit's Move` : 'Drag the models, then End This Unit\'s Move'}</span> ${btn('UNDO_LAST_MODEL_MOVE', 'undo-model', 'Undo Model', false)} ${btn('RESET_UNIT_MOVE', 'reset-unit', 'Reset Unit', false)} ${btn('CONFIRM_UNIT_MOVE', 'end-unit-move', "End This Unit's Move", true)}${turnBtns}${end.valid || staged === 0 ? '' : `<div class="illegal" id="end-unit-move-why">${esc(String(end.reason ?? ''))}</div>`}</div>`;
+    const total = F.allGroupKeys(this.state, unitId).length;
+    const placed = new Set(((mv.staged_moves ?? []) as Dict[]).map((m) => `${String(m.model_source_unit_id ?? unitId)}:${String(m.model_id ?? '')}`)).size;
+    const legal = end.valid && staged > 0;
+    const status = staged === 0 ? 'Drag the models, then Finish move' : `${legal ? '✓ ' : ''}${placed} of ${total} model${total === 1 ? '' : 's'} moved`;
+    const why = end.valid || staged === 0 ? '' : String(end.reason ?? '');
+    const lost = /coherency/i.test(why) ? this.#offenders(unitId) : [];
+    const fix = lost.length ? ` <button data-ui="pick-offenders" data-unit="${esc(unitId)}" id="pick-offenders">Select ${lost.length === 1 ? 'that model' : `those ${lost.length} models`}</button>` : '';
+    return `<div id="unit-move" class="bp-btns" data-unit="${esc(unitId)}" data-staged="${staged}" data-mode="${esc(String(mv.mode ?? ''))}" data-pivot="${pivot}"><span class="hint${legal ? ' good' : ''}">${status}</span>${why ? `<div class="illegal" id="end-unit-move-why">${esc(why)}</div>${fix}` : ''} ${btn('UNDO_LAST_MODEL_MOVE', 'undo-model', 'Undo', false)} ${btn('RESET_UNIT_MOVE', 'reset-unit', 'Reset unit', false)} ${btn('CONFIRM_UNIT_MOVE', 'end-unit-move', 'Finish move', true)}${turnBtns}</div>`;
   }
 
   /**
@@ -8586,7 +8656,12 @@ export class BoardUI {
 
   #button(a: Dict, label?: string): string {
     const idx = this.#buttons.push(a) - 1;
-    return `<button data-ui="act" data-idx="${idx}" data-action-type="${esc(String(a.type))}" data-unit="${esc(actionUnit(a))}">${esc(label ?? describeAction(a))}</button>`;
+    return `<button data-ui="act" data-idx="${idx}" data-action-type="${esc(String(a.type))}" data-unit="${esc(actionUnit(a))}">${esc(this.#plain(label ?? describeAction(a)))}</button>`;
+  }
+
+  /** A label as a player reads it: unit ids become names ("Select U_BOYZ_T to fight"). */
+  #plain(text: string): string {
+    return text.replace(/\bU_[A-Za-z0-9_]+/g, (id) => (this.state.units?.[id] ? this.#name(id) : id));
   }
 
   #name(unitId: string): string {
@@ -8599,21 +8674,27 @@ export class BoardUI {
     const st = s.state;
     const av = this.available();
     this.#buttons = [];
+    // the panel's parts (panel-layout.ts): `out` is the body; `foot` holds the buttons that move the step on
     const out: string[] = [];
+    const tools: string[] = [];
+    const foot: string[] = [];
+    const dev: string[] = [];
     if (this.opts.hud !== false) out.push(scoreHtml(scoreView(st)));
     // Main._show_game_over_dialog (GameOverDialog): the winner, the reason, the final score
     const over = gameOverView(st, s.seat || 0, s.gameOver?.() ?? null);
     // (under a host HUD the host shows its own game-over dialog: Godot has ONE GameOverDialog)
     if (over && this.opts.hud !== false) out.push(gameOverHtml(over));
-    out.push(`<div class="where" id="where"${over ? ' data-game-over="true"' : ''}>${over ? `Game over · R${esc(String(Math.min(Number(st.meta?.battle_round ?? 0), 5)))}` : `R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}`} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
-    out.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s) ${s.canUndo === false ? '' : `<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'}>Undo</button>`}${s.pending ? ' <span id="pending">sending…</span>' : ''}</div>`);
+    dev.push(`<div class="where" id="where"${over ? ' data-game-over="true"' : ''}>${over ? `Game over · R${esc(String(Math.min(Number(st.meta?.battle_round ?? 0), 5)))}` : `R${esc(String(st.meta?.battle_round ?? '?'))} · P${esc(String(st.meta?.active_player ?? '?'))} · ${esc(av.phaseName)}`} <span class="cp">CP P1 ${esc(String(st.players?.['1']?.cp ?? '?'))} · P2 ${esc(String(st.players?.['2']?.cp ?? '?'))}</span></div>`);
+    dev.push(`<div class="hash">state hash <code id="state-hash">${s.hash}</code> · ${s.history.length} action(s)</div>`);
+    if (s.canUndo !== false) tools.push(`<button data-ui="undo" id="undo"${s.history.length ? '' : ' disabled'} title="Take back your last step">Undo step</button>`);
+    if (s.pending) tools.push('<span id="pending" class="hint">sending…</span>');
     const touchTools = this.#touchToolsHtml();
     if (touchTools) out.push(touchTools);
     // a desktop: the Board turn in the panel's view controls (on a touch screen the toolbar above has it)
-    else if (this.opts.rotateButton !== false) out.push(`<div id="view-controls" class="view-controls" style="margin:4px 0"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90°${esc(this.#keyHint('rotate_board'))}">Rotate board${this.#rot ? ` · ${this.#rot}°` : ''}</button></div>`);
-    if (this.error) out.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
+    else if (this.opts.rotateButton !== false) tools.push(`<div id="view-controls" class="view-controls"><button type="button" data-ui="board-rotate" id="board-rotate" data-rot="${this.#rot}" title="Rotate the board view 90°${esc(this.#keyHint('rotate_board'))}">Rotate board</button></div>`);
+    if (this.error) foot.push(`<div id="error" class="bad">${esc(this.error)}</div>`);
     if (this.tape.measureModeActive) out.push(`<div id="measure-mode-hint" class="hint">${esc(MEASURE_MODE_HINT)}</div>`);
-    if (this.opts.aiData) out.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
+    if (this.opts.aiData) tools.push(`<div id="ai-controls"><button data-ui="ai-suggest" id="ai-suggest" title="Ask the AI what it would do on this turn. It does NOT take the action. Hotkey: K">Suggest (K)</button></div>`);
     if (this.visionPanel) out.push(this.#visionPanelHtml());
     if (this.datasheetUnit !== '') {
       const view = unitCardView({ ctx: s.ctx, state: st as never, viewer: Number(st.meta?.active_player ?? 1), selectedUnitId: this.datasheetUnit }, this.datasheetUnit);
@@ -8786,15 +8867,18 @@ export class BoardUI {
     if (this.selected && st.units?.[this.selected]) {
       const u = st.units[this.selected];
       const chars = F.attachedCharacters(st, this.selected);
-      out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))} <small>(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''}</small></h3>`);
+      out.push(`<h3 id="sel" data-unit="${esc(this.selected)}">${esc(this.#name(this.selected))}${chars.length ? ` + ${chars.map((c) => esc(this.#name(c))).join(', ')}` : ''} <small class="bp-dev">(${esc(this.selected)}, P${esc(String(u.owner ?? '?'))})</small></h3>`);
+      // MOVEMENT: the move-type switch goes here, above the rest of the step (filled in with the unit's actions below)
+      const switchAt = out.push('') - 1;
       const kind = this.#dragKind(this.selected);
       if (kind && this.session.free) out.push(`<div class="hint" id="drag-hint" data-kind="free">Drag the unit (Shift-drag: one model): free placement (the planner keeps it on the table and clear of other bases).</div>`);
-      else if (kind === 'draft' && this.#fightMove()) out.push(`<div class="hint" id="drag-hint" data-kind="draft">Drag a model to move it (Shift-drag, or on a touch screen long-press then drag: the whole unit); Q / E or right-drag turns a vehicle — ${this.#move?.spec.kind === 'consolidate' ? 'consolidate' : 'pile in'}, then confirm it in the panel (validated live by the engine).</div>`);
-      else if (kind === 'move' && !this.session.free) out.push(`<div class="hint" id="drag-hint" data-kind="move">Drag a model to move it (Shift-drag, or on a touch screen long-press then drag: the whole unit; Ctrl+A or a box, then drag: the picked models): ${F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move'} (validated live by the engine).</div>`);
-      else if (kind) out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag, or on a touch screen long-press then drag: one model): ${kind === 'move' ? (F.activeMove(st, this.selected) ? `${esc(String(F.activeMove(st, this.selected)?.mode ?? 'move'))} in progress` : 'normal move') : kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'} (validated live by the engine).</div>`);
+      else if (kind === 'draft' && this.#fightMove()) out.push(`<div class="hint" id="drag-hint" data-kind="draft">Drag a model to move it (Shift-drag, or on a touch screen long-press then drag: the whole unit); Q / E or right-drag turns a vehicle — ${this.#move?.spec.kind === 'consolidate' ? 'consolidate' : 'pile in'}, then confirm it in the panel.</div>`);
+      else if (kind === 'move' && !this.session.free && !F.pendingUnconfirmedMove(st, F.actingUnit(st, this.selected))) out.push(`<div class="hint" id="drag-hint" data-kind="move" data-mode="${esc(String(F.activeMove(st, this.selected)?.mode ?? ''))}">${this.#touchToolbarOn() ? 'Drag a model to move it. Long-press, then drag, for the whole unit.' : 'Drag a model to move it. Shift-drag moves the whole unit, and Ctrl+A picks every model.'}</div>`);
+      // (a move with models already placed says so in the footer: no hint)
+      else if (kind && kind !== 'move') out.push(`<div class="hint" id="drag-hint" data-kind="${kind}">Drag the unit (Shift-drag, or on a touch screen long-press then drag: one model): ${kind === 'charge' ? 'charge move' : kind === 'hi' ? 'Heroic Intervention move' : kind === 'PILE_IN' ? 'pile in' : kind === 'draft' ? 'draft the move, then confirm it in the panel' : kind === 'scout' ? `Scout move (up to ${esc(String(F.activeScoutMove(st, this.selected)?.scout_distance ?? 6))}", ending more than 8" from the enemy)` : 'consolidate'}.</div>`);
       // MovementController's per-unit move buttons (Undo Model / Reset Unit / End This Unit's Move): the drop only stages
       const um = kind === 'move' && !this.session.free ? this.#unitMoveHtml(F.actingUnit(st, this.selected)) : '';
-      if (um) out.push(um);
+      if (um) foot.push(um);
       // SHOOTING: a unit that cannot be selected to shoot (no ranged weapon / no target: no SELECT_SHOOTER) but that the
       // engine offers an action instead (PERFORM_SECONDARY_ACTION, START_ACTION, BURN_OBJECTIVE) gets the shooter's
       // "Instead of shooting" buttons too. Godot shows them for the active shooter only, so a unit it cannot select never
@@ -8810,7 +8894,7 @@ export class BoardUI {
         // the quick-assign buttons (P3-113 / B5): "All → <name>  [range T Sv Inv (models)]  ~dmg"; a picked weapon aims only it
         const qa = this.#quickAssign(this.selected, targets);
         const pick = this.selectedWeapon && this.#weaponFor === this.selected ? this.selectedWeapon : '';
-        out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> (click one on the board): ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}" id="QuickAssign_${esc(t)}"${qa[t] ? ` title="${esc(qa[t].tooltip)}"` : ''}>${esc(qa[t] ? (pick ? qa[t].label.replace(/^All → /, '→ ') : qa[t].label) : this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
+        out.push(`<div id="shoot-targets" data-count="${targets.length}"><b>Targets</b> <span class="hint">click one here or on the board</span> ${targets.map((t) => `<button data-ui="shoot-target" data-target="${esc(t)}" id="QuickAssign_${esc(t)}"${qa[t] ? ` title="${esc(qa[t].tooltip)}"` : ''}>${esc(qa[t] ? (pick ? qa[t].label.replace(/^All → /, '→ ') : qa[t].label) : this.#name(t))}</button>`).join(' ') || '<span class="na">none eligible</span>'}</div>`);
         if (targets.length === 0) out.push(this.#noTargetsHtml(this.selected));
         const pend = (st.phase_state?.shooting?.pending_assignments ?? []) as Dict[];
         // the CURRENT TARGETS basket: "3× Shoota (AP0) → [A] Boyz" per slice, coloured by the target's chip
@@ -8836,11 +8920,12 @@ export class BoardUI {
       // (ChargeController._mark_beyond_roll_targets, gap sweep row 38)
       if (av.phase === F.Phase.CHARGE && kind === 'charge') out.push(this.#chargeRolledTargetsHtml(this.selected));
       // CHARGE: Snap to Contact (ChargeController T-092) while the unit's charge move is awaited
-      if (kind === 'charge' || kind === 'hi' || (this.chargeNote && av.phase === F.Phase.CHARGE)) out.push(`<div id="snap-contact" data-unit="${esc(this.selected)}">${kind === 'charge' || kind === 'hi' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ` data-pulse="1" style="animation:w40k-confirm-pulse ${Math.round((1.1 / (this.opts.animationSpeed ?? 1)) * 1000) / 1000}s ease-in-out infinite"` : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
+      if (kind === 'charge' || kind === 'hi' || (this.chargeNote && av.phase === F.Phase.CHARGE)) foot.push(`<div id="snap-contact" class="bp-btns" data-unit="${esc(this.selected)}">${kind === 'charge' || kind === 'hi' ? `${((): string => { const cs = this.chargeStage(); const mine = cs && cs.unitId === this.selected; const live = !!mine && cs.placed > 0; return `${live ? CONFIRM_PULSE_STYLE : ''}<button data-ui="charge-confirm" id="confirm-charge"${live ? ` data-pulse="1" style="animation:w40k-confirm-pulse ${Math.round((1.1 / (this.opts.animationSpeed ?? 1)) * 1000) / 1000}s ease-in-out infinite"` : ' disabled'} data-valid="${mine ? cs.verdict.valid : ''}" title="Make the charge move with the models where they are placed (ChargeController Confirm Charge Moves)">Confirm Charge Moves</button> <button data-ui="charge-undo-model" id="undo-charge-model"${mine ? '' : ' disabled'}>Undo Last Model</button> `; })()}<button data-ui="snap-contact" id="snap-to-contact"${((): boolean => { const cs = this.chargeStage(); return !!cs && cs.unitId === this.selected && cs.placed >= this.#chargeRows(this.selected).length; })() ? ' disabled' : ''} title="Place all remaining models in base-to-base contact with the nearest charge target (then Confirm)">Snap to Contact</button>` : ''}${kind === 'charge' && this.session.validate({ type: 'SKIP_CHARGE', actor_unit_id: this.selected }).valid ? ' <button data-ui="skip-charge" id="skip-charge" title="Give up this charge: the unit does not move (ChargeController Skip Charge)">Skip Charge</button>' : ''}${this.chargeNote ? ` <span class="hint" id="charge-note">${esc(this.chargeNote)}</span>` : ''}</div>`);
       // CHARGE: declare with the toggled targets
       if (av.phase === F.Phase.CHARGE && this.#canDeclare(this.selected)) {
-        out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> (click to toggle): ${((): string => { const near = chargeTargetsWithin12(this.selected, st); return targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}${near[t] ? ` (${Number(near[t].distance).toFixed(1)}")` : ''}</button>`).join(' '); })() || '<span class="na">none in range</span>'}`);
-        out.push(` <button data-ui="declare-charge" id="declare-charge"${this.chosen.size ? '' : ' disabled'}>Declare charge (${this.chosen.size})</button></div>`);
+        out.push(`<div id="charge-targets" data-count="${targets.length}"><b>Charge targets</b> <span class="hint">pick one or more</span> ${((): string => { const near = chargeTargetsWithin12(this.selected, st); return targets.map((t) => `<button data-ui="charge-target" data-target="${esc(t)}" class="${this.chosen.has(t) ? 'on' : ''}">${esc(this.#name(t))}${near[t] ? ` (${Number(near[t].distance).toFixed(1)}")` : ''}</button>`).join(' '); })() || '<span class="na">none in range</span>'}`);
+        out.push('</div>');
+        foot.push(`<div id="charge-declare" class="bp-btns"><button data-ui="declare-charge" id="declare-charge"${this.chosen.size ? '' : ' disabled title="Pick a charge target first"'}>Declare charge (${this.chosen.size})</button></div>`);
         out.push(this.#chargeRequirementHtml(this.selected));
       }
       // FIGHT: attack target + weapon
@@ -8859,27 +8944,31 @@ export class BoardUI {
       const splitOffer = av.phase === DEPLOYMENT ? this.splitOffer(this.selected) : null;
       if (splitOffer) {
         // DeploymentController._maybe_offer_combat_squad_split (DeploymentController.gd:511-552): the "Split Unit?" dialog
-        out.push(`<div id="split-unit" data-unit="${esc(splitOffer)}"><b>Split Unit?</b><div>${esc(this.#name(splitOffer))} can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).<br>Split before deployment?</div><button data-ui="split-unit" id="split-yes">Split</button> <button data-ui="split-decline" id="split-no">Deploy as 10</button></div>`);
+        foot.push(`<div id="split-unit" class="bp-btns" data-unit="${esc(splitOffer)}"><b>Split Unit?</b><div>${esc(this.#name(splitOffer))} can be split into two 5-model squads (Combat Squads / Taktikal Know-wotz).<br>Split before deployment?</div><button data-ui="split-unit" id="split-yes">Split</button> <button data-ui="split-decline" id="split-no">Deploy as 10</button></div>`);
       } else if (av.phase === DEPLOYMENT && this.#unitActions(this.selected).some((a) => a.type === 'DEPLOY_UNIT')) {
         const extras = deploymentExtras(s, st, this.selected);
-        out.push(`<div id="deploy" data-unit="${esc(this.selected)}">${this.placing === this.selected ? this.#deployingHtml() : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
+        foot.push(`<div id="deploy" class="bp-btns" data-unit="${esc(this.selected)}">${this.placing === this.selected ? this.#deployingHtml() : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place">Place on the board</button>`} ${extras.map((a) => this.#button(a)).join(' ')}</div>`);
       }
       // MOVEMENT: the unit's move (MovementController._update_movement_display): mode, cap, advance roll, pivot, inches left per model
       if (av.phase === F.Phase.MOVEMENT && !this.session.free && Number(st.units?.[this.selected]?.status) !== IN_RESERVES) {
         const mu = F.actingUnit(st, this.selected);
         const mp = unitMovePreview(s.ctx, st as never, mu);
         if (mp) {
-          const f1 = (x: number): string => x.toFixed(1);
+          const f1 = inches;
           const pv = pivotCostPreview(st as never, mu);
-          const lefts = mp.models.map((m) => m.remaining_inches).filter((x): x is number => x !== null);
-          const left = lefts.length ? (Math.min(...lefts) === Math.max(...lefts) ? `${f1(lefts[0])}"` : `${f1(Math.min(...lefts))}–${f1(Math.max(...lefts))}"`) : '';
-          const parts = mp.mode === null
-            ? [`not moved — Move ${f1(Number(mp.budget?.move ?? 0))}"${Number(mp.budget?.advance ?? 0) > 0 ? ` (+${f1(Number(mp.budget?.advance))}" advance)` : ''}`]
-            : [`${esc(mp.mode)}${mp.mode_locked ? ' (locked)' : ''}`, `cap ${f1(Number(mp.cap_inches ?? 0))}"`, ...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : []), `left ${left}`];
+          // (a turn after a full move is charged past the cap: nothing left, never less than nothing)
+          const lefts = mp.models.map((m) => m.remaining_inches).filter((x): x is number => x !== null).map((x) => Math.max(0, x));
+          const least = lefts.length ? Math.min(...lefts) : 0;
+          const left = lefts.length ? (f1(least) === f1(Math.max(...lefts)) ? `${f1(lefts[0])}"` : `${f1(least)}–${f1(Math.max(...lefts))}"`) : '';
+          const cap = Number(mp.cap_inches ?? 0);
+          const extras = mp.mode === null ? [] : [...(mp.advance_roll > 0 ? [`advance roll ${mp.advance_roll}`] : []), ...(pv.pivot_value > 0 ? [`pivot ${f1(pv.pivot_value)}"${pv.applied ? ' paid' : ''}`] : [])];
+          const readout = mp.mode === null
+            ? `<div class="bp-row"><b>Distance</b> <span>${f1(Number(mp.budget?.move ?? 0))}", not moved yet</span></div>`
+            : distanceHtml(left, cap, least);
           const amd = F.activeMove(st, mu);
           const shwOn = !!amd && !amd.completed && !!amd.shw_mobile;
           const turboOn = !!amd && !amd.completed && !!amd.turbo_boost;
-          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}" data-shw-mobile="${shwOn}" data-turbo="${turboOn}"><b>Move</b> ${parts.join(' · ')}${mp.took_to_skies ? ' · taking to the skies' : ''}${shwOn ? ' · MOBILE (D6 at move end: 1 = battle-shock)' : ''}${turboOn ? ' · turbo: flat 24", cannot charge' : ''}</div>`);
+          out.push(`<div id="move-info" data-unit="${esc(mu)}" data-mode="${esc(mp.mode ?? '')}" data-cap="${mp.cap_inches ?? ''}" data-left="${lefts.length ? f1(Math.min(...lefts)) : ''}" data-skies="${mp.took_to_skies}" data-shw-mobile="${shwOn}" data-turbo="${turboOn}">${readout}${((): string => { const more = [...extras, ...(mp.took_to_skies ? ['taking to the skies'] : []), ...(shwOn ? ['MOBILE (D6 at move end: 1 = battle-shock)'] : []), ...(turboOn ? ['turbo: flat 24", cannot charge'] : [])]; return more.length ? `<div class="hint">${esc(more.join(' · '))}</div>` : ''; })()}</div>`);
           // FLY (21.03): the take-to-the-skies toggle while the mode is not locked (MovementController._update_take_to_skies_visibility)
           if (this.canFly(mu) && !mp.mode_locked && !(F.activeMove(st, mu)?.completed)) {
             out.push(`<label id="take-to-skies" data-unit="${esc(mu)}"><input type="checkbox" data-ui="skies" data-unit="${esc(mu)}"${this.takesToSkies(mu) ? ' checked' : ''}> Take to the skies (-2" move) [J]</label>`);
@@ -8893,7 +8982,7 @@ export class BoardUI {
           // multi-select (MovementController selected_models): box / Ctrl-click / all; drag a ringed model to move them
           if (this.#dragKind(mu) === 'move') {
             const n = this.groupUnit === mu ? this.group.size : 0;
-            out.push(`<div id="group-select" data-unit="${esc(mu)}" data-count="${n}" data-armed="${this.boxArmed}"><b>Models</b> ${n ? `${n} selected — drag one to move them together` : 'Shift-drag a box or Ctrl-click models to move some of them'} <button data-ui="box-select" class="${this.boxArmed ? 'on' : ''}">Box select</button> <button data-ui="group-all">Select all</button>${n ? ' <button data-ui="group-clear">Clear</button>' : ''}${this.groupNote ? `<div class="group-note">${esc(this.groupNote)}</div>` : ''}</div>`);
+            out.push(`<div id="group-select" class="bp-btns" data-unit="${esc(mu)}" data-count="${n}" data-armed="${this.boxArmed}"><div class="bp-row"><b>Models</b> <span>${n ? `${n} picked, drag one to move them` : 'none picked'}</span></div><button data-ui="group-all"${this.#touchToolbarOn() ? '' : ' title="Pick every model (Ctrl+A)"'}>Select all</button> <button data-ui="box-select" class="${this.boxArmed ? 'on' : ''}" title="Then drag a box over the models (or Shift-drag on empty board)">Box select</button> <button data-ui="group-clear"${n ? '' : ' disabled'}>Clear</button>${this.groupNote ? `<div class="group-note">${esc(this.groupNote)}</div>` : ''}</div>`);
           }
         }
       }
@@ -8927,18 +9016,47 @@ export class BoardUI {
         const start = ds
           ? `<span class="hint">Deep Strike unit in Strategic Reserves — choose which placement rules to use:</span> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="deep_strike" id="place-deep-strike">Deep Strike (anywhere more than 8" from enemies)</button> <button data-ui="place" data-unit="${esc(this.selected)}" data-placement="strategic_reserves" id="place-strategic-reserves">Strategic Reserves (within 6" of board edge)</button>`
           : `<button data-ui="place" data-unit="${esc(this.selected)}" id="place-reserve">${ri ? 'Rapid Ingress: set up' : 'Arrive from reserves'}</button>`;
-        out.push(`<div id="reinforce" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? (this.deployDraft ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : start}</div>`);
+        foot.push(`<div id="reinforce" class="bp-btns" data-unit="${esc(this.selected)}" data-rapid-ingress="${ri}" data-placement="${esc(pt)}">${this.placing === this.selected ? (this.deployDraft ? `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `<b>Arriving${ri ? ' (Rapid Ingress)' : how}</b> — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : start}</div>`);
       }
       // the unit's own actions
       const moveBtns = this.#unitMoveShown ? UNIT_MOVE_BUTTONS : new Set<string>();
-      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !moveBtns.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type))));
+      const mine = w ? [] : this.#unitActions(this.selected).map(F.asDispatchable).filter((a): a is Dict => a !== null && !DRAG_ONLY.has(String(a.type)) && !moveBtns.has(String(a.type)) && !shootHidden.has(String(a.type)) && !(insteadOnly && INSTEAD_OF_SHOOTING.has(String(a.type)))
+        // (the unit already picked to shoot is not offered to be picked again)
+        && !(a.type === 'SELECT_SHOOTER' && F.activeShooter(st) === actionUnit(a)));
       if (!av.available) out.push(`<div id="actions" data-available="false" class="na">Available actions: not available — the engine has no availableActions for ${esc(av.phaseName)} yet.</div>`);
-      else out.push(`<div id="actions" data-available="true" data-via="${av.via}" data-count="${mine.length}"><b>Unit actions</b> ${mine.map((a) => this.#button(a)).join(' ') || '<span class="na">none</span>'}</div>`);
-    } else if (!rwOpen) out.push('<div class="hint">Click a unit (marked units can act now).</div>');
+      else {
+        // MOVEMENT: the ways to move are one switch in the body; every other step's actions sit in the footer
+        const begins = av.phase === F.Phase.MOVEMENT && !this.session.free ? mine.filter((a) => isMoveType(a.type)) : [];
+        const mu = F.actingUnit(st, this.selected);
+        const md = begins.length || um ? F.activeMove(st, mu) : null;
+        const mp = begins.length || md ? unitMovePreview(s.ctx, st as never, mu) : null;
+        // (a Reset with nothing placed does nothing; while a disembark is being set up its button has done its work)
+        const placingDisembark = this.#hostDisembark() && this.deployDraft !== null;
+        const rest = mine.filter((a) => !begins.includes(a) && !(a.type === 'RESET_UNIT_MOVE' && !F.pendingUnconfirmedMove(st, mu)) && !(a.type === 'DISEMBARK_UNIT' && placingDisembark) && !(a.type === 'CANCEL_FIGHTER_SELECTION' && aad));
+        const sw = begins.length || (md && md.completed !== true)
+          ? moveSwitchHtml({
+              offered: begins.map((a) => ({ a, idx: this.#buttons.push(a) - 1 })),
+              unitId: mu,
+              unitName: this.#name(mu),
+              mode: md && md.completed !== true ? String(md.mode ?? '') : '',
+              modeLocked: md?.mode_locked === true,
+              staged: Array.isArray(md?.staged_moves) ? (md!.staged_moves as unknown[]).length : 0,
+              move: Number(mp?.budget?.move ?? st.units?.[mu]?.meta?.stats?.move ?? 0),
+              advanceRoll: Number(mp?.advance_roll ?? 0),
+            })
+          : '';
+        const html = `<div id="actions" class="bp-btns" data-available="true" data-via="${av.via}" data-count="${mine.length}">${sw}${rest.map((a) => this.#button(a, unitActionLabel(a, (id) => this.#name(id)))).join(' ')}</div>`;
+        if (sw) out[switchAt] = html;
+        else if (rest.length > 0) foot.push(html);
+        else out.push(html);
+      }
+    } else if (!rwOpen) out.push(`<div class="hint">${this.#touchToolbarOn() ? 'Tap' : 'Click'} a unit (marked units can act now).</div>`);
 
     // MOVEMENT: the UNITS (MOVE / DISEMBARK) list — a pick there switches without asking (auto-confirm)
     const moveUnits = w ? '' : this.#moveUnitsHtml(av);
     if (moveUnits) out.push(moveUnits);
+    const next = w ? '' : this.#nextUnitHtml(av);
+    if (next) foot.push(next);
 
     // Main's deployment progress indicator (Deployment only): both players' "x/y units deployed" and a bar
     if (av.phase === 1) out.push(DD.deploymentProgressHtml(st)); // Phase.DEPLOYMENT
@@ -8961,7 +9079,8 @@ export class BoardUI {
         })
         .join(' ')}</div>`);
     }
-    const offShown = tray ? off.filter((o) => !reserves.some(([id]) => id === o.id)) : off;
+    // (MOVEMENT: a unit inside a transport is in the Units list with its Disembark, not here again)
+    const offShown = (tray ? off.filter((o) => !reserves.some(([id]) => id === o.id)) : off).filter((o) => !moveUnits.includes(`data-unit="${esc(o.id)}"`));
     // Main._append_transport_content_rows (deployment list): under a transport, "⤷ Carrying:" and one row per embarked unit
     const carrying = (id: string): string => {
       if (av.phase !== 1) return '';
@@ -8974,13 +9093,13 @@ export class BoardUI {
     // Rapid Ingress: the unit chosen with USE_RAPID_INGRESS is set up now (Godot's placement dialog)
     const ri = F.rapidIngressPending(st);
     if (ri && (!s.seat || s.seat === ri.player)) {
-      out.push(`<div id="rapid-ingress" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}${this.#riBackOut(ri.player) ? ` <button data-ui="cancel-rapid-ingress" data-player="${ri.player}" id="cancel-rapid-ingress">Cancel Rapid Ingress (keep in reserves, CP refunded)</button>` : ''}</div>`);
+      foot.push(`<div id="rapid-ingress" class="bp-btns" data-unit="${esc(ri.unitId)}" data-player="${ri.player}"><b>Rapid Ingress — Player ${ri.player}</b>: ${esc(this.#name(ri.unitId))} ${this.placing === ri.unitId ? (this.deployDraft ? `arriving — more than 8" from every enemy model (outside the red discs). ${this.#deployingHtml()}` : `arriving — more than 8" from every enemy model (outside the red discs); click to set up. <button data-ui="cancel-place">Cancel</button>`) : this.#move?.spec.unitId === ri.unitId ? '<span class="hint" id="rapid-ingress-host">set it up with the prompt\'s move (one set-up at a time)</span>' : `<button data-ui="place" data-unit="${esc(ri.unitId)}" id="place-rapid-ingress">Set up (Rapid Ingress)</button>`}${this.#riBackOut(ri.player) ? ` <button data-ui="cancel-rapid-ingress" data-player="${ri.player}" id="cancel-rapid-ingress">Cancel Rapid Ingress (keep in reserves, CP refunded)</button>` : ''}</div>`);
     }
 
     // a disembark (the host's 'disembark' board move): DisembarkController's placement, one model per click
     if (this.#hostDisembark() && this.deployDraft) {
       const dm = this.deployDraft.disembark;
-      out.push(`<div id="disembark-place" data-unit="${esc(this.placing)}"><b>Disembark</b>: ${esc(this.#name(this.placing))} — set the models up one at a time, wholly within ${dm ? dm.range.toFixed(0) : 3}" of ${esc(this.#name(dm?.transportId ?? ''))}${dm?.combat ? ' (Combat Disembark)' : ''}. ${this.#deployingHtml()}</div>`);
+      foot.push(`<div id="disembark-place" data-unit="${esc(this.placing)}"><b>Disembark</b>: ${esc(this.#name(this.placing))} — set the models up one at a time, wholly within ${dm ? dm.range.toFixed(0) : 3}" of ${esc(this.#name(dm?.transportId ?? ''))}${dm?.combat ? ' (Combat Disembark)' : ''}. ${this.#deployingHtml()}</div>`);
     }
 
     // phase-level actions + what the last result asks for
@@ -9019,12 +9138,12 @@ export class BoardUI {
       if (gr) out.push(gr);
     }
     const phaseActs = w ? [] : av.actions.map(F.asDispatchable).filter((a): a is Dict => a !== null && actionUnit(a) === '' && !decided.has(String(a.type)) && !(ork && a.type === 'CALL_WAAAGH') && !shootHidden.has(String(a.type)) && !(hostEnds && /^END_/.test(String(a.type))));
-    if (follow.length || phaseActs.length) out.push(`<div id="phase-actions"><b>Next</b> ${[...follow, ...phaseActs].map((a) => this.#button(a, a.type === 'CONFIRM_TARGETS' ? F.confirmTargetsLabel(this.session.ctx, st, F.activeShooter(st)) : undefined)).join(' ')}</div>`);
+    if (follow.length || phaseActs.length) foot.push(`<div id="phase-actions" class="bp-btns">${[...follow, ...phaseActs].map((a) => this.#button(a, a.type === 'CONFIRM_TARGETS' ? F.confirmTargetsLabel(this.session.ctx, st, F.activeShooter(st)) : undefined)).join(' ')}</div>`);
 
     // dice / results
     if (this.last) {
       const v = this.last.verdict;
-      out.push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : F.pendingUnconfirmedMove(st, F.actingUnit(st, this.last.unitId)) ? 'Staged' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
+      (v.valid ? dev : foot).push(`<div id="move-result" data-valid="${v.valid}" data-dispatched="${this.last.dispatched}" class="${v.valid ? 'ok' : 'bad'}">${v.valid ? `${s.pending ? 'Sent' : F.pendingUnconfirmedMove(st, F.actingUnit(st, this.last.unitId)) ? 'Staged' : 'Moved'} ${esc(this.last.unitId)} by (${this.last.dx.toFixed(0)}, ${this.last.dy.toFixed(0)}) px — hash ${s.hash}` : `Illegal: ${esc(v.reason)}`}</div>`);
     }
     const gameLog = this.session.gameLog !== undefined ? this.session.gameLog.slice(-GAME_LOG_LINES).reverse() : this.gameLog;
     if (gameLog.length) {
@@ -9037,27 +9156,28 @@ export class BoardUI {
     if (this.dice.length) {
       out.push('<div id="dice"><b>Dice &amp; results</b>');
       for (const d of this.dice.slice(0, 4)) {
-        out.push(`<div class="roll" data-type="${esc(d.type)}"><div class="rt">${esc(d.type)}${d.log ? ` — ${esc(d.log)}` : ''}</div>`);
+        out.push(`<div class="roll" data-type="${esc(d.type)}"><div class="rt">${esc(describeAction({ type: d.type }))}${d.log ? ` — ${esc(d.log)}` : ''}</div>`);
         if (d.rows.length) out.push(`<table>${d.rows.map((r) => `<tr data-context="${esc(r.context)}"><td>${esc(r.context)}</td><td>${r.rolls.map((x) => `<span class="die">${x}</span>`).join('')}</td><td>${esc(r.detail)}</td></tr>`).join('')}</table>`);
         out.push('</div>');
       }
       out.push('</div>');
     }
     if (s.history.length) {
-      out.push('<details><summary>History</summary><ol id="history">');
-      for (const h of s.history.slice(-12)) out.push(`<li data-hash="${h.hash}">${esc(String(h.action.type))} ${esc(String(h.action.actor_unit_id ?? h.action.unit_id ?? ''))} ${esc(String(h.action.payload?.model_id ?? ''))} → <code>${h.hash}</code></li>`);
-      out.push('</ol></details>');
+      dev.push('<details><summary>History</summary><ol id="history">');
+      for (const h of s.history.slice(-12)) dev.push(`<li data-hash="${h.hash}">${esc(String(h.action.type))} ${esc(String(h.action.actor_unit_id ?? h.action.unit_id ?? ''))} ${esc(String(h.action.payload?.model_id ?? ''))} → <code>${h.hash}</code></li>`);
+      dev.push('</ol></details>');
     }
     // the panel is redrawn as a whole: a player typing a note keeps the field's focus and caret
     const active = (this.opts.panel.ownerDocument?.activeElement ?? null) as HTMLInputElement | null;
     const keep = active?.id === 'ai-note' && this.opts.panel.contains(active) ? { start: active.selectionStart, end: active.selectionEnd } : null;
-    const html = out.join('');
+    const html = panelHtml({ tools, body: out, foot, dev });
     if (this.#keepSamePanel && html === this.#panelHtml && this.opts.panel.childNodes.length > 0) {
       console.info(`[board] highlight redraw kept the panel's nodes (markup unchanged)`);
       return;
     }
     this.#panelHtml = html;
     this.opts.panel.innerHTML = html;
+    markMainButton(this.opts.panel);
     if (keep) {
       const n = this.opts.panel.querySelector('#ai-note') as HTMLInputElement | null;
       n?.focus();

@@ -365,8 +365,15 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     if (answers.length === 0) return null;
     return { key: `room:${d.kind}`, dialog: 'RoomDecision', variant: 'choose', player: d.player, title: decisionLabel(d.kind), options: answers.map((a, i) => ({ id: String(i), label: String(a.description ?? a.type), action: a as never, tone: 'primary' })) };
   };
+  let shownUnit = '';
   ui = new BoardUI({ board: hud.boardSlot, panel: hud.boardPanelSlot!, session: s, caption, hud: false, prompts: false, onChange: refresh, onSelect: () => {
       hud.update(model());
+      // desktop: another unit picked, its panel comes back into view (the column may be down at the log)
+      if (ui.selected !== shownUnit) {
+        shownUnit = ui.selected;
+        const side = hud.el.querySelector<HTMLElement>('.uk-hud-side');
+        if (side && !hud.el.classList.contains('uk-phone')) side.scrollTop = 0;
+      }
       zoom?.sync();
     }, onDraft: (d) => void hud.setDraft(d), rotation: savedRotation() + sideTurn(), onRotate: (deg) => saveRotation(normRotation(deg - sideTurn())), touchLens: true, bindings,
     // K / "Suggest (K)": the AI's suggestion for this seat (Godot AISuggestionOverlay); the AI data loads on the first ask
@@ -375,6 +382,8 @@ export function mountBoard(host: HTMLElement, session: BoardSession, viewer: num
     gameVersion: RELEASES[0]?.version ?? '',
     ...(opts.isAiSeat ? { isAiSeat: opts.isAiSeat } : {}),
     ...(opts.autoAssignSingleTarget === false ? { autoAssignSingleTarget: false } : {}) });
+  // the panel's developer lines (state hash, action types): out of the player's sight unless the address has ?debug
+  hud.el.classList.toggle('uk-debug', new URLSearchParams(globalThis.location?.search ?? '').has('debug'));
   if (!opts.readOnly) mountActionBar(hud);
   zoom = mountZoomButtons(ui, hud.boardSlot);
   refresh();

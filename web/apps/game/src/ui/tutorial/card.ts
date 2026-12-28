@@ -3,7 +3,7 @@
 // the hint after N seconds and the buttons; the summary card; a pulsing ring around the step's anchor (strict:
 // the rest of the screen is dimmed and swallows clicks); the "Not that one" toast with a shake; and the exit
 // confirm ("Leave the tutorial?").
-import { phoneWords } from './phone-words.ts';
+import { phoneWords, webWords } from './phone-words.ts';
 import { bbcodeToHtml, renderTokens, type CardView, type Device, type Voice } from '@w40k/tutorial';
 import { HOTKEY_BINDINGS } from '@w40k/ui-kit';
 
@@ -24,7 +24,7 @@ export interface CardHandlers {
 export type AnchorRect = () => DOMRect | null;
 
 /** On a phone (the HUD's phone layout), the words for where its controls are (phone-words.ts). */
-const onPhone = (s: string): string => (document.querySelector('.uk-hud.uk-phone') !== null ? phoneWords(s) : s);
+const onPhone = (s: string): string => (document.querySelector('.uk-hud.uk-phone') !== null ? phoneWords(webWords(s)) : webWords(s));
 const html = (s: string, device: Device): string => bbcodeToHtml(renderTokens(onPhone(s), { device, keyName, touchLabel: (k) => TOUCH_LABELS[k] ?? '' }));
 
 /** KeybindingManager.get_key_display_name over the web game's bindings (ui-kit HOTKEY_BINDINGS, Godot's ids). */

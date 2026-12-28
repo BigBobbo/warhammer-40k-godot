@@ -291,9 +291,9 @@ export function fightBannerView(state: Dict): FightBannerView | null {
   return { subphase, subphaseText: `${st.icon}  ${SUBPHASE_STYLE[subphase]?.display ?? subphase}`, playerText: `Player ${player} Selects`, player, unitsText: `${remaining} unit${remaining === 1 ? '' : 's'} remaining`, remaining };
 }
 
-/** FightPhaseStateBanner.show_subphase_transition's label: "PILE_IN COMPLETE → FIGHT" (display names where it has them). */
+/** FightPhaseStateBanner.show_subphase_transition's label: "PILE IN COMPLETE → FIGHT" (Godot: "PILE_IN"; display names where it has them). */
 export function subphaseTransitionText(from: string, to: string): string {
-  return `${SUBPHASE_STYLE[from]?.display ?? from} COMPLETE \u2192 ${SUBPHASE_STYLE[to]?.display ?? to}`;
+  return `${SUBPHASE_STYLE[from]?.display ?? from.replace(/_/g, ' ')} COMPLETE \u2192 ${SUBPHASE_STYLE[to]?.display ?? to.replace(/_/g, ' ')}`;
 }
 
 /** TRANSITION_OVERLAY_DURATION (s) */

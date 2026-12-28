@@ -122,7 +122,9 @@ export function anchorElement(view: GameView, a: WebAnchor): Element | null {
 export function anchorRect(view: GameView, a: WebAnchor): DOMRect | null {
   const el = anchorElement(view, a);
   if (!el) return null;
-  (el as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  // (the panel's footer sticks to the column's edge, always in sight: scrolling to it would run the column to its end)
+  const foot = el.closest('.bp-foot');
+  if (foot === null || getComputedStyle(foot).position !== 'sticky') (el as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   return el.getBoundingClientRect();
 }
 

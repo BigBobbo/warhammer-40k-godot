@@ -207,6 +207,121 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-tabs { display: flex; gap: 2px; flex-wrap: wrap; }
 .uk-tab { font: inherit; font-size: 12px; color: var(--uk-muted); background: var(--uk-panel); border: 1px solid var(--uk-line); border-radius: 6px 6px 0 0; padding: 5px 9px; cursor: pointer; }
 .uk-tab[aria-selected='true'] { color: var(--uk-text); border-color: var(--uk-accent); }
+/* The board's panel (@w40k/board panel-layout.ts): .bp-tools, .bp-body, .bp-foot, and .bp-dev (state hash, history),
+   which players never see (?debug in the address shows it). One button look and one grid for everything in it. */
+.uk-hud:not(.uk-debug) .bp-dev { display: none; }
+.uk-hud .bp-dev { color: var(--uk-muted); font-size: 12px; font-weight: 400; }
+.uk-hud .bp-tools, .uk-hud .bp-tools > div:not(#touch-tools) { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.uk-hud .bp-tools > div:not(#touch-tools) { flex: 1 1 0; }
+.uk-hud .bp-tools #touch-tools { flex: 1 0 100%; margin: 0 !important; }
+.uk-hud :where(.bp-tools, .bp-body, .bp-foot) button:not(.die) { font: inherit; line-height: 1.25; margin: 0; padding: 6px 10px; min-height: 38px; color: var(--uk-text); background: #2a3042; border: 1px solid #434c66; border-radius: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.uk-hud :where(.bp-tools, .bp-body, .bp-foot) button:not(.die):hover:not(:disabled) { border-color: var(--uk-accent); }
+.uk-hud :where(.bp-tools, .bp-body, .bp-foot) button:not(.die):focus-visible { outline: 2px solid var(--uk-accent); outline-offset: 2px; }
+.uk-hud :where(.bp-tools, .bp-body, .bp-foot) button:not(.die):disabled { opacity: .5; cursor: not-allowed; }
+.uk-hud :where(.bp-body, .bp-foot) button.on { color: #ffe2a6; background: #4a3b1c; border-color: var(--uk-accent); }
+.uk-hud .bp-tools button { flex: 1 1 0; min-height: 34px; padding: 4px 6px; font-size: 12px; color: var(--uk-muted); background: transparent; border-color: var(--uk-line); white-space: nowrap; }
+.uk-hud .bp-body, .uk-hud .bp-foot { display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--uk-panel); border: 1px solid var(--uk-line); border-radius: var(--uk-radius); }
+.uk-hud .bp-foot { gap: 8px; }
+/* the group with the main button first (an error above it stays on top) */
+.uk-hud .bp-foot > * { order: 2; }
+.uk-hud .bp-foot > :has(.bp-main) { order: 1; }
+.uk-hud .bp-foot > :is(#error, #move-result) { order: 0; }
+.uk-hud .bp-body > *, .uk-hud .bp-foot > * { margin-top: 0; margin-bottom: 0; min-width: 0; }
+.uk-hud .bp-body h3 { font-size: 16px; }
+.uk-hud :where(.bp-body, .bp-foot) .hint { color: var(--uk-muted); }
+.uk-hud :where(.bp-body, .bp-foot) .good { color: #6fd39a; }
+.uk-hud :where(.bp-body, .bp-foot) :is(.bad, .illegal, .warn) { color: #ff9d94; }
+.uk-hud .bp-foot > :is(#error, #move-result), .uk-hud .bp-foot .illegal { padding: 8px 10px; background: rgba(224, 87, 79, .14); border: 1px solid rgba(224, 87, 79, .55); border-radius: 8px; }
+/* a label on the left, its value on the right */
+.uk-hud .bp-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.uk-hud .bp-row > span { color: var(--uk-muted); text-align: right; }
+.uk-hud .bp-meter { height: 8px; margin-top: 6px; border-radius: 4px; background: #0f1219; overflow: hidden; }
+.uk-hud .bp-meter > i { display: block; height: 100%; background: var(--uk-accent); }
+/* rows of buttons: equal widths, edges aligned; text takes a line of its own */
+.uk-hud :where(.bp-btns, #shoot-targets, #charge-targets, #fight-targets, #weapons, #offboard-units, #reserves, #UnitSelector, #shoot-actions, #grenade, #grenade-list, #weapon-order, .rm-buttons, .decision, #ork-command) { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; }
+.uk-hud :where(.bp-btns, #shoot-targets, #charge-targets, #fight-targets, #weapons, #offboard-units, #reserves, #UnitSelector, #shoot-actions, #grenade, #grenade-list, #weapon-order, .rm-buttons, .decision, #ork-command) > button { flex: 1 1 calc(50% - 4px); min-width: 0; }
+.uk-hud :where(.bp-btns, #shoot-targets, #charge-targets, #fight-targets, #weapons, #offboard-units, #reserves, #shoot-actions, #weapon-order, .decision) > :not(button) { flex: 1 0 100%; min-width: 0; }
+/* a heading and its one-line hint share the line */
+.uk-hud :is(#shoot-targets, #charge-targets, #fight-targets) > b:has(+ .hint) { flex: none; }
+.uk-hud :is(#shoot-targets, #charge-targets, #fight-targets) > b + .hint { flex: 1 1 0; text-align: right; }
+.uk-hud #shoot-targets > button { flex-basis: 100%; }
+.uk-hud #move-info > .hint { margin-top: 6px; }
+.uk-hud #fight-select-units, .uk-hud .fight-sub { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.uk-hud .fight-sub-player { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.uk-hud #fight-step { display: flex; flex-direction: column; gap: 8px; }
+.uk-hud #fight-step-units { display: flex; flex-wrap: wrap; gap: 8px; }
+.uk-hud #fight-step-units > button { flex: 1 1 calc(50% - 4px); }
+.uk-hud #fight-step [hidden] { display: none; }
+.uk-hud .fight-sub-player > button { flex: 1 1 0; }
+.uk-hud #weapon-tree, .uk-hud .bp-body .weapon-row { row-gap: 4px; }
+.uk-hud #weapon-tree { display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: 10px; }
+.uk-hud #weapon-tree > :not(button) { flex: 1 0 100%; }
+.uk-hud #weapon-tree > b { flex: 1 0 100%; }
+.uk-hud #weapon-tree > b + .hint { text-align: left; margin-top: -8px; }
+.uk-hud #weapon-tree > button { flex: 1 1 calc(50% - 4px); }
+.uk-hud #weapon-tree .weapon-row { grid-template-columns: minmax(110px, 1fr) fit-content(55%) auto !important; }
+.uk-hud #weapon-tree .weapon-row > button:first-child { width: 100%; text-align: left; }
+.uk-hud #weapon-tree .weapon-target { text-align: right; color: var(--uk-muted); }
+.uk-hud .bp-body :is(#shooter-list, #shoot-all, #grenade) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.uk-hud .bp-body :is(#shooter-list, #shoot-all, #grenade) > button { flex: 1 1 calc(50% - 4px); min-width: 0; }
+.uk-hud .bp-body #shooter-list > label { flex: 1 1 0; text-align: right; color: var(--uk-muted); }
+.uk-hud #group-select > button, .uk-hud #deploy-formation > button { flex-basis: 0; padding: 6px 4px; }
+.uk-hud .bp-btns > :is(#rotate-left, #rotate-right, #deploy-rotate-left, #deploy-rotate-right) { flex: 1 1 calc(50% - 4px); }
+/* the step's one main button: always first, full width */
+.uk-hud :is(#fight-stage-buttons, #shoot-stage-buttons) { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.uk-hud :is(#fight-stage-buttons, #shoot-stage-buttons) > button { flex: 1 0 100%; }
+.uk-hud :is(#fight-stage-continue, #shoot-stage-continue, #fight-stage-done):not(:disabled) { min-height: 50px; font-size: 16px; font-weight: 700; color: #1a1406; background: var(--uk-accent); border-color: var(--uk-accent); }
+.uk-hud .bp-foot button.bp-main { flex: 1 0 100%; order: 1; min-height: 50px; font-size: 16px; font-weight: 700; color: #1a1406; background: var(--uk-accent); border-color: var(--uk-accent); }
+.uk-hud .bp-foot button.bp-main:hover:not(:disabled) { background: #e8b75c; }
+.uk-hud .bp-foot button.bp-main:disabled { opacity: 1; color: var(--uk-muted); background: #2a3042; border-color: #434c66; }
+.uk-hud .bp-foot .bp-btns > button:not(.bp-main) { order: 2; }
+.uk-hud .bp-foot .bp-btns > #pick-offenders { flex-basis: 100%; order: 0; border-color: rgba(224, 87, 79, .55); }
+/* the move types: one switch */
+.uk-hud .bp-seg { display: flex; flex: 1 0 100%; gap: 4px; padding: 4px; background: #0f1219; border: 1px solid var(--uk-line); border-radius: 10px; }
+.uk-hud .bp-seg button { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 4px; font-weight: 600; background: transparent; border-color: transparent; border-radius: 7px; }
+.uk-hud .bp-seg button > * { display: block; }
+.uk-hud .bp-seg button small { font-weight: 400; font-size: 12px; color: var(--uk-muted); }
+.uk-hud .bp-seg button.on:disabled { opacity: 1; color: #ffe2a6; background: #4a3b1c; border-color: var(--uk-accent); cursor: default; }
+/* a list of units: the name on the left, where it stands on the right */
+.uk-hud .move-units { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.uk-hud .move-units .hdr { color: var(--uk-muted); font-size: 12px; }
+.uk-hud .move-units button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; }
+.uk-hud .move-units button small { display: block; color: var(--uk-muted); }
+.uk-hud .move-units button em { flex: none; font-style: normal; font-size: 12px; color: var(--uk-muted); }
+.uk-hud .move-units button[data-status='completed'] em { color: #6fd39a; }
+.uk-hud .move-units button.on em { color: #ffe2a6; }
+/* the melee dialog's rows */
+.uk-hud #AttackAssignmentDialog, .uk-hud #AttackAssignmentDialog #Content { display: flex; flex-direction: column; gap: 8px; }
+.uk-hud #AttackAssignmentDialog .aad-list, .uk-hud #AttackAssignmentDialog #GroupsBox { display: flex; flex-direction: column; gap: 6px; }
+.uk-hud #AttackAssignmentDialog .aad-list button { width: 100%; text-align: left; }
+.uk-hud #AttackAssignmentDialog .aad-group { padding: 8px; border: 1px solid var(--uk-line); border-radius: 8px; }
+.uk-hud #AttackAssignmentDialog .aad-group.focused { border-color: var(--uk-accent); }
+.uk-hud #AttackAssignmentDialog .aad-group-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }
+.uk-hud #AttackAssignmentDialog .aad-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.uk-hud #AttackAssignmentDialog .aad-buttons button { flex: 1 1 calc(50% - 4px); }
+.uk-hud #AttackAssignmentDialog .aad-order-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.uk-hud #AttackAssignmentDialog .aad-flat { background: none; border: 0; text-align: left; padding: 0; }
+.uk-hud #AttackAssignmentDialog .aad-warn { color: #e8b26a; }
+.uk-hud #AttackAssignmentDialog .aad-buttons.aad-end { position: sticky; bottom: 0; z-index: 2; margin: 0 -12px -12px; padding: 12px; background: var(--uk-panel); border-top: 1px solid var(--uk-line); border-radius: 0 0 var(--uk-radius) var(--uk-radius); }
+.uk-hud #AttackAssignmentDialog .aad-end #ConfirmButton, .uk-hud #AttackAssignmentDialog .aad-end #SkipFightButton { flex: 1 0 100%; min-height: 50px; font-size: 16px; font-weight: 700; color: #1a1406; background: var(--uk-accent); border-color: var(--uk-accent); }
+.uk-hud #AttackAssignmentDialog .aad-end #ConfirmButton:disabled { display: none; }
+/* Desktop: the panel's parts join the column (its own boxes vanish), so the footer sticks to the column's bottom edge
+   whatever is scrolled above it; the unit card reads as the panel's head. */
+.uk-hud:not(.uk-phone) .uk-hud-controls { display: contents; }
+.uk-hud:not(.uk-phone) .uk-hud-side { scroll-padding-bottom: 170px; overflow-anchor: none; }
+.uk-hud:not(.uk-phone) .uk-hud-side > *, .uk-hud:not(.uk-phone) :is(.bp-tools, .bp-body, .bp-dev, .bp-foot) { flex-shrink: 0; }
+/* nothing picked: the panel says what to click, an empty card adds nothing */
+.uk-hud:not(.uk-phone) .uk-hud-controls:not(:empty) ~ [data-uk-tabpane='unit'] > :not(.uk-charge-host):has(> .uk-empty) { display: none; }
+.uk-charge-status:has(.uk-empty) :is(.uk-h, .uk-charge-fails) { display: none; }
+.uk-hud-side a { color: var(--uk-accent); }
+.uk-hud:not(.uk-phone) .bp-tools { order: -3; }
+.uk-hud:not(.uk-phone) .uk-hud-side > [data-uk-tabpane='unit'] { order: -2; }
+.uk-hud:not(.uk-phone) .bp-body { order: -1; }
+.uk-hud:not(.uk-phone) .bp-dev { order: 98; }
+.uk-hud:not(.uk-phone) .bp-foot { order: 99; position: sticky; bottom: 0; z-index: 3; margin-top: auto; max-height: 60vh; overflow-y: auto; box-shadow: 0 -10px 14px -4px var(--uk-bg); }
+.uk-hud:not(.uk-phone) .bp-body #sel { display: none; }
+.uk-hud.uk-phone .uk-hud-controls > :is(.bp-tools, .bp-body, .bp-foot) { margin-bottom: 8px; }
+.uk-hud.uk-phone :is(.bp-tools, .bp-body, .bp-foot) button:not(.die) { min-height: 44px; }
 /* Desktop: unit card, stratagems and missions stacked; log / dice behind the tab bar. */
 .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='controls'], .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='unit'], .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='army'],
 .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='stratagems'], .uk-hud:not(.uk-phone) .uk-tab[data-uk-hud-tab='missions'] { display: none; }
@@ -279,9 +394,6 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone .uk-reserves-badge .uk-res-title { font-size: 0; letter-spacing: 0; margin: 0; }
 .uk-hud.uk-phone .uk-reserves-badge .uk-res-title::before { content: 'Res.'; font-size: 12px; }
 .uk-hud.uk-phone .uk-reserves-badge .uk-res-p { display: none; }
-/* the board panel's developer line (position, state hash): its Undo stays */
-.uk-hud.uk-phone .uk-hud-controls .hash { font-size: 0; }
-.uk-hud.uk-phone .uk-hud-controls .hash button { font-size: 14px; }
 .uk-hud.uk-phone .uk-step { padding: 2px 5px; font-size: 11px; }
 /* a question sits above the action bar: the phase's End (ending a pile-in, declining the rest) stays in reach */
 .uk-hud.uk-phone .uk-hud-prompt { left: 4px; right: 4px; bottom: calc(var(--uk-tabs-h) + var(--uk-acts-h) + 12px); }
@@ -302,9 +414,9 @@ li.uk-log-note .uk-log-text { font-style: italic; }
 .uk-hud.uk-phone.uk-land:not(.uk-has-acts) .uk-hud-acts { visibility: hidden; }
 .uk-hud.uk-phone.uk-land.uk-has-end .uk-acts-row { margin-right: 0; }
 .uk-hud.uk-phone.uk-land .uk-phase-bar .uk-end, .uk-hud.uk-phone.uk-land.uk-has-acts .uk-phase-bar .uk-end { left: auto; right: 4px; bottom: calc(var(--uk-tabs-h) + 8px); width: var(--uk-land-side); height: 46px; font-size: 14px; }
-/* the active tab's pane is always there; opened (its tab tapped) it takes the scores' row too, over an open question */
+/* the active tab's pane is always there; opened (its tab tapped) it takes the scores' row too, over an open question; never the action bar (its main button stays in reach) */
 .uk-hud.uk-phone.uk-land .uk-hud-pane { grid-area: sheet; align-self: stretch; max-height: none; box-shadow: none; border-top-width: 1px; }
-.uk-hud.uk-phone.uk-land.uk-sheet-open:not(.uk-sheet-pinned) .uk-hud-pane { grid-row: 2 / 5; }
+.uk-hud.uk-phone.uk-land.uk-sheet-open:not(.uk-sheet-pinned) .uk-hud-pane { grid-row: 2 / 4; }
 .uk-hud.uk-phone.uk-land .uk-hud-prompt { grid-column: 2; grid-row: 2 / 5; position: static; min-height: 0; background: var(--uk-bg); }
 .uk-hud.uk-phone.uk-land:not(.uk-has-prompt) .uk-hud-prompt { display: none; }
 .uk-hud.uk-phone.uk-land .uk-hud-prompt > .uk-panel { max-height: 100%; }

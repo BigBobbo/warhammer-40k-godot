@@ -164,7 +164,8 @@ async function shoot(name: string, page: Page, errors: string[]): Promise<void> 
   // the shooter tapped on the board, its Select Shooter, no stratagem, the target picked in the panel
   await tapUnit(page, shooter);
   await page.getByRole('button', { name: 'No stratagem' }).first().click({ timeout: 5000 }).catch(() => undefined);
-  await page.locator('button[data-action-type="SELECT_SHOOTER"]:visible').first().click({ timeout: 5000 });
+  // (the click on the unit may have made it the shooter already: then no button asks for it again)
+  if (!(await page.locator('#weapon-tree').isVisible())) await page.locator('button[data-action-type="SELECT_SHOOTER"]:visible').first().click({ timeout: 5000 });
   await page.getByRole('button', { name: 'No stratagem' }).first().click({ timeout: 5000 }).catch(() => undefined);
   // the targeting panel's quick-assign row (ShootingController _refresh_quick_assign_buttons, Z2 parity: "All → <name>  [range T Sv (models)]  ~dmg", "→ <name> ..." once a weapon is picked)
   await page.locator('#shoot-targets button[data-ui="shoot-target"]', { hasText: /^(All )?→ Custodian Guard Sodality\b/ }).first().click({ timeout: 5000 });

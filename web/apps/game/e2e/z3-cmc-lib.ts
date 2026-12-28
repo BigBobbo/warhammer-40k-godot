@@ -237,7 +237,7 @@ export async function runStep(page: Page, st: Step): Promise<void> {
     if (st.optional && !(await loc.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false))) return void say(`     (optional "${st.click}" not shown: skipped)`);
     await loc.click();
   } else if ('action' in st) {
-    const loc = page.locator(`#board-host button[data-action-type="${st.action}"]:visible`);
+    const loc = page.locator(`#board-host button[data-action-type="${st.action}"]:not([disabled]):visible`);
     const btn = (st.text ? loc.filter({ hasText: st.text }) : loc).first();
     if (st.optional && !(await btn.waitFor({ state: 'visible', timeout: 2000 }).then(() => true, () => false))) return void say(`     (optional ${st.action} not shown: skipped)`);
     await btn.click();
@@ -479,14 +479,14 @@ kase('cus_unstoppable_momentum', { fixture: 'cus11e_c5_active', prep: { detachme
   { click: 'No stratagem', in: 'prompt', label: "decline the ka'tah" },
   { drag: 'U_TELEMON_A', dx: 0, dy: -2, label: 'drag the Telemon 2" (the move, staged)' },
   // (Y3 wave 10, Godot MovementController: a drop stages the model; End This Unit's Move confirms the move)
-  { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "End This Unit's Move" },
+  { action: 'CONFIRM_UNIT_MOVE', text: 'Finish move', label: "End This Unit's Move" },
   { expect: "i.log.some((l) => l.endsWith('CONFIRM_UNIT_MOVE')) && Math.abs(st.units.U_TELEMON_A.models[0].position.y - 1758.74) < 1", what: 'the Telemon moved 2" on the board' },
 ]);
 kase('cus_swift_as_the_eagle_reactive', { fixture: 'cus11e_c5_reactive', prep: { detachments: { '2': 'Guardians of the Throne' }, move_to: { U_NOBZ_A: [23.0, 35.0] } }, transition_to_phase: PH.MOVEMENT, martial_katah: true, rng_seed: 4242 }, [
   { tap: 'U_NOBZ_A', label: 'P1 selects the Nobz' },
   { action: 'BEGIN_NORMAL_MOVE', label: 'Move (normal)', optional: true },
   { drag: 'U_NOBZ_A', dx: 0, dy: 0.5, label: 'drag the Nobz 0.5" (staged)' },
-  { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "End This Unit's Move" },
+  { action: 'CONFIRM_UNIT_MOVE', text: 'Finish move', label: "End This Unit's Move" },
   // (wave 10, Godot HandoffManager parity: a reactive seat change in a battle round — another player's window or
   //  decision while the active player stays the same, and the way back — shows no hot-seat cover; online: the joiner's device)
   { expect: "!i.handoff && i.window.id === 'enemy_ended_move' && i.window.player === 2 && !i.prompt.theirs && /^You: P2 /.test(i.turn)", what: "enemy_ended_move: no hot-seat cover (reactive), Player 2's window on screen", online: "i.window.id === 'enemy_ended_move' && i.window.player === 2 && i.prompt.theirs" },
@@ -502,7 +502,7 @@ kase('cus_swift_as_the_eagle_reactive', { fixture: 'cus11e_c5_reactive', prep: {
   { expect: "(window.__z3cgb = st.units.U_CUSTODIAN_GUARD_B.models.map((m) => m.position.y)) && true", what: 'mark Custodian Guard B' },
   // (a plain drag moves one model since board fb1e3813a — Godot MovementController; the whole unit is a Shift-drag)
   { drag: 'U_CUSTODIAN_GUARD_B', dx: 0, dy: 2, shift: true, label: 'P2 Shift-drags Custodian Guard B 2" away from the Nobz (the whole unit: the Swift move, staged)' },
-  { action: 'CONFIRM_UNIT_MOVE', text: "End This Unit's Move", label: "P2: End This Unit's Move" },
+  { action: 'CONFIRM_UNIT_MOVE', text: 'Finish move', label: "P2: End This Unit's Move" },
   { expect: "st.phase_state.movement._reactive_move_owner === 0 && i.log.some((l) => l.endsWith('P2 CONFIRM_UNIT_MOVE')) && st.units.U_CUSTODIAN_GUARD_B.models.every((m, k) => Math.abs(m.position.y - window.__z3cgb[k] - 80) < 0.5)", what: "SWIFT AS THE EAGLE: Custodian Guard B moved 2\", the move confirmed with End This Unit's Move" },
   { expect: "!i.handoff && /^You: P1 /.test(i.turn)", what: "back to P1 with no cover (reactive; the phase is P1's again)", online: "window.__game.play.client().waitingOn === 1" },
   { handoff: true, mode: 'online', label: 'back to P1' },

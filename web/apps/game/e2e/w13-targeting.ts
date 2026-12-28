@@ -177,7 +177,7 @@ async function runCase(ctx: any, dev: string, c: Case): Promise<void> {
         say(`     resolve ${k}: ${JSON.stringify(labels.slice(0, 6))}`);
         if (labels.length === 0) break;
         // the player's own step buttons before the engine-allocation fallback (APPLY_SAVES offered as ALLOCATE_SAVES)
-        const pick = labels.find((t: string) => !/engine allocation/.test(t)) ?? labels[0];
+        const pick = labels.find((t: string) => !/^Roll saves$/.test(t)) ?? labels[0];
         await page.locator('button:visible').filter({ hasText: new RegExp(`^${pick.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }).first().click();
         await settle(page);
       }

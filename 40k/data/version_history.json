@@ -2,6 +2,21 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.239.0",
+      "date": "2026-12-28",
+      "summary": "Web game: a tidier side panel, with one main button always in the same place, and placed models can no longer be sent back by accident",
+      "changes": [
+        "Fixed: pressing \"Move\" again after placing models sent the whole unit back to where it started. The move type is now locked once models are placed; Reset unit unlocks it.",
+        "The next thing to do is one gold button at the bottom of the side panel, in every phase. It stays there however far you scroll.",
+        "Normal, Advance, Fall back and Stay still are one switch that shows how far each lets you go.",
+        "A bar shows how much of the move is left, and the panel tells you when every model has moved.",
+        "The unit list shows who still has to move and who is done, and a Next button takes you to the next unit.",
+        "Buttons line up and have the same size, and the state hash, unit codes and other developer text are gone.",
+        "The game log says what happened in plain words, one line per move instead of one per model.",
+        "New names: Finish move (was End This Unit's Move), Undo and Reset unit."
+      ]
+    },
+    {
       "version": "1.238.1",
       "date": "2026-12-27",
       "summary": "Board: clicks no longer land on a token that is still sliding; the AI checks its paths at the facing it places models",

@@ -44,7 +44,7 @@ test('fightSelectionView: FightController\'s fighter-selection panel — banner,
   const data = s.state.phase_state.fight._pending_fight_selection_data as Dict;
   assert.equal(v.selectingPlayer, Number(data.selecting_player));
   assert.equal(v.turnText, `PLAYER ${v.selectingPlayer}'S TURN TO SELECT`);
-  assert.equal(v.subphaseText, `Current: ${String(data.current_subphase)} Subphase`);
+  assert.equal(v.subphaseText, `Now: ${F.subphaseName(String(data.current_subphase))}`);
   assert.deepEqual(v.sections.map((x) => x.name).slice(0, 2), ['FIGHTS_FIRST', 'REMAINING_COMBATS'], "Godot's section order");
   assert.equal(v.sections.filter((x) => x.current).length, 1, 'one current subphase');
   const pickable = v.sections.flatMap((x) => x.players.flatMap((g) => g.units)).filter((u) => u.action !== null);
