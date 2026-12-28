@@ -173,7 +173,7 @@ The tool starts from sensible layouts for the goals, then nudges models and keep
 
 | Step | Done when |
 |---|---|
-| 1. Check the rules and the three boards | The boards question in section 10 is settled (the reserves limit was fixed in 1.239.1) |
+| 1. Check the rules and the three boards | The boards question in section 10 is settled (the reserves limit was fixed in 1.240.1) |
 | 2. Simple experts for every phase, basic placement tool, no learning | It plays complete, legal games with both armies |
 | 3. Measure the new AI's speed | We have a figure we trust |
 | 4. Train the first judge | **It passes the checkpoint below** |

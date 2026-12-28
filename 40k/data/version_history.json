@@ -2,12 +2,23 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.239.1",
+      "version": "1.240.1",
       "date": "2026-12-28",
       "summary": "Web game: reserves are limited by points only, as in the 11th edition rules",
       "changes": [
         "You can start any number of units in reserves, as long as they cost no more than 50% of your army's points. The extra limit of half your units was a rule from the last edition and is gone.",
         "Games you have already started keep the old limit."
+      ]
+    },
+    {
+      "version": "1.240.0",
+      "date": "2026-12-28",
+      "summary": "Cloud saves in the web game: your saves are copied to the save server, so you can load them on another device or in the desktop game",
+      "changes": [
+        "Save & Load now also keeps a copy of your named saves, quick saves and phase-start autosaves on the save server (save slots stay on this device)",
+        "The save list shows your saves from the server too: [Cloud] marks one of your saves that is not on this device, [Shared] marks another player's save",
+        "Load a cloud save from any device or browser, including saves made in the desktop game; delete your own cloud saves from the list (another player's saves cannot be deleted)",
+        "If the save server cannot be reached, your save is still kept on this device and a notice says the cloud copy failed; the list then shows your local saves only"
       ]
     },
     {
