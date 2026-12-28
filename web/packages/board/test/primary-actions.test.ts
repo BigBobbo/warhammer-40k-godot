@@ -30,6 +30,10 @@ test('a unit that is done: on to the next one; while it still has something to d
   const next = '<div id="next-unit"><button data-ui="next-unit" id="next-unit-go" data-unit="U_B">Next: Battlewagon</button></div>';
   assert.deepEqual(show(next), ['primary:Next unit']);
   assert.deepEqual(show(`<div id="actions">${act('BEGIN_NORMAL_MOVE', 'Move')}</div>${next}`), ['primary:Move', 'plain:Next unit']);
+  // a unit inside a transport has no token to tap: the way to the list stays beside Next
+  const inside = '<div id="move-units"><button data-ui="select" data-unit="U_C" data-status="embarked">Boyz</button></div>';
+  assert.deepEqual(show(next + inside), ['primary:Next unit', 'plain:Choose a unit']);
+  assert.deepEqual(show(inside), ['primary:Choose a unit']);
 });
 
 test('the bar presses the panel\'s own button', () => {

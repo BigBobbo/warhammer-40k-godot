@@ -92,7 +92,10 @@ export function primaryActions(panel: HTMLElement): PrimaryActions {
     return { key, label: SHORT[button.id] ?? SHORT[type] ?? text(button), tone: ICONS.has(button.id) ? 'icon' : i === 0 ? 'primary' : 'plain', disabled: button.disabled, button };
   });
   // units that are not on the board (deployment, arrivals) cannot be tapped there: the way to their list
-  if (actions.length === 0 && step === undefined && panel.querySelector('#offboard-units button:not([disabled])') !== null) actions.push({ key: 'open-panel', label: 'Choose a unit', tone: 'primary', disabled: false, button: null });
+  // (in the Movement phase a unit inside a transport is a row of the Units list; the bar's Next goes to a unit on the board)
+  const unseen = panel.querySelector('#offboard-units button:not([disabled]), #move-units button[data-status="embarked"]') !== null;
+  const picksNext = actions.every((a) => a.key === 'next-unit-go');
+  if (step === undefined && picksNext && unseen) actions.push({ key: 'open-panel', label: 'Choose a unit', tone: actions.length === 0 ? 'primary' : 'plain', disabled: false, button: null });
   const error = text(panel.querySelector('#error'));
   const noteEl = step?.note === undefined ? null : (step.note.split(',').map((s) => panel.querySelector(s.trim())).find((e) => text(e) !== '') ?? null);
   // a weapon row is picked: its target is on the board
@@ -104,6 +107,6 @@ export function primaryActions(panel: HTMLElement): PrimaryActions {
     note: touchWords(error !== '' ? error : text(noteEl) !== '' ? text(noteEl) : hint),
     noteTone: error !== '' || noteEl?.matches('#end-unit-move-why, .bad, .warn') === true ? 'bad' : 'info',
     attention: open.map((e) => `${e.id || e.className}:${e.dataset.unit ?? e.dataset.decisionId ?? e.dataset.window ?? ''}`).join('|'),
-    at: open[0] ?? ['#offboard-units', '#fight-select', '#sel'].map((x) => panel.querySelector<HTMLElement>(x)).find((e) => e !== null) ?? null,
+    at: open[0] ?? ['#move-units:has([data-status="embarked"])', '#offboard-units', '#fight-select', '#sel'].map((x) => panel.querySelector<HTMLElement>(x)).find((e) => e !== null) ?? null,
   };
 }
