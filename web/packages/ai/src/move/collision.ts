@@ -469,7 +469,13 @@ export function enemyPathTester(c: AiContext, unit: Dict): ((from: V, to: V, mod
   const mode = am === null ? 'NORMAL' : str(get(am, 'mode', ''));
   if (mode !== 'NORMAL' && mode !== 'ADVANCE') return null;
   if (unitHasFly(st, unitId) || o6MovesThroughModels(c.engine, st, unitId, { mode })) return null;
-  return enemyPathCrossTester(c.engine, st, unitId); // = pathCrossesEnemyBases, the enemy list gathered once
+  const crosses = enemyPathCrossTester(c.engine, st, unitId); // = pathCrossesEnemyBases, the enemy list gathered once
+  // AI3-MOVE-STAGE-ROT: the phase tests the path at the staged rotation, so the mover's shape turns with moverRotation
+  // (the per-model, ring, formation, resolve and waypoint callers all pass the stored model dict)
+  return (from, to, model) => {
+    const r = moverRotation(c, model);
+    return crosses(from, to, r === gdFloat(get(model, 'rotation', 0.0)) ? model : { ...model, rotation: r });
+  };
 }
 
 /**

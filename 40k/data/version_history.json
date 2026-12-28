@@ -2,12 +2,21 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.238.1",
-      "date": "2026-12-27",
+      "version": "1.238.2",
+      "date": "2026-12-28",
       "summary": "Web game on a phone: objectives can be picked when a model stands next to them",
       "changes": [
         "Phone: when a card asks you to pick an objective, a model beside it no longer takes the tap. A tap a little off the marker counts too.",
         "Phone: when a card asks you to pick a unit, a tap between two units goes to the one you may pick."
+      ]
+    },
+    {
+      "version": "1.238.1",
+      "date": "2026-12-27",
+      "summary": "Board: clicks no longer land on a token that is still sliding; the AI checks its paths at the facing it places models",
+      "changes": [
+        "A token still sliding to its new place no longer catches your click: clicking where it passes picks what is underneath",
+        "AI (new games): when the AI moves bikes and other oval bases, it now checks the path past enemy models with the model turned the way it is placed, so such moves are not refused."
       ]
     },
     {

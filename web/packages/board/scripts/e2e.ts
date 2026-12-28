@@ -2708,7 +2708,28 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
     };
     await page.goto(`${url}?save=ork11e_orks_active&phase=7&seed=1&auto=0&ai=${AI}`);
     await page.waitForSelector('body[data-ready="1"]', { timeout: 60000 });
+    // g70 fixed #514 (Y6): a token sliding to its new place takes no presses while it slides (it is only drawn between
+    // its old and new places; Godot picks by the state positions): a probe catches the first running slide's wrapper
+    await page.evaluate(() => {
+      const w0 = window as any;
+      w0.__slideProbe = null;
+      const tick = (): void => {
+        const w = document.querySelector('#board svg g.token-slide[data-sliding="1"]');
+        if (w && !w0.__slideProbe) {
+          const r = (w.querySelector('g.model') ?? w).getBoundingClientRect();
+          const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          w0.__slideProbe = { pe: w.getAttribute('pointer-events'), hitInside: !!hit && w.contains(hit), hit: hit ? `${hit.tagName}.${hit.getAttribute('class') ?? ''}` : '', unit: w.querySelector('g.model')?.getAttribute('data-unit') ?? '' };
+        }
+        if (!w0.__slideProbe) requestAnimationFrame(tick);
+      };
+      tick();
+    });
     const mv = await accept((x) => x.slides > 0 && !!x.hl);
+    const probe = await page.evaluate(() => (window as any).__slideProbe);
+    check(!!probe && probe.pe === 'none' && !probe.hitInside, `g70 #514: a sliding token (${probe?.unit}) takes no presses mid-slide (pointer-events ${probe?.pe}; a press at its drawn centre reaches ${probe?.hit || 'nothing'}, not the token)`);
+    await new Promise((r) => setTimeout(r, 700));
+    const after = await page.evaluate(() => [...document.querySelectorAll('#board svg g.token-slide')].map((w) => `${w.getAttribute('pointer-events') ?? ''}${(w as HTMLElement).dataset.sliding ?? ''}`).filter((x) => x !== '').length);
+    check(after === 0, `g70 #514: once the slides end, every slid token takes presses again (${after} wrapper(s) still blocking)`);
     await page.screenshot({ path: join(out, `board-parity-10-ai-move${SFX}.png`), fullPage: true });
     check(!!mv && mv.hlColor === 'rgb(51,128,255)' && mv.rings > 0 && mv.underUnits, `parity #10: the AI's moving unit pulses blue under its tokens (${mv?.hl}, ${mv?.rings} rings; ${mv?.types?.slice(-3).join(',')})`);
     check(!!mv && mv.slides > 0 && mv.wraps === mv.slides, `parity #10: the AI's models slide to their new places (${mv?.slides} tokens)`);
@@ -3044,6 +3065,29 @@ async function suite(device: object, SFX: string, PHONE: boolean): Promise<void>
       const s4 = await st();
       check(JSON.stringify(s4.picked) === JSON.stringify([obj]), `row 93 (phone): a tap 6 px off the marker of ${obj}, towards the nearest model (${near.model} px away), picks the objective (${JSON.stringify(s4.picked)} "${s4.banner}")`);
       await page.locator('#board-pick-banner button[data-bp="done"]').click();
+      // a token still sliding (g70 #514: no presses) is not picked by a near tap either; once it stands, it is
+      const slid = await page.evaluate(() => {
+        const all = [...document.querySelectorAll('#board svg g.unit g.model')].map((e) => { const r = e.getBoundingClientRect(); return { e, u: e.closest('g.unit')!.getAttribute('data-unit') ?? '', x: r.x + r.width / 2, y: r.y + r.height / 2, r: Math.max(r.width, r.height) / 2 }; });
+        const lone = all.find((m) => all.every((o) => o === m || Math.hypot(o.x - m.x, o.y - m.y) - o.r > 40) && m.y > 150 && m.y < innerHeight - 150 && (document.elementFromPoint(m.x, m.y)?.closest('g.model') === m.e));
+        if (!lone) return null;
+        const w = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        w.setAttribute('class', 'token-slide');
+        w.setAttribute('pointer-events', 'none');
+        w.dataset.sliding = '1';
+        lone.e.replaceWith(w);
+        w.appendChild(lone.e);
+        return { u: lone.u, x: lone.x, y: lone.y };
+      });
+      if (slid) {
+        await arm('unit', [], true);
+        await page.touchscreen.tap(slid.x, slid.y);
+        const during = (await st()).picked;
+        await page.evaluate(() => { const w = document.querySelector<SVGElement>('#board svg g.token-slide[data-sliding]'); w?.removeAttribute('pointer-events'); if (w) delete w.dataset.sliding; });
+        await page.touchscreen.tap(slid.x, slid.y);
+        const then = (await st()).picked;
+        check(during.length === 0 && JSON.stringify(then) === JSON.stringify([slid.u]), `row 93 (phone): a tap on a token still sliding does not pick ${slid.u}, and does once it stands (${JSON.stringify(during)} then ${JSON.stringify(then)})`);
+        await page.locator('#board-pick-banner button[data-bp="done"]').click();
+      } else check(false, 'row 93 (phone): a lone model to tap while it slides');
     }
     await arm('unit', []);
     await page.keyboard.press('Escape');
