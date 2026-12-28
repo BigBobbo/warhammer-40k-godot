@@ -13,6 +13,15 @@
       ]
     },
     {
+      "version": "1.238.2",
+      "date": "2026-12-28",
+      "summary": "Web game on a phone: objectives can be picked when a model stands next to them",
+      "changes": [
+        "Phone: when a card asks you to pick an objective, a model beside it no longer takes the tap. A tap a little off the marker counts too.",
+        "Phone: when a card asks you to pick a unit, a tap between two units goes to the one you may pick."
+      ]
+    },
+    {
       "version": "1.238.1",
       "date": "2026-12-27",
       "summary": "Board: clicks no longer land on a token that is still sliding; the AI checks its paths at the facing it places models",
