@@ -21,10 +21,29 @@ export interface StepOverride {
   prompt?: Dict;
   anchor?: WebAnchor;
   hint?: Dict;
+  /** The step's checklist item ids in the order the web shows them (items not named keep their order, after these). */
+  checklistOrder?: string[];
 }
 
 export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
   // ── T1 ──
+  't1_basics/camera': {
+    gap: null,
+    why: 'wording: the web board starts as the whole table and does not pan until zoomed in (Godot pans at any zoom), so the step says to zoom in first and its list starts with Zoom in',
+    checklistOrder: ['zoom_in', 'pan_up', 'pan_down', 'pan_left', 'pan_right', 'zoom_out'],
+    prompt: {
+      kbm: "You're seeing the whole table, so [b]zoom in first[/b]: roll the mouse wheel (or tap {key:zoom_in}) until the board fills the view. Then pan around with the arrow keys (or {key:camera_pan_up} {key:camera_pan_left} {key:camera_pan_down} {key:camera_pan_right}), and zoom back out.",
+      kbm_orky: "Yer seein' da whole table, so [b]zoom in first[/b]: roll da mouse wheel (or tap {key:zoom_in}) till da board fills da view. Den pan around wiv da arrow keys (or {key:camera_pan_up} {key:camera_pan_left} {key:camera_pan_down} {key:camera_pan_right}), an' zoom back out.",
+      touch: "You're seeing the whole table, so [b]zoom in first[/b]: spread two fingers apart until the board fills the view. Then drag with [b]two fingers[/b] to pan — up, down, left and right — and [b]pinch[/b] to zoom back out.",
+      touch_orky: "Yer seein' da whole table, so [b]zoom in first[/b]: spread two fingers apart till da board fills da view. Den drag wiv [b]two fingers[/b] to pan — up, down, left an' right — an' [b]pinch[/b] to zoom back out.",
+    },
+    hint: {
+      kbm: "Board not moving? You're still zoomed too far out: roll the wheel (or tap {key:zoom_in}) until the board fills the view, then use the arrow keys. Stuck on one? [i]Skip Step[/i] moves on.",
+      kbm_orky: "Board not budgin'? Yer zoomed too far out: roll da wheel (or tap {key:zoom_in}) till da board fills da view, den use da arrow keys. Stuck on one? [i]Skip Step[/i] moves on.",
+      touch: "Board not moving? You're still zoomed too far out: spread two fingers apart until the board fills the view, then drag with two fingers. Stuck on one? [i]Skip Step[/i] moves on.",
+      touch_orky: "Board not budgin'? Yer zoomed too far out: spread two fingers till da board fills da view, den drag wiv two fingers. Stuck on one? [i]Skip Step[/i] moves on.",
+    },
+  },
   't1_basics/open_datasheet': {
     gap: null,
     why: 'wording (touch): the phone opens the datasheet with Datasheet on the Unit tab (ui-kit unit card), not an [Info] toolbar button',
@@ -169,7 +188,13 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
   },
 };
 
-/** The lesson with its web overrides applied (steps skipped, allow extended, done / prompt / anchor replaced). */
+/** A step's checklist with the items named in `order` first, in that order. */
+function reorder(c: NonNullable<Step['checklist']>, order: readonly string[]): NonNullable<Step['checklist']> {
+  const rank = (id: string): number => (order.includes(id) ? order.indexOf(id) : order.length);
+  return { ...c, items: [...c.items].sort((a, b) => rank(a.id) - rank(b.id)) };
+}
+
+/** The lesson with its web overrides applied (steps skipped, allow extended, done / prompt / anchor replaced, checklist reordered). */
 export function applyOverrides(lesson: Lesson, table: typeof OVERRIDES = OVERRIDES): Lesson {
   const steps: Step[] = [];
   for (const s of lesson.steps) {
@@ -177,7 +202,7 @@ export function applyOverrides(lesson: Lesson, table: typeof OVERRIDES = OVERRID
     if (!o) { steps.push(s); continue; }
     if (o.skip) continue;
     const allow = s.allow === '*' ? '*' : [...new Set([...(s.allow ?? []), ...(o.allowAdd ?? [])])];
-    steps.push({ ...s, allow, ...(o.done ? { done: o.done } : {}), ...(o.prompt ? { prompt: { ...s.prompt, ...o.prompt } } : {}), ...(o.anchor ? { anchor: o.anchor } : {}), ...(o.hint ? { hint: o.hint } : {}) });
+    steps.push({ ...s, allow, ...(o.done ? { done: o.done } : {}), ...(o.prompt ? { prompt: { ...s.prompt, ...o.prompt } } : {}), ...(o.anchor ? { anchor: o.anchor } : {}), ...(o.hint ? { hint: o.hint } : {}), ...(o.checklistOrder && s.checklist ? { checklist: reorder(s.checklist, o.checklistOrder) } : {}) });
   }
   return { ...lesson, steps };
 }
