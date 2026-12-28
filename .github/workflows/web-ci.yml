@@ -11,6 +11,10 @@
 # deploy-server.yml calls this workflow (workflow_call) and deploys only when it passes.
 #
 # Jobs:
+#   changes      how much of the Combat Calc's suite this run needs (web/tools/calc-scope.mjs). A pull request that
+#                changes only the game (/game/) runs no calc tests; one that changes the packages the game and the
+#                calc share runs the calc's unit tests and its shorter e2e scripts. Everything else, and every run
+#                that is not a pull request (main, deploys), runs all of them.
 #   unit (1..4)  node --test shards of the builder, calc and terrain suites (web/apps/<app>/tests), the
 #                server and static suites (server/tests) and the parser test. Each suite writes its own
 #                TAP file for the guard.
@@ -79,8 +83,32 @@ defaults:
     shell: bash
 
 jobs:
+  changes:
+    name: changes (calc scope)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      scope: ${{ steps.scope.outputs.scope }}
+      entries: ${{ steps.scope.outputs.entries }}
+    steps:
+      # depth 2: a pull request is checked out as its merge commit, whose first parent is the base branch
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Calc scope
+        id: scope
+        run: node web/tools/calc-scope.mjs ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+
   unit:
     name: unit (${{ matrix.shard }}/4)
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -120,6 +148,7 @@ jobs:
       - name: Unit tests (builder, server, static, calc, terrain), shard ${{ matrix.shard }}/4
         env:
           SHARD: ${{ matrix.shard }}
+          CALC_SCOPE: ${{ needs.changes.outputs.scope }}
         run: |
           out="$RUNNER_TEMP/guard"
           mkdir -p "$out"
@@ -148,7 +177,7 @@ jobs:
           # glob too: one test for node --test; its assertions are counted by the parser step below).
           cd ../web
           run_suite builder "apps/builder/tests/**/*.test.mjs"
-          run_suite calc "apps/calc/tests/**/*.test.mjs"
+          [ "$CALC_SCOPE" = none ] || run_suite calc "apps/calc/tests/**/*.test.mjs"
           run_suite terrain "apps/terrain/tests/**/*.test.mjs"
           exit $status
 
@@ -359,7 +388,7 @@ jobs:
 
   e2e:
     name: e2e (${{ matrix.entry }})
-    needs: build
+    needs: [changes, build]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -370,7 +399,9 @@ jobs:
         # terrain: every section, arlive included (made load-robust in S0).
         # calc-k: shard k of 6 of e2e-calc.mjs, one per runner (timing checks).
         # calc-extras: every other e2e-calc-*.mjs, default-list included, serially.
-        entry: [builder, terrain, calc-1, calc-2, calc-3, calc-4, calc-5, calc-6, calc-extras]
+        # calc-shared: calc-extras without the 3D view, for a pull request that only changes shared packages.
+        # The list is calc-scope.mjs's: all of them but calc-shared, or fewer calc entries on a pull request.
+        entry: ${{ fromJSON(needs.changes.outputs.entries) }}
     env:
       E2E_PORT: '19700'
     steps:
@@ -461,11 +492,12 @@ jobs:
               # web/dist-next/calc (the 9.9.9 fixture from the build job's artifact).
               # e2e-calc.mjs numbers its shards from 0 (E2E_SHARD=k/n); the log names count from 1.
               run_one "e2e-calc.shard-$k-of-6" env E2E_SHARD="$((k - 1))/6" node ../web/apps/calc/e2e/e2e-calc.mjs ;;
-            calc-extras)
+            calc-extras|calc-shared)
               for f in ../web/apps/calc/e2e/e2e-calc-*.mjs; do
                 s="$(basename "$f" .mjs)"
                 # e2e-calc-parallel.mjs only re-runs e2e-calc.mjs in shards (the calc-k entries do that).
                 [ "$s" = e2e-calc-parallel ] && continue
+                [ "$ENTRY" = calc-shared ] && [ "$s" = e2e-calc-3d ] && continue
                 run_one "$s" node "$f"
               done ;;
             *) echo "::error::unknown entry $ENTRY"; exit 1 ;;
@@ -498,7 +530,7 @@ jobs:
   # service worker (PWA_KILLSWITCH=<app>) clears an installed app.
   upgrade:
     name: upgrade (installed legacy PWA)
-    needs: build
+    needs: [changes, build]
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -542,11 +574,12 @@ jobs:
       - name: Upgrade and kill-switch tests
         env:
           LEGACY: ${{ runner.temp }}/legacy/server/public
+          CALC_SCOPE: ${{ needs.changes.outputs.scope }}
         run: |
           cd web
           status=0
           node tools/e2e/upgrade/terrain-upgrade.mjs --legacy "$LEGACY" || status=1
-          node tools/e2e/upgrade/calc-upgrade.mjs --legacy "$LEGACY" || status=1
+          [ "$CALC_SCOPE" = none ] || node tools/e2e/upgrade/calc-upgrade.mjs --legacy "$LEGACY" || status=1
           node tools/e2e/killswitch.mjs || status=1
           exit $status
 
@@ -556,12 +589,12 @@ jobs:
   # committed legacy inventory (bundling renames URLs on purpose: the diff is reported, not failed).
   parity:
     name: parity (moved apps vs legacy)
-    needs: build
+    needs: [changes, build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       # S6: terrain; S7: calc; S8: the builder.
-      SCREENS: terrain,calc,builder
+      SCREENS: ${{ needs.changes.outputs.scope == 'none' && 'terrain,builder' || 'terrain,calc,builder' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -621,7 +654,7 @@ jobs:
 
   guard:
     name: guard
-    needs: [unit, packages, build, smoke, docker-smoke, e2e, upgrade, parity]
+    needs: [changes, unit, packages, build, smoke, docker-smoke, e2e, upgrade, parity]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -641,7 +674,7 @@ jobs:
           path: ${{ runner.temp }}/guard
 
       - name: Test counts against web/tools/test-baseline.json
-        run: node web/tools/test-count-guard.mjs "$RUNNER_TEMP/guard" --unit-shards 4
+        run: node web/tools/test-count-guard.mjs "$RUNNER_TEMP/guard" --unit-shards 4 --calc-scope "${{ needs.changes.outputs.scope }}"
 
       - name: Every test job succeeded
         if: always()

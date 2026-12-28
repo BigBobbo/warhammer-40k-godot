@@ -11,6 +11,7 @@
 // the same PR, with the reason.
 //
 //   node web/tools/test-count-guard.mjs <dir> [--unit-shards N] [--only unit|e2e] [--baseline file]
+//                                      [--calc-scope full|shared|none]
 //
 // <dir> is searched recursively for:
 //   tap-<suite>-<k>.txt                 node --test TAP output of one unit shard (suite = a key of
@@ -30,10 +31,12 @@
 //
 // --unit-shards N   require tap-<suite>-1..N for every unit suite (CI passes the matrix size).
 // --only unit|e2e   check one half only (for local runs).
+// --calc-scope S    the calc suites a pull request may skip (calc-scope.mjs) are not required; default full.
 // Exit 0 = all counts at or above the baseline; 1 = a problem (each is printed as "GUARD FAIL").
 import { readFileSync, readdirSync, statSync, appendFileSync } from 'node:fs';
 import { join, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runsCalc } from './calc-scope.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -41,9 +44,10 @@ const opt = (name, dflt) => { const i = args.indexOf(name); if (i < 0) return df
 const baselinePath = opt('--baseline', join(here, 'test-baseline.json'));
 const unitShards = Number(opt('--unit-shards', 0)) || 0;
 const only = opt('--only', '');
+const calcScope = opt('--calc-scope', 'full');
 const root = args[0];
-if (!root || args.length !== 1 || (only && !['unit', 'e2e'].includes(only))) {
-  console.error('usage: node web/tools/test-count-guard.mjs <dir> [--unit-shards N] [--only unit|e2e] [--baseline file]');
+if (!root || args.length !== 1 || (only && !['unit', 'e2e'].includes(only)) || !['full', 'shared', 'none'].includes(calcScope)) {
+  console.error('usage: node web/tools/test-count-guard.mjs <dir> [--unit-shards N] [--only unit|e2e] [--baseline file] [--calc-scope full|shared|none]');
   process.exit(2);
 }
 
@@ -83,6 +87,7 @@ function tapSummary(path) {
 function checkUnit() {
   for (const [suite, base] of Object.entries(baseline.unit)) {
     if (suite === 'parser') continue;
+    if (suite === 'calc' && !runsCalc(calcScope, 'unit')) { info(`unit calc: not needed (calc scope ${calcScope})`); continue; }
     const re = new RegExp(`^tap-${suite}-(\\d+)\\.txt$`);
     const shards = [...byName.keys()].map(n => [n, re.exec(n)]).filter(([, m]) => m).map(([n, m]) => [Number(m[1]), byName.get(n)]).sort((a, b) => a[0] - b[0]);
     if (!shards.length) { fail(`unit ${suite}: no tap-${suite}-<k>.txt files (the suite did not run, or its artifact was not uploaded)`); continue; }
@@ -122,9 +127,13 @@ function checkUnit() {
 // the header); pass_marker = a line the script prints on success when it prints no ok lines (e2e-calc-default-list).
 function checkE2e() {
   const expected = new Map(); // script basename (no .mjs) -> baseline entry
-  for (const group of Object.values(baseline.e2e)) {
+  for (const [name, group] of Object.entries(baseline.e2e)) {
     if (typeof group !== 'object' || group === null) continue;
-    for (const [script, base] of Object.entries(group)) if (script.endsWith('.mjs')) expected.set(script.slice(0, -4), base);
+    for (const [script, base] of Object.entries(group)) {
+      if (!script.endsWith('.mjs')) continue;
+      if (name === 'calc' && !runsCalc(calcScope, script)) { info(`e2e ${script}: not needed (calc scope ${calcScope})`); continue; }
+      expected.set(script.slice(0, -4), base);
+    }
   }
   const logRe = /^(e2e-[\w-]+?)(?:\.shard-(\d+)-of-(\d+))?\.log$/;
   const logs = new Map(); // script -> [{ path, k, n }]
