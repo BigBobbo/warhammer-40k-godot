@@ -2,8 +2,9 @@
 // instructor card, the action gate on the human seat (PlayDeps.hooks.gate, Y1), results into the runner
 // (hooks.onResult), the 0.1 s poll, Skip / Exit / Next Lesson / Back to Menu, and progress.
 import { markCompleted, TutorialRunner, TUTORIAL_PLAYER, type Device, type Dict, type KvStorage, type Lesson, type Voice } from '@w40k/tutorial';
-import { TutorialCard } from './card.ts';
+import { plainWords, TutorialCard } from './card.ts';
 import { anchorRect, makeProbe, type GameView } from './probes.ts';
+import { screenNow } from './web-text.ts';
 import './tutorial.css';
 
 /** TutorialManager.BLOCK_TOAST_COOLDOWN_MS. */
@@ -36,6 +37,8 @@ export class TutorialController {
   #lastBlock = 0;
   #device: Device;
   #voice: Voice;
+  /** The HUD layout the card was worded for (a phone turned on its side, a window made narrow: said again). */
+  #layout = '';
 
   constructor(o: ControllerOptions) {
     this.o = o;
@@ -66,9 +69,11 @@ export class TutorialController {
   #tick(): void {
     const d = this.o.device();
     const v = this.o.voice();
-    if (d !== this.#device || v !== this.#voice) {
+    const l = screenNow(d).layout;
+    if (d !== this.#device || v !== this.#voice || l !== this.#layout) {
       this.#device = d;
       this.#voice = v;
+      this.#layout = l;
       this.runner.refresh();
     }
     this.runner.poll();
@@ -90,7 +95,7 @@ export class TutorialController {
       return u ? Number(u.owner ?? 0) : null;
     };
     if (this.runner.allowed({ player: seat, ...action }, active, owner)) return null;
-    const text = this.runner.blockedText();
+    const text = plainWords(this.runner.blockedText(), this.#device);
     const now = Date.now();
     this.o.log(`TutorialManager: blocked action '${String(action.type ?? '')}' at step ${this.runner.index}`);
     if (now - this.#lastBlock >= BLOCK_TOAST_COOLDOWN_MS) {

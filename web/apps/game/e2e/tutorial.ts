@@ -1,14 +1,13 @@
-// The tutorial (Phase 5 row 9): every lesson walked to its summary with real input, on a desktop and on a phone.
-// Godot's 7 lessons (40k/data/tutorials/lessons) run as data in the game app; the web overrides
-// (src/ui/tutorial/overrides.ts) stand in only where .llm/tutorial-parity-gaps.md lists a missing feature or a wording
-// change; no step is skipped (no Skip Step, no skip override): every step is played on the real controls. Each lesson: Tutorial on the main
+// The tutorial (Phase 5 row 9): every lesson walked to its summary with real input, on a desktop, a tablet, a phone and a phone on its side.
+// Godot's 7 lessons (40k/data/tutorials/lessons) run as data in the game app, in the web's words (src/ui/tutorial/
+// web-text.ts), written per layout: the walk presses the controls the card names, where it says they are; no step is skipped (no Skip Step, no skip override): every step is played on the real controls. Each lesson: Tutorial on the main
 // menu -> the lesson's Start -> the steps (clicks, drags, keys) -> its summary card. Screenshots of the feature's
 // effect at the key steps and of every summary: web/test-results/game/tutorial-<device>-<lesson>-*.png.
 //   node apps/game/e2e/tutorial.ts            (SKIP_BUILD=1 reuses .build/game-e2e; ONLY=t4_dakka; DEVICE=phone)
 // Needs the game's tutorial hooks (PlayDeps.hooks: the gate and the result feed, Y1); without them no action step
 // can finish, so the run stops with BLOCKED.
-import { topbarClick } from '@w40k/ui-kit/testing';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { openTopbar, topbarClick } from '@w40k/ui-kit/testing';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser, Page } from 'playwright';
@@ -43,18 +42,74 @@ const { chromium } = await import('playwright');
 const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 const browser: Browser = await chromium.launch(exe ? { executablePath: exe } : {});
 
-type Device = 'desktop' | 'phone';
-interface Ctx { page: Page; dev: Device; lesson: string; errors: string[]; blocked: string[] }
+/**
+ * The layouts a player meets (ui-kit layout.ts x the pointer): keyboard + mouse on a wide screen; a finger on the same
+ * wide layout (a tablet); a phone upright (tabs and an action bar under the board); a phone on its side (one column).
+ */
+type Device = 'desktop' | 'tablet' | 'phone' | 'phone-side';
+const VIEWPORTS: { [d in Device]: { width: number; height: number } } = { desktop: { width: 1600, height: 1000 }, tablet: { width: 1180, height: 820 }, phone: { width: 412, height: 915 }, 'phone-side': { width: 844, height: 390 } };
+interface Ctx { page: Page; dev: Device; lesson: string; errors: string[]; blocked: string[]; seen: StepSeen[]; texts: Set<string> }
+/** The phone's layout (upright or on its side); a finger as the pointer (phones and tablets). */
+const isPhone = (c: Ctx): boolean => c.dev === 'phone' || c.dev === 'phone-side';
+const isTouch = (c: Ctx): boolean => c.dev !== 'desktop';
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 const UNITS = '.uk-board-slot svg.w40k-board g.units > g.unit';
 const model = (id: string): string => `${UNITS}[data-unit="${id}"] g.model`;
-const wait = (c: Ctx, ms: number): Promise<void> => c.page.waitForTimeout(ms);
+const wait = async (c: Ctx, ms: number): Promise<void> => {
+  await c.page.waitForTimeout(ms);
+  await look(c);
+};
+
+// ── what each card says, and whether the screen has it ──────────────────────
+interface StepSeen { step: string; bark: string; body: string; hint: string; ring: string; names: { [name: string]: boolean }; buttons: string[] }
+/**
+ * Every control a card names in bold must be on the screen at some point of its lesson (the walk opens the tabs the card
+ * tells the player to open): the text is written per layout, so a control that moved or was renamed fails here.
+ * Records the card's words and the spotlight per step (tutorial-<device>-<lesson>-steps.json); STEPS=1 also takes a
+ * picture as each step opens.
+ */
+/** Bold for weight, not a control's name. */
+const NOT_CONTROLS = new Set(['zoom in first', 'the app', "Don't", 'every', 'each', '10', 'all 11', 'two fingers', 'pinch', 'tap', 'lift your finger', 'keep holding', 'deployment, transports and leaders', 'attach the Warboss to the Boyz', 'Get Moving', 'saving throws', 'hit rolls', 'wound rolls', 'one', 'one unit', 'leading', 'charged', 'declare', 'roll', 'move', 'all', 'same', 'their', 'group', 'part of that squad', "Warboss's Power klaw", 'Command phase', 'stratagems']);
+
+async function look(c: Ctx): Promise<void> {
+  const shot0 = await c.page.evaluate(() => {
+    const card = document.querySelector<HTMLElement>('.tut-card');
+    if (!card || card.hidden || !card.dataset.step) return null;
+    const words = (s: string): string => s.replace(/[[\]⚄▶⏩✔●]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const shown = (e: Element): boolean => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && getComputedStyle(e).visibility !== 'hidden'; };
+    const texts = [...document.querySelectorAll<HTMLElement>('button, select, option, label, h1, h2, h3, h4, b, strong, span, td, th, p, summary, a, div, text, legend, small')]
+      .filter((e) => !e.closest('#tutorial-layer') && shown(e.tagName === 'OPTION' ? e.closest('select')! : e))
+      .map((e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ') + ' ' + (e.matches('button') ? `${e.textContent} ${e.getAttribute('aria-label') ?? ''}` : ''))
+      .map(words).filter((t) => t !== '');
+    const names: { [n: string]: boolean } = {};
+    for (const b of card.querySelectorAll('.tut-body strong, .tut-hint strong')) { const n = words(b.textContent ?? ''); if (n !== '') names[b.textContent!] = texts.some((t) => t.includes(n)); }
+    const buttons = [...document.querySelectorAll<HTMLElement>('button, select')].filter((e) => !e.closest('#tutorial-layer, .uk-hud-tabs, #touch-tools') && shown(e))
+      .map((e) => `${(e.tagName === 'SELECT' ? '<select>' : e.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 70)} @${e.closest<HTMLElement>('[data-uk-dialog]')?.dataset.ukDialog ?? e.closest<HTMLElement>('[data-uk-tabpane]')?.dataset.ukTabpane ?? (e.closest('.uk-hud-acts') ? 'bar' : e.closest('header') ? 'top' : 'other')}`);
+    const ring = document.querySelector<HTMLElement>('.tut-ring');
+    const r = ring && !ring.hidden ? ring.getBoundingClientRect() : null;
+    return { step: card.dataset.step, bark: card.querySelector('.tut-bark')?.textContent ?? '', body: (card.querySelector<HTMLElement>('.tut-body')?.textContent ?? '').trim(), hint: card.querySelector('.tut-hint')?.textContent ?? '', ring: r ? `${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}` : '', names, texts: [...new Set(texts)], buttons: [...new Set(buttons)] };
+  }).catch(() => null);
+  if (!shot0) return;
+  const { texts, ...now } = shot0;
+  for (const t of texts) c.texts.add(t);
+  let last = c.seen.find((s) => s.step === now.step);
+  if (!last) {
+    c.seen.push((last = now));
+    if (process.env.STEPS === '1') await c.page.screenshot({ path: join(out, `step-${c.dev}-${c.lesson}-${String(c.seen.length).padStart(2, '0')}-${now.step}.png`) }).catch(() => undefined);
+  }
+  for (const [n, on] of Object.entries(now.names)) last.names[n] ||= on;
+  for (const b of now.buttons) if (!last.buttons.includes(b)) last.buttons.push(b);
+  if (now.ring) last.ring = now.ring;
+}
 const step = (c: Ctx): Promise<string | null> => c.page.getAttribute('.tut-card', 'data-step');
 const shot = (c: Ctx, name: string): Promise<unknown> => c.page.screenshot({ path: join(out, `tutorial-${c.dev}-${c.lesson}-${name}.png`) });
 async function on(c: Ctx, id: string, what: string): Promise<boolean> {
   for (let i = 0; i < 40; i++) {
-    if ((await step(c)) === id) return true;
+    if ((await step(c)) === id) {
+      await look(c);
+      return true;
+    }
     await wait(c, 200);
   }
   check(false, `${c.dev} ${c.lesson}: ${what} -> expected step ${id}, the card is on ${await step(c)}`);
@@ -74,7 +129,7 @@ async function cont(c: Ctx): Promise<void> {
 const visible = (c: Ctx, sel: string): Promise<boolean> => c.page.locator(sel).first().isVisible().catch(() => false);
 /** A phone player's way to a control in the closed panel: its tab (the action bar's copies are pressed by `press`). */
 async function reveal(c: Ctx, sel: string): Promise<void> {
-  if (c.dev !== 'phone') return;
+  if (!isPhone(c)) return;
   const tab = await c.page.evaluate((q) => {
     const els = [...document.querySelectorAll<HTMLElement>(q)];
     return els.length === 0 || els.some((e) => e.getClientRects().length > 0) ? '' : els[0].closest<HTMLElement>('[data-uk-tabpane]')?.dataset.ukTabpane ?? '';
@@ -85,11 +140,11 @@ async function reveal(c: Ctx, sel: string): Promise<void> {
 }
 async function click(c: Ctx, sel: string, ms = 800): Promise<void> {
   // (a panel button the action bar repeats is pressed there: its key is the button's id)
-  const bar = c.dev === 'phone' && /^#[\w-]+$/.test(sel) && !(await visible(c, sel)) ? `.uk-act[data-uk-act="${sel.slice(1)}"]` : '';
+  const bar = isPhone(c) && /^#[\w-]+$/.test(sel) && !(await visible(c, sel)) ? `.uk-act[data-uk-act="${sel.slice(1)}"]` : '';
   if (bar !== '' && (await visible(c, bar))) sel = bar;
   else await reveal(c, sel);
   // (a phone on its side: the card may lie over the model it asks for; a player folds it)
-  if (c.dev === 'phone' && /g\.model$/.test(sel) && !(await visible(c, '.tut-card.tut-collapsed'))) {
+  if (isPhone(c) && /g\.model$/.test(sel) && !(await visible(c, '.tut-card.tut-collapsed'))) {
     const p = await centre(c, sel);
     if (await c.page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('.tut-card') !== null && document.elementFromPoint(x, y) !== null, [p.x, p.y])) await c.page.click('[data-tut-action="fold"]', { timeout: 2000 });
   }
@@ -177,10 +232,16 @@ async function cameraGestures(c: Ctx): Promise<void> {
   const first = await c.page.locator('.tut-item').first().getAttribute('data-item');
   check(/zoom in first/.test(await c.page.locator('.tut-body').innerText()) && first === 'zoom_in', `${c.dev} ${c.lesson}: the camera step says to zoom in first (first item ${first})`);
   await shot(c, 'camera-prompt');
-  if (c.dev === 'phone') {
+  if (isTouch(c)) {
     const d = 40;
+    // on open table, as a player would: the folded card may sit in the middle of the board after a pan
+    const clear = async (): Promise<void> => {
+      m.y = await c.page.evaluate(([x, top, h, d]) => [0.5, 0.35, 0.65, 0.25, 0.75].map((f) => top! + h! * f).find((y) => [-2 * d!, -d!, 0, d!, 2 * d!].every((dx) => document.elementFromPoint(x! + dx, y)?.closest('.uk-board-slot') != null)) ?? top! + h! / 2, [m.x, bb.y, bb.height, d]);
+    };
+    await clear();
     await twoFinger(c, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }, { x: m.x - 2 * d, y: m.y }, { x: m.x + 2 * d, y: m.y }); // pinch out: zoom in
-    for (const [dx, dy] of [[0, 60], [0, -60], [60, 0], [-60, 0]]) await twoFinger(c, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }, { x: m.x - d + dx, y: m.y + dy }, { x: m.x + d + dx, y: m.y + dy });
+    for (const [dx, dy] of [[0, 60], [0, -60], [60, 0], [-60, 0]]) { await clear(); await twoFinger(c, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }, { x: m.x - d + dx, y: m.y + dy }, { x: m.x + d + dx, y: m.y + dy }); }
+    await clear();
     await twoFinger(c, { x: m.x - 2 * d, y: m.y }, { x: m.x + 2 * d, y: m.y }, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }); // pinch in: zoom out
     if (!(await visible(c, '[data-touch="fit"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 400);
     await click(c, '[data-touch="fit"]', 600); // the pans moved the view: Fit brings the whole table back
@@ -205,7 +266,9 @@ async function cameraGestures(c: Ctx): Promise<void> {
 }
 /** T1's controls reference: the hotkey card (Shift+/ on a desktop, the ? button on a phone). */
 async function toggleHelp(c: Ctx): Promise<void> {
-  if (c.dev === 'phone') {
+  if (isTouch(c)) {
+    await openTopbar(c.page, '#btn-hotkey-help');
+    await look(c);
     await topbarClick(c.page, '#btn-hotkey-help');
     await c.page.waitForTimeout(600);
   }
@@ -225,6 +288,13 @@ async function touchDrag(c: Ctx, from: { x: number; y: number }, dx: number, dy:
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await cdp.detach();
   await wait(c, 800);
+}
+/** A unit picked in the army list (the left column; a phone's Army tab). */
+async function armyRow(c: Ctx, unit: string): Promise<void> {
+  if (isPhone(c)) await click(c, '.uk-tab[data-uk-hud-tab="army"]', 400);
+  // (its name: the row also has a button for the token's looks)
+  await c.page.locator(`.uk-army-strip [data-uk-unit="${unit}"]`).click({ position: { x: 50, y: 12 } });
+  await wait(c, 700);
 }
 async function endPhase(c: Ctx, confirm: RegExp): Promise<void> {
   await click(c, '.uk-phase-bar .uk-end', 1500);
@@ -281,18 +351,20 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await cameraGestures(c);
       await shot(c, 'camera');
     }
-    if (await on(c, 'select_wagon', 'camera')) await click(c, model('U_BATTLEWAGON_T'));
+    if (await on(c, 'select_wagon', 'camera')) await armyRow(c, 'U_BATTLEWAGON_T');
     if (await on(c, 'open_datasheet', 'select the wagon')) {
-      if (c.dev === 'phone') {
+      if (isPhone(c)) {
         await click(c, '.uk-tab[data-uk-hud-tab="unit"]', 500); // the phone's unit card is a HUD tab
         await press(c, '.uk-unit-card button', /^Datasheet$/);
       }
+      else if (isTouch(c)) await click(c, '[data-touch="info"]'); // Info, the panel's touch buttons
       else await c.page.keyboard.press('i');
       await wait(c, 700);
       await shot(c, 'datasheet');
     }
     if (await on(c, 'close_datasheet', 'open the datasheet')) {
-      if (c.dev === 'phone') await press(c, '.uk-unit-card button', /^Hide datasheet$/);
+      if (isPhone(c)) await press(c, '.uk-unit-card button', /^Hide datasheet$/);
+      else if (isTouch(c)) await press(c, '#datasheet-modal button', /^✕$/);
       else await c.page.keyboard.press('Escape');
       await wait(c, 700);
     }
@@ -303,13 +375,13 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     }
     if (await on(c, 'controls_reference_close', 'open the controls reference')) {
       // (on a phone the card lies over the top bar: its × closes it)
-      if (c.dev === 'phone') await click(c, '.uk-hotkey-help [data-uk-hk-close]', 600);
+      if (isTouch(c)) await click(c, '.uk-hotkey-help [data-uk-hk-close]', 600);
       else await toggleHelp(c);
     }
     if (await on(c, 'end_phase_intro', 'controls reference')) await cont(c);
     if (await on(c, 'move_grots', 'end phase intro')) {
-      await click(c, model('U_GRETCHIN_T'), 600);
-      if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="group-all"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
+      await armyRow(c, 'U_GRETCHIN_T');
+      if (isPhone(c) && !(await visible(c, 'button[data-ui="group-all"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
       await click(c, 'button[data-ui="group-all"]', 400);
       await dragOnTable(c, model('U_GRETCHIN_T'), 0, 2);
       await shot(c, 'grots-moved');
@@ -323,7 +395,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     if (await on(c, 'rotate_wagon', 'roll-off')) {
       await press(c, 'button[data-ui="select"]', /^Battlewagon$/);
       await click(c, 'button[data-ui="place"]');
-      if (c.dev === 'phone') {
+      if (isTouch(c)) {
         for (let i = 0; i < 3; i++) await click(c, '#deploy-rotate-right', 300);
         await shot(c, 'wagon-turned');
       } else {
@@ -345,7 +417,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       const wagon = 'svg.w40k-board g.deploy-draft[data-unit="U_BATTLEWAGON_T"] g.draft-model[data-index="0"]';
       const at = await centre(c, wagon);
       const to = await boardPt(c, 9, 7);
-      if (c.dev === 'phone') {
+      if (isTouch(c)) {
         if (process.env.E2E_DEBUG) { await shot(c, 'nudge-before'); say(`  lift at ${await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.tagName}.${e?.getAttribute('class')} in ${e?.closest('.tut-card, .uk-hud-pane, g.deploy-draft')?.getAttribute('class')}`; }, [at.x, at.y])}`); }
         await c.page.touchscreen.tap(at.x, at.y); // a touch tap lifts it (pointerType touch)
         await wait(c, 600);
@@ -386,7 +458,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
   async t3_get_movin(c) {
     if (await on(c, 'intro', 'start')) await cont(c);
     if (await on(c, 'disembark_start', 'intro')) {
-      if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="select"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
+      if (isPhone(c) && !(await visible(c, 'button[data-ui="select"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
       await press(c, 'button[data-ui="select"]', /^Boyz/);
       await shot(c, 'disembark-select');
       await press(c, 'button', /^Disembark( Boyz|$)/);
@@ -405,7 +477,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
         await c.page.mouse.move(w.x + dx * k, w.y + dy * k, { steps: 2 });
         await c.page.mouse.click(w.x + dx * k, w.y + dy * k);
         await wait(c, 250);
-        if ((await c.page.getAttribute('svg.w40k-board g.deploy-draft', 'data-placed').catch(() => null)) === placed) say(`  ${c.dev} ${c.lesson}: disembark click at +${dx}",+${dy}" placed nothing`);
+        if ((await c.page.getAttribute('svg.w40k-board g.deploy-draft', 'data-placed').catch(() => null)) === placed) say(`  ${c.dev} ${c.lesson}: disembark click at +${dx}",+${dy}" placed nothing (on ${await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x!, y!); return `${e?.tagName}.${e?.getAttribute('class') ?? ''} in ${e?.closest('[class]')?.parentElement?.getAttribute('class') ?? ''}`; }, [w.x + dx * k, w.y + dy * k])})`);
       }
       await shot(c, 'disembark-placed');
       await press(c, '.uk-prompt button, .uk-hud-prompt button, button', /^Confirm move$/);
@@ -413,7 +485,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
     }
     if (await on(c, 'boyz_move_after_disembark', 'disembark place')) {
       await click(c, model('U_BOYZ_T'), 600);
-      if (c.dev === 'phone' && !(await visible(c, 'button[data-ui="group-all"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
+      if (isPhone(c) && !(await visible(c, 'button[data-ui="group-all"]'))) await click(c, '.uk-tab[data-uk-hud-tab="controls"]', 500);
       await click(c, 'button[data-ui="group-all"]', 400);
       await dragOnTable(c, model('U_BOYZ_T'), 1.5, 0);
       await shot(c, 'boyz-moved');
@@ -432,7 +504,7 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await shot(c, 'wagon-moved');
     }
     if (await on(c, 'wagon_turn', 'move the wagon')) {
-      if (c.dev === 'phone') for (let i = 0; i < 2; i++) await click(c, '#rotate-right', 400); // the turn buttons after the drop
+      if (isTouch(c)) for (let i = 0; i < 2; i++) await click(c, '#rotate-right', 400); // the turn buttons after the drop
       else {
         // grab the hull and keep holding it, then E twice (15° a tap)
         const h = await centre(c, model('U_BATTLEWAGON_T'));
@@ -465,17 +537,25 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       await shot(c, 'aimed');
     }
     if (await on(c, 'aim_da_rest', 'aim the first gun')) {
-      // the rest at the same squad: All → Witchseekers, or (once a gun is aimed) Same target for all: Apply to N Remaining
-      if (!(await press(c, 'button', /^All → Witchseekers/))) await press(c, 'button', /Apply to \d+ Remaining/);
+      // the rest at the same squad (Same target for all)
+      await press(c, 'button', /Apply to \d+ Remaining/);
       await shot(c, 'aimed-all');
     }
     if (await on(c, 'confirm_dakka', 'aim the rest')) await click(c, 'button[data-action-type="CONFIRM_TARGETS"]', 1500);
     if (await on(c, 'roll_da_dice', 'confirm')) {
-      for (let k = 0; k < 16 && (await step(c)) === 'roll_da_dice'; k++) {
+      // both ways the card names: gun by gun on a desktop and a phone on its side, all at once on a tablet and a phone
+      const how = c.dev === 'desktop' || c.dev === 'phone-side' ? /^Resolve weapon by weapon$/ : /^Fast roll \(all at once\)$/;
+      const ask = '.uk-prompt[data-uk-dialog] button';
+      const fired = new Set<string>();
+      for (let k = 0; k < 24 && (await step(c)) === 'roll_da_dice'; k++) {
         if (k === 1) await shot(c, 'dice-dock');
-        if (process.env.E2E_DEBUG) say(`  roll k=${k}: ${JSON.stringify(await c.page.locator('.uk-prompt[data-uk-dialog] .uk-btn, .uk-prompt[data-uk-dialog] button').evaluateAll((bs) => bs.filter((b) => (b as HTMLElement).offsetParent !== null).map((b) => `${b.closest('[data-uk-dialog]')?.getAttribute('data-uk-dialog')}:${(b.textContent ?? '').trim()}`)))}`);
-        if (!(await press(c, '.uk-prompt[data-uk-dialog] button', /^Complete shooting/)) && !(await press(c, '.uk-prompt[data-uk-dialog] .uk-btn', /./))) await wait(c, 800);
+        let did = '';
+        for (const [name, sel, re] of [['how', ask, how], ['wound', ask, /^Roll to wound$/], ['saves', ask, /^(Roll saves|Done)$/], ['next', ask, /^Next weapon/], ['done', '.uk-act, #actions button', /^Complete shooting/]] as const)
+          if (await press(c, sel, re)) { did = name; break; }
+        fired.add(did);
+        if (did === '') await wait(c, 600);
       }
+      check(fired.has('done') && fired.has('next') === (c.dev === 'desktop' || c.dev === 'phone-side'), `${c.dev} ${c.lesson}: every gun fired, then Complete shooting (${[...fired].join(', ')})`);
     }
     if (await on(c, 'dice_log', 'roll the dice')) {
       await click(c, '.uk-tab[data-uk-hud-tab="dice"]', 700);
@@ -509,13 +589,14 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       // drag each back-rank boy toward the Custodes, one at a time (a plain drag in a pile-in; a finger drag on a phone);
       // the front five
       // are in base contact
+      if (c.dev === 'tablet') await press(c, '.uk-prompt[data-uk-dialog="PileInDialog"] button', /^Auto Pile In$/); // the other way the card offers
       const K = (await ppi(c)) / 14.65;
-      const one = (b: { x: number; y: number }, dx: number, dy: number): Promise<void> => (c.dev === 'phone' ? touchDrag(c, b, dx, dy) : dragBy(c, b, dx, dy));
+      const one = (b: { x: number; y: number }, dx: number, dy: number): Promise<void> => (isTouch(c) ? touchDrag(c, b, dx, dy) : dragBy(c, b, dx, dy));
       const boyz = await c.page.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => { const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }), model('U_BOYZ_T'));
       const [ux, uy] = await turned(c, 0, 1); // "down" the table, as it lies on screen
       const along = (b: { x: number; y: number }): number => b.x * ux + b.y * uy;
       const front = Math.max(...boyz.map(along));
-      for (const b of boyz.filter((b) => along(b) < front - 10 * K)) {
+      for (const b of c.dev === 'tablet' ? [] : boyz.filter((b) => along(b) < front - 10 * K)) {
         for (const [tx, ty] of [[0, 19], [0, 16], [5, 15], [-5, 15], [0, 12], [6, 8]]) {
           const [dx, dy] = await turned(c, tx, ty);
           const under = process.env.E2E_DEBUG ? await c.page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y); return `${e?.closest('.tut-card, .uk-prompt, g.model')?.getAttribute('class') ?? e?.tagName}`; }, [b.x, b.y]) : '';
@@ -563,22 +644,24 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
       }
       if (!acted) await wait(c, 1500);
     }
-    if (await on(c, 'end_phase', 'the fight')) await endPhase(c, /End Fight Phase/);
+    // (the AI may end the phase itself once nobody is left to fight: the step is then done already)
+    if ((await step(c)) !== 'summary' && (await on(c, 'end_phase', 'the fight'))) await endPhase(c, /End Fight Phase/);
   },
 
   async t7_runnin_da_show(c) {
     if (await on(c, 'review_missions', 'start')) await press(c, '.uk-prompt[data-uk-dialog="SecondaryMissionReviewDialog"] button', /^Continue$/);
     if (await on(c, 'mission_choice', 'review')) {
-      // the web shows the Ork WAAAGH! prompt before the guards (gap 12): call it, then Keep Auto Picks
-      await press(c, '.uk-prompt button, .uk-hud-prompt button', /^CALL DA WAAAGH!$/);
       await shot(c, 'guards');
       if (!(await press(c, '.uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button, .uk-hud-prompt button', /Keep Auto Picks/))) await click(c, '.uk-prompt[data-uk-dialog="GuardDialog"] .uk-prompt-foot button', 1500);
     }
     // the box docks as a HUD prompt on a phone: the button by its text, or the command panel's #call-waaagh
     if ((await step(c)) === 'waaagh' && !(await press(c, '#call-waaagh, .uk-prompt button, .uk-hud-prompt button', /CALL DA WAAAGH/))) await click(c, '#call-waaagh', 1500);
-    if ((await step(c)) === 'stratagems' && (await visible(c, '.uk-tab[data-uk-hud-tab="stratagems"]'))) await click(c, '.uk-tab[data-uk-hud-tab="stratagems"]');
-    if (await on(c, 'end_command', 'stratagems')) {
+    if (await on(c, 'stratagems', 'the Waaagh')) {
+      if (isPhone(c)) await click(c, '.uk-tab[data-uk-hud-tab="stratagems"]');
       await shot(c, 'stratagems');
+      await cont(c);
+    }
+    if (await on(c, 'end_command', 'stratagems')) {
       await endPhase(c, /End Command Phase/);
     }
     if (await on(c, 'wrap', 'end the Command phase')) await cont(c);
@@ -586,14 +669,14 @@ const LESSONS: { [id: string]: (c: Ctx) => Promise<void> } = {
 };
 
 // ── run ─────────────────────────────────────────────────────────────────────
-const devices: Device[] = process.env.DEVICE ? [process.env.DEVICE as Device] : ['desktop', 'phone'];
+const devices: Device[] = process.env.DEVICE ? (process.env.DEVICE.split(',') as Device[]) : ['desktop', 'tablet', 'phone', 'phone-side'];
 const only = process.env.ONLY ? process.env.ONLY.split(',') : Object.keys(LESSONS);
 const NOISE = [/PlanManager: No plan matches/]; // the AI has no deployment plan for the tutorial armies (logged by the AI, not an error of the lesson)
 for (const dev of devices) {
   for (const lesson of only) {
-    const ctx = await browser.newContext(dev === 'phone' ? { viewport: process.env.SIDE === '1' ? { width: 844, height: 390 } : { width: 412, height: 915 }, isMobile: true, hasTouch: true } : { viewport: { width: 1600, height: 1000 } });
+    const ctx = await browser.newContext(dev === 'desktop' ? { viewport: VIEWPORTS[dev] } : { viewport: VIEWPORTS[dev], isMobile: true, hasTouch: true });
     const page = await ctx.newPage();
-    const c: Ctx = { page, dev, lesson, errors: [], blocked: [] };
+    const c: Ctx = { page, dev, lesson, errors: [], blocked: [], seen: [], texts: new Set() };
     page.on('pageerror', (e) => c.errors.push(`pageerror: ${e.message}`));
     page.on('console', (m) => {
       const t = m.text();
@@ -612,7 +695,14 @@ for (const dev of devices) {
       await LESSONS[lesson](c);
       const done = await on(c, 'summary', 'the last step');
       await shot(c, 'summary');
+      writeFileSync(join(out, `tutorial-${dev}-${lesson}-steps.json`), JSON.stringify(c.seen, null, 1));
       check(done, `${dev} ${lesson}: reaches its summary`);
+      const everShown = (n: string): boolean => { const w = n.replace(/[[\]⚄▶⏩✔●]/g, '').replace(/\s+/g, ' ').trim().toLowerCase(); return [...c.texts].some((t) => t.includes(w)); };
+      // (not the keys, [Q], nor a name with a blank in it: "Confirm (N weapons)")
+      // (T4 fired all at once on this device: the gun by gun buttons are the other two's to show)
+      if (lesson === 't4_dakka' && !(dev === 'desktop' || dev === 'phone-side')) for (const t of ['Roll to wound', 'Next weapon', 'Fast roll the rest']) c.texts.add(t.toLowerCase());
+      const lost = c.seen.flatMap((s) => Object.entries(s.names).filter(([n, on]) => !on && !/^\[|…|\(N /.test(n) && !NOT_CONTROLS.has(n) && !everShown(n)).map(([n]) => `${s.step}: ${n}`));
+      check(lost.length === 0, `${dev} ${lesson}: every control the card names is on screen${lost.length ? ` (not found: ${lost.join(' | ')})` : ''}`);
       if (done && lesson === 't2_musterin' && dev === 'desktop') await t2ReplayNeedsTurn(c);
       check(c.errors.length === 0, `${dev} ${lesson}: no page / console errors${c.errors.length ? `: ${c.errors.slice(0, 3).join(' | ')}` : ''}`);
       if (c.blocked.length) say(`  ${dev} ${lesson}: the gate refused ${c.blocked.length} action(s): ${[...new Set(c.blocked)].join(' | ')}`);
