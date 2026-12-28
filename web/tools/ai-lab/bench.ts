@@ -275,6 +275,8 @@ export interface BenchOptions {
   engineLog?: (line: string) => void;
   /** Read-only taps on every dispatch (e.g. actionTaken: Godot's state-hash point), for equivalence checks. */
   observer?: DispatchObserver;
+  /** Every action the AI submits, before it is played (diagnostics; read only). */
+  onAction?: (action: Action) => void;
   /**
    * Called before every AI step with the live state and the driver (e.g. the LLM commander:
    * pause at a seat's Command phase, set its plan). Returning 'stop' ends the game there as
@@ -470,6 +472,7 @@ export function playBenchGame(args: BenchArgs, opts: BenchOptions = {}): BenchGa
     observer: opts.observer,
     dispatch: (action: Action) => {
       submitted.push(cloneValue(action) as Dict);
+      opts.onAction?.(action);
       const r = dispatch(engine, st, action, { observer: opts.observer });
       collectEvents(r.events as unknown as Dict[]);
       return r;

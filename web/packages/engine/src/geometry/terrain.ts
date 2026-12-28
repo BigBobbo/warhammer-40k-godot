@@ -837,7 +837,7 @@ function passesDenseFeature11e(keywords: readonly string[], piece: TerrainPiece,
   return passesDense(upperKeywords(keywords, []));
 }
 
-/** TerrainManager.calculate_charge_terrain_penalty (inches). */
+/** TerrainManager.calculate_charge_terrain_penalty (inches). `groundFree`: R13-GROUND fixed. */
 export function chargeTerrainPenalty(
   from: Point,
   to: Point,
@@ -846,6 +846,7 @@ export function chargeTerrainPenalty(
   features: readonly TerrainPiece[],
   edition: Edition = 11,
   log?: GeomLog,
+  groundFree = false,
 ): number {
   const a = toPx(from);
   const b = toPx(to);
@@ -853,6 +854,9 @@ export function chargeTerrainPenalty(
   // prepPieces: the same polyToPx(piece.polygon ?? []) per piece, kept for stable terrain.
   for (const pc of prepPieces(features)) {
     const piece = pc.src;
+    // GODOT DEFECT R13-GROUND: fixed (groundFree), only a solid wall is climbed (13.06: dense, more than 2" high); terrain
+    // areas are ground level and exposed / light terrain is moved through, so neither costs anything.
+    if (groundFree && !isSolidBlocker(piece, denseHeightLimit([]))) continue;
     const id = piece.id ?? 'unknown';
     const poly = pc.poly;
     const startsInside = pointInPiecePx(a, pc);
@@ -885,7 +889,7 @@ export function chargeTerrainPenalty(
         log(`[TerrainManager] Charge path interacts with ${id}: no height penalty (height <= 2")`);
       }
     }
-    if (!hasFly && hasTrait(piece, 'difficult_ground')) {
+    if (!groundFree && !hasFly && hasTrait(piece, 'difficult_ground')) {
       if (traverse) {
         if (log) log(`[TerrainManager] Charge: ${id} traversable by unit — no difficult ground penalty`);
       } else {

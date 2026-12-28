@@ -326,9 +326,10 @@ export interface Validation {
 /** RulesEngine._calculate_charge_terrain_penalty_rules over TerrainManager's features (inches). */
 export function chargePathTerrainPenalty(env: MoveEnv, path: readonly PathPoint[], hasFly: boolean, keywords: readonly unknown[]): number {
   const features = terrainFeaturesMemo(env.state as never);
+  const groundFree = !godotDefect(env.ctx, 'R13-GROUND'); // GODOT DEFECT R13-GROUND (geometry chargeTerrainPenalty)
   let total = 0.0;
   for (let i = 1; i < path.length; i++) {
-    total += chargeTerrainPenalty(pxToPoint(ptVec(path[i - 1])), pxToPoint(ptVec(path[i])), hasFly, keywords.map(String), features, 11);
+    total += chargeTerrainPenalty(pxToPoint(ptVec(path[i - 1])), pxToPoint(ptVec(path[i])), hasFly, keywords.map(String), features, 11, undefined, groundFree);
   }
   return total;
 }

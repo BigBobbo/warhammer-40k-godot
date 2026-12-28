@@ -391,6 +391,9 @@ function groundPenalty(from: V, to: V, kw: readonly string[], features: readonly
 export function movementTerrainPenaltyMp(ctx: EngineContext, state: State, from: V, to: V, unitId: string, logIt = true): number {
   if (unitHasFly(state, unitId)) return 0.0;
   if (unitHasKustomShokkBox(state, unitId)) return 0.0;
+  // GODOT DEFECT R13-GROUND: Godot charges +2" per "difficult ground" piece and the piece's height for ending on its
+  // ground floor. 11e 13.06 has no such cost: solid walls block (checkDenseTerrainGate), everything else is free.
+  if (!godotDefect(ctx, 'R13-GROUND')) return 0.0;
   let penalty = 0.0;
   const kw = unitId !== '' ? keywordsOf(getUnit(state, unitId)).map(String) : [];
   penalty += groundPenalty(from, to, kw, terrainFeaturesMemo(state));

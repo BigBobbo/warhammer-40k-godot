@@ -190,6 +190,7 @@ function ignoresVerticalDistance(c: AiContext, unit: Dict, unitId: string): bool
 /** _estimate_move_terrain_penalty */
 export function estimateMoveTerrainPenalty(c: AiContext, fromPos: V, toPos: V, unitKeywords: readonly unknown[], unit: Dict = {}): number {
   if (keywordIn(unitKeywords, 'FLY')) return 0.0;
+  if (!godotDefect(c.engine, 'R13-GROUND')) return 0.0; // GODOT DEFECT R13-GROUND: as movementTerrainPenaltyMp
   for (const enh of get(get(unit, 'meta', {}), 'enhancements', []) as unknown[]) {
     const enhName = typeof enh === 'string' ? enh : (enh !== null && typeof enh === 'object' && !Array.isArray(enh) ? get(enh, 'name', '') : '');
     if (stripEdges(str(enhName)).toLowerCase() === 'kustom shokk box') return 0.0;

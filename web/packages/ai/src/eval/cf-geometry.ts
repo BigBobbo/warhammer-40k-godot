@@ -15,6 +15,7 @@
 // The TerrainPort is context.ts `engineTerrain` (createAiContext's default).
 
 import { vec, type V } from '@w40k/engine/compat';
+import { godotDefect } from '@w40k/engine/engine';
 import type { EngineContext, State } from '@w40k/engine/core';
 import { chargeTerrainPenalty, engagementRangeForPositions, makeShape, overlapsAnyWall, shapesOverlapPx, type GeomModel } from '@w40k/engine/geometry';
 import { placement, setupQueries } from '@w40k/engine/phases/setup';
@@ -43,6 +44,7 @@ export interface CfGeometry {
 export function engineCfGeometry(engine: EngineContext, state: State): CfGeometry {
   let feats: ReturnType<typeof placement.terrainFeatures> | null = null;
   const features = () => (feats ??= placement.terrainFeatures(state));
+  const groundFree = !godotDefect(engine, 'R13-GROUND'); // GODOT DEFECT R13-GROUND: priced as the engine does
   return {
     edgeIn: (a, b) => distIn(a, b),
     modelsOverlap: (a, b) => shapesOverlapPx(makeShape(a as GeomModel), posOrZero(a), Number(a.rotation ?? 0.0),
@@ -58,6 +60,6 @@ export function engineCfGeometry(engine: EngineContext, state: State): CfGeometr
       && overlapsAnyWall(placement.geomModel(model, posOrZero(model), Number(model.rotation ?? 0.0)), keywords.map(String), features(), {}, 11),
     engagementRangeForPositions: (a, b) => engagementRangeForPositions(placement.pxToPoint(a), placement.pxToPoint(b), features(), 11),
     chargeTerrainPenalty: (from, to, hasFly, keywords) =>
-      chargeTerrainPenalty(placement.pxToPoint(from), placement.pxToPoint(to), hasFly, keywords.map(String), features(), 11),
+      chargeTerrainPenalty(placement.pxToPoint(from), placement.pxToPoint(to), hasFly, keywords.map(String), features(), 11, undefined, groundFree),
   };
 }
