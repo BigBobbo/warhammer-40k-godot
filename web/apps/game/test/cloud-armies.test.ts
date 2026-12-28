@@ -84,3 +84,13 @@ test("client: no stored id → the desktop game's id (relay /api/game-player-id)
   assert.equal(await c2.playerId(), 'made-up-player-0003');
   assert.equal(kv2.data[PLAYER_ID_KEY], 'made-up-player-0003');
 });
+
+test('client: the relay\'s 200 {player_id: null} (no desktop id; PR #1058) also means a new id', async () => {
+  const kv = memKv();
+  const calls: string[] = [];
+  const fetchFn = async (url: string) => { calls.push(url); return { ok: true, status: 200, json: async () => ({ player_id: null, reason: 'No game player ID found' }) }; };
+  const c = new CloudArmies('http://relay:1', kv, fetchFn, () => 'made-up-player-0004');
+  assert.equal(await c.playerId(), 'made-up-player-0004');
+  assert.equal(kv.data[PLAYER_ID_KEY], 'made-up-player-0004');
+  assert.deepEqual(calls, ['http://relay:1/api/game-player-id']);
+});

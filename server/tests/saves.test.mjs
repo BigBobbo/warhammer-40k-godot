@@ -67,3 +67,29 @@ test('cloud saves: PUT, list with ownership, GET by owner_id, DELETE own only; t
     relay.kill();
   }
 });
+
+// GET /api/game-player-id (the builder's and the web game's dev assist: the desktop game's player id on a Mac). With no
+// desktop id it answers 200 {player_id: null}, not a 404: the web game asks on its first cloud save, and a 404 was a
+// console error on every such page (e2e-calc-whatif "no page errors in the vs-AI game", PR #1058).
+test('game-player-id: the desktop id when the file is there; 200 player_id null when it is not', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'w40k-gpid-'));
+  const relay = await startRelay({ external: false, env: { HOME: home, USERPROFILE: home } });
+  try {
+    const none = await fetch(`${relay.base}/api/game-player-id`);
+    assert.equal(none.status, 200);
+    const d0 = await none.json();
+    assert.equal(d0.player_id, null);
+    const dir = path.join(home, 'Library', 'Application Support', 'Godot', 'app_userdata', '40k');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'player_id.txt'), 'desktop-player-0123456789\n');
+    const some = await fetch(`${relay.base}/api/game-player-id`);
+    assert.deepEqual([some.status, (await some.json()).player_id], [200, 'desktop-player-0123456789']);
+    assert.equal((await fetch(`${relay.base}/api/game-player-id`, { method: 'POST' })).status, 405);
+  } finally {
+    relay.kill();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
