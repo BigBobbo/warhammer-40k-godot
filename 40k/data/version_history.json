@@ -13,6 +13,27 @@
       ]
     },
     {
+      "version": "1.238.4",
+      "date": "2026-12-28",
+      "summary": "Web game: the tutorial now describes the web game's own screen, on a computer, a tablet and a phone",
+      "changes": [
+        "Web tutorial: all seven lessons were rewritten for the web game. They name the buttons and places you really see (the Log and Dice tabs, the End Phase button, Confirm Deploy, Fast roll) instead of the desktop app's.",
+        "Web tutorial: the instructions differ for a computer, a tablet, a phone held upright and a phone on its side, and change if you turn the phone.",
+        "Web tutorial: the hints, the \"Not that one\" messages and the end-of-lesson summaries match the web game too, in both instructor voices.",
+        "Web tutorial: the spotlight now rings the unit to deploy or disembark, the drop zone, and the button that aims the remaining guns.",
+        "Web tutorial: the stratagems step in the last lesson is now shown on a computer; it used to be skipped before you could read it."
+      ]
+    },
+    {
+      "version": "1.238.3",
+      "date": "2026-12-28",
+      "summary": "Web tutorial: the camera step now tells you to zoom in before you move around",
+      "changes": [
+        "Web tutorial, \"Eyes on the field\": the board starts showing the whole table, where there is nowhere to pan to. The step now says to zoom in first, and Zoom in is the first box on its list.",
+        "If you get stuck there, the hint explains why the arrow keys and WASD are not moving the board."
+      ]
+    },
+    {
       "version": "1.238.2",
       "date": "2026-12-28",
       "summary": "Web game on a phone: objectives can be picked when a model stands next to them",

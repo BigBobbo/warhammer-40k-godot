@@ -7,8 +7,10 @@ This directory contains GitHub Actions workflows for automated testing, building
 ### 1. `test-suite.yml` - Main Testing Pipeline
 
 **Triggers:**
-- Push to any branch (tests run on every commit)
-- Pull requests to `main` or `develop`
+- Push to `main` or `develop`
+- Pull requests to `main` or `develop` that change Godot files (`40k/**` other than the changelog
+  `40k/data/version_history.json`). `scenarios.yml` and `ai-lab.yml` follow the same rule; a web-only
+  pull request runs `web-ci.yml` alone.
 - Manual dispatch
 
 **Jobs:**

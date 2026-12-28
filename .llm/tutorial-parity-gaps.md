@@ -28,7 +28,7 @@ Not gaps (handled without an override):
 - T7 stratagems: the desktop stratagem pane is always shown by design (Y5); the step completes on sight; on phone it is the Stratagems tab.
 - T4 dice_log: after Complete shooting the board auto-selects the next shooter (SELECT_SHOOTER auto_selected); the step refuses it and logs "blocked action". Godot's ShootingController auto-selects the same way and its gate refuses it too: parity, not a gap.
 - One web gesture sends several actions (a drop: BEGIN + STAGE + CONFIRM_UNIT_MOVE; Snap to Contact: APPLY_CHARGE_MOVE + COMPLETE_UNIT_CHARGE). When an early one finishes a step, the rest still pass the step they were made under for 750 ms (packages/tutorial runner GESTURE_GRACE_MS, its allow-list only). Godot sends each with its own click.
-- Wording only (overrides with gap null): the web names or places the control differently, no feature is missing. T2 embark_boyz (dropdown), roll_off (Roll off / Deploy first buttons), confirm_wagon / deploy_grots (Off the board, Place on the board, Confirm Deploy); T3 disembark_start (Off the board + Disembark button), wagon_mode (Advance button).
+- Wording only: what the web names or places differently is said in apps/game/src/ui/tutorial/web-text.ts, per screen (desktop, tablet, phone upright, phone on its side; `<<wide: ... || phone: ... || side: ...>>`), in both voices, for the card, the hints, the refusal toasts and the summaries. overrides.ts only changes what a step does. test/web-text.test.ts refuses Godot's places on every screen; e2e/tutorial.ts plays the 7 lessons on the four screens and fails when a control a card names is not there.
 
 Y1 hook: PlayDeps.hooks landed in 99d4b3c9d (claude/w40k-y1-missions-scoring).
 
@@ -36,13 +36,12 @@ Checkpoint: cp18 = 2eccca075 (cp17 + SIM + R1 + AI1); held here with cp17 on the
 
 Pending: Z2 row 14; Z2's camera and disembark (rows 7, 8, 11) and Z3's deploy rotate / lift (rows 6, 13) reaching the checkpoint; Y3's staged move (row 5). The T2 probes read the deploy draft's DOM (g.deploy-draft[data-placed], [data-lifted], the ghost's rotate()); Z3 offered DD.ghostRotation / defaultFacing, which the board package does not export.
 
-## Overrides in use (apps/game/src/ui/tutorial/overrides.ts; each names its row, or null for wording)
-- T1 move_grots (5): allow CONFIRM_UNIT_MOVE, done on the move, the drop locks it in. confirm_grots (5): skipped.
-- T2 rotate_wagon (6): touch text says to skip (no turn buttons); wording. nudge_wagon (13): skipped. embark_boyz, roll_off, confirm_wagon, deploy_grots: wording.
-- T3 boyz_move_after_disembark (5), wagon_move (5: done on CONFIRM_UNIT_MOVE, not STAGE): allow CONFIRM_UNIT_MOVE. wagon_turn (6), wagon_confirm (5): skipped. disembark_start, wagon_mode: wording.
-- T6 pile_in_move (1; phone 14): no Auto Pile In, Shift-drag; phone confirms in place. pick_fighter (2): the Select button. roll_it_out, enemy_swings (3): the action buttons.
-- T7 mission_choice, waaagh (12): see row 12.
-- Skipped by the player, no override: T1 camera (8, until Z2's camera reaches the checkpoint), T1 controls_reference_open/close (4), T3 disembark_start / disembark_place / boyz_move_after_disembark (7, 11).
+## Overrides in use (apps/game/src/ui/tutorial/overrides.ts)
+None stands in for a missing feature any more (rows 1 and 12 landed: Auto Pile In is in the pile-in box, the guards come before the WAAAGH! prompt). What is left:
+- Spotlights on the web's control: T2 rotate_wagon, deploy_wagon; T3 disembark_start, disembark_place; T4 aim_da_rest, roll_da_dice.
+- T1 camera: checklist order (zoom in first: the web board does not pan at the whole-table view; Godot pans at any zoom).
+- T6 enemy_swings: ALLOCATE_SAVES allowed (the web save card's action).
+- T7 stratagems: waits for Continue (the list is always on screen on a wide window, so the step used to pass unseen).
 
 ## Walk status (scratch worktree: cp17 33d1dd4fa + this branch + a temporary copy of Y1's hook; 2026-12-24)
 Each lesson walked to its summary by a Playwright script driving the real controls (clicks, drags, keys), desktop 1600×1000 and phone 412×915 (touch), no page errors:

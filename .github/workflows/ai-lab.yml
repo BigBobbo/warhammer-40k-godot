@@ -30,6 +30,14 @@ on:
     branches: [ main, develop ]
   pull_request:
     branches: [ main, develop ]
+    # Godot development has stopped: work goes into web/ and server/. Run the Godot checks on a pull
+    # request only when it changes Godot files. The changelog is left out because every release bumps
+    # it, web-only ones included. Pushes to main are not filtered by this list.
+    paths:
+      - '40k/**'
+      - '!40k/data/version_history.json'
+      - 'tools/ai_lab/**'
+      - '.github/workflows/ai-lab.yml'
   workflow_dispatch:
     inputs:
       full_corpus:
