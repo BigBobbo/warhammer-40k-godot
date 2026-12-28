@@ -11,9 +11,10 @@
 //
 // Usage (repo root, after `cd web && npm ci`):
 //   node tools/ai_lab/two_sided_baseline.ts --out=<dir> [--pairs=100] [--seed-base=20001]
-//        [--matchups=orks-custodes,...] [--lanes=<cores>] [--rules=fixed[,-ID][,+ID]] [--shard=i/n]
+//        [--matchups=orks-custodes,...] [--lanes=<cores>] [--rules=fixed[,-ID][,+ID]] [--shard=i/n] [--a-profile=<file>]
 // Resumable: finished games in <dir> are kept, but only if they were played by the same commit and rules.
 // Writes <dir>/games/*.json (one result per game), <dir>/summary.json and <dir>/summary.md.
+import { createHash } from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
@@ -62,7 +63,9 @@ async function main(): Promise<void> {
   if (opt('out', '') === '') throw new Error('--out=<dir> is required');
   const pairs = Number(opt('pairs', '100'));
   const seedBase = Number(opt('seed-base', '20001'));
-  const rules = opt('rules', 'fixed');
+  const ruleset = opt('rules', 'fixed');
+  // --a-profile=<file>: an AI profile (parameter values) for army A only, in either seat.
+  const aProfile = opt('a-profile', '') === '' ? '' : resolve(opt('a-profile', ''));
   const lanes = Number(opt('lanes', String(availableParallelism())));
   const [shard, shards] = opt('shard', '1/1').split('/').map(Number);
   const ids = opt('matchups', Object.keys(MATCHUPS).join(',')).split(',');
@@ -72,6 +75,7 @@ async function main(): Promise<void> {
   const dirty = git('status', '--porcelain', '--', 'web/packages', 'web/tools/ai-lab', '40k/terrain_layouts', '40k/tools/parity/fixtures', '40k/tests/saves', '40k/data') !== '';
   const sha = git('rev-parse', '--short=10', 'HEAD') + (dirty ? '-dirty' : '');
 
+  const rules = aProfile === '' ? ruleset : `${ruleset} A=${createHash('sha256').update(readFileSync(aProfile)).digest('hex').slice(0, 10)}`;
   const games = join(outDir, 'games');
   mkdirSync(games, { recursive: true });
   const B = boards();
@@ -97,7 +101,7 @@ async function main(): Promise<void> {
     const raw = `${j.path}.raw.json`;
     const child = spawn(process.execPath, [join(REPO, 'web', 'tools', 'ai-lab', 'bench-game.ts'), '--ai-benchmark',
       `--bench-fixture=${j.fixture}`, `--bench-seed=${j.seed}`, '--bench-11e', `--bench-dispositions=${j.dispositions}`,
-      `--bench-layout=${j.layout}`, `--bench-rules-profile=${rules}`, '--bench-max-seconds=600', `--bench-out=${raw}`], { stdio: ['ignore', 'ignore', 'pipe'] });
+      `--bench-layout=${j.layout}`, `--bench-rules-profile=${ruleset}`, ...(aProfile === '' ? [] : [`--bench-p${j.seat}-profile=${aProfile}`]), '--bench-max-seconds=600', `--bench-out=${raw}`], { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     child.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
     child.on('close', (code) => {
