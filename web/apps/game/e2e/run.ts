@@ -16,6 +16,7 @@
 //     surrenders -> both show the game over
 //   6 PWA: manifest + service worker; offline reload of the menu works
 // Screenshots: web/test-results/game/*.png.
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,7 +130,7 @@ const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') 
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
 async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
   page.on('console', (m: ConsoleMessage) => {
@@ -249,7 +250,7 @@ try {
   await d.waitForFunction((s: string) => document.getElementById('net-strip')?.dataset.seq === s, seqBefore, { timeout: 20000 }).catch(() => undefined);
   check((await strip(d, 'seq')) === seqBefore, `a reload resumes the hot-seat game from the Resume list at result #${seqBefore}`);
   if (await d.locator('#handoff button').count()) await d.click('#handoff button');
-  await d.click('#btn-surrender');
+  await topbarClick(d, '#btn-surrender');
   check(await d.locator('#surrender-dialog').count() === 1, 'surrender asks for confirmation');
   await shot(d, 'desktop-5-surrender-confirm');
   await d.click('#surrender-dialog button[data-act="surrender-yes"]');
@@ -297,7 +298,7 @@ try {
   const helpThenEsc = { help: await d.locator('.uk-hotkey-help').isVisible().catch(() => false), settings: await d.locator('#settings-screen').count() };
   check(escOpened && escReturn === 1 && escClosed && helpOpen && !helpThenEsc.help && helpThenEsc.settings === 0,
     `Escape: opens the in-game Settings (Return to Main Menu ${escReturn}), Escape closes it (${escClosed}); with the hotkey card open (${helpOpen}) Escape closes only the card (card ${helpThenEsc.help}, settings ${helpThenEsc.settings})`);
-  await d.click('#btn-menu');
+  await topbarClick(d, '#btn-menu');
   await d.click('#btn-settings');
   await menuCheck(d, 'Gameplay', 'hotseat_handoff_enabled', true);
   await d.click('#btn-back');
@@ -328,7 +329,7 @@ try {
   const st0 = await aiStatus();
   check(/^AI (thinking|waiting|paused|: game over)/.test(st0.text), `vs AI: the topbar shows the AI's status (${st0.text})`);
   check(await d.evaluate(() => (window as unknown as GameWindow).__game?.play?.ai?.worker instanceof Worker), 'vs AI: the AI seat runs in a Web Worker');
-  await d.click('#btn-ai-pause');
+  await topbarClick(d, '#btn-ai-pause');
   let paused = false;
   for (let i = 0; i < 40 && !paused; i++) {
     paused = (await aiStatus()).status === 'paused';
@@ -336,7 +337,7 @@ try {
   }
   check(paused && (await d.locator('#btn-ai-pause').textContent()) === 'Resume AI', `vs AI: Pause AI pauses the seat (${(await aiStatus()).text})`);
   await shot(d, 'desktop-6-vs-ai-paused');
-  await d.click('#btn-ai-pause');
+  await topbarClick(d, '#btn-ai-pause');
   let resumed = false;
   for (let i = 0; i < 40 && !resumed; i++) {
     resumed = (await aiStatus()).status !== 'paused';
@@ -357,7 +358,7 @@ try {
   check(sugBtn === 1 && card !== null && card.type !== '' && sameSeq && (await d.locator('#ai-suggestion').count()) === 0 && (await d.locator('#settings-screen').count()) === 0,
     `vs AI: Suggest (K) — button ${sugBtn}, K shows the AI's suggestion ${JSON.stringify(card)} without acting (seq unchanged ${sameSeq}); Escape closes the card, not into Settings`);
   await shot(d, 'desktop-6-vs-ai');
-  await d.click('#btn-menu');
+  await topbarClick(d, '#btn-menu');
 
   // ── vs AI, the AI wins the deployment roll-off (Custodes vs tutorial Orks, seed 1) ──
   // AIPlayer._ai_suppressed_for_roll_off: the AI stays out of the roll-offs while a human plays;
@@ -398,7 +399,7 @@ try {
   }
   const ro = await roomView();
   check(ro.winner === 2 && dialogs.includes('CHOOSE_DEPLOYMENT') && ro.chose === 'P2 second', `vs AI roll-off won by the AI: the human acknowledges, the AI deploys second (winner P${ro.winner}, dialogs ${dialogs.join(' > ') || 'none'}, choice ${ro.chose || 'none'}, phase ${ro.phase})`);
-  await d.click('#btn-menu');
+  await topbarClick(d, '#btn-menu');
 
   // ── online: desktop hosts, a phone joins ───────────────────────────────
   await d.click('#btn-new');
@@ -467,7 +468,7 @@ try {
   // and the new invite link opened in the phone's SAME tab (a same-document #join= navigation) joins it (Z3)
   const seqAtLeave = await strip(d, 'seq');
   logPages = [d, p2];
-  await d.click('#btn-menu');
+  await topbarClick(d, '#btn-menu');
   // (the phone first shows the DisconnectDialog for P1, then waits for a new code: "host left" in the top bar)
   await p2.waitForFunction(() => /host left/.test(document.getElementById('presence')?.textContent ?? ''), null, { timeout: 15000 }).catch(() => undefined);
   check(/host left/.test(String(await p2.locator('#presence').textContent())) && /Player 1 has disconnected/.test(String(await p2.locator('#disconnect-dialog').textContent().catch(() => ''))),
@@ -489,7 +490,7 @@ try {
     `the new invite opened in the same tab rejoins: phone P${await strip(p2, 'seat')} at #${await strip(p2, 'seq')}, host #${await strip(d, 'seq')} (left at #${seqAtLeave}), host sees "${String(await d.locator('#presence').textContent())}", desyncs ${await strip(p2, 'desyncs')}`);
   await shot(p2, 'phone-1c-rejoined-same-tab');
   // the phone surrenders
-  await p2.click('#btn-surrender');
+  await topbarClick(p2, '#btn-surrender');
   await p2.click('#surrender-dialog button[data-act="surrender-yes"]');
   await p2.waitForSelector('#game-over', { timeout: 15000 });
   await d.waitForSelector('#game-over', { timeout: 15000 });
@@ -583,7 +584,7 @@ try {
       `host continues in single-player: mode ${await strip(d, 'mode')}, seat ${await strip(d, 'seat')}, AI seat ${ri.aiSeat}, local room ${ri.local} (${ri.roomId} from ${hostRoom}, first result #${ri.firstSeq} after #${seqAtLeave}); the human's form shown ${hf.shown}, the AI (P2) confirmed its formations ${aiConf.length}x after the human's; dialog ${await d.locator('#disconnect-dialog').count()}; noted ${JSON.stringify(ri.noted)}; room log ${JSON.stringify(ri.log.slice(-6))}`);
     await shot(d, 'desktop-12-continued-vs-ai');
     const seqAtMenu = ri.seq;
-    await d.click('#btn-menu');
+    await topbarClick(d, '#btn-menu');
     await d.waitForSelector('#btn-new', { timeout: 15000 });
     // Resume reopens the continued game (the stored room was replaced: vs AI, P2 the AI, at the same result)
     const row = d.locator(`#resume [data-resume="${hostRoom}"][data-role="host"]`);
@@ -594,7 +595,7 @@ try {
       await d.waitForFunction(() => document.querySelector('#net-strip')?.getAttribute('data-mode') === 'vs_ai', null, { timeout: 30000 }).catch(() => undefined);
       const rr = await roomInfo(d);
       check(rr.mode === 'vs_ai' && rr.aiSeat === 2 && rr.roomId === hostRoom && rr.seq >= seqAtMenu, `Resume reopens it as vs AI (mode ${rr.mode}, AI seat ${rr.aiSeat}, seq ${rr.seq} >= #${seqAtMenu})`);
-      await d.click('#btn-menu');
+      await topbarClick(d, '#btn-menu');
       await d.waitForSelector('#btn-new', { timeout: 15000 });
     }
   }
@@ -611,7 +612,7 @@ try {
     await g.goto(inv.replace(/^https?:\/\/[^/]+/, base.replace(/\/game$/, '')));
     await g.waitForSelector('#game #board-host svg', { timeout: 60000 });
     await d.waitForFunction(() => !document.getElementById('lobby-panel'), null, { timeout: 15000 }).catch(() => undefined);
-    await d.click('#btn-menu'); // the host leaves (P1 has not declared its formations yet: P1 is to move)
+    await topbarClick(d, '#btn-menu'); // the host leaves (P1 has not declared its formations yet: P1 is to move)
     await g.waitForSelector('#overlay button[data-act="dc-ai"]', { timeout: 15000 }).catch(() => undefined);
     check(await g.locator('#overlay button[data-act="dc-ai"]:not([disabled])').count() >= 1, 'phone: the host left -> "Continue in single-player" offered');
     await shot(g, 'phone-5-host-gone-continue-offer');

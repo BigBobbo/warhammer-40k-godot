@@ -1045,7 +1045,7 @@ function handleJoin(ws, code) {
   }
 
   if (game.guest) {
-    send(ws, { type: 'error', message: 'Game is full' });
+    replaceDeadGuest(ws, code, game.guest);
     return;
   }
 
@@ -1058,6 +1058,35 @@ function handleJoin(ws, code) {
   send(game.host, { type: 'guest_joined' });
 
   console.log(`Player joined game: ${code}`);
+}
+
+// The guest seat is taken. Its socket may be dead without the relay knowing: a phone that slept or changed network never
+// closed it, and its player, coming back, was told "Game is full" until TCP gave up. Ask that socket (a browser answers a
+// ping by itself): an answer means full; silence frees the seat for the one who asks (the host's room still checks the
+// player's token). Read at call time, so a test can shorten it.
+function replaceDeadGuest(ws, code, old) {
+  const waitMs = Number(process.env.RELAY_GUEST_PING_MS || 3000);
+  const alive = () => {
+    clearTimeout(timer);
+    send(ws, { type: 'error', message: 'Game is full' });
+  };
+  const timer = setTimeout(() => {
+    old.off('pong', alive);
+    if (ws.readyState !== WebSocket.OPEN) return;
+    const game = games.get(code);
+    if (game && game.guest === old) {
+      console.log(`Guest of ${code} did not answer: seat freed`);
+      handleDisconnect(old);
+      old.terminate();
+    }
+    handleJoin(ws, code);
+  }, waitMs);
+  old.once('pong', alive);
+  try {
+    old.ping();
+  } catch (e) {
+    console.log('ping failed:', e.message);
+  }
 }
 
 function handleRelay(ws, data) {

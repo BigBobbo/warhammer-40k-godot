@@ -9,6 +9,7 @@
 //   node apps/game/e2e/z3-board-parity.ts [--device desktop|phone]   (both by default; SKIP_BUILD=1 reuses the build)
 //
 // Screenshots: web/test-results/game-z3-board-parity/, copied to .llm/evidence/board-parity/.
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { SCENARIOS, arg, check, launchBrowser, results, say, startApp, web } from './z3-cmc-lib.ts';
@@ -27,7 +28,7 @@ try {
   if (which !== 'phone') runs.push(['desktop', { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }]);
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
-    const page = await (await browser.newContext(opts)).newPage();
+    const page = await (await pinned(browser.newContext(opts))).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e: unknown) => errors.push(String(e)));
     await page.goto(`${srv.base}/?scenario=z3_disembark_range`);

@@ -8,6 +8,7 @@
 // Screenshots: web/test-results/game-mathhammer/<device>/*.png.
 //   Run (from web/): node apps/game/e2e/mathhammer.ts [--device desktop|phone] (SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -167,7 +168,7 @@ try {
     const dir = join(OUT, name);
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });
-    const ctx = await browser.newContext(dev);
+    const ctx = await pinned(browser.newContext(dev));
     const page = await ctx.newPage();
     const errors: string[] = [];
     page.on('pageerror', (e: Error) => errors.push(String(e)));

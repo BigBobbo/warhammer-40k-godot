@@ -24,6 +24,7 @@
 //
 // Screenshots: web/test-results/game-z3-save-load/, copied to .llm/evidence/save-load/.
 /* eslint-disable @typescript-eslint/no-explicit-any -- page-side reads of the app's untyped state */
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { computeExtendedStateHash, computeStateHash, loadSave } from '@w40k/engine/state';
@@ -104,7 +105,7 @@ const waitLoaded = async (page: Page, n: number): Promise<void> => {
 };
 
 async function run(dev: string, opts: object): Promise<void> {
-  const ctx = await browser.newContext(opts);
+  const ctx = await pinned(browser.newContext(opts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e: unknown) => errors.push(String(e)));
@@ -119,7 +120,7 @@ async function run(dev: string, opts: object): Promise<void> {
   // 1. the dialog above the game log; a named save; IndexedDB's text == the game
   const logTab = page.locator(dev === 'phone' ? '[data-uk-hud-tab="log"]:visible' : '[data-uk-hud-tab="log"]');
   if (await logTab.count()) await logTab.first().click({ force: true });
-  await page.locator('#btn-save-load').click();
+  await topbarClick(page, '#btn-save-load');
   await page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
   const over = await page.evaluate(() => {
     const d = document.getElementById('save-load-dialog')!;
@@ -184,7 +185,7 @@ async function run(dev: string, opts: object): Promise<void> {
   await page.screenshot({ path: join(OUT, `save-load-loaded-${dev}.png`) });
 
   // 3. the same save again: the same game
-  await page.locator('#btn-save-load').click();
+  await topbarClick(page, '#btn-save-load');
   await page.locator('.uk-sl-row[data-name="Z3 mid-game"]').click();
   await page.locator('#sl-load').click();
   await page.locator('[data-sl="confirm-yes"]').click();
@@ -246,7 +247,7 @@ async function run(dev: string, opts: object): Promise<void> {
     }));
     check(!slot2, `${dev}: Ctrl+2 (the browser's tab key) is not a slot save (slot 2 ${slot2 ? 'saved' : 'still empty'})`);
   }
-  await page.locator('#btn-save-load').click();
+  await topbarClick(page, '#btn-save-load');
   await page.locator('[data-sl="slot-save"][data-slot="2"]').click();
   await page.waitForFunction(() => /Round \d+ - /.test(document.querySelector('.uk-sl-slot[data-slot="2"] .uk-sl-slot-info')?.textContent ?? ''));
   const slotText = (await page.locator('.uk-sl-slot[data-slot="2"] .uk-sl-slot-info').textContent()) ?? '';
@@ -263,7 +264,7 @@ async function run(dev: string, opts: object): Promise<void> {
   // 6. Export -> a real browser download of the .w40ksave; delete the save; Import that file back (the dialog's file
   //    input) -> Godot's import confirm -> a new game from it; then Import a Godot desktop save (compressed, gzip+base64)
   await cover(page);
-  await page.locator('#btn-save-load').click();
+  await topbarClick(page, '#btn-save-load');
   await page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
   await page.locator('.uk-sl-row[data-name="Z3 mid-game"]').click();
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#sl-export').click()]);
@@ -297,7 +298,7 @@ async function run(dev: string, opts: object): Promise<void> {
   // a Godot desktop save: compressed (gzip + base64), inflated in the browser (DecompressionStream)
   const godotSave = resolve(web, '..', '40k', 'tests', 'saves', 'cus11e_c5_active.w40ksave');
   const gs = loadSave(readFileSync(godotSave, 'utf8'), { codec: nodeGzipCodec });
-  await page.locator('#btn-save-load').click();
+  await topbarClick(page, '#btn-save-load');
   await page.locator('#save-load-dialog .uk-sl-title').waitFor({ state: 'visible' });
   await page.locator('#sl-import-file').setInputFiles(godotSave);
   const gconf = await page.locator('[data-sl="confirm-yes"]').waitFor({ timeout: 10000 }).then(() => true, () => false);

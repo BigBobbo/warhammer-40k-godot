@@ -6,7 +6,8 @@
 //   node web/tools/parity-shots.mjs compare DIR_A DIR_B [--threshold 0.001] [--diff DIR]
 //
 // capture: opens each screen of web/tools/e2e/screens.mjs (fixed viewport, deviceScaleFactor 1,
-//   reduced motion, service workers blocked), drives it to its state and writes DIR/<screen>.png.
+//   reduced motion, service workers blocked), drives it to its state and writes DIR/<screen>.png
+//   (the whole viewport, or only the screen's `shotOf` element).
 //   Without --base a relay is started through the e2e harness.
 // compare: for every PNG in DIR_A, the same file in DIR_B must exist, have the same size, and differ
 //   in at most --threshold of its pixels (default 0.001 = 0.1%). A pixel differs when any channel
@@ -55,7 +56,7 @@ if (mode === 'capture') {
         await screen.prepare(page, base);
         await settle(page);
         const file = join(outDir, `${screen.name}.png`);
-        await page.screenshot({ path: file, animations: 'disabled', caret: 'hide' });
+        await (screen.shotOf ? page.locator(screen.shotOf) : page).screenshot({ path: file, animations: 'disabled', caret: 'hide' });
         console.log(`captured ${file}${errors.length ? ` (page errors: ${errors.join(' | ')})` : ''}`);
         if (errors.length) failed++;
       } catch (e) {

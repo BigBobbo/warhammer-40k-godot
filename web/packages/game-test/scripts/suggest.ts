@@ -14,6 +14,7 @@
 //
 //   node packages/game-test/scripts/suggest.ts [--viewport desktop|phone|both] [--out DIR]
 
+import { pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
@@ -88,7 +89,7 @@ try {
       const out = join(OUT, vp, c.id);
       mkdirSync(out, { recursive: true });
       const r: Dict = { viewport: vp, case: c.id, status: 'fail', steps: [], screenshots: [] };
-      const ctx = await browser.newContext(CONTEXTS[vp]);
+      const ctx = await pinned(browser.newContext(CONTEXTS[vp]));
       try {
         const page = await ctx.newPage();
         const d = new GameDriver(page);
@@ -114,6 +115,15 @@ try {
         }
         const btn = page.locator('#ai-suggest').first();
         if (!(await btn.isVisible())) throw new Error('no "Suggest (K)" button in the Controls panel (BoardUI without aiData?)');
+        // Shooting opens with the only shooter picked and its only target assigned (the board's auto-target): the AI would
+        // then just "Confirm targets", for which Godot's overlay draws nothing. Clear them, so it has a target to suggest
+        const clear = page.locator('#board-host button[data-action-type="CLEAR_ALL_ASSIGNMENTS"]').first();
+        if (c.phase === 8 && (await clear.isVisible().catch(() => false))) {
+          await clear.scrollIntoViewIfNeeded();
+          await clear.click({ timeout: 5000 });
+          await d.idle();
+          step('cleared the board\'s own target assignments');
+        }
         const h0 = await historyLen(page);
         // 2. ask: the K key on desktop (Godot's hotkey), the button on a phone
         if (vp === 'desktop') {

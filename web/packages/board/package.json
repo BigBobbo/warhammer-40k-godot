@@ -27,6 +27,7 @@
     "./hotkeys": "./src/hotkeys.ts",
     "./planner-session": "./src/planner-session.ts",
     "./ai-test-cases": "./src/ai-test-cases.ts",
+    "./primary-actions": "./src/primary-actions.ts",
     "./unit-styles": "./src/unit-styles.ts"
   },
   "scripts": {

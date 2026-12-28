@@ -327,6 +327,14 @@ export class RelayClientLink {
     return this.ws !== null && this.ws.readyState === OPEN && this.joined && !this.hostGone;
   }
 
+  /** The host is gone, learned by other means than the relay's message (its code no longer exists). */
+  hostLeft(): void {
+    if (this.hostGone) return;
+    this.hostGone = true;
+    this.client.linkDown();
+    this.o.onHostGone?.();
+  }
+
   /** Join `code` and say hello (with the last seq: catch-up); resolves on the room's snapshot / catch-up. */
   connect(code: string): Promise<void> {
     this.code = code;

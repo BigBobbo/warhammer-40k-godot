@@ -28,6 +28,7 @@
 //
 //   node apps/game/e2e/fight.ts [--device desktop|phone] [--only <id,id>] [--list]   (from web/; SKIP_BUILD=1 reuses the build)
 /* eslint-disable @typescript-eslint/no-explicit-any -- Playwright page callbacks, golden JSON and in-page state are untyped JSON */
+import { pinned } from '@w40k/ui-kit/testing';
 import { pressEndPhase } from './end-phase.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -242,7 +243,7 @@ interface Spec {
   /** Keep playing after the use until the next attack / save dice are rolled (the effect screenshot). */
   dice?: 'attack' | 'save' | 'none';
   /** Flows: the core steps (pile-in / consolidation drags, selection, dialog, dice), Deadly Demise, the escape moves. */
-  flow?: 'core' | 'deadly_demise' | 'sweeping' | 'end_fight_check' | 'pivot_cap' | 'one_model_consolidate';
+  flow?: 'core' | 'deadly_demise' | 'sweeping' | 'end_fight_check' | 'pivot_cap' | 'one_model_consolidate' | 'slide_press';
   /** stateFrom only: keep the loaded state's own rules profile (meta.rules_profile) instead of `fixed`. */
   keepProfile?: boolean;
   /** Godot ran the use after a refused choice-less try: the choice (variant / secondary) is required. */
@@ -302,6 +303,9 @@ function specs(): Spec[] {
     // Y1 cf_g01 phone fixed #769 (board): a one-model consolidation the board refused — the snap into a wall, then the
     // drag let go where it started sent a no-move CONSOLIDATE and the unit's consolidation was used up
     { id: 'consolidate-one-model-cf769', row: 'Consolidate: a drag let go where it started sends nothing; the one Warbiker reaches the AI\'s spot by the wall', fam: 'orks', golden: 'mow_em_down', stateFrom: CF769, stateEdit: cf769BeforeWarbikersC, keepProfile: true, flow: 'one_model_consolidate', setupNote: "Y1's net human-game cf_g01 (rules profile fixed) at #770, Warbikers C's consolidation reopened" },
+    // g70 fixed #514 (Y6, board): a token sliding to its new place takes no presses while it slides (the Battlewagon's
+    // Auto Pile In, confirmed from the prompt: no drag, so its tokens slide)
+    { id: 'slide-press', row: 'A token sliding to its new place takes no presses until it stops (pile-in slide)', fam: 'orks', golden: 'mow_em_down', flow: 'slide_press', setupNote: "mow_em_down's prep: the charged Battlewagon piles in with Auto Pile In" },
     { id: 'core-w13-fixed', row: 'Core fight, rules profile fixed (wave 13 fight fixes)', fam: 'orks', golden: 'mow_em_down', flow: 'core', setupNote: "mow_em_down's prep, profile fixed: D-DMG-4 R1 X4 X6 Y6-5 Y6-6 Y6-9 Y6-10 Y6-12 Y6-13", fixed: ['D-DMG-4', 'R1', 'X4', 'X6', 'Y6-5', 'Y6-6', 'Y6-9', 'Y6-10', 'Y6-12', 'Y6-13'] },
     O('counter-offensive-w13-fixed', 'COUNTER-OFFENSIVE (Orks), rules profile fixed (wave 13 fight fixes)', 'counter_offensive', undefined, { dice: 'attack', fixed: ['D-DMG-4', 'R1', 'X4', 'X6', 'Y6-5', 'Y6-6', 'Y6-9', 'Y6-10', 'Y6-12', 'Y6-13'] }),
     O('counter-offensive', 'COUNTER-OFFENSIVE (Orks)', 'counter_offensive', undefined, { dice: 'attack' }),
@@ -971,6 +975,81 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
   await resumeGame(page, prepRoom(spec));
   p.woundsAtStart = {};
   for (const [uid, u] of Object.entries(((await roomState(page)).units ?? {}) as Obj)) ((u as Obj).models ?? []).forEach((m: Obj, i: number) => { p.woundsAtStart![`${uid}.${i}`] = Number(m.current_wounds ?? m.wounds ?? 1); });
+  if (spec.flow === 'slide_press') {
+    const shots: string[] = [];
+    const rowW = (step: string, result: Row['result'], detail: string, owner?: string): void => {
+      ROWS.push({ step, device: r.dev, result, detail, shots: [...shots], owner });
+      say(`${result} [${r.dev}] ${step}: ${detail}${shots.length ? ` (${shots.map((x) => x.split('/').slice(-1)[0]).join(', ')})` : ''}`);
+    };
+    await page.waitForTimeout(800);
+    const UID = 'U_BATTLEWAGON_A';
+    const name = unitName(await roomState(page), UID);
+    const b = prompt(page).locator('[data-uk-board]', { hasText: new RegExp(`${esc(name)}(?!.*onto)`, 'i') }).first();
+    if (!(await b.count())) { rowW(spec.row, 'FAIL', `no "Pile in: ${name}" button in the prompt`, 'Y6'); return; }
+    await b.click();
+    await page.waitForTimeout(300);
+    // a 2" pile-in drafted on the board (the first compass direction with no overlap), then confirmed from the prompt
+    const k = await uncoveredModel(page, UID);
+    if (k < 0) { rowW(spec.row, 'BLOCKED', `every model of ${UID} is under the prompt panel`, 'Y5 / Z2'); return; }
+    const drafted = async (): Promise<number> => page.evaluate((u: string) => {
+      const ui = (window as any).__game.play.mounted.ui;
+      const st = ui.session.state;
+      let worst = 0;
+      for (const [key, p] of Object.entries<any>(ui.draft() ?? {})) {
+        const m = (st.units[u]?.models ?? []).find((q: any, i: number) => String(q.id) === key || String(i) === key);
+        if (m?.position && p) worst = Math.max(worst, Math.hypot(Number(p.x) - m.position.x, Number(p.y) - m.position.y) / 40);
+      }
+      return worst;
+    }, UID);
+    let moved = 0;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * Math.PI) / 4;
+      if (i > 0) { await b.click(); await page.waitForTimeout(250); }
+      await centerBoardOn(page, UID);
+      const a = await modelPoint(page, UID, k);
+      const z = await modelPoint(page, UID, k, Math.cos(ang) * 2, Math.sin(ang) * 2);
+      if (!a || !z) { rowW(spec.row, 'FAIL', `${UID} not on the board`, 'Y6'); return; }
+      await drag(r, a, z);
+      moved = await drafted();
+      const st0 = String(await prompt(page).locator('[data-uk-board-status]').textContent().catch(() => ''));
+      if (moved > 1.5 && /legal/i.test(st0) && !/overlap|must/i.test(st0)) break;
+    }
+    await centerBoardOn(page, UID);
+    // the probe: the first running slide's wrapper as it is put in (a MutationObserver: no frame to miss), and what a
+    // press at its token's drawn centre reaches
+    await page.evaluate(() => {
+      const w0 = window as any;
+      w0.__slideProbe = null;
+      const host = document.querySelector('#board-host')!;
+      const look = (): void => {
+        const w = host.querySelector('svg g.token-slide[data-sliding="1"]');
+        if (!w || w0.__slideProbe) return;
+        const r0 = (w.querySelector('g.model') ?? w).getBoundingClientRect();
+        const hit = document.elementFromPoint(r0.x + r0.width / 2, r0.y + r0.height / 2);
+        w0.__slideProbe = { pe: w.getAttribute('pointer-events'), hitInside: !!hit && w.contains(hit), hit: hit ? `${hit.tagName}.${hit.getAttribute('class') ?? ''}` : '', unit: w.querySelector('g.model')?.getAttribute('data-unit') ?? '' };
+        obs.disconnect();
+      };
+      const obs = new MutationObserver(look);
+      obs.observe(host, { childList: true, subtree: true });
+      setTimeout(() => obs.disconnect(), 8000);
+    });
+    const seq0 = await page.evaluate(() => (window as any).__game.play.local.room.currentSeq);
+    const c = prompt(page).locator('button', { hasText: /^confirm move$/i }).first();
+    if (!(await c.count()) || (await c.isDisabled())) { rowW(spec.row, 'FAIL', `no enabled Confirm move after a ${moved.toFixed(2)}" draft`, 'Y6'); return; }
+    await c.click();
+    // (the probe first: a phone's full-page shot holds the page's frames longer than a slide runs)
+    await page.waitForFunction(() => !!(window as any).__slideProbe, undefined, { timeout: 2000 }).catch(() => undefined);
+    shots.push(await r.shot(`${spec.id}-mid-slide`));
+    await page.waitForTimeout(900);
+    const probe = await page.evaluate(() => (window as any).__slideProbe);
+    if (process.env.DEBUG_SLIDE) say(`  slide debug: ${await page.evaluate(() => { const b = document.querySelector('#board-host') as HTMLElement; const sv = b.querySelector('[data-slides], [data-slid]') as HTMLElement | null; return JSON.stringify({ host: { ...b.dataset }, inner: sv ? { ...sv.dataset } : null, wraps: document.querySelectorAll('g.token-slide').length }); })}`);
+    const seq1 = await page.evaluate(() => (window as any).__game.play.local.room.currentSeq);
+    const after = await page.evaluate(() => [...document.querySelectorAll('#board-host svg g.token-slide')].filter((w) => w.getAttribute('pointer-events') !== null || (w as HTMLElement).dataset.sliding).length);
+    shots.push(await r.shot(`${spec.id}-after-slide`));
+    const ok = seq1 > seq0 && !!probe && probe.pe === 'none' && !probe.hitInside && after === 0;
+    rowW(spec.row, ok ? 'PASS' : 'FAIL', `PILE_IN sent (room seq ${seq0} -> ${seq1}); mid-slide: ${probe ? `${probe.unit}'s wrapper pointer-events ${probe.pe}, a press at its drawn centre reaches ${probe.hit || 'nothing'}${probe.hitInside ? ' (the token: WRONG)' : ' (not the token)'}` : 'no running slide seen'}; after the slide: ${after} wrapper(s) still blocking presses`, ok ? undefined : 'Y6 / Z2 (board)');
+    return;
+  }
   if (spec.flow === 'one_model_consolidate') {
     const shots: string[] = [];
     const rowW = (step: string, result: Row['result'], detail: string, owner?: string): void => {
@@ -1885,7 +1964,7 @@ async function runCase(r: Run, spec: Spec): Promise<void> {
 async function device(name: 'desktop' | 'phone', only: Set<string> | null): Promise<void> {
   mkdirSync(join(OUT, name), { recursive: true });
   const opts = name === 'phone' ? { ...devices['iPhone 13'], deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
-  const ctx = await browser.newContext(opts);
+  const ctx = await pinned(browser.newContext(opts));
   const page = await ctx.newPage();
   page.setDefaultTimeout(15000);
   const r = new Run(page, name);

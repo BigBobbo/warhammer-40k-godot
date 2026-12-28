@@ -10,6 +10,7 @@
 //   4b Hotkey help: Shift+/ or ? (the ? button on a phone) shows the shortcuts card, Esc closes it
 //   5 Phone: the board frame does not cover the sheet's tab bar or the board panel's first line (Z2's overlap)
 //   node apps/game/e2e/hud-extras.ts   (screenshots: web/test-results/game/hud-extras-*.png)
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +43,7 @@ const takeHandoff = async (page: Page): Promise<void> => {
 };
 
 async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
-  const ctx = await browser.newContext(ctxOpts);
+  const ctx = await pinned(browser.newContext(ctxOpts));
   const page = await ctx.newPage();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
@@ -123,7 +124,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
   await takeHandoff(page);
 
   // ── 4 ⚙ in the game ──────────────────────────────────────────────────
-  await page.click('#btn-game-settings');
+  await topbarClick(page, '#btn-game-settings');
   const overlay = page.locator('#settings-screen.settings-overlay .uk-settings');
   await overlay.waitFor({ state: 'visible', timeout: 5000 });
   const menuBtn = await overlay.locator('[data-uk-set-menu]').count();
@@ -145,7 +146,7 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     return { surface: svg?.querySelector('rect.battlefield')?.getAttribute('data-surface') ?? '', scatter: svg?.querySelectorAll('g.terrain-scatter').length ?? -1, dragClamp: u.dragClamp, placementClamp: u.placementClamp, losOut: u.losCheckOutOfRange, losHeld: u.losHeld };
   });
   const b0 = await ui();
-  await page.click('#btn-game-settings');
+  await topbarClick(page, '#btn-game-settings');
   await overlay.waitFor({ state: 'visible', timeout: 5000 });
   await overlay.locator('[data-uk-set-tab="Visual"]').click();
   await overlay.locator('[data-uk-set="board_style"]').selectOption('desert');
@@ -263,16 +264,16 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
 
   // ── 4b hotkey help (HotkeyHelpOverlay): Shift+/ on desktop, the ? button on a phone; Esc / again closes ──
   const help = page.locator('.uk-hotkey-help');
-  if (phone) await page.click('#btn-hotkey-help');
+  if (phone) await topbarClick(page, '#btn-hotkey-help');
   else await page.keyboard.press('Shift+Slash');
   await help.waitFor({ state: 'visible', timeout: 5000 }).catch(() => undefined);
   const rows = await help.locator('.uk-hk-row').count();
   const shownHelp = await help.isVisible();
   await page.screenshot({ path: join(out, `hud-extras-${name}-4b-hotkey-help.png`) });
-  if (phone) await page.click('#btn-hotkey-help');
+  if (phone) await help.locator('[data-uk-hk-close]').tap(); // (the card lies over the one-row top bar)
   else await page.keyboard.press('Escape');
   await page.waitForTimeout(200);
-  check(shownHelp && rows > 10 && !(await help.isVisible()), `${name}: ${phone ? 'the ? button' : 'Shift+/'} shows the hotkey card (${rows} rows) and ${phone ? 'a second tap' : 'Esc'} closes it`);
+  check(shownHelp && rows > 10 && !(await help.isVisible()), `${name}: ${phone ? 'the ? button' : 'Shift+/'} shows the hotkey card (${rows} rows) and ${phone ? 'its ×' : 'Esc'} closes it`);
   if (!phone) {
     await page.keyboard.press('?');
     const q = await help.isVisible();
@@ -286,14 +287,16 @@ async function run(name: string, ctxOpts: Dict, phone: boolean): Promise<void> {
     await page.waitForTimeout(300);
     const r = await page.evaluate(() => {
       const box = (e: Element | null) => (e ? e.getBoundingClientRect() : null);
+      // (the sheet lies over the board's lower part: the open pane, not the board, is what the tabs and the first line sit in)
       const board = box(document.querySelector('.uk-hud-board'));
+      const pane = box(document.querySelector('.uk-hud-controls'));
       const tabs = box(document.querySelector('.uk-hud-side .uk-tabs'));
       const first = document.querySelector('.uk-hud-controls #where') ?? document.querySelector('.uk-hud-controls > *');
       const fb = box(first);
       const hit = fb ? document.elementFromPoint(fb.left + Math.min(20, fb.width / 2), fb.top + Math.min(6, fb.height / 2)) : null;
-      return { boardBottom: board?.bottom ?? 0, tabsTop: tabs?.top ?? 0, firstTop: fb?.top ?? 0, hitInPanel: !!hit && !!first && (first === hit || first.contains(hit)), text: (first?.textContent ?? '').trim().slice(0, 40) };
+      return { boardBottom: board?.bottom ?? 0, paneTop: pane?.top ?? 0, paneBottom: pane?.bottom ?? 0, tabsTop: tabs?.top ?? 0, firstTop: fb?.top ?? 0, hitInPanel: !!hit && !!first && (first === hit || first.contains(hit)), text: (first?.textContent ?? '').trim().slice(0, 40) };
     });
-    check(r.boardBottom <= r.tabsTop && r.boardBottom <= r.firstTop && r.hitInPanel, `${name}: the board frame (bottom ${r.boardBottom.toFixed(0)}) is above the tab bar (${r.tabsTop.toFixed(0)}) and the panel's first line (${r.firstTop.toFixed(0)}, "${r.text}"), which takes the touch`);
+    check(r.boardBottom <= r.tabsTop && r.paneBottom <= r.tabsTop && r.paneTop <= r.firstTop && r.hitInPanel, `${name}: the board frame (bottom ${r.boardBottom.toFixed(0)}) and the open sheet are above the tab bar (${r.tabsTop.toFixed(0)}) and the panel's first line (${r.firstTop.toFixed(0)}, "${r.text}"), which takes the touch`);
     await page.screenshot({ path: join(out, `hud-extras-${name}-5-phone-layout.png`) });
   }
   check(errors.length === 0, `${name}: no page errors${errors.length ? `: ${errors.slice(0, 3).join(' | ')}` : ''}`);

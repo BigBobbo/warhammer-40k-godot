@@ -2,13 +2,14 @@
 // slot the host (@w40k/board) fills. Desktop: phase bar on top, army strip on
 // the left, board in the middle, a side column (unit card, stratagems,
 // secondaries, log / dice tabs) on the right, the prompt floating over the
-// board. Phone (container narrower than 760px): phase bar on top, board, then
-// a bottom sheet with tabs (Unit, Army, Stratagems, Missions, Log, Dice); the
-// prompt docks at the bottom over the sheet. One update(model) re-renders all.
+// board. Phone (container narrower than 760px): phase bar on top, the board,
+// the action bar (the host's next actions + the End button) and the tabs. A tab
+// slides its panel up over the board's lower part, a second tap closes it; the
+// prompt docks over the action bar. One update(model) re-renders all.
 
 import { mountDiceLog, mountGameLog } from './log.ts';
 import type { Action } from '@w40k/engine/core';
-import { isGameOver } from './model.ts';
+import { esc, isGameOver } from './model.ts';
 import type { Dict, Panel, UiEvents, UiModel } from './model.ts';
 import { mountArmyStrip, mountPhaseBar, phaseActions } from './phase-bar.ts';
 import { BS_ROLL_NOW, BS_ROLL_REST, mountPrompt, pendingRequests, shownTo, skipOverwatch } from './prompt.ts';
@@ -21,6 +22,7 @@ import { mountSecondaries } from './secondaries.ts';
 import { PANEL_USE, mountStratagems } from './stratagems.ts';
 import { stratagemPanelNext, stratagemPanelRoute } from './stratagem-panel.ts';
 import type { StratagemPanelRoute } from './stratagem-panel.ts';
+import { SHEET_PIN_KEY } from './sheet-pin.ts';
 import { mountUnitCard } from './unit-card.ts';
 import { mountMathhammerPanel } from './mathhammer.ts';
 import type { Simulate } from './mathhammer.ts';
@@ -30,11 +32,25 @@ import type { HotkeyBinding } from './hotkeys.ts';
 import { PANEL_TOGGLE_KEYS, reservesPanelHtml, reservesPanelView } from './panel-toggles.ts';
 import { vpTimelinePanelHtml } from './vp-timeline.ts';
 import { DICE_DISPLAY_DURATION, DICE_FADE_DURATION, animateDice, diceRollHtml, diceRollView } from './dice-roll.ts';
+import { hudLayout } from './layout.ts';
+import type { HudLayout } from './layout.ts';
 import { BANNER_HOLD, BANNER_SLIDE_IN, BANNER_SLIDE_OUT, phaseBannerHtml, phaseBannerView } from './phase-banner.ts';
 import { chargeStatusHtml, chargeStatusView } from './charge-status.ts';
 
 export const HUD_TABS = ['controls', 'unit', 'army', 'stratagems', 'missions', 'log', 'dice', 'calc'] as const;
 export type HudTab = (typeof HUD_TABS)[number];
+
+/** One button of the phone's action bar. */
+export interface HudAction {
+  key: string;
+  label: string;
+  tone: 'primary' | 'plain' | 'icon';
+  disabled: boolean;
+  press(): void;
+}
+
+/** The action bar's width holds this many buttons beside the End button; the rest are behind "More" (the Controls sheet). */
+export const HUD_MAX_ACTIONS = 4;
 
 export interface Hud {
   readonly el: HTMLElement;
@@ -59,7 +75,14 @@ export interface Hud {
   notice(text: string): void;
   /** Show a specific request (host-raised confirmations); null returns to the state's own pending requests. */
   prompt(req: DecisionRequest | null | undefined): void;
+  /** Show a tab's pane (on a phone its sheet opens). */
   tab(name: HudTab): void;
+  /** The layout now (layout.ts); it follows the window (opts.onLayout says when it changes). */
+  layout(): HudLayout;
+  /** Phone: open / close the sheet over the board (no argument: whether it is open). Always false on a desktop. */
+  sheet(open?: boolean): boolean;
+  /** Phone: the action bar's buttons and the line over it (why a move cannot end, what to tap next). */
+  setActions(actions: readonly HudAction[], note?: string, noteTone?: 'bad' | 'info'): void;
   /** The VP Timeline panel (Main._toggle_vp_timeline_panel, V): toggle, or set with `on`; returns whether it is open. */
   vpTimeline(on?: boolean): boolean;
   /** The key table the HUD's keys follow (Settings > Controls; default KeybindingManager's). */
@@ -77,7 +100,7 @@ export interface Hud {
 
 const TAB_LABELS: { [k in HudTab]: string } = { controls: 'Controls', unit: 'Unit', army: 'Army', stratagems: 'Stratagems', missions: 'Missions', log: 'Log', dice: 'Dice', calc: 'Mathhammer' };
 
-export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the player's key bindings (Settings › Controls; default Godot's) for the HUD's own keys (V, H) */ bindings?: readonly HotkeyBinding[] } = {}): Hud {
+export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {}, opts: { /** the HUD changed its layout (a phone turned on its side) */ onLayout?: (layout: HudLayout) => void; boardSlot?: HTMLElement; boardPanel?: boolean; tab?: HudTab; /** ask Godot's End-Phase question first (endphase.ts); default true */ confirmEndPhase?: boolean; /** the board's staged charge move (APPLY_CHARGE_MOVE) for the "Confirm your charge move first" prompt */ stagedChargeMove?: () => Action | null; /** dialogs the host renders itself (its board): pendingRequests of these are not shown, e.g. ["AttackAssignmentDialog"] */ skipDialogs?: readonly string[]; /** the Combat Calc's simulate (a package does not import an app): adds the Mathhammer tab (MathhammerUI, H) */ simulate?: Simulate; /** Godot's "Skip Overwatch" HUD toggle (Main.tscn: ON by default) — its starting state; the host keeps it (onSkipOverwatch). Default false. */ skipOverwatch?: boolean; /** the toggle changed (the host stores it) */ onSkipOverwatch?: (on: boolean) => void; /** the player's key bindings (Settings › Controls; default Godot's) for the HUD's own keys (V, H) */ bindings?: readonly HotkeyBinding[] } = {}): Hud {
   const doc = host.ownerDocument;
   const root = doc.createElement('div');
   root.className = 'uk-hud';
@@ -86,7 +109,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
 <aside class="uk-hud-left" data-uk-tabpane="army"></aside>
 <main class="uk-hud-board"></main>
 <aside class="uk-hud-side">
-  <nav class="uk-tabs" role="tablist">${HUD_TABS.filter((t) => (t !== 'controls' || opts.boardPanel) && (t !== 'calc' || opts.simulate)).map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
+  <nav class="uk-tabs" role="tablist"><button type="button" class="uk-sheet-close" data-uk-sheet-close aria-label="Close the panel">▾</button>${HUD_TABS.filter((t) => (t !== 'controls' || opts.boardPanel) && (t !== 'calc' || opts.simulate)).map((t) => `<button type="button" role="tab" class="uk-tab" data-uk-hud-tab="${t}">${TAB_LABELS[t]}</button>`).join('')}</nav>
   ${opts.boardPanel ? '<div class="uk-hud-pane uk-hud-controls" data-uk-tabpane="controls"></div>' : ''}
   <div class="uk-hud-pane" data-uk-tabpane="unit"></div>
   <div class="uk-hud-pane uk-hud-army-sheet" data-uk-tabpane="army"></div>
@@ -96,6 +119,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   <div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="dice"></div>
   ${opts.simulate ? '<div class="uk-hud-pane uk-hud-logs" data-uk-tabpane="calc"></div>' : ''}
 </aside>
+<div class="uk-hud-acts" role="toolbar" aria-label="Actions"><div class="uk-acts-row"></div><div class="uk-acts-note" role="status" aria-live="polite" hidden></div></div>
 <div class="uk-hud-prompt"></div>
 <section class="uk-panel uk-vp-timeline" role="dialog" aria-label="VP Timeline" hidden></section>
 <section class="uk-panel uk-weapon-ranges" role="dialog" aria-label="Weapon Range Comparison" hidden></section>
@@ -303,17 +327,82 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     hud.prompt(promptReq);
   });
   const sheetArmy = q('.uk-hud-army-sheet');
+  let layout: HudLayout = 'desktop';
   const placeArmy = (): void => {
-    const phone = (root.getBoundingClientRect().width || doc.defaultView?.innerWidth || 1024) < 760;
+    const view = doc.defaultView;
+    const width = root.getBoundingClientRect().width || view?.innerWidth || 1024;
+    const next = hudLayout({ width, viewWidth: view?.innerWidth ?? width, viewHeight: view?.innerHeight ?? 900, coarse: view?.matchMedia?.('(pointer: coarse)').matches === true });
+    const phone = next !== 'desktop';
     root.classList.toggle('uk-phone', phone);
+    root.classList.toggle('uk-land', next === 'landscape');
+    if (next !== layout) {
+      layout = next;
+      console.info(`[ui-kit hud] layout: ${next}`);
+      opts.onLayout?.(next);
+    }
     const want = phone ? sheetArmy : q('.uk-hud-left');
     if (panels.army.el.parentElement !== want) want.appendChild(panels.army.el);
     if (wrHost.nextElementSibling !== panels.army.el) want.insertBefore(wrHost, panels.army.el);
   };
-  const onTab = (e: Event): void => {
-    const t = (e.target as HTMLElement | null)?.closest?.('[data-uk-hud-tab]') as HTMLElement | null;
-    if (t !== null) hud.tab(t.getAttribute('data-uk-hud-tab') as HudTab);
+  // ── the phone's sheet and action bar ──────────────────────────────────
+  const isPhone = (): boolean => root.classList.contains('uk-phone');
+  let pinned = false;
+  try {
+    pinned = doc.defaultView?.localStorage?.getItem(SHEET_PIN_KEY) === 'pinned';
+  } catch {
+    // (no storage)
+  }
+  let sheetOpen = pinned;
+  root.classList.toggle('uk-sheet-pinned', pinned);
+  root.classList.toggle('uk-sheet-open', sheetOpen);
+  const setSheet = (open: boolean, why: string): void => {
+    const next = open || pinned;
+    if (next === sheetOpen) return;
+    sheetOpen = next;
+    root.classList.toggle('uk-sheet-open', next);
+    console.info(`[ui-kit hud] phone sheet ${next ? 'opened' : 'closed'} (${why})`);
   };
+  const setTab = (name: HudTab): void => {
+    root.setAttribute('data-uk-tab-active', name);
+    for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));
+  };
+  const onTab = (e: Event): void => {
+    const el = e.target as HTMLElement | null;
+    if (el?.closest?.('[data-uk-sheet-close]')) return setSheet(false, 'close button');
+    const t = el?.closest?.('[data-uk-hud-tab]') as HTMLElement | null;
+    if (t === null || t === undefined) return;
+    const name = t.getAttribute('data-uk-hud-tab') as HudTab;
+    if (isPhone() && sheetOpen && root.getAttribute('data-uk-tab-active') === name) setSheet(false, `${name} tapped again`);
+    else hud.tab(name);
+  };
+  const actsRow = q('.uk-acts-row');
+  const actsNote = q('.uk-acts-note');
+  let acts: readonly HudAction[] = [];
+  let actsKey = '';
+  const MORE = 'uk-more';
+  const paintActs = (note: string, tone: 'bad' | 'info'): void => {
+    const main = acts.filter((a) => a.tone !== 'icon');
+    const over = main.length > HUD_MAX_ACTIONS;
+    const shown = over ? acts.filter((a) => a.tone === 'icon' || main.indexOf(a) < HUD_MAX_ACTIONS - 1) : acts;
+    const html = shown.map((a) => `<button type="button" class="uk-act uk-act-${a.tone}" data-uk-act="${esc(a.key)}"${a.disabled ? ' disabled' : ''}><span>${esc(a.label)}</span></button>`).join('')
+      + (over ? `<button type="button" class="uk-act uk-act-plain" data-uk-act="${MORE}"><span>More…</span></button>` : '');
+    // unchanged buttons stay the same elements: the board's panel is redrawn often, a finger on a button must not lose it
+    if (html !== actsKey) {
+      actsKey = html;
+      actsRow.innerHTML = html;
+      root.classList.toggle('uk-has-acts', html !== '');
+    }
+    if (actsNote.textContent !== note) actsNote.textContent = note;
+    actsNote.hidden = note === '';
+    actsNote.classList.toggle('uk-bad', tone === 'bad');
+  };
+  actsRow.addEventListener('click', (e) => {
+    const key = (e.target as HTMLElement | null)?.closest?.('[data-uk-act]')?.getAttribute('data-uk-act');
+    if (key === MORE) hud.tab('controls');
+    else acts.find((a) => a.key === key)?.press();
+  });
+  const markEnd = (): void => void root.classList.toggle('uk-has-end', panels.phaseBar.el.querySelector('.uk-end') !== null);
+  markEnd();
   root.addEventListener('click', onTab);
   const win = doc.defaultView;
   // Main._unhandled_input's panel keys (panel-toggles.ts): toggle_mathhammer (H) shows / hides the Mathhammer pane (back
@@ -368,6 +457,8 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
     else if (t?.closest?.('[data-uk-vpt-close]')) hud.vpTimeline(false);
     else if (t?.closest?.('[data-uk-wr-open]')) hud.weaponRanges(true);
     else if (t?.closest?.('[data-uk-wr-close]')) hud.weaponRanges(false);
+    // (phone: the short badge opens the Reserves panel, P on a keyboard)
+    else if (isPhone() && t?.closest?.('[data-uk-reserves]')) hud.overlay('reserves');
   });
   // PhaseTransitionBanner (Main._on_phase_changed): on every phase change after the HUD is up, the banner slides in,
   // holds and slides out (phase-banner.ts; CSS keyframes, none under prefers-reduced-motion), clicks pass through.
@@ -538,6 +629,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
   win?.addEventListener('resize', onResize);
   placeArmy();
 
+  let lastAsked = panels.prompt.request()?.key ?? '';
   const hud: Hud = {
     el: root,
     boardSlot,
@@ -547,6 +639,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       current = m;
       if (overlayName !== null) renderOverlay();
       for (const [k, p] of Object.entries(panels)) if (k !== 'prompt') p.update(m);
+      markEnd();
       showOwToggle(m);
       paintCharge(m);
       paintVp(m);
@@ -571,7 +664,11 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
         root.classList.remove('uk-examining');
         events.onExamine?.(false, null);
       }
-      root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
+      const asked = panels.prompt.request();
+      root.classList.toggle('uk-has-prompt', asked !== null);
+      // a new question is not left behind the phone's open sheet
+      if (asked !== null && asked.key !== lastAsked) setSheet(false, `prompt ${asked.key}`);
+      lastAsked = asked?.key ?? '';
       watchPrompt();
     },
     setDraft: (d) => panels.prompt.setDraft(d),
@@ -605,8 +702,17 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       return open;
     },
     tab(name) {
-      root.setAttribute('data-uk-tab-active', name);
-      for (const b of root.querySelectorAll('[data-uk-hud-tab]')) b.setAttribute('aria-selected', String(b.getAttribute('data-uk-hud-tab') === name));
+      setTab(name);
+      if (isPhone()) setSheet(true, `${name} tab`);
+    },
+    layout: () => layout,
+    sheet(open) {
+      if (open !== undefined && isPhone()) setSheet(open, 'host');
+      return isPhone() && sheetOpen;
+    },
+    setActions(list, note = '', noteTone = 'info') {
+      acts = list;
+      paintActs(note, noteTone);
     },
     setBindings(b) {
       bindings = b;
@@ -649,7 +755,7 @@ export function mountHud(host: HTMLElement, model: UiModel, events: UiEvents = {
       root.remove();
     },
   };
-  hud.tab(opts.tab ?? 'unit');
+  setTab(opts.tab ?? 'unit');
   root.classList.toggle('uk-has-prompt', panels.prompt.request() !== null);
   watchPrompt();
   return hud;

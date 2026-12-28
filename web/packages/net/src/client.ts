@@ -331,6 +331,11 @@ export class NetClient {
     }
   }
 
+  /** Ask the room for its state over this link (it answers with a snapshot): is the link alive, and am I up to date? */
+  resync(reason: string): void {
+    this.o.send({ t: 'resync', reason });
+  }
+
   private requestResync(reason: string): void {
     this.awaitingSnapshot = true;
     this.o.send({ t: 'resync', reason });

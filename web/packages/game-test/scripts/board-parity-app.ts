@@ -10,6 +10,7 @@
 // as built. Asserted on AFTER: the computed stroke of a selected token (a real click on it), a token that can act, a
 // shooting target (after SELECT_SHOOTER through the app's test API) and the battle-shock ring each differ from a plain
 // token's. Screenshots: web/test-results/board/game-app-*.png, copied to .llm/evidence/board-parity/.
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +51,7 @@ try {
   if (which !== 'phone') runs.push(['desktop', { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }]);
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
-    const page = await (await browser.newContext(opts)).newPage();
+    const page = await (await pinned(browser.newContext(opts))).newPage();
     await page.goto(`${server.url}?scenario=shooting_with_saves`);
     await page.waitForFunction(() => document.getElementById('app')?.dataset.ready === 'true' || document.querySelector('[data-ready="true"]') !== null, null, { timeout: 90000 });
     await page.waitForSelector('#board-host svg g.unit g.model', { timeout: 60000 });

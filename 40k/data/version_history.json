@@ -2,6 +2,58 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.238.1",
+      "date": "2026-12-27",
+      "summary": "Board: clicks no longer land on a token that is still sliding; the AI checks its paths at the facing it places models",
+      "changes": [
+        "A token still sliding to its new place no longer catches your click: clicking where it passes picks what is underneath",
+        "AI (new games): when the AI moves bikes and other oval bases, it now checks the path past enemy models with the model turned the way it is placed, so such moves are not refused."
+      ]
+    },
+    {
+      "version": "1.238.0",
+      "date": "2026-12-27",
+      "summary": "Web game on a phone: turn it sideways for a full-height board, zoom to a unit with one tap, and a magnifier shows what is under your finger",
+      "changes": [
+        "Phone held sideways: the board lies down and fills the height of the screen, with the controls beside it. Large phones get this too, instead of the desktop layout.",
+        "Phone: a button on the board zooms to the selected unit; another shows the whole board again.",
+        "Phone: while you drag a model, a magnifier beside your finger shows it enlarged, with the inches moved and left, and why it may not stop there.",
+        "Phone: a tap just above the board picks the model at its edge instead of opening the VP Timeline or the Reserves panel.",
+        "Phone: the phase banner is a thin line, 'Game autosaved' no longer pops up over the board, and pinching never zooms the page itself.",
+        "Phone: the screen stays on during a game, and an online game reconnects by itself when you come back to it.",
+        "iPhone and Android: the menu suggests adding the game to the Home Screen, which gives the board more room.",
+        "All devices: a roll-off now says what both players rolled, and that a tie must be rolled again. A tie used to look as if the button had not worked.",
+        "All devices: 'Game autosaved' no longer replaces a message that is still showing.",
+        "Online: a player whose connection died can take their seat back at once instead of being told the game is full.",
+        "Online: the host's 'Connection lost' window shows the invite, in case the other player needs it to get back in."
+      ]
+    },
+    {
+      "version": "1.237.0",
+      "date": "2026-12-26",
+      "summary": "Web game on a phone: the board fills the screen, the next action is always at the bottom, and taps no longer have to be exact",
+      "changes": [
+        "Phone: the board now takes most of the screen. The Controls, Unit, Army and other tabs slide up over it when you tap them, and close on a second tap or with ▾.",
+        "Phone: a bar at the bottom always shows what you can do next, e.g. Move / Advance / Stay still, then End This Unit's Move / Undo / Reset, and the phase's End button. The roll-off and deployment buttons are there too.",
+        "Phone: a tap or a drag that starts next to a small model now counts as on it.",
+        "Phone: the top bar is one row. Save / Load, Settings, Surrender, AI speed and the rest are behind ☰.",
+        "Phone: pile in, consolidate and disembark keep the whole board in view while you move the models.",
+        "Phone: the tutorial's directions match the new layout.",
+        "Tablets and desktops keep their layout."
+      ]
+    },
+    {
+      "version": "1.236.1",
+      "date": "2026-12-27",
+      "summary": "Army Builder on a phone: an imported list is shown in full",
+      "changes": [
+        "On a phone, your whole list is shown and scrolls with the page instead of sitting in a small box.",
+        "On a phone, the validation panel starts as one line above the list; tap it to read the errors and notes.",
+        "The data credit and links at the bottom of the page no longer cover the middle of the list when you scroll.",
+        "On a phone, importing or loading a list takes you straight to it, and tapping a unit takes you to its options."
+      ]
+    },
+    {
       "version": "1.236.0",
       "date": "2026-12-27",
       "summary": "New games now play without the rules bugs copied from the desktop game: smarter, legal AI moves, shooting, charges and fights, Tank Shock for human players, fight-move drag fixes, and Orks, Custodes and Space Marines rules fixes (games and replays recorded before keep the old behaviour)",

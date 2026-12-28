@@ -3,6 +3,7 @@
 // the state is built by @w40k/board's setup.buildNewGame, which runs the engine's
 // initializeMission), Join (code / invite link), Resume (games stored in this browser),
 // Settings. The game screen is PlayScreen (play.ts).
+import { dismissHint, hintDismissed, homeScreenWay } from './phone-habits.ts';
 import { buildNewGame, setupOptions } from '@w40k/board/setup';
 import { mountSecondaryModePicker, secondaryChoicesConfig, secondaryChoicesMissing } from '@w40k/ui-kit';
 import { createEngineContext } from '@w40k/engine/engine-context';
@@ -78,7 +79,29 @@ export class App {
       this.installPrompt = e as unknown as { prompt(): Promise<void> };
       const b = document.getElementById('btn-install');
       if (b) b.hidden = false;
+      this.homeScreenHint();
     });
+  }
+
+  /** The menu's hint on a phone: from the Home Screen the game runs without the browser's bars (iPhone Safari has no other way). */
+  private homeScreenHint(): void {
+    const el = document.getElementById('home-screen-hint');
+    if (el === null) return;
+    const mm = (q: string): boolean => window.matchMedia(q).matches;
+    const standalone = mm('(display-mode: standalone)') || (navigator as { standalone?: boolean }).standalone === true;
+    const way = hintDismissed() ? null : homeScreenWay({ ua: navigator.userAgent, touchPoints: navigator.maxTouchPoints, standalone, canPrompt: this.installPrompt !== null, coarse: mm('(pointer: coarse)') });
+    el.hidden = way === null;
+    if (way === null) return;
+    const how = way === 'ios' ? 'tap <b>Share</b>, then <b>Add to Home Screen</b>, and open it from there.' : 'install it on your Home Screen.';
+    el.innerHTML = `<p><b>More room for the board:</b> ${how}</p><div class="buttons">${way === 'prompt' ? '<button class="primary" data-hint="install">Install</button>' : ''}<button data-hint="no">Not now</button></div>`;
+    el.onclick = (e) => {
+      const what = (e.target as HTMLElement).closest<HTMLElement>('[data-hint]')?.dataset.hint;
+      if (what === undefined) return;
+      if (what === 'install') void this.installPrompt?.prompt();
+      dismissHint();
+      el.hidden = true;
+      this.log(`home screen hint: ${what}`);
+    };
   }
 
   log(line: string): void {
@@ -224,6 +247,7 @@ export class App {
         <button id="btn-settings">Settings</button>
         <button id="btn-install" hidden>Install app</button>
       </nav>
+      <aside id="home-screen-hint" hidden></aside>
       ${games.length ? `<div id="resume"><h3>Resume</h3>${games.map((g) => `<div class="resume-row"><button data-resume="${esc(g.roomId)}" data-role="${g.role}">${esc(g.label || g.roomId)}</button> <small>${esc(g.role === 'guest' ? `joined · code ${formatCode(g.code)}` : g.token.startsWith('local-') ? 'this device' : `hosting${g.code ? ` · last code ${formatCode(g.code)}` : ''}`)} · #${g.lastSeq} · ${esc(new Date(g.updatedAt).toLocaleString())}</small> <button class="small" data-forget="${esc(g.roomId)}" data-role="${g.role}" title="Forget">✕</button></div>`).join('')}</div>` : ''}
       <div id="whats-new" class="${unseen.length ? 'unseen' : ''}">
         <h3>What's New — v${esc(latest?.version ?? '?')} <small>${esc(latest?.date ?? '')}</small></h3>
@@ -250,6 +274,7 @@ export class App {
     });
     on('btn-install', () => void this.installPrompt?.prompt());
     if (this.installPrompt) (document.getElementById('btn-install') as HTMLElement).hidden = false;
+    this.homeScreenHint();
     this.root.querySelectorAll<HTMLButtonElement>('[data-resume]').forEach((b) => b.addEventListener('click', () => void this.resume(b.dataset.resume!, b.dataset.role as OnlineGame['role'])));
     this.root.querySelectorAll<HTMLButtonElement>('[data-forget]').forEach((b) => b.addEventListener('click', () => {
       forgetGame(localStorage, b.dataset.forget!, b.dataset.role as OnlineGame['role']);

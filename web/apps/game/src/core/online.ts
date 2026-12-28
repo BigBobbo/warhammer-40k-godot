@@ -168,10 +168,38 @@ export class GuestGame {
       this.attempt = 0;
       this.setOffline(false);
       return true;
-    } catch {
-      // still down (or the host left meanwhile: hostGone, the host-gone panel takes over); the close schedules the next try
+    } catch (e) {
+      // the code is gone: the host left while this device was away, so no "host left" message came (the host-gone panel)
+      if (/Game not found/.test(String(e))) {
+        this.link.hostLeft();
+        return false;
+      }
+      // still down (or the host left meanwhile: hostGone, the host-gone panel takes over). The close schedules the next
+      // try; a relay that refused the join ("Game is full": it still holds this guest's dead socket) closes nothing
+      this.dropped();
       return false;
     }
+  }
+  /**
+   * The device is back (a phone unlocked, its browser shown again, the network returned). A socket that died meanwhile
+   * can still look open, with no close event for minutes: ask the room for its state over it, and take a new connection
+   * when nothing answers within `waitMs`. An answer also brings this seat up to date, and the host sees no drop.
+   */
+  async wake(waitMs = 3000): Promise<'ok' | 'reconnected' | 'offline'> {
+    if (this.closing || this.code === '' || this.link.hostGone) return 'offline';
+    if (!this.offline && this.link.connected) {
+      const n = this.link.received.length;
+      this.client.resync('back from the background');
+      try {
+        await this.link.until(() => this.link.received.length > n || !this.link.connected, waitMs, 'an answer after coming back');
+        if (this.link.connected) return 'ok';
+      } catch {
+        // (no answer: the socket is dead)
+      }
+    }
+    if (this.closing) return 'offline';
+    this.setOffline(true);
+    return (await this.reconnect()) ? 'reconnected' : 'offline';
   }
   concede(): void {
     this.link.client.concede();

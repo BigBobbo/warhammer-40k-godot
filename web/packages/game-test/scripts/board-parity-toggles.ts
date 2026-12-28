@@ -8,6 +8,7 @@
 //
 //   node packages/game-test/scripts/board-parity-toggles.ts [--device desktop|phone]   (both by default)
 // Screenshots: web/test-results/board/game-app-12-*.png, copied to .llm/evidence/board-parity/12-*-{desktop,phone}.png.
+import { pinned } from '@w40k/ui-kit/testing';
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,7 +39,7 @@ try {
   if (which !== 'phone') runs.push(['desktop', { viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 }]);
   if (which !== 'desktop') runs.push(['phone', { ...devices['iPhone 13'] }]);
   for (const [dev, opts] of runs) {
-    const page = await (await browser.newContext(opts)).newPage();
+    const page = await (await pinned(browser.newContext(opts))).newPage();
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e)));
     // the boot record of Godot's T10_threat_overlay (fixture, phase), served to the app by this script: game-test's

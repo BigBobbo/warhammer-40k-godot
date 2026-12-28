@@ -14,6 +14,7 @@
 //   5 Cancel run keeps the games already played (one worker, 3 games, cancelled after the first)
 //   6 phone (iPhone 13): the form and a 1-game run's row and summary
 // Screenshots: web/test-results/game-plans/sim-*.png.
+import { topbarClick, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +51,7 @@ const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
 const pages: Page[] = [];
 async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await browser.newContext({ acceptDownloads: true, ...ctxOpts });
+  const ctx = await pinned(browser.newContext({ acceptDownloads: true, ...ctxOpts }));
   const page = await ctx.newPage();
   pages.push(page);
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
@@ -167,7 +168,7 @@ try {
   check(p2Cards.length > 0 && p2Cards.every((c) => c.plan.startsWith('Plan: Orks — Da Free-Grab Grip')) && liveCards.filter((c) => c.player === 1).every((c) => c.plan === ''), `the live AI turn cards name each seat's own plan: ${liveCards.map((c) => `P${c.player} ${c.plan || '(no plan line)'}`).join(' | ')}`);
   await planned.scrollIntoViewIfNeeded().catch(() => undefined);
   await d.screenshot({ path: join(out, 'sim-desktop-4-play-again-live.png') });
-  await d.click('#btn-menu');
+  await topbarClick(d, '#btn-menu');
   await d.waitForSelector('#simulator #sim-results tbody tr', { timeout: 15_000 }).catch(() => undefined);
   const backRows = await d.locator('#sim-results tbody tr').count();
   check(backRows === 2 && (await d.evaluate(() => (window as any).__game.app.play)) === null, `leaving the live game returns to the simulator with its results (${backRows} rows)`);
