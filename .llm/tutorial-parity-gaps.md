@@ -38,6 +38,7 @@ Pending: Z2 row 14; Z2's camera and disembark (rows 7, 8, 11) and Z3's deploy ro
 
 ## Overrides in use (apps/game/src/ui/tutorial/overrides.ts; each names its row, or null for wording)
 - T1 move_grots (5): allow CONFIRM_UNIT_MOVE, done on the move, the drop locks it in. confirm_grots (5): skipped.
+- T1 camera: wording + checklist order (zoom in first: the web board does not pan at the whole-table view; Godot pans at any zoom).
 - T2 rotate_wagon (6): touch text says to skip (no turn buttons); wording. nudge_wagon (13): skipped. embark_boyz, roll_off, confirm_wagon, deploy_grots: wording.
 - T3 boyz_move_after_disembark (5), wagon_move (5: done on CONFIRM_UNIT_MOVE, not STAGE): allow CONFIRM_UNIT_MOVE. wagon_turn (6), wagon_confirm (5): skipped. disembark_start, wagon_mode: wording.
 - T6 pile_in_move (1; phone 14): no Auto Pile In, Shift-drag; phone confirms in place. pick_fighter (2): the Select button. roll_it_out, enemy_swings (3): the action buttons.

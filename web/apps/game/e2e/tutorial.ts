@@ -173,6 +173,10 @@ async function twoFinger(c: Ctx, a: { x: number; y: number }, b: { x: number; y:
 async function cameraGestures(c: Ctx): Promise<void> {
   const bb = (await c.page.locator('.uk-board-slot svg.w40k-board').boundingBox())!;
   const m = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+  // the board does not pan at the whole-table view it starts in: the card says to zoom in first, and lists it first
+  const first = await c.page.locator('.tut-item').first().getAttribute('data-item');
+  check(/zoom in first/.test(await c.page.locator('.tut-body').innerText()) && first === 'zoom_in', `${c.dev} ${c.lesson}: the camera step says to zoom in first (first item ${first})`);
+  await shot(c, 'camera-prompt');
   if (c.dev === 'phone') {
     const d = 40;
     await twoFinger(c, { x: m.x - d, y: m.y }, { x: m.x + d, y: m.y }, { x: m.x - 2 * d, y: m.y }, { x: m.x + 2 * d, y: m.y }); // pinch out: zoom in
@@ -183,15 +187,20 @@ async function cameraGestures(c: Ctx): Promise<void> {
     return;
   }
   await c.page.mouse.move(m.x, m.y);
-  await c.page.mouse.wheel(0, -200);
+  for (let i = 0; i < 8; i++) await c.page.mouse.wheel(0, -200); // until the board is wider than its frame, or left / right have nowhere to go
   await wait(c, 300);
   for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    const a = await boardPt(c, 0, 0);
     await c.page.keyboard.down(k);
     await wait(c, 250);
     await c.page.keyboard.up(k);
     await wait(c, 150);
+    const b = await boardPt(c, 0, 0);
+    const px = { ArrowUp: b.y - a.y, ArrowDown: a.y - b.y, ArrowLeft: b.x - a.x, ArrowRight: a.x - b.x }[k]!;
+    check(px > 5, `${c.dev} ${c.lesson}: zoomed in, ${k} moves the board (${px.toFixed(0)} px)`);
   }
-  await c.page.mouse.wheel(0, 200);
+  await shot(c, 'camera-panned');
+  for (let i = 0; i < 8; i++) await c.page.mouse.wheel(0, 200);
   await wait(c, 300);
 }
 /** T1's controls reference: the hotkey card (Shift+/ on a desktop, the ? button on a phone). */
