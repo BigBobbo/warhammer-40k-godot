@@ -70,7 +70,7 @@ interface StepSeen { step: string; bark: string; body: string; hint: string; rin
  * picture as each step opens.
  */
 /** Bold for weight, not a control's name. */
-const NOT_CONTROLS = new Set(['the app', "Don't", 'every', 'each', '10', 'all 11', 'two fingers', 'pinch', 'tap', 'lift your finger', 'keep holding', 'deployment, transports and leaders', 'attach the Warboss to the Boyz', 'Get Moving', 'saving throws', 'hit rolls', 'wound rolls', 'one', 'one unit', 'leading', 'charged', 'declare', 'roll', 'move', 'all', 'same', 'their', 'group', 'part of that squad', "Warboss's Power klaw", 'Command phase', 'stratagems']);
+const NOT_CONTROLS = new Set(['zoom in first', 'the app', "Don't", 'every', 'each', '10', 'all 11', 'two fingers', 'pinch', 'tap', 'lift your finger', 'keep holding', 'deployment, transports and leaders', 'attach the Warboss to the Boyz', 'Get Moving', 'saving throws', 'hit rolls', 'wound rolls', 'one', 'one unit', 'leading', 'charged', 'declare', 'roll', 'move', 'all', 'same', 'their', 'group', 'part of that squad', "Warboss's Power klaw", 'Command phase', 'stratagems']);
 
 async function look(c: Ctx): Promise<void> {
   const shot0 = await c.page.evaluate(() => {
@@ -228,6 +228,10 @@ async function twoFinger(c: Ctx, a: { x: number; y: number }, b: { x: number; y:
 async function cameraGestures(c: Ctx): Promise<void> {
   const bb = (await c.page.locator('.uk-board-slot svg.w40k-board').boundingBox())!;
   const m = { x: bb.x + bb.width / 2, y: bb.y + bb.height / 2 };
+  // the board does not pan at the whole-table view it starts in: the card says to zoom in first, and lists it first
+  const first = await c.page.locator('.tut-item').first().getAttribute('data-item');
+  check(/zoom in first/.test(await c.page.locator('.tut-body').innerText()) && first === 'zoom_in', `${c.dev} ${c.lesson}: the camera step says to zoom in first (first item ${first})`);
+  await shot(c, 'camera-prompt');
   if (isTouch(c)) {
     const d = 40;
     // on open table, as a player would: the folded card may sit in the middle of the board after a pan
@@ -244,15 +248,20 @@ async function cameraGestures(c: Ctx): Promise<void> {
     return;
   }
   await c.page.mouse.move(m.x, m.y);
-  await c.page.mouse.wheel(0, -200);
+  for (let i = 0; i < 8; i++) await c.page.mouse.wheel(0, -200); // until the board is wider than its frame, or left / right have nowhere to go
   await wait(c, 300);
   for (const k of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    const a = await boardPt(c, 0, 0);
     await c.page.keyboard.down(k);
     await wait(c, 250);
     await c.page.keyboard.up(k);
     await wait(c, 150);
+    const b = await boardPt(c, 0, 0);
+    const px = { ArrowUp: b.y - a.y, ArrowDown: a.y - b.y, ArrowLeft: b.x - a.x, ArrowRight: a.x - b.x }[k]!;
+    check(px > 5, `${c.dev} ${c.lesson}: zoomed in, ${k} moves the board (${px.toFixed(0)} px)`);
   }
-  await c.page.mouse.wheel(0, 200);
+  await shot(c, 'camera-panned');
+  for (let i = 0; i < 8; i++) await c.page.mouse.wheel(0, 200);
   await wait(c, 300);
 }
 /** T1's controls reference: the hotkey card (Shift+/ on a desktop, the ? button on a phone). */

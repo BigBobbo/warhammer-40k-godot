@@ -79,10 +79,15 @@ export const STEP_TEXT: { readonly [lessonSlashStep: string]: StepText } = {
       "Welcome to Basic Trainin'. You know da rules of da tabletop — dis teaches how [b]da app[/b] works. Use [i]Skip Step[/i] or [i]Exit Tutorial[/i] on dis card any time.",
     ],
   },
+  // (the web board does not pan at the whole-table view it starts in)
   't1_basics/camera': {
+    body: [
+      "You're seeing the whole table, so [b]zoom in first[/b]: <<keys: roll the mouse wheel (or tap {key:zoom_in}) until the board fills the view. Then pan around with the arrow keys (or {key:camera_pan_up} {key:camera_pan_left} {key:camera_pan_down} {key:camera_pan_right}), and zoom back out.||finger: spread two fingers apart until the board fills the view. Then drag with [b]two fingers[/b] to pan — up, down, left and right — and [b]pinch[/b] to zoom back out.>>",
+      "Yer seein' da whole table, so [b]zoom in first[/b]: <<keys: roll da mouse wheel (or tap {key:zoom_in}) till da board fills da view. Den pan around wiv da arrow keys (or {key:camera_pan_up} {key:camera_pan_left} {key:camera_pan_down} {key:camera_pan_right}), an' zoom back out.||finger: spread two fingers apart till da board fills da view. Den drag wiv [b]two fingers[/b] to pan — up, down, left an' right — an' [b]pinch[/b] to zoom back out.>>",
+    ],
     hint: [
-      'Tick every box: <<keys: pan all four ways with the arrow keys, then roll the wheel forward and back||finger: two-finger drag all four ways, then spread your fingers apart to zoom in and pinch them together to zoom out>>. Stuck on one? [i]Skip Step[/i] on this card moves on.',
-      "Tick every box: <<keys: pan all four ways wiv da arrow keys, den roll da wheel forward an' back||finger: two-finger drag all four ways, den spread yer fingers to zoom in an' pinch 'em togevva to zoom out>>. Stuck on one? [i]Skip Step[/i] on dis card moves on.",
+      "Board not moving? You're still zoomed too far out: <<keys: roll the wheel (or tap {key:zoom_in}) until the board fills the view, then use the arrow keys||finger: spread two fingers apart until the board fills the view, then drag with two fingers>>. Stuck on one? [i]Skip Step[/i] on this card moves on.",
+      "Board not budgin'? Yer zoomed too far out: <<keys: roll da wheel (or tap {key:zoom_in}) till da board fills da view, den use da arrow keys||finger: spread two fingers till da board fills da view, den drag wiv two fingers>>. Stuck on one? [i]Skip Step[/i] on dis card moves on.",
     ],
   },
   't1_basics/select_wagon': {

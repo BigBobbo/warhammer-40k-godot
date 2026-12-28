@@ -16,12 +16,19 @@ export interface StepOverride {
   /** Replaces the step's done tree. */
   done?: Condition;
   anchor?: WebAnchor;
+  /** The step's checklist item ids in the order the web shows them (items not named keep their order, after these). */
+  checklistOrder?: string[];
 }
 
 /** Off the board's row for a unit in the board's panel; on a phone the bar's "Choose a unit", which opens it. */
 const OFF_BOARD = (unit: string): WebAnchor => ({ css: `#offboard-units button[data-unit="${unit}"], [data-uk-act="open-panel"]` });
 
 export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
+  't1_basics/camera': {
+    gap: null,
+    why: 'the web board starts as the whole table and does not pan until zoomed in (Godot pans at any zoom), so the list starts with Zoom in, as the text does',
+    checklistOrder: ['zoom_in', 'pan_up', 'pan_down', 'pan_left', 'pan_right', 'zoom_out'],
+  },
   't2_musterin/rotate_wagon': { gap: null, why: 'the wagon is picked under "Off the board" in the panel (Godot: the unit list)', anchor: OFF_BOARD('U_BATTLEWAGON_T') },
   't2_musterin/deploy_wagon': { gap: null, why: 'the wagon is in hand by now: the zone to drop it in is what the player looks for (Godot rings the unit list)', anchor: { css: '.uk-board-slot svg.w40k-board polygon.zone[data-player="1"]' } },
   't3_get_movin/disembark_start': { gap: null, why: 'the [Embarked] row is in the panel\'s UNITS list (Godot: the unit list); on a phone behind Choose a unit', anchor: { css: '#move-units [data-unit="U_BOYZ_T"], [data-uk-act="open-panel"]' } },
@@ -44,7 +51,13 @@ export const OVERRIDES: { [lessonSlashStep: string]: StepOverride } = {
   },
 };
 
-/** The lesson as the web plays it: the web's words (web-text.ts), steps skipped, allow extended, done / anchor replaced. */
+/** A step's checklist with the items named in `order` first, in that order. */
+function reorder(c: NonNullable<Step['checklist']>, order: readonly string[]): NonNullable<Step['checklist']> {
+  const rank = (id: string): number => (order.includes(id) ? order.indexOf(id) : order.length);
+  return { ...c, items: [...c.items].sort((a, b) => rank(a.id) - rank(b.id)) };
+}
+
+/** The lesson as the web plays it: the web's words (web-text.ts), steps skipped, allow extended, done / anchor replaced, checklist reordered. */
 export function applyOverrides(lesson: Lesson, table: typeof OVERRIDES = OVERRIDES): Lesson {
   const worded = applyWebText(lesson);
   const steps: Step[] = [];
@@ -53,7 +66,7 @@ export function applyOverrides(lesson: Lesson, table: typeof OVERRIDES = OVERRID
     if (!o) { steps.push(s); continue; }
     if (o.skip) continue;
     const allow = s.allow === '*' ? '*' : [...new Set([...(s.allow ?? []), ...(o.allowAdd ?? [])])];
-    steps.push({ ...s, allow, ...(o.done ? { done: o.done } : {}), ...(o.anchor ? { anchor: o.anchor } : {}) });
+    steps.push({ ...s, allow, ...(o.done ? { done: o.done } : {}), ...(o.anchor ? { anchor: o.anchor } : {}), ...(o.checklistOrder && s.checklist ? { checklist: reorder(s.checklist, o.checklistOrder) } : {}) });
   }
   return { ...worded, steps };
 }

@@ -39,6 +39,7 @@ Pending: Z2 row 14; Z2's camera and disembark (rows 7, 8, 11) and Z3's deploy ro
 ## Overrides in use (apps/game/src/ui/tutorial/overrides.ts)
 None stands in for a missing feature any more (rows 1 and 12 landed: Auto Pile In is in the pile-in box, the guards come before the WAAAGH! prompt). What is left:
 - Spotlights on the web's control: T2 rotate_wagon, deploy_wagon; T3 disembark_start, disembark_place; T4 aim_da_rest, roll_da_dice.
+- T1 camera: checklist order (zoom in first: the web board does not pan at the whole-table view; Godot pans at any zoom).
 - T6 enemy_swings: ALLOCATE_SAVES allowed (the web save card's action).
 - T7 stratagems: waits for Continue (the list is always on screen on a wide window, so the step used to pass unseen).
 
