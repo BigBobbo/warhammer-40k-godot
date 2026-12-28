@@ -1,4 +1,4 @@
-// AI5-ROUTE, AI5-DEPLOY-FIT and AI5-MASS (.llm/defect-fix-plan.md): opt-in AI quality switches, on the Search and
+// AI5-DEPLOY-FIT (new games), AI5-ROUTE, AI5-MASS and AI5-CHARGE-TRADE (opt-in) (.llm/defect-fix-plan.md), on the Search and
 // Destroy Orks vs Custodes recording (cf_g08).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,8 +12,9 @@ import { createAiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
 import { handleFailedDeployment } from '../src/driver/deploy-fallback.ts';
 import { initialObjectiveOcNeeds } from '../src/eval/assignment.ts';
-import { getModelPosition, getUnitCentroid } from '../src/eval/damage.ts';
+import { estimateMeleeDamage, getModelPosition, getUnitCentroid } from '../src/eval/damage.ts';
 import { createAiMemory } from '../src/memory.ts';
+import { chargePointsTrade } from '../src/phases/charge.ts';
 import { planRoute } from '../src/move/route.ts';
 import { loadConfigOverrides } from '../src/params.ts';
 import { enginePorts } from '../src/ports/engine.ts';
@@ -36,8 +37,9 @@ function rig(fixes: readonly GodotDefectId[], edit: (s: Obj) => void) {
   return { c, eng, state, s: state as Obj };
 }
 
-test('the three switches are opt-in', () => {
-  for (const id of ['AI5-ROUTE', 'AI5-DEPLOY-FIT', 'AI5-MASS'] as const) {
+test('AI5-DEPLOY-FIT is in new games; the other switches are opt-in', () => {
+  assert.ok(FIXED_DEFECT_IDS.includes('AI5-DEPLOY-FIT'));
+  for (const id of ['AI5-ROUTE', 'AI5-MASS', 'AI5-CHARGE-TRADE'] as const) {
     assert.ok(OPT_IN_DEFECT_IDS.includes(id), id);
     assert.ok(!FIXED_DEFECT_IDS.includes(id), id);
   }
@@ -45,7 +47,7 @@ test('the three switches are opt-in', () => {
 
 test('AI5-DEPLOY-FIT: a refused bike squad is set up where the Deployment phase accepts it, not put in reserves', () => {
   for (const id of ['U_WARBIKERS_C', 'U_WARBIKERS_D', 'U_DEFFKOPTAS_A', 'U_DEFFKOPTAS_B']) {
-    const r = rig([...FIXED_DEFECT_IDS, 'AI5-DEPLOY-FIT'], (s) => {
+    const r = rig(FIXED_DEFECT_IDS, (s) => {
       Object.assign(s.meta, { phase: Phase.DEPLOYMENT, active_player: 1, battle_round: 1 });
       s.units[id].status = UnitStatus.UNDEPLOYED;
       for (const m of s.units[id].models) Object.assign(m, { alive: true, position: null });
@@ -102,4 +104,18 @@ test('AI5-MASS: no cap on a mid-board need; nobody is fed into an enemy home we 
   assert.equal(on.get('obj_center'), 41);
   assert.equal(off.get('obj_home_2'), 22);
   assert.equal(on.get('obj_home_2'), 0);
+});
+
+test('AI5-CHARGE-TRADE: Stormboyz lose the exchange with a Custodian Guard, the Guard wins it', () => {
+  const { c, s } = rig(FIXED_DEFECT_IDS, (st) => {
+    for (const u of Object.values<Obj>(st.units)) for (const m of u.models) Object.assign(m, { alive: true, current_wounds: m.wounds });
+  });
+  const named = (n: string): Obj => Object.values<Obj>(s.units).find((u) => u.meta.name === n)!;
+  const boyz = named('Stormboyz'), guard = named('Custodian Guard');
+  const hp = (u: Obj): number => u.models.reduce((t: number, m: Obj) => t + Number(m.wounds ?? 1), 0);
+  const trade = (a: Obj, b: Obj) => chargePointsTrade(c, a, b, estimateMeleeDamage(c, a, b), hp(b));
+  const orks = trade(boyz, guard), cus = trade(guard, boyz);
+  assert.ok(orks.dealt < orks.cost, JSON.stringify(orks));
+  assert.ok(orks.cost <= Number(boyz.meta.points) + 1e-9, 'never more than the squad is worth');
+  assert.ok(cus.dealt > cus.cost, JSON.stringify(cus));
 });

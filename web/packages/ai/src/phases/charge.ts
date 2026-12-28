@@ -249,7 +249,11 @@ export function estimateOverwatchRisk(c: AiContext, charging: Unit, snapshot: Di
 /** AI5-CHARGE-TRADE: the points a charge expects to kill, and to lose to the target's survivors hitting back. */
 export function chargePointsTrade(c: AiContext, charger: Unit, target: Unit, damage: number, targetHp: number): { dealt: number; cost: number } {
   // Per wound of the full-strength unit (getPointsPerWound spreads the whole price over the survivors).
-  const perWound = (u: Unit): number => gdFloat(get(get(u, 'meta', {}), 'points', 0)) / Math.max(1, gdFloat(get(get(get(u, 'meta', {}), 'stats', {}), 'wounds', 1)) * (get(u, 'models', []) as unknown[]).length);
+  const perWound = (u: Unit): number => {
+    const w = gdFloat(get(get(get(u, 'meta', {}), 'stats', {}), 'wounds', 1));
+    const total = (get(u, 'models', []) as Dict[]).reduce((t, m) => t + gdFloat(get(m, 'wounds', w)), 0.0);
+    return gdFloat(get(get(u, 'meta', {}), 'points', 0)) / Math.max(1.0, total);
+  };
   const ownHp = calculateKillThreshold(charger);
   const share = targetHp > 0 ? Math.min(damage / targetHp, 1.0) : 1.0;
   const back = estimateMeleeDamage(c, target, charger) * (1.0 - share);
