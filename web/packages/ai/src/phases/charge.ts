@@ -246,6 +246,16 @@ export function estimateOverwatchRisk(c: AiContext, charging: Unit, snapshot: Di
 
 // ------------------------------------------------------------------ target scoring
 
+/** AI5-CHARGE-TRADE: the points a charge expects to kill, and to lose to the target's survivors hitting back. */
+export function chargePointsTrade(c: AiContext, charger: Unit, target: Unit, damage: number, targetHp: number): { dealt: number; cost: number } {
+  // Per wound of the full-strength unit (getPointsPerWound spreads the whole price over the survivors).
+  const perWound = (u: Unit): number => gdFloat(get(get(u, 'meta', {}), 'points', 0)) / Math.max(1, gdFloat(get(get(get(u, 'meta', {}), 'stats', {}), 'wounds', 1)) * (get(u, 'models', []) as unknown[]).length);
+  const ownHp = calculateKillThreshold(charger);
+  const share = targetHp > 0 ? Math.min(damage / targetHp, 1.0) : 1.0;
+  const back = estimateMeleeDamage(c, target, charger) * (1.0 - share);
+  return { dealt: Math.min(damage, targetHp) * perWound(target), cost: Math.min(back, ownHp) * perWound(charger) };
+}
+
 /** _score_charge_target (terms: additive decomposition, instrumentation only). */
 export function scoreChargeTarget(c: AiContext, charger: Unit, target: Unit, snapshot: Dict, player: number, terms: Dict = {}): number {
   const m = c.mem;
@@ -708,6 +718,17 @@ export function evaluateBestCharge(c: AiContext, snapshot: Dict, available: read
         const oao = unitOnAnyObjective(c, tu, snapshot, objectives);
         if (oao !== onObj) c.log(gdFormat('AIDecisionMaker: [FIX_OBJ_AREA_ON_OBJ] %s charge_target_on_objective old=%s new=%s', [tName, str(onObj), str(oao)]));
         onObj = oao;
+      }
+      // GODOT DEFECT AI5-CHARGE-TRADE (switch; AI quality, not a rule): Godot takes any charge over a low bar, so fragile
+      // units throw themselves at units that kill them. Fixed: off an objective, no charge that expects to lose more
+      // points in this Fight phase than it kills.
+      if (!onObj && score > 0.0 && !godotDefect(c.engine, 'AI5-CHARGE-TRADE')) {
+        const swap = chargePointsTrade(c, unit, tu, meleeDmg, tHp);
+        if (swap.dealt < swap.cost) {
+          c.log(gdFormat('AIDecisionMaker: [AI5-CHARGE-TRADE] %s -> %s: expects to kill %.0f pts for %.0f pts lost, no charge', [unitName, tName, swap.dealt, swap.cost]));
+          tAdd(terms, 'ch_points_trade', -score);
+          score = 0.0;
+        }
       }
       if (onObj) {
         score = tMul(terms, 'ch_target_on_objective', score, getParam(m, 'CHARGE_TARGET_ON_OBJ_MULT'));
