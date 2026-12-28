@@ -2,7 +2,7 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
-      "version": "1.239.0",
+      "version": "1.240.0",
       "date": "2026-12-28",
       "summary": "Cloud saves in the web game: your saves are copied to the save server, so you can load them on another device or in the desktop game",
       "changes": [
@@ -10,6 +10,15 @@
         "The save list shows your saves from the server too: [Cloud] marks one of your saves that is not on this device, [Shared] marks another player's save",
         "Load a cloud save from any device or browser, including saves made in the desktop game; delete your own cloud saves from the list (another player's saves cannot be deleted)",
         "If the save server cannot be reached, your save is still kept on this device and a notice says the cloud copy failed; the list then shows your local saves only"
+      ]
+    },
+    {
+      "version": "1.239.0",
+      "date": "2026-12-28",
+      "summary": "Web game: New game opens with two new 2,000-point armies ready to play",
+      "changes": [
+        "New game starts on Adeptus Custodes (Trajann, two Telemons, two Galatus Dreadnoughts) against Orks (Ghazghkull, 18 Meganobz, two Gunwagons, two Wazbom Blastajets), each with its own Force Disposition. Press Start to play.",
+        "Every other list, and your own from the Army Builder, can still be picked. If you had chosen other armies, your choice is kept."
       ]
     },
     {

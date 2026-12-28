@@ -16,7 +16,7 @@
 //     surrenders -> both show the game over
 //   6 PWA: manifest + service worker; offline reload of the menu works
 // Screenshots: web/test-results/game/*.png.
-import { topbarClick, pinned } from '@w40k/ui-kit/testing';
+import { topbarClick, oldArmies, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -130,7 +130,7 @@ const exe = process.env.PW_CHROMIUM ?? (existsSync('/opt/pw-browsers/chromium') 
 const browser = await chromium.launch(exe ? { executablePath: exe } : {});
 const errors: string[] = [];
 async function newPage(name: string, ctxOpts: Parameters<typeof browser.newContext>[0]): Promise<{ ctx: BrowserContext; page: Page }> {
-  const ctx = await pinned(browser.newContext(ctxOpts));
+  const ctx = await oldArmies(pinned(browser.newContext(ctxOpts)));
   const page = await ctx.newPage();
   page.on('pageerror', (e: Error) => errors.push(`${name}: ${String(e)}`));
   page.on('console', (m: ConsoleMessage) => {

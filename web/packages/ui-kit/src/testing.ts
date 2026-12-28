@@ -13,6 +13,21 @@ export function pinned<P extends Promise<unknown>>(context: P): P {
   return pin() as P;
 }
 
+/**
+ * The New Game form opens on Guardians of the Throne vs War Horde (the default armies before settings version 2). For
+ * scripts that press Start without picking armies and expect those lists' units or their seeds' dice; the real defaults
+ * are apps/game/e2e/new-game.ts's subject.   const ctx = await oldArmies(pinned(browser.newContext(opts)));
+ */
+export function oldArmies<P extends Promise<unknown>>(context: P): P {
+  const picks = { v: 2, newGame: { armies: { 1: 'adeptus_custodes', 2: 'orks' }, dispositions: { 1: 'take_and_hold', 2: 'disruption' } } };
+  const seed = async (): Promise<unknown> => {
+    const ctx = await context;
+    await (ctx as { addInitScript(script: string): Promise<unknown> }).addInitScript(`try { if (localStorage.getItem('w40k-game:settings') === null) localStorage.setItem('w40k-game:settings', ${JSON.stringify(JSON.stringify(picks))}); } catch {}`);
+    return ctx;
+  };
+  return seed() as P;
+}
+
 interface PressablePage {
   locator(selector: string): { isVisible(): Promise<boolean>; click(): Promise<void> };
 }

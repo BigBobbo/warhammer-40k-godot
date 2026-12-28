@@ -25,7 +25,7 @@
 //
 //   node packages/game-test/scripts/watch.ts [--viewport desktop|phone|both] [--out DIR]
 
-import { openTopbar, topbarClick, pinned } from '@w40k/ui-kit/testing';
+import { openTopbar, topbarClick, oldArmies, pinned } from '@w40k/ui-kit/testing';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { GameDriver } from '../src/playwright.ts';
@@ -123,7 +123,7 @@ try {
     const out = join(OUT, vp);
     mkdirSync(out, { recursive: true });
     const r: Dict = { viewport: vp, status: 'fail', steps: [], screenshots: [] };
-    const ctx = await pinned(browser.newContext(CONTEXTS[vp]));
+    const ctx = await oldArmies(pinned(browser.newContext(CONTEXTS[vp])));
     const bad: string[] = [];
     try {
       const page = await ctx.newPage();
