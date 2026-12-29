@@ -70,7 +70,7 @@ import { engagementRangePx } from '../eval/turn-plan.ts';
 import { getDeployedModelsExcludingUnit } from '../phases/scout.ts';
 import { clampMoveForWeaponRange } from '../eval/shoot-range.ts';
 import { findSaferPosition } from '../eval/threat.ts';
-import { enemyPathTester, getMonsterVehicleModels, tryFormationMove, tryMoveWithCollisionCheck, type OriginalPositions } from './collision.ts';
+import { edgeMarginPx, enemyPathTester, getMonsterVehicleModels, tryFormationMove, tryMoveWithCollisionCheck, type OriginalPositions } from './collision.ts';
 import { pipMayHit, piecesForMoveThrough } from './terrain-prefilter.ts';
 
 const BASE_MARGIN_PX = AI_CONSTS.BASE_MARGIN_PX.value as number;
@@ -323,6 +323,9 @@ export function destinationsMaxMoveInches(_c: AiContext, models: readonly Dict[]
  */
 const doglegEnemyTester = new WeakMap<object, (from: V, to: V, model: Dict) => boolean>();
 
+/** AI3-DOGLEG-WAYPOINT (fixed): planning again without a dogleg, because its waypoint would stand on a squad mate. */
+const doglegOff = new WeakSet<object>();
+
 /** _compute_movement_toward_target: the impl plus the TWO-LEG waypoint bookkeeping. */
 export function computeMovementTowardTarget(c: AiContext, unit: Dict, unitId: string, targetPos: V | null, moveInches: number, snapshot: Dict, enemies: Dict,
   maxWeaponRange = 0.0, threatData: readonly Dict[] = [], objectives: readonly V[] = []): Dict {
@@ -341,6 +344,7 @@ export function computeMovementTowardTarget(c: AiContext, unit: Dict, unitId: st
   if (offset === null || isEmpty(dests)) return dests;
   const kw = get(get(unit, 'meta', {}), 'keywords', []) as unknown[];
   const entries: Dict[] = p.moveWaypointLog.get(unitId) ?? [];
+  const fresh: Dict[] = [];
   for (const m of getAliveModelsWithPositions(c, unit)) {
     const mid = str(get(m, 'id', ''));
     if (!has(dests, mid)) continue;
@@ -353,8 +357,19 @@ export function computeMovementTowardTarget(c: AiContext, unit: Dict, unitId: st
     if (!doglegLegal(c, from, add(from, offset), to, bm, bt, bd, kw, p.moveWaypointCapPx)) continue;
     // GODOT DEFECT AI3-PATH-ENEMY: (fixed) no waypoint whose legs cross an enemy base (each leg is its own stage).
     if (crossesEnemy !== null && (crossesEnemy(from, add(from, offset), m) || crossesEnemy(add(from, offset), to, m))) continue;
-    entries.push({ model_id: mid, dest: to, wp: add(from, offset) });
+    fresh.push({ model_id: mid, dest: to, wp: add(from, offset) });
   }
+  // AI3-DOGLEG-WAYPOINT fixed: the driver stages the models one by one, so a waypoint must also be clear of the squad
+  // mates as they stand by then (the earlier ones at their destinations). If one is not, plan again without a dogleg.
+  if (!godotDefect(c.engine, 'AI3-DOGLEG-WAYPOINT') && waypointOnSquadMate(c, unit, dests, fresh)) {
+    doglegOff.add(c.mem);
+    try {
+      return computeMovementTowardTarget(c, unit, unitId, targetPos, moveInches, snapshot, enemies, maxWeaponRange, threatData, objectives);
+    } finally {
+      doglegOff.delete(c.mem);
+    }
+  }
+  entries.push(...fresh);
   if (entries.length > 0) p.moveWaypointLog.set(unitId, entries);
   return dests;
 }
@@ -372,15 +387,35 @@ export function doglegLegal(c: AiContext, from: V, wp: V, to: V, baseMm: number,
   return true;
 }
 
-/** AI3-DOGLEG-WAYPOINT (fixed profile): would any alive model of the unit, shifted by `offset`, overlap another model? */
-function doglegWaypointOccupied(aliveModels: readonly Dict[], snapshot: Dict, unitId: string): (offset: V) => boolean {
+/** AI3-DOGLEG-WAYPOINT (fixed profile): does a waypoint overlap a squad mate at the moment the driver stages it? */
+function waypointOnSquadMate(c: AiContext, unit: Dict, dests: Dict, entries: readonly Dict[]): boolean {
+  if (entries.length === 0) return false;
+  const order = Object.keys(dests);
+  const mates = getAliveModelsWithPositions(c, unit).map((m) => ({ m, id: str(get(m, 'id', '')) }));
+  for (const e of entries) {
+    const at = order.indexOf(str(e.model_id));
+    const me = mates.find((x) => x.id === e.model_id)!.m;
+    const others: Obstacle[] = mates.filter((x) => x.id !== e.model_id).map((x) => {
+      const k = order.indexOf(x.id);
+      return { position: (k >= 0 && k < at ? destPoint(dests[x.id]) : getModelPosition(x.m)) as V, base_mm: gdInt(get(x.m, 'base_mm', 32)), base_type: str(get(x.m, 'base_type', 'circular')), base_dimensions: get(x.m, 'base_dimensions', {}) as Dict };
+    });
+    if (positionCollidesWithDeployed(e.wp as V, gdInt(get(me, 'base_mm', 32)), others, 0.0, get(me, 'base_type', 'circular'), get(me, 'base_dimensions', {}))) return true;
+  }
+  return false;
+}
+
+/** AI3-DOGLEG-WAYPOINT (fixed profile): would any alive model of the unit, shifted by `offset`, overlap another model or leave the board? */
+function doglegWaypointOccupied(c: AiContext, aliveModels: readonly Dict[], snapshot: Dict, unitId: string): (offset: V) => boolean {
   let obstacles: Obstacle[] | null = null;
   return (offset: V): boolean => {
     obstacles ??= getDeployedModelsExcludingUnit(snapshot, unitId);
     for (const m of aliveModels) {
       const pos = getModelPosition(m);
       if (pos === null) continue;
-      if (positionCollidesWithDeployed(add(pos, offset), gdInt(get(m, 'base_mm', 32)), obstacles, 1.0, get(m, 'base_type', 'circular'), get(m, 'base_dimensions', {}))) return true;
+      const wp = add(pos, offset);
+      const edge = edgeMarginPx(c, gdInt(get(m, 'base_mm', 32)), get(m, 'base_type', 'circular'), get(m, 'base_dimensions', {}));
+      if (wp.x < edge || wp.y < edge || wp.x > BOARD_WIDTH_PX - edge || wp.y > BOARD_HEIGHT_PX - edge) return true;
+      if (positionCollidesWithDeployed(wp, gdInt(get(m, 'base_mm', 32)), obstacles, 1.0, get(m, 'base_type', 'circular'), get(m, 'base_dimensions', {}))) return true;
     }
     return false;
   };
@@ -458,13 +493,13 @@ export function computeMovementTowardTargetImpl(c: AiContext, unit: Dict, unitId
   // TWO-LEG
   let doglegActive = false;
   const leadBm = gdInt(get(leadModel, 'base_mm', 0));
-  if (leadBm > 0 && !keywordIn(unitKeywords, 'FLY')
+  if (leadBm > 0 && !doglegOff.has(c.mem) && !keywordIn(unitKeywords, 'FLY')
     && pathBlockedBySolidTerrainDirect(c, centroid, add(centroid, moveVector), leadBm, str(get(leadModel, 'base_type', 'circular')), get(leadModel, 'base_dimensions', {}) as Dict, unitKeywords)) {
     // GODOT DEFECT AI3-DOGLEG-WAYPOINT (copied): the TWO-LEG waypoint is checked against terrain only; the
     // driver stages it first, and the engine refuses a waypoint on another model ("Cannot end move on top of
     // another model"), then the straight line through the solid feature. Fixed: a waypoint where a model of
     // the unit would overlap another model is skipped (the next leg length / angle is tried).
-    const wpOccupied = godotDefect(c.engine, 'AI3-DOGLEG-WAYPOINT') ? null : doglegWaypointOccupied(aliveModels, snapshot, unitId);
+    const wpOccupied = godotDefect(c.engine, 'AI3-DOGLEG-WAYPOINT') ? null : doglegWaypointOccupied(c, aliveModels, snapshot, unitId);
     const dl = planDogleg(c, centroid, targetPos, moveInches * PIXELS_PER_INCH * 0.95, leadBm, str(get(leadModel, 'base_type', 'circular')), get(leadModel, 'base_dimensions', {}) as Dict,
       unitKeywords, terrainFeatures, wpOccupied);
     const singleProgress = !veq(finalMoveVector, { x: 0, y: 0 }) ? dist(centroid, targetPos) - dist(add(centroid, finalMoveVector), targetPos) : NEG_INF;

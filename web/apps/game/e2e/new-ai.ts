@@ -84,7 +84,15 @@ async function watchToEnd(page: Page, name: string, shots: Record<string, string
   for (;;) {
     const n = await now(page);
     const key = `${n.round}:${n.phase}`;
-    if (shots[key] && !taken.has(key) && n.seq > 0) { taken.add(key); await page.screenshot({ path: join(out, `${name}-${shots[key]}.png`) }); }
+    if (shots[key] && !taken.has(key) && n.seq > 0) {
+      taken.add(key);
+      // hold the AIs until the phase banner is gone, so that the board can be seen
+      await page.getByRole('button', { name: 'Pause AI' }).click();
+      await page.waitForTimeout(3500);
+      await page.screenshot({ path: join(out, `${name}-${shots[key]}.png`) });
+      await page.getByRole('button', { name: 'Resume AI' }).click();
+      still = Date.now();
+    }
     if (n.seq !== last) { last = n.seq; still = Date.now(); }
     if (n.over || Date.now() - still > 30_000) {
       const text = (await page.locator('#ai-status').textContent().catch(() => '')) ?? '';

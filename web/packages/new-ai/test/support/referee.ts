@@ -167,8 +167,9 @@ export class Referee {
       for (const f of this.foes(q, was)) {
         if (f.words.has('AIRCRAFT') || o.past === 'all' || (o.past === 'light' && !this.big(f.words))) continue;
         for (const m of f.men) {
-          if (toSegment(m.s.c, pts[i - 1], pts[i]) >= m.s.r + shapeOf(model, pts[i], rot).r) continue;
-          this.ok('03.01 not through enemies', !sweeps(model, pts[i - 1], pts[i], rot, m.s.pts, 0.06), a, () => `${key} went through ${f.id}`);
+          // further from the path than both bases reach: clear without the exact test
+          const clear = toSegment(m.s.c, pts[i - 1], pts[i]) >= m.s.r + shapeOf(model, pts[i], rot).r;
+          this.ok('03.01 not through enemies', clear || !sweeps(model, pts[i - 1], pts[i], rot, m.s.pts, 0.06), a, () => `${key} went through ${f.id}`);
         }
       }
       if (this.walker(q.words)) continue;

@@ -19,7 +19,7 @@ const U = 'U_CUSTODIAN_GUARD_C';
 /**
  * cf_g01 R1 P1 MOVEMENT with U's first model on a 70x40mm oval (long axis along y: rotation 90°) and its second model
  * 73px to its right (round 40mm base), both moved (setup) to the first clear spot of the board where the oval stages
- * in place — the engine's own trial picks it. Turned back to 0° the oval's 55px half-length reaches the team-mate.
+ * in place — the engine's own trial picks it; the rest of the squad stands in line beside them. Turned back to 0° the oval's 55px half-length reaches the team-mate.
  */
 function rig(fixed = true) {
   const s = liveSessionFromBundle(B, engineTables(), resolveAnchor(B, 'movement'), {
@@ -27,7 +27,7 @@ function rig(fixed = true) {
     editEntry: fixed ? (e: Dict) => { for (const c of rulesProfileChange()) (e.meta as Dict).rules_profile = c.value; } : undefined,
   });
   const ms = (s.state.units[U].models as Dict[]).filter((m) => m.alive !== false);
-  const [m1, m2] = ms;
+  const [m1, m2, ...rest] = ms;
   m1.base_type = 'oval';
   m1.base_dimensions = { length: 70, width: 40 };
   m1.rotation = Math.PI / 2;
@@ -37,6 +37,7 @@ function rig(fixed = true) {
     for (let x = 200; x < 1500; x += 40) {
       m1.position = { x, y };
       m2.position = { x: x + 73, y };
+      rest.forEach((m, i) => { m.position = { x: x + 73 + 66 * (i + 1), y }; }); // the squad stays one group (03.03)
       if (s.trial(F.unitMoveActions(s.state, U, 0, 0, 'BEGIN_NORMAL_MOVE', only, false)).valid) return { s, m1, key, only, gap: 73 };
     }
   throw new Error('no clear spot for the oval');

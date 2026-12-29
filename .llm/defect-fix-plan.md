@@ -1522,14 +1522,14 @@ Recorded AI-vs-AI games below are the engine fixtures `web/packages/engine/test/
 #### AI3-EDGE-MARGIN: model centres are clamped 30 px from the board edge, inside a 40 mm base
 - **Rule**: a model cannot be placed beyond the battlefield edge (engine: the base's bounds inside the board).
 - **Class**: AI quality. AIDecisionMaker.BASE_MARGIN_PX = 30 px is the centre margin at every clamp of the movement planner; a 40 mm base's radius is 31.5 px (bigger bases more), so the engine refuses the stage ("Model cannot be placed beyond the board edge"). Evidence: `.llm/evidence/ai2-sweep/ai3-stage-board-edge.json.gz`.
-- **Fix (web)**: `ai/src/move/collision.ts edgeMarginPx` (max(30 px, bounding radius + 0.5 px)), used by tryMoveWithCollisionCheck, tryFormationMove, resolveMovementCollision and the fall-back planner (`phases/engaged.ts`). Not changed: scout, reserves, reactive placements, pile-in/consolidate/charge (AI2) and the dogleg waypoint (a refused waypoint falls back to the straight line). In FIXED_DEFECT_IDS.
+- **Fix (web)**: `ai/src/move/collision.ts edgeMarginPx` (max(30 px, bounding radius + 0.5 px)), used by tryMoveWithCollisionCheck, tryFormationMove, resolveMovementCollision and the fall-back planner (`phases/engaged.ts`). Not changed: scout, reserves, reactive placements, pile-in/consolidate/charge (AI2). The dogleg waypoint is checked under AI3-DOGLEG-WAYPOINT. In FIXED_DEFECT_IDS.
 - **Re-baseline**: none.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 
 #### AI3-DOGLEG-WAYPOINT: the TWO-LEG waypoint is checked against terrain only
 - **Rule**: a model cannot end a move (here: the staged waypoint) on top of another model.
 - **Class**: AI quality. AIDecisionMaker._plan_dogleg picks the waypoint around a solid feature with terrain checks only; AIPlayer stages the waypoint first and the engine refuses it when it lands on another model ("Cannot end move on top of another model"), then the straight line, which crosses the dense feature the dogleg was for. Evidence: AI3's sweep re-run, `ai/test/fixtures/refusal-sweep/ai3-stage-dogleg-waypoint.json.gz` (Telemon around catwalk-25); every movement refusal left after the other fixes (18 in 200 games) is this one.
-- **Fix (web)**: `ai/src/move/compute.ts planDogleg` + `doglegWaypointOccupied`. With `!godotDefect(ctx,'AI3-DOGLEG-WAYPOINT')` a waypoint where a model of the unit would overlap another model is skipped. In FIXED_DEFECT_IDS.
+- **Fix (web)**: `ai/src/move/compute.ts planDogleg` + `doglegWaypointOccupied`. With `!godotDefect(ctx,'AI3-DOGLEG-WAYPOINT')` a waypoint where a model of the unit would overlap another model is skipped. In FIXED_DEFECT_IDS. Also (found by the ironhands-vs-wolves sweep once COHERENCY-ONE-GROUP changed those games): a waypoint that puts a model over the board edge is skipped, and if a model's waypoint would stand on a squad mate at the moment it is staged (`waypointOnSquadMate`), the move is planned again without a dogleg.
 - **Re-baseline**: none.
 - **Owner**: AI3. **Risk**: L. **Wave**: 4.
 

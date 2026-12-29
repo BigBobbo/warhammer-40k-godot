@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { cloneValue, dispatch, type Action, type State } from '@w40k/engine/core';
 import { engineContextFor, type ReplaySource } from '@w40k/engine/replay';
-import { GODOT_FAITHFUL, godotDefectsWithout, type GodotDefectId } from '@w40k/engine/engine';
+import { FIXED_DEFECT_IDS, GODOT_FAITHFUL, godotDefectsWithout, type GodotDefectId } from '@w40k/engine/engine';
 import { createAiContext } from '../src/context.ts';
 import { configLayers } from '../src/data.ts';
 import { createAiMemory } from '../src/memory.ts';
@@ -155,6 +155,23 @@ describe('AI3-DOGLEG-WAYPOINT: the TWO-LEG waypoint is checked for other models 
     const o = replan('ai3-stage-dogleg-waypoint', ['AI3-DOGLEG-WAYPOINT', 'AI3-MOVE-TERRAIN']);
     assertAccepted(o);
   });
+});
+
+// ironhands-vs-wolves fixed-swap sweep, seeds 1 and 9 (Thunderwolf Cavalry): found when COHERENCY-ONE-GROUP changed those games.
+describe('AI3-DOGLEG-WAYPOINT: every model of the unit needs room at its waypoint', () => {
+  const CASES = [
+    ['dogleg-waypoint-off-board', 'waypoint: Model cannot be placed beyond the board edge'],
+    ['dogleg-waypoint-on-squad-mate', 'waypoint: Cannot end move on top of another model'],
+  ] as const;
+  for (const [name, error] of CASES) {
+    test(`${name}: refused without the fix`, () => {
+      const o = replan(name, FIXED_DEFECT_IDS.filter((id) => id !== 'AI3-DOGLEG-WAYPOINT'));
+      assert.ok(o.errors.includes(error), JSON.stringify(o.errors));
+    });
+    test(`${name}: accepted in the fixed profile`, () => {
+      assertAccepted(replan(name, [...FIXED_DEFECT_IDS]));
+    });
+  }
 });
 
 // Y1's human-game gap (cf_g01, P2 Stompa, 180 mm base = 141.7 px radius, 1.5 px from the bottom edge's
