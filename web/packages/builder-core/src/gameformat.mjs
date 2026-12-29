@@ -72,6 +72,8 @@ export const BASE_SIZE_OVERRIDES = {
   'stompa': { shape: 'round', diameter: 180 },
   // Event Companion v1.3 (Oct 2026), "Base Size Guide: Wazbom Blastajet updated": 120x92mm oval (the data has 150x95)
   'wazbom-blastajet': { shape: 'oval', width: 120, length: 92 },
+  // Datasheet base (Wahapedia 11e): 150 x 95mm oval; the dataset has a 150mm round.
+  'rukkatrukk-squigbuggies': { shape: 'oval', width: 150, length: 95 },
 };
 
 // 10e -> 11e weapon renames (matched via looseName; -> 11e weapon id),

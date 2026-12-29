@@ -1,0 +1,134 @@
+{
+ "id": "squigbuggy_oval_base",
+ "covers": [
+  "armies.multiple_orkasms.load_path",
+  "scripts.DeploymentController.base_shape",
+  "scripts.TokenVisual.base_shape"
+ ],
+ "description": "The Rukkatrukk Squigbuggy's base is a 150 x 95mm oval (Wahapedia 11e datasheet); the 40kdc dataset lists a 150mm round, so the shipped lists drew it as a large circle. Boots to the real MainMenu, picks Multiple Orkasms as Player 1, real-clicks Start Game, deploys the Squigbuggy through DeploymentController and checks the token's shape on the board.",
+ "edition": 11,
+ "rng_seed": 42,
+ "disable_ai": true,
+ "steps": [
+  {
+   "act": "wait_seconds",
+   "seconds": 1.5
+  },
+  {
+   "act": "execute_script",
+   "script": "ArmyListManager.get_available_armies().has(\"multiple_orkasms\")",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "comment": "multiple_orkasms is hidden by data/army_allowlist.json, so the dropdowns are rebuilt once with the ArmyListManager.show_all_armies dev override. Then script-driven: the Player 1 OptionButton is set to the Multiple Orkasms list exactly as a dropdown click would (select + item_selected)",
+   "script": "var m = tree.current_scene\nArmyListManager.show_all_armies = true\nm._load_available_armies()\nm._populate_army_dropdowns()\nm._set_default_army_selections()\nArmyListManager.show_all_armies = false\nvar dd = m.get_node(\"ScrollContainer/MenuContainer/ArmySection/Player1Container/Player1Dropdown\")\nvar idx = -1\nfor i in range(m.army_options.size()):\n\tif str(m.army_options[i].id) == \"multiple_orkasms\":\n\t\tidx = i\nif idx < 0:\n\treturn \"missing\"\ndd.select(idx)\ndd.item_selected.emit(idx)\nreturn str(m.army_options[dd.selected].id)",
+   "equals": "multiple_orkasms"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var m = tree.current_scene\nvar dd = m.get_node(\"ScrollContainer/MenuContainer/ArmySection/Player2Container/Player2Dropdown\")\nreturn str(m.army_options[dd.selected].id)",
+   "equals": "custodes_lions"
+  },
+  {
+   "act": "screenshot",
+   "label": "01_menu_multiple_orkasms_selected"
+  },
+  {
+   "act": "execute_script",
+   "script": "main.get_node(\"ScrollContainer\").ensure_control_visible(main.get_node(\"ScrollContainer/MenuContainer/ButtonSection/StartButton\"))"
+  },
+  {
+   "act": "wait_frames",
+   "frames": 5
+  },
+  {
+   "act": "click_node",
+   "node": "/root/MainMenu/ScrollContainer/MenuContainer/ButtonSection/StartButton"
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 3.0
+  },
+  {
+   "act": "execute_script",
+   "script": "GameState.state[\"factions\"][\"1\"][\"name\"]",
+   "equals": "Orks"
+  },
+  {
+   "act": "execute_script",
+   "multiline": true,
+   "script": "var f = tree.root.get_node_or_null(\"Main/FormationsDialog\")\nif f != null:\n\tf.hide()\nreturn true",
+   "equals": true
+  },
+  {
+   "act": "execute_script",
+   "comment": "setup privilege: skip Battle Formations and the roll-off, Player 1 deploys",
+   "multiline": true,
+   "script": "PhaseManager.transition_to_phase(GameStateData.Phase.DEPLOYMENT)\nGameState.set_active_player(1)\nreturn int(GameState.state.meta.phase)",
+   "equals": 1
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 1.0
+  },
+  {
+   "act": "execute_script",
+   "comment": "the shipped list carries the datasheet's 150 x 95mm oval",
+   "multiline": true,
+   "script": "var m = GameState.get_unit(\"U_RUKKATRUKK_SQUIGBUGGIES_A\")[\"models\"][0]\nreturn \"%s %d x %d\" % [m.get(\"base_type\", \"circular\"), int(m.base_dimensions.length), int(m.base_dimensions.width)]",
+   "equals": "oval 95 x 150"
+  },
+  {
+   "act": "execute_script",
+   "script": "Main.deployment_controller.begin_deploy('U_RUKKATRUKK_SQUIGBUGGIES_A')"
+  },
+  {
+   "act": "wait_frames",
+   "frames": 4
+  },
+  {
+   "act": "execute_script",
+   "script": "Main.deployment_controller.unit_id",
+   "equals": "U_RUKKATRUKK_SQUIGBUGGIES_A"
+  },
+  {
+   "act": "execute_script",
+   "comment": "first legal spot in Player 1's zone, through the click handler's try_place_at",
+   "multiline": true,
+   "script": "var dc = tree.root.get_node(\"Main\").deployment_controller\nfor y in range(160, 2300, 80):\n\tfor x in range(160, 1650, 80):\n\t\tdc.try_place_at(Vector2(x, y))\n\t\tif dc.get_placed_count() > 0:\n\t\t\treturn true\nreturn false",
+   "equals": true
+  },
+  {
+   "act": "wait_frames",
+   "frames": 10
+  },
+  {
+   "act": "execute_script",
+   "comment": "Confirm the deployment",
+   "script": "Main.deployment_controller.confirm()"
+  },
+  {
+   "act": "wait_seconds",
+   "seconds": 1.0
+  },
+  {
+   "act": "expect_state",
+   "path": "units.U_RUKKATRUKK_SQUIGBUGGIES_A.status",
+   "equals": 2
+  },
+  {
+   "act": "execute_script",
+   "comment": "the token on the board is drawn with an OvalBase of 95 x 150mm (px at 40 px per inch)",
+   "multiline": true,
+   "script": "var hits = []\nfor t in tree.root.get_node(\"Main\").find_children(\"*\", \"\", true, false):\n\tif \"base_shape\" in t and t.base_shape != null and t.has_meta(\"unit_id\") and str(t.get_meta(\"unit_id\")) == \"U_RUKKATRUKK_SQUIGBUGGIES_A\":\n\t\tvar b = t.base_shape.get_bounds()\n\t\thits.append(\"%s %d x %d\" % [t.base_shape.get_type(), roundi(b.size.x), roundi(b.size.y)])\nreturn hits.size() > 0 and hits.all(func(h): return h == \"oval 150 x 236\")",
+   "equals": true
+  },
+  {
+   "act": "screenshot",
+   "label": "02_squigbuggy_oval_token_on_board"
+  }
+ ]
+}

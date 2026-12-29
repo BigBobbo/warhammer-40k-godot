@@ -213,6 +213,17 @@ test('Stompa resolves to a 180mm round base, not the 32mm draft fallback', () =>
     'stompa stays a round base (no oval/rectangular base_type)');
 });
 
+test('Rukkatrukk Squigbuggies resolve to the 150 x 95mm oval of the datasheet, not the dataset round', () => {
+  const unit = V.RAW_DATA.units.find(u => u.faction_id === 'orks' && u.id === 'rukkatrukk-squigbuggies');
+  const comp = V.RAW_DATA.unitCompositions.find(c => c.faction_id === 'orks' && c.unit_id === 'rukkatrukk-squigbuggies');
+  assert.ok(unit && comp, 'squigbuggy unit + composition present in dataset');
+  const models = conv.buildModelsArray(unit, comp, 2);
+  assert.equal(models.length, 2);
+  for (const m of models) {
+    assert.deepEqual([m.base_type, m.base_mm, m.base_dimensions], ['oval', 150, { length: 95, width: 150 }]);
+  }
+});
+
 test('package legality checker accepts the fresh roster shape', () => {
   const { roster } = conv.gameToRoster(
     JSON.parse(readFileSync(join(ARMIES, 'Orks_2000.json'), 'utf8')), { name: 'orks' });

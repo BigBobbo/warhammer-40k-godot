@@ -48,3 +48,11 @@ test('Start on the untouched form builds a game', () => {
   assert.deepEqual(problems, []);
   assert.equal(Object.keys((state as Dict).units).length, 21);
 });
+
+test('the Rukkatrukk Squigbuggy stands on its 150 x 95 mm oval, not a 150 mm round base', () => {
+  for (const list of ['multiple_orkasms', 'ork11e_codex_test']) {
+    const units = (JSON.parse(armyText(list)) as Dict).units as Dict;
+    const m = units.U_RUKKATRUKK_SQUIGBUGGIES_A.models[0];
+    assert.deepEqual([m.base_type, m.base_mm, m.base_dimensions], ['oval', 150, { length: 95, width: 150 }], list);
+  }
+});

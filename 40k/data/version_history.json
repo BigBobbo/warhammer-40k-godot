@@ -2,6 +2,15 @@
   "_comment": "Single source of truth for the game version shown on the main menu. Newest release first. When you make a player-facing change, PREPEND a new entry (bump the version, set today's date, write a short summary + change bullets). See CLAUDE.md 'Version / changelog' for the convention.",
   "releases": [
     {
+      "version": "1.240.2",
+      "date": "2026-12-29",
+      "summary": "The Rukkatrukk Squigbuggy stands on its real oval base",
+      "changes": [
+        "The Rukkatrukk Squigbuggy now has its 150 x 95mm oval base in the game, the Army Builder and the Combat Calc. It was shown as a 150mm round base, which was too wide.",
+        "Lists you saved from the Army Builder keep the old round base until you open and save them again. Games you have already started keep it too."
+      ]
+    },
+    {
       "version": "1.240.1",
       "date": "2026-12-28",
       "summary": "Web game: reserves are limited by points only, as in the 11th edition rules",

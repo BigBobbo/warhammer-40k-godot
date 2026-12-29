@@ -1425,7 +1425,12 @@
           "base_mm": 150,
           "position": null,
           "alive": true,
-          "status_effects": []
+          "status_effects": [],
+          "base_type": "oval",
+          "base_dimensions": {
+            "length": 95,
+            "width": 150
+          }
         }
       ]
     },
