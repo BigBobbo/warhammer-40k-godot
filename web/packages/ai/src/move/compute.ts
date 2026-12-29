@@ -359,7 +359,7 @@ export function computeMovementTowardTarget(c: AiContext, unit: Dict, unitId: st
     if (crossesEnemy !== null && (crossesEnemy(from, add(from, offset), m) || crossesEnemy(add(from, offset), to, m))) continue;
     fresh.push({ model_id: mid, dest: to, wp: add(from, offset) });
   }
-  // AI3-DOGLEG-WAYPOINT fixed: the driver stages the models one by one, so a waypoint must also be clear of the squad
+  // GODOT DEFECT AI3-DOGLEG-WAYPOINT: (fixed) the driver stages the models one by one, so a waypoint must also be clear of the squad
   // mates as they stand by then (the earlier ones at their destinations). If one is not, plan again without a dogleg.
   if (!godotDefect(c.engine, 'AI3-DOGLEG-WAYPOINT') && waypointOnSquadMate(c, unit, dests, fresh)) {
     doglegOff.add(c.mem);
