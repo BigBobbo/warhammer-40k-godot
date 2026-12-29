@@ -4,10 +4,11 @@
 //   node tools/gen-official-boards.mjs           write it
 //   node tools/gen-official-boards.mjs --check   fail when the committed file is out of date (tools/test)
 //
-// Source: Warhammer Event Companion v1.4 (Games Workshop, Dec 2026), pages 12 to 14: Layouts A, B and C of TAKE AND
-// HOLD vs PURGE THE FOE. The terrain areas, the objectives, the zones and every feature but the ruin walls are the
-// measurements @w40k/data/terrain-11e already holds; the ruin walls are tools/data/official-boards-walls.json (the
-// walls in terrain-11e are standard kit shapes, some of them the wrong shape or in the wrong corner).
+// Source: Warhammer Event Companion v1.4 (Games Workshop, Dec 2026), pages 9 to 53: Layouts A, B and C of all fifteen
+// mission matchups. The terrain areas, the objectives, the zones and every feature but the ruin walls are the
+// measurements @w40k/data/terrain-11e already holds. The rest was measured again from the cards and is in
+// tools/data/official-boards-walls.json: the ruin walls (terrain-11e has standard kit shapes, some of them the wrong
+// shape or in the wrong corner), which touching bases are one terrain area, and the few lines terrain-11e has wrong.
 //
 // The boards have ids of their own. Godot's layouts (40k/terrain_layouts, generated/terrain-layouts.json) stay as they
 // are, so an old save, a recording or a Godot test still loads the board it was played on.
@@ -16,12 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { LAYOUTS, DEPLOYMENTS } from '@w40k/data/terrain-11e';
 
 const OUT = fileURLToPath(new URL('../packages/engine/src/data/terrain/official-boards.ts', import.meta.url));
-const WALLS = JSON.parse(readFileSync(new URL('./data/official-boards-walls.json', import.meta.url), 'utf8')).boards;
-const BOARDS = [
-  { letter: 'a', page: 12, from: 'take_and_hold_vs_purge_the_foe_1' },
-  { letter: 'b', page: 13, from: 'take_and_hold_vs_purge_the_foe_2' },
-  { letter: 'c', page: 14, from: 'take_and_hold_vs_purge_the_foe_3' },
-];
+const CARDS = JSON.parse(readFileSync(new URL('./data/official-boards-walls.json', import.meta.url), 'utf8')).boards;
 const r2 = (v) => Math.round(v * 100) / 100 + 0;
 
 const centroid = (poly) => {
@@ -33,53 +29,62 @@ const centroid = (poly) => {
   return [r2(cx / (3 * a)), r2(cy / (3 * a))];
 };
 
-/** The line between the territories as the cards draw it: Sweeping Engagement's is one straight line, not a step. */
-function territories(deployment) {
-  if (deployment === 'sweeping_engagement') return [{ player: 1, poly: [[25, 0], [44, 0], [44, 60], [19, 60]] }, { player: 2, poly: [[0, 0], [25, 0], [19, 60], [0, 60]] }];
-  return DEPLOYMENTS[deployment].territories;
+/** The line between the territories as the cards draw it: Sweeping Engagement's and Tipping Point's are one straight line, not a step. */
+const LINES = { sweeping_engagement: [[25, 0], [19, 60]], tipping_point: [[0, 34], [44, 26]] };
+function territories(deployment, own) {
+  const line = own ?? LINES[deployment];
+  if (!line) return DEPLOYMENTS[deployment].territories;
+  const [p, q] = line;
+  // top to bottom: player 2 on the left, player 1 on the right; side to side: player 1 above, player 2 below
+  const [one, two] = p[1] === 0 ? [[p, [44, 0], [44, 60], q], [[0, 0], p, q, [0, 60]]] : [[[0, 0], [44, 0], q, p], [p, q, [44, 60], [0, 60]]];
+  return [{ player: 1, poly: one }, { player: 2, poly: two }];
 }
 
-function board({ letter, page, from }) {
-  const l = LAYOUTS.find((x) => x.id === from);
+const MISSION = { 'take-and-hold': 'Take and Hold', 'purge-the-foe': 'Purge the Foe', disruption: 'Disruption', reconnaissance: 'Reconnaissance', 'priority-assets': 'Priority Assets' };
+
+function board([key, card]) {
+  const letter = key.at(-1);
+  const l = LAYOUTS.find((x) => x.id === card.from);
   const role = new Map(l.objectives.flatMap((o) => o.host.map((h) => [h, o.role])));
+  const link = new Map(card.joined.flatMap((ids, i) => ids.map((id) => [id, `L${i + 1}`])));
   const piece = (id, cls, cat, h, height, traits, poly, more = {}) => ({
     id, type: 'ruins', piece_class: cls, polygon: poly, position: centroid(poly), height, height_inches: h, category: cat,
     rotation: 0, traits: [...traits], floor: 0, walls: [], ...more,
   });
-  const pieces = l.pieces.filter((p) => !p.id.startsWith('corner-')).map((p) => piece(p.id, p.cls, p.cat, p.h, p.height, p.traits, p.poly, {
+  const pieces = l.pieces.filter((p) => !p.id.startsWith('corner-')).map((p) => piece(p.id, p.cls, p.cat, p.h, p.height, p.traits, card.split?.[p.id] ?? p.poly, {
     ...(p.parent ? { parent_area_id: p.parent } : {}),
-    ...(p.link ? { link_group: p.link } : {}),
+    ...(link.has(p.id) ? { link_group: link.get(p.id) } : {}),
     ...(role.has(p.id) ? { is_objective: true, objective_role: role.get(p.id) } : {}),
   }));
   const seen = {};
-  for (const w of WALLS[letter]) {
-    if (!pieces.some((p) => p.id === w.parent)) throw new Error(`layout ${letter}: wall ${w.art} on unknown area ${w.parent}`);
+  for (const w of card.walls) {
+    if (!pieces.some((p) => p.id === w.parent)) throw new Error(`${key}: wall ${w.art} on unknown area ${w.parent}`);
     seen[w.art] = (seen[w.art] ?? 0) + 1;
     pieces.push(piece(`ruin-${w.art.toLowerCase()}-${seen[w.art]}`, 'feature', w.cat, 5, 'tall', [w.cat === 'dense' ? 'obscuring' : 'difficult_ground'], w.poly, { parent_area_id: w.parent }));
   }
   return {
-    id: `ec14_take_and_hold_vs_purge_the_foe_${letter}`,
-    name: `Take and Hold vs Purge the Foe: Layout ${letter.toUpperCase()}`,
-    description: `Warhammer Event Companion v1.4, page ${page}`,
+    id: `ec14_${key}`,
+    name: `${l.matchup.split('-vs-').map((m) => MISSION[m]).join(' vs ')}: Layout ${letter.toUpperCase()}`,
+    description: `Warhammer Event Companion v1.4, page ${card.page}`,
     source: 'event-companion-v1.4',
     mission_matchup_id: l.matchup,
     variant: l.variant,
     recommended_deployments: [l.deployment],
     objectives: l.objectives.map((o) => ({ id: o.id, position: [o.x, o.y], radius_mm: 40, zone: o.zone, designation: o.role, source_pieces: [...o.host] })),
-    territories: territories(l.deployment),
+    territories: territories(l.deployment, card.territory),
     pieces,
   };
 }
 
 const row = (o) => `    ${JSON.stringify(o)},\n`;
 const text = `// GENERATED by tools/gen-official-boards.mjs: do not edit by hand, re-run the tool.
-// The official boards (Warhammer Event Companion v1.4, pages 12 to 14), in the format of 40k/terrain_layouts/<id>.json.
+// The official boards (Warhammer Event Companion v1.4, pages 9 to 53), in the format of 40k/terrain_layouts/<id>.json.
 // Beyond that format: an objective's \`designation\` (the card's icon) and the board's \`territories\` (its dotted line).
 /* eslint-disable */
 import type { TerrainLayoutFiles } from './layouts.ts';
 
 export const OFFICIAL_BOARDS: TerrainLayoutFiles['layouts'] = {
-${BOARDS.map(board).map((b) => {
+${Object.entries(CARDS).map(board).map((b) => {
   const { objectives, territories: t, pieces, ...head } = b;
   return `  ${b.id}: {\n    ...${JSON.stringify(head)},\n    objectives: [\n${objectives.map((o) => '  ' + row(o)).join('')}    ],\n    territories: [\n${t.map((o) => '  ' + row(o)).join('')}    ],\n    pieces: [\n${pieces.map((o) => '  ' + row(o)).join('')}    ],\n  },\n`;
 }).join('')}};
