@@ -5,7 +5,7 @@ import { NewAiSeat } from '../src/index.ts';
 import type { Brain, Host, Step } from '../src/index.ts';
 import { playGame } from './support/play.ts';
 
-type Dict = Record<string, any>;
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 
 function table(): { host: Host; seat: NewAiSeat; sent: string[]; thoughts: () => number; models: Dict[]; refuse: (on: boolean) => void } {
   const models: Dict[] = [{ alive: true }, { alive: true }];
@@ -43,6 +43,15 @@ test('a refusal makes it think again', () => {
   t.seat.act(t.host);
   assert.equal(t.thoughts(), 2);
   assert.equal(t.seat.stats.refused.length, 2);
+});
+
+test('a stratagem window that opens in the middle of the saves is answered first', () => {
+  const t = table();
+  const seen: string[] = [];
+  const brain = { seat: 1, next: (_s: unknown, q: Dict): Step => { seen.push(q.kind); return { actions: [{ type: 'x' }], by: 'test', label: 'answer', chance: 0.5, fallback: false }; } } as unknown as Brain;
+  const q = (id: string, kind: string): Dict => ({ id, kind, player: 1, responses: ['x'], data: {} });
+  new NewAiSeat(brain).act({ ...t.host, questions: () => [q('d1', 'saves'), q('d2', 'stratagem_window')] as never, answer: () => ({ ok: true }) });
+  assert.deepEqual(seen, ['stratagem_window']);
 });
 
 test('a crowded deployment zone still takes the whole army', () => {

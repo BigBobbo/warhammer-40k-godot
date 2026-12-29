@@ -37,7 +37,9 @@ export class NewAiSeat {
   /** Sends at most one action. False: nothing to do now. */
   act(host: Host): boolean {
     if (host.state().meta.game_ended) return false;
-    const mine = host.questions().find((q) => q.player === this.brain.seat) ?? null;
+    const asked = host.questions().filter((q) => q.player === this.brain.seat);
+    // a stratagem window can open in the middle of another question (a unit lost to the first of two sets of saves): the game waits on it first
+    const mine = asked.find((q) => q.kind === 'stratagem_window') ?? asked[0] ?? null;
     if (!mine && host.waitingOn() !== this.brain.seat) { this.plan = []; return false; }
     if (this.plan.length > 0 && living(host.state()) !== this.alive) this.plan = []; // the dice took models away: think again
     if (mine || this.plan.length === 0) {

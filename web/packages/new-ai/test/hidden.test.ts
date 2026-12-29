@@ -7,7 +7,7 @@ import { Phase } from '@w40k/engine/state';
 import { newRoom } from './support/game.ts';
 import { playGame } from './support/play.ts';
 
-type Dict = Record<string, any>;
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 
 /** The first `count` moments when `seat` has to decide in the phases asked for. */
 function moments(seat: Seat, phases: readonly number[], limit: number): { state: Dict; data: unknown }[] {

@@ -5,7 +5,7 @@ import type { BrainOptions, Host, Seat, SeatStats, Step } from '../../src/index.
 import { newRoom } from './game.ts';
 import type { GameSetup } from './game.ts';
 
-type Dict = Record<string, any>;
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 
 export type Heard = (action: Dict, before: Dict, ok: boolean, reason: string) => void;
 

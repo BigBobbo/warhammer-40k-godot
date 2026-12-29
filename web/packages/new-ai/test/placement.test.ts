@@ -11,7 +11,7 @@ import { newRoom } from './support/game.ts';
 import { dist, gap, overlaps, shapeOf, sweeps } from './support/shapes.ts';
 import type { P } from './support/shapes.ts';
 
-type Dict = Record<string, any>;
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 const room = newRoom({ board: 'A', first: 'custodes', seed: 1 });
 const fresh = room.state as Dict;
 const walls = (fresh.board.terrain_features as Dict[]).filter((f) => f.piece_class === 'feature' && f.category === 'dense').map((f) => ((f.polygon?.data ?? f.polygon) as Dict[]).map((p): P => ({ x: p.x / 40, y: p.y / 40 })));

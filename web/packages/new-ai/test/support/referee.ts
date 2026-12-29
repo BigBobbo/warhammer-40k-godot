@@ -1,10 +1,10 @@
 // An independent referee: it watches every action the game accepted and checks the result against the published
 // 11th edition core rules (wahapedia.ru/wh40k11ed). It reads positions and datasheets from the game state, keeps its
 // own record of who did what, and uses its own geometry (shapes.ts). It never asks the engine whether something is legal.
-import { dist, gap, inside, overlaps, shapeOf, sweeps, toSegment } from './shapes.ts';
+import { dist, gap, inside, overlaps, shapeOf, sweeps, toSegment, polygonGap } from './shapes.ts';
 import type { P, Shape } from './shapes.ts';
 
-type Dict = Record<string, any>;
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 type Seat = 1 | 2;
 
 const PX = 40;
@@ -23,7 +23,7 @@ interface Record_ { moved?: string; advanced?: boolean; fellBack?: boolean; arri
 interface Leg extends P { readonly rot?: number }
 interface Going { type: 'normal' | 'advance' | 'fall_back'; from: Map<string, Leg[]>; engaged: boolean; cap: number }
 
-const at = (p: any): P => (Array.isArray(p) ? { x: Number(p[0]) / PX, y: Number(p[1]) / PX } : { x: Number(p.x) / PX, y: Number(p.y) / PX });
+const at = (p: Dict): P => (Array.isArray(p) ? { x: Number(p[0]) / PX, y: Number(p[1]) / PX } : { x: Number(p.x) / PX, y: Number(p.y) / PX });
 
 export class Referee {
   readonly breaches: string[] = [];
@@ -40,11 +40,15 @@ export class Referee {
 
   private readonly detachments: Record<number, string[]>;
 
+  private readonly goals: Record<string, { at: P; areas: P[][] }>;
+
   constructor(state: Dict) {
     this.walls = ((state.board.terrain_features ?? []) as Dict[])
       .filter((f) => f.piece_class === 'feature' && f.category === 'dense')
       .map((f) => ({ pts: ((f.polygon?.data ?? f.polygon) as Dict[]).map((p) => at(p)), low: Number(f.height_inches) <= 2 }));
     this.zones = Object.fromEntries((state.board.deployment_zones as Dict[]).map((z) => [Number(z.player), (z.poly as Dict[]).map((p) => ({ x: Number(p.x), y: Number(p.y) }))]));
+    const area = (id: string): P[][] => ((state.board.terrain_features ?? []) as Dict[]).filter((f) => String(f.id) === id).map((f) => ((f.polygon?.data ?? f.polygon) as Dict[]).map((p) => at(p)));
+    this.goals = Object.fromEntries(((state.board.objectives ?? []) as Dict[]).map((o) => [String(o.id), { at: at(o.position), areas: ((o.source_pieces ?? []) as unknown[]).flatMap((id) => area(String(id))) }]));
     this.detachments = Object.fromEntries([1, 2].map((p) => [p, (state.factions?.[p]?.detachments ?? []) as string[]]));
     this.turn = `${state.meta.battle_round}:${state.meta.active_player}`;
     this.phase = state.meta.phase;
@@ -388,7 +392,7 @@ export class Referee {
       const [u, m] = k.includes(':') ? k.split(':') : [id, k];
       const man = now.men.find((x) => x.unit === u && x.id === m);
       if (!man) continue;
-      const pts = (path as unknown[]).map(at);
+      const pts = (path as unknown[]).map((p) => at(p as Dict));
       this.path(a, q, u, man.model, pts, Number(man.model.rotation ?? 0), roll ?? 0, was, { move: '11.04 charge' });
       const old = q.men.find((x) => x.unit === u && x.id === m)!;
       this.ok('11.04 ends closer to a target', targets.some((t) => was.get(t)?.men.some((f) => gap(man.s, f.s) < gap(old.s, f.s) + 0.001)), a, () => k);
@@ -408,6 +412,14 @@ export class Referee {
     const start = this.engagedWith(q, was, -E);
     const max = 3;
     let moved = 0;
+    const goal = String(a.chosen_mode ?? '').toUpperCase() === 'OBJECTIVE' ? this.goals[String(a.chosen_objective)] : undefined;
+    const off = (x: Shape): number => Math.min(...goal!.areas.map((g) => polygonGap(x.pts, g)));
+    if (goal) {
+      this.ok('12.08 objective consolidation only with no enemy within 3"', start.length === 0 && this.foes(q, was).every((f) => this.gapTo(q, f) > 3 - E), a, () => id);
+      this.ok('12.08 objective within 3"', q.men.some((m) => off(m.s) <= 3 + E), a, () => String(a.chosen_objective));
+      this.ok('12.08 ends unengaged', this.engagedWith(now, is, -E).length === 0, a, () => id);
+      this.ok('12.08 ends within range of the objective', now.men.some((m) => off(m.s) <= E), a, () => String(a.chosen_objective));
+    }
     for (const m of now.men) {
       const old = q.men.find((x) => x.unit === m.unit && x.id === m.id)!;
       const far = dist(old.s.c, m.s.c);
@@ -416,7 +428,8 @@ export class Referee {
       this.ok(`${name} distance`, far <= max + E, a, () => `${m.id} went ${far.toFixed(2)}"`);
       const near = foes.flatMap((f) => f.men).reduce((b, f) => Math.min(b, gap(old.s, f.s)), Infinity);
       this.ok(`${name}: base contact stays`, near > 0.005, a, () => `${m.unit} ${m.id} was in base contact`);
-      if (a.chosen_mode !== 'OBJECTIVE') {
+      if (goal) this.ok('12.08 ends within range of the objective or closer to it', off(m.s) <= E || off(m.s) < off(old.s) || dist(m.s.c, goal.at) < dist(old.s.c, goal.at), a, () => m.id);
+      else {
         const pool = start.length > 0 ? foes.filter((f) => start.includes(f.id)) : foes;
         const gapOf = (s: Shape, f: Squad): number => Math.min(...f.men.map((x) => gap(s, x.s)));
         const closest = [...pool].sort((x, y) => gapOf(old.s, x) - gapOf(old.s, y))[0];

@@ -1,7 +1,7 @@
 // The new AI in the real app (production build, Chromium), started from the menu as a player would:
 //   watch   Watch AI vs AI with the new AI in both seats and the menu's default armies: a whole game on each board,
 //           nothing refused, a result at the end
-//   mixed   the new AI (P1) against the current AI (P2): a whole game
+//   mixed   the new AI against the current AI, once in either seat: whole games
 //   human   a player against the new AI, in either seat: the player sets up with the board's own buttons, the new AI
 //           sets up and plays its turn; reload the page: the game and its new AI are still there
 //   node apps/game/e2e/new-ai.ts [--only watch|mixed|human] [--board a|b|c]     (SKIP_BUILD=1 reuses the build)
@@ -134,10 +134,10 @@ if (!only || only === 'watch') for (const b of arg('board') ? [arg('board')] : [
   await start(page, { mode: 'watch', board: b, ai: { 1: 'new', 2: 'new' }, ...(b === 'a' ? { shot: 'menu.png' } : {}) });
   await watchToEnd(page, `watch-${b}`, { '1:6': 'round1-command', '1:8': 'round1-shooting', '2:7': 'round2-movement', '2:10': 'round2-fight', '3:7': 'round3-movement' });
 }]);
-if (!only || only === 'mixed') games.push(['mixed', async () => {
-  const page = await open('mixed', errors);
-  await start(page, { mode: 'watch', board: arg('board') || 'a', ai: { 1: 'new', 2: '' } });
-  await watchToEnd(page, 'mixed', { '2:7': 'round2-movement' });
+if (!only || only === 'mixed') for (const seat of [1, 2] as const) games.push([`mixed-p${seat}`, async () => {
+  const page = await open(`mixed-p${seat}`, errors);
+  await start(page, { mode: 'watch', board: arg('board') || (seat === 1 ? 'a' : 'b'), ai: { [seat]: 'new', [3 - seat]: '' } });
+  await watchToEnd(page, `mixed-p${seat}`, { '2:7': 'round2-movement' });
 }]);
 if (!only || only === 'human') for (const seat of [1, 2] as const) games.push([`human-vs-p${seat}`, async () => {
   const me = (3 - seat) as 1 | 2;

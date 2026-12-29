@@ -10,7 +10,7 @@ const r = playGame({ board: board as BoardId, first: first as ArmyId, seed: Numb
   onStep: steps ? (seat, s, room) => {
     const m = room.state.meta as Record<string, unknown>;
     const head = `round ${String(m.battle_round)} phase ${String(m.phase)} turn of ${String(m.active_player)}`;
-    if (head !== last) console.log(`\n== ${head}  VP ${String((room.state as any).players['1'].vp)}–${String((room.state as any).players['2'].vp)}`);
+    if (head !== last) console.log(`\n== ${head}  VP ${[1, 2].map((p) => String((room.state.players as Record<string, { vp?: number }>)[String(p)]?.vp ?? 0)).join('–')}`);
     last = head;
     console.log(`  P${seat} [${s.by}] ${s.label} (${(s.chance * 100).toFixed(1)}%)${s.fallback ? ' FALLBACK' : ''}`);
   } : undefined,

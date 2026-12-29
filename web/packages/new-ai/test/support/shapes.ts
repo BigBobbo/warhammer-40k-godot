@@ -6,7 +6,9 @@ export interface Shape { readonly c: P; readonly r: number; readonly round: bool
 const PX = 40;
 const inch = (mm: number): number => mm / 25.4;
 
-export function shapeOf(model: any, at?: P, rot?: number): Shape {
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
+
+export function shapeOf(model: Dict, at?: P, rot?: number): Shape {
   const c = at ?? { x: Number(model.position.x) / PX, y: Number(model.position.y) / PX };
   const a = Number(rot ?? model.rotation ?? 0);
   const type = model.base_type ?? 'circular';
@@ -70,7 +72,7 @@ export function overlaps(a: Shape, b: Shape, slack: number): boolean {
 }
 
 /** Whether a base, moved in a straight line, touches a polygon (sampled every tenth of an inch). */
-export function sweeps(model: any, from: P, to: P, rot: number, poly: readonly P[], slack: number): boolean {
+export function sweeps(model: Dict, from: P, to: P, rot: number, poly: readonly P[], slack: number): boolean {
   const n = Math.max(1, Math.ceil(dist(from, to) / 0.1));
   for (let i = 0; i <= n; i++) {
     const s = shapeOf(model, { x: from.x + ((to.x - from.x) * i) / n, y: from.y + ((to.y - from.y) * i) / n }, rot);

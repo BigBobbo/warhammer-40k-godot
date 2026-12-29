@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { newRoom } from './support/game.ts';
 import { Referee } from './support/referee.ts';
 
-type Dict = Record<string, any>;
+type Dict = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any -- engine state is plain JSON
 type At = readonly [number, number];
 
 const fresh: Dict = { ...structuredClone(newRoom({ board: 'A', first: 'custodes', seed: 1 }).state as Dict), phase_state: {} };
@@ -164,5 +164,16 @@ catches('a pile-in away from the enemy', /closer/, (bad) => {
   const after = structuredClone(s);
   after.units[PROSECUTORS].models[0].position = { x: (X + 1) * 40, y: (Y + (bad ? 2.8 : 3.6)) * 40 };
   r.saw({ type: 'PILE_IN', actor_unit_id: PROSECUTORS, movements: { 0: [0, 0] } }, after);
+  return r.breaches;
+});
+
+catches('an objective consolidation that should have gone for the enemy instead', /objective consolidation only with no enemy/, (bad) => {
+  const o = (fresh.board.objectives as Dict[]).find((x) => x.designation === 'central')!;
+  const [x, y] = [o.position.x / 40, o.position.y / 40];
+  const s = table({ [PROSECUTORS]: [[x, y]], [BOYZ]: [[x, y + (bad ? 4 : 9)]] });
+  const r = new Referee(s);
+  const after = structuredClone(s);
+  after.units[PROSECUTORS].models[0].position = { x: x * 40, y: y * 40 - 10 };
+  r.saw({ type: 'CONSOLIDATE', unit_id: PROSECUTORS, movements: { 0: { x: x * 40, y: y * 40 - 10 } }, chosen_mode: 'objective', chosen_objective: o.id }, after);
   return r.breaches;
 });
