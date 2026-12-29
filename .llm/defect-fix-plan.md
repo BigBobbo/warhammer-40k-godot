@@ -382,6 +382,7 @@ Y2 / Y5 and outside this defect.
 | 1 | Y5-2 | rules bug | Y5 | L | refuse APPLY_CHARGE_MOVE while a re-roll decision is pending — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
 | 1 | Y5-UI-1 | UI defect | Y5 | L | unit card effects chip shows +1 to Hit / Wound and every re-roll scope — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
 | 1 | Y5-UI-V | UI defect | Y5 | L | V is the VP Timeline only; rotate_board gets Shift+V (fixed) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
+| 1 | RES-UNIT-CAP | rules bug | setup | L | reserves are capped at 50% of points only, not also 50% of units — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
 | 1 | Y5-REDEPLOY-ZONE | rules bug | Y5 | L | the redeploy own-deployment-zone check reads the zone's "poly" (refuses out of zone) — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
 | 1 | U2 | rules bug (latent) | Z1 | L | require a placed model in Ork isOnBattlefield — FIXED (in FIXED_DEFECT_IDS; status §7) | §A |
 | 1 | Z1-E1 | rules bug | Z1 | L | engagement test on the passed board in wimpKickazUnits — FIXED (in FIXED_DEFECT_IDS; status §7) | §C |
@@ -1791,6 +1792,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: ui-kit `hotkeys.ts gameBindings` (used by `ui/mount.ts` for the board, the HUD and the hotkey card): faithful = `rotate_board` unbound, V is the HUD's VP Timeline; fixed = `rotate_board` on Shift+V (agreed with C1, 2026-12-24); a player's own rebinding is kept. The HUD's V handler ignores V with a modifier. In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (controls only). Tests: ui-kit `test/game-bindings.test.ts` (both profiles), ui-kit `test/vp-timeline.test.ts` (Shift+V is not the timeline), `e2e/player-features.ts` step 1. **Owner**: Y5. **Risk**: L. **Wave**: 12.
 
+#### RES-UNIT-CAP — reserves are also capped at half the units
+- **Rule**: 11e 20.01: the combined points of all strategic reserves units cannot exceed 50% of the points limit. There is no unit-count cap; that was last edition's (Chapter Approved 2025-26).
+- **Class**: `rules bug`. Godot `FormationsPhase._validate_declare_reserves` / `_validate_declare_leader_attachment`, `DeploymentPhase._validate_place_in_reserves`, `PlanValidator._validate_reserves_caps` and `AIDecisionMaker._plan_reserve_units` also refuse more than 50% of the units.
+- **Fix (web)**: behind `!godotDefect(ctx,'RES-UNIT-CAP')` only the points cap applies (`engine/phases/setup/deployment.ts`, `formations.ts`, `ai/plans/consume.ts`, `match.ts`, `validate.ts`). In `FIXED_DEFECT_IDS`. The AI's own reserves choice (`ai/phases/formations.ts`) still stops at half its units: its caution, not a rule.
+- **Re-baseline**: none (faithful goldens unchanged). Tests: `engine/test/reserves-unit-cap.test.ts`, `ai/test/reserves-unit-cap.test.ts` (both profiles). **Risk**: L.
+
 #### Y5-REDEPLOY-ZONE — a redeploy is never held to the player's deployment zone
 - **Rule**: 11e Redeploy abilities (e.g. Razgit's Magik Map): the unit is set up again "as described in the Deploy Armies step" — wholly within its own deployment zone (Infiltrators excepted).
 - **Class**: `rules bug`. Godot `RedeploymentPhase._is_in_deployment_zone` (:514) reads `zone["polygon"]`, but `board.deployment_zones` entries carry `poly`; the empty polygon makes it return true, so `_validate_set_redeploy_model_pos` (:203) never refuses a position outside the zone.
@@ -2540,6 +2547,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | Y4-9 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/queries.ts ×2` | `engine/test/shooting-offer-name-y4-9-15.test.ts` |
 | Y5-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts` | `engine/test/charge-phase.test.ts` |
 | Y5-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts ×2` | `engine/test/heroic-intervention-before-fight.test.ts` |
+| RES-UNIT-CAP | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/deployment.ts`; `engine/phases/setup/formations.ts ×2`; `ai/plans/consume.ts`; `ai/plans/match.ts`; `ai/plans/validate.ts` | `engine/test/reserves-unit-cap.test.ts`; `ai/test/reserves-unit-cap.test.ts` |
 | Y5-REDEPLOY-ZONE | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts ×3` | `engine/test/redeploy-zone.test.ts`; `ui-kit/test/redeploy-placement.test.ts` |
 | Y5-UI-1 | fixed (FIXED_DEFECT_IDS) | `ui-kit/unit-card.ts ×2` | `ui-kit/test/unit-card-effects.test.ts` |
 | Y5-UI-V | fixed (FIXED_DEFECT_IDS) | `apps/game/src/core/applied-settings.ts`; `apps/game/src/ui/mount.ts ×2`; `board/interact.ts` (+1) | `ui-kit/test/game-bindings.test.ts`; `ui-kit/test/vp-timeline.test.ts` |

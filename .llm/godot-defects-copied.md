@@ -517,6 +517,9 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
   The web unit card's "▸" effects chip (ui-kit `unit-card.ts effectTags`): Godot-faithful profile = Godot's readout; fixed
   profile (new games) reads the engine vocabulary, so it shows "+1 to Hit", "+1 to Wound", "Re-roll failed / non-critical
   hits" where Godot shows nothing. Display only. Test: ui-kit `test/unit-card-effects.test.ts` (both profiles).
+- **RES-UNIT-CAP** (switch: `godotDefect(ctx,'RES-UNIT-CAP')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot refuses reserves over 50% of the army's units as well as 50% of its points. 11e 20.01 has only the points cap.
+  Faithful profile = Godot's; fixed profile (new games) checks points only.
 - **Y5-REDEPLOY-ZONE** (switch: `godotDefect(ctx,'Y5-REDEPLOY-ZONE')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   RedeploymentPhase._is_in_deployment_zone (:514) reads `zone["polygon"]`; deployment zones carry `poly`, so the
   own-zone check of SET_REDEPLOY_MODEL_POS always passes and a redeployed unit can be set up anywhere on the board.
@@ -669,6 +672,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | Y4-9 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/queries.ts ×2` | `engine/test/shooting-offer-name-y4-9-15.test.ts` |
 | Y5-2 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts` | `engine/test/charge-phase.test.ts` |
 | Y5-5 | fixed (FIXED_DEFECT_IDS) | `engine/phases/charge/phase.ts ×2` | `engine/test/heroic-intervention-before-fight.test.ts` |
+| RES-UNIT-CAP | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/deployment.ts`; `engine/phases/setup/formations.ts ×2`; `ai/plans/consume.ts`; `ai/plans/match.ts`; `ai/plans/validate.ts` | `engine/test/reserves-unit-cap.test.ts`; `ai/test/reserves-unit-cap.test.ts` |
 | Y5-REDEPLOY-ZONE | fixed (FIXED_DEFECT_IDS) | `engine/phases/setup/redeployment.ts ×3` | `engine/test/redeploy-zone.test.ts`; `ui-kit/test/redeploy-placement.test.ts` |
 | Y5-UI-1 | fixed (FIXED_DEFECT_IDS) | `ui-kit/unit-card.ts ×2` | `ui-kit/test/unit-card-effects.test.ts` |
 | Y5-UI-V | fixed (FIXED_DEFECT_IDS) | `apps/game/src/core/applied-settings.ts`; `apps/game/src/ui/mount.ts ×2`; `board/interact.ts` (+1) | `ui-kit/test/game-bindings.test.ts`; `ui-kit/test/vp-timeline.test.ts` |

@@ -5,6 +5,7 @@
 // anything that will not validate falls back to the formula for that unit.
 
 import { add, dist, divS, gdFormat, str, vec, type V } from '@w40k/engine/compat';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import { gdFloat, gdInt, get, has, isEmpty, truthy, type Dict } from '../gd.ts';
 import { getParam, loadPlayerProfile, plansEnabled } from '../params.ts';
@@ -266,7 +267,8 @@ export function planReserveUnits(c: AiContext, plan: Dict, snapshot: Dict, playe
     totalUnits += 1;
   }
   const maxPoints = gdInt(totalPoints * 0.5);
-  const maxUnits = gdInt(totalUnits * 0.5);
+  // GODOT DEFECT RES-UNIT-CAP (switch): Godot also caps the unit count; 11e 20.01 caps points only.
+  const maxUnits = godotDefect(c.engine, 'RES-UNIT-CAP') ? gdInt(totalUnits * 0.5) : totalUnits;
   const attached = new Map<string, string>();
   for (const e of get(deployment, 'attachments', []) as unknown[]) {
     if (isDict(e)) attached.set(str(get(e, 'character', '')), str(get(e, 'bodyguard', '')));

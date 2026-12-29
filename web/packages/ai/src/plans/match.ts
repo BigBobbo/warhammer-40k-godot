@@ -5,6 +5,7 @@
 // changes AI behaviour in Godot (ai.md §4.9); here it is an explicit input.
 
 import { godotSortCustom, str } from '@w40k/engine/compat';
+import { godotDefect } from '@w40k/engine/engine';
 import type { AiContext } from '../context.ts';
 import type { AiData } from '../data.ts';
 import { gdInt, get, has, isEmpty, type Dict } from '../gd.ts';
@@ -171,7 +172,8 @@ export function listPlans(c: AiContext): PlanEntry[] {
         continue;
       }
       const keys = isDict(get(plan, 'keys', {})) ? (get(plan, 'keys', {}) as Dict) : {};
-      const result = validatePlan(c.data.planEnv, plan, { units: armyUnitsForFile(c.data, str(get(keys, 'army_file', ''))) });
+      // GODOT DEFECT RES-UNIT-CAP (switch): the plan is checked against this game's reserves rule.
+      const result = validatePlan(c.data.planEnv, plan, { units: armyUnitsForFile(c.data, str(get(keys, 'army_file', ''))) }, godotDefect(c.engine, 'RES-UNIT-CAP'));
       entries.push({
         name: str(get(plan, 'name', file.replace(/\.json$/, ''))),
         path,
@@ -212,6 +214,7 @@ export function findPlanMatchFor(c: AiContext, player: number, snapshot: Dict): 
     return null;
   }
   const armyUnits = unitsForPlayer(snapshot, player);
+  const unitCap = godotDefect(c.engine, 'RES-UNIT-CAP'); // GODOT DEFECT RES-UNIT-CAP (switch): validate.ts validateReservesCaps
   const candidates: PlanMatch[] = [];
   const rejected: string[] = [];
   for (const entry of listPlans(c)) {
@@ -220,7 +223,7 @@ export function findPlanMatchFor(c: AiContext, player: number, snapshot: Dict): 
       rejected.push(`${entry.name} (${verdict.reason})`);
       continue;
     }
-    const v: ValidationResult = validatePlan(c.data.planEnv, entry.plan, { units: armyUnits });
+    const v: ValidationResult = validatePlan(c.data.planEnv, entry.plan, { units: armyUnits }, unitCap);
     if (!v.valid) {
       rejected.push(`${entry.name} (INVALID: ${v.errors.join('; ')})`);
       continue;
