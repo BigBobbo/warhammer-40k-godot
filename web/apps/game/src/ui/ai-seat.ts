@@ -2,6 +2,7 @@
 // room (the same code as the net e2e's browser AI seat, packages/net/e2e/ai-game/seat.ts).
 // The room and the replica run lockstepContext: same tables, seeds and in-action AI deciders.
 import { startPhase } from '@w40k/engine/core';
+import { Phase } from '@w40k/engine/state';
 import type { DispatchResult, EngineContext, State } from '@w40k/engine/core';
 import type { EngineSettings } from '@w40k/engine/engine';
 import { SeedSource } from '@w40k/engine/rng';
@@ -34,6 +35,8 @@ export function aiTableInputs(tables: EngineTables): { abilityEffects: AbilityEf
   if (loadout === undefined) throw new Error('ai-seat: engine tables without the loadout context (generated/loadout-*.json)');
   return { abilityEffects: (tables.abilityTables as { ABILITY_EFFECTS: AbilityEffectsTable }).ABILITY_EFFECTS, loadout };
 }
+
+const ROLL_OFFS: readonly number[] = [Phase.ROLL_OFF, Phase.FIRST_TURN_ROLLOFF];
 
 /** AI seats: the engine asks its deciders inside actions (stratagem windows, when-drawn cards, saves). */
 export const AI_SEATS = { isAi: (): boolean => true, networked: false };
@@ -118,6 +121,8 @@ export interface AiSeatOptions {
   inActionSeed: number;
   /** Seats a human plays (the engine pauses for their choices; lockstepContext must match the room's). */
   humanSeats?: number[];
+  /** Seats the new AI plays (@w40k/new-ai): players to the engine, but nobody's to roll off for. */
+  newAiSeats?: number[];
   /** The room's seq-0 state is already a game in progress (no START_GAME to wait for). */
   started?: boolean;
   /** The seat's AI plan (AIPlayer.set_player_plan): placements, earmarks, profile fragment. */
@@ -207,7 +212,8 @@ export class AiSeat {
       isAi: (p) => p === o.seat,
       // every seat of this game is an AI (the other one on the other page): the roll-off gate
       // (AIPlayer._ai_suppressed_for_roll_off) must not stand aside for a "human" opponent
-      aiSeats: (p) => !(o.humanSeats ?? []).includes(p),
+      // the new AI's seat is a player's everywhere else: it answers its own fights, saves and windows
+      aiSeats: (p) => !(o.humanSeats ?? []).includes(p) || ((o.newAiSeats ?? []).includes(p) && ROLL_OFFS.includes(Number(this.replica.state.meta?.phase))),
       dispatch: (a) => this.replica.dispatch(a as Dict),
       onDecision: o.onThinking ? (player, decision) => {
         const blocks = thinkingLogBlocks(decision);
@@ -463,6 +469,8 @@ export interface WorkerAiSeatOptions {
   aiSeed: number;
   inActionSeed: number;
   humanSeats: number[];
+  /** Seats the new AI plays (@w40k/new-ai): players to the engine, but nobody's to roll off for. */
+  newAiSeats?: number[];
   started: boolean;
   /** The player's own plans (AiData.userPlans: the page's localStorage; a worker has none). */
   userPlans?: Record<string, unknown>;
@@ -515,7 +523,7 @@ export class WorkerAiSeat {
       else if (m.t === 'log') o.log?.(String(m.line));
     });
     this.worker.addEventListener('error', (ev: Event) => o.log?.(`AI worker error: ${(ev as ErrorEvent).message ?? String(ev)}`));
-    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}), ...(o.plans !== undefined ? { plans: o.plans } : {}), ...(o.engineSettings !== undefined ? { engineSettings: o.engineSettings } : {}) });
+    this.worker.postMessage({ t: 'init', room: o.roomId, seat: o.seat, token: o.token, aiSeed: o.aiSeed, inActionSeed: o.inActionSeed, humanSeats: o.humanSeats, newAiSeats: o.newAiSeats ?? [], started: o.started, userPlans: o.userPlans ?? {}, ...(o.plan !== undefined ? { plan: o.plan } : {}), ...(o.plans !== undefined ? { plans: o.plans } : {}), ...(o.engineSettings !== undefined ? { engineSettings: o.engineSettings } : {}) });
   }
 
   /** A ServerMessage the room sent the seat. */

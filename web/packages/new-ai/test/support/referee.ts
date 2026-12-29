@@ -123,15 +123,15 @@ export class Referee {
   }
 
   /** 03.03, 03.02: one group, each model within 2" of another and 9" of every other. */
-  private coherent(q: Squad): boolean {
+  private coherent(q: Squad, slack = E): boolean {
     if (q.men.length < 2) return true;
     const seen = new Set([0]);
     const todo = [0];
     while (todo.length > 0) {
       const i = todo.pop()!;
-      q.men.forEach((m, j) => { if (!seen.has(j) && gap(q.men[i].s, m.s) <= 2 + E) { seen.add(j); todo.push(j); } });
+      q.men.forEach((m, j) => { if (!seen.has(j) && gap(q.men[i].s, m.s) <= 2 + slack) { seen.add(j); todo.push(j); } });
     }
-    return seen.size === q.men.length && q.men.every((a) => q.men.every((b) => gap(a.s, b.s) <= 9 + E));
+    return seen.size === q.men.length && q.men.every((a) => q.men.every((b) => gap(a.s, b.s) <= 9 + slack));
   }
 
   private big(w: { has(k: string): boolean }): boolean { return w.has('MONSTER') || w.has('VEHICLE'); }
@@ -432,7 +432,8 @@ export class Referee {
     this.ok('03.03 coherency', this.coherent(now), a, () => `${name}: not in coherency`);
   }
 
+  /** Here the game measures, not the AI: it gives every distance 0.05" of slack (rules/coherency.ts TOL_IN), and only asks for models beyond that. */
   private endOfTurn(is: Map<string, Squad>, a: Dict): void {
-    for (const q of is.values()) this.ok('03.03 coherent at the end of the turn', this.coherent(q), a, () => q.id);
+    for (const q of is.values()) this.ok('03.03 coherent at the end of the turn', this.coherent(q, 0.05), a, () => q.id);
   }
 }

@@ -55,7 +55,7 @@ export class Ground {
   /** On the board, clear of every other unit's models and of walls it cannot stand in. */
   free(m: Model, at: Spot, others: readonly Base[] = []): boolean {
     const b = moveBase(m.base, at, at.rot);
-    if (!this.world.table.onBoard(b) && enginePlacement.modelOutsideBoard(at, { ...this.dict(m), rotation: at.rot })) return false;
+    if (!this.world.table.onBoard(b)) return false; // the engine's own check forgets which way the base is turned
     for (const o of others) if (near(b, o, HAIR) && gap(b, o) < HAIR) return false;
     for (const f of this.friends) if (near(b, f.base, HAIR) && gap(b, f.base) < HAIR) return false;
     for (const f of this.foes) if (near(b, f.base, HAIR) && gap(b, f.base) < HAIR) return false;

@@ -40,6 +40,13 @@ export function redact(state: State, seat: Seat): State {
   return s as State;
 }
 
+/** Who is alive: a different answer means the dice took models away. */
+export function living(state: State): string {
+  const out: string[] = [];
+  for (const [id, u] of Object.entries((state.units ?? {}) as Dict)) out.push(`${id}:${((u as Dict).models ?? []).map((m: Dict) => (m.alive === false ? 0 : 1)).join('')}`);
+  return out.join(' ');
+}
+
 /** Saved dice streams ({seed, state, inc}) become a fixed one of our own: they would tell the next rolls. */
 function hideDice(v: unknown): void {
   if (v === null || typeof v !== 'object') return;

@@ -73,6 +73,17 @@ export function baseOf(m: Dict, at?: Pt, rot?: number): Base {
 
 export const moveBase = (b: Base, at: Pt, rot = b.rot): Base => ({ ...b, x: at.x, y: at.y, rot });
 
+/** Half the width and height of the smallest upright box round the base, turned as it is. */
+export function halfSpan(b: Base): Pt {
+  if (b.round) return { x: b.r, y: b.r };
+  const d = b.geo.base_dimensions as Dict;
+  const l = (Number(d.length ?? b.geo.base_mm) / 2) * MM;
+  const w = (Number(d.width ?? b.geo.base_mm) / 2) * MM;
+  const c = Math.abs(Math.cos(b.rot));
+  const s = Math.abs(Math.sin(b.rot));
+  return b.geo.base_type === 'rectangular' ? { x: l * c + w * s, y: l * s + w * c } : { x: Math.hypot(l * c, w * s), y: Math.hypot(l * s, w * c) };
+}
+
 /** Edge-to-edge distance in px (0 when the bases touch or overlap). */
 export function gap(a: Base, b: Base): number {
   const c = Math.hypot(a.x - b.x, a.y - b.y);

@@ -42,5 +42,28 @@ room / headless game → position (redacted) → expert → options → imagine 
 | # | Decision | Why |
 |---|---|---|
 | D1 | New-AI seats count as human to the engine | Otherwise the engine makes some choices itself, using current-AI logic |
-| D2 | The current AI stays the default opponent; the new one is a menu choice | Design A7 |
+| D2 | The current AI stays the default opponent; the new one is a menu choice ("New AI (early version)") | Design A7 |
 | D3 | Boards left as they are | You asked. See `new-ai-boards-check.md`: the centre objectives differ from the official layouts |
+| D4 | Four engine rules fixed, for **new games only** (saved games keep the old behaviour) | The AI's games broke, or were shaped by, wrong rules. Vehicles paid extra inches for entering terrain areas (TERRAIN-FLAT-COST). A leader's engagement did not count for its unit (ATTACHED-ENGAGED). A unit could stay split in two groups (COHERENCY-ONE-GROUP). Only five of the ten Gretchin could shoot (D-UNIT-WEAPONS) |
+| D5 | Those fixes also apply to the current AI's new games; its own estimates were not changed | One set of rules for everyone. Its units can now lose models if it leaves them split |
+| D6 | Deploying a unit can now say where its leader stands | Before, the engine put leaders down itself |
+| D7 | The room sends open questions again after a refresh of its state | Without it, an AI waited for ever after a page reload in the middle of a question |
+| D8 | The production deploy trigger list now includes `web/packages/new-ai` | The app bundles it; a repo test asks for it. It changes nothing until merged |
+| D9 | The test referee allows 0.05" at the end-of-turn "still one group" check, not its usual 0.03" | The engine gives itself 0.05" of measuring slack there. One game had a unit 2.04" apart after a casualty, and the engine did not ask for a model to be removed. Every move the AI makes itself is still held to 0.03" |
+
+### Simple for now
+
+- The AI does not use Unleash the Lions or Into the Fray, and does not get back into transports mid-game.
+- Vehicles go round lighter models instead of over them (17.01 allows both).
+- The value of cards, abilities and stratagems is a rough estimate read from their text. Card swap limits are hand-written.
+- The judge's numbers are hand-written guesses. Learning is step 3.
+
+### The engine is still looser than the rules here (the new AI keeps to the rules itself)
+
+- Models can end a move inside a wall if they can walk through it (13.06).
+- A blast melee weapon may target a unit the attacker's own side is engaged with.
+- Pile-in checks engagement per unit, not per model (12.03).
+- Vehicle paths are checked against walls about once an inch, so a corner can be cut.
+- Into the Fray's conditions are not all checked.
+- The board-edge check ignores which way a base is turned, so a sideways vehicle could hang over the edge.
+- FLY units can cross enemies without taking to the skies (21.03).

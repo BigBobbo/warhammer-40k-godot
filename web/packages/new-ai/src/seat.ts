@@ -3,6 +3,7 @@
 import type { Decision } from '@w40k/net';
 import type { State } from '@w40k/engine/core';
 import type { Brain, Step } from './brain.ts';
+import { living } from './position.ts';
 import type { Dict } from './position.ts';
 
 /** The table as a seat sees it: the room itself in tests, the network client in the web game (null: the reply comes later, tell it to heard()). */
@@ -24,6 +25,8 @@ export interface SeatStats { steps: number; actions: number; fallbacks: number; 
 export class NewAiSeat {
   readonly stats: SeatStats = { steps: 0, actions: 0, fallbacks: 0, refused: [], last: '' };
   private plan: Dict[] = [];
+  /** Who was alive when the plan was made. */
+  private alive = '';
   /** What the game has refused since the last action it took. */
   private readonly avoid = new Set<string>();
   private readonly brain: Brain;
@@ -36,6 +39,7 @@ export class NewAiSeat {
     if (host.state().meta.game_ended) return false;
     const mine = host.questions().find((q) => q.player === this.brain.seat) ?? null;
     if (!mine && host.waitingOn() !== this.brain.seat) { this.plan = []; return false; }
+    if (this.plan.length > 0 && living(host.state()) !== this.alive) this.plan = []; // the dice took models away: think again
     if (mine || this.plan.length === 0) {
       const step = this.brain.next(host.state(), mine, this.avoid);
       if (!step) return false;
@@ -43,6 +47,7 @@ export class NewAiSeat {
       if (step.fallback) this.stats.fallbacks++;
       this.onStep?.(step);
       this.plan = [...step.actions];
+      if (this.plan.length > 1) this.alive = living(host.state());
     }
     const action = this.plan.shift()!;
     this.stats.actions++;

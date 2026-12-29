@@ -36,6 +36,8 @@ export interface BrainOptions {
   readonly seed?: number;
   /** The game's rules settings, so that its own checks agree with the game's. */
   readonly settings?: Partial<EngineSettings>;
+  /** Seats the game itself counts as AI (the current AI's), if any. */
+  readonly gameAi?: (seat: number) => boolean;
   readonly experts?: Partial<ExpertTeam>;
   readonly judge?: Judge;
   readonly placement?: PlacementMaker;
@@ -78,7 +80,7 @@ export class Brain {
   /** The next step for this seat, or null when it has nothing to do. `decision`: a question the game asked it; `avoid`: actions (as JSON) the game has just refused. */
   next(live: State, decision: Decision | null = null, avoid: ReadonlySet<string> = new Set()): Step | null {
     const state = redact(live, this.seat);
-    this.rules ??= new Rules(this.o.data, state, this.o.settings);
+    this.rules ??= new Rules(this.o.data, state, this.o.settings, this.o.gameAi);
     this.rules.state = state;
     this.table ??= new Table(state.board as Dict);
     this.world = readWorld(this.rules.ctx, state, this.table, this.world ?? undefined);

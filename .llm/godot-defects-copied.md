@@ -523,6 +523,9 @@ Shared DATA defects (Godot and the web load agree, `engine/test/army-data-golden
 - **ATTACHED-ENGAGED** (switch: `godotDefect(ctx,'ATTACHED-ENGAGED')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot measures engagement for a bodyguard unit and its attached characters one by one, so a unit whose leader is engaged can
   move away, be shot at and charge. 11e 19.01: one unit for all rules purposes. Faithful profile = Godot's; fixed measures all of it.
+- **D-UNIT-WEAPONS** (switch: `godotDefectOn(board,'D-UNIT-WEAPONS')`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
+  Godot arms any unit called U_GRETCHIN_A, U_BOYZ_A, U_INTERCESSORS_A or U_TACTICAL_A from a debug table of five models, so
+  models 6-10 never shoot. Faithful profile = Godot's; fixed profile (new games) uses the unit's own datasheet weapons.
 - **COHERENCY-ONE-GROUP** (switch: `!oneGroup(board)`, in `FIXED_DEFECT_IDS`; plan entry in `.llm/defect-fix-plan.md`)
   Godot's coherency check passes a unit standing in two separate groups, and a leader left out of reach of its unit. 11e 03.03
   FAQ: one contiguous group. Faithful profile = Godot's; fixed profile (new games) asks for one group, leader included.
@@ -622,6 +625,7 @@ Marker sites: the `src` files with a `GODOT DEFECT <id>` line (×n: several line
 | D-TGT-1 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
 | D-TGT-2 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×3`; `engine/validate/shoot.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
 | D-TGT-3 | fixed (FIXED_DEFECT_IDS) | `engine/rules/targeting.ts ×2`; `engine/validate/shoot.ts ×2` | `engine/test/targeting-fixed-w13.test.ts` |
+| D-UNIT-WEAPONS | fixed (FIXED_DEFECT_IDS) | `engine/data/loadout/stamping.ts` | `engine/test/unit-weapons-legacy.test.ts` |
 | D-VS-1 | fixed (FIXED_DEFECT_IDS) | `engine/phases/shooting/phase.ts`; `engine/validate/shoot.ts` | `engine/test/shooting-defects-wave2.test.ts`; `engine/test/shooting-fixed-w13-dvs1.test.ts` |
 | I-1 | fixed (FIXED_DEFECT_IDS) | `engine/attack/melee.ts`; `engine/attack/preview.ts`; `engine/attack/ranged.ts` (+2) | `engine/test/wound-reroll-failed-fixed.test.ts` |
 | I-2 | fixed (FIXED_DEFECT_IDS) | `engine/attack/ranged.ts` | `engine/test/blast-minimum-fixed.test.ts` |

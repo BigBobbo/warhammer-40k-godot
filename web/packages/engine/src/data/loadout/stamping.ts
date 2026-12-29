@@ -15,6 +15,7 @@
 import { bool, erase, get, godotSort, has, inArr, int, isDict, isValidInt, str, stringLess, stripEdges, toLower, toUpper } from './gd.ts';
 import type { Dict } from './gd.ts';
 import type { LoadoutResolver } from './resolver.ts';
+import { godotDefectOn } from '../../engine/defects.ts';
 
 /** RulesEngine.LOADOUT_RESOLVER_VERSION */
 export const LOADOUT_RESOLVER_VERSION = 3;
@@ -701,9 +702,12 @@ export function attachedCharacterIds(unitId: string, board: Dict): string[] {
  * Godot falls back to GameState.state when `board` is empty; here the board is required.
  */
 export function getUnitWeapons(unitId: string, board: Dict, ctx: LoadoutContext): { [modelId: string]: string[] } {
-  if (ctx.legacy && has(ctx.legacy.UNIT_WEAPONS, unitId)) return ctx.legacy.UNIT_WEAPONS[unitId];
   const units = dictOr(get(board, 'units', {}));
   const unit = dictOr(get(units, unitId, {}));
+  // Fixed D-UNIT-WEAPONS (02.04: a unit's weapons are its datasheet's): the debug table only for a unit without weapons
+  // of its own. GODOT DEFECT D-UNIT-WEAPONS: any unit that happens to have one of its ids (U_GRETCHIN_A) is armed from
+  // it, so models 6-10 of a Gretchin mob never shoot.
+  if (ctx.legacy && has(ctx.legacy.UNIT_WEAPONS, unitId) && (godotDefectOn(board, 'D-UNIT-WEAPONS') || arrOr(get(metaOf(unit), 'weapons', [])).length === 0)) return ctx.legacy.UNIT_WEAPONS[unitId];
   if (Object.keys(unit).length === 0) return {};
   ensureLoadoutResolved(unit, ctx);
   const models = modelsOf(unit);

@@ -99,3 +99,14 @@ test('a charge ends engaged with its targets, in coherency and within the roll',
   }
   assert.equal(tool.charge(b, [foe], 1).length, 0, 'an inch is not enough');
 });
+
+test('a wagon near the edge never hangs over it, whichever way it is turned', () => {
+  const { s, tool, body } = scene({ U_GUNWAGON_A: [[39, 44]] });
+  const b = body('U_GUNWAGON_A');
+  const spots = tool.moveSpots(b, 10);
+  assert.ok(new Set(spots.map((x) => x.route!.spot.rot)).size > 1, 'only ever one way round');
+  for (const to of spots) {
+    const at = tool.move(b, to, 10);
+    if (at) legal(s, b, at, 10, `wagon to ${to.at.x.toFixed()},${to.at.y.toFixed()}`);
+  }
+});

@@ -282,6 +282,7 @@ export class PlayScreen {
         aiSeed: this.cfg.mode !== 'watch' || seat === 2 ? aiSeed : aiSeed + 7919,
         inActionSeed: this.cfg.inActionSeed ?? this.cfg.seed,
         humanSeats: playerSeats(this.cfg),
+        newAiSeats: newAiSeats(this.cfg),
         started: this.local.started,
         ...(this.cfg.plans?.[seat] !== undefined ? { plan: this.cfg.plans[seat] } : {}),
         // the room's lockstepContext has every seat's plan: the seat's replica must build the same context

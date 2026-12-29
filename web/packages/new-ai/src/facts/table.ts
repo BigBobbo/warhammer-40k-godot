@@ -1,6 +1,6 @@
 // The battlefield as the AI reads it: sight blockers, objectives and deployment zones. Fixed for the
 // whole game, so it is worked out once.
-import { inPolygon, pointToPolygon, segmentTouches, PX } from './geometry.ts';
+import { halfSpan, inPolygon, pointToPolygon, segmentTouches, PX } from './geometry.ts';
 import type { Base, Pt } from './geometry.ts';
 import { other } from '../position.ts';
 import type { Dict, Seat } from '../position.ts';
@@ -112,7 +112,8 @@ export class Table {
   }
 
   onBoard(b: Base): boolean {
-    return b.x >= b.r && b.y >= b.r && b.x <= this.width - b.r && b.y <= this.height - b.r;
+    const { x, y } = halfSpan(b);
+    return b.x >= x && b.y >= y && b.x <= this.width - x && b.y <= this.height - y;
   }
 
   /** The middle of a seat's deployment zone. */

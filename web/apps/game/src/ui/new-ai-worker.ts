@@ -23,7 +23,7 @@ const control = (f: (p: NewAiPlayer) => void): void => { if (player) f(player); 
 function start(o: WorkerInit): void {
   if (player || !client || client.state === null) return;
   player = new NewAiPlayer({
-    seat: o.seat as 1 | 2, client, data: tables as never, seed: o.aiSeed, started: o.started, settings: o.engineSettings,
+    seat: o.seat as 1 | 2, client, data: tables as never, seed: o.aiSeed, started: o.started, settings: o.engineSettings, currentAiSeats: [1, 2].filter((p) => !o.humanSeats.includes(p)),
     onStatus: (status) => self.postMessage({ t: 'status', status }),
     onThinking: (p, blocks) => self.postMessage({ t: 'thinking', player: p, blocks }),
     log: (line) => self.postMessage({ t: 'log', line }),

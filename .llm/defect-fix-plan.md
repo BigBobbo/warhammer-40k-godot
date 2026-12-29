@@ -1804,6 +1804,12 @@ Z1-M1 from origin/claude/w40k-z1-orks (git show, read-only). Unlabelled findings
 - **Fix (web)**: behind `!godotDefect(ctx,'ATTACHED-ENGAGED')` those tests take every model of the Attached unit, on both sides (`engine/rules/engagement.ts` `attachedGroupOf`; `phases/movement/geometry.ts`, `phases/charge/queries.ts`, `rules/charge.ts`). In `FIXED_DEFECT_IDS`.
 - **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/attached-engaged.test.ts` (both profiles). Found by the new AI's referee. **Risk**: M.
 
+#### D-UNIT-WEAPONS — a unit named `U_GRETCHIN_A` is armed from a debug table
+- **Rule**: 11e 02.04: a unit's weapons are the ones on its datasheet.
+- **Class**: `rules bug`. Godot `RulesEngine.get_unit_weapons` reads the debug table `UNIT_WEAPONS` first. Its ids include `U_GRETCHIN_A`, `U_BOYZ_A` and `U_INTERCESSORS_A`, which real armies use too, and it lists models m1-m5 only: models 6-10 of the default Ork army's Gretchin never shot.
+- **Fix (web)**: `data/loadout/stamping.ts` `getUnitWeapons`: with the fix on, the table only serves a unit that has no weapons of its own. In `FIXED_DEFECT_IDS`.
+- **Re-baseline**: none (faithful goldens unchanged). Test: `engine/test/unit-weapons-legacy.test.ts` (both profiles). Found by the new AI's referee. **Risk**: L.
+
 #### COHERENCY-ONE-GROUP — a unit standing in two separate groups passes the coherency check
 - **Rule**: 11e 03.03 and its FAQ: "Q: When checking coherency for my unit can my unit be in multiple groups? A: No, it must be in a single contiguous group"; 19.01: an Attached unit is one unit.
 - **Class**: `rules bug`. Godot `AttackSequence.check_unit_coherency` only asks that each model has one mate within 2" and every other within 9", so two pairs 5" apart pass, and `attached_coherency_offenders` clears a leader left out of reach of its unit because a lone model is coherent on its own. Neither lost models at the End of Turn step.

@@ -18,6 +18,8 @@ export interface NewAiSeatOptions {
   /** The room's state is already a game in progress. */
   started?: boolean;
   settings?: Partial<EngineSettings>;
+  /** Seats the current AI plays. */
+  currentAiSeats?: readonly number[];
   onStatus?: (s: AiSeatStatus) => void;
   onThinking?: (player: number, blocks: ThinkingLogBlock[]) => void;
   log?: (line: string) => void;
@@ -48,7 +50,7 @@ export class NewAiPlayer {
 
   constructor(o: NewAiSeatOptions) {
     this.o = o;
-    this.seat = new NewAiSeat(createBrain({ data: o.data, seat: o.seat, seed: o.seed, settings: o.settings }), (s) => this.say(s));
+    this.seat = new NewAiSeat(createBrain({ data: o.data, seat: o.seat, seed: o.seed, settings: o.settings, gameAi: (p) => (o.currentAiSeats ?? []).includes(p) }), (s) => this.say(s));
   }
 
   get status(): AiSeatStatus { return { ...this.now_ }; }
@@ -125,7 +127,8 @@ export class NewAiPlayer {
 
   /** The step and what the judge thinks of it, for the game log. */
   private say(s: Step): void {
-    const line = `${s.label} (${s.by}, win chance ${Math.round(s.chance * 100)}%)`;
+    const label = /^[A-Z_]+$/.test(s.label) ? s.label.toLowerCase().replaceAll('_', ' ') : s.label;
+    const line = `${label} (${s.by}, win chance ${Math.round(s.chance * 100)}%)`;
     this.o.log?.(`new AI: ${line}${s.fallback ? ' [no expert had an answer]' : ''}`);
     this.o.onThinking?.(this.o.seat, [{ header: `New AI: ${line}`, lines: [], context: null }]);
   }

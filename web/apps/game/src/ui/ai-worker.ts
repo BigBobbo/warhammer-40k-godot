@@ -22,6 +22,8 @@ export interface WorkerInit {
   aiSeed: number;
   inActionSeed: number;
   humanSeats: number[];
+  /** AiSeatOptions.newAiSeats. */
+  newAiSeats?: number[];
   started: boolean;
   /** AiData.userPlans: the player's own plans (localStorage, which a worker cannot read). */
   userPlans?: Record<string, unknown>;
@@ -62,6 +64,7 @@ function startSeat(): void {
     aiSeed: o.aiSeed,
     inActionSeed: o.inActionSeed,
     humanSeats: o.humanSeats,
+    newAiSeats: o.newAiSeats,
     started: o.started,
     plan: o.plan,
     plans: o.plans,
