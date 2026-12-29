@@ -8,6 +8,9 @@ import { Referee } from './referee.ts';
 /** Every rule the referee must have had cause to look at in a whole game, so a silent referee cannot pass. */
 const LOOKED_AT = ['deploy in own zone', '03.01 on the table', '03.01 not on another model', '13.06 not in a wall', '13.06 not through walls', '03.01 not through enemies', '09 normal distance', '09 ends unengaged', '03.03 coherency', '04.02 in range', '11.02 charge roll is 2D6', '11.04 engaged with every target', '03.03 coherent at the end of the turn'];
 
+/** Primary missions that pay for an action of their own: the AI has to start it to score them. */
+const BY_ACTION = ['secure_asset', 'sabotage', 'vanguard_operation', 'gather_intel', 'surveil_the_foe'];
+
 const GAMES = 4;
 
 /** A game of `seed`; when it gave the referee no cause to look at some rule (no charge landed, say), another of the next seed too. */
@@ -24,10 +27,12 @@ export function legalGame(board: BoardId | OtherBoard, first: ArmyId, seed: numb
 /** Plays one game to the end, asserts that it was legal, and returns how often the referee looked at each rule. */
 function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number): Record<string, number> {
   let referee: Referee | null = null;
+  const started = { 1: 0, 2: 0 };
   const r = playGame({ board, first, seed }, {
-    onSend: (_seat, action, before, room, ok) => {
+    onSend: (seat, action, before, room, ok) => {
       referee ??= new Referee(before);
       if (ok) referee.saw(action, room.state);
+      if (ok && action.type === 'START_ACTION') started[seat]++;
     },
   });
   assert.ok(r.ended, `seed ${seed}: the game stopped in round ${r.round} after ${r.actions} actions`);
@@ -38,6 +43,8 @@ function oneGame(board: BoardId | OtherBoard, first: ArmyId, seed: number): Reco
     assert.deepEqual(r.stats[seat].refused, [], `seat ${seat}: the game refused an action`);
     assert.equal(r.stats[seat].fallbacks, 0, `seat ${seat}: an expert had no answer`);
     assert.ok(r.stats[seat].actions > 50, `seat ${seat} hardly played (${r.stats[seat].actions} actions)`);
+    const card = String((r.room.state as { mission_manager?: { player_primary_missions?: Record<string, { id?: string }> } }).mission_manager?.player_primary_missions?.[seat]?.id);
+    if (BY_ACTION.includes(card)) assert.ok(started[seat] > 0, `seat ${seat} never started the action of ${card}`);
   }
   assert.ok(r.vp[1] > 0 && r.vp[2] > 0, `victory points ${r.vp[1]}-${r.vp[2]}`);
   return (referee as Referee).checked;
