@@ -102,9 +102,9 @@ async function fillForm(page: Page, tag: string, mode: string, seed: number, pic
   const p1Disp = await value(page, 'p1-disp');
   const p2Disp = await value(page, 'p2-disp');
   const layouts = await options(page, 'terrain');
-  // TerrainManager.get_layouts_for_matchup: the pair's layouts ("<a>_vs_<b>_<variant>", either order)
-  const ofPair = (id: string): boolean => id.startsWith(`${p1Disp}_vs_${p2Disp}_`) || id.startsWith(`${p2Disp}_vs_${p1Disp}_`);
-  check(layouts.length >= 1 && layouts.every((l) => ofPair(l.value) && l.deployments.length >= 1),
+  // the pair's three official boards, Layouts A, B and C ("ec14_<a>_vs_<b>_<letter>", either order)
+  const boards = [`${p1Disp}_vs_${p2Disp}`, `${p2Disp}_vs_${p1Disp}`].map((m) => ['a', 'b', 'c'].map((l) => `ec14_${m}_${l}`).join());
+  check(boards.includes(layouts.map((l) => l.value).join()) && layouts.every((l) => l.deployments.length === 1),
     `${tag}: the terrain list follows the pair ${p1Disp} / ${p2Disp}: ${layouts.map((l) => l.value).join(', ')} (before: ${layoutsBefore.join(', ')}), each with its recommended deployment`);
   const layout = layouts[pick(layouts.length) % layouts.length];
   await page.selectOption('#terrain', layout.value);

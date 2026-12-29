@@ -63,7 +63,7 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D13 | Fixed a bug the browser games found: the Plunder action was refused in every newly started web game, for people and both AIs, on any board | The game kept terrain outlines in a form the Plunder check could not read. The current AI kept asking and the game stood still |
 | D14 | Where a card's drawing and its printed distance differ (pages 22, 24, 29, 41, 46, up to 1"), the board uses the printed distance | The number is what a player would measure |
 | D15 | On the official boards, bases joined by the open eye are one terrain area for every mission, and "territory" is the drawn half, not the deployment zone | The cards say so. It changes Vanguard Operation, Booby Trap, Extract Relic, Locate and Deny, Sabotage, Smoke and Mirrors, Determined Acquisition, Search and Scour and Plunder. Other boards keep the old reading |
-| D16 | Two of the three hand-written plans of the current AI no longer apply to new web games. The third still does | They place units on the old Take and Hold board with a deployment the official one does not have. The current AI plays without a plan there |
+| D16 | Two of the three hand-written plans of the current AI are no longer picked automatically in new web games. The third still is, and any plan can still be picked by hand | They were made for the old Take and Hold board. The automatic choice only takes a plan made for the board in play |
 
 ### Simple for now
 
