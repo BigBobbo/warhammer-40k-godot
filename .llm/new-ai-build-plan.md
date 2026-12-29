@@ -48,7 +48,7 @@ room / headless game → position (redacted) → expert → options → imagine 
 | D5 | Those fixes also apply to the current AI's new games; its strategy was not changed. One slip in its move planner was: a detour could send a model off the board or onto a squad mate | One set of rules for everyone. The slip was old, but the "one group" fix made an existing test catch it. Its units can now lose models if it leaves them split |
 | D6 | Deploying a unit can now say where its leader stands | Before, the engine put leaders down itself |
 | D7 | The room sends open questions again after a refresh of its state | Without it, an AI waited for ever after a page reload in the middle of a question |
-| D8 | The production deploy trigger list now includes `web/packages/new-ai` | The app bundles it; a repo test asks for it. It changes nothing until merged |
+| D8 | The production deploy trigger list now includes `web/packages/new-ai` | The app bundles it; a repo test asks for it. The test's exact list of shipped packages gained `new-ai` too. It changes nothing until merged |
 | D9 | The test referee allows 0.05" at the end-of-turn "still one group" check, not its usual 0.03" | The engine gives itself 0.05" of measuring slack there. One game had a unit 2.04" apart after a casualty, and the engine did not ask for a model to be removed. Every move the AI makes itself is still held to 0.03" |
 | D10 | One existing board test (`rotate-move.test.ts`) now moves the whole squad, not two models of it | Its set-up left the rest of the squad behind, which the "one group" rule forbids. What it checks is unchanged |
 

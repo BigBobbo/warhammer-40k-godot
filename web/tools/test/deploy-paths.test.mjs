@@ -153,10 +153,10 @@ test('deploy-server.yml covers web/tools/data/** and triggers on the packages th
 // the one board of .llm/one-board-plan.md S6): those packages are in the image now. The calc also draws its map with
 // @w40k/board (svg-map, layers; one-board S3/S4, C1 34d8bfad3) and plays the live game on its BoardUI, which brings
 // @w40k/ui-kit (C1 S6 2fca9215d). The game app (/game/, shipped 2026-12-25 with the user's go-ahead) adds @w40k/net
-// (online rooms over the relay) and @w40k/tutorial. A package no production app imports (the spikes, and game-test:
+// (online rooms over the relay) and @w40k/tutorial, and @w40k/new-ai (the "New AI" seat, .llm/new-ai-build-plan.md). A package no production app imports (the spikes, and game-test:
 // the game's window.__game test host, built only with VITE_W40K_TEST_HOOK=1) is not.
-test('the apps depend on ai, board, builder-core, data, engine, geometry, net, sim, three-calc, tutorial, ui-kit, version and whatif (the calc\'s board and what-if, the game app; nothing else)', () => {
-  assert.deepEqual([...appPackages()].sort(), ['ai', 'board', 'builder-core', 'data', 'engine', 'geometry', 'net', 'sim', 'three-calc', 'tutorial', 'ui-kit', 'version', 'whatif']);
+test('the apps depend on ai, board, builder-core, data, engine, geometry, net, new-ai, sim, three-calc, tutorial, ui-kit, version and whatif (the calc\'s board and what-if, the game app; nothing else)', () => {
+  assert.deepEqual([...appPackages()].sort(), ['ai', 'board', 'builder-core', 'data', 'engine', 'geometry', 'net', 'new-ai', 'sim', 'three-calc', 'tutorial', 'ui-kit', 'version', 'whatif']);
 });
 
 test('the glob matcher follows GitHub path filters', () => {
